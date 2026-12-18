@@ -27,7 +27,7 @@ export type FilterValue =
 export interface RecordValue {
   readonly type: "record";
   readonly identity: string | object;
-  readonly read: (name: string) => FilterValue;
+  readonly read: (name: string, work?: WorkMeter) => FilterValue;
 }
 
 export interface RegexpValue {
@@ -165,7 +165,7 @@ function scalarText(
   }
   if (isQueryRecord(value)) {
     work?.charge(WORK_UNITS.node);
-    const key = value.read("indexedKey");
+    const key = value.read("indexedKey", work);
     return typeof key === "string" ? key : "null";
   }
   return String(value);

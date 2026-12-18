@@ -19,7 +19,12 @@ import {
 import type { QueryClock } from "./query-clock.ts";
 import { MAX_TEXT_LENGTH, textTooLong } from "./text-limit.ts";
 import type { CallContext } from "./work-budget.ts";
-import { chargedCall, WORK_UNITS, workOfValue } from "./work-budget.ts";
+import {
+  chargedCall,
+  NO_RESCAN_CHARGE,
+  WORK_UNITS,
+  workOfValue,
+} from "./work-budget.ts";
 
 type Bindings = ReadonlyMap<string, FilterValue>;
 
@@ -111,7 +116,7 @@ function computed<Item>(
       return valuesOf(node.elements, context);
     case "field":
     case "custom-field":
-      clock.work?.charge(WORK_UNITS.node);
+      clock.work?.charge(WORK_UNITS.field);
       return node.value.read(item, clock.work);
     case "binding":
       return bindings.get(node.name) ?? null;
@@ -172,7 +177,7 @@ function computed<Item>(
       if (isError(subject)) return subject;
       if (node.read) {
         clock.work?.charge(WORK_UNITS.node);
-        return node.read(subject);
+        return node.read(subject, clock.work);
       }
       const property = propertyOf(typeOf(subject), node.name);
       return property
@@ -304,6 +309,13 @@ function binary<Item>(
   }
   const left = value(node.left);
   const right = value(node.right);
+  if (typeof left === "number" && typeof right === "number") {
+    clock.work?.charge(WORK_UNITS.call);
+    return operate(operator, [left, right], {
+      clock,
+      chargeRescan: NO_RESCAN_CHARGE,
+    });
+  }
   return chargedCall(
     clock,
     { rateKey: `operator.${operator}`, reads: [left, right] },

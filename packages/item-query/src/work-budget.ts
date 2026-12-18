@@ -5,8 +5,13 @@ import measured from "./text-rates.json" with { type: "json" };
 
 export const WORK_UNITS = {
   node: 4,
+  field: 16,
   call: 24,
   binding: 8,
+  record: 24,
+  recordMember: 48,
+  parsePosition: 1024,
+  positionUnit: 16,
   comparison: 6,
   collation: 16,
   date: 150,
@@ -24,6 +29,13 @@ export const WORK_UNITS = {
   namePart: 4,
   listElementText: 3,
 } as const;
+
+// V8 scans short needles one candidate at a time. A miss on "Sz" in a run
+// of S costs about 6 ns per character, even when the result is empty.
+export function literalSearchWork(text: string, needle: string): number {
+  if (needle.length < 2 || needle.length > text.length) return 0;
+  return needle.length < 7 ? text.length * 2 : Math.ceil(text.length / 4);
+}
 
 export function comparisonWork(a: unknown, b: unknown): number {
   return (
@@ -162,7 +174,8 @@ export interface WorkMeter {
 }
 
 export function workOfValue(value: FilterValue): number {
-  if (typeof value === "string") return value.length >>> 6;
+  // Reserve the ASCII check before the caller selects its text rate.
+  if (typeof value === "string") return value.length >>> 4;
   if (Array.isArray(value)) {
     const elements: readonly FilterValue[] = value;
     let units = elements.length * WORK_UNITS.listElement;

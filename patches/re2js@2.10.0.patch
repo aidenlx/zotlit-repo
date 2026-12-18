@@ -1,5 +1,5 @@
 diff --git a/build/index.cjs b/build/index.cjs
-index d8636b3dd3cfaa909bc96862d8d8460fee99c15f..0cba8649369c1ceb8863dbdaae16af84d0dfdd06 100644
+index d8636b3dd3cfaa909bc96862d8d8460fee99c15f..7315d713963334c57ac211d7832ff81673ac7e38 100644
 --- a/build/index.cjs
 +++ b/build/index.cjs
 @@ -8,6 +8,18 @@
@@ -21,23 +21,48 @@ index d8636b3dd3cfaa909bc96862d8d8460fee99c15f..0cba8649369c1ceb8863dbdaae16af84
  Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
  // src/RE2Flags.js
  var RE2Flags = class RE2Flags {
-@@ -1126,6 +1138,7 @@ var MachineUTF16Input = class extends MachineInputBase {
+@@ -1124,9 +1136,26 @@ var MachineUTF16Input = class extends MachineInputBase {
+ 		this.start = start;
+ 		this.end = end;
  	}
++	findLiteral(needle, pos) {
++		const text = this.charSequence;
++		const last = this.end - needle.length;
++		if (pos > last) return -1;
++		if ((engineSteps += needle.length) >= ENGINE_BATCH) chargeEngineSteps();
++		if (text.startsWith(needle, pos)) return pos;
++		// Include the tail of each candidate that crosses a window boundary.
++		for (let width = 32, start = pos + 1; start <= last; width = Math.min(width * 8, 2048)) {
++			const end = Math.min(start + width, last + 1);
++			const length = end - start + needle.length - 1;
++			engineSteps += needle.length === 1 ? Math.ceil(length / 8) : 2 * length;
++			if (engineSteps >= ENGINE_BATCH) chargeEngineSteps();
++			const offset = text.slice(start, start + length).indexOf(needle);
++			if (offset >= 0) return start + offset;
++			start = end;
++		}
++		return -1;
++	}
  	hasString(prefilter, pos) {
- 		const idx = this.charSequence.indexOf(prefilter.str, this.start + pos);
-+		engineSteps += (idx === -1 ? this.end : Math.min(idx, this.end)) - this.start - pos >>> 4;
- 		return idx !== -1 && idx <= this.end - prefilter.str.length;
+-		const idx = this.charSequence.indexOf(prefilter.str, this.start + pos);
+-		return idx !== -1 && idx <= this.end - prefilter.str.length;
++		return this.findLiteral(prefilter.str, this.start + pos) !== -1;
  	}
  	hasAnyString(prefilter, pos) {
-@@ -1143,6 +1156,7 @@ var MachineUTF16Input = class extends MachineInputBase {
+ 		return prefilter.automaton16().searchUTF16(this.charSequence, this.start + pos, this.end);
+@@ -1142,9 +1171,8 @@ var MachineUTF16Input = class extends MachineInputBase {
+ 	}
  	index(re2, pos) {
  		pos += this.start;
- 		const i = this.charSequence.indexOf(re2.prefix, pos);
-+		engineSteps += (i < 0 ? this.end : Math.min(i, this.end)) - pos >>> 4;
- 		if (i < 0 || i > this.end - re2.prefix.length) return -1;
- 		return i - pos;
+-		const i = this.charSequence.indexOf(re2.prefix, pos);
+-		if (i < 0 || i > this.end - re2.prefix.length) return -1;
+-		return i - pos;
++		const i = this.findLiteral(re2.prefix, pos);
++		return i < 0 ? -1 : i - pos;
  	}
-@@ -2095,6 +2109,7 @@ var Machine = class Machine {
+ 	context(pos) {
+ 		pos += this.start;
+@@ -2095,6 +2123,7 @@ var Machine = class Machine {
  		for (let j = 0; j < runq.size; j++) {
  			const pc = runq.densePcs[j];
  			const capOffset = j * this.ncap;
@@ -45,7 +70,7 @@ index d8636b3dd3cfaa909bc96862d8d8460fee99c15f..0cba8649369c1ceb8863dbdaae16af84
  			if (longest && this.matched && this.ncap > 0 && this.matchcap[0] < runq.denseCaps[capOffset]) continue;
  			const i = this.prog.inst[pc];
  			let add = false;
-@@ -2102,6 +2117,7 @@ var Machine = class Machine {
+@@ -2102,6 +2131,7 @@ var Machine = class Machine {
  				case Inst.MATCH:
  					if (anchor === RE2Flags.ANCHOR_BOTH && !atEnd) break;
  					if (this.ncap > 0 && (!longest || !this.matched || this.matchcap[1] < pos)) {
@@ -53,7 +78,7 @@ index d8636b3dd3cfaa909bc96862d8d8460fee99c15f..0cba8649369c1ceb8863dbdaae16af84
  						runq.denseCaps[capOffset + 1] = pos;
  						for (let k = 0; k < this.ncap; k++) this.matchcap[k] = runq.denseCaps[capOffset + k];
  					}
-@@ -2149,6 +2165,7 @@ var Machine = class Machine {
+@@ -2149,6 +2179,7 @@ var Machine = class Machine {
  		for (;;) {
  			while (pc !== 0 && !q.contains(pc)) {
  				const d = q.add(pc);
@@ -61,7 +86,7 @@ index d8636b3dd3cfaa909bc96862d8d8460fee99c15f..0cba8649369c1ceb8863dbdaae16af84
  				const inst = this.prog.inst[pc];
  				switch (inst.op) {
  					case Inst.FAIL:
-@@ -2189,6 +2206,7 @@ var Machine = class Machine {
+@@ -2189,6 +2220,7 @@ var Machine = class Machine {
  					case Inst.RUNE_ANY_NOT_NL:
  						if (this.prog.lbInst[pc] === 0) q.mainThreads++;
  						if (this.ncap > 0) {
@@ -69,7 +94,15 @@ index d8636b3dd3cfaa909bc96862d8d8460fee99c15f..0cba8649369c1ceb8863dbdaae16af84
  							const destOffset = d * this.ncap;
  							if (destOffset + this.ncap > q.denseCaps.length) q.growCaps(destOffset + this.ncap);
  							for (let c = 0; c < this.ncap; c++) q.denseCaps[destOffset + c] = capArray[capOffset + c];
-@@ -2328,6 +2346,7 @@ var DFA = class DFA {
+@@ -2314,6 +2346,7 @@ var DFA = class DFA {
+ 		let lo = 0;
+ 		let hi = bounds.length;
+ 		while (lo < hi) {
++			engineSteps++;
+ 			const mid = lo + hi >> 1;
+ 			if (bounds[mid] <= r) lo = mid + 1;
+ 			else hi = mid;
+@@ -2328,6 +2361,7 @@ var DFA = class DFA {
  			const pc = stack.pop();
  			if (pc === 0 || closure.has(pc)) continue;
  			closure.add(pc);
@@ -77,15 +110,15 @@ index d8636b3dd3cfaa909bc96862d8d8460fee99c15f..0cba8649369c1ceb8863dbdaae16af84
  			const inst = this.prog.getInst(pc);
  			switch (inst.op) {
  				case Inst.ALT:
-@@ -2492,6 +2511,7 @@ var DFA = class DFA {
+@@ -2491,6 +2525,7 @@ var DFA = class DFA {
+ 			const rune = r >> 3;
  			const width = r & 7;
  			if (width === 0) break;
- 			const cls = rune <= Unicode.MAX_LATIN1 ? latin1Class[rune] : this.runeClass(rune);
 +			if (++engineSteps >= ENGINE_BATCH) chargeEngineSteps();
+ 			const cls = rune <= Unicode.MAX_LATIN1 ? latin1Class[rune] : this.runeClass(rune);
  			let next = unanchored && state.next !== null ? state.next[cls] : null;
  			if (next === null) {
- 				next = this.stepOrReset(state, cls, rune, anchor, i, search);
-@@ -2549,6 +2569,7 @@ var BitState = class {
+@@ -2549,6 +2584,7 @@ var BitState = class {
  		this.jobLen = 0;
  		this.ncap = ncap;
  		const visitedSize = prog.numInst() * (end + 1) + VISITED_BITS - 1 >>> 5;
@@ -93,7 +126,15 @@ index d8636b3dd3cfaa909bc96862d8d8460fee99c15f..0cba8649369c1ceb8863dbdaae16af84
  		if (this.visited.length < visitedSize) this.visited = new Uint32Array(visitedSize);
  		else this.visited.fill(0, 0, visitedSize);
  		if (this.cap.length < ncap) this.cap = new Int32Array(ncap).fill(-1);
-@@ -2598,6 +2619,7 @@ var BitState = class {
+@@ -2585,6 +2621,7 @@ var BitState = class {
+ 		}
+ 	}
+ 	tryBacktrack(re2, input, pc, pos, anchor) {
++		if ((engineSteps += 4) >= ENGINE_BATCH) chargeEngineSteps();
+ 		const longest = re2.longest;
+ 		this.push(re2, pc, pos, false);
+ 		while (this.jobLen > 0) {
+@@ -2598,6 +2635,7 @@ var BitState = class {
  					if (!this.shouldVisit(currentPc, currentPos)) break;
  				}
  				skipShouldVisit = false;
@@ -101,7 +142,7 @@ index d8636b3dd3cfaa909bc96862d8d8460fee99c15f..0cba8649369c1ceb8863dbdaae16af84
  				const inst = re2.prog.getInst(currentPc);
  				switch (inst.op) {
  					case Inst.FAIL: break;
-@@ -3051,6 +3073,7 @@ var OnePass = class OnePass {
+@@ -3051,6 +3089,7 @@ var OnePass = class OnePass {
  		let inst;
  		while (true) {
  			inst = onepass.inst[pc];
@@ -109,15 +150,15 @@ index d8636b3dd3cfaa909bc96862d8d8460fee99c15f..0cba8649369c1ceb8863dbdaae16af84
  			pc = inst.out;
  			switch (inst.op) {
  				case Inst.MATCH:
-@@ -3497,6 +3520,7 @@ var AhoCorasick = class {
- 		let node = 0;
- 		for (let i = start; i < end; i++) {
- 			node = this.advance(node, charSeq.charCodeAt(i));
-+			if ((engineSteps += .125) >= ENGINE_BATCH) chargeEngineSteps();
- 			if (this.match[node] === 1) return true;
- 		}
- 		return false;
-@@ -6822,3 +6846,5 @@ exports.RE2JSInternalException = RE2JSInternalException;
+@@ -3487,6 +3526,7 @@ var AhoCorasick = class {
+ 	}
+ 	advance(node, u) {
+ 		for (;;) {
++			if ((engineSteps += 2) >= ENGINE_BATCH) chargeEngineSteps();
+ 			const next = this.next(node, u);
+ 			if (next >= 0) return next;
+ 			if (node === 0) return 0;
+@@ -6822,3 +6862,5 @@ exports.RE2JSInternalException = RE2JSInternalException;
  exports.RE2JSSyntaxException = RE2JSSyntaxException;
  exports.RE2Set = RE2Set;
  exports.re = re;
@@ -150,7 +191,7 @@ index eb07ff96d08036f16c6de40e1de456d6e4dcb0b7..7037f5f4cabb940e2ef540e1e1dde814
 +export declare function chargeEngineSteps(extra?: number): void;
  export {};
 diff --git a/build/index.js b/build/index.js
-index 3528a15952e3f207e6ff4c6a2c737cbfe4571ef1..d449ad88effdf14bf419ef1ebafd9b7caaad536c 100644
+index 3528a15952e3f207e6ff4c6a2c737cbfe4571ef1..9d3ec2130971f5225868e375413b1d930f44bb6b 100644
 --- a/build/index.js
 +++ b/build/index.js
 @@ -8,6 +8,18 @@
@@ -172,23 +213,48 @@ index 3528a15952e3f207e6ff4c6a2c737cbfe4571ef1..d449ad88effdf14bf419ef1ebafd9b7c
  // src/RE2Flags.js
  var RE2Flags = class RE2Flags {
  	static FOLD_CASE = 1;
-@@ -1125,6 +1137,7 @@ var MachineUTF16Input = class extends MachineInputBase {
+@@ -1123,9 +1135,26 @@ var MachineUTF16Input = class extends MachineInputBase {
+ 		this.start = start;
+ 		this.end = end;
  	}
++	findLiteral(needle, pos) {
++		const text = this.charSequence;
++		const last = this.end - needle.length;
++		if (pos > last) return -1;
++		if ((engineSteps += needle.length) >= ENGINE_BATCH) chargeEngineSteps();
++		if (text.startsWith(needle, pos)) return pos;
++		// Include the tail of each candidate that crosses a window boundary.
++		for (let width = 32, start = pos + 1; start <= last; width = Math.min(width * 8, 2048)) {
++			const end = Math.min(start + width, last + 1);
++			const length = end - start + needle.length - 1;
++			engineSteps += needle.length === 1 ? Math.ceil(length / 8) : 2 * length;
++			if (engineSteps >= ENGINE_BATCH) chargeEngineSteps();
++			const offset = text.slice(start, start + length).indexOf(needle);
++			if (offset >= 0) return start + offset;
++			start = end;
++		}
++		return -1;
++	}
  	hasString(prefilter, pos) {
- 		const idx = this.charSequence.indexOf(prefilter.str, this.start + pos);
-+		engineSteps += (idx === -1 ? this.end : Math.min(idx, this.end)) - this.start - pos >>> 4;
- 		return idx !== -1 && idx <= this.end - prefilter.str.length;
+-		const idx = this.charSequence.indexOf(prefilter.str, this.start + pos);
+-		return idx !== -1 && idx <= this.end - prefilter.str.length;
++		return this.findLiteral(prefilter.str, this.start + pos) !== -1;
  	}
  	hasAnyString(prefilter, pos) {
-@@ -1142,6 +1155,7 @@ var MachineUTF16Input = class extends MachineInputBase {
+ 		return prefilter.automaton16().searchUTF16(this.charSequence, this.start + pos, this.end);
+@@ -1141,9 +1170,8 @@ var MachineUTF16Input = class extends MachineInputBase {
+ 	}
  	index(re2, pos) {
  		pos += this.start;
- 		const i = this.charSequence.indexOf(re2.prefix, pos);
-+		engineSteps += (i < 0 ? this.end : Math.min(i, this.end)) - pos >>> 4;
- 		if (i < 0 || i > this.end - re2.prefix.length) return -1;
- 		return i - pos;
+-		const i = this.charSequence.indexOf(re2.prefix, pos);
+-		if (i < 0 || i > this.end - re2.prefix.length) return -1;
+-		return i - pos;
++		const i = this.findLiteral(re2.prefix, pos);
++		return i < 0 ? -1 : i - pos;
  	}
-@@ -2094,6 +2108,7 @@ var Machine = class Machine {
+ 	context(pos) {
+ 		pos += this.start;
+@@ -2094,6 +2122,7 @@ var Machine = class Machine {
  		for (let j = 0; j < runq.size; j++) {
  			const pc = runq.densePcs[j];
  			const capOffset = j * this.ncap;
@@ -196,7 +262,7 @@ index 3528a15952e3f207e6ff4c6a2c737cbfe4571ef1..d449ad88effdf14bf419ef1ebafd9b7c
  			if (longest && this.matched && this.ncap > 0 && this.matchcap[0] < runq.denseCaps[capOffset]) continue;
  			const i = this.prog.inst[pc];
  			let add = false;
-@@ -2101,6 +2116,7 @@ var Machine = class Machine {
+@@ -2101,6 +2130,7 @@ var Machine = class Machine {
  				case Inst.MATCH:
  					if (anchor === RE2Flags.ANCHOR_BOTH && !atEnd) break;
  					if (this.ncap > 0 && (!longest || !this.matched || this.matchcap[1] < pos)) {
@@ -204,7 +270,7 @@ index 3528a15952e3f207e6ff4c6a2c737cbfe4571ef1..d449ad88effdf14bf419ef1ebafd9b7c
  						runq.denseCaps[capOffset + 1] = pos;
  						for (let k = 0; k < this.ncap; k++) this.matchcap[k] = runq.denseCaps[capOffset + k];
  					}
-@@ -2148,6 +2164,7 @@ var Machine = class Machine {
+@@ -2148,6 +2178,7 @@ var Machine = class Machine {
  		for (;;) {
  			while (pc !== 0 && !q.contains(pc)) {
  				const d = q.add(pc);
@@ -212,7 +278,7 @@ index 3528a15952e3f207e6ff4c6a2c737cbfe4571ef1..d449ad88effdf14bf419ef1ebafd9b7c
  				const inst = this.prog.inst[pc];
  				switch (inst.op) {
  					case Inst.FAIL:
-@@ -2188,6 +2205,7 @@ var Machine = class Machine {
+@@ -2188,6 +2219,7 @@ var Machine = class Machine {
  					case Inst.RUNE_ANY_NOT_NL:
  						if (this.prog.lbInst[pc] === 0) q.mainThreads++;
  						if (this.ncap > 0) {
@@ -220,7 +286,15 @@ index 3528a15952e3f207e6ff4c6a2c737cbfe4571ef1..d449ad88effdf14bf419ef1ebafd9b7c
  							const destOffset = d * this.ncap;
  							if (destOffset + this.ncap > q.denseCaps.length) q.growCaps(destOffset + this.ncap);
  							for (let c = 0; c < this.ncap; c++) q.denseCaps[destOffset + c] = capArray[capOffset + c];
-@@ -2327,6 +2345,7 @@ var DFA = class DFA {
+@@ -2313,6 +2345,7 @@ var DFA = class DFA {
+ 		let lo = 0;
+ 		let hi = bounds.length;
+ 		while (lo < hi) {
++			engineSteps++;
+ 			const mid = lo + hi >> 1;
+ 			if (bounds[mid] <= r) lo = mid + 1;
+ 			else hi = mid;
+@@ -2327,6 +2360,7 @@ var DFA = class DFA {
  			const pc = stack.pop();
  			if (pc === 0 || closure.has(pc)) continue;
  			closure.add(pc);
@@ -228,15 +302,15 @@ index 3528a15952e3f207e6ff4c6a2c737cbfe4571ef1..d449ad88effdf14bf419ef1ebafd9b7c
  			const inst = this.prog.getInst(pc);
  			switch (inst.op) {
  				case Inst.ALT:
-@@ -2491,6 +2510,7 @@ var DFA = class DFA {
+@@ -2490,6 +2524,7 @@ var DFA = class DFA {
+ 			const rune = r >> 3;
  			const width = r & 7;
  			if (width === 0) break;
- 			const cls = rune <= Unicode.MAX_LATIN1 ? latin1Class[rune] : this.runeClass(rune);
 +			if (++engineSteps >= ENGINE_BATCH) chargeEngineSteps();
+ 			const cls = rune <= Unicode.MAX_LATIN1 ? latin1Class[rune] : this.runeClass(rune);
  			let next = unanchored && state.next !== null ? state.next[cls] : null;
  			if (next === null) {
- 				next = this.stepOrReset(state, cls, rune, anchor, i, search);
-@@ -2548,6 +2568,7 @@ var BitState = class {
+@@ -2548,6 +2583,7 @@ var BitState = class {
  		this.jobLen = 0;
  		this.ncap = ncap;
  		const visitedSize = prog.numInst() * (end + 1) + VISITED_BITS - 1 >>> 5;
@@ -244,7 +318,15 @@ index 3528a15952e3f207e6ff4c6a2c737cbfe4571ef1..d449ad88effdf14bf419ef1ebafd9b7c
  		if (this.visited.length < visitedSize) this.visited = new Uint32Array(visitedSize);
  		else this.visited.fill(0, 0, visitedSize);
  		if (this.cap.length < ncap) this.cap = new Int32Array(ncap).fill(-1);
-@@ -2597,6 +2618,7 @@ var BitState = class {
+@@ -2584,6 +2620,7 @@ var BitState = class {
+ 		}
+ 	}
+ 	tryBacktrack(re2, input, pc, pos, anchor) {
++		if ((engineSteps += 4) >= ENGINE_BATCH) chargeEngineSteps();
+ 		const longest = re2.longest;
+ 		this.push(re2, pc, pos, false);
+ 		while (this.jobLen > 0) {
+@@ -2597,6 +2634,7 @@ var BitState = class {
  					if (!this.shouldVisit(currentPc, currentPos)) break;
  				}
  				skipShouldVisit = false;
@@ -252,7 +334,7 @@ index 3528a15952e3f207e6ff4c6a2c737cbfe4571ef1..d449ad88effdf14bf419ef1ebafd9b7c
  				const inst = re2.prog.getInst(currentPc);
  				switch (inst.op) {
  					case Inst.FAIL: break;
-@@ -3050,6 +3072,7 @@ var OnePass = class OnePass {
+@@ -3050,6 +3088,7 @@ var OnePass = class OnePass {
  		let inst;
  		while (true) {
  			inst = onepass.inst[pc];
@@ -260,15 +342,15 @@ index 3528a15952e3f207e6ff4c6a2c737cbfe4571ef1..d449ad88effdf14bf419ef1ebafd9b7c
  			pc = inst.out;
  			switch (inst.op) {
  				case Inst.MATCH:
-@@ -3496,6 +3519,7 @@ var AhoCorasick = class {
- 		let node = 0;
- 		for (let i = start; i < end; i++) {
- 			node = this.advance(node, charSeq.charCodeAt(i));
-+			if ((engineSteps += .125) >= ENGINE_BATCH) chargeEngineSteps();
- 			if (this.match[node] === 1) return true;
- 		}
- 		return false;
-@@ -6809,4 +6833,4 @@ function re(stringsOrFlags, ...values) {
+@@ -3486,6 +3525,7 @@ var AhoCorasick = class {
+ 	}
+ 	advance(node, u) {
+ 		for (;;) {
++			if ((engineSteps += 2) >= ENGINE_BATCH) chargeEngineSteps();
+ 			const next = this.next(node, u);
+ 			if (next >= 0) return next;
+ 			if (node === 0) return 0;
+@@ -6809,4 +6849,4 @@ function re(stringsOrFlags, ...values) {
  		return RE2JS.compile(pattern, flags);
  	};
  }

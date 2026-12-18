@@ -49,6 +49,7 @@ import {
   chargedCall,
   comparisonWork,
   orderWork,
+  literalSearchWork,
   WORK_UNITS,
 } from "./work-budget.ts";
 
@@ -408,6 +409,15 @@ const SORT_GROUPS: Readonly<Record<FilterValueType, number>> = {
   null: 9,
 };
 
+function containsText(
+  text: string,
+  needle: string,
+  clock: QueryClock,
+): boolean {
+  clock.work?.charge(literalSearchWork(text, needle));
+  return text.includes(needle);
+}
+
 function sortOrder(
   a: FilterValue,
   b: FilterValue,
@@ -527,7 +537,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         description: "Whether `text` occurs in the text.",
         parameters: [searched("text")],
         returns: "boolean",
-        call: (subject, [text]) => (subject as string).includes(text as string),
+        call: (subject, [text], { clock }) =>
+          containsText(subject as string, text as string, clock),
       },
       icontains: {
         description:
@@ -542,10 +553,10 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: searched("texts"),
         returns: "boolean",
-        call: (subject, texts, { chargeRescan }) =>
+        call: (subject, texts, { clock, chargeRescan }) =>
           texts.some((text) => {
             chargeRescan(subject);
-            return (subject as string).includes(text as string);
+            return containsText(subject as string, text as string, clock);
           }),
       },
       containsAll: {
@@ -553,10 +564,10 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: searched("texts"),
         returns: "boolean",
-        call: (subject, texts, { chargeRescan }) =>
+        call: (subject, texts, { clock, chargeRescan }) =>
           texts.every((text) => {
             chargeRescan(subject);
-            return (subject as string).includes(text as string);
+            return containsText(subject as string, text as string, clock);
           }),
       },
       trim: {
@@ -650,6 +661,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
               return text.replace(regexp, replacement as string);
             });
           }
+          clock.work?.charge(2 * literalSearchWork(text, pattern as string));
           const { matches, length } = textReplacement(
             text,
             pattern as string,
@@ -692,7 +704,10 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
             delimiter === ""
               ? text.length
               : Math.floor(text.length / delimiter.length) + 1;
-          clock.work?.charge(Math.min(bound, limit) * WORK_UNITS.splitPart);
+          clock.work?.charge(
+            Math.min(bound, limit) * WORK_UNITS.splitPart +
+              literalSearchWork(text, delimiter),
+          );
           return text.split(delimiter, limit);
         },
       },
@@ -757,7 +772,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           for (const value of list) {
             if (isList(value)) {
               clock.work?.charge(value.length * WORK_UNITS.listElement);
-              for (const child of value) result.push(child);
+              for (const child of value) result[result.length] = child;
             } else {
               clock.work?.charge(WORK_UNITS.listElement);
               result.push(value);

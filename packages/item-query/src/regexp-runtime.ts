@@ -7,13 +7,9 @@ import { WORK_UNITS } from "./work-budget.ts";
 export const LEGACY_SURROGATE_SHIFT = 0x800;
 const RE2_UNANCHORED = 0;
 const MAX_DIRECT_CAPTURE_INPUT_LENGTH = 1000;
-/**
- * The work units of each search, for the steps of this class around the engine and of replace and
- * split between two searches: replace(/a/g) on a text of a's took 1.1 µs for each
- * search in Node. Each step of the re2js engines is one unit (the patch of ZotLit counts them): a
- * step of the DFA, the backtracker, the NFA or the one-pass engine took 8 to 14 ns in Node.
- */
-const SEARCH_WORK = 100;
+// Includes match setup and the work between searches in split and replace.
+// The re2js patch meters the engine separately, including prefilters and capture copies.
+const SEARCH_WORK = 160;
 const SURROGATE_UNIT = /[\uD800-\uDFFF]/;
 const OTHER_LINE_END = /[\r\u2028\u2029]/g;
 
@@ -384,9 +380,10 @@ export class LinearRegExp extends RegExp {
     const parts: (string | undefined)[] = [];
     const most = limit === undefined ? 2 ** 32 - 1 : limit >>> 0;
     if (most === 0) return [];
-    chargeEngineSteps(WORK_UNITS.splitPart);
-    if (input.length === 0)
+    if (input.length === 0) {
+      chargeEngineSteps(WORK_UNITS.splitPart);
       return this.#find(view, 0)?.start === 0 ? [] : [input];
+    }
     let end = 0;
     let at = 0;
     while (at < input.length) {

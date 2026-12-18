@@ -1,4 +1,5 @@
 import type { AstNode, Rule } from "./oxlint-ast.ts";
+import { definitionOf } from "./oxlint-ast.ts";
 
 const DATASET_NAMES = new Set(["items", "attachments", "annotations"]);
 
@@ -188,6 +189,25 @@ function isReservation(node: Node): boolean {
   );
 }
 
+const ALLOCATORS = new Set([
+  "Array",
+  "ArrayBuffer",
+  "structuredClone",
+  "encodeURI",
+  "encodeURIComponent",
+  "decodeURI",
+  "decodeURIComponent",
+  "atob",
+  "btoa",
+]);
+const NATIVE_OBJECTS = new Set([
+  "Array",
+  "JSON",
+  "Object",
+  "String",
+  "Reflect",
+]);
+
 function reserved(node: Node): boolean {
   for (let at = node; at.parent; at = at.parent) {
     const block = at.parent;
@@ -206,6 +226,12 @@ function reserved(node: Node): boolean {
       );
     }
     if (
+      block.type === "ForStatement" ||
+      block.type === "ForOfStatement" ||
+      block.type === "ForInStatement" ||
+      block.type === "WhileStatement" ||
+      block.type === "DoWhileStatement" ||
+      block.type === "IfStatement" ||
       block.type === "ArrowFunctionExpression" ||
       block.type === "FunctionExpression" ||
       block.type === "FunctionDeclaration"
@@ -244,6 +270,16 @@ export const reserveAllocation: Rule = {
           callee.type === "TSSatisfiesExpression"
         )
           callee = callee.expression;
+        if (callee.type === "Identifier") {
+          const binding = definitionOf(context, callee)?.node;
+          if (
+            ALLOCATORS.has(callee.name) ||
+            (binding?.id?.type === "ObjectPattern" &&
+              binding.init?.type === "Identifier" &&
+              NATIVE_OBJECTS.has(String(binding.init.name)))
+          )
+            check(node);
+        }
         if (callee.type === "MemberExpression" && !nonAllocating(callee))
           check(node);
       },

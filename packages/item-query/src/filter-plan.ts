@@ -61,6 +61,7 @@ import type { HitCondition } from "./search.ts";
 import type { LongForms, ShortForm } from "./short-forms.ts";
 import { isShortForm } from "./short-forms.ts";
 import { MAX_SEARCH_TEXT_LENGTH, searchTextLength } from "./text-limit.ts";
+import type { WorkMeter } from "./work-budget.ts";
 import { WORK_UNITS } from "./work-budget.ts";
 
 export type StaticType = FilterValueType | "unknown";
@@ -129,7 +130,7 @@ export type FilterNode<Item = QueryItem> = NodeBase &
       }
     | {
         readonly kind: "property";
-        readonly read?: (subject: FilterValue) => FilterValue;
+        readonly read?: (subject: FilterValue, work?: WorkMeter) => FilterValue;
         readonly name: string;
         readonly subject: FilterNode<Item>;
       }

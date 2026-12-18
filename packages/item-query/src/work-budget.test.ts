@@ -193,6 +193,47 @@ it.each([
   },
 );
 
+it("charges Aho-Corasick again when a failed prefix retries at the root", () => {
+  const pattern = Array.from(
+    "0123456789ABCDEFGHIJKLMNOPQRST",
+    (c) => `${c}Q`,
+  ).join("|");
+  const count = (title: string) =>
+    charges(
+      `/${pattern}/.matches(title)`,
+      workItem({ title }),
+      Infinity,
+    ).charges.reduce((a, b) => a + b, 0);
+  const length = 10_000;
+  const miss = count("~".repeat(length));
+  expect(miss).toBeGreaterThanOrEqual(length);
+  expect(count("S".repeat(length)) - miss).toBeGreaterThanOrEqual(length - 1);
+});
+
+it("can stop in a DFA rune class lookup before the last rune", () => {
+  const filter = String.raw`/[\p{Lu}][\p{Ll}][\p{Lo}][\p{Nd}][\p{Po}][\p{Sm}][\p{So}][\p{Mn}]z/u.matches(title)`;
+  const run = (unit: string) =>
+    charges(filter, workItem({ title: `${unit.repeat(10_000)}z` }), 30_000);
+  expect(run("S").stopped).toBe(false);
+  expect(run("中").stopped).toBe(true);
+});
+
+it("reserves the tag list before reading the first name", () => {
+  const item = workItem({});
+  const read = vi.fn(() => "tag");
+  const tags = Array.from({ length: 100 }, () => ({
+    get name() {
+      return read();
+    },
+    type: 0 as const,
+  }));
+  const row = { ...item, hydrated: { ...item.hydrated, tags } };
+  expect(charges("tags.length", row, 100).stopped).toBe(true);
+  expect(read).not.toHaveBeenCalled();
+  expect(charges("tags.length", row, Infinity).stopped).toBe(false);
+  expect(read).toHaveBeenCalledTimes(tags.length);
+});
+
 it("refuses a split before allocating the parts", () => {
   const title = "a".repeat(100_000);
   const { root } = planned('title.split("")');
