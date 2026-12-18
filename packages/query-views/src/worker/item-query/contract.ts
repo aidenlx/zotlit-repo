@@ -84,7 +84,13 @@ export const RESULT_TOO_LARGE_HINTS = {
 } as const satisfies Partial<Record<QueryCliCommand, string>>;
 
 interface FailureFacts {
-  readonly parameter?: string | undefined;
+  readonly parameter?:
+    | "fields"
+    | "sort"
+    | "limit"
+    | "library"
+    | "id"
+    | undefined;
   readonly library?: LibrarySelector;
   readonly missing?: ItemQueryLayoutError["missing"];
   readonly id?: string;
@@ -94,9 +100,15 @@ export const DESCRIPTIONS = {
   "online-read-busy": "The online library read queue is full.",
   "online-request-too-large":
     "The online library request exceeds the input size limit.",
-  "online-record-too-large": "A record exceeds the online library size limit.",
+  "online-record-too-large": ({ parameter }) => {
+    if (parameter === "fields")
+      return "One row of the result exceeds the available memory.";
+    if (parameter === "sort")
+      return "One sort record exceeds the available memory.";
+    return "A record exceeds the online library size limit.";
+  },
   "online-result-too-large":
-    "The result exceeds the online library size limit.",
+    "The complete result exceeds the available memory.",
   "result-too-large": `The JSON response exceeds the inline limit of ${INLINE_MAX_BYTES} bytes.`,
   "export-unavailable": "This device cannot write an export file.",
   "output-error": "ZotLit could not write the export file.",
