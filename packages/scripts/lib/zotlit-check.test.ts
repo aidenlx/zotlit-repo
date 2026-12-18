@@ -9,9 +9,15 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import type { SecretScope, ZotlitCheckConfig } from "./zotlit-check.ts";
+import type {
+  ProgramRule,
+  SecretScope,
+  ZotlitCheckConfig,
+} from "./zotlit-check.ts";
 import {
+  checkRule,
   ConfigError,
+  formatResult,
   parseWorkers,
   runCheck,
   validateConfig,
@@ -45,6 +51,14 @@ describe("validateConfig", () => {
             "secret-sink": "off",
           },
         ],
+        rules: [
+          {
+            name: "test/flag",
+            files: ["src/**"],
+            excludeFiles: ["**/*.test.ts"],
+            check() {},
+          },
+        ],
         ignore: ["dist/**"],
         compilerOptions: { strict: true },
       }),
@@ -64,7 +78,7 @@ describe("validateConfig", () => {
     ],
     [
       "an unknown top-level key",
-      "zotlit-check.config.ts: the config has the unknown key secret; the keys are zones, builtRoots, boundaries, secrets, ignore, compilerOptions.",
+      "zotlit-check.config.ts: the config has the unknown key secret; the keys are zones, builtRoots, boundaries, secrets, rules, ignore, compilerOptions.",
       { secret: [] },
     ],
     [
@@ -357,5 +371,262 @@ describe("the secret rules of runCheck", () => {
         secrets: [scope(["**/*.ts"])],
       }),
     ).toEqual(["src/x.ts"]);
+  });
+});
+
+describe("the program rules", () => {
+  const firstStatement: ProgramRule = {
+    name: "test/flag",
+    files: ["src/**"],
+    check(file) {
+      const first = file.source.statements[0];
+      if (first) file.report(first, "flagged by the test rule");
+    },
+  };
+  const write = async (
+    root: string,
+    files: Record<string, string>,
+  ): Promise<void> => {
+    for (const [file, content] of Object.entries(files)) {
+      await mkdir(dirname(join(root, file)), { recursive: true });
+      await writeFile(join(root, file), content);
+    }
+  };
+
+  it("prints a program rule finding with its name and exits 1", async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    const cwd = await realpath(dir.path);
+    await write(cwd, {
+      "src/x.ts": "export const x = 1;\n",
+      "zotlit-check.config.ts": `export default {
+  rules: [{
+    name: "test/flag",
+    files: ["src/**"],
+    check({ source, report }) {
+      const first = source.statements[0];
+      if (first) report(first, "flagged by the test rule");
+    },
+  }],
+};
+`,
+    });
+    const result = spawnSync(process.execPath, [bin], {
+      cwd,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      "src/x.ts:1:1: flagged by the test rule [test/flag]",
+    );
+  });
+
+  it("gives a program rule only TypeScript and JavaScript files", async () => {
+    const paths: string[] = [];
+    await checkRule(
+      {
+        name: "test/paths",
+        files: ["**/*"],
+        check(file) {
+          paths.push(file.path);
+        },
+      },
+      {
+        files: {
+          "src/a.ts": "export const a = 1;\n",
+          "src/b.mjs": "export const b = 1;\n",
+          "src/c.json": "{}\n",
+        },
+        compilerOptions: { allowJs: true },
+      },
+    );
+    expect(paths.toSorted()).toEqual(["src/a.ts", "src/b.mjs"]);
+  });
+
+  it("counts only the files that a program rule checks", async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    const root = await realpath(dir.path);
+    await write(root, {
+      "src/a.ts": "export const a = 1;\n",
+      "src/b.js": "export const b = 1;\n",
+    });
+    const { programFileCount } = await runCheck(root, {
+      rules: [{ name: "test/none", files: ["src/**"], check() {} }],
+    });
+    expect(programFileCount).toBe(1);
+  });
+
+  it("runs one rule in a temporary directory with checkRule", async () => {
+    const findings = await checkRule(
+      {
+        name: "test/flag",
+        files: ["src/**"],
+        check(file) {
+          const first = file.source.statements[0];
+          if (first) file.report(first, "flagged by the test rule");
+        },
+      },
+      { files: { "src/x.ts": "export const x = 1;\n" } },
+    );
+    expect(findings.map(({ rule, message }) => ({ rule, message }))).toEqual([
+      { rule: "test/flag", message: "flagged by the test rule" },
+    ]);
+  });
+
+  it("turns off a program rule finding with disable-next-line", async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    const root = await realpath(dir.path);
+    await write(root, {
+      "src/x.ts":
+        "// zotlit-check-disable-next-line test/flag -- a test\nconst x = 1;\n",
+    });
+    const { findings } = await runCheck(root, { rules: [firstStatement] });
+    expect(findings).toEqual([]);
+  });
+
+  it("turns off a program rule finding from disable to enable", async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    const root = await realpath(dir.path);
+    await write(root, {
+      "src/x.ts": `/* zotlit-check-disable test/flag -- a test */
+const a = 1;
+/* zotlit-check-enable test/flag */
+const b = 2;
+`,
+    });
+    const result = await runCheck(root, {
+      rules: [
+        {
+          name: "test/flag",
+          files: ["src/**"],
+          check(file) {
+            for (const statement of file.source.statements)
+              file.report(statement, "flagged by the test rule");
+          },
+        },
+      ],
+    });
+    expect(result.findings.map(({ rule }) => rule)).toEqual(["test/flag"]);
+    const { ok, summary } = formatResult(root, result, "0.0");
+    expect(ok).toBe(false);
+    expect(summary).toBe(
+      "zotlit-check: 1 finding(s) in 1 file(s) under the program rules (0.0 s).",
+    );
+  });
+
+  it("reports an unused directive for a program rule", async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    const root = await realpath(dir.path);
+    await write(root, {
+      "src/x.ts":
+        "// zotlit-check-disable-next-line test/flag -- turns off nothing\nconst x = 1;\n",
+    });
+    const { findings } = await runCheck(root, {
+      rules: [{ name: "test/flag", files: ["src/**"], check() {} }],
+    });
+    expect(findings).toEqual([
+      expect.objectContaining({
+        rule: "directive",
+        message:
+          "zotlit-check-disable-next-line test/flag turns off no finding on the next line; remove it.",
+      }),
+    ]);
+  });
+
+  it.each([
+    [
+      "without a name",
+      'rules: [{ files: ["src/**"], check() {} }]',
+      "rules[0].name must be a non-empty string.",
+    ],
+    [
+      "with an empty name",
+      'rules: [{ name: "", files: ["src/**"], check() {} }]',
+      "rules[0].name must be a non-empty string.",
+    ],
+    [
+      "without files",
+      'rules: [{ name: "test/x", check() {} }]',
+      "rules[0].files must be an array of globs.",
+    ],
+    [
+      "with empty files",
+      'rules: [{ name: "test/x", files: [], check() {} }]',
+      "rules[0].files must be a non-empty array of globs.",
+    ],
+    [
+      "without check",
+      'rules: [{ name: "test/x", files: ["src/**"] }]',
+      "rules[0].check must be a function.",
+    ],
+    [
+      "with a duplicate name",
+      'rules: [{ name: "test/x", files: ["src/**"], check() {} }, { name: "test/x", files: ["src/**"], check() {} }]',
+      'rules[1].name is "test/x", the name of rules[0].',
+    ],
+    [
+      "with a built-in name",
+      'rules: [{ name: "secret-at-source", files: ["src/**"], check() {} }]',
+      'rules[0].name is "secret-at-source", the name of a built-in rule.',
+    ],
+    [
+      "named as directive problems are",
+      'rules: [{ name: "directive", files: ["src/**"], check() {} }]',
+      'rules[0].name is "directive", the name of a built-in rule.',
+    ],
+    [
+      "with an unknown key",
+      'rules: [{ name: "test/x", files: ["src/**"], check() {}, severity: "warn" }]',
+      "rules[0] has the unknown key severity",
+    ],
+    [
+      "with an invalid files glob",
+      'rules: [{ name: "test/x", files: ["src/[ab.ts"], check() {} }]',
+      'rules[0].files[0] is the invalid glob "src/[ab.ts": unclosed character class',
+    ],
+    [
+      "with an invalid excludeFiles glob",
+      'rules: [{ name: "test/x", files: ["src/**"], excludeFiles: ["src/**/*.{ts"], check() {} }]',
+      'rules[0].excludeFiles[0] is the invalid glob "src/**/*.{ts": unclosed brace expansion',
+    ],
+  ])("rejects a rule %s and exits 2", async (_, rules, expected) => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    const cwd = await realpath(dir.path);
+    await write(cwd, {
+      "src/x.ts": "export const x = 1;\n",
+      "zotlit-check.config.ts": `export default { ${rules} };\n`,
+    });
+    const result = spawnSync(process.execPath, [bin], {
+      cwd,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain(expected);
+  });
+
+  it("names the rule and file of a check that throws and exits 2", async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    const cwd = await realpath(dir.path);
+    await write(cwd, {
+      "src/x.ts": "export const x = 1;\n",
+      "zotlit-check.config.ts": `export default {
+  rules: [{
+    name: "test/boom",
+    files: ["src/**"],
+    check() {
+      throw new Error("boom");
+    },
+  }],
+};
+`,
+    });
+    const result = spawnSync(process.execPath, [bin], {
+      cwd,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain(
+      'rule "test/boom" failed on src/x.ts: boom',
+    );
+    expect(result.stderr).not.toContain("    at ");
   });
 });
