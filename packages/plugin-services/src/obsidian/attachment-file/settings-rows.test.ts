@@ -83,6 +83,17 @@ describe("the words of the space in use", () => {
     });
   });
 
+  it("warns about uncertain ownership instead of showing totals or blaming tabs", () => {
+    const usage = { kept: 8e6, notKept: 1e6, repairNeeded: true } as const;
+    expect(spaceWords({ kind: "read", usage }, 2e9, false)).toEqual({
+      text: m.settings_attachment_space_repair(),
+      warning: true,
+    });
+    expect(clearedNotice({ freed: 0, files: 0, usage })).toBe(
+      m.notice_attachment_space_repair(),
+    );
+  });
+
   it("shows no size while the store is read", () => {
     expect(spaceWords({ kind: "reading" }, 2e9, false)).toEqual({
       text: m.settings_attachment_space_reading(),

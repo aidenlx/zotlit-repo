@@ -932,6 +932,25 @@ it.effect(
 );
 
 it.effect(
+  "explains a blocked removal when the download records need repair",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const folder = memoryStoreFolder();
+      const t = yield* keepWith({ folder });
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t);
+      folder.tear(`${FIRST}.owner`, 1);
+      yield* keep.send(ITEM, "remove");
+      expect(titles(t.notifier).at(-1)).toBe(
+        m.notice_attachment_space_repair(),
+      );
+      const whole = yield* isWhole(t.store, FIRST);
+      expect(whole).toBe(true);
+    }),
+);
+
+it.effect(
   "leaves a PDF that a tab shows at Remove from this device, says to close the tab first, and removes it at the next Remove from this device after the tab closes",
   () =>
     Effect.gen(function* () {

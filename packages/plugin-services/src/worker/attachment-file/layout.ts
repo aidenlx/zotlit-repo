@@ -17,10 +17,10 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
  *   opened (ms since the epoch), rewritten at each open and at no page read.
  *   Eviction removes the files opened longest ago first.
- * - `<attachmentKey>.owner`: a versioned owner record. The store writes
+ * - `<attachmentKey>.owner`: a cache of one owner. The store writes
  *   `owner.tmp` and moves it over the record only after the write completes.
  * - `owners`: the last committed set of attachment keys and their records.
- *   A checksum protects the copy used for offline lookup.
+ *   The store flushes `owners.tmp` before moving it over `owners`.
  * - `<part>.part`: the bytes of one whole download while it runs, at their
  *   offsets, under a name that the store makes for it. No read of a file
  *   sees them: the commit of the download moves the entry to `<md5>` once
@@ -56,6 +56,7 @@ export type StoreEntry =
   | { readonly kind: "head"; readonly md5: Md5 }
   | { readonly kind: "owner"; readonly attachmentKey: ZoteroKey }
   | { readonly kind: "inventory" }
+  | { readonly kind: "pendingInventory" }
   | { readonly kind: "pendingOwner" }
   | { readonly kind: "part"; readonly id: PartId };
 
@@ -69,6 +70,7 @@ const Owner = Schema.Struct({
   itemKey: ZoteroKey,
   name: Schema.String,
   newerInPart: Schema.NullOr(Md5),
+  legacy: Schema.optionalKey(Schema.Literal(true)),
 });
 export type OwnerRecord = typeof Owner.Type;
 
@@ -135,6 +137,8 @@ export function entryName(entry: StoreEntry): string {
       return `${entry.attachmentKey}.owner`;
     case "inventory":
       return "owners";
+    case "pendingInventory":
+      return "owners.tmp";
     case "pendingOwner":
       return "owner.tmp";
     case "part":
@@ -148,6 +152,7 @@ const isPartId = Schema.is(PartId);
 
 export function parseEntryName(name: string): StoreEntry | null {
   if (name === "owners") return { kind: "inventory" };
+  if (name === "owners.tmp") return { kind: "pendingInventory" };
   if (name === "owner.tmp") return { kind: "pendingOwner" };
   const dot = name.indexOf(".");
   const stem = dot === -1 ? name : name.slice(0, dot);
@@ -265,6 +270,10 @@ export function decodeOwner(bytes: Uint8Array): OwnerRecord | null {
     return text === null ? null : Option.getOrNull(decodeRecord(text));
   }
 
+  return decodeLegacyOwner(bytes);
+}
+
+export function decodeLegacyOwner(bytes: Uint8Array): OwnerRecord | null {
   if (bytes.byteLength <= OWNER_KEYS_BYTES + 1 || bytes.at(-1) !== NEWLINE)
     return null;
   let text: string;
@@ -281,6 +290,12 @@ export function decodeOwner(bytes: Uint8Array): OwnerRecord | null {
   const line = cut !== -1 && isMd5(tail) ? tail : null;
   const name = line === null ? rest : rest.slice(0, cut);
   return isMd5(md5) && isZoteroKey(itemKey)
-    ? { md5, itemKey, name, newerInPart: line === md5 ? null : line }
+    ? {
+        md5,
+        itemKey,
+        name,
+        newerInPart: line === md5 ? null : line,
+        legacy: true,
+      }
     : null;
 }

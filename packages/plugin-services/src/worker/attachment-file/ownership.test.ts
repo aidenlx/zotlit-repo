@@ -55,7 +55,7 @@ const released = Effect.fnUntraced(function* (
     folder,
     `${attachment.attachmentKey}.owner`,
     new TextEncoder().encode(
-      `${pdf.md5 + attachment.itemKey + attachment.name}\n`,
+      `${pdf.md5}${attachment.itemKey}${attachment.name}\n`,
     ),
   );
 });
@@ -72,10 +72,9 @@ const download = Effect.fnUntraced(function* (
 
 function disk(base: MemoryStoreFolder) {
   const crashes: MemoryStoreFolder[] = [];
-  let changed = false;
+  // Waiting again without changing the disk gives the same restart state.
   const checkpoint = () => {
-    if (changed) crashes.push(base.restart());
-    changed = false;
+    crashes.push(base.restart());
   };
   const faults = { cap: Infinity, interrupt: false };
   const folder: StoreFolder = {
@@ -84,8 +83,8 @@ function disk(base: MemoryStoreFolder) {
       Effect.map(
         base.open(name, mode),
         Option.map((handle) => {
-          if (mode === "create") changed = true;
-          checkpoint();
+          if (mode === "create") checkpoint();
+          let changed = false;
           return {
             ...handle,
             read: (data, options) =>
@@ -101,24 +100,54 @@ function disk(base: MemoryStoreFolder) {
               }
               return handle.write(data.subarray(0, faults.cap), options);
             },
+            flush: () => {
+              handle.flush();
+              if (changed) checkpoint();
+              changed = false;
+            },
             close: () => {
               handle.close();
-              checkpoint();
+              if (changed) checkpoint();
             },
           };
         }),
       ),
-    remove: (name) =>
-      Effect.map(base.remove(name), () => {
-        crashes.push(base.restart());
-      }),
-    move: (from, to) =>
-      Effect.map(base.move(from, to), () => {
-        crashes.push(base.restart());
-      }),
+    remove: (name) => Effect.map(base.remove(name), () => checkpoint()),
+    move: (from, to) => Effect.map(base.move(from, to), () => checkpoint()),
   };
   return { folder, crashes, faults };
 }
+
+it.effect(
+  "protects a shared legacy PDF when a kept item has no record until it reopens",
+  () =>
+    Effect.gen(function* () {
+      const folder = memoryStoreFolder();
+      yield* released(folder, a, shared);
+      yield* released(folder, b, shared);
+      yield* folder.remove(`${a.attachmentKey}.owner`);
+      const store = yield* makeFileStore(folder);
+      yield* store.open(shared, { ...b, name: "renamed.pdf" });
+      yield* store.close(shared);
+      const restarted = yield* makeFileStore(folder);
+      const fit = restarted.evict(
+        { kind: "fit", limit: 0 },
+        { keptItems: [a.itemKey], open: [] },
+      );
+      const blocked = yield* fit;
+      expect(blocked).toMatchObject({
+        freed: 0,
+        usage: { repairNeeded: true },
+      });
+      yield* restarted.open(shared, a);
+      yield* restarted.close(shared);
+      yield* download(restarted, d, other);
+      const after = yield* fit;
+      const read = yield* restarted.read(shared, 0, size);
+      expect(after.freed).toBe(size);
+      expect(read).toEqual(Option.some(bytes(shared)));
+    }),
+);
 
 const operations = [
   "keep",
@@ -172,6 +201,18 @@ it.effect.each(Array.from({ length: 128 }, (_, i) => 1394 + i))(
           );
         }
       });
+      const checkCrashes = Effect.fnUntraced(function* (before: typeof kept) {
+        crashes.push(base.restart());
+        for (const crash of crashes.splice(0)) {
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const restarted = yield* makeFileStore(crash);
+              yield* restarted.evict({ kind: "fit", limit: 0 }, guard());
+              yield* readable(restarted, before);
+            }),
+          );
+        }
+      });
       const upgrade = yield* Random.nextBoolean;
       if (upgrade) {
         trace.push("upgrade");
@@ -186,13 +227,16 @@ it.effect.each(Array.from({ length: 128 }, (_, i) => 1394 + i))(
         );
         check(fit.freed === size, "upgrade blocked eviction");
         yield* readable(store);
-      } else yield* download(store, a, shared);
+      } else {
+        yield* download(store, a, shared);
+        crashes.length = 0;
+      }
       yield* download(store, b, shared);
       yield* store.open(partial, c);
       yield* store.write(partial, 0, bytes(partial).slice(0, 2));
       yield* store.close(partial);
       yield* store.usage(guard().keptItems);
-      crashes.length = 0;
+      yield* checkCrashes(new Map(kept));
       const ownerA = `${a.attachmentKey}.owner`;
       for (let step = 0; step < 16; step++) {
         const op = yield* Random.choice(
@@ -289,16 +333,7 @@ it.effect.each(Array.from({ length: 128 }, (_, i) => 1394 + i))(
           }
         }
         yield* readable(store);
-        crashes.push(base.restart());
-        for (const crash of crashes.splice(0)) {
-          yield* Effect.scoped(
-            Effect.gen(function* () {
-              const restarted = yield* makeFileStore(crash);
-              yield* restarted.evict({ kind: "fit", limit: 0 }, guard());
-              yield* readable(restarted, before);
-            }),
-          );
-        }
+        yield* checkCrashes(before);
       }
       trace.push("restart", "fit 0");
       store = yield* makeFileStore(folder);

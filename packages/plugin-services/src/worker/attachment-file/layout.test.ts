@@ -67,6 +67,7 @@ describe("entry names", () => {
       { kind: "head", md5 },
       { kind: "owner", attachmentKey },
       { kind: "inventory" },
+      { kind: "pendingInventory" },
       { kind: "pendingOwner" },
     ] as const)
       expect(parseEntryName(entryName(entry))).toEqual(entry);
@@ -181,7 +182,7 @@ describe("the owner", () => {
       decodeOwner(encodeOwner(owner).subarray(0, -1)),
     ]).toEqual([
       owner,
-      { md5, itemKey, name: "A.pdf", newerInPart: null },
+      { md5, itemKey, name: "A.pdf", newerInPart: null, legacy: true },
       null,
     ]);
   });
