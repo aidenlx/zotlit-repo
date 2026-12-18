@@ -77,7 +77,7 @@ export const SWEPT_MEMBERS: readonly SweptMember[] = [
   ...METHOD_ENTRIES.map(([type, name, definition]) => ({
     member: `${type}.${name}`,
     slots: [
-      { type, deferred: definition.membership !== undefined },
+      { type, deferred: definition.membership !== undefined || name === "unique" },
       ...parametersOf(definition),
     ],
     optional: definition.optional,

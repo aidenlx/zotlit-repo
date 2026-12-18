@@ -24,7 +24,7 @@ export const WORK_UNITS = {
   templateUnit: 1,
   splitPart: 2,
   formatToken: 12,
-  namedName: 64,
+  key: 6,
   namedCapture: 16,
   namePart: 4,
   listElementText: 3,
@@ -37,9 +37,18 @@ export function literalSearchWork(text: string, needle: string): number {
   return needle.length < 7 ? text.length * 2 : Math.ceil(text.length / 4);
 }
 
+export function keyWork(key: unknown): number {
+  return (
+    WORK_UNITS.key + (typeof key === "string" ? Math.ceil(key.length / 4) : 0)
+  );
+}
+
 export function comparisonWork(a: unknown, b: unknown): number {
   return (
     WORK_UNITS.comparison +
+    (typeof a === "string" && typeof b === "string" && a.length === b.length
+      ? Math.ceil(a.length / 16)
+      : 0) +
     (isTemporal(a) || isTemporal(b) ? WORK_UNITS.date : 0)
   );
 }
@@ -148,7 +157,7 @@ function textLength(values: readonly FilterValue[], work: WorkMeter): number {
     const value = values[i]!;
     if (typeof value === "string") length += value.length;
     else if (Array.isArray(value)) {
-      work.charge(WORK_UNITS.listElement);
+      work.charge(WORK_UNITS.listElement + value.length);
       length += textLength(value, work);
     }
   }

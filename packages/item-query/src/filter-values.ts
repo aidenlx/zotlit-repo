@@ -86,14 +86,15 @@ export function equals(
   b: FilterValue,
   context: CallContext,
 ): boolean {
-  const { clock, chargeRescan } = context;
+  const { clock } = context;
   clock.work?.charge(comparisonWork(a, b));
-  if (typeof a === "string" && typeof b === "string") {
-    if (a.length === b.length) chargeRescan(a);
-    return a === b;
-  }
+  if (typeof a === "string") return a === b;
   if (isError(a) || isError(b)) return false;
-  if (isQueryRecord(a)) return isQueryRecord(b) && a.identity === b.identity;
+  if (isQueryRecord(a)) {
+    if (!isQueryRecord(b)) return false;
+    clock.work?.charge(comparisonWork(a.identity, b.identity));
+    return a.identity === b.identity;
+  }
   if (isList(a)) {
     return (
       isList(b) &&
@@ -110,11 +111,16 @@ export function equals(
     return durationsEqual(a, b, clock.work);
   }
   if (isRegexp(a)) {
-    return (
-      isRegexp(b) &&
-      a.regexp.source === b.regexp.source &&
-      a.regexp.flags === b.regexp.flags
-    );
+    if (!isRegexp(b)) return false;
+    clock.work?.charge(WORK_UNITS.call);
+    const left = a.regexp.source;
+    const right = b.regexp.source;
+    clock.work?.charge(comparisonWork(left, right));
+    if (left !== right) return false;
+    const flags = a.regexp.flags;
+    const other = b.regexp.flags;
+    clock.work?.charge(comparisonWork(flags, other));
+    return flags === other;
   }
   return a === b;
 }

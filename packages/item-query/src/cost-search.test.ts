@@ -41,10 +41,12 @@ function relativeLimits(rows: readonly Cost[]) {
   return { peak: 5 * typical, increase: typical / 2 };
 }
 
-it("bounds the cost of growing templates, captures and requested words", () => {
+it("bounds each query primitive against the same-run median cost per unit", () => {
   const samples = COST_SHAPES.filter(
     ({ name }) =>
       name.endsWith(" | text | a") ||
+      name.startsWith("primitive ") ||
+      name.startsWith("indexed ") ||
       name.startsWith("template ") ||
       name.startsWith("name end"),
   ).map((shape) =>

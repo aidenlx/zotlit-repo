@@ -2,7 +2,7 @@ import { RE2JS, chargeEngineSteps, meterEngineSteps } from "re2js";
 
 import { replacementTemplate } from "./replacement.ts";
 import type { WorkMeter } from "./work-budget.ts";
-import { WORK_UNITS } from "./work-budget.ts";
+import { comparisonWork, WORK_UNITS } from "./work-budget.ts";
 
 export const LEGACY_SURROGATE_SHIFT = 0x800;
 const RE2_UNANCHORED = 0;
@@ -124,19 +124,27 @@ function search(
     return { start: groups[0] ?? 0, bounds: groups };
   }
   if (text.length > MAX_DIRECT_CAPTURE_INPUT_LENGTH) {
-    // For a bounded pattern, a match at from needs only one code point
-    // on either side for anchors and word boundaries.
+    // Reuse a local match only when every alternative fits, including
+    // one code point on either side for anchors and word boundaries.
     if (
       program.captures > 0 &&
       program.maxWidth + 4 <= MAX_DIRECT_CAPTURE_INPUT_LENGTH
     ) {
       const offset = Math.max(0, from - 2);
-      chargeEngineSteps(program.maxWidth + 4);
-      const local = find(
-        text.slice(offset, from + program.maxWidth + 2),
-        offset,
+      const end = Math.min(
+        text.length,
+        from + 2 * program.maxWidth + 2,
+        offset + MAX_DIRECT_CAPTURE_INPUT_LENGTH,
       );
-      if (local?.start === from) return local;
+      chargeEngineSteps(
+        WORK_UNITS.listElement + Math.ceil((end - offset) / 16),
+      );
+      const local = find(text.slice(offset, end), offset);
+      if (
+        end >= text.length ||
+        (local && local.start + program.maxWidth + 2 <= end)
+      )
+        return local;
     }
     if (!matchesWithoutCaptures(view.engine, text, from)) return null;
   }
@@ -460,6 +468,7 @@ export class LinearRegExp extends RegExp {
     const held = this.#view;
     if (held !== undefined) {
       heldTextCompares += 1;
+      chargeEngineSteps(comparisonWork(held.newestInput, input));
       if (held.newestInput === input) {
         held.newestInput = input;
         return held;

@@ -48,6 +48,44 @@ function* shapes(): Generator<Shape> {
       }),
     };
   }
+  const references = Array.from({ length: 49 }, (_, i) => `$${i + 1}`).join("");
+  for (const [member, filter, length] of [
+    ["list.unique", "creators.unique()"],
+    ["list.contains", "creators.contains(extra)"],
+    ["list.containsAny", "creators.containsAny(tags)"],
+    ["list.containsAll", "creators.containsAll(creators)"],
+    ["list.unique", "creators.map([value]).unique()"],
+    ["list.unique", "creators.map(index % 2 == 0).unique()"],
+    ["list.unique", "creators.map(firstAuthor).unique()"],
+    ["list.unique", "creators.map(duration(\"P1D\")).unique()"],
+    ["list.unique", "creators.map(date(\"2021-01-01\")).unique()"],
+    ["list.unique", "creators.map(/a/i).unique()"],
+    ["list.unique", 'abstractNote.split(",").unique()'],
+    ["list.named", 'creators.named("a b","a c","a d")'],
+    ["string.containsAny", 'title.containsAny("aaaab","aaac","aad","abc")'],
+    ["string.replace", 'title.replace("a","")'],
+    ["string.replace", 'title.replace(/a(b)?/g,"$1")'],
+    ["string.replace", 'title.replace(/a(?:.*!)?/g,"")', Math.sqrt],
+    ["string.replace", `title.replace(/a${"(b)?".repeat(49)}/g,"${references}")`, (size: number) => size / 20],
+  ] as const) {
+    yield {
+      kind: "registry",
+      member,
+      name: `primitive ${filter}`,
+      filter,
+      item(size) {
+        const prefix = "x".repeat(size / 100);
+        const keys = Array.from({ length: 100 }, (_, i) => `${prefix}${String(i).padStart(3, "0")}`);
+        return workItem({
+          title: "a".repeat(length ? length(size) : size),
+          abstractNote: keys.join(","),
+          creators: keys,
+          tags: keys.map(key => `${key}!`),
+          extra: `${prefix}999`,
+        });
+      },
+    };
+  }
   for (const token of ["$<", "$1", "$<group>", "$$", "$&", "$01", "$<a$1>"]) {
     for (const matches of ["miss", "one", "many"]) {
       yield {

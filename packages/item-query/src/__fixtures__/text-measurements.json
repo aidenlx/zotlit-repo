@@ -3471,23 +3471,23 @@
       1
     ],
     "string.containsAny | \"x\" search": [
-      1,
+      0,
       0,
       0,
       256,
-      1,
+      0,
       0,
       0,
       256
     ],
     "string.containsAny | text search": [
-      1128,
+      1000,
       0,
       0,
       256,
       0,
-      1128,
-      677,
+      1000,
+      600,
       256
     ],
     "string.containsAll | text \"x\"": [
@@ -3501,23 +3501,23 @@
       1
     ],
     "string.containsAll | \"x\" search": [
-      1,
+      0,
       0,
       0,
       256,
-      1,
+      0,
       0,
       0,
       256
     ],
     "string.containsAll | text search": [
-      1128,
+      1000,
       0,
       0,
       256,
       0,
-      1128,
-      677,
+      1000,
+      600,
       256
     ],
     "string.trim | text": [
@@ -3831,13 +3831,13 @@
       0
     ],
     "list.contains | [\"x\"] text": [
-      1000,
       0,
       0,
       0,
       0,
-      1000,
-      600,
+      0,
+      0,
+      0,
       0
     ],
     "list.contains | [\"x\"] many": [
@@ -3871,13 +3871,13 @@
       0
     ],
     "list.contains | two half equalsEachOfTwo": [
-      500,
       0,
       0,
       0,
       0,
-      500,
-      300,
+      0,
+      0,
+      0,
       0
     ],
     "list.icontains | many \"x\"": [
@@ -3941,53 +3941,53 @@
       0
     ],
     "list.containsAny | [\"x\"] text": [
-      1000,
       0,
       0,
       0,
       0,
-      1000,
-      600,
+      0,
+      0,
+      0,
       0
     ],
     "list.containsAny | [\"x\"] many": [
-      1000,
       0,
       0,
       0,
       0,
-      1000,
-      600,
+      0,
+      0,
+      0,
       0
     ],
     "list.containsAny | [\"x\"] two": [
-      1000,
       0,
       0,
       0,
       0,
-      1000,
-      600,
+      0,
+      0,
+      0,
       0
     ],
     "list.containsAny | two twoAgain": [
-      500,
       0,
       0,
       0,
       0,
-      500,
-      300,
+      0,
+      0,
+      0,
       0
     ],
     "list.containsAny | two half equalsEachOfTwo": [
-      500,
       0,
       0,
       0,
       0,
-      500,
-      300,
+      0,
+      0,
+      0,
       0
     ],
     "list.containsAll | many \"x\"": [
@@ -4011,53 +4011,53 @@
       0
     ],
     "list.containsAll | [\"x\"] text": [
-      1000,
       0,
       0,
       0,
       0,
-      1000,
-      600,
+      0,
+      0,
+      0,
       0
     ],
     "list.containsAll | [\"x\"] many": [
-      64,
       0,
       0,
       0,
       0,
-      64,
-      39,
+      0,
+      0,
+      0,
       0
     ],
     "list.containsAll | [\"x\"] two": [
-      500,
       0,
       0,
       0,
       0,
-      500,
-      300,
+      0,
+      0,
+      0,
       0
     ],
     "list.containsAll | two twoAgain": [
-      1000,
       0,
       0,
       0,
       0,
-      1000,
-      600,
+      0,
+      0,
+      0,
       0
     ],
     "list.containsAll | two half equalsEachOfTwo": [
-      500,
       0,
       0,
       0,
       0,
-      500,
-      300,
+      0,
+      0,
+      0,
       0
     ],
     "list.flat | many": [
@@ -4181,23 +4181,23 @@
       0
     ],
     "list.unique | many": [
-      1192,
+      360,
       0,
       0,
       0,
       0,
-      1192,
-      717,
+      360,
+      216,
       0
     ],
     "list.unique | two": [
-      1000,
+      500,
       0,
       0,
       0,
       0,
-      1000,
-      600,
+      500,
+      300,
       0
     ],
     "list.filter | many \"x\"": [
@@ -5001,43 +5001,43 @@
       0
     ],
     "operator.== | text second same": [
-      3000,
+      2000,
       0,
       0,
       0,
       0,
-      3000,
-      1800,
+      2000,
+      1200,
       0
     ],
     "operator.== | text second case": [
-      3003,
+      2002,
       0,
       0,
       0,
       0,
-      3003,
-      1800,
+      2002,
+      1200,
       0
     ],
     "operator.== | text second end": [
-      3003,
+      2002,
       0,
       0,
       0,
       0,
-      3003,
-      1800,
+      2002,
+      1200,
       0
     ],
     "operator.== | two twoAgain": [
-      3000,
+      2000,
       0,
       0,
       0,
       0,
-      3000,
-      1800,
+      2000,
+      1200,
       0
     ],
     "operator.== | two half equalsEachOfTwo": [
@@ -5111,43 +5111,43 @@
       0
     ],
     "operator.!= | text second same": [
-      3000,
+      2000,
       0,
       0,
       0,
       0,
-      3000,
-      1800,
+      2000,
+      1200,
       0
     ],
     "operator.!= | text second case": [
-      3003,
+      2002,
       0,
       0,
       0,
       0,
-      3003,
-      1800,
+      2002,
+      1200,
       0
     ],
     "operator.!= | text second end": [
-      3003,
+      2002,
       0,
       0,
       0,
       0,
-      3003,
-      1800,
+      2002,
+      1200,
       0
     ],
     "operator.!= | two twoAgain": [
-      3000,
+      2000,
       0,
       0,
       0,
       0,
-      3000,
-      1800,
+      2000,
+      1200,
       0
     ],
     "operator.!= | two half equalsEachOfTwo": [

@@ -5,15 +5,13 @@ import { searchFold } from "@zotlit/shared/search-fold";
 
 import { COST_SHAPES, prepareCost } from "./__fixtures__/cost-search.ts";
 import { observed } from "./__fixtures__/observed-work.ts";
-import scanSteps from "./__fixtures__/scan-steps.json" with { type: "json" };
 import { parseDate, parseDuration } from "./filter-dates.ts";
 import { errorValue, isError } from "./filter-error.ts";
 import { invoke, METHOD_ENTRIES, methodOf } from "./filter-functions.ts";
 import type { FilterValue } from "./filter-values.ts";
-import { equals, isList } from "./filter-values.ts";
+import { equals, isList, typeOf } from "./filter-values.ts";
 import { linearRegExp, regexpRule } from "./linear-regexp.ts";
 import type { Membership } from "./list-membership.ts";
-import { race } from "./operation-race.ts";
 import { deadlineStop } from "./query-stop.ts";
 import { textTooLong } from "./text-limit.ts";
 import { NO_RESCAN_CHARGE } from "./work-budget.ts";
@@ -171,10 +169,10 @@ for (const [, name, definition] of methods.filter(
 }
 for (const [type, name, definition] of methods) {
   it(`${type}.${name} scales with both inputs and polls a frozen clock`, () => {
-    function run(size: number, nested: boolean) {
+    function run(size: number, alternate: boolean) {
       const indexes = Array.from({ length: size }, (_, i) => i);
       if (name === "replace") {
-        const template = (nested ? "$<skip>" : "$1").repeat(size);
+        const template = (alternate ? "$<skip>" : "$1").repeat(size);
         return measure("a".repeat(size), name, [
           pattern(regex("(?<skip>b)?a", "g")),
           template,
@@ -194,7 +192,7 @@ for (const [type, name, definition] of methods) {
         );
         return measure(text, name, name === "contains" ? ["x"] : needles);
       }
-      const wrap = (i: number) => (nested ? [[i]] : i);
+      const wrap = (i: number) => (alternate ? record(String(i)) : i);
       const list = indexes.map(wrap);
       const candidates = indexes.map((i) => wrap(all ? size - 1 : size + i));
       return measure(
@@ -209,9 +207,9 @@ for (const [type, name, definition] of methods) {
     }
     const variants =
       (type === "list" && name !== "named") || name === "replace";
-    for (const nested of variants ? [false, true] : [false]) {
-      const small = run(128, nested);
-      const large = run(512, nested);
+    for (const alternate of variants ? [false, true] : [false]) {
+      const small = run(128, alternate);
+      const large = run(512, alternate);
       expect(small.steps).toBeGreaterThan(0);
       expect(large.steps).toBeLessThan(6 * small.steps);
       expect(large.units).toBeLessThan(6 * small.units);
@@ -430,7 +428,6 @@ function combinations(words: string[], count: number): string[] {
 
 interface Operation {
   repeats?: number;
-  dateScan?: boolean;
   subject: string | readonly FilterValue[];
   name: string;
   args: readonly FilterValue[];
@@ -448,6 +445,8 @@ function* operations(size: number): Generator<Operation> {
   for (const values of [
     ids,
     ids.map((i) => String(i % 4)),
+    ids.map((i) => i % 2 === 0),
+    ids.map((i) => (i % 2 === 0 ? Number.NaN : -0)),
     ids.map((i) => [[i % 2]]),
     ids.map((i) => record(String(i % 8))),
     ids.map(() => instant),
@@ -456,7 +455,6 @@ function* operations(size: number): Generator<Operation> {
   ]) {
     yield {
       subject: values,
-      dateScan: values === datePairs,
       name: "unique",
       args: [],
       expected: reference(values, "unique", []),
@@ -465,7 +463,6 @@ function* operations(size: number): Generator<Operation> {
       const value = values[position] ?? "absent";
       yield {
         subject: values,
-        dateScan: values === datePairs,
         name: "contains",
         args: [value],
         expected: reference(values, "one", [value]),
@@ -480,7 +477,6 @@ function* operations(size: number): Generator<Operation> {
             .map((i) => (i === count - 1 || mode === "every" ? value : -1));
           yield {
             subject: values,
-            dateScan: values === datePairs,
             name,
             args: [candidates],
             expected: reference(values, mode, candidates),
@@ -509,7 +505,6 @@ function* operations(size: number): Generator<Operation> {
   const dates = ids.map((i) => (i % 2 !== 0 ? [month, other] : [other, month]));
   yield {
     subject: dates,
-    dateScan: true,
     name: "containsAny",
     args: [ids.map(() => [year, year])],
     expected: false,
@@ -614,7 +609,6 @@ function* operations(size: number): Generator<Operation> {
     name: "unique",
     args: [],
     expected: vectors,
-    dateScan: true,
   };
   if (size !== 256) return;
   const words = Array.from("abcdefghijklmnopqr");
@@ -736,6 +730,55 @@ function* boundaries(): Generator<Operation> {
     Array.from({ length: 64 }, (_, i) => `$${i + 1}`).join(""),
   );
   yield replace("a".repeat(16), regex("(a)", "g"), "$1$&".repeat(31_251));
+  for (const count of [25, 32, 38]) {
+    yield {
+      subject: "a".repeat(count * 10_000).split(""),
+      name: "unique",
+      args: [],
+      expected: ["a"],
+    };
+  }
+  for (const count of [33, 35, 38, 40]) {
+    const subject = "a".repeat(count * 10_000).split("");
+    yield { subject, name: "contains", args: ["!"], expected: false };
+    yield { subject, name: "containsAll", args: ["!", "?"], expected: false };
+  }
+  for (const count of [41, 45, 48])
+    yield {
+      subject: key.repeat(count * 10_000).split(""),
+      name: "containsAll",
+      args: ["!", "?"],
+      expected: false,
+    };
+  for (const count of [8, 12, 16, 20, 24])
+    yield search(
+      "a".repeat(10_000 * count),
+      "containsAny",
+      Array.from("bcdefghijklm", (c) => `a${c}`),
+    );
+  const needles = (count: number) =>
+    Array.from({ length: count }, (_, i) =>
+      String.fromCharCode(512 + i).repeat(256),
+    );
+  for (const count of [128, 192, 256, 320])
+    yield search("a".repeat(30_000), "containsAny", needles(count));
+  for (const repeats of [40, 60, 80, 100])
+    yield {
+      ...search(`${"a".repeat(128)}z`, "containsAny", ["z", ...needles(64)]),
+      repeats,
+    };
+  for (const count of [32, 42, 48, 49]) {
+    const native = dynamicRegExp(
+      "optional captures",
+      `a${"(b)?".repeat(count)}`,
+      "g",
+    );
+    const template = Array.from({ length: count }, (_, i) => `$${i + 1}`).join(
+      "",
+    );
+    yield replace("a".repeat(4096), native, template);
+    yield replace("za".repeat(4096), native, template);
+  }
   const tail = Array.from({ length: 5000 }, (_, i) =>
     parseDuration(`P${i + 1}D`)!,
   );
@@ -794,7 +837,6 @@ function* boundaries(): Generator<Operation> {
       name: "unique",
       args: [],
       expected: [value],
-      dateScan: value === instant,
     };
   yield {
     subject: chars,
@@ -859,7 +901,6 @@ function* boundaries(): Generator<Operation> {
     name: "unique",
     args: [],
     expected: [instant],
-    dateScan: true,
   };
   yield {
     subject: [...prefix, nested],
@@ -891,7 +932,6 @@ function* boundaries(): Generator<Operation> {
       name: "containsAny",
       args: [dates("2022")],
       expected: false,
-      dateScan: true,
     };
   }
   for (const n of [64, 128, 512, 2048]) {
@@ -944,37 +984,53 @@ function inputSize(value: FilterValue): number {
   return 1;
 }
 
-// The scan costs are the observed steps of the same operations on fbb99f984.
+function homogeneous(
+  values: readonly FilterValue[],
+  probes: readonly FilterValue[],
+) {
+  const kind = typeOf(values[0] ?? null);
+  return (
+    ["string", "number", "boolean", "record"].includes(kind) &&
+    values.every((value) => typeOf(value) === kind) &&
+    probes.every((value) => typeOf(value) === kind)
+  );
+}
+
 for (const size of [8, 64, 256, "boundaries"] as const) {
-  it(`bounds each operation by the scan and the input at size ${size}`, () => {
+  it(`checks results, metering and linear indexed work at size ${size}`, () => {
     let index = 0;
-    for (const {
-      subject,
-      name,
-      args,
-      expected,
-      dateScan,
-      repeats = 1,
-    } of size === "boundaries" ? boundaries() : operations(size)) {
+    const cases = size === "boundaries" ? boundaries() : operations(size);
+    for (const { subject, name, args, expected, repeats = 1 } of cases) {
       const current = index++;
       for (let repeat = 0; repeat < repeats; repeat++) {
         const label = `${name} #${current}`;
-        const oldSteps = scanSteps[size][current]!;
+
         const run = measure(subject, name, args);
         expect(run.result, label).toEqual(expected);
-        const scan = 2 * oldSteps + 64;
+
         const output =
           name === "replace" && typeof expected === "string"
             ? expected.length
             : 0;
-        const linear = 256 * (inputSize(subject) + inputSize(args) + output);
+        // RE2 copies the live capture slots for each transition. The planner
+        // caps the program at 200 instructions, including capture slots.
+        const factor = name === "replace" ? 1024 : 256;
+        const linear = factor * (inputSize(subject) + inputSize(args) + output);
+        const candidates =
+          args.length === 1 && name !== "contains" && isList(args[0]!)
+            ? args[0]
+            : args;
+        const indexed =
+          typeof subject === "string" ||
+          name === "named" ||
+          homogeneous(subject, candidates);
+        const charged = 8 * run.units;
         expect
           .soft(run.steps, label)
-          .toBeLessThanOrEqual(dateScan ? scan : Math.min(scan, linear));
+          .toBeLessThanOrEqual(indexed ? Math.min(linear, charged) : charged);
         expect.soft(run.gap, label).toBeLessThan(8192);
       }
     }
-    expect(index).toBe(scanSteps[size].length);
   });
 }
 it("finds a match after the shorter receiver ends", () => {
@@ -1060,17 +1116,6 @@ it("bounds steps per charged unit for growing templates, captures and requested 
   }
 });
 
-it("serializes a shared duration once when indexing distinct tuples", () => {
-  const duration = parseDuration("P1D")!;
-  const shared = [duration];
-  const ids = Array.from({ length: 128 }, (_, i) => i);
-  const values = [...ids, ...ids.map((i) => [shared, duration, i])];
-  const run = measure(values, "unique", []);
-  const serializations = observed.dates;
-  expect(run.result).toEqual(values);
-  expect(serializations).toBe(1);
-});
-
 it("keeps offsets and boundary context when a bounded pattern matches long text", () => {
   const input = "a😀b c\n".repeat(256);
   for (const native of [
@@ -1110,25 +1155,75 @@ it("counts only the referenced capture toward the output limit", () => {
   );
 });
 
-it.each([
-  [1, 3],
-  [3, 1],
-  [2, 2],
-])(
-  "charges both competitors until the first answer (%i, %i)",
-  (left, right) => {
-    function* steps(count: number, units: number) {
-      for (let i = 0; i < count; i++) yield units;
-      return "answer";
+it("charges for each string key and each equal-length structured comparison", () => {
+  for (const length of [256, 4096]) {
+    const keys = Array.from(
+      { length: 64 },
+      (_, i) => "x".repeat(length) + String(i).padStart(2, "0"),
+    );
+    for (const values of [keys, keys.map(record)]) {
+      expect(measure(values, "unique", []).units).toBeGreaterThanOrEqual(
+        (length * values.length) / 4,
+      );
+      const nested = values.map((v) => [v]);
+      expect(measure(nested, "unique", []).units).toBeGreaterThanOrEqual(
+        (length * values.length * (values.length - 1)) / 2 / 16,
+      );
     }
-    const charges: number[] = [];
-    expect(
-      race({ charge: (n) => charges.push(n) }, steps(left, 1), steps(right, 2)),
-    ).toBe("answer");
-    expect(charges).toEqual([
-      0,
-      ...Array.from({ length: Math.min(left, right) }, () => [1, 2]).flat(),
-      ...(left > right ? [1] : []),
-    ]);
-  },
-);
+  }
+});
+
+it("rejects the 54-group probe before it can start matching", () => {
+  const pattern = linearRegExp(`a${"(b)?".repeat(54)}`, "g");
+  if (pattern instanceof RegExp) throw Error("Expected the program limit");
+  expect(regexpRule(pattern)).toContain("200");
+});
+
+it("scales with the input when optional captures start after a gap", () => {
+  const native = dynamicRegExp(
+    "maximum optional groups",
+    `a${"(c)?".repeat(49)}`,
+    "g",
+  );
+  const template = Array.from({ length: 49 }, (_, i) => `$${i + 1}`).join("");
+  function run(count: number) {
+    const subject = "za".repeat(count);
+    const result = measure(subject, "replace", [pattern(native), template]);
+    expect(result.result).toBe(subject.replace(native, template));
+    return result;
+  }
+  const small = run(1024);
+  const large = run(4096);
+  expect(large.steps).toBeLessThan(6 * small.steps);
+  expect(large.units).toBeLessThan(6 * small.units);
+});
+
+it("intersects requested words within a name across blocks of 32 names", () => {
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const names = Array.from({ length: 8192 }, (_, i) =>
+    Array.from({ length: 13 }, (_, j) => letters[2 * j + ((i >> j) & 1)]).join(
+      " ",
+    ),
+  );
+  const requests: string[] = [];
+  for (let mask = 0; requests.length < names.length; mask++) {
+    const pairs = Array.from({ length: 13 }, (_, i) => i).filter(
+      (i) => (mask & (1 << i)) !== 0,
+    );
+    if (pairs.length !== 4) continue;
+    for (let i = 0; i < 16; i++) {
+      const terms = pairs.map((pair, j) => 2 * pair + ((i >> j) & 1));
+      terms.push(terms[3]! ^ 1);
+      requests.push(terms.map((term) => letters[term]).join(" "));
+    }
+  }
+  const run = measure(names, "named", requests);
+  expect(run.result).toBe(false);
+  expect(run.steps).toBeLessThan(
+    256 * (inputSize(names) + inputSize(requests)),
+  );
+  expect(run.gap).toBeLessThan(8192);
+  expect(measure(names, "named", [...requests, names.at(-1)!]).result).toBe(
+    true,
+  );
+});

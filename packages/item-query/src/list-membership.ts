@@ -1,10 +1,7 @@
-import type { DurationValue } from "./filter-dates.ts";
 import type { FilterValue } from "./filter-values.ts";
-import { equals, isList, isDate, isDuration, typeOf } from "./filter-values.ts";
-import type { Steps } from "./operation-race.ts";
-import { race } from "./operation-race.ts";
+import { equals, isList, isQueryRecord, typeOf } from "./filter-values.ts";
 import type { CallContext } from "./work-budget.ts";
-import { WORK_UNITS } from "./work-budget.ts";
+import { keyWork, WORK_UNITS } from "./work-budget.ts";
 
 type Values = readonly FilterValue[];
 export type Membership = "one" | "some" | "every";
@@ -23,254 +20,63 @@ export function testMembership(
   return mode === "some" ? values.some(has) : values.every(has);
 }
 
-type Result = boolean | Values;
-type Mode = Membership | "unique";
-
-function durationKeys({ clock: { work } }: CallContext) {
-  work?.charge(WORK_UNITS.record);
-  const keys = new Map<object, string>();
-  return (value: DurationValue) => {
-    let key = keys.get(value);
-    if (key === undefined) {
-      work?.charge(WORK_UNITS.date);
-      key = value.duration.toString();
-      work?.charge(WORK_UNITS.listElement);
-      keys.set(value, key);
-    }
-    return key;
-  };
+function indexKind(values: Values) {
+  const kind = typeOf(values[0] ?? null);
+  if (
+    kind === "string" ||
+    kind === "number" ||
+    kind === "boolean" ||
+    kind === "record"
+  )
+    return kind;
+  return undefined;
 }
 
-type Context = CallContext & { duration: ReturnType<typeof durationKeys> };
-function* same(
-  a: FilterValue,
-  b: FilterValue,
-  context: Context,
-): Steps<boolean> {
-  if (!isList(a)) {
-    if (typeof a === "object" && isDuration(a) && isDuration(b)) {
-      context.clock.work?.charge(WORK_UNITS.comparison);
-      return context.duration(a) === context.duration(b);
-    }
-    return equals(a, b, context);
-  }
-  context.clock.work?.charge(WORK_UNITS.comparison);
-  if (!isList(b) || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    yield 0;
-    if (!(yield* same(a[i]!, b[i]!, context))) return false;
-  }
-  return true;
+function keyOf(value: FilterValue) {
+  return isQueryRecord(value) ? value.identity : value;
 }
 
-function* scan(
-  { list, probes, mode }: Request,
-  context: Context,
-): Steps<Result> {
-  const kept: FilterValue[] = [];
-  const source = mode === "unique" ? kept : list;
-  for (const value of probes) {
-    let hit = false;
-    for (const other of source) {
-      if (yield* same(other, value, context)) {
-        hit = true;
-        break;
-      }
-      yield 0;
-    }
-    if (mode === "unique") {
-      if (!hit) {
-        context.clock.work?.charge(WORK_UNITS.listElement);
-        kept.push(value);
-      }
-    } else if (hit !== (mode === "every")) return hit;
-    yield 0;
-  }
-  return mode === "unique" ? kept : mode === "every";
-}
-
-const DATE = Symbol("date");
-const LIST = Symbol("list");
-const RECORD = Symbol("record");
-const DURATION = Symbol("duration");
-const REGEXP = Symbol("regexp");
-const NEVER = Symbol("not equal to itself");
-
-type Cursor = Generator<unknown, void>;
-interface Branch {
-  children?: Map<unknown, Branch>;
-  pendingSuffix?: Cursor;
-}
-
-function* indexed(
-  { list, probes, mode }: Request,
-  context: Context,
-): Steps<Result | undefined> {
-  const { work } = context.clock;
-  yield WORK_UNITS.record;
-  const root: Branch = {};
-  work?.charge(WORK_UNITS.record);
-  const scalars = new Set<FilterValue>();
-  const dates: FilterValue[] = [];
-  function* parts(value: FilterValue): Cursor {
-    if (typeof value === "string") {
-      work?.charge(WORK_UNITS.listElement);
-      context.chargeRescan(value);
-    }
-    if (value === null || typeof value !== "object") {
-      yield Number.isNaN(value) ? NEVER : value;
-    } else if (isList(value)) {
-      yield LIST;
-      yield value.length;
-      for (const element of value) yield* parts(element);
-    } else
-      switch (value.type) {
-        case "date":
-          yield DATE;
-          break;
-        case "error":
-          yield NEVER;
-          break;
-        case "record":
-          yield RECORD;
-          yield value.identity;
-          break;
-        case "regexp":
-          yield REGEXP;
-          yield value.regexp.source;
-          yield value.regexp.flags;
-          break;
-        case "duration": {
-          yield DURATION;
-          work?.charge(WORK_UNITS.comparison);
-          yield context.duration(value);
-        }
-      }
-  }
-
-  function* visit(
-    value: FilterValue,
-    insert: boolean,
-  ): Steps<boolean | undefined> {
-    if (value === null || typeof value !== "object") {
-      yield (
-        (mode === "unique"
-          ? WORK_UNITS.comparison + WORK_UNITS.node
-          : WORK_UNITS.listElement) +
-        (typeof value === "string" ? value.length >>> 4 : 0)
-      );
-      if (Number.isNaN(value)) return false;
-      if (scalars.has(value)) return true;
-      if (insert) {
-        work?.charge(WORK_UNITS.listElement);
-        scalars.add(value);
-      }
-      return false;
-    }
-    let node = root;
-    const cursor = parts(value);
-    for (;;) {
-      yield 0;
-      work?.charge(WORK_UNITS.comparison);
-      const part = cursor.next();
-      if (part.done) return true;
-      if (
-        part.value === DATE &&
-        (insert || node.children?.has(DATE) || node.pendingSuffix)
-      )
-        return undefined;
-      if (part.value === NEVER) return false;
-      if (node.pendingSuffix) {
-        const pendingSuffix = node.pendingSuffix;
-        work?.charge(WORK_UNITS.comparison);
-        const next = pendingSuffix.next();
-        if (next.value === DATE) return undefined;
-        work?.charge(WORK_UNITS.record);
-        node.children = new Map([[next.value, { pendingSuffix }]]);
-        delete node.pendingSuffix;
-      }
-      const child = node.children?.get(part.value);
-      if (!child) {
-        if (insert) {
-          work?.charge(WORK_UNITS.listElement);
-          node.children ??= new Map();
-          work?.charge(WORK_UNITS.listElement);
-          node.children.set(part.value, { pendingSuffix: cursor });
-        }
-        return false;
-      }
-      node = child;
-    }
-  }
-  if (mode !== "unique") {
-    work?.charge(WORK_UNITS.record);
-    const needed = new Set<string>();
-    for (const value of probes) {
-      yield 0;
-      work?.charge(WORK_UNITS.listElement);
-      needed.add(typeOf(value));
-    }
-    for (const value of list) {
-      if (!needed.has(typeOf(value))) {
-        yield WORK_UNITS.listElement;
-        continue;
-      }
-      if (typeof value === "object" && isDate(value)) {
-        yield WORK_UNITS.listElement;
-        work?.charge(WORK_UNITS.listElement);
-        dates.push(value);
-      } else if ((yield* visit(value, true)) === undefined) return undefined;
-    }
-  }
-  const kept: FilterValue[] = [];
-  for (const value of probes) {
-    let hit;
-    if (mode !== "unique" && isDate(value)) {
-      hit = false;
-      for (const other of dates) {
-        yield 0;
-        if (equals(other, value, context)) {
-          hit = true;
-          break;
-        }
-      }
-    } else hit = yield* visit(value, mode === "unique");
-    if (hit === undefined) return undefined;
-    if (mode === "unique") {
-      if (!hit) {
-        work?.charge(WORK_UNITS.listElement);
-        kept.push(value);
-      }
-    } else if (hit !== (mode === "every")) return hit;
-  }
-  return mode === "unique" ? kept : mode === "every";
-}
-
-interface Request {
-  list: Values;
-  probes: Values;
-  mode: Mode;
-}
-function run(request: Request, context: CallContext) {
+function indexed(
+  list: Values,
+  { probes, all }: { probes: Values; all: boolean },
+  context: CallContext,
+) {
+  const kind = indexKind(probes);
+  if (!kind) return undefined;
   context.clock.work?.charge(WORK_UNITS.record);
-  const shared = { ...context, duration: durationKeys(context) };
-  return race(
-    context.clock.work,
-    scan(request, shared),
-    indexed(request, shared),
-  );
+  const missing = new Set<ReturnType<typeof keyOf>>();
+  for (const value of probes) {
+    if (typeOf(value) !== kind) return undefined;
+    const key = keyOf(value);
+    context.clock.work?.charge(keyWork(key));
+    missing.add(key);
+  }
+  for (const element of list) {
+    if (typeOf(element) !== kind) return undefined;
+    const key = keyOf(element);
+    context.clock.work?.charge(keyWork(key));
+    const found = !Number.isNaN(key) && missing.delete(key);
+    if (found && (!all || missing.size === 0)) return true;
+  }
+  return false;
 }
 
 export function membership(mode: Membership) {
-  return (subject: FilterValue, args: Values, context: CallContext) =>
-    run(
-      {
-        list: subject as Values,
-        probes: mode === "one" ? args : candidates(args),
-        mode,
-      },
-      context,
-    );
+  return (subject: FilterValue, args: Values, context: CallContext) => {
+    const list = subject as Values;
+    if (mode !== "one") {
+      const match = indexed(
+        list,
+        { probes: candidates(args), all: mode === "every" },
+        context,
+      );
+      if (match !== undefined) return match;
+    }
+    return testMembership(mode, args, (value) => {
+      context.clock.work?.charge(WORK_UNITS.listElement);
+      return list.some((element) => equals(element, value, context));
+    });
+  };
 }
 
 export function unique(
@@ -278,8 +84,25 @@ export function unique(
   _args: Values,
   context: CallContext,
 ) {
-  return run(
-    { list: subject as Values, probes: subject as Values, mode: "unique" },
-    context,
-  );
+  const list = subject as Values;
+  const kind = indexKind(list);
+  context.clock.work?.charge(WORK_UNITS.record);
+  const keys = new Set<ReturnType<typeof keyOf>>();
+  const kept: FilterValue[] = [];
+  let indexed = kind !== undefined;
+  for (const value of list) {
+    if (indexed && typeOf(value) === kind) {
+      const key = keyOf(value);
+      const size = keys.size;
+      context.clock.work?.charge(keyWork(key));
+      keys.add(key);
+      if (keys.size === size && !Number.isNaN(key)) continue;
+    } else {
+      indexed = false;
+      if (kept.some((other) => equals(other, value, context))) continue;
+    }
+    context.clock.work?.charge(WORK_UNITS.listElement);
+    kept.push(value);
+  }
+  return kept;
 }

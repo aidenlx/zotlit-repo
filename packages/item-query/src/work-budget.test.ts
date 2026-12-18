@@ -31,6 +31,8 @@ import { WORK_CASES, workItem } from "./__fixtures__/work-cases.ts";
 import { evaluate } from "./filter-evaluate.ts";
 import {
   GLOBAL_FUNCTION_NAMES,
+  invoke,
+  methodOf,
   METHOD_ENTRIES,
   PROPERTY_ENTRIES,
 } from "./filter-functions.ts";
@@ -612,3 +614,31 @@ it.each(withinCloudBudget)(
     ).toBe(true);
   },
 );
+
+it("stops mixed lists with long equal prefixes inside one Cloud allowance", () => {
+  const size = 768;
+  const prefix = "é".repeat(size);
+  const keys = (start: number) =>
+    Array.from(
+      { length: size },
+      (_, i) => `${prefix}${String(start + i).padStart(4, "0")}`,
+    );
+  const zeros = Array.from({ length: size * size }, () => 0);
+  for (const call of [
+    {
+      subject: [0, ...keys(0), ...zeros.slice(0, zeros.length / 2)],
+      name: "unique",
+      args: [],
+    },
+    {
+      subject: keys(0),
+      name: "containsAny",
+      args: [[...keys(size), ...zeros]],
+    },
+  ]) {
+    const method = methodOf("list", call.name)!;
+    expect(() =>
+      invoke(method, call, { ...QUERY_CLOCK, work: counting(5_400_000)() }),
+    ).toThrow(ItemQueryStopped);
+  }
+});

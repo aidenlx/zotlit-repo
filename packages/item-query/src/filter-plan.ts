@@ -61,7 +61,7 @@ import type { LongForms, ShortForm } from "./short-forms.ts";
 import { isShortForm } from "./short-forms.ts";
 import { MAX_SEARCH_TEXT_LENGTH, searchTextLength } from "./text-limit.ts";
 import type { WorkMeter } from "./work-budget.ts";
-import { WORK_UNITS } from "./work-budget.ts";
+import { keyWork } from "./work-budget.ts";
 
 export type StaticType = FilterValueType | "unknown";
 
@@ -1500,10 +1500,9 @@ function literalMembership(
   const members = new Set<FilterValue>(elements);
   return {
     ...method,
-    call: (_subject, args, { clock, chargeRescan }) =>
+    call: (_subject, args, { clock }) =>
       testMembership(mode, args, (value) => {
-        clock.work?.charge(WORK_UNITS.comparison);
-        if (typeof value === "string") chargeRescan(value);
+        clock.work?.charge(keyWork(value));
         return !Number.isNaN(value) && members.has(value);
       }),
   };
