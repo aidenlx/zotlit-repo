@@ -15,7 +15,6 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  *   written is a hole, so the file is only as long as its last written byte.
  * - `<md5>.ranges`: the presence log, one 16-byte record (start, end as
  *   little-endian float64) appended after each write of a range.
- * - `<md5>.bad`: its presence blocks reuse until removal finishes.
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
  *   opened (ms since the epoch), rewritten at each open and at no page read.
  *   Eviction removes the files opened longest ago first.
@@ -222,6 +221,7 @@ const decodeOwners = Schema.decodeOption(
 );
 
 const RECORD_VERSION = 1;
+const KEEP_ONLY_RECORD_VERSION = 2;
 const HEADER_BYTES = 5;
 
 function encodeFramedJson(value: unknown, minimum: number): Uint8Array {
@@ -236,8 +236,8 @@ function encodeFramedJson(value: unknown, minimum: number): Uint8Array {
 
 function decodeFramedJsonText(bytes: Uint8Array): string | null {
   if (bytes.length < HEADER_BYTES) return null;
-  // A development build used 2 before the first release. Recover only its Keep selections.
-  if (bytes[0] !== RECORD_VERSION && bytes[0] !== 2) return null;
+  if (bytes[0] !== RECORD_VERSION && bytes[0] !== KEEP_ONLY_RECORD_VERSION)
+    return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   if (view.getUint32(1) !== bytes.length - HEADER_BYTES) return null;
   try {
@@ -285,7 +285,6 @@ export function decodeInventory(
   const kept = new Set(rows.kept);
   if (owners.size !== rows.owners.length || kept.size !== rows.kept.length)
     return null;
-  // Earlier development builds wrote the same frame without checking ranges.
   if (records[0] !== RECORD_VERSION || !rows.checkedRanges) return { kept };
   return {
     owners,

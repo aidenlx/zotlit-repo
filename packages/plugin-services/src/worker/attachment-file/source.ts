@@ -85,10 +85,6 @@ export interface RangedSource extends FileIdentity {
   ): Effect.Effect<Uint8Array, SourceReadFailed>;
 }
 
-/**
- * Hands the bytes of a whole file to `write` in file order, from offset 0,
- * each piece a copy of at most `WHOLE_PIECE_BYTES`.
- */
 export type WholeDownload = <E>(
   write: (bytes: Uint8Array) => Effect.Effect<void, E>,
 ) => Effect.Effect<void, SourceReadFailed | E>;
