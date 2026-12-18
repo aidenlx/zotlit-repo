@@ -226,6 +226,10 @@
         "types": "./lib/read-config.ts",
         "default": "./dist/lib/read-config.js"
       },
+      "./runtime-check": {
+        "types": "./lib/runtime-check.ts",
+        "default": "./dist/lib/runtime-check.js"
+      },
       "./test-gates": {
         "types": "./lib/test-gates.ts",
         "default": "./dist/lib/test-gates.js"
