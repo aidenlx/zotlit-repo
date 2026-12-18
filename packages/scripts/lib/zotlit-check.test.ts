@@ -177,6 +177,22 @@ describe("the secret rules of runCheck", () => {
     ).toEqual([".d/x.ts"]);
   });
 
+  it("matches a glob with no slash at any depth, as oxlint does", async () => {
+    expect(
+      await reported(["x.ts", "src/x.ts", ".github/x.ts", "src/y.tsx"], {
+        secrets: [scope(["*.ts"])],
+      }),
+    ).toEqual([".github/x.ts", "src/x.ts", "x.ts"]);
+  });
+
+  it("reads [!…] as a negated class and @(…) as literal text", async () => {
+    expect(
+      await reported(["src/ca.ts", "src/c9.ts", "src/a.ts"], {
+        secrets: [scope(["src/c[!0-9].ts", "src/@(a).ts"])],
+      }),
+    ).toEqual(["src/ca.ts"]);
+  });
+
   it("skips a git-ignored dot folder", async () => {
     expect(
       await reported([".scratch/x.ts", "src/x.ts"], {

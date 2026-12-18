@@ -41,5 +41,10 @@ export function dotGlobMatcher(
   globs: readonly string[],
 ): (path: string) => boolean {
   if (globs.length === 0) return () => false;
-  return picomatch([...globs], { dot: true, nonegate: true });
+  return picomatch(
+    globs.map((glob) =>
+      (glob.includes("/") ? glob : `**/${glob}`).replaceAll("[!", "[^"),
+    ),
+    { dot: true, nonegate: true, noextglob: true },
+  );
 }
