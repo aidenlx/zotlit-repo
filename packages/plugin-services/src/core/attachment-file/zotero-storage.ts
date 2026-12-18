@@ -9,6 +9,7 @@ import { Hex } from "effect/encoding";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import { backoffSeconds, retryAfterSeconds } from "@zotlit/shared/retry-delay";
 import { makeClient, ZoteroWebApi } from "@zotlit/zotero-api";
 
 import type { SourceReason } from "./file-sync.ts";
@@ -108,12 +109,6 @@ const RATE_LIMIT_PAUSE_SECONDS = 30;
 const failed = (reason: SourceReadFailed["reason"], message: string) =>
   SourceReadFailed.make({ reason, message });
 
-function wholeSeconds(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const seconds = Number(value);
-  return Number.isInteger(seconds) && seconds >= 0 ? seconds : undefined;
-}
-
 const failureWithoutAddress = (
   error: HttpClientError.HttpClientError,
   what: string,
@@ -181,9 +176,9 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
 
   const heed = (response: HttpClientResponse.HttpClientResponse) =>
     Effect.gen(function* () {
-      const backoff = wholeSeconds(response.headers["backoff"]);
+      const backoff = backoffSeconds(response.headers);
       if (backoff !== undefined) yield* pauseFor(backoff);
-      const retryAfter = wholeSeconds(response.headers["retry-after"]);
+      const retryAfter = retryAfterSeconds(response.headers);
       if (response.status === 429)
         yield* pauseFor(retryAfter ?? RATE_LIMIT_PAUSE_SECONDS);
       if (response.status === 503 && retryAfter !== undefined)

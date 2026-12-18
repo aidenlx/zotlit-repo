@@ -1,17 +1,10 @@
 import type { Scope } from "effect";
-import {
-  Effect,
-  Number as Num,
-  Option,
-  Result,
-  Schema,
-  SchemaGetter,
-  Stream,
-} from "effect";
+import { Effect, Option, Result, Schema, SchemaGetter, Stream } from "effect";
 import { Socket } from "effect/socket";
 
 import { regex } from "@zotlit/config/regex";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { MIN_RETRY_MS, retryDelayMs } from "@zotlit/shared/retry-delay";
 
 export const STREAM_ORIGIN = "wss://stream.zotero.org";
 
@@ -24,13 +17,18 @@ const CreateSubscriptions = Schema.Struct({
   ),
 });
 
-export const STREAM_RETRY_MS = { minimum: 10_000, maximum: 600_000 } as const;
+export const STREAM_RETRY_MS = {
+  minimum: MIN_RETRY_MS,
+  maximum: 600_000,
+} as const;
 
 const Connected = Schema.Struct({
   event: Schema.Literal("connected"),
   retry: Schema.Int.pipe(
     Schema.decodeTo(Schema.Int.check(Schema.isBetween(STREAM_RETRY_MS)), {
-      decode: SchemaGetter.transform(Num.clamp(STREAM_RETRY_MS)),
+      decode: SchemaGetter.transform((ms) =>
+        Math.min(STREAM_RETRY_MS.maximum, retryDelayMs(ms)),
+      ),
       encode: SchemaGetter.passthrough(),
     }),
   ),

@@ -19,6 +19,7 @@ import {
 } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
+import { backoffSeconds, retryAfterSeconds } from "@zotlit/shared/retry-delay";
 import { makeClient, WEB_API_ORIGIN, ZoteroWebApi } from "@zotlit/zotero-api";
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
 
@@ -42,6 +43,7 @@ export function isHeaderSafeKey(apiKey: Redacted.Redacted<string>): boolean {
   return HEADER_SAFE_KEY.test(Redacted.value(apiKey));
 }
 export const MAX_CONCURRENT_REQUESTS = 4;
+// Zotero 213b0d7d7, chrome/content/zotero/xpcom/sync/syncAPIClient.js. ZotLit also sets a minimum for server delays.
 export const RATE_LIMIT_DELAYS_SECONDS = [30, 60, 300] as const;
 export const MAX_THROTTLED_ATTEMPTS = 5;
 export const MAX_TRANSIENT_ATTEMPTS = 3;
@@ -165,12 +167,6 @@ interface Exchanged<A> {
         WebApiNetworkError | WebApiProtocolError | ReplicaStorageError
       >
     | undefined;
-}
-
-function wholeSeconds(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const seconds = Number(value);
-  return Number.isInteger(seconds) && seconds >= 0 ? seconds : undefined;
 }
 
 function networkError(path: string, cause: unknown): WebApiNetworkError {
@@ -315,14 +311,14 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
         return yield* sent.failure;
       }
       const { response, burst, answer } = sent.success;
-      const backoff = wholeSeconds(response.headers["backoff"]);
+      const backoff = backoffSeconds(response.headers);
       if (backoff !== undefined) {
         yield* Effect.logDebug("The Zotero Web API asked for a pause").pipe(
           Effect.annotateLogs({ path, seconds: backoff }),
         );
         yield* pause(endpoint, backoff);
       }
-      const retryAfter = wholeSeconds(response.headers["retry-after"]);
+      const retryAfter = retryAfterSeconds(response.headers);
       const throttled =
         response.status === 429 ||
         (response.status === 503 && retryAfter !== undefined);

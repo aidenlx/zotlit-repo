@@ -3345,7 +3345,7 @@ describe("the request pause of the Web API source", () => {
         );
         let refusals = 0;
         const keysSent: number[] = [];
-        const { connection, sync, events, until } = yield* source({
+        const { connection, sync, events, until, eventually } = yield* source({
           ...api,
           fetch: (url, init) => {
             if (!url.href.includes("/keys/current"))
@@ -3362,7 +3362,11 @@ describe("the request pause of the Web API source", () => {
           },
         });
         for (let attempt = 1; attempt < 5; attempt++) {
-          yield* until(() => refusals >= attempt);
+          yield* eventually(
+            sync.status,
+            (status) =>
+              status.rateWaitUntil?.epochMilliseconds === attempt * 10_000,
+          );
           yield* TestClock.adjust("10 seconds");
         }
         yield* until(() => tags(events).includes("refreshing:false"));

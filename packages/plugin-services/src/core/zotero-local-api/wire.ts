@@ -11,6 +11,7 @@ import {
   isTransportAbort,
   parseJson,
 } from "@zotlit/plugin-kernel/zotero-http.ts";
+import { retryAfterSeconds } from "@zotlit/shared/retry-delay";
 import { AnnotationDraft } from "@zotlit/zotero-api";
 import type { Item, ItemPatch, WriteResult } from "@zotlit/zotero-api";
 import { formatIndexedKey, isItemKey } from "@zotlit/zotero-types/keys";
@@ -47,7 +48,7 @@ export type LocalApiFailure =
 
 export type LocalApiResult<T> = { value: T } | { failure: LocalApiFailure };
 
-const AUTHORIZE_RATE_LIMIT_WINDOW = Duration.seconds(60);
+const AUTHORIZE_RATE_LIMIT_SECONDS = 60;
 
 export type LocalItem = Item;
 
@@ -164,7 +165,9 @@ export function failureOf(
     return invalid(`${label}: ${issueOf(error)}`);
   }
   if ("body" in error) {
-    return { kind: "cooldown", retryAfter: retryAfter(error.headers) };
+    const seconds =
+      retryAfterSeconds(error.headers) ?? AUTHORIZE_RATE_LIMIT_SECONDS;
+    return { kind: "cooldown", retryAfter: Duration.seconds(seconds) };
   }
   if (error._tag === "Denied") return { kind: "denied" };
   const body = error.text.trim();
@@ -415,15 +418,6 @@ function pairsWithType(
 
 function emptyToNull(value: string | undefined): string | null {
   return value === undefined || value === "" ? null : value;
-}
-
-function retryAfter(headers: {
-  readonly "retry-after"?: string;
-}): Duration.Duration {
-  const seconds = Number(headers["retry-after"]);
-  return Number.isSafeInteger(seconds) && seconds > 0
-    ? Duration.seconds(seconds)
-    : AUTHORIZE_RATE_LIMIT_WINDOW;
 }
 
 const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1();

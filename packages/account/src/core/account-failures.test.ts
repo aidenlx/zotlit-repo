@@ -2494,29 +2494,31 @@ describe("the poll of a sign-in with a code", () => {
       return answer(now);
     });
 
-  it.effect("waits at least ten seconds before the next poll after a 429", () =>
-    Effect.gen(function* () {
-      const { cloud, service } = yield* vault;
-      const polls: number[] = [];
-      cloud.script.device = codeIssued(60);
-      cloud.script.token = polled(polls, () =>
-        polls.length === 1
-          ? Effect.succeed({
-              status: 429,
-              body: "",
-              headers: { "retry-after": "4" },
-            })
-          : granted,
-      );
-      cloud.script.me = answers.json(200, ME);
+  it.effect(
+    "waits ten seconds before the next poll when a 429 asks for four seconds",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service } = yield* vault;
+        const polls: number[] = [];
+        cloud.script.device = codeIssued(60);
+        cloud.script.token = polled(polls, () =>
+          polls.length === 1
+            ? Effect.succeed({
+                status: 429,
+                body: "",
+                headers: { "retry-after": "4" },
+              })
+            : granted,
+        );
+        cloud.script.me = answers.json(200, ME);
 
-      yield* service.signInWithCode;
-      yield* TestClock.adjust(Duration.seconds(11));
+        yield* service.signInWithCode;
+        yield* TestClock.adjust(Duration.seconds(11));
 
-      assert.deepStrictEqual(polls, [1000, 11_000]);
-      const state = yield* service.state;
-      assert.strictEqual(state._tag, "SignedIn");
-    }),
+        assert.deepStrictEqual(polls, [1000, 11_000]);
+        const state = yield* service.state;
+        assert.strictEqual(state._tag, "SignedIn");
+      }),
   );
 
   it.effect("adds five seconds to the wait after a slow_down answer", () =>

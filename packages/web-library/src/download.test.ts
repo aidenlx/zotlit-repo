@@ -1349,29 +1349,34 @@ describe("downloadReplica", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("pauses every request for Backoff", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const harness = yield* syncHarness();
-        const isTarget = (request: FakeRequest) =>
-          request.path === `${USER}/collections` &&
-          request.query.format === "versions";
-        harness.api.inject({ match: isTarget, backoff: 0 });
-        const stamped = yield* stampedFetch();
-        const signals = logSignals(stamped.mark);
-        const fiber = yield* Effect.forkChild(
-          signals.provide(harness.download(harness.key, stamped.fetch)),
-          { startImmediately: true },
-        );
-        yield* signals.until("asked for a pause", 1);
-        yield* stamped.waitsExactly("asked for a pause", 1, 10);
-        const report = yield* Fiber.join(fiber);
-        expect(report.libraries.map((library) => library.outcome)).toEqual([
-          "staged",
-          "staged",
-        ]);
-      }),
-    ),
+  it.effect.each([
+    [0, 10],
+    [30, 30],
+  ] as const)(
+    "pauses every request for Backoff of %i seconds",
+    ([backoff, wait]) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          const isTarget = (request: FakeRequest) =>
+            request.path === `${USER}/collections` &&
+            request.query.format === "versions";
+          harness.api.inject({ match: isTarget, backoff });
+          const stamped = yield* stampedFetch();
+          const signals = logSignals(stamped.mark);
+          const fiber = yield* Effect.forkChild(
+            signals.provide(harness.download(harness.key, stamped.fetch)),
+            { startImmediately: true },
+          );
+          yield* signals.until("asked for a pause", 1);
+          yield* stamped.waitsExactly("asked for a pause", 1, wait);
+          const report = yield* Fiber.join(fiber);
+          expect(report.libraries.map((library) => library.outcome)).toEqual([
+            "staged",
+            "staged",
+          ]);
+        }),
+      ),
   );
 
   it.effect("waits for Retry-After on a 429 and retries the request", () =>
