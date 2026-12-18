@@ -42,7 +42,7 @@ import {
   ItemQueryTimeLimit,
   ITEMS,
 } from "./index.ts";
-import { linearRegExp } from "./linear-regexp.ts";
+import { linearRegExp, regexpRule } from "./linear-regexp.ts";
 import type { QueryClock } from "./query-clock.ts";
 import { meteredSearches } from "./regexp-runtime.ts";
 import {
@@ -308,7 +308,7 @@ it.each(['"a"[title]', "key.isType(title)"])(
 it("reserves the dictionary of named captures per match", () => {
   const pattern = Array.from({ length: 20 }, (_, i) => `(?<g${i}>a)`).join("|");
   const regexp = linearRegExp(pattern, "g");
-  if (!(regexp instanceof RegExp)) throw Error(regexp.unsupported);
+  if (!(regexp instanceof RegExp)) throw Error(regexpRule(regexp));
   const costs: number[] = [];
   meteredSearches({ charge: (cost) => costs.push(cost) }, () =>
     "aa".replace(regexp, () => ""),

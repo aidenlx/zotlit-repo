@@ -24,6 +24,7 @@ import {
   readerSource,
   sourceText,
 } from "#obsidian/query-view/reader-failure.ts";
+import { serializeReply } from "#worker/item-query/render.ts";
 
 export type QueryViewWarning = ViewWarning;
 
@@ -117,10 +118,12 @@ export function readySnapshot(
       result.warnings.length > 0
         ? [
             ...new Map(
-              result.warnings.map(({ code, message, found }) => [
-                code === "key-outside-target-libraries" ? code : message,
-                { code, message, found },
-              ]),
+              result.warnings
+                .map(serializeReply)
+                .map(({ code, message, found }) => [
+                  code === "key-outside-target-libraries" ? code : message,
+                  { code, message, found },
+                ]),
             ).values(),
           ]
         : NO_RESULTS.warnings,
@@ -156,7 +159,9 @@ export function formulaIssuesFrom(
   if (faults.length === 0) return NO_RESULTS.formulaIssues;
   return nameDictionary(
     faults.map(([name, diagnostic]): [string, FormulaIssue] => {
-      const message = sourceText(readerSource(diagnostic, library));
+      const message = sourceText(
+        readerSource(serializeReply(diagnostic), library),
+      );
       const { location } = diagnostic;
       const text = formulas?.[name];
       return [

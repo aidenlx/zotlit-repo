@@ -3,6 +3,7 @@ import type {
   QueryViewResult,
   QueryViewRow,
 } from "@zotlit/query-views/worker/item-query/query-view.ts";
+import type { Diagnostic } from "@zotlit/query-views/worker/item-query/render.ts";
 
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 
@@ -12,7 +13,11 @@ export type SearchAnswer =
       readonly rows: readonly Pick<QueryViewRow, "indexedKey" | "values">[];
       readonly search: NonNullable<QueryViewResult["search"]> | null;
     }
-  | { readonly kind: "failed"; readonly code: string; readonly message: string }
+  | {
+      readonly kind: "failed";
+      readonly code: string;
+      readonly message: Diagnostic;
+    }
   | { readonly kind: "cancelled" };
 
 interface HeldSearch {

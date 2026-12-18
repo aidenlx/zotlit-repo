@@ -1120,7 +1120,7 @@ describe("creators.named", () => {
   it("refuses creators.named() with no name", () => {
     expect(problem("creators.named()")).toMatchObject({
       code: "wrong-argument-count",
-      message: "creators.named takes one or more names.",
+      reason: ["names", "creators.named"],
     });
   });
 
@@ -1767,6 +1767,20 @@ describe("validation", () => {
   });
 
   it.each([
+    ["/(unclosed/", ["unterminated-group"]],
+    ["/a/igi", ["duplicate-flag", "i"]],
+    ["/a/uv", ["flags"]],
+    ["/[/", ["unterminated-class"]],
+    ["/a)/", ["unmatched-close"]],
+    ["/+/", ["nothing-to-repeat"]],
+  ] as const)("keeps the parser cause for %s", (literal, cause) => {
+    expect(problem(`${literal}.matches(title)`)).toMatchObject({
+      kind: "plain",
+      reason: ["invalid-regexp", literal, cause],
+    });
+  });
+
+  it.each([
     ["", "invalid-filter", [0, 0]],
     ["   ", "invalid-filter", [3, 3]],
     [
@@ -2212,8 +2226,7 @@ describe("literal arguments", () => {
     const failure = problem(expression);
     expect(failure).toMatchObject({ kind: "plain", code: "invalid-filter" });
     if (failure.kind !== "plain") throw new Error(failure.kind);
-    expect(failure.message).toContain(name);
-    expect(failure.message).toContain("4096");
+    expect(failure.reason).toEqual(["literal", expect.stringContaining(name)]);
   });
   it("rejects the old 200,000-key list before it makes the membership index", () => {
     const keys = Array.from({ length: 200_000 }, (_, i) => `K${i}`);

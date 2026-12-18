@@ -37,6 +37,7 @@ const SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
 const encoder = new TextEncoder();
 const realFetch = globalThis.fetch;
 const MANIFEST: Manifest = {
+  wordSearch: "none",
   mainModule: "worker.mjs",
   modules: [
     { name: "worker.mjs", type: "esm" },
@@ -146,7 +147,29 @@ function seeded(seed: number) {
   };
 }
 
+function checkMode(wordSearch: unknown) {
+  const manifest = encoder.encode(JSON.stringify({ ...MANIFEST, wordSearch }));
+  const digest = buildDigest(
+    new Map([...placeholderBuild, ["manifest.json", manifest]]),
+  );
+  return check(
+    resummed([
+      ["manifest.json", manifest],
+      ["BUILD_DIGEST", encoder.encode(`${digest}\n`)],
+    ]),
+    digest,
+  );
+}
+
 describe("the check of the consumer", () => {
+  test.each(["none", "index", undefined])("reads wordSearch %s", (mode) => {
+    expect(checkMode(mode).manifest.wordSearch).toBe(mode ?? "none");
+  });
+
+  test.each(["other", null, 42])("refuses wordSearch %s", (mode) => {
+    expect(() => checkMode(mode)).toThrow(/wordSearch/);
+  });
+
   test("takes the tar that pack.ts writes and gives its files", () => {
     const build = check(GOOD);
     expect(build.revision).toBe(COMMIT);

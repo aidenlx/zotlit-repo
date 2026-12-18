@@ -1,5 +1,6 @@
 import type {
-  FormulaDiagnostics,
+  NameDictionary,
+  ItemQueryErrorCode,
   GroupValue,
   ItemQuery,
   QueryContext,
@@ -11,8 +12,10 @@ import type {
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import type { Diagnostic, LibraryWire } from "./contract.ts";
+import type { Reply } from "./render.ts";
 import type { QueryDatasetId } from "./worker-protocol.ts";
 
+type FormulaDiagnostics = NameDictionary<Reply<ItemQueryErrorCode>>;
 export interface QueryViewRequest {
   readonly from: QueryDatasetId;
   readonly search?: string;
@@ -57,7 +60,7 @@ export type QueryViewResult = {
   readonly truncated: boolean;
   readonly overflowed?: true;
   readonly libraryState?: { readonly from: string; readonly to: string };
-  readonly warnings: QuerySummary["warnings"];
+  readonly warnings: readonly Reply<QuerySummary["warnings"][number]["code"]>[];
   readonly search?: QuerySearch;
   readonly formulaDiagnostics?: FormulaDiagnostics;
 } & (

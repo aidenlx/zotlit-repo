@@ -1,7 +1,12 @@
+import { strict as assert } from "node:assert";
+import { globSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
 import {
+  diagnosticFacts,
+  noReplyCast,
   noDatasetBranch,
   reserveAllocation,
 } from "./oxlint-plugin-item-query.ts";
@@ -69,6 +74,48 @@ tester.run("no-dataset-branch", noDatasetBranch, {
       errors: [{ messageId: "branch" }],
     },
   ],
+});
+
+tester.run("diagnostic-facts", diagnosticFacts, {
+  valid: [
+    'const d = { message: "A search cannot use this operator.", hint: "Try: x" };',
+    'const expected = ["replace", "title"];',
+  ],
+  invalid: [
+    'const d = { message: "The filter is empty. Omit filter." };',
+    "const d = { expected: [`Use ${key}.`] };",
+    'messages.push("limit=all");',
+    'const note = "An example, such as title.lower().";',
+    'cliText("Give a value.");',
+    'const message = "Missing table. Update ZotLit.";',
+  ].map((code) => ({ code, errors: [{ messageId: "edit" }] })),
+});
+
+tester.run("no-reply-cast", noReplyCast, {
+  valid: ["const text: Diagnostic = line(code);"],
+  invalid: [
+    "text as Diagnostic",
+    "<Reply>text",
+    "text as Query.Diagnostic",
+    "lines as readonly DiagnosticLine[]",
+  ].map((code) => ({ code, errors: [{ messageId: "cast" }] })),
+});
+
+it("finds no casts to typed query replies", () => {
+  const root = resolve(import.meta.dirname, "../..");
+  const paths = globSync(
+    "{packages/{item-query,query-views},apps/cloud-replica}/src/**/*.{ts,tsx}",
+    { cwd: root },
+  );
+  assert(
+    paths.includes("packages/query-views/src/worker/item-query/render.ts"),
+  );
+  for (const path of paths)
+    assert.doesNotMatch(
+      readFileSync(resolve(root, path), "utf8"),
+      /\bas\s+(?:\w+\.)?(?:Reply|Diagnostic|DiagnosticLine)\b/u,
+      path,
+    );
 });
 
 tester.run("reserve-allocation", reserveAllocation, {

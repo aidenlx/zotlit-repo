@@ -35,7 +35,7 @@ it.each([
     const result = planFilter(`${method}("${"a".repeat(LITERAL_BYTES + 1)}")`);
     expect(result).toMatchObject({
       code: "invalid-filter",
-      message: `The literal for ${parameter} of ${method.split(".")[1]}() exceeds the limit of ${LITERAL_BYTES} UTF-8 bytes.`,
+      reason: ["literal", `${parameter} of ${method.split(".")[1]}()`],
     });
   },
 );

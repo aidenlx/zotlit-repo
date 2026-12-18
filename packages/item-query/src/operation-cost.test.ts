@@ -11,7 +11,7 @@ import { errorValue, isError } from "./filter-error.ts";
 import { invoke, METHOD_ENTRIES, methodOf } from "./filter-functions.ts";
 import type { FilterValue } from "./filter-values.ts";
 import { equals, isList } from "./filter-values.ts";
-import { linearRegExp } from "./linear-regexp.ts";
+import { linearRegExp, regexpRule } from "./linear-regexp.ts";
 import type { Membership } from "./list-membership.ts";
 import { deadlineStop } from "./query-stop.ts";
 import { textTooLong } from "./text-limit.ts";
@@ -24,7 +24,7 @@ const clock = {
 
 function pattern(native: RegExp): FilterValue {
   const regexp = linearRegExp(native.source, native.flags);
-  if (!(regexp instanceof RegExp)) throw Error(regexp.unsupported);
+  if (!(regexp instanceof RegExp)) throw Error(regexpRule(regexp));
   return { type: "regexp", regexp };
 }
 

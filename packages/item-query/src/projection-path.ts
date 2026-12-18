@@ -43,7 +43,7 @@ export function parseProjectionPath(text: string): ParsedPath {
         segments.push(key);
       } else {
         return fail(
-          `The bracket at position ${at} holds ${inner || "nothing"}; use an array index or a JSON-quoted key.`,
+          `The bracket at position ${at} holds ${inner || "nothing"}, which is neither an array index nor a JSON-quoted key.`,
         );
       }
       at = close + 1;

@@ -1,5 +1,6 @@
-import type { AstNode, Rule } from "./oxlint-ast.ts";
+import type { AstNode, OxcNode, Rule } from "./oxlint-ast.ts";
 import { definitionOf } from "./oxlint-ast.ts";
+import { instruction } from "./query-diagnostic.ts";
 
 const DATASET_NAMES = new Set(["items", "attachments", "annotations"]);
 
@@ -78,6 +79,128 @@ export const noDatasetBranch: Rule = {
   },
 };
 
+export const diagnosticFacts: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Keep instructions and example edits out of query diagnostic facts.",
+    },
+    messages: {
+      edit: "Describe the fault here. Supply edits as candidate requests to checkedAdvice.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const actions = new Set<AstNode>();
+    function check(node: OxcNode, text: string) {
+      if (!instruction(text)) return;
+      for (
+        let parent: AstNode | null | undefined = node;
+        parent;
+        parent = parent.parent
+      )
+        if (actions.has(parent)) return;
+      context.report({ node, messageId: "edit" });
+    }
+    return {
+      Property(node) {
+        if (
+          node.key.type === "Identifier" &&
+          ["hint", "action", "largeResult"].includes(node.key.name)
+        )
+          actions.add(node);
+      },
+      VariableDeclarator(node) {
+        if (
+          node.id.type === "Identifier" &&
+          /(?:^hint$|HINTS$|^suggestion$|^forCustomField$|^findOne$|^searchColumnAction$)/u.test(
+            node.id.name,
+          )
+        )
+          actions.add(node);
+      },
+      FunctionDeclaration(node) {
+        if (
+          [
+            "recoveryAction",
+            "suggestionAction",
+            "keyBeforeEach",
+            "suggestion",
+            "forCustomField",
+          ].includes(node.id?.name ?? "")
+        )
+          actions.add(node);
+      },
+      CallExpression(node) {
+        if (
+          node.callee.type === "Identifier" &&
+          node.callee.name === "fault" &&
+          node.arguments[1]
+        )
+          actions.add(node.arguments[1]);
+      },
+      Literal(node) {
+        if (typeof node.value !== "string") return;
+        const { parent } = node;
+        if (
+          parent.type === "CallExpression" &&
+          parent.callee.type === "MemberExpression" &&
+          parent.callee.property.type === "Identifier" &&
+          parent.callee.property.name === "exec"
+        )
+          return;
+        check(node, node.value);
+      },
+      TemplateLiteral(node) {
+        check(node, node.quasis.map((part) => part.value.raw).join("…"));
+      },
+    };
+  },
+};
+
+export const noReplyCast: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Construct typed query replies from diagnostic codes.",
+    },
+    messages: { cast: "Use line with a diagnostic code and its facts." },
+    schema: [],
+  },
+  create(context) {
+    return {
+      TSTypeReference(node) {
+        const name = node.typeName;
+        const type =
+          name.type === "TSQualifiedName"
+            ? name.right.name
+            : name.type === "Identifier"
+              ? name.name
+              : undefined;
+        if (
+          type !== "Reply" &&
+          type !== "Diagnostic" &&
+          type !== "DiagnosticLine"
+        )
+          return;
+        for (
+          let parent: AstNode | null | undefined = node.parent;
+          parent;
+          parent = parent.parent
+        ) {
+          if (
+            parent.type === "TSAsExpression" ||
+            parent.type === "TSTypeAssertion"
+          ) {
+            context.report({ node, messageId: "cast" });
+            return;
+          }
+        }
+      },
+    };
+  },
+};
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
 type CallNode = Parameters<NonNullable<Visitor["CallExpression"]>>[0];
 type Node = NonNullable<CallNode["parent"]>;
@@ -292,7 +415,9 @@ export const reserveAllocation: Rule = {
 export default {
   meta: { name: "zotlit-item-query" },
   rules: {
-    "no-dataset-branch": noDatasetBranch,
     "reserve-allocation": reserveAllocation,
+    "diagnostic-facts": diagnosticFacts,
+    "no-reply-cast": noReplyCast,
+    "no-dataset-branch": noDatasetBranch,
   },
 };

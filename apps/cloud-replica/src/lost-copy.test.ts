@@ -14,6 +14,7 @@ import {
   waitForEnd,
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
+import { expectNoCopy } from "#__fixtures__/no-copy.ts";
 import { COPY_LOST, OUTDATED } from "#lifecycle.ts";
 
 const CASE = "small@0.02#1/scattered-edits";
@@ -82,28 +83,15 @@ async function readyThenLost(
   if (restarted) await restart(object);
 }
 
-async function expectNoCopyReads(
-  object: string,
-  status: ReplicaStatus,
-  says: string,
-) {
-  for (const [method, args] of READS)
-    expect(
-      JSON.parse(
-        await answered(
-          `${method} of ${object}`,
-          worker.call<string>(object, method, args),
-          AT_ONCE_MS,
-        ),
-      ),
-    ).toMatchObject({
-      ok: false,
-      diagnostic: {
-        code: "source-unavailable",
-        message: expect.stringContaining(says) as unknown,
-        replica: status,
-      },
-    });
+async function expectNoCopyReads(object: string, status: ReplicaStatus) {
+  for (const [method, args] of READS) {
+    const text = await answered(
+      `${method} of ${object}`,
+      worker.call<string>(object, method, args),
+      AT_ONCE_MS,
+    );
+    expectNoCopy(text, status);
+  }
 }
 
 describe("a saved copy that the store does not hold", () => {
@@ -113,7 +101,7 @@ describe("a saved copy that the store does not hold", () => {
       const object = `${lost.name}, ${String(lost.restarted)}, erase`;
       await readyThenLost(object, lost);
       expect(await worker.call(object, "status")).toMatchObject(lost.before);
-      await expectNoCopyReads(object, lost.status, lost.status.reason);
+      await expectNoCopyReads(object, lost.status);
       expect(await worker.call(object, "status")).toEqual(lost.status);
 
       await answered("erase", worker.call(object, "erase"), AT_ONCE_MS);
@@ -132,15 +120,15 @@ describe("a saved copy that the store does not hold", () => {
     async (lost) => {
       const object = `${lost.name}, ${String(lost.restarted)}, sync`;
       await readyThenLost(object, lost);
-      await expectNoCopyReads(object, lost.status, lost.status.reason);
+      await expectNoCopyReads(object, lost.status);
       const release = server.api.hold(() => true);
       try {
         await answered("sync", worker.call(object, "sync", served), AT_ONCE_MS);
-        await expectNoCopyReads(
-          object,
-          { state: "syncing", progress: null, copy: null },
-          "no copy of the library",
-        );
+        await expectNoCopyReads(object, {
+          state: "syncing",
+          progress: null,
+          copy: null,
+        });
       } finally {
         release();
       }

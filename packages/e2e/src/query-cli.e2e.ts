@@ -1060,6 +1060,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   });
 
+  it("removes a stray OR without losing an open quote or changing the matching books", async () => {
+    const search = 'type:"book';
+    const args = { fields: "[]", limit: "all" };
+    const original = await searchQuery({ ...args, search: `OR ${search}` });
+    expect(original.warnings).toMatchObject([
+      { code: "search-hint", suggestions: [`search='${search}'`] },
+    ]);
+    expect(original.rows!.length).toBeGreaterThan(0);
+    const corrected = await searchQuery({ ...args, search });
+    expect(corrected.warnings).toEqual([]);
+    expect(corrected.rows).toEqual(original.rows);
+  });
+
   it("answers a zotlit:query search= that joins a word and a condition with OR with invalid-search at that part, and a tag that no Library has with unknown-search-value", async () => {
     const part = "figure OR tag:methodology";
     const joined = `year:2014 ${part}`;
@@ -1085,8 +1098,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(message).toContain(part);
     expect(report).toEqual([
       message,
-      joined,
-      " ".repeat(from) + "^".repeat(part.length),
+      JSON.stringify(joined),
+      " ".repeat(from + 2) + "^".repeat(part.length),
       hint,
     ]);
 
@@ -1116,11 +1129,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         code: "unknown-search-value",
         severity: "warning",
         message: `No Target Library has the tag "${tag}", so tag:${tag} holds for no row.`,
-        hint: "List the tags whose name holds a part of it: zotlit:query-values kind=tags match=<part>.",
+        hint: "No correction. The host could not verify a change to search.",
         location: { argument: "search" },
         report: [
           `No Target Library has the tag "${tag}", so tag:${tag} holds for no row.`,
-          "List the tags whose name holds a part of it: zotlit:query-values kind=tags match=<part>.",
+          "No correction. The host could not verify a change to search.",
         ],
         found: tag,
         expected: [],
@@ -1149,8 +1162,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       [{ key: "author", value: missing, excluded: false, unknown: true }],
     ]);
     const message = `No Target Library has a creator named "${missing}", so author:${missing} holds for no row.`;
-    const hint =
-      "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group='creators[].fullName' fields='[]' limit=1.";
+    const hint = "No correction. The host could not verify a change to search.";
     expect(unknown.warnings).toEqual([
       {
         code: "unknown-search-value",
@@ -1301,6 +1313,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ok: false,
       diagnostic: {
         code: "unknown-formula",
+        expected: [],
+        suggestions: [],
+        hint: stringContaining("No correction"),
         location: { argument: "fields", index: 0 },
       },
     });
@@ -1762,7 +1777,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(removed).toMatchObject({
       ok: false,
-      diagnostic: { hint: stringContaining("Use library=") },
+      diagnostic: { hint: stringContaining("No correction"), suggestions: [] },
     });
   });
 
@@ -1823,7 +1838,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         filter: "year > 2015",
         code: "unknown-field",
         at: "year",
-        suggestion: "date.year",
+        suggestion: "date.year > 2015",
       },
     ]) {
       const answer = await query(probe.filter);
@@ -1875,10 +1890,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         suggestion: 'type == "image" && item.date.year > 2010',
       },
       {
-        filter: "pageLable == 1",
+        filter: 'pageLable == "1"',
         code: "unknown-field",
         at: "pageLable",
-        suggestion: "pageLabel",
+        suggestion: 'pageLabel == "1"',
       },
     ]) {
       const answer = await query(probe.filter);
@@ -1915,7 +1930,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   });
 
-  it("rejects retired ZotLit Query selectors with filter guidance", async () => {
+  it("rejects retired ZotLit Query selectors without a placeholder correction", async () => {
     for (const parameter of ["item", "attachment"]) {
       const result = JSON.parse(
         await cliCommand(run.vaultId, "zotlit:query", {
@@ -1931,7 +1946,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         diagnostic: {
           code: "invalid-argument",
           location: { argument: parameter },
-          hint: `Use filter='${parameter}.indexedKey == "<key>"' to select by Indexed Key.`,
+          hint: stringContaining("No correction"),
+          suggestions: [],
         },
       });
       expect(result.diagnostic!.report.at(-1)).toBe(result.diagnostic!.hint);
@@ -1992,10 +2008,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { code: "unknown-collection", severity: "warning", found: wrong },
       ],
     });
-    expect(unknown.warnings![0]!.suggestions[0]).toBe(path);
-    expect(unknown.warnings![0]!.hint).toContain(
-      "zotlit:query-values kind=collections",
-    );
+    const correction = `filter='collections.within(${JSON.stringify(path)})'`;
+    expect(unknown.warnings![0]!.suggestions[0]).toBe(correction);
+    expect(unknown.warnings![0]!.hint).toBe(`Try: ${correction}`);
   });
 
   it("warns for a ZotLit Query Indexed Key outside the Target Libraries", async () => {

@@ -1,5 +1,5 @@
 import type { AST } from "@eslint-community/regexpp";
-import { RegExpParser } from "@eslint-community/regexpp";
+import { RegExpParser, RegExpSyntaxError } from "@eslint-community/regexpp";
 import { RE2JS } from "re2js";
 
 import type { Program } from "./regexp-runtime.ts";
@@ -10,9 +10,100 @@ import {
 } from "./regexp-runtime.ts";
 import tables from "./regexp-unicode.json" with { type: "json" };
 
-/** Why the linear engine does not run a pattern, as a clause: "it holds a backreference (\\1)". */
+export type RegExpProblem =
+  | ["duplicate-flag", string]
+  | ["flags"]
+  | ["unterminated-group"]
+  | ["unterminated-class"]
+  | ["unmatched-close"]
+  | ["nothing-to-repeat"]
+  | ["syntax", number]
+  | ["host"];
+
+export function regexpProblem(literal: string): RegExpProblem {
+  try {
+    new RegExpParser({ ecmaVersion: 2025 }).parseLiteral(literal);
+  } catch (error) {
+    if (!(error instanceof RegExpSyntaxError)) return ["host"];
+    const cause = error.message.slice(error.message.lastIndexOf(": ") + 2);
+    if (cause.startsWith("Duplicated flag")) {
+      const flags = literal.slice(error.index);
+      const repeated = Array.from(flags).find(
+        (flag, i) => flags.indexOf(flag) < i,
+      );
+      return repeated ? ["duplicate-flag", repeated] : ["flags"];
+    }
+    switch (cause) {
+      case "Invalid regular expression flags":
+        return ["flags"];
+      case "Unterminated group":
+        return ["unterminated-group"];
+      case "Unterminated character class":
+        return ["unterminated-class"];
+      case "Unmatched ')'":
+        return ["unmatched-close"];
+      case "Nothing to repeat":
+        return ["nothing-to-repeat"];
+      default:
+        return ["syntax", error.index];
+    }
+  }
+  return ["host"];
+}
+
+type RegExpRule =
+  | ["v-flag"]
+  | ["parse"]
+  | ["compile"]
+  | ["property-limit"]
+  | ["program-size", number]
+  | ["surrogate", string]
+  | ["line-ends", string]
+  | ["repeat-limit", string]
+  | ["empty-repeat", string]
+  | ["skipped-capture", string, string]
+  | ["word-boundary", string]
+  | ["lookahead", string]
+  | ["case-change", string]
+  | ["backreference", string]
+  | ["lookbehind-capture", string];
 export interface UnsupportedRegExp {
-  readonly unsupported: string;
+  readonly unsupported: RegExpRule;
+}
+export function regexpRule({ unsupported }: UnsupportedRegExp): string {
+  const [code, part, skipped] = unsupported;
+  switch (code) {
+    case "v-flag":
+      return "it has the v flag";
+    case "parse":
+      return "the parser of the linear engine does not read it";
+    case "compile":
+      return "the linear engine does not take it";
+    case "property-limit":
+      return `its Unicode properties expand beyond the limit of ${PROPERTY_RANGE_LIMIT} ranges`;
+    case "program-size":
+      return `its program has ${part} instructions, above the limit of ${PROGRAM_LIMIT}`;
+    case "surrogate":
+      return `without the u flag, it names a surrogate code unit or a private-use character from U+E000 to U+E7FF (${JSON.stringify(part)})`;
+    case "line-ends":
+      return `with the m flag, it tells the line ends \\n, \\r, U+2028 and U+2029 apart (${JSON.stringify(part)})`;
+    case "repeat-limit":
+      return `it repeats a part more than 1,000 times (${JSON.stringify(part)})`;
+    case "empty-repeat":
+      return `it repeats a part that can match empty text (${JSON.stringify(part)})`;
+    case "skipped-capture":
+      return `a repetition can leave out its capture group ${JSON.stringify(skipped)} (${JSON.stringify(part)})`;
+    case "word-boundary":
+      return `it has ${JSON.stringify(part)} with the i and u flags`;
+    case "lookahead":
+      return `it holds a lookahead (${JSON.stringify(part)})`;
+    case "case-change":
+      return `with the i and u flags, it has ${JSON.stringify(part)} after a group that turns off the i flag`;
+    case "backreference":
+      return `it holds a backreference (${JSON.stringify(part)})`;
+    case "lookbehind-capture":
+      return `it holds a capture group inside a lookbehind (${JSON.stringify(part)})`;
+  }
 }
 
 /**
@@ -126,10 +217,10 @@ interface Translation {
   insideLookbehind: boolean;
   /** A group that turns off the i flag came before: V8 then runs a later \\W with the i and u flags on another set. */
   caseTurnedOff: boolean;
-  unsupported: string | undefined;
+  unsupported: RegExpRule | undefined;
 }
 
-function unsupported(translation: Translation, clause: string): string {
+function unsupported(translation: Translation, clause: RegExpRule): string {
   translation.unsupported ??= clause;
   return "";
 }
@@ -288,17 +379,11 @@ function atom(node: AST.Node, set: CodeSet, translation: Translation): string {
   let matched = set;
   if (!translation.unicode) {
     if (!sameOnSurrogates(matched))
-      return unsupported(
-        translation,
-        `without the u flag, it names a surrogate code unit or a private-use character from U+E000 to U+E7FF (${node.raw})`,
-      );
+      return unsupported(translation, ["surrogate", node.raw]);
     matched = without(matched, 0xd800, 0xdfff);
   }
   if (translation.lineEnds && !sameOnLineEnds(matched))
-    return unsupported(
-      translation,
-      `with the m flag, it tells the line ends \\n, \\r, U+2028 and U+2029 apart (${node.raw})`,
-    );
+    return unsupported(translation, ["line-ends", node.raw]);
   return re2Class(matched);
 }
 
@@ -333,10 +418,7 @@ function escapeSet(
       const set = propertySet(name);
       translation.propertyRangesLeft -= set.length / 2 + (node.negate ? 1 : 0);
       if (translation.propertyRangesLeft < 0) {
-        unsupported(
-          translation,
-          `its Unicode properties expand beyond the limit of ${PROPERTY_RANGE_LIMIT} ranges`,
-        );
+        unsupported(translation, ["property-limit"]);
         return [];
       }
       return node.negate ? complement(set, LAST_CODE_POINT) : set;
@@ -400,22 +482,17 @@ function quantifier(
     min > REPEAT_LIMIT ||
     (max !== Number.POSITIVE_INFINITY && max > REPEAT_LIMIT)
   )
-    return unsupported(
-      translation,
-      `it repeats a part more than 1,000 times (${node.raw})`,
-    );
+    return unsupported(translation, ["repeat-limit", node.raw]);
   if (max > min && nullable(element))
-    return unsupported(
-      translation,
-      `it repeats a part that can match empty text (${node.raw})`,
-    );
+    return unsupported(translation, ["empty-repeat", node.raw]);
   if (max > 1) {
     const skipped = skippableCapture(element, true);
     if (skipped !== undefined)
-      return unsupported(
-        translation,
-        `a repetition can leave out its capture group ${skipped.raw} (${node.raw})`,
-      );
+      return unsupported(translation, [
+        "skipped-capture",
+        node.raw,
+        skipped.raw,
+      ]);
   }
   return `(?:${translate(element, mode, translation)})${count(min, max)}${greedy ? "" : "?"}`;
 }
@@ -432,13 +509,10 @@ function assertion(
       return mode.multiline ? "(?m:$)" : "\\z";
     case "word":
       if (mode.ignoreCase && translation.unicode)
-        return unsupported(
-          translation,
-          `it has ${node.raw} with the i and u flags`,
-        );
+        return unsupported(translation, ["word-boundary", node.raw]);
       return node.negate ? "\\B" : "\\b";
     case "lookahead":
-      return unsupported(translation, `it holds a lookahead (${node.raw})`);
+      return unsupported(translation, ["lookahead", node.raw]);
     case "lookbehind": {
       const outside = translation.insideLookbehind;
       translation.insideLookbehind = true;
@@ -470,10 +544,7 @@ function translate(
         translation.unicode &&
         translation.caseTurnedOff
       )
-        return unsupported(
-          translation,
-          `with the i and u flags, it has ${node.raw} after a group that turns off the i flag`,
-        );
+        return unsupported(translation, ["case-change", node.raw]);
       return atom(
         node,
         caseClosed(escapeSet(node, mode, translation), mode, translation),
@@ -481,12 +552,12 @@ function translate(
       );
     case "CharacterClass":
       return node.unicodeSets
-        ? unsupported(translation, "it has the v flag")
+        ? unsupported(translation, ["v-flag"])
         : atom(node, characterClass(node, mode, translation), translation);
     case "ExpressionCharacterClass":
-      return unsupported(translation, "it has the v flag");
+      return unsupported(translation, ["v-flag"]);
     case "Backreference":
-      return unsupported(translation, `it holds a backreference (${node.raw})`);
+      return unsupported(translation, ["backreference", node.raw]);
     case "Assertion":
       return assertion(node, mode, translation);
     case "Group":
@@ -495,10 +566,7 @@ function translate(
       return `(?:${alternatives(node.alternatives, withModifiers(mode, node.modifiers), translation)})`;
     case "CapturingGroup": {
       if (translation.insideLookbehind)
-        return unsupported(
-          translation,
-          `it holds a capture group inside a lookbehind (${node.raw})`,
-        );
+        return unsupported(translation, ["lookbehind-capture", node.raw]);
       translation.captures += 1;
       if (node.name !== null) {
         const indexes = translation.names.get(node.name) ?? [];
@@ -529,12 +597,8 @@ function alternatives(
   return source;
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function compile(source: string, flags: string): Program | UnsupportedRegExp {
-  if (flags.includes("v")) return { unsupported: "it has the v flag" };
+  if (flags.includes("v")) return { unsupported: ["v-flag"] };
   const unicode = flags.includes("u");
   let pattern: AST.Pattern;
   try {
@@ -547,10 +611,8 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
         unicodeSets: false,
       },
     );
-  } catch (error) {
-    return {
-      unsupported: `the parser of the linear engine does not read it (${messageOf(error)})`,
-    };
+  } catch {
+    return { unsupported: ["parse"] };
   }
   const mode: Mode = {
     ignoreCase: flags.includes("i"),
@@ -576,15 +638,13 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
   let engine: RE2JS;
   try {
     engine = RE2JS.compile(re2Source, RE2JS.LOOKBEHINDS);
-  } catch (error) {
-    return {
-      unsupported: `the linear engine does not take it (${messageOf(error)})`,
-    };
+  } catch {
+    return { unsupported: ["compile"] };
   }
   const size = engine.programSize();
   if (size > PROGRAM_LIMIT)
     return {
-      unsupported: `its program has ${size} instructions, above the limit of ${PROGRAM_LIMIT}`,
+      unsupported: ["program-size", size],
     };
   return {
     source,

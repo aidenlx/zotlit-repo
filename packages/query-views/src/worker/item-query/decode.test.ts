@@ -1,8 +1,10 @@
 import { it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { isAbsolute } from "node:path";
-import { describe, expect } from "vitest";
+import { describe, expect, expectTypeOf } from "vitest";
 
+import { instruction } from "@zotlit/config/query-diagnostic";
+import { decodeCorrection } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type {
@@ -16,7 +18,10 @@ import {
 } from "@zotlit/shared/__fixtures__/matchers";
 import { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
+import { advice, checkedAdvice } from "./advice.ts";
+import { diagnostic } from "./contract.ts";
 import * as decode from "./decode.ts";
+import { serializeReply } from "./render.ts";
 
 const desktopDecodeQuery = decode.queryDecoder(isAbsolute);
 
@@ -24,9 +29,18 @@ const answered =
   <T>(decoder: (params: CliInput) => Effect.Effect<T, CliRejection>) =>
   (params: CliData) =>
     decoder(cliInput(params)).pipe(
-      Effect.catchTag("CliRejection", (rejection) =>
-        Effect.succeed(decode.rejectionDiagnostic(rejection)),
-      ),
+      Effect.catchTag("CliRejection", (rejection) => {
+        const diagnostic = serializeReply(
+          decode.rejectionDiagnostic(rejection),
+        );
+        const facts = [
+          diagnostic.message,
+          ...diagnostic.expected,
+          ...diagnostic.report.slice(0, -1),
+        ];
+        expect(facts.filter(instruction)).toEqual([]);
+        return Effect.succeed(diagnostic);
+      }),
     );
 
 const decodeQuery = answered(desktopDecodeQuery);
@@ -45,6 +59,32 @@ const rejected = (parameter: string) => ({
   hint: anyOf(String),
   details: { parameter },
 });
+
+it.effect(
+  "checks word search and custom fields before replaying a Cloud correction",
+  () =>
+    Effect.gen(function* () {
+      const request = yield* desktopDecodeQuery(cliInput({}));
+      const valid = { ...request, fields: ["title"] };
+      const replayed: DecodedQuery[] = [];
+      yield* checkedAdvice(
+        "none",
+        advice(diagnostic("invalid-argument"), [
+          { request: { ...request, search: "sampling" }, changes: ["search"] },
+          {
+            request: { ...request, fields: ['custom["missing"]'] },
+            changes: ["fields"],
+          },
+          { request: valid, changes: ["fields"] },
+        ]),
+        (query) => {
+          replayed.push(query);
+          return Effect.succeed(true);
+        },
+      );
+      expect(replayed).toEqual([valid]);
+    }),
+);
 
 describe("decodeQuery without arguments", () => {
   it.effect(
@@ -72,7 +112,7 @@ describe("decodeQuery without arguments", () => {
   );
 
   it.effect(
-    "crosses the worker seam with every argument but the output path",
+    "crosses the worker seam with every argument including the output path",
     () =>
       Effect.gen(function* () {
         const decoded = yield* desktopDecodeQuery(
@@ -88,10 +128,8 @@ describe("decodeQuery without arguments", () => {
             formulas: '{"__proto__":"date.year"}',
           }),
         );
-        const { output, ...query } = decoded;
-
-        expect(output).toBe("/exports/items.json");
-        expect(acrossSeam(decoded)).toStrictEqual(query);
+        expect(decoded.output).toBe("/exports/items.json");
+        expect(acrossSeam(decoded)).toStrictEqual(decoded);
         expect(Object.getPrototypeOf(acrossSeam(decoded).formulas)).toBeNull();
       }),
   );
@@ -246,7 +284,7 @@ describe("removed libraries parameter", () => {
         expect(query).toMatchObject({
           ...rejected("libraries"),
           message: stringContaining("Unknown parameter 'libraries'"),
-          hint: stringContaining("Use library="),
+          suggestions: [],
         });
       }),
   );
@@ -480,10 +518,14 @@ describe("decodeQuery parameters", () => {
         received: Object.entries(params),
         shellSplit: true,
       });
+      expect(decodeCorrection(error)).toEqual({
+        parameter: "filter",
+        value: 'itemType == "book"',
+      });
       const query = yield* decodeQuery(params);
       expect(query).toMatchObject({
         ...rejected("=="),
-        suggestions: ["filter='itemType == \"book\"'"],
+        suggestions: [],
       });
     }),
   );
@@ -590,13 +632,17 @@ it.effect(
           }),
         ),
       );
-      const diagnostic = decode.rejectionDiagnostic(rejection);
+      expect(decodeCorrection(rejection)).toEqual({
+        parameter: "sort",
+        value: '[{"field":"title","direction":"asc"}]',
+      });
+      const diagnostic = serializeReply(decode.rejectionDiagnostic(rejection));
       expect(diagnostic).toMatchObject({
         severity: "error",
         location: { path: "sort[0].direction" },
         found: '"ascending"',
         expected: ["asc", "desc"],
-        suggestions: ['sort=\'[{"field":"title","direction":"asc"}]\''],
+        suggestions: [],
       });
       expect(diagnostic.report[0]).toBe(diagnostic.message);
       expect(diagnostic.report.at(-1)).toBe(diagnostic.hint);
@@ -616,9 +662,9 @@ it.effect(
         received: Object.entries(params),
         shellSplit: true,
       });
-      const query = yield* decodeQuery(params);
-      expect(query).toMatchObject({
-        suggestions: ["filter='itemType == book'"],
+      expect(decodeCorrection(rejection)).toEqual({
+        parameter: "filter",
+        value: "itemType == book",
       });
     }),
 );
@@ -628,9 +674,12 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const params = { filter: "title", "": "=", '"O\'Brien"': "true" };
-      const query = yield* decodeQuery(params);
-      expect(query).toMatchObject({
-        suggestions: ["filter='title == \"O'\"'\"'Brien\"'"],
+      const rejection = yield* Effect.flip(
+        desktopDecodeQuery(cliInput(params)),
+      );
+      expect(decodeCorrection(rejection)).toEqual({
+        parameter: "filter",
+        value: `title == "O'Brien"`,
       });
     }),
 );
@@ -638,15 +687,15 @@ it.effect(
 const decodeAnnotationQuery = (params: CliData) =>
   decodeQuery({ ...params, from: "annotations" });
 it.effect.each([
-  ["items", "item", "indexedKey"],
-  ["items", "attachment", "indexedKey"],
-  ["attachments", "item", "item.indexedKey"],
-  ["attachments", "attachment", "indexedKey"],
-  ["annotations", "item", "item.indexedKey"],
-  ["annotations", "attachment", "attachment.indexedKey"],
+  ["items", "item"],
+  ["items", "attachment"],
+  ["attachments", "item"],
+  ["attachments", "attachment"],
+  ["annotations", "item"],
+  ["annotations", "attachment"],
 ] as const)(
-  "rejects %s %s with filter selection guidance",
-  ([from, parameter, field]) =>
+  "rejects %s %s without a placeholder correction",
+  ([from, parameter]) =>
     Effect.gen(function* () {
       const diagnostic = yield* decodeQuery({
         from,
@@ -657,7 +706,7 @@ it.effect.each([
         code: "invalid-argument",
         message: stringContaining("Unknown parameter"),
         location: { argument: parameter },
-        hint: `Use filter='${field} == "<key>"' to select by Indexed Key.`,
+        suggestions: [],
       });
     }),
 );
@@ -696,6 +745,10 @@ it.effect("preserves shell-split evidence for Annotation filters", () =>
       ),
     );
     expect(request).toMatchObject({ shellSplit: true });
+    expect(decodeCorrection(request)).toEqual({
+      parameter: "filter",
+      value: 'tags == "figure"',
+    });
     const annotationQuery = yield* decodeAnnotationQuery({
       filter: "tags",
       "==": "true",
@@ -703,7 +756,7 @@ it.effect("preserves shell-split evidence for Annotation filters", () =>
     });
     expect(annotationQuery).toMatchObject({
       code: "invalid-argument",
-      suggestions: ["filter='tags == \"figure\"'"],
+      suggestions: [],
     });
   }),
 );
@@ -884,6 +937,52 @@ it.effect.each(["items", "attachments", "annotations"])(
         from,
         fields: ["indexedKey", "key"],
         sort: [{ field: "indexedKey", direction: "asc" }],
+      });
+    }),
+);
+
+it("keeps decoder prose out of every query report line", () => {
+  const message = "Internal decoder detail. Call sync.";
+  const reply = decode.rejectionDiagnostic({
+    parameter: "library",
+    message,
+    hint: message,
+    issue: {
+      path: "library[1]",
+      keys: [1],
+      expected: message,
+      received: "null",
+      input: null,
+    },
+  });
+  expectTypeOf<string>().not.toExtend<typeof reply.message>();
+  expectTypeOf<string>().not.toExtend<(typeof reply.report)[number]>();
+  const wire = serializeReply(reply);
+  expect(wire.message).toContain("library[1]");
+  expect(wire.report.join(" ")).not.toContain(message);
+  expect(reply.expected).not.toContain(message);
+});
+
+it.effect("names the unexpected nested sort property", () =>
+  Effect.gen(function* () {
+    const result = yield* decodeQuery({
+      sort: '[{"field":"title","direction":"asc","extra":1}]',
+    });
+    expect(result).toMatchObject({
+      message: stringContaining("sort[0].extra"),
+    });
+  }),
+);
+
+it.effect.each(["personal", "group:1"])(
+  "names the duplicate selector %s",
+  (selector) =>
+    Effect.gen(function* () {
+      const result = yield* decodeQuery({
+        library: `personal,group:1,${selector}`,
+      });
+      expect(result).toMatchObject({
+        message: `library names "${selector}" twice.`,
       });
     }),
 );

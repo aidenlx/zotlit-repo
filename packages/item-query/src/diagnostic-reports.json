@@ -32,7 +32,7 @@
       "\"book\" is not a field of Item Query.",
       "itemType == book",
       "            ^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Try: itemType == bookTitle"
     ]
   },
@@ -81,7 +81,7 @@
       "Found end of filter where the filter takes !=, %, &&, (, ), *, +, ,, -, ., /, <, <=, ==, >, >=, [, ||.",
       "title.contains(\"x\"",
       "                    ^",
-      "              ^ Opened here; close with \")\".",
+      "              ^ Opened here. Missing \")\".",
       "Use !=, %, &&, (, ), *, +, ,, -, ., /, <, <=, ==, >, >=, [, ||."
     ]
   },
@@ -94,7 +94,7 @@
       "Found end of filter where the filter takes \".",
       "title == \"climate",
       "                  ^",
-      "         ^ Opened here; close with \"\\\"\".",
+      "         ^ Opened here. Missing \"\\\"\".",
       "Use \"."
     ]
   },
@@ -131,7 +131,7 @@
       "\"year\" is not a field of Item Query.",
       "year > 2015",
       "^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Similar fields: date.year, issueDate.year, filingDate.year.",
       "Choose a matching field, such as date.year."
     ]
@@ -145,7 +145,7 @@
       "\"Title\" is not a field of Item Query.",
       "Title.contains(\"x\")",
       "^^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Try: title.contains(\"x\")"
     ]
   },
@@ -155,7 +155,7 @@
       "filter": "review.status == \"include\""
     },
     "report": [
-      "\"review.status\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.status\" is a custom field that requires bracket access.",
       "review.status == \"include\"",
       "^^^^^^^^^^^^^",
       "Try: custom[\"review.status\"] == \"include\""
@@ -167,7 +167,7 @@
       "filter": "custom.review.status == \"include\""
     },
     "report": [
-      "\"review.status\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.status\" is a custom field that requires bracket access.",
       "custom.review.status == \"include\"",
       "^^^^^^^^^^^^^^^^^^^^",
       "Try: custom[\"review.status\"] == \"include\""
@@ -207,7 +207,7 @@
       "\"contains\" is not a global function of Item Query.",
       "contains(title, \"x\")",
       "^^^^^^^^",
-      "`contains` is a method; call it on a value as `value.contains(...)`.",
+      "`contains` is a method.",
       "Call it on a value as `value.contains(...)`."
     ]
   },
@@ -231,7 +231,7 @@
       "filter": "title.matches(/(unclosed/)"
     },
     "report": [
-      "The regular expression /(unclosed/ is invalid: Invalid regular expression: /(unclosed/: Unterminated group",
+      "The regular expression /(unclosed/ has an unterminated group.",
       "title.matches(/(unclosed/)",
       "              ^^^^^^^^^^^",
       "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."
@@ -271,7 +271,7 @@
       "\"now\" is a function, not a field.",
       "now > 3",
       "^^^",
-      "`now` is a function; call it as `now()`.",
+      "`now` is a function.",
       "Call it as `now()`. For a custom field with the name now, write `custom.now`."
     ]
   },
@@ -344,7 +344,7 @@
       "filter": "/(/.matches(title)"
     },
     "report": [
-      "The regular expression /(/ is invalid: Invalid regular expression: /(/: Unterminated group",
+      "The regular expression /(/ has an unterminated group.",
       "/(/.matches(title)",
       "^^^",
       "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."
@@ -356,7 +356,7 @@
       "filter": "/a/gg.matches(title)"
     },
     "report": [
-      "The regular expression /a/gg is invalid: Invalid flags supplied to RegExp constructor 'gg'",
+      "The regular expression /a/gg repeats the g flag.",
       "/a/gg.matches(title)",
       "^^^^^",
       "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."
@@ -368,7 +368,7 @@
       "filter": "/(a+)\\1/.matches(title)"
     },
     "report": [
-      "ZotLit Query does not run the regular expression /(a+)\\1/: it holds a backreference (\\1).",
+      "ZotLit Query does not run the regular expression \"/(a+)\\\\1/\": it holds a backreference (\"\\\\1\").",
       "/(a+)\\1/.matches(title)",
       "^^^^^^^^^",
       "Write the pattern without that part, or test the text with contains, startsWith, or endsWith."
@@ -411,7 +411,7 @@
       "\"contains\" is not a global function of Item Query.",
       "contains(title, \"a\")",
       "^^^^^^^^",
-      "`contains` is a method; call it on a value as `value.contains(...)`.",
+      "`contains` is a method.",
       "Call it on a value as `value.contains(...)`."
     ]
   },
@@ -425,7 +425,7 @@
       "title.number()",
       "      ^^^^^^",
       "`title` is a string in a filter.",
-      "`number` is a global function; call it as `number(value)`.",
+      "`number` is a global function.",
       "Call it as `number(value)`."
     ]
   },
@@ -439,7 +439,7 @@
       "title.list()",
       "      ^^^^",
       "`title` is a string in a filter.",
-      "`list` is a global function; call it as `list(value)`.",
+      "`list` is a global function.",
       "Call it as `list(value)`."
     ]
   },
@@ -505,7 +505,7 @@
       "\"nope\" is not a field of Item Query.",
       "nope == 1",
       "^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Use a field from the Item Query Schema; field names are case-sensitive."
     ]
   },
@@ -518,7 +518,7 @@
       "\"Mood\" is not a field of Item Query.",
       "Mood == \"calm\"",
       "^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Use a field from the Item Query Schema; field names are case-sensitive."
     ]
   },
@@ -531,7 +531,7 @@
       "\"Title\" is not a field of Item Query.",
       "Title == \"x\"",
       "^^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Try: title == \"x\""
     ]
   },
@@ -544,7 +544,7 @@
       "\"noSuchField\" is not a field of Item Query.",
       "true && noSuchField == \"x\"",
       "        ^^^^^^^^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Use a field from the Item Query Schema; field names are case-sensitive."
     ]
   },
@@ -660,7 +660,7 @@
       "Found end of filter where the filter takes \".",
       "f([\"x",
       "      ^",
-      "   ^ Opened here; close with \"\\\"\".",
+      "   ^ Opened here. Missing \"\\\"\".",
       "Use \"."
     ]
   },
@@ -670,7 +670,7 @@
       "filter": "tags == \"bulk\""
     },
     "report": [
-      "tags is a list and \"bulk\" is a string: == between them is never true.",
+      "\"tags\" is a list and \"\\\"bulk\\\"\" is a string: == between them is never true.",
       "tags == \"bulk\"",
       "----    ^^^^^^^^",
       "Try: tags.contains(\"bulk\")"
@@ -682,7 +682,7 @@
       "filter": "tags != \"bulk\""
     },
     "report": [
-      "tags is a list and \"bulk\" is a string: != between them is always true. The filter selects every Item.",
+      "\"tags\" is a list and \"\\\"bulk\\\"\" is a string: != between them is always true. The filter selects every Item.",
       "tags != \"bulk\"",
       "----    ^^^^^^^^",
       "Try: !tags.contains(\"bulk\")"
@@ -694,7 +694,7 @@
       "filter": "date.year == \"2019\""
     },
     "report": [
-      "date.year is a number and \"2019\" is a string: == between them is never true.",
+      "\"date.year\" is a number and \"\\\"2019\\\"\" is a string: == between them is never true.",
       "date.year == \"2019\"",
       "---------    ^^^^^^^^",
       "Try: date.year == 2019"
@@ -706,7 +706,7 @@
       "filter": "dateAdded > \"2020-01-01\""
     },
     "report": [
-      "dateAdded is a date and \"2020-01-01\" is a string: > between them is never true.",
+      "\"dateAdded\" is a date and \"\\\"2020-01-01\\\"\" is a string: > between them is never true.",
       "dateAdded > \"2020-01-01\"",
       "---------   ^^^^^^^^^^^^^^",
       "Try: dateAdded > date(\"2020-01-01\")"
@@ -796,7 +796,7 @@
       "\"mood2\" is not a field of Item Query.",
       "mood2 == \"include\"",
       "^^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Use a field from the Item Query Schema; field names are case-sensitive."
     ]
   },
@@ -824,7 +824,7 @@
       "     ^^^",
       "`tags` is a list of text in a filter.",
       "In a Query Row, each `tags` entry has these Projection Paths: `tags[0].name`, `tags[0].type`.",
-      "`max` is a global function; call it as `max(...values)`.",
+      "`max` is a global function.",
       "Call it as `max(...values)`."
     ]
   },
@@ -838,7 +838,7 @@
       "title.length()",
       "      ^^^^^^",
       "`title` is a string in a filter.",
-      "`length` is a property; read it as `value.length`.",
+      "`length` is a property.",
       "Read it as `value.length`."
     ]
   },
@@ -852,7 +852,7 @@
       "title.lower",
       "      ^^^^^",
       "`title` is a string in a filter.",
-      "`lower` is a method; call it as `value.lower(...)`.",
+      "`lower` is a method.",
       "Call it as `value.lower(...)`."
     ]
   },
@@ -862,7 +862,7 @@
       "filter": "tags != \"bulk\" && title == \"x\""
     },
     "report": [
-      "tags is a list and \"bulk\" is a string: != between them is always true.",
+      "\"tags\" is a list and \"\\\"bulk\\\"\" is a string: != between them is always true.",
       "tags != \"bulk\" && title == \"x\"",
       "----    ^^^^^^^^",
       "Try: !tags.contains(\"bulk\") && title == \"x\""
@@ -875,7 +875,7 @@
       "filter": "review.length == 4"
     },
     "report": [
-      "\"review.length\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.length\" is a custom field that requires bracket access.",
       "review.length == 4",
       "^^^^^^^^^^^^^",
       "Try: custom[\"review.length\"] == 4"
@@ -888,7 +888,7 @@
       "filter": "custom.review.length == 4"
     },
     "report": [
-      "\"review.length\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.length\" is a custom field that requires bracket access.",
       "custom.review.length == 4",
       "^^^^^^^^^^^^^^^^^^^^",
       "Try: custom[\"review.length\"] == 4"
@@ -914,7 +914,7 @@
       "filter": "item.review.status == \"done\""
     },
     "report": [
-      "\"review.status\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.status\" is a custom field that requires bracket access.",
       "item.review.status == \"done\"",
       "^^^^^^^^^^^^^^^^^^",
       "Try: item.custom[\"review.status\"] == \"done\""
@@ -927,7 +927,7 @@
       "filter": "item.custom.review.status == \"done\""
     },
     "report": [
-      "\"review.status\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.status\" is a custom field that requires bracket access.",
       "item.custom.review.status == \"done\"",
       "^^^^^^^^^^^^^^^^^^^^^^^^^",
       "Try: item.custom[\"review.status\"] == \"done\""
@@ -1002,10 +1002,10 @@
       "fields": []
     },
     "report": [
-      "Collection path \"thesis\" was not found in the selected Libraries. List the Collection paths with zotlit:query-values kind=collections.",
+      "Collection path \"thesis\" was not found in the selected Libraries.",
       "collections.within(\"thesis\")",
       "                   ^^^^^^^^^^",
-      "Use the exact Collection path, including letter case. Run zotlit:query-values kind=collections with the same library selection before you filter."
+      "Collection paths are case-sensitive. Each selected Library has its own paths."
     ]
   },
   {
@@ -1014,7 +1014,7 @@
       "group": "tags"
     },
     "report": [
-      "The group path \"tags\" is a list; group takes one scalar value, so name its elements with [].",
+      "The group path \"tags\" is a list. Each group needs a scalar value.",
       "tags",
       "^^^^",
       "tags[] has these fields: name, type.",
@@ -1129,7 +1129,7 @@
       "\"hasTag\" is a function, not a field.",
       "hasTag == \"x\"",
       "^^^^^^",
-      "`hasTag` is a function; call it as `hasTag(...names)`.",
+      "`hasTag` is a function.",
       "Call it as `hasTag(...names)`. For a custom field with the name hasTag, write `custom.hasTag`."
     ]
   },

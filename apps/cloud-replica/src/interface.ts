@@ -1,13 +1,15 @@
 import { Schema } from "effect";
 
-import type { Diagnostic } from "@zotlit/query-views/worker/item-query/contract.ts";
+import type { Diagnostic } from "@zotlit/item-query";
 import {
   QUERY_ID_FORM,
   QUERY_ID_MAX_LENGTH,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
 
-export const CLI_ARGUMENTS_SHAPE =
-  "The arguments must be an object that maps each parameter name to a text value.";
+export const QUERY_CAPABILITIES = { wordSearch: "none" } as const;
+
+import { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/render.ts";
+export { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/render.ts";
 
 /**
  * The arguments of a ZotLit Query CLI command, flag name to value, as `obsidian zotlit:query` takes them (ADR 0071).
@@ -141,7 +143,6 @@ type WithoutCopy<S> = S extends { readonly copy: Copy }
 /** The status of an object that holds no copy: no sync ran, the first sync runs, the last sync was refused or failed and left no copy that a reader can open, the store lost the copy, an update of ZotLit changed the format of the copy, or an erase runs. */
 export type NoCopyStatus = WithoutCopy<ReplicaStatus>;
 
-/** The diagnostic of a read on an object with no copy. `replica` is the answer of `status()` that says why. */
 export interface NoCopyDiagnostic extends Diagnostic {
   readonly code: "source-unavailable";
   readonly replica: NoCopyStatus;
