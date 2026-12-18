@@ -27,6 +27,8 @@ export interface MemoryStoreFolder extends StoreFolder {
   /** Cuts the last `bytes` bytes of an entry, as a write that a crash tore. */
   tear(name: string, bytes: number): void;
   clear(): void;
+  /** The same disk state with all handles released by a crash. */
+  restart(): MemoryStoreFolder;
 }
 
 const refused = (message: string) =>
@@ -76,8 +78,9 @@ function handleOf(entry: Entry, changed: () => void): StoreFile {
   };
 }
 
-export function memoryStoreFolder(): MemoryStoreFolder {
-  const entries = new Map<string, Entry>();
+export function memoryStoreFolder(
+  entries = new Map<string, Entry>(),
+): MemoryStoreFolder {
   const removals: string[] = [];
   const total = () => {
     let bytes = 0;
@@ -179,5 +182,8 @@ export function memoryStoreFolder(): MemoryStoreFolder {
       entry.bytes = entry.bytes.slice(0, entry.bytes.byteLength - bytes);
     },
     clear: () => entries.clear(),
+    restart: () => memoryStoreFolder(new Map(Array.from(entries, ([name, entry]) =>
+      [name, { bytes: entry.bytes.slice(), open: false }],
+    ))),
   };
 }

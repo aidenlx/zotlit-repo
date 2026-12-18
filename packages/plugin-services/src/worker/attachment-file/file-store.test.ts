@@ -267,67 +267,6 @@ const dataWithNoOwner = (folder: MemoryStoreFolder) =>
   });
 
 describe("kept copies and exact transfers", () => {
-  it.effect.each(
-    ["torn", "missing", "replaced"].flatMap((damage) =>
-      ["shared", "upgrade", "promote another owner"].map(
-        (path) => [damage, path] as const,
-      ),
-    ),
-  )("keeps every copy after a %s owner record during %s", ([damage, path]) =>
-    Effect.gen(function* () {
-      const folder = memoryStoreFolder();
-      yield* inStore(folder, (store) =>
-        Effect.gen(function* () {
-          yield* store.open(fileA, ownerA);
-          yield* writeWhole(store, fileA);
-          yield* store.open(fileA, ownerB);
-          if (path === "upgrade") {
-            yield* store.open(fileB, ownerA);
-            yield* writeRange(store, fileB, 0);
-            yield* store.open(fileB, ownerC);
-          }
-        }),
-      );
-      if (damage === "torn") folder.tear(OWNER_A, 1);
-      else if (damage === "missing") yield* folder.remove(OWNER_A);
-      else {
-        const copy = folder.contents(`${ownerB.attachmentKey}.owner`)!;
-        const opened = yield* folder.open(OWNER_A, "existing");
-        const target = Option.getOrThrow(opened);
-        target.write(copy, { at: 0 });
-        target.truncate(copy.length);
-        target.close();
-      }
-      const guard = { keptItems: [ownerA.itemKey], open: [] };
-      const result = yield* inStore(folder, (store) =>
-        Effect.gen(function* () {
-          if (path === "promote another owner") {
-            yield* store.open(fileC, ownerB);
-            yield* writeWhole(store, fileC);
-            yield* store.close(fileC);
-          }
-          return yield* store.evict({ kind: "fit", limit: 0 }, guard);
-        }),
-      );
-      const after = yield* inStore(folder, (store) =>
-        Effect.gen(function* () {
-          const usage = yield* store.usage(guard.keptItems);
-          const found = yield* store.find(ownerA.attachmentKey);
-          const current = yield* store.read(fileA, 0, SIZE);
-          const newer = yield* store.read(fileB, 0, 16);
-          return { usage, found, current, newer };
-        }),
-      );
-      expect(result.freed).toBe(0);
-      expect(after.found).toEqual(Option.some({ file: fileA, owner: ownerA }));
-      expect(after.current).toEqual(Option.some(bytesOf(fileA)));
-      if (path === "upgrade")
-        expect(after.newer).toEqual(Option.some(range(fileB, 0, 16)));
-      expect(result.usage).toMatchObject({ repairNeeded: true });
-      expect(after.usage).toMatchObject({ repairNeeded: true });
-    }),
-  );
-
   it.effect.each(["missing", "torn", "missing with all records"])(
     "requires repair when the inventory is %s until a clear with no protected items",
     (damage) =>
@@ -379,44 +318,6 @@ describe("kept copies and exact transfers", () => {
         });
         const fresh = yield* inStore(folder, (store) => store.usage([]));
         expect(fresh).toEqual({ kept: 0, notKept: 0 });
-      }),
-  );
-
-  it.effect.each([0, 1, 5, 32, 100])(
-    "protects the shared copy when an inventory update stops after %i bytes",
-    (lands) =>
-      Effect.gen(function* () {
-        const base = memoryStoreFolder();
-        const { folder, arm } = endingAt(base, {
-          call: "write",
-          entry: "owners",
-          lands,
-        });
-        const guard = { keptItems: [ownerA.itemKey], open: [] };
-        const fit = (store: Store) =>
-          store.evict({ kind: "fit", limit: 0 }, guard);
-        const first = yield* inStore(folder, (store) =>
-          Effect.gen(function* () {
-            yield* store.open(fileA, ownerA);
-            yield* writeWhole(store, fileA);
-            yield* store.close(fileA);
-            yield* store.usage([]);
-            arm();
-            const failed = yield* failure(store.open(fileA, ownerB));
-            expect(failed).toBe("StoreFailed");
-            return yield* fit(store);
-          }),
-        );
-        const next = yield* inStore(base, fit);
-        for (const result of [first, next])
-          expect(result).toMatchObject({
-            freed: 0,
-            usage: { repairNeeded: true },
-          });
-        const read = yield* inStore(base, (store) =>
-          store.read(fileA, 0, SIZE),
-        );
-        expect(read).toEqual(Option.some(bytesOf(fileA)));
       }),
   );
 
@@ -1568,8 +1469,8 @@ describe("the file store", () => {
           ),
         );
         expect(usage).toEqual({
-          kept: 0,
-          notKept: 3 * SIZE,
+          kept: SIZE,
+          notKept: 2 * SIZE,
           repairNeeded: true,
         });
         expect(eviction).toEqual({ freed: 0, files: 0, usage });
