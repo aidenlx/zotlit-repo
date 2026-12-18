@@ -3,63 +3,29 @@ import { chargeEngineSteps } from "re2js";
 import type { Program } from "./regexp-runtime.ts";
 import { WORK_UNITS } from "./work-budget.ts";
 
-type Part = string | number | readonly number[];
-interface Run {
-  readonly part: Part;
-  count: number;
-}
 const BEFORE = -2;
 const AFTER = -1;
 
-// Keep the template order when only some of the referenced groups participate.
-function mergePositions(left: number[], right: number[]) {
+interface Reference {
+  readonly positions: number[];
+  slot: number;
+  value: string;
+}
+
+// Merge only occupied positions. The program limit bounds the number
+// of lists, regardless of the number of references in the template.
+function merge(left: number[], right: number[]) {
   if (left.length === 0) return right;
-  const merged: number[] = [];
-  let i = 0;
-  let j = 0;
+  const positions: number[] = [];
+  let i = 0,
+    j = 0;
   while (i < left.length || j < right.length) {
     chargeEngineSteps(WORK_UNITS.listElement);
-    merged.push(
+    positions.push(
       (left[i] ?? Infinity) < (right[j] ?? Infinity) ? left[i++]! : right[j++]!,
     );
   }
-  return merged;
-}
-
-function indexRuns(runs: Run[]) {
-  chargeEngineSteps(WORK_UNITS.record);
-  const positions = new Map<number, number[]>();
-  const literals: number[] = [];
-  for (let i = 0; i < runs.length; i++) {
-    const { part } = runs[i]!;
-    if (typeof part === "string") {
-      chargeEngineSteps(WORK_UNITS.listElement);
-      literals.push(i);
-      continue;
-    }
-    for (const index of typeof part === "number" ? [part] : part) {
-      let list = positions.get(index);
-      if (!list) {
-        chargeEngineSteps(WORK_UNITS.record);
-        positions.set(index, (list = []));
-      }
-      chargeEngineSteps(WORK_UNITS.listElement);
-      list.push(i);
-    }
-  }
-  return (values: Map<number, string>) => {
-    let selected = literals;
-    for (const [index, value] of values) {
-      chargeEngineSteps(WORK_UNITS.comparison);
-      if (value !== "")
-        selected = mergePositions(selected, positions.get(index)!);
-    }
-    return selected;
-  };
-}
-
-function digit(char: string | undefined) {
-  return char !== undefined && char >= "0" && char <= "9";
+  return positions;
 }
 
 export function replacementTemplate(template: string, program: Program) {
@@ -69,14 +35,24 @@ export function replacementTemplate(template: string, program: Program) {
     return undefined;
   }
   chargeEngineSteps(WORK_UNITS.record);
-  const runs: Run[] = [];
-  let literal = 0;
-  let match = 0;
-  let before = 0;
-  let after = 0;
+  const parts: (string | Reference)[] = [];
   chargeEngineSteps(WORK_UNITS.record);
-  const counts = new Map<number, number>();
-  let captures = 0;
+  const references = new Map<number, Reference>();
+  const literals: number[] = [];
+  let literal = 0;
+  function reference(index: number) {
+    if (program.empty.has(index)) return;
+    let ref = references.get(index);
+    if (!ref) {
+      chargeEngineSteps(WORK_UNITS.record);
+      ref = { positions: [], slot: index, value: "" };
+      chargeEngineSteps(WORK_UNITS.listElement);
+      references.set(index, ref);
+    }
+    chargeEngineSteps(WORK_UNITS.listElement);
+    ref.positions.push(parts.length);
+    parts[parts.length] = ref;
+  }
   let named = program.names.size > 0;
   let start = 0;
   let text = "";
@@ -86,7 +62,9 @@ export function replacementTemplate(template: string, program: Program) {
     if (text !== "") {
       literal += text.length;
       chargeEngineSteps(WORK_UNITS.listElement);
-      runs.push({ part: text, count: 1 });
+      literals.push(parts.length);
+      chargeEngineSteps(WORK_UNITS.listElement);
+      parts.push(text);
       text = "";
     }
   }
@@ -96,7 +74,7 @@ export function replacementTemplate(template: string, program: Program) {
     if (dollar < 0 || dollar === template.length - 1) break;
     const next = template[dollar + 1]!;
     at = dollar + 2;
-    let part: Part | undefined;
+    let part: number | readonly number[] | undefined;
     if (next === "$") {
       chargeEngineSteps(dollar - start);
       text += template.slice(start, dollar);
@@ -111,13 +89,10 @@ export function replacementTemplate(template: string, program: Program) {
       continue;
     }
     if (next === "&") {
-      match++;
       part = 0;
     } else if (next === "`") {
-      before++;
       part = BEFORE;
     } else if (next === "'") {
-      after++;
       part = AFTER;
     } else if (next === "<" && named) {
       const close = template.indexOf(">", at);
@@ -125,13 +100,15 @@ export function replacementTemplate(template: string, program: Program) {
         named = false;
         continue;
       }
-      chargeEngineSteps(close - at);
+      chargeEngineSteps(WORK_UNITS.comparison + close - at);
       part = program.names.get(template.slice(at, close));
       at = close + 1;
-    } else if (digit(next)) {
-      let group = Number(next);
-      if (digit(template[at])) {
-        const pair = 10 * group + Number(template[at]);
+    } else if (next >= "0" && next <= "9") {
+      let group = next.charCodeAt(0) - 48;
+      const digit = template.charCodeAt(at) - 48;
+      if (digit >= 0 && digit <= 9) {
+        chargeEngineSteps(WORK_UNITS.comparison);
+        const pair = 10 * group + digit;
         if (pair <= program.captures) {
           group = pair;
           at++;
@@ -143,94 +120,78 @@ export function replacementTemplate(template: string, program: Program) {
 
     if (dollar > start || text !== "") flush(dollar);
     start = at;
-    chargeEngineSteps(WORK_UNITS.comparison);
+
     if (part === undefined) continue;
-    const previous = runs[runs.length - 1];
-    if (previous?.part === part) previous.count++;
-    else {
-      chargeEngineSteps(WORK_UNITS.listElement);
-      runs.push({ part, count: 1 });
-    }
+    if (typeof part === "number") reference(part);
+    else for (const group of part) reference(group);
   }
   flush(template.length);
+  chargeEngineSteps(references.size * WORK_UNITS.comparison);
+  const groups = [...references.keys()]
+    .filter((i) => i > 0)
+    .sort((a, b) => a - b);
+  for (let i = 0; i < groups.length; i++)
+    references.get(groups[i]!)!.slot = i + 1;
 
-  for (const { part, count } of runs) {
-    chargeEngineSteps(WORK_UNITS.comparison);
-    if (typeof part === "string") continue;
-    for (const index of typeof part === "number" ? [part] : part) {
-      chargeEngineSteps(WORK_UNITS.listElement);
-      counts.set(index, (counts.get(index) ?? 0) + count);
-      captures = Math.max(captures, index);
-    }
-  }
-
-  chargeEngineSteps(WORK_UNITS.record);
-  const values = new Map<number, string>();
-  let select: ReturnType<typeof indexRuns> | undefined;
-  let active: number[] | undefined;
-  function expand(input: string, bounds: readonly number[]) {
-    let changed = values.size === 0;
-    let present = 0;
-    chargeEngineSteps(WORK_UNITS.listElement);
-    for (const [index] of counts) {
-      const from =
-        index === BEFORE
-          ? 0
-          : index === AFTER
-            ? bounds[1]!
-            : bounds[2 * index]!;
-      const to =
-        index === BEFORE
-          ? bounds[0]!
-          : index === AFTER
-            ? input.length
-            : bounds[2 * index + 1]!;
-      chargeEngineSteps(WORK_UNITS.listElement + to - from);
-      const value = from === to ? "" : input.slice(from, to);
-      if (value !== "") present++;
-      if ((values.get(index) === "") !== (value === "")) changed = true;
-      chargeEngineSteps(WORK_UNITS.listElement);
-      values.set(index, value);
-    }
-    if (changed) {
-      if (present === counts.size) active = undefined;
-      else if (present === 0 && literal === 0) active = [];
-      else {
-        select ??= indexRuns(runs);
-        active = select(values);
-      }
-    }
-    let out = "";
-    const length = active?.length ?? runs.length;
-    for (let i = 0; i < length; i++) {
-      const { part, count } = runs[active?.[i] ?? i]!;
-      const value =
-        typeof part === "string"
-          ? part
-          : typeof part === "number"
-            ? values.get(part)!
-            : values.get(part.find((i) => bounds[2 * i]! >= 0)!)!;
-      chargeEngineSteps(value.length * count);
-      if (count === 1) out += value;
-      else
-        for (let i = 0; i < count; i++) {
-          if (i % 128 === 0) chargeEngineSteps();
-          out += value;
-        }
-    }
-    return out;
-  }
   function bound(length: number, bounds: readonly number[]) {
-    const start = bounds[0]!;
-    const end = bounds[1]!;
-    let size =
-      literal + match * (end - start) + before * start + after * (length - end);
-    for (const [index, count] of counts) {
+    let size = literal;
+    chargeEngineSteps(WORK_UNITS.listElement);
+    for (const [, { slot, positions }] of references) {
       chargeEngineSteps(WORK_UNITS.comparison);
-      if (index <= 0) continue;
-      size += count * (bounds[2 * index + 1]! - bounds[2 * index]!);
+      const width =
+        slot === BEFORE
+          ? bounds[0]!
+          : slot === AFTER
+            ? length - bounds[1]!
+            : bounds[2 * slot + 1]! - bounds[2 * slot]!;
+      size += positions.length * width;
     }
     return size;
   }
-  return { captures, bound, expand };
+
+  let previous: string | undefined;
+  function expand(input: string, bounds: readonly number[]) {
+    let changed = previous === undefined;
+    let present = literals.length;
+    chargeEngineSteps(WORK_UNITS.listElement);
+    for (const [, ref] of references) {
+      const { slot } = ref;
+      const start =
+        slot === BEFORE ? 0 : slot === AFTER ? bounds[1]! : bounds[2 * slot]!;
+      const end =
+        slot === BEFORE
+          ? bounds[0]!
+          : slot === AFTER
+            ? input.length
+            : bounds[2 * slot + 1]!;
+      chargeEngineSteps(WORK_UNITS.listElement + end - start);
+      const value = start === end ? "" : input.slice(start, end);
+      if (ref.value !== value) changed = true;
+      ref.value = value;
+      if (value.length > 0) present += ref.positions.length;
+    }
+    if (!changed) return previous!;
+    if (present === 0) return (previous = "");
+    let out = "";
+    if (present === parts.length) {
+      for (let i = 0; i < parts.length; i++) {
+        if (i % 128 === 0) chargeEngineSteps();
+        const part = parts[i]!;
+        out += typeof part === "string" ? part : part.value;
+      }
+    } else {
+      let active = literals;
+      chargeEngineSteps(WORK_UNITS.listElement);
+      for (const [, ref] of references) {
+        if (ref.value) active = merge(active, ref.positions);
+      }
+      for (const i of active) {
+        chargeEngineSteps(WORK_UNITS.listElement);
+        const part = parts[i]!;
+        out += typeof part === "string" ? part : part.value;
+      }
+    }
+    return (previous = out);
+  }
+  return { groups, bound, expand };
 }

@@ -13,6 +13,7 @@ import type { FilterValue } from "./filter-values.ts";
 import { equals, isList } from "./filter-values.ts";
 import { linearRegExp, regexpRule } from "./linear-regexp.ts";
 import type { Membership } from "./list-membership.ts";
+import { race } from "./operation-race.ts";
 import { deadlineStop } from "./query-stop.ts";
 import { textTooLong } from "./text-limit.ts";
 import { NO_RESCAN_CHARGE } from "./work-budget.ts";
@@ -272,6 +273,12 @@ it("stops at a hit on a later needle and finds matches across windows", () => {
   }
 });
 
+it("follows a suffix when a longer text prefix stops matching", () => {
+  const needles = Array.from({ length: 1024 }, (_, i) => `z${i}`);
+  const text = `${"a".repeat(4097)}b`;
+  expect(measure(text, "containsAny", [...needles, "aab"]).result).toBe(true);
+});
+
 it("keeps distinct nested date tuples in scan order", () => {
   const common = parseDate("2024", clock)!;
   const dates = Array.from({ length: 512 }, (_, i) => [
@@ -422,6 +429,7 @@ function combinations(words: string[], count: number): string[] {
 }
 
 interface Operation {
+  repeats?: number;
   dateScan?: boolean;
   subject: string | readonly FilterValue[];
   name: string;
@@ -652,6 +660,280 @@ function* operations(size: number): Generator<Operation> {
   }
 }
 
+function* boundaries(): Generator<Operation> {
+  const key = "ABCD2345";
+  const duration = parseDuration("1d")!;
+  const prefix = [0, 1, 2, 3, 4, 5, 6, 7];
+  function replace(
+    subject: string,
+    native: RegExp,
+    template: string,
+  ): Operation {
+    const output = subject.replace(native, template);
+    return {
+      subject,
+      name: "replace",
+      args: [pattern(native), template],
+      expected: output.length > 1_000_000 ? textTooLong("replace", 1) : output,
+    };
+  }
+  function search(subject: string, name: string, args: string[]): Operation {
+    const hit = (needle: string) => subject.includes(needle);
+    return {
+      subject,
+      name,
+      args,
+      expected: name === "containsAny" ? args.some(hit) : args.every(hit),
+    };
+  }
+  for (const size of [420, 440, 460, 480, 500, 520, 540, 550]) {
+    const tuple = [
+      1,
+      Array.from({ length: size * key.length }, () => duration),
+    ];
+    yield {
+      subject: [tuple],
+      name: "containsAny",
+      args: [1, 2, [2, 0]],
+      expected: false,
+    };
+    const values = [...prefix, tuple, [2, 0]];
+    yield { subject: values, name: "unique", args: [], expected: values };
+  }
+  for (const count of [16, 20, 24, 28, 32, 42, 48]) {
+    yield replace("aaa", regex("(a)", "g"), "$1$&".repeat(10_000 * count));
+    yield replace("a", regex("(a)", "g"), "$1$&".repeat(5000 * count));
+  }
+  const probes = (count: number, last: string) => [
+    ...Array.from({ length: count }, () => "z"),
+    last,
+  ];
+  for (const size of [30, 40, 50, 60, 70, 80, 90])
+    yield search("a".repeat(10_000 * size), "containsAny", probes(70, "aab"));
+  const empty = dynamicRegExp("64 empty captures", "()".repeat(64), "g");
+  yield replace("a".repeat(2048), empty, "$64");
+  yield replace("a".repeat(1000), regex("(a)|(b)", "g"), "$2$1".repeat(1000));
+  const requests = Array.from(
+    { length: 64 },
+    (_, i) => `${i} b c d e f g h i j k l m n o p q r s t u v w`,
+  );
+  for (const repeats of [1, 11, 12, 13])
+    yield {
+      subject: ["a", "a", "a"],
+      name: "named",
+      args: requests,
+      expected: false,
+      repeats,
+    };
+  yield search(`${"a".repeat(600_000)}z`, "containsAll", probes(65, "aaz"));
+  yield search("a".repeat(600_000), "containsAny", probes(65, "aab"));
+
+  yield search(`${"a".repeat(4097)}b`, "containsAny", probes(70, "aab"));
+  yield replace("a".repeat(2500), regex("(a)", "g"), "$1".repeat(300));
+  yield replace(
+    "a".repeat(4096),
+    empty,
+    Array.from({ length: 64 }, (_, i) => `$${i + 1}`).join(""),
+  );
+  yield replace("a".repeat(16), regex("(a)", "g"), "$1$&".repeat(31_251));
+  const tail = Array.from({ length: 5000 }, (_, i) =>
+    parseDuration(`P${i + 1}D`)!,
+  );
+  yield {
+    subject: [[1, tail]],
+    name: "containsAny",
+    args: [1, 2, [2, 0]],
+    expected: false,
+  };
+  const alphabet = Array.from("abcdefghijklm");
+  const permutations = Array.from({ length: 2048 }, (_, rank) => {
+    let n = rank;
+    const words = [...alphabet];
+    return alphabet
+      .map(() => {
+        const at = n % words.length;
+        n = Math.floor(n / words.length);
+        return words.splice(at, 1)[0];
+      })
+      .join(" ");
+  });
+  yield {
+    subject: permutations,
+    name: "named",
+    args: combinations(alphabet, 6).map((words) => `${words} z`),
+    expected: false,
+  };
+
+  const chars = key.repeat(40_000).split("");
+  yield {
+    subject: key.repeat(50_000).split(""),
+    name: "containsAny",
+    args: ["A", "B"],
+    expected: true,
+  };
+  yield {
+    subject: Array.from({ length: 50_000 }, () => ["a"]),
+    name: "unique",
+    args: [],
+    expected: [["a"]],
+  };
+  yield { subject: chars, name: "named", args: ["A"], expected: true };
+  yield replace(key, /!/g, "$a".repeat(320_000));
+  const text = "a".repeat(900_000);
+  yield search(text, "containsAny", ["a", "b", "c", "d", "e"]);
+  const instant = parseDate("2021-01-01T00:00:00Z", clock)!;
+  const long = pattern(
+    dynamicRegExp("long repeated regexp", "a".repeat(128), ""),
+  );
+  for (const [value, length] of [
+    [instant, 5200],
+    [long, 40_000],
+  ] as const)
+    yield {
+      subject: Array.from({ length }, () => value),
+      name: "unique",
+      args: [],
+      expected: [value],
+      dateScan: value === instant,
+    };
+  yield {
+    subject: chars,
+    name: "containsAll",
+    args: ["!", "?"],
+    expected: false,
+  };
+  for (const name of ["containsAny", "containsAll"])
+    yield search(text, name, ["aaaaaaab", "b", "c", "d", "e"]);
+  for (const token of ["$a", "$$", "$&"])
+    yield replace(key, /./, token.repeat(token === "$a" ? 320_000 : 440_000));
+  for (const count of [166, 165])
+    yield {
+      subject: [key],
+      name: "named",
+      args: [key, ...Array.from({ length: count }, () => key.repeat(32))],
+      expected: true,
+    };
+  yield {
+    subject: Array.from({ length: 40_000 }, () => [["a"]]),
+    name: "unique",
+    args: [],
+    expected: [[["a"]]],
+  };
+  for (const late of [
+    chars.slice(0, 160_000),
+    chars.slice(0, 80_000).map((c) => [c]),
+  ])
+    yield {
+      subject: key.split(""),
+      name: "containsAny",
+      args: ["B", late],
+      expected: true,
+    };
+  yield {
+    subject: chars,
+    name: "containsAll",
+    args: ["!", "A"],
+    expected: false,
+  };
+  yield search(text, "containsAny", ["ab", "b", "c", "d", "e"]);
+  yield search(text, "containsAll", ["a", "a", "a", "a", "a"]);
+  for (const n of [8, 32, 48])
+    yield replace(
+      key.repeat(6),
+      dynamicRegExp("many captures", "(.)".repeat(n), ""),
+      "$1".repeat(160_000) +
+        Array.from({ length: n }, (_, i) => `$${i + 1}`).join(""),
+    );
+  const ids = Array.from({ length: 5200 }, (_, i) => i);
+  const nested = Array.from({ length: 56_000 }, (_, i) => [i]);
+  for (const value of [ids.map(() => duration), ids, nested])
+    yield {
+      subject: [value],
+      name: "containsAny",
+      args: [1, 2, 3],
+      expected: false,
+    };
+  yield replace(key, /./, "$a".repeat(480_000));
+  yield {
+    subject: Array.from({ length: 5576 }, () => instant),
+    name: "unique",
+    args: [],
+    expected: [instant],
+    dateScan: true,
+  };
+  yield {
+    subject: [...prefix, nested],
+    name: "unique",
+    args: [],
+    expected: [...prefix, nested],
+  };
+  yield replace(
+    "ab".repeat(1000),
+    regex("a|(b)|(c)|(d)", "g"),
+    "$2$3".repeat(500),
+  );
+  yield replace(
+    "a".repeat(1000),
+    dynamicRegExp("empty captures before a", `${"()".repeat(54)}a`, "g"),
+    "$1",
+  );
+  yield replace("a".repeat(1000), regex("(a)", "g"), "$1$&".repeat(500));
+  for (const n of [64, 128]) {
+    const dates = (year: string) =>
+      Array.from({ length: n }, (_, i) => [
+        parseDate(`${year}-01-01`, clock)!,
+        ...Array.from({ length: Math.log2(n) }, (_, j) =>
+          parseDate((i & (1 << j)) !== 0 ? "2021-01" : "2021-01-01", clock)!,
+        ),
+      ]);
+    yield {
+      subject: dates("2021"),
+      name: "containsAny",
+      args: [dates("2022")],
+      expected: false,
+      dateScan: true,
+    };
+  }
+  for (const n of [64, 128, 512, 2048]) {
+    const durations = Array.from({ length: n }, () => parseDuration("P1D")!);
+    yield { subject: durations, name: "contains", args: [1], expected: false };
+    for (const count of [1, 2, 3, 4, 5])
+      yield {
+        subject: durations,
+        name: "containsAny",
+        args: Array.from({ length: count }, (_, i) => i + 1),
+        expected: false,
+      };
+  }
+  for (const n of [1000, 4000, 16000]) {
+    yield search(
+      "a".repeat(n),
+      "containsAny",
+      Array.from({ length: 8 }, (_, i) => "b".repeat(i + 1)),
+    );
+    yield search(
+      "a".repeat(n),
+      "containsAll",
+      Array.from({ length: 8 }, (_, i) => `${"a".repeat(i + 1)}b`),
+    );
+  }
+  for (const [subject, args] of [
+    ["a", ["b", "c", "d"]],
+    ["abc", ["ab", "bc", "c"]],
+    ["a".repeat(128), Array.from("bcdefghi")],
+    ["a".repeat(5000), ["b".repeat(256)]],
+  ] as const) {
+    for (const name of ["containsAny", "containsAll"])
+      yield search(subject, name, [...args]);
+  }
+  for (const count of [64, 256, 512, 1400])
+    yield replace(
+      "a".repeat(count),
+      regex("(a)|(b)", "g"),
+      "$2$1".repeat(Math.floor(1_000_000 / count)),
+    );
+}
+
 function inputSize(value: FilterValue): number {
   if (typeof value === "string") return 1 + value.length;
   if (isList(value))
@@ -663,24 +945,36 @@ function inputSize(value: FilterValue): number {
 }
 
 // The scan costs are the observed steps of the same operations on fbb99f984.
-// Every call must fit twice the scan plus 64. The 256 steps per input unit
-// bound excludes date overlap scans, where equality is not transitive.
-for (const size of [8, 64, 256] as const) {
+// Every call must fit twice the scan plus 64. Allow 256 steps per input unit
+// and per replacement output unit. Date overlap only has the scan bound.
+for (const size of [8, 64, 256, "boundaries"] as const) {
   it(`bounds each operation by the scan and the input at size ${size}`, () => {
     let index = 0;
-    for (const { subject, name, args, expected, dateScan } of operations(
-      size,
-    )) {
-      const label = `${name} #${index}`;
-      const oldSteps = scanSteps[size][index++]!;
-      const run = measure(subject, name, args);
-      expect(run.result, label).toEqual(expected);
-      const scan = 2 * oldSteps + 64;
-      const linear = 256 * (inputSize(subject) + inputSize(args));
-      expect
-        .soft(run.steps, label)
-        .toBeLessThanOrEqual(dateScan ? scan : Math.min(scan, linear));
-      expect.soft(run.gap, label).toBeLessThan(8192);
+    for (const {
+      subject,
+      name,
+      args,
+      expected,
+      dateScan,
+      repeats = 1,
+    } of size === "boundaries" ? boundaries() : operations(size)) {
+      const current = index++;
+      for (let repeat = 0; repeat < repeats; repeat++) {
+        const label = `${name} #${current}`;
+        const oldSteps = scanSteps[size][current]!;
+        const run = measure(subject, name, args);
+        expect(run.result, label).toEqual(expected);
+        const scan = 2 * oldSteps + 64;
+        const output =
+          name === "replace" && typeof expected === "string"
+            ? expected.length
+            : 0;
+        const linear = 256 * (inputSize(subject) + inputSize(args) + output);
+        expect
+          .soft(run.steps, label)
+          .toBeLessThanOrEqual(dateScan ? scan : Math.min(scan, linear));
+        expect.soft(run.gap, label).toBeLessThan(8192);
+      }
     }
     expect(index).toBe(scanSteps[size].length);
   });
@@ -772,7 +1066,7 @@ it("serializes a shared duration once when indexing distinct tuples", () => {
   const duration = parseDuration("P1D")!;
   const shared = [duration];
   const ids = Array.from({ length: 128 }, (_, i) => i);
-  const values = [...ids, ...ids.map((i) => [i, shared, duration])];
+  const values = [...ids, ...ids.map((i) => [shared, duration, i])];
   const run = measure(values, "unique", []);
   const serializations = observed.dates;
   expect(run.result).toEqual(values);
@@ -795,6 +1089,20 @@ it("keeps offsets and boundary context when a bounded pattern matches long text"
   }
 });
 
+it("projects sparse capture numbers without changing subsequent matches", () => {
+  const native = dynamicRegExp(
+    "Only the last and first captures are referenced",
+    `(a)${"(b)".repeat(62)}(?<last>c)`,
+    "g",
+  );
+  const input = `a${"b".repeat(62)}c`.repeat(32);
+  const regexp = pattern(native);
+  for (const template of ["$64$1", "$<last>", "$2", "$64$1"]) {
+    expect(measure(input, "replace", [regexp, template]).result).toBe(
+      input.replace(native, template),
+    );
+  }
+});
 it("counts only the referenced capture toward the output limit", () => {
   const input = "a".repeat(2048);
   const native = regex("(a+)(b)?", "g");
@@ -803,3 +1111,26 @@ it("counts only the referenced capture toward the output limit", () => {
     input.replace(native, template),
   );
 });
+
+it.each([
+  [1, 3],
+  [3, 1],
+  [2, 2],
+])(
+  "charges both competitors until the first answer (%i, %i)",
+  (left, right) => {
+    function* steps(count: number, units: number) {
+      for (let i = 0; i < count; i++) yield units;
+      return "answer";
+    }
+    const charges: number[] = [];
+    expect(
+      race({ charge: (n) => charges.push(n) }, steps(left, 1), steps(right, 2)),
+    ).toBe("answer");
+    expect(charges).toEqual([
+      0,
+      ...Array.from({ length: Math.min(left, right) }, () => [1, 2]).flat(),
+      ...(left > right ? [1] : []),
+    ]);
+  },
+);

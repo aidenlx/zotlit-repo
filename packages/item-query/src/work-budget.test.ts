@@ -498,7 +498,36 @@ const captures = 48;
 const references = Array.from({ length: captures }, (_, i) => `$${i + 1}`).join(
   "",
 );
+const repeatedNeedles = Array.from({ length: 65 }, () => '"z"').join(",");
+const requestedNames = Array.from({ length: 64 }, (_, i) =>
+  JSON.stringify(`${i} b c d e f g h i j k l m n o p q r s t u v w`),
+).join(",");
 const withinCloudBudget = [
+  [
+    "different tuple prefixes",
+    '![[1,key.repeat(550).split("").map(duration("1d"))]].containsAny(1,2,[2,0])',
+  ],
+  [
+    "different prefixes in unique",
+    '[0,1,2,3,4,5,6,7,[1,key.repeat(500).split("").map(duration("1d"))],[2,0]].unique().length == 10',
+  ],
+  [
+    "alternating references",
+    '"a".replace(/(a)/g,"$1$&".repeat(key.length*625).repeat(24)).length == 240000',
+  ],
+  [
+    "repeated missing needles",
+    `!"a".repeat(key.length*1250).repeat(60).containsAny(${repeatedNeedles},"aab")`,
+  ],
+  [
+    "repeated matching needles",
+    `("a".repeat(key.length*1250).repeat(60)+"z").containsAll(${repeatedNeedles},"aaz")`,
+  ],
+  [
+    "three short names",
+    `"a".repeat(13).split("").map(["a","a","a"].named(${requestedNames})).length == 13`,
+  ],
+
   [
     "nested durations",
     '![key.repeat(650).split("").map(duration("1d"))].containsAny(1,2,3)',

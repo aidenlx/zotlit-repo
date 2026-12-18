@@ -74,7 +74,7 @@ const COSTLIEST_RATE: WorkPerCodeUnit = [...TEXT_RATES.values()].reduce(
 export interface CallContext {
   readonly clock: QueryClock;
   readonly chargeRescan: TextCharge;
-  readonly prepareTextSearch?: (text: string) => void;
+  readonly prepareTextSearch?: (...text: string[]) => void;
 }
 type TextCharge = (...values: readonly FilterValue[]) => void;
 
@@ -122,8 +122,8 @@ export function chargedCall<Value extends FilterValue>(
   const result = run({
     clock,
     chargeRescan: (...values) => chargeText(values),
-    prepareTextSearch(text) {
-      inputAscii = asciiValues([text]);
+    prepareTextSearch(...text) {
+      inputAscii = asciiValues(text);
     },
   });
   if (

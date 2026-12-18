@@ -212,6 +212,7 @@ interface Translation {
   readonly lineEnds: boolean;
   propertyRangesLeft: number;
   captures: number;
+  readonly empty: Set<number>;
   readonly names: Map<string, number[]>;
   lookbehinds: number;
   insideLookbehind: boolean;
@@ -568,12 +569,14 @@ function translate(
       if (translation.insideLookbehind)
         return unsupported(translation, ["lookbehind-capture", node.raw]);
       translation.captures += 1;
+      if (maxWidth(node) === 0) translation.empty.add(translation.captures);
       if (node.name !== null) {
         const indexes = translation.names.get(node.name) ?? [];
         indexes.push(translation.captures);
         translation.names.set(node.name, indexes);
       }
-      return `(${alternatives(node.alternatives, mode, translation)})`;
+      // Atoms use hex escapes, so a NUL marks a capture opening unambiguously.
+      return `\0${alternatives(node.alternatives, mode, translation)})`;
     }
     case "Quantifier":
       return quantifier(node, mode, translation);
@@ -626,18 +629,23 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
     ),
     propertyRangesLeft: PROPERTY_RANGE_LIMIT,
     captures: 0,
+    empty: new Set(),
     names: new Map(),
     lookbehinds: 0,
     insideLookbehind: false,
     caseTurnedOff: false,
     unsupported: undefined,
   };
-  const re2Source = alternatives(pattern.alternatives, mode, translation);
+  const sourceParts = alternatives(
+    pattern.alternatives,
+    mode,
+    translation,
+  ).split("\0");
   if (translation.unsupported !== undefined)
     return { unsupported: translation.unsupported };
   let engine: RE2JS;
   try {
-    engine = RE2JS.compile(re2Source, RE2JS.LOOKBEHINDS);
+    engine = RE2JS.compile(sourceParts.join("("), RE2JS.LOOKBEHINDS);
   } catch {
     return { unsupported: ["compile"] };
   }
@@ -654,6 +662,8 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
     lineEnds: translation.lineEnds,
     lookbehind: translation.lookbehinds > 0,
     captures: translation.captures,
+    empty: translation.empty,
+    sourceParts,
     maxWidth: maxWidth(pattern),
     names: translation.names,
   };
