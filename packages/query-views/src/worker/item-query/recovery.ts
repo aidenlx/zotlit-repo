@@ -253,7 +253,7 @@ export const queryRejection = Effect.fnUntraced(function* (
   const first = decodeProblem(rejection, mode);
   const args = Object.fromEntries(rejection.received ?? []);
   const messages = [first.message];
-  let edits: Set<Edit> | null = new Set();
+  let completeRequestEdits: Set<Edit> | null = new Set();
   let problem = rejection;
   while (!problem.shellSplit) {
     const key = problem.parameter;
@@ -264,16 +264,15 @@ export const queryRejection = Effect.fnUntraced(function* (
       value !== undefined &&
       value !== args[key]
     ) {
-      edits?.add(key);
+      completeRequestEdits?.add(key);
       args[key] = value;
     } else {
-      // Continue decoding for other faults. A partial request cannot be a correction.
-      edits = null;
+      completeRequestEdits = null;
       delete args[key];
     }
     const decoded = yield* Effect.result(decodeQuery(cliInput(args)));
     if (Result.isSuccess(decoded)) {
-      if (!edits) break;
+      if (!completeRequestEdits) break;
       const diagnostic = {
         ...first,
         message: messages.join(" "),
@@ -281,7 +280,10 @@ export const queryRejection = Effect.fnUntraced(function* (
       };
       return yield* checkedAdvice(
         mode,
-        recoverQuery(decoded.success, mode, { diagnostic, edits: [...edits] }),
+        recoverQuery(decoded.success, mode, {
+          diagnostic,
+          edits: [...completeRequestEdits],
+        }),
         replay,
       );
     }
