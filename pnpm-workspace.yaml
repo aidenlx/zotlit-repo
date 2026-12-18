@@ -53,7 +53,7 @@ catalog:
   "@effect/atom-react": 4.2.0
   "@effect/platform-browser": 4.2.0
   "@effect/platform-node": 4.2.0
-  "@effect/tsgo": 0.77.1
+  "@effect/tsgo": 0.78.0
   "@effect/vitest": 4.2.0
   "@logtape/logtape": ^2.0.7
   "@sqlite.org/sqlite-wasm": 3.54.1-build1
@@ -92,7 +92,7 @@ catalog:
   monkey-around: 3.0.0
   obsidian: 1.14.4
   oxc-parser: ^0.158.0
-  oxfmt: ^0.82.0
+  oxfmt: ^0.83.0
   oxlint: 1.97.0
   playwright-core: 1.65.1
   preact: 11.0.0-rc.2
