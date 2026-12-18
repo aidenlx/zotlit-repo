@@ -8,7 +8,6 @@ import type { ByteRange, StoreFailed } from "./store.ts";
 /**
  * The attachment file store of a vault is one folder of the origin private
  * file system, `zotlit/<vault ID path>/files/`, beside the replica's pool.
- * It holds these entries:
  *
  * - `<md5>`: the file's bytes at their own offsets. A range that was never
  *   written is a hole, so the file is only as long as its last written byte.
@@ -17,10 +16,6 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
  *   opened (ms since the epoch), rewritten at each open and at no page read.
  *   Eviction removes the files opened longest ago first.
- * - `<attachmentKey>.owner`: a cache of one owner. The store writes
- *   `owner.tmp` and moves it over the record only after the write completes.
- * - `owners`: the last committed set of attachment keys and their records.
- *   The store flushes `owners.tmp` before moving it over `owners`.
  * - `<part>.part`: the bytes of one whole download while it runs, at their
  *   offsets, under a name that the store makes for it. No read of a file
  *   sees them: the commit of the download moves the entry to `<md5>` once
@@ -31,8 +26,6 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * bytes before its range record, so a lost or torn record leaves the range
  * missing. A torn tail of the log is ignored, and a range counts only up to
  * the length of `<md5>`, so a store that the system cleared reads as empty.
- * A torn head reads as absent. A torn owner, a missing owner or a change
- * that did not reach both copies stops automatic removal.
  */
 export const FILES_FOLDER = "files";
 
@@ -112,7 +105,7 @@ export interface StoreFolder {
   ): Effect.Effect<Option.Option<StoreFile>, StoreFailed>;
   /** Removing a name that is absent succeeds. */
   remove(name: string): Effect.Effect<void, StoreFailed>;
-  /** Gives the closed entry `from` the name `to`, replacing a closed entry without copying its bytes. */
+  /** OPFS can replace an existing file if both files are closed. */
   move(from: string, to: string): Effect.Effect<void, StoreFailed>;
 }
 
@@ -217,32 +210,31 @@ const decodeOwners = Schema.decodeOption(
   Schema.fromJsonString(Schema.Array(Schema.Tuple([ZoteroKey, Owner]))),
 );
 
-// A version byte and the UTF-8 byte length frame each JSON value.
-const VERSION = 1;
-const HEADER = 5;
+const RECORD_VERSION = 1;
+const HEADER_BYTES = 5;
 
-function encode(value: unknown): Uint8Array {
+function encodeFramedJson(value: unknown): Uint8Array {
   const body = encoder.encode(JSON.stringify(value));
-  const bytes = new Uint8Array(HEADER + body.length);
-  bytes[0] = VERSION;
+  const bytes = new Uint8Array(HEADER_BYTES + body.length);
+  bytes[0] = RECORD_VERSION;
   new DataView(bytes.buffer).setUint32(1, body.length);
-  bytes.set(body, HEADER);
+  bytes.set(body, HEADER_BYTES);
   return bytes;
 }
 
-function decode(bytes: Uint8Array): string | null {
-  if (bytes.length < HEADER || bytes[0] !== VERSION) return null;
+function decodeFramedJsonText(bytes: Uint8Array): string | null {
+  if (bytes.length < HEADER_BYTES || bytes[0] !== RECORD_VERSION) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
-  if (view.getUint32(1) !== bytes.length - HEADER) return null;
+  if (view.getUint32(1) !== bytes.length - HEADER_BYTES) return null;
   try {
-    return utf8.decode(bytes.subarray(HEADER));
+    return utf8.decode(bytes.subarray(HEADER_BYTES));
   } catch {
     return null;
   }
 }
 
 export function encodeInventory(owners: ReadonlyMap<ZoteroKey, OwnerRecord>) {
-  const records = encode([...owners]);
+  const records = encodeFramedJson([...owners]);
   const bytes = new Uint8Array(sha256.outputLen + records.length);
   bytes.set(sha256(records));
   bytes.set(records, sha256.outputLen);
@@ -252,7 +244,7 @@ export function encodeInventory(owners: ReadonlyMap<ZoteroKey, OwnerRecord>) {
 export function decodeInventory(bytes: Uint8Array) {
   const records = bytes.subarray(sha256.outputLen);
   if (!sha256(records).every((byte, i) => byte === bytes[i])) return null;
-  const text = decode(records);
+  const text = decodeFramedJsonText(records);
   if (text === null) return null;
   const rows = Option.getOrNull(decodeOwners(text));
   if (rows === null) return null;
@@ -261,12 +253,12 @@ export function decodeInventory(bytes: Uint8Array) {
 }
 
 export function encodeOwner(owner: OwnerRecord): Uint8Array {
-  return encode(owner);
+  return encodeFramedJson(owner);
 }
 
 export function decodeOwner(bytes: Uint8Array): OwnerRecord | null {
-  if (bytes[0] === VERSION) {
-    const text = decode(bytes);
+  if (bytes[0] === RECORD_VERSION) {
+    const text = decodeFramedJsonText(bytes);
     return text === null ? null : Option.getOrNull(decodeRecord(text));
   }
 

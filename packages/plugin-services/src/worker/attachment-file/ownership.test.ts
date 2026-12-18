@@ -72,9 +72,8 @@ const download = Effect.fnUntraced(function* (
 
 function disk(base: MemoryStoreFolder) {
   const crashes: MemoryStoreFolder[] = [];
-  // Waiting again without changing the disk gives the same restart state.
   const checkpoint = () => {
-    crashes.push(base.restart());
+    crashes.push(base.snapshotAfterCrash());
   };
   const faults = { cap: Infinity, interrupt: false };
   const folder: StoreFolder = {
@@ -202,7 +201,7 @@ it.effect.each(Array.from({ length: 128 }, (_, i) => 1394 + i))(
         }
       });
       const checkCrashes = Effect.fnUntraced(function* (before: typeof kept) {
-        crashes.push(base.restart());
+        crashes.push(base.snapshotAfterCrash());
         for (const crash of crashes.splice(0)) {
           yield* Effect.scoped(
             Effect.gen(function* () {

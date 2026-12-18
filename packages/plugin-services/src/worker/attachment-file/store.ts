@@ -94,8 +94,7 @@ export interface StoreUsage {
 }
 
 /**
- * How far an eviction goes. If the owner records disagree with the inventory,
- * only a clear with no kept items or open tabs can remove files.
+ * How far an eviction goes.
  *
  * - `fit`: after an open or a new limit. It removes the files that are not
  *   kept, an older version that the store holds beside a newer one first,

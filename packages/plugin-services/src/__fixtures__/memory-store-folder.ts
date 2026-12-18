@@ -11,8 +11,7 @@ interface Entry {
 /**
  * A store folder in memory that refuses what OPFS refuses: a second handle on
  * an open file, a removal or a move of an open file, a call on a closed
- * handle. Every call yields first, as the OPFS calls behind them are
- * asynchronous.
+ * handle. OPFS directory operations are asynchronous.
  */
 export interface MemoryStoreFolder extends StoreFolder {
   readonly removals: readonly string[];
@@ -27,8 +26,7 @@ export interface MemoryStoreFolder extends StoreFolder {
   /** Cuts the last `bytes` bytes of an entry, as a write that a crash tore. */
   tear(name: string, bytes: number): void;
   clear(): void;
-  /** The same disk state with all handles released by a crash. */
-  restart(): MemoryStoreFolder;
+  snapshotAfterCrash(): MemoryStoreFolder;
 }
 
 const refused = (message: string) =>
@@ -182,8 +180,14 @@ export function memoryStoreFolder(
       entry.bytes = entry.bytes.slice(0, entry.bytes.byteLength - bytes);
     },
     clear: () => entries.clear(),
-    restart: () => memoryStoreFolder(new Map(Array.from(entries, ([name, entry]) =>
-      [name, { bytes: entry.bytes.slice(), open: false }],
-    ))),
+    snapshotAfterCrash: () =>
+      memoryStoreFolder(
+        new Map(
+          Array.from(entries, ([name, entry]) => [
+            name,
+            { bytes: entry.bytes.slice(), open: false },
+          ]),
+        ),
+      ),
   };
 }
