@@ -85,7 +85,7 @@ const session = (key: Redacted.Redacted<string>, ports: LibraryStreamPorts) =>
         Effect.gen(function* () {
           switch (event.event) {
             case "connected":
-              retryMs = event.retry;
+              retryMs = event.retryMs;
               return yield* send({
                 action: "createSubscriptions",
                 subscriptions: [{ apiKey: key }],

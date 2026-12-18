@@ -479,7 +479,10 @@ export class TestReplica extends Replica {
 
   progressMethods(): string[] {
     return Object.getOwnPropertyNames(Replica.prototype).filter(
-      (name) => !["constructor", "alarm", "erase", "source", "guide"].includes(name),
+      (name) =>
+        !["constructor", "alarm", "erase", "source", "guide", "cancel"].includes(
+          name,
+        ),
     );
   }
 

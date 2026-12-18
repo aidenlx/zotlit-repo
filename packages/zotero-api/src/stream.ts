@@ -28,7 +28,7 @@ export const STREAM_RETRY_MS = {
 
 const Connected = Schema.Struct({
   event: Schema.Literal("connected"),
-  retry: Schema.Int.pipe(
+  retryMs: Schema.Int.pipe(
     Schema.decodeTo(
       RetryDelay.check(Schema.isLessThanOrEqualTo(STREAM_RETRY_MS.maximum)),
       {
@@ -39,7 +39,7 @@ const Connected = Schema.Struct({
       },
     ),
   ),
-});
+}).pipe(Schema.encodeKeys({ retryMs: "retry" }));
 
 const SubscriptionsCreated = Schema.Struct({
   event: Schema.Literal("subscriptionsCreated"),
