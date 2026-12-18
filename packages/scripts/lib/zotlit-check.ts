@@ -21,7 +21,7 @@ import type {
 } from "./secret-rules.ts";
 import { Bindings, checkSecrets, SECRET_RULES } from "./secret-rules.ts";
 import { openSession } from "./ts-program.ts";
-import { dotGlobMatcher, listFiles } from "./workspace-files.ts";
+import { oxlintGlobMatcher, listFiles } from "./workspace-files.ts";
 
 export type {
   Finding,
@@ -37,9 +37,9 @@ export type {
  * rule wins. "off" turns the rule off for its files.
  */
 export interface SecretScope {
-  /** Globs from the check root. */
+  /** Globs from the check root, matched as oxlint matches `overrides[].files`, with the same fast-glob crate. */
   readonly files: readonly string[];
-  /** Globs from the check root. */
+  /** Globs from the check root, matched as `files` is. */
   readonly excludeFiles?: readonly string[];
   readonly "secret-at-source"?: SecretAtSourceOptions | "off";
   readonly "secret-sink"?: SecretSinkOptions | "off";
@@ -53,7 +53,7 @@ export interface ZotlitCheckConfig {
   /** Files that must not reach the modules a boundary forbids. */
   readonly boundaries?: readonly ModuleBoundary[];
   readonly secrets?: readonly SecretScope[];
-  /** Globs, from the check root, that the secret rules skip. Git-ignored files are always skipped. */
+  /** Globs, from the check root, that the secret rules skip, matched as `files` is and not as gitignore, unlike oxlint's ignorePatterns. Git-ignored files are always skipped. */
   readonly ignore?: readonly string[];
   /**
    * Compiler options for the program of the secret rules. Its root files are
@@ -218,11 +218,11 @@ export function secretRulesOf(
   ignore: readonly string[] = [],
 ): Map<string, SecretRules> {
   const result = new Map<string, SecretRules>();
-  const ignored = dotGlobMatcher(ignore);
+  const ignored = oxlintGlobMatcher(ignore);
   const matchers = scopes.map((scope) => ({
     scope,
-    inFiles: dotGlobMatcher(scope.files),
-    excluded: dotGlobMatcher(scope.excludeFiles ?? []),
+    inFiles: oxlintGlobMatcher(scope.files),
+    excluded: oxlintGlobMatcher(scope.excludeFiles ?? []),
   }));
   for (const file of files) {
     if (ignored(file)) continue;

@@ -33,6 +33,7 @@
     "scripts/prepare.ts",
     "scripts/vendor-upstream.ts",
     "scripts/zotlit-check.ts",
+    "fast-glob-wasm/fast_glob.wasm",
     "dist/**/*.js"
   ],
   "type": "module",
@@ -110,7 +111,8 @@
     "#vendor-sources": "./vendor-sources.ts",
     "#vendor-upstream": "./lib/vendor-upstream.ts",
     "#agent-guide-policy": "./lib/agent-guide-policy.ts",
-    "#zotlit-check": "./lib/zotlit-check.ts"
+    "#zotlit-check": "./lib/zotlit-check.ts",
+    "#fast-glob.wasm": "./fast-glob-wasm/fast_glob.wasm"
   },
   "exports": {
     "./android-emulator": "./lib/android-emulator.ts",
@@ -189,7 +191,8 @@
       "#zotlit-check": {
         "types": "./lib/zotlit-check.ts",
         "default": "./dist/lib/zotlit-check.js"
-      }
+      },
+      "#fast-glob.wasm": "./fast-glob-wasm/fast_glob.wasm"
     },
     "exports": {
       "./agent-docs": {
@@ -252,14 +255,13 @@
     "fixture": "node scripts/fixture.ts",
     "test": "vitest run",
     "build:package": "tsrs -p tsconfig.build.json",
-    "prepack": "tsrs -p tsconfig.build.json"
+    "prepack": "tsrs -p tsconfig.build.json",
+    "build:fast-glob-wasm": "node scripts/fast-glob-wasm.ts"
   },
   "dependencies": {
     "@pnpm/find-workspace-dir": "catalog:",
-    "@types/picomatch": "catalog:",
     "@zotlit/config": "workspace:*",
     "jsonc-parser": "catalog:",
-    "picomatch": "catalog:",
     "yaml": "catalog:",
     "zx": "catalog:"
   },

@@ -101,6 +101,8 @@ function entryTargets(target: unknown): string[] {
   );
 }
 
+const ASSET = /\.(?:json|wasm)$/u;
+
 function validateEntries(
   prefix: string,
   entries: Readonly<Record<string, unknown>>,
@@ -113,8 +115,8 @@ function validateEntries(
   for (const [key, target] of Object.entries(entries)) {
     const where = `${prefix}["${key}"]`;
     if (typeof target === "string") {
-      if (target !== "./package.json" && !target.endsWith(".json"))
-        fail(`${where} is a string target that is not JSON`);
+      if (target !== "./package.json" && !ASSET.test(target))
+        fail(`${where} is a string target that is not JSON or WebAssembly`);
       if (target !== "./package.json" && !shipped.has(normalize(target)))
         fail(`${where} names ${target}, which is not a shipped file`);
       continue;
@@ -172,8 +174,8 @@ function validatePackage(
     if (file.includes("..")) bad(`files escapes the package: ${file}`);
     if (!isFile(join(pkgDir, file))) bad(`shipped file ${file} is missing`);
     if (file === "LICENSE") continue;
-    if (!file.endsWith(".ts") && !file.endsWith(".json"))
-      bad(`shipped file ${file} is not source or config`);
+    if (!file.endsWith(".ts") && !ASSET.test(file))
+      bad(`shipped file ${file} is not source, config or WebAssembly`);
     if (/(?:__fixtures__|\.test\.|\.spec\.)/u.test(file))
       bad(`files holds a test or fixture: ${file}`);
   }
@@ -191,17 +193,17 @@ function validatePackage(
   const publishExports = publish.exports ?? {};
   const publishImports = publish.imports ?? {};
   const publishBin = publish.bin ?? {};
-  const jsonSources = new Set(
-    Object.values(publishExports)
+  const assetSources = new Set(
+    [...Object.values(publishExports), ...Object.values(publishImports)]
       .filter(
         (target): target is string =>
           typeof target === "string" &&
-          target.endsWith(".json") &&
+          ASSET.test(target) &&
           target !== "./package.json",
       )
       .map(normalize),
   );
-  const expected = new Set([...buildFiles, ...jsonSources, "LICENSE"]);
+  const expected = new Set([...buildFiles, ...assetSources, "LICENSE"]);
   const missing = [...expected].filter((file) => !shipped.has(file));
   const extra = [...shipped].filter((file) => !expected.has(file));
   if (missing.length > 0) bad(`files lacks ${missing.join(", ")}`);
@@ -396,7 +398,9 @@ for (const name of ["@zotlit/config", "@zotlit/scripts"]) {
     await import(\`\${name}/\${key.slice(2)}\`);
   }
   for (const [key, target] of Object.entries(manifest.imports ?? {}))
-    for (const [condition, path] of Object.entries(target ?? {}))
+    for (const [condition, path] of Object.entries(
+      typeof target === "string" ? { default: target } : (target ?? {}),
+    ))
       if (typeof path !== "string" || !existsSync(join(dir, path)))
         throw new Error(\`\${name} \${key}: bad import \${condition}\`);
   console.log(\`\${name}: \${Object.keys(manifest.exports ?? {}).length} exports imported\`);

@@ -267,12 +267,29 @@ describe("the secret rules of runCheck", () => {
     ).toEqual([".github/x.ts", "src/x.ts", "x.ts"]);
   });
 
-  it("reads [!…] as a negated class and @(…) as literal text", async () => {
+  it("reads [!…] as a negated class, @(…) as literal text and {…} as a brace set", async () => {
     expect(
-      await reported(["src/ca.ts", "src/c9.ts", "src/a.ts"], {
-        secrets: [scope(["src/c[!0-9].ts", "src/@(a).ts"])],
+      await reported(
+        ["src/ca.ts", "src/c9.ts", "src/a.ts", "src/@(a).ts", "src/b.tsx"],
+        {
+          secrets: [scope(["src/c[!0-9].ts", "src/@(a).ts", "src/*.{tsx,js}"])],
+        },
+      ),
+    ).toEqual(["src/@(a).ts", "src/b.tsx", "src/ca.ts"]);
+  });
+
+  it("matches a glob that starts with ./ at the root only", async () => {
+    expect(
+      await reported(["a.ts", "src/a.ts"], { secrets: [scope(["./a.ts"])] }),
+    ).toEqual(["a.ts"]);
+  });
+
+  it("negates a glob that starts with !, as oxlint does", async () => {
+    expect(
+      await reported(["src/a.ts", "src/b.ts"], {
+        secrets: [scope(["!src/a.ts"])],
       }),
-    ).toEqual(["src/ca.ts"]);
+    ).toEqual(["src/b.ts"]);
   });
 
   it("skips the config file that it loaded, and no other file", async () => {

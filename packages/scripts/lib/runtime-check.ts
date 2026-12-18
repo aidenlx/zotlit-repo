@@ -23,7 +23,7 @@ import type { TsProgram, TsSession } from "./ts-program.ts";
 import { withSession } from "./ts-program.ts";
 import {
   filesWithIgnored,
-  dotGlobMatcher,
+  oxlintGlobMatcher,
   listFiles,
 } from "./workspace-files.ts";
 
@@ -123,7 +123,7 @@ function platformSpecifier(specifier: string): string | undefined {
   );
 }
 
-const isSource = dotGlobMatcher(["src/**/*.{ts,tsx}"]);
+const isSource = oxlintGlobMatcher(["src/**/*.{ts,tsx}"]);
 
 function zoneFiles(workspace: Workspace, zone: ZoneName): string[] {
   return workspace.packages
@@ -584,7 +584,7 @@ function closureViolations(
  * imports, such as a read-only view and the modules that write to Zotero.
  */
 export interface ModuleBoundary {
-  /** Globs from the workspace root; test support in them is left out. */
+  /** Globs from the workspace root, matched as oxlint matches `overrides[].files`; test support in them is left out. */
   readonly scope: readonly string[];
   /** The zone whose program resolves the imports. */
   readonly zone: ZoneName;
@@ -604,7 +604,7 @@ function boundaryRoots(
   { scope }: ModuleBoundary,
 ): string[] {
   return files
-    .filter(dotGlobMatcher(scope))
+    .filter(oxlintGlobMatcher(scope))
     .filter((file) => !TEST_SUPPORT.test(file))
     .map((file) => resolve(workspaceRoot, file))
     .toSorted();

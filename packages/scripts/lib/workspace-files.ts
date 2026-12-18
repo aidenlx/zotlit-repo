@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
-import picomatch from "picomatch";
 
 const git = (root: string, args: readonly string[]) =>
   execFileSync("git", ["ls-files", "-z", ...args], {
@@ -37,14 +37,56 @@ export function listFiles(root: string): string[] {
     : files.filter((file) => !deleted.has(file));
 }
 
-export function dotGlobMatcher(
+interface FastGlob {
+  readonly memory: { readonly buffer: ArrayBuffer };
+  scratch(): number;
+  scratch_size(): number;
+  glob_match(globLength: number, pathLength: number): number;
+}
+
+declare const WebAssembly: {
+  readonly Module: new (bytes: Uint8Array) => object;
+  readonly Instance: new (module: object) => { readonly exports: FastGlob };
+};
+
+let fastGlob: FastGlob | undefined;
+function loadFastGlob(): FastGlob {
+  fastGlob ??= new WebAssembly.Instance(
+    new WebAssembly.Module(
+      readFileSync(createRequire(import.meta.url).resolve("#fast-glob.wasm")),
+    ),
+  ).exports;
+  return fastGlob;
+}
+
+const encoder = new TextEncoder();
+
+/**
+ * oxlint's overrides matching: the fast-glob crate that oxlint pins, after the
+ * normalisation of GlobSet::new in oxc crates/oxc_config/src/glob_set.rs
+ * (a leading "./" is dropped, and a glob with no slash gets a leading "**"
+ * part).
+ */
+export function oxlintGlobMatcher(
   globs: readonly string[],
 ): (path: string) => boolean {
-  if (globs.length === 0) return () => false;
-  return picomatch(
-    globs.map((glob) =>
-      (glob.includes("/") ? glob : `**/${glob}`).replaceAll("[!", "[^"),
-    ),
-    { dot: true, nonegate: true, noextglob: true },
-  );
+  const wasm = loadFastGlob();
+  const patterns = globs.map((glob) => {
+    if (glob.startsWith("./")) return encoder.encode(glob.slice(2));
+    return encoder.encode(glob.includes("/") ? glob : `**/${glob}`);
+  });
+  return (path) => {
+    const encoded = encoder.encode(path);
+    return patterns.some((pattern) => {
+      const size = pattern.length + encoded.length;
+      if (size > wasm.scratch_size())
+        throw new RangeError(
+          `zotlit-check: glob and path exceed ${wasm.scratch_size()} bytes: ${path}`,
+        );
+      const scratch = new Uint8Array(wasm.memory.buffer, wasm.scratch(), size);
+      scratch.set(pattern);
+      scratch.set(encoded, pattern.length);
+      return wasm.glob_match(pattern.length, encoded.length) === 1;
+    });
+  };
 }
