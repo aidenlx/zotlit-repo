@@ -1,7 +1,7 @@
 import { it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { isAbsolute } from "node:path";
-import { describe, expect } from "vitest";
+import { describe, expect, expectTypeOf } from "vitest";
 
 import { instruction } from "@zotlit/config/query-diagnostic";
 import { decodeCorrection } from "@zotlit/item-query";
@@ -909,3 +909,24 @@ it.effect.each(["items", "attachments", "annotations"])(
       });
     }),
 );
+
+it("keeps decoder prose out of every query report line", () => {
+  const message = "Internal decoder detail. Call sync.";
+  const reply = decode.rejectionDiagnostic({
+    parameter: "library",
+    message,
+    hint: message,
+    issue: {
+      path: "library[1]",
+      keys: [1],
+      expected: message,
+      received: "null",
+      input: null,
+    },
+  });
+  expectTypeOf<string>().not.toExtend<typeof reply.message>();
+  expectTypeOf<string>().not.toExtend<(typeof reply.report)[number]>();
+  expect(reply.message).toContain("library[1]");
+  expect(reply.report.join(" ")).not.toContain(message);
+  expect(reply.expected).not.toContain(message);
+});

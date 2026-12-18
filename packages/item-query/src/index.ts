@@ -149,6 +149,8 @@ export {
 } from "./scheduler.ts";
 
 export {
+  COMPARISON,
+  comparisonMessage,
   diagnoseDecode,
   decodeCorrection,
   correctedName,
@@ -159,7 +161,8 @@ export {
   type Diagnostic,
   type DiagnosticLocation,
 } from "./diagnose.ts";
-export { checkQuery } from "./request.ts";
+export { operandMessage } from "./filter-error.ts";
+export { checkQuery, SEARCH_FORMS } from "./request.ts";
 export { nearMatches } from "./near-match.ts";
 export type {
   Fault,
@@ -175,3 +178,5 @@ export type {
 export { ATTACHMENTS } from "./query-attachments.ts";
 
 export { listQueryValues, type QueryValuesRequest } from "./query-values.ts";
+
+export { regexpRule } from "./linear-regexp.ts";

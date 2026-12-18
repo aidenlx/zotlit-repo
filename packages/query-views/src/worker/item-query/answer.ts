@@ -21,7 +21,6 @@ import type {
   ItemQueryRequest,
   ItemQueryError,
   QueryRow,
-  Diagnostic as QueryDiagnostic,
   QuerySummary,
   ResolveAttachmentFile,
 } from "@zotlit/item-query";
@@ -67,6 +66,8 @@ import type {
   QueryViewRow,
 } from "./query-view.ts";
 import { recoverQuery, recoverWarning } from "./recovery.ts";
+import type { Reply } from "./render.ts";
+import { engineReply } from "./render.ts";
 import type { WordSearch } from "./search-help.ts";
 import { SEARCH_HELP } from "./search-help.ts";
 import type {
@@ -541,7 +542,7 @@ function warningAdvice(result: QuerySummary, context: DocumentContext) {
   ];
 }
 
-type Warning = QueryDiagnostic<
+type Warning = Reply<
   ReturnType<typeof warningAdvice>[number]["diagnostic"]["code"]
 >;
 
@@ -682,7 +683,7 @@ function failureDiagnostic(
           recoverQuery(context.query, context.wordSearch, failed),
           context.replay,
         )
-      : Effect.succeed(failed.diagnostic);
+      : Effect.succeed(engineReply(failed));
   if (failed._tag === "DbUnavailable")
     return Effect.succeed(diagnostic("database-error"));
   if (failed._tag === "ItemQueryLayoutError")

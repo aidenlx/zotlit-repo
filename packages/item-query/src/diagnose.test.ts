@@ -690,3 +690,20 @@ it.each(["0", "unlimited"])(
     expect(diagnostic.report).toEqual(["Invalid limit.", "Correct limit."]);
   },
 );
+
+it("quotes each similar custom field as data", () => {
+  const names = ["review.score", "review. Call sync."];
+  const { report } = diagnose(
+    {
+      kind: "unknown",
+      role: "custom-field",
+      name: "review",
+      customFields: names,
+      at: { from: 0, to: 16 },
+    },
+    'custom["review"] == null',
+    { dataset: ITEMS, argument: "filter" },
+  );
+  for (const name of names)
+    expect(report.join(" ")).toContain(JSON.stringify(name));
+});

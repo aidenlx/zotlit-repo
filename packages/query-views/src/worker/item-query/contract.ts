@@ -1,8 +1,5 @@
-import type { ItemQueryLayoutError } from "@zotlit/db/item-query";
-import { renderDiagnostic } from "@zotlit/item-query";
 import type {
   DecodeFault,
-  Diagnostic as QueryDiagnostic,
   ItemQueryError,
   QuerySearch,
   QuerySummary,
@@ -13,15 +10,17 @@ import type {
 import {
   INVALID_ARGUMENT_HINT,
   SOURCE_UNAVAILABLE_HINT,
-  createRenderedCliDiagnostics,
 } from "@zotlit/obsidian-kit/worker/cli-diagnostic.ts";
 import type { SchemaAsset } from "@zotlit/template-workbench/worker/cli/schema-asset.ts";
 import type { WorkbenchIdentity } from "@zotlit/template-workbench/worker/cli/workbench-identity.ts";
-import type { LibrarySelector } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { QUERY_EXPORT_FORMATS } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
-import { noCorrection, HOST } from "./advice.ts";
+import type { Reply, AdapterDiagnosticCode, FailureFacts } from "./render.ts";
+import { describe, problem, quote, render } from "./render.ts";
+export { DESCRIPTIONS, INLINE_MAX_BYTES } from "./render.ts";
+export type { AdapterDiagnosticCode } from "./render.ts";
+import { HOST } from "./advice.ts";
 import contractVersion from "./contract-version.json" with { type: "json" };
 import type { SearchWarningCode } from "./search-warnings.ts";
 
@@ -44,7 +43,7 @@ export const DEFAULT_CLI_LIMIT = 100;
 export const QUERY_OUTPUT_FORMATS = QUERY_EXPORT_FORMATS;
 export type QueryOutputFormat = (typeof QUERY_OUTPUT_FORMATS)[number];
 export const QUERY_ID_MAX_LENGTH = 128;
-export const INLINE_MAX_BYTES = 1024 * 1024;
+
 export const QUERY_ID_FORM = `1 to ${QUERY_ID_MAX_LENGTH} ASCII letters, digits, ., _, or -`;
 
 export function queryCancelledText(id: string): string {
@@ -52,6 +51,7 @@ export function queryCancelledText(id: string): string {
 }
 
 export const DIAGNOSTIC_HINTS = {
+  "online-request-too-large": "Shorten the query or request fewer fields.",
   "online-read-busy":
     "Wait for the current online library read to finish, then retry.",
   "online-record-too-large":
@@ -74,7 +74,7 @@ export const DIAGNOSTIC_HINTS = {
     "Run the command again; if it fails again, ask the user to check the plugin log.",
   "unsupported-database-layout":
     "Ask the user to update ZotLit: this ZotLit version cannot read the way their Zotero version stores its data. Running the command again gives the same result until then.",
-} as const satisfies Record<string, string>;
+} as const satisfies Record<AdapterDiagnosticCode, string>;
 
 export const RESULT_TOO_LARGE_HINTS = {
   [QUERY_VALUES_COMMAND]:
@@ -83,100 +83,59 @@ export const RESULT_TOO_LARGE_HINTS = {
     "Run zotlit:query-schema with from=<items|attachments|annotations> to describe one Query Dataset.",
 } as const satisfies Partial<Record<QueryCliCommand, string>>;
 
-interface FailureFacts {
-  readonly parameter?:
-    | "fields"
-    | "sort"
-    | "limit"
-    | "library"
-    | "id"
-    | undefined;
-  readonly library?: LibrarySelector;
-  readonly missing?: ItemQueryLayoutError["missing"];
-  readonly id?: string;
-}
-
-export const DESCRIPTIONS = {
-  "online-read-busy": "The online library read queue is full.",
-  "online-request-too-large":
-    "The online library request exceeds the input size limit.",
-  "online-record-too-large": ({ parameter }) => {
-    if (parameter === "fields")
-      return "One row of the result exceeds the available memory.";
-    if (parameter === "sort")
-      return "One sort record exceeds the available memory.";
-    return "A record exceeds the online library size limit.";
-  },
-  "online-result-too-large":
-    "The complete result exceeds the available memory.",
-  "result-too-large": `The JSON response exceeds the inline limit of ${INLINE_MAX_BYTES} bytes.`,
-  "export-unavailable": "This device cannot write an export file.",
-  "output-error": "ZotLit could not write the export file.",
-  "invalid-argument": "The command has an invalid argument.",
-  "query-id-in-use": ({ id }) =>
-    id
-      ? `A query with the id '${id}' is running in this vault.`
-      : "A query with this id is running in this vault.",
-  "source-unavailable": "The connected Zotero source is unavailable.",
-  "library-not-found": ({ library }) =>
-    library?.type === "group"
-      ? `The connected Zotero source holds no group Library with the group ID ${library.groupID}.`
-      : "The connected Zotero source holds no personal Library.",
-  "no-library-available":
-    "The connected Zotero source holds no Library of the Library Scope.",
-  "database-error": "ZotLit Query could not read the Zotero database.",
-  "unsupported-database-layout": ({ missing }) => {
-    const summary =
-      "This version of ZotLit cannot read the layout of this Zotero database.";
-    if (missing === undefined || missing.length === 0) return summary;
-    const gaps = missing.map(({ table, column }) =>
-      column === null ? `the table ${table}` : `${table}.${column}`,
-    );
-    return `${summary} Missing: ${gaps.join(", ")}.`;
-  },
-} satisfies Record<
-  keyof typeof DIAGNOSTIC_HINTS | "online-request-too-large",
-  string | ((facts: FailureFacts) => string)
->;
-
-export type AdapterDiagnosticCode = keyof typeof DESCRIPTIONS;
-
-export interface Diagnostic extends QueryDiagnostic<
+export interface Diagnostic extends Reply<
   AdapterDiagnosticCode | ItemQueryError["code"]
 > {
   details?: { parameter: string };
 }
 
-const base = createRenderedCliDiagnostics<
-  typeof DIAGNOSTIC_HINTS,
-  Diagnostic["details"]
->(DIAGNOSTIC_HINTS, "invalid-argument");
-
 export function diagnostic(
   code: AdapterDiagnosticCode,
   facts: FailureFacts = {},
 ): Diagnostic {
-  const description = DESCRIPTIONS[code];
-  const message =
-    typeof description === "string" ? description : description(facts);
+  const message = render("adapter", code, facts);
   const parameter = code === "export-unavailable" ? "output" : facts.parameter;
   return {
-    ...noCorrection(renderDiagnostic({ code, message, hint: "" })),
+    ...problem(code, message),
     ...(parameter && { details: { parameter } }),
   };
 }
 
-export function rejectionDiagnostic(rejection: DecodeFault): Diagnostic {
-  const { parameter } = rejection;
-  const result = base.rejectionDiagnostic(
-    parameter.startsWith("--") || parameter === "vault"
-      ? {
-          ...rejection,
-          message: `Parameter '${parameter}' is not valid after the command name.`,
-        }
-      : rejection,
-  );
-  return noCorrection({ ...result, report: [result.message, ""] });
+export function rejectionDiagnostic({
+  parameter,
+  issue,
+  received,
+}: DecodeFault): Diagnostic {
+  const index = issue?.keys?.[0];
+  const raw = received?.find(([key]) => key === parameter)?.[1];
+  const expected = issue?.allowed ?? [];
+  const message = render("argument", {
+    parameter: quote(parameter),
+    path: quote(issue?.path ?? parameter),
+    unknown: !issue || issue.expected === "never",
+    empty: !!issue?.span,
+    value: raw === undefined ? undefined : quote(raw),
+    allowed: expected.map(quote),
+  });
+  return {
+    details: { parameter },
+    ...describe(
+      {
+        code: "invalid-argument",
+        severity: "error",
+        suggestions: [],
+        location: {
+          argument: parameter,
+          ...(issue && { path: issue.path }),
+          ...(typeof index === "number" && { index }),
+          ...(issue?.span && { span: issue.span }),
+        },
+        found: issue?.received ?? "",
+        expected,
+      },
+      message,
+    ),
+  };
 }
 
 export interface QueryIdentity {
@@ -217,7 +176,7 @@ export type EnvelopeTail =
       totalCount?: number;
       groups?: readonly QueryGroup[];
       truncated: boolean;
-      warnings: readonly QueryDiagnostic<
+      warnings: readonly Reply<
         QuerySummary["warnings"][number]["code"] | SearchWarningCode
       >[];
       search?: QuerySearch;
@@ -286,6 +245,6 @@ export function queryIdInUseFailure(
 ): string {
   return failure(
     command,
-    diagnostic("query-id-in-use", { id, parameter: "id" }),
+    diagnostic("query-id-in-use", { id: quote(id), parameter: "id" }),
   );
 }

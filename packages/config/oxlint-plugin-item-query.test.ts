@@ -1,8 +1,12 @@
+import { strict as assert } from "node:assert";
+import { globSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
 import {
   diagnosticFacts,
+  noRenderedCast,
   noDatasetBranch,
 } from "./oxlint-plugin-item-query.ts";
 
@@ -84,4 +88,31 @@ tester.run("diagnostic-facts", diagnosticFacts, {
     'cliText("Give a value.");',
     'const message = "Missing table. Update ZotLit.";',
   ].map((code) => ({ code, errors: [{ messageId: "edit" }] })),
+});
+
+tester.run("no-rendered-cast", noRenderedCast, {
+  valid: ["const text: Rendered = render(code);"],
+  invalid: [
+    "text as Rendered",
+    "<Rendered>text",
+    "text as Query.Rendered",
+    "lines as readonly Rendered[]",
+  ].map((code) => ({ code, errors: [{ messageId: "cast" }] })),
+});
+
+it("finds no casts to rendered query text", () => {
+  const root = resolve(import.meta.dirname, "../..");
+  const paths = globSync(
+    "{packages/{item-query,query-views},apps/cloud-replica}/src/**/*.{ts,tsx}",
+    { cwd: root },
+  );
+  assert(
+    paths.includes("packages/query-views/src/worker/item-query/render.ts"),
+  );
+  for (const path of paths)
+    assert.doesNotMatch(
+      readFileSync(resolve(root, path), "utf8"),
+      /\bas\s+(?:\w+\.)?Rendered\b/u,
+      path,
+    );
 });

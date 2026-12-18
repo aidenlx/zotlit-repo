@@ -1,7 +1,7 @@
 import type { QueryViewOutcome } from "#worker/item-query/query-view.ts";
 import { describe, expect, it } from "vitest";
 
-import { nameDictionary } from "@zotlit/item-query";
+import { checkQuery, ITEMS, nameDictionary } from "@zotlit/item-query";
 
 import type {
   FormulaIssue,
@@ -17,6 +17,8 @@ import {
   resultCause,
   resultCountText,
 } from "./results.ts";
+
+import { engineReply } from "#worker/item-query/render.ts";
 
 const library = {
   state: "ready" as const,
@@ -49,7 +51,16 @@ const outcome = (
   faults: [string, ReturnType<typeof fault>][],
 ): QueryViewOutcome => ({
   kind: "failed",
-  diagnostic: fault("year"),
+  diagnostic: engineReply(
+    checkQuery(
+      ITEMS,
+      {
+        formulas: nameDictionary([["year", "date.nope()"]]),
+        fields: ["formula.year"],
+      },
+      true,
+    )!,
+  ),
   formulaDiagnostics: nameDictionary(faults),
 });
 

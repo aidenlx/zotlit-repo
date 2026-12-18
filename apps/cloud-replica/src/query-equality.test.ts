@@ -145,7 +145,7 @@ test.each([
   [
     { search: "type:journalArticle OR year:2020" },
     "invalid-search",
-    "two-keys",
+    "same key",
   ],
   [
     { fields: "formula.x", formulas: '{"x":"match.colorName"}' },

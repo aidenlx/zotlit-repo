@@ -23,23 +23,30 @@ import type { Diagnostic } from "./contract.ts";
 import { rejectionDiagnostic } from "./contract.ts";
 import { CLI_DATASETS } from "./datasets.ts";
 import type { queryDecoder } from "./decode.ts";
+import type { Rendered, Reply } from "./render.ts";
+import {
+  describe as describeReply,
+  engineReply,
+  render,
+  quote,
+  reportLines,
+} from "./render.ts";
 import type { WordSearch } from "./search-help.ts";
 import { SEARCH_HELP } from "./search-help.ts";
 
 function describe(error: ItemQueryError, mode: WordSearch) {
   if (error.location.argument === "formulas" && indexAdvice(error.fault)) {
-    const message = `Formula ${error.location.path} cannot read a search match.`;
-    return {
-      ...error.diagnostic,
-      message,
-      report: [message, ""],
-      suggestions: [],
-    };
+    const { excerpt: _excerpt, ...facts } = error.diagnostic;
+    return describeReply(
+      { ...facts, suggestions: [] },
+      render("formula-search", quote(error.location.path ?? "")),
+    );
   }
   return SEARCH_HELP[mode].recover(error);
 }
 
 type Warning = QuerySummary["warnings"][number];
+type WarningReply = Reply<Warning["code"]>;
 
 function expressionEdit(
   query: DecodedQuery,
@@ -60,9 +67,10 @@ const readSelector = Schema.decodeUnknownResult(
 
 export function recoverWarning(
   query: DecodedQuery,
-  warning: Warning,
+  source: Warning,
   selected: readonly LibrarySelector[],
-): Advice<Warning> {
+): Advice<WarningReply> {
+  const warning = describeReply(source, render("warning", source));
   if (warning.code === "key-outside-target-libraries") {
     const selector = readSelector(warning.expected[0]);
     if (Result.isFailure(selector) || warning.suggestions.length === 0)
@@ -117,7 +125,7 @@ export function recoverQuery(
     checkQuery(dataset, { ...request, customFields: names }, indexed);
   let request: DecodedQuery = query;
   let error = initial ?? check(request);
-  const faults: string[] = initial ? [] : [first.message];
+  const faults: Rendered[] = initial ? [] : first.report.slice(0, -1);
   const removed = { fields: 0, sort: 0 };
   const changes = new Set<Edit>(edits);
   let complete = initial !== undefined || changes.size > 0;
@@ -131,14 +139,16 @@ export function recoverQuery(
       error.fault.customFields !== undefined
     ) {
       faults.push(
-        `${path ?? argument} — The source schema is unavailable for this field.`,
+        render("at", quote(path ?? argument), render("schema-unavailable")),
       );
       complete = false;
       break;
     }
     if ((argument === "fields" || argument === "sort") && index !== undefined) {
       const position = index + removed[argument];
-      faults.push(`${argument}[${position}] — ${current.message}`);
+      faults.push(
+        render("at", quote(`${argument}[${position}]`), current.message),
+      );
       const name = correctedName(error.fault, dataset, argument);
       if (argument === "fields") {
         const fields = [...(request.fields ?? dataset.defaultFields)];
@@ -157,7 +167,13 @@ export function recoverQuery(
       changes.add(argument);
     } else {
       faults.push(
-        `${argument === "formulas" ? `formula.${path}` : (path ?? argument)} — ${current.message}`,
+        render(
+          "at",
+          quote(
+            argument === "formulas" ? `formula.${path}` : (path ?? argument),
+          ),
+          current.message,
+        ),
       );
       complete = false;
       if (argument === "formulas" && path !== undefined) {
@@ -187,7 +203,13 @@ export function recoverQuery(
         : advice(first);
   }
   return advice(
-    faults.length === 1 ? first : { ...first, report: [...faults, ""] },
+    faults.length === 1
+      ? first
+      : {
+          ...first,
+          message: faults[0]!,
+          report: reportLines(faults[0]!, first.hint, faults.slice(1)),
+        },
     complete ? [{ request, changes: [...changes], customFields: names }] : [],
   );
 }
@@ -196,7 +218,8 @@ function expressionAdvice(
   error: ItemQueryError,
   query: DecodedQuery,
 ): Advice<Diagnostic> {
-  const { dataset, diagnostic: first, fault } = error;
+  const { dataset, fault } = error;
+  const first = engineReply(error);
   const argument = first.location?.argument;
   if (argument === "group") {
     const name = correctedName(fault, dataset, argument);
@@ -236,10 +259,12 @@ function decodeProblem(rejection: CliRejection, mode: WordSearch): Diagnostic {
       !rejection.issue ||
       !supportsArgument(mode, rejection.parameter))
   ) {
-    const message = "The cloud query accepts only the arguments in the guide.";
-    return { ...problem, message, expected: [], report: [message, ""] };
+    return describeReply(
+      { ...problem, expected: [] },
+      render("cloud-argument"),
+    );
   }
-  return { ...problem, report: [problem.message, ""] };
+  return problem;
 }
 
 export const queryRejection = Effect.fnUntraced(function* (
@@ -275,8 +300,7 @@ export const queryRejection = Effect.fnUntraced(function* (
       if (!completeRequestEdits) break;
       const diagnostic = {
         ...first,
-        message: messages.join(" "),
-        report: [...messages, ""],
+        report: reportLines(first.message, first.hint, messages.slice(1)),
       };
       return yield* checkedAdvice(
         mode,
@@ -292,7 +316,10 @@ export const queryRejection = Effect.fnUntraced(function* (
   }
   return yield* checkedAdvice(
     mode,
-    advice({ ...first, report: [...messages, ""] }),
+    advice({
+      ...first,
+      report: reportLines(first.message, first.hint, messages.slice(1)),
+    }),
     replay,
   );
 });

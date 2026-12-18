@@ -59,6 +59,7 @@ import {
   GUIDE_FILTERS,
   renderGuide,
 } from "#worker/item-query/guide.ts";
+import { ENGINE_CODES, WARNING_CODES } from "#worker/item-query/render.ts";
 import { SEARCH_WARNING_HINTS } from "#worker/item-query/search-warnings.ts";
 
 const itemQueryGuideHandler = guideHandler;
@@ -449,7 +450,7 @@ describe("zotlit:query-guide", () => {
           }),
       );
     const [, lists] = renderGuide("results").split(
-      "a diagnostic can give a more specific action:\n",
+      "A diagnostic can give a more specific action.\n",
     );
     const [codes, warnings] = lists!.split(
       "each warning gives the action for its case, and topic=search tells more:\n",
@@ -463,6 +464,8 @@ describe("zotlit:query-guide", () => {
     }).toEqual({
       codes: {
         ...DIAGNOSTIC_HINTS,
+        ...ENGINE_CODES,
+        ...WARNING_CODES,
         ...Object.fromEntries(
           Object.entries(RESULT_TOO_LARGE_HINTS).map(([command, hint]) => [
             `result-too-large from ${command}`,

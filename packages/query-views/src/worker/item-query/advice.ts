@@ -1,11 +1,11 @@
 import { Effect } from "effect";
 
-import { checkQuery, shellArgument } from "@zotlit/item-query";
-import type { Diagnostic } from "@zotlit/item-query";
-import { selectorKey } from "@zotlit/zotero-reads/contract/library-scope.ts";
+import { checkQuery } from "@zotlit/item-query";
 import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
 import { CLI_DATASETS } from "./datasets.ts";
+import type { Reply } from "./render.ts";
+import { render, reportLines, suggestion } from "./render.ts";
 
 export const HOST = {
   index: {
@@ -69,12 +69,12 @@ export type Replay<R> = (
   query: DecodedQuery,
 ) => Effect.Effect<boolean, never, R>;
 
-export interface Advice<D extends Diagnostic> {
+export interface Advice<D extends Reply> {
   readonly diagnostic: Omit<D, "hint" | "suggestions">;
   readonly hint: readonly Correction[] | null;
 }
 
-export function advice<D extends Diagnostic>(
+export function advice<D extends Reply>(
   diagnostic: D,
   corrections: readonly Correction[] = [],
 ): Advice<D> {
@@ -85,85 +85,27 @@ export function advice<D extends Diagnostic>(
   };
 }
 
-function render({ request, changes, omitSearch }: Correction, code: string) {
-  return changes
-    .map((key) => {
-      if (key === "libraries") {
-        const scope = request.libraries!.scope;
-        return `library=${scope.mode === "all" ? "all" : scope.libraries.map(selectorKey).join(",")}`;
-      }
-      const value = request[key];
-      if (
-        code !== "unknown-collection" &&
-        key === "filter" &&
-        changes.length === 1 &&
-        !omitSearch &&
-        typeof value === "string"
-      )
-        return value;
-      return shellArgument(
-        key,
-        typeof value === "string" ? value : JSON.stringify(value),
-      );
-    })
-    .join(" ");
-}
-
-function reason({
-  code,
-  location,
-  form,
-  expected,
-}: Pick<Diagnostic, "code" | "location" | "form" | "expected">) {
-  switch (code) {
-    case "unknown-formula":
-      return expected.length === 0
-        ? "The request defines no formulas."
-        : `Defined formulas: ${expected.join(", ")}.`;
-    case "online-read-busy":
-      return "Another library read is in progress.";
-    case "online-record-too-large":
-      return "A record exceeds the size limit.";
-    case "online-request-too-large":
-      return "The request exceeds the input size limit.";
-    case "online-result-too-large":
-      return "The result exceeds the size limit.";
-    case "export-unavailable":
-      return "The host cannot write a file.";
-    case "result-too-large":
-      return "The answer exceeds the inline size limit.";
-    case "library-not-found":
-    case "no-library-available":
-      return "The selected library is unavailable.";
-    case "search-incomplete":
-      return "The results can be incomplete.";
-    case "source-unavailable":
-    case "database-error":
-      return "The library could not be read.";
-  }
-  if (form) return `The search form ${form} is invalid.`;
-  return location
-    ? `The host could not verify a change to ${location.argument}.`
-    : "The host could not verify a new request.";
-}
-
 export function noCorrection<Code extends string>(
-  diagnostic: Omit<Diagnostic<Code>, "hint" | "suggestions">,
-): Diagnostic<Code> {
-  const hint = `No correction. ${reason(diagnostic)}`;
+  diagnostic: Omit<Reply<Code>, "hint" | "suggestions">,
+): Reply<Code> {
+  const hint = render("no-correction", diagnostic);
   return {
     ...diagnostic,
     hint,
     suggestions: [],
-    report: [...diagnostic.report.slice(0, -1), hint],
+    report: reportLines(
+      diagnostic.message,
+      hint,
+      diagnostic.report.slice(1, -1),
+    ),
   };
 }
 
-export function checkedAdvice<D extends Diagnostic, R>(
+export function checkedAdvice<D extends Reply, R>(
   mode: WordSearch,
   { diagnostic, hint: candidates }: Advice<D>,
   replay: Replay<R>,
-): Effect.Effect<Diagnostic<D["code"]>, never, R> {
+): Effect.Effect<Reply<D["code"]>, never, R> {
   return Effect.gen(function* () {
     const valid: Correction[] = [];
     for (const correction of candidates ?? []) {
@@ -184,15 +126,17 @@ export function checkedAdvice<D extends Diagnostic, R>(
     }
     const first = valid[0];
     if (!first) return noCorrection<D["code"]>(diagnostic);
-    const suggestions = valid.map((c) => render(c, diagnostic.code));
-    const hint = first.omitSearch
-      ? `Omit search. Try: ${suggestions[0]}`
-      : `Try: ${suggestions[0]}`;
+    const suggestions = valid.map((c) => suggestion(c, diagnostic.code));
+    const hint = render("correction", first, diagnostic.code);
     return {
       ...diagnostic,
       hint,
       suggestions,
-      report: [...diagnostic.report.slice(0, -1), hint],
+      report: reportLines(
+        diagnostic.message,
+        hint,
+        diagnostic.report.slice(1, -1),
+      ),
     };
   });
 }

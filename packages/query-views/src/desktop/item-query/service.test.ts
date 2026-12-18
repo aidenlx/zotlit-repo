@@ -2121,3 +2121,33 @@ for (const [titleLength, code, hint] of [
       }).pipe(Effect.scoped),
   );
 }
+
+it.effect.each<{ args: Record<string, string>; detail: string }>([
+  {
+    args: {
+      filter: "/a/ii.matches(title)",
+      sort: '[{"field":"key","direction":"des"}]',
+    },
+    detail: "regular expression",
+  },
+  { args: { library: '["personal",null]' }, detail: "library[1]" },
+  {
+    args: {
+      sort: '[{"field":"title","direction":"des"},{"field":"key","direction":"as"}]',
+    },
+    detail: "sort[1].direction",
+  },
+])("reports $detail from structured query facts", ({ args, detail }) =>
+  Effect.gen(function* () {
+    const scenario = yield* scenarioOf();
+    const { service } = yield* harness(scenario);
+    const { diagnostic } = yield* json(service.query(cliInput(args)));
+    const { message, report, hint } = diagnostic;
+    expect(report.join(" ")).toContain(detail);
+    expect(report.join(" ")).not.toMatch(
+      /RegExp constructor|Invalid type: Expected/iu,
+    );
+    expect(report[0]).toBe(message);
+    expect(report.at(-1)).toBe(hint);
+  }),
+);

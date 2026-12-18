@@ -4,7 +4,12 @@ import { describe, expect, test } from "vitest";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
 
-import { linearRegExp, PROGRAM_LIMIT, textCompares } from "#linear-regexp.ts";
+import {
+  regexpRule,
+  linearRegExp,
+  PROGRAM_LIMIT,
+  textCompares,
+} from "#linear-regexp.ts";
 
 const REASON = "a pattern of the differential test of linearRegExp";
 
@@ -15,7 +20,7 @@ function v8(source: string, flags: string): RegExp {
 function accepted(regexp: RegExp): RegExp {
   const linear = linearRegExp(regexp.source, regexp.flags);
   if (!(linear instanceof RegExp))
-    throw new Error(`${String(regexp)} is unsupported: ${linear.unsupported}`);
+    throw new Error(`${String(regexp)} is unsupported: ${regexpRule(linear)}`);
   return linear;
 }
 
@@ -238,42 +243,49 @@ describe("patterns that backtrack without end in V8", () => {
   );
 
   test.each([
-    ["^(a|a)*\\1$", "it holds a backreference (\\1)"],
-    ["^(?=(a+)+$)", "it holds a lookahead ((?=(a+)+$))"],
+    ["^(a|a)*\\1$", 'it holds a backreference ("\\\\1")'],
+    ["^(?=(a+)+$)", 'it holds a lookahead ("(?=(a+)+$)")'],
   ])("/%s/ is unsupported", (source, clause) => {
-    expect(linearRegExp(source, "")).toEqual({ unsupported: clause });
+    expect(rejection(source, "")).toEqual(clause);
   });
 });
+
+function rejection(source: string, flags: string) {
+  const result = linearRegExp(source, flags);
+  if (result instanceof RegExp)
+    throw new Error("Expected an unsupported pattern");
+  return regexpRule(result);
+}
 
 describe("unsupported patterns", () => {
   test.each([
     ["a", "v", "it has the v flag"],
-    ["(a)\\1", "", "it holds a backreference (\\1)"],
-    ["a(?!b)", "", "it holds a lookahead ((?!b))"],
-    ["(?<=(a))b", "", "it holds a capture group inside a lookbehind ((a))"],
-    ["a{1001}", "", "it repeats a part more than 1,000 times (a{1001})"],
-    ["(?:a*)*", "", "it repeats a part that can match empty text ((?:a*)*)"],
-    ["(a?)?b", "", "it repeats a part that can match empty text ((a?)?)"],
+    ["(a)\\1", "", 'it holds a backreference ("\\\\1")'],
+    ["a(?!b)", "", 'it holds a lookahead ("(?!b)")'],
+    ["(?<=(a))b", "", 'it holds a capture group inside a lookbehind ("(a)")'],
+    ["a{1001}", "", 'it repeats a part more than 1,000 times ("a{1001}")'],
+    ["(?:a*)*", "", 'it repeats a part that can match empty text ("(?:a*)*")'],
+    ["(a?)?b", "", 'it repeats a part that can match empty text ("(a?)?")'],
     [
       "(?:(a)|b)+",
       "",
-      "a repetition can leave out its capture group (a) ((?:(a)|b)+)",
+      'a repetition can leave out its capture group "(a)" ("(?:(a)|b)+")',
     ],
-    ["\\bs", "iu", "it has \\b with the i and u flags"],
+    ["\\bs", "iu", 'it has "\\\\b" with the i and u flags'],
     [
       "(?-i:a)|\\W",
       "iu",
-      "with the i and u flags, it has \\W after a group that turns off the i flag",
+      'with the i and u flags, it has "\\\\W" after a group that turns off the i flag',
     ],
     [
       "\\uD83D",
       "",
-      "without the u flag, it names a surrogate code unit or a private-use character from U+E000 to U+E7FF (\\uD83D)",
+      'without the u flag, it names a surrogate code unit or a private-use character from U+E000 to U+E7FF ("\\\\uD83D")',
     ],
     [
       "^a\\n",
       "m",
-      "with the m flag, it tells the line ends \\n, \\r, U+2028 and U+2029 apart (\\n)",
+      'with the m flag, it tells the line ends \\n, \\r, U+2028 and U+2029 apart ("\\\\n")',
     ],
     [
       "[a-z]{1,300}",
@@ -282,7 +294,7 @@ describe("unsupported patterns", () => {
     ],
   ])("/%s/%s is unsupported", (source, flags, clause) => {
     v8(source, flags);
-    expect(linearRegExp(source, flags)).toEqual({ unsupported: clause });
+    expect(rejection(source, flags)).toEqual(clause);
   });
 });
 
@@ -620,12 +632,6 @@ function textFor(random: () => number, source: string): string {
   return text(random, named.length > 0 ? named : HARD);
 }
 
-function ruleOf(clause: string): string {
-  return clause
-    .replace(/ \(.*\)$/su, "")
-    .replace(/^its program has \d+/u, "its program has N");
-}
-
 describe("differential property test", () => {
   test("each supported generated pattern gives the results of the host's RegExp", async ({
     annotate,
@@ -656,7 +662,7 @@ describe("differential property test", () => {
       ];
       const linear = linearRegExp(source, flags);
       if (!(linear instanceof RegExp)) {
-        const rule = ruleOf(linear.unsupported);
+        const rule = linear.unsupported[0];
         unsupported.set(rule, (unsupported.get(rule) ?? 0) + 1);
         continue;
       }

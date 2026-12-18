@@ -848,6 +848,12 @@ describe("zotlit:query borrowed source", () => {
 
         const answer = yield* run();
 
+        expectDescription(answer.diagnostic);
+        const { message, report } = answer.diagnostic as Diagnostic;
+        expect(message).toBe(
+          "ZotLit Query could not read the Zotero database.",
+        );
+        expect(report.join(" ")).not.toMatch(/SQL|SELECT|closed database/iu);
         expect(answer).toMatchObject({
           ok: false,
           diagnostic: {

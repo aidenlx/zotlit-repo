@@ -125,7 +125,7 @@ export const diagnosticFacts: Rule = {
             "recoveryAction",
             "suggestionAction",
             "keyBeforeEach",
-            "render",
+            "suggestion",
             "forCustomField",
           ].includes(node.id?.name ?? "")
         )
@@ -158,10 +158,47 @@ export const diagnosticFacts: Rule = {
   },
 };
 
+export const noRenderedCast: Rule = {
+  meta: {
+    type: "problem",
+    docs: { description: "Construct query reply lines only with render." },
+    messages: { cast: "Use render with a diagnostic code and its facts." },
+    schema: [],
+  },
+  create(context) {
+    return {
+      TSTypeReference(node) {
+        const name = node.typeName;
+        if (
+          (name.type === "TSQualifiedName"
+            ? name.right.name
+            : name.type === "Identifier"
+              ? name.name
+              : undefined) !== "Rendered"
+        )
+          return;
+        for (
+          let parent: AstNode | null | undefined = node.parent;
+          parent;
+          parent = parent.parent
+        ) {
+          if (
+            parent.type === "TSAsExpression" ||
+            parent.type === "TSTypeAssertion"
+          ) {
+            context.report({ node, messageId: "cast" });
+            return;
+          }
+        }
+      },
+    };
+  },
+};
 export default {
   meta: { name: "zotlit-item-query" },
   rules: {
     "diagnostic-facts": diagnosticFacts,
+    "no-rendered-cast": noRenderedCast,
     "no-dataset-branch": noDatasetBranch,
   },
 };

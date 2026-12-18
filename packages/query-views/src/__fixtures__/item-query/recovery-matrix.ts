@@ -370,6 +370,7 @@ export const verifyCorrections = Effect.fnUntraced(function* (
       const args = { from, limit: "2", ...params };
       const answer = yield* query(args);
       for (const message of answer.warnings ?? [answer.diagnostic!]) {
+        expect(message.report[0]).toBe(message.message);
         expect(message.report.at(-1)).toBe(message.hint);
         if (message.suggestions.length === 0) {
           expect

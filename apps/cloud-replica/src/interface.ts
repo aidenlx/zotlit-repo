@@ -4,8 +4,8 @@ import type { Diagnostic } from "@zotlit/query-views/worker/item-query/contract.
 
 export const QUERY_CAPABILITIES = { wordSearch: "none" } as const;
 
-export const CLI_ARGUMENTS_SHAPE =
-  "The arguments must be an object that maps each parameter name to a text value.";
+import { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/render.ts";
+export { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/render.ts";
 
 /**
  * The arguments of a ZotLit Query CLI command, flag name to value, as `obsidian zotlit:query` takes them (ADR 0071).

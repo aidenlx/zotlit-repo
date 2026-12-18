@@ -9,6 +9,7 @@ import baseConfig, {
 export default defineConfig({
   jsPlugins: [jsPlugin("oxlint-plugin-item-query.ts")],
   extends: [baseConfig],
+  rules: { "zotlit-item-query/no-rendered-cast": "error" },
   overrides: [
     {
       files: ["src/{answer,interface,replica}.ts"],

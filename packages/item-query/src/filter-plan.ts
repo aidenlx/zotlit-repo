@@ -45,7 +45,7 @@ import type {
 } from "./filter-values.ts";
 import { isQueryRecord } from "./filter-values.ts";
 import { FORMULA_SEGMENT } from "./formulas.ts";
-import { linearRegExp } from "./linear-regexp.ts";
+import { linearRegExp, regexpRule } from "./linear-regexp.ts";
 import type { MatchUse } from "./match-condition.ts";
 import {
   conjuncts,
@@ -929,13 +929,13 @@ class Validator<Item, Needs> {
         ast.source,
         ast.flags,
       );
-    } catch (thrown) {
-      const reason = thrown instanceof Error ? thrown.message : String(thrown);
+    } catch {
       return fail({
         kind: "plain",
         code: "invalid-filter",
         at,
-        message: `The regular expression /${ast.source}/${ast.flags} is invalid: ${reason}`,
+        message: "The regular expression is invalid.",
+        regexp: "invalid",
         action: HINTS.regexp,
       });
     }
@@ -944,8 +944,9 @@ class Validator<Item, Needs> {
     return fail({
       kind: "plain",
       code: "unsupported-regexp",
+      regexp: linear,
       at,
-      message: `ZotLit Query does not run the regular expression /${ast.source}/${ast.flags}: ${linear.unsupported}.`,
+      message: `ZotLit Query does not run the regular expression ${JSON.stringify(`/${ast.source}/${ast.flags}`)}: ${regexpRule(linear)}.`,
       action: HINTS.unsupportedRegexp,
     });
   }

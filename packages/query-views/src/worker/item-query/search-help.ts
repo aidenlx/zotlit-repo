@@ -2,6 +2,7 @@ import { indexAdvice } from "@zotlit/item-query";
 import type { ItemQueryError } from "@zotlit/item-query";
 
 import type { WordSearch } from "./advice.ts";
+import { render, quote, describe, engineReply } from "./render.ts";
 import { INDEXED_SEARCH, CONDITIONS_SEARCH } from "./search-guide.ts";
 import type { SearchWarningCode } from "./search-warnings.ts";
 import {
@@ -19,23 +20,19 @@ interface SearchHelp {
   readonly exportMatches: string;
   readonly hints: Record<SearchWarningCode, string>;
   readonly warnings: typeof searchWarnings;
-  readonly recover: (error: ItemQueryError) => ItemQueryError["diagnostic"];
+  readonly recover: (error: ItemQueryError) => ReturnType<typeof engineReply>;
   readonly features: readonly RegExp[];
 }
 
-function conditionRecovery({
-  fault,
-  diagnostic,
-}: ItemQueryError): ItemQueryError["diagnostic"] {
-  const advice = indexAdvice(fault);
-  if (!advice) return diagnostic;
-  const message = `This library cannot use the supplied value of ${diagnostic.location?.argument ?? "search"}.`;
-  return {
-    ...diagnostic,
-    message,
-    report: [message, ""],
-    suggestions: [],
-  };
+function conditionRecovery(error: ItemQueryError) {
+  const { fault, diagnostic } = error;
+  if (!indexAdvice(fault) || diagnostic.form === "two-keys")
+    return engineReply(error);
+  const { excerpt: _excerpt, ...facts } = diagnostic;
+  return describe(
+    { ...facts, suggestions: [] },
+    render("search-unavailable", quote(error.location.argument)),
+  );
 }
 
 export const SEARCH_HELP = {
@@ -53,12 +50,12 @@ export const SEARCH_HELP = {
   [annotation, comment, p. 12] and the snippet; the ranges stay in JSON.`,
     hints: SEARCH_WARNING_HINTS,
     warnings: searchWarnings,
-    recover: (error) => error.diagnostic,
+    recover: engineReply,
     features: [
       /\b(?:vault|annotation-image|plugin log|library scope|this[.-](?:item|attachment)|on this device|on this machine|local Zotero)\b/iu,
       /\b(?:exports?|cancel\w*|output|csv|tsv|file receipts?)\b/iu,
       /\b(?:prefix[- ](?:search|match|quer|look)|(?:search|match|word) (?:by )?prefix|start of a longer word|full[- ]text|word search|search for a word|search units?|matched units?|search\.(?:terms|rest|indexes|found)|(?:paper|annotation|unit|word) index\b)/iu,
-      /\b(?:matchCount|relevance|snippets?|ranges|phrases?|words|searchKinds|longPhrase|droppedTerms|atLeast)\b/iu,
+      /\b(?:matchCount|relevance(?!-without-search:)|snippets?|ranges|phrases?|words|searchKinds|longPhrase|droppedTerms|atLeast)\b/iu,
       /\b(?:a|one|second|another|extra|first|last|search|additional|more|new|single|next) word\b/iu,
       /\b(?:match\.(?:colorName|color|tags)|memory OR attention|search index|index of|windows? of (?:the newest )?matches)\b/iu,
       /\bmatches (?:cell|gives|holds|field|in fields)|(?:fields?[= ]|,|request |add |include |use |return )matches\b/iu,

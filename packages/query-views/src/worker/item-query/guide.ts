@@ -22,7 +22,9 @@ import {
   annotationSections,
   ANNOTATION_GUIDE_EXAMPLES,
 } from "./annotation-guide.ts";
+import type { Diagnostic } from "./contract.ts";
 import { queryFlags } from "./flags.ts";
+import { ENGINE_CODES, WARNING_CODES, REPORT_ORDER } from "./render.ts";
 import type { WordSearch } from "./search-help.ts";
 import { SEARCH_HELP } from "./search-help.ts";
 
@@ -108,10 +110,20 @@ function codeList(entries: readonly (readonly [string, string])[]): string {
     .join("\n  ");
 }
 
+const QUERY_CODES = {
+  ...DIAGNOSTIC_HINTS,
+  ...ENGINE_CODES,
+  ...WARNING_CODES,
+  "internal-error": "The replica could not complete the request.",
+} satisfies Record<
+  Diagnostic["code"] | keyof typeof WARNING_CODES | "internal-error",
+  string
+>;
+
 function diagnosticCodes(mode: WordSearch): string {
   return codeList([
     ...Object.entries({
-      ...DIAGNOSTIC_HINTS,
+      ...QUERY_CODES,
       ...(!HOST[mode].plugin && {
         "no-library-available": "My Library is unavailable.",
         "database-error": "The library copy could not be read.",
@@ -119,6 +131,7 @@ function diagnosticCodes(mode: WordSearch): string {
       }),
       "result-too-large": HOST[mode].largeResult,
     }).filter(([code]) => {
+      if (code === "internal-error") return !HOST[mode].plugin;
       if (code === "query-id-in-use") return HOST[mode].cancellation;
       if (code === "export-unavailable" || code === "output-error")
         return HOST[mode].fileExport;
@@ -580,8 +593,8 @@ ${
 
 DIAGNOSTICS
   Read diagnostic.report first on failure, or each warnings entry's report
-  on success. Each array entry is one line: message first, hint last, with
-  an excerpt, caret, and explanatory notes between them when available.
+  on success. Each report starts with ${REPORT_ORDER[0]} and ends with ${REPORT_ORDER[1]}.
+  Other lines can show a quoted excerpt, a caret or further errors.
   ${HOST[mode].plugin ? "Follow the recovery action, then run the corrected query." : "A hint gives a checked correction or explains why none is available."}
   On failure, ok is false and diagnostic describes the error. Warnings use
   the same fields and leave ok true:
@@ -601,8 +614,8 @@ DIAGNOSTICS
     form names the kind of a form of the search text that the search does
       not read (topic=search).
   Operational failures have two report lines, message and hint, and no excerpt.
-  Query errors have codes such as unknown-field. The adapter's registered codes
-  and default recovery actions follow; a diagnostic can give a more specific action:
+  The list gives each code and its meaning or default recovery action.
+  A diagnostic can give a more specific action.
   ${diagnosticCodes(mode)}
   The Query Warnings of a search and their default recovery actions follow;
   each warning gives the action for its case, and topic=search tells more:`;

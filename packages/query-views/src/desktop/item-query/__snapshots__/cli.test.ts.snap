@@ -94,9 +94,9 @@ exports[`zotlit:query formula answer text > keeps the answer text for a Formula 
     "severity": "error",
     "report": [
       "\\"formula.yeer\\" reads the Formula \\"yeer\\", which the request does not define.",
-      "formula.yeer",
-      "^^^^^^^^^^^^",
-      "No correction. Defined formulas: year."
+      "\\"formula.yeer\\"",
+      "  ^^^^^^^^^^^^",
+      "No correction. Defined formulas: \\"year\\"."
     ],
     "excerpt": {
       "before": "",
@@ -107,7 +107,7 @@ exports[`zotlit:query formula answer text > keeps the answer text for a Formula 
     "expected": [
       "year"
     ],
-    "hint": "No correction. Defined formulas: year.",
+    "hint": "No correction. Defined formulas: \\"year\\".",
     "suggestions": []
   }
 }"
@@ -132,8 +132,8 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
     "severity": "error",
     "report": [
       "In formula.bad: The operator * cannot use a string and a number.",
-      "title * 2",
-      "^^^^^^^^^",
+      "\\"title * 2\\"",
+      "  ^^^^^^^^^",
       "No correction. The host could not verify a change to formulas."
     ],
     "excerpt": {
@@ -168,8 +168,8 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
     "severity": "error",
     "report": [
       "In formula.bad: The operator * cannot use a string and a number.",
-      "title * 2",
-      "^^^^^^^^^",
+      "\\"title * 2\\"",
+      "  ^^^^^^^^^",
       "No correction. The host could not verify a change to formulas."
     ],
     "excerpt": {
@@ -204,8 +204,8 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
     "severity": "error",
     "report": [
       "In formula.bad: The operator * cannot use a string and a number.",
-      "title * 2",
-      "^^^^^^^^^",
+      "\\"title * 2\\"",
+      "  ^^^^^^^^^",
       "No correction. The host could not verify a change to formulas."
     ],
     "excerpt": {
@@ -701,9 +701,9 @@ exports[`zotlit:query search= on the indexed scenario database > fails an OR bet
     "severity": "error",
     "report": [
       "The part \\"memory OR tag:x\\" of the search joins a word and a condition with OR.",
-      "memory OR tag:x",
-      "^^^^^^^^^^^^^^^",
-      "No correction. The search form word-or-condition is invalid."
+      "\\"memory OR tag:x\\"",
+      "  ^^^^^^^^^^^^^^^",
+      "No correction. OR cannot join these two kinds of terms."
     ],
     "excerpt": {
       "before": "",
@@ -713,7 +713,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails an OR bet
     "found": "",
     "expected": [],
     "form": "word-or-condition",
-    "hint": "No correction. The search form word-or-condition is invalid.",
+    "hint": "No correction. OR cannot join these two kinds of terms.",
     "suggestions": []
   }
 }"
@@ -750,7 +750,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails matches w
   "ok": false,
   "diagnostic": {
     "code": "matches-without-search",
-    "message": "matches tells where the search matched each row, and the search has only conditions.",
+    "message": "The requested field needs a search with at least one word.",
     "location": {
       "argument": "fields",
       "index": 1,
@@ -758,7 +758,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails matches w
     },
     "severity": "error",
     "report": [
-      "matches tells where the search matched each row, and the search has only conditions.",
+      "The requested field needs a search with at least one word.",
       "No correction. The host could not verify a change to fields."
     ],
     "found": "",
@@ -776,7 +776,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails relevance
   "ok": false,
   "diagnostic": {
     "code": "relevance-without-search",
-    "message": "relevance puts the rows in the order of how well they match the search, and the request has no search.",
+    "message": "Sorting by relevance needs a search with at least one word.",
     "location": {
       "argument": "sort",
       "index": 0,
@@ -784,7 +784,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails relevance
     },
     "severity": "error",
     "report": [
-      "relevance puts the rows in the order of how well they match the search, and the request has no search.",
+      "Sorting by relevance needs a search with at least one word.",
       "Try: sort='[]'"
     ],
     "found": "",

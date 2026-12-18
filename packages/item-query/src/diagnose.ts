@@ -60,7 +60,28 @@ export interface DiagnosticLocation {
   readonly span?: Span;
   readonly path?: string;
 }
+export const COMPARISON = Symbol("comparison");
+
+interface Comparison {
+  readonly left: string;
+  readonly right: string;
+  readonly fault: Extract<Fault, { kind: "constant" }>;
+  readonly selectsAll: boolean;
+  readonly noun: string;
+}
+
+export function comparisonMessage({
+  left,
+  right,
+  fault,
+  selectsAll,
+  noun,
+}: Comparison) {
+  return `${JSON.stringify(left)} is a ${fault.left.type} and ${JSON.stringify(right)} is a ${fault.right.type}: ${fault.operator} between them is ${fault.value ? "always" : "never"} true.${selectsAll ? ` The filter selects every ${noun}.` : ""}`;
+}
+
 export interface Diagnostic<Code extends string = string> {
+  readonly [COMPARISON]?: Comparison;
   readonly code: Code;
   readonly form?: UnsupportedSearchForm;
   readonly message: string;
@@ -446,11 +467,16 @@ function diagnoseUnknown(
     ...roleNotes(fault, guidance),
     ...(fault.role === "field" && fault.customFields?.some(hasBareForm)
       ? [
-          `Custom fields with a bare form: ${fault.customFields.filter(hasBareForm).join(", ")}.`,
+          `Custom fields with a bare form: ${fault.customFields
+            .filter(hasBareForm)
+            .map((name) => JSON.stringify(name))
+            .join(", ")}.`,
         ]
       : []),
     ...(nearby.length > 1
-      ? [`Similar ${rolePlural(fault.role)}: ${nearby.join(", ")}.`]
+      ? [
+          `Similar ${rolePlural(fault.role)}: ${nearby.map((name) => (fault.role === "custom-field" ? JSON.stringify(name) : name)).join(", ")}.`,
+        ]
       : []),
   ];
   return {
@@ -744,7 +770,7 @@ function diagnoseRequestName(
       : corrected !== undefined
         ? `Try: ${suggestions[0]}`
         : nearby.length > 0
-          ? `Similar ${sort ? "Sortable Fields" : "Projection Paths"}: ${nearby.join(", ")}.`
+          ? `Similar ${sort ? "Sortable Fields" : "Projection Paths"}: ${nearby.map((name) => (fault.role === "custom-field" ? JSON.stringify(name) : name)).join(", ")}.`
           : recoveryAction(fault.role, candidates, { dataset });
   const diagnostic = renderDiagnostic(
     {
@@ -1449,10 +1475,11 @@ function diagnoseExpressionWarning(
   const root = whole && ungroup(whole);
   const selectsAll =
     fault.value && root?.from === fault.at.from && root.to === fault.at.to;
+  const comparison = { left, right, fault, selectsAll, noun: dataset.noun };
   const diagnostic = renderDiagnostic(
     {
       code: fault.value ? "always-true" : "never-true",
-      message: `${left} is a ${fault.left.type} and ${right} is a ${fault.right.type}: ${fault.operator} between them is ${fault.value ? "always" : "never"} true.${selectsAll ? ` The filter selects every ${dataset.noun}.` : ""}`,
+      message: comparisonMessage(comparison),
       hint: suggestion
         ? `Try: ${suggestion}`
         : "Compare values of the same type.",
@@ -1476,6 +1503,7 @@ function diagnoseExpressionWarning(
   return {
     ...diagnostic,
     severity: "warning",
+    [COMPARISON]: comparison,
     report,
     suggestions: suggestion ? [suggestion] : [],
   };

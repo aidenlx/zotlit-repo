@@ -16,13 +16,15 @@ import {
 import { verifyCorrections } from "#__fixtures__/item-query/recovery-matrix.ts";
 import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
 import { FIXTURE_LIBRARY } from "#__fixtures__/item-query/search-scenario.ts";
-import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
+import { DESCRIPTIONS, QUERY_COMMAND } from "#worker/item-query/contract.ts";
 import {
   GUIDE_TOPIC_NAMES,
   guideFor,
   renderGuide,
 } from "#worker/item-query/guide.ts";
+import { ENGINE_CODES, WARNING_CODES } from "#worker/item-query/render.ts";
 import { SEARCH_GUIDE_EXAMPLES } from "#worker/item-query/search-guide.ts";
+import { SEARCH_WARNING_HINTS } from "#worker/item-query/search-warnings.ts";
 
 class Scenario extends Context.Service<Scenario, { readonly run: SearchCli }>()(
   "zotlit/query-views/SearchGuideScenario",
@@ -258,6 +260,10 @@ it.effect.each(["index", "none"] as const)(
         };
         expect(diagnostic, JSON.stringify(args)).toBeDefined();
         if (diagnostic.form) {
+          if (diagnostic.form === "two-keys") {
+            expect(diagnostic.hint).toContain("same key");
+            expect(diagnostic.report.join(" ")).not.toContain("two-keys");
+          }
           forms.add(diagnostic.form);
           actions.add(diagnostic.hint);
         }
@@ -530,5 +536,32 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           }),
       );
     });
+  },
+);
+
+it.each(["index", "none"] as const)(
+  "lists every registered error and warning in the %s results guide",
+  (wordSearch) => {
+    const results = guideFor({ wordSearch })("results");
+    expect(results).toContain(
+      "Each report starts with message and ends with hint.",
+    );
+    const codes = Object.keys({
+      ...DESCRIPTIONS,
+      ...ENGINE_CODES,
+      ...WARNING_CODES,
+      ...SEARCH_WARNING_HINTS,
+    });
+    if (wordSearch === "none") codes.push("internal-error");
+    for (const code of codes) {
+      const pluginOnly = [
+        "query-id-in-use",
+        "export-unavailable",
+        "output-error",
+      ].includes(code);
+      expect(results.includes(`  ${code}:`), code).toBe(
+        wordSearch === "index" || !pluginOnly,
+      );
+    }
   },
 );

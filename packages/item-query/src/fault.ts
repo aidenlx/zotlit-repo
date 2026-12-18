@@ -8,6 +8,7 @@ import type { ItemQueryErrorCode } from "./error.ts";
 import type { ValueShape } from "./fields.ts";
 import type { StaticType } from "./filter-plan.ts";
 import type { FormulaError } from "./formulas.ts";
+import type { UnsupportedRegExp } from "./linear-regexp.ts";
 
 export interface Span {
   readonly from: number;
@@ -96,6 +97,7 @@ export type Fault =
       readonly at?: Span;
       readonly message: string;
       readonly action: string;
+      readonly regexp?: "invalid" | UnsupportedRegExp;
       readonly form?: UnsupportedSearchForm;
       readonly indexAdvice?: "search" | "or" | "filter" | "fields" | "sort";
     }

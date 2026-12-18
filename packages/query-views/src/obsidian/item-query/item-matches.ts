@@ -1,4 +1,3 @@
-import type { Diagnostic } from "#worker/item-query/contract.ts";
 import type {
   QueryViewOutcome,
   QueryViewRequest,
@@ -48,9 +47,9 @@ function readMatches(
   if (outcome.kind === "cancelled") return { kind: "failed" };
   if (outcome.kind === "failed")
     return { kind: "failed", diagnostic: outcome.diagnostic };
-  const faultsByName: Readonly<Record<string, Diagnostic | undefined>> =
-    outcome.result.formulaDiagnostics ?? {};
-  const faults = filters.map((_, index) => faultsByName[`match${index}`]);
+  const faults = filters.map(
+    (_, index) => outcome.result.formulaDiagnostics?.[`match${index}`],
+  );
   return {
     kind: "result",
     byKey: new Map(

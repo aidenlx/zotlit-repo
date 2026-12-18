@@ -91,8 +91,8 @@ describe("a pattern that backtracks without end in V8 answers within the bound",
   });
 
   test.each([
-    ["B9", "/^(a|a)*\\1$/", "it holds a backreference (\\1)"],
-    ["B11", "/^(?=(a+)+$)/", "it holds a lookahead ((?=(a+)+$))"],
+    ["B9", "/^(a|a)*\\1$/", 'it holds a backreference ("\\\\1")'],
+    ["B11", "/^(?=(a+)+$)/", 'it holds a lookahead ("(?=(a+)+$)")'],
   ])(
     "%s %s answers unsupported-regexp with its rule",
     async (_name, pattern, rule) => {

@@ -42,12 +42,13 @@ export default defineConfig({
   jsPlugins: [...pluginCodeJsPlugins, jsPlugin("oxlint-plugin-item-query.ts")],
   rules: {
     ...pluginCodeRules(runtimeImports),
+    "zotlit-item-query/no-rendered-cast": "error",
     "zotlit-item-query/no-dataset-branch": "error",
   },
   overrides: [
     {
       files: [
-        "src/{worker,obsidian}/item-query/{answer,contract,advice,decode,recovery,search-warnings,service,delivery}.ts",
+        "src/{worker,obsidian}/item-query/{answer,contract,advice,decode,recovery,render,search-warnings,service,delivery}.ts",
       ],
       rules: { "zotlit-item-query/diagnostic-facts": "error" },
     },

@@ -32,7 +32,7 @@
       "\"book\" is not a field of Item Query.",
       "itemType == book",
       "            ^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Try: itemType == bookTitle"
     ]
   },
@@ -131,7 +131,7 @@
       "\"year\" is not a field of Item Query.",
       "year > 2015",
       "^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Similar fields: date.year, issueDate.year, filingDate.year.",
       "Choose a matching field, such as date.year."
     ]
@@ -145,7 +145,7 @@
       "\"Title\" is not a field of Item Query.",
       "Title.contains(\"x\")",
       "^^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Try: title.contains(\"x\")"
     ]
   },
@@ -231,7 +231,7 @@
       "filter": "title.matches(/(unclosed/)"
     },
     "report": [
-      "The regular expression /(unclosed/ is invalid: Invalid regular expression: /(unclosed/: Unterminated group",
+      "The regular expression is invalid.",
       "title.matches(/(unclosed/)",
       "              ^^^^^^^^^^^",
       "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."
@@ -344,7 +344,7 @@
       "filter": "/(/.matches(title)"
     },
     "report": [
-      "The regular expression /(/ is invalid: Invalid regular expression: /(/: Unterminated group",
+      "The regular expression is invalid.",
       "/(/.matches(title)",
       "^^^",
       "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."
@@ -356,7 +356,7 @@
       "filter": "/a/gg.matches(title)"
     },
     "report": [
-      "The regular expression /a/gg is invalid: Invalid flags supplied to RegExp constructor 'gg'",
+      "The regular expression is invalid.",
       "/a/gg.matches(title)",
       "^^^^^",
       "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."
@@ -368,7 +368,7 @@
       "filter": "/(a+)\\1/.matches(title)"
     },
     "report": [
-      "ZotLit Query does not run the regular expression /(a+)\\1/: it holds a backreference (\\1).",
+      "ZotLit Query does not run the regular expression \"/(a+)\\\\1/\": it holds a backreference (\"\\\\1\").",
       "/(a+)\\1/.matches(title)",
       "^^^^^^^^^",
       "Write the pattern without that part, or test the text with contains, startsWith, or endsWith."
@@ -505,7 +505,7 @@
       "\"nope\" is not a field of Item Query.",
       "nope == 1",
       "^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Use a field from the Item Query Schema; field names are case-sensitive."
     ]
   },
@@ -518,7 +518,7 @@
       "\"Mood\" is not a field of Item Query.",
       "Mood == \"calm\"",
       "^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Use a field from the Item Query Schema; field names are case-sensitive."
     ]
   },
@@ -531,7 +531,7 @@
       "\"Title\" is not a field of Item Query.",
       "Title == \"x\"",
       "^^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Try: title == \"x\""
     ]
   },
@@ -544,7 +544,7 @@
       "\"noSuchField\" is not a field of Item Query.",
       "true && noSuchField == \"x\"",
       "        ^^^^^^^^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Use a field from the Item Query Schema; field names are case-sensitive."
     ]
   },
@@ -670,7 +670,7 @@
       "filter": "tags == \"bulk\""
     },
     "report": [
-      "tags is a list and \"bulk\" is a string: == between them is never true.",
+      "\"tags\" is a list and \"\\\"bulk\\\"\" is a string: == between them is never true.",
       "tags == \"bulk\"",
       "----    ^^^^^^^^",
       "Try: tags.contains(\"bulk\")"
@@ -682,7 +682,7 @@
       "filter": "tags != \"bulk\""
     },
     "report": [
-      "tags is a list and \"bulk\" is a string: != between them is always true. The filter selects every Item.",
+      "\"tags\" is a list and \"\\\"bulk\\\"\" is a string: != between them is always true. The filter selects every Item.",
       "tags != \"bulk\"",
       "----    ^^^^^^^^",
       "Try: !tags.contains(\"bulk\")"
@@ -694,7 +694,7 @@
       "filter": "date.year == \"2019\""
     },
     "report": [
-      "date.year is a number and \"2019\" is a string: == between them is never true.",
+      "\"date.year\" is a number and \"\\\"2019\\\"\" is a string: == between them is never true.",
       "date.year == \"2019\"",
       "---------    ^^^^^^^^",
       "Try: date.year == 2019"
@@ -706,7 +706,7 @@
       "filter": "dateAdded > \"2020-01-01\""
     },
     "report": [
-      "dateAdded is a date and \"2020-01-01\" is a string: > between them is never true.",
+      "\"dateAdded\" is a date and \"\\\"2020-01-01\\\"\" is a string: > between them is never true.",
       "dateAdded > \"2020-01-01\"",
       "---------   ^^^^^^^^^^^^^^",
       "Try: dateAdded > date(\"2020-01-01\")"
@@ -796,7 +796,7 @@
       "\"mood2\" is not a field of Item Query.",
       "mood2 == \"include\"",
       "^^^^^",
-      "Custom fields with a bare form: mood.",
+      "Custom fields with a bare form: \"mood\".",
       "Use a field from the Item Query Schema; field names are case-sensitive."
     ]
   },
@@ -862,7 +862,7 @@
       "filter": "tags != \"bulk\" && title == \"x\""
     },
     "report": [
-      "tags is a list and \"bulk\" is a string: != between them is always true.",
+      "\"tags\" is a list and \"\\\"bulk\\\"\" is a string: != between them is always true.",
       "tags != \"bulk\" && title == \"x\"",
       "----    ^^^^^^^^",
       "Try: !tags.contains(\"bulk\") && title == \"x\""

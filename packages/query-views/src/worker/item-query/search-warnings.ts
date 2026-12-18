@@ -1,9 +1,5 @@
-import { renderDiagnostic, SEARCH_COLOR_NAMES } from "@zotlit/item-query";
-import type {
-  Diagnostic,
-  QuerySearch,
-  SearchIndexCoverage,
-} from "@zotlit/item-query";
+import { SEARCH_COLOR_NAMES } from "@zotlit/item-query";
+import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 import type { SearchKey } from "@zotlit/shared/search-string";
 import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
@@ -11,7 +7,8 @@ import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 import type { Advice, Correction } from "./advice.ts";
 import { advice } from "./advice.ts";
 import { CLI_DATASETS } from "./datasets.ts";
-import type { SearchCut } from "./search-cut.ts";
+import type { Rendered, Reply } from "./render.ts";
+import { problem, render, quote } from "./render.ts";
 import { searchCut } from "./search-cut.ts";
 
 export const SEARCH_WARNING_HINTS = {
@@ -30,147 +27,72 @@ export const INDEX_BUILD_WAIT = "30 seconds";
 type Condition = QuerySearch["conditions"][number][number];
 type Term = QuerySearch["terms"][number][number];
 type Hint = QuerySearch["hints"][number];
-type Unavailable = Extract<
-  SearchIndexCoverage["state"],
-  { _tag: "Unavailable" }
->;
-
 interface Words {
-  readonly message: string;
-  readonly found?: string;
+  readonly message: Rendered;
   readonly expected?: readonly string[];
+  readonly found?: string;
 }
 
-const INDEX_NAMES: Readonly<Record<SearchIndexCoverage["index"], string>> = {
-  items: "the paper index",
-  units: "the annotation, note and abstract index",
+const EXPECTED: Record<Exclude<SearchKey, "year">, readonly string[]> = {
+  tag: [],
+  author: [],
+  collection: [],
+  type: ITEM_TYPES.map(({ name }) => name),
+  color: SEARCH_COLOR_NAMES,
 };
 
-const UNAVAILABLE: Readonly<Record<Unavailable["reason"], string>> = {
-  "search-tokenizer":
-    "ZotLit Resource Pack gives no search tokenizer to this device",
-  "sqlite-engine": "the SQLite Engine of ZotLit Resource Pack is not available",
-  index: "ZotLit could not complete the index",
-};
-
-interface UnknownWords {
-  readonly message: (value: string) => string;
-  readonly expected: readonly string[];
-}
-
-const UNKNOWN: Readonly<Record<SearchKey, UnknownWords | null>> = {
-  tag: {
-    message: (value) => `No Target Library has the tag ${value}`,
-    expected: [],
-  },
-  collection: {
-    message: (value) => `No Target Library has the collection ${value}`,
-    expected: [],
-  },
-  author: {
-    message: (value) => `No Target Library has a creator named ${value}`,
-    expected: [],
-  },
-  type: {
-    message: (value) => `Zotero has no item type ${value}`,
-    expected: ITEM_TYPES.map(({ name }) => name),
-  },
-  color: {
-    message: (value) => `ZotLit has no color named ${value}`,
-    expected: SEARCH_COLOR_NAMES,
-  },
-  year: null,
-};
-
-const counted = new Intl.NumberFormat("en");
-
-const capitalized = (text: string) =>
-  text.charAt(0).toUpperCase() + text.slice(1);
-
-type SearchAdvice = Advice<Diagnostic<SearchWarningCode>>;
+type SearchAdvice = Advice<Reply<SearchWarningCode>>;
 
 function warning(
   code: SearchWarningCode,
   { message, ...data }: Words,
   corrections: readonly Correction[] = [],
 ): SearchAdvice {
-  return advice<Diagnostic<SearchWarningCode>>(
+  return advice<Reply<SearchWarningCode>>(
     {
-      ...renderDiagnostic(
-        { code, message, hint: "", location: { argument: "search" } },
-        "",
-        data,
-      ),
+      ...problem(code, message),
+      ...data,
+      location: { argument: "search" },
       severity: "warning",
     },
     corrections,
   );
 }
 
-function stateWords(
-  name: string,
-  state: SearchIndexCoverage["state"],
-): Words | null {
-  switch (state._tag) {
-    case "Unavailable":
-      return {
-        message: `The search cannot read ${name} on this device: ${UNAVAILABLE[state.reason]}. The rows have no match of that index.`,
-      };
-    case "Building":
-      return {
-        message: `ZotLit builds ${name} now: ${counted.format(state.done)} of ${counted.format(state.total)} records are in it. The rows come only from the records in it, and the same call gives the full answer when the index is complete.`,
-      };
-    case "Ready":
-      return state.updating
-        ? {
-            message: `${capitalized(name)} can lack the latest changes of the library, so a later run can find more.`,
-          }
-        : null;
-  }
-}
-
-function cutWords(name: string, cut: SearchCut): Words {
-  switch (cut.cause) {
-    case "terms":
-      return {
-        message: `The search has ${cut.terms} words, and ${name} reads only the first ${cut.limit}, so the rows can differ from the rows of all the words.`,
-      };
-    case "phrase":
-      return {
-        message: `A phrase of the search has more than ${cut.limit} words, and ${name} reads only its first ${cut.limit}, so the rows can differ from the rows of the whole phrase.`,
-      };
-    case "matches":
-      return {
-        message: `${capitalized(name)} has more matches than this search read, so rows can be missing.`,
-      };
-  }
-}
-
 function indexWarnings(
   coverage: SearchIndexCoverage,
   terms: readonly Term[],
 ): SearchAdvice[] {
-  const name = INDEX_NAMES[coverage.index];
+  const { index, state } = coverage;
   const cut = searchCut(coverage, terms.length);
-  return [
-    stateWords(name, coverage.state),
-    cut === null ? null : cutWords(name, cut),
-  ]
-    .filter((words) => words !== null)
-    .map((words) => warning("search-incomplete", words));
+  const warnings: SearchAdvice[] = [];
+  if (state._tag !== "Ready" || state.updating)
+    warnings.push(
+      warning("search-incomplete", {
+        message: render("index-state", index, state),
+      }),
+    );
+  if (cut)
+    warnings.push(
+      warning("search-incomplete", {
+        message: render("index-cut", index, cut),
+      }),
+    );
+  return warnings;
 }
 
-const written = ({ key, value, excluded }: Condition) =>
-  `${excluded ? "-" : ""}${key}:${/[\s,()]/u.test(value) ? JSON.stringify(value) : value}`;
-
-function unknownWarnings(condition: Condition): SearchAdvice[] {
-  const words = UNKNOWN[condition.key];
-  if (!condition.unknown || words === null) return [];
+function unknownWarnings({
+  key,
+  unknown,
+  value,
+  excluded,
+}: Condition): SearchAdvice[] {
+  if (!unknown || key === "year") return [];
   return [
     warning("unknown-search-value", {
-      message: `${words.message(JSON.stringify(condition.value))}, so ${written(condition)} ${condition.excluded ? "removes no row" : "holds for no row"}.`,
-      found: condition.value,
-      expected: words.expected,
+      message: render("unknown-search-value", key, quote(value), excluded),
+      found: value,
+      expected: EXPECTED[key],
     }),
   ];
 }
@@ -194,12 +116,7 @@ function operatorEdit(text: Hint["text"], query?: DecodedQuery): Correction[] {
 
 function hintWarning(hint: Hint, query?: DecodedQuery): SearchAdvice {
   const { text } = hint;
-  const message =
-    hint.kind === "skipped"
-      ? "The search reads an OR with no word or condition on one side as nothing."
-      : text === "AND" || text === "NOT"
-        ? `The search reads ${text} as a word to find, not as an operator.`
-        : `The search reads ${text} as punctuation, not as an operator.`;
+  const message = render("operator", hint);
   return warning(
     "search-hint",
     { message, found: text },
@@ -229,7 +146,7 @@ export const CONDITION_HINTS = {
 } satisfies Record<SearchWarningCode, string>;
 
 function conditionHint({ text }: Hint, query?: DecodedQuery) {
-  const message = `The search cannot use ${text} as an operator here.`;
+  const message = render("condition-operator", text);
   return warning(
     "search-hint",
     { message, found: text },
@@ -238,8 +155,7 @@ function conditionHint({ text }: Hint, query?: DecodedQuery) {
 }
 
 function incomplete(search: QuerySearch, query?: DecodedQuery) {
-  const message =
-    "This library supports search conditions only. The results can be incomplete.";
+  const message = render("conditions-only");
   const base = warning("search-incomplete", { message });
   const terms = search.terms.flat();
   const term = terms[0];
