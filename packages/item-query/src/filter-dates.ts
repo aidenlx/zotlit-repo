@@ -2,6 +2,7 @@ import { regex } from "@zotlit/config/regex";
 import type { ItemDate } from "@zotlit/db";
 
 import type { QueryClock } from "./query-clock.ts";
+import type { WorkMeter } from "./work-budget.ts";
 import { WORK_UNITS } from "./work-budget.ts";
 
 export type DatePrecision = "year" | "month" | "day";
@@ -355,9 +356,11 @@ export function formatDate(
   clock: QueryClock,
 ): string {
   const start = startOf(date, clock);
-  const pad = (value: number, width = 2) => String(value).padStart(width, "0");
-  return pattern.replaceAll(FORMAT_TOKENS, (token) => {
+  const pad = (value: number, width = 2) => {
     clock.work?.charge(WORK_UNITS.formatToken);
+    return String(value).padStart(width, "0");
+  };
+  return pattern.replaceAll(FORMAT_TOKENS, (token) => {
     switch (token) {
       case "YYYY":
         return pad(start.year, 4);
@@ -415,12 +418,14 @@ function words(unit: string, count: number, past: boolean): string {
   return past ? `${label} ago` : `in ${label}`;
 }
 
-export function dateText(date: DateValue): string {
+export function dateText(date: DateValue, work?: WorkMeter): string {
   switch (date.precision) {
     case "instant":
       return date.instant.toString();
-    case "year":
+    case "year": {
+      work?.charge(WORK_UNITS.formatToken);
       return String(date.first.year).padStart(4, "0");
+    }
     case "month":
       return date.first.toPlainYearMonth().toString();
     case "day":

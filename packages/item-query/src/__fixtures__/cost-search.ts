@@ -87,6 +87,35 @@ function* shapes(): Generator<Shape> {
       filter,
       item: (size) => workItem({ title: "a".repeat(size) }),
     };
+  for (const [member, expression] of [
+    ["regexp.matches", "/^./.matches(value)"],
+    ["string.split", "value.split(/x/)"],
+    ["string.replace", 'value.replace(/x/,"")'],
+  ] as const)
+    for (const unit of ["😀", "\ud800"]) {
+      yield {
+        kind: "registry",
+        member,
+        name: `changing ${unit === "😀" ? "emoji" : "surrogates"} / ${expression}`,
+        filter: `[title,abstractNote].map(${expression}).length`,
+        item: (size) => {
+          const title = unit.repeat(size / unit.length);
+          const last = unit === "😀" ? "😁" : "x";
+          return workItem({ title, abstractNote: title.slice(0, -unit.length) + last });
+        },
+      };
+    }
+  for (const [member, expression] of [
+    ["function.date", 'date("2024-02-30")'],
+    ["function.duration", "duration(value)"],
+  ] as const)
+    yield {
+      kind: "registry",
+      member,
+      name: `invalid ${expression}`,
+      filter: `title.split("").map(${expression}).length`,
+      item: (size) => workItem({ title: "a".repeat(size / 10) }),
+    };
   for (const token of ["$<", "$1", "$<name>", "$$", "$&"]) {
     yield {
       kind: "literal",

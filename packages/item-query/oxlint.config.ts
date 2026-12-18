@@ -96,6 +96,18 @@ export default defineConfig({
     "zotlit-item-query/no-dataset-branch": "error",
   },
   overrides: [
+    {
+      files: [
+        "src/filter-evaluate.ts",
+        "src/filter-functions.ts",
+        "src/filter-values.ts",
+        "src/filter-dates.ts",
+        "src/linear-regexp.ts",
+        "src/text-limit.ts",
+        "src/work-budget.ts",
+      ],
+      rules: { "zotlit-item-query/reserve-allocation": "error" },
+    },
     // diagnostics quote a key or argument as JSON text, and the text sweep keys its cache by a JSON array of strings and numbers
     jsonWireText(["src/request.ts", "src/text-sweep.ts"]),
     {

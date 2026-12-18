@@ -28,6 +28,7 @@ import {
   isDate,
   isList,
   isRegexp,
+  joinText,
   toText,
   truthy,
   typeOf,
@@ -165,7 +166,9 @@ function outOfRange(
     callee,
     index,
     found:
-      typeof found === "string" ? JSON.stringify(found) : toText(found ?? null),
+      typeof found === "string"
+        ? JSON.stringify(found)
+        : String(typeof found === "number" ? found : null),
   });
 }
 
@@ -181,29 +184,32 @@ const JOINED_NAME =
 
 const ASCII = /^\p{ASCII}*$/u;
 
-function wordsOf(value: string): string[] {
+function wordsOf(value: string, clock?: QueryClock): string[] {
+  clock?.work?.charge((value.length + 1) * WORK_UNITS.namePart);
   const words = value.split(NAME_PARTS).filter((word) => word !== "");
   return words.length > 0 ? words : [value];
 }
 
-function nameQuery(typed: string) {
+function nameQuery(typed: string, clock?: QueryClock) {
   const value = searchFold(typed);
   return {
-    words: wordsOf(value),
+    words: wordsOf(value, clock),
     joined: JOINED_NAME.test(value) ? value : undefined,
   };
 }
 
 function indexName(folded: FoldedText, clock?: QueryClock) {
+  clock?.work?.charge((folded.length + 1) * WORK_UNITS.namePart);
   const words = folded.split(NAME_PARTS);
-  clock?.work?.charge(words.length * WORK_UNITS.namePart);
   const parts = new Set(words);
   let joined: readonly string[] | undefined;
   return ({ words, joined: value }: ReturnType<typeof nameQuery>) => {
     if (words.every((word) => parts.has(word))) return true;
     if (value === undefined) return false;
     if (joined === undefined) {
+      clock?.work?.charge((folded.length + 1) * WORK_UNITS.namePart);
       const spaced = folded.split(" ");
+      clock?.work?.charge(2 * folded.length + spaced.length);
       joined = [spaced.join(""), spaced.toReversed().join("")];
     }
     return joined.includes(value);
@@ -242,8 +248,11 @@ function extreme(
     rest: { ...number("values"), nullable: true },
     returns: "number",
     call: (_subject, args) => {
-      const numbers = args.filter((value) => typeof value === "number");
-      return numbers.length === 0 ? null : pick(...numbers);
+      let result: number | null = null;
+      for (const value of args)
+        if (typeof value === "number")
+          result = result === null ? value : pick(result, value);
+      return result;
     },
   };
 }
@@ -305,12 +314,12 @@ export const GLOBAL_FUNCTIONS: Registry<FunctionDefinition> = functions(
     diagnosticCorrection: "conversion",
     parameters: [{ name: "text", type: ["string", "date"] }],
     returns: "date",
-    call: (_subject, [text], { clock }) =>
-      typeof text === "string"
-        ? blank(text)
-          ? null
-          : (parseDate(text, clock) ?? unparseable("date", text))
-        : text!,
+    call: (_subject, [text], { clock }) => {
+      if (typeof text !== "string") return text!;
+      if (blank(text)) return null;
+      clock.work?.charge(WORK_UNITS.parseTemporal);
+      return parseDate(text, clock) ?? unparseable("date", text);
+    },
   },
   duration: {
     description:
@@ -318,11 +327,12 @@ export const GLOBAL_FUNCTIONS: Registry<FunctionDefinition> = functions(
     diagnosticCorrection: "conversion",
     parameters: [string("text")],
     returns: "duration",
-    call: (_subject, [text]) =>
-      blank(text as string)
-        ? null
-        : (parseDuration(text as string) ??
-          unparseable("duration", text as string)),
+    call: (_subject, [text], { clock }) => {
+      const value = text as string;
+      if (blank(value)) return null;
+      clock.work?.charge(WORK_UNITS.parseTemporal);
+      return parseDuration(value) ?? unparseable("duration", value);
+    },
   },
   list: {
     description:
@@ -421,7 +431,7 @@ const elementMethod = (
   },
 ): FunctionEntry => ({
   description: entry.description,
-  parameters: [any("expression"), ...(entry.after ?? [])],
+  parameters: [any("expression")].concat(entry.after ?? []),
   returns: entry.returns,
   scope: entry.scope,
   call: () => {
@@ -561,20 +571,26 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         description: `The text repeated \`count\` times, for a count from 0 to ${MAX_REPEAT} and a result of at most ${MAX_TEXT_LENGTH} UTF-16 code units.`,
         parameters: [number("count")],
         returns: "string",
-        call: (subject, [count]) =>
-          isCount(count, MAX_REPEAT) &&
-          (subject as string).length * count <= MAX_TEXT_LENGTH
-            ? (subject as string).repeat(count)
-            : outOfRange("repeat", 0, count),
+        call: (subject, [count], { clock }) => {
+          const text = subject as string;
+          if (
+            !isCount(count, MAX_REPEAT) ||
+            text.length * count > MAX_TEXT_LENGTH
+          )
+            return outOfRange("repeat", 0, count);
+          clock.work?.charge(text.length * count);
+          return text.repeat(count);
+        },
       },
       reverse: {
         description: "The text with its code points in reverse order.",
         parameters: NONE,
         returns: "string",
-        call: (subject) =>
-          Array.from(subject as string)
-            .reverse()
-            .join(""),
+        call: (subject, _args, { clock }) => {
+          const text = subject as string;
+          clock.work?.charge(text.length * (WORK_UNITS.listElement + 1));
+          return Array.from(text).reverse().join("");
+        },
       },
       slice: {
         description:
@@ -636,14 +652,20 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           if (n !== undefined && !isCount(n, Infinity)) {
             return outOfRange("split", 1, n);
           }
-          const parts = meteredSearches(clock.work, () =>
-            (subject as string).split(
-              isRegexp(separator) ? separator.regexp : (separator as string),
-              n === undefined ? undefined : Math.min(n, MAX_SPLIT_LIMIT),
-            ),
-          );
-          clock.work?.charge(parts.length * WORK_UNITS.splitPart);
-          return parts.map((part) => part ?? null);
+          const text = subject as string;
+          const limit =
+            n === undefined ? MAX_SPLIT_LIMIT : Math.min(n, MAX_SPLIT_LIMIT);
+          if (isRegexp(separator))
+            return meteredSearches(clock.work, () =>
+              separator.regexp[Symbol.split](text, limit),
+            ).map((part) => part ?? null);
+          const delimiter = separator as string;
+          const bound =
+            delimiter === ""
+              ? text.length
+              : Math.floor(text.length / delimiter.length) + 1;
+          clock.work?.charge(Math.min(bound, limit) * WORK_UNITS.splitPart);
+          return text.split(delimiter, limit);
         },
       },
     }),
@@ -701,30 +723,32 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "The list with each element that is a list replaced by its elements, one level deep.",
         parameters: NONE,
         returns: "list",
-        call: (subject) =>
-          (subject as readonly FilterValue[]).flatMap((element) =>
-            isList(element) ? element : [element],
-          ),
+        call: (subject, _args, { clock }) => {
+          const list = subject as readonly FilterValue[];
+          const result: FilterValue[] = [];
+          for (const value of list) {
+            if (isList(value)) {
+              clock.work?.charge(value.length * WORK_UNITS.listElement);
+              for (const child of value) result.push(child);
+            } else {
+              clock.work?.charge(WORK_UNITS.listElement);
+              result.push(value);
+            }
+          }
+          return result;
+        },
       },
       join: {
         description:
           "The elements of the list as text joined by `separator`, with null as the empty text.",
         parameters: [string("separator")],
         returns: "string",
-        call: (subject, [separator], { clock }) => {
-          const list = subject as readonly FilterValue[];
-          clock.work?.charge(list.length * WORK_UNITS.listElementText);
-          const texts = list.map((element) =>
-            element === null ? "" : toText(element, clock.work),
-          );
-          const length = texts.reduce(
-            (total, text) => total + text.length,
-            (separator as string).length * Math.max(0, texts.length - 1),
-          );
-          return length > MAX_TEXT_LENGTH
-            ? textTooLong("join", 0)
-            : texts.join(separator as string);
-        },
+        call: (subject, [separator], { clock }) =>
+          joinText(
+            subject as readonly FilterValue[],
+            { separator: separator as string, callee: "join" },
+            clock.work,
+          ),
       },
       reverse: {
         description: "The list with its elements in reverse order.",
@@ -792,7 +816,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         rest: searched("names", "folded"),
         returns: "boolean",
         call: (subject, names, { clock, chargeRescan }) => {
-          const queries = names.map((name) => nameQuery(name as string));
+          const queries = names.map((name) => nameQuery(name as string, clock));
           return (subject as readonly FilterValue[]).some((element) => {
             if (typeof element !== "string") return false;
             const matches = indexName(searchFold(element), clock);
@@ -1089,16 +1113,16 @@ export function invoke(
 ): FilterValue {
   const failed = firstError(args);
   if (failed !== undefined) return failed;
-  const searches = args.map(
-    (_, index) => parameterAt(definition, index)?.search !== undefined,
-  );
+  const reads = [subject];
+  const searched: FilterValue[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const target =
+      parameterAt(definition, index)?.search === undefined ? reads : searched;
+    target.push(args[index]!);
+  }
   const result = chargedCall(
     clock,
-    {
-      rateKey: definition.rateKey,
-      reads: [subject, ...args.filter((_, index) => !searches[index])],
-      searched: args.filter((_, index) => searches[index]),
-    },
+    { rateKey: definition.rateKey, reads, searched },
     (context) => checkedCall(definition, { name, subject, args }, context),
   );
   if (typeof result === "string" && result.length > MAX_TEXT_LENGTH)
@@ -1168,6 +1192,6 @@ export function parameterAt(
   definition: Pick<FunctionDefinition, "parameters" | "optional" | "rest">,
   index: number,
 ): FunctionParameter | undefined {
-  const fixed = [...definition.parameters, ...(definition.optional ?? [])];
-  return fixed[index] ?? definition.rest;
+  const { parameters, optional, rest } = definition;
+  return parameters[index] ?? optional?.[index - parameters.length] ?? rest;
 }

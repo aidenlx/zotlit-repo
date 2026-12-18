@@ -8,6 +8,7 @@ import { compareDates, dateText, durationsEqual } from "./filter-dates.ts";
 import type { ErrorValue } from "./filter-error.ts";
 import { errorValue, isError, renderEvaluationFault } from "./filter-error.ts";
 import type { QueryClock } from "./query-clock.ts";
+import { MAX_TEXT_LENGTH, textTooLong } from "./text-limit.ts";
 import type { CallContext, WorkMeter } from "./work-budget.ts";
 import { comparisonWork, orderWork, WORK_UNITS } from "./work-budget.ts";
 
@@ -146,16 +147,72 @@ export function errorValueText(message: string): string {
   return `Error: ${message}`;
 }
 
-export function toText(value: FilterValue, work?: WorkMeter): string {
+function scalarText(
+  value: Exclude<FilterValue, readonly FilterValue[]>,
+  work: WorkMeter | undefined,
+): string {
   if (value === null) return "null";
-  if (isError(value)) return errorValueText(renderEvaluationFault(value.fault));
-  if (isList(value)) {
-    work?.charge(value.length * WORK_UNITS.listElementText);
-    return value.map((element) => toText(element, work)).join(", ");
+  if (isError(value)) {
+    const { fault } = value;
+    if (fault.code === "unparseable-text") work?.charge(6 * fault.text.length);
+    return errorValueText(renderEvaluationFault(fault));
   }
-  if (isDate(value)) return dateText(value);
+  if (isDate(value)) return dateText(value, work);
   if (isDuration(value)) return value.duration.toString();
-  if (isRegexp(value)) return `/${value.regexp.source}/${value.regexp.flags}`;
-  if (isQueryRecord(value)) return toText(value.read("indexedKey"));
+  if (isRegexp(value)) {
+    const { source, flags } = value.regexp;
+    work?.charge(source.length + flags.length + 2);
+    return `/${source}/${flags}`;
+  }
+  if (isQueryRecord(value)) {
+    const key = value.read("indexedKey");
+    return typeof key === "string" ? key : "null";
+  }
   return String(value);
+}
+
+export function toText(
+  value: FilterValue,
+  work: WorkMeter | undefined,
+): string | ErrorValue {
+  return isList(value)
+    ? joinText(value, { separator: ", ", callee: "toString" }, work)
+    : scalarText(value, work);
+}
+
+export function joinText(
+  list: readonly FilterValue[],
+  {
+    separator,
+    callee,
+  }: { readonly separator: string; readonly callee: "join" | "toString" | "+" },
+  work: WorkMeter | undefined,
+): string | ErrorValue {
+  const parts: string[] = [];
+  let length = 0;
+  function append(
+    values: readonly FilterValue[],
+    between: string,
+    emptyNull: boolean,
+  ): boolean {
+    length += between.length * Math.max(0, values.length - 1);
+    if (length > MAX_TEXT_LENGTH) return false;
+    work?.charge(values.length * WORK_UNITS.listElementText);
+    for (const [index, value] of values.entries()) {
+      if (index > 0 && between !== "") parts.push(between);
+      if (isList(value)) {
+        if (!append(value, ", ", false)) return false;
+      } else if (value !== null || !emptyNull) {
+        const text = scalarText(value, work);
+        length += text.length;
+        if (length > MAX_TEXT_LENGTH) return false;
+        parts.push(text);
+      }
+    }
+    return true;
+  }
+  if (!append(list, separator, callee !== "toString"))
+    return textTooLong(callee, callee === "+" ? 1 : 0);
+  work?.charge(length);
+  return parts.join("");
 }

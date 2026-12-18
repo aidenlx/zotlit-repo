@@ -1,7 +1,10 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noDatasetBranch } from "./oxlint-plugin-item-query.ts";
+import {
+  noDatasetBranch,
+  reserveAllocation,
+} from "./oxlint-plugin-item-query.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -66,4 +69,26 @@ tester.run("no-dataset-branch", noDatasetBranch, {
       errors: [{ messageId: "branch" }],
     },
   ],
+});
+
+tester.run("reserve-allocation", reserveAllocation, {
+  valid: [
+    'function split(s) { clock.work?.charge(s.length); return s.split(""); }',
+    "function capture(args) { chargeEngineSteps(args.length); return run(...args); }",
+    'work.charge(text.length * 4); Array.from(text).reverse().join("");',
+    "VALUE_TYPES.flatMap(type => methods(type));",
+  ],
+  invalid: [
+    'text.split("");',
+    'text["repeat"](count);',
+    "text.padStart(n);",
+    "text.padEnd(n);",
+    "list.flatMap(fn);",
+    "list.flat(); work.charge(n);",
+    "Array.from(list);",
+    "const copy = [...list];",
+    "call(...values);",
+    'work.charge(n); const f = () => list.join("");',
+    'if (enabled) work.charge(n); list.join("");',
+  ].map((code) => ({ code, errors: [{ messageId: "reserve" }] })),
 });

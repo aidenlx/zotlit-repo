@@ -2,8 +2,7 @@ import type { AST } from "@eslint-community/regexpp";
 import { RegExpParser } from "@eslint-community/regexpp";
 import { chargeEngineSteps, meterEngineSteps, RE2JS } from "re2js";
 
-import { dynamicRegExp } from "@zotlit/config/regex";
-
+import tables from "./regexp-unicode.json" with { type: "json" };
 import type { WorkMeter } from "./work-budget.ts";
 import { WORK_UNITS } from "./work-budget.ts";
 
@@ -22,10 +21,11 @@ export const PROGRAM_LIMIT = 200;
 /** The largest count of a repetition that RE2 takes. */
 const REPEAT_LIMIT = 1000;
 
+/** Bound expansion before RE2 can count instructions. One property can contribute over 900 ranges. */
+const PROPERTY_RANGE_LIMIT = 32_768;
+
 const LAST_UNIT = 0xffff;
 const LAST_CODE_POINT = 0x10ffff;
-/** No code point above this one has a case mapping (a test checks it for each code point). */
-const LAST_CASED = 0x1ffff;
 /** Without the u flag, the text holds each surrogate code unit as this much higher, in U+E000 to U+E7FF. */
 const SURROGATE_SHIFT = 0x800;
 const NEWLINE = 0x0a;
@@ -51,7 +51,7 @@ const LINE_ENDS: CodeSet = [0x0a, 0x0a, 0x0d, 0x0d, 0x2028, 0x2029];
 const DIGITS: CodeSet = [0x30, 0x39];
 const WORD: CodeSet = [0x30, 0x39, 0x41, 0x5a, 0x5f, 0x5f, 0x61, 0x7a];
 
-const SURROGATE_UNIT = /[\uD800-\uDFFF]/g;
+const SURROGATE_UNIT = /[\uD800-\uDFFF]/;
 const OTHER_LINE_END = /[\r\u2028\u2029]/g;
 
 function normalize(bounds: readonly number[]): CodeSet {
@@ -104,115 +104,26 @@ function within(set: CodeSet, low: number, high: number): CodeSet {
 }
 
 function without(set: CodeSet, low: number, high: number): CodeSet {
-  return normalize([
-    ...within(set, 0, low - 1),
-    ...within(set, high + 1, LAST_CODE_POINT),
-  ]);
+  return within(set, 0, low - 1).concat(within(set, high + 1, LAST_CODE_POINT));
 }
 
-function hostEscape(codePoint: number, unicode: boolean): string {
-  const hex = codePoint.toString(16);
-  return unicode ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`;
-}
+// generate:unicode stores the distances between bounds to keep the worker bundle small.
+const propertySets = tables.deltas.map((deltas) => {
+  let bound = 0;
+  return deltas.map((delta) => (bound += delta));
+});
+const propertyIndexes: Readonly<Record<string, number>> = tables.aliases;
 
-const foldTables = new Map<boolean, readonly (readonly number[])[]>();
-
-function foldClasses(unicode: boolean): readonly (readonly number[])[] {
-  const known = foldTables.get(unicode);
-  if (known !== undefined) return known;
-  const candidates: number[] = [];
-  for (
-    let codePoint = 0;
-    codePoint <= (unicode ? LAST_CASED : LAST_UNIT);
-    codePoint++
-  ) {
-    const text = String.fromCodePoint(codePoint);
-    if (text.toLowerCase() !== text || text.toUpperCase() !== text)
-      candidates.push(codePoint);
-  }
-  const haystack = String.fromCodePoint(...candidates);
-  const seen = new Set<number>();
-  const classes: number[][] = [];
-  for (const codePoint of candidates) {
-    if (seen.has(codePoint)) continue;
-    const one = dynamicRegExp(
-      "one character, to read its case folding class from the host's RegExp",
-      `[${hostEscape(codePoint, unicode)}]`,
-      unicode ? "giu" : "gi",
-    );
-    const members = Array.from(
-      haystack.matchAll(one),
-      ([match]) => match.codePointAt(0) ?? 0,
-    );
-    for (const member of members) seen.add(member);
-    if (members.length > 1) classes.push(members);
-  }
-  foldTables.set(unicode, classes);
-  return classes;
+function propertySet(name: string): CodeSet {
+  return propertySets[propertyIndexes[name]!]!;
 }
 
 function closeOverCase(set: CodeSet, unicode: boolean): CodeSet {
   const added: number[] = [];
-  for (const members of foldClasses(unicode))
+  for (const members of unicode ? tables.unicodeFold : tables.legacyFold)
     if (members.some((member) => has(set, member)))
       for (const member of members) added.push(member, member);
-  return added.length === 0 ? set : normalize([...set, ...added]);
-}
-
-function codePointText(low: number, high: number): string {
-  const parts: string[] = [];
-  for (let from = low; from <= high; from += 4096) {
-    const points: number[] = [];
-    for (
-      let codePoint = from;
-      codePoint <= Math.min(high, from + 4095);
-      codePoint++
-    )
-      points.push(codePoint);
-    parts.push(String.fromCodePoint(...points));
-  }
-  return parts.join("");
-}
-
-/** Blocks whose code points stand alone in a string: no high surrogate is followed by a low one. */
-const UNICODE_BLOCKS: readonly (readonly [number, number])[] = [
-  [0, 0xd7ff],
-  [0xd800, 0xdbff],
-  [0xdc00, 0xdfff],
-  [0xe000, 0xffff],
-  ...Array.from({ length: 16 }, (_, plane): readonly [number, number] => [
-    (plane + 1) * 0x10000,
-    (plane + 1) * 0x10000 + 0xffff,
-  ]),
-];
-
-const scannedSets = new Map<string, CodeSet>();
-
-function scanSet(escape: string, unicode: boolean): CodeSet {
-  const key = `${unicode ? "u" : ""}${escape}`;
-  const known = scannedSets.get(key);
-  if (known !== undefined) return known;
-  const reason =
-    "a character class escape of a pattern, to read its set from the host's RegExp";
-  const next = dynamicRegExp(reason, escape, unicode ? "gu" : "g");
-  const run = dynamicRegExp(reason, `(?:${escape})+`, unicode ? "yu" : "y");
-  const bounds: number[] = [];
-  for (const [low, high] of unicode
-    ? UNICODE_BLOCKS
-    : [[0, LAST_UNIT] as const]) {
-    const text = codePointText(low, high);
-    const width = low > LAST_UNIT ? 2 : 1;
-    next.lastIndex = 0;
-    for (let found = next.exec(text); found !== null; found = next.exec(text)) {
-      run.lastIndex = found.index;
-      run.exec(text);
-      bounds.push(low + found.index / width, low + run.lastIndex / width - 1);
-      next.lastIndex = run.lastIndex;
-    }
-  }
-  const set = normalize(bounds);
-  scannedSets.set(key, set);
-  return set;
+  return added.length === 0 ? set : normalize(set.concat(added));
 }
 
 interface Mode {
@@ -225,6 +136,7 @@ interface Translation {
   readonly unicode: boolean;
   /** The text holds U+000D, U+2028 and U+2029 as U+000A, so that RE2's (?m) sees each line end. */
   readonly lineEnds: boolean;
+  propertyRangesLeft: number;
   captures: number;
   readonly names: Map<string, number[]>;
   lookbehinds: number;
@@ -405,15 +317,32 @@ function escapeSet(
       return mode.dotAll
         ? [0, lastOf(translation)]
         : complement(LINE_ENDS, lastOf(translation));
-    case "property":
-      return scanSet(node.raw, true);
+    case "property": {
+      const { key, value } = node;
+      const name =
+        key === "Script" || key === "sc"
+          ? `sc=${value}`
+          : key === "Script_Extensions" || key === "scx"
+            ? `scx=${value}`
+            : (value ?? key);
+      const set = propertySet(name);
+      translation.propertyRangesLeft -= set.length / 2 + (node.negate ? 1 : 0);
+      if (translation.propertyRangesLeft < 0) {
+        unsupported(
+          translation,
+          `its Unicode properties expand beyond the limit of ${PROPERTY_RANGE_LIMIT} ranges`,
+        );
+        return [];
+      }
+      return node.negate ? complement(set, LAST_CODE_POINT) : set;
+    }
     default: {
       const base =
         node.kind === "digit"
           ? DIGITS
           : node.kind === "word"
             ? wordSet(mode, translation)
-            : scanSet("\\s", translation.unicode);
+            : propertySet("\\s");
       return node.negate ? complement(base, lastOf(translation)) : base;
     }
   }
@@ -433,11 +362,17 @@ function characterClass(
   translation: Translation,
 ): CodeSet {
   const bounds: number[] = [];
+  const escapes = new Set<string>();
   for (const element of node.elements) {
     if (element.type === "Character") bounds.push(element.value, element.value);
     else if (element.type === "CharacterClassRange")
       bounds.push(element.min.value, element.max.value);
-    else bounds.push(...escapeSet(element, mode, translation));
+    else if (!escapes.has(element.raw)) {
+      escapes.add(element.raw);
+      for (const bound of escapeSet(element, mode, translation))
+        bounds.push(bound);
+      if (translation.unsupported !== undefined) return [];
+    }
   }
   const members = caseClosed(normalize(bounds), mode, translation);
   return node.negate ? complement(members, lastOf(translation)) : members;
@@ -577,15 +512,16 @@ function alternatives(
   mode: Mode,
   translation: Translation,
 ): string {
-  return nodes
-    .map((alternative) =>
-      alternative.elements.length === 0
-        ? "(?:)"
-        : alternative.elements
-            .map((element) => translate(element, mode, translation))
-            .join(""),
-    )
-    .join("|");
+  let source = "";
+  for (const alternative of nodes) {
+    if (source !== "") source += "|";
+    if (alternative.elements.length === 0) source += "(?:)";
+    for (const element of alternative.elements) {
+      source += translate(element, mode, translation);
+      if (translation.unsupported !== undefined) return "";
+    }
+  }
+  return source;
 }
 
 interface Program {
@@ -600,11 +536,9 @@ interface Program {
 }
 
 function modesOf(flags: string): string {
-  return flags
-    .split("")
-    .filter((flag) => "imsuv".includes(flag))
-    .sort()
-    .join("");
+  let modes = "";
+  for (const flag of "imsuv") if (flags.includes(flag)) modes += flag;
+  return modes;
 }
 
 function messageOf(error: unknown): string {
@@ -640,6 +574,7 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
     lineEnds: pattern.alternatives.some((alternative) =>
       usesLineEnds(alternative, mode),
     ),
+    propertyRangesLeft: PROPERTY_RANGE_LIMIT,
     captures: 0,
     names: new Map(),
     lookbehinds: 0,
@@ -677,12 +612,18 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
 
 /** Each code unit stays at its own index. */
 function engineText(input: string, program: Program): string {
+  chargeEngineSteps(input.length >>> 3);
   let text = input;
-  if (!program.unicode)
-    text = text.replaceAll(SURROGATE_UNIT, (unit) =>
+  if (!program.unicode && SURROGATE_UNIT.test(input)) {
+    chargeEngineSteps(input.length * WORK_UNITS.surrogate);
+    text = input.replaceAll(/[\uD800-\uDFFF]/g, (unit) =>
       String.fromCharCode(unit.charCodeAt(0) + SURROGATE_SHIFT),
     );
-  if (program.lineEnds) text = text.replaceAll(OTHER_LINE_END, "\n");
+  }
+  if (program.lineEnds && /[\r\u2028\u2029]/.test(input)) {
+    chargeEngineSteps(input.length * WORK_UNITS.lineEnd);
+    text = text.replaceAll(OTHER_LINE_END, "\n");
+  }
   return text;
 }
 
@@ -867,9 +808,8 @@ export class LinearRegExp extends RegExp {
   #view: View | undefined;
 
   #search<T>(run: () => T): T {
-    const result = run();
     chargeEngineSteps(SEARCH_WORK);
-    return result;
+    return run();
   }
 
   /** The species constructor of matchAll passes a LinearRegExp with its flags. */
@@ -943,9 +883,11 @@ export class LinearRegExp extends RegExp {
           ? substitution(template, { input, bounds, names })
           : template;
       else {
+        chargeEngineSteps(bounds.length);
         const captures = capturesOf(input, bounds);
         const named =
           names.size === 0 ? [] : [groupsOf(names, (group) => captures[group])];
+        chargeEngineSteps(captures.length + named.length);
         replacement = String(
           replacer(
             captures[0] ?? "",
@@ -992,6 +934,7 @@ export class LinearRegExp extends RegExp {
     const parts: (string | undefined)[] = [];
     const most = limit === undefined ? 2 ** 32 - 1 : limit >>> 0;
     if (most === 0) return [];
+    chargeEngineSteps(WORK_UNITS.splitPart);
     if (input.length === 0)
       return this.#find(view, 0)?.start === 0 ? [] : [input];
     let end = 0;
@@ -1008,6 +951,10 @@ export class LinearRegExp extends RegExp {
         at = advance(input, at, this.#program.unicode);
         continue;
       }
+      chargeEngineSteps(
+        WORK_UNITS.splitPart *
+          Math.min(most - parts.length, found.bounds.length / 2),
+      );
       parts.push(input.slice(end, at));
       if (parts.length === most) return parts as string[];
       end = matchEnd;
@@ -1047,7 +994,6 @@ export class LinearRegExp extends RegExp {
       }
     }
     const text = engineText(input, this.#program);
-    chargeEngineSteps(input.length >>> 3);
     const matcher = this.#program.lookbehind
       ? this.#program.engine.matcher(text)
       : undefined;

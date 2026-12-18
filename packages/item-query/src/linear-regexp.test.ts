@@ -286,6 +286,15 @@ describe("unsupported patterns", () => {
   });
 });
 
+test("limits Unicode expansion even before a long program reaches RE2", () => {
+  const letters = "\\p{L}".repeat(818);
+  expect(linearRegExp(letters, "iu")).toEqual({
+    unsupported:
+      "its Unicode properties expand beyond the limit of 32768 ranges",
+  });
+  expect(accepted(v8(`[${letters}]`, "iu")).test("字")).toBe(true);
+});
+
 describe("character sets equal the host's on every code point", () => {
   const units = Array.from({ length: 0x10 }, (_, block) =>
     String.fromCharCode(
@@ -324,6 +333,10 @@ describe("character sets equal the host's on every code point", () => {
     ["\\w", "iu"],
     ["\\W", "iu"],
     ["\\p{L}", "u"],
+    ["\\p{gc=Letter}", "u"],
+    ["\\p{Gr_Base}", "u"],
+    ["\\P{scx=Hira}", "u"],
+    ["\\p{space}", "u"],
     ["\\p{Lu}", "iu"],
     ["\\P{Ll}", "iu"],
     ["\\p{Script=Han}", "u"],

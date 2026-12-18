@@ -19,6 +19,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
+    "generate:unicode": "node scripts/write-unicode.mjs && oxfmt src/regexp-unicode.json",
     "generate:schema": "node scripts/write-schema.mjs && oxfmt generated",
     "bench": "vitest run --config vitest.bench.config.ts",
     "lint": "oxlint",

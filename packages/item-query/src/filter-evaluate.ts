@@ -11,6 +11,7 @@ import {
   isDate,
   isDuration,
   isList,
+  joinText,
   toText,
   truthy,
   typeOf,
@@ -41,8 +42,10 @@ export function evaluate<Item>(
   item: Item,
   clock: QueryClock,
 ): FilterValue {
-  return valueOf(node, { item, clock, bindings: new Map() });
+  return valueOf(node, { item, clock, bindings: EMPTY_BINDINGS });
 }
+
+const EMPTY_BINDINGS: Bindings = new Map();
 
 interface CachedValue {
   readonly clock: QueryClock;
@@ -166,13 +169,17 @@ function computed<Item>(
       return chargedCall(
         clock,
         { rateKey: "operator.[]", reads: [subject, index] },
-        () => indexed(subject, index),
+        () => indexed(subject, index, clock),
       );
     }
   }
 }
 
-function indexed(subject: FilterValue, index: FilterValue): FilterValue {
+function indexed(
+  subject: FilterValue,
+  index: FilterValue,
+  clock: QueryClock,
+): FilterValue {
   if (isError(subject)) return subject;
   if (isError(index)) return index;
   if (subject === null || index === null) return null;
@@ -180,10 +187,13 @@ function indexed(subject: FilterValue, index: FilterValue): FilterValue {
     return wrongSubject(subject, "index access");
   }
   if (typeof index !== "number" || !Number.isInteger(index)) {
-    return errorValue({
-      code: "invalid-index",
-      found: typeof index === "string" ? JSON.stringify(index) : toText(index),
-    });
+    const found =
+      typeof index === "string"
+        ? JSON.stringify(index)
+        : toText(index, clock.work);
+    return isError(found)
+      ? found
+      : errorValue({ code: "invalid-index", found });
   }
   return subject[index < 0 ? index + subject.length : index] ?? null;
 }
@@ -210,19 +220,22 @@ function element<Item>(
     context.clock.work?.charge(
       WORK_UNITS.binding * (context.bindings.size + 3),
     );
+    const bindings = new Map(context.bindings);
+    bindings.set("value", subject[index]!);
+    bindings.set("index", index);
+    if (acc !== undefined) bindings.set("acc", acc);
     return valueOf(node.expression, {
-      ...context,
-      bindings: new Map([
-        ...context.bindings,
-        ["value", subject[index]!],
-        ["index", index],
-        ...(acc === undefined ? [] : [["acc", acc] as const]),
-      ]),
+      item: context.item,
+      clock: context.clock,
+      bindings,
     });
   };
   return chargedCall(
     context.clock,
-    { rateKey: `list.${node.name}`, reads: [subject, ...args] },
+    {
+      rateKey: `list.${node.name}`,
+      reads: [subject, args],
+    },
     () => {
       switch (node.name) {
         case "filter":
@@ -287,13 +300,27 @@ function operate(
       return compare(operator, [left, right], clock);
     case "+":
       if (typeof left === "string" || typeof right === "string") {
+        if (isList(left) || isList(right))
+          return joinText(
+            [left, right],
+            { separator: "", callee: "+" },
+            clock.work,
+          );
         const before = left === null ? "" : toText(left, clock.work);
         const after = right === null ? "" : toText(right, clock.work);
-        return before.length + after.length > MAX_TEXT_LENGTH
-          ? textTooLong(operator, 1)
-          : before + after;
+        if (isError(before)) return before;
+        if (isError(after)) return after;
+        const length = before.length + after.length;
+        if (length > MAX_TEXT_LENGTH) return textTooLong(operator, 1);
+        clock.work?.charge(length >>> 6);
+        return before + after;
       }
-      if (isList(left) && isList(right)) return [...left, ...right];
+      if (isList(left) && isList(right)) {
+        clock.work?.charge(
+          (left.length + right.length) * WORK_UNITS.listElement,
+        );
+        return left.concat(right);
+      }
       if (isDate(left) && isDuration(right)) {
         return shifted(addDuration(left, right.duration, clock), operator);
       }

@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit, Predicate } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   openScenarioDatabase,
@@ -145,13 +145,18 @@ const QUERY_CLOCK = {
   timeZone: "Europe/Berlin",
 } as const;
 
+function planned(filter: string) {
+  const plan = planFilter(filter);
+  if ("kind" in plan) throw new Error(`${filter}: ${plan.kind}`);
+  return plan;
+}
+
 function charges(
   filter: string,
   item: ReturnType<typeof workItem>,
   limit: number,
 ): { readonly stopped: boolean; readonly charges: readonly number[] } {
-  const plan = planFilter(filter);
-  if ("kind" in plan) throw new Error(`${filter}: ${plan.kind}`);
+  const plan = planned(filter);
   const charged: number[] = [];
   let left = limit;
   const clock: QueryClock = {
@@ -172,6 +177,70 @@ function charges(
     return { stopped: true, charges: charged };
   }
 }
+
+it.each([
+  ["date", "2024-02-29", "2024-02-30"],
+  ["duration", "P1D", "P1Q"],
+] as const)(
+  "reserves the same work for a rejected %s parse",
+  (name, valid, invalid) => {
+    const attempt = (title: string, limit = Infinity) =>
+      charges(`${name}(title)`, workItem({ title }), limit);
+    expect(attempt(invalid)).toEqual(attempt(valid));
+    const refused = attempt(invalid, WORK_UNITS.parseTemporal);
+    expect(refused.stopped).toBe(true);
+    expect(refused.charges.at(-1)).toBe(WORK_UNITS.parseTemporal);
+  },
+);
+
+it("refuses a split before allocating the parts", () => {
+  const title = "a".repeat(100_000);
+  const { root } = planned('title.split("")');
+  const item = workItem({ title });
+  using split = vi.spyOn(String.prototype, "split");
+  expect(() =>
+    evaluate(root, item, { ...QUERY_CLOCK, work: counting(10_000)() }),
+  ).toThrow(ItemQueryStopped);
+  expect(split).not.toHaveBeenCalled();
+});
+
+it("refuses surrogate conversion before replacing the first unit", () => {
+  const { root } = planned("/^./.matches(title)");
+  const item = workItem({ title: "😀".repeat(50_000) });
+  using replace = vi.spyOn(String.prototype, "replaceAll");
+  expect(() =>
+    evaluate(root, item, { ...QUERY_CLOCK, work: counting(500_000)() }),
+  ).toThrow(ItemQueryStopped);
+  expect(replace).not.toHaveBeenCalled();
+});
+
+it("stops partway through flattening before charging a complete result", () => {
+  const result = charges(
+    'title.slice(0,80000).split("").flat()',
+    workItem({ title: "a".repeat(100_000) }),
+    540_000,
+  );
+  expect(result.stopped).toBe(true);
+  expect(result.charges.at(-1)).toBe(WORK_UNITS.listElement);
+});
+
+it.each(['.join("")', ".toString()", ' + ""'])(
+  "rejects a nested expansion without joining any intermediate list for %s",
+  (tail) => {
+    const pattern = `/[${"a".repeat(4094)}]/`;
+    const { root } = planned(
+      `key.repeat(2).slice(0,11).split("").reduce([acc,acc],${pattern})${tail}`,
+    );
+    const item = workItem({});
+    using join = vi.spyOn(Array.prototype, "join");
+    const result = evaluate(root, item, QUERY_CLOCK);
+    expect(join).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      type: "error",
+      fault: { code: "argument-out-of-range" },
+    });
+  },
+);
 
 it("charges every visit to the index of a literal list", () => {
   const count = (creators: string[]) =>

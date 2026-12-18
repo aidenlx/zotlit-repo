@@ -15,6 +15,10 @@ export const WORK_UNITS = {
   comparison: 6,
   collation: 16,
   date: 150,
+  parseTemporal: 256,
+  surrogate: 6,
+  lineEnd: 3,
+  listElement: 3,
   titledWord: 12,
   replacedText: 8,
   templateUnit: 2,
@@ -97,25 +101,31 @@ export function chargedCall<Value extends FilterValue>(
   work.charge(WORK_UNITS.call);
   const searchLength = rate.search === 0 ? 0 : textLength(searched);
   if (searchLength > 0) work.charge(Math.ceil(searchLength * rate.search));
-  const ascii = reads.every(isAsciiValue);
+  const ascii =
+    (rate.ascii === rate.mixed && rate.other === 0) ||
+    reads.every(isAsciiValue);
   const perUnit = ascii ? rate.ascii : rate.mixed;
   const perOther = ascii ? 0 : rate.other;
 
-  const chargeText: TextCharge = (...values) => {
+  const chargeText = (values: readonly FilterValue[]) => {
     const length = textLength(values);
     if (length > 0) work.charge(Math.ceil(length * perUnit));
     const other = perOther === 0 ? 0 : otherLength(values);
     if (other > 0) work.charge(Math.ceil(other * perOther));
   };
-  chargeText(...reads);
-  const result = run({ clock, chargeRescan: chargeText });
+  chargeText(reads);
+  const result = run({
+    clock,
+    chargeRescan: (...values) => chargeText(values),
+  });
   if (
     isError(result) &&
     (result.fault.code === "invalid-index" ||
       result.fault.code === "argument-out-of-range")
   )
-    chargeText(result.fault.found);
-  else chargeText(result);
+    chargeText([result.fault.found]);
+  else if (typeof result === "string" || Array.isArray(result))
+    chargeText([result]);
   return result;
 }
 
@@ -170,13 +180,20 @@ export interface WorkMeter {
   readonly charge: (units: number) => void;
 }
 
-export function workOfValue(value: unknown): number {
+export function workOfValue(value: FilterValue): number {
   if (typeof value === "string") return value.length >>> 6;
   if (Array.isArray(value)) {
-    let units = value.length * 3;
-    for (const element of value) units += workOfValue(element);
+    const elements: readonly FilterValue[] = value;
+    let units = elements.length * WORK_UNITS.listElement;
+    for (const element of elements) units += workOfValue(element);
     return units;
   }
+  if (
+    isError(value) &&
+    value.fault.code === "unparseable-text" &&
+    value.fault.callee !== "number"
+  )
+    return WORK_UNITS.date;
   return isTemporal(value) ? WORK_UNITS.date : 0;
 }
 
