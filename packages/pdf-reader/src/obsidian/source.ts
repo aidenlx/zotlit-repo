@@ -222,7 +222,6 @@ export function vaultSource(
         const checkFile = async () => {
           const now = await handle.stat();
           if (now.size === size && Math.round(now.mtimeMs) === mtime) return;
-          // Reconciliation reports `modify`, and the reader loads the file again.
           void adapter.reconcileInternalFile?.(file.path);
           throw changed(file);
         };

@@ -93,11 +93,7 @@ export async function vaultRange(
 }
 
 /**
- * Whether the server of `url` gives one range of the file. It reads two
- * overlapping ranges. The second must match the overlap and differ from
- * the prefix, or a replay is indistinguishable. A server that ignores `Range`
- * answers 200, as Obsidian on iOS does for a PDF; the check cancels that body,
- * so it reads no more of the file. The file must hold at least 2 KiB.
+ * On iOS, Obsidian ignores `Range` for a PDF and answers 200 with the whole file.
  */
 export async function servesRanges(url: string): Promise<boolean> {
   const head = await vaultRange(url, {
@@ -109,7 +105,10 @@ export async function servesRanges(url: string): Promise<boolean> {
   const half = PROBE_BYTES / 2;
   const prefix = head.bytes.subarray(0, half);
   const overlap = head.bytes.subarray(half);
-  if (overlap.every((byte, index) => byte === prefix[index])) return false;
+  const replayWouldMatch = overlap.every(
+    (byte, index) => byte === prefix[index],
+  );
+  if (replayWouldMatch) return false;
   const tail = await vaultRange(url, {
     start: half,
     end: PROBE_BYTES,

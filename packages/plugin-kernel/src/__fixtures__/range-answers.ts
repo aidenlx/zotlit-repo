@@ -1,4 +1,3 @@
-/** One change at a time to a valid reply, including a replay of the first block. */
 export function rangeAnswers(start: number, end: number, size: number) {
   const interval = (first: number, stop: number, total: number) =>
     `bytes ${first}-${stop - 1}/${total}`;
