@@ -21,7 +21,11 @@ import type {
 } from "./secret-rules.ts";
 import { Bindings, checkSecrets, SECRET_RULES } from "./secret-rules.ts";
 import { openSession } from "./ts-program.ts";
-import { oxlintGlobMatcher, listFiles } from "./workspace-files.ts";
+import {
+  invalidGlobReason,
+  listFiles,
+  oxlintGlobMatcher,
+} from "./workspace-files.ts";
 
 export type {
   Finding,
@@ -146,6 +150,17 @@ export function validateConfig(
     if (field !== undefined && !isStrings(field))
       fail(`${at} must be an array of strings.`);
   };
+  const globs = (field: unknown, at: string) => {
+    strings(field, at);
+    if (!isStrings(field)) return;
+    field.forEach((glob, i) => {
+      const reason = invalidGlobReason(glob);
+      if (reason !== undefined)
+        fail(
+          `${at}[${i}] is the invalid glob ${JSON.stringify(glob)}: ${reason}.`,
+        );
+    });
+  };
   const array = (field: unknown, at: string): unknown[] => {
     if (field === undefined) return [];
     if (!Array.isArray(field)) return fail(`${at} must be an array.`);
@@ -167,6 +182,7 @@ export function validateConfig(
     zone(entry.zone, `boundaries[${i}].zone`);
     if (!isStrings(entry.scope) || !isStrings(entry.forbid))
       fail(`boundaries[${i}].scope and .forbid must be arrays of strings.`);
+    globs(entry.scope, `boundaries[${i}].scope`);
     if (typeof entry.rule !== "string")
       fail(`boundaries[${i}].rule must be a string.`);
   });
@@ -175,7 +191,8 @@ export function validateConfig(
     if (!isRecord(scope)) return fail(`${at} must be an object.`);
     unknownKeys(scope, SCOPE_KEYS, at);
     if (!isStrings(scope.files)) fail(`${at}.files must be an array of globs.`);
-    strings(scope.excludeFiles, `${at}.excludeFiles`);
+    globs(scope.files, `${at}.files`);
+    globs(scope.excludeFiles, `${at}.excludeFiles`);
     for (const rule of SECRET_RULES) {
       const options = scope[rule];
       if (options === undefined || options === "off") continue;
@@ -186,7 +203,7 @@ export function validateConfig(
         strings(field, `${at}["${rule}"].${key}`);
     }
   });
-  strings(value.ignore, "ignore");
+  globs(value.ignore, "ignore");
   if (value.compilerOptions !== undefined && !isRecord(value.compilerOptions))
     fail("compilerOptions must be an object.");
   return value;

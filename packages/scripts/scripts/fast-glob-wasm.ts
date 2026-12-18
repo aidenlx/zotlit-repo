@@ -1,12 +1,22 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-const crate = resolve(import.meta.dirname, "../fast-glob-wasm");
-const committed = join(crate, "fast_glob.wasm");
+import {
+  FAST_GLOB_CRATE as crate,
+  FAST_GLOB_RECORD,
+  FAST_GLOB_WASM as committed,
+  fastGlobHashes,
+} from "#fast-glob-wasm";
 const { check } = parseArgs({
   options: { check: { type: "boolean", default: false } },
 }).values;
@@ -38,8 +48,13 @@ try {
     target,
     "wasm32-unknown-unknown/release/fast_glob_wasm.wasm",
   );
-  if (!check) copyFileSync(built, committed);
-  else if (!readFileSync(built).equals(readFileSync(committed))) {
+  if (!check) {
+    copyFileSync(built, committed);
+    writeFileSync(
+      FAST_GLOB_RECORD,
+      `${JSON.stringify(fastGlobHashes(), null, 2)}\n`,
+    );
+  } else if (!readFileSync(built).equals(readFileSync(committed))) {
     console.error(
       `${committed} differs from a build of its crate; run pnpm --filter @zotlit/scripts build:fast-glob-wasm.`,
     );

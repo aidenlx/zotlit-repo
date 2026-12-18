@@ -22,3 +22,15 @@ pub extern "C" fn glob_match(glob_len: usize, path_len: usize) -> u32 {
     };
     fast_glob::glob_match(glob, path) as u32
 }
+
+#[no_mangle]
+pub extern "C" fn glob_validate(glob_len: usize) -> usize {
+    let bytes = unsafe { &mut *(&raw mut SCRATCH) };
+    let Err(error) = fast_glob::validate(&bytes[..glob_len]) else {
+        return 0;
+    };
+    let message = error.to_string();
+    let length = message.len().min(SCRATCH_SIZE);
+    bytes[..length].copy_from_slice(&message.as_bytes()[..length]);
+    length
+}

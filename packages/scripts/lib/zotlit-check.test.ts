@@ -39,7 +39,7 @@ describe("validateConfig", () => {
         ],
         secrets: [
           {
-            files: ["src/**"],
+            files: ["src/**/*.{ts,tsx}", "src/c[!0-9].ts"],
             excludeFiles: ["**/*.test.ts"],
             "secret-at-source": { allowedFiles: [], envSecrets: ["A_KEY"] },
             "secret-sink": "off",
@@ -76,6 +76,30 @@ describe("validateConfig", () => {
       "an option key of the oxlint rule",
       'zotlit-check.config.ts: secrets[0]["secret-sink"] has the unknown key use; the keys are allowedFiles, names, calls.',
       { secrets: [{ files: ["src/**"], "secret-sink": { use: [] } }] },
+    ],
+    [
+      "an unclosed brace in files",
+      `zotlit-check.config.ts: secrets[0].files[1] is the invalid glob "src/**/*.{ts": unclosed brace expansion at byte 9; missing '}' (to match a literal '{', escape it as '\\{' or '[{]').`,
+      { secrets: [{ files: ["src/**", "src/**/*.{ts"] }] },
+    ],
+    [
+      "an unclosed bracket in excludeFiles",
+      `zotlit-check.config.ts: secrets[0].excludeFiles[0] is the invalid glob "src/[ab.ts": unclosed character class at byte 4; missing ']' (to match a literal '[', escape it as '\\[' or '[[]').`,
+      { secrets: [{ files: ["src/**"], excludeFiles: ["src/[ab.ts"] }] },
+    ],
+    [
+      "an unclosed brace in ignore",
+      `zotlit-check.config.ts: ignore[0] is the invalid glob "src/**/*.{ts": unclosed brace expansion at byte 9; missing '}' (to match a literal '{', escape it as '\\{' or '[{]').`,
+      { ignore: ["src/**/*.{ts"] },
+    ],
+    [
+      "an unclosed bracket in a boundary scope",
+      `zotlit-check.config.ts: boundaries[0].scope[0] is the invalid glob "src/[ab.ts": unclosed character class at byte 4; missing ']' (to match a literal '[', escape it as '\\[' or '[[]').`,
+      {
+        boundaries: [
+          { scope: ["src/[ab.ts"], zone: "obsidian", forbid: [], rule: "r" },
+        ],
+      },
     ],
   ])("rejects %s", (_, expected, value) => {
     expect(message(value)).toBe(`zotlit-check: ${expected}`);
@@ -170,6 +194,19 @@ describe("the zotlit-check bin", () => {
     const result = run(cwd);
     expect({ status: result.status, stderr: result.stderr.trim() }).toEqual(
       expected,
+    );
+  });
+
+  it("names an invalid glob of the config and exits 2", async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    await writeFile(
+      join(dir.path, "zotlit-check.config.ts"),
+      'export default { secrets: [{ files: ["src/**/*.{ts"] }] };\n',
+    );
+    const result = run(dir.path);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain(
+      'secrets[0].files[0] is the invalid glob "src/**/*.{ts": unclosed brace expansion',
     );
   });
 

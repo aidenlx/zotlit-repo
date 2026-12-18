@@ -42,6 +42,7 @@ interface FastGlob {
   scratch(): number;
   scratch_size(): number;
   glob_match(globLength: number, pathLength: number): number;
+  glob_validate(globLength: number): number;
 }
 
 declare const WebAssembly: {
@@ -61,6 +62,33 @@ function loadFastGlob(): FastGlob {
 
 const encoder = new TextEncoder();
 
+function writeScratch(wasm: FastGlob, ...parts: readonly Uint8Array[]): void {
+  const size = parts.reduce((total, part) => total + part.length, 0);
+  if (size > wasm.scratch_size())
+    throw new RangeError(
+      `zotlit-check: a glob and a path exceed ${wasm.scratch_size()} bytes.`,
+    );
+  const scratch = new Uint8Array(wasm.memory.buffer, wasm.scratch(), size);
+  let at = 0;
+  for (const part of parts) {
+    scratch.set(part, at);
+    at += part.length;
+  }
+}
+
+/** Why oxlint would reject the glob at config load (fast_glob::validate), or undefined for a valid glob. */
+export function invalidGlobReason(glob: string): string | undefined {
+  const wasm = loadFastGlob();
+  const encoded = encoder.encode(glob);
+  writeScratch(wasm, encoded);
+  const length = wasm.glob_validate(encoded.length);
+  return length === 0
+    ? undefined
+    : new TextDecoder().decode(
+        new Uint8Array(wasm.memory.buffer, wasm.scratch(), length),
+      );
+}
+
 /**
  * oxlint's overrides matching: the fast-glob crate that oxlint pins, after the
  * normalisation of GlobSet::new in oxc crates/oxc_config/src/glob_set.rs
@@ -78,14 +106,7 @@ export function oxlintGlobMatcher(
   return (path) => {
     const encoded = encoder.encode(path);
     return patterns.some((pattern) => {
-      const size = pattern.length + encoded.length;
-      if (size > wasm.scratch_size())
-        throw new RangeError(
-          `zotlit-check: glob and path exceed ${wasm.scratch_size()} bytes: ${path}`,
-        );
-      const scratch = new Uint8Array(wasm.memory.buffer, wasm.scratch(), size);
-      scratch.set(pattern);
-      scratch.set(encoded, pattern.length);
+      writeScratch(wasm, pattern, encoded);
       return wasm.glob_match(pattern.length, encoded.length) === 1;
     });
   };

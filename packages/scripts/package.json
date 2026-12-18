@@ -112,7 +112,8 @@
     "#vendor-upstream": "./lib/vendor-upstream.ts",
     "#agent-guide-policy": "./lib/agent-guide-policy.ts",
     "#zotlit-check": "./lib/zotlit-check.ts",
-    "#fast-glob.wasm": "./fast-glob-wasm/fast_glob.wasm"
+    "#fast-glob.wasm": "./fast-glob-wasm/fast_glob.wasm",
+    "#fast-glob-wasm": "./lib/fast-glob-wasm.ts"
   },
   "exports": {
     "./android-emulator": "./lib/android-emulator.ts",
