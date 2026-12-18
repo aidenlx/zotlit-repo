@@ -262,12 +262,11 @@ export class Bindings {
     if (symbol && this.#isWorkerEnvSymbol(symbol)) return true;
     const owner = type.getProperty(key)?.getParent();
     if (owner && this.#isWorkerEnvSymbol(owner)) return true;
-    return (
-      type.isClassOrInterface() &&
-      (type.getBaseTypes() ?? []).some((base) =>
-        this.#isWorkerEnv(base, key, depth + 1),
-      )
-    );
+    const related = [
+      ...type.getAliasTypeArguments(),
+      ...(type.isClassOrInterface() ? (type.getBaseTypes() ?? []) : []),
+    ];
+    return related.some((other) => this.#isWorkerEnv(other, key, depth + 1));
   }
 
   #isWorkerEnvSymbol(symbol: TsSymbol): boolean {
@@ -716,18 +715,21 @@ export function checkSecrets(
           const declarator = pattern.parent as AnyNode;
           if (
             pattern.kind !== SyntaxKind.ObjectBindingPattern ||
-            declarator.kind !== SyntaxKind.VariableDeclaration ||
             node.dotDotDotToken
           )
             return;
           const name = keyName(memberKey(node));
           if (name === undefined) return;
-          if (readEnv(name, declarator.initializer))
+          const initializer =
+            declarator.kind === SyntaxKind.VariableDeclaration
+              ? declarator.initializer
+              : undefined;
+          if (readEnv(name, initializer ?? pattern))
             report(node, "secret-at-source", SECRET_MESSAGES.wrap);
           if (
             !mayUnwrap &&
             name === "value" &&
-            effectName(declarator.initializer) === "Redacted"
+            effectName(initializer) === "Redacted"
           )
             report(node, "secret-at-source", SECRET_MESSAGES.unwrap);
           return;
