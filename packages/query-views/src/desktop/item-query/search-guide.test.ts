@@ -5,6 +5,7 @@ import { Context, Effect, Layer } from "effect";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import { SEARCH_SCHEMA } from "@zotlit/item-query";
+import { QUERY_DATASETS } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import { layerAbsentItemSearch } from "@zotlit/zotero-reads/worker/item-search.ts";
 
 import { openFixtureSearchDatabase } from "#__fixtures__/item-query/fixture-search.ts";
@@ -260,6 +261,161 @@ it.effect.each(["index", "none"] as const)(
         ).toBeUndefined();
       }
       expect(forms).toEqual(new Set(SEARCH_SCHEMA.forms));
+    }),
+);
+
+it.each([
+  "Try prefix search with visua to find visualization",
+  "Search by word prefix",
+  "Use full-text search",
+  "Find a phrase",
+  "Search by relevance",
+  "Read search.terms and search.indexes",
+  "Request matches, matchCount and snippets",
+  "Use match.tags.contains()",
+])("detects advice that needs an index: %s", (text) => {
+  expect(unsupportedFeature("none", text)).toBeDefined();
+});
+
+const operators = [
+  ["AND", /leave out AND/iu, "type:journalArticle year:2019"],
+  ["&&", /leave out &&/iu, "type:journalArticle year:2019"],
+  ["NOT", /- before/iu, "type:journalArticle -year:2019"],
+  ["|", /same key/iu, "type:journalArticle OR type:book"],
+  ["||", /same key/iu, "type:journalArticle OR type:book"],
+  ["OR", /condition on each side/iu, "type:journalArticle"],
+] as const;
+
+interface Advice {
+  code: string;
+  hint: string;
+  report: string[];
+  suggestions: string[];
+}
+
+it.effect.each(["index", "none"] as const)(
+  "runs corrections for every dataset with wordSearch=%s",
+  (wordSearch) =>
+    Effect.gen(function* () {
+      const scenario = yield* Effect.acquireDisposable(
+        Effect.sync(() =>
+          openScenarioDatabase(connectClient, { annotations: true }),
+        ),
+      );
+      const run = yield* searchCli(scenario.db, {
+        wordSearch,
+        itemSearch: layerAbsentItemSearch,
+      });
+      const query = Effect.fnUntraced(function* (args: Record<string, string>) {
+        const text = yield* run(args);
+        return JSON.parse(text) as {
+          ok: boolean;
+          diagnostic?: Advice;
+          warnings: Advice[];
+          rows: Row[];
+        };
+      });
+      for (const from of QUERY_DATASETS) {
+        const search = "type:journalArticle";
+        const retry = Effect.fnUntraced(function* (
+          args: Record<string, string>,
+          suggestion: string,
+          expected: Record<string, string>,
+        ) {
+          const [command] = guideCommands(
+            `obsidian zotlit:query ${suggestion}`,
+          );
+          const corrected = { ...args, ...command!.args };
+          const result = yield* query(corrected);
+          expect(result, JSON.stringify(corrected)).toMatchObject({
+            ok: true,
+            warnings: [],
+          });
+          const reference = yield* query({ from, ...expected });
+          expect(result.rows.map((row) => row.indexedKey)).toEqual(
+            reference.rows.map((row) => row.indexedKey),
+          );
+        });
+        for (const [operator, action, fixed] of operators) {
+          const right =
+            operator === "OR"
+              ? ""
+              : operator.startsWith("|")
+                ? " type:book"
+                : " year:2019";
+          const args = { from, search: `${search} ${operator}${right}` };
+          const { warnings } = yield* query(args);
+          const hint = warnings.find((w) => w.code === "search-hint")!;
+          if (wordSearch === "none") {
+            expect(hint.hint).toMatch(action);
+            expect(hint.suggestions).toHaveLength(1);
+          }
+          for (const suggestion of hint.suggestions)
+            yield* retry(args, suggestion, { search: fixed });
+        }
+        const badFields = from === "annotations" ? "title" : "tytle";
+        const cases = [
+          ...SEARCH_SCHEMA.fields.map(({ path }) => ({
+            fields: `${badFields},${path}`,
+          })),
+          ...SEARCH_SCHEMA.sort.flatMap(({ field }) => [
+            { sort: `tytle,${field}` },
+            {
+              sort: JSON.stringify([
+                { field: "key", direction: "des" },
+                { field, direction: "asc" },
+              ]),
+            },
+          ]),
+          {
+            fields: `${badFields},matches,matchCount`,
+            sort: "tytle,relevance",
+          },
+        ];
+        for (const params of cases) {
+          const args = { from, search, ...params };
+          const { diagnostic } = yield* query(args);
+          const report = diagnostic!.report.join(" ");
+          for (const key of Object.keys(params)) {
+            expect(report, JSON.stringify(args)).toContain(`${key}[1]`);
+          }
+          if ("fields" in params && "sort" in params)
+            expect(report).toContain("fields[2]");
+          expect(diagnostic!.suggestions.length).toBeGreaterThan(0);
+          for (const suggestion of diagnostic!.suggestions) {
+            expect(unsupportedFeature(wordSearch, suggestion)).toBeUndefined();
+            yield* retry(args, suggestion, {
+              search,
+              ...("sort" in params
+                ? {
+                    sort: params.sort.startsWith("[")
+                      ? "-key"
+                      : from === "annotations"
+                        ? "item.title"
+                        : "title",
+                  }
+                : {}),
+            });
+          }
+        }
+        const { diagnostic } = yield* query({
+          from,
+          fields: "formula.x",
+          formulas: '{"x":"match.colorName"}',
+        });
+        expect(diagnostic!.hint).toMatch(/formula/iu);
+        expect(diagnostic!.hint).not.toMatch(/filter/iu);
+        if (wordSearch === "none") {
+          const { warnings } = yield* query({ from, search: "Exact" });
+          expect(warnings).toHaveLength(1);
+          const filter =
+            from === "annotations"
+              ? 'item.title.icontains("Exact")'
+              : 'title.icontains("Exact")';
+          expect(warnings[0]!.hint).toContain(filter);
+          yield* retry({ from }, warnings[0]!.suggestions[0]!, { filter });
+        }
+      }
     }),
 );
 
