@@ -118,6 +118,18 @@ export function nodeAllowed(files: string[]): OxlintOverride {
 
 export const dateTypes = { types: { Date: dateFix } };
 
+/** A Date adapter: a module that converts the Date a library takes or gives. Only the Date ban is lifted. */
+export function dateAdapter(files: string[]): OxlintOverride {
+  return {
+    files,
+    rules: {
+      "effecttsgo/global-date": "off",
+      "no-restricted-globals": ["error", nodeGlobals],
+      "typescript/no-restricted-types": "off",
+    },
+  };
+}
+
 export const datePattern = {
   group: ["date-fns", "date-fns/**", "dayjs", "dayjs/**"],
   message: dateFix,
