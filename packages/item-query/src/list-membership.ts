@@ -27,10 +27,10 @@ function scalar(value: FilterValue): value is Scalar {
   return value === null || typeof value !== "object";
 }
 
-function datePath(date: DateValue, index: number, { clock }: CallContext) {
+function datePath(date: DateValue, { clock }: CallContext) {
   clock.work?.charge(WORK_UNITS.date);
   const { first } = dateOnly(date, clock);
-  const year = `${index}:${first.year}`;
+  const year = String(first.year);
   if (date.precision === "year") return [year];
   const month = `${year}/${first.month}`;
   if (date.precision === "month") return [year, month];
@@ -40,60 +40,81 @@ function datePath(date: DateValue, index: number, { clock }: CallContext) {
   return [year, month, day];
 }
 
-function dateOverlapIndex(context: CallContext) {
+type DatePaths = readonly (readonly string[])[];
+
+interface DateBucket {
+  readonly rows: DatePaths[];
+  readonly projections: Map<string, { indexed: number; keys: Set<string> }>;
+}
+
+function dateOverlapIndex(
+  context: CallContext,
+  instants: Map<bigint, readonly string[]>,
+) {
   const { work } = context.clock;
   work?.charge(WORK_UNITS.record);
-  const buckets = new Map<string, Values[]>();
-  function add(key: string, dates: Values) {
-    let bucket = buckets.get(key);
-    if (!bucket) {
+  const buckets = new Map<string, DateBucket>();
+  function path(date: DateValue) {
+    if (date.precision !== "instant") return datePath(date, context);
+    const key = date.instant.epochNanoseconds;
+    let parts = instants.get(key);
+    if (!parts) {
+      parts = datePath(date, context);
       work?.charge(WORK_UNITS.record);
-      buckets.set(key, (bucket = []));
+      instants.set(key, parts);
     }
-    if (dates.length === 1 && bucket.length > 0) return;
-    work?.charge(WORK_UNITS.listElement);
-    bucket.push(dates);
+    return parts;
+  }
+
+  // Date equality compares each pair at the coarser precision. Two
+  // different months can both equal a year, so keep both in the index.
+  function overlaps(bucket: DateBucket, paths: DatePaths) {
+    const sample = bucket.rows[0]!;
+    work?.charge(paths.length * WORK_UNITS.listElement);
+    const levels = paths.map(
+      (parts, i) => Math.min(parts.length, sample[i]!.length) - 1,
+    );
+    work?.charge(levels.length);
+    const precision = levels.join("");
+    let projection = bucket.projections.get(precision);
+    if (!projection) {
+      work?.charge(WORK_UNITS.record);
+      projection = { indexed: 0, keys: new Set() };
+      work?.charge(WORK_UNITS.record);
+      bucket.projections.set(precision, projection);
+    }
+    function key(row: DatePaths) {
+      work?.charge(WORK_UNITS.comparison * row.length);
+      return row.map((parts, i) => parts[levels[i]!]).join(",");
+    }
+    while (projection.indexed < bucket.rows.length) {
+      const indexed = key(bucket.rows[projection.indexed++]!);
+      work?.charge(WORK_UNITS.listElement);
+      projection.keys.add(indexed);
+    }
+    return projection.keys.has(key(paths));
   }
 
   return (dates: DateValue[], mode: Mode) => {
-    const paths = [];
-    let candidateBuckets: Values[][] = [];
-    let fewestCandidates = Infinity;
-    for (let i = 0; i < dates.length; i++) {
-      const path = datePath(dates[i]!, i, context);
-      work?.charge(WORK_UNITS.listElement);
-      paths.push(path);
-      if (mode === "add") continue;
-      let count = 0;
-      const matches = [];
-      for (let j = 0; j < path.length; j++) {
-        const key = path[j]!;
-        const bucket = buckets.get(j === path.length - 1 ? key : `=${key}`);
-        if (bucket) {
-          count += bucket.length;
-          work?.charge(WORK_UNITS.listElement);
-          matches.push(bucket);
-        }
-      }
-      if (count < fewestCandidates) {
-        candidateBuckets = matches;
-        fewestCandidates = count;
+    work?.charge(dates.length * WORK_UNITS.listElement);
+    const paths = dates.map(path);
+    if (mode !== "add") {
+      for (const [, bucket] of buckets) {
+        if (overlaps(bucket, paths)) return true;
       }
     }
-    if (
-      mode !== "add" &&
-      fewestCandidates > 0 &&
-      (dates.length === 1 ||
-        candidateBuckets.some((bucket) =>
-          bucket.some((other) => equals(other, dates, context)),
-        ))
-    )
-      return true;
     if (mode === "has") return false;
-    for (const path of paths) {
-      for (const key of path) add(key, dates);
-      add(`=${path[path.length - 1]!}`, dates);
+    work?.charge(paths.length * (WORK_UNITS.listElement + 1));
+    const precision = paths.map((parts) => parts.length).join("");
+    let bucket = buckets.get(precision);
+    if (!bucket) {
+      work?.charge(WORK_UNITS.record);
+      bucket = { rows: [], projections: new Map() };
+      work?.charge(WORK_UNITS.record);
+      buckets.set(precision, bucket);
     }
+    work?.charge(WORK_UNITS.listElement);
+    bucket.rows.push(paths);
     return false;
   };
 }
@@ -157,8 +178,8 @@ function descend(
     }
     case "regexp": {
       const branch = next(node, REGEXP);
-      work?.charge(value.regexp.source.length);
-      return branch && next(branch, value.regexp.toString());
+      const bySource = branch && next(branch, value.regexp.source);
+      return bySource && next(bySource, value.regexp.flags);
     }
   }
 }
@@ -171,6 +192,8 @@ function memberIndex(context: CallContext) {
   work?.charge(WORK_UNITS.record);
   const scalars = new Set<Scalar>();
   const root: Node = {};
+  work?.charge(WORK_UNITS.record);
+  const instants = new Map<bigint, readonly string[]>();
   return (value: FilterValue, mode: Mode): boolean => {
     const insert = mode !== "has";
     if (typeof value === "string") chargeRescan(value);
@@ -192,50 +215,58 @@ function memberIndex(context: CallContext) {
       if (insert) node.present = true;
       return found;
     }
-    const visit = (node.dates ??= dateOverlapIndex(context));
+    const visit = (node.dates ??= dateOverlapIndex(context, instants));
     return visit(dates, mode);
+  };
+}
+
+function scanThenIndex(
+  size: number,
+  context: CallContext,
+  mode: "has" | "unique",
+) {
+  const scan = { remaining: 2 * size };
+  const scanning = {
+    clock: context.clock,
+    chargeRescan: context.chargeRescan,
+    scan,
+  };
+  let members: ReturnType<typeof memberIndex> | undefined;
+  let visited = 0;
+  return (list: Values, value: FilterValue) => {
+    if (scan.remaining > 0) {
+      let i = 0;
+      for (; i < list.length; i++) {
+        if (equals(list[i]!, value, scanning)) break;
+      }
+      visited = Math.max(visited, Math.min(i + 1, list.length));
+      return i < list.length;
+    }
+    if (!members) {
+      members = memberIndex(context);
+      if (mode === "unique") visited = list.length;
+      for (let i = 0; i < visited; i++) members(list[i]!, "add");
+    }
+    if (members(value, mode)) return true;
+    if (mode === "unique") return false;
+    while (visited < list.length) {
+      const element = list[visited++]!;
+      members(element, "add");
+      if (equals(element, value, context)) return true;
+    }
+    return false;
   };
 }
 
 export function membership(mode: Membership) {
   return (subject: FilterValue, args: Values, context: CallContext) => {
     const list = subject as Values;
-    if (mode === "one" || candidates(args).length <= 1)
-      return testMembership(mode, args, (value) =>
-        list.some((element) => equals(element, value, context)),
-      );
-    const values = candidates(args);
-    if (list.length === 0) return false;
-    const members = memberIndex(context);
-    if (mode === "some") {
-      // Walk both inputs together. Once one ends, only its index is needed.
-      const wanted = memberIndex(context);
-      const shared = Math.min(list.length, values.length);
-      for (let i = 0; i < shared; i++) {
-        const value = values[i]!;
-        if (members(value, "has")) return true;
-        wanted(value, "add");
-        const element = list[i]!;
-        if (wanted(element, "has")) return true;
-        if (i + 1 < values.length) members(element, "add");
-      }
-      for (let i = shared; i < list.length; i++)
-        if (wanted(list[i]!, "has")) return true;
-      for (let i = shared; i < values.length; i++)
-        if (members(values[i]!, "has")) return true;
-      return false;
-    }
-
-    let next = 0;
-    return values.every((value) => {
-      if (members(value, "has")) return true;
-      while (next < list.length) {
-        const element = list[next++]!;
-        members(element, "add");
-        if (equals(element, value, context)) return true;
-      }
-      return false;
-    });
+    const has = scanThenIndex(list.length, context, "has");
+    return testMembership(
+      mode,
+      args,
+      (value) => list.length > 0 && has(list, value),
+    );
   };
 }
 
@@ -244,10 +275,11 @@ export function unique(
   _args: Values,
   context: CallContext,
 ) {
-  const members = memberIndex(context);
+  const list = subject as Values;
+  const has = scanThenIndex(list.length, context, "unique");
   const kept: FilterValue[] = [];
-  for (const element of subject as Values) {
-    if (members(element, "unique")) continue;
+  for (const element of list) {
+    if (has(kept, element)) continue;
     context.clock.work?.charge(WORK_UNITS.listElement);
     kept.push(element);
   }

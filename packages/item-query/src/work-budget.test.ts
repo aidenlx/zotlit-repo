@@ -493,3 +493,81 @@ describe("the text rate of each member of the language", () => {
     },
   );
 });
+
+const captures = 48;
+const references = Array.from({ length: captures }, (_, i) => `$${i + 1}`).join(
+  "",
+);
+const withinCloudBudget = [
+  [
+    "first candidate",
+    'key.repeat(10000).repeat(5).split("").containsAny(key[0],key[1])',
+  ],
+  [
+    "equal lists",
+    '"aaaaa".repeat(key.length*1250).split("").map([value]).unique().length == 1',
+  ],
+  ["first receiver", 'key.repeat(10000).repeat(4).split("").named(key[0])'],
+  [
+    "unused template",
+    'key.replace(/!/g,"$a".repeat(key.length*1250).repeat(32)) == key',
+  ],
+  [
+    "first needle",
+    '"a".repeat(key.length*1250).repeat(90).containsAny("a","b","c","d","e")',
+  ],
+  [
+    "later hit",
+    'key.split("").containsAny(key[1],key.repeat(10000).repeat(2).split(""))',
+  ],
+  [
+    "nested candidate",
+    'key.split("").containsAny(key[1],key.repeat(10000).split("").map([value]))',
+  ],
+  ["first miss", '!key.repeat(10000).repeat(4).split("").containsAll("!","?")'],
+  [
+    "text miss",
+    '!"a".repeat(key.length*1250).repeat(90).containsAny("aaaaaaab","b","c","d","e")',
+  ],
+  [
+    "text first miss",
+    '!"a".repeat(key.length*1250).repeat(90).containsAll("aaaaaaab","b","c","d","e")',
+  ],
+  [
+    "duplicate instants",
+    'key.repeat(650).split("").map(date("2021-01-01T00:00:00Z")).unique().length == 1',
+  ],
+  [
+    "duplicate patterns",
+    `key.repeat(5000).split("").map(/${"a".repeat(128)}/).unique().length == 1`,
+  ],
+  [
+    "literal dollars",
+    'key.replace(/./,"$a".repeat(key.length*1250).repeat(32)).length > 0',
+  ],
+  [
+    "escaped dollars",
+    'key.replace(/./,"$$".repeat(key.length*1250).repeat(44)).length > 0',
+  ],
+  [
+    "first name",
+    `[key].named(key,${Array.from({ length: 166 }, () => "key.repeat(32)").join(",")})`,
+  ],
+  [
+    "active captures",
+    `key.repeat(6).replace(/${"(.)".repeat(captures)}/,"$1".repeat(key.length*1250).repeat(16)+"${references}").length > 0`,
+  ],
+] as const;
+
+it.each(withinCloudBudget)(
+  "matches within one Cloud work allowance for %s",
+  (_, filter) => {
+    const { root } = planned(filter);
+    expect(
+      evaluate(root, workItem({}), {
+        ...QUERY_CLOCK,
+        work: counting(5_400_000)(),
+      }),
+    ).toBe(true);
+  },
+);

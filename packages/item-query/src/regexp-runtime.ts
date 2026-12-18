@@ -247,8 +247,7 @@ export class LinearRegExp extends RegExp {
       if (found === null) break;
       if (matches.length === 0) {
         chargeEngineSteps(template.length);
-        if (template.includes("$"))
-          substitute = replacementTemplate(template, this.#program);
+        substitute = replacementTemplate(template, this.#program);
       }
       if (limit !== Infinity) {
         const { bounds, start } = found;

@@ -1,15 +1,15 @@
 import { expect, it } from "vitest";
 
-import { regex } from "@zotlit/config/regex";
+import { dynamicRegExp, regex } from "@zotlit/config/regex";
 import { searchFold } from "@zotlit/shared/search-fold";
 
 import { observed } from "./__fixtures__/observed-work.ts";
-import { mulberry32 } from "./__fixtures__/patterns.ts";
+import scanSteps from "./__fixtures__/scan-steps.json" with { type: "json" };
 import { parseDate, parseDuration } from "./filter-dates.ts";
 import { errorValue, isError } from "./filter-error.ts";
 import { invoke, METHOD_ENTRIES, methodOf } from "./filter-functions.ts";
 import type { FilterValue } from "./filter-values.ts";
-import { equals } from "./filter-values.ts";
+import { equals, isList } from "./filter-values.ts";
 import { linearRegExp } from "./linear-regexp.ts";
 import type { Membership } from "./list-membership.ts";
 import { deadlineStop } from "./query-stop.ts";
@@ -386,114 +386,221 @@ it("finds the words of one name and the joined forms in either order", () => {
       }
 });
 
-it("checks repeated names with common requested words once", () => {
-  const run = (size: number) => {
-    const names = Array.from({ length: size }, (_, i) =>
-      i % 2 === 0 ? "a b c d e f g h i j k l m n o p" : "q r s t u v w x",
-    );
-    const requests = Array.from({ length: size }, (_, i) =>
-      ["abcdefgh"[i % 8], "ijklmnop"[(i >> 3) % 8], "qrstuvwx"[i >> 6]].join(
-        " ",
-      ),
-    );
-    return measure(names, "named", requests);
+it.each([false, true])(
+  "checks common words once with distinct names %s",
+  (distinct) => {
+    const run = (size: number) => {
+      const names = Array.from(
+        { length: size },
+        (_, i) =>
+          (i % 2 === 0
+            ? "a b c d e f g h i j k l m n o p"
+            : "q r s t u v w x") + (distinct ? ` ${i}` : ""),
+      );
+      const requests = Array.from({ length: size }, (_, i) =>
+        ["abcdefgh"[i % 8], "ijklmnop"[(i >> 3) % 8], "qrstuvwx"[i >> 6]].join(
+          " ",
+        ),
+      );
+      return measure(names, "named", requests);
+    };
+    const small = run(128);
+    const large = run(512);
+    expect(large.result).toBe(false);
+    expect(large.steps).toBeLessThan(6 * small.steps);
+  },
+);
+
+interface Operation {
+  subject: string | readonly FilterValue[];
+  name: string;
+  args: readonly FilterValue[];
+  expected: FilterValue;
+}
+
+function* operations(size: number): Generator<Operation> {
+  const ids = Array.from({ length: size }, (_, i) => i);
+  const instant = parseDate("2021-01-01T00:00:00Z", clock)!;
+  const regexp = pattern(/abc/i);
+  for (const values of [
+    ids,
+    ids.map((i) => String(i % 4)),
+    ids.map((i) => [[i % 2]]),
+    ids.map((i) => record(String(i % 8))),
+    ids.map(() => instant),
+    ids.map(() => regexp),
+    ids.map((i) => [parseDate(String(2000 + i), clock)!, instant]),
+  ]) {
+    yield {
+      subject: values,
+      name: "unique",
+      args: [],
+      expected: reference(values, "unique", []),
+    };
+    for (const position of [0, size >> 1, size - 1, size]) {
+      const value = values[position] ?? "absent";
+      yield {
+        subject: values,
+        name: "contains",
+        args: [value],
+        expected: reference(values, "one", [value]),
+      };
+      for (const count of [2, size]) {
+        for (const [name, mode] of [
+          ["containsAny", "some"],
+          ["containsAll", "every"],
+        ] as const) {
+          const candidates = ids
+            .slice(0, count)
+            .map((i) => (i === count - 1 || mode === "every" ? value : -1));
+          yield {
+            subject: values,
+            name,
+            args: [candidates],
+            expected: reference(values, mode, candidates),
+          };
+        }
+      }
+    }
+  }
+  const list = ids.map((i) => String(i));
+  yield {
+    subject: list,
+    name: "containsAny",
+    args: ["0", "missing"],
+    expected: true,
   };
-  const small = run(128);
-  const large = run(512);
-  expect(large.result).toBe(false);
-  expect(large.steps).toBeLessThan(6 * small.steps);
+  yield {
+    subject: list,
+    name: "containsAll",
+    args: ["0", "1"],
+    expected: true,
+  };
+  yield { subject: list, name: "named", args: ["0", ...list], expected: true };
+  const year = parseDate("2024", clock)!;
+  const month = parseDate("2024-04", clock)!;
+  const other = parseDate("2025", clock)!;
+  const dates = ids.map((i) => (i % 2 !== 0 ? [month, other] : [other, month]));
+  yield {
+    subject: dates,
+    name: "containsAny",
+    args: [ids.map(() => [year, year])],
+    expected: false,
+  };
+  const names = ids.map((i) => `Ada Lovelace ${i}`);
+  for (const count of [1, 5, size]) {
+    for (const position of [0, size >> 1, size - 1, size]) {
+      const args = ids
+        .slice(0, count)
+        .map((i) => `Ada ${i === count - 1 ? position : size + i}`);
+      yield { subject: names, name: "named", args, expected: position < size };
+      const text = "a".repeat(size * 16);
+      for (const name of ["containsAny", "containsAll"]) {
+        const all = name === "containsAll";
+        const needles = ids
+          .slice(0, count)
+          .map((i) => (i === position ? "a" : all ? "aa" : "aaaaaaab"));
+        const found = (needle: string) => text.includes(needle);
+        yield {
+          subject: text,
+          name,
+          args: needles,
+          expected: all ? needles.every(found) : needles.some(found),
+        };
+      }
+    }
+  }
+  for (const captures of [1, 12, 48]) {
+    const native = dynamicRegExp(
+      "Vary the number of active capture groups",
+      "(.)".repeat(captures),
+      "g",
+    );
+    const suffix = Array.from({ length: captures }, (_, i) => `$${i + 1}`).join(
+      "",
+    );
+    for (const subject of [
+      "",
+      "a".repeat(captures),
+      "a".repeat(captures * 4),
+    ]) {
+      for (const token of ["$a", "$$", "$1", "$&", "$01-$2"]) {
+        const template = token.repeat(size) + suffix;
+        yield {
+          subject,
+          name: "replace",
+          args: [pattern(native), template],
+          expected: subject.replace(native, template),
+        };
+      }
+    }
+  }
+  const subject = "ab".repeat(size);
+  for (const token of ["", "x", "$$", "ab"]) {
+    yield {
+      subject,
+      name: "replace",
+      args: ["a", token],
+      expected: subject.replaceAll("a", () => token),
+    };
+  }
+}
+
+function inputSize(value: FilterValue): number {
+  if (typeof value === "string") return 1 + value.length;
+  if (isList(value))
+    return value.reduce<number>(
+      (total, element) => total + inputSize(element),
+      1,
+    );
+  return 1;
+}
+
+// The scan costs are the observed steps of the same operations on fbb99f984.
+// Each call must fit both bounds, twice the scan plus 64 and 256 steps per input unit.
+for (const size of [8, 64, 256] as const) {
+  it(`bounds each operation by the scan and the input at size ${size}`, () => {
+    let index = 0;
+    for (const { subject, name, args, expected } of operations(size)) {
+      const label = `${name} #${index}`;
+      const oldSteps = scanSteps[size][index++]!;
+      const run = measure(subject, name, args);
+      expect(run.result, label).toEqual(expected);
+      expect.soft(run.steps, label).toBeLessThanOrEqual(2 * oldSteps + 64);
+      expect
+        .soft(run.steps, label)
+        .toBeLessThanOrEqual(256 * (inputSize(subject) + inputSize(args)));
+      expect.soft(run.gap, label).toBeLessThan(8192);
+    }
+    expect(index).toBe(scanSteps[size].length);
+  });
+}
+it("finds a match after the shorter receiver ends", () => {
+  expect(measure(["a"], "containsAny", [["x", "a"]]).result).toBe(true);
 });
 
-// Lower bounds measured on fbb99f984 with the same frozen clock.
-// An immediate hit is the cheapest scan for each ASCII input length.
-it("bounds steps by the old scan and by the input needed for the answer", () => {
-  const random = mulberry32(1401);
-  const letter = () => String.fromCharCode(97 + Math.floor(random() * 26));
-  function check(
-    label: string,
-    run: ReturnType<typeof measure>,
-    {
-      expected,
-      oldSteps,
-      consumed,
-    }: { expected: FilterValue; oldSteps: number; consumed: number },
-  ) {
-    expect(run.result, label).toEqual(expected);
-    expect(run.steps, label).toBeLessThanOrEqual(oldSteps + 64);
-    expect(run.steps, label).toBeLessThanOrEqual(160 + 32 * consumed);
-    expect(run.units, label).toBeLessThanOrEqual(512 + 20 * consumed);
-  }
+it("distinguishes an empty name part from no requested words after indexing", () => {
+  const names = [...Array.from({ length: 12 }, () => "Ada"), "!"];
+  expect(measure(names, "named", ["", "Li", "Bob"]).result).toBe(true);
+});
 
-  const key = "ABCD2345";
-  function probe({
-    list,
-    names,
-    count,
-    template,
-    text,
-    hit,
-  }: {
-    list: string[];
-    names: string[];
-    count: number;
-    template: string;
-    text: string;
-    hit: number;
-  }) {
-    const value = list[hit]!;
-    const duplicates = Array.from({ length: count }, () => [text[hit]!]);
-    check("list.containsAny", measure(list, "containsAny", [value, "B"]), {
-      expected: true,
-      oldSteps: 4 * list.length + 65,
-      consumed: hit + 1,
-    });
-    check("list.named", measure(names, "named", [value]), {
-      expected: true,
-      oldSteps: 4 * names.length + 67,
-      consumed: hit + 1,
-    });
-    check("list.unique", measure(duplicates, "unique", []), {
-      expected: [[text[hit]!]],
-      oldSteps: 36 * count + 3,
-      consumed: count,
-    });
-    check(
-      "string.replace",
-      measure(key, "replace", [pattern(/!/g), template]),
-      {
-        expected: key,
-        oldSteps: 89 + Math.ceil((13 * template.length) / 8),
-        consumed: key.length,
-      },
+it("emits repeated references with every capture active", () => {
+  function run(n: number) {
+    const subject = "a".repeat(n);
+    const native = dynamicRegExp(
+      "Vary the number of active capture groups",
+      "(.)".repeat(n),
+      "",
     );
-    check(
-      "string.containsAny",
-      measure(text, "containsAny", [text[hit]!, "b", "c", "d", "e"]),
-      {
-        expected: true,
-        oldSteps: 91 + Math.ceil(text.length / 8),
-        consumed: hit + 1,
-      },
-    );
+    const template =
+      "$1".repeat(3000 * n) +
+      Array.from({ length: n }, (_, i) => `$${i + 1}`).join("");
+    const result = measure(subject, "replace", [pattern(native), template]);
+    expect(result.result).toBe(subject.replace(native, template));
+    return result;
   }
-  probe({
-    list: key.repeat(50_000).split(""),
-    names: key.repeat(40_000).split(""),
-    count: 50_000,
-    template: "$a".repeat(320_000),
-    text: "a".repeat(900_000),
-    hit: 0,
-  });
-  for (let i = 0; i < 32; i++) {
-    const n = 128 + Math.floor(random() * 2048);
-    const list = Array.from({ length: n }, letter);
-    probe({
-      list,
-      names: list,
-      count: n,
-      template: `$${letter()}`.repeat(n),
-      text: list.join(""),
-      hit: Math.floor(random() * 8),
-    });
-  }
+  const small = run(12);
+  const large = run(48);
+  expect(large.steps).toBeLessThan(6 * small.steps);
+  expect(large.gap).toBeLessThan(8192);
 });

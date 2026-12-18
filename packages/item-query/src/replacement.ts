@@ -3,75 +3,73 @@ import { chargeEngineSteps } from "re2js";
 import type { Program } from "./regexp-runtime.ts";
 import { WORK_UNITS } from "./work-budget.ts";
 
-const TEXT = Symbol("text");
-type Part = typeof TEXT | number | readonly number[];
-const BEFORE = -1;
-const AFTER = -2;
+type Part = string | number | readonly number[];
+interface Run<T = Part> {
+  readonly part: T;
+  count: number;
+}
+const BEFORE = -2;
+const AFTER = -1;
 
 function digit(char: string | undefined) {
   return char !== undefined && char >= "0" && char <= "9";
 }
 
 export function replacementTemplate(template: string, program: Program) {
+  const first = template.indexOf("$", 0);
+  if (first < 0) return undefined;
   chargeEngineSteps(WORK_UNITS.record);
-  const positionsByPart = new Map<Part, number[]>();
-  const texts: string[] = [];
+  const runs: Run[] = [];
   let literal = 0;
   let match = 0;
   let before = 0;
   let after = 0;
   let captureReferences = 0;
   let named = program.names.size > 0;
-  function add(part: Part | string, at: number) {
-    if (typeof part === "string") {
-      literal += part.length;
-      chargeEngineSteps(WORK_UNITS.listElement);
-      texts.push(part);
-    }
-    const key = typeof part === "string" ? TEXT : part;
-    let indexes = positionsByPart.get(key);
-    if (!indexes) {
-      chargeEngineSteps(WORK_UNITS.record);
-      positionsByPart.set(key, (indexes = []));
-    }
-    chargeEngineSteps(WORK_UNITS.listElement);
-    indexes.push(at);
-  }
-  function slice(text: string, start: number, end = text.length) {
+  let start = 0;
+  let text = "";
+  function flush(end: number) {
     chargeEngineSteps(end - start);
-    return text.slice(start, end);
+    text += template.slice(start, end);
+    if (text !== "") {
+      literal += text.length;
+      chargeEngineSteps(WORK_UNITS.listElement);
+      runs.push({ part: text, count: 1 });
+      text = "";
+    }
   }
-  for (let at = 0; at < template.length;) {
+  for (let at = first; at < template.length;) {
     chargeEngineSteps(WORK_UNITS.templateUnit);
     const dollar = template.indexOf("$", at);
-    if (dollar < 0 || dollar === template.length - 1) {
-      add(slice(template, at), at);
-      break;
-    }
-    if (dollar > at) add(slice(template, at, dollar), at);
-    at = dollar + 2;
+    if (dollar < 0 || dollar === template.length - 1) break;
     const next = template[dollar + 1]!;
-    if (next === "$") add("$", dollar);
-    else if (next === "&") {
+    at = dollar + 2;
+    let part: Part | undefined;
+    if (next === "$") {
+      chargeEngineSteps(dollar + 1 - start);
+      text += template.slice(start, dollar + 1);
+      start = at;
+      continue;
+    }
+    if (next === "&") {
       match++;
-      add(0, dollar);
+      part = 0;
     } else if (next === "`") {
       before++;
-      add(BEFORE, dollar);
+      part = BEFORE;
     } else if (next === "'") {
       after++;
-      add(AFTER, dollar);
+      part = AFTER;
     } else if (next === "<" && named) {
       const close = template.indexOf(">", at);
       if (close < 0) {
         named = false;
-        add("$<", dollar);
-      } else {
-        captureReferences++;
-        const groups = program.names.get(slice(template, at, close));
-        if (groups) add(groups, dollar);
-        at = close + 1;
+        continue;
       }
+      captureReferences++;
+      chargeEngineSteps(close - at);
+      part = program.names.get(template.slice(at, close));
+      at = close + 1;
     } else if (digit(next)) {
       let group = Number(next);
       if (digit(template[at])) {
@@ -81,54 +79,71 @@ export function replacementTemplate(template: string, program: Program) {
           at++;
         }
       }
-      if (group > 0 && group <= program.captures) {
-        captureReferences++;
-        add(group, dollar);
-      } else add(slice(template, dollar, at), dollar);
-    } else {
-      at--;
-      add("$", dollar);
+      if (group === 0 || group > program.captures) continue;
+      captureReferences++;
+      part = group;
+    } else continue;
+
+    if (dollar > start || text !== "") flush(dollar);
+    start = at;
+    if (part === undefined) continue;
+    const previous = runs[runs.length - 1];
+    if (previous?.part === part) previous.count++;
+    else {
+      chargeEngineSteps(WORK_UNITS.listElement);
+      runs.push({ part, count: 1 });
     }
   }
+  flush(template.length);
+
+  let active: Run<number | string>[] = [];
+  let previousGroups: boolean[] = [];
   function expand(input: string, bounds: readonly number[]) {
-    const cursors = [];
-    for (const [part, indexes] of positionsByPart) {
+    const groups = [bounds[0]! > 0, bounds[1]! < input.length];
+    for (let i = 0; i < bounds.length; i += 2) {
       chargeEngineSteps(WORK_UNITS.listElement);
-      let text = "";
-      if (part !== TEXT) {
-        if (part === BEFORE) text = slice(input, 0, bounds[0]);
-        else if (part === AFTER) text = slice(input, bounds[1]!);
-        else {
-          const group =
+      groups.push(bounds[i + 1]! > bounds[i]!);
+    }
+    if (groups.some((present, i) => previousGroups[i] !== present)) {
+      previousGroups = groups;
+      active = [];
+      for (const run of runs) {
+        const { part, count } = run;
+        if (typeof part === "string") {
+          chargeEngineSteps(WORK_UNITS.listElement);
+          active.push({ part, count });
+        } else {
+          const index =
             typeof part === "number"
               ? part
-              : part.find((index) => (bounds[2 * index] ?? -1) >= 0);
-          if (group === undefined) continue;
-          const start = bounds[2 * group] ?? -1;
-          if (start < 0) continue;
-          text = slice(input, start, bounds[2 * group + 1]);
+              : part.find((i) => bounds[2 * i]! >= 0);
+          if (index !== undefined && groups[index + 2]) {
+            chargeEngineSteps(WORK_UNITS.listElement);
+            active.push({ part: index, count });
+          }
         }
-        if (text === "") continue;
       }
-      chargeEngineSteps(WORK_UNITS.listElement);
-      cursors.push({ indexes, text, at: 0 });
     }
     let out = "";
-    while (cursors.length > 0) {
-      chargeEngineSteps(cursors.length * WORK_UNITS.templateUnit);
-      let next = 0;
-      for (let i = 1; i < cursors.length; i++) {
-        const a = cursors[i]!;
-        const b = cursors[next]!;
-        if (a.indexes[a.at]! < b.indexes[b.at]!) next = i;
+    for (const { part, count } of active) {
+      if (typeof part === "string") {
+        chargeEngineSteps(part.length);
+        out += part;
+        continue;
       }
-      const cursor = cursors[next]!;
-      const value = cursor.text === "" ? texts[cursor.at]! : cursor.text;
-      chargeEngineSteps(value.length);
-      out += value;
-      if (++cursor.at === cursor.indexes.length) {
-        chargeEngineSteps(cursors.length);
-        cursors.splice(next, 1);
+      const from =
+        part === BEFORE ? 0 : part === AFTER ? bounds[1]! : bounds[2 * part]!;
+      const to =
+        part === BEFORE
+          ? bounds[0]!
+          : part === AFTER
+            ? input.length
+            : bounds[2 * part + 1]!;
+      chargeEngineSteps(to - from);
+      const value = input.slice(from, to);
+      for (let i = 0; i < count; i++) {
+        chargeEngineSteps(value.length);
+        out += value;
       }
     }
     return out;

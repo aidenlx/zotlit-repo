@@ -3971,13 +3971,13 @@
       0
     ],
     "list.containsAny | two twoAgain": [
-      1500,
+      500,
       0,
       0,
       0,
       0,
-      1500,
-      900,
+      500,
+      300,
       0
     ],
     "list.containsAny | two half equalsEachOfTwo": [
@@ -4041,13 +4041,13 @@
       0
     ],
     "list.containsAll | two twoAgain": [
-      2000,
+      1000,
       0,
       0,
       0,
       0,
-      2000,
-      1200,
+      1000,
+      600,
       0
     ],
     "list.containsAll | two half equalsEachOfTwo": [
@@ -4181,23 +4181,23 @@
       0
     ],
     "list.unique | many": [
-      1360,
+      3024,
       0,
       0,
       0,
       0,
-      1360,
-      816,
+      3024,
+      1817,
       0
     ],
     "list.unique | two": [
-      1500,
+      1000,
       0,
       0,
       0,
       0,
-      1500,
-      900,
+      1000,
+      600,
       0
     ],
     "list.filter | many \"x\"": [

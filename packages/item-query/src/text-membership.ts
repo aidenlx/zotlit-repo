@@ -17,42 +17,73 @@ export function containsTexts(
     clock: { work },
     chargeRescan,
   } = context;
-  if (needles.length <= 4) {
-    // Check all short requests in each window before advancing. Include
-    // enough of the previous window for a match that straddles the edge.
-    if (needles.length === 0) return all;
-    let found = 0;
-    const complete = (1 << needles.length) - 1;
-    let start = 0;
+  if (needles.length === 0) return all;
+  const windowSize = 4096;
+  const prefix = Math.min(128, text.length);
+  const preview =
+    all || prefix === text.length ? 0 : Math.min(8, needles.length);
+  work?.charge(WORK_UNITS.comparison);
+  const head = text.slice(0, prefix);
+  for (let i = 0; i < preview; i++) {
+    const needle = needles[i]!;
+    work?.charge(WORK_UNITS.comparison + literalSearchWork(head, needle));
+    chargeRescan(head);
+    if (head.includes(needle)) return true;
+  }
+
+  work?.charge(WORK_UNITS.comparison);
+  context.prepareTextSearch?.(text);
+  let first = 0;
+  let input = text.length;
+  for (const needle of needles) {
+    work?.charge(WORK_UNITS.listElement);
+    input += needle.length;
+  }
+  const scanLimit = 64 * input;
+  let scannedUnits = 0;
+  for (; first < needles.length; first++) {
+    if (scannedUnits >= scanLimit && text.length > 0) break;
+    const needle = needles[first]!;
+    let start = first < preview ? prefix : 0;
+    let hit = false;
     do {
-      const end = Math.min(text.length, start === 0 ? 128 : start + 4096);
-      for (let i = 0; i < needles.length; i++) {
-        if ((found & (1 << i)) !== 0) continue;
-        const needle = needles[i]!;
-        const from = Math.max(0, start - Math.max(0, needle.length - 1));
-        work?.charge(WORK_UNITS.comparison);
-        const window = text.slice(from, end);
-        const at = window.indexOf(needle);
-        work?.charge(WORK_UNITS.comparison);
-        const scanned = at < 0 ? window : window.slice(0, at + needle.length);
-        chargeRescan(scanned);
-        work?.charge(literalSearchWork(scanned, needle));
-        if (at < 0) {
-          if (all && end === text.length) return false;
-          continue;
-        }
-        found |= 1 << i;
-        if (!all || found === complete) return true;
+      const end =
+        start === 0 && all ? prefix : Math.min(start + windowSize, text.length);
+      const from = Math.max(0, start - Math.max(0, needle.length - 1));
+      work?.charge(WORK_UNITS.comparison);
+      const window = text.slice(from, end);
+      const at = window.indexOf(needle);
+      work?.charge(WORK_UNITS.comparison);
+      const scanned = at < 0 ? window : window.slice(0, at + needle.length);
+      chargeRescan(scanned);
+      work?.charge(literalSearchWork(scanned, needle));
+      scannedUnits += scanned.length;
+      if (at >= 0) {
+        hit = true;
+        break;
       }
       start = end;
     } while (start < text.length);
-    return false;
+    if (hit !== all) return hit;
   }
+  if (first === needles.length) return all;
+  return indexedSearch(text, { needles, first, all }, context);
+}
 
+function indexedSearch(
+  text: string,
+  {
+    needles,
+    first,
+    all,
+  }: { needles: readonly string[]; first: number; all: boolean },
+  { clock: { work } }: CallContext,
+) {
   work?.charge(WORK_UNITS.record);
   const root: AhoCorasickNode = { children: new Map(), seen: true };
   let remaining = 0;
-  for (const needle of needles) {
+  for (let index = first; index < needles.length; index++) {
+    const needle = needles[index]!;
     if (needle.length === 0) {
       if (!all) return true;
       continue;

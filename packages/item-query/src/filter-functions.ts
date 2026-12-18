@@ -212,13 +212,11 @@ function nameQuery(typed: string, clock?: QueryClock) {
   };
 }
 
-function named(
-  list: readonly FilterValue[],
+function indexNameQueries(
+  queries: readonly ReturnType<typeof nameQuery>[],
   names: readonly string[],
-  context?: CallContext,
-): boolean {
-  if (names.length === 0 || list.length === 0) return false;
-  const clock = context?.clock;
+  clock?: QueryClock,
+) {
   const work = clock?.work;
   work?.charge(WORK_UNITS.record);
   const joined = new Set<string>();
@@ -226,23 +224,22 @@ function named(
   const requested = new Set<string>();
   work?.charge(WORK_UNITS.record);
   const frequency = new Map<string, number>();
-  const queries = [];
-  for (const name of names) {
-    work?.charge(WORK_UNITS.namedName);
-    const query = nameQuery(name, clock);
+  const requests = [];
+  for (let index = 0; index < queries.length; index++) {
+    const query = queries[index]!;
     if (query.joined !== undefined) {
       work?.charge(WORK_UNITS.listElement);
       joined.add(query.joined);
     }
-    work?.charge(query.words.length * WORK_UNITS.listElement + name.length);
+    work?.charge(query.words.length * WORK_UNITS.listElement);
     const terms = Array.from(new Set(query.words)).sort();
-    work?.charge(name.length);
+    work?.charge(terms.length + names[index]!.length);
     const key = terms.join(" ");
     if (requested.has(key)) continue;
     work?.charge(WORK_UNITS.listElement);
     requested.add(key);
     work?.charge(WORK_UNITS.listElement);
-    queries.push(terms);
+    requests.push(terms);
     for (const term of terms) {
       work?.charge(WORK_UNITS.listElement);
       frequency.set(term, (frequency.get(term) ?? 0) + 1);
@@ -253,7 +250,7 @@ function named(
   // surname alone does not trigger a check of every request.
   work?.charge(WORK_UNITS.record);
   const byWord = new Map<string, string[][]>();
-  for (const terms of queries) {
+  for (const terms of requests) {
     let rarest = terms[0]!;
     for (const term of terms) {
       work?.charge(WORK_UNITS.comparison);
@@ -268,21 +265,79 @@ function named(
     bucket.push(terms);
   }
 
+  return { byWord, joined, frequency };
+}
+
+function joinedForms(folded: string, clock?: QueryClock) {
+  clock?.work?.charge((folded.length + 1) * WORK_UNITS.namePart);
+  const spaced = folded.split(" ");
+  clock?.work?.charge(2 * folded.length + spaced.length);
+  return [spaced.join(""), spaced.toReversed().join("")];
+}
+
+function named(
+  list: readonly FilterValue[],
+  names: readonly string[],
+  context?: CallContext,
+): boolean {
+  if (names.length === 0 || list.length === 0) return false;
+  const clock = context?.clock;
+  const work = clock?.work;
   const chargeRescan = context?.chargeRescan;
-  work?.charge(queries.length > 1 ? WORK_UNITS.record : 0);
-  const checked = queries.length > 1 ? new Set<string>() : undefined;
-  for (const element of list) {
+  const queries: ReturnType<typeof nameQuery>[] = [];
+  let remaining = list.length + names.length;
+  let start = 0;
+  for (; start < list.length && remaining > 0; start++) {
+    const element = list[start]!;
     work?.charge(WORK_UNITS.listElement);
     if (typeof element !== "string") continue;
     chargeRescan?.(element);
-    if (checked) {
-      if (checked.has(element)) continue;
-      work?.charge(WORK_UNITS.listElement);
-      checked.add(element);
-    }
     const folded = searchFold(element);
     work?.charge((folded.length + 1) * WORK_UNITS.namePart);
     const parts = new Set(folded.split(NAME_PARTS));
+    let joined: string[] | undefined;
+    for (let i = 0; i < names.length; i++) {
+      remaining--;
+      work?.charge(WORK_UNITS.namedName);
+      const query = (queries[i] ??= nameQuery(names[i]!, clock));
+      work?.charge(query.words.length * WORK_UNITS.comparison);
+      if (query.words.every((word) => parts.has(word))) return true;
+      if (query.joined === undefined) continue;
+      joined ??= joinedForms(folded, clock);
+      if (joined.includes(query.joined)) return true;
+    }
+  }
+  if (start === list.length) return false;
+  const { byWord, joined, frequency } = indexNameQueries(queries, names, clock);
+  work?.charge(WORK_UNITS.record);
+  const checked = new Set<string>();
+  for (let i = start; i < list.length; i++) {
+    const element = list[i]!;
+    work?.charge(WORK_UNITS.listElement);
+    if (typeof element !== "string") continue;
+    chargeRescan?.(element);
+    const folded = searchFold(element);
+    if (
+      joined.size > 0 &&
+      !ASCII.test(folded) &&
+      joinedForms(folded, clock).some((form) => joined.has(form))
+    )
+      return true;
+    work?.charge((folded.length + 1) * WORK_UNITS.namePart);
+    const words = folded.split(NAME_PARTS);
+    work?.charge(WORK_UNITS.record);
+    const parts = new Set<string>();
+    for (const word of words) {
+      if (!frequency.has(word)) continue;
+      work?.charge(WORK_UNITS.listElement);
+      parts.add(word);
+    }
+    if (parts.size === 0) continue;
+    work?.charge(parts.size + folded.length);
+    const key = [...parts].join(" ");
+    if (checked.has(key)) continue;
+    work?.charge(WORK_UNITS.listElement);
+    checked.add(key);
     for (const part of parts) {
       work?.charge(WORK_UNITS.listElement);
       const bucket = byWord.get(part);
@@ -291,14 +346,6 @@ function named(
         work?.charge(terms.length * WORK_UNITS.comparison);
         if (terms.every((word) => parts.has(word))) return true;
       }
-    }
-    if (joined.size > 0 && !ASCII.test(folded)) {
-      work?.charge((folded.length + 1) * WORK_UNITS.namePart);
-      const spaced = folded.split(" ");
-      work?.charge(2 * folded.length + spaced.length);
-      const match =
-        joined.has(spaced.join("")) || joined.has(spaced.toReversed().join(""));
-      if (match) return true;
     }
   }
   return false;

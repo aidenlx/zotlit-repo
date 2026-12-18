@@ -84,8 +84,9 @@ export function truthy(value: FilterValue): boolean {
 export function equals(
   a: FilterValue,
   b: FilterValue,
-  context: CallContext,
+  context: CallContext & { scan?: { remaining: number } },
 ): boolean {
+  if (context.scan) context.scan.remaining--;
   const { clock, chargeRescan } = context;
   clock.work?.charge(comparisonWork(a, b));
   if (typeof a === "string" && typeof b === "string") {

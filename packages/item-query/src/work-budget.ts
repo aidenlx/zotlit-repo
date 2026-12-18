@@ -74,6 +74,7 @@ const COSTLIEST_RATE: WorkPerCodeUnit = [...TEXT_RATES.values()].reduce(
 export interface CallContext {
   readonly clock: QueryClock;
   readonly chargeRescan: TextCharge;
+  readonly prepareTextSearch?: (text: string) => void;
 }
 type TextCharge = (...values: readonly FilterValue[]) => void;
 
@@ -106,7 +107,7 @@ export function chargedCall<Value extends FilterValue>(
       pollScanDeadline(index, work);
       return isAsciiValue(value, work);
     });
-  const inputAscii = reads.length > 0 ? asciiValues(reads) : undefined;
+  let inputAscii = reads.length > 0 ? asciiValues(reads) : undefined;
   const chargeText = (values: readonly FilterValue[]) => {
     const ascii = inputAscii ?? asciiValues(values);
     const baseRate = ascii ? rate.ascii : rate.mixed;
@@ -121,6 +122,9 @@ export function chargedCall<Value extends FilterValue>(
   const result = run({
     clock,
     chargeRescan: (...values) => chargeText(values),
+    prepareTextSearch(text) {
+      inputAscii = asciiValues([text]);
+    },
   });
   if (
     isError(result) &&
@@ -181,6 +185,14 @@ const ASCII = /^\p{ASCII}*$/u;
 
 function isAsciiValue(value: FilterValue, work: WorkMeter): boolean {
   if (typeof value === "string") {
+    if (value.length > 4096) {
+      for (let i = 0; i < value.length; i += 4096) {
+        work.charge(WORK_UNITS.comparison);
+        const chunk = value.slice(i, i + 4096);
+        if (!ASCII.test(chunk)) return false;
+      }
+      return true;
+    }
     if (value.length > 32) return ASCII.test(value);
     for (let at = 0; at < value.length; at++)
       if (value.charCodeAt(at) > 0x7f) return false;
