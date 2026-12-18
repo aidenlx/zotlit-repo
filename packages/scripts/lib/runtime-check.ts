@@ -197,8 +197,7 @@ export function checkBoundary(
     .boundaries[0]!;
 }
 
-/** The peak memory of one worker, measured on the desktop zone of ZotLit Repo (2.0 GB), the largest program. */
-export const WORKER_MEMORY = 2 * 1024 ** 3;
+export const LARGEST_ZONE_PEAK = 2 * 1024 ** 3;
 
 /** The memory that the workers may take together: half of the memory of the machine or of its cgroup. */
 export function memoryBudget(
@@ -223,7 +222,7 @@ export function workerCount({
     Math.min(
       Math.floor(cores / 2),
       programs,
-      Math.floor(memory / WORKER_MEMORY),
+      Math.floor(memory / LARGEST_ZONE_PEAK),
     ),
   );
 }

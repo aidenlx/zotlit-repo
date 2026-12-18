@@ -39,7 +39,6 @@ export interface TsProgram extends Disposable {
   edges(file: string): Edges;
   loadEdges(files: readonly string[]): void;
   errors(files: readonly string[]): TsDiagnostic[];
-  /** The entries of the `types` option that do not resolve (TS2688). */
   missingTypes(): string[];
 }
 

@@ -48,7 +48,11 @@ export const SECRET_MESSAGES = {
 const SECRET_ENV_NAME = /(?:SECRET|KEY|TOKEN|PASSWORD)$/u;
 const secretField =
   /(?:secret|token|password|verifier|device_?code|api[-_]?key)$/iu;
-const WORKER_ENV = /^(?:Cloudflare\.|"[^"]*"\.)?Env$/u;
+const GLOBAL_ENV = "Env";
+const CLOUDFLARE_ENV = "Cloudflare.Env";
+const MODULE_FILE_ENV = /^"[^"]*"\.Env$/u;
+const isWorkerEnvName = (name: string) =>
+  name === GLOBAL_ENV || name === CLOUDFLARE_ENV || MODULE_FILE_ENV.test(name);
 const ENV_TYPES = new Set([
   "ProcessEnv",
   "NodeJS.ProcessEnv",
@@ -244,7 +248,6 @@ export class Bindings {
     return name;
   }
 
-  /** Whether `key` of `object` is a binding of the Worker env: the type of `object` is, or extends, Cloudflare.Env or an Env interface of a file, or declares `key` there. */
   isWorkerEnvMember(object: Node, key: string): boolean {
     return this.#isWorkerEnv(this.#checker.getTypeAtLocation(object), key, 0);
   }
@@ -272,7 +275,7 @@ export class Bindings {
     if (found === undefined) {
       found =
         (symbol.flags & SymbolFlags.Interface) !== 0 &&
-        WORKER_ENV.test(this.#checker.getFullyQualifiedName(symbol));
+        isWorkerEnvName(this.#checker.getFullyQualifiedName(symbol));
       this.#workerEnvSymbols.set(symbol.id, found);
     }
     return found;
