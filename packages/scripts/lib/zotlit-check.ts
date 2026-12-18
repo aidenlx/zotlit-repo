@@ -55,7 +55,12 @@ export interface ZotlitCheckConfig {
   readonly secrets?: readonly SecretScope[];
   /** Globs, from the check root, that the secret rules skip. Git-ignored files are always skipped. */
   readonly ignore?: readonly string[];
-  /** Compiler options for the program of the secret rules. */
+  /**
+   * Compiler options for the program of the secret rules. Its root files are
+   * the files of the secret scopes, so a read through a parameter typed as the
+   * Worker env needs the generated Worker types in `types`, such as
+   * "./.cloudflare/types/index.d.ts".
+   */
   readonly compilerOptions?: Readonly<Record<string, unknown>>;
 }
 

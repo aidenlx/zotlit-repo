@@ -13,6 +13,7 @@ import type { TsProgram, TsSession } from "./ts-program.ts";
 import { openSession } from "./ts-program.ts";
 
 const root = join(import.meta.dirname, "__fixtures__/secret-rules");
+const workerEnv = join(root, "worker-env.d.ts");
 const kernelEffect = resolve(
   import.meta.dirname,
   "../../plugin-kernel/src/effect.ts",
@@ -93,7 +94,18 @@ const sourceValid: Case[] = [
     'import { env } from "./env.ts"; env.ASSETS',
     "function read(env = process.env) { return env.CI }",
     "const env = settings(); env.API_KEY",
+    "function f(e: Env) { return e.ASSETS }",
+    'import { Redacted } from "effect"; function f(e: Env) { return Redacted.make(e.GITHUB_TOKEN) }',
+    "interface Job { GITHUB_TOKEN: unknown } function f(e: Job) { return e.GITHUB_TOKEN }",
+    "function f(e: Env) { const { ASSETS } = e; return ASSETS }",
+    "import.meta.env.PUBLIC_KEY",
+    "import.meta.env.MODE",
+    "const { DEV } = import.meta.env",
   ].map(listed),
+  source("function f(e: Env) { return e.PUBLIC_KEY }", {
+    atSource: { envSecrets: ["PUBLIC_KEY"], envPublic: ["PUBLIC_KEY"] },
+  }),
+  source("import.meta.url; import.meta.VITE_API_KEY"),
   {
     file: "api-client.ts",
     rules: { atSource: { allowedFiles: ["api-client.ts"] } },
@@ -127,7 +139,26 @@ const sourceInvalid: (Case & { readonly errors: string[] })[] = [
     "function read(env: NodeJS.ProcessEnv = process.env) { return env.DATABASE_URL }",
     "function read(env: Record<string, string | undefined> = {}) { return env.DATABASE_URL }",
     "function read(env: Readonly<Record<string, string | undefined>> = {}) { return env.DATABASE_URL }",
+    "function f(e: Env) { return e.FORUM_SESSION_SECRET }",
+    "const f = (bindings: Cloudflare.Env) => bindings.GITHUB_TOKEN",
+    "function f(e: Env) { const { FORUM_SESSION_SECRET } = e; return FORUM_SESSION_SECRET }",
+    "function f(e: Env) { const { GITHUB_TOKEN: token } = e; return token }",
+    'function f(e: Env) { const vars = e; return vars["FORUM_SESSION_SECRET"] }',
+    "interface AppEnv extends Env { readonly EXTRA: string } function f(e: AppEnv) { return e.GITHUB_TOKEN }",
+    "function f(c: { readonly env: Env }) { return c.env.GITHUB_TOKEN }",
+    "function f(e?: Env) { return e?.GITHUB_TOKEN }",
+    "interface Env { readonly GITHUB_TOKEN: unknown } function f(e: Env) { return e.GITHUB_TOKEN }",
+    'import { env } from "cloudflare:workers"; function f(e = env) { return e.FORUM_SESSION_SECRET }',
+    "import.meta.env.GITHUB_TOKEN",
+    "import.meta.env.VITE_FORUM_API_KEY",
+    "const { VITE_FORUM_API_KEY } = import.meta.env",
+    "const vars = import.meta.env; vars.VITE_FORUM_API_KEY",
   ].map((code) => ({ ...listed(code), errors: ["wrap"] })),
+  ...[
+    "import.meta.env.VITE_FORUM_API_KEY",
+    "const { VITE_FORUM_API_KEY } = import.meta.env",
+    "const vars = import.meta.env; vars.VITE_FORUM_API_KEY",
+  ].map((code) => ({ ...source(code), errors: ["wrap"] })),
   {
     ...source("const key = process.env.ZOTERO_API_KEY"),
     errors: ["wrap"],
@@ -377,7 +408,7 @@ beforeAll(() => {
     overlay[join(root, `directive-${name}.ts`)] = `${code}\nexport {};\n`;
   session = openSession(root);
   program = session.program(
-    Object.keys(overlay),
+    [workerEnv, ...Object.keys(overlay)],
     {
       target: "es2025",
       lib: ["es2025"],
