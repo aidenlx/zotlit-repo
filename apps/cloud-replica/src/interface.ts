@@ -122,7 +122,6 @@ type WithoutCopy<S> = S extends { readonly copy: Copy }
 /** The status of an object that holds no copy: no sync ran, the first sync runs, the last sync was refused or failed and left no copy that a reader can open, the store lost the copy, an update of ZotLit changed the format of the copy, or an erase runs. */
 export type NoCopyStatus = WithoutCopy<ReplicaStatus>;
 
-/** The diagnostic of a read on an object with no copy. `replica` is the state and progress from `status()`, with a description for readers. */
 export interface NoCopyDiagnostic extends Diagnostic {
   readonly code: "source-unavailable";
   readonly replica: NoCopyStatus;
