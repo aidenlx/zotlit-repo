@@ -234,8 +234,7 @@ export abstract class PdfSourceView extends ItemView {
     });
     this.#mounted = mounted;
     this.#reads = mounted && reads;
-    if (mounted && source.kind === "ranged")
-      this.#unwatch = source.onInvalidated?.(corrupt) ?? null;
+    if (mounted) this.#unwatch = source.onInvalidated?.(corrupt) ?? null;
     this.#drawn = mounted && this.#whenDrawn(mounted.reader);
     this.#setPhase(mounted && shownPhase(source, beforeFirstPage));
   }

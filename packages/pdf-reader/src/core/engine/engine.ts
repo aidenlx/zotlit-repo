@@ -35,6 +35,7 @@ export interface PdfEngineOptions {
 
 export interface WholeDocumentSource {
   readonly kind?: "whole";
+  onInvalidated?(close: () => void): () => void;
   readonly key: string;
   readonly name: string;
   readonly owner?: string;

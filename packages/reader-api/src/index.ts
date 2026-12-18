@@ -60,6 +60,8 @@ export interface LoadOptions {
 
 export interface WholeDocumentSource {
   readonly kind?: "whole";
+  /** Close this view if another read detects a file digest mismatch (since 1.12). */
+  onInvalidated?(close: () => void): () => void;
   readonly key: string;
   readonly name: string;
   readonly owner?: string;

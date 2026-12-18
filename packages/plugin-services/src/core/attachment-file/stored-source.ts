@@ -131,6 +131,18 @@ const logRange =
       ),
     );
 
+export const watchFile =
+  (store: PublicationStore, file: FileIdentity, reset?: () => void) =>
+  (close: () => void) => {
+    const invalidate = (other: FileIdentity) => {
+      if (other.md5 !== file.md5) return;
+      reset?.();
+      close();
+    };
+    store.invalidations.add(invalidate);
+    return () => store.invalidations.delete(invalidate);
+  };
+
 export const purgeFile = (
   store: PublicationStore,
   file: FileIdentity,
@@ -138,9 +150,9 @@ export const purgeFile = (
 ) =>
   store.drop(file, corrupt ? "corrupt" : undefined).pipe(
     Effect.catch((error) =>
-      Effect.logWarning("The attachment store kept a changed file").pipe(
-        Effect.annotateLogs({ error }),
-      ),
+      Effect.logWarning(
+        "The attachment store could not finish removing a changed file",
+      ).pipe(Effect.annotateLogs({ error })),
     ),
     Effect.tap(() =>
       Effect.sync(() => {
@@ -364,15 +376,7 @@ export const storeBackedSource = Effect.fnUntraced(function* (
             Effect.flatMap((bytes) => digest.part(offset, bytes)),
             Effect.tapError((error) => forget(error)),
           ),
-    onInvalidated: (close) => {
-      const invalidate = (other: FileIdentity) => {
-        if (other.md5 !== file.md5) return;
-        reset();
-        close();
-      };
-      store.invalidations.add(invalidate);
-      return () => store.invalidations.delete(invalidate);
-    },
+    onInvalidated: watchFile(store, file, reset),
     readPart: (range) =>
       range.start === 0 && range.end === file.size
         ? readRange(range).pipe(Effect.flatMap((bytes) => digest.whole(bytes)))

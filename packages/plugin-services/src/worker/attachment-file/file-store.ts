@@ -208,6 +208,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const oneCount = (yield* Semaphore.make(1)).withPermits(1);
   const inUse = new Map<Md5, InUse>();
   const parts = new Map<PartIdType, Part>();
+  const corrupt = new Set<Md5>();
   const upgrades = new Map<Md5, Set<ZoteroKeyType>>();
   let openHandles = 0;
   const shut = (file: StoreFile) => {
@@ -360,6 +361,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       );
     const bytes = yield* contents(inventoryEntry);
     const saved = decodeInventory(bytes);
+    const legacy = saved ? null : decodeInventory(bytes, 1);
     index.clear();
     changedBeforeCount = new Set();
     if (!saved) {
@@ -371,7 +373,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const entry = parseEntryName(name);
       if (entry?.kind === "part") {
         if (!parts.has(entry.id)) yield* Effect.ignore(folder.remove(name));
-      } else if (saved && entry && "md5" in entry) index.set(entry.md5, null);
+      } else if (saved && entry?.kind === "bad") corrupt.add(entry.md5);
+      else if (saved && entry && "md5" in entry) index.set(entry.md5, null);
+      else if (legacy && entry && !("md5" in entry)) continue;
       else if (!saved && entry !== null) {
         yield* folder.remove(name);
         reset = true;
@@ -387,9 +391,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
       loaded = true;
     } else {
       capacity = 0;
-      yield* commitInventory(empty);
+      yield* commitInventory(legacy ? { ...empty, kept: legacy.kept } : empty);
     }
-    if (reset) {
+    if (reset && !legacy) {
       yield* Effect.logWarning(
         "Cleared the attachment cache because its inventory was missing or invalid",
       );
@@ -480,6 +484,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     );
 
   const isWhole = Effect.fnUntraced(function* (md5: Md5) {
+    if (corrupt.has(md5)) return false;
     const head = yield* decoded({ kind: "head", md5 }, decodeHead);
     return head !== null && (yield* holdsWhole({ md5, size: head.size }));
   });
@@ -504,7 +509,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const reads: Effect.Effect<void>[] = [];
     for (const listed of yield* folder.entries) {
       const entry = parseEntryName(listed.name);
-      if (entry === null || !("md5" in entry)) continue;
+      if (entry === null || entry.kind === "bad" || !("md5" in entry)) continue;
       files.set(entry.md5, null);
       entriesOf.set(entry.md5, {
         ...entriesOf.get(entry.md5),
@@ -588,6 +593,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     );
     const files: StoredFile[] = [];
     for (const [md5, known] of index) {
+      if (corrupt.has(md5)) continue;
       const record = known ?? (yield* recordOf(md5));
       index.set(md5, record);
       files.push({
@@ -696,12 +702,28 @@ export const makeFileStore = Effect.fnUntraced(function* (
     yield* removeEntries(md5);
   });
 
+  // The inventory rename itself can fail. Keep the marker independent of it.
+  const purge = Effect.fnUntraced(function* (md5: Md5) {
+    if (!corrupt.has(md5)) return;
+    yield* writeEntry({ kind: "bad", md5 }, (marker) => marker.flush());
+    const removing = committed.removing;
+    yield* finishRemoval;
+    if (removing !== md5) yield* removeFile(md5);
+    yield* remove({ kind: "bad", md5 });
+    corrupt.delete(md5);
+  }, Effect.uninterruptible);
+
   yield* Effect.ignore(serial(finishRemoval));
 
   return {
     invalidations: new Set(),
     find: Effect.fn("AttachmentStore.find")(function* (attachmentKey: string) {
       const key = yield* parseKey(attachmentKey);
+      const prior = committed.owners.get(key);
+      if (prior) {
+        yield* purge(prior.md5);
+        if (prior.newerInPart !== null) yield* purge(prior.newerInPart);
+      }
       const owner = committed.owners.get(key);
       if (!owner) return Option.none<StoredAttachment>();
       const md5 =
@@ -723,6 +745,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     open: Effect.fn("AttachmentStore.open")(function* (file, owner) {
       const attachmentKey = yield* parseKey(owner.attachmentKey);
       const itemKey = yield* parseKey(owner.itemKey);
+      yield* purge(file.md5);
       if (committed.removing === file.md5) yield* finishRemoval;
       const openedAt = yield* Clock.currentTimeMillis;
       yield* touch(file.md5);
@@ -763,6 +786,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       length: number,
     ) {
       yield* checkRange(file, offset, length);
+      yield* purge(file.md5);
       const present = yield* presence(file.md5);
       if (
         missingRanges(present, { start: offset, end: offset + length }).length >
@@ -774,10 +798,11 @@ export const makeFileStore = Effect.fnUntraced(function* (
         attempt(() => data.read(bytes, { at: offset })),
       );
       return Option.map(read, () => bytes);
-    }, locked),
+    }, serial),
     write: Effect.fn("AttachmentStore.write")(
       function* (file: FileIdentity, offset: number, bytes: Uint8Array) {
         yield* checkRange(file, offset, bytes.byteLength);
+        yield* purge(file.md5);
         if (committed.removing === file.md5) yield* finishRemoval;
         yield* touch(file.md5);
         yield* Effect.flatMap(
@@ -849,14 +874,11 @@ export const makeFileStore = Effect.fnUntraced(function* (
       file: FileIdentity,
       reason?: "corrupt",
     ) {
-      if (reason !== "corrupt") {
-        const head = yield* decoded(
-          { kind: "head", md5: file.md5 },
-          decodeHead,
-        );
-        if (yield* holdsWhole({ md5: file.md5, size: head?.size ?? file.size }))
-          return;
-      }
+      if (reason === "corrupt") corrupt.add(file.md5);
+      if (corrupt.has(file.md5)) return yield* purge(file.md5);
+      const head = yield* decoded({ kind: "head", md5: file.md5 }, decodeHead);
+      if (yield* holdsWhole({ md5: file.md5, size: head?.size ?? file.size }))
+        return;
       yield* finishRemoval;
       yield* removeFile(file.md5);
     }, serial),
@@ -898,6 +920,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     begin: Effect.fn("AttachmentStore.begin")(function* (file, owner) {
       const attachmentKey = yield* parseKey(owner.attachmentKey);
       const itemKey = yield* parseKey(owner.itemKey);
+      yield* purge(file.md5);
       const id = yield* newPartId;
       const part: Part = {
         file,
@@ -933,6 +956,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
             message: "The download lacks part of the file",
           });
         const entry: StoreEntry = { kind: "part", id };
+        yield* purge(md5);
         if (committed.removing === md5) yield* finishRemoval;
         const present = yield* presence(md5);
         if (missingRanges(present, whole).length > 0) {

@@ -63,6 +63,7 @@ describe("entry names", () => {
       { kind: "data", md5 },
       { kind: "ranges", md5 },
       { kind: "head", md5 },
+      { kind: "bad", md5 },
       { kind: "inventory" },
       { kind: "pendingInventory" },
       { kind: "buffer" },

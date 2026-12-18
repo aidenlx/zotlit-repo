@@ -15,6 +15,7 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  *   written is a hole, so the file is only as long as its last written byte.
  * - `<md5>.ranges`: the presence log, one 16-byte record (start, end as
  *   little-endian float64) appended after each write of a range.
+ * - `<md5>.bad`: its presence blocks reuse until removal finishes.
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
  *   opened (ms since the epoch), rewritten at each open and at no page read.
  *   Eviction removes the files opened longest ago first.
@@ -48,6 +49,7 @@ export type PartId = typeof PartId.Type;
 export type StoreEntry =
   | { readonly kind: "data"; readonly md5: Md5 }
   | { readonly kind: "ranges"; readonly md5: Md5 }
+  | { readonly kind: "bad"; readonly md5: Md5 }
   | { readonly kind: "head"; readonly md5: Md5 }
   | { readonly kind: "inventory" }
   | { readonly kind: "pendingInventory" }
@@ -117,12 +119,18 @@ export function storeFolderPath(vaultId: string): readonly string[] {
   return ["zotlit", ...parts, FILES_FOLDER];
 }
 
-const SUFFIX = { data: "", ranges: ".ranges", head: ".head" } as const;
+const SUFFIX = {
+  data: "",
+  ranges: ".ranges",
+  head: ".head",
+  bad: ".bad",
+} as const;
 
 export function entryName(entry: StoreEntry): string {
   switch (entry.kind) {
     case "data":
     case "ranges":
+    case "bad":
     case "head":
       return entry.md5 + SUFFIX[entry.kind];
     case "inventory":
@@ -150,6 +158,7 @@ export function parseEntryName(name: string): StoreEntry | null {
   if (isMd5(stem)) {
     if (suffix === SUFFIX.data) return { kind: "data", md5: stem };
     if (suffix === SUFFIX.ranges) return { kind: "ranges", md5: stem };
+    if (suffix === SUFFIX.bad) return { kind: "bad", md5: stem };
     if (suffix === SUFFIX.head) return { kind: "head", md5: stem };
     return null;
   }
@@ -211,7 +220,7 @@ const decodeOwners = Schema.decodeOption(
   ),
 );
 
-const RECORD_VERSION = 1;
+const RECORD_VERSION = 2;
 const HEADER_BYTES = 5;
 
 function encodeFramedJson(value: unknown, minimum: number): Uint8Array {
@@ -224,8 +233,11 @@ function encodeFramedJson(value: unknown, minimum: number): Uint8Array {
   return bytes;
 }
 
-function decodeFramedJsonText(bytes: Uint8Array): string | null {
-  if (bytes.length < HEADER_BYTES || bytes[0] !== RECORD_VERSION) return null;
+function decodeFramedJsonText(
+  bytes: Uint8Array,
+  version: number,
+): string | null {
+  if (bytes.length < HEADER_BYTES || bytes[0] !== version) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   if (view.getUint32(1) !== bytes.length - HEADER_BYTES) return null;
   try {
@@ -259,10 +271,10 @@ export function encodeInventory(
   return bytes;
 }
 
-export function decodeInventory(bytes: Uint8Array) {
+export function decodeInventory(bytes: Uint8Array, version = RECORD_VERSION) {
   const records = bytes.subarray(sha256.outputLen);
   if (!sha256(records).every((byte, i) => byte === bytes[i])) return null;
-  const text = decodeFramedJsonText(records);
+  const text = decodeFramedJsonText(records, version);
   if (text === null) return null;
   const rows = Option.getOrNull(decodeOwners(text));
   if (rows === null) return null;

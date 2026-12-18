@@ -461,7 +461,7 @@ async function reads(): Promise<ReadsReport> {
   const changed = { asked, after: changing.shot(changingView) };
 
   const corrupt: ReadsReport["corrupt"] = [];
-  for (const via of ["read", "keep"]) {
+  for (const via of ["read", "keep", "whole"]) {
     const trial = restoreHarness();
     let calls = 0;
     trial.addResolver({
@@ -472,9 +472,12 @@ async function reads(): Promise<ReadsReport> {
       },
     });
     const listeners = new Set<() => void>();
-    const source = ownedSource("paper.pdf", () =>
-      rejection({ reason: "changed", digestMismatch: true }),
-    );
+    const source =
+      via === "whole"
+        ? { ...SAVED, read: async () => new Uint8Array(1024) }
+        : ownedSource("paper.pdf", () =>
+            rejection({ reason: "changed", digestMismatch: true }),
+          );
     const { view } = await trial.open(
       {},
       {

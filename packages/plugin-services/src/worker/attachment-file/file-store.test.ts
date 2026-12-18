@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
 import { Rpc } from "effect/rpc";
 import { TestClock } from "effect/testing";
+import { createHash } from "node:crypto";
 
 import { makeFileStore, storeFailed } from "./file-store.ts";
 import type { StoreFile, StoreFolder } from "./layout.ts";
@@ -256,6 +257,86 @@ const dataWithNoOwner = (folder: MemoryStoreFolder) =>
   });
 
 describe("kept copies and exact transfers", () => {
+  it.effect(
+    "drops unverified version 1 ranges but preserves Keep selections",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.setKept(ownerA.itemKey, true);
+            yield* store.open(fileA, ownerA);
+            yield* writeRange(store, fileA, 0);
+          }),
+        );
+        const inventory = folder.contents("owners")!;
+        const records = inventory.subarray(32);
+        records[0] = 1;
+        inventory.set(createHash("sha256").update(records).digest());
+        const opened = yield* folder.open("owners", "existing");
+        const handle = Option.getOrThrow(opened);
+        handle.write(inventory, { at: 0 });
+        handle.close();
+        for (let attempt = 0; attempt < 2; attempt++) {
+          yield* inStore(folder, (store) =>
+            Effect.gen(function* () {
+              const present = yield* store.open(fileA, ownerA);
+              const prefix = yield* store.read(fileA, 0, 4);
+              const kept = yield* store.keptItems;
+              expect({ present, prefix, kept }).toEqual({
+                present: [],
+                prefix: Option.none(),
+                kept: [ownerA.itemKey],
+              });
+            }),
+          );
+        }
+        expect(folder.contents(fileA.md5)).toBeUndefined();
+      }),
+  );
+
+  it.effect.each([false, true])(
+    "retries a corrupt file purge after a refused inventory rename (restart %s)",
+    (restart) =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        let refuse = false;
+        const store = yield* makeFileStore({
+          ...folder,
+          move: (from, to) =>
+            refuse && from === "owners"
+              ? Effect.fail(storeFailed("rename refused"))
+              : folder.move(from, to),
+        });
+        yield* store.open(fileA, ownerA);
+        yield* writeRange(store, fileA, 0);
+        yield* store.close(fileA);
+        refuse = true;
+        yield* Effect.flip(store.drop(fileA, "corrupt"));
+        yield* Effect.flip(store.read(fileA, 0, 4));
+        yield* Effect.flip(store.open(fileA, ownerA));
+        yield* Effect.flip(store.find(ownerA.attachmentKey));
+        yield* Effect.flip(store.begin(fileA, ownerA));
+        yield* store.open(fileB, ownerB);
+        yield* writeWhole(store, fileB);
+        const other = yield* store.read(fileB, 0, SIZE);
+        expect(other).toEqual(Option.some(bytesOf(fileB)));
+        refuse = false;
+        const retry = restart
+          ? yield* makeFileStore(folder.snapshotAfterCrash())
+          : store;
+        const prefix = yield* retry.read(fileA, 0, 4);
+        const present = yield* retry.open(fileA, ownerA);
+        expect({ prefix, present }).toEqual({
+          prefix: Option.none(),
+          present: [],
+        });
+        yield* writeWhole(retry, fileA);
+        const recovered = yield* retry.read(fileA, 0, SIZE);
+        expect(recovered).toEqual(Option.some(bytesOf(fileA)));
+      }),
+  );
+
   it.effect.each(["missing", "torn"])(
     "clears the cache when the inventory is %s and resumes eviction",
     (damage) =>

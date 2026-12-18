@@ -180,6 +180,10 @@ export function parseSource(
     return null;
   const ownerOf = owner ?? fields.owner;
   const common = {
+    ...(typeof onInvalidated === "function" && {
+      onInvalidated: (close: () => void) =>
+        onInvalidated.call(value, close) as () => void,
+    }),
     key,
     name: bounded(name),
     ...(isText(ownerOf) ? { owner: ownerOf } : {}),
@@ -194,10 +198,6 @@ export function parseSource(
       kind: "ranged",
       ...common,
       size,
-      ...(typeof onInvalidated === "function" && {
-        onInvalidated: (close: () => void) =>
-          onInvalidated.call(value, close) as () => void,
-      }),
       read: (offset, length, signal) =>
         read.call(value, offset, length, signal) as Promise<Uint8Array>,
     } satisfies RangedDocumentSource;

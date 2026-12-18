@@ -11,7 +11,8 @@ import { createHash } from "node:crypto";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import { fillFile } from "./keep.ts";
-import { storeBackedSource } from "./stored-source.ts";
+import { purgeFile, storeBackedSource, watchFile } from "./stored-source.ts";
+import { connectAttachmentStore } from "./worker-host.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { makeFileStore } from "#worker/attachment-file/file-store.ts";
@@ -85,6 +86,37 @@ const reasonOf = <A>(read: Effect.Effect<A, SourceReadFailed>) =>
   Effect.map(Effect.flip(read), ({ reason }) => reason);
 
 describe("a source that reads through the attachment store", () => {
+  it.effect(
+    "closes only views of the mismatched file across windows even when the worker fails",
+    () =>
+      Effect.gen(function* () {
+        const worker = Effect.fail(
+          StoreFailed.make({ message: "Store unavailable" }),
+        );
+        const first = yield* connectAttachmentStore(worker, ["vault", "files"]);
+        const second = yield* connectAttachmentStore(worker, [
+          "vault",
+          "files",
+        ]);
+        const closed: string[] = [];
+        const received = Promise.withResolvers<void>();
+        watchFile(first, file)(() => closed.push("local"));
+        watchFile(second, { ...file, md5: OTHER_MD5 })(() =>
+          closed.push("other"),
+        );
+        watchFile(
+          second,
+          file,
+        )(() => {
+          closed.push("remote");
+          received.resolve();
+        });
+        yield* purgeFile(first, file, true);
+        yield* Effect.promise(() => received.promise);
+        expect(closed).toEqual(["local", "remote"]);
+      }),
+  );
+
   it.effect(
     "hashes overlapping ranges once even if pdf.js takes their buffers",
     () =>

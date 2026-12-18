@@ -205,7 +205,7 @@ it.skipIf(!testElectron)(
   async () => {
     const { reads } = await trial();
     expect(reads.corrupt).toEqual(
-      Array(2).fill({
+      Array(3).fill({
         closed: {
           title: "paper.pdf",
           shown: null,

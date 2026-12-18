@@ -50,8 +50,15 @@ import type {
   SourceNeed,
   SourceReason,
 } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
-import { writeWholeFile } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
-import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
+import {
+  storedPresence,
+  writeWholeFile,
+} from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import {
+  purgeFile,
+  storeBackedSource,
+  watchFile,
+} from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
 import {
@@ -354,10 +361,16 @@ type ServeRange = (
 
 const documentSource = (
   {
+    store,
     key,
     name,
     source,
-  }: { key: string; name: string; source: AttachmentSource },
+  }: {
+    store: AttachmentStore["Service"];
+    key: string;
+    name: string;
+    source: AttachmentSource;
+  },
   run: <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal) => Promise<A>,
   serve: ServeRange,
 ): DocumentSource => {
@@ -372,14 +385,21 @@ const documentSource = (
         kind: "ranged",
         ...named,
         size: source.size,
-        ...(source.onInvalidated && { onInvalidated: source.onInvalidated }),
+        onInvalidated: source.onInvalidated ?? watchFile(store, source),
         read: (offset, length, signal) =>
           run(serve(offset, length, source.read(offset, length)), signal),
       }
     : {
         kind: "whole",
         ...named,
-        read: (signal) => run(collectWhole(source), signal),
+        onInvalidated: watchFile(store, source),
+        read: (signal) =>
+          run(
+            collectWhole(source).pipe(
+              Effect.tapError(purgeMismatch(store, source)),
+            ),
+            signal,
+          ),
       };
 };
 
@@ -415,14 +435,32 @@ const chosen = (
   tellAfter: StoredFallback | null = null,
 ): Choice => ({ kind: "chosen", name, source, tellAfter });
 
-const direct = (name: string, located: AttachmentSource): Choice =>
-  located.kind === "whole" && located.size > WHOLE_FILE_LIMIT
+const purgeMismatch =
+  (store: AttachmentStore["Service"], file: FileIdentity) =>
+  (error: SourceReadFailed) =>
+    error.digestMismatch ? purgeFile(store, file, true) : Effect.void;
+
+const direct = (
+  store: AttachmentStore["Service"],
+  name: string,
+  source: AttachmentSource,
+): Choice => {
+  if (source.kind === "ranged")
+    return chosen(name, {
+      ...source,
+      read: (offset, length) =>
+        source
+          .read(offset, length)
+          .pipe(Effect.tapError(purgeMismatch(store, source))),
+    });
+  return source.size > WHOLE_FILE_LIMIT
     ? refuse({
         kind: "over-size-limit",
-        size: located.size,
+        size: source.size,
         limit: WHOLE_FILE_LIMIT,
       })
-    : chosen(name, located);
+    : chosen(name, source);
+};
 
 const READ_ONCE: ReadonlySet<SourceReadFailed["reason"]> = new Set([
   "gone",
@@ -1058,6 +1096,16 @@ export const layerMobileTargetOpener = Layer.effectContext(
               ).pipe(Effect.annotateLogs({ error })),
             ),
           ),
+      ).pipe(
+        Effect.filterOrElse(
+          (presence) =>
+            presence.length === 0 || holdsAll({ file, owner, presence }),
+          () =>
+            Effect.andThen(
+              store.drop(file),
+              storedPresence(store, file, owner),
+            ),
+        ),
       );
 
     const storedOf = (
@@ -1163,7 +1211,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const reader = yield* tabOf(entry, target.attachmentKey, () =>
         state.api.openSource(
           documentSource(
-            { key: target.attachmentKey, name, source },
+            { store, key: target.attachmentKey, name, source },
             run,
             servedTo(entry, track),
           ),
@@ -1392,9 +1440,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
         );
         return chosen(owner.name, source);
       }
-      if (!usable) return direct(answer.name, unstored);
+      if (!usable) return direct(store, answer.name, unstored);
       const itemKey = yield* itemKeyOf(library.reads, attachment, indexedKey);
-      if (Option.isNone(itemKey)) return direct(answer.name, unstored);
+      if (Option.isNone(itemKey)) return direct(store, answer.name, unstored);
       const owner = {
         attachmentKey: attachment.key,
         itemKey: itemKey.value,
@@ -1408,7 +1456,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
               Effect.as(onStoreFailed(failure), Option.none()),
             ),
           );
-      if (Option.isNone(presence)) return direct(answer.name, unstored);
+      if (Option.isNone(presence)) return direct(store, answer.name, unstored);
       if (unstored.kind === "ranged") {
         const source = yield* fromStore(
           located,
@@ -1722,7 +1770,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
             yield* tell(choice.tellAfter, attachment);
           yield* evictLater;
           return documentSource(
-            { key, name: choice.name, source: choice.source },
+            { store, key, name: choice.name, source: choice.source },
             run,
             servedTo(entry, track),
           );

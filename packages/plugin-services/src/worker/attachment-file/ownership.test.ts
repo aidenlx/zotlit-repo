@@ -12,6 +12,7 @@ import {
   Scope,
 } from "effect";
 import { RpcClient, RpcServer } from "effect/rpc";
+import { createHash } from "node:crypto";
 
 import { makeInMemoryRpcProtocols } from "@zotlit/plugin-kernel/worker/effect-rpc-in-process.ts";
 
@@ -29,10 +30,16 @@ import { storeOverClient } from "#core/attachment-file/worker-host.ts";
 
 type Store = AttachmentStore["Service"];
 const size = 8;
-const file = (id: string) => ({
-  md5: Schema.decodeSync(Md5)(id.repeat(32)),
-  size,
-});
+const file = (id: string) => {
+  const bytes = Uint8Array.from(
+    { length: size },
+    (_, i) => id.charCodeAt(0) + i,
+  );
+  const md5 = Schema.decodeSync(Md5)(
+    createHash("md5").update(bytes).digest("hex"),
+  );
+  return { md5, size, bytes };
+};
 const shared = file("a");
 const partial = file("b");
 const other = file("c");
@@ -48,8 +55,7 @@ const d = owner("D");
 const e = owner("E");
 const disposable = owner("F");
 const unkept = file("f");
-const bytes = (pdf: typeof shared) =>
-  Uint8Array.from({ length: size }, (_, i) => pdf.md5.charCodeAt(0) + i);
+const bytes = (pdf: typeof shared) => pdf.bytes.slice();
 
 const put = Effect.fnUntraced(function* (
   folder: StoreFolder,

@@ -1,14 +1,17 @@
+import type { FileIdentity } from "#worker/attachment-file/source.ts";
 import type { AttachmentStore } from "#worker/attachment-file/store.ts";
 import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
-import { Effect, Layer, Option, Scope } from "effect";
+import { Effect, Layer, Option, Schema, Scope } from "effect";
 import type { RpcClientError } from "effect/rpc";
 import { RpcClient, RpcWorker } from "effect/rpc";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
+import { storeFailed } from "#worker/attachment-file/file-store.ts";
 import {
   AttachmentStoreInit,
   AttachmentStoreRpc,
+  FileIdentitySchema,
 } from "#worker/attachment-file/rpc.ts";
 import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
 
@@ -164,5 +167,24 @@ export const connectAttachmentStore = Effect.fnUntraced(function* (
       Effect.provideService(Scope.Scope, scope),
     ),
   );
-  return storeOverClient(client);
+  const store = storeOverClient(client);
+  const opened = yield* Effect.acquireRelease(
+    Effect.try({
+      try: () => new BroadcastChannel(`zotlit:invalidated:${folder.join("/")}`),
+      catch: storeFailed,
+    }),
+    (channel) => Effect.sync(() => channel.close()),
+  ).pipe(Effect.option);
+  if (Option.isNone(opened)) return store;
+  const channel = opened.value;
+  const broadcast = ({ md5, size }: FileIdentity) =>
+    channel.postMessage({ md5, size });
+  store.invalidations.add(broadcast);
+  const isFile = Schema.is(FileIdentitySchema);
+  channel.onmessage = ({ data }: MessageEvent<unknown>) => {
+    if (!isFile(data)) return;
+    for (const invalidate of store.invalidations)
+      if (invalidate !== broadcast) invalidate(data);
+  };
+  return store;
 });
