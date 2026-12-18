@@ -4,8 +4,14 @@ import type { Redacted } from "effect";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 
-import type { Fetch } from "./cloud-api.ts";
-import { mintCredential, pollToken, requestDeviceCode } from "./cloud-api.ts";
+import type { CloudHttp } from "./cloud-api.ts";
+import {
+  CodeExpired,
+  mintCredential,
+  pollToken,
+  requestDeviceCode,
+  signInPost,
+} from "./cloud-api.ts";
 import type { FileSyncState, WebdavLogin } from "./file-sync.ts";
 import type { SignInPage } from "./sign-in-page.ts";
 
@@ -14,6 +20,7 @@ export type FailReason =
   | "denied"
   | "expired"
   | "plan-required"
+  | "mint-unknown"
   | "not-saved"
   | "failed";
 
@@ -52,10 +59,12 @@ export type TokenPoll =
 
 export type MintAnswer =
   | { readonly _tag: "Minted"; readonly login: WebdavLogin }
-  | { readonly _tag: "Failed"; readonly reason: FailReason };
+  | { readonly _tag: "Refused"; readonly reason: "failed" | "plan-required" }
+  | { readonly _tag: "Unknown" };
 
 export type FlowEvent =
   | { readonly _tag: "Start"; readonly otherServer: string | undefined }
+  | { readonly _tag: "AccountChecked" }
   | { readonly _tag: "Confirmed" }
   | { readonly _tag: "Cancel" }
   | {
@@ -76,6 +85,8 @@ const MAX_UNANSWERED_INTERVAL_MS = 60_000;
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
 export function initialFlow(state: FileSyncState): Flow {
+  if (state._tag === "AccountCheck")
+    return { _tag: "Failed", reason: "mint-unknown" };
   return state._tag === "InUse"
     ? { _tag: "InUse", justMade: false }
     : { _tag: "Idle" };
@@ -105,13 +116,30 @@ function afterPoll(
   }
 }
 
+function needsAccountCheck(flow: Flow): boolean {
+  return flow._tag === "Failed" && flow.reason === "mint-unknown";
+}
+
+// The pane can close while the server is creating a credential.
+export function accountCheckPending(flow: Flow): boolean {
+  return flow._tag === "Minting" || needsAccountCheck(flow);
+}
+
+function canStart(flow: Flow): boolean {
+  return (
+    flow._tag === "Idle" || (flow._tag === "Failed" && !needsAccountCheck(flow))
+  );
+}
+
 export function step(flow: Flow, event: FlowEvent): Flow {
   switch (event._tag) {
     case "Start":
-      if (flow._tag !== "Idle" && flow._tag !== "Failed") return flow;
+      if (!canStart(flow)) return flow;
       return event.otherServer === undefined
         ? { _tag: "Requesting" }
         : { _tag: "Confirm", server: event.otherServer };
+    case "AccountChecked":
+      return needsAccountCheck(flow) ? { _tag: "Idle" } : flow;
     case "Confirmed":
       return flow._tag === "Confirm" ? { _tag: "Requesting" } : flow;
     case "Cancel":
@@ -136,7 +164,9 @@ export function step(flow: Flow, event: FlowEvent): Flow {
         ? { _tag: "InUse", justMade: true }
         : flow;
     case "Failed":
-      return flow._tag === "Idle" || flow._tag === "InUse"
+      return flow._tag === "Idle" ||
+        flow._tag === "InUse" ||
+        needsAccountCheck(flow)
         ? flow
         : { _tag: "Failed", reason: event.reason };
     case "Stopped":
@@ -149,6 +179,7 @@ const FAILURE_TEXT = {
   denied: "zotlit-prefs-cloud-failed-denied",
   expired: "zotlit-prefs-cloud-failed-expired",
   "plan-required": "zotlit-prefs-cloud-failed-plan",
+  "mint-unknown": "zotlit-prefs-cloud-failed-mint-unknown",
   "not-saved": "zotlit-prefs-cloud-failed-not-saved",
   failed: "zotlit-prefs-cloud-failed",
 } as const satisfies Record<FailReason, FluentMessageId>;
@@ -168,6 +199,7 @@ export interface PaneView {
         readonly text: FluentMessageId;
         readonly pricing: boolean;
         readonly account: boolean;
+        readonly checkAccount: boolean;
       }
     | undefined;
   readonly userCode: string | undefined;
@@ -176,14 +208,15 @@ export interface PaneView {
 
 export function paneView(flow: Flow): PaneView {
   return {
-    idle: flow._tag === "Idle" || flow._tag === "Failed",
+    idle: canStart(flow),
     status: BUSY_TEXT[flow._tag],
     failure:
       flow._tag === "Failed"
         ? {
             text: FAILURE_TEXT[flow.reason],
             pricing: flow.reason === "plan-required",
-            account: flow.reason === "not-saved",
+            account: flow.reason === "not-saved" || needsAccountCheck(flow),
+            checkAccount: needsAccountCheck(flow),
           }
         : undefined,
     userCode: flow._tag === "Code" ? flow.userCode : undefined,
@@ -194,29 +227,32 @@ export function paneView(flow: Flow): PaneView {
 export function refreshedFlow(flow: Flow, state: FileSyncState): Flow {
   const settled =
     flow._tag === "Idle" || flow._tag === "Failed" || flow._tag === "InUse";
-  if (!settled || (flow._tag === "InUse") === (state._tag === "InUse"))
-    return flow;
-  return initialFlow(state);
+  if (!settled) return flow;
+  if (
+    needsAccountCheck(flow) !== (state._tag === "AccountCheck") ||
+    (flow._tag === "InUse") !== (state._tag === "InUse")
+  )
+    return initialFlow(state);
+  return flow;
 }
 
-export interface SignInDeps {
+export interface SignInDeps extends CloudHttp {
   readonly line: WorkerLine;
   readonly clientVersion: string;
   readonly credentialName: string;
-  readonly fetch: Fetch;
   readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
-  readonly now: () => number;
   readonly openPage: (page: SignInPage) => void;
-  readonly signal: AbortSignal;
 }
 
 export async function signInAndMint(
   deps: SignInDeps,
   dispatch: (event: FlowEvent) => Flow,
 ): Promise<WebdavLogin | undefined> {
-  const http = { fetch: deps.fetch, signal: deps.signal };
   try {
-    const issued = await requestDeviceCode(http, deps.line);
+    const issued = await requestDeviceCode(
+      signInPost(deps, Infinity),
+      deps.line,
+    );
     if (issued._tag === "Failed") {
       logger.warning("device code refused");
       dispatch(issued);
@@ -229,32 +265,43 @@ export async function signInAndMint(
     });
     if (flow._tag !== "Code") return undefined;
     logger.debug("waiting for approval of the device code");
+    const post = signInPost(deps, flow.expiresAt);
     deps.openPage(flow.page);
     while (flow._tag === "Code") {
-      await deps.sleep(flow.intervalMs, deps.signal);
+      const left = flow.expiresAt - deps.now();
+      if (left > 0)
+        await deps.sleep(Math.min(flow.intervalMs, left), deps.signal);
       if (deps.now() >= flow.expiresAt) {
         dispatch({ _tag: "Failed", reason: "expired" });
         return undefined;
       }
       const answer = await pollToken(
-        http,
+        post,
         deps.line,
         issued.code.deviceCode,
       ).catch((error: unknown): TokenPoll => {
-        if (deps.signal.aborted) throw error;
+        if (deps.signal.aborted || error instanceof CodeExpired) throw error;
         return { _tag: "Unanswered" };
       });
       logger.debug("polled the token endpoint", { answer: answer._tag });
       flow = dispatch({ _tag: "Polled", answer });
       if (answer._tag === "Approved" && flow._tag === "Minting") {
-        const minted = await mintCredential(http, deps.line, {
+        const minted = await mintCredential(post, deps.line, {
           accessToken: answer.accessToken,
           name: deps.credentialName,
           clientVersion: deps.clientVersion,
         });
         logger.debug("asked for a WebDAV credential", { answer: minted._tag });
-        dispatch(minted._tag === "Minted" ? { _tag: "Minted" } : minted);
-        return minted._tag === "Minted" ? minted.login : undefined;
+        if (deps.signal.aborted) return undefined;
+        if (minted._tag === "Minted") {
+          dispatch({ _tag: "Minted" });
+          return minted.login;
+        }
+        dispatch({
+          _tag: "Failed",
+          reason: minted._tag === "Unknown" ? "mint-unknown" : minted.reason,
+        });
+        return undefined;
       }
     }
     if (flow._tag === "Failed") {
@@ -264,7 +311,10 @@ export async function signInAndMint(
   } catch (error) {
     if (deps.signal.aborted) return undefined;
     logger.warning("could not reach ZotLit Cloud", { error });
-    dispatch({ _tag: "Failed", reason: "offline" });
+    dispatch({
+      _tag: "Failed",
+      reason: error instanceof CodeExpired ? "expired" : "offline",
+    });
     return undefined;
   }
 }

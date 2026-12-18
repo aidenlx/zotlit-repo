@@ -50,6 +50,10 @@ export interface ChromeReport {
     readonly reloadStatuses: readonly string[];
     readonly picks: readonly boolean[];
   };
+  readonly changed: {
+    readonly reason: string | undefined;
+    readonly reopened: boolean;
+  };
   readonly toolbar: {
     readonly labelInput: { readonly type: string; readonly value: string };
     readonly labelCount: string;
@@ -783,12 +787,38 @@ async function large(engine: PdfEngine): Promise<ChromeReport["large"]> {
   };
 }
 
+async function changed(engine: PdfEngine): Promise<ChromeReport["changed"]> {
+  const inner = fixtureSource("pdf-reader/navigation.pdf");
+  const moved = new Set<(reason: "changed") => void>();
+  using mounted = mountFixture(engine, {
+    source: {
+      ...inner,
+      watch: (notify: (reason?: "changed") => void) => {
+        moved.add(notify);
+        return () => moved.delete(notify);
+      },
+    },
+  });
+  const { reader } = mounted;
+  await within("open", reader.whenReady());
+  for (const notify of moved) notify("changed");
+  const reason = reader.state.get().failure?.reason;
+  await until(
+    "Open again",
+    () => reader.root.querySelector("[data-zpr-part='open-again']") !== null,
+  );
+  part<HTMLButtonElement>(reader, "open-again").click();
+  const reopened = await within("reopen", reader.whenReady());
+  return { reason, reopened: reopened !== null };
+}
+
 export async function run(): Promise<ChromeReport> {
   installStyles();
   using engine = testEngine();
   return {
     password: await password(engine),
     large: await large(engine),
+    changed: await changed(engine),
     toolbar: await toolbar(engine),
     sidebar: await sidebar(engine),
     clamped: await clamped(engine),

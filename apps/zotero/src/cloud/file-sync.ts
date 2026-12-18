@@ -32,6 +32,7 @@ export interface WebdavLogin {
 }
 
 export type FileSyncState =
+  | { readonly _tag: "AccountCheck" }
   | { readonly _tag: "Off" }
   | { readonly _tag: "OtherServer"; readonly server: string }
   | {
@@ -47,6 +48,8 @@ export type FileSyncPatch = Partial<ZoteroFileSync> & {
 export interface ZoteroFileSyncPort {
   read(): ZoteroFileSync;
   write(patch: FileSyncPatch): void;
+  accountCheckPending(): boolean;
+  setAccountCheckPending(value: boolean): void;
   readRecord(): string;
   saveRecord(json: string): void;
   addLogin(login: WebdavLogin): Promise<void>;
@@ -113,6 +116,7 @@ export function fileSyncState(
 }
 
 export function readFileSyncState(port: ZoteroFileSyncPort): FileSyncState {
+  if (port.accountCheckPending()) return { _tag: "AccountCheck" };
   return fileSyncState(decodeRecord(port.readRecord()), port.read());
 }
 

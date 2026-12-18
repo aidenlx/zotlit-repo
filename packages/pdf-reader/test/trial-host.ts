@@ -63,7 +63,14 @@ export function trialApp(): App {
       offref: () => {},
     },
     vault: {
-      adapter: {},
+      adapter: {
+        stat: async () => ({
+          type: "file",
+          size: NAVIGATION.byteLength,
+          mtime: 0,
+          ctime: 0,
+        }),
+      },
       readBinary: async () => NAVIGATION.slice().buffer,
       on: () => ({}),
       offref: () => {},
