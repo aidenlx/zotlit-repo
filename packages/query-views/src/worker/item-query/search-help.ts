@@ -6,6 +6,7 @@ import type { SearchWarningCode } from "./search-warnings.ts";
 import {
   SEARCH_WARNING_HINTS,
   CONDITION_HINTS,
+  CONDITION_OPERATORS,
   searchWarnings,
   conditionWarnings,
 } from "./search-warnings.ts";
@@ -30,7 +31,7 @@ const RECOVERY = {
   filter:
     "Remove this part of the filter. Use search conditions such as color:yellow or tag:methodology.",
   fields: "Remove the unsupported field. Choose fields from the schema.",
-  sort: "Omit sort or use a field such as sort=dateModified.",
+  sort: "Omit sort or choose a sortable field from the schema.",
 } satisfies Record<NonNullable<ReturnType<typeof indexAdvice>>, string>;
 
 function conditionRecovery({
@@ -40,7 +41,9 @@ function conditionRecovery({
   const advice = indexAdvice(fault);
   if (!advice) return diagnostic;
   const message = `This library cannot use the supplied value of ${diagnostic.location?.argument ?? "search"}.`;
-  const hint = RECOVERY[advice];
+  const hint = diagnostic.form
+    ? CONDITION_OPERATORS[diagnostic.form]
+    : RECOVERY[advice];
   return {
     ...diagnostic,
     message,
@@ -67,9 +70,10 @@ export const SEARCH_HELP = {
     warnings: searchWarnings,
     recover: (error) => error.diagnostic,
     features: [
-      /\b(?:matchCount|relevance|snippets?|ranges|phrases?|words|searchKinds|longPhrase|droppedTerms)\b/iu,
+      /\b(?:prefix[- ](?:search|match|quer|look)|(?:search|match|word) (?:by )?prefix|start of a longer word|full[- ]text|word search|search for a word|search units?|matched units?|search\.(?:terms|rest|indexes|found)|(?:paper|annotation|unit|word) index\b)/iu,
+      /\b(?:matchCount|relevance|snippets?|ranges|phrases?|words|searchKinds|longPhrase|droppedTerms|atLeast)\b/iu,
       /\b(?:a|one|second|another|extra|first|last|search|additional|more|new|single|next) word\b/iu,
-      /\b(?:search\.indexes|match\.(?:colorName|color|tags)|memory OR attention|search index|index of|windows? of (?:the newest )?matches)\b/iu,
+      /\b(?:match\.(?:colorName|color|tags)|memory OR attention|search index|index of|windows? of (?:the newest )?matches)\b/iu,
       /\bmatches (?:cell|gives|holds|field|in fields)|(?:fields?[= ]|,|request |add |include |use |return )matches\b/iu,
     ],
   },

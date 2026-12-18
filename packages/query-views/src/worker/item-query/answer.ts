@@ -61,6 +61,7 @@ import type {
   QueryViewResult,
   QueryViewRow,
 } from "./query-view.ts";
+import { recoverQuery } from "./recovery.ts";
 import type { WordSearch } from "./search-help.ts";
 import { SEARCH_HELP } from "./search-help.ts";
 import type {
@@ -124,7 +125,13 @@ export function queryFailed(job: AnswerJob, wordSearch?: WordSearch) {
     run.pipe(
       Effect.catch((failed) =>
         Effect.flatMap(
-          failureDiagnostic(failed, parameter, wordSearch),
+          failureDiagnostic(
+            failed,
+            parameter,
+            !job.schema && job.query !== undefined
+              ? { query: job.query, wordSearch: wordSearch ?? "index" }
+              : undefined,
+          ),
           (diagnostic) => Effect.fail(QueryFailed.make({ diagnostic })),
         ),
       ),
@@ -248,7 +255,7 @@ function runQuery<A, E, R>(
       (summary) =>
         consume(summary, {
           command,
-          from: decoded.from,
+          query: decoded,
           identity,
           libraries: available.map(({ selector, name }) =>
             selector.type === "group"
@@ -508,7 +515,7 @@ const indent = (text: string, by: string) => text.replaceAll("\n", `\n${by}`);
 
 interface DocumentContext {
   wordSearch: WordSearch;
-  from: DecodedQuery["from"];
+  query: DecodedQuery;
   command: QueryCliCommand;
   identity: QueryIdentity;
   libraries: readonly LibraryWire[];
@@ -517,12 +524,16 @@ interface DocumentContext {
 }
 
 function answerSummary(result: QuerySummary, context: DocumentContext) {
+  const warnings = [
+    ...result.warnings,
+    ...SEARCH_HELP[context.wordSearch].warnings(result.search, context.query),
+  ];
   return {
     ok: true as const,
     identity: context.identity,
     libraries: context.libraries,
     request: {
-      from: context.from,
+      from: context.query.from,
       library: context.libraries.map(selectorKey),
       ...result.query,
     },
@@ -532,8 +543,9 @@ function answerSummary(result: QuerySummary, context: DocumentContext) {
       ? {}
       : { totalCount: result.totalCount }),
     warnings: [
-      ...result.warnings,
-      ...SEARCH_HELP[context.wordSearch].warnings(result.search),
+      ...new Map(
+        warnings.map((warning) => [JSON.stringify(warning), warning]),
+      ).values(),
     ],
     ...(result.search === undefined ? {} : { search: result.search }),
   };
@@ -584,7 +596,7 @@ const dieOfDefect = (defect: unknown): Effect.Effect<never> =>
 function failureDiagnostic(
   failed: AnswerFailure,
   parameter: NamedLibraries["parameter"] | undefined,
-  wordSearch: WordSearch = "index",
+  context?: Pick<DocumentContext, "wordSearch" | "query">,
 ): Effect.Effect<Diagnostic> {
   if (failed._tag === "ItemQueryResultTooLarge")
     return Effect.succeed(
@@ -599,7 +611,11 @@ function failureDiagnostic(
   if (failed._tag === "TargetLibrariesUnavailable")
     return Effect.succeed(targetLibrariesFailure(failed, parameter));
   if (failed._tag === "ItemQueryError")
-    return Effect.succeed(SEARCH_HELP[wordSearch].recover(failed));
+    return Effect.succeed(
+      context
+        ? recoverQuery(context.query, context.wordSearch, failed)
+        : failed.diagnostic,
+    );
   if (failed._tag === "DbUnavailable")
     return Effect.succeed(
       diagnostic(

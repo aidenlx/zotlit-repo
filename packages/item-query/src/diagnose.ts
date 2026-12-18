@@ -654,13 +654,13 @@ function scalarFields(shape: ValueShape): readonly string[] | undefined {
   return undefined;
 }
 
-function diagnoseRequestName(
+function requestNames(
   fault: Extract<Fault, { kind: "unknown" }>,
-  text: string,
-  { dataset, ...location }: DiagnosisContext,
-): Diagnostic<ItemQueryErrorCode> {
+  dataset: QueryDataset,
+  argument: ItemQueryErrorLocation["argument"],
+) {
   const sort = fault.role === "sortable-field";
-  const group = location.argument === "group";
+  const group = argument === "group";
   const custom = fault.role === "custom-field";
   const candidates = sort
     ? dataset.sortableFields
@@ -688,6 +688,51 @@ function diagnoseRequestName(
         : exact.length > 0
           ? exact
           : nearMatches(fault.name, candidates);
+  return { sort, group, custom, candidates, root, nearby };
+}
+
+export function correctedName(
+  fault: ItemQueryFault,
+  dataset: QueryDataset,
+  argument: ItemQueryErrorLocation["argument"],
+) {
+  if (fault.kind !== "unknown") return;
+  if (fault.role === "formula") {
+    const names = nearMatches(fault.name, fault.formulas ?? []);
+    return names.length === 1 ? `formula.${names[0]}` : undefined;
+  }
+  const { nearby, custom, candidates } = requestNames(fault, dataset, argument);
+  if (
+    nearby.length === 0 &&
+    !custom &&
+    dataset.customPrefix &&
+    !fault.name.includes(".")
+  ) {
+    const parent = candidates.filter((name) =>
+      name.startsWith(dataset.customPrefix),
+    );
+    const matches = nearMatches(
+      fault.name,
+      parent.map((name) => name.slice(dataset.customPrefix.length)),
+    );
+    if (matches.length === 1) return dataset.customPrefix + matches[0];
+  }
+  if (nearby.length !== 1) return;
+  return custom
+    ? `${dataset.customPrefix}custom[${JSON.stringify(nearby[0])}]`
+    : nearby[0];
+}
+
+function diagnoseRequestName(
+  fault: Extract<Fault, { kind: "unknown" }>,
+  text: string,
+  { dataset, ...location }: DiagnosisContext,
+): Diagnostic<ItemQueryErrorCode> {
+  const { sort, group, custom, candidates, root, nearby } = requestNames(
+    fault,
+    dataset,
+    location.argument,
+  );
   const keys =
     location.index === undefined
       ? []
@@ -1557,15 +1602,10 @@ export interface DecodeFault {
   readonly accepted?: readonly string[];
 }
 
-export function diagnoseDecode(
-  fault: DecodeFault,
-  action: string,
-): Diagnostic<"invalid-argument"> {
+export function decodeCorrection(fault: DecodeFault) {
   const issue = fault.issue;
-  const expected = issue?.allowed ?? (issue ? [issue.expected] : []);
   const raw =
     fault.received?.find(([key]) => key === fault.parameter)?.[1] ?? "";
-  const suggestions: string[] = [];
   if (issue?.allowed && typeof issue.input === "string") {
     const input = issue.input;
     const prefixes = issue.allowed.filter((value) => input.startsWith(value));
@@ -1574,7 +1614,7 @@ export function diagnoseDecode(
     if (matches.length === 1) {
       const corrected = replaceJsonValue(raw, issue.keys ?? [], matches[0]!);
       if (corrected !== undefined)
-        suggestions.push(shellArgument(fault.parameter, corrected));
+        return { parameter: fault.parameter, value: corrected };
     }
   }
   if (fault.shellSplit && fault.received) {
@@ -1586,11 +1626,26 @@ export function diagnoseDecode(
       const tokens = rest
         .slice(0, next === -1 ? undefined : next)
         .map(([key, value]) => (value === "true" ? key : `${key}=${value}`));
-      suggestions.push(
-        shellArgument(previous[0], [previous[1], ...tokens].join(" ")),
-      );
+      return {
+        parameter: previous[0],
+        value: [previous[1], ...tokens].join(" "),
+      };
     }
   }
+}
+
+export function diagnoseDecode(
+  fault: DecodeFault,
+  action: string,
+): Diagnostic<"invalid-argument"> {
+  const issue = fault.issue;
+  const expected = issue?.allowed ?? (issue ? [issue.expected] : []);
+  const raw =
+    fault.received?.find(([key]) => key === fault.parameter)?.[1] ?? "";
+  const correction = decodeCorrection(fault);
+  const suggestions = correction
+    ? [shellArgument(correction.parameter, correction.value)]
+    : [];
   const jsonIssue =
     issue && (fault.parameter === "fields" || fault.parameter === "sort");
   const found =
@@ -1671,7 +1726,7 @@ function withCountNote<Code extends string>(
   };
 }
 
-function shellArgument(name: string, value: string): string {
+export function shellArgument(name: string, value: string): string {
   return `${name}='${value.replaceAll("'", "'\"'\"'")}'`;
 }
 

@@ -470,7 +470,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                     code: "search-incomplete",
                     message:
                       "The search cannot read the annotation, note and abstract index on this device: ZotLit Resource Pack gives no search tokenizer to this device. The rows have no match of that index.",
-                    hint: 'Ask the user to read the Search index row in the settings of ZotLit, which tells why. A filter reads the library without the index, such as title.icontains("memory").',
+                    hint: 'Ask the user to read the Search index row in the settings of ZotLit, which tells why. A filter reads the library without the index, such as item.title.icontains("memory").',
                   },
                 ]),
             ),

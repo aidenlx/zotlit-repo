@@ -247,13 +247,17 @@ it.effect.each(["index", "none"] as const)(
         { filter: "matches == null" },
       ];
       const forms = new Set<string>();
+      const actions = new Set<string>();
       for (const args of requests) {
         const text = yield* run(args);
         const { diagnostic } = JSON.parse(text) as {
           diagnostic: { form?: string; hint: string; report: string[] };
         };
         expect(diagnostic, JSON.stringify(args)).toBeDefined();
-        if (diagnostic.form) forms.add(diagnostic.form);
+        if (diagnostic.form) {
+          forms.add(diagnostic.form);
+          actions.add(diagnostic.hint);
+        }
         expect(diagnostic.report.at(-1)).toBe(diagnostic.hint);
         expect(
           unsupportedFeature(wordSearch, diagnostic.report.join(" ")),
@@ -261,6 +265,7 @@ it.effect.each(["index", "none"] as const)(
         ).toBeUndefined();
       }
       expect(forms).toEqual(new Set(SEARCH_SCHEMA.forms));
+      expect(actions.size).toBe(forms.size);
     }),
 );
 
@@ -332,9 +337,10 @@ it.effect.each(["index", "none"] as const)(
             warnings: [],
           });
           const reference = yield* query({ from, ...expected });
-          expect(result.rows.map((row) => row.indexedKey)).toEqual(
-            reference.rows.map((row) => row.indexedKey),
-          );
+          expect(
+            result.rows.map((row) => row.indexedKey),
+            JSON.stringify(corrected),
+          ).toEqual(reference.rows.map((row) => row.indexedKey));
         });
         for (const [operator, action, fixed] of operators) {
           const right =
@@ -353,6 +359,29 @@ it.effect.each(["index", "none"] as const)(
           for (const suggestion of hint.suggestions)
             yield* retry(args, suggestion, { search: fixed });
         }
+        const mixed = yield* query({
+          from,
+          search: "type:book OR year:2019",
+          fields: "formula.x,matches,matchCount",
+          sort: "relevance",
+          formulas: '{"x":"match.colorName"}',
+        });
+        const report = mixed.diagnostic!.report.join(" ");
+        for (const label of [
+          "search",
+          "formula",
+          "fields[1]",
+          "fields[2]",
+          "sort[0]",
+        ])
+          expect(report).toContain(label);
+        expect(mixed.diagnostic!.suggestions).toEqual([]);
+        expect(unsupportedFeature(wordSearch, report)).toBeUndefined();
+        const repeated = yield* query({
+          from,
+          search: "tag:absent tag:absent",
+        });
+        expect(repeated.warnings).toHaveLength(1);
         const badFields = from === "annotations" ? "title" : "tytle";
         const cases = [
           ...SEARCH_SCHEMA.fields.map(({ path }) => ({

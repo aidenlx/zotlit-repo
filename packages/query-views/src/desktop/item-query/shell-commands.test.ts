@@ -63,7 +63,7 @@ const MODES = Object.keys(SEARCH_HELP) as WordSearch[];
 const SURFACES = MODES.map((wordSearch) => {
   const render = guideFor({ wordSearch });
   const help = SEARCH_HELP[wordSearch];
-  const warnings = SEARCHES.flatMap(help.warnings);
+  const warnings = SEARCHES.flatMap((search) => help.warnings(search));
   return { wordSearch, render, warnings, hints: help.hints };
 });
 

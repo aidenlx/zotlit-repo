@@ -76,6 +76,7 @@ import {
   decodeValues,
   queryDecoder,
 } from "#worker/item-query/decode.ts";
+import { queryRejection } from "#worker/item-query/recovery.ts";
 
 function readRefusal(error: ReadTooLarge): Diagnostic {
   return diagnostic(
@@ -321,7 +322,11 @@ export function layerQueryService({
       const query = (params: CliInput, measure?: QueryMeasure) =>
         Effect.gen(function* () {
           const command = QUERY_COMMAND;
-          const request = yield* decodeOrAnswer(command, decodeQuery(params));
+          const request = yield* decodeOrAnswer(
+            command,
+            decodeQuery(params),
+            decodeQuery,
+          );
           if (Result.isFailure(request)) return request.failure;
           const { query, target } = answerTarget(request.success);
           return yield* start(
@@ -475,10 +480,16 @@ function replyFailure(command: QueryCommand) {
 function decodeOrAnswer<A>(
   command: QueryCliCommand,
   decode: Effect.Effect<A, CliRejection>,
+  decodeQuery?: ReturnType<typeof queryDecoder>,
 ): Effect.Effect<Result.Result<A, string>> {
   return decode.pipe(
-    Effect.mapError((rejection) =>
-      failure(command, rejectionDiagnostic(rejection)),
+    Effect.catch((rejection) =>
+      Effect.flatMap(
+        decodeQuery
+          ? queryRejection(rejection, "index", decodeQuery)
+          : Effect.succeed(rejectionDiagnostic(rejection)),
+        (diagnostic) => Effect.fail(failure(command, diagnostic)),
+      ),
     ),
     Effect.result,
   );

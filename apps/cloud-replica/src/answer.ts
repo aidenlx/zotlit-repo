@@ -2,6 +2,7 @@ import { Effect, FileSystem, Stream } from "effect";
 
 import { renderDiagnostic } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
+import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type {
   AnswerTarget,
   DeliveryFailure,
@@ -31,6 +32,7 @@ import {
   guideFor,
 } from "@zotlit/query-views/worker/item-query/guide.ts";
 import { makeQueryJobRunner } from "@zotlit/query-views/worker/item-query/job.ts";
+import { queryRejection } from "@zotlit/query-views/worker/item-query/recovery.ts";
 import type { QueryCommand } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
@@ -154,17 +156,24 @@ export function noCopyAnswer(
   return failure(command, value);
 }
 
-type Rejection = Parameters<typeof rejectionDiagnostic>[0];
-
 function decoded<A>(
   command: QueryCliCommand,
-  decode: Effect.Effect<A, Rejection>,
+  decode: Effect.Effect<A, CliRejection>,
   answer: (request: A) => Effect.Effect<CliAnswer>,
 ): Effect.Effect<CliAnswer> {
   return decode.pipe(
     Effect.matchEffect({
       onFailure: (rejection) =>
-        Effect.succeed(failure(command, rejectionDiagnostic(rejection))),
+        command === QUERY_COMMAND
+          ? Effect.map(
+              queryRejection(
+                rejection,
+                QUERY_CAPABILITIES.wordSearch,
+                decodeQuery,
+              ),
+              (diagnostic) => failure(command, diagnostic),
+            )
+          : Effect.succeed(failure(command, rejectionDiagnostic(rejection))),
       onSuccess: answer,
     }),
   );

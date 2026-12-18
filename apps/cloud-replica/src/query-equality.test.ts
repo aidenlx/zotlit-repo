@@ -110,6 +110,26 @@ test.each([
     "search-hint",
     "type:journalArticle OR type:book",
   ],
+  [
+    { search: "type:journalArticle && year:2020" },
+    "search-hint",
+    "Leave out &&",
+  ],
+  [
+    { search: "type:journalArticle OR year:2020" },
+    "invalid-search",
+    "same key",
+  ],
+  [
+    { fields: "formula.x", formulas: '{"x":"match.colorName"}' },
+    "invalid-filter",
+    "formula",
+  ],
+  [
+    { from: "annotations", search: "model" },
+    "search-incomplete",
+    "item.title.icontains",
+  ],
   [{ search: "model" }, "search-incomplete", "title.icontains"],
   [
     { search: "type:journalArticle", fields: "title,matches" },
@@ -133,7 +153,7 @@ test.each([
       warnings?: { code: string; hint: string; report: string[] }[];
     };
     const messages = reply.warnings ?? [reply.diagnostic!];
-    expect(messages.length).toBeGreaterThan(0);
+    expect(messages).toHaveLength(1);
     for (const message of messages) {
       expect(message.code).toBe(code);
       expect(message.hint).toContain(action);
@@ -144,6 +164,40 @@ test.each([
     }
   },
 );
+
+test.each([
+  { fields: "title,matchCount" },
+  {
+    sort: '[{"field":"key","direction":"des"},{"field":"dateModified","direction":"as"},{"field":"relevance","direction":"asc"}]',
+  },
+  { sort: "tytle,relevance" },
+  {
+    sort: '[{"field":"key","direction":"des"},{"field":"relevance","direction":"asc"}]',
+  },
+  { fields: "title,matches", sort: '[{"field":"key","direction":"des"}]' },
+])("runs the complete correction on the cloud copy for %o", async (params) => {
+  const args = {
+    from: "annotations",
+    search: "type:journalArticle",
+    ...params,
+  };
+  const { diagnostic } = JSON.parse(
+    await worker.call<string>("library", "query", args),
+  ) as { diagnostic: { suggestions: string[]; report: string[] } };
+  expect(diagnostic.suggestions).toHaveLength(1);
+  expect(
+    unsupportedFeature("none", diagnostic.report.join(" ")),
+  ).toBeUndefined();
+  for (const suggestion of diagnostic.suggestions) {
+    const [correction] = guideCommands(`obsidian zotlit:query ${suggestion}`);
+    const reply = await worker.call<string>("library", "query", {
+      ...args,
+      ...correction!.args,
+    });
+    expect(JSON.parse(reply)).toMatchObject({ ok: true, warnings: [] });
+    expect(rows(reply).length).toBeGreaterThan(0);
+  }
+});
 
 describe("the cloud copy answers as the Node driver does", () => {
   test.each<[string, () => Promise<CliArguments>]>([

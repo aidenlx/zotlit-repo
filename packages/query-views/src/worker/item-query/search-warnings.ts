@@ -1,12 +1,22 @@
-import { renderDiagnostic, SEARCH_COLOR_NAMES } from "@zotlit/item-query";
+import {
+  checkQuery,
+  shellArgument,
+  renderDiagnostic,
+  SEARCH_COLOR_NAMES,
+} from "@zotlit/item-query";
 import type {
   Diagnostic,
   QuerySearch,
   SearchIndexCoverage,
 } from "@zotlit/item-query";
-import type { SearchKey } from "@zotlit/shared/search-string";
+import type {
+  SearchKey,
+  UnsupportedSearchForm,
+} from "@zotlit/shared/search-string";
+import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
+import { CLI_DATASETS } from "./datasets.ts";
 import type { SearchCut } from "./search-cut.ts";
 import { searchCut } from "./search-cut.ts";
 
@@ -34,6 +44,7 @@ type Unavailable = Extract<
 interface Words {
   readonly message: string;
   readonly hint: string;
+  readonly suggestions?: readonly string[];
   readonly found?: string;
   readonly expected?: readonly string[];
 }
@@ -122,7 +133,7 @@ const capitalized = (text: string) =>
 
 function warning(
   code: SearchWarningCode,
-  { message, hint, ...data }: Words,
+  { message, hint, suggestions = [], ...data }: Words,
 ): Diagnostic<SearchWarningCode> {
   return {
     ...renderDiagnostic(
@@ -130,6 +141,7 @@ function warning(
       "",
       data,
     ),
+    suggestions,
     severity: "warning",
   };
 }
@@ -137,12 +149,13 @@ function warning(
 function stateWords(
   name: string,
   state: SearchIndexCoverage["state"],
+  query?: DecodedQuery,
 ): Words | null {
   switch (state._tag) {
     case "Unavailable":
       return {
         message: `The search cannot read ${name} on this device: ${UNAVAILABLE[state.reason]}. The rows have no match of that index.`,
-        hint: 'Ask the user to read the Search index row in the settings of ZotLit, which tells why. A filter reads the library without the index, such as title.icontains("memory").',
+        hint: `Ask the user to read the Search index row in the settings of ZotLit, which tells why. A filter reads the library without the index, such as ${CLI_DATASETS[query?.from ?? "items"].title}.icontains("memory").`,
       };
     case "Building":
       return {
@@ -182,11 +195,12 @@ function cutWords(name: string, cut: SearchCut): Words {
 function indexWarnings(
   coverage: SearchIndexCoverage,
   terms: readonly Term[],
+  query?: DecodedQuery,
 ): Diagnostic<SearchWarningCode>[] {
   const name = INDEX_NAMES[coverage.index];
   const cut = searchCut(coverage, terms.length);
   return [
-    stateWords(name, coverage.state),
+    stateWords(name, coverage.state, query),
     cut === null ? null : cutWords(name, cut),
   ]
     .filter((words) => words !== null)
@@ -232,43 +246,109 @@ function hintWarning(hint: Hint): Diagnostic<SearchWarningCode> {
 
 export function searchWarnings(
   search: QuerySearch | undefined,
+  query?: DecodedQuery,
 ): Diagnostic<SearchWarningCode>[] {
   if (search === undefined) return [];
   const terms = search.terms.flat();
   return [
-    ...search.indexes.flatMap((coverage) => indexWarnings(coverage, terms)),
+    ...search.indexes.flatMap((coverage) =>
+      indexWarnings(coverage, terms, query),
+    ),
     ...search.conditions.flat().flatMap(unknownWarnings),
     ...search.hints.map(hintWarning),
   ];
 }
 
+const either =
+  "Use OR between conditions with the same key. For different keys, use || in the filter.";
+
+export const CONDITION_OPERATORS = {
+  AND: "Leave out AND. Separate the conditions with a space.",
+  "&&": "Leave out &&. Separate the conditions with a space.",
+  NOT: "Put - before the condition to exclude it.",
+  "|": either,
+  "||": either,
+  OR: "Put a condition on each side of OR with the same key, such as type:journalArticle OR type:book.",
+  "two-keys": either,
+  "word-or-condition":
+    "Use OR only between conditions with the same key. Use a filter to compare text.",
+  "excluded-in-or": "Move the excluded condition outside the OR group.",
+  "nested-parentheses":
+    "Use a single level of parentheses for conditions joined by OR.",
+  "more-in-parentheses":
+    "Keep only the conditions joined by OR inside the parentheses.",
+  "excluded-parentheses":
+    "Put - before each condition to exclude it. Remove the parentheses.",
+} satisfies Record<Hint["text"] | UnsupportedSearchForm, string>;
+
 export const CONDITION_HINTS = {
   "search-incomplete":
-    'Use only conditions in search. To find text in a title, use filter with title.icontains("model"). Do not report that nothing was found.',
+    "Use only conditions in search. Use a filter to compare text. Do not report that nothing was found.",
   "unknown-search-value": SEARCH_WARNING_HINTS["unknown-search-value"],
-  "search-hint":
-    "Put a condition on each side of OR, such as type:journalArticle OR type:book. Use filter for other logic.",
+  "search-hint": CONDITION_OPERATORS.OR,
 } satisfies Record<SearchWarningCode, string>;
+
+function conditionHint(text: Hint["text"], query?: DecodedQuery): Words {
+  const message = `The search cannot use ${text} as an operator here.`;
+  const hint = CONDITION_OPERATORS[text];
+  const base = { message, hint, found: text };
+  if (!query?.search || query.search.includes('"')) return base;
+  const parts = query.search.trim().split(/\s+/u);
+  const at = parts.indexOf(text);
+  if (at < 0) return base;
+  if (text === "NOT" && parts[at + 1]) parts[at + 1] = `-${parts[at + 1]}`;
+  parts.splice(at, 1, ...(text === "|" || text === "||" ? ["OR"] : []));
+  const search = parts.join(" ");
+  if (checkQuery(CLI_DATASETS[query.from].dataset, { ...query, search }, false))
+    return base;
+  return { ...base, suggestions: [shellArgument("search", search)] };
+}
+
+function incomplete(search: QuerySearch, query?: DecodedQuery): Words {
+  const message =
+    "This library supports search conditions only. The results can be incomplete.";
+  const hint = CONDITION_HINTS["search-incomplete"];
+  const terms = search.terms.flat();
+  const term = terms[0];
+  if (
+    !query ||
+    !term ||
+    terms.length !== 1 ||
+    term.excluded ||
+    search.hints.length > 0 ||
+    search.conditions.length > 0
+  )
+    return { message, hint };
+  const { title } = CLI_DATASETS[query.from];
+  const test = `${title}.icontains(${JSON.stringify(term.text)})`;
+  const filter = query.filter ? `(${query.filter}) && ${test}` : test;
+  if (
+    checkQuery(
+      CLI_DATASETS[query.from].dataset,
+      { ...query, search: undefined, filter },
+      false,
+    )
+  )
+    return { message, hint };
+  return {
+    message,
+    hint: `Omit search. To find text in a title, use filter with ${filter}. Do not report that nothing was found.`,
+    suggestions: [shellArgument("filter", filter)],
+  };
+}
 
 export function conditionWarnings(
   search: QuerySearch | undefined,
+  query?: DecodedQuery,
 ): Diagnostic<SearchWarningCode>[] {
   if (!search) return [];
   return [
-    ...search.indexes.map(() =>
-      warning("search-incomplete", {
-        message:
-          "This library supports search conditions only. The results can be incomplete.",
-        hint: CONDITION_HINTS["search-incomplete"],
-      }),
-    ),
+    ...(search.indexes.length > 0
+      ? [warning("search-incomplete", incomplete(search, query))]
+      : []),
     ...search.conditions.flat().flatMap(unknownWarnings),
     ...search.hints.map(({ text }) =>
-      warning("search-hint", {
-        message: `The search cannot use ${text} as an operator here.`,
-        hint: CONDITION_HINTS["search-hint"],
-        found: text,
-      }),
+      warning("search-hint", conditionHint(text, query)),
     ),
   ];
 }
