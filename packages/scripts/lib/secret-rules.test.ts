@@ -51,6 +51,22 @@ const source = (code: string, rules: SecretRules = { atSource: {} }) => ({
   rules,
 });
 const listed = (code: string) => source(code, { atSource: lists });
+const beaconPublic = (code: string) =>
+  source(code, { atSource: { envPublic: ["VITE_CF_BEACON_TOKEN"] } });
+const beaconInBoth = (code: string) =>
+  source(code, {
+    atSource: {
+      envSecrets: ["VITE_CF_BEACON_TOKEN"],
+      envPublic: ["VITE_CF_BEACON_TOKEN"],
+    },
+  });
+const beaconCases = [
+  "interface ImportMetaEnv { readonly VITE_CF_BEACON_TOKEN: string }",
+  "interface Config { readonly VITE_CF_BEACON_TOKEN: string }",
+  "send(({ VITE_CF_BEACON_TOKEN }) => mail(VITE_CF_BEACON_TOKEN))",
+  "const mail = (to: string, VITE_CF_BEACON_TOKEN: string) => to + VITE_CF_BEACON_TOKEN",
+  'import { Schema } from "effect"; Schema.Struct({ VITE_CF_BEACON_TOKEN: Schema.String })',
+];
 const sink = (code: string) => source(code, { sink: sinkOptions });
 
 const sourceValid: Case[] = [
@@ -104,7 +120,19 @@ const sourceValid: Case[] = [
     "import.meta.env.PUBLIC_KEY",
     "import.meta.env.MODE",
     "const { DEV } = import.meta.env",
+    "interface Box<T> { readonly inner: T; readonly GITHUB_TOKEN: unknown } function f(e: Box<Env>) { return e.GITHUB_TOKEN }",
+    "type Box<T> = { readonly inner: T; readonly GITHUB_TOKEN: unknown }; function f(e: Box<Env>) { return e.GITHUB_TOKEN }",
+    "type Wrap<T> = { readonly inner: T; readonly GITHUB_TOKEN: unknown }; function f({ GITHUB_TOKEN }: Wrap<Env>) { return GITHUB_TOKEN }",
+    "function f(e: Record<string, Env>) { return e.GITHUB_TOKEN }",
+    "type Pick<T> = { readonly inner: T; readonly GITHUB_TOKEN: unknown }; function f(e: Pick<Env>) { return e.GITHUB_TOKEN }",
+    "interface WorkerBindings { readonly DATABASE_URL: string; readonly SIGNING_PUBLIC_KEY: string }",
   ].map(listed),
+  ...beaconCases.map(beaconPublic),
+  ...[
+    ...beaconCases,
+    "process.env.VITE_CF_BEACON_TOKEN",
+    "const { VITE_CF_BEACON_TOKEN } = import.meta.env",
+  ].map(beaconInBoth),
   source("function f(e: Env) { return e.PUBLIC_KEY }", {
     atSource: { envSecrets: ["PUBLIC_KEY"], envPublic: ["PUBLIC_KEY"] },
   }),
@@ -162,6 +190,8 @@ const sourceInvalid: (Case & { readonly errors: string[] })[] = [
     "function f(e: Partial<Env>) { return e.GITHUB_TOKEN }",
     "function f(e: Required<Env>) { return e.GITHUB_TOKEN }",
     "function f({ GITHUB_TOKEN }: Partial<Env>) { return GITHUB_TOKEN }",
+    'function f(e: Omit<Env, "DB">) { return e.GITHUB_TOKEN }',
+    'function f(e: Readonly<Pick<Env, "FORUM_SESSION_SECRET">>) { return e.FORUM_SESSION_SECRET }',
     "import.meta.env.GITHUB_TOKEN",
     "import.meta.env.VITE_FORUM_API_KEY",
     "const { VITE_FORUM_API_KEY } = import.meta.env",
@@ -222,6 +252,16 @@ const sourceInvalid: (Case & { readonly errors: string[] })[] = [
   })),
   {
     ...source("interface WebConfig { readonly apiKey: string }"),
+    errors: ["type"],
+  },
+  ...[
+    "interface ImportMetaEnv { readonly VITE_CF_BEACON_TOKEN: string }",
+    "interface Config { readonly VITE_CF_BEACON_TOKEN: string }",
+  ].map((code) => ({ ...source(code), errors: ["type"] })),
+  {
+    ...listed(
+      "interface ImportMetaEnv { readonly VITE_FORUM_API_KEY: string }",
+    ),
     errors: ["type"],
   },
   {
@@ -435,7 +475,7 @@ beforeAll(() => {
     },
     overlay,
   );
-  bindings = new Bindings(program.checker);
+  bindings = new Bindings(program);
 }, 60_000);
 
 afterAll(() => {

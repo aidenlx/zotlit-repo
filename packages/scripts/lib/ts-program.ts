@@ -1,6 +1,7 @@
 import { dirname, resolve } from "node:path";
 import type {
   FileReference,
+  PathKey,
   SourceFile,
   StringLiteralLikeNode,
 } from "typescript/ast";
@@ -35,6 +36,7 @@ export interface TsDiagnostic {
 export interface TsProgram extends Disposable {
   readonly files: ReadonlySet<string>;
   readonly checker: Checker;
+  isDefaultLibrary(path: PathKey): boolean;
   sourceFile(file: string): SourceFile | undefined;
   edges(file: string): Edges;
   loadEdges(files: readonly string[]): void;
@@ -165,6 +167,8 @@ function createProgram(
   return {
     files,
     checker: program.getProject().checker,
+    isDefaultLibrary: (path) =>
+      program.getSourceFileMetadataByPath(path)?.isDefaultLibrary === true,
     sourceFile,
     loadEdges,
     missingTypes: () =>

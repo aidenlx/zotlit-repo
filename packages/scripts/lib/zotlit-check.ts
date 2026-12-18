@@ -311,7 +311,7 @@ function checkSecretRules(
       throw new ConfigError(
         `zotlit-check: compilerOptions.types names ${missing.map((name) => JSON.stringify(name)).join(", ")}, which does not resolve. Generate the Worker types first (such as cf workers types), or remove the entry.`,
       );
-    const bindings = new Bindings(program.checker);
+    const bindings = new Bindings(program);
     const known = new Set<string>(SECRET_RULES);
     for (const [file, fileRules] of rules) {
       const path = resolve(root, file);

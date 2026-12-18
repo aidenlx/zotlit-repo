@@ -1,8 +1,10 @@
 import { resolve } from "node:path";
 import type { Node, SourceFile } from "typescript/ast";
 import { NodeFlags, SyntaxKind } from "typescript/ast";
-import type { Checker, Type, Symbol as TsSymbol } from "typescript/sync";
+import type { Type, Symbol as TsSymbol } from "typescript/sync";
 import { SymbolFlags } from "typescript/sync";
+
+import type { TsProgram } from "./ts-program.ts";
 
 export interface SecretAtSourceOptions {
   /** Files, from the check root, that may unwrap Redacted. */
@@ -53,6 +55,13 @@ const CLOUDFLARE_ENV = "Cloudflare.Env";
 const MODULE_FILE_ENV = /^"[^"]*"\.Env$/u;
 const isWorkerEnvName = (name: string) =>
   name === GLOBAL_ENV || name === CLOUDFLARE_ENV || MODULE_FILE_ENV.test(name);
+const ENV_KEEPING_UTILITIES = new Set([
+  "Pick",
+  "Omit",
+  "Readonly",
+  "Partial",
+  "Required",
+]);
 const ENV_TYPES = new Set([
   "ProcessEnv",
   "NodeJS.ProcessEnv",
@@ -200,12 +209,18 @@ function walk(node: Node, visit: (node: AnyNode) => void): void {
 }
 
 export class Bindings {
-  readonly #checker: Checker;
+  readonly #checker: TsProgram["checker"];
+  readonly #isDefaultLibrary: TsProgram["isDefaultLibrary"];
   readonly #effectNames = new Map<number, string | undefined>();
   readonly #memberNames = new Map<string, string | undefined>();
   readonly #workerEnvSymbols = new Map<number, boolean>();
-  constructor(checker: Checker) {
+  readonly #envKeepingAliases = new Map<number, boolean>();
+  constructor({
+    checker,
+    isDefaultLibrary,
+  }: Pick<TsProgram, "checker" | "isDefaultLibrary">) {
     this.#checker = checker;
+    this.#isDefaultLibrary = isDefaultLibrary;
   }
 
   symbol(node: AnyNode): TsSymbol | undefined {
@@ -263,10 +278,24 @@ export class Bindings {
     const owner = type.getProperty(key)?.getParent();
     if (owner && this.#isWorkerEnvSymbol(owner)) return true;
     const related = [
-      ...type.getAliasTypeArguments(),
+      ...(this.#keepsEnvProperties(type) ? type.getAliasTypeArguments() : []),
       ...(type.isClassOrInterface() ? (type.getBaseTypes() ?? []) : []),
     ];
     return related.some((other) => this.#isWorkerEnv(other, key, depth + 1));
+  }
+
+  #keepsEnvProperties(type: Type): boolean {
+    const alias = type.getAliasSymbol();
+    if (alias === undefined) return false;
+    let found = this.#envKeepingAliases.get(alias.id);
+    if (found === undefined) {
+      found =
+        ENV_KEEPING_UTILITIES.has(alias.name) &&
+        alias.declarations.length > 0 &&
+        alias.declarations.every(({ path }) => this.#isDefaultLibrary(path));
+      this.#envKeepingAliases.set(alias.id, found);
+    }
+    return found;
   }
 
   #isWorkerEnvSymbol(symbol: TsSymbol): boolean {
@@ -377,18 +406,14 @@ function describe(node: AnyNode): Declaration {
   }
 }
 
-const isListedSecret = (
+/** A name in envPublic is no secret; a name in envSecrets is one; otherwise a name that the pattern matches is one. */
+function isSecretName(
   name: string,
   { envSecrets, envPublic }: SecretAtSourceOptions,
-) => envSecrets?.includes(name) === true && envPublic?.includes(name) !== true;
-
-/** A name in envSecrets is a secret; otherwise a name that ends in SECRET, KEY, TOKEN or PASSWORD is, unless envPublic lists it. */
-function isEnvSecret(
-  name: string,
-  { envSecrets, envPublic }: SecretAtSourceOptions,
+  pattern?: RegExp,
 ): boolean {
-  if (envSecrets?.includes(name) === true) return true;
-  return SECRET_ENV_NAME.test(name) && envPublic?.includes(name) !== true;
+  if (envPublic?.includes(name) === true) return false;
+  return envSecrets?.includes(name) === true || pattern?.test(name) === true;
 }
 
 /**
@@ -571,13 +596,16 @@ export function checkSecrets(
       );
     };
 
+    const fieldLists = { envPublic: options.envPublic };
+    const isSecretField = (name: string | undefined) =>
+      name !== undefined && isSecretName(name, fieldLists, secretField);
     const readEnv = (name: string, object: AnyNode | undefined): boolean =>
-      (isEnvSecret(name, options) &&
+      (isSecretName(name, options, SECRET_ENV_NAME) &&
         (hasEnvLists
           ? envObject(object) || binding(object)
           : binding(object))) ||
       (object !== undefined &&
-        isListedSecret(name, options) &&
+        isSecretName(name, options) &&
         bindings.isWorkerEnvMember(object, name));
 
     const wrapped = (node: AnyNode) => {
@@ -616,7 +644,7 @@ export function checkSecrets(
       const shape = skipParens(raw);
       return shape?.kind === SyntaxKind.ObjectLiteralExpression
         ? (shape.properties ?? []).filter((field) =>
-            secretField.test(keyName(memberKey(field)) ?? ""),
+            isSecretField(keyName(memberKey(field))),
           )
         : [];
     };
@@ -649,7 +677,7 @@ export function checkSecrets(
         const name = param.name!;
         if (
           name.kind === SyntaxKind.Identifier &&
-          secretField.test(name.text!) &&
+          isSecretField(name.text) &&
           param.type?.kind === SyntaxKind.StringKeyword
         )
           report(param, "secret-at-source", SECRET_MESSAGES.wrap);
@@ -659,11 +687,7 @@ export function checkSecrets(
           if (field.dotDotDotToken || field.initializer) continue;
           const key = keyName(memberKey(field));
           const value = field.name;
-          if (
-            key === undefined ||
-            !secretField.test(key) ||
-            value?.kind !== SyntaxKind.Identifier
-          )
+          if (!isSecretField(key) || value?.kind !== SyntaxKind.Identifier)
             continue;
           if (references(fn, value).some((reference) => !wrapped(reference)))
             report(field, "secret-at-source", SECRET_MESSAGES.wrap);
@@ -676,7 +700,7 @@ export function checkSecrets(
       switch (node.kind) {
         case SyntaxKind.PropertySignature:
           if (
-            secretField.test(keyName(node.name) ?? "") &&
+            isSecretField(keyName(node.name)) &&
             node.type?.kind === SyntaxKind.StringKeyword
           )
             report(node, "secret-at-source", SECRET_MESSAGES.type);
