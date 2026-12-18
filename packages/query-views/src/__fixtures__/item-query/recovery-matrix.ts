@@ -22,8 +22,39 @@ const fields = {
 function requests(from: (typeof QUERY_DATASETS)[number]): Args[] {
   const { title, bad } = fields[from];
   const search = "type:journalArticle";
+  const collections = `${CLI_DATASETS[from].dataset.customPrefix}collections`;
+  const repeated = `${collections}.within("Shared") && !${collections}.contains("Shared")`;
+  const sort = '[{"field":"key","direction":"des"}]';
   const searches: Args[] = [{}, { search }, { search: "model" }];
   return [
+    { filter: repeated },
+    { fields: "formula.x", formulas: JSON.stringify({ x: repeated }) },
+    ...["personal", "group:123", "personal,group:123"].flatMap((library) => [
+      { library, sort },
+      { library, sort: sort.replace("key", "tytle") },
+    ]),
+    ...[
+      "type:book AND year:2020",
+      'type:"Journal Article" AND year:2020',
+      "type:book AND year:2020 NOT tag:absent",
+      'tag:"Research AND Design" AND type:book',
+    ].flatMap((search): Args[] => [
+      { search },
+      { search, fields: "matchCount" },
+      { search, fields: "matches" },
+      { search, sort: "relevance" },
+      { search, filter: 'match.colorName == "yellow"' },
+    ]),
+    ...["[]", "null", "{", '{"year":1}'].map((formulas) => ({
+      formulas,
+      fields: "formula.year",
+    })),
+    { sort, format: "csv" },
+    { format: "tsv" },
+    { sort, formulas: "[]" },
+    { unknown: "x" },
+    { filter: "this.item == item" },
+    { filter: "this.attachment == attachment" },
     ...[
       'tags == "figure"',
       'date.year == "2020"',
@@ -291,7 +322,7 @@ export const verifyCorrections = Effect.fnUntraced(function* (
   });
   for (const from of QUERY_DATASETS) {
     const cases = requests(from);
-    expect(cases).toHaveLength(442);
+    expect(cases).toHaveLength(480);
     const correctedCodes = new Set<string>();
     const failures: unknown[] = [];
     for (const params of cases) {
@@ -299,6 +330,27 @@ export const verifyCorrections = Effect.fnUntraced(function* (
       const answer = yield* query(args);
       for (const message of answer.warnings ?? [answer.diagnostic!]) {
         expect(message.report.at(-1)).toBe(message.hint);
+        if (message.suggestions.length === 0) {
+          expect
+            .soft(message.hint, JSON.stringify(args))
+            .toMatch(/^No correction/u);
+        } else {
+          expect.soft(message.hint).toContain(message.suggestions[0]);
+        }
+        if (mode === "none")
+          expect
+            .soft(JSON.stringify(message))
+            .not.toMatch(
+              /output=|\boutput\b|this-(?:item|attachment)|\bvault\b|plugin log/iu,
+            );
+        if (params.fields === "formula.year") {
+          expect.soft(message.suggestions).toHaveLength(1);
+          expect
+            .soft(message.hint)
+            .toContain(JSON.stringify({ year: fields[from].year }));
+        }
+        if (params.library === "personal")
+          expect.soft(message.suggestions).toHaveLength(1);
         if (message.hint.startsWith("Try: "))
           expect(message.suggestions).toContain(message.hint.slice(5));
         if (params.fields === "formula.x" && !params.formulas) {

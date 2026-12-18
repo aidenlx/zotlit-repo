@@ -83,6 +83,47 @@ test("the cloud recommends only inline results", async () => {
   expect(diagnostic.report.join(" ")).not.toMatch(/output|export/iu);
 });
 
+test("each cloud command fits inline on every dataset it advertises", async () => {
+  const full = await worker.call<string>("library", "guide", {});
+  expect
+    .soft(full)
+    .not.toMatch(
+      /\bvault\b|annotation-image|this[.-](?:item|attachment)|plugin log|library scope|on this machine|local Zotero/iu,
+    );
+  const authors = new Set<string>();
+  for (const { command, args, line } of guideCommands(full)) {
+    const method =
+      command === "zotlit:query"
+        ? "query"
+        : command === "zotlit:query-values"
+          ? "values"
+          : "schema";
+    const datasets =
+      method === "values" || args.from
+        ? [args.from]
+        : ["items", "annotations", "attachments"];
+    for (const from of datasets) {
+      const text = await worker.call<string>(
+        "library",
+        method,
+        from ? { ...args, from } : args,
+      );
+      const answer = JSON.parse(text) as {
+        ok: boolean;
+        warnings?: unknown[];
+        returnedCount?: number;
+      };
+      expect.soft(answer.ok, `${line} ${from}`).toBe(true);
+      expect.soft(answer.warnings ?? [], `${line} ${from}`).toEqual([]);
+      if (from && args.group?.endsWith("creators[].fullName")) {
+        if ((answer.returnedCount ?? 0) === 0) throw new Error(line);
+        authors.add(from);
+      }
+    }
+  }
+  expect(authors).toEqual(new Set(["items", "annotations", "attachments"]));
+}, 60000);
+
 test("the full guide and each topic teach only searches that the cloud query can run", async () => {
   const guide = (args: CliArguments) =>
     worker.call<string>("library", "guide", args);
