@@ -9,6 +9,7 @@ import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import { customFieldError } from "./custom-field-uses.ts";
 import type { QueryDataset } from "./dataset.ts";
 import type { Diagnostic } from "./diagnose.ts";
 import type { ItemQueryErrorCode } from "./error.ts";
@@ -34,7 +35,6 @@ import {
 } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
-import { customFieldError } from "./query-sources.ts";
 import type {
   PlannedSearch,
   ResolvedSearch,
