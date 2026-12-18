@@ -100,16 +100,17 @@ export function chargedCall<Value extends FilterValue>(
     rate.search === 0 ? 0 : textLength(searched, work);
   if (searchArgumentLength > 0)
     work.charge(Math.ceil(searchArgumentLength * rate.search));
-  const ascii =
+  const asciiValues = (values: readonly FilterValue[]) =>
     (rate.ascii === rate.mixed && rate.other === 0) ||
-    reads.every((value, index) => {
+    values.every((value, index) => {
       pollScanDeadline(index, work);
       return isAsciiValue(value, work);
     });
-  const baseRate = ascii ? rate.ascii : rate.mixed;
-  const extraPerNonAsciiUnit = ascii ? 0 : rate.other;
-
+  const inputAscii = reads.length > 0 ? asciiValues(reads) : undefined;
   const chargeText = (values: readonly FilterValue[]) => {
+    const ascii = inputAscii ?? asciiValues(values);
+    const baseRate = ascii ? rate.ascii : rate.mixed;
+    const extraPerNonAsciiUnit = ascii ? 0 : rate.other;
     const length = textLength(values, work);
     if (length > 0) work.charge(Math.ceil(length * baseRate));
     const nonAscii =

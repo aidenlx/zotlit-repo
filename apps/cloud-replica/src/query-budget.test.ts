@@ -73,7 +73,7 @@ const STOPPED: readonly [name: string, filter: string][] = [
   ["H8", 'title.repeat(1000).split("").reduce(acc + value, "").length < 0'],
   ["map", 'title.repeat(1000).split("").map(value + "x").length < 0'],
   ["sort", 'title.repeat(1000).split("").sort().length < 0'],
-  ["unique", 'title.repeat(100).split("").map(index).unique().length < 0'],
+  ["unique", 'title.repeat(1000).split("").map(index).unique().length < 0'],
   ["regexp", '("ab".repeat(5000) + key).replace(/(a)|b.*c/g, "").length < 0'],
 ];
 
@@ -225,6 +225,10 @@ test.each(BOUNDED)("%s answers within the bound", async (_name, args) => {
 });
 
 const ORDINARY: readonly [name: string, args: CliArguments][] = [
+  [
+    "unique",
+    { filter: 'title.repeat(100).split("").map(index).unique().length < 0' },
+  ],
   ["N0", { filter: 'title.contains("model")' }],
   ["H2", { sort: "title,-date,publicationTitle", limit: "100" }],
   [

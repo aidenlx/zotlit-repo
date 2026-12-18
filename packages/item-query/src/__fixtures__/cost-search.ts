@@ -211,12 +211,8 @@ export interface Cost {
 
 const now = Temporal.Instant.from("2024-07-15T12:00:00Z");
 
-function measureCost(
-  shape: Shape,
-  size: number,
-  timing: { clock: () => number; batchNs: number },
-): Cost {
-  const { member, name } = shape;
+export function prepareCost(shape: Shape, size: number) {
+  const { name } = shape;
   const filter =
     typeof shape.filter === "string" ? shape.filter : shape.filter(size);
   const plan = planFilter(filter);
@@ -233,18 +229,28 @@ function measureCost(
       },
     },
   };
-  const run = () => {
+  return () => {
     units = 0;
     evaluate(plan.root, item, clock);
+    return units;
   };
-  run();
+}
+
+function measureCost(
+  shape: Shape,
+  size: number,
+  timing: { clock: () => number; batchNs: number },
+): Cost {
+  const { member, name } = shape;
+  const run = prepareCost(shape, size);
+  let units = run();
   let ns = Infinity;
   for (let round = 0; round < 3; round++) {
     const start = timing.clock();
     let reps = 0;
     let elapsed = 0;
     do {
-      for (let i = 0; i < Math.max(1, reps); i++) run();
+      for (let i = 0; i < Math.max(1, reps); i++) units = run();
       reps += Math.max(1, reps);
       elapsed = timing.clock() - start;
     } while (elapsed < timing.batchNs);

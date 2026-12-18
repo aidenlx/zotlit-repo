@@ -72,6 +72,7 @@ export interface FunctionParameter {
 
 export interface FunctionDefinition {
   readonly membership?: Membership;
+  readonly incremental?: true;
   readonly rateKey: string;
   readonly description: string;
   readonly diagnosticCorrection?: "membership" | "conversion";
@@ -214,16 +215,17 @@ function nameQuery(typed: string, clock?: QueryClock) {
 function named(
   list: readonly FilterValue[],
   names: readonly string[],
-  clock?: QueryClock,
+  context?: CallContext,
 ): boolean {
-  if (names.length === 0) return false;
+  if (names.length === 0 || list.length === 0) return false;
+  const clock = context?.clock;
   const work = clock?.work;
-  work?.charge(WORK_UNITS.record);
-  const nameIdsByWord = new Map<string, Set<number>>();
   work?.charge(WORK_UNITS.record);
   const joined = new Set<string>();
   work?.charge(WORK_UNITS.record);
   const requested = new Set<string>();
+  work?.charge(WORK_UNITS.record);
+  const frequency = new Map<string, number>();
   const queries = [];
   for (const name of names) {
     work?.charge(WORK_UNITS.namedName);
@@ -232,39 +234,63 @@ function named(
       work?.charge(WORK_UNITS.listElement);
       joined.add(query.joined);
     }
-    const terms = [];
-    work?.charge(query.words.length * WORK_UNITS.listElement);
-    const distinct = new Set(query.words);
-    if (names.length > 1) {
-      work?.charge(query.words.length * WORK_UNITS.listElement + name.length);
-      const key = Array.from(distinct).sort().join(" ");
-      if (requested.has(key)) continue;
-      work?.charge(WORK_UNITS.listElement);
-      requested.add(key);
-    }
-    for (const word of distinct) {
-      let ids = nameIdsByWord.get(word);
-      if (!ids) {
-        work?.charge(WORK_UNITS.record);
-        nameIdsByWord.set(word, (ids = new Set()));
-      }
-      work?.charge(WORK_UNITS.listElement);
-      terms.push(ids);
-    }
+    work?.charge(query.words.length * WORK_UNITS.listElement + name.length);
+    const terms = Array.from(new Set(query.words)).sort();
+    work?.charge(name.length);
+    const key = terms.join(" ");
+    if (requested.has(key)) continue;
+    work?.charge(WORK_UNITS.listElement);
+    requested.add(key);
     work?.charge(WORK_UNITS.listElement);
     queries.push(terms);
+    for (const term of terms) {
+      work?.charge(WORK_UNITS.listElement);
+      frequency.set(term, (frequency.get(term) ?? 0) + 1);
+    }
   }
 
-  for (let nameId = 0; nameId < list.length; nameId++) {
-    const element = list[nameId];
+  // Index each request under its least shared word so that a common
+  // surname alone does not trigger a check of every request.
+  work?.charge(WORK_UNITS.record);
+  const byWord = new Map<string, string[][]>();
+  for (const terms of queries) {
+    let rarest = terms[0]!;
+    for (const term of terms) {
+      work?.charge(WORK_UNITS.comparison);
+      if (frequency.get(term)! < frequency.get(rarest)!) rarest = term;
+    }
+    let bucket = byWord.get(rarest);
+    if (!bucket) {
+      work?.charge(WORK_UNITS.record);
+      byWord.set(rarest, (bucket = []));
+    }
+    work?.charge(WORK_UNITS.listElement);
+    bucket.push(terms);
+  }
+
+  const chargeRescan = context?.chargeRescan;
+  work?.charge(queries.length > 1 ? WORK_UNITS.record : 0);
+  const checked = queries.length > 1 ? new Set<string>() : undefined;
+  for (const element of list) {
     work?.charge(WORK_UNITS.listElement);
     if (typeof element !== "string") continue;
+    chargeRescan?.(element);
+    if (checked) {
+      if (checked.has(element)) continue;
+      work?.charge(WORK_UNITS.listElement);
+      checked.add(element);
+    }
     const folded = searchFold(element);
     work?.charge((folded.length + 1) * WORK_UNITS.namePart);
-    const parts = folded.split(NAME_PARTS);
+    const parts = new Set(folded.split(NAME_PARTS));
     for (const part of parts) {
       work?.charge(WORK_UNITS.listElement);
-      nameIdsByWord.get(part)?.add(nameId);
+      const bucket = byWord.get(part);
+      if (!bucket) continue;
+      for (const terms of bucket) {
+        work?.charge(terms.length * WORK_UNITS.comparison);
+        if (terms.every((word) => parts.has(word))) return true;
+      }
     }
     if (joined.size > 0 && !ASCII.test(folded)) {
       work?.charge((folded.length + 1) * WORK_UNITS.namePart);
@@ -273,17 +299,6 @@ function named(
       const match =
         joined.has(spaced.join("")) || joined.has(spaced.toReversed().join(""));
       if (match) return true;
-    }
-  }
-  for (const terms of queries) {
-    let rarest = terms[0]!;
-    for (const ids of terms) {
-      work?.charge(WORK_UNITS.listElement);
-      if (ids.size < rarest.size) rarest = ids;
-    }
-    for (const nameId of rarest) {
-      work?.charge(terms.length * WORK_UNITS.comparison);
-      if (terms.every((ids) => ids.has(nameId))) return true;
     }
   }
   return false;
@@ -608,6 +623,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           searchFold(subject as string).includes(searchFold(text as string)),
       },
       containsAny: {
+        incremental: true,
         description: "Whether the text contains at least one of `texts`.",
         parameters: NONE,
         rest: searched("texts"),
@@ -620,6 +636,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           ),
       },
       containsAll: {
+        incremental: true,
         description: "Whether the text contains every one of `texts`.",
         parameters: NONE,
         rest: searched("texts"),
@@ -696,6 +713,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         },
       },
       replace: {
+        incremental: true,
         description:
           "The text with every occurrence of a text pattern replaced, or with the matches of a regexp pattern replaced as JavaScript does.",
         parameters: [
@@ -703,8 +721,13 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           string("replacement"),
         ],
         returns: "string",
-        call: (subject, [pattern = null, replacement], { clock }) => {
+        call: (
+          subject,
+          [pattern = null, replacement],
+          { clock, chargeRescan },
+        ) => {
           const text = subject as string;
+          chargeRescan(text);
           if (isRegexp(pattern)) {
             return meteredSearches(clock.work, () =>
               replaceRegExp(text, pattern.regexp, replacement as string),
@@ -869,6 +892,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         },
       },
       unique: {
+        incremental: true,
         description:
           "The list with only the first of each group of equal elements.",
         parameters: NONE,
@@ -895,16 +919,17 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         after: any("initial"),
       }),
       named: {
+        incremental: true,
         description:
           'Whether the list has a name with each word of one of `names`, in any order and with no letter case and no accents as the search compares words, such as `creators.named("Posner")`; a value in Chinese, Japanese or Korean script also finds the name with no space, family part first or given part first.',
         parameters: NONE,
         rest: searched("names", "folded"),
         returns: "boolean",
-        call: (subject, names, { clock }) =>
+        call: (subject, names, context) =>
           named(
             subject as readonly FilterValue[],
             names as readonly string[],
-            clock,
+            context,
           ),
       },
       within: {
@@ -1133,13 +1158,16 @@ export function invoke(
   },
   clock: QueryClock,
 ): FilterValue {
-  const reads = [subject];
+  const incremental =
+    definition.incremental || definition.membership !== undefined;
+  const reads: FilterValue[] = incremental ? [] : [subject];
   const searched: FilterValue[] = [];
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]!;
     if (isError(arg)) return arg;
-    const target =
-      parameterAt(definition, index)?.search === undefined ? reads : searched;
+    const parameter = parameterAt(definition, index);
+    if (incremental && !parameter?.search) continue;
+    const target = parameter?.search ? searched : reads;
     clock.work?.charge(WORK_UNITS.listElement);
     target.push(arg);
   }

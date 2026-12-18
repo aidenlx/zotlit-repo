@@ -4,6 +4,7 @@ import { regex } from "@zotlit/config/regex";
 import { searchFold } from "@zotlit/shared/search-fold";
 
 import { observed } from "./__fixtures__/observed-work.ts";
+import { mulberry32 } from "./__fixtures__/patterns.ts";
 import { parseDate, parseDuration } from "./filter-dates.ts";
 import { errorValue, isError } from "./filter-error.ts";
 import { invoke, METHOD_ENTRIES, methodOf } from "./filter-functions.ts";
@@ -255,6 +256,20 @@ for (const [, name] of methods.filter(
   });
 }
 
+it("stops at a hit on a later needle and finds matches across windows", () => {
+  const hit = measure("a".repeat(900_000), "containsAny", ["b", "a"]);
+  expect(hit.result).toBe(true);
+  expect(hit.steps).toBeLessThan(256);
+  for (const edge of [128, 4224]) {
+    const text = `${"a".repeat(edge - 1)}bc`;
+    for (const name of ["containsAny", "containsAll"]) {
+      expect(measure(text, name, ["abc"]).result).toBe(true);
+      expect(measure(text, name, ["abc", "bc", "abc", ""]).result).toBe(true);
+      expect(measure(text, name, ["ac"]).result).toBe(false);
+    }
+  }
+});
+
 it("checks only overlapping dates in nested tuples", () => {
   const common = parseDate("2024", clock)!;
   const dates = Array.from({ length: 512 }, (_, i) => [
@@ -369,4 +384,116 @@ it("finds the words of one name and the joined forms in either order", () => {
         });
         expect(measure(list, "named", ["absent", query]).result).toBe(expected);
       }
+});
+
+it("checks repeated names with common requested words once", () => {
+  const run = (size: number) => {
+    const names = Array.from({ length: size }, (_, i) =>
+      i % 2 === 0 ? "a b c d e f g h i j k l m n o p" : "q r s t u v w x",
+    );
+    const requests = Array.from({ length: size }, (_, i) =>
+      ["abcdefgh"[i % 8], "ijklmnop"[(i >> 3) % 8], "qrstuvwx"[i >> 6]].join(
+        " ",
+      ),
+    );
+    return measure(names, "named", requests);
+  };
+  const small = run(128);
+  const large = run(512);
+  expect(large.result).toBe(false);
+  expect(large.steps).toBeLessThan(6 * small.steps);
+});
+
+// Lower bounds measured on fbb99f984 with the same frozen clock.
+// An immediate hit is the cheapest scan for each ASCII input length.
+it("bounds steps by the old scan and by the input needed for the answer", () => {
+  const random = mulberry32(1401);
+  const letter = () => String.fromCharCode(97 + Math.floor(random() * 26));
+  function check(
+    label: string,
+    run: ReturnType<typeof measure>,
+    {
+      expected,
+      oldSteps,
+      consumed,
+    }: { expected: FilterValue; oldSteps: number; consumed: number },
+  ) {
+    expect(run.result, label).toEqual(expected);
+    expect(run.steps, label).toBeLessThanOrEqual(oldSteps + 64);
+    expect(run.steps, label).toBeLessThanOrEqual(160 + 32 * consumed);
+    expect(run.units, label).toBeLessThanOrEqual(512 + 20 * consumed);
+  }
+
+  const key = "ABCD2345";
+  function probe({
+    list,
+    names,
+    count,
+    template,
+    text,
+    hit,
+  }: {
+    list: string[];
+    names: string[];
+    count: number;
+    template: string;
+    text: string;
+    hit: number;
+  }) {
+    const value = list[hit]!;
+    const duplicates = Array.from({ length: count }, () => [text[hit]!]);
+    check("list.containsAny", measure(list, "containsAny", [value, "B"]), {
+      expected: true,
+      oldSteps: 4 * list.length + 65,
+      consumed: hit + 1,
+    });
+    check("list.named", measure(names, "named", [value]), {
+      expected: true,
+      oldSteps: 4 * names.length + 67,
+      consumed: hit + 1,
+    });
+    check("list.unique", measure(duplicates, "unique", []), {
+      expected: [[text[hit]!]],
+      oldSteps: 36 * count + 3,
+      consumed: count,
+    });
+    check(
+      "string.replace",
+      measure(key, "replace", [pattern(/!/g), template]),
+      {
+        expected: key,
+        oldSteps: 89 + Math.ceil((13 * template.length) / 8),
+        consumed: key.length,
+      },
+    );
+    check(
+      "string.containsAny",
+      measure(text, "containsAny", [text[hit]!, "b", "c", "d", "e"]),
+      {
+        expected: true,
+        oldSteps: 91 + Math.ceil(text.length / 8),
+        consumed: hit + 1,
+      },
+    );
+  }
+  probe({
+    list: key.repeat(50_000).split(""),
+    names: key.repeat(40_000).split(""),
+    count: 50_000,
+    template: "$a".repeat(320_000),
+    text: "a".repeat(900_000),
+    hit: 0,
+  });
+  for (let i = 0; i < 32; i++) {
+    const n = 128 + Math.floor(random() * 2048);
+    const list = Array.from({ length: n }, letter);
+    probe({
+      list,
+      names: list,
+      count: n,
+      template: `$${letter()}`.repeat(n),
+      text: list.join(""),
+      hit: Math.floor(random() * 8),
+    });
+  }
 });

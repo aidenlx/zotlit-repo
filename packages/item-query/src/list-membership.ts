@@ -117,7 +117,8 @@ function descend(
 ): Node | undefined {
   const { dates, context, insert } = state;
   const { work } = context.clock;
-  work?.charge(WORK_UNITS.record);
+  const { chargeRescan } = context;
+  work?.charge(WORK_UNITS.listElement);
   function next(parent: Node, key: unknown) {
     let child = parent.children?.get(key);
     if (!child && insert) {
@@ -127,6 +128,7 @@ function descend(
     }
     return child;
   }
+  if (typeof value === "string") chargeRescan(value);
   if (scalar(value)) return Number.isNaN(value) ? undefined : next(node, value);
   if (isList(value)) {
     let branch = next(node, LIST);
@@ -164,17 +166,19 @@ function descend(
 type Mode = "add" | "has" | "unique";
 
 function memberIndex(context: CallContext) {
+  const { chargeRescan } = context;
   const { work } = context.clock;
   work?.charge(WORK_UNITS.record);
   const scalars = new Set<Scalar>();
   const root: Node = {};
   return (value: FilterValue, mode: Mode): boolean => {
     const insert = mode !== "has";
+    if (typeof value === "string") chargeRescan(value);
     work?.charge(WORK_UNITS.comparison);
     if (scalar(value)) {
       if (Number.isNaN(value)) return false;
       const found = scalars.has(value);
-      if (insert) {
+      if (insert && !found) {
         work?.charge(WORK_UNITS.listElement);
         scalars.add(value);
       }
@@ -196,13 +200,42 @@ function memberIndex(context: CallContext) {
 export function membership(mode: Membership) {
   return (subject: FilterValue, args: Values, context: CallContext) => {
     const list = subject as Values;
-    if (mode === "one" || list.length <= 8 || candidates(args).length <= 1)
+    if (mode === "one" || candidates(args).length <= 1)
       return testMembership(mode, args, (value) =>
         list.some((element) => equals(element, value, context)),
       );
+    const values = candidates(args);
+    if (list.length === 0) return false;
     const members = memberIndex(context);
-    for (const element of list) members(element, "add");
-    return testMembership(mode, args, (value) => members(value, "has"));
+    if (mode === "some") {
+      // Walk both inputs together. Once one ends, only its index is needed.
+      const wanted = memberIndex(context);
+      const shared = Math.min(list.length, values.length);
+      for (let i = 0; i < shared; i++) {
+        const value = values[i]!;
+        if (members(value, "has")) return true;
+        wanted(value, "add");
+        const element = list[i]!;
+        if (wanted(element, "has")) return true;
+        if (i + 1 < values.length) members(element, "add");
+      }
+      for (let i = shared; i < list.length; i++)
+        if (wanted(list[i]!, "has")) return true;
+      for (let i = shared; i < values.length; i++)
+        if (members(values[i]!, "has")) return true;
+      return false;
+    }
+
+    let next = 0;
+    return values.every((value) => {
+      if (members(value, "has")) return true;
+      while (next < list.length) {
+        const element = list[next++]!;
+        members(element, "add");
+        if (equals(element, value, context)) return true;
+      }
+      return false;
+    });
   };
 }
 

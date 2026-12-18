@@ -237,10 +237,7 @@ export class LinearRegExp extends RegExp {
     const replacer =
       typeof replaceValue === "function" ? replaceValue : undefined;
     const template = replacer === undefined ? String(replaceValue) : "";
-    chargeEngineSteps(template.length);
-    const substitute = template.includes("$")
-      ? replacementTemplate(template, this.#program)
-      : undefined;
+    let substitute: ReturnType<typeof replacementTemplate> | undefined;
     let length = input.length;
     const matches: Found[] = [];
     if (this.global) this.lastIndex = 0;
@@ -248,6 +245,11 @@ export class LinearRegExp extends RegExp {
       chargeEngineSteps(WORK_UNITS.node);
       const found = this.#execWithLastIndex(view);
       if (found === null) break;
+      if (matches.length === 0) {
+        chargeEngineSteps(template.length);
+        if (template.includes("$"))
+          substitute = replacementTemplate(template, this.#program);
+      }
       if (limit !== Infinity) {
         const { bounds, start } = found;
         const end = bounds[1]!;

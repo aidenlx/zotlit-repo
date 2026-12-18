@@ -1523,9 +1523,10 @@ function literalMembership(
   const members = new Set<FilterValue>(elements);
   return {
     ...method,
-    call: (_subject, args, { clock }) =>
+    call: (_subject, args, { clock, chargeRescan }) =>
       testMembership(mode, args, (value) => {
         clock.work?.charge(WORK_UNITS.comparison);
+        if (typeof value === "string") chargeRescan(value);
         return !Number.isNaN(value) && members.has(value);
       }),
   };
