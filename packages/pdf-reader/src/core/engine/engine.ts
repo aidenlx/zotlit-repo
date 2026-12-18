@@ -34,7 +34,7 @@ export interface PdfEngineOptions {
 }
 
 export interface DocumentBytes {
-  /** A copy from PDF.js can fetch all the missing ranges. The source can decline it. */
+  /** A copy from PDF.js can fetch all the missing ranges. */
   copyWhole(
     signal: AbortSignal,
     copy: () => Promise<Uint8Array>,
