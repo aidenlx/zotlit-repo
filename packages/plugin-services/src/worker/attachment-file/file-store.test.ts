@@ -263,6 +263,159 @@ const dataWithNoOwner = (folder: MemoryStoreFolder) =>
     );
   });
 
+describe("kept copies and exact transfers", () => {
+  it.effect.each(
+    ["torn", "missing", "replaced"].flatMap((damage) =>
+      ["shared", "upgrade", "promote another owner"].map(
+        (path) => [damage, path] as const,
+      ),
+    ),
+  )("keeps every copy after a %s owner record during %s", ([damage, path]) =>
+    Effect.gen(function* () {
+      const folder = memoryStoreFolder();
+      yield* inStore(folder, (store) =>
+        Effect.gen(function* () {
+          yield* store.open(fileA, ownerA);
+          yield* writeWhole(store, fileA);
+          yield* store.open(fileA, ownerB);
+          if (path === "upgrade") {
+            yield* store.open(fileB, ownerA);
+            yield* writeRange(store, fileB, 0);
+            yield* store.open(fileB, ownerC);
+          }
+        }),
+      );
+      if (damage === "torn") folder.tear(OWNER_A, 1);
+      else if (damage === "missing") yield* folder.remove(OWNER_A);
+      else {
+        const copy = folder.contents(`${ownerB.attachmentKey}.owner`)!;
+        const opened = yield* folder.open(OWNER_A, "existing");
+        const target = Option.getOrThrow(opened);
+        target.write(copy, { at: 0 });
+        target.truncate(copy.length);
+        target.close();
+      }
+      const guard = { keptItems: [ownerA.itemKey], open: [] };
+      const result = yield* inStore(folder, (store) =>
+        Effect.gen(function* () {
+          if (path === "promote another owner") {
+            yield* store.open(fileC, ownerB);
+            yield* writeWhole(store, fileC);
+            yield* store.close(fileC);
+          }
+          return yield* store.evict({ kind: "fit", limit: 0 }, guard);
+        }),
+      );
+      const after = yield* inStore(folder, (store) =>
+        Effect.gen(function* () {
+          const usage = yield* store.usage(guard.keptItems);
+          const current = yield* store.read(fileA, 0, SIZE);
+          const newer = yield* store.read(fileB, 0, 16);
+          return { usage, current, newer };
+        }),
+      );
+      expect(result.freed).toBe(0);
+      expect(after.current).toEqual(Option.some(bytesOf(fileA)));
+      if (path === "upgrade")
+        expect(after.newer).toEqual(Option.some(range(fileB, 0, 16)));
+      expect(result.usage).toMatchObject({ repairNeeded: true });
+      expect(after.usage).toMatchObject({ repairNeeded: true });
+    }),
+  );
+
+  it.effect.each([1, 2, 3, 7, 16])(
+    "transfers each range and staged part with at most %i bytes per call",
+    (cap) =>
+      Effect.gen(function* () {
+        const base = memoryStoreFolder();
+        const folder: StoreFolder = {
+          ...base,
+          open: (name, mode) =>
+            Effect.map(
+              base.open(name, mode),
+              Option.map((file) => ({
+                ...file,
+                read: (buffer, options) =>
+                  file.read(buffer.subarray(0, cap), options),
+                write: (buffer, options) =>
+                  file.write(buffer.subarray(0, cap), options),
+              })),
+            ),
+        };
+        yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.open(fileB, ownerB);
+            const part = yield* store.begin(fileB, ownerB);
+            yield* store.stage(part, 0, bytesOf(fileB));
+            yield* store.commit(part);
+          }),
+        );
+        yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            for (const [file, owner] of [
+              [fileA, ownerA],
+              [fileB, ownerB],
+            ] as const) {
+              const found = yield* store.find(owner.attachmentKey);
+              expect(found).toEqual(Option.some({ file, owner }));
+              const read = yield* store.read(file, 0, SIZE);
+              expect(read).toEqual(Option.some(bytesOf(file)));
+            }
+          }),
+        );
+      }),
+  );
+
+  it.effect.each(["read", "write", "stage"])(
+    "refuses a %s that stops making progress",
+    (operation) =>
+      Effect.gen(function* () {
+        const base = memoryStoreFolder();
+        const folder: StoreFolder = {
+          ...base,
+          open: (name, mode) =>
+            Effect.map(
+              base.open(name, mode),
+              Option.map((file) => ({
+                ...file,
+                read: (buffer, options) =>
+                  name === fileA.md5 ? 0 : file.read(buffer, options),
+                write: (buffer, options) =>
+                  (operation === "write" && name === fileA.md5) ||
+                  name.endsWith(".part")
+                    ? 0
+                    : file.write(buffer, options),
+              })),
+            ),
+        };
+        yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            if (operation === "stage") {
+              const part = yield* store.begin(fileA, ownerA);
+              const staged = yield* failure(
+                store.stage(part, 0, bytesOf(fileA)),
+              );
+              expect(staged).toBe("StoreFailed");
+              const committed = yield* failure(store.commit(part));
+              expect(committed).toBe("StoreFailed");
+            } else if (operation === "read") {
+              yield* writeWhole(store, fileA);
+              const read = yield* failure(store.read(fileA, 0, SIZE));
+              expect(read).toBe("StoreFailed");
+            } else {
+              const written = yield* failure(writeRange(store, fileA, 0));
+              expect(written).toBe("StoreFailed");
+              expect(base.contents(`${fileA.md5}.ranges`)).toBeUndefined();
+            }
+          }),
+        );
+      }),
+  );
+});
+
 describe("the file store", () => {
   it.effect("reads ranges written out of order back as the file", () =>
     Effect.gen(function* () {

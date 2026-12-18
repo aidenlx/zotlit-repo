@@ -125,6 +125,18 @@ describe("the head", () => {
 });
 
 describe("the owner", () => {
+  it("keeps names separate from pending versions at every cut of a record", () => {
+    const newer = Schema.decodeSync(Md5)("b".repeat(32));
+    for (const name of [`論文\n${newer}`, "A.pdf\n", "A.pdf"])
+      for (const newerInPart of [null, newer]) {
+        const owner = { md5, itemKey, name, newerInPart };
+        const bytes = encodeOwner(owner);
+        expect(decodeOwner(bytes)).toEqual(owner);
+        for (let cut = 0; cut < bytes.length; cut++)
+          expect(decodeOwner(bytes.subarray(0, cut))).toBeNull();
+      }
+  });
+
   it("reads back the md5, the item key and the name", () => {
     const owner = {
       md5,
