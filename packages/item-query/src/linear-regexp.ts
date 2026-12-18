@@ -183,6 +183,28 @@ function usesLineEnds(
   }
 }
 
+function maxWidth(node: AST.Pattern | AST.Alternative | AST.Element): number {
+  switch (node.type) {
+    case "Pattern":
+    case "Group":
+    case "CapturingGroup":
+      return node.alternatives.reduce(
+        (n, alt) => Math.max(n, maxWidth(alt)),
+        0,
+      );
+    case "Alternative":
+      return node.elements.reduce((n, element) => n + maxWidth(element), 0);
+    case "Quantifier":
+      return node.max === Infinity
+        ? Infinity
+        : node.max * maxWidth(node.element);
+    case "Assertion":
+      return 0;
+    default:
+      return 2;
+  }
+}
+
 function nullable(node: AST.Alternative | AST.Element): boolean {
   switch (node.type) {
     case "Alternative":
@@ -572,6 +594,7 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
     lineEnds: translation.lineEnds,
     lookbehind: translation.lookbehinds > 0,
     captures: translation.captures,
+    maxWidth: maxWidth(pattern),
     names: translation.names,
   };
 }

@@ -4,12 +4,59 @@ import type { Program } from "./regexp-runtime.ts";
 import { WORK_UNITS } from "./work-budget.ts";
 
 type Part = string | number | readonly number[];
-interface Run<T = Part> {
-  readonly part: T;
+interface Run {
+  readonly part: Part;
   count: number;
 }
 const BEFORE = -2;
 const AFTER = -1;
+
+// Keep the template order when only some of the referenced groups participate.
+function mergePositions(left: number[], right: number[]) {
+  if (left.length === 0) return right;
+  const merged: number[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < left.length || j < right.length) {
+    chargeEngineSteps(WORK_UNITS.listElement);
+    merged.push(
+      (left[i] ?? Infinity) < (right[j] ?? Infinity) ? left[i++]! : right[j++]!,
+    );
+  }
+  return merged;
+}
+
+function indexRuns(runs: Run[]) {
+  chargeEngineSteps(WORK_UNITS.record);
+  const positions = new Map<number, number[]>();
+  const literals: number[] = [];
+  for (let i = 0; i < runs.length; i++) {
+    const { part } = runs[i]!;
+    if (typeof part === "string") {
+      chargeEngineSteps(WORK_UNITS.listElement);
+      literals.push(i);
+      continue;
+    }
+    for (const index of typeof part === "number" ? [part] : part) {
+      let list = positions.get(index);
+      if (!list) {
+        chargeEngineSteps(WORK_UNITS.record);
+        positions.set(index, (list = []));
+      }
+      chargeEngineSteps(WORK_UNITS.listElement);
+      list.push(i);
+    }
+  }
+  return (values: Map<number, string>) => {
+    let selected = literals;
+    for (const [index, value] of values) {
+      chargeEngineSteps(WORK_UNITS.comparison);
+      if (value !== "")
+        selected = mergePositions(selected, positions.get(index)!);
+    }
+    return selected;
+  };
+}
 
 function digit(char: string | undefined) {
   return char !== undefined && char >= "0" && char <= "9";
@@ -17,14 +64,19 @@ function digit(char: string | undefined) {
 
 export function replacementTemplate(template: string, program: Program) {
   const first = template.indexOf("$", 0);
-  if (first < 0) return undefined;
+  if (first < 0) {
+    chargeEngineSteps(template.length);
+    return undefined;
+  }
   chargeEngineSteps(WORK_UNITS.record);
   const runs: Run[] = [];
   let literal = 0;
   let match = 0;
   let before = 0;
   let after = 0;
-  let captureReferences = 0;
+  chargeEngineSteps(WORK_UNITS.record);
+  const counts = new Map<number, number>();
+  let captures = 0;
   let named = program.names.size > 0;
   let start = 0;
   let text = "";
@@ -46,8 +98,15 @@ export function replacementTemplate(template: string, program: Program) {
     at = dollar + 2;
     let part: Part | undefined;
     if (next === "$") {
-      chargeEngineSteps(dollar + 1 - start);
-      text += template.slice(start, dollar + 1);
+      chargeEngineSteps(dollar - start);
+      text += template.slice(start, dollar);
+      let count = 1;
+      while (count < 128 && template[at] === "$" && template[at + 1] === "$") {
+        count++;
+        at += 2;
+      }
+      chargeEngineSteps(count + (count - 1) * WORK_UNITS.templateUnit);
+      text += "$".repeat(count);
       start = at;
       continue;
     }
@@ -66,7 +125,6 @@ export function replacementTemplate(template: string, program: Program) {
         named = false;
         continue;
       }
-      captureReferences++;
       chargeEngineSteps(close - at);
       part = program.names.get(template.slice(at, close));
       at = close + 1;
@@ -80,12 +138,12 @@ export function replacementTemplate(template: string, program: Program) {
         }
       }
       if (group === 0 || group > program.captures) continue;
-      captureReferences++;
       part = group;
     } else continue;
 
     if (dollar > start || text !== "") flush(dollar);
     start = at;
+    chargeEngineSteps(WORK_UNITS.comparison);
     if (part === undefined) continue;
     const previous = runs[runs.length - 1];
     if (previous?.part === part) previous.count++;
@@ -96,71 +154,83 @@ export function replacementTemplate(template: string, program: Program) {
   }
   flush(template.length);
 
-  let active: Run<number | string>[] = [];
-  let previousGroups: boolean[] = [];
-  function expand(input: string, bounds: readonly number[]) {
-    const groups = [bounds[0]! > 0, bounds[1]! < input.length];
-    for (let i = 0; i < bounds.length; i += 2) {
+  for (const { part, count } of runs) {
+    chargeEngineSteps(WORK_UNITS.comparison);
+    if (typeof part === "string") continue;
+    for (const index of typeof part === "number" ? [part] : part) {
       chargeEngineSteps(WORK_UNITS.listElement);
-      groups.push(bounds[i + 1]! > bounds[i]!);
+      counts.set(index, (counts.get(index) ?? 0) + count);
+      captures = Math.max(captures, index);
     }
-    if (groups.some((present, i) => previousGroups[i] !== present)) {
-      previousGroups = groups;
-      active = [];
-      for (const run of runs) {
-        const { part, count } = run;
-        if (typeof part === "string") {
-          chargeEngineSteps(WORK_UNITS.listElement);
-          active.push({ part, count });
-        } else {
-          const index =
-            typeof part === "number"
-              ? part
-              : part.find((i) => bounds[2 * i]! >= 0);
-          if (index !== undefined && groups[index + 2]) {
-            chargeEngineSteps(WORK_UNITS.listElement);
-            active.push({ part: index, count });
-          }
-        }
+  }
+
+  chargeEngineSteps(WORK_UNITS.record);
+  const values = new Map<number, string>();
+  let select: ReturnType<typeof indexRuns> | undefined;
+  let active: number[] | undefined;
+  function expand(input: string, bounds: readonly number[]) {
+    let changed = values.size === 0;
+    let present = 0;
+    chargeEngineSteps(WORK_UNITS.listElement);
+    for (const [index] of counts) {
+      const from =
+        index === BEFORE
+          ? 0
+          : index === AFTER
+            ? bounds[1]!
+            : bounds[2 * index]!;
+      const to =
+        index === BEFORE
+          ? bounds[0]!
+          : index === AFTER
+            ? input.length
+            : bounds[2 * index + 1]!;
+      chargeEngineSteps(WORK_UNITS.listElement + to - from);
+      const value = from === to ? "" : input.slice(from, to);
+      if (value !== "") present++;
+      if ((values.get(index) === "") !== (value === "")) changed = true;
+      chargeEngineSteps(WORK_UNITS.listElement);
+      values.set(index, value);
+    }
+    if (changed) {
+      if (present === counts.size) active = undefined;
+      else if (present === 0 && literal === 0) active = [];
+      else {
+        select ??= indexRuns(runs);
+        active = select(values);
       }
     }
     let out = "";
-    for (const { part, count } of active) {
-      if (typeof part === "string") {
-        chargeEngineSteps(part.length);
-        out += part;
-        continue;
-      }
-      const from =
-        part === BEFORE ? 0 : part === AFTER ? bounds[1]! : bounds[2 * part]!;
-      const to =
-        part === BEFORE
-          ? bounds[0]!
-          : part === AFTER
-            ? input.length
-            : bounds[2 * part + 1]!;
-      chargeEngineSteps(to - from);
-      const value = input.slice(from, to);
-      for (let i = 0; i < count; i++) {
-        chargeEngineSteps(value.length);
-        out += value;
-      }
+    const length = active?.length ?? runs.length;
+    for (let i = 0; i < length; i++) {
+      const { part, count } = runs[active?.[i] ?? i]!;
+      const value =
+        typeof part === "string"
+          ? part
+          : typeof part === "number"
+            ? values.get(part)!
+            : values.get(part.find((i) => bounds[2 * i]! >= 0)!)!;
+      chargeEngineSteps(value.length * count);
+      if (count === 1) out += value;
+      else
+        for (let i = 0; i < count; i++) {
+          if (i % 128 === 0) chargeEngineSteps();
+          out += value;
+        }
     }
     return out;
   }
   function bound(length: number, bounds: readonly number[]) {
     const start = bounds[0]!;
     const end = bounds[1]!;
-    let longestCapture = 0;
-    for (let i = 2; i < bounds.length; i += 2)
-      longestCapture = Math.max(longestCapture, bounds[i + 1]! - bounds[i]!);
-    return (
-      literal +
-      match * (end - start) +
-      before * start +
-      after * (length - end) +
-      captureReferences * longestCapture
-    );
+    let size =
+      literal + match * (end - start) + before * start + after * (length - end);
+    for (const [index, count] of counts) {
+      chargeEngineSteps(WORK_UNITS.comparison);
+      if (index <= 0) continue;
+      size += count * (bounds[2 * index + 1]! - bounds[2 * index]!);
+    }
+    return size;
   }
-  return { bound, expand };
+  return { captures, bound, expand };
 }

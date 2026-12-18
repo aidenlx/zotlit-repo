@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { dynamicRegExp, regex } from "@zotlit/config/regex";
 import { searchFold } from "@zotlit/shared/search-fold";
 
+import { COST_SHAPES, prepareCost } from "./__fixtures__/cost-search.ts";
 import { observed } from "./__fixtures__/observed-work.ts";
 import scanSteps from "./__fixtures__/scan-steps.json" with { type: "json" };
 import { parseDate, parseDuration } from "./filter-dates.ts";
@@ -13,6 +14,7 @@ import { equals, isList } from "./filter-values.ts";
 import { linearRegExp } from "./linear-regexp.ts";
 import type { Membership } from "./list-membership.ts";
 import { deadlineStop } from "./query-stop.ts";
+import { textTooLong } from "./text-limit.ts";
 import { NO_RESCAN_CHARGE } from "./work-budget.ts";
 
 const clock = {
@@ -270,16 +272,15 @@ it("stops at a hit on a later needle and finds matches across windows", () => {
   }
 });
 
-it("checks only overlapping dates in nested tuples", () => {
+it("keeps distinct nested date tuples in scan order", () => {
   const common = parseDate("2024", clock)!;
   const dates = Array.from({ length: 512 }, (_, i) => [
     common,
     [parseDate(String(2000 + i), clock)!],
   ]);
-  const small = measure(dates.slice(0, 128), "unique", []);
+
   const large = measure(dates, "unique", []);
   expect(large.result).toEqual(dates);
-  expect(large.steps).toBeLessThan(6 * small.steps);
   expect(large.gap).toBeLessThan(8192);
 });
 
@@ -411,7 +412,17 @@ it.each([false, true])(
   },
 );
 
+function combinations(words: string[], count: number): string[] {
+  if (count === 0) return [""];
+  return words.flatMap((word, index) =>
+    combinations(words.slice(index + 1), count - 1).map((rest) =>
+      `${word} ${rest}`.trim(),
+    ),
+  );
+}
+
 interface Operation {
+  dateScan?: boolean;
   subject: string | readonly FilterValue[];
   name: string;
   args: readonly FilterValue[];
@@ -422,6 +433,10 @@ function* operations(size: number): Generator<Operation> {
   const ids = Array.from({ length: size }, (_, i) => i);
   const instant = parseDate("2021-01-01T00:00:00Z", clock)!;
   const regexp = pattern(/abc/i);
+  const datePairs = ids.map((i) => [
+    parseDate(String(2000 + i), clock)!,
+    instant,
+  ]);
   for (const values of [
     ids,
     ids.map((i) => String(i % 4)),
@@ -429,10 +444,11 @@ function* operations(size: number): Generator<Operation> {
     ids.map((i) => record(String(i % 8))),
     ids.map(() => instant),
     ids.map(() => regexp),
-    ids.map((i) => [parseDate(String(2000 + i), clock)!, instant]),
+    datePairs,
   ]) {
     yield {
       subject: values,
+      dateScan: values === datePairs,
       name: "unique",
       args: [],
       expected: reference(values, "unique", []),
@@ -441,6 +457,7 @@ function* operations(size: number): Generator<Operation> {
       const value = values[position] ?? "absent";
       yield {
         subject: values,
+        dateScan: values === datePairs,
         name: "contains",
         args: [value],
         expected: reference(values, "one", [value]),
@@ -455,6 +472,7 @@ function* operations(size: number): Generator<Operation> {
             .map((i) => (i === count - 1 || mode === "every" ? value : -1));
           yield {
             subject: values,
+            dateScan: values === datePairs,
             name,
             args: [candidates],
             expected: reference(values, mode, candidates),
@@ -483,6 +501,7 @@ function* operations(size: number): Generator<Operation> {
   const dates = ids.map((i) => (i % 2 !== 0 ? [month, other] : [other, month]));
   yield {
     subject: dates,
+    dateScan: true,
     name: "containsAny",
     args: [ids.map(() => [year, year])],
     expected: false,
@@ -544,6 +563,93 @@ function* operations(size: number): Generator<Operation> {
       expected: subject.replaceAll("a", () => token),
     };
   }
+  const duration = parseDuration("P1D")!;
+  const tree = ids.map((i) => ids.map((j) => i + j));
+  for (const nested of [ids.map(() => duration), ids.map((i) => [i]), tree]) {
+    const prefix = ids.slice(0, 8);
+    yield {
+      subject: [nested],
+      name: "containsAny",
+      args: [1, 2, 3],
+      expected: false,
+    };
+    for (const values of [
+      [...prefix, nested],
+      [nested, ...prefix],
+    ]) {
+      yield { subject: values, name: "unique", args: [], expected: values };
+    }
+  }
+  const shared = [duration, regexp, record("id")];
+  for (const values of [
+    ids.map((i) => [shared, i % 8]),
+    ids.map((i) => parseDuration(`P${i + 1}D`)!),
+  ]) {
+    yield {
+      subject: values,
+      name: "unique",
+      args: [],
+      expected: reference(values, "unique", []),
+    };
+  }
+  const precision = ["", "-01", "-01-01", "-01-01T00:00:00Z"];
+  const vectors = ids.map((i) =>
+    Array.from({ length: 5 }, (_, j) =>
+      parseDate(
+        String(1000 + (j === 0 ? i * 8 : j)) + precision[(i >> (2 * j)) & 3],
+        clock,
+      )!,
+    ),
+  );
+  yield {
+    subject: vectors,
+    name: "unique",
+    args: [],
+    expected: vectors,
+    dateScan: true,
+  };
+  if (size !== 256) return;
+  const words = Array.from("abcdefghijklmnopqr");
+  yield {
+    subject: combinations(words.slice(1), 4).map((rest) => `a ${rest}`),
+    name: "named",
+    args: combinations(words, 6),
+    expected: false,
+  };
+  for (const count of [8, 32, 64]) {
+    const native = dynamicRegExp(
+      "Vary zero-width captures",
+      "()".repeat(count),
+      "g",
+    );
+    const text = "a".repeat(64 * count);
+    yield {
+      subject: text,
+      name: "replace",
+      args: [pattern(native), ""],
+      expected: text,
+    };
+  }
+  for (const count of [8, 32]) {
+    const native = dynamicRegExp(
+      "Alternate optional captures",
+      "(a)?".repeat(count),
+      "g",
+    );
+    const text = `b${"a".repeat(count)}`.repeat(count === 8 ? 256 : 512);
+    const template = `$1${ids
+      .slice(0, count)
+      .map((i) => `$${i + 1}`)
+      .join("")
+      .repeat(100)}`;
+    const result = text.replace(native, template);
+    yield {
+      subject: text,
+      name: "replace",
+      args: [pattern(native), template],
+      expected: result.length > 1_000_000 ? textTooLong("replace", 1) : result,
+    };
+  }
 }
 
 function inputSize(value: FilterValue): number {
@@ -557,19 +663,23 @@ function inputSize(value: FilterValue): number {
 }
 
 // The scan costs are the observed steps of the same operations on fbb99f984.
-// Each call must fit both bounds, twice the scan plus 64 and 256 steps per input unit.
+// Every call must fit twice the scan plus 64. The 256 steps per input unit
+// bound excludes date overlap scans, where equality is not transitive.
 for (const size of [8, 64, 256] as const) {
   it(`bounds each operation by the scan and the input at size ${size}`, () => {
     let index = 0;
-    for (const { subject, name, args, expected } of operations(size)) {
+    for (const { subject, name, args, expected, dateScan } of operations(
+      size,
+    )) {
       const label = `${name} #${index}`;
       const oldSteps = scanSteps[size][index++]!;
       const run = measure(subject, name, args);
       expect(run.result, label).toEqual(expected);
-      expect.soft(run.steps, label).toBeLessThanOrEqual(2 * oldSteps + 64);
+      const scan = 2 * oldSteps + 64;
+      const linear = 256 * (inputSize(subject) + inputSize(args));
       expect
         .soft(run.steps, label)
-        .toBeLessThanOrEqual(256 * (inputSize(subject) + inputSize(args)));
+        .toBeLessThanOrEqual(dateScan ? scan : Math.min(scan, linear));
       expect.soft(run.gap, label).toBeLessThan(8192);
     }
     expect(index).toBe(scanSteps[size].length);
@@ -603,4 +713,93 @@ it("emits repeated references with every capture active", () => {
   const large = run(48);
   expect(large.steps).toBeLessThan(6 * small.steps);
   expect(large.gap).toBeLessThan(8192);
+});
+
+it.each(["x", "$1"])(
+  "reuses absent capture runs when groups toggle with %s",
+  (suffix) => {
+    const run = (size: number) =>
+      measure("ab".repeat(size), "replace", [
+        pattern(regex("(a)|(b)|(c)|(d)", "g")),
+        `${"$3$4".repeat(size)}${suffix}`,
+      ]);
+    const large = run(512);
+    expect(large.result).toBe(
+      suffix === "x" ? "x".repeat(1024) : "a".repeat(512),
+    );
+    expect(large.steps).toBeLessThan(6 * run(128).steps);
+  },
+);
+
+it("indexes requests by their rare word even when each name has a different subset", () => {
+  const run = (size: number) => {
+    const ids = Array.from({ length: size }, (_, i) => i);
+    const words = Array.from("abcdefghijklmnop");
+    const common = words.join(" ");
+    const subsets = combinations(words, 3);
+    return measure(
+      ids.map((i) => `${common} word${i}`),
+      "named",
+      ids.flatMap((i) => [`${subsets[i]} missing${i}`, `word${i} absent`]),
+    );
+  };
+  const large = run(512);
+  expect(large.result).toBe(false);
+  expect(large.steps).toBeLessThan(6 * run(128).steps);
+});
+
+it("bounds steps per charged unit for growing templates, captures and requested words", () => {
+  for (const shape of COST_SHAPES) {
+    if (
+      !shape.name.startsWith("template ") &&
+      !shape.name.startsWith("name end")
+    )
+      continue;
+    const stepsAt = (size: number) => {
+      const run = prepareCost(shape, size);
+      observed.reset();
+      const units = run();
+      const steps = observed.total();
+      expect(steps, shape.name).toBeGreaterThan(0);
+      expect(steps, shape.name).toBeLessThanOrEqual(8 * units);
+      return steps;
+    };
+    expect(stepsAt(131_072), shape.name).toBeLessThan(6 * stepsAt(32_768));
+  }
+});
+
+it("serializes a shared duration once when indexing distinct tuples", () => {
+  const duration = parseDuration("P1D")!;
+  const shared = [duration];
+  const ids = Array.from({ length: 128 }, (_, i) => i);
+  const values = [...ids, ...ids.map((i) => [i, shared, duration])];
+  const run = measure(values, "unique", []);
+  const serializations = observed.dates;
+  expect(run.result).toEqual(values);
+  expect(serializations).toBe(1);
+});
+
+it("keeps offsets and boundary context when a bounded pattern matches long text", () => {
+  const input = "a😀b c\n".repeat(256);
+  for (const native of [
+    regex("(^a)|(b$)|(.)", "gmu"),
+    regex("(\\b.)|(.{1,3})", "gu"),
+    regex("(?<letter>a)|(😀)|(x)?", "gu"),
+  ]) {
+    const regexp = pattern(native);
+    for (const template of ["", "$1", "$3$2$1", "$<letter>"]) {
+      expect(measure(input, "replace", [regexp, template]).result).toBe(
+        input.replace(native, template),
+      );
+    }
+  }
+});
+
+it("counts only the referenced capture toward the output limit", () => {
+  const input = "a".repeat(2048);
+  const native = regex("(a+)(b)?", "g");
+  const template = "$2".repeat(512);
+  expect(measure(input, "replace", [pattern(native), template]).result).toBe(
+    input.replace(native, template),
+  );
 });

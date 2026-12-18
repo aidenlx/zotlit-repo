@@ -102,8 +102,17 @@ export function equals(
       a.every((element, index) => equals(element, b[index]!, context))
     );
   }
-  if (isDate(a)) return isDate(b) && compareDates("==", [a, b], clock);
-  if (isDuration(a)) return isDuration(b) && durationsEqual(a, b, clock.work);
+  if (isDate(a)) {
+    if (!isDate(b)) return false;
+    // Calendar overlap is not transitive, including inside a tuple.
+    if (context.scan) context.scan.remaining = Infinity;
+    return compareDates("==", [a, b], clock);
+  }
+  if (isDuration(a)) {
+    if (!isDuration(b)) return false;
+    if (context.scan) context.scan.remaining -= WORK_UNITS.date;
+    return durationsEqual(a, b, clock.work);
+  }
   if (isRegexp(a)) {
     return (
       isRegexp(b) &&

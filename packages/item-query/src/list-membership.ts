@@ -1,5 +1,3 @@
-import type { DateValue } from "./filter-dates.ts";
-import { dateOnly } from "./filter-dates.ts";
 import type { FilterValue } from "./filter-values.ts";
 import { equals, isList } from "./filter-values.ts";
 import type { CallContext } from "./work-budget.ts";
@@ -27,196 +25,129 @@ function scalar(value: FilterValue): value is Scalar {
   return value === null || typeof value !== "object";
 }
 
-function datePath(date: DateValue, { clock }: CallContext) {
-  clock.work?.charge(WORK_UNITS.date);
-  const { first } = dateOnly(date, clock);
-  const year = String(first.year);
-  if (date.precision === "year") return [year];
-  const month = `${year}/${first.month}`;
-  if (date.precision === "month") return [year, month];
-  const day = `${month}/${first.day}`;
-  if (date.precision === "instant")
-    return [year, month, day, `${day}@${date.instant.epochNanoseconds}`];
-  return [year, month, day];
-}
-
-type DatePaths = readonly (readonly string[])[];
-
-interface DateBucket {
-  readonly rows: DatePaths[];
-  readonly projections: Map<string, { indexed: number; keys: Set<string> }>;
-}
-
-function dateOverlapIndex(
-  context: CallContext,
-  instants: Map<bigint, readonly string[]>,
-) {
-  const { work } = context.clock;
-  work?.charge(WORK_UNITS.record);
-  const buckets = new Map<string, DateBucket>();
-  function path(date: DateValue) {
-    if (date.precision !== "instant") return datePath(date, context);
-    const key = date.instant.epochNanoseconds;
-    let parts = instants.get(key);
-    if (!parts) {
-      parts = datePath(date, context);
-      work?.charge(WORK_UNITS.record);
-      instants.set(key, parts);
-    }
-    return parts;
-  }
-
-  // Date equality compares each pair at the coarser precision. Two
-  // different months can both equal a year, so keep both in the index.
-  function overlaps(bucket: DateBucket, paths: DatePaths) {
-    const sample = bucket.rows[0]!;
-    work?.charge(paths.length * WORK_UNITS.listElement);
-    const levels = paths.map(
-      (parts, i) => Math.min(parts.length, sample[i]!.length) - 1,
-    );
-    work?.charge(levels.length);
-    const precision = levels.join("");
-    let projection = bucket.projections.get(precision);
-    if (!projection) {
-      work?.charge(WORK_UNITS.record);
-      projection = { indexed: 0, keys: new Set() };
-      work?.charge(WORK_UNITS.record);
-      bucket.projections.set(precision, projection);
-    }
-    function key(row: DatePaths) {
-      work?.charge(WORK_UNITS.comparison * row.length);
-      return row.map((parts, i) => parts[levels[i]!]).join(",");
-    }
-    while (projection.indexed < bucket.rows.length) {
-      const indexed = key(bucket.rows[projection.indexed++]!);
-      work?.charge(WORK_UNITS.listElement);
-      projection.keys.add(indexed);
-    }
-    return projection.keys.has(key(paths));
-  }
-
-  return (dates: DateValue[], mode: Mode) => {
-    work?.charge(dates.length * WORK_UNITS.listElement);
-    const paths = dates.map(path);
-    if (mode !== "add") {
-      for (const [, bucket] of buckets) {
-        if (overlaps(bucket, paths)) return true;
-      }
-    }
-    if (mode === "has") return false;
-    work?.charge(paths.length * (WORK_UNITS.listElement + 1));
-    const precision = paths.map((parts) => parts.length).join("");
-    let bucket = buckets.get(precision);
-    if (!bucket) {
-      work?.charge(WORK_UNITS.record);
-      bucket = { rows: [], projections: new Map() };
-      work?.charge(WORK_UNITS.record);
-      buckets.set(precision, bucket);
-    }
-    work?.charge(WORK_UNITS.listElement);
-    bucket.rows.push(paths);
-    return false;
-  };
-}
-
-const LIST = Symbol("list");
-const DATE = Symbol("date");
-const RECORD = Symbol("record");
-const DURATION = Symbol("duration");
-const REGEXP = Symbol("regexp");
-
 interface Node {
   children?: Map<unknown, Node>;
-  present?: boolean;
-  dates?: ReturnType<typeof dateOverlapIndex>;
 }
 
-function descend(
-  node: Node,
-  value: FilterValue,
-  state: { dates: DateValue[]; context: CallContext; insert: boolean },
-): Node | undefined {
-  const { dates, context, insert } = state;
-  const { work } = context.clock;
-  const { chargeRescan } = context;
-  work?.charge(WORK_UNITS.listElement);
-  function next(parent: Node, key: unknown) {
-    let child = parent.children?.get(key);
-    if (!child && insert) {
-      child = {};
+const SCAN = Symbol("date overlap");
+const NEVER = Symbol("not equal to itself");
+type Key = Scalar | Node | typeof SCAN | typeof NEVER;
+
+function valueKeys({ clock: { work }, chargeRescan }: CallContext) {
+  work?.charge(WORK_UNITS.record);
+  const memo = new Map<object, Key>();
+  const root: Node = {};
+  function child(parent: Node, key: unknown) {
+    let node = parent.children?.get(key);
+    if (!node) {
+      node = {};
       work?.charge(WORK_UNITS.record);
-      (parent.children ??= new Map()).set(key, child);
-    }
-    return child;
-  }
-  if (typeof value === "string") chargeRescan(value);
-  if (scalar(value)) return Number.isNaN(value) ? undefined : next(node, value);
-  if (isList(value)) {
-    let branch = next(node, LIST);
-    if (branch) branch = next(branch, value.length);
-    for (const element of value) {
-      if (!branch) return undefined;
-      branch = descend(branch, element, state);
-    }
-    return branch;
-  }
-  switch (value.type) {
-    case "error":
-      return undefined;
-    case "date":
+      parent.children ??= new Map();
       work?.charge(WORK_UNITS.listElement);
-      dates.push(value);
-      return next(node, DATE);
-    case "record": {
-      const branch = next(node, RECORD);
-      return branch && next(branch, value.identity);
+      parent.children.set(key, node);
     }
-    case "duration": {
-      const branch = next(node, DURATION);
-      work?.charge(WORK_UNITS.date);
-      return branch && next(branch, value.duration.toString());
+    return node;
+  }
+
+  function key(value: FilterValue): Key {
+    if (typeof value === "string") chargeRescan(value);
+    if (scalar(value)) return Number.isNaN(value) ? NEVER : value;
+    const cached = memo.get(value);
+    if (cached !== undefined) return cached;
+    const result = structured(value);
+    work?.charge(WORK_UNITS.listElement);
+    memo.set(value, result);
+    return result;
+  }
+
+  function structured(value: Exclude<FilterValue, Scalar>): Key {
+    if (isList(value)) {
+      let node = child(root, value.length);
+      for (const element of value) {
+        work?.charge(WORK_UNITS.listElement);
+        const part = key(element);
+        if (part === SCAN || part === NEVER) return part;
+        node = child(node, part);
+      }
+      return node;
     }
-    case "regexp": {
-      const branch = next(node, REGEXP);
-      const bySource = branch && next(branch, value.regexp.source);
-      return bySource && next(bySource, value.regexp.flags);
+    switch (value.type) {
+      case "error":
+        return NEVER;
+      case "date":
+        return SCAN;
+      case "record":
+        return child(child(root, value.type), value.identity);
+      case "duration":
+        work?.charge(WORK_UNITS.date);
+        return child(child(root, value.type), value.duration.toString());
+      case "regexp":
+        return child(
+          child(child(root, value.type), value.regexp.source),
+          value.regexp.flags,
+        );
     }
   }
+  return key;
 }
 
 type Mode = "add" | "has" | "unique";
 
+interface Bucket {
+  values: FilterValue[];
+  indexed: number;
+  keys: Set<Key>;
+}
+
 function memberIndex(context: CallContext) {
-  const { chargeRescan } = context;
   const { work } = context.clock;
+  const { chargeRescan } = context;
   work?.charge(WORK_UNITS.record);
   const scalars = new Set<Scalar>();
-  const root: Node = {};
   work?.charge(WORK_UNITS.record);
-  const instants = new Map<bigint, readonly string[]>();
+  const buckets = new Map<string | number, Bucket>();
+  const key = valueKeys(context);
   return (value: FilterValue, mode: Mode): boolean => {
-    const insert = mode !== "has";
-    if (typeof value === "string") chargeRescan(value);
     work?.charge(WORK_UNITS.comparison);
     if (scalar(value)) {
       if (Number.isNaN(value)) return false;
-      const found = scalars.has(value);
-      if (insert && !found) {
+      if (typeof value === "string") chargeRescan(value);
+      if (scalars.has(value)) return true;
+      if (mode !== "has") {
         work?.charge(WORK_UNITS.listElement);
         scalars.add(value);
       }
-      return found;
+      return false;
     }
-    const dates: DateValue[] = [];
-    const node = descend(root, value, { dates, context, insert });
-    if (!node) return false;
-    if (dates.length === 0) {
-      const found = node.present === true;
-      if (insert) node.present = true;
-      return found;
+    // Delay opening a tuple until a probe has the same length.
+    const shape = isList(value) ? value.length : value.type;
+    let bucket = buckets.get(shape);
+    if (!bucket) {
+      if (mode === "has") return false;
+      work?.charge(WORK_UNITS.record);
+      bucket = { values: [], indexed: 0, keys: new Set() };
+      work?.charge(WORK_UNITS.listElement);
+      buckets.set(shape, bucket);
     }
-    const visit = (node.dates ??= dateOverlapIndex(context, instants));
-    return visit(dates, mode);
+    const { values, keys } = bucket;
+    if (mode !== "add" && values.length > 0) {
+      const probe = key(value);
+      if (probe === NEVER) return false;
+      if (probe === SCAN) {
+        if (values.some((other) => equals(other, value, context))) return true;
+      } else {
+        while (bucket.indexed < values.length) {
+          work?.charge(WORK_UNITS.listElement);
+          keys.add(key(values[bucket.indexed++]!));
+        }
+        if (keys.has(probe)) return true;
+      }
+    }
+    if (mode !== "has") {
+      work?.charge(WORK_UNITS.listElement);
+      values.push(value);
+    }
+    return false;
   };
 }
 

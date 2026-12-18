@@ -500,6 +500,18 @@ const references = Array.from({ length: captures }, (_, i) => `$${i + 1}`).join(
 );
 const withinCloudBudget = [
   [
+    "nested durations",
+    '![key.repeat(650).split("").map(duration("1d"))].containsAny(1,2,3)',
+  ],
+  [
+    "nested lists",
+    '![key.repeat(7000).split("").map([index])].containsAny(1,2,3)',
+  ],
+  [
+    "unique tree",
+    '[0,1,2,3,4,5,6,7,key.repeat(7000).split("").map([index])].unique().length == 9',
+  ],
+  [
     "first candidate",
     'key.repeat(10000).repeat(5).split("").containsAny(key[0],key[1])',
   ],
@@ -535,7 +547,7 @@ const withinCloudBudget = [
   ],
   [
     "duplicate instants",
-    'key.repeat(650).split("").map(date("2021-01-01T00:00:00Z")).unique().length == 1',
+    'key.repeat(697).split("").map(date("2021-01-01T00:00:00Z")).unique().length == 1',
   ],
   [
     "duplicate patterns",
@@ -543,7 +555,7 @@ const withinCloudBudget = [
   ],
   [
     "literal dollars",
-    'key.replace(/./,"$a".repeat(key.length*1250).repeat(32)).length > 0',
+    'key.replace(/./,"$a".repeat(key.length*1250).repeat(48)).length > 0',
   ],
   [
     "escaped dollars",

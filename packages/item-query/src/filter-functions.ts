@@ -212,6 +212,11 @@ function nameQuery(typed: string, clock?: QueryClock) {
   };
 }
 
+interface WordNode {
+  readonly children: Map<string, WordNode>;
+  complete?: boolean;
+}
+
 function indexNameQueries(
   queries: readonly ReturnType<typeof nameQuery>[],
   names: readonly string[],
@@ -246,26 +251,43 @@ function indexNameQueries(
     }
   }
 
-  // Index each request under its least shared word so that a common
-  // surname alone does not trigger a check of every request.
   work?.charge(WORK_UNITS.record);
-  const byWord = new Map<string, string[][]>();
+  const root: WordNode = { children: new Map() };
+  let shortest = Infinity;
   for (const terms of requests) {
-    let rarest = terms[0]!;
-    for (const term of terms) {
+    shortest = Math.min(shortest, terms.length);
+    // Share prefixes and start with the least common words.
+    work?.charge(terms.length * WORK_UNITS.comparison);
+    terms.sort((a, b) => frequency.get(a)! - frequency.get(b)!);
+    let node = root;
+    for (const word of terms) {
       work?.charge(WORK_UNITS.comparison);
-      if (frequency.get(term)! < frequency.get(rarest)!) rarest = term;
+      let child = node.children.get(word);
+      if (!child) {
+        work?.charge(WORK_UNITS.record);
+        child = { children: new Map() };
+        work?.charge(WORK_UNITS.listElement);
+        node.children.set(word, child);
+      }
+      node = child;
     }
-    let bucket = byWord.get(rarest);
-    if (!bucket) {
-      work?.charge(WORK_UNITS.record);
-      byWord.set(rarest, (bucket = []));
-    }
-    work?.charge(WORK_UNITS.listElement);
-    bucket.push(terms);
+    node.complete = true;
   }
 
-  return { byWord, joined, frequency };
+  function matches(parts: Set<string>, node = root): boolean {
+    if (node.complete) return true;
+    work?.charge(WORK_UNITS.listElement);
+    const words =
+      parts.size < node.children.size ? parts : node.children.keys();
+    for (const word of words) {
+      work?.charge(WORK_UNITS.comparison);
+      const child = node.children.get(word);
+      if (child && parts.has(word) && matches(parts, child)) return true;
+    }
+    return false;
+  }
+
+  return { matches, shortest, joined, frequency };
 }
 
 function joinedForms(folded: string, clock?: QueryClock) {
@@ -308,7 +330,11 @@ function named(
     }
   }
   if (start === list.length) return false;
-  const { byWord, joined, frequency } = indexNameQueries(queries, names, clock);
+  const { matches, shortest, joined, frequency } = indexNameQueries(
+    queries,
+    names,
+    clock,
+  );
   work?.charge(WORK_UNITS.record);
   const checked = new Set<string>();
   for (let i = start; i < list.length; i++) {
@@ -332,21 +358,13 @@ function named(
       work?.charge(WORK_UNITS.listElement);
       parts.add(word);
     }
-    if (parts.size === 0) continue;
+    if (parts.size < shortest) continue;
     work?.charge(parts.size + folded.length);
     const key = [...parts].join(" ");
     if (checked.has(key)) continue;
     work?.charge(WORK_UNITS.listElement);
     checked.add(key);
-    for (const part of parts) {
-      work?.charge(WORK_UNITS.listElement);
-      const bucket = byWord.get(part);
-      if (!bucket) continue;
-      for (const terms of bucket) {
-        work?.charge(terms.length * WORK_UNITS.comparison);
-        if (terms.every((word) => parts.has(word))) return true;
-      }
-    }
+    if (matches(parts)) return true;
   }
   return false;
 }
@@ -1213,7 +1231,10 @@ export function invoke(
     const arg = args[index]!;
     if (isError(arg)) return arg;
     const parameter = parameterAt(definition, index);
-    if (incremental && !parameter?.search) continue;
+    if (incremental && !parameter?.search) {
+      clock.work?.charge(WORK_UNITS.listElement);
+      continue;
+    }
     const target = parameter?.search ? searched : reads;
     clock.work?.charge(WORK_UNITS.listElement);
     target.push(arg);
@@ -1243,7 +1264,7 @@ function checkedCall(
 ): FilterValue {
   for (let index = 0; index < args.length; index++) {
     const value = args[index]!;
-    context.clock.work?.charge(WORK_UNITS.listElement);
+    if (index > 0 && index % 8 === 0) context.clock.work?.charge(0);
     const parameter = parameterAt(definition, index);
     if (!parameter) return null;
     if (value === null) {

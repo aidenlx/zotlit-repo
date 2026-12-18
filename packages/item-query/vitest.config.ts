@@ -4,11 +4,7 @@ import { testDefaults } from "@zotlit/config/vitest";
 
 import { instrumentOperations } from "./scripts/instrument-work.ts";
 
-const instrumented = [
-  "src/rate-fuzz.test.ts",
-  "src/operation-cost.test.ts",
-  "src/cost-search.test.ts",
-];
+const instrumented = ["src/rate-fuzz.test.ts", "src/operation-cost.test.ts"];
 
 export default defineConfig({
   test: {
