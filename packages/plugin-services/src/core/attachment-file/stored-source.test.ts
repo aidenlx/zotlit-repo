@@ -10,12 +10,13 @@ import { createHash } from "node:crypto";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
-import { fillFile } from "./keep.ts";
+import { fillFile, storedPresence } from "./keep.ts";
 import { purgeFile, storeBackedSource, watchFile } from "./stored-source.ts";
 import { connectAttachmentStore } from "./worker-host.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { makeFileStore } from "#worker/attachment-file/file-store.ts";
+import { entryName } from "#worker/attachment-file/layout.ts";
 import { Md5, SourceReadFailed } from "#worker/attachment-file/source.ts";
 import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
 
@@ -135,44 +136,93 @@ describe("a source that reads through the attachment store", () => {
       }),
   );
 
-  it.effect.each(["whole", "view", "keep"] as const)(
-    "purges all corrupt ranges after a %s mismatch and lets a fresh read and Keep succeed",
+  it.effect.each([
+    "network",
+    "range end",
+    "Keep",
+    "disk",
+    "staged write",
+    "staged commit",
+  ] as const)(
+    "notifies both previews of a %s mismatch and lets a fresh read and Keep succeed",
     (mode) =>
       Effect.gen(function* () {
-        const store = yield* storeIn(memoryStoreFolder());
-        yield* store.open(file, owner);
+        const folder = memoryStoreFolder();
+        const store = yield* storeIn(folder);
         const net = network();
-        net.bytes = BYTES.slice().fill(177, 0, 64);
-        const source = yield* sourceOver(store, net);
-        let closed = 0;
-        const unwatch = source.onInvalidated?.(() => closed++);
+        const bad = BYTES.slice().fill(177, 0, 64);
+        if (mode === "disk") {
+          yield* storedPresence(store, file, owner);
+          yield* write(store, 0, SIZE);
+        } else net.bytes = bad;
+        const preview = Effect.flatMap(
+          storedPresence(store, file, owner),
+          (presence) =>
+            storeBackedSource({ store, file, presence, network: net.source }),
+        );
+        const source = yield* preview;
+        const second = yield* preview;
+        const closed: string[] = [];
+        source.onInvalidated?.(() => closed.push("first"));
+        second.onInvalidated?.(() => closed.push("second"));
+        watchFile(store, { ...file, md5: OTHER_MD5 })(() =>
+          closed.push("other"),
+        );
         const keep = Effect.gen(function* () {
-          const presence = yield* store.open(file, owner);
+          const presence = yield* storedPresence(store, file, owner);
           yield* fillFile(
             { store, file, presence, owner, network: net.source },
             () => Effect.void,
             { rangeBytes: 32, concurrentRanges: 2 },
           );
         });
-        if (mode === "view") {
-          yield* source.read(160, 96);
-          const first = yield* source.read(0, 128);
-          first.fill(0);
+        switch (mode) {
+          case "disk": {
+            const name = entryName({ kind: "data", md5: file.md5 });
+            const opened = yield* folder.open(name, "existing");
+            const data = Option.getOrThrow(opened);
+            data.write(bad, { at: 0 });
+            data.flush();
+            data.close();
+            for (const view of [source, second]) {
+              const shown = yield* view.read(0, 8);
+              expect(shown).toEqual(bad.slice(0, 8));
+            }
+            yield* keep;
+            break;
+          }
+          case "staged write":
+            yield* Effect.flip(store.write(file, 0, bad));
+            break;
+          case "staged commit": {
+            const id = yield* store.begin(file, owner);
+            yield* store.stage(id, 0, bad);
+            yield* Effect.flip(store.commit(id));
+            yield* store.discard(id);
+            break;
+          }
+          case "range end": {
+            yield* source.read(160, 96);
+            const first = yield* source.read(0, 128);
+            first.fill(0);
+            const failure = yield* Effect.flip(source.read(96, 96));
+            expect(failure).toMatchObject({ reason: "changed" });
+            break;
+          }
+          case "Keep":
+          case "network": {
+            const failure = yield* Effect.flip(
+              mode === "Keep" ? keep : source.read(0, SIZE),
+            );
+            expect(failure).toMatchObject({ reason: "changed" });
+            break;
+          }
         }
-        const failure = yield* Effect.flip(
-          mode.startsWith("keep")
-            ? keep
-            : mode === "view"
-              ? source.read(96, 96)
-              : source.read(0, SIZE),
-        );
-        expect(failure).toMatchObject({ reason: "changed" });
-        expect(closed).toBe(1);
-        unwatch?.();
-        const left = yield* store.open(file, owner);
-        expect(left).toEqual([]);
+        expect(closed).toEqual(["first", "second"]);
+        const left = yield* storedPresence(store, file, owner);
+        expect(left).toEqual(mode === "disk" ? [{ start: 0, end: SIZE }] : []);
         net.bytes = BYTES;
-        if (mode.startsWith("keep")) yield* keep;
+        if (mode === "Keep") yield* keep;
         const retry = yield* source.read(0, SIZE);
         expect(retry).toEqual(BYTES);
         yield* keep;

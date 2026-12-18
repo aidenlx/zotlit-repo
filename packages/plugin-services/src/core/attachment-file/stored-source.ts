@@ -18,7 +18,11 @@ import { exactRange } from "@zotlit/plugin-kernel/worker/byte-range.ts";
 import { viewDigest } from "./view-digest.ts";
 
 import { SourceReadFailed } from "#worker/attachment-file/source.ts";
-import { missingRanges, presenceOf } from "#worker/attachment-file/store.ts";
+import {
+  missingRanges,
+  presenceOf,
+  reportMismatch,
+} from "#worker/attachment-file/store.ts";
 
 export interface PublicationStore extends Omit<
   AttachmentStore["Service"],
@@ -156,8 +160,7 @@ export const purgeFile = (
     ),
     Effect.tap(() =>
       Effect.sync(() => {
-        if (corrupt)
-          for (const invalidate of store.invalidations) invalidate(file);
+        if (corrupt) reportMismatch(store.invalidations, file);
       }),
     ),
     Effect.uninterruptible,

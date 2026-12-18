@@ -1,8 +1,10 @@
 import { Effect, Fiber } from "effect";
 
+import { entryName } from "./layout.ts";
 import type { AttachmentStore } from "./store.ts";
 
 import { fileIdentity } from "#__fixtures__/attachment-file.ts";
+import { watchFile } from "#core/attachment-file/stored-source.ts";
 import { connectAttachmentStore } from "#core/attachment-file/worker-host.ts";
 
 declare const __ATTACHMENT_STORE_WORKER__: string;
@@ -197,6 +199,37 @@ export async function run(): Promise<unknown> {
       };
     }),
   );
+  const handle = await directory.getFileHandle(
+    entryName({ kind: "data", md5: file.md5 }),
+  );
+  const writer = await handle.createWritable();
+  await writer.write(bytes.slice().fill(0, 0, RANGE));
+  await writer.close();
+  const damaged = await withStore(source, (first) =>
+    Effect.gen(function* () {
+      const closed = Promise.withResolvers<void>();
+      const notified: string[] = [];
+      const record = (name: string) => {
+        notified.push(name);
+        if (notified.length === 2) closed.resolve();
+      };
+      watchFile(first, file)(() => record("first"));
+      const presence = yield* Effect.promise(() =>
+        withStore(source, (second) =>
+          Effect.gen(function* () {
+            watchFile(second, file)(() => record("second"));
+            watchFile(second, leftover)(() => notified.push("other"));
+            const ranges = yield* second.open(file, owner);
+            yield* Effect.promise(() => closed.promise).pipe(
+              Effect.timeoutOption("3 seconds"),
+            );
+            return ranges;
+          }),
+        ),
+      );
+      return { presence, notified: notified.sort() };
+    }),
+  );
   const staged = await withStore(source, (store) =>
     Effect.gen(function* () {
       const part = yield* store.begin(downloaded, owner);
@@ -304,6 +337,7 @@ export async function run(): Promise<unknown> {
     evictedLeftover: reopened.evictedLeftover,
     openFileFreed: reopened.openFileFreed,
     shared,
+    damaged,
     staged: { ...staged, leftByCrash, leftAfterStart },
     removed,
     held,

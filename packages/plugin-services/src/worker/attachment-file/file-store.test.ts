@@ -773,11 +773,13 @@ describe("the file store", () => {
             {
               attachmentKey: ownerA.attachmentKey,
               itemKey: ownerA.itemKey,
+              md5: fileA.md5,
               whole: true,
             },
             {
               attachmentKey: ownerB.attachmentKey,
               itemKey: ownerB.itemKey,
+              md5: fileB.md5,
               whole: true,
             },
           ],
@@ -786,6 +788,7 @@ describe("the file store", () => {
             {
               attachmentKey: ownerA.attachmentKey,
               itemKey: ownerA.itemKey,
+              md5: fileA.md5,
               whole: true,
             },
           ],

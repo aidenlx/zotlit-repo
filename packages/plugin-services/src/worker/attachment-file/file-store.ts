@@ -31,6 +31,7 @@ import type {
   EvictionGoal,
   EvictionGuard,
   Holding,
+  Invalidation,
   PresenceMap,
   StoredAttachment,
   StoreUsage,
@@ -39,6 +40,7 @@ import {
   missingRanges,
   presenceOf,
   presentBytes,
+  reportMismatch,
   StoreFailed,
   withRange,
 } from "./store.ts";
@@ -114,7 +116,7 @@ const readAll = (file: StoreFile) => {
 interface FileRecord {
   readonly bytes: number;
   readonly openedAt: number;
-  readonly whole: boolean;
+  readonly expectedSize: number | undefined;
 }
 
 interface StoredFile extends FileRecord {
@@ -143,7 +145,7 @@ const COUNT_READS = 64;
 const fileRecord = (length: number, head: FileHead | null): FileRecord => ({
   bytes: length,
   openedAt: head?.openedAt ?? Number.NEGATIVE_INFINITY,
-  whole: length > 0 && length === head?.size,
+  expectedSize: head?.size,
 });
 
 const EMPTY = new Uint8Array(0);
@@ -192,7 +194,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const oneCount = (yield* Semaphore.make(1)).withPermits(1);
   const inUse = new Map<Md5, InUse>();
   const parts = new Map<PartIdType, Part>();
-  const verifiedOnDisk = new Set<Md5>();
+  const invalidations = new Set<Invalidation>();
+  const verifiedOnDisk = new Map<Md5, boolean>();
   const upgrades = new Map<Md5, Set<ZoteroKeyType>>();
   let openHandles = 0;
   const shut = (file: StoreFile) => {
@@ -448,7 +451,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       md5: file.md5,
       bytes: presentBytes(written),
       openedAt: Number.POSITIVE_INFINITY,
-      whole: false,
+      expectedSize: undefined,
       owners: [owner],
       superseded: false,
     }));
@@ -472,7 +475,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
         digest.update(piece);
       }
     });
-    return yield* Effect.isSuccess(digest.finish());
+    const matches = yield* Effect.isSuccess(digest.finish());
+    if (!matches) reportMismatch(invalidations, file);
+    return matches;
   });
 
   const holdsWhole = Effect.fnUntraced(function* (file: FileIdentity) {
@@ -480,10 +485,11 @@ export const makeFileStore = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const size = yield* attempt(() => data.getSize());
         if (size === 0 || size !== file.size) return false;
-        if (verifiedOnDisk.has(file.md5)) return true;
-        if (!(yield* matchesDigest(file, data))) return false;
-        verifiedOnDisk.add(file.md5);
-        return true;
+        const known = verifiedOnDisk.get(file.md5);
+        if (known !== undefined) return known;
+        const verified = yield* matchesDigest(file, data);
+        verifiedOnDisk.set(file.md5, verified);
+        return verified;
       }),
     );
     return Option.getOrElse(present, () => false);
@@ -728,14 +734,14 @@ export const makeFileStore = Effect.fnUntraced(function* (
       entryName({ kind: "part", id }),
       entryName({ kind: "data", md5 }),
     );
-    verifiedOnDisk.add(md5);
+    verifiedOnDisk.set(md5, true);
     yield* settle(file);
   });
 
   yield* Effect.ignore(serial(finishRemoval));
 
   return {
-    invalidations: new Set(),
+    invalidations,
     find: Effect.fn("AttachmentStore.find")(function* (attachmentKey: string) {
       const key = yield* parseKey(attachmentKey);
       const owner = committed.owners.get(key);
@@ -765,7 +771,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
       yield* writeEntry({ kind: "head", md5: file.md5 }, (head) =>
         head.write(encodeHead({ size: file.size, openedAt }), { at: 0 }),
       );
-      verifiedOnDisk.delete(file.md5);
+      // Recheck on open. Only a verified publication can replace a rejected copy.
+      if (verifiedOnDisk.get(file.md5)) verifiedOnDisk.delete(file.md5);
       const previous = committed.owners.get(attachmentKey);
       const { md5, newer, retired } = yield* versionsAfter(
         previous ?? null,
@@ -905,17 +912,20 @@ export const makeFileStore = Effect.fnUntraced(function* (
       ),
     ).pipe(Effect.withSpan("AttachmentStore.usage")),
     holdings: afterCount(
-      Effect.map(inventory, (files) => {
-        const held = new Map<string, Holding>();
-        for (const file of files)
-          if (file.bytes > 0)
-            for (const { attachmentKey, itemKey } of file.owners)
-              held.set(attachmentKey, {
-                attachmentKey,
-                itemKey,
-                whole: file.whole || (held.get(attachmentKey)?.whole ?? false),
-              });
-        return [...held.values()];
+      Effect.gen(function* () {
+        const held: Holding[] = [];
+        for (const {
+          md5,
+          expectedSize: size,
+          bytes,
+          owners,
+        } of yield* inventory) {
+          if (bytes === 0 || owners.length === 0) continue;
+          const whole =
+            size !== undefined && (yield* holdsWhole({ md5, size }));
+          for (const owner of owners) held.push({ ...owner, md5, whole });
+        }
+        return held;
       }),
     ).pipe(Effect.withSpan("AttachmentStore.holdings")),
     begin: Effect.fn("AttachmentStore.begin")(function* (file, owner) {

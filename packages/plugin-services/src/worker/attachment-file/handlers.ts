@@ -3,15 +3,17 @@ import { Effect, Option } from "effect";
 import { makeFileStore } from "./file-store.ts";
 import type { StoreFolder } from "./layout.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
-import type { StoreFailed } from "./store.ts";
+import type { Invalidation, StoreFailed } from "./store.ts";
 
 export const layerAttachmentStoreHandlers = (
   folder: StoreFolder,
   openElsewhere?: Effect.Effect<ReadonlySet<string>, StoreFailed>,
+  invalidate?: Invalidation,
 ) =>
   AttachmentStoreRpc.toLayer(
-    Effect.map(makeFileStore(folder, openElsewhere), (store) =>
-      AttachmentStoreRpc.of({
+    Effect.map(makeFileStore(folder, openElsewhere), (store) => {
+      if (invalidate) store.invalidations.add(invalidate);
+      return AttachmentStoreRpc.of({
         Find: ({ attachmentKey }) =>
           Effect.map(store.find(attachmentKey), (found) =>
             Option.getOrNull(found),
@@ -42,6 +44,6 @@ export const layerAttachmentStoreHandlers = (
         Stage: ({ part, offset, bytes }) => store.stage(part, offset, bytes),
         Commit: ({ part }) => store.commit(part),
         Discard: ({ part }) => store.discard(part),
-      }),
-    ),
+      });
+    }),
   );

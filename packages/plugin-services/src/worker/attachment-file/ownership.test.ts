@@ -776,5 +776,10 @@ it.effect.each([false, true])(
       expect(presence).toEqual([]);
       const prefix = yield* store.read(shared, 0, 4);
       expect(prefix).toEqual(Option.none());
+      const damaged = yield* store.holdings;
+      expect(damaged).toMatchObject([{ whole: false }]);
+      yield* download(store, a, shared);
+      const repaired = yield* store.holdings;
+      expect(repaired).toMatchObject([{ whole: true }]);
     }),
 );

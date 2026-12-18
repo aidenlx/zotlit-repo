@@ -51,6 +51,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import type { FileMenuContext } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
+import { entryName } from "@zotlit/plugin-services/worker/attachment-file/layout.ts";
 import {
   Md5,
   SourceReadFailed,
@@ -921,12 +922,18 @@ it.effect("gives the menu entries of each state of a kept item", () =>
   }),
 );
 
+const keepWithCurrentFile = Effect.gen(function* () {
+  const t = yield* keepWith();
+  t.library.files.set(FIRST, { md5: FILES[FIRST]!.md5, mtime: 1, size: null });
+  return t;
+});
+
 it.effect(
   "downloads an item at Download full PDF without keeping it, so the space limit can remove its files",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
-      const t = yield* keepWith();
+      const t = yield* keepWithCurrentFile;
       const keep = someKeep(t.keep);
       yield* keepToEnd(t, ITEM, "download");
       const downloaded = {
@@ -985,7 +992,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
-      const t = yield* keepWith();
+      const t = yield* keepWithCurrentFile;
       const keep = someKeep(t.keep);
       yield* keepToEnd(t);
       t.open.push(FIRST);
@@ -1017,12 +1024,58 @@ it.effect(
     }),
 );
 
+it.effect.each(["disk damage", "a new digest", "a missing digest"])(
+  "offers Download full PDF again after %s",
+  (change) =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWithCurrentFile;
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t, ITEM, "download");
+      const before = yield* rowsOf(keep);
+      expect(before).not.toContainEqual(DOWNLOAD_ROW);
+      if (change === "disk damage") {
+        const found = yield* t.store.find(FIRST);
+        const { file, owner } = Option.getOrThrow(found);
+        const name = entryName({ kind: "data", md5: file.md5 });
+        const opened = yield* t.folder.open(name, "existing");
+        const data = Option.getOrThrow(opened);
+        data.write(Uint8Array.of(177), { at: 0 });
+        data.flush();
+        data.close();
+        const presence = yield* storedPresence(t.store, file, owner);
+        expect(presence).toEqual([]);
+      } else {
+        if (change === "a new digest")
+          t.library.files.set(FIRST, {
+            mtime: 2,
+            size: null,
+            md5: FILES[NEW_FIRST]!.md5,
+          });
+        else t.library.files.delete(FIRST);
+        yield* PubSub.publish(t.events, { _tag: "changed" });
+      }
+      yield* TestClock.withLive(
+        stateWhen(keep, (state) => state.kind !== "downloaded").pipe(
+          Effect.timeoutOption("2 seconds"),
+        ),
+      );
+      const after = yield* rowsOf(keep);
+      expect(after).toContainEqual(DOWNLOAD_ROW);
+      if (change === "disk damage") {
+        yield* keepToEnd(t, ITEM, "download");
+        const repaired = yield* rowsOf(keep);
+        expect(repaired).not.toContainEqual(DOWNLOAD_ROW);
+      }
+    }),
+);
+
 it.effect(
   "takes an item as downloaded only while the device holds each of its PDFs whole, so a PDF that Zotero adds brings Download full PDF back",
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
-      const t = yield* keepWith();
+      const t = yield* keepWithCurrentFile;
       const keep = someKeep(t.keep);
       yield* keepToEnd(t, ITEM, "download");
       const one = yield* rowsOf(keep);
@@ -1052,7 +1105,7 @@ it.effect(
     Effect.gen(function* () {
       const { r2 } = serveR2(fileOf);
       r2.offline = true;
-      const t = yield* keepWith();
+      const t = yield* keepWithCurrentFile;
       const keep = someKeep(t.keep);
       yield* keepToEnd(t, ITEM, "download");
       const stopped = yield* keep.watch(ITEM);
@@ -1952,7 +2005,7 @@ it.effect.each(KEEP_SOURCES)(
         status: {
           kind: "stopped",
           kept: true,
-          held: "whole",
+          held: "partial",
           reason: STOPPED_BY[kind]["offline-at-start"],
         },
         stored: Option.some(OLD_MD5),
@@ -2046,11 +2099,11 @@ it.effect.each(
       }).toEqual({
         status:
           failure === "waits-until-stopped"
-            ? { kind: "downloaded" }
+            ? { kind: "cloud", held: "partial" }
             : {
                 kind: "stopped",
                 kept: true,
-                held: "whole",
+                held: "partial",
                 reason: STOPPED_BY[kind][failure],
               },
         stored: Option.some(OLD_MD5),
@@ -2088,7 +2141,7 @@ it.effect(
         status: {
           kind: "stopped",
           kept: true,
-          held: "whole",
+          held: "partial",
           reason: "webdav-offline",
         },
         stored: Option.some(OLD_MD5),

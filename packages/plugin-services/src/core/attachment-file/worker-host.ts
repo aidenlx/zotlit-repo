@@ -12,8 +12,13 @@ import {
   AttachmentStoreInit,
   AttachmentStoreRpc,
   FileIdentitySchema,
+  invalidationChannel,
 } from "#worker/attachment-file/rpc.ts";
-import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
+import {
+  presenceOf,
+  reportMismatch,
+  StoreFailed,
+} from "#worker/attachment-file/store.ts";
 
 export type AttachmentStoreClient = RpcClient.FromGroup<
   typeof AttachmentStoreRpc,
@@ -170,7 +175,7 @@ export const connectAttachmentStore = Effect.fnUntraced(function* (
   const store = storeOverClient(client);
   const opened = yield* Effect.acquireRelease(
     Effect.try({
-      try: () => new BroadcastChannel(`zotlit:invalidated:${folder.join("/")}`),
+      try: () => invalidationChannel(`zotlit:${folder.join("/")}`),
       catch: storeFailed,
     }),
     (channel) => Effect.sync(() => channel.close()),
@@ -183,8 +188,7 @@ export const connectAttachmentStore = Effect.fnUntraced(function* (
   const isFile = Schema.is(FileIdentitySchema);
   channel.onmessage = ({ data }: MessageEvent<unknown>) => {
     if (!isFile(data)) return;
-    for (const invalidate of store.invalidations)
-      if (invalidate !== broadcast) invalidate(data);
+    reportMismatch(store.invalidations, data, broadcast);
   };
   return store;
 });

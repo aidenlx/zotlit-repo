@@ -34,6 +34,9 @@ export type VerifiedBytes<T extends Uint8Array | PartId = Uint8Array> = T & {
   readonly verifiedBytes: unique symbol;
 };
 
+export const isVerified = (digest: string, current: Md5 | null) =>
+  current !== null && digest === current;
+
 export function fileDigest(file: FileIdentity) {
   const hash = md5.create();
   let length = 0;
@@ -43,7 +46,8 @@ export function fileDigest(file: FileIdentity) {
       length += bytes.byteLength;
     },
     finish(): Effect.Effect<void, SourceReadFailed> {
-      return length === file.size && Hex.encode(hash.digest()) === file.md5
+      return length === file.size &&
+        isVerified(Hex.encode(hash.digest()), file.md5)
         ? Effect.void
         : Effect.fail(
             SourceReadFailed.make({

@@ -75,6 +75,7 @@ import {
   BytesHeld,
   collectWhole,
   downloadOfBytes,
+  isVerified,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
@@ -1343,7 +1344,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
         ],
         { concurrency: 2 },
       );
-      const current = Option.isSome(stored) && named === stored.value.file.md5;
+      const current =
+        Option.isSome(stored) && isVerified(stored.value.file.md5, named);
       if (Option.isSome(stored))
         yield* track.compared(
           stored.value.file.md5,
@@ -1416,7 +1418,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
             ),
           );
       if (Option.isNone(presence)) return direct(store, answer.name, unstored);
-      const reusable = named === null ? presenceOf([]) : presence.value;
+      const reusable = isVerified(located.md5, named)
+        ? presence.value
+        : presenceOf([]);
       if (unstored.kind === "ranged") {
         const source = yield* fromStore(
           located,

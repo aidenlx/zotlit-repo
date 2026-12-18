@@ -6,6 +6,9 @@ import { PartId } from "./layout.ts";
 import { Md5 } from "./source.ts";
 import { StoreFailed } from "./store.ts";
 
+export const invalidationChannel = (name: string) =>
+  new BroadcastChannel(`${name}:invalidated`);
+
 const Offset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const FileIdentitySchema = Schema.Struct({ md5: Md5, size: Offset });
@@ -23,6 +26,7 @@ const StoreUsageSchema = Schema.Struct({ kept: Offset, notKept: Offset });
 const HoldingSchema = Schema.Struct({
   attachmentKey: Schema.String,
   itemKey: Schema.String,
+  md5: Md5,
   whole: Schema.Boolean,
 });
 

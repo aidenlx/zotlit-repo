@@ -49,6 +49,7 @@ it.skipIf(!testElectron)(
         kept: SIZE,
         equal: true,
       },
+      damaged: { presence: [], notified: ["first", "second"] },
       staged: {
         unseen: "None",
         equal: true,

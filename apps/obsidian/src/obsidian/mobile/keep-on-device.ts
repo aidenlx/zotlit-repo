@@ -54,7 +54,11 @@ import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolve
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
-import type { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import { isVerified } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import type {
+  Md5,
+  SourceReadFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
   Holding,
   StoreFailed,
@@ -258,6 +262,8 @@ const fillTriggers = (reads: ZoteroReads["Service"], quiet: Duration.Input) =>
     { concurrency: "unbounded" },
   ).pipe(Stream.debounce(quiet));
 
+type ItemPdf = AttachmentRef & { readonly md5: Md5 | null };
+
 export interface KeepOnDeviceOptions extends KeepOptions {
   readonly quiet: Duration.Input;
 }
@@ -311,7 +317,7 @@ export const layerKeepOnDevice = (
         Effect.logWarning("Still waiting for the kept items"),
       );
       let holdings: ReadonlyMap<string, readonly Holding[]> = new Map();
-      const pdfLists = new Map<string, readonly string[]>();
+      const pdfLists = new Map<string, readonly ItemPdf[]>();
       const learning = new Set<string>();
 
       const actions: StopActions = {
@@ -331,8 +337,13 @@ export const layerKeepOnDevice = (
         const pdfs = pdfLists.get(itemKey);
         return pdfs !== undefined &&
           pdfs.length > 0 &&
-          pdfs.every((key) =>
-            rows.some((row) => row.attachmentKey === key && row.whole),
+          pdfs.every(({ key, md5 }) =>
+            rows.some(
+              (row) =>
+                row.attachmentKey === key &&
+                row.whole &&
+                isVerified(row.md5, md5),
+            ),
           )
           ? "whole"
           : "partial";
@@ -365,6 +376,13 @@ export const layerKeepOnDevice = (
             : Effect.as(store.setKept(itemKey, isKept(after)), change);
         }).pipe(Effect.uninterruptible);
 
+      const namedFile = (attachment: AttachmentRef) =>
+        reads.reads
+          .AttachmentFile({
+            attachmentKey: formatIndexedKey(attachment.key, attachment.groupID),
+          })
+          .pipe(Effect.orElseSucceed(() => null));
+
       const pdfsOf = Effect.fnUntraced(function* (itemKey: string) {
         const items = yield* reads.reads.ItemsByIndexedKeys({
           indexedKeys: [itemKey],
@@ -374,14 +392,23 @@ export const layerKeepOnDevice = (
         const attachments = yield* reads.reads.AttachmentsAt({
           itemID: item.itemID,
         });
-        return attachments
-          .filter(
-            ({ linkMode, contentType, path }) =>
-              linkMode !== null &&
-              STORED_FILE_LINK_MODES.has(linkMode) &&
-              isPdfAttachment(contentType, path ?? ""),
-          )
-          .map(({ key }) => key);
+        const pdfs = attachments.filter(
+          ({ linkMode, contentType, path }) =>
+            linkMode !== null &&
+            STORED_FILE_LINK_MODES.has(linkMode) &&
+            isPdfAttachment(contentType, path ?? ""),
+        );
+        const groupID = parseIndexedKey(itemKey)?.groupID ?? null;
+        return yield* Effect.forEach(
+          pdfs,
+          ({ key }) =>
+            Effect.map(namedFile({ key, groupID }), (file) => ({
+              key,
+              groupID,
+              md5: file?.md5 ?? null,
+            })),
+          { concurrency: 1 },
+        );
       });
 
       const pdfsUnknown = (itemKey: string) => {
@@ -424,14 +451,13 @@ export const layerKeepOnDevice = (
         }),
       );
 
-      const notTheFile = new Map<string, AttachmentFile>();
+      const refreshAfterMismatch = () => bridge.runAndForget(refreshHeld);
+      store.invalidations.add(refreshAfterMismatch);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => store.invalidations.delete(refreshAfterMismatch)),
+      );
 
-      const namedFile = (attachment: AttachmentRef) =>
-        reads.reads
-          .AttachmentFile({
-            attachmentKey: formatIndexedKey(attachment.key, attachment.groupID),
-          })
-          .pipe(Effect.orElseSucceed(() => null));
+      const notTheFile = new Map<string, AttachmentFile>();
 
       const unlessNotTheFile = (
         attachment: AttachmentRef,
@@ -489,7 +515,9 @@ export const layerKeepOnDevice = (
             return yield* stopWith("file-changed");
           const owner = { attachmentKey, itemKey, name: answer.name };
           const stored = yield* storedPresence(store, file, owner);
-          const presence = named === null ? presenceOf([]) : stored;
+          const presence = isVerified(file.md5, named?.md5 ?? null)
+            ? stored
+            : presenceOf([]);
           yield* report({
             kind: "start",
             done: presentBytes(presence),
@@ -534,7 +562,7 @@ export const layerKeepOnDevice = (
 
       const downloadOf = Effect.fnUntraced(
         function* (
-          attachment: AttachmentRef,
+          { md5: named, ...attachment }: ItemPdf,
           itemKey: string,
           report: (event: DownloadEvent) => Effect.Effect<void>,
         ): Effect.fn.Return<
@@ -546,13 +574,13 @@ export const layerKeepOnDevice = (
           if (Option.isNone(stored))
             return yield* fetchFile(attachment, itemKey, report);
           const { file, owner } = stored.value;
-          const named = yield* namedFile(attachment);
           const presence = yield* storedPresence(store, file, {
             ...owner,
             itemKey,
           });
-          const whole = rangesToKeep(presence, file.size).length === 0;
-          const current = named?.md5 === file.md5;
+          const reusable =
+            isVerified(file.md5, named) &&
+            rangesToKeep(presence, file.size).length === 0;
           yield* Effect.logInfo(
             "A keep compared the stored file with the file that the online library names",
           ).pipe(
@@ -560,18 +588,23 @@ export const layerKeepOnDevice = (
               itemKey,
               attachmentKey,
               storedMd5: file.md5,
-              replicaMd5: named?.md5 ?? null,
-              path: whole && current ? "stored" : "locate",
+              replicaMd5: named,
+              path: reusable ? "stored" : "locate",
             }),
           );
-          if (!whole || !current)
-            return yield* fetchFile(attachment, itemKey, report);
+          if (!reusable) return yield* fetchFile(attachment, itemKey, report);
           yield* report({ kind: "start", done: file.size, total: file.size });
           yield* report({ kind: "finish" });
           return null;
         },
         Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
       );
+
+      const stateNow = (itemKey: string) =>
+        Effect.map(
+          SubscriptionRef.get(items),
+          (current) => current.get(itemKey) ?? CLOUD,
+        );
 
       const fillItem = (itemKey: string, onStep: Effect.Effect<void>) =>
         Effect.gen(function* () {
@@ -592,15 +625,18 @@ export const layerKeepOnDevice = (
                 after === before ? Effect.void : onStep,
               ),
             );
-          yield* stepped({ kind: "files", files: pdfs });
+          yield* stepped({
+            kind: "files",
+            files: pdfs?.map(({ key }) => key) ?? null,
+          });
           const reportOf = (key: string) => (event: DownloadEvent) =>
             stepped({ kind: "file", key, event });
           const sized: [string, Effect.Effect<void, KeepStopped>][] = [];
           const item = parseIndexedKey(itemKey);
-          const groupID = item?.groupID ?? null;
-          for (const key of pdfs ?? []) {
+          for (const pdf of pdfs ?? []) {
+            const { key } = pdf;
             const next = yield* downloadOf(
-              { key, groupID },
+              pdf,
               item?.key ?? itemKey,
               reportOf(key),
             ).pipe(
@@ -618,14 +654,8 @@ export const layerKeepOnDevice = (
                   reportOf(key)({ kind: "fail", reason }),
                 ),
               );
-          return pdfs?.length ?? 0;
+          return { files: pdfs?.length ?? 0, last: yield* stateNow(itemKey) };
         }).pipe(Effect.ensuring(refreshHeld), Effect.annotateLogs({ itemKey }));
-
-      const stateNow = (itemKey: string) =>
-        Effect.map(
-          SubscriptionRef.get(items),
-          (current) => current.get(itemKey) ?? CLOUD,
-        );
 
       const withNotice = (itemKey: string) =>
         Effect.gen(function* () {
@@ -659,7 +689,7 @@ export const layerKeepOnDevice = (
           const notice = yield* notifier.show(progress(first), {
             duration: 0,
           });
-          const files = yield* fillItem(
+          const { files, last } = yield* fillItem(
             itemKey,
             Effect.gen(function* () {
               const state = yield* stateNow(itemKey);
@@ -693,7 +723,6 @@ export const layerKeepOnDevice = (
               }),
             ),
           );
-          const last = yield* stateNow(itemKey);
           const outcome = outcomeNotice(last, files, actions);
           if (outcome !== null) yield* notifier.show(outcome);
         });

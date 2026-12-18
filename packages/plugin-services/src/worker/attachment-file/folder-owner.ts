@@ -5,7 +5,11 @@ import { RpcServer } from "effect/rpc";
 import { storeFailed } from "./file-store.ts";
 import { layerAttachmentStoreHandlers } from "./handlers.ts";
 import type { StoreFolder } from "./layout.ts";
-import { AttachmentStoreRpc, FileIdentitySchema } from "./rpc.ts";
+import {
+  AttachmentStoreRpc,
+  FileIdentitySchema,
+  invalidationChannel,
+} from "./rpc.ts";
 import type { StoreFailed } from "./store.ts";
 
 type Request = RpcMessage.RequestEncoded;
@@ -254,8 +258,14 @@ export const serveFolder = Effect.fnUntraced(function* (
       };
     }),
   );
+  const invalidations = yield* Effect.acquireRelease(
+    Effect.sync(() => invalidationChannel(name)),
+    (channel) => Effect.sync(() => channel.close()),
+  );
   const handlers = yield* Layer.build(
-    layerAttachmentStoreHandlers(folder, pins.active),
+    layerAttachmentStoreHandlers(folder, pins.active, ({ md5, size }) =>
+      invalidations.postMessage({ md5, size }),
+    ),
   );
   return yield* RpcServer.make(AttachmentStoreRpc, {
     disableTracing: true,
