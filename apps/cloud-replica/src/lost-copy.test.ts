@@ -3,7 +3,6 @@ import type { ReplicaWorker } from "#__fixtures__/miniflare.ts";
 import type { CliArguments, ReplicaStatus } from "#interface.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { expectDescription } from "@zotlit/query-views/__fixtures__/item-query/operational-diagnostic.ts";
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
@@ -15,6 +14,7 @@ import {
   waitForEnd,
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
+import { expectNoCopy } from "#__fixtures__/no-copy.ts";
 import { COPY_LOST, OUTDATED } from "#lifecycle.ts";
 
 const CASE = "small@0.02#1/scattered-edits";
@@ -85,30 +85,12 @@ async function readyThenLost(
 
 async function expectNoCopyReads(object: string, status: ReplicaStatus) {
   for (const [method, args] of READS) {
-    const answer = JSON.parse(
-      await answered(
-        `${method} of ${object}`,
-        worker.call<string>(object, method, args),
-        AT_ONCE_MS,
-      ),
-    ) as { diagnostic: unknown };
-    expectDescription(answer.diagnostic);
-    const reason = expect.any(String) as unknown;
-    expect(answer).toMatchObject({
-      ok: false,
-      diagnostic: {
-        code: "source-unavailable",
-        message: expect.stringContaining("no copy of the library") as unknown,
-        replica:
-          "reason" in status
-            ? {
-                state: status.state,
-                copy: null,
-                reason,
-              }
-            : status,
-      },
-    });
+    const text = await answered(
+      `${method} of ${object}`,
+      worker.call<string>(object, method, args),
+      AT_ONCE_MS,
+    );
+    expectNoCopy(text, status);
   }
 }
 

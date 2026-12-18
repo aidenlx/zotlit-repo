@@ -65,7 +65,6 @@ import {
   QUERY_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
-  deliveryDiagnostic,
   diagnostic,
   failure,
   queryCancelledText,
@@ -85,10 +84,9 @@ function readRefusal(error: ReadTooLarge): Diagnostic {
       {
         queue: "online-read-busy",
         record: "online-record-too-large",
-        request: "online-result-too-large",
+        request: "online-request-too-large",
       } as const
     )[error.reason],
-    error.message,
   );
 }
 
@@ -260,12 +258,9 @@ export function layerQueryService({
                 Effect.catchTags({
                   ReadTooLarge: (error) =>
                     Effect.succeed(failedAnswer(command, readRefusal(error))),
-                  DbUnavailable: (error) =>
+                  DbUnavailable: () =>
                     Effect.succeed(
-                      failedAnswer(
-                        command,
-                        diagnostic("source-unavailable", error.message),
-                      ),
+                      failedAnswer(command, diagnostic("source-unavailable")),
                     ),
                 }),
               ),
@@ -461,21 +456,16 @@ function replyFailure(command: QueryCommand) {
   ): Effect.Effect<string, ItemQueryError, R> =>
     reply.pipe(
       Effect.catchTags({
-        DbUnavailable: (error) =>
+        DbUnavailable: () =>
           Effect.succeed(
-            failure(
-              command.command,
-              diagnostic("source-unavailable", error.message),
-            ),
+            failure(command.command, diagnostic("source-unavailable")),
           ),
         ReadTooLarge: (error) =>
           Effect.succeed(failure(command.command, readRefusal(error))),
         QueryFailed: (error) =>
           Effect.succeed(failure(command.command, error.diagnostic)),
-        DeliveryFailure: ({ code, message }) =>
-          Effect.succeed(
-            failure(command.command, deliveryDiagnostic({ code, message })),
-          ),
+        DeliveryFailure: ({ code }) =>
+          Effect.succeed(failure(command.command, diagnostic(code))),
       }),
     );
 }

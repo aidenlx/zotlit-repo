@@ -124,6 +124,8 @@ function reason({
       return "Another library read is in progress.";
     case "online-record-too-large":
       return "A record exceeds the size limit.";
+    case "online-request-too-large":
+      return "The request exceeds the input size limit.";
     case "online-result-too-large":
       return "The result exceeds the size limit.";
     case "export-unavailable":

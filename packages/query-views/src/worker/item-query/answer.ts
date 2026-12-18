@@ -35,10 +35,7 @@ import {
   resolveLibraryScope,
   selectorKey,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
-import type {
-  LibraryScope,
-  LibrarySelector,
-} from "@zotlit/zotero-reads/contract/library-scope.ts";
+import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
   DecodedQuery,
   NamedLibraries,
@@ -669,10 +666,10 @@ function failureDiagnostic(
   if (failed._tag === "ItemQueryResultTooLarge")
     return Effect.succeed(
       failed.reason === "row"
-        ? diagnostic("online-record-too-large", failed.message, {
+        ? diagnostic("online-record-too-large", {
             parameter: "fields",
           })
-        : diagnostic("online-result-too-large", failed.message, {
+        : diagnostic("online-result-too-large", {
             parameter: "limit",
           }),
     );
@@ -687,20 +684,14 @@ function failureDiagnostic(
         )
       : Effect.succeed(failed.diagnostic);
   if (failed._tag === "DbUnavailable")
+    return Effect.succeed(diagnostic("database-error"));
+  if (failed._tag === "ItemQueryLayoutError")
     return Effect.succeed(
-      diagnostic(
-        "database-error",
-        `ZotLit Query could not read the Zotero database: ${failed.message}`,
-      ),
+      diagnostic("unsupported-database-layout", { missing: failed.missing }),
     );
-  if (failed._tag === "ItemQueryLayoutError") {
-    return Effect.succeed(
-      diagnostic("unsupported-database-layout", failed.message),
-    );
-  }
   if (failed.cause instanceof ItemQuerySortRecordTooLarge)
     return Effect.succeed(
-      diagnostic("online-record-too-large", failed.cause.message, {
+      diagnostic("online-record-too-large", {
         parameter: "sort",
       }),
     );
@@ -709,12 +700,7 @@ function failureDiagnostic(
   ).pipe(
     Effect.annotateLogs({ error: failed }),
     withLogCategory("item-query"),
-    Effect.as(
-      diagnostic(
-        "database-error",
-        `ZotLit Query could not read the Zotero database: ${messageOf(failed.cause)}`,
-      ),
-    ),
+    Effect.as(diagnostic("database-error")),
   );
 }
 
@@ -722,31 +708,9 @@ function targetLibrariesFailure(
   { reason, missing }: TargetLibrariesUnavailable,
   parameter: NamedLibraries["parameter"] | undefined,
 ): Diagnostic {
-  if (reason === "named-missing" && missing) {
-    return diagnostic(
-      "library-not-found",
-      `The connected Zotero source holds no ${describeSelector(missing)}.`,
-      parameter && { parameter },
-    );
-  }
-  if (reason === "named-none") {
-    return diagnostic(
-      "source-unavailable",
-      "The connected Zotero source holds no Library.",
-    );
-  }
+  if (reason === "named-missing" && missing)
+    return diagnostic("library-not-found", { library: missing, parameter });
   return diagnostic(
-    "no-library-available",
-    "The connected Zotero source holds no Library of the Library Scope.",
+    reason === "named-none" ? "source-unavailable" : "no-library-available",
   );
-}
-
-function describeSelector(selector: LibrarySelector): string {
-  return selector.type === "group"
-    ? `group Library with the group ID ${selector.groupID}`
-    : "personal Library";
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

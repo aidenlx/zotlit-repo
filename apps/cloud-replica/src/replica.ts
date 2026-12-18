@@ -16,7 +16,6 @@ import { FetchHttpClient } from "effect/http";
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
-import { renderDiagnostic } from "@zotlit/item-query";
 import {
   heldRowStore,
   openPageStore,
@@ -24,15 +23,11 @@ import {
 } from "@zotlit/page-store";
 import type { HeldRowStore, PageStore, RowStore } from "@zotlit/page-store";
 import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
-import { noCorrection } from "@zotlit/query-views/worker/item-query/advice.ts";
 import {
-  CONTRACT_VERSION,
   QUERY_COMMAND,
   QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
-  diagnostic,
-  failure,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
 import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
@@ -51,12 +46,11 @@ import {
 } from "@zotlit/zotero-reads/worker/web-api-source.ts";
 
 import type { AnswerSource } from "./answer.ts";
-import { answerCli, noCopyAnswer } from "./answer.ts";
+import { answerCli, noCopyAnswer, replicaFailure } from "./answer.ts";
 import { BUILD } from "./build.ts";
 import type {
   CliAnswer,
   Copy,
-  InternalErrorDiagnostic,
   InvalidSyncRequest,
   NoCopyStatus,
   ReplicaMethods,
@@ -64,7 +58,7 @@ import type {
   SourceOffer,
   SyncCommand,
 } from "./interface.ts";
-import { CLI_ARGUMENTS_SHAPE, CliArguments, SyncRequest } from "./interface.ts";
+import { CliArguments, SyncRequest } from "./interface.ts";
 import type {
   Lifecycle,
   LifecycleEffect,
@@ -97,32 +91,10 @@ const invalidSyncRequest = (issue: SchemaIssue.Issue): InvalidSyncRequest => ({
 
 const decodeCliArguments = Schema.decodeUnknownResult(CliArguments);
 
-const invalidArguments = (command: QueryCliCommand): CliAnswer =>
-  failure(command, diagnostic("invalid-argument", CLI_ARGUMENTS_SHAPE));
-
-const INTERNAL_ERROR: InternalErrorDiagnostic = noCorrection(
-  renderDiagnostic({
-    code: "internal-error",
-    message: "ZotLit Query failed with an internal error of the replica.",
-    hint: "",
-  }),
-);
-
 const internalError = (command: QueryCliCommand, error: unknown) =>
   Effect.logError("ZotLit Query failed with an internal error").pipe(
     Effect.annotateLogs({ command, cause: Cause.pretty(Cause.die(error)) }),
-    Effect.as(
-      JSON.stringify(
-        {
-          contractVersion: CONTRACT_VERSION,
-          command,
-          ok: false,
-          diagnostic: INTERNAL_ERROR,
-        },
-        null,
-        2,
-      ),
-    ),
+    Effect.as(replicaFailure(command, "internal-error")),
     Effect.runPromise,
   );
 
@@ -650,7 +622,8 @@ export class Replica
     answer: (args: CliArguments) => Promise<CliAnswer>,
   ): Promise<CliAnswer> {
     const args = decodeCliArguments(input);
-    if (Result.isFailure(args)) return invalidArguments(command);
+    if (Result.isFailure(args))
+      return replicaFailure(command, "invalid-argument");
     try {
       return await answer(args.success);
     } catch (error) {

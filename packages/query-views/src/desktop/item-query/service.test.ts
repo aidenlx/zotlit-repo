@@ -570,7 +570,7 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
           diagnostic: { code: "unknown-field" },
         });
         const unavailable = yield* harness(scenario, () => {
-          throw new Error("source closed");
+          throw new Error("The source is closed. Try again.");
         });
         for (const [answered, answer] of [
           [
@@ -581,12 +581,15 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
             schemaCommand,
             yield* unavailable.service.schema(cliInput({ from: dataset })),
           ],
-        ] as const)
-          expect(JSON.parse(answer)).toMatchObject({
+        ] as const) {
+          const result = parseAnswer(answer);
+          expect(result).toMatchObject({
             command: answered,
             ok: false,
             diagnostic: { code: "source-unavailable" },
           });
+          expectDescription(result.diagnostic);
+        }
         expect(unavailable.leases()).toBe(0);
       }),
   );

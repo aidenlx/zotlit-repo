@@ -52,7 +52,6 @@ export class DeliveryFailure extends Schema.TaggedError<
     "output-error",
     "export-unavailable",
   ]),
-  message: Schema.String,
 }) {}
 
 export interface AnswerDelivery<E> {
@@ -74,7 +73,6 @@ export const deliverAnswer = <E>({
     return Effect.fail(
       DeliveryFailure.make({
         code: "export-unavailable",
-        message: "This device cannot write an export file.",
       }),
     );
   const delivery =
@@ -146,8 +144,8 @@ const toFile = <E>({
     const bytes = yield* files
       .write(target.path, document)
       .pipe(
-        Effect.catchIf(Schema.is(ExportFileError), ({ message }) =>
-          Effect.fail(DeliveryFailure.make({ code: "output-error", message })),
+        Effect.catchIf(Schema.is(ExportFileError), () =>
+          Effect.fail(DeliveryFailure.make({ code: "output-error" })),
         ),
       );
     const { summary, trace } = yield* read;
@@ -173,7 +171,6 @@ const inline = <E>(
           return Effect.fail(
             DeliveryFailure.make({
               code: "result-too-large",
-              message: `The JSON response exceeds the inline limit of ${INLINE_MAX_BYTES} bytes.`,
             }),
           );
         parts.push(part);

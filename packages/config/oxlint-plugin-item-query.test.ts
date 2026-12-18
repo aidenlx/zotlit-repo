@@ -82,5 +82,6 @@ tester.run("diagnostic-facts", diagnosticFacts, {
     'messages.push("limit=all");',
     'const note = "An example, such as title.lower().";',
     'cliText("Give a value.");',
+    'const message = "Missing table. Update ZotLit.";',
   ].map((code) => ({ code, errors: [{ messageId: "edit" }] })),
 });

@@ -43,7 +43,7 @@ import {
 import {
   DIAGNOSTIC_HINTS,
   RESULT_TOO_LARGE_HINTS,
-  deliveryDiagnostic,
+  DESCRIPTIONS,
   diagnostic,
   failure,
   QUERY_CANCEL_COMMAND,
@@ -568,10 +568,10 @@ describe("registerQueryCli", () => {
   );
 });
 
-it.each(Object.keys(DIAGNOSTIC_HINTS) as (keyof typeof DIAGNOSTIC_HINTS)[])(
+it.each(Object.keys(DESCRIPTIONS) as (keyof typeof DESCRIPTIONS)[])(
   "renders operational %s without an excerpt",
   (code) => {
-    const value = diagnostic(code, "Try again.");
+    const value = diagnostic(code);
     const answer = JSON.parse(failure(QUERY_COMMAND, value)) as {
       diagnostic: Diagnostic;
     };
@@ -587,10 +587,7 @@ it.each(Object.keys(DIAGNOSTIC_HINTS) as (keyof typeof DIAGNOSTIC_HINTS)[])(
 );
 
 it("gives no unchecked correction for a result over the inline limit", () => {
-  const value = deliveryDiagnostic({
-    code: "result-too-large",
-    message: "The JSON response exceeds the inline limit.",
-  });
+  const value = diagnostic("result-too-large");
   expect(value.hint).toBe(
     "No correction. The answer exceeds the inline size limit.",
   );

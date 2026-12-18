@@ -17,7 +17,7 @@ import {
   QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
-  deliveryDiagnostic,
+  CONTRACT_VERSION,
   diagnostic,
   failure,
   rejectionDiagnostic,
@@ -50,7 +50,7 @@ import type {
   NoCopyDiagnostic,
   NoCopyStatus,
 } from "./interface.ts";
-import { QUERY_CAPABILITIES } from "./interface.ts";
+import { CLI_ARGUMENTS_SHAPE, QUERY_CAPABILITIES } from "./interface.ts";
 
 export interface AnswerSource {
   readonly connection: Connection["Service"];
@@ -115,43 +115,56 @@ function replyFailure(command: QueryCliCommand) {
   ): Effect.Effect<CliAnswer> =>
     reply.pipe(
       Effect.catchTags({
-        DbUnavailable: (error) =>
-          Effect.succeed(
-            failure(command, diagnostic("source-unavailable", error.message)),
-          ),
+        DbUnavailable: () =>
+          Effect.succeed(failure(command, diagnostic("source-unavailable"))),
         QueryFailed: (error) =>
           Effect.succeed(failure(command, error.diagnostic)),
-        DeliveryFailure: ({ code, message }) =>
-          Effect.succeed(
-            failure(command, deliveryDiagnostic({ code, message })),
-          ),
+        DeliveryFailure: ({ code }) =>
+          Effect.succeed(failure(command, diagnostic(code))),
       }),
     );
 }
 
-function noCopyMessage(replica: NoCopyStatus): string {
-  switch (replica.state) {
-    case "never-synced":
-      return "The replica holds no copy of the library: no sync ran.";
-    case "syncing":
-      return "The replica holds no copy of the library yet: the first sync runs.";
-    case "refused":
-      return `The replica holds no copy of the library: Zotero refused the key of the last sync. ${replica.reason}`;
-    case "failed":
-    case "outdated":
-      return `The replica holds no copy of the library. ${replica.reason}`;
-  }
+const REPLICA_ERRORS = {
+  "invalid-argument": CLI_ARGUMENTS_SHAPE,
+  "internal-error":
+    "ZotLit Query failed with an internal error of the replica.",
+};
+
+export function replicaFailure(
+  command: QueryCliCommand,
+  code: keyof typeof REPLICA_ERRORS,
+): CliAnswer {
+  const diagnostic = noCorrection(
+    renderDiagnostic({ code, message: REPLICA_ERRORS[code], hint: "" }),
+  );
+  return JSON.stringify(
+    { contractVersion: CONTRACT_VERSION, command, ok: false, diagnostic },
+    null,
+    2,
+  );
 }
+
+const NO_COPY_REASON = {
+  "never-synced": "The library has never synced.",
+  syncing: "The first sync is in progress.",
+  refused: "Zotero refused the key for the last sync.",
+  failed: "The library copy is missing or unreadable.",
+  outdated: "The copy has an older storage format.",
+} satisfies Record<NoCopyStatus["state"], string>;
 
 export function noCopyAnswer(
   command: QueryCliCommand,
-  replica: NoCopyStatus,
+  status: NoCopyStatus,
 ): CliAnswer {
+  const reason = NO_COPY_REASON[status.state];
+  const replica: NoCopyStatus =
+    "reason" in status ? { state: status.state, reason, copy: null } : status;
   const value: NoCopyDiagnostic = {
     ...noCorrection(
       renderDiagnostic({
         code: "source-unavailable",
-        message: noCopyMessage(replica),
+        message: `The replica holds no copy of the library. ${reason}`,
         hint: "",
       }),
     ),
