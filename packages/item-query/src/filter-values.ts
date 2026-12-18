@@ -8,6 +8,7 @@ import { compareDates, dateText, durationsEqual } from "./filter-dates.ts";
 import type { ErrorValue } from "./filter-error.ts";
 import { errorValue, isError, renderEvaluationFault } from "./filter-error.ts";
 import type { QueryClock } from "./query-clock.ts";
+import type { CallContext } from "./work-budget.ts";
 import { comparisonWork, orderWork } from "./work-budget.ts";
 
 export type FilterValue =
@@ -79,19 +80,25 @@ export function truthy(value: FilterValue): boolean {
   return Boolean(value);
 }
 
+/** `read` charges each pair of texts of one length, which `===` compares code unit by code unit. */
 export function equals(
   a: FilterValue,
   b: FilterValue,
-  clock: QueryClock,
+  context: CallContext,
 ): boolean {
+  const { clock, read } = context;
   clock.work?.charge(comparisonWork(a, b));
+  if (typeof a === "string" && typeof b === "string") {
+    if (a.length === b.length) read(a);
+    return a === b;
+  }
   if (isError(a) || isError(b)) return false;
   if (isQueryRecord(a)) return isQueryRecord(b) && a.identity === b.identity;
   if (isList(a)) {
     return (
       isList(b) &&
       a.length === b.length &&
-      a.every((element, index) => equals(element, b[index]!, clock))
+      a.every((element, index) => equals(element, b[index]!, context))
     );
   }
   if (isDate(a)) return isDate(b) && compareDates("==", [a, b], clock);

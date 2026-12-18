@@ -41,6 +41,7 @@ import type { QueryContext } from "./request.ts";
 import { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
 import type { SearchColumn } from "./search-matches.ts";
 import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
+import { NO_TEXT_READ } from "./work-budget.ts";
 
 interface DiagnosisContext extends ItemQueryErrorLocation {
   readonly dataset: QueryDataset;
@@ -1515,7 +1516,12 @@ function constantCorrection(
           definition.diagnosticCorrection === "conversion" &&
           definition.returns === fault.left.type &&
           eligible(definition) &&
-          converts(definition.call(null, [rightAst.value], clock)),
+          converts(
+            definition.call(null, [rightAst.value], {
+              clock,
+              read: NO_TEXT_READ,
+            }),
+          ),
       );
       if (conversions.length === 1)
         replacement = `${left} ${fault.operator} ${conversions[0]![0]}(${right})`;

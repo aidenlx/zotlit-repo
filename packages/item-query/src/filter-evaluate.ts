@@ -1,3 +1,5 @@
+import type { BinaryOperator } from "@zotlit/filter-expression";
+
 import { addDuration } from "./filter-dates.ts";
 import { errorValue, firstError, isError } from "./filter-error.ts";
 import { finite, invoke, methodOf, propertyOf } from "./filter-functions.ts";
@@ -15,7 +17,8 @@ import {
 } from "./filter-values.ts";
 import type { QueryClock } from "./query-clock.ts";
 import { MAX_TEXT_LENGTH, textTooLong } from "./text-limit.ts";
-import { WORK_UNITS, workOfValue } from "./work-budget.ts";
+import type { CallContext } from "./work-budget.ts";
+import { chargedCall, WORK_UNITS, workOfValue } from "./work-budget.ts";
 
 type Bindings = ReadonlyMap<string, FilterValue>;
 
@@ -100,15 +103,18 @@ function computed<Item>(
       return evaluateFormula(node.root, item, clock);
     case "unary": {
       const operand = value(node.operand);
-      if (node.operator === "!") return !truthy(operand);
-      if (operand === null || isError(operand)) return operand;
-      return typeof operand === "number"
-        ? -operand
-        : errorValue({
-            code: "wrong-operand-type",
-            operator: "-",
-            found: [typeOf(operand)],
-          });
+      const member = node.operator === "!" ? "operator.!" : "operator.unary -";
+      return chargedCall(clock, { member, reads: [operand] }, () => {
+        if (node.operator === "!") return !truthy(operand);
+        if (operand === null || isError(operand)) return operand;
+        return typeof operand === "number"
+          ? -operand
+          : errorValue({
+              code: "wrong-operand-type",
+              operator: "-",
+              found: [typeOf(operand)],
+            });
+      });
     }
     case "binary":
       return binary(node, context);
@@ -147,28 +153,39 @@ function computed<Item>(
       if (node.read) return node.read(subject);
       const property = propertyOf(typeOf(subject), node.name);
       return property
-        ? property.read(subject, clock)
+        ? chargedCall(
+            clock,
+            { member: property.member, reads: [subject] },
+            () => property.read(subject, clock),
+          )
         : wrongSubject(subject, node.name);
     }
     case "index": {
       const subject = value(node.subject);
       const index = value(node.index);
-      if (isError(subject)) return subject;
-      if (isError(index)) return index;
-      if (subject === null || index === null) return null;
-      if (!isList(subject) && typeof subject !== "string") {
-        return wrongSubject(subject, "index access");
-      }
-      if (typeof index !== "number" || !Number.isInteger(index)) {
-        return errorValue({
-          code: "invalid-index",
-          found:
-            typeof index === "string" ? JSON.stringify(index) : toText(index),
-        });
-      }
-      return subject[index < 0 ? index + subject.length : index] ?? null;
+      return chargedCall(
+        clock,
+        { member: "operator.[]", reads: [subject, index] },
+        () => indexed(subject, index),
+      );
     }
   }
+}
+
+function indexed(subject: FilterValue, index: FilterValue): FilterValue {
+  if (isError(subject)) return subject;
+  if (isError(index)) return index;
+  if (subject === null || index === null) return null;
+  if (!isList(subject) && typeof subject !== "string") {
+    return wrongSubject(subject, "index access");
+  }
+  if (typeof index !== "number" || !Number.isInteger(index)) {
+    return errorValue({
+      code: "invalid-index",
+      found: typeof index === "string" ? JSON.stringify(index) : toText(index),
+    });
+  }
+  return subject[index < 0 ? index + subject.length : index] ?? null;
 }
 
 function wrongSubject(subject: FilterValue, callee: string): FilterValue {
@@ -203,19 +220,25 @@ function element<Item>(
       ]),
     });
   };
-  switch (node.name) {
-    case "filter":
-      return subject.filter((_element, index) => truthy(at(index)));
-    case "map":
-      return subject.map((_element, index) => at(index));
-    case "reduce":
-      return subject.reduce<FilterValue>(
-        (acc, _element, index) => at(index, acc),
-        args[0] ?? null,
-      );
-    default:
-      return null;
-  }
+  return chargedCall(
+    context.clock,
+    { member: `list.${node.name}`, reads: [subject, ...args] },
+    () => {
+      switch (node.name) {
+        case "filter":
+          return subject.filter((_element, index) => truthy(at(index)));
+        case "map":
+          return subject.map((_element, index) => at(index));
+        case "reduce":
+          return subject.reduce<FilterValue>(
+            (acc, _element, index) => at(index, acc),
+            args[0] ?? null,
+          );
+        default:
+          return null;
+      }
+    },
+  );
 }
 
 function shifted(date: FilterValue, operator: string): FilterValue {
@@ -229,6 +252,8 @@ function binary<Item>(
   const { operator } = node;
   const { clock } = context;
   const value = (child: FilterNode<Item>) => valueOf(child, context);
+  if (operator === "&&" || operator === "||")
+    clock.work?.charge(WORK_UNITS.call);
   if (operator === "&&") {
     return truthy(value(node.left)) && truthy(value(node.right));
   }
@@ -237,8 +262,21 @@ function binary<Item>(
   }
   const left = value(node.left);
   const right = value(node.right);
-  if (operator === "==") return equals(left, right, clock);
-  if (operator === "!=") return !equals(left, right, clock);
+  return chargedCall(
+    clock,
+    { member: `operator.${operator}`, reads: [left, right] },
+    (call) => operate(operator, [left, right], call),
+  );
+}
+
+function operate(
+  operator: Exclude<BinaryOperator, "&&" | "||">,
+  [left, right]: readonly [FilterValue, FilterValue],
+  context: CallContext,
+): FilterValue {
+  const { clock } = context;
+  if (operator === "==") return equals(left, right, context);
+  if (operator === "!=") return !equals(left, right, context);
   if (isError(left)) return left;
   if (isError(right)) return right;
   switch (operator) {

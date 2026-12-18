@@ -23,8 +23,13 @@ export const QUERY_PAUSE_STATEMENTS = 8;
 export const QUERY_READ_SHARE = 1 / 4;
 const EVALUATOR_CLOUDFLARE_CPU_MS =
   ENGINE_QUERY_LIMIT_MS * (1 - QUERY_READ_SHARE);
+/** Work between two opportunities for the caller to cancel. */
 export const QUERY_WORK_LIMIT = workLimitFor(
   EVALUATOR_CLOUDFLARE_CPU_MS / CLOUDFLARE_CPU_FACTOR,
+);
+/** Keep the same share for reads if a caller never sends its cancel. */
+export const INVOCATION_WORK_LIMIT = workLimitFor(
+  (INVOCATION_CPU_MS * (1 - QUERY_READ_SHARE)) / CLOUDFLARE_CPU_FACTOR,
 );
 /** Local CPU of a first sync for each request to Zotero at 226,000 items, the largest size measured: 486 s for 10,102 requests. */
 export const LOCAL_CPU_MS_PER_REQUEST = 48;

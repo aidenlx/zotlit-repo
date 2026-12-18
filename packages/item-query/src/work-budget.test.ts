@@ -9,8 +9,24 @@ import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryStopped } from "@zotlit/db/item-query";
 import type { BinaryOperator } from "@zotlit/filter-expression";
 
+import type { RateTable } from "./__fixtures__/rate-sweep.ts";
+import {
+  caseCounts,
+  caseId,
+  chargedUnits,
+  classItems,
+  COUNT_CLASSES,
+  COUNT_SIZE,
+  countText,
+  isAsciiClass,
+  RATE_TARGET,
+  readLength,
+  sweepCases,
+  SWEPT_MEMBERS,
+} from "./__fixtures__/rate-sweep.ts";
 import type { RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect, TEST_NOW } from "./__fixtures__/test-helpers.ts";
+import measured from "./__fixtures__/text-measurements.json" with { type: "json" };
 import { WORK_CASES, workItem } from "./__fixtures__/work-cases.ts";
 import { evaluate } from "./filter-evaluate.ts";
 import {
@@ -27,6 +43,7 @@ import {
   ITEMS,
 } from "./index.ts";
 import type { QueryClock } from "./query-clock.ts";
+import { TEXT_RATES, WORK_UNIT_NS } from "./work-budget.ts";
 
 const LIMIT = 5_000;
 
@@ -171,7 +188,10 @@ describe("a regular expression whose searches read the rest of the text", () => 
         1_000_000,
       );
       expect(stopped).toBe(true);
-      expect(Math.max(...charged)).toBeLessThan(10_000);
+      // A single input charge precedes the engine batches.
+      const [largest, ...batches] = charged.toSorted((a, b) => b - a);
+      expect(largest).toBeLessThan(1_000_000);
+      expect(Math.max(...batches)).toBeLessThan(10_000);
     },
   );
 });
@@ -215,6 +235,66 @@ describe("the work units of each member of the language", () => {
     (_member, _input, load) => {
       const { stopped } = charges(load.filter, workItem(load.item), load.units);
       expect(stopped).toBe(true);
+    },
+  );
+});
+
+describe("the text rate of each member of the language", () => {
+  const table = measured as Pick<RateTable, "worst"> & {
+    readonly counts: Readonly<Record<string, readonly number[]>>;
+  };
+  const members = SWEPT_MEMBERS.map(({ member }) => member);
+
+  it("has a rate from the sweep of work-units.bench.ts for each function, method, property and operator", () => {
+    expect(
+      members.filter(
+        (member) => !TEXT_RATES.has(member) || !table.worst[member]?.peak,
+      ),
+    ).toEqual([]);
+    expect(
+      [...TEXT_RATES.keys()].filter((member) => !members.includes(member)),
+    ).toEqual([]);
+  });
+
+  it("charges the slowest call of the sweep of each member at least its time", () => {
+    const slow = Object.entries(table.worst).flatMap(([member, kinds]) =>
+      Object.values(kinds).flatMap((row) => {
+        const units = chargedUnits(row, TEXT_RATES.get(member));
+        return row.ns > WORK_UNIT_NS * RATE_TARGET * units
+          ? [`${row.host} | ${row.row}: ${(row.ns / units).toFixed(1)} ns`]
+          : [];
+      }),
+    );
+    expect(slow).toEqual([]);
+  });
+
+  it("counts the code units of each call as the sweep counted them", () => {
+    expect(caseCounts()).toEqual(table.counts);
+  });
+
+  const reading = sweepCases().filter(({ member, read }) => {
+    const rate = TEXT_RATES.get(member);
+    return (
+      read.length > 0 &&
+      rate !== undefined &&
+      rate.ascii > 0 &&
+      rate.mixed > 0 &&
+      rate.other > 0
+    );
+  });
+  it.each(reading.map((sweepCase) => [caseId(sweepCase), sweepCase] as const))(
+    "charges %s for each code unit that it reads, at the rate of its kind of text",
+    (_id, sweepCase) => {
+      const length = readLength(sweepCase, COUNT_SIZE);
+      for (const textClass of COUNT_CLASSES) {
+        const { asciiText, mixedText, otherText } = countText(
+          sweepCase,
+          classItems(textClass, COUNT_SIZE)(sweepCase),
+        );
+        const ascii = isAsciiClass(textClass);
+        expect(ascii ? asciiText : mixedText).toBeGreaterThanOrEqual(length);
+        expect(otherText).toBeGreaterThanOrEqual(ascii ? 0 : length / 2);
+      }
     },
   );
 });

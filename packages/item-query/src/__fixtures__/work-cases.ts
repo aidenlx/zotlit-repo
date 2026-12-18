@@ -13,7 +13,7 @@ export interface WorkCase {
   readonly units: number;
 }
 
-interface ItemInput {
+export interface ItemInput {
   readonly title?: string;
   readonly abstractNote?: string;
   readonly extra?: string;

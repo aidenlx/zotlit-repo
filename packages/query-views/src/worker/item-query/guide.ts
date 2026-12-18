@@ -223,7 +223,9 @@ TIME LIMIT
   does not end in time: after ${LOCAL_QUERY_TIME_LIMIT_MS / 1000} s in Obsidian, on a computer or
   a phone, and after 20 s in ZotLit Cloud. ZotLit Cloud can stop a query
   earlier when it does much work on the values of its Items, such as
-  split, replace, or sort() on long texts or lists.
+  split, replace, or sort() on long texts or lists. The work depends on
+  how much text each function reads and writes. For example, changing
+  case can take more work when one letter becomes several characters.
   Narrow the query and run it again: add a condition that fewer Items
   meet, such as a tag, a Collection, or a year; read one Library; or ask
   for fewer rows with limit. A condition on the annotations or the

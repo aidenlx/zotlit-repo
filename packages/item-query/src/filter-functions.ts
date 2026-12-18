@@ -43,11 +43,11 @@ import {
   textReplacement,
   textTooLong,
 } from "./text-limit.ts";
+import type { CallContext } from "./work-budget.ts";
 import {
-  chargedFold,
+  chargedCall,
   comparisonWork,
   orderWork,
-  scanWork,
   WORK_UNITS,
 } from "./work-budget.ts";
 
@@ -68,6 +68,8 @@ export interface FunctionParameter {
 }
 
 export interface FunctionDefinition {
+  /** The row of the member in `TEXT_RATES`, such as `string.lower` or `function.number`. */
+  readonly member: string;
   readonly description: string;
   readonly diagnosticCorrection?: "membership" | "conversion";
   readonly parameters: readonly FunctionParameter[];
@@ -78,11 +80,14 @@ export interface FunctionDefinition {
   readonly call: (
     subject: FilterValue,
     args: readonly FilterValue[],
-    clock: QueryClock,
+    context: CallContext,
   ) => FilterValue;
 }
 
+type FunctionEntry = Omit<FunctionDefinition, "member">;
+
 export interface PropertyDefinition {
+  readonly member: string;
   readonly description: string;
   readonly returns: Exclude<FilterValueType, "null">;
   readonly read: (subject: FilterValue, clock: QueryClock) => FilterValue;
@@ -90,13 +95,27 @@ export interface PropertyDefinition {
 
 type Registry<T> = ReadonlyMap<string, T>;
 
-const functions = (
-  entries: Record<string, FunctionDefinition>,
-): Registry<FunctionDefinition> => new Map(Object.entries(entries));
+const functions =
+  (owner: string) =>
+  (entries: Record<string, FunctionEntry>): Registry<FunctionDefinition> =>
+    new Map(
+      Object.entries(entries).map(([name, entry]) => [
+        name,
+        { ...entry, member: `${owner}.${name}` },
+      ]),
+    );
 
-const properties = (
-  entries: Record<string, PropertyDefinition>,
-): Registry<PropertyDefinition> => new Map(Object.entries(entries));
+const properties =
+  (owner: string) =>
+  (
+    entries: Record<string, Omit<PropertyDefinition, "member">>,
+  ): Registry<PropertyDefinition> =>
+    new Map(
+      Object.entries(entries).map(([name, entry]) => [
+        name,
+        { ...entry, member: `${owner}.${name}` },
+      ]),
+    );
 
 const NONE: readonly FunctionParameter[] = [];
 
@@ -108,7 +127,7 @@ const searched = (
 const number = (name: string): FunctionParameter => ({ name, type: "number" });
 const any = (name: string): FunctionParameter => ({ name, type: "any" });
 
-function shortForm(values: string, description: string): FunctionDefinition {
+function shortForm(values: string, description: string): FunctionEntry {
   return {
     description,
     parameters: NONE,
@@ -201,7 +220,7 @@ function inRange(value: FilterValue | undefined, max: number): value is number {
 function extreme(
   pick: (...values: number[]) => number,
   description: string,
-): FunctionDefinition {
+): FunctionEntry {
   return {
     description,
     parameters: NONE,
@@ -214,18 +233,19 @@ function extreme(
   };
 }
 
-export const GLOBAL_FUNCTIONS: Registry<FunctionDefinition> = functions({
+export const GLOBAL_FUNCTIONS: Registry<FunctionDefinition> = functions(
+  "function",
+)({
   number: {
     description:
       "The value as a number: a text by the decimal number it starts with, a boolean as 1 or 0, and a date as its `timestamp`; an empty or blank text gives null, and a text that starts with no number an Error Value.",
     parameters: [any("value")],
     returns: "number",
-    call: (_subject, [value = null], clock) => {
+    call: (_subject, [value = null], { clock }) => {
       if (value === null) return null;
       if (typeof value === "number") return value;
       if (typeof value === "boolean") return value ? 1 : 0;
       if (typeof value === "string") {
-        clock.work?.charge(value.length >>> 3);
         if (blank(value)) return null;
         const parsed = Number.parseFloat(value);
         return Number.isNaN(parsed)
@@ -255,14 +275,14 @@ export const GLOBAL_FUNCTIONS: Registry<FunctionDefinition> = functions({
       "The instant of the Query Clock as a date with a time, the same for every call in one query.",
     parameters: NONE,
     returns: "date",
-    call: (_subject, _args, clock) => timestamp(clock.now),
+    call: (_subject, _args, { clock }) => timestamp(clock.now),
   },
   today: {
     description:
       "The calendar day of the Query Clock in the query time zone, as a date.",
     parameters: NONE,
     returns: "date",
-    call: (_subject, _args, clock) => today(clock),
+    call: (_subject, _args, { clock }) => today(clock),
   },
   date: {
     description:
@@ -270,7 +290,7 @@ export const GLOBAL_FUNCTIONS: Registry<FunctionDefinition> = functions({
     diagnosticCorrection: "conversion",
     parameters: [{ name: "text", type: ["string", "date"] }],
     returns: "date",
-    call: (_subject, [text], clock) =>
+    call: (_subject, [text], { clock }) =>
       typeof text === "string"
         ? blank(text)
           ? null
@@ -320,7 +340,7 @@ export const IF_FUNCTION = {
 const isEmpty = (
   empty: (subject: FilterValue) => boolean,
   description: string,
-): FunctionDefinition => ({
+): FunctionEntry => ({
   description,
   parameters: NONE,
   returns: "boolean",
@@ -330,7 +350,7 @@ const isEmpty = (
 const rounding = (
   round: (value: number) => number,
   description: string,
-): FunctionDefinition => ({
+): FunctionEntry => ({
   description,
   parameters: NONE,
   returns: "number",
@@ -340,8 +360,8 @@ const rounding = (
 const includes = (
   list: readonly FilterValue[],
   value: FilterValue,
-  clock: QueryClock,
-): boolean => list.some((element) => equals(element, value, clock));
+  context: CallContext,
+): boolean => list.some((element) => equals(element, value, context));
 
 const candidates = (args: readonly FilterValue[]): readonly FilterValue[] =>
   args.length === 1 && isList(args[0]!) ? args[0] : args;
@@ -359,12 +379,18 @@ const SORT_GROUPS: Readonly<Record<FilterValueType, number>> = {
   null: 9,
 };
 
-function sortOrder(a: FilterValue, b: FilterValue, clock: QueryClock): number {
+function sortOrder(
+  a: FilterValue,
+  b: FilterValue,
+  context: CallContext,
+): number {
+  const { clock, read } = context;
   clock.work?.charge(orderWork(a, b));
   const group = SORT_GROUPS[typeOf(a)] - SORT_GROUPS[typeOf(b)];
   if (group !== 0) return group;
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "string" && typeof b === "string") {
+    read(a, b);
     return compareStrings(a, b);
   }
   if (typeof a === "boolean" && typeof b === "boolean") {
@@ -378,7 +404,7 @@ const elementMethod = (
   entry: Pick<FunctionDefinition, "description" | "returns" | "scope"> & {
     readonly after?: readonly FunctionParameter[];
   },
-): FunctionDefinition => ({
+): FunctionEntry => ({
   description: entry.description,
   parameters: [any("expression"), ...(entry.after ?? [])],
   returns: entry.returns,
@@ -390,12 +416,12 @@ const elementMethod = (
 
 const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
   {
-    null: functions({
+    null: functions("null")({
       isEmpty: isEmpty(() => true, "True: null is empty."),
     }),
-    boolean: functions({}),
-    record: functions({}),
-    number: functions({
+    boolean: functions("boolean")({}),
+    record: functions("record")({}),
+    number: functions("number")({
       isEmpty: isEmpty(() => false, "False: a number is never empty."),
       round: {
         description:
@@ -421,15 +447,14 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         description: `The number as text with \`precision\` decimal places, from 0 to ${MAX_PRECISION}.`,
         parameters: [number("precision")],
         returns: "string",
-        call: (subject, [precision], clock) => {
+        call: (subject, [precision]) => {
           if (!inRange(precision, MAX_PRECISION))
             return outOfRange("toFixed", 0, precision);
-          clock.work?.charge(precision);
           return (subject as number).toFixed(precision);
         },
       },
     }),
-    string: functions({
+    string: functions("string")({
       isEmpty: isEmpty(
         (subject) => subject === "",
         "Whether the text is the empty text.",
@@ -438,66 +463,51 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         description: "The text in lower case.",
         parameters: NONE,
         returns: "string",
-        call: (subject, _args, clock) => {
-          clock.work?.charge((subject as string).length >>> 3);
-          return (subject as string).toLowerCase();
-        },
+        call: (subject) => (subject as string).toLowerCase(),
       },
       fold: {
         description:
           "The text as the search compares it: in lower case and with no accents, so that Müller gives muller, Łódź gives lodz and Straße gives strasse.",
         parameters: NONE,
         returns: "string",
-        call: (subject, _args, clock) =>
-          chargedFold(subject as string, clock.work),
+        call: (subject) => searchFold(subject as string),
       },
       startsWith: {
         description: "Whether the text starts with `prefix`.",
         parameters: [string("prefix")],
         returns: "boolean",
-        call: (subject, [prefix], clock) => {
-          clock.work?.charge((prefix as string).length >>> 3);
-          return (subject as string).startsWith(prefix as string);
-        },
+        call: (subject, [prefix]) =>
+          (subject as string).startsWith(prefix as string),
       },
       endsWith: {
         description: "Whether the text ends with `suffix`.",
         parameters: [string("suffix")],
         returns: "boolean",
-        call: (subject, [suffix], clock) => {
-          clock.work?.charge((suffix as string).length >>> 3);
-          return (subject as string).endsWith(suffix as string);
-        },
+        call: (subject, [suffix]) =>
+          (subject as string).endsWith(suffix as string),
       },
       contains: {
         description: "Whether `text` occurs in the text.",
         parameters: [searched("text")],
         returns: "boolean",
-        call: (subject, [text], clock) => {
-          clock.work?.charge(scanWork(subject as string));
-          return (subject as string).includes(text as string);
-        },
+        call: (subject, [text]) => (subject as string).includes(text as string),
       },
       icontains: {
         description:
           "Whether `text` occurs in the text, ignoring letter case and accents, so that muller finds Müller and lodz finds Łódź.",
         parameters: [searched("text", "folded")],
         returns: "boolean",
-        call: (subject, [text], clock) => {
-          clock.work?.charge(scanWork(subject as string));
-          return chargedFold(subject as string, clock.work).includes(
-            chargedFold(text as string, clock.work),
-          );
-        },
+        call: (subject, [text]) =>
+          searchFold(subject as string).includes(searchFold(text as string)),
       },
       containsAny: {
         description: "Whether the text contains at least one of `texts`.",
         parameters: NONE,
         rest: searched("texts"),
         returns: "boolean",
-        call: (subject, texts, clock) =>
+        call: (subject, texts, { read }) =>
           texts.some((text) => {
-            clock.work?.charge(scanWork(subject as string));
+            read(subject);
             return (subject as string).includes(text as string);
           }),
       },
@@ -506,9 +516,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: searched("texts"),
         returns: "boolean",
-        call: (subject, texts, clock) =>
+        call: (subject, texts, { read }) =>
           texts.every((text) => {
-            clock.work?.charge(scanWork(subject as string));
+            read(subject);
             return (subject as string).includes(text as string);
           }),
       },
@@ -516,26 +526,21 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         description: "The text without its leading and trailing whitespace.",
         parameters: NONE,
         returns: "string",
-        call: (subject, _args, clock) => {
-          clock.work?.charge(scanWork(subject as string));
-          return (subject as string).trim();
-        },
+        call: (subject) => (subject as string).trim(),
       },
       title: {
         description:
           "The text with its first code point and each code point after whitespace in upper case.",
         parameters: NONE,
         returns: "string",
-        call: (subject, _args, clock) => {
-          clock.work?.charge((subject as string).length >>> 2);
-          return (subject as string).replaceAll(
+        call: (subject, _args, { clock }) =>
+          (subject as string).replaceAll(
             regex("(^|\\s)(\\S)", "gu"),
             (_match, before: string, first: string) => {
               clock.work?.charge(WORK_UNITS.titledWord);
               return before + first.toUpperCase();
             },
-          );
-        },
+          ),
       },
       repeat: {
         description: `The text repeated \`count\` times, for a count from 0 to ${MAX_REPEAT} and a result of at most ${MAX_TEXT_LENGTH} UTF-16 code units.`,
@@ -551,12 +556,10 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         description: "The text with its code points in reverse order.",
         parameters: NONE,
         returns: "string",
-        call: (subject, _args, clock) => {
-          clock.work?.charge((subject as string).length);
-          return Array.from(subject as string)
+        call: (subject) =>
+          Array.from(subject as string)
             .reverse()
-            .join("");
-        },
+            .join(""),
       },
       slice: {
         description:
@@ -575,7 +578,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           string("replacement"),
         ],
         returns: "string",
-        call: (subject, [pattern = null, replacement], clock) => {
+        call: (subject, [pattern = null, replacement], { clock }) => {
           const text = subject as string;
           if (isRegexp(pattern)) {
             const { regexp } = pattern;
@@ -611,7 +614,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         ],
         optional: [number("n")],
         returns: "list",
-        call: (subject, [separator = null, n], clock) => {
+        call: (subject, [separator = null, n], { clock }) => {
           if (n !== undefined && !isCount(n, Infinity)) {
             return outOfRange("split", 1, n);
           }
@@ -626,7 +629,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         },
       },
     }),
-    list: functions({
+    list: functions("list")({
       isEmpty: isEmpty(
         (subject) => (subject as readonly unknown[]).length === 0,
         "Whether the list has no elements.",
@@ -636,20 +639,20 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         diagnosticCorrection: "membership",
         parameters: [any("value")],
         returns: "boolean",
-        call: (subject, [value = null], clock) =>
-          includes(subject as readonly FilterValue[], value, clock),
+        call: (subject, [value = null], context) =>
+          includes(subject as readonly FilterValue[], value, context),
       },
       icontains: {
         description:
           "Whether the list has a string element equal to `text`, ignoring letter case and accents.",
         parameters: [string("text")],
         returns: "boolean",
-        call: (subject, [text], clock) => {
-          const needle = chargedFold(text as string, clock.work);
+        call: (subject, [text], { clock }) => {
+          const needle = searchFold(text as string);
           return (subject as readonly FilterValue[]).some((value) => {
             if (typeof value !== "string") return false;
             clock.work?.charge(comparisonWork(value, needle));
-            return chargedFold(value, clock.work) === needle;
+            return searchFold(value) === needle;
           });
         },
       },
@@ -659,9 +662,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: any("values"),
         returns: "boolean",
-        call: (subject, args, clock) =>
+        call: (subject, args, context) =>
           candidates(args).some((value) =>
-            includes(subject as readonly FilterValue[], value, clock),
+            includes(subject as readonly FilterValue[], value, context),
           ),
       },
       containsAll: {
@@ -670,9 +673,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: any("values"),
         returns: "boolean",
-        call: (subject, args, clock) =>
+        call: (subject, args, context) =>
           candidates(args).every((value) =>
-            includes(subject as readonly FilterValue[], value, clock),
+            includes(subject as readonly FilterValue[], value, context),
           ),
       },
       flat: {
@@ -726,9 +729,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "The list in ascending order: numbers by value, texts in the ZotLit Query collation, dates by their start, false before true, and elements of different types grouped by type.",
         parameters: NONE,
         returns: "list",
-        call: (subject, _args, clock) =>
+        call: (subject, _args, context) =>
           (subject as readonly FilterValue[]).toSorted((a, b) =>
-            sortOrder(a, b, clock),
+            sortOrder(a, b, context),
           ),
       },
       unique: {
@@ -736,10 +739,10 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "The list with only the first of each group of equal elements.",
         parameters: NONE,
         returns: "list",
-        call: (subject, _args, clock) =>
+        call: (subject, _args, context) =>
           (subject as readonly FilterValue[]).reduce<FilterValue[]>(
             (kept, element) =>
-              includes(kept, element, clock) ? kept : [...kept, element],
+              includes(kept, element, context) ? kept : [...kept, element],
             [],
           ),
       },
@@ -768,56 +771,59 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: searched("names", "folded"),
         returns: "boolean",
-        call: (subject, names, clock) =>
-          (subject as readonly FilterValue[]).some(
-            (element) =>
-              typeof element === "string" &&
-              names.some((name) => {
-                clock.work?.charge(WORK_UNITS.namedName);
-                return isFoldedNamed(
-                  chargedFold(element, clock.work),
-                  chargedFold(name as string, clock.work),
-                );
-              }),
-          ),
+        call: (subject, names, { clock, read }) => {
+          const folded = names.map((name) => searchFold(name as string));
+          return (subject as readonly FilterValue[]).some((element) => {
+            if (typeof element !== "string") return false;
+            const text = searchFold(element);
+            return folded.some((name, index) => {
+              clock.work?.charge(WORK_UNITS.namedName);
+              read(element, names[index]!);
+              return isFoldedNamed(text, name);
+            });
+          });
+        },
       },
       within: {
         description:
           "Whether the list of Collection paths holds the Collection at `path` or a Collection below it.",
         parameters: [string("path")],
         returns: "boolean",
-        call: (subject, [path], clock) => {
+        call: (subject, [path], { clock, read }) => {
           const below = `${path as string}/`;
           return (subject as readonly FilterValue[]).some((element) => {
             if (typeof element !== "string") return false;
             clock.work?.charge(comparisonWork(element, below));
+            if (element.length >= below.length) read(below);
             return element === path || element.startsWith(below);
           });
         },
       },
     }),
-    date: functions({
+    date: functions("date")({
       isEmpty: isEmpty(() => false, "False: a date is never empty."),
       date: {
         description:
           "The calendar day of a timestamp in the query time zone, or a calendar date unchanged.",
         parameters: NONE,
         returns: "date",
-        call: (subject, _args, clock) => dateOnly(subject as DateValue, clock),
+        call: (subject, _args, { clock }) =>
+          dateOnly(subject as DateValue, clock),
       },
       time: {
         description:
           "The time of day of the date in the query time zone, as `HH:MM:SS` text.",
         parameters: NONE,
         returns: "string",
-        call: (subject, _args, clock) => timeOfDay(subject as DateValue, clock),
+        call: (subject, _args, { clock }) =>
+          timeOfDay(subject as DateValue, clock),
       },
       format: {
         description:
           "The date as text, with the tokens `YYYY`, `MM`, `DD`, `HH`, `mm`, and `ss` of `pattern` replaced by its parts in the query time zone.",
         parameters: [string("pattern")],
         returns: "string",
-        call: (subject, [pattern], clock) =>
+        call: (subject, [pattern], { clock }) =>
           formatDate(subject as DateValue, pattern as string, clock),
       },
       relative: {
@@ -825,65 +831,53 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "The date as text relative to the Query Clock, such as `3 days ago` or `in 2 hours`.",
         parameters: NONE,
         returns: "string",
-        call: (subject, _args, clock) =>
+        call: (subject, _args, { clock }) =>
           relativeDate(subject as DateValue, clock),
       },
     }),
-    duration: functions({}),
-    regexp: functions({
+    duration: functions("duration")({}),
+    regexp: functions("regexp")({
       matches: {
         description:
           "Whether the regexp matches somewhere in `text`, or at its start for a regexp with the `y` flag.",
         parameters: [string("text")],
         returns: "boolean",
-        call: (subject, [text], clock) => {
+        call: (subject, [text], { clock }) => {
           const { regexp } = subject as RegexpValue;
           regexp.lastIndex = 0;
           return meteredSearches(clock.work, () => regexp.test(text as string));
         },
       },
     }),
-    error: functions({}),
+    error: functions("error")({}),
   };
 
 export const VALUE_TYPES = Object.keys(METHODS) as FilterValueType[];
 
-const ANY_METHODS: Registry<FunctionDefinition> = new Map<
-  string,
-  FunctionDefinition
->([
-  [
-    "toString",
-    {
-      description: "The value as text.",
-      parameters: NONE,
-      returns: "string",
-      call: (subject) => toText(subject),
-    },
-  ],
-  [
-    "isType",
-    {
-      description:
-        "Whether the value has the named value type; `any` names every type.",
-      parameters: [{ ...string("type"), values: ["any", ...VALUE_TYPES] }],
-      returns: "boolean",
-      call: (subject, [type]) => type === "any" || type === typeOf(subject),
-    },
-  ],
-  [
-    "isTruthy",
-    {
-      description:
-        "Whether the value is truthy: false for null, false, 0, the empty text, the empty list, an empty duration, and an Error Value.",
-      parameters: NONE,
-      returns: "boolean",
-      call: (subject) => truthy(subject),
-    },
-  ],
-]);
+const ANY_METHODS: Registry<FunctionDefinition> = functions("any")({
+  toString: {
+    description: "The value as text.",
+    parameters: NONE,
+    returns: "string",
+    call: (subject: FilterValue) => toText(subject),
+  } satisfies FunctionEntry,
+  isType: {
+    description:
+      "Whether the value has the named value type; `any` names every type.",
+    parameters: [{ ...string("type"), values: ["any", ...VALUE_TYPES] }],
+    returns: "boolean",
+    call: (subject, [type]) => type === "any" || type === typeOf(subject),
+  },
+  isTruthy: {
+    description:
+      "Whether the value is truthy: false for null, false, 0, the empty text, the empty list, an empty duration, and an Error Value.",
+    parameters: NONE,
+    returns: "boolean",
+    call: (subject) => truthy(subject),
+  },
+});
 
-const length = (description: string): PropertyDefinition => ({
+const length = (description: string): Omit<PropertyDefinition, "member"> => ({
   description,
   returns: "number",
   read: (subject) => (subject as string | readonly FilterValue[]).length,
@@ -892,7 +886,7 @@ const length = (description: string): PropertyDefinition => ({
 const datePartProperty = (
   part: Parameters<typeof datePart>[1],
   description: string,
-): PropertyDefinition => ({
+): Omit<PropertyDefinition, "member"> => ({
   description,
   returns: "number",
   read: (subject, clock) => datePart(subject as DateValue, part, clock),
@@ -901,15 +895,17 @@ const datePartProperty = (
 const PROPERTIES: Readonly<
   Record<FilterValueType, Registry<PropertyDefinition>>
 > = {
-  null: properties({}),
-  boolean: properties({}),
-  record: properties({}),
-  number: properties({}),
-  string: properties({
+  null: properties("null")({}),
+  boolean: properties("boolean")({}),
+  record: properties("record")({}),
+  number: properties("number")({}),
+  string: properties("string")({
     length: length("The number of UTF-16 code units in the text."),
   }),
-  list: properties({ length: length("The number of elements in the list.") }),
-  date: properties({
+  list: properties("list")({
+    length: length("The number of elements in the list."),
+  }),
+  date: properties("date")({
     year: datePartProperty(
       "year",
       "The year of the date, in the query time zone for a timestamp.",
@@ -943,9 +939,9 @@ const PROPERTIES: Readonly<
       "The Unix time in milliseconds of a timestamp, or of the start of a calendar date in the query time zone.",
     ),
   }),
-  duration: properties({}),
-  error: properties({}),
-  regexp: properties({}),
+  duration: properties("duration")({}),
+  error: properties("error")({}),
+  regexp: properties("regexp")({}),
 };
 
 export function methodOf(
@@ -1065,6 +1061,36 @@ export function invoke(
 ): FilterValue {
   const failed = firstError(args);
   if (failed !== undefined) return failed;
+  const searches = args.map(
+    (_, index) => parameterAt(definition, index)?.search !== undefined,
+  );
+  const result = chargedCall(
+    clock,
+    {
+      member: definition.member,
+      reads: [subject, ...args.filter((_, index) => !searches[index])],
+      searched: args.filter((_, index) => searches[index]),
+    },
+    (context) => checkedCall(definition, { name, subject, args }, context),
+  );
+  if (typeof result === "string" && result.length > MAX_TEXT_LENGTH)
+    return textTooLong(name, Math.max(0, args.length - 1));
+  return typeof result === "number" ? finite(result, name) : result;
+}
+
+function checkedCall(
+  definition: FunctionDefinition,
+  {
+    name,
+    subject,
+    args,
+  }: {
+    readonly name: string;
+    readonly subject: FilterValue;
+    readonly args: readonly FilterValue[];
+  },
+  context: CallContext,
+): FilterValue {
   for (const [index, value] of args.entries()) {
     const parameter = parameterAt(definition, index);
     if (!parameter) return null;
@@ -1086,15 +1112,12 @@ export function invoke(
     }
     if (parameter.search !== undefined && typeof value === "string") {
       const searched =
-        parameter.search === "folded" ? chargedFold(value, clock.work) : value;
+        parameter.search === "folded" ? searchFold(value) : value;
       if (searched.length > MAX_SEARCH_TEXT_LENGTH)
         return searchTextTooLong(name, index, parameter.search);
     }
   }
-  const result = definition.call(subject, args, clock);
-  if (typeof result === "string" && result.length > MAX_TEXT_LENGTH)
-    return textTooLong(name, Math.max(0, args.length - 1));
-  return typeof result === "number" ? finite(result, name) : result;
+  return definition.call(subject, args, context);
 }
 
 export function takesType(

@@ -1,7 +1,11 @@
 import { Effect, Exit } from "effect";
 import { expect, it } from "vitest";
 
-import { QUERY_WORK_LIMIT, QUERY_PAUSE_STATEMENTS } from "#limits.ts";
+import {
+  INVOCATION_WORK_LIMIT,
+  QUERY_WORK_LIMIT,
+  QUERY_PAUSE_STATEMENTS,
+} from "#limits.ts";
 import { objectQueryStop } from "#query-stop.ts";
 
 async function statementsBeforeStop(
@@ -52,5 +56,24 @@ it("does not stop between two pauses", async () => {
 it("stops the evaluator when it passes the work limit, with no cancel", () => {
   const stop = objectQueryStop(() => false);
   stop.charge(QUERY_WORK_LIMIT);
+  expect(() => stop.charge(1)).toThrow();
+});
+
+it("renews the step limit only after a pause and keeps the invocation limit", async () => {
+  const stop = objectQueryStop(() => false);
+  let remaining = INVOCATION_WORK_LIMIT;
+  while (remaining >= QUERY_WORK_LIMIT) {
+    stop.charge(QUERY_WORK_LIMIT);
+    remaining -= QUERY_WORK_LIMIT;
+    await statementsBeforeStop(stop, QUERY_PAUSE_STATEMENTS);
+  }
+  stop.charge(remaining);
+  expect(() => stop.charge(1)).toThrow();
+});
+
+it("keeps counting across statements before the pause", async () => {
+  const stop = objectQueryStop(() => false);
+  stop.charge(QUERY_WORK_LIMIT);
+  await statementsBeforeStop(stop, QUERY_PAUSE_STATEMENTS - 1);
   expect(() => stop.charge(1)).toThrow();
 });

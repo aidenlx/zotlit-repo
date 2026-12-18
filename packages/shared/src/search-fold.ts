@@ -15,6 +15,10 @@ const LETTER = dynamicRegExp(
   "gu",
 );
 const fold = (letter: string) => LETTERS[letter] ?? letter;
+/** The keys of the letter table that are ASCII, such as the backtick, with their folds: the ASCII path replaces each in one native call, with no call for each letter. */
+const ASCII_LETTERS = Object.entries(letters).filter(([letter]) =>
+  isAsciiText(letter),
+);
 
 declare const folded: unique symbol;
 /** A text that `searchFold` gave: compare it only with another `FoldedText`. */
@@ -25,8 +29,12 @@ export type FoldedText = string & { readonly [folded]: true };
  * The fold takes linear time. A run of more than 30 marks that the fold keeps, such as Hebrew accents, keeps U+034F after each 30, and `zot_fold` gives no U+034F there.
  */
 export function searchFold(text: string): FoldedText {
-  if (isAsciiText(text))
-    return text.toLowerCase().replaceAll(LETTER, fold) as FoldedText;
+  if (isAsciiText(text)) {
+    let lower = text.toLowerCase();
+    for (const [letter, folded] of ASCII_LETTERS)
+      if (lower.includes(letter)) lower = lower.split(letter).join(folded);
+    return lower as FoldedText;
+  }
   const unjoined = streamSafe(text)
     .normalize("NFKD")
     .replaceAll(MARKS_AND_JOINER, "")
