@@ -4,11 +4,12 @@ import { Effect, Equal, Option, Random, Schema } from "effect";
 
 import { makeFileStore } from "./file-store.ts";
 import type { StoreFolder } from "./layout.ts";
-import { encodeHead, encodeRange } from "./layout.ts";
 import { Md5 } from "./source.ts";
 import type { AttachmentStore } from "./store.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
+import { fillFile, storedPresence } from "#core/attachment-file/keep.ts";
+import { storeBackedSource } from "#core/attachment-file/stored-source.ts";
 
 type Store = AttachmentStore["Service"];
 const size = 8;
@@ -28,6 +29,7 @@ const a = owner("A");
 const b = owner("B");
 const c = owner("C");
 const d = owner("D");
+const e = owner("E");
 const bytes = (pdf: typeof shared) =>
   Uint8Array.from({ length: size }, (_, i) => pdf.md5.charCodeAt(0) + i);
 
@@ -41,23 +43,6 @@ const put = Effect.fnUntraced(function* (
   handle.write(data, { at: 0 });
   handle.truncate(data.length);
   handle.close();
-});
-
-const released = Effect.fnUntraced(function* (
-  folder: StoreFolder,
-  attachment: typeof a,
-  pdf: typeof shared,
-) {
-  yield* put(folder, pdf.md5, bytes(pdf));
-  yield* put(folder, `${pdf.md5}.head`, encodeHead({ size, openedAt: 1 }));
-  yield* put(folder, `${pdf.md5}.ranges`, encodeRange({ start: 0, end: size }));
-  yield* put(
-    folder,
-    `${attachment.attachmentKey}.owner`,
-    new TextEncoder().encode(
-      `${pdf.md5}${attachment.itemKey}${attachment.name}\n`,
-    ),
-  );
 });
 
 const download = Effect.fnUntraced(function* (
@@ -75,7 +60,7 @@ function disk(base: MemoryStoreFolder) {
   const checkpoint = () => {
     crashes.push(base.snapshotAfterCrash());
   };
-  const faults = { cap: Infinity, interrupt: false };
+  const faults = { cap: Infinity, interrupt: false, locked: false };
   const folder: StoreFolder = {
     ...base,
     open: (name, mode) =>
@@ -86,8 +71,11 @@ function disk(base: MemoryStoreFolder) {
           let changed = false;
           return {
             ...handle,
-            read: (data, options) =>
-              handle.read(data.subarray(0, faults.cap), options),
+            read: (data, options) => {
+              if (name === "owners" && faults.locked)
+                throw new Error("Inventory locked");
+              return handle.read(data.subarray(0, faults.cap), options);
+            },
             write: (data, options) => {
               changed = true;
               if (
@@ -117,37 +105,6 @@ function disk(base: MemoryStoreFolder) {
   return { folder, crashes, faults };
 }
 
-it.effect(
-  "protects a shared legacy PDF when a kept item has no record until it reopens",
-  () =>
-    Effect.gen(function* () {
-      const folder = memoryStoreFolder();
-      yield* released(folder, a, shared);
-      yield* released(folder, b, shared);
-      yield* folder.remove(`${a.attachmentKey}.owner`);
-      const store = yield* makeFileStore(folder);
-      yield* store.open(shared, { ...b, name: "renamed.pdf" });
-      yield* store.close(shared);
-      const restarted = yield* makeFileStore(folder);
-      const fit = restarted.evict(
-        { kind: "fit", limit: 0 },
-        { keptItems: [a.itemKey], open: [] },
-      );
-      const blocked = yield* fit;
-      expect(blocked).toMatchObject({
-        freed: 0,
-        usage: { repairNeeded: true },
-      });
-      yield* restarted.open(shared, a);
-      yield* restarted.close(shared);
-      yield* download(restarted, d, other);
-      const after = yield* fit;
-      const read = yield* restarted.read(shared, 0, size);
-      expect(after.freed).toBe(size);
-      expect(read).toEqual(Option.some(bytes(shared)));
-    }),
-);
-
 const operations = [
   "keep",
   "unkeep",
@@ -157,14 +114,13 @@ const operations = [
   "restart",
   "drop",
   "fit",
-  "replace",
-  "tear",
-  "lose",
+  "read failure",
+  "extra owner",
   "upgrade PDF",
   "pending PDF",
 ] as const;
 
-it.effect.each(Array.from({ length: 128 }, (_, i) => 1394 + i))(
+it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
   "keeps the last complete copy across store operations and crashes (seed %i)",
   (seed) =>
     Effect.gen(function* () {
@@ -212,51 +168,96 @@ it.effect.each(Array.from({ length: 128 }, (_, i) => 1394 + i))(
           );
         }
       });
-      const upgrade = yield* Random.nextBoolean;
-      if (upgrade) {
-        trace.push("upgrade");
-        yield* released(base, a, shared);
-        yield* released(base, d, other);
-      }
       let store = yield* makeFileStore(folder);
-      if (upgrade) {
-        const fit = yield* store.evict(
-          { kind: "fit", limit: yield* Random.nextIntBetween(0, size - 1) },
-          guard(),
+      yield* download(store, a, shared);
+      crashes.length = 0;
+      const network = (pdf: typeof shared) =>
+        Effect.succeed({
+          kind: "ranged" as const,
+          ...pdf,
+          read: (at: number, length: number) =>
+            Effect.succeed(bytes(pdf).slice(at, at + length)),
+        });
+      const reader = Effect.fnUntraced(function* (attachment: typeof a) {
+        const presence = yield* store.open(other, attachment);
+        return yield* storeBackedSource({
+          store,
+          file: other,
+          presence,
+          network: network(partial),
+        });
+      });
+      const first = yield* reader(b);
+      const cut = yield* Random.nextIntBetween(1, size - 1);
+      yield* store.write(other, 0, bytes(other).slice(0, cut));
+      const second = yield* reader(c);
+      const presence = yield* storedPresence(store, other, d);
+      const staged = yield* Random.nextBoolean;
+      const keep = Effect.gen(function* () {
+        if (staged) {
+          const part = yield* store.begin(other, d);
+          yield* store.stage(part, cut, bytes(other).slice(cut));
+          yield* store.stage(part, 0, bytes(other).slice(0, cut));
+          yield* store.commit(part);
+          yield* storedPresence(store, other, d);
+        } else {
+          yield* fillFile(
+            { store, file: other, presence, owner: d, network: network(other) },
+            () => Effect.void,
+          );
+        }
+        kept.set(d, other);
+      });
+      const changed = (tab: typeof first) =>
+        Effect.map(Effect.flip(tab.read(cut, size - cut)), (error) =>
+          check(error.reason === "changed", "source did not change"),
         );
-        check(fit.freed === size, "upgrade blocked eviction");
+      const tabs = (yield* Random.nextBoolean)
+        ? ([first, second] as const)
+        : ([second, first] as const);
+      const race = yield* Random.nextBoolean;
+      const actions = race
+        ? [
+            Effect.all([Effect.result(keep), changed(tabs[0])], {
+              concurrency: 2,
+            }),
+            changed(tabs[1]),
+          ]
+        : [keep, changed(tabs[0]), changed(tabs[1])];
+      trace.push(staged ? "staged" : "ranges", race ? "race" : "keep first");
+      for (const action of actions) {
+        const before = new Map(kept);
+        yield* action;
         yield* readable(store);
-      } else {
-        yield* download(store, a, shared);
-        crashes.length = 0;
+        yield* checkCrashes(before);
       }
+      yield* store.close(other);
+      yield* store.close(other);
       yield* download(store, b, shared);
       yield* store.open(partial, c);
       yield* store.write(partial, 0, bytes(partial).slice(0, 2));
       yield* store.close(partial);
       yield* store.usage(guard().keptItems);
       yield* checkCrashes(new Map(kept));
-      const ownerA = `${a.attachmentKey}.owner`;
       for (let step = 0; step < 16; step++) {
-        const op = yield* Random.choice(
+        const op =
           step === 0
-            ? (["replace", "lose", "tear", "restart"] as const)
+            ? "read failure"
             : step === 1
-              ? (["fit", "drop", "fail", "upgrade PDF"] as const)
-              : operations,
-        );
+              ? "fail"
+              : yield* Random.choice(operations);
         trace.push(op);
         const before = new Map(kept);
         switch (op) {
           case "keep": {
-            const key = yield* Random.choice([a, d] as const);
+            const key = yield* Random.choice([a, d, e] as const);
             const pdf = key === a ? shared : other;
             yield* download(store, key, pdf);
             kept.set(key, pdf);
             break;
           }
           case "unkeep": {
-            const key = yield* Random.choice([a, d] as const);
+            const key = yield* Random.choice([a, d, e] as const);
             kept.delete(key);
             break;
           }
@@ -306,28 +307,21 @@ it.effect.each(Array.from({ length: 128 }, (_, i) => 1394 + i))(
           case "upgrade PDF":
             yield* download(store, b, other);
             break;
-          case "replace":
-          case "tear":
-          case "lose": {
-            const copy = base.contents(`${c.attachmentKey}.owner`);
-            if ((base.contents(ownerA)?.length ?? 0) === 0 || !copy) break;
-            if (op === "replace") yield* put(base, ownerA, copy);
-            else if (op === "tear") base.tear(ownerA, 1);
-            else yield* base.remove(ownerA);
-            const usage = yield* store.usage(guard().keptItems);
-            check(usage.repairNeeded === true, "damage hidden after count");
-            if (kept.has(a)) {
-              check(usage.kept >= size, "wrong kept total");
-              check(
-                (yield* store.holdings).some(
-                  (h) =>
-                    h.attachmentKey === a.attachmentKey &&
-                    h.itemKey === a.itemKey &&
-                    h.whole,
-                ),
-                "lost holding",
-              );
-            }
+          case "read failure": {
+            faults.locked = true;
+            store = yield* makeFileStore(folder);
+            const result = yield* Effect.result(download(store, e, other));
+            faults.locked = false;
+            if (result._tag === "Failure") yield* download(store, e, other);
+            kept.set(e, other);
+            store = yield* makeFileStore(folder);
+            break;
+          }
+          case "extra owner": {
+            yield* put(base, `${a.attachmentKey}.owner`, bytes(partial));
+            store = yield* makeFileStore(folder);
+            const fit = yield* store.evict({ kind: "fit", limit: 0 }, guard());
+            check(fit.usage.notKept === 0, "extra owner blocked eviction");
             break;
           }
         }
@@ -336,15 +330,9 @@ it.effect.each(Array.from({ length: 128 }, (_, i) => 1394 + i))(
       }
       trace.push("restart", "fit 0");
       store = yield* makeFileStore(folder);
-      yield* store.evict({ kind: "fit", limit: 0 }, guard());
+      const fit = yield* store.evict({ kind: "fit", limit: 0 }, guard());
+      check(fit.usage.notKept === 0, "unclaimed bytes after restart");
       yield* readable(store);
-      if ((base.contents("owners")?.length ?? 0) > 0) {
-        base.tear("owners", 1);
-        check(
-          (yield* store.usage(guard().keptItems)).repairNeeded === true,
-          "torn inventory hidden",
-        );
-      }
       expect(Object.fromEntries(failures)).toEqual({});
     }).pipe(Random.withSeed(seed)),
 );
