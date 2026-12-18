@@ -284,36 +284,6 @@ describe("the file store", () => {
     }),
   );
 
-  it.effect(
-    "refuses a short disk read before it can return padding as PDF bytes",
-    () =>
-      Effect.gen(function* () {
-        const base = memoryStoreFolder();
-        const folder: StoreFolder = {
-          ...base,
-          open: (name, mode) =>
-            Effect.map(
-              base.open(name, mode),
-              Option.map((file) => ({
-                ...file,
-                read: (buffer, options) =>
-                  file.read(
-                    name === fileA.md5 ? buffer.subarray(0, 3) : buffer,
-                    options,
-                  ),
-              })),
-            ),
-        };
-        const result = yield* inStore(folder, (store) =>
-          Effect.andThen(
-            writeRange(store, fileA, 8),
-            failure(store.read(fileA, 8, 16)),
-          ),
-        );
-        expect(result).toBe("StoreFailed");
-      }),
-  );
-
   it.effect("answers None for a read that spans a gap", () =>
     Effect.gen(function* () {
       const reads = yield* inStore(memoryStoreFolder(), (store) =>

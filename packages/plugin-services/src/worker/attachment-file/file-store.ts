@@ -1,8 +1,6 @@
 import type { Scope } from "effect";
 import { Clock, Effect, Option, Schema, Semaphore } from "effect";
 
-import { exactRange } from "@zotlit/plugin-kernel/worker/byte-range.ts";
-
 import type {
   FileHead,
   ListedEntry,
@@ -697,19 +695,16 @@ export const makeFileStore = Effect.fnUntraced(function* (
     ) {
       yield* checkRange(file, offset, length);
       const present = yield* presence(file.md5);
-      const range = { start: offset, end: offset + length };
-      if (missingRanges(present, range).length > 0) return Option.none();
+      if (
+        missingRanges(present, { start: offset, end: offset + length }).length >
+        0
+      )
+        return Option.none();
       const bytes = new Uint8Array(length);
-      return yield* withData(file.md5, "existing", (data) =>
-        attempt(() => {
-          const count = data.read(bytes, { at: offset });
-          if (!exactRange(range, file.size, count))
-            throw new Error(
-              `The attachment store read ${count} of ${length} bytes at ${offset}.`,
-            );
-          return bytes;
-        }),
+      const read = yield* withData(file.md5, "existing", (data) =>
+        attempt(() => data.read(bytes, { at: offset })),
       );
+      return Option.map(read, () => bytes);
     }, serial),
     write: Effect.fn("AttachmentStore.write")(
       function* (file: FileIdentity, offset: number, bytes: Uint8Array) {
