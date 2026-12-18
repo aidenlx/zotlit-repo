@@ -102,7 +102,6 @@ const countingReads = (folder: MemoryStoreFolder) => {
     },
   });
   const wrapped: StoreFolder = {
-    crossWorkerLock: folder.crossWorkerLock,
     names: folder.names,
     entries: folder.entries,
     remove: (name) => folder.remove(name),
@@ -139,7 +138,6 @@ const cappedHandles = (base: StoreFolder, cap: number) => {
     };
   };
   const folder: StoreFolder = {
-    crossWorkerLock: base.crossWorkerLock,
     names: base.names,
     entries: base.entries,
     remove: (name) => base.remove(name),
@@ -191,7 +189,6 @@ const endingAt = (base: StoreFolder, fault: Fault | null) => {
     },
   });
   const folder: StoreFolder = {
-    crossWorkerLock: base.crossWorkerLock,
     names: base.names,
     entries: base.entries,
     open: (entry, mode) =>
@@ -1639,7 +1636,6 @@ const slowed = (base: StoreFolder): StoreFolder => {
   const later = <A, E>(call: Effect.Effect<A, E>) =>
     Effect.andThen(Effect.sleep("1 millis"), call);
   return {
-    crossWorkerLock: base.crossWorkerLock,
     names: later(base.names),
     entries: later(
       Effect.map(base.entries, (listed) =>

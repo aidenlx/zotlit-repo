@@ -199,6 +199,10 @@ const keptBy = (items: ReadonlySet<string>) => {
 
 export const makeFileStore = Effect.fnUntraced(function* (
   folder: StoreFolder,
+  openElsewhere: Effect.Effect<
+    ReadonlySet<string>,
+    StoreFailed
+  > = Effect.succeed(new Set<string>()),
 ): Effect.fn.Return<AttachmentStore["Service"], never, Scope.Scope> {
   const locked = (yield* Semaphore.make(1)).withPermits(1);
   const oneCount = (yield* Semaphore.make(1)).withPermits(1);
@@ -317,16 +321,16 @@ export const makeFileStore = Effect.fnUntraced(function* (
     removing: null,
   };
   let committed = empty;
-  let previousBytes: Uint8Array = EMPTY;
+  let capacity = 0;
   let loaded = false;
 
   const restoreBuffer = folder.move("backup", "buffer");
 
   // At quota, Android WebView rejects a rename to a longer file name.
   const commitInventory = Effect.fnUntraced(function* (next: Inventory) {
-    if (!loaded && previousBytes.length > 0) yield* restoreBuffer;
-    const bytes = encodeInventory(next, previousBytes.length);
-    const growing = bytes.length > previousBytes.length;
+    if (!loaded && capacity > 0) yield* restoreBuffer;
+    const bytes = encodeInventory(next, capacity);
+    const growing = bytes.length > capacity;
     const target = growing ? pendingInventory : buffer;
     if (growing)
       yield* writeEntry(buffer, (file) => {
@@ -342,7 +346,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     if (!growing) yield* folder.move("owners", "backup");
     yield* folder.move(entryName(target), "owners");
     committed = next;
-    previousBytes = bytes;
+    capacity = bytes.length;
     loaded =
       growing || (yield* Effect.result(restoreBuffer))._tag === "Success";
   }, Effect.uninterruptible);
@@ -356,21 +360,33 @@ export const makeFileStore = Effect.fnUntraced(function* (
       );
     const bytes = yield* contents(inventoryEntry);
     const saved = decodeInventory(bytes);
+    index.clear();
+    changedBeforeCount = new Set();
+    if (!saved) {
+      for (const held of inUse.values()) yield* closeData(held);
+      upgrades.clear();
+    }
     let reset = false;
     for (const name of names) {
       const entry = parseEntryName(name);
-      if (entry?.kind === "part") yield* Effect.ignore(folder.remove(name));
+      if (entry?.kind === "part") {
+        if (!parts.has(entry.id)) yield* Effect.ignore(folder.remove(name));
+      } else if (saved && entry && "md5" in entry) index.set(entry.md5, null);
       else if (!saved && entry !== null) {
         yield* folder.remove(name);
         reset = true;
       }
     }
     if (saved) {
+      for (const record of saved.owners.values()) {
+        index.set(record.md5, null);
+        if (record.newerInPart !== null) index.set(record.newerInPart, null);
+      }
       committed = saved;
-      previousBytes = bytes;
+      capacity = bytes.length;
       loaded = true;
     } else {
-      previousBytes = EMPTY;
+      capacity = 0;
       yield* commitInventory(empty);
     }
     if (reset) {
@@ -380,39 +396,12 @@ export const makeFileStore = Effect.fnUntraced(function* (
     }
   });
 
-  const exclusive = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  const serial = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     locked(
-      Effect.acquireUseRelease(
-        folder.crossWorkerLock,
-        () => effect,
-        (release) => release,
+      Effect.suspend(() =>
+        loaded ? effect : Effect.andThen(initialize, effect),
       ),
     );
-
-  const refresh = Effect.gen(function* () {
-    if (!loaded) return yield* initialize;
-    const bytes = yield* contents(inventoryEntry);
-    if (
-      bytes.length === previousBytes.length &&
-      bytes.every((byte, i) => previousBytes[i] === byte)
-    )
-      return;
-    const saved = decodeInventory(bytes);
-    if (!saved) return yield* initialize;
-    const names = yield* folder.names;
-    if (names.includes("backup")) yield* restoreBuffer;
-    for (const md5 of index.keys()) changedBeforeCount?.add(md5);
-    index.clear();
-    for (const name of names) {
-      const entry = parseEntryName(name);
-      if (entry && "md5" in entry) yield* touch(entry.md5);
-    }
-    committed = saved;
-    previousBytes = bytes;
-  });
-
-  const serial = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    exclusive(Effect.andThen(refresh, effect));
 
   const closeData = (held: InUse) => {
     const { data } = held;
@@ -506,6 +495,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const count = Effect.gen(function* () {
     yield* serial(Effect.void);
+    const generation = changedBeforeCount;
     const files = new Map<Md5, FileRecord | null>();
     const entriesOf = new Map<
       Md5,
@@ -545,13 +535,16 @@ export const makeFileStore = Effect.fnUntraced(function* (
         ),
       );
     yield* Effect.all(reads, { concurrency: COUNT_READS, discard: true });
-    return files;
+    return { files, generation };
   });
 
-  const merge = (counted: Files) =>
+  const merge = ({
+    files: counted,
+    generation,
+  }: Effect.Success<typeof count>) =>
     Effect.sync(() => {
       const changed = changedBeforeCount;
-      if (changed === null) return;
+      if (changed === null || generation !== changed) return;
       const files = new Map<Md5, FileRecord | null>();
       for (const [md5, read] of counted) {
         const record = changed.has(md5) ? index.get(md5) : read;
@@ -780,7 +773,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
         attempt(() => data.read(bytes, { at: offset })),
       );
       return Option.map(read, () => bytes);
-    }, exclusive),
+    }, locked),
     write: Effect.fn("AttachmentStore.write")(
       function* (file: FileIdentity, offset: number, bytes: Uint8Array) {
         yield* checkRange(file, offset, bytes.byteLength);
@@ -823,8 +816,10 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const files = yield* inventory;
       const isKept = keptBy(committed.kept);
       const tabs = new Set(guard.open);
+      const remote = yield* openElsewhere;
       const isInUse = (file: StoredFile) =>
         inUse.has(file.md5) ||
+        remote.has(file.md5) ||
         file.owners.some(({ attachmentKey }) => tabs.has(attachmentKey));
       const usage = usageOf([...files, ...partFiles()], isKept);
       let notKept = usage.notKept;

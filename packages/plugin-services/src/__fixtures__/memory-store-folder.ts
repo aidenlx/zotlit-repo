@@ -1,4 +1,4 @@
-import { Effect, Option, Semaphore } from "effect";
+import { Effect, Option } from "effect";
 
 import type { StoreFile, StoreFolder } from "#worker/attachment-file/layout.ts";
 import { storeFailed } from "#worker/attachment-file/file-store.ts";
@@ -79,7 +79,6 @@ function handleOf(entry: Entry, changed: () => void): StoreFile {
 export function memoryStoreFolder(
   entries = new Map<string, Entry>(),
 ): MemoryStoreFolder {
-  const mutex = Semaphore.makeUnsafe(1);
   const removals: string[] = [];
   const total = () => {
     let bytes = 0;
@@ -91,9 +90,6 @@ export function memoryStoreFolder(
     most = Math.max(most, total());
   };
   return {
-    crossWorkerLock: Effect.map(mutex.take(1), () =>
-      Effect.asVoid(mutex.release(1)),
-    ),
     names: Effect.andThen(
       Effect.yieldNow,
       Effect.sync(() => [...entries.keys()]),

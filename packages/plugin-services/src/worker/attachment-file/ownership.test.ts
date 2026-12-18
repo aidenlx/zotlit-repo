@@ -4,19 +4,19 @@ import {
   Deferred,
   Effect,
   Equal,
+  Exit,
   Fiber,
   Option,
   Random,
   Schema,
   Scope,
-  Exit,
 } from "effect";
 import { RpcClient, RpcServer } from "effect/rpc";
 
 import { makeInMemoryRpcProtocols } from "@zotlit/plugin-kernel/worker/effect-rpc-in-process.ts";
 
 import { makeFileStore, storeFailed } from "./file-store.ts";
-import { layerAttachmentStoreHandlers } from "./handlers.ts";
+import { serveFolder } from "./folder-owner.ts";
 import type { StoreFolder } from "./layout.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
 import { Md5 } from "./source.ts";
@@ -497,13 +497,9 @@ const goals = [
   { kind: "item", itemKey: b.itemKey },
 ] as const;
 
-const worker = Effect.fnUntraced(function* (
-  _name: string,
-  folder: StoreFolder,
-) {
+const worker = Effect.fnUntraced(function* (name: string, folder: StoreFolder) {
   const protocols = yield* makeInMemoryRpcProtocols;
-  yield* RpcServer.make(AttachmentStoreRpc).pipe(
-    Effect.provide(layerAttachmentStoreHandlers(folder)),
+  yield* serveFolder(name, folder).pipe(
     Effect.provideService(RpcServer.Protocol, protocols.server),
     Effect.forkScoped,
   );
@@ -538,12 +534,21 @@ it.effect.each(Array.from({ length: 2016 }, (_, i) => 31000 + i))(
     Effect.gen(function* () {
       const base = memoryStoreFolder();
       const { folder, faults, crashes } = disk(base);
+      const scenario = seed - 31000;
       const name = `worker-test-${seed}`;
       const parent = yield* Effect.scope;
       const scope = yield* Scope.fork(parent, "sequential");
       const first = yield* Scope.provide(scope)(worker(name, folder));
       yield* first.usage;
-      const second = yield* worker(name, folder);
+      let starts = 0;
+      const second = yield* worker(name, {
+        ...folder,
+        names: Effect.tap(folder.names, () =>
+          Effect.sync(() => {
+            starts++;
+          }),
+        ),
+      });
       const goal = goals[seed % goals.length]!;
       const guard = { open: [] };
       const check = Effect.fnUntraced(function* (store: Store) {
@@ -558,16 +563,37 @@ it.effect.each(Array.from({ length: 2016 }, (_, i) => 31000 + i))(
       });
       yield* second.setKept(a.itemKey, true);
       yield* download(second, a, shared);
+      const cut = yield* Random.nextIntBetween(0, size - 1);
       yield* first.open(other, b);
-      const cut = yield* Random.nextIntBetween(0, size);
       if (cut > 0) yield* first.write(other, 0, bytes(other).slice(0, cut));
       yield* first.close(other);
       expect((yield* first.usage).notKept).toBe(cut);
+      faults.failAt = 6;
+      yield* Effect.flip(first.setKept(c.itemKey, true));
+      faults.failAt = Infinity;
+      const staged = Effect.acquireUseRelease(
+        second.begin(other, b),
+        (part) =>
+          Effect.andThen(
+            second.stage(part, 0, bytes(other)),
+            second.commit(part),
+          ),
+        (part) => second.discard(part),
+      );
+      const grow =
+        Math.floor(scenario / 72) % 2 === 0
+          ? download(second, b, other)
+          : staged;
+      faults.failAt = 1 + (Math.floor(scenario / 3) % 24);
+      const resultOfGrowth = yield* Effect.result(grow);
+      faults.failAt = Infinity;
+      if (resultOfGrowth._tag === "Failure") yield* grow;
+      expect((yield* first.usage).notKept).toBe(size);
       const publishers = [
         download(first, b, other),
         second.setKept(b.itemKey, true),
       ] as const;
-      faults.failAt = 1 + ((seed - 31000) % 24);
+      faults.failAt = 1 + (Math.floor(scenario / 3) % 24);
       const writes = yield* Effect.all(publishers, {
         concurrency: 2,
         mode: "result",
@@ -595,6 +621,7 @@ it.effect.each(Array.from({ length: 2016 }, (_, i) => 31000 + i))(
       yield* first.setKept(c.itemKey, false);
       const live = yield* second.read(other, 0, size);
       expect(live).toEqual(Option.some(bytes(other)));
+      const before = base.contents("owners");
       yield* second.setKept(b.itemKey, true);
       crashes.length = 0;
       faults.quota = base.bytes();
@@ -603,12 +630,16 @@ it.effect.each(Array.from({ length: 2016 }, (_, i) => 31000 + i))(
       yield* first.setKept(b.itemKey, false);
       const names = yield* folder.names;
       expect(names).toContain("backup");
+      expect(base.contents("owners")).toEqual(before);
       faults.failAt = Infinity;
-      if (seed % 2 === 0) yield* Scope.close(scope, Exit.void);
+      expect(starts).toBe(0);
+      const takeover = seed % 2 === 0;
+      if (takeover) yield* Scope.close(scope, Exit.void);
       expect((yield* second.evict(goal, guard)).freed).toBe(0);
+      expect(starts).toBe(takeover ? 1 : 0);
       yield* second.close(other);
       yield* second.setKept(b.itemKey, true);
-      faults.failAt = 1 + (Math.floor((seed - 31000) / 6) % 28);
+      faults.failAt = 1 + (Math.floor(scenario / 6) % 28);
       const unkeep = second.setKept(b.itemKey, false);
       const remove = second.evict(goal, guard);
       const result = yield* Effect.result(Effect.andThen(unkeep, remove));
@@ -620,7 +651,7 @@ it.effect.each(Array.from({ length: 2016 }, (_, i) => 31000 + i))(
           (yield* second.holdings).some((h) => h.itemKey === b.itemKey),
         ).toBe(true);
       }
-      if ((seed - 31000) % 6 < 3) {
+      if (Math.floor(scenario / 168) % 2 === 0) {
         yield* unkeep;
         const retried = yield* remove;
         expect(retried.freed).toBe(remaining);

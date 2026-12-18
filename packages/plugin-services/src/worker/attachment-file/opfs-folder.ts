@@ -58,15 +58,6 @@ export const opfsFolder = Effect.fnUntraced(function* (
       Effect.tryPromise({ try: () => run(opened), catch: storeFailed }),
     );
   const folder: StoreFolder = {
-    crossWorkerLock: Effect.callback((resume) => {
-      const held = Promise.withResolvers<void>();
-      navigator.locks
-        .request(`zotlit:${path.join("/")}`, () => {
-          resume(Effect.succeed(Effect.sync(held.resolve)));
-          return held.promise;
-        })
-        .catch((error: unknown) => resume(Effect.fail(storeFailed(error))));
-    }),
     names: inDirectory((opened) => Array.fromAsync(opened.keys())),
     entries: inDirectory(async (opened) =>
       (await Array.fromAsync(opened.values()))

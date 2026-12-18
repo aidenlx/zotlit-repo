@@ -96,7 +96,6 @@ export interface ListedEntry {
 }
 
 export interface StoreFolder {
-  readonly crossWorkerLock: Effect.Effect<Effect.Effect<void>, StoreFailed>;
   readonly names: Effect.Effect<readonly string[], StoreFailed>;
   readonly entries: Effect.Effect<readonly ListedEntry[], StoreFailed>;
   open(
