@@ -48,6 +48,7 @@ import {
   rangesToKeep,
   READ_STOP,
   storedPresence,
+  verifyStoredFile,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
@@ -559,6 +560,12 @@ export const layerKeepOnDevice = (
               path: whole && current ? "stored" : "locate",
             }),
           );
+          if (whole)
+            yield* verifyStoredFile(store, file).pipe(
+              Effect.catchTag("SourceReadFailed", () =>
+                stopWith("file-changed"),
+              ),
+            );
           const onDevice = Effect.andThen(
             report({ kind: "start", done: file.size, total: file.size }),
             report({ kind: "finish" }),

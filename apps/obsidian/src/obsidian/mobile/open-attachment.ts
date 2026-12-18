@@ -372,6 +372,7 @@ const documentSource = (
         kind: "ranged",
         ...named,
         size: source.size,
+        ...(source.onInvalidated && { onInvalidated: source.onInvalidated }),
         read: (offset, length, signal) =>
           run(serve(offset, length, source.read(offset, length)), signal),
       }
@@ -546,11 +547,11 @@ const countedSource = <S extends AttachmentSource>(
   source.kind === "ranged"
     ? {
         ...source,
-        read: (offset: number, length: number) =>
+        read: (offset: number, length: number, purpose?: "assembly") =>
           Effect.gen(function* () {
             const start = yield* Clock.currentTimeMillis;
             const read = track.reading(from, offset, length);
-            const bytes = yield* source.read(offset, length).pipe(
+            const bytes = yield* source.read(offset, length, purpose).pipe(
               Effect.provideService(BytesHeld, read.arrived),
               Effect.onExit((exit) => read.ended(exit)),
             );

@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
+import { fillFile } from "./keep.ts";
 import { storeBackedSource } from "./stored-source.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
@@ -84,6 +85,74 @@ const reasonOf = <A>(read: Effect.Effect<A, SourceReadFailed>) =>
   Effect.map(Effect.flip(read), ({ reason }) => reason);
 
 describe("a source that reads through the attachment store", () => {
+  it.effect(
+    "hashes overlapping ranges once even if pdf.js takes their buffers",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        const source = yield* sourceOver(store, network());
+        for (const offset of [192, 32, 0, 144, 96]) {
+          const part = yield* source.read(offset, 64);
+          expect(part).toEqual(BYTES.slice(offset, offset + 64));
+          part.fill(0);
+        }
+        const stored = yield* store.open(file, owner);
+        expect(stored).toEqual([]);
+      }),
+  );
+
+  it.effect.each([
+    "whole",
+    "view",
+    "keep",
+    "stored whole",
+    "keep stored whole",
+  ] as const)(
+    "purges all corrupt ranges after a %s mismatch and lets a fresh read and Keep succeed",
+    (mode) =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        yield* store.open(file, owner);
+        yield* store.write(file, 0, new Uint8Array(64).fill(177));
+        yield* write(store, mode.endsWith("stored whole") ? 64 : 192, SIZE);
+        const net = network();
+        const source = yield* sourceOver(store, net);
+        let closed = 0;
+        const unwatch = source.onInvalidated?.(() => closed++);
+        const keep = Effect.gen(function* () {
+          const presence = yield* store.open(file, owner);
+          yield* fillFile(
+            { store, file, presence, owner, network: net.source },
+            () => Effect.void,
+            { rangeBytes: 32, concurrentRanges: 2 },
+          );
+        });
+        if (mode === "view") {
+          yield* source.read(160, 96);
+          const first = yield* source.read(0, 128);
+          first.fill(0);
+        }
+        const failure = yield* Effect.flip(
+          mode.startsWith("keep")
+            ? keep
+            : mode === "view"
+              ? source.read(96, 96)
+              : source.read(0, SIZE),
+        );
+        expect(failure).toMatchObject({ reason: "changed" });
+        expect(closed).toBe(1);
+        unwatch?.();
+        const left = yield* store.open(file, owner);
+        expect(left).toEqual([]);
+        if (mode.startsWith("keep")) yield* keep;
+        const retry = yield* source.read(0, SIZE);
+        expect(retry).toEqual(BYTES);
+        yield* keep;
+        const stored = yield* store.read(file, 0, SIZE);
+        expect(stored).toEqual(Option.some(BYTES));
+      }),
+  );
+
   it.effect(
     "never publishes or stores a network part of the wrong length",
     () =>

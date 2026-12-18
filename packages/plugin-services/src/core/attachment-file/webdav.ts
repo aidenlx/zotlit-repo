@@ -3,9 +3,8 @@ import type {
   WholeSource,
 } from "#worker/attachment-file/source.ts";
 import type { ByteRange } from "#worker/attachment-file/store.ts";
-import { md5 } from "@noble/hashes/legacy.js";
 import { Effect, Fiber, Redacted, Result, Schema } from "effect";
-import { Base64, Hex } from "effect/encoding";
+import { Base64 } from "effect/encoding";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
@@ -22,6 +21,7 @@ import { WHOLE_FILE_LIMIT } from "./zotero-storage.ts";
 
 import {
   Md5,
+  fileDigest,
   SourceReadFailed,
   WHOLE_PIECE_BYTES,
 } from "#worker/attachment-file/source.ts";
@@ -255,7 +255,7 @@ function outputOf<E>(
   expected: Md5,
   write: (bytes: Uint8Array) => Effect.Effect<void, E>,
 ) {
-  const hash = md5.create();
+  const hash = fileDigest({ size, md5: expected });
   let total = 0;
   let written = 0;
   let piece = new Uint8Array(Math.min(WHOLE_PIECE_BYTES, size));
@@ -293,11 +293,7 @@ function outputOf<E>(
           "unreadable",
           "The entry holds fewer bytes than its directory states",
         );
-      if (Hex.encode(hash.digest()) !== expected)
-        return yield* failed(
-          "changed",
-          "The file on the WebDAV server is not the file that the library names",
-        );
+      yield* hash.finish();
       if (filled > 0) yield* write(piece);
     },
   );

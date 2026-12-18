@@ -23,6 +23,7 @@ import {
   rangeHeaders,
   rangeRequest,
 } from "@zotlit/plugin-kernel/worker/byte-range.ts";
+import { viewDigest } from "@zotlit/plugin-services/core/attachment-file/view-digest.ts";
 import type {
   AttachmentFileAnswer,
   RangedSource,
@@ -283,11 +284,12 @@ export const openCloudFile = Effect.fnUntraced(function* (
     }
   });
 
+  const digest = viewDigest(location.file);
   const source: RangedSource = {
     kind: "ranged",
     md5,
     size,
-    read: (offset, length) =>
+    read: (offset, length, purpose) =>
       Effect.suspend(() => {
         const key = `${offset}+${length}`;
         const part = parts.get(key) ?? {
@@ -307,6 +309,22 @@ export const openCloudFile = Effect.fnUntraced(function* (
           if (again !== RENEW) return again;
           return yield* failed("refused", "R2 refused a new address.");
         }).pipe(
+          Effect.flatMap((bytes) => {
+            if (offset === 0 && bytes.byteLength === size)
+              return digest.whole(bytes);
+            return purpose === "assembly"
+              ? Effect.succeed(bytes)
+              : digest.part(offset, bytes);
+          }),
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              if (error.reason !== "changed") return;
+              digest.reset();
+              parts.clear();
+              version = undefined;
+              part.filled = 0;
+            }),
+          ),
           Effect.onExit((exit) =>
             Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
               ? keep(key, part)

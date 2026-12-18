@@ -4,21 +4,24 @@ import type {
   WholeSource,
 } from "#worker/attachment-file/source.ts";
 import type {
-  AttachmentStore,
   ByteRange,
   FileOwner,
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
-import { md5 } from "@noble/hashes/legacy.js";
-import { Array as Arr, Effect, Exit } from "effect";
+import { Array as Arr, Effect, Exit, Option } from "effect";
 
 import type {
+  PublicationStore,
   StoreBackedSource,
   StoreBackedSourceOptions,
 } from "./stored-source.ts";
-import { planRead, storeBackedSource, verifyDigest } from "./stored-source.ts";
+import { planRead, storeBackedSource, purgeFile } from "./stored-source.ts";
 
-import { BytesHeld } from "#worker/attachment-file/source.ts";
+import {
+  BytesHeld,
+  fileDigest,
+  stageDownload,
+} from "#worker/attachment-file/source.ts";
 import {
   missingRanges,
   presentBytes,
@@ -159,7 +162,7 @@ export const READ_STOP: Record<SourceReadFailed["reason"], KeepStop> = {
 };
 
 export const storedPresence = (
-  store: AttachmentStore["Service"],
+  store: PublicationStore,
   file: FileIdentity,
   owner: FileOwner,
 ) =>
@@ -169,9 +172,31 @@ export const storedPresence = (
 
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 
+export const verifyStoredFile = Effect.fnUntraced(function* (
+  store: PublicationStore,
+  file: FileIdentity,
+) {
+  const digest = fileDigest(file);
+  for (let start = 0; start < file.size; start += KEEP_RANGE_BYTES) {
+    const bytes = yield* store.read(
+      file,
+      start,
+      Math.min(KEEP_RANGE_BYTES, file.size - start),
+    );
+    if (Option.isNone(bytes))
+      return yield* StoreFailed.make({
+        message: "The stored PDF is incomplete.",
+      });
+    digest.update(bytes.value);
+  }
+  yield* digest
+    .finish()
+    .pipe(Effect.tapError(() => purgeFile(store, file, true)));
+});
+
 export const writeWholeFile = Effect.fnUntraced(function* (
   options: {
-    readonly store: AttachmentStore["Service"];
+    readonly store: PublicationStore;
     readonly source: WholeSource;
     readonly owner: FileOwner;
   },
@@ -179,22 +204,25 @@ export const writeWholeFile = Effect.fnUntraced(function* (
 ): Effect.fn.Return<PresenceMap, StoreFailed | SourceReadFailed> {
   const { store, source, owner } = options;
   const before = yield* storedPresence(store, source, owner);
-  if (missingRanges(before, { start: 0, end: source.size }).length === 0)
+  if (missingRanges(before, { start: 0, end: source.size }).length === 0) {
+    yield* verifyStoredFile(store, source);
     return before;
+  }
   yield* Effect.acquireUseRelease(
     store.begin(source, owner),
-    (part) => {
-      let offset = 0;
-      return source
-        .download((bytes) =>
-          Effect.gen(function* () {
-            yield* store.stage(part, offset, bytes);
-            offset += bytes.byteLength;
-            yield* onWritten(offset);
-          }),
-        )
-        .pipe(Effect.andThen(store.commit(part)));
-    },
+    (part) =>
+      stageDownload(source, part, (id, offset, bytes) =>
+        Effect.andThen(store.stage(id, offset, bytes), () =>
+          onWritten(offset + bytes.byteLength),
+        ),
+      ).pipe(
+        Effect.flatMap((verified) => store.commit(verified)),
+        Effect.tapError((error) =>
+          error._tag === "SourceReadFailed" && error.reason === "changed"
+            ? purgeFile(store, source, error.digestMismatch === true)
+            : Effect.void,
+        ),
+      ),
     (part, exit) =>
       Exit.isSuccess(exit) ? Effect.void : Effect.ignore(store.discard(part)),
   );
@@ -274,17 +302,9 @@ export const fillFile = Effect.fnUntraced(function* (
       Effect.scoped(
         Effect.gen(function* () {
           const reader = yield* storeBackedSource(options);
-          const hash = md5.create();
-          let received = 0;
           for (const batch of Arr.chunksOf(ranges, concurrentRanges)) {
             const pieces = yield* readBatch(reader, batch);
-            for (const bytes of pieces) {
-              hash.update(bytes);
-              received += bytes.length;
-              if (received === file.size)
-                yield* verifyDigest(file, hash.digest());
-              yield* write(bytes);
-            }
+            for (const bytes of pieces) yield* write(bytes);
           }
         }),
       ),

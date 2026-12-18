@@ -140,6 +140,7 @@ export const isOutOfSpace = (error: unknown) =>
 export class AttachmentStore extends Context.Service<
   AttachmentStore,
   {
+    readonly invalidations: Set<(file: FileIdentity) => void>;
     /**
      * The attachment's file: its whole file while a newer version is not
      * whole yet.
@@ -173,7 +174,10 @@ export class AttachmentStore extends Context.Service<
       offset: number,
       bytes: Uint8Array,
     ): Effect.Effect<void, StoreFailed>;
-    drop(file: FileIdentity): Effect.Effect<void, StoreFailed>;
+    drop(
+      file: FileIdentity,
+      reason?: "corrupt",
+    ): Effect.Effect<void, StoreFailed>;
     /**
      * Starts a whole download of `file` for `owner` into a part of its own.
      * No read of `file` sees the bytes of the part, and `usage` counts them

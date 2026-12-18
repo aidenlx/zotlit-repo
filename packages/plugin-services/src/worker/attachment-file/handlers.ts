@@ -31,7 +31,8 @@ export const layerAttachmentStoreHandlers = (
         Write: ({ file, offset, bytes }) => store.write(file, offset, bytes),
         Close: ({ file }, { client }) =>
           client.id === 0 ? store.close(file) : Effect.void,
-        Drop: ({ file }) => store.drop(file),
+        Drop: ({ file, corrupt }) =>
+          store.drop(file, corrupt ? "corrupt" : undefined),
         Evict: ({ goal, open }) => store.evict(goal, { open }),
         SetKept: ({ indexedKey, kept }) => store.setKept(indexedKey, kept),
         KeptItems: () => store.keptItems,

@@ -1792,6 +1792,29 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
       }),
   );
 
+  it.effect.each([4096, 2048])(
+    "rejects a replacement without storage when the last %i bytes arrive",
+    (length) =>
+      Effect.gen(function* () {
+        const { source, forged } = yield* sourceOf;
+        const offset = PDF.length - length;
+        if (offset > 0) yield* source.read(0, offset);
+        forged.push(
+          new Response(new Uint8Array(length).fill(177), {
+            status: 206,
+            headers: {
+              "content-range": `bytes ${offset}-4095/4096`,
+              etag: ETAG,
+            },
+          }),
+        );
+        const reason = yield* failureOf(source.read(offset, length));
+        assert.strictEqual(reason, "changed");
+        const retry = yield* source.read(0, PDF.length);
+        assert.deepStrictEqual(retry, PDF);
+      }),
+  );
+
   it.effect("checks the interval across separate Cloud reads", () =>
     Effect.gen(function* () {
       const { source, forged } = yield* sourceOf;

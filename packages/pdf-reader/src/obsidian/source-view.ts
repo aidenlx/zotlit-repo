@@ -56,6 +56,7 @@ export abstract class PdfSourceView extends ItemView {
     readonly detail: HTMLElement;
   } | null = null;
   #revealing: ReturnType<typeof setTimeout> | null = null;
+  #unwatch: (() => void) | null = null;
   #drawn: (() => void) | null = null;
   #trace: ReturnType<typeof loadTrace> | null = null;
 
@@ -195,6 +196,11 @@ export abstract class PdfSourceView extends ItemView {
   ): void {
     this.#cancel();
     this.#release();
+    const corrupt = () =>
+      this.#dispatch({
+        kind: "corrupt",
+        message: this.readerLayer().t("pdf_reader_source_corrupt"),
+      });
     const reads =
       source.kind === "ranged"
         ? watchReads(
@@ -204,12 +210,13 @@ export abstract class PdfSourceView extends ItemView {
                 if (reads === this.#reads)
                   this.#dispatch({ kind: "stalled", stall });
               },
-              changed: () => {
-                if (reads === this.#reads)
-                  this.#dispatch({
-                    kind: "changed",
-                    reopenAt: this.#reopenAt(),
-                  });
+              changed: (digestMismatch) => {
+                if (reads !== this.#reads) return;
+                if (digestMismatch) return corrupt();
+                this.#dispatch({
+                  kind: "changed",
+                  reopenAt: this.#reopenAt(),
+                });
               },
               received: (bytes) => {
                 if (reads === this.#reads)
@@ -227,6 +234,8 @@ export abstract class PdfSourceView extends ItemView {
     });
     this.#mounted = mounted;
     this.#reads = mounted && reads;
+    if (mounted && source.kind === "ranged")
+      this.#unwatch = source.onInvalidated?.(corrupt) ?? null;
     this.#drawn = mounted && this.#whenDrawn(mounted.reader);
     this.#setPhase(mounted && shownPhase(source, beforeFirstPage));
   }
@@ -384,6 +393,8 @@ export abstract class PdfSourceView extends ItemView {
     this.#mounted = null;
     this.#answered = null;
     this.#reads = null;
+    this.#unwatch?.();
+    this.#unwatch = null;
     this.#drawn?.();
     this.#drawn = null;
     mounted?.[Symbol.dispose]();

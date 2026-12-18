@@ -175,7 +175,7 @@ export function parseSource(
 ): DocumentSource | null {
   const fields = fieldsOf(value);
   if (!fields) return null;
-  const { kind, key, name, size, read, watch } = fields;
+  const { kind, key, name, size, read, watch, onInvalidated } = fields;
   if (!isText(key) || typeof name !== "string" || typeof read !== "function")
     return null;
   const ownerOf = owner ?? fields.owner;
@@ -194,6 +194,10 @@ export function parseSource(
       kind: "ranged",
       ...common,
       size,
+      ...(typeof onInvalidated === "function" && {
+        onInvalidated: (close: () => void) =>
+          onInvalidated.call(value, close) as () => void,
+      }),
       read: (offset, length, signal) =>
         read.call(value, offset, length, signal) as Promise<Uint8Array>,
     } satisfies RangedDocumentSource;
@@ -370,6 +374,7 @@ export type SourceEvent =
   | { readonly kind: "resolver-added" }
   | { readonly kind: "answered"; readonly answer: ResolverAnswer }
   | { readonly kind: "stalled"; readonly stall: ReadStall | null }
+  | { readonly kind: "corrupt"; readonly message: string }
   | { readonly kind: "changed"; readonly reopenAt: SourceMount }
   | { readonly kind: "retry"; readonly reopenAt: SourceMount }
   | {
@@ -540,6 +545,16 @@ export function sourceStep(
       return phase?.kind === "shown"
         ? { kind: "mark", phase: { ...phase, stall: event.stall } }
         : STAY;
+    case "corrupt": {
+      if (phase?.kind !== "shown") return STAY;
+      const saved = savedOf(phase.source);
+      return {
+        kind: "end",
+        phase: saved
+          ? { kind: "refused", saved, message: event.message }
+          : UNREADABLE,
+      };
+    }
     case "changed": {
       if (phase?.kind !== "shown") return STAY;
       const saved = savedOf(phase.source);

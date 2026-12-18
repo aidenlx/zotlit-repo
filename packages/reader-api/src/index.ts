@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 11 } as const;
+export const READER_API = { major: 1, minor: 12 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
@@ -71,6 +71,8 @@ export interface WholeDocumentSource {
 
 export interface RangedDocumentSource {
   readonly kind: "ranged";
+  /** Close this view if another read detects a file digest mismatch (since 1.12). */
+  onInvalidated?(close: () => void): () => void;
   readonly key: string;
   readonly name: string;
   readonly owner?: string;

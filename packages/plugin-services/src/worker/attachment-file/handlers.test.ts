@@ -36,6 +36,20 @@ const inProcessStore = Effect.gen(function* () {
 });
 
 describe("the attachment store over RPC", () => {
+  it.effect("drops a complete file only on a confirmed digest mismatch", () =>
+    Effect.gen(function* () {
+      const store = yield* inProcessStore;
+      yield* store.open(file, owner);
+      yield* store.write(file, 0, bytes);
+      yield* store.drop(file);
+      const retained = yield* store.read(file, 0, bytes.length);
+      expect(retained).toEqual(Option.some(bytes));
+      yield* store.drop(file, "corrupt");
+      const purged = yield* store.find(owner.attachmentKey);
+      expect(purged).toEqual(Option.none());
+    }),
+  );
+
   it.effect("answers each call of the store as the store does", () =>
     Effect.gen(function* () {
       const store = yield* inProcessStore;

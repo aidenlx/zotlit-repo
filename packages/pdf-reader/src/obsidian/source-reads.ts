@@ -7,7 +7,7 @@ import { logSource } from "#/obsidian/source-state.ts";
 
 export interface ReadEvents {
   stalled(stall: ReadStall | null): void;
-  changed(): void;
+  changed(digestMismatch: boolean): void;
   received(bytes: number): void;
 }
 
@@ -97,8 +97,15 @@ export function watchReads(
         length: pending.length,
         reason: outcome.reason,
       });
-      if (outcome.reason === "changed") events.changed();
-      else
+      if (outcome.reason === "changed") {
+        const { cause } = outcome;
+        events.changed(
+          typeof cause === "object" &&
+            cause !== null &&
+            "digestMismatch" in cause &&
+            cause.digestMismatch === true,
+        );
+      } else
         events.stalled(
           outcome.reason === "gone" ||
             outcome.reason === "refused" ||

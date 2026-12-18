@@ -1,6 +1,10 @@
+import { md5 } from "@noble/hashes/legacy.js";
 import { Context, Effect, Schema } from "effect";
+import { Hex } from "effect/encoding";
 
 import { Md5 } from "@zotlit/zotero-api";
+
+import type { PartId } from "./layout.ts";
 
 export { Md5 };
 
@@ -23,7 +27,40 @@ export class SourceReadFailed extends Schema.TaggedError<
     "stalled",
   ]),
   message: Schema.String,
+  digestMismatch: Schema.optionalKey(Schema.Literal(true)),
 }) {}
+
+export type VerifiedBytes<T extends Uint8Array | PartId = Uint8Array> = T & {
+  readonly verifiedBytes: unique symbol;
+};
+
+export function fileDigest(file: FileIdentity) {
+  const hash = md5.create();
+  let length = 0;
+  return {
+    update(bytes: Uint8Array) {
+      hash.update(bytes);
+      length += bytes.byteLength;
+    },
+    finish(): Effect.Effect<void, SourceReadFailed> {
+      return length === file.size && Hex.encode(hash.digest()) === file.md5
+        ? Effect.void
+        : Effect.fail(
+            SourceReadFailed.make({
+              reason: "changed",
+              digestMismatch: true,
+              message: "The PDF does not match its MD5.",
+            }),
+          );
+    },
+  };
+}
+
+export function verifyBytes(file: FileIdentity, bytes: Uint8Array) {
+  const digest = fileDigest(file);
+  digest.update(bytes);
+  return Effect.as(digest.finish(), bytes as VerifiedBytes);
+}
 
 /**
  * How many bytes of its range a read of a `RangedSource` holds now, counted
@@ -39,18 +76,20 @@ export class BytesHeld extends Context.Reference<
 
 export interface RangedSource extends FileIdentity {
   readonly kind: "ranged";
+  readonly onInvalidated?: (close: () => void) => () => void;
   /** `offset` and `length` name a range inside the file: `length > 0` and `offset + length <= size`. */
   read(
     offset: number,
     length: number,
+    /** An outer read verifies the assembled file, including parts from the store. */
+    purpose?: "assembly",
   ): Effect.Effect<Uint8Array, SourceReadFailed>;
 }
 
 /**
  * Hands the bytes of a whole file to `write` in file order, from offset 0,
- * each piece a copy of at most `WHOLE_PIECE_BYTES`. The source checks the
- * md5 of the file before it hands on the last piece, so a writer that got
- * every piece got the file that the library names.
+ * each piece a copy of at most `WHOLE_PIECE_BYTES`. Only a successful
+ * digest check permits the writer to publish the result.
  */
 export type WholeDownload = <E>(
   write: (bytes: Uint8Array) => Effect.Effect<void, E>,
@@ -77,21 +116,55 @@ export const downloadOfBytes =
       }),
     );
 
+export function stageDownload<E>(
+  source: WholeSource,
+  part: PartId,
+  stage: (
+    part: PartId,
+    offset: number,
+    bytes: Uint8Array,
+  ) => Effect.Effect<void, E>,
+): Effect.Effect<VerifiedBytes<PartId>, SourceReadFailed | E> {
+  return Effect.suspend(() => {
+    const digest = fileDigest(source);
+    let offset = 0;
+    return source
+      .download((bytes) => {
+        digest.update(bytes);
+        const write = stage(part, offset, bytes);
+        offset += bytes.byteLength;
+        return write;
+      })
+      .pipe(
+        Effect.flatMap(() => digest.finish()),
+        Effect.as(part as VerifiedBytes<PartId>),
+      );
+  });
+}
+
 /** The bytes of a whole source in memory: for a file that its size allows to hold whole. */
 export const collectWhole = (
   source: WholeSource,
-): Effect.Effect<Uint8Array, SourceReadFailed> =>
+): Effect.Effect<VerifiedBytes, SourceReadFailed> =>
   Effect.suspend(() => {
     const file = new Uint8Array(source.size);
     let at = 0;
     return source
       .download((bytes) =>
-        Effect.sync(() => {
+        Effect.suspend(() => {
+          if (at + bytes.byteLength > file.length)
+            return Effect.fail(
+              SourceReadFailed.make({
+                reason: "failed",
+                message: "The download exceeds the file size.",
+              }),
+            );
           file.set(bytes, at);
           at += bytes.byteLength;
+          return Effect.void;
         }),
       )
-      .pipe(Effect.as(file));
+      .pipe(Effect.flatMap(() => verifyBytes(source, file.subarray(0, at))));
   });
 
 export type AttachmentSource = RangedSource | WholeSource;

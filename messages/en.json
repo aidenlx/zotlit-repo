@@ -3144,6 +3144,7 @@
   "pdf_reader_source_failed": "Some pages could not be loaded. Check your internet connection and try again.",
   "pdf_reader_source_gone": "This PDF is no longer available where it was opened from.",
   "pdf_reader_source_read_refused": "Access to this PDF was refused, so the remaining pages cannot be loaded.",
+  "pdf_reader_source_corrupt": "This PDF can’t be read because the file changed on the server. Open it again.",
   "pdf_reader_source_changed": "This PDF was replaced where it was opened from. Open it again.",
   "pdf_reader_source_stalled": "The connection stopped delivering this PDF. Try again.",
   "pdf_reader_source_stalled_from": "The connection to {source} stopped delivering this PDF. Try again.",

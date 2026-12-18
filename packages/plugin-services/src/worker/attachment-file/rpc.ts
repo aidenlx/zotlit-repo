@@ -62,7 +62,7 @@ export class AttachmentStoreRpc extends RpcGroup.make(
     error: StoreFailed,
   }),
   Rpc.make("Drop", {
-    payload: { file: FileIdentitySchema },
+    payload: { file: FileIdentitySchema, corrupt: Schema.Boolean },
     error: StoreFailed,
   }),
   Rpc.make("Evict", {

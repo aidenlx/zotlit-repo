@@ -3,9 +3,7 @@ import type {
   Md5,
   WholeSource,
 } from "#worker/attachment-file/source.ts";
-import { md5 } from "@noble/hashes/legacy.js";
 import { Clock, Effect, Redacted, Ref } from "effect";
-import { Hex } from "effect/encoding";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
@@ -15,6 +13,7 @@ import type { SourceReason } from "./file-sync.ts";
 
 import {
   downloadOfBytes,
+  verifyBytes,
   SourceReadFailed,
 } from "#worker/attachment-file/source.ts";
 
@@ -349,12 +348,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
           Effect.mapError(downloadFailed("The download stopped")),
         );
         const bytes = new Uint8Array(buffer);
-        if (bytes.byteLength !== size || Hex.encode(md5(bytes)) !== file.md5)
-          return yield* failed(
-            "changed",
-            "The downloaded file is not the file that the library names",
-          );
-        return bytes;
+        return yield* verifyBytes({ md5: file.md5, size }, bytes);
       });
 
       const source: WholeSource = {

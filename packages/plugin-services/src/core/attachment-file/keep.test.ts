@@ -594,7 +594,7 @@ describe("writeWholeFile", () => {
   });
 
   it.effect(
-    "leaves no byte of a download that fails or stops anywhere in the store, and the ranges that a ranged read wrote and the space in use as they were",
+    "discards failed downloads and purges old ranges only on a digest mismatch",
     () =>
       Effect.gen(function* () {
         const file = new Uint8Array(randomBytes(6 * MIB));
@@ -688,7 +688,12 @@ describe("writeWholeFile", () => {
           brokenDeflate: asBefore(file),
           connectionLost: asBefore(file),
           storeFull: asBefore(file),
-          otherMd5: asBefore(file),
+          otherMd5: {
+            ...asBefore(file),
+            tail: false,
+            presence: [],
+            usage: { kept: 0, notKept: SIZE },
+          },
           interrupted: asBefore(file),
         });
       }),
@@ -933,7 +938,7 @@ describe("a whole download beside the file of its md5", () => {
         }).toEqual({
           during: { start: Option.none(), presence: before },
           failure: "changed",
-          after: { presence: before, end: Option.some(BYTES.slice(192)) },
+          after: { presence: [], end: Option.none() },
           filled: Option.some(BYTES),
           afterCrash: {
             bytes: Option.some(BYTES),
@@ -944,7 +949,7 @@ describe("a whole download beside the file of its md5", () => {
   );
 
   it.effect(
-    "writes over no range that a ranged read wrote, and adds no range before its md5 check, whatever it downloads and however it ends",
+    "keeps ranges on interruption or connection failure and purges them when the file changed",
     () =>
       Effect.gen(function* () {
         const outcomes = yield* Effect.forEach(
@@ -993,7 +998,7 @@ describe("a whole download beside the file of its md5", () => {
           presence: presence([0, PIECE]),
         };
         expect(Object.fromEntries(outcomes)).toEqual({
-          stale: untouched,
+          stale: { ...untouched, first: Option.none(), presence: [] },
           fails: untouched,
           interrupted: untouched,
         });

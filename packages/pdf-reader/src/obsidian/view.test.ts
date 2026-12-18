@@ -204,6 +204,29 @@ it.skipIf(!testElectron)(
   "asks the resolver again when a read fails with changed and mounts the new source as a return to the current place; with no resolver, and after a read that keeps failing, shows a stall with Try again; Try again on changed asks the resolver and reads no more of the old file",
   async () => {
     const { reads } = await trial();
+    expect(reads.corrupt).toEqual(
+      Array(2).fill({
+        closed: {
+          title: "paper.pdf",
+          shown: null,
+          status: {
+            phase: "refused",
+            reason: null,
+            role: "alert",
+            button: "pdf_reader_source_retry",
+            text: "pdf_reader_source_corrupt",
+          },
+          log: ["release:paper.pdf"],
+        },
+        reopened: {
+          title: "fresh.pdf",
+          shown: "fresh.pdf",
+          status: null,
+          log: ["mount:fresh.pdf:restored=true:null"],
+        },
+        asked: 1,
+      }),
+    );
     expect(reads.changed).toEqual({
       asked: ["cloud/K1"],
       after: {

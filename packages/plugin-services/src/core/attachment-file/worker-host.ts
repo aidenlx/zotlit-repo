@@ -40,6 +40,7 @@ export function storeOverClient(
       Effect.mapError((error) => failed(error)),
     );
   return {
+    invalidations: new Set(),
     find: Effect.fn("AttachmentStore.find")(function* (attachmentKey: string) {
       const found = yield* call((rpc) => rpc.Find({ attachmentKey }));
       return Option.fromNullishOr(found);
@@ -66,8 +67,8 @@ export function storeOverClient(
     close: Effect.fn("AttachmentStore.close")(function* (file) {
       yield* call((rpc) => rpc.Close({ file }));
     }),
-    drop: Effect.fn("AttachmentStore.drop")(function* (file) {
-      yield* call((rpc) => rpc.Drop({ file }));
+    drop: Effect.fn("AttachmentStore.drop")(function* (file, reason) {
+      yield* call((rpc) => rpc.Drop({ file, corrupt: reason === "corrupt" }));
     }),
     evict: Effect.fn("AttachmentStore.evict")(function* (goal, guard) {
       return yield* call((rpc) => rpc.Evict({ goal, open: guard.open }));

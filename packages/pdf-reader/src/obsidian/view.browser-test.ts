@@ -170,6 +170,11 @@ export interface ReadsReport {
     readonly asked: readonly string[];
     readonly after: Shot;
   };
+  readonly corrupt: {
+    readonly closed: Shot;
+    readonly reopened: Shot;
+    readonly asked: number;
+  }[];
   readonly changedNoResolver: Shot;
   readonly changedRetry: {
     readonly asked: readonly string[];
@@ -196,7 +201,7 @@ function ownedSource(
     _offset,
     length,
   ) => new Uint8Array(length),
-): DocumentSource {
+): Extract<DocumentSource, { kind: "ranged" }> {
   return {
     kind: "ranged",
     key: SAVED.key,
@@ -455,6 +460,44 @@ async function reads(): Promise<ReadsReport> {
   await reasked;
   const changed = { asked, after: changing.shot(changingView) };
 
+  const corrupt: ReadsReport["corrupt"] = [];
+  for (const via of ["read", "keep"]) {
+    const trial = restoreHarness();
+    let calls = 0;
+    trial.addResolver({
+      owner: "cloud",
+      resolve: async () => {
+        calls++;
+        return ownedSource("fresh.pdf");
+      },
+    });
+    const listeners = new Set<() => void>();
+    const source = ownedSource("paper.pdf", () =>
+      rejection({ reason: "changed", digestMismatch: true }),
+    );
+    const { view } = await trial.open(
+      {},
+      {
+        ...source,
+        onInvalidated: (close: () => void) => {
+          listeners.add(close);
+          return () => listeners.delete(close);
+        },
+      },
+    );
+    trial.shot(view);
+    const ended = trial.step("corrupt");
+    if (via === "read") void readFirst(trial.mounts);
+    else for (const close of listeners) close();
+    await ended;
+    const closed = trial.shot(view);
+    const restored = trial.step("answered");
+    click(view);
+    await restored;
+    for (const close of listeners) close();
+    corrupt.push({ closed, reopened: trial.shot(view), asked: calls });
+  }
+
   const stranded = restoreHarness();
   let oldReads = 0;
   const strandedView = (
@@ -509,6 +552,7 @@ async function reads(): Promise<ReadsReport> {
   const delivered = (await within("the retried read", reading)).byteLength;
   return {
     changed,
+    corrupt,
     changedNoResolver,
     changedRetry,
     failed: { stalled, retried: failing.shot(failingView), delivered },

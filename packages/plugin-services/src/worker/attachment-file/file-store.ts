@@ -699,6 +699,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
   yield* Effect.ignore(serial(finishRemoval));
 
   return {
+    invalidations: new Set(),
     find: Effect.fn("AttachmentStore.find")(function* (attachmentKey: string) {
       const key = yield* parseKey(attachmentKey);
       const owner = committed.owners.get(key);
@@ -844,10 +845,18 @@ export const makeFileStore = Effect.fnUntraced(function* (
       }
       return { freed, files: removed, usage: { kept: usage.kept, notKept } };
     }, afterCount),
-    drop: Effect.fn("AttachmentStore.drop")(function* (file: FileIdentity) {
-      const head = yield* decoded({ kind: "head", md5: file.md5 }, decodeHead);
-      if (yield* holdsWhole({ md5: file.md5, size: head?.size ?? file.size }))
-        return;
+    drop: Effect.fn("AttachmentStore.drop")(function* (
+      file: FileIdentity,
+      reason?: "corrupt",
+    ) {
+      if (reason !== "corrupt") {
+        const head = yield* decoded(
+          { kind: "head", md5: file.md5 },
+          decodeHead,
+        );
+        if (yield* holdsWhole({ md5: file.md5, size: head?.size ?? file.size }))
+          return;
+      }
       yield* finishRemoval;
       yield* removeFile(file.md5);
     }, serial),

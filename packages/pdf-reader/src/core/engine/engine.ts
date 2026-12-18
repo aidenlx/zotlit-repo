@@ -51,6 +51,7 @@ export interface ReleasingSource extends WholeDocumentSource {
 
 export interface RangedDocumentSource {
   readonly kind: "ranged";
+  onInvalidated?(close: () => void): () => void;
   readonly key: string;
   readonly name: string;
   readonly owner?: string;

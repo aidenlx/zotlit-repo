@@ -104,7 +104,9 @@ import type { KeepOnDeviceShape } from "./keep-on-device.ts";
 import { keepFileMenu, keepStopOf } from "./keep-on-device.ts";
 import { stopNotice } from "./stop-notice.ts";
 
-const OLD_MD5 = Schema.decodeSync(Md5)("c".repeat(32));
+const OLD_MD5 = Schema.decodeSync(Md5)(
+  createHash("md5").update(bytesOf(40, 9)).digest("hex"),
+);
 
 afterEach(() => {
   vi.unstubAllGlobals();
