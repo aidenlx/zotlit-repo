@@ -18,7 +18,11 @@ const FileOwnerSchema = Schema.Struct({
 
 const ByteRangeSchema = Schema.Struct({ start: Offset, end: Offset });
 
-const StoreUsageSchema = Schema.Struct({ kept: Offset, notKept: Offset });
+const StoreUsageSchema = Schema.Struct({
+  kept: Offset,
+  notKept: Offset,
+  repairNeeded: Schema.optionalKey(Schema.Literal(true)),
+});
 
 const HoldingSchema = Schema.Struct({
   attachmentKey: Schema.String,

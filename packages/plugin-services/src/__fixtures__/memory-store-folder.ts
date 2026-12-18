@@ -11,8 +11,8 @@ interface Entry {
 /**
  * A store folder in memory that refuses what OPFS refuses: a second handle on
  * an open file, a removal or a move of an open file, a call on a closed
- * handle. It also refuses a move onto a name that an entry holds. Every call
- * yields first, as the OPFS calls behind them are asynchronous.
+ * handle. Every call yields first, as the OPFS calls behind them are
+ * asynchronous.
  */
 export interface MemoryStoreFolder extends StoreFolder {
   readonly removals: readonly string[];
@@ -135,7 +135,7 @@ export function memoryStoreFolder(): MemoryStoreFolder {
             if (!entry)
               throw new DOMException(`No entry ${from}`, "NotFoundError");
             if (entry.open) throw refused("An open file cannot be moved");
-            if (entries.has(to)) throw refused(`${to} exists`);
+            if (entries.get(to)?.open) throw refused(`${to} is open`);
             entries.delete(from);
             entries.set(to, entry);
           },

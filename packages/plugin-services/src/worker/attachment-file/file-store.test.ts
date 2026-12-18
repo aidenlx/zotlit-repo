@@ -227,22 +227,25 @@ const SWAP_POINTS: readonly (readonly [string, Fault | null])[] = [
     "between the removals of the older file",
     { call: "remove", entry: fileA.md5 },
   ],
-  ["between the removal and the record", { call: "create", entry: OWNER_A }],
   [
-    "inside the md5 of the record",
-    { call: "write", entry: OWNER_A, lands: fileB.md5.length / 2 },
+    "between the removal and the record",
+    { call: "create", entry: "owner.tmp" },
   ],
   [
-    "inside the name of the record",
+    "inside the md5 of the record",
+    { call: "write", entry: "owner.tmp", lands: fileB.md5.length / 2 },
+  ],
+  [
+    "after the md5 of the record",
     {
       call: "write",
-      entry: OWNER_A,
-      lands: fileB.md5.length + ownerA.itemKey.length + 1,
+      entry: "owner.tmp",
+      lands: 64,
     },
   ],
   [
     "between the write of the record and its truncate",
-    { call: "truncate", entry: OWNER_A },
+    { call: "truncate", entry: "owner.tmp" },
   ],
   ["after the record", null],
 ];
@@ -309,18 +312,147 @@ describe("kept copies and exact transfers", () => {
       const after = yield* inStore(folder, (store) =>
         Effect.gen(function* () {
           const usage = yield* store.usage(guard.keptItems);
+          const found = yield* store.find(ownerA.attachmentKey);
           const current = yield* store.read(fileA, 0, SIZE);
           const newer = yield* store.read(fileB, 0, 16);
-          return { usage, current, newer };
+          return { usage, found, current, newer };
         }),
       );
       expect(result.freed).toBe(0);
+      expect(after.found).toEqual(Option.some({ file: fileA, owner: ownerA }));
       expect(after.current).toEqual(Option.some(bytesOf(fileA)));
       if (path === "upgrade")
         expect(after.newer).toEqual(Option.some(range(fileB, 0, 16)));
       expect(result.usage).toMatchObject({ repairNeeded: true });
       expect(after.usage).toMatchObject({ repairNeeded: true });
     }),
+  );
+
+  it.effect.each(["missing", "torn", "missing with all records"])(
+    "requires repair when the inventory is %s until a clear with no protected items",
+    (damage) =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+          }),
+        );
+        if (damage === "torn") folder.tear("owners", 1);
+        else yield* folder.remove("owners");
+        if (damage === "missing with all records") {
+          yield* folder.remove(OWNER_A);
+          yield* folder.remove(`${fileA.md5}.head`);
+        }
+        const guard = { keptItems: [ownerA.itemKey], open: [] };
+        const results = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerB);
+            yield* store.close(fileA);
+            return {
+              fit: yield* store.evict({ kind: "fit", limit: 0 }, guard),
+              item: yield* store.evict(
+                { kind: "item", itemKey: ownerB.itemKey },
+                guard,
+              ),
+              protectedClear: yield* store.evict({ kind: "clear" }, guard),
+              bytes: yield* store.read(fileA, 0, SIZE),
+              clear: yield* store.evict({ kind: "clear" }, NOTHING_KEPT),
+            };
+          }),
+        );
+        for (const result of [
+          results.fit,
+          results.item,
+          results.protectedClear,
+        ])
+          expect(result).toMatchObject({
+            freed: 0,
+            usage: { repairNeeded: true },
+          });
+        expect(results.bytes).toEqual(Option.some(bytesOf(fileA)));
+        expect(results.clear).toEqual({
+          freed: SIZE,
+          files: 1,
+          usage: { kept: 0, notKept: 0 },
+        });
+        const fresh = yield* inStore(folder, (store) => store.usage([]));
+        expect(fresh).toEqual({ kept: 0, notKept: 0 });
+      }),
+  );
+
+  it.effect.each([0, 1, 5, 32, 100])(
+    "protects the shared copy when an inventory update stops after %i bytes",
+    (lands) =>
+      Effect.gen(function* () {
+        const base = memoryStoreFolder();
+        const { folder, arm } = endingAt(base, {
+          call: "write",
+          entry: "owners",
+          lands,
+        });
+        const guard = { keptItems: [ownerA.itemKey], open: [] };
+        const fit = (store: Store) =>
+          store.evict({ kind: "fit", limit: 0 }, guard);
+        const first = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.close(fileA);
+            yield* store.usage([]);
+            arm();
+            const failed = yield* failure(store.open(fileA, ownerB));
+            expect(failed).toBe("StoreFailed");
+            return yield* fit(store);
+          }),
+        );
+        const next = yield* inStore(base, fit);
+        for (const result of [first, next])
+          expect(result).toMatchObject({
+            freed: 0,
+            usage: { repairNeeded: true },
+          });
+        const read = yield* inStore(base, (store) =>
+          store.read(fileA, 0, SIZE),
+        );
+        expect(read).toEqual(Option.some(bytesOf(fileA)));
+      }),
+  );
+
+  it.effect(
+    "detects damage after a count and verifies the owner again after a reopen",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const seen = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.close(fileA);
+            yield* store.open(fileA, ownerB);
+            yield* store.close(fileA);
+            yield* store.usage([]);
+            folder.tear(OWNER_A, 1);
+            const fit = yield* store.evict(
+              { kind: "fit", limit: 0 },
+              NOTHING_KEPT,
+            );
+            yield* store.open(fileA, ownerA);
+            yield* store.close(fileA);
+            const after = yield* store.evict(
+              { kind: "fit", limit: 0 },
+              NOTHING_KEPT,
+            );
+            return { fit, after };
+          }),
+        );
+        expect(seen.fit).toMatchObject({
+          freed: 0,
+          usage: { repairNeeded: true },
+        });
+        expect(seen.after.freed).toBe(SIZE);
+      }),
   );
 
   it.effect.each([1, 2, 3, 7, 16])(
@@ -610,7 +742,7 @@ describe("the file store", () => {
         const torn = yield* inStore(folder, (store) =>
           store.find(ownerA.attachmentKey),
         );
-        expect(torn).toEqual(Option.none());
+        expect(torn).toEqual(Option.some({ file: fileB, owner: renamed }));
       }),
   );
 
@@ -1396,7 +1528,7 @@ describe("the file store", () => {
   );
 
   it.effect(
-    "keeps a file with no owner record, or a torn one, out of an eviction to the limit, and counts it as not kept",
+    "stops automatic eviction of all files, including files with other owners, when a record is torn",
     () =>
       Effect.gen(function* () {
         const folder = memoryStoreFolder();
@@ -1435,13 +1567,13 @@ describe("the file store", () => {
             { concurrency: 1 },
           ),
         );
-        expect(usage).toEqual({ kept: 0, notKept: 3 * SIZE });
-        expect(eviction).toEqual({
-          freed: SIZE,
-          files: 1,
-          usage: { kept: 0, notKept: 2 * SIZE },
+        expect(usage).toEqual({
+          kept: 0,
+          notKept: 3 * SIZE,
+          repairNeeded: true,
         });
-        expect(held).toEqual([true, true, false]);
+        expect(eviction).toEqual({ freed: 0, files: 0, usage });
+        expect(held).toEqual([true, true, true]);
       }),
   );
 

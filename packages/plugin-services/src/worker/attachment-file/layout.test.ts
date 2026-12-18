@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   decodeHead,
+  decodeInventory,
   decodeOwner,
   decodeRanges,
   encodeHead,
+  encodeInventory,
   encodeOwner,
   encodeRange,
   entryName,
@@ -64,6 +66,8 @@ describe("entry names", () => {
       { kind: "ranges", md5 },
       { kind: "head", md5 },
       { kind: "owner", attachmentKey },
+      { kind: "inventory" },
+      { kind: "pendingOwner" },
     ] as const)
       expect(parseEntryName(entryName(entry))).toEqual(entry);
   });
@@ -122,6 +126,21 @@ describe("the head", () => {
     expect(decodeHead(bytes.subarray(0, 12))).toBeNull();
     expect(decodeHead(new Uint8Array(0))).toBeNull();
   });
+});
+
+it("rejects an inventory with a changed key even when the key is valid", () => {
+  const owners = new Map([
+    [attachmentKey, { md5, itemKey, name: "A.pdf", newerInPart: null }],
+  ]);
+  const bytes = encodeInventory(owners);
+  expect(decodeInventory(bytes)).toEqual(owners);
+  const key = new TextEncoder().encode(itemKey);
+  const start = bytes.findIndex((_, i) =>
+    key.every((byte, j) => bytes[i + j] === byte),
+  );
+  expect(start).toBeGreaterThan(0);
+  bytes[start] = "A".charCodeAt(0);
+  expect(decodeInventory(bytes)).toBeNull();
 });
 
 describe("the owner", () => {

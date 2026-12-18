@@ -1,5 +1,6 @@
-import type { Effect, Option } from "effect";
-import { Schema } from "effect";
+import { sha256 } from "@noble/hashes/sha2.js";
+import type { Effect } from "effect";
+import { Option, Schema } from "effect";
 
 import { Md5 } from "./source.ts";
 import type { ByteRange, StoreFailed } from "./store.ts";
@@ -7,7 +8,7 @@ import type { ByteRange, StoreFailed } from "./store.ts";
 /**
  * The attachment file store of a vault is one folder of the origin private
  * file system, `zotlit/<vault ID path>/files/`, beside the replica's pool.
- * It holds five kinds of entry, each named by the key it describes:
+ * It holds these entries:
  *
  * - `<md5>`: the file's bytes at their own offsets. A range that was never
  *   written is a hole, so the file is only as long as its last written byte.
@@ -16,10 +17,11 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
  *   opened (ms since the epoch), rewritten at each open and at no page read.
  *   Eviction removes the files opened longest ago first.
- * - `<attachmentKey>.owner`: 40 ASCII bytes, the md5 of the attachment's file
- *   and the key of its top-level item, then the file name in UTF-8 and a
- *   newline. While the store holds a newer version of the file in part, its
- *   md5 and a newline follow; a record written before has none.
+ * - `<attachmentKey>.owner`: a versioned owner record. The store writes
+ *   `owner.tmp` and moves it over the record only after the write completes.
+ * - `owners`: the last committed set of attachment keys and their records.
+ *   A checksum protects the copy used for offline lookup. A count must agree
+ *   with this set before automatic removal.
  * - `<part>.part`: the bytes of one whole download while it runs, at their
  *   offsets, under a name that the store makes for it. No read of a file
  *   sees them: the commit of the download moves the entry to `<md5>` once
@@ -30,10 +32,8 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * bytes before its range record, so a lost or torn record leaves the range
  * missing. A torn tail of the log is ignored, and a range counts only up to
  * the length of `<md5>`, so a store that the system cleared reads as empty.
- * A torn head reads as absent: the file is the oldest to evict. A torn owner
- * reads as absent: the attachment is not found and is opened again from its
- * source, and until then its file belongs to no attachment, which only a
- * clear removes.
+ * A torn head reads as absent. A torn owner, a missing owner or a change
+ * that did not reach both copies stops automatic removal.
  */
 export const FILES_FOLDER = "files";
 
@@ -56,6 +56,8 @@ export type StoreEntry =
   | { readonly kind: "ranges"; readonly md5: Md5 }
   | { readonly kind: "head"; readonly md5: Md5 }
   | { readonly kind: "owner"; readonly attachmentKey: ZoteroKey }
+  | { readonly kind: "inventory" }
+  | { readonly kind: "pendingOwner" }
   | { readonly kind: "part"; readonly id: PartId };
 
 export interface FileHead {
@@ -63,12 +65,13 @@ export interface FileHead {
   readonly openedAt: number;
 }
 
-export interface OwnerRecord {
-  readonly md5: Md5;
-  readonly itemKey: ZoteroKey;
-  readonly name: string;
-  readonly newerInPart: Md5 | null;
-}
+const Owner = Schema.Struct({
+  md5: Md5,
+  itemKey: ZoteroKey,
+  name: Schema.String,
+  newerInPart: Schema.NullOr(Md5),
+});
+export type OwnerRecord = typeof Owner.Type;
 
 export const RANGE_RECORD_BYTES = 16;
 export const HEAD_BYTES = 16;
@@ -108,7 +111,7 @@ export interface StoreFolder {
   ): Effect.Effect<Option.Option<StoreFile>, StoreFailed>;
   /** Removing a name that is absent succeeds. */
   remove(name: string): Effect.Effect<void, StoreFailed>;
-  /** Gives the closed entry `from` the name `to`, which no entry holds, with no copy of its bytes. */
+  /** Gives the closed entry `from` the name `to`, replacing a closed entry without copying its bytes. */
   move(from: string, to: string): Effect.Effect<void, StoreFailed>;
 }
 
@@ -131,6 +134,10 @@ export function entryName(entry: StoreEntry): string {
       return entry.md5 + SUFFIX[entry.kind];
     case "owner":
       return `${entry.attachmentKey}.owner`;
+    case "inventory":
+      return "owners";
+    case "pendingOwner":
+      return "owner.tmp";
     case "part":
       return `${entry.id}.part`;
   }
@@ -141,6 +148,8 @@ const isZoteroKey = Schema.is(ZoteroKey);
 const isPartId = Schema.is(PartId);
 
 export function parseEntryName(name: string): StoreEntry | null {
+  if (name === "owners") return { kind: "inventory" };
+  if (name === "owner.tmp") return { kind: "pendingOwner" };
   const dot = name.indexOf(".");
   const stem = dot === -1 ? name : name.slice(0, dot);
   const suffix = dot === -1 ? "" : name.slice(dot);
@@ -197,16 +206,66 @@ export function decodeHead(bytes: Uint8Array): FileHead | null {
     : null;
 }
 
-export function encodeOwner(owner: OwnerRecord): Uint8Array {
-  const newer = owner.newerInPart === null ? "" : `${owner.newerInPart}\n`;
-  return new TextEncoder().encode(
-    `${owner.md5}${owner.itemKey}${owner.name}\n${newer}`,
-  );
+const encoder = new TextEncoder();
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+const decodeRecord = Schema.decodeOption(Schema.fromJsonString(Owner));
+const decodeOwners = Schema.decodeOption(
+  Schema.fromJsonString(Schema.Array(Schema.Tuple([ZoteroKey, Owner]))),
+);
+
+// A version byte and the UTF-8 byte length frame each JSON value.
+const VERSION = 1;
+const HEADER = 5;
+
+function encode(value: unknown): Uint8Array {
+  const body = encoder.encode(JSON.stringify(value));
+  const bytes = new Uint8Array(HEADER + body.length);
+  bytes[0] = VERSION;
+  new DataView(bytes.buffer).setUint32(1, body.length);
+  bytes.set(body, HEADER);
+  return bytes;
 }
 
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+function decode(bytes: Uint8Array): string | null {
+  if (bytes.length < HEADER || bytes[0] !== VERSION) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  if (view.getUint32(1) !== bytes.length - HEADER) return null;
+  try {
+    return utf8.decode(bytes.subarray(HEADER));
+  } catch {
+    return null;
+  }
+}
+
+export function encodeInventory(owners: ReadonlyMap<ZoteroKey, OwnerRecord>) {
+  const records = encode([...owners]);
+  const bytes = new Uint8Array(sha256.outputLen + records.length);
+  bytes.set(sha256(records));
+  bytes.set(records, sha256.outputLen);
+  return bytes;
+}
+
+export function decodeInventory(bytes: Uint8Array) {
+  const records = bytes.subarray(sha256.outputLen);
+  if (!sha256(records).every((byte, i) => byte === bytes[i])) return null;
+  const text = decode(records);
+  if (text === null) return null;
+  const rows = Option.getOrNull(decodeOwners(text));
+  if (rows === null) return null;
+  const owners = new Map(rows);
+  return owners.size === rows.length ? owners : null;
+}
+
+export function encodeOwner(owner: OwnerRecord): Uint8Array {
+  return encode(owner);
+}
 
 export function decodeOwner(bytes: Uint8Array): OwnerRecord | null {
+  if (bytes[0] === VERSION) {
+    const text = decode(bytes);
+    return text === null ? null : Option.getOrNull(decodeRecord(text));
+  }
+
   if (bytes.byteLength <= OWNER_KEYS_BYTES + 1 || bytes.at(-1) !== NEWLINE)
     return null;
   let text: string;

@@ -90,10 +90,13 @@ export interface StoredAttachment {
 export interface StoreUsage {
   readonly kept: number;
   readonly notKept: number;
+  /** Ownership is uncertain. Counts are estimates and automatic removal stops. */
+  readonly repairNeeded?: true;
 }
 
 /**
- * How far an eviction goes.
+ * How far an eviction goes. If the owner records disagree with the inventory,
+ * only a clear with no kept items or open tabs can remove files.
  *
  * - `fit`: after an open or a new limit. It removes the files that are not
  *   kept, an older version that the store holds beside a newer one first,

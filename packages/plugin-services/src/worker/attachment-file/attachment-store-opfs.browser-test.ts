@@ -85,10 +85,15 @@ async function removeFolder() {
   }
 }
 
-async function partNames() {
+async function directoryOfStore() {
   let directory = await navigator.storage.getDirectory();
   for (const name of FOLDER)
     directory = await directory.getDirectoryHandle(name, { create: true });
+  return directory;
+}
+
+async function partNames() {
+  const directory = await directoryOfStore();
   const names = await Array.fromAsync(directory.keys());
   return names.filter((name) => name.endsWith(".part"));
 }
@@ -162,6 +167,35 @@ export async function run(): Promise<unknown> {
         equal: whole._tag === "Some" && equal(whole.value, bytes),
         answered,
         medianMs: (times[4]! + times[5]!) / 2,
+      };
+    }),
+  );
+  const renamed = { ...owner, name: `Paper\n${downloaded.md5}` };
+  const nameAfterReplace = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      yield* store.open(file, renamed);
+      yield* store.close(file);
+      yield* store.open(file, manyOwner(0));
+      const found = yield* store.find(owner.attachmentKey);
+      return found._tag === "Some" ? found.value.owner.name : null;
+    }),
+  );
+  const directory = await directoryOfStore();
+  await directory.removeEntry(`${owner.attachmentKey}.owner`);
+  const shared = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      const keptItems = [owner.itemKey];
+      const eviction = yield* store.evict(
+        { kind: "fit", limit: 0 },
+        { keptItems, open: [] },
+      );
+      const usage = yield* store.usage(keptItems);
+      const read = yield* store.read(file, 0, SIZE);
+      return {
+        nameAfterReplace,
+        freed: eviction.freed,
+        repair: eviction.usage.repairNeeded && usage.repairNeeded,
+        equal: read._tag === "Some" && equal(read.value, bytes),
       };
     }),
   );
@@ -252,6 +286,7 @@ export async function run(): Promise<unknown> {
     answered: reopened.answered,
     evictedLeftover: reopened.evictedLeftover,
     openFileFreed: reopened.openFileFreed,
+    shared,
     staged: { ...staged, leftByCrash, leftAfterStart },
     removed,
     held: {
