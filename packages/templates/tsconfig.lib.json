@@ -5,7 +5,7 @@
     "lib": [
       "ES2025",
       "ESNext.Disposable",
-      "ESNext.Error",
+      "es2026.Error",
       "ESNext.Temporal",
       "ESNext.Date",
       "ESNext.Intl"

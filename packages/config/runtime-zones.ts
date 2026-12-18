@@ -2,13 +2,13 @@ export type Capability = "dom" | "obsidian" | "node" | "electron";
 
 const ES_LIB = [
   "es2025",
-  "esnext.error",
-  "esnext.array",
+  "es2026.error",
+  "es2026.array",
   "esnext.disposable",
   "esnext.temporal",
   "esnext.date",
   "esnext.intl",
-  "esnext.collection",
+  "es2026.collection",
 ];
 
 export interface Zone {

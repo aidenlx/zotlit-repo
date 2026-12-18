@@ -4,8 +4,8 @@
     "target": "es2025",
     "lib": [
       "es2025",
-      "esnext.error",
-      "esnext.array",
+      "es2026.error",
+      "es2026.array",
       "esnext.disposable",
       "esnext.temporal",
       "esnext.date",
