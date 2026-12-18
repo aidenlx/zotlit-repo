@@ -14,6 +14,8 @@ import {
   test,
 } from "vitest";
 
+import { cloudExamples } from "@zotlit/query-views/__fixtures__/item-query/guide-commands.ts";
+import { INLINE_MAX_BYTES } from "@zotlit/query-views/worker/item-query/contract.ts";
 import type { WordSearch } from "@zotlit/query-views/worker/item-query/search-help.ts";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
@@ -167,10 +169,11 @@ describe("the packed Cloud Replica Worker", () => {
     ).toThrow(/BUILD\.commit/);
   });
 
-  test("runs in workerd from the tarball: source, status, a sync and a query", async () => {
-    await using server = await startWorkloadServer();
+  async function library(
+    server: Awaited<ReturnType<typeof startWorkloadServer>>,
+  ) {
     const served = await serveCase(server, "small@2#1/scattered-edits");
-    await using workers = await startPacked(CALLER, served.baseUrl);
+    const workers = await startPacked(CALLER, served.baseUrl);
     const worker = {
       async call<T = unknown>(
         object: string,
@@ -190,6 +193,17 @@ describe("the packed Cloud Replica Worker", () => {
       },
     };
 
+    return {
+      worker,
+      served,
+      [Symbol.asyncDispose]: () => workers[Symbol.asyncDispose](),
+    };
+  }
+
+  test("runs in workerd from the tarball: source, status, a sync and a query", async () => {
+    await using server = await startWorkloadServer();
+    await using packed = await library(server);
+    const { worker, served } = packed;
     expect(await worker.call<SourceOffer>("library", "source")).toEqual({
       repository: "https://github.com/aidenlx/zotlit-repo",
       commit: HEAD,
@@ -207,6 +221,56 @@ describe("the packed Cloud Replica Worker", () => {
     ) as { rows: unknown[] };
     expect(answer.rows.length).toBeGreaterThan(0);
   });
+
+  test("each cloud command and expression fits inline on every dataset it advertises", async () => {
+    await using server = await startWorkloadServer();
+    await using packed = await library(server);
+    const { worker, served } = packed;
+    await syncToEnd(worker, "library", served);
+    const full = await worker.call<string>("library", "guide", {});
+    expect
+      .soft(full)
+      .not.toMatch(
+        /\bvault\b|annotation-image|this[.-](?:item|attachment)|plugin log|library scope|on this machine|local Zotero/iu,
+      );
+    expect.soft(full).toContain("once per selected Library");
+    const authors = new Set<string>();
+    const methods = new Map<string, "query" | "values" | "schema">([
+      ["zotlit:query", "query"],
+      ["zotlit:query-values", "values"],
+      ["zotlit:query-schema", "schema"],
+    ] as const);
+    for (const { command, args, line } of cloudExamples(full)) {
+      const method = methods.get(command);
+      if (!method) throw new Error(line);
+      const datasets =
+        method === "values" || args.from
+          ? [args.from]
+          : ["items", "annotations", "attachments"];
+      for (const from of datasets) {
+        const text = await worker.call<string>(
+          "library",
+          method,
+          from ? { ...args, from } : args,
+        );
+        expect
+          .soft(Buffer.byteLength(text), line)
+          .toBeLessThanOrEqual(INLINE_MAX_BYTES);
+        const answer = JSON.parse(text) as {
+          ok: boolean;
+          warnings?: unknown[];
+          returnedCount?: number;
+        };
+        expect.soft(answer.ok, `${line} ${from}`).toBe(true);
+        expect.soft(answer.warnings ?? [], `${line} ${from}`).toEqual([]);
+        if (from && args.group?.endsWith("creators[].fullName")) {
+          if ((answer.returnedCount ?? 0) === 0) throw new Error(line);
+          authors.add(from);
+        }
+      }
+    }
+    expect(authors).toEqual(new Set(["items", "annotations", "attachments"]));
+  }, 60000);
 
   test("answers over RPC only the eight methods of its interface", async () => {
     await using workers = await startPacked(MEMBERS);

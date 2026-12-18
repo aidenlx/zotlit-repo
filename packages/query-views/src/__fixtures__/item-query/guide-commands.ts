@@ -48,3 +48,48 @@ export function* guideCommands(guide: string) {
     yield { line: line.trim(), command, args };
   }
 }
+
+export function* cloudExamples(guide: string) {
+  let section = "";
+  let fenced = false;
+  for (const raw of guide.split("\n")) {
+    if (/^\s*```/u.test(raw)) {
+      fenced = !fenced;
+      continue;
+    }
+    const line = raw.trim();
+    if (!line) continue;
+    if (["FILTER EXPRESSIONS", "ANNOTATION FILTERS", "SEARCH", "FIELDS AND PROJECTION PATHS", "GROUP RESULTS", "RESULTS AND DIAGNOSTICS"].includes(raw)) section = raw;
+    const spans = [...line.matchAll(regex("`([^`]+)`","gu"))].map((match) => match[1]!);
+    if (fenced || line.startsWith("obsidian "))
+      spans.push(line);
+    else if (/^    \S/u.test(raw) && spans.length === 0) {
+      if (section === "SEARCH") spans.push(...line.split(/  +/u));
+      else if ((section === "FILTER EXPRESSIONS" || section === "ANNOTATION FILTERS") && !/^(?:has |holds |repeats |names |compiles )/u.test(line))
+        spans.push(line);
+    }
+    for(const code of spans) {
+      if (/^(?:obsidian |zotlit:query)/u.test(code)) {
+        if (code.includes("=<")) continue;
+        const [command] = guideCommands(code.startsWith("obsidian ") ? code : `obsidian ${code}`);
+        if (!command) throw new Error(code);
+        yield command;
+        continue;
+      }
+      if (/<[^>]+>/u.test(code)) continue;
+      const args: Record<string,string> = {};
+      if (/^[\w-]+=(?!=)/u.test(code)) {
+        const [command] = guideCommands(`obsidian zotlit:query ${code}`);
+        Object.assign(args,command!.args);
+      } else if (/^-?\w+:/u.test(code)) args.search=code;
+      else if (section === "GROUP RESULTS") args.group=code;
+      else {
+        args.filter=code;
+        if(section==="FILTER EXPRESSIONS") args.from="items";
+        if(section==="ANNOTATION FILTERS") args.from="annotations";
+      }
+      yield {command:"zotlit:query", line:code,args};
+    }
+  }
+  if(fenced) throw new Error("Unclosed guide code block");
+}

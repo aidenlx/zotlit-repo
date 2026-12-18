@@ -73,7 +73,7 @@ describe("decodeQuery without arguments", () => {
   );
 
   it.effect(
-    "crosses the worker seam with every argument but the output path",
+    "crosses the worker seam with every argument including the output path",
     () =>
       Effect.gen(function* () {
         const decoded = yield* desktopDecodeQuery(
@@ -89,10 +89,8 @@ describe("decodeQuery without arguments", () => {
             formulas: '{"__proto__":"date.year"}',
           }),
         );
-        const { output, ...query } = decoded;
-
-        expect(output).toBe("/exports/items.json");
-        expect(acrossSeam(decoded)).toStrictEqual(query);
+        expect(decoded.output).toBe("/exports/items.json");
+        expect(acrossSeam(decoded)).toStrictEqual(decoded);
         expect(Object.getPrototypeOf(acrossSeam(decoded).formulas)).toBeNull();
       }),
   );

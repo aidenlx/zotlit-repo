@@ -6,6 +6,7 @@ import { checkQuery } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { QUERY_DATASETS } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
+import { instruction } from "@zotlit/config/query-diagnostic";
 import { guideCommands } from "./guide-commands.ts";
 
 import { CLI_DATASETS } from "#worker/item-query/datasets.ts";
@@ -27,6 +28,20 @@ function requests(from: (typeof QUERY_DATASETS)[number]): Args[] {
   const sort = '[{"field":"key","direction":"des"}]';
   const searches: Args[] = [{}, { search }, { search: "model" }];
   return [
+    { filter: " ", limit: "all" },
+    { filter: " ", search: "model" },
+    { sort, limit: "0" },
+    { fields: "tytle", group: "tags" },
+    { fields: "creators[bad]" },
+    { filter: "title.length()" },
+    { filter: "now" },
+    { filter: "contains(title)" },
+    { filter: "tags.contains(" },
+    { filter: "formula.isBook" },
+    { fields: "formula.citationCount" },
+    { fields: "formula.yea", formulas: '{"year":"1"}' },
+    { filter: "formula.yea", formulas: '{"year":"1"}' },
+    { fields: "tytle,formula.x" },
     { filter: repeated },
     { fields: "formula.x", formulas: JSON.stringify({ x: repeated }) },
     ...["personal", "group:123", "personal,group:123"].flatMap((library) => [
@@ -289,6 +304,8 @@ function requests(from: (typeof QUERY_DATASETS)[number]): Args[] {
 }
 
 interface Advice {
+  message: string;
+  expected: string[];
   code: string;
   hint: string;
   report: string[];
@@ -325,18 +342,24 @@ export const verifyCorrections = Effect.fnUntraced(function* (
   mode: WordSearch,
   run: (args: Args) => Effect.Effect<string, Error>,
 ) {
+  const instructions = new Set<string>();
   const decode = queryDecoder(() => true);
   const query = Effect.fnUntraced(function* (args: Args) {
     const result = yield* run(args);
-    return JSON.parse(result) as {
+    const answer = JSON.parse(result) as {
       ok: boolean;
       diagnostic?: Advice;
       warnings?: Advice[];
     };
+    for (const d of answer.warnings ?? [answer.diagnostic!]) {
+      for (const text of [d.message, ...d.expected, ...d.report.slice(0,-1)])
+        if (instruction(text)) instructions.add(text);
+    }
+    return answer;
   });
   for (const from of QUERY_DATASETS) {
     const cases = requests(from);
-    expect(cases).toHaveLength(494);
+    expect(cases).toHaveLength(508);
     const correctedCodes = new Set<string>();
     const failures: unknown[] = [];
     for (const params of cases) {
@@ -358,21 +381,16 @@ export const verifyCorrections = Effect.fnUntraced(function* (
             .not.toMatch(
               /output=|\boutput\b|this-(?:item|attachment)|\bvault\b|plugin log/iu,
             );
-        if (params.fields === "formula.year" && !params.library) {
-          expect.soft(message.suggestions).toHaveLength(1);
-          expect
-            .soft(message.hint)
-            .toContain(JSON.stringify({ year: fields[from].year }));
+        if (message.code === "unknown-formula") {
+          expect.soft(message.suggestions).toEqual([]);
+          expect.soft(message.expected).toEqual(Object.keys(JSON.parse(params.formulas ?? "{}") as Args));
         }
+        if (params.fields === "formula.year" || params.fields === "tytle,formula.x")
+          expect.soft(message.suggestions).toEqual([]);
         if (params.library === "personal")
           expect.soft(message.suggestions).toHaveLength(1);
         if(message.code==="search-hint" && params.search==='type:"Journal Article" AND year:2020' && !params.fields && !params.sort && !params.filter){
           expect(message.suggestions).toEqual([`search='type:"Journal Article" year:2020'`]);
-        }
-        if (params.fields === "formula.x" && !params.formulas) {
-          expect(message.suggestions).toHaveLength(1);
-          const year = fields[from].year;
-          expect.soft(message.hint).toContain(JSON.stringify({ x: year }));
         }
         for (const suggestion of message.suggestions) {
           const corrected = retry(args, message, suggestion);
@@ -422,6 +440,7 @@ export const verifyCorrections = Effect.fnUntraced(function* (
       expect(result).toMatchObject({ ok: true, warnings: [] });
     }
   }
+  expect([...instructions]).toEqual([]);
 });
 
 export function verifyCloudCorrections(run: (args: Args) => Promise<string>) {

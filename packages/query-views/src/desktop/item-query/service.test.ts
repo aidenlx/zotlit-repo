@@ -1500,11 +1500,21 @@ it.effect(
         inline.indexOf('"rows"'),
       );
       const output = join(dirname(scenario.path), "warning-annotations.json");
-      yield* service.query(
+      const receipt = yield* service.query(
         cliInput({ from: "annotations", ...params, output }),
       );
       const text = yield* readText(output);
-      expect(text).toBe(inline);
+      for (const answer of [receipt, text])
+        expect(JSON.parse(answer)).toMatchObject({
+          warnings: [
+            {
+              code: "never-true",
+              suggestions: [],
+              hint: stringContaining("No correction"),
+            },
+          ],
+        });
+      expect(text.indexOf('"warnings"')).toBeLessThan(text.indexOf('"rows"'));
     }),
 );
 
