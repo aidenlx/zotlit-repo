@@ -16,6 +16,7 @@
     "./log-formatter": "./src/log-formatter.ts",
     "./logging": "./src/logging.ts",
     "./platform": "./src/platform.ts",
+    "./retry-delay": "./src/retry-delay.ts",
     "./search-fold": "./src/search-fold.ts",
     "./search-string": "./src/search-string.ts",
     "./worker-memory": "./src/worker-memory.ts",

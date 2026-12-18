@@ -911,8 +911,8 @@ const syncLibrary = Effect.fnUntraced(function* (
   }
 });
 
-const checkKey = Effect.fnUntraced(function* (client: WebApiClient) {
-  const { body } = yield* client
+const checkKey = (client: WebApiClient) =>
+  client
     .read({
       path: "/keys/current",
       send: (api) => api.currentKey({ responseMode: "response-only" }),
@@ -927,8 +927,6 @@ const checkKey = Effect.fnUntraced(function* (client: WebApiClient) {
         ),
       ),
     );
-  return body;
-});
 
 const listGroups = Effect.fnUntraced(function* (
   client: WebApiClient,
@@ -970,7 +968,7 @@ const fetchGroup = Effect.fnUntraced(function* (
   groupID: number,
 ) {
   const path = `/groups/${groupID}`;
-  const { body: group } = yield* client.read({
+  const group = yield* client.read({
     path,
     send: (api) =>
       api.group({ params: { groupID }, responseMode: "response-only" }),

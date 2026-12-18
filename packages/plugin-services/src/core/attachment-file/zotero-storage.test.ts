@@ -390,6 +390,8 @@ it.effect(
       yield* step();
       yield* TestClock.adjust("5 seconds");
       yield* step();
+      yield* TestClock.adjust("5 seconds");
+      yield* step();
 
       stand.api.inject({
         match: ({ path }) => path.endsWith("/file/view/url"),
@@ -399,6 +401,8 @@ it.effect(
       yield* step();
       yield* TestClock.adjust("7 seconds");
       yield* step();
+      yield* TestClock.adjust("3 seconds");
+      yield* step();
 
       expect(seen).toEqual([
         ["not-in-source", 1],
@@ -406,7 +410,9 @@ it.effect(
         ["file", 2],
         ["rate-limited", 3],
         ["rate-limited", 3],
+        ["rate-limited", 3],
         ["file", 4],
+        ["rate-limited", 5],
         ["rate-limited", 5],
         ["rate-limited", 5],
         ["file", 6],

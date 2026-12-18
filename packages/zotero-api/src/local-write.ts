@@ -1,5 +1,7 @@
-import { Schema, SchemaTransformation } from "effect";
+import { Schema, SchemaGetter, SchemaTransformation } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
+
+import { retryAfterMs, RetryDelay } from "@zotlit/shared/retry-delay";
 
 import {
   disabled,
@@ -24,6 +26,20 @@ const Denied = Schema.Struct({ denied: Schema.Literal(true) }).pipe(
     }),
   ),
   HttpApiSchema.status(403),
+);
+
+const cooldown = Schema.Struct({ "retry-after": optional(Schema.String) }).pipe(
+  Schema.decodeTo(
+    Schema.Struct({ retryAfterMs: Schema.UndefinedOr(RetryDelay) }),
+    {
+      decode: SchemaGetter.transform((headers) => ({
+        retryAfterMs: retryAfterMs(headers),
+      })),
+      encode: SchemaGetter.transform(({ retryAfterMs: ms }) =>
+        ms === undefined ? {} : { "retry-after": String(Math.ceil(ms / 1000)) },
+      ),
+    },
+  ),
 );
 
 const writing = { "zotero-server-id": Schema.String };
@@ -128,9 +144,7 @@ export const LocalWrite = HttpApiGroup.make("localWrite").add(
       ...serverRefusals,
       Denied,
       disabled,
-      HttpApiSchema.WithHeaders(refusal("TooManyRequests", 429), {
-        "retry-after": optional(Schema.String),
-      }),
+      HttpApiSchema.WithHeaders(refusal("TooManyRequests", 429), cooldown),
     ],
   }).annotate(Source, [
     ...gate,

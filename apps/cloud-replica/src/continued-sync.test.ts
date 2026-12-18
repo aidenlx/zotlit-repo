@@ -12,6 +12,7 @@ import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
 import {
+  advanceCase,
   answered,
   copyDigest,
   serveCase,
@@ -157,6 +158,83 @@ test("each alarm of a sync is after the clock and after the alarm before it, als
   expect(Math.min(...gaps)).toBeGreaterThan(0);
 });
 
+test.each(["first", "after erase"])(
+  "each progress call repairs each lost wakeup of a sync (%s) once",
+  async (start) => {
+    const methods = await worker.call<string[]>("inventory", "progressMethods");
+    expect(methods).toContain("status");
+    for (const method of methods) {
+      const object = `${method} repairs ${start}`;
+      const before = server.requests();
+      await worker.call(object, "sliceAt", SLICE);
+      await worker.call(
+        object,
+        "stopClock",
+        Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds,
+      );
+      if (start === "first") await worker.call(object, "sync", served);
+      else
+        await worker.call(object, "inOneTurn", {
+          calls: ["erase", "sync"],
+          request: served,
+          query: {},
+          limitMs: 30_000,
+        });
+
+      const call = () =>
+        worker.call(object, method, method === "sync" ? served : {});
+      const stored = () => worker.call<number | null>(object, "storedAlarm");
+      let now = await probe(object);
+      while (now.status.state === "syncing") {
+        const label = `${object} after ${now.alarms} slices`;
+        expect(now.alarms, label).toBeLessThan(cleanRequests);
+        const due = now.alarmAt!;
+        const clock = due + ALARM_LOST_AFTER_MS;
+        await worker.call(object, "stopClock", clock);
+        await call();
+        expect(await stored(), label).toBe(due);
+
+        await worker.call(object, "stopClock", clock + 1);
+        await Promise.all([call(), call()]);
+        expect(await stored(), label).toBe(clock + 2);
+
+        await worker.call(object, "loseAlarm");
+        await worker.call(object, "stopClock", clock - 100);
+        await call();
+        expect(await stored(), label).toBe(clock + 3);
+        await worker.call(object, "runAlarm");
+        now = await probe(object);
+      }
+      expect(now.status.state, object).toBe("ready");
+      expect(now.alarms).toBeGreaterThan(1);
+      expect(server.requests() - before).toBe(cleanRequests);
+      expect(await copyDigest(worker, object)).toEqual(clean);
+    }
+  },
+);
+
+test("progress calls leave an active slice in charge of the next alarm", async () => {
+  const object = "active slice";
+  const request = ownKey();
+  await worker.call(object, "sliceAt", SLICE);
+  const hold = worker.holdKey(request.apiKey);
+  try {
+    await worker.call(object, "sync", request);
+    await answered("the first request", hold.held);
+    const methods = await worker.call<string[]>(object, "progressMethods");
+    await Promise.all(
+      methods.map((method) =>
+        worker.call(object, method, method === "sync" ? request : {}),
+      ),
+    );
+    expect(await worker.call(object, "storedAlarm")).toBeNull();
+    expect((await probe(object)).alarms).toBe(1);
+  } finally {
+    hold.release();
+  }
+  expect((await waitForEnd(worker, object)).state).toBe("ready");
+});
+
 const START_POINTS = [
   { at: "before the first slice", slices: 0 },
   { at: "between two slices", slices: 1 },
@@ -186,43 +264,41 @@ async function runEachStoredAlarm(object: string): Promise<LifecycleProbe> {
   return now;
 }
 
-test.each(START_POINTS)(
-  "a sync call $at sets the alarm again when the alarm is lost, and the sync makes the requests of one sync and ends ready",
-  async ({ at, slices }) => {
-    const object = `lost alarm ${at}`;
-    const before = server.requests();
-    const lost = await syncingAfter(object, slices);
-    await worker.call(object, "loseAlarm");
-    await worker.call(object, "sync", served);
-    const { alarmAt } = await probe(object);
-    const end = await runEachStoredAlarm(object);
-
-    expect(alarmAt).toBeGreaterThan(lost);
-    expect(end.status.state).toBe("ready");
-    expect(server.requests() - before).toBe(cleanRequests);
-    expect(await copyDigest(worker, object)).toEqual(clean);
-  },
-);
-
-test.each(
-  START_POINTS.flatMap((point) => [
-    { ...point, late: ALARM_LOST_AFTER_MS + 1, setAgain: true },
-    { ...point, late: ALARM_LOST_AFTER_MS, setAgain: false },
-  ]),
-)(
-  "a sync call $at whose alarm is $late ms past its time sets it again: $setAgain",
-  async ({ at, slices, late, setAgain }) => {
-    const object = `alarm ${late} ms late ${at}`;
-    const stored = await syncingAfter(object, slices);
-    await worker.call(object, "stopClock", stored + late);
-    await worker.call(object, "sync", served);
-    const { alarmAt } = await probe(object);
-    const end = await runEachStoredAlarm(object);
-
-    expect(alarmAt).toBe(setAgain ? stored + late + 1 : stored);
-    expect(end.status.state).toBe("ready");
-  },
-);
+test("a query restores a lost alarm before it waits for an apply to finish", async () => {
+  await using api = await startWorkloadServer();
+  const request = await serveCase(api, CASE);
+  await using replica = await startReplicaWorker({ api: request.baseUrl });
+  const object = "apply";
+  expect((await syncToEnd(replica, object, request)).state).toBe("ready");
+  await advanceCase(api, CASE);
+  await replica.call(object, "sliceAt", { ...SLICE, rows: 10 });
+  await replica.call(
+    object,
+    "stopClock",
+    Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds,
+  );
+  await replica.call(object, "sync", request);
+  const reads: Promise<string>[] = [];
+  const stored = () => replica.call<number | null>(object, "storedAlarm");
+  const next = async () => {
+    await replica.call(object, "runAlarm");
+    return replica.call<ReplicaStatus>(object, "status");
+  };
+  let status = await next();
+  for (const phase of ["download", "apply"]) {
+    while (status.state === "syncing" && status.progress?.phase !== phase)
+      status = await next();
+    expect(status).toMatchObject({ state: "syncing", progress: { phase } });
+    const due = await stored();
+    await replica.call(object, "loseAlarm");
+    reads.push(replica.call<string>(object, "query", { limit: "1" }));
+    await expect.poll(stored).toBe(due! + 1);
+  }
+  while (status.state === "syncing") status = await next();
+  expect(status.state).toBe("ready");
+  for (const read of reads)
+    expect(JSON.parse(await read)).toMatchObject({ ok: true });
+});
 
 test.each(START_POINTS)(
   "an alarm that comes late, after a sync call $at set it again, opens no second slice: the sync makes the requests of one sync and ends ready with a clean copy",
@@ -377,38 +453,33 @@ test("a sync that makes no progress and whose source refuses the stop ends faile
 });
 
 test("a sync whose source refuses the stop, and which Zotero then refuses, ends with the reason of Zotero and not with the no-progress reason", async () => {
+  const object = "refused-then-403";
   const request = ownKey();
-  let stop = answerEach(request.apiKey, {
+  const stop = answerEach(request.apiKey, {
     status: 429,
     headers: { "Retry-After": "0" },
   });
-  const idle = {
-    requests: 1,
-    rows: Number.MAX_SAFE_INTEGER,
-    wallMs: 300,
+  const wallMs = 3_000;
+  await worker.call(object, "sliceAt", {
+    ...SLICE,
+    wallMs,
     slicesWithoutProgress: 2,
-  };
-  await worker.call("refused-then-403", "sliceAt", idle);
-  await worker.call("refused-then-403", "refuseStops");
-  await worker.call("refused-then-403", "holdAlarms");
-  await worker.call("refused-then-403", "sync", request);
-  for (let slice = 1; ; slice++) {
-    await answered(
-      `the alarm after slice ${slice}`,
-      worker.call("refused-then-403", "alarmHeld"),
-    );
-    if ((await worker.call<number>("refused-then-403", "refusedStops")) > 0)
-      break;
-    await worker.call("refused-then-403", "passAlarm");
-  }
-  stop();
-  stop = answerEach(request.apiKey, { status: 403 });
-  await worker.call("refused-then-403", "releaseAlarms");
-  const end = await waitForEnd(worker, "refused-then-403");
-  stop();
-
-  expect(end).not.toMatchObject({
-    reason: noProgress(idle.slicesWithoutProgress * idle.wallMs),
   });
+  await worker.call(object, "simulateSyncTime");
+  await worker.call(object, "refuseStops");
+  await worker.call(object, "sync", request);
+  const deadlines = () => worker.call<number[]>(object, "syncDeadlines");
+  for (const at of [3_000, 6_000, 9_000]) {
+    await expect.poll(deadlines).toEqual([at, 10_000]);
+    await worker.call(object, "advanceSyncTime", wallMs);
+  }
+  await expect.poll(deadlines).toEqual([10_000, 12_000]);
+  expect(await worker.call(object, "refusedStops")).toBeGreaterThan(0);
+  stop();
+  const refuse = answerEach(request.apiKey, { status: 403 });
+  await worker.call(object, "advanceSyncTime", 1_000);
+  const end = await waitForEnd(worker, object);
+  refuse();
+
   expect(end.state).toBe("refused");
 });

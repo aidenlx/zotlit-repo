@@ -18,26 +18,19 @@ const library = {
   libraryID: Schema.Int,
 };
 
-const paced = { backoff: optional(Schema.String) };
-const versioned = { ...paced, "last-modified-version": Schema.Int };
+// The request loop reads both delay headers through decodeRetryResponse.
+const versioned = { "last-modified-version": Schema.Int };
 const counted = { ...versioned, "total-results": optional(Schema.Int) };
 
-const throttled = (tag: string, status: number) =>
-  HttpApiSchema.WithHeaders(refusal(tag, status), {
-    ...paced,
-    "retry-after": optional(Schema.String),
-  });
-
-const fileAddress = HttpApiSchema.WithHeaders(
-  Schema.String.pipe(HttpApiSchema.asText({ contentType: "application/json" })),
-  paced,
+const fileAddress = Schema.String.pipe(
+  HttpApiSchema.asText({ contentType: "application/json" }),
 );
 
 const refusals = [
   refusal("Forbidden", 403),
   refusal("NotFound", 404),
-  throttled("RateLimited", 429),
-  throttled("Unavailable", 503),
+  refusal("RateLimited", 429),
+  refusal("Unavailable", 503),
 ];
 
 const versionList = HttpApiSchema.WithHeaders(
@@ -83,7 +76,7 @@ const common = [
 
 export const WebApi = HttpApiGroup.make("webApi").add(
   HttpApiEndpoint.get("currentKey", "/keys/current", {
-    success: HttpApiSchema.WithHeaders(KeyDescription, paced),
+    success: KeyDescription,
     error: refusals,
   }).annotate(Source, [
     ...common,
@@ -103,7 +96,6 @@ export const WebApi = HttpApiGroup.make("webApi").add(
     params: { userID: Schema.Int },
     query: { format: Schema.Literal("versions") },
     success: HttpApiSchema.WithHeaders(VersionMap, {
-      ...paced,
       "total-results": Schema.Int,
     }),
     error: refusals,
@@ -119,7 +111,7 @@ export const WebApi = HttpApiGroup.make("webApi").add(
   ]),
   HttpApiEndpoint.get("group", "/groups/:groupID", {
     params: { groupID: Schema.Int },
-    success: HttpApiSchema.WithHeaders(Group, paced),
+    success: Group,
     error: refusals,
   }).annotate(Source, [
     ...common,

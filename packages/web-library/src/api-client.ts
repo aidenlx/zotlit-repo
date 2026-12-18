@@ -19,6 +19,13 @@ import {
 } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
+import type { RetryDelay, RetryResponse } from "@zotlit/shared/retry-delay";
+import {
+  decodeRetryResponse,
+  retryAt,
+  retryDelayMs,
+  sleepForRetry,
+} from "@zotlit/shared/retry-delay";
 import { makeClient, WEB_API_ORIGIN, ZoteroWebApi } from "@zotlit/zotero-api";
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
 
@@ -42,21 +49,32 @@ export function isHeaderSafeKey(apiKey: Redacted.Redacted<string>): boolean {
   return HEADER_SAFE_KEY.test(Redacted.value(apiKey));
 }
 export const MAX_CONCURRENT_REQUESTS = 4;
+// Zotero 213b0d7d7, chrome/content/zotero/xpcom/sync/syncAPIClient.js. ZotLit also sets a minimum for server delays.
 export const RATE_LIMIT_DELAYS_SECONDS = [30, 60, 300] as const;
+const rateDelays = RATE_LIMIT_DELAYS_SECONDS.map((seconds) =>
+  retryDelayMs(seconds * 1000),
+);
+const rateDelayAt = (position: number) =>
+  rateDelays[Math.min(position, rateDelays.length - 1)]!;
+
 export const MAX_THROTTLED_ATTEMPTS = 5;
 export const MAX_TRANSIENT_ATTEMPTS = 3;
 
 export interface RequestPause {
   readonly until: Effect.Effect<number>;
-  readonly extend: (until: number) => Effect.Effect<number>;
+  readonly extend: (delay: RetryDelay) => Effect.Effect<number>;
 }
 
 export const makeRequestPause: Effect.Effect<RequestPause> = Effect.map(
   Ref.make(0),
   (deadline) => ({
     until: Ref.get(deadline),
-    extend: (until) =>
-      Ref.updateAndGet(deadline, (before) => Math.max(before, until)),
+    extend: (delay) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        Ref.updateAndGet(deadline, (before) =>
+          Math.max(before, retryAt(now, delay)),
+        ),
+      ),
   }),
 );
 
@@ -157,7 +175,7 @@ export interface WebApiClient {
 }
 
 interface Exchanged<A> {
-  readonly response: HttpClientResponse.HttpClientResponse;
+  readonly response: RetryResponse;
   readonly burst: number;
   readonly answer:
     | Result.Result<
@@ -165,12 +183,6 @@ interface Exchanged<A> {
         WebApiNetworkError | WebApiProtocolError | ReplicaStorageError
       >
     | undefined;
-}
-
-function wholeSeconds(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const seconds = Number(value);
-  return Number.isInteger(seconds) && seconds >= 0 ? seconds : undefined;
 }
 
 function networkError(path: string, cause: unknown): WebApiNetworkError {
@@ -228,20 +240,14 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
     Ref.modify(rateDelay, (state) =>
       state.burst === burst
         ? [
-            RATE_LIMIT_DELAYS_SECONDS[
-              Math.min(state.position, RATE_LIMIT_DELAYS_SECONDS.length - 1)
-            ],
+            rateDelayAt(state.position),
             { position: state.position + 1, burst: burst + 1 },
           ]
         : [undefined, state],
     );
 
-  const pause = (deadline: RequestPause, seconds: number) =>
-    Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      Effect.map(deadline.extend(now + seconds * 1000), (until) =>
-        onWait?.(until),
-      ),
-    );
+  const pause = (deadline: RequestPause, delay: RetryDelay) =>
+    Effect.map(deadline.extend(delay), (until) => onWait?.(until));
 
   const waitWhilePaused = Effect.gen(function* () {
     for (;;) {
@@ -255,38 +261,34 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
     }
   });
 
-  const exchange = <A, E>({ path, send, decode }: WebApiRead<A, E>) =>
+  const exchange = <A, E>({
+    path,
+    send,
+    decode,
+  }: WebApiRead<A, E>): Effect.Effect<Exchanged<A>, WebApiNetworkError> =>
     permits.withPermit(
-      Effect.andThen(
-        waitWhilePaused,
-        Effect.flatMap(Ref.get(rateDelay), ({ burst }) =>
-          send(api).pipe(
-            Effect.mapError((error) => networkError(path, error.reason.cause)),
-            Effect.flatMap((response) =>
-              response.status === 200 || response.status === 304
-                ? decode(response).pipe(
-                    Effect.mapError((cause) => unreadable(path, cause)),
-                    Effect.result,
-                    Effect.flatMap((answer) =>
-                      Result.isFailure(answer) &&
-                      answer.failure._tag === "WebApiNetworkError"
-                        ? Effect.fail(answer.failure)
-                        : Effect.succeed<Exchanged<A>>({
-                            response,
-                            burst,
-                            answer,
-                          }),
-                    ),
-                  )
-                : Effect.as(release(response), {
-                    response,
-                    burst,
-                    answer: undefined,
-                  } satisfies Exchanged<A>),
-            ),
-          ),
-        ),
-      ),
+      Effect.gen(function* () {
+        yield* waitWhilePaused;
+        const { burst } = yield* Ref.get(rateDelay);
+        const raw = yield* send(api).pipe(
+          Effect.mapError((error) => networkError(path, error.reason.cause)),
+        );
+        const response = decodeRetryResponse(raw);
+        if (response.status !== 200 && response.status !== 304) {
+          yield* release(raw);
+          return { response, burst, answer: undefined };
+        }
+        const answer = yield* decode(raw).pipe(
+          Effect.mapError((cause) => unreadable(path, cause)),
+          Effect.result,
+        );
+        if (
+          Result.isFailure(answer) &&
+          answer.failure._tag === "WebApiNetworkError"
+        )
+          return yield* answer.failure;
+        return { response, burst, answer };
+      }),
     );
 
   const read = Effect.fnUntraced(function* <A, E>(
@@ -298,14 +300,11 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
     const retryTransient = Effect.fnUntraced(function* (status: number | null) {
       transientAttempts += 1;
       if (transientAttempts >= MAX_TRANSIENT_ATTEMPTS) return false;
-      const seconds =
-        RATE_LIMIT_DELAYS_SECONDS[
-          Math.min(transientAttempts - 1, RATE_LIMIT_DELAYS_SECONDS.length - 1)
-        ]!;
+      const delay = rateDelayAt(transientAttempts - 1);
       yield* Effect.logDebug(
         "A request to the Zotero Web API failed; it runs again",
-      ).pipe(Effect.annotateLogs({ path, status, seconds }));
-      yield* Effect.sleep(Duration.seconds(seconds));
+      ).pipe(Effect.annotateLogs({ path, status, seconds: delay / 1000 }));
+      yield* sleepForRetry(delay);
       return true;
     });
     for (;;) {
@@ -315,28 +314,30 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
         return yield* sent.failure;
       }
       const { response, burst, answer } = sent.success;
-      const backoff = wholeSeconds(response.headers["backoff"]);
+      const { backoffMs: backoff, retryAfterMs: retryAfter } = response;
       if (backoff !== undefined) {
         yield* Effect.logDebug("The Zotero Web API asked for a pause").pipe(
-          Effect.annotateLogs({ path, seconds: backoff }),
+          Effect.annotateLogs({ path, seconds: backoff / 1000 }),
         );
         yield* pause(endpoint, backoff);
       }
-      const retryAfter = wholeSeconds(response.headers["retry-after"]);
       const throttled =
         response.status === 429 ||
         (response.status === 503 && retryAfter !== undefined);
       if (throttled) {
         throttledAttempts += 1;
-        const seconds = retryAfter ?? (yield* nextRateDelay(burst));
+        const delay = retryAfter ?? (yield* nextRateDelay(burst));
         yield* Effect.logDebug(
           "The Zotero Web API limited the request rate",
-        ).pipe(Effect.annotateLogs({ path, status: response.status, seconds }));
-        if (seconds !== undefined)
-          yield* pause(
-            response.status === 429 ? credential : endpoint,
-            seconds,
-          );
+        ).pipe(
+          Effect.annotateLogs({
+            path,
+            status: response.status,
+            seconds: delay === undefined ? undefined : delay / 1000,
+          }),
+        );
+        if (delay !== undefined)
+          yield* pause(response.status === 429 ? credential : endpoint, delay);
         if (throttledAttempts >= MAX_THROTTLED_ATTEMPTS) {
           return yield* WebApiRateLimited.make({
             message: `The Zotero Web API refused ${path} ${throttledAttempts} times for its rate limit`,
