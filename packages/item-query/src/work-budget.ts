@@ -145,6 +145,7 @@ function nonAsciiLength(values: readonly FilterValue[]): number {
   return length;
 }
 
+const ASCII_SCAN_SHIFT = 4;
 const ASCII = /^\p{ASCII}*$/u;
 
 function isAsciiValue(value: FilterValue): boolean {
@@ -174,8 +175,7 @@ export interface WorkMeter {
 }
 
 export function workOfValue(value: FilterValue): number {
-  // Reserve the ASCII check before the caller selects its text rate.
-  if (typeof value === "string") return value.length >>> 4;
+  if (typeof value === "string") return value.length >>> ASCII_SCAN_SHIFT;
   if (Array.isArray(value)) {
     const elements: readonly FilterValue[] = value;
     let units = elements.length * WORK_UNITS.listElement;

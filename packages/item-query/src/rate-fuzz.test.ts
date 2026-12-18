@@ -4,8 +4,8 @@ import { COST_SHAPES, RATE_LIMIT } from "./__fixtures__/cost-search.ts";
 import {
   FLAG_SET,
   PatternMaker,
-  seeded,
-  textFor,
+  mulberry32,
+  textFromPatternChars,
 } from "./__fixtures__/patterns.ts";
 import { classItems, sweepCases } from "./__fixtures__/rate-sweep.ts";
 import { workItem } from "./__fixtures__/work-cases.ts";
@@ -21,7 +21,7 @@ interface Sample {
   filter: string;
   item: QueryItem;
   input: string;
-  fresh?: boolean;
+  bypassFieldCache?: boolean;
 }
 
 const now = Temporal.Instant.from("2024-07-15T12:00:00Z");
@@ -131,12 +131,12 @@ function* fields(): Generator<Sample> {
       filter: "tags.length",
       item: workItem({ tags: labels }),
       input: `common prefix ${unit}`,
-      fresh: true,
+      bypassFieldCache: true,
     };
   }
   for (const name of BUILT_IN_NAMES) {
     if (fieldDefinition(name)?.filter)
-      yield { filter: name, item, input: "first read", fresh: true };
+      yield { filter: name, item, input: "first read", bypassFieldCache: true };
   }
   for (const [list, registry] of [
     ["annotations", ANNOTATION_FIELDS],
@@ -149,7 +149,7 @@ function* fields(): Generator<Sample> {
           filter: `${list}[0].${name}`,
           item,
           input: "child",
-          fresh: true,
+          bypassFieldCache: true,
         };
     yield {
       filter: `title.split("").map(${list}.length).length`,
@@ -170,7 +170,7 @@ function* fields(): Generator<Sample> {
     'hasTag("x")',
     'hasColor("yellow")',
   ])
-    yield { filter, item, input: "relations", fresh: true };
+    yield { filter, item, input: "relations", bypassFieldCache: true };
 }
 
 const alphabet =
@@ -180,7 +180,7 @@ const branches = (count: number, write: (c: string) => string) =>
 function* expressions(): Generator<Sample> {
   const mixed =
     "αβγδεζηθικλμνξοπρστυφχψω漢字仮名かな한글😀😁😂😃😄😅😆😇אاअกက\u2000℀∀─☀";
-  const random = seeded(42);
+  const random = mulberry32(42);
   const title = Array.from(
     { length: 100_000 },
     () => mixed[Math.floor(random() * mixed.length)],
@@ -277,7 +277,7 @@ function cpuNs() {
   return (user + system) * 1000;
 }
 
-function measure({ filter, item, fresh }: Sample) {
+function measure({ filter, item, bypassFieldCache }: Sample) {
   const plan = planFilter(filter);
   if ("kind" in plan) throw new Error(`${filter} ${JSON.stringify(plan)}`);
   const { root } = plan;
@@ -298,26 +298,25 @@ function measure({ filter, item, fresh }: Sample) {
     let ns = 0;
     let count = 1;
     do {
-      // readOnce caches by item identity. Keep fixture construction outside the timer.
-      const rows = fresh
+      const uncachedItems = bypassFieldCache
         ? Array.from({ length: count }, () => ({ ...item }))
         : undefined;
       const start = cpuNs();
-      for (let i = 0; i < count; i++) evaluate(root, rows?.[i] ?? item, clock);
+      for (let i = 0; i < count; i++)
+        evaluate(root, uncachedItems?.[i] ?? item, clock);
       ns += cpuNs() - start;
       count *= 2;
     } while (ns < target);
     return ns / units;
   }
-  // As in cost-search, confirm a slow screen with longer batches to amortize JIT and GC.
-  const best = (target: number) =>
-    Math.min(batch(target), batch(target), batch(target));
-  const rate = best(250_000);
-  return rate > RATE_LIMIT ? best(5_000_000) : rate;
+  const bestNsPerUnit = (targetNs: number) =>
+    Math.min(batch(targetNs), batch(targetNs), batch(targetNs));
+  const screeningRate = bestNsPerUnit(250_000);
+  return screeningRate > RATE_LIMIT ? bestNsPerUnit(5_000_000) : screeningRate;
 }
 
 function* generated(seed: number): Generator<Sample> {
-  const random = seeded(seed);
+  const random = mulberry32(seed);
   const pick = <T>(options: readonly T[]) =>
     options[Math.floor(random() * options.length)]!;
   while (true) {
@@ -351,9 +350,8 @@ function* generated(seed: number): Generator<Sample> {
       `title.split(${literal})`,
       `title.replace(${literal}, "$1$<n0>")`,
     ]);
-    // The differential generator also produces syntax the linear engine rejects.
     if ("kind" in planFilter(filter)) continue;
-    const text = textFor(random, pattern) || "a";
+    const text = textFromPatternChars(random, pattern) || "a";
     yield {
       filter,
       item: workItem({ title: text.repeat(128) }),

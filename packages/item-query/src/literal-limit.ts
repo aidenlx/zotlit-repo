@@ -10,11 +10,6 @@ import type { FilterFailure } from "./filter-plan.ts";
 import { methodsNamed } from "./filter-signatures.ts";
 import type { FilterValueType } from "./filter-values.ts";
 
-/**
- * At 4 KiB the largest charge in the Node and workerd literal cases of cost-search.ts
- * was 4,437,666 units for a replacement with 480 matches. At the Cloud rate this is
- * 4,437,666 × 14 ns × 6.5 = 404 ms of the 500 ms between cancel checks.
- */
 export const LITERAL_BYTES = 4096;
 const encoder = new TextEncoder();
 

@@ -1,5 +1,4 @@
-/** mulberry32. */
-export function seeded(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -10,8 +9,7 @@ export function seeded(seed: number): () => number {
   };
 }
 
-/** The characters where V8 and RE2 can differ: case, white space, line ends, surrogates. */
-const HARD = [
+const V8_RE2_EDGE_CASES = [
   ...[
     0x61, 0x41, 0x73, 0x53, 0x17f, 0x6b, 0x4b, 0x212a, 0x20, 0xa0, 0x3000, 0x09,
     0x0a, 0x0d, 0x2028, 0x2029, 0x1f600, 0x6f22, 0x31, 0x5f, 0x2d, 0x2e, 0xe9,
@@ -52,7 +50,7 @@ export class PatternMaker {
   }
 
   literal(inClass: boolean): string {
-    const character = this.pick(HARD);
+    const character = this.pick(V8_RE2_EDGE_CASES);
     if (character in ESCAPES) return ESCAPES[character] ?? character;
     return SYNTAX.has(character) || (inClass && character === "^")
       ? `\\${character}`
@@ -127,7 +125,7 @@ export class PatternMaker {
 
 export function text(
   random: () => number,
-  alphabet: readonly string[] = HARD,
+  alphabet: readonly string[] = V8_RE2_EDGE_CASES,
 ): string {
   let out = "";
   for (let count = Math.floor(random() * 9); count > 0; count--)
@@ -135,8 +133,15 @@ export function text(
   return out;
 }
 
-/** So that more parts of the pattern match. */
-export function textFor(random: () => number, source: string): string {
-  const named = HARD.filter((character) => source.includes(character));
-  return text(random, named.length > 0 ? named : HARD);
+export function textFromPatternChars(
+  random: () => number,
+  source: string,
+): string {
+  const patternChars = V8_RE2_EDGE_CASES.filter((character) =>
+    source.includes(character),
+  );
+  return text(
+    random,
+    patternChars.length > 0 ? patternChars : V8_RE2_EDGE_CASES,
+  );
 }

@@ -7,9 +7,9 @@ import { dynamicRegExp } from "@zotlit/config/regex";
 import {
   FLAG_SET,
   PatternMaker,
-  seeded,
+  mulberry32,
   text,
-  textFor,
+  textFromPatternChars,
 } from "./__fixtures__/patterns.ts";
 
 import { linearRegExp, PROGRAM_LIMIT } from "#linear-regexp.ts";
@@ -538,7 +538,7 @@ describe("differential property test", () => {
   test("each supported generated pattern gives the results of the host's RegExp", async ({
     annotate,
   }) => {
-    const random = seeded(20_261_212);
+    const random = mulberry32(20_261_212);
     const unsupported = new Map<string, number>();
     let generated = 0;
     let supported = 0;
@@ -559,8 +559,8 @@ describe("differential property test", () => {
         "",
         text(random),
         text(random),
-        textFor(random, source),
-        textFor(random, source),
+        textFromPatternChars(random, source),
+        textFromPatternChars(random, source),
       ];
       const linear = linearRegExp(source, flags);
       if (!(linear instanceof RegExp)) {

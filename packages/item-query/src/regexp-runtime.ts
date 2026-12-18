@@ -7,9 +7,7 @@ import { WORK_UNITS } from "./work-budget.ts";
 export const LEGACY_SURROGATE_SHIFT = 0x800;
 const RE2_UNANCHORED = 0;
 const MAX_DIRECT_CAPTURE_INPUT_LENGTH = 1000;
-// Includes match setup and the work between searches in split and replace.
-// The re2js patch meters the engine separately, including prefilters and capture copies.
-const SEARCH_WORK = 160;
+const SEARCH_OVERHEAD_UNITS = 160;
 const SURROGATE_UNIT = /[\uD800-\uDFFF]/;
 const OTHER_LINE_END = /[\r\u2028\u2029]/g;
 
@@ -77,7 +75,7 @@ function matchesWithoutCaptures(
   text: string,
   from: number,
 ): boolean {
-  chargeEngineSteps(SEARCH_WORK);
+  chargeEngineSteps(SEARCH_OVERHEAD_UNITS);
   const found: unknown = program.engine
     .re2()
     .matchWithGroup(text, from, text.length, RE2_UNANCHORED, 0)[0];
@@ -87,7 +85,7 @@ function matchesWithoutCaptures(
 function search(program: Program, view: View, from: number): Found | null {
   const { text, matcher } = view;
   if (matcher !== undefined) {
-    chargeEngineSteps(SEARCH_WORK);
+    chargeEngineSteps(SEARCH_OVERHEAD_UNITS);
     if (!matcher.find(from)) return null;
     const bounds: number[] = [];
     for (let group = 0; group <= program.captures; group++) {
@@ -101,7 +99,7 @@ function search(program: Program, view: View, from: number): Found | null {
     !matchesWithoutCaptures(program, text, from)
   )
     return null;
-  chargeEngineSteps(SEARCH_WORK + 2 * (program.captures + 1));
+  chargeEngineSteps(SEARCH_OVERHEAD_UNITS + 2 * (program.captures + 1));
   const result: unknown[] = program.engine
     .re2()
     .matchWithGroup(
@@ -439,7 +437,9 @@ export class LinearRegExp extends RegExp {
       }
     }
     const text = indexPreservingText(input, this.#program);
-    chargeEngineSteps(this.#program.lookbehind ? SEARCH_WORK : WORK_UNITS.node);
+    chargeEngineSteps(
+      this.#program.lookbehind ? SEARCH_OVERHEAD_UNITS : WORK_UNITS.node,
+    );
     const matcher = this.#program.lookbehind
       ? this.#program.engine.matcher(text)
       : undefined;
