@@ -12,17 +12,15 @@ function digit(char: string | undefined) {
   return char !== undefined && char >= "0" && char <= "9";
 }
 
-// Compile GetSubstitution once. All occurrences of the same capture share
-// one list of positions. An empty capture costs one lookup per match.
 export function replacementTemplate(template: string, program: Program) {
   chargeEngineSteps(WORK_UNITS.record);
-  const positions = new Map<Part, number[]>();
+  const positionsByPart = new Map<Part, number[]>();
   const texts: string[] = [];
   let literal = 0;
   let match = 0;
   let before = 0;
   let after = 0;
-  let captures = 0;
+  let captureReferences = 0;
   let named = program.names.size > 0;
   function add(part: Part | string, at: number) {
     if (typeof part === "string") {
@@ -31,10 +29,10 @@ export function replacementTemplate(template: string, program: Program) {
       texts.push(part);
     }
     const key = typeof part === "string" ? TEXT : part;
-    let indexes = positions.get(key);
+    let indexes = positionsByPart.get(key);
     if (!indexes) {
       chargeEngineSteps(WORK_UNITS.record);
-      positions.set(key, (indexes = []));
+      positionsByPart.set(key, (indexes = []));
     }
     chargeEngineSteps(WORK_UNITS.listElement);
     indexes.push(at);
@@ -69,7 +67,7 @@ export function replacementTemplate(template: string, program: Program) {
         named = false;
         add("$<", dollar);
       } else {
-        captures++;
+        captureReferences++;
         const groups = program.names.get(slice(template, at, close));
         if (groups) add(groups, dollar);
         at = close + 1;
@@ -84,7 +82,7 @@ export function replacementTemplate(template: string, program: Program) {
         }
       }
       if (group > 0 && group <= program.captures) {
-        captures++;
+        captureReferences++;
         add(group, dollar);
       } else add(slice(template, dollar, at), dollar);
     } else {
@@ -93,8 +91,8 @@ export function replacementTemplate(template: string, program: Program) {
     }
   }
   function expand(input: string, bounds: readonly number[]) {
-    const active = [];
-    for (const [part, indexes] of positions) {
+    const cursors = [];
+    for (const [part, indexes] of positionsByPart) {
       chargeEngineSteps(WORK_UNITS.listElement);
       let text = "";
       if (part !== TEXT) {
@@ -113,43 +111,40 @@ export function replacementTemplate(template: string, program: Program) {
         if (text === "") continue;
       }
       chargeEngineSteps(WORK_UNITS.listElement);
-      active.push({ indexes, text, at: 0 });
+      cursors.push({ indexes, text, at: 0 });
     }
-    // Merge in template order. The program limits the number of capture
-    // groups. Literal segments share one cursor, whatever their number.
     let out = "";
-    while (active.length > 0) {
-      chargeEngineSteps(active.length * WORK_UNITS.templateUnit);
+    while (cursors.length > 0) {
+      chargeEngineSteps(cursors.length * WORK_UNITS.templateUnit);
       let next = 0;
-      for (let i = 1; i < active.length; i++) {
-        const a = active[i]!;
-        const b = active[next]!;
+      for (let i = 1; i < cursors.length; i++) {
+        const a = cursors[i]!;
+        const b = cursors[next]!;
         if (a.indexes[a.at]! < b.indexes[b.at]!) next = i;
       }
-      const cursor = active[next]!;
+      const cursor = cursors[next]!;
       const value = cursor.text === "" ? texts[cursor.at]! : cursor.text;
       chargeEngineSteps(value.length);
       out += value;
       if (++cursor.at === cursor.indexes.length) {
-        chargeEngineSteps(active.length);
-        active.splice(next, 1);
+        chargeEngineSteps(cursors.length);
+        cursors.splice(next, 1);
       }
     }
     return out;
   }
-  // Keep the query limit conservative for optional and unknown captures.
   function bound(length: number, bounds: readonly number[]) {
     const start = bounds[0]!;
     const end = bounds[1]!;
-    let longest = 0;
+    let longestCapture = 0;
     for (let i = 2; i < bounds.length; i += 2)
-      longest = Math.max(longest, bounds[i + 1]! - bounds[i]!);
+      longestCapture = Math.max(longestCapture, bounds[i + 1]! - bounds[i]!);
     return (
       literal +
       match * (end - start) +
       before * start +
       after * (length - end) +
-      captures * longest
+      captureReferences * longestCapture
     );
   }
   return { bound, expand };

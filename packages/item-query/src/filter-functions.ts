@@ -219,7 +219,7 @@ function named(
   if (names.length === 0) return false;
   const work = clock?.work;
   work?.charge(WORK_UNITS.record);
-  const words = new Map<string, Set<number>>();
+  const nameIdsByWord = new Map<string, Set<number>>();
   work?.charge(WORK_UNITS.record);
   const joined = new Set<string>();
   work?.charge(WORK_UNITS.record);
@@ -243,10 +243,10 @@ function named(
       requested.add(key);
     }
     for (const word of distinct) {
-      let ids = words.get(word);
+      let ids = nameIdsByWord.get(word);
       if (!ids) {
         work?.charge(WORK_UNITS.record);
-        words.set(word, (ids = new Set()));
+        nameIdsByWord.set(word, (ids = new Set()));
       }
       work?.charge(WORK_UNITS.listElement);
       terms.push(ids);
@@ -255,9 +255,8 @@ function named(
     queries.push(terms);
   }
 
-  // A word must occur in the same name as all the other requested words.
-  for (let id = 0; id < list.length; id++) {
-    const element = list[id];
+  for (let nameId = 0; nameId < list.length; nameId++) {
+    const element = list[nameId];
     work?.charge(WORK_UNITS.listElement);
     if (typeof element !== "string") continue;
     const folded = searchFold(element);
@@ -265,7 +264,7 @@ function named(
     const parts = folded.split(NAME_PARTS);
     for (const part of parts) {
       work?.charge(WORK_UNITS.listElement);
-      words.get(part)?.add(id);
+      nameIdsByWord.get(part)?.add(nameId);
     }
     if (joined.size > 0 && !ASCII.test(folded)) {
       work?.charge((folded.length + 1) * WORK_UNITS.namePart);
@@ -282,9 +281,9 @@ function named(
       work?.charge(WORK_UNITS.listElement);
       if (ids.size < rarest.size) rarest = ids;
     }
-    for (const id of rarest) {
+    for (const nameId of rarest) {
       work?.charge(terms.length * WORK_UNITS.comparison);
-      if (terms.every((ids) => ids.has(id))) return true;
+      if (terms.every((ids) => ids.has(nameId))) return true;
     }
   }
   return false;

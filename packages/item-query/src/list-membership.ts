@@ -27,8 +27,6 @@ function scalar(value: FilterValue): value is Scalar {
   return value === null || typeof value !== "object";
 }
 
-// A calendar date matches both its ancestors and its descendants. Two
-// timestamps must agree down to the nanosecond, even on the same local day.
 function datePath(date: DateValue, index: number, { clock }: CallContext) {
   clock.work?.charge(WORK_UNITS.date);
   const { first } = dateOnly(date, clock);
@@ -42,7 +40,7 @@ function datePath(date: DateValue, index: number, { clock }: CallContext) {
   return [year, month, day];
 }
 
-function dateIndex(context: CallContext) {
+function dateOverlapIndex(context: CallContext) {
   const { work } = context.clock;
   work?.charge(WORK_UNITS.record);
   const buckets = new Map<string, Values[]>();
@@ -59,8 +57,8 @@ function dateIndex(context: CallContext) {
 
   return (dates: DateValue[], mode: Mode) => {
     const paths = [];
-    let shortest: Values[][] = [];
-    let size = Infinity;
+    let candidateBuckets: Values[][] = [];
+    let fewestCandidates = Infinity;
     for (let i = 0; i < dates.length; i++) {
       const path = datePath(dates[i]!, i, context);
       work?.charge(WORK_UNITS.listElement);
@@ -77,18 +75,16 @@ function dateIndex(context: CallContext) {
           matches.push(bucket);
         }
       }
-      if (count < size) {
-        shortest = matches;
-        size = count;
+      if (count < fewestCandidates) {
+        candidateBuckets = matches;
+        fewestCandidates = count;
       }
     }
-    // For tuples, check only the smallest set of overlapping dates.
-    // equals polls the host at each remaining component.
     if (
       mode !== "add" &&
-      size > 0 &&
+      fewestCandidates > 0 &&
       (dates.length === 1 ||
-        shortest.some((bucket) =>
+        candidateBuckets.some((bucket) =>
           bucket.some((other) => equals(other, dates, context)),
         ))
     )
@@ -111,12 +107,9 @@ const REGEXP = Symbol("regexp");
 interface Node {
   children?: Map<unknown, Node>;
   present?: boolean;
-  dates?: ReturnType<typeof dateIndex>;
+  dates?: ReturnType<typeof dateOverlapIndex>;
 }
 
-// Encode type and arity before each value so no text can look like a
-// container, and object identities stay intact. Keep dates out of the key:
-// overlap is not an equivalence relation.
 function descend(
   node: Node,
   value: FilterValue,
@@ -195,7 +188,7 @@ function memberIndex(context: CallContext) {
       if (insert) node.present = true;
       return found;
     }
-    const visit = (node.dates ??= dateIndex(context));
+    const visit = (node.dates ??= dateOverlapIndex(context));
     return visit(dates, mode);
   };
 }

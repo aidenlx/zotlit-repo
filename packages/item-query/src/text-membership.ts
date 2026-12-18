@@ -1,14 +1,12 @@
 import type { CallContext } from "./work-budget.ts";
 import { literalSearchWork, WORK_UNITS } from "./work-budget.ts";
 
-interface Prefix {
-  readonly children: Map<string, Prefix>;
-  suffix?: Prefix;
+interface AhoCorasickNode {
+  readonly children: Map<string, AhoCorasickNode>;
+  suffix?: AhoCorasickNode;
   seen?: boolean;
 }
 
-// Aho-Corasick over UTF-16 code units, like String.includes. Mark the
-// suffixes of a hit only once, even for "a", "aa", ... in a long run of a.
 export function containsTexts(
   text: string,
   { needles, all }: { needles: readonly string[]; all: boolean },
@@ -28,8 +26,8 @@ export function containsTexts(
   }
 
   work?.charge(WORK_UNITS.record);
-  const root: Prefix = { children: new Map(), seen: true };
-  const ends: Prefix[] = [];
+  const root: AhoCorasickNode = { children: new Map(), seen: true };
+  const ends: AhoCorasickNode[] = [];
   for (const needle of needles) {
     work?.charge(WORK_UNITS.listElement * needle.length);
     let node = root;
@@ -47,7 +45,7 @@ export function containsTexts(
     work?.charge(WORK_UNITS.listElement);
     ends.push(node);
   }
-  function advance(from: Prefix, unit: string): Prefix {
+  function advance(from: AhoCorasickNode, unit: string): AhoCorasickNode {
     let node = from;
     while (!node.children.has(unit) && node.suffix) {
       work?.charge(WORK_UNITS.listElement);

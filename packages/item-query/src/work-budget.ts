@@ -103,7 +103,7 @@ export function chargedCall<Value extends FilterValue>(
   const ascii =
     (rate.ascii === rate.mixed && rate.other === 0) ||
     reads.every((value, index) => {
-      pollScan(index, work);
+      pollScanDeadline(index, work);
       return isAsciiValue(value, work);
     });
   const baseRate = ascii ? rate.ascii : rate.mixed;
@@ -132,16 +132,14 @@ export function chargedCall<Value extends FilterValue>(
   return result;
 }
 
-// These scans already have a charge for each value occurrence. Let the
-// deadline clock advance even when the array has no text to charge.
-function pollScan(index: number, work: WorkMeter) {
+function pollScanDeadline(index: number, work: WorkMeter) {
   if (index > 0 && index % 8 === 0) work.charge(0);
 }
 
 function textLength(values: readonly FilterValue[], work: WorkMeter): number {
   let length = 0;
   for (let i = 0; i < values.length; i++) {
-    pollScan(i, work);
+    pollScanDeadline(i, work);
     const value = values[i]!;
     if (typeof value === "string") length += value.length;
     else if (Array.isArray(value)) {
@@ -159,7 +157,7 @@ function nonAsciiLength(
   let length = 0;
   let scanned = 0;
   for (let i = 0; i < values.length; i++) {
-    pollScan(i, work);
+    pollScanDeadline(i, work);
     const value = values[i]!;
     if (typeof value === "string") {
       const scan = value.length >>> ASCII_SCAN_SHIFT;
@@ -191,7 +189,7 @@ function isAsciiValue(value: FilterValue, work: WorkMeter): boolean {
   work.charge(WORK_UNITS.listElement);
   const elements: readonly FilterValue[] = value;
   for (let i = 0; i < elements.length; i++) {
-    pollScan(i, work);
+    pollScanDeadline(i, work);
     const element = elements[i]!;
     if (typeof element === "string") {
       const scan = element.length >>> ASCII_SCAN_SHIFT;
