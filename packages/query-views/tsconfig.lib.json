@@ -11,6 +11,8 @@
         "name": "@effect/language-service",
         "effectFn": ["inferred-span"],
         "allowedUnstableApis": [
+          "effect/ai",
+          "effect/ByteSize",
           "effect/crypto/SecureRandom#uuidV4Unsafe",
           "@effect/atom-react",
           "@effect/platform-browser",

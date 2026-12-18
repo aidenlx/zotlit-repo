@@ -19,6 +19,7 @@
   "dependencies": {
     "@chenglou/pretext": "^1.0.0",
     "@effect/atom-react": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@tanstack/react-virtual": "^3.14.26",
     "@zotlit/annotations": "workspace:*",
     "@zotlit/db": "workspace:*",
@@ -44,7 +45,6 @@
   },
   "devDependencies": {
     "@codemirror/view": "catalog:",
-    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@preact/preset-vite": "catalog:",
     "@types/node": "catalog:",
