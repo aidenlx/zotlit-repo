@@ -4,7 +4,7 @@ import type { QueryClock } from "#query-clock.ts";
 import type { WorkPerCodeUnit } from "#work-budget.ts";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
-import type { BinaryOperator } from "@zotlit/filter-expression";
+import { BINARY_OPERATORS, UNARY_OPERATORS } from "@zotlit/filter-expression";
 import { searchFold } from "@zotlit/shared/search-fold";
 
 import type { ItemInput } from "./work-cases.ts";
@@ -31,22 +31,6 @@ const CLASSES_PER_KIND_AT_EACH_SIZE = 2;
 
 const CAP_UNITS = 20_000_000;
 
-const BINARY: Readonly<Record<BinaryOperator, true>> = {
-  "||": true,
-  "&&": true,
-  "==": true,
-  "!=": true,
-  "<=": true,
-  ">=": true,
-  "<": true,
-  ">": true,
-  "+": true,
-  "-": true,
-  "*": true,
-  "/": true,
-  "%": true,
-};
-
 type SlotType = FunctionParameter["type"] | FilterValueType | "any";
 
 interface Slot {
@@ -58,6 +42,7 @@ interface Slot {
 interface SweptMember {
   readonly member: string;
   readonly slots: readonly Slot[];
+  readonly optional?: readonly FunctionParameter[];
   readonly write: (operands: readonly string[]) => string;
 }
 
@@ -75,16 +60,20 @@ const parametersOf = (definition: {
   );
 
 export const SWEPT_MEMBERS: readonly SweptMember[] = [
-  ...GLOBAL_FUNCTION_NAMES.map((name) => ({
-    member: `function.${name}`,
-    slots: parametersOf(
-      name === "if" ? IF_FUNCTION : GLOBAL_FUNCTIONS.get(name)!,
-    ),
-    write: (operands: readonly string[]) => `${name}(${operands.join(", ")})`,
-  })),
+  ...GLOBAL_FUNCTION_NAMES.map((name) => {
+    const definition =
+      name === "if" ? IF_FUNCTION : GLOBAL_FUNCTIONS.get(name)!;
+    return {
+      member: `function.${name}`,
+      optional: definition.optional,
+      slots: parametersOf(definition),
+      write: (operands: readonly string[]) => `${name}(${operands.join(", ")})`,
+    };
+  }),
   ...METHOD_ENTRIES.map(([type, name, definition]) => ({
     member: `${type}.${name}`,
     slots: [{ type }, ...parametersOf(definition)],
+    optional: definition.optional,
     write: ([subject, ...args]: readonly string[]) =>
       `(${subject}).${name}(${args.join(", ")})`,
   })),
@@ -93,22 +82,17 @@ export const SWEPT_MEMBERS: readonly SweptMember[] = [
     slots: [{ type }],
     write: ([subject]: readonly string[]) => `(${subject}).${name}`,
   })),
-  ...Object.keys(BINARY).map((operator) => ({
+  ...BINARY_OPERATORS.map((operator) => ({
     member: `operator.${operator}`,
     slots: [{ type: "any" as const }, { type: "any" as const }],
     write: ([left, right]: readonly string[]) =>
       `(${left}) ${operator} (${right})`,
   })),
-  {
-    member: "operator.!",
-    slots: [{ type: "any" }],
-    write: ([operand]) => `!(${operand})`,
-  },
-  {
-    member: "operator.unary -",
-    slots: [{ type: "any" }],
-    write: ([operand]) => `-(${operand})`,
-  },
+  ...UNARY_OPERATORS.map((operator) => ({
+    member: operator === "-" ? "operator.unary -" : `operator.${operator}`,
+    slots: [{ type: "any" as const }],
+    write: ([operand]: readonly string[]) => `${operator}(${operand})`,
+  })),
   {
     member: "operator.[]",
     slots: [{ type: "any" }, { type: ["number", "string"] }],

@@ -90,7 +90,8 @@ function valueOf<Item>(
   context: Context<Item>,
 ): FilterValue {
   const value = computed(node, context);
-  context.clock.work?.charge(WORK_UNITS.node + workOfValue(value));
+  const { work } = context.clock;
+  work?.charge(WORK_UNITS.node + workOfValue(value, work));
   return value;
 }
 

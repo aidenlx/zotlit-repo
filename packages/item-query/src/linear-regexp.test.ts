@@ -543,9 +543,9 @@ describe("differential property test", () => {
     let generated = 0;
     let supported = 0;
     for (let attempt = 0; generated < 2600; attempt++) {
-      const flags =
-        FLAG_SET.filter((_, bit) => ((attempt >> bit) & 1) === 1).join("") +
-        (((attempt >> 6) & 1) === 1 ? "m" : "");
+      const flags = FLAG_SET.filter(
+        (_, bit) => ((attempt >> bit) & 1) === 1,
+      ).join("");
       const source = new PatternMaker(random, flags.includes("u")).alternation(
         2 + (attempt % 2),
       );

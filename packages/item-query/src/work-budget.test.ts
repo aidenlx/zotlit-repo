@@ -7,7 +7,7 @@ import {
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryStopped } from "@zotlit/db/item-query";
-import type { BinaryOperator } from "@zotlit/filter-expression";
+import { BINARY_OPERATORS, UNARY_OPERATORS } from "@zotlit/filter-expression";
 
 import type { RateTable } from "./__fixtures__/rate-sweep.ts";
 import {
@@ -43,7 +43,12 @@ import {
   ITEMS,
 } from "./index.ts";
 import type { QueryClock } from "./query-clock.ts";
-import { TEXT_RATES, WORK_UNITS, WORK_UNIT_NS } from "./work-budget.ts";
+import {
+  TEXT_RATES,
+  WORK_UNITS,
+  WORK_UNIT_NS,
+  workOfValue,
+} from "./work-budget.ts";
 
 const LIMIT = 5_000;
 
@@ -338,6 +343,24 @@ it.each(['.join("")', ".toString()", ' + ""'])(
   },
 );
 
+it("can interrupt a shared list before walking all of its branches", () => {
+  let visits = 0;
+  const leaf = [
+    {
+      get type() {
+        visits++;
+        return "duration" as const;
+      },
+      duration: Temporal.Duration.from("P1D"),
+    },
+  ];
+  const branch = Array.from({ length: 100 }, () => leaf);
+  expect(() => workOfValue([branch, branch], counting(20)())).toThrow(
+    ItemQueryStopped,
+  );
+  expect(visits).toBeLessThan(100);
+});
+
 it("charges every visit to the index of a literal list", () => {
   const count = (creators: string[]) =>
     charges(
@@ -374,28 +397,14 @@ describe("a regular expression whose searches read the rest of the text", () => 
 });
 
 describe("the work units of each member of the language", () => {
-  const BINARY: Record<BinaryOperator, true> = {
-    "||": true,
-    "&&": true,
-    "==": true,
-    "!=": true,
-    "<=": true,
-    ">=": true,
-    "<": true,
-    ">": true,
-    "+": true,
-    "-": true,
-    "*": true,
-    "/": true,
-    "%": true,
-  };
   const MEMBERS = [
     ...METHOD_ENTRIES.map(([type, name]) => `${type}.${name}`),
     ...PROPERTY_ENTRIES.map(([type, name]) => `${type}.${name}`),
     ...GLOBAL_FUNCTION_NAMES.map((name) => `function.${name}`),
-    ...Object.keys(BINARY).map((operator) => `operator.${operator}`),
-    "operator.!",
-    "operator.unary -",
+    ...BINARY_OPERATORS.map((operator) => `operator.${operator}`),
+    ...UNARY_OPERATORS.map((op) =>
+      op === "-" ? "operator.unary -" : `operator.${op}`,
+    ),
     "operator.[]",
   ];
 

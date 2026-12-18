@@ -32,7 +32,7 @@ const RANGES = [
 ];
 const SETS = ["\\d", "\\w", "\\s", "\\D", "\\W", "\\S"];
 const PROPERTIES = ["\\p{L}", "\\p{Lu}", "\\P{Ll}", "\\p{Script=Han}"];
-export const FLAG_SET = ["g", "i", "s", "u", "y", "d"];
+export const FLAG_SET = ["g", "i", "s", "u", "y", "d", "m"];
 const MODIFIERS = ["i", "-i", "s", "-s", "m", "-m", "i-s", "ms-i"];
 
 export class PatternMaker {

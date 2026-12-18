@@ -96,19 +96,21 @@ export function chargedCall<Value extends FilterValue>(
   if (work === undefined) return run({ clock, chargeRescan: NO_RESCAN_CHARGE });
   const rate = TEXT_RATES.get(rateKey) ?? COSTLIEST_RATE;
   work.charge(WORK_UNITS.call);
-  const searchArgumentLength = rate.search === 0 ? 0 : textLength(searched);
+  const searchArgumentLength =
+    rate.search === 0 ? 0 : textLength(searched, work);
   if (searchArgumentLength > 0)
     work.charge(Math.ceil(searchArgumentLength * rate.search));
   const ascii =
     (rate.ascii === rate.mixed && rate.other === 0) ||
-    reads.every(isAsciiValue);
+    reads.every((value) => isAsciiValue(value, work));
   const baseRate = ascii ? rate.ascii : rate.mixed;
   const extraPerNonAsciiUnit = ascii ? 0 : rate.other;
 
   const chargeText = (values: readonly FilterValue[]) => {
-    const length = textLength(values);
+    const length = textLength(values, work);
     if (length > 0) work.charge(Math.ceil(length * baseRate));
-    const nonAscii = extraPerNonAsciiUnit === 0 ? 0 : nonAsciiLength(values);
+    const nonAscii =
+      extraPerNonAsciiUnit === 0 ? 0 : nonAsciiLength(values, work);
     if (nonAscii > 0) work.charge(Math.ceil(nonAscii * extraPerNonAsciiUnit));
   };
   chargeText(reads);
@@ -122,40 +124,62 @@ export function chargedCall<Value extends FilterValue>(
       result.fault.code === "argument-out-of-range")
   )
     chargeText([result.fault.found]);
-  else if (typeof result === "string" || Array.isArray(result))
-    chargeText([result]);
+  else if (typeof result === "string") chargeText([result]);
+  else if (Array.isArray(result)) chargeText(result);
   return result;
 }
 
-function textLength(values: readonly FilterValue[]): number {
+function textLength(values: readonly FilterValue[], work: WorkMeter): number {
   let length = 0;
   for (const value of values)
     if (typeof value === "string") length += value.length;
-    else if (Array.isArray(value)) length += textLength(value);
+    else if (Array.isArray(value)) {
+      work.charge(WORK_UNITS.listElement);
+      length += textLength(value, work);
+    }
   return length;
 }
 
-function nonAsciiLength(values: readonly FilterValue[]): number {
+function nonAsciiLength(
+  values: readonly FilterValue[],
+  work: WorkMeter,
+): number {
   let length = 0;
   for (const value of values)
     if (typeof value === "string") {
+      const scan = value.length >>> ASCII_SCAN_SHIFT;
+      if (scan >= VALUE_BATCH_UNITS) work.charge(scan);
       for (let at = 0; at < value.length; at++)
         if (value.charCodeAt(at) > 0x7f) length++;
-    } else if (Array.isArray(value)) length += nonAsciiLength(value);
+    } else if (Array.isArray(value)) {
+      work.charge(WORK_UNITS.listElement);
+      length += nonAsciiLength(value, work);
+    }
   return length;
 }
 
 const ASCII_SCAN_SHIFT = 4;
+const VALUE_BATCH_UNITS = 1024;
 const ASCII = /^\p{ASCII}*$/u;
 
-function isAsciiValue(value: FilterValue): boolean {
+function isAsciiValue(value: FilterValue, work: WorkMeter): boolean {
   if (typeof value === "string") {
     if (value.length > 32) return ASCII.test(value);
     for (let at = 0; at < value.length; at++)
       if (value.charCodeAt(at) > 0x7f) return false;
     return true;
   }
-  return Array.isArray(value) ? value.every(isAsciiValue) : true;
+  if (!Array.isArray(value)) return true;
+  work.charge(WORK_UNITS.listElement);
+  const elements: readonly FilterValue[] = value;
+  for (const element of elements) {
+    if (typeof element === "string") {
+      const scan = element.length >>> ASCII_SCAN_SHIFT;
+      if (scan >= VALUE_BATCH_UNITS) work.charge(scan);
+    }
+    if (!isAsciiValue(element, work)) return false;
+  }
+  return true;
 }
 
 export const WORK_UNIT_NS = 14;
@@ -174,12 +198,21 @@ export interface WorkMeter {
   readonly charge: (units: number) => void;
 }
 
-export function workOfValue(value: FilterValue): number {
+// A reduce can reuse its accumulator in several positions. Charge each
+// occurrence as we descend, even when its children are empty lists.
+export function workOfValue(value: FilterValue, work: WorkMeter): number {
   if (typeof value === "string") return value.length >>> ASCII_SCAN_SHIFT;
   if (Array.isArray(value)) {
     const elements: readonly FilterValue[] = value;
-    let units = elements.length * WORK_UNITS.listElement;
-    for (const element of elements) units += workOfValue(element);
+    let units = 0;
+    for (const element of elements) {
+      units += WORK_UNITS.listElement;
+      if (Array.isArray(element) || units >= VALUE_BATCH_UNITS) {
+        work.charge(units);
+        units = 0;
+      }
+      units += workOfValue(element, work);
+    }
     return units;
   }
   if (

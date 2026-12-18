@@ -2,6 +2,8 @@ import { defineConfig } from "vitest/config";
 
 import { testDefaults } from "@zotlit/config/vitest";
 
+import { instrumentWork } from "./scripts/instrument-work.ts";
+
 export default defineConfig({
   test: {
     ...testDefaults,
@@ -9,7 +11,26 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: "highest", include: ["src/**/*.test.ts"] },
+        test: {
+          name: "highest",
+          include: ["src/**/*.test.ts"],
+          exclude: [...testDefaults.exclude, "src/rate-fuzz.test.ts"],
+        },
+      },
+      {
+        extends: true,
+        plugins: [
+          {
+            name: "observe-query-work",
+            enforce: "pre",
+            transform: instrumentWork,
+          },
+        ],
+        test: {
+          name: "work",
+          include: ["src/rate-fuzz.test.ts"],
+          server: { deps: { inline: ["re2js"] } },
+        },
       },
       {
         extends: true,

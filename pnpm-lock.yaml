@@ -1690,6 +1690,9 @@ importers:
       '@zotlit/db-testing':
         specifier: workspace:*
         version: link:../db-testing
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.158.0
       oxlint:
         specifier: 'catalog:'
         version: 1.97.0

@@ -39,3 +39,11 @@ it.each([
     });
   },
 );
+
+it("accepts exactly the UTF-8 byte limit and rejects one more byte", () => {
+  const text = "é".repeat(LITERAL_BYTES / 2);
+  expect(planFilter(`title == "${text}"`)).toHaveProperty("root");
+  expect(planFilter(`title == "${text}a"`)).toMatchObject({
+    code: "invalid-filter",
+  });
+});
