@@ -7,6 +7,7 @@ import { comparisonWork, WORK_UNITS } from "./work-budget.ts";
 export const LEGACY_SURROGATE_SHIFT = 0x800;
 const RE2_UNANCHORED = 0;
 const MAX_DIRECT_CAPTURE_INPUT_LENGTH = 1000;
+const BOUNDARY_CONTEXT_UNITS = 2;
 const SEARCH_OVERHEAD_UNITS = 160;
 const SURROGATE_UNIT = /[\uD800-\uDFFF]/;
 const OTHER_LINE_END = /[\r\u2028\u2029]/g;
@@ -124,16 +125,15 @@ function search(
     return { start: groups[0] ?? 0, bounds: groups };
   }
   if (text.length > MAX_DIRECT_CAPTURE_INPUT_LENGTH) {
-    // Reuse a local match only when every alternative fits, including
-    // one code point on either side for anchors and word boundaries.
     if (
       program.captures > 0 &&
-      program.maxWidth + 4 <= MAX_DIRECT_CAPTURE_INPUT_LENGTH
+      program.maxWidth + 2 * BOUNDARY_CONTEXT_UNITS <=
+        MAX_DIRECT_CAPTURE_INPUT_LENGTH
     ) {
-      const offset = Math.max(0, from - 2);
+      const offset = Math.max(0, from - BOUNDARY_CONTEXT_UNITS);
       const end = Math.min(
         text.length,
-        from + 2 * program.maxWidth + 2,
+        from + 2 * program.maxWidth + BOUNDARY_CONTEXT_UNITS,
         offset + MAX_DIRECT_CAPTURE_INPUT_LENGTH,
       );
       chargeEngineSteps(
@@ -142,7 +142,8 @@ function search(
       const local = find(text.slice(offset, end), offset);
       if (
         end >= text.length ||
-        (local && local.start + program.maxWidth + 2 <= end)
+        (local &&
+          local.start + program.maxWidth + BOUNDARY_CONTEXT_UNITS <= end)
       )
         return local;
     }

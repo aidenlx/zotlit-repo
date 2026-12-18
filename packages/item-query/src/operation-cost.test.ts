@@ -1012,10 +1012,9 @@ for (const size of [8, 64, 256, "boundaries"] as const) {
           name === "replace" && typeof expected === "string"
             ? expected.length
             : 0;
-        // RE2 copies the live capture slots for each transition. The planner
-        // caps the program at 200 instructions, including capture slots.
-        const factor = name === "replace" ? 1024 : 256;
-        const linear = factor * (inputSize(subject) + inputSize(args) + output);
+        const maxStepsPerUnit = name === "replace" ? 1024 : 256;
+        const linear =
+          maxStepsPerUnit * (inputSize(subject) + inputSize(args) + output);
         const candidates =
           args.length === 1 && name !== "contains" && isList(args[0]!)
             ? args[0]

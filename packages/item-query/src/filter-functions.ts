@@ -228,16 +228,14 @@ function named(
   if (names.length === 0 || list.length === 0) return false;
   const clock = context?.clock;
   const work = clock?.work;
-  // Each bit identifies one name. Sparse blocks keep the index proportional
-  // to the words present, even when every author has a different surname.
-  type Blocks = Map<number, number>;
+  type SparseNameBits = Map<number, number>;
   work?.charge(WORK_UNITS.record);
-  const byWord = new Map<string, Blocks>();
+  const byWord = new Map<string, SparseNameBits>();
   work?.charge(WORK_UNITS.record);
   const singles = new Set<string>();
   work?.charge(WORK_UNITS.record);
   const joined = new Set<string>();
-  const requests: Blocks[][] = [];
+  const requests: SparseNameBits[][] = [];
   work?.charge(WORK_UNITS.record);
   const seen = new Set<string>();
   for (const name of names) {
@@ -255,7 +253,7 @@ function named(
       singles.add(words[0]!);
       continue;
     }
-    const request: Blocks[] = [];
+    const request: SparseNameBits[] = [];
     for (const word of words) {
       work?.charge(keyWork(word));
       let blocks = byWord.get(word);
