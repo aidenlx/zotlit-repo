@@ -39,7 +39,7 @@ describe("validateConfig", () => {
         ],
         secrets: [
           {
-            files: ["src/**"],
+            files: ["src/**/*.{ts,tsx}", "src/c[!0-9].ts"],
             excludeFiles: ["**/*.test.ts"],
             "secret-at-source": { allowedFiles: [], envSecrets: ["A_KEY"] },
             "secret-sink": "off",
@@ -76,6 +76,30 @@ describe("validateConfig", () => {
       "an option key of the oxlint rule",
       'zotlit-check.config.ts: secrets[0]["secret-sink"] has the unknown key use; the keys are allowedFiles, names, calls.',
       { secrets: [{ files: ["src/**"], "secret-sink": { use: [] } }] },
+    ],
+    [
+      "an unclosed brace in files",
+      `zotlit-check.config.ts: secrets[0].files[1] is the invalid glob "src/**/*.{ts": unclosed brace expansion at byte 9; missing '}' (to match a literal '{', escape it as '\\{' or '[{]').`,
+      { secrets: [{ files: ["src/**", "src/**/*.{ts"] }] },
+    ],
+    [
+      "an unclosed bracket in excludeFiles",
+      `zotlit-check.config.ts: secrets[0].excludeFiles[0] is the invalid glob "src/[ab.ts": unclosed character class at byte 4; missing ']' (to match a literal '[', escape it as '\\[' or '[[]').`,
+      { secrets: [{ files: ["src/**"], excludeFiles: ["src/[ab.ts"] }] },
+    ],
+    [
+      "an unclosed brace in ignore",
+      `zotlit-check.config.ts: ignore[0] is the invalid glob "src/**/*.{ts": unclosed brace expansion at byte 9; missing '}' (to match a literal '{', escape it as '\\{' or '[{]').`,
+      { ignore: ["src/**/*.{ts"] },
+    ],
+    [
+      "an unclosed bracket in a boundary scope",
+      `zotlit-check.config.ts: boundaries[0].scope[0] is the invalid glob "src/[ab.ts": unclosed character class at byte 4; missing ']' (to match a literal '[', escape it as '\\[' or '[[]').`,
+      {
+        boundaries: [
+          { scope: ["src/[ab.ts"], zone: "obsidian", forbid: [], rule: "r" },
+        ],
+      },
     ],
   ])("rejects %s", (_, expected, value) => {
     expect(message(value)).toBe(`zotlit-check: ${expected}`);
@@ -173,6 +197,19 @@ describe("the zotlit-check bin", () => {
     );
   });
 
+  it("names an invalid glob of the config and exits 2", async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    await writeFile(
+      join(dir.path, "zotlit-check.config.ts"),
+      'export default { secrets: [{ files: ["src/**/*.{ts"] }] };\n',
+    );
+    const result = run(dir.path);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain(
+      'secrets[0].files[0] is the invalid glob "src/**/*.{ts": unclosed brace expansion',
+    );
+  });
+
   it("names a config that exports no object and exits 2", async () => {
     await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
     await writeFile(
@@ -267,12 +304,29 @@ describe("the secret rules of runCheck", () => {
     ).toEqual([".github/x.ts", "src/x.ts", "x.ts"]);
   });
 
-  it("reads [!…] as a negated class and @(…) as literal text", async () => {
+  it("reads [!…] as a negated class, @(…) as literal text and {…} as a brace set", async () => {
     expect(
-      await reported(["src/ca.ts", "src/c9.ts", "src/a.ts"], {
-        secrets: [scope(["src/c[!0-9].ts", "src/@(a).ts"])],
+      await reported(
+        ["src/ca.ts", "src/c9.ts", "src/a.ts", "src/@(a).ts", "src/b.tsx"],
+        {
+          secrets: [scope(["src/c[!0-9].ts", "src/@(a).ts", "src/*.{tsx,js}"])],
+        },
+      ),
+    ).toEqual(["src/@(a).ts", "src/b.tsx", "src/ca.ts"]);
+  });
+
+  it("matches a glob that starts with ./ at the root only", async () => {
+    expect(
+      await reported(["a.ts", "src/a.ts"], { secrets: [scope(["./a.ts"])] }),
+    ).toEqual(["a.ts"]);
+  });
+
+  it("negates a glob that starts with !, as oxlint does", async () => {
+    expect(
+      await reported(["src/a.ts", "src/b.ts"], {
+        secrets: [scope(["!src/a.ts"])],
       }),
-    ).toEqual(["src/ca.ts"]);
+    ).toEqual(["src/b.ts"]);
   });
 
   it("skips the config file that it loaded, and no other file", async () => {
