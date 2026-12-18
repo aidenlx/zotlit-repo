@@ -12,7 +12,7 @@ import {
   parseJson,
 } from "@zotlit/plugin-kernel/zotero-http.ts";
 import type { RetryDelay } from "@zotlit/shared/retry-delay";
-import { retryAfterMs, retryDelayMs } from "@zotlit/shared/retry-delay";
+import { retryDelayMs } from "@zotlit/shared/retry-delay";
 import { AnnotationDraft } from "@zotlit/zotero-api";
 import type { Item, ItemPatch, WriteResult } from "@zotlit/zotero-api";
 import { formatIndexedKey, isItemKey } from "@zotlit/zotero-types/keys";
@@ -119,7 +119,7 @@ export type LocalApiError =
         readonly _tag: "TooManyRequests";
         readonly text: string;
       };
-      readonly headers: { readonly "retry-after"?: string };
+      readonly headers: { readonly retryAfterMs: RetryDelay | undefined };
     };
 
 export interface LocalApiAnnotation {
@@ -171,7 +171,7 @@ export function failureOf(
     return invalid(`${label}: ${issueOf(error)}`);
   }
   if ("body" in error) {
-    return cooldown(retryAfterMs(error.headers) ?? AUTHORIZE_RATE_LIMIT);
+    return cooldown(error.headers.retryAfterMs ?? AUTHORIZE_RATE_LIMIT);
   }
   if (error._tag === "Denied") return { kind: "denied" };
   const body = error.text.trim();

@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, it } from "vitest";
 
-import type { retryAt, sleepForRetry } from "./retry-delay.ts";
+import type { retryAt, RetryDelay, sleepForRetry } from "./retry-delay.ts";
 import { decodeRetryResponse } from "./retry-delay.ts";
 
 it.each([
@@ -20,6 +20,14 @@ it.each([
     backoffMs: ms,
     retryAfterMs: ms,
   });
+});
+
+it("returns only status and checked delays from the HTTP decoder", () => {
+  expectTypeOf<ReturnType<typeof decodeRetryResponse>>().toEqualTypeOf<{
+    readonly status: number;
+    readonly backoffMs: RetryDelay | undefined;
+    readonly retryAfterMs: RetryDelay | undefined;
+  }>();
 });
 
 it("rejects raw milliseconds at the retry sleep and deadline", () => {
