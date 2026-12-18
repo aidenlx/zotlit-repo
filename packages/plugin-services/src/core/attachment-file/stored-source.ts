@@ -7,6 +7,7 @@ import type {
 import type {
   AttachmentStore,
   ByteRange,
+  Invalidation,
   PresenceMap,
   StoreFailed,
 } from "#worker/attachment-file/store.ts";
@@ -17,11 +18,15 @@ import { exactRange } from "@zotlit/plugin-kernel/worker/byte-range.ts";
 
 import { viewDigest } from "./view-digest.ts";
 
-import { SourceReadFailed } from "#worker/attachment-file/source.ts";
+import {
+  rejected,
+  requireVerified,
+  SourceReadFailed,
+} from "#worker/attachment-file/source.ts";
 import {
   missingRanges,
   presenceOf,
-  reportMismatch,
+  reportCheck,
 } from "#worker/attachment-file/store.ts";
 
 export interface PublicationStore extends Omit<
@@ -138,8 +143,9 @@ const logRange =
 export const watchFile =
   (store: PublicationStore, file: FileIdentity, reset?: () => void) =>
   (close: () => void) => {
-    const invalidate = (other: FileIdentity) => {
-      if (other.md5 !== file.md5) return;
+    const invalidate: Invalidation = (other, check) => {
+      if (check._tag !== "Rejected" || other.md5 !== file.md5) return;
+      store.invalidations.delete(invalidate);
       reset?.();
       close();
     };
@@ -150,9 +156,9 @@ export const watchFile =
 export const purgeFile = (
   store: PublicationStore,
   file: FileIdentity,
-  corrupt: boolean,
+  rejection: SourceReadFailed["rejection"],
 ) =>
-  store.drop(file, corrupt ? "corrupt" : undefined).pipe(
+  store.drop(file, rejection ? "corrupt" : undefined).pipe(
     Effect.catch((error) =>
       Effect.logWarning(
         "The attachment store could not finish removing a changed file",
@@ -160,7 +166,7 @@ export const purgeFile = (
     ),
     Effect.tap(() =>
       Effect.sync(() => {
-        if (corrupt) reportMismatch(store.invalidations, file);
+        if (rejection) reportCheck(store.invalidations, file, rejection);
       }),
     ),
     Effect.uninterruptible,
@@ -206,18 +212,13 @@ export const storeBackedSource = Effect.fnUntraced(function* (
   const forget = (error: SourceReadFailed) => {
     if (error.reason !== "changed") return Effect.void;
     reset();
-    return purgeFile(store, file, error.digestMismatch === true);
+    return purgeFile(store, file, error.rejection);
   };
 
   const checked = (range: ByteRange, bytes: Uint8Array) =>
     exactRange(range, file.size, bytes.byteLength)
       ? Effect.succeed(bytes)
-      : Effect.fail(
-          SourceReadFailed.make({
-            reason: "failed",
-            message: `Expected ${lengthOf(range)} bytes at ${range.start}, received ${bytes.byteLength}.`,
-          }),
-        );
+      : Effect.as(requireVerified(rejected("range-end")), bytes);
 
   const fromNetwork = (range: ByteRange) =>
     network.pipe(

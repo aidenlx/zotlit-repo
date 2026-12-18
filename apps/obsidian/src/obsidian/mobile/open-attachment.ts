@@ -75,7 +75,7 @@ import {
   BytesHeld,
   collectWhole,
   downloadOfBytes,
-  isVerified,
+  checkDigest,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
@@ -428,7 +428,7 @@ const chosen = (name: string, source: AttachmentSource): Choice => ({
 const purgeMismatch =
   (store: AttachmentStore["Service"], file: FileIdentity) =>
   (error: SourceReadFailed) =>
-    error.digestMismatch ? purgeFile(store, file, true) : Effect.void;
+    error.rejection ? purgeFile(store, file, error.rejection) : Effect.void;
 
 const direct = (
   store: AttachmentStore["Service"],
@@ -1345,7 +1345,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
         { concurrency: 2 },
       );
       const current =
-        Option.isSome(stored) && isVerified(stored.value.file.md5, named);
+        Option.isSome(stored) &&
+        checkDigest(stored.value.file.md5, named)._tag === "Verified";
       if (Option.isSome(stored))
         yield* track.compared(
           stored.value.file.md5,
@@ -1389,7 +1390,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
           : refuse(refusal);
       }
       const located = answer.source;
-      if (named !== null && located.md5 !== named) return yield* changedFile;
+      const locatedCheck = checkDigest(located.md5, named);
+      if (locatedCheck._tag === "Rejected") return yield* changedFile;
       const same = Option.filter(stored, ({ file }) => sameFile(file, located));
       const unstored = countedSource(track, from.id, located);
       if (current && unstored.kind === "ranged" && Option.isSome(same)) {
@@ -1418,9 +1420,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
             ),
           );
       if (Option.isNone(presence)) return direct(store, answer.name, unstored);
-      const reusable = isVerified(located.md5, named)
-        ? presence.value
-        : presenceOf([]);
+      const reusable =
+        locatedCheck._tag === "Verified" ? presence.value : presenceOf([]);
       if (unstored.kind === "ranged") {
         const source = yield* fromStore(
           located,

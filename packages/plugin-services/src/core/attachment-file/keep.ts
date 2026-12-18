@@ -193,7 +193,7 @@ export const writeWholeFile = Effect.fnUntraced(function* (
         Effect.flatMap((verified) => store.commit(verified)),
         Effect.tapError((error) =>
           error._tag === "SourceReadFailed" && error.reason === "changed"
-            ? purgeFile(store, source, error.digestMismatch === true)
+            ? purgeFile(store, source, error.rejection)
             : Effect.void,
         ),
       ),

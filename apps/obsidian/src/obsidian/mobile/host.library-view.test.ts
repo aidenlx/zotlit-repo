@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
-import { Context, Effect, Layer, Option, Queue, Stream } from "effect";
+import { Context, Effect, Layer, Option, PubSub, Queue, Stream } from "effect";
 import type { App, Workspace as ObsidianWorkspace } from "obsidian";
 import { afterEach, vi } from "vitest";
 
@@ -23,7 +23,17 @@ import {
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { storedPresence } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import {
+  storeBackedSource,
+  watchFile,
+} from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
+import { entryName } from "@zotlit/plugin-services/worker/attachment-file/layout.ts";
+import {
+  presenceOf,
+  StoreFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import { featureServices } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 import {
@@ -37,6 +47,8 @@ import { serveR2 } from "./__fixtures__/file-sources.ts";
 import { mobileHostBase } from "./__fixtures__/host-base.ts";
 import {
   ITEM,
+  FIRST,
+  currentFile,
   LATER,
   fileOf,
   pdf,
@@ -195,7 +207,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
-      const t = yield* keepWith();
+      const t = yield* keepWith({ current: [FIRST] });
       const keep = someKeep(t.keep);
       yield* keepToEnd(t);
       const row = keepRowOf(itemMenuOn(t.workspace, ITEM));
@@ -266,7 +278,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { r2, reopen } = serveR2(fileOf);
-      const t = yield* keepWith();
+      const t = yield* keepWith({ current: [FIRST] });
       const keep = someKeep(t.keep);
       const files = yield* filesOn(t.keep);
       const unkept = lookOf(files, ITEM);
@@ -326,6 +338,136 @@ it.effect(
     }),
 );
 
+it.effect.each([
+  "verified",
+  "missing",
+  "wrong size",
+  "wrong digest",
+  "wrong range end",
+  "new library MD5",
+  "failed inventory",
+  "failed inventory after rejection",
+] as const)("derives presence, previews, marks and menus after %s", (result) =>
+  Effect.gen(function* () {
+    serveR2(fileOf);
+    for (const command of ["download", "keep"] as const) {
+      let refused = false;
+      const failed = yield* Queue.unbounded<void>();
+      const t = yield* keepWith({
+        current: [FIRST],
+        store: (store) => ({
+          ...store,
+          holdings: Effect.suspend(() =>
+            refused
+              ? Effect.andThen(
+                  Queue.offer(failed, undefined),
+                  Effect.fail(
+                    StoreFailed.make({ message: "Inventory locked" }),
+                  ),
+                )
+              : store.holdings,
+          ),
+        }),
+      });
+      const keep = someKeep(t.keep);
+      const files = yield* filesOn(t.keep);
+      yield* keepToEnd(t, ITEM, command);
+      const mark = command === "keep" ? "kept" : "downloaded";
+      const leave = files.subscribe(ITEM, () => {});
+      expect(files.get(ITEM)?.kind).toBe(mark);
+      const found = yield* t.store.find(FIRST);
+      const { file, owner } = Option.getOrThrow(found);
+      const closed: string[] = [];
+      watchFile(t.store, file)(() => closed.push("first"));
+      watchFile(t.store, file)(() => closed.push("second"));
+      const name = entryName({ kind: "data", md5: file.md5 });
+      switch (result) {
+        case "verified":
+          break;
+        case "missing":
+          yield* t.folder.remove(name);
+          break;
+        case "failed inventory":
+          refused = true;
+          yield* PubSub.publish(t.events, { _tag: "changed" });
+          break;
+        case "new library MD5":
+          t.library.files.set(FIRST, currentFile(LATER));
+          yield* PubSub.publish(t.events, { _tag: "changed" });
+          yield* stateWhen(keep, (state) => state.kind === "cloud");
+          break;
+        case "wrong range end": {
+          const source = yield* storeBackedSource({
+            store: t.store,
+            file,
+            presence: presenceOf([]),
+            network: Effect.succeed({
+              ...file,
+              kind: "ranged",
+              read: () => Effect.succeed(new Uint8Array(7)),
+            }),
+          });
+          const error = yield* Effect.flip(source.read(0, 8));
+          expect(error.rejection).toEqual({
+            _tag: "Rejected",
+            reason: "range-end",
+          });
+          break;
+        }
+        default: {
+          const opened = yield* t.folder.open(name, "existing");
+          const data = Option.getOrThrow(opened);
+          if (result === "wrong size") data.truncate(file.size - 1);
+          else data.write(Uint8Array.of(177), { at: 0 });
+          data.flush();
+          data.close();
+          refused = result === "failed inventory after rejection";
+        }
+      }
+      const presence = yield* storedPresence(t.store, file, owner);
+      if (refused) {
+        yield* Queue.take(failed);
+        yield* stateWhen(
+          keep,
+          (state) => state.kind === "cloud" && state.held === "none",
+        );
+      }
+      const menu = itemMenuOn(t.workspace, ITEM);
+      const holdings = yield* t.store.holdings;
+      const current = result === "verified";
+      const intact =
+        current ||
+        result === "new library MD5" ||
+        result === "failed inventory";
+      expect({
+        present: presence.length > 0,
+        whole: holdings.some((row) => row.check._tag === "Verified"),
+        closed,
+        mark: files.get(ITEM)?.kind,
+        download: menu.items.some(
+          (item) => item.title === m.keep_menu_download(),
+        ),
+        checked: keepRowOf(menu)?.checked,
+        selected: yield* t.store.keptItems,
+      }).toEqual({
+        present: intact,
+        whole: intact,
+        closed: intact || result === "missing" ? [] : ["first", "second"],
+        mark: current ? mark : undefined,
+        download: !current,
+        checked: command === "keep",
+        selected: command === "keep" ? [ITEM] : [],
+      });
+      if (!intact && command === "keep") {
+        refused = false;
+        yield* keepToEnd(t, ITEM, "download");
+        expect(files.get(ITEM)?.kind).toBe("kept");
+      }
+      leave();
+    }
+  }),
+);
+
 const OTHER = "SCND2345";
 const OTHER_ID = 8;
 
@@ -334,7 +476,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
-      const t = yield* keepWith();
+      const t = yield* keepWith({ current: [FIRST, LATER] });
       t.library.items.set(OTHER, OTHER_ID);
       t.library.attachments.set(OTHER_ID, [pdf(LATER)]);
       yield* keepToEnd(t, OTHER);

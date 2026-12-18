@@ -3,7 +3,7 @@ import { Rpc, RpcGroup } from "effect/rpc";
 import { Transferable } from "effect/workers";
 
 import { PartId } from "./layout.ts";
-import { Md5 } from "./source.ts";
+import { FileCheck, Md5 } from "./source.ts";
 import { StoreFailed } from "./store.ts";
 
 export const invalidationChannel = (name: string) =>
@@ -27,7 +27,7 @@ const HoldingSchema = Schema.Struct({
   attachmentKey: Schema.String,
   itemKey: Schema.String,
   md5: Md5,
-  whole: Schema.Boolean,
+  check: FileCheck,
 });
 
 export const AttachmentStoreInit = Schema.Struct({

@@ -1,6 +1,7 @@
 import type { Scope } from "effect";
 import { Clock, Effect, Equal, Option, Schema, Semaphore } from "effect";
 
+import { insideFile } from "@zotlit/plugin-kernel/worker/byte-range.ts";
 import { isIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type {
@@ -24,8 +25,14 @@ import {
   PartId,
   ZoteroKey,
 } from "./layout.ts";
-import type { FileIdentity, Md5 } from "./source.ts";
-import { fileDigest, WHOLE_PIECE_BYTES } from "./source.ts";
+import type { FileCheck, FileIdentity, Md5 } from "./source.ts";
+import {
+  fileDigest,
+  MISSING,
+  rejected,
+  VERIFIED,
+  WHOLE_PIECE_BYTES,
+} from "./source.ts";
 import type {
   AttachmentStore,
   EvictionGoal,
@@ -40,7 +47,7 @@ import {
   missingRanges,
   presenceOf,
   presentBytes,
-  reportMismatch,
+  reportCheck,
   StoreFailed,
   withRange,
 } from "./store.ts";
@@ -69,17 +76,9 @@ const parseKey = (key: string) =>
   );
 
 const checkRange = (file: FileIdentity, offset: number, length: number) =>
-  Number.isSafeInteger(offset) &&
-  Number.isSafeInteger(length) &&
-  offset >= 0 &&
-  length >= 0 &&
-  offset + length <= file.size
-    ? Effect.void
-    : Effect.fail(
-        StoreFailed.make({
-          message: `The range at ${offset} of ${length} bytes is outside the file of ${file.size} bytes`,
-        }),
-      );
+  insideFile({ start: offset, end: offset + length }, file.size)
+    ? VERIFIED
+    : rejected("range-end");
 
 function exactFile(file: StoreFile): StoreFile {
   const transfer =
@@ -135,6 +134,7 @@ interface Part {
 interface InUse {
   uses: number;
   data: StoreFile | null;
+  check: FileCheck;
 }
 
 type Owners = Map<ZoteroKeyType, OwnerRecord>;
@@ -195,7 +195,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const inUse = new Map<Md5, InUse>();
   const parts = new Map<PartIdType, Part>();
   const invalidations = new Set<Invalidation>();
-  const verifiedOnDisk = new Map<Md5, boolean>();
   const upgrades = new Map<Md5, Set<ZoteroKeyType>>();
   let openHandles = 0;
   const shut = (file: StoreFile) => {
@@ -349,7 +348,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const inventory = decodeInventory(bytes);
     const saved = inventory && "owners" in inventory ? inventory : null;
     const legacy = saved ? null : inventory;
-    verifiedOnDisk.clear();
     index.clear();
     changedBeforeCount = new Set();
     if (!saved) {
@@ -399,6 +397,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const closeData = (held: InUse) => {
     const { data } = held;
     held.data = null;
+    held.check = MISSING;
     return data ? attempt(() => shut(data)) : Effect.void;
   };
 
@@ -462,43 +461,62 @@ export const makeFileStore = Effect.fnUntraced(function* (
       Option.getOrElse(() => 0),
     );
 
-  const matchesDigest = Effect.fnUntraced(function* (
-    file: FileIdentity,
-    data: StoreFile,
-  ) {
-    const digest = fileDigest(file);
-    yield* attempt(() => {
-      const buffer = new Uint8Array(Math.min(file.size, WHOLE_PIECE_BYTES));
-      for (let at = 0; at < file.size; at += buffer.length) {
-        const piece = buffer.subarray(0, file.size - at);
+  const inspect = (file: FileIdentity, data: StoreFile, known?: FileCheck) =>
+    attempt(() => {
+      const size = data.getSize();
+      if (size === 0 || size !== file.size) return rejected("size");
+      if (known?._tag === "Verified") return known;
+      const digest = fileDigest(file);
+      const buffer = new Uint8Array(Math.min(size, WHOLE_PIECE_BYTES));
+      for (let at = 0; at < size; at += buffer.length) {
+        const piece = buffer.subarray(0, size - at);
         data.read(piece, { at });
         digest.update(piece);
       }
+      return digest.finish();
     });
-    const matches = yield* Effect.isSuccess(digest.finish());
-    if (!matches) reportMismatch(invalidations, file);
-    return matches;
-  });
 
-  const hasVerifiedFile = Effect.fnUntraced(function* (file: FileIdentity) {
-    const present = yield* withData(file.md5, (data) =>
-      Effect.gen(function* () {
-        const size = yield* attempt(() => data.getSize());
-        if (size === 0 || size !== file.size) return false;
-        const known = verifiedOnDisk.get(file.md5);
-        if (known !== undefined) return known;
-        const verified = yield* matchesDigest(file, data);
-        verifiedOnDisk.set(file.md5, verified);
-        return verified;
-      }),
+  const checkFile = (
+    file: FileIdentity,
+    read?: { at: number; bytes: Uint8Array },
+  ) => {
+    const held = inUse.get(file.md5);
+    const consume = (check: FileCheck) => {
+      if (held) held.check = check;
+      return reportCheck(invalidations, file, check);
+    };
+    return withData(file.md5, (data) =>
+      inspect(file, data, read && held?.check).pipe(
+        Effect.tap((check) =>
+          read && check._tag === "Verified"
+            ? attempt(() => data.read(read.bytes, { at: read.at }))
+            : Effect.void,
+        ),
+      ),
+    ).pipe(
+      Effect.map((found) => consume(Option.getOrElse(found, () => MISSING))),
+      Effect.tapError(() => Effect.sync(() => consume(MISSING))),
     );
-    return Option.getOrElse(present, () => false);
+  };
+
+  const checkStored = Effect.fnUntraced(function* (md5: Md5) {
+    const head = yield* decoded({ kind: "head", md5 }, decodeHead);
+    return head === null ? MISSING : yield* checkFile({ md5, size: head.size });
   });
 
-  const isWhole = Effect.fnUntraced(function* (md5: Md5) {
-    const head = yield* decoded({ kind: "head", md5 }, decodeHead);
-    return head !== null && (yield* hasVerifiedFile({ md5, size: head.size }));
-  });
+  const requireComplete = (file: FileIdentity, check: FileCheck) => {
+    const result = reportCheck(invalidations, file, check);
+    return result._tag === "Verified"
+      ? Effect.void
+      : Effect.fail(
+          StoreFailed.make({
+            message:
+              result._tag === "Rejected" && result.reason === "digest"
+                ? "The staged file does not match its MD5."
+                : "Incomplete attachment file",
+          }),
+        );
+  };
 
   let index: Files = new Map();
   let changedBeforeCount: Set<Md5> | null = new Set();
@@ -629,7 +647,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const removeEntries = Effect.fnUntraced(function* (md5: Md5) {
     yield* touch(md5);
-    verifiedOnDisk.delete(md5);
     yield* remove({ kind: "data", md5 });
     yield* remove({ kind: "head", md5 });
     index.delete(md5);
@@ -658,7 +675,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const settle = Effect.fnUntraced(function* (file: FileIdentity) {
     const waiting = upgrades.get(file.md5);
-    if (waiting === undefined || !(yield* hasVerifiedFile(file))) return;
+    if (waiting === undefined) return;
     upgrades.delete(file.md5);
     for (const attachmentKey of waiting) {
       const record = committed.owners.get(attachmentKey);
@@ -677,7 +694,10 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const others = [current.md5, current.newerInPart].filter(
       (other): other is Md5 => other !== null && other !== md5,
     );
-    if ((yield* isWhole(current.md5)) && !(yield* isWhole(md5)))
+    if (
+      (yield* checkStored(current.md5))._tag === "Verified" &&
+      (yield* checkStored(md5))._tag !== "Verified"
+    )
       return {
         md5: current.md5,
         newer: md5,
@@ -715,16 +735,10 @@ export const makeFileStore = Effect.fnUntraced(function* (
     part: Pick<Part, "handle">,
   ) {
     const data = yield* partHandle(id, part);
-    const { md5, size } = file;
-    yield* attempt(() => {
-      data.flush();
-      if (data.getSize() !== size)
-        throw new Error("Incomplete attachment file");
-    });
-    if (!(yield* matchesDigest(file, data)))
-      return yield* StoreFailed.make({
-        message: "The staged file does not match its MD5.",
-      });
+    const { md5 } = file;
+    yield* attempt(() => data.flush());
+    const check = yield* inspect(file, data);
+    yield* requireComplete(file, check);
     if (committed.removing === md5) yield* finishRemoval;
     const held = inUse.get(md5);
     if (held) yield* closeData(held);
@@ -734,7 +748,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
       entryName({ kind: "part", id }),
       entryName({ kind: "data", md5 }),
     );
-    verifiedOnDisk.set(md5, true);
     yield* settle(file);
   });
 
@@ -747,7 +760,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const owner = committed.owners.get(key);
       if (!owner) return Option.none<StoredAttachment>();
       const md5 =
-        owner.newerInPart !== null && (yield* isWhole(owner.newerInPart))
+        owner.newerInPart !== null &&
+        (yield* checkStored(owner.newerInPart))._tag === "Verified"
           ? yield* promote(key, owner, owner.newerInPart)
           : owner.md5;
       const head = yield* decoded({ kind: "head", md5 }, decodeHead);
@@ -771,7 +785,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
       yield* writeEntry({ kind: "head", md5: file.md5 }, (head) =>
         head.write(encodeHead({ size: file.size, openedAt }), { at: 0 }),
       );
-      if (verifiedOnDisk.get(file.md5)) verifiedOnDisk.delete(file.md5);
       const previous = committed.owners.get(attachmentKey);
       const { md5, newer, retired } = yield* versionsAfter(
         previous ?? null,
@@ -789,12 +802,18 @@ export const makeFileStore = Effect.fnUntraced(function* (
           newer,
           (upgrades.get(newer) ?? new Set()).add(attachmentKey),
         );
-      const held = inUse.get(file.md5) ?? { uses: 0, data: null };
+      const held = inUse.get(file.md5) ?? {
+        uses: 0,
+        data: null,
+        check: MISSING,
+      };
       held.uses += 1;
       inUse.set(file.md5, held);
-      return yield* hasVerifiedFile(file).pipe(
-        Effect.map((whole) =>
-          presenceOf(whole ? [{ start: 0, end: file.size }] : []),
+      return yield* checkFile(file).pipe(
+        Effect.map((check) =>
+          presenceOf(
+            check._tag === "Verified" ? [{ start: 0, end: file.size }] : [],
+          ),
         ),
         Effect.onError(() => Effect.ignore(endUse(file.md5))),
       );
@@ -808,20 +827,15 @@ export const makeFileStore = Effect.fnUntraced(function* (
       offset: number,
       length: number,
     ) {
-      yield* checkRange(file, offset, length);
-      if (!(yield* hasVerifiedFile(file))) return Option.none();
+      yield* requireComplete(file, checkRange(file, offset, length));
       const bytes = new Uint8Array(length);
-      const read = yield* withData(file.md5, (data) =>
-        attempt(() => data.read(bytes, { at: offset })),
-      );
-      return Option.map(read, () => bytes);
+      const check = yield* checkFile(file, { at: offset, bytes });
+      return check._tag === "Verified" ? Option.some(bytes) : Option.none();
     }, serial),
     write: Effect.fn("AttachmentStore.write")(
       function* (file: FileIdentity, offset: number, bytes: Uint8Array) {
         if (offset !== 0 || bytes.length !== file.size)
-          return yield* StoreFailed.make({
-            message: "Only complete files can be published",
-          });
+          return yield* requireComplete(file, rejected("size"));
         const id = yield* newPartId;
         const part: Pick<Part, "handle"> = { handle: null };
         const data = yield* partHandle(id, part);
@@ -885,7 +899,11 @@ export const makeFileStore = Effect.fnUntraced(function* (
       file: FileIdentity,
       reason?: "corrupt",
     ) {
-      if (reason !== "corrupt" && (yield* isWhole(file.md5))) return;
+      if (
+        reason !== "corrupt" &&
+        (yield* checkStored(file.md5))._tag === "Verified"
+      )
+        return;
       yield* finishRemoval;
       yield* removeFile(file.md5);
     }, serial),
@@ -913,17 +931,11 @@ export const makeFileStore = Effect.fnUntraced(function* (
     holdings: afterCount(
       Effect.gen(function* () {
         const held: Holding[] = [];
-        for (const {
-          md5,
-          expectedSize: size,
-          bytes,
-          owners,
-        } of yield* inventory) {
-          if (bytes === 0 || owners.length === 0) continue;
-          const digestVerified =
-            size !== undefined && (yield* hasVerifiedFile({ md5, size }));
-          for (const owner of owners)
-            held.push({ ...owner, md5, whole: digestVerified });
+        for (const { md5, expectedSize: size, owners } of yield* inventory) {
+          if (owners.length === 0 || size === undefined) continue;
+          const check = yield* checkFile({ md5, size });
+          if (check._tag === "Missing") continue;
+          for (const owner of owners) held.push({ ...owner, md5, check });
         }
         return held;
       }),
@@ -948,7 +960,10 @@ export const makeFileStore = Effect.fnUntraced(function* (
       bytes: Uint8Array,
     ) {
       const part = yield* partOf(id);
-      yield* checkRange(part.file, offset, bytes.byteLength);
+      yield* requireComplete(
+        part.file,
+        checkRange(part.file, offset, bytes.byteLength),
+      );
       const data = yield* partHandle(id, part);
       yield* attempt(() => data.write(bytes, { at: offset }));
       part.written = withRange(part.written, {
@@ -962,9 +977,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
         const { size } = part.file;
         const whole = { start: 0, end: size };
         if (missingRanges(part.written, whole).length > 0)
-          return yield* StoreFailed.make({
-            message: "The download lacks part of the file",
-          });
+          return yield* requireComplete(part.file, rejected("range-end"));
         yield* publish(id, part.file, part);
         parts.delete(id);
       },

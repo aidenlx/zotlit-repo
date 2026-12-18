@@ -21,6 +21,7 @@ import { WHOLE_FILE_LIMIT } from "./zotero-storage.ts";
 
 import {
   Md5,
+  requireVerified,
   fileDigest,
   SourceReadFailed,
   WHOLE_PIECE_BYTES,
@@ -293,7 +294,7 @@ function outputOf<E>(
           "unreadable",
           "The entry holds fewer bytes than its directory states",
         );
-      yield* hash.finish();
+      yield* requireVerified(hash.finish());
       if (filled > 0) yield* write(piece);
     },
   );

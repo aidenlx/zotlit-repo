@@ -3,11 +3,21 @@ import { describe, expect, it } from "vitest";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 
-import type { ItemEvent, ItemFiles } from "./item-files.ts";
-import { CLOUD, itemLook, KEPT, KEPT_ICON, stepItem } from "./item-files.ts";
+import type { ItemActivity, ItemEvent, ItemFiles } from "./item-files.ts";
+import {
+  CLOUD,
+  IDLE,
+  itemFiles,
+  withOpen,
+  itemLook,
+  KEPT,
+  KEPT_ICON,
+  stepItem,
+} from "./item-files.ts";
 
-const run = (state: ItemFiles, ...events: ItemEvent[]) =>
+const run = (state: ItemActivity, ...events: ItemEvent[]) =>
   events.reduce(stepItem, state);
+const selected = { kind: "idle", kept: true } as const;
 
 const files = (...keys: string[]): ItemEvent => ({
   kind: "files",
@@ -34,23 +44,29 @@ const fail = (key: string, reason: KeepStop): ItemEvent => ({
   event: { kind: "fail", reason },
 });
 
+const settle = { kind: "settle" } as const;
 const DOWNLOADED: ItemFiles = { kind: "downloaded" };
-const downloadingAt = (kept: boolean, done: number, total = 40): ItemFiles =>
-  run(
-    CLOUD,
+const downloadingAt = (kept: boolean, done: number, total = 40) => {
+  const state = run(
+    IDLE,
     { kind: kept ? "keep" : "download" },
     files("A"),
     start("A", total),
     progress("A", done),
   );
-const stopped = (kept: boolean, held: "none" | "partial"): ItemFiles => ({
-  kind: "stopped",
-  kept,
-  reason: "offline",
-  held,
-});
+  if (state.kind !== "downloading")
+    throw new Error("Expected a running download");
+  return state;
+};
+const stopped = (kept: boolean, held: "none" | "partial") =>
+  ({
+    kind: "stopped",
+    kept,
+    reason: "offline",
+    held,
+  }) as const;
 
-const kindAndKept = (state: ItemFiles) => ({
+const kindAndKept = (state: ItemActivity) => ({
   kind: state.kind,
   kept: "kept" in state ? state.kept : null,
 });
@@ -93,22 +109,23 @@ describe("the state of the PDFs of an item", () => {
   it("downloads all PDFs of the item at Keep and at Download full PDF, and keeps the item only at Keep", () => {
     const both = [files("A", "B"), start("A", 10), finish("A"), start("B", 30)];
     expect({
-      keepRuns: run(CLOUD, { kind: "keep" }, ...both).kind,
-      kept: run(CLOUD, { kind: "keep" }, ...both, finish("B")),
-      downloaded: run(CLOUD, { kind: "download" }, ...both, finish("B")),
+      keepRuns: run(IDLE, { kind: "keep" }, ...both).kind,
+      kept: run(IDLE, { kind: "keep" }, ...both, finish("B"), settle),
+      downloaded: run(IDLE, { kind: "download" }, ...both, finish("B"), settle),
       oneStopped: run(
-        CLOUD,
+        IDLE,
         { kind: "download" },
         ...both,
         fail("B", "offline"),
+        settle,
       ),
-      noPdf: run(CLOUD, { kind: "download" }, files()),
+      noPdf: run(IDLE, { kind: "download" }, files(), settle),
     }).toEqual({
       keepRuns: "downloading",
-      kept: KEPT,
-      downloaded: DOWNLOADED,
-      oneStopped: stopped(false, "partial"),
-      noPdf: CLOUD,
+      kept: selected,
+      downloaded: IDLE,
+      oneStopped: { kind: "stopped", kept: false, reason: "offline" },
+      noPdf: IDLE,
     });
   });
 
@@ -119,13 +136,13 @@ describe("the state of the PDFs of an item", () => {
     expect({
       keptNow,
       unkeptNow,
-      ends: run(keptNow, finish("A")),
-      endsUnkept: run(unkeptNow, finish("A")),
+      ends: run(keptNow, finish("A"), settle),
+      endsUnkept: run(unkeptNow, finish("A"), settle),
     }).toEqual({
       keptNow: { ...plain, kept: true },
       unkeptNow: plain,
-      ends: KEPT,
-      endsUnkept: DOWNLOADED,
+      ends: selected,
+      endsUnkept: IDLE,
     });
   });
 
@@ -133,53 +150,55 @@ describe("the state of the PDFs of an item", () => {
     expect({
       stopKept: stepItem(downloadingAt(true, 16), { kind: "stop" }),
       stopPlain: stepItem(downloadingAt(false, 16), { kind: "stop" }),
-      removeKept: stepItem(KEPT, { kind: "remove" }),
-      removeDownloaded: stepItem(DOWNLOADED, { kind: "remove" }),
+      removeKept: stepItem(selected, { kind: "remove" }),
+      removeDownloaded: stepItem(IDLE, { kind: "remove" }),
       removeStopped: stepItem(stopped(true, "partial"), { kind: "remove" }),
     }).toEqual({
-      stopKept: CLOUD,
-      stopPlain: CLOUD,
-      removeKept: CLOUD,
-      removeDownloaded: CLOUD,
-      removeStopped: CLOUD,
+      stopKept: IDLE,
+      stopPlain: IDLE,
+      removeKept: IDLE,
+      removeDownloaded: IDLE,
+      removeStopped: IDLE,
     });
   });
 
   it("starts a stopped download again only at Download full PDF, and keeps it as kept or not", () => {
     expect({
-      keepAgain: stepItem(stopped(true, "none"), { kind: "keep" }),
+      keepAgain: stepItem(
+        { kind: "stopped", kept: true, reason: "offline" },
+        { kind: "keep" },
+      ),
       keptRestart: kindAndKept(
-        stepItem(stopped(true, "none"), { kind: "download" }),
+        stepItem(
+          { kind: "stopped", kept: true, reason: "offline" },
+          { kind: "download" },
+        ),
       ),
       plainRestart: kindAndKept(
         stepItem(stopped(false, "none"), { kind: "download" }),
       ),
       unkeep: stepItem(stopped(true, "partial"), { kind: "unkeep" }),
     }).toEqual({
-      keepAgain: stopped(true, "none"),
+      keepAgain: { kind: "stopped", kept: true, reason: "offline" },
       keptRestart: { kind: "downloading", kept: true },
       plainRestart: { kind: "downloading", kept: false },
-      unkeep: { kind: "cloud", held: "partial" },
+      unkeep: IDLE,
     });
   });
 
-  it("follows what the device holds of an item that no download runs for", () => {
-    expect({
-      all: stepItem(CLOUD, { kind: "held", held: "whole" }),
-      part: stepItem(CLOUD, { kind: "held", held: "partial" }),
-      gone: stepItem(DOWNLOADED, { kind: "held", held: "none" }),
-      kept: stepItem(KEPT, { kind: "held", held: "none" }),
-      stopped: stepItem(stopped(true, "none"), {
-        kind: "held",
-        held: "partial",
-      }),
-    }).toEqual({
-      all: DOWNLOADED,
-      part: { kind: "cloud", held: "partial" },
-      gone: CLOUD,
-      kept: KEPT,
-      stopped: stopped(true, "partial"),
-    });
+  it("derives availability independently of the Keep selection", () => {
+    expect(itemFiles(IDLE, "whole")).toEqual(DOWNLOADED);
+    expect(itemFiles(selected, "whole")).toEqual(KEPT);
+    for (const held of ["partial", "none"] as const) {
+      expect(itemFiles(IDLE, held)).toEqual({ kind: "cloud", held });
+      const unavailable = itemFiles(selected, held);
+      expect(itemLook(unavailable).mark).toBeNull();
+      expect(titlesOf(unavailable)).toEqual(
+        held === "partial"
+          ? [DOWNLOAD, REMOVE, KEPT_ENTRY]
+          : [DOWNLOAD, KEPT_ENTRY],
+      );
+    }
   });
 
   it("returns the same state for a byte count that moves no whole percent, so no row wakes", () => {
@@ -193,17 +212,22 @@ describe("the menu entries and the list mark of each state", () => {
     expect({
       cloud: titlesOf(CLOUD),
       part: titlesOf({ kind: "cloud", held: "partial" }),
-      waiting: titlesOf(stepItem(CLOUD, { kind: "download" })),
+      waiting: titlesOf(
+        itemFiles(stepItem(IDLE, { kind: "download" }), "none"),
+      ),
       noByte: titlesOf(downloadingAt(false, 0)),
       downloading: titlesOf(downloadingAt(false, 16)),
       keptDownloading: titlesOf(downloadingAt(true, 16)),
       oneOfTwo: titlesOf(
-        run(
-          CLOUD,
-          { kind: "download" },
-          files("A", "B"),
-          start("A", 10),
-          finish("A"),
+        itemFiles(
+          run(
+            IDLE,
+            { kind: "download" },
+            files("A", "B"),
+            start("A", 10),
+            finish("A"),
+          ),
+          "partial",
         ),
       ),
       downloaded: titlesOf(DOWNLOADED),
@@ -231,7 +255,8 @@ describe("the menu entries and the list mark of each state", () => {
       downloaded: itemLook(DOWNLOADED).mark,
       kept: itemLook(KEPT).mark,
       downloading: itemLook(downloadingAt(true, 16)).mark,
-      waiting: itemLook(stepItem(CLOUD, { kind: "download" })).mark,
+      waiting: itemLook(itemFiles(stepItem(IDLE, { kind: "download" }), "none"))
+        .mark,
       stopped: itemLook({
         kind: "stopped",
         kept: true,
@@ -281,23 +306,15 @@ describe("the menu entries and the list mark of each state", () => {
   it("marks an open with its percent when its size is known and its bytes when it is not, and shows none on an item that the device holds", () => {
     const opening = (received: number, total: number | null) =>
       itemLook(
-        stepItem(CLOUD, {
-          kind: "open",
-          open: { kind: "fetching", received, total, from: null },
-        }),
+        withOpen(CLOUD, { kind: "fetching", received, total, from: null }),
       ).mark?.progress;
     expect({
-      asked: itemLook(
-        stepItem(CLOUD, { kind: "open", open: { kind: "asked" } }),
-      ).mark,
+      asked: itemLook(withOpen(CLOUD, { kind: "asked" })).mark,
       bytes: [opening(420_000, null), opening(2_500_000, null)],
       percent: opening(2_500_000, 10_000_000),
-      kept: itemLook(stepItem(KEPT, { kind: "open", open: { kind: "asked" } }))
-        .mark?.kind,
-      downloaded: itemLook(
-        stepItem(DOWNLOADED, { kind: "open", open: { kind: "asked" } }),
-      ).mark?.kind,
-      menu: titlesOf(stepItem(KEPT, { kind: "open", open: { kind: "asked" } })),
+      kept: itemLook(withOpen(KEPT, { kind: "asked" })).mark?.kind,
+      downloaded: itemLook(withOpen(DOWNLOADED, { kind: "asked" })).mark?.kind,
+      menu: titlesOf(withOpen(KEPT, { kind: "asked" })),
     }).toEqual({
       asked: {
         kind: "opening",

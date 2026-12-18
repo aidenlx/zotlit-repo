@@ -81,6 +81,7 @@ import {
   bytesOf,
   FILES,
   fileOf,
+  currentFile,
   located,
   pdf,
   keepWith,
@@ -116,6 +117,8 @@ afterEach(() => {
 const stateOf = (keep: KeepOnDeviceShape) =>
   Effect.map(keep.watch(ITEM), (state) => state.kind);
 
+const keepWithCurrentFile = keepWith({ current: [FIRST] });
+
 const KEPT = { kind: "kept" };
 
 const stoppedAs = (reason: KeepStop): unknown =>
@@ -141,6 +144,7 @@ it.effect(
       r2.holdFrom = 2;
       const writes = { gate: null as Deferred.Deferred<void> | null };
       const t = yield* keepWith({
+        current: [FIRST],
         store: (store) => ({
           ...store,
           stage: (file, offset, bytes) =>
@@ -179,7 +183,7 @@ it.effect(
 it.effect("keeps a PDF that Zotero adds to a kept item later", () =>
   Effect.gen(function* () {
     serveR2(fileOf);
-    const t = yield* keepWith();
+    const t = yield* keepWith({ current: [FIRST, LATER] });
     const keep = someKeep(t.keep);
 
     yield* keepToEnd(t);
@@ -211,13 +215,8 @@ it.effect(
         }),
       );
       const before = r2.asked.length;
-      const restarted = yield* keepWith({ folder });
+      const restarted = yield* keepWith({ folder, current: [FIRST] });
       const saved = yield* restarted.store.keptItems;
-      restarted.library.files.set(FIRST, {
-        md5: FILES[FIRST]!.md5,
-        mtime: 1_700_000_000_000,
-        size: null,
-      });
       const keep = someKeep(restarted.keep);
       yield* keep.fill;
 
@@ -302,7 +301,7 @@ it.effect("has at most two ranges of a file in flight", () =>
   Effect.gen(function* () {
     const { r2 } = serveR2(fileOf);
     r2.holdFrom = 0;
-    const t = yield* keepWith();
+    const t = yield* keepWithCurrentFile;
     const keep = someKeep(t.keep);
 
     yield* keep.send(ITEM, "keep");
@@ -449,7 +448,7 @@ it.effect(
     Effect.gen(function* () {
       const { r2 } = serveR2(fileOf);
       r2.offline = true;
-      const t = yield* keepWith();
+      const t = yield* keepWithCurrentFile;
       const keep = someKeep(t.keep);
 
       yield* keepToEnd(t);
@@ -481,7 +480,7 @@ it.effect(
     Effect.gen(function* () {
       const { r2 } = serveR2(fileOf);
       r2.stallAt = 1;
-      const t = yield* keepWith();
+      const t = yield* keepWithCurrentFile;
       const keep = someKeep(t.keep);
       const file = { md5: FILES[FIRST]!.md5, size: 40 };
       const owner = { attachmentKey: FIRST, itemKey: ITEM, name: "A.pdf" };
@@ -599,6 +598,7 @@ it.effect(
         objects: [...new Set(r2.asked.map((asked) => asked.split(" ")[0]))],
       };
       const asked = r2.asked.length;
+      t.library.files.set(FIRST, currentFile(NEW_FIRST));
       yield* PubSub.publish(t.events, { _tag: "changed" });
       yield* fireTriggers;
       yield* stateWhen(keep, isKeptItem);
@@ -669,7 +669,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
-      const t = yield* keepWith();
+      const t = yield* keepWithCurrentFile;
       t.library.attachments.set(ITEM_ID, [
         pdf(FIRST),
         pdf("LNKD2345", { linkMode: 2 }),
@@ -694,7 +694,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
-      const t = yield* keepWith();
+      const t = yield* keepWith({ current: [FIRST, LATER, THIRD] });
       t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER), pdf(THIRD)]);
       const keep = someKeep(t.keep);
 
@@ -889,7 +889,7 @@ it("titles the notice of each stop with its own message", () => {
 it.effect("gives the menu entries of each state of a kept item", () =>
   Effect.gen(function* () {
     const { r2, reopen } = serveR2(fileOf);
-    const t = yield* keepWith();
+    const t = yield* keepWithCurrentFile;
     const keep = someKeep(t.keep);
     const unkept = yield* rowsOf(keep);
     r2.holdFrom = 2;
@@ -921,12 +921,6 @@ it.effect("gives the menu entries of each state of a kept item", () =>
     });
   }),
 );
-
-const keepWithCurrentFile = Effect.gen(function* () {
-  const t = yield* keepWith();
-  t.library.files.set(FIRST, { md5: FILES[FIRST]!.md5, mtime: 1, size: null });
-  return t;
-});
 
 it.effect(
   "downloads an item at Download full PDF without keeping it, so the space limit can remove its files",
@@ -1290,7 +1284,7 @@ it.effect(
     Effect.gen(function* () {
       const { r2 } = serveR2(fileOf);
       r2.holdFrom = 2;
-      const t = yield* keepWith();
+      const t = yield* keepWithCurrentFile;
       const keep = someKeep(t.keep);
       yield* keep.send(ITEM, "keep");
       yield* r2.requested(4);
@@ -1332,7 +1326,7 @@ it.effect(
           yield* older.write(file, 0, bytes);
         }),
       );
-      const t = yield* keepWith({ folder });
+      const t = yield* keepWith({ folder, current: [FIRST] });
       const keep = someKeep(t.keep);
       yield* keepToEnd(t);
       const cleared = yield* t.store.evict({ kind: "clear" }, { open: [] });
@@ -1437,6 +1431,7 @@ it.effect(
       const { r2 } = serveR2(fileOf);
       const downloads: string[] = [];
       const t = yield* keepWith({ sources: [wholeSource(downloads)] });
+      t.library.files.set(`${FIRST}g118`, currentFile(FIRST));
       withGroupItem(t);
       const keep = someKeep(t.keep);
       yield* keepToEnd(t, GROUP_ITEM);
@@ -1526,6 +1521,8 @@ it.effect(
       const t = yield* keepWith({
         sources: [wholeSource(downloads, () => "file", log)],
       });
+      for (const key of [FIRST, LATER])
+        t.library.files.set(`${key}g118`, currentFile(key));
       t.library.items.set(GROUP_ITEM, 8);
       t.library.attachments.set(8, [
         pdf(FIRST, { groupID: 118, indexedKey: `${FIRST}g118` }),
@@ -1777,6 +1774,7 @@ it.effect(
         sources: [davSource(dav)],
         device: deviceWith([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
       });
+      t.library.files.set(FIRST, { md5: DAV_MD5, mtime: 1, size: null });
       const keep = someKeep(t.keep);
       yield* keepToEnd(t);
       const file = { md5: DAV_MD5, size: DAV_PDF.byteLength };
@@ -1962,9 +1960,14 @@ it.effect.each(KEEP_SOURCES)(
       const unnamed = yield* keepStored(kind, { stored: "old", named: null });
       expect(same.sent).toBe(0);
       expect(unnamed.sent).toBeGreaterThan(0);
+      expect(same.seen.status).toEqual(KEPT);
+      expect(unnamed.seen.status).toEqual({
+        kind: "cloud",
+        held: "partial",
+        kept: true,
+      });
       for (const { seen, size } of [same, unnamed])
-        expect(seen).toEqual({
-          status: KEPT,
+        expect(seen).toMatchObject({
           stored: Option.some("current"),
           whole: true,
           old: false,
@@ -2260,6 +2263,6 @@ it.effect.each(KEEP_SOURCES)(
       yield* keepToEnd(t);
       expect(log).toContain("read");
       const status = yield* someKeep(t.keep).watch(ITEM);
-      expect(status).toEqual(KEPT);
+      expect(status).toEqual({ kind: "cloud", held: "partial", kept: true });
     }),
 );

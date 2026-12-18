@@ -76,6 +76,12 @@ export const fileOf = (key: string): SourceFile => ({
   name: `${key}.pdf`,
 });
 
+export const currentFile = (key: string) => ({
+  md5: fileOf(key).md5,
+  mtime: 1,
+  size: null,
+});
+
 export const located = (key: string): FileLocation => ({
   kind: "located",
   file: {
@@ -98,6 +104,7 @@ export const pdf = (key: string, extra: Partial<Attachment> = {}) =>
   });
 
 export interface Stand {
+  readonly current?: readonly string[];
   readonly folder?: MemoryStoreFolder;
   readonly device?: MemoryDeviceStorage;
   readonly cloud?: boolean;
@@ -128,7 +135,7 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
   const library: KeepLibrary = {
     items: new Map([[ITEM, ITEM_ID]]),
     attachments: new Map<number, Attachment[]>([[ITEM_ID, [pdf(FIRST)]]]),
-    files: new Map(),
+    files: new Map(stand.current?.map(key => [key, currentFile(key)])),
     fileReads: 0,
   };
   const account = {

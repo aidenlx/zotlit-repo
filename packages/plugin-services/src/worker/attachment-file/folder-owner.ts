@@ -263,8 +263,8 @@ export const serveFolder = Effect.fnUntraced(function* (
     (channel) => Effect.sync(() => channel.close()),
   );
   const handlers = yield* Layer.build(
-    layerAttachmentStoreHandlers(folder, pins.active, ({ md5, size }) =>
-      invalidations.postMessage({ md5, size }),
+    layerAttachmentStoreHandlers(folder, pins.active, ({ md5, size }, check) =>
+      invalidations.postMessage({ md5, size, check }),
     ),
   );
   return yield* RpcServer.make(AttachmentStoreRpc, {

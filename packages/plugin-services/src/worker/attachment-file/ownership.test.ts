@@ -777,9 +777,11 @@ it.effect.each([false, true])(
       const prefix = yield* store.read(shared, 0, 4);
       expect(prefix).toEqual(Option.none());
       const damaged = yield* store.holdings;
-      expect(damaged).toMatchObject([{ whole: false }]);
+      expect(damaged).toMatchObject([
+        { check: { _tag: "Rejected", reason: "digest" } },
+      ]);
       yield* download(store, a, shared);
       const repaired = yield* store.holdings;
-      expect(repaired).toMatchObject([{ whole: true }]);
+      expect(repaired).toMatchObject([{ check: { _tag: "Verified" } }]);
     }),
 );

@@ -7,7 +7,7 @@ import type {
 } from "@zotlit/query-views/core/query-view/on-device.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { itemLook, stepItem } from "./item-files.ts";
+import { itemLook, withOpen } from "./item-files.ts";
 import type { KeepOnDeviceShape } from "./keep-on-device.ts";
 import type { Opens } from "./open-progress.ts";
 
@@ -39,12 +39,8 @@ export const onDeviceFiles = Effect.fnUntraced(function* (
   const bridge = yield* scopedBridge;
   const entries = new Map<string, Entry>();
   const markOf = (key: string) =>
-    itemLook(
-      stepItem(bridge.runSync(keep.watch(key)), {
-        kind: "open",
-        open: opens.itemState(key),
-      }),
-    ).mark;
+    itemLook(withOpen(bridge.runSync(keep.watch(key)), opens.itemState(key)))
+      .mark;
   const settle = (entry: Entry, key: string) => {
     const mark = markOf(key);
     if (sameMark(entry.mark, mark)) return false;
@@ -92,9 +88,9 @@ export const onDeviceFiles = Effect.fnUntraced(function* (
       const key = keyOf(itemKey);
       if (key === null) return null;
       const entry = entries.get(key);
-      return entry !== undefined && entry.listeners.size > 0
-        ? entry.mark
-        : entryOf(key).mark;
+      if (entry === undefined) return markOf(key);
+      const current = markOf(key);
+      return sameMark(current, entry.mark) ? entry.mark : current;
     },
     subscribe: (itemKey, listener) => {
       const key = keyOf(itemKey);

@@ -19,10 +19,8 @@ export type Held = "none" | "partial" | "whole";
 
 type Downloads = ReadonlyMap<string, FileDownload>;
 
-type Settled =
-  | { readonly kind: "cloud"; readonly held: Exclude<Held, "whole"> }
-  | { readonly kind: "downloaded" }
-  | { readonly kind: "kept" }
+export type ItemActivity =
+  | { readonly kind: "idle"; readonly kept: boolean }
   | {
       readonly kind: "downloading";
       readonly kept: boolean;
@@ -32,8 +30,18 @@ type Settled =
       readonly kind: "stopped";
       readonly kept: boolean;
       readonly reason: KeepStop;
-      readonly held: Held;
     };
+
+type Settled =
+  | {
+      readonly kind: "cloud";
+      readonly held: Exclude<Held, "whole">;
+      readonly kept?: true;
+    }
+  | { readonly kind: "downloaded" }
+  | { readonly kind: "kept" }
+  | Extract<ItemActivity, { kind: "downloading" }>
+  | (Extract<ItemActivity, { kind: "stopped" }> & { readonly held: Held });
 
 export type ItemFiles =
   | Settled
@@ -47,16 +55,15 @@ export type ItemFiles =
 export type ItemCommand = "keep" | "unkeep" | "download" | "stop" | "remove";
 
 export type ItemEvent =
-  | { readonly kind: ItemCommand }
+  | { readonly kind: ItemCommand | "settle" }
   | { readonly kind: "files"; readonly files: readonly string[] | null }
   | {
       readonly kind: "file";
       readonly key: string;
       readonly event: DownloadEvent;
-    }
-  | { readonly kind: "held"; readonly held: Held }
-  | { readonly kind: "open"; readonly open: RunningOpen | null };
+    };
 
+export const IDLE = { kind: "idle", kept: false } as const;
 export const CLOUD = {
   kind: "cloud",
   held: "none",
@@ -65,34 +72,31 @@ const DOWNLOADED: Settled = { kind: "downloaded" };
 export const KEPT = { kind: "kept" } as const satisfies ItemFiles;
 const UNREAD: FileDownload = { state: "failed", reason: "failed", total: 0 };
 
-const downloading = (kept: boolean): Settled => ({
+const downloading = (kept: boolean): ItemActivity => ({
   kind: "downloading",
   kept,
   files: new Map([["", QUEUED]]),
 });
 
-const idle = (held: Held): Settled =>
-  held === "whole" ? DOWNLOADED : { kind: "cloud", held };
+export function itemFiles(activity: ItemActivity, held: Held): Settled {
+  switch (activity.kind) {
+    case "downloading":
+      return activity;
+    case "stopped":
+      return { ...activity, held };
+    case "idle":
+      if (held === "whole") return activity.kept ? KEPT : DOWNLOADED;
+      return activity.kept
+        ? { kind: "cloud", kept: true, held }
+        : { kind: "cloud", held };
+  }
+}
 
 const holdsBytes = (files: Downloads) =>
   [...files.values()].some(
     (file) =>
       file.state === "done" || (file.state === "running" && file.done > 0),
   );
-
-export const isKept = (state: ItemFiles): boolean => {
-  switch (state.kind) {
-    case "kept":
-      return true;
-    case "downloading":
-    case "stopped":
-      return state.kept;
-    case "opening":
-      return isKept(state.settled);
-    default:
-      return false;
-  }
-};
 
 /**
  * `null` while no byte is counted: Obsidian's `requestUrl` gives an answer only
@@ -103,25 +107,16 @@ export const percentOf = (download: ItemKeep) =>
     ? Math.floor((download.done / download.total) * 100)
     : null;
 
-const settle = (kept: boolean, files: Downloads): Settled => {
+const settle = (kept: boolean, files: Downloads): ItemActivity => {
   const summary = itemKeep(files.values());
   switch (summary.state) {
     case "running":
       return { kind: "downloading", kept, files };
     case "done":
-      if (kept) return KEPT;
-      return summary.files > 0 ? DOWNLOADED : CLOUD;
     case "cancelled":
-      return kept ? KEPT : CLOUD;
+      return { kind: "idle", kept };
     case "failed":
-      return {
-        kind: "stopped",
-        kept,
-        reason: summary.reason,
-        held: [...files.values()].some(({ state }) => state === "done")
-          ? "partial"
-          : "none",
-      };
+      return { kind: "stopped", kept, reason: summary.reason };
   }
 };
 
@@ -129,7 +124,7 @@ function stepFile(
   state: Extract<Settled, { readonly kind: "downloading" }>,
   key: string,
   event: DownloadEvent,
-): Settled {
+): ItemActivity {
   const before = state.files.get(key) ?? QUEUED;
   const after = stepDownload(before, event);
   if (after === before) return state;
@@ -138,10 +133,14 @@ function stepFile(
     event.kind === "progress" &&
     percentOf(itemKeep(files.values())) ===
       percentOf(itemKeep(state.files.values()));
-  return samePercent ? state : settle(state.kept, files);
+  return samePercent ? state : { ...state, files };
 }
 
-function withOpen(settled: Settled, open: RunningOpen | null): ItemFiles {
+export function withOpen(
+  state: ItemFiles,
+  open: RunningOpen | null,
+): ItemFiles {
+  const settled = state.kind === "opening" ? state.settled : state;
   if (open === null || open.kind === "on-device") return settled;
   if (open.kind === "asked")
     return settled.kind === "kept" || settled.kind === "downloaded"
@@ -155,88 +154,42 @@ function withOpen(settled: Settled, open: RunningOpen | null): ItemFiles {
   };
 }
 
-function stepSettled(state: Settled, event: ItemEvent): Settled {
+export function stepItem(state: ItemActivity, event: ItemEvent): ItemActivity {
   switch (event.kind) {
     case "keep":
-      if (state.kind === "kept") return state;
-      if (state.kind === "downloading")
-        return state.kept ? state : { ...state, kept: true };
-      if (state.kind === "stopped" && state.kept) return state;
-      return downloading(true);
+      if (state.kept) return state;
+      return state.kind === "downloading"
+        ? { ...state, kept: true }
+        : downloading(true);
     case "unkeep":
-      switch (state.kind) {
-        case "kept":
-          return DOWNLOADED;
-        case "downloading":
-          return state.kept ? { ...state, kept: false } : state;
-        case "stopped":
-          return state.kept ? idle(state.held) : state;
-        default:
-          return state;
-      }
+      if (!state.kept) return state;
+      return state.kind === "downloading" ? { ...state, kept: false } : IDLE;
     case "download":
-      switch (state.kind) {
-        case "cloud":
-          return downloading(false);
-        case "kept":
-          return downloading(true);
-        case "stopped":
-          return downloading(state.kept);
-        default:
-          return state;
-      }
+      return state.kind === "downloading" ? state : downloading(state.kept);
     case "stop":
-      return state.kind === "downloading" ? CLOUD : state;
+      return state.kind === "downloading" ? IDLE : state;
     case "remove":
-      return state.kind === "cloud" && state.held === "none" ? state : CLOUD;
+      return IDLE;
+    case "settle":
+      return state.kind === "downloading"
+        ? settle(state.kept, state.files)
+        : state;
     case "files":
       return state.kind === "downloading"
-        ? settle(
-            state.kept,
-            new Map(
+        ? {
+            ...state,
+            files: new Map(
               event.files === null
                 ? [["", UNREAD]]
                 : event.files.map((key) => [key, QUEUED]),
             ),
-          )
+          }
         : state;
     case "file":
       return state.kind === "downloading"
         ? stepFile(state, event.key, event.event)
         : state;
-    case "held":
-      switch (state.kind) {
-        case "cloud":
-          return event.held === state.held ? state : idle(event.held);
-        case "downloaded":
-          return event.held === "whole" ? state : idle(event.held);
-        case "stopped":
-          return state.held === event.held
-            ? state
-            : { ...state, held: event.held };
-        default:
-          return state;
-      }
-    case "open":
-      return state;
   }
-}
-
-export function stepItem(state: ItemFiles, event: ItemEvent): ItemFiles {
-  if (state.kind !== "opening")
-    return event.kind === "open"
-      ? withOpen(state, event.open)
-      : stepSettled(state, event);
-  if (event.kind === "open") {
-    const next = withOpen(state.settled, event.open);
-    return next.kind === "opening" &&
-      next.received === state.received &&
-      next.total === state.total
-      ? state
-      : next;
-  }
-  const settled = stepSettled(state.settled, event);
-  return settled === state.settled ? state : { ...state, settled };
 }
 
 interface MenuEntry {
@@ -314,8 +267,8 @@ export function itemLook(state: ItemFiles): ItemLook {
       return {
         menu:
           state.held === "partial"
-            ? [downloadNow(), remove(), keepEntry(false)]
-            : [downloadNow(), keepEntry(false)],
+            ? [downloadNow(), remove(), keepEntry(!!state.kept)]
+            : [downloadNow(), keepEntry(!!state.kept)],
         mark: null,
       };
     case "downloaded":

@@ -1,5 +1,7 @@
-import type { FileIdentity } from "#worker/attachment-file/source.ts";
-import type { AttachmentStore } from "#worker/attachment-file/store.ts";
+import type {
+  AttachmentStore,
+  Invalidation,
+} from "#worker/attachment-file/store.ts";
 import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
 import { Effect, Layer, Option, Schema, Scope } from "effect";
 import type { RpcClientError } from "effect/rpc";
@@ -14,9 +16,10 @@ import {
   FileIdentitySchema,
   invalidationChannel,
 } from "#worker/attachment-file/rpc.ts";
+import { FileCheck } from "#worker/attachment-file/source.ts";
 import {
   presenceOf,
-  reportMismatch,
+  reportCheck,
   StoreFailed,
 } from "#worker/attachment-file/store.ts";
 
@@ -182,13 +185,17 @@ export const connectAttachmentStore = Effect.fnUntraced(function* (
   ).pipe(Effect.option);
   if (Option.isNone(opened)) return store;
   const channel = opened.value;
-  const broadcast = ({ md5, size }: FileIdentity) =>
-    channel.postMessage({ md5, size });
+  const broadcast: Invalidation = ({ md5, size }, check) =>
+    channel.postMessage({ md5, size, check });
   store.invalidations.add(broadcast);
-  const isFile = Schema.is(FileIdentitySchema);
+  const isFile = Schema.is(
+    Schema.Struct({ ...FileIdentitySchema.fields, check: FileCheck }),
+  );
   channel.onmessage = ({ data }: MessageEvent<unknown>) => {
     if (!isFile(data)) return;
-    reportMismatch(store.invalidations, data, broadcast);
+    const listeners = new Set(store.invalidations);
+    listeners.delete(broadcast);
+    reportCheck(listeners, data, data.check);
   };
   return store;
 });

@@ -2,7 +2,7 @@ import type { Brand, Effect, Option } from "effect";
 import { Context, Schema } from "effect";
 
 import type { PartId } from "./layout.ts";
-import type { FileIdentity, Md5 } from "./source.ts";
+import type { FileCheck, FileIdentity, Md5 } from "./source.ts";
 
 export interface ByteRange {
   readonly start: number;
@@ -71,7 +71,7 @@ export interface Holding {
   readonly attachmentKey: string;
   readonly itemKey: string;
   readonly md5: Md5;
-  readonly whole: boolean;
+  readonly check: FileCheck;
 }
 
 export interface StoredAttachment {
@@ -124,14 +124,19 @@ export class StoreFailed extends Schema.TaggedError<
 export const isOutOfSpace = (error: unknown) =>
   Schema.is(StoreFailed)(error) && error.errorName === "QuotaExceededError";
 
-export type Invalidation = (file: FileIdentity) => void;
+export type Invalidation = (
+  file: FileIdentity,
+  check: Exclude<FileCheck, { _tag: "Verified" }>,
+) => void;
 
-export function reportMismatch(
+export function reportCheck(
   listeners: ReadonlySet<Invalidation>,
   file: FileIdentity,
-  sender?: Invalidation,
+  check: FileCheck,
 ) {
-  for (const notify of listeners) if (notify !== sender) notify(file);
+  if (check._tag !== "Verified")
+    for (const notify of listeners) notify(file, check);
+  return check;
 }
 
 export class AttachmentStore extends Context.Service<

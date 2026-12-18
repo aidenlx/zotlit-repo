@@ -114,7 +114,7 @@ describe("a source that reads through the attachment store", () => {
           closed.push("remote");
           received.resolve();
         });
-        yield* purgeFile(first, file, true);
+        yield* purgeFile(first, file, { _tag: "Rejected", reason: "digest" });
         yield* Effect.promise(() => received.promise);
         expect(closed).toEqual(["local", "remote"]);
       }),
@@ -186,7 +186,7 @@ describe("a source that reads through the attachment store", () => {
             data.close();
             for (const view of [source, second]) {
               const shown = yield* view.read(0, 8);
-              expect(shown).toEqual(bad.slice(0, 8));
+              expect(shown).toEqual(BYTES.slice(0, 8));
             }
             yield* keep;
             break;

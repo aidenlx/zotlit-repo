@@ -54,13 +54,14 @@ import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolve
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
-import { isVerified } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import { checkDigest } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
+  FileCheck,
   Md5,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
-  Holding,
+  Invalidation,
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import {
@@ -76,12 +77,17 @@ import {
 } from "@zotlit/zotero-reads/client/service.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { Held, ItemCommand, ItemEvent, ItemFiles } from "./item-files.ts";
+import type {
+  ItemActivity,
+  Held,
+  ItemCommand,
+  ItemEvent,
+  ItemFiles,
+} from "./item-files.ts";
 import {
-  CLOUD,
-  isKept,
+  IDLE,
+  itemFiles,
   itemLook,
-  KEPT,
   KEPT_ICON,
   FILLED_CIRCLE_CHECK_SVG,
   percentOf,
@@ -182,22 +188,20 @@ function wholeStop(
 }
 
 function outcomeNotice(
-  state: ItemFiles,
+  state: ItemActivity,
   files: number,
   actions: StopActions,
 ): NoticeContent | null {
   switch (state.kind) {
-    case "kept":
+    case "idle":
       return {
         title:
           files === 0
-            ? m.keep_notice_no_pdf()
+            ? state.kept
+              ? m.keep_notice_no_pdf()
+              : m.keep_notice_download_no_pdf()
             : m.keep_notice_done({ count: files }),
       };
-    case "downloaded":
-      return { title: m.keep_notice_done({ count: files }) };
-    case "cloud":
-      return files === 0 ? { title: m.keep_notice_download_no_pdf() } : null;
     case "stopped":
       return stopNotice(state.reason, actions);
     default:
@@ -289,16 +293,16 @@ export const layerKeepOnDevice = (
       const commands = yield* Semaphore.make(1);
       const reading = yield* Semaphore.make(1);
       addIcon(KEPT_ICON, FILLED_CIRCLE_CHECK_SVG);
-      const items = yield* SubscriptionRef.make<ReadonlyMap<string, ItemFiles>>(
-        new Map(),
-      );
+      const items = yield* SubscriptionRef.make<
+        ReadonlyMap<string, ItemActivity>
+      >(new Map());
       let restored = false;
       const restore = Effect.gen(function* () {
         if (restored) return;
         const saved = yield* store.keptItems;
         yield* SubscriptionRef.update(items, (current) => {
           const next = new Map(current);
-          for (const key of saved) next.set(key, KEPT);
+          for (const key of saved) next.set(key, { kind: "idle", kept: true });
           return next;
         });
         restored = true;
@@ -316,8 +320,10 @@ export const layerKeepOnDevice = (
         restoreForFill,
         Effect.logWarning("Still waiting for the kept items"),
       );
-      let holdings: ReadonlyMap<string, readonly Holding[]> = new Map();
-      const pdfLists = new Map<string, readonly ItemPdf[]>();
+      const checks = new Map<Md5, FileCheck>();
+      const owners = new Map<string, { attachmentKey: string; md5: Md5 }[]>();
+      let invalidatedDuringRead: Map<Md5, FileCheck> | undefined;
+      let pdfLists = new Map<string, readonly ItemPdf[]>();
       const learning = new Set<string>();
 
       const actions: StopActions = {
@@ -332,7 +338,7 @@ export const layerKeepOnDevice = (
 
       const heldNow = (itemKey: string): Held => {
         const parsed = parseIndexedKey(itemKey);
-        const rows = parsed === null ? undefined : holdings.get(parsed.key);
+        const rows = parsed === null ? undefined : owners.get(parsed.key);
         if (rows === undefined) return "none";
         const pdfs = pdfLists.get(itemKey);
         return pdfs !== undefined &&
@@ -341,8 +347,8 @@ export const layerKeepOnDevice = (
             rows.some(
               (row) =>
                 row.attachmentKey === key &&
-                row.whole &&
-                isVerified(row.md5, md5),
+                checks.get(row.md5)?._tag === "Verified" &&
+                checkDigest(row.md5, md5)._tag === "Verified",
             ),
           )
           ? "whole"
@@ -351,10 +357,9 @@ export const layerKeepOnDevice = (
 
       const transition =
         (itemKey: string, event: ItemEvent) =>
-        (current: ReadonlyMap<string, ItemFiles>) => {
+        (current: ReadonlyMap<string, ItemActivity>) => {
           const known = current.get(itemKey);
-          const before =
-            known ?? stepItem(CLOUD, { kind: "held", held: heldNow(itemKey) });
+          const before = known ?? IDLE;
           const after = stepItem(before, event);
           return [
             [before, after] as const,
@@ -371,9 +376,9 @@ export const layerKeepOnDevice = (
         SubscriptionRef.modifySomeEffect(items, (current) => {
           const change = transition(itemKey, { kind: command })(current);
           const [before, after] = change[0];
-          return isKept(before) === isKept(after)
+          return before.kept === after.kept
             ? Effect.succeed(change)
-            : Effect.as(store.setKept(itemKey, isKept(after)), change);
+            : Effect.as(store.setKept(itemKey, after.kept), change);
         }).pipe(Effect.uninterruptible);
 
       const namedFile = (attachment: AttachmentRef) =>
@@ -414,47 +419,58 @@ export const layerKeepOnDevice = (
       const pdfsUnknown = (itemKey: string) => {
         const parsed = parseIndexedKey(itemKey);
         return (
-          parsed !== null && holdings.has(parsed.key) && !pdfLists.has(itemKey)
+          parsed !== null && owners.has(parsed.key) && !pdfLists.has(itemKey)
         );
       };
 
+      const notify = SubscriptionRef.update(items, (current) => current);
+
       const learnHeld = (itemKey: string) =>
         Effect.gen(function* () {
-          if (pdfsUnknown(itemKey)) {
-            const pdfs = yield* pdfsOf(itemKey).pipe(
-              Effect.orElseSucceed(() => null),
-            );
-            if (pdfs !== null) pdfLists.set(itemKey, pdfs);
-          }
-          yield* step(itemKey, { kind: "held", held: heldNow(itemKey) });
+          const lists = pdfLists;
+          const pdfs = yield* pdfsOf(itemKey).pipe(
+            Effect.orElseSucceed(() => []),
+          );
+          if (!lists.has(itemKey)) lists.set(itemKey, pdfs);
+          yield* notify;
         });
 
       const refreshHeld = reading.withPermits(1)(
         Effect.gen(function* () {
+          const invalidated = new Map<Md5, FileCheck>();
+          invalidatedDuringRead = invalidated;
           const rows = yield* store.holdings.pipe(
             Effect.catch((error) =>
               Effect.as(
                 Effect.logWarning(
                   "What the attachment store holds was not read",
                 ).pipe(Effect.annotateLogs({ error })),
-                null,
+                [],
               ),
             ),
           );
-          if (rows !== null)
-            holdings = Map.groupBy(rows, ({ itemKey }) => itemKey);
-          const known = yield* SubscriptionRef.get(items);
-          yield* Effect.forEach(known.keys(), (key) => learnHeld(key), {
-            concurrency: 1,
-            discard: true,
-          });
+          invalidatedDuringRead = undefined;
+          checks.clear();
+          owners.clear();
+          for (const { itemKey, attachmentKey, md5, check } of rows) {
+            checks.set(md5, invalidated.get(md5) ?? check);
+            const files = owners.get(itemKey) ?? [];
+            files.push({ attachmentKey, md5 });
+            owners.set(itemKey, files);
+          }
+          yield* notify;
         }),
       );
 
-      const refreshAfterMismatch = () => bridge.runAndForget(refreshHeld);
-      store.invalidations.add(refreshAfterMismatch);
+      const invalidate: Invalidation = ({ md5 }, check) => {
+        invalidatedDuringRead?.set(md5, check);
+        if (checks.get(md5)?._tag !== "Verified") return;
+        checks.set(md5, check);
+        bridge.runAndForget(Effect.andThen(notify, refreshHeld));
+      };
+      store.invalidations.add(invalidate);
       yield* Effect.addFinalizer(() =>
-        Effect.sync(() => store.invalidations.delete(refreshAfterMismatch)),
+        Effect.sync(() => store.invalidations.delete(invalidate)),
       );
 
       const notTheFile = new Map<string, AttachmentFile>();
@@ -511,13 +527,13 @@ export const layerKeepOnDevice = (
             return yield* stopWith(keepStopOf(source.id, answer.reason));
           const file = answer.source;
           const named = yield* namedFile(attachment);
-          if (named !== null && named.md5 !== file.md5)
+          const current = checkDigest(file.md5, named?.md5 ?? null);
+          if (current._tag === "Rejected")
             return yield* stopWith("file-changed");
           const owner = { attachmentKey, itemKey, name: answer.name };
           const stored = yield* storedPresence(store, file, owner);
-          const presence = isVerified(file.md5, named?.md5 ?? null)
-            ? stored
-            : presenceOf([]);
+          const presence =
+            current._tag === "Verified" ? stored : presenceOf([]);
           yield* report({
             kind: "start",
             done: presentBytes(presence),
@@ -579,7 +595,7 @@ export const layerKeepOnDevice = (
             itemKey,
           });
           const reusable =
-            isVerified(file.md5, named) &&
+            checkDigest(file.md5, named)._tag === "Verified" &&
             rangesToKeep(presence, file.size).length === 0;
           yield* Effect.logInfo(
             "A keep compared the stored file with the file that the online library names",
@@ -603,11 +619,12 @@ export const layerKeepOnDevice = (
       const stateNow = (itemKey: string) =>
         Effect.map(
           SubscriptionRef.get(items),
-          (current) => current.get(itemKey) ?? CLOUD,
+          (current) => current.get(itemKey) ?? IDLE,
         );
 
       const fillItem = (itemKey: string, onStep: Effect.Effect<void>) =>
         Effect.gen(function* () {
+          const lists = pdfLists;
           const pdfs = yield* pdfsOf(itemKey).pipe(
             Effect.catch((error) =>
               Effect.as(
@@ -618,12 +635,18 @@ export const layerKeepOnDevice = (
               ),
             ),
           );
-          if (pdfs !== null) pdfLists.set(itemKey, pdfs);
+          lists.set(itemKey, pdfs ?? []);
           const stepped = (event: ItemEvent) =>
             step(itemKey, event).pipe(
-              Effect.flatMap(([before, after]) =>
-                after === before ? Effect.void : onStep,
-              ),
+              Effect.flatMap(([before, after]) => {
+                if (after === before) return Effect.void;
+                if (
+                  after.kind === "downloading" &&
+                  itemKeep(after.files.values()).state !== "running"
+                )
+                  return Effect.void;
+                return onStep;
+              }),
             );
           yield* stepped({
             kind: "files",
@@ -654,12 +677,17 @@ export const layerKeepOnDevice = (
                   reportOf(key)({ kind: "fail", reason }),
                 ),
               );
+          yield* refreshHeld;
+          yield* stepped({ kind: "settle" });
           return { files: pdfs?.length ?? 0, last: yield* stateNow(itemKey) };
-        }).pipe(Effect.ensuring(refreshHeld), Effect.annotateLogs({ itemKey }));
+        }).pipe(
+          Effect.onInterrupt(() => refreshHeld),
+          Effect.annotateLogs({ itemKey }),
+        );
 
       const withNotice = (itemKey: string) =>
         Effect.gen(function* () {
-          const progress = (state: ItemFiles): NoticeContent => {
+          const progress = (state: ItemActivity): NoticeContent => {
             const download =
               state.kind === "downloading"
                 ? itemKeep(state.files.values())
@@ -669,7 +697,7 @@ export const layerKeepOnDevice = (
               progress:
                 download?.state === "running" && percentOf(download) !== null
                   ? { value: download.done, max: download.total }
-                  : state.kind === "kept" || state.kind === "downloaded"
+                  : state.kind === "idle"
                     ? { value: 1, max: 1 }
                     : "indeterminate",
               actions: [
@@ -784,7 +812,7 @@ export const layerKeepOnDevice = (
         if (!restored) yield* restoreForFill;
         const current = yield* SubscriptionRef.get(items);
         const waiting = Array.from(current).flatMap(([itemKey, state]) =>
-          isKept(state) || state.kind === "stopped" ? [itemKey] : [],
+          state.kept || state.kind === "stopped" ? [itemKey] : [],
         );
         yield* Effect.forEach(
           waiting,
@@ -829,7 +857,11 @@ export const layerKeepOnDevice = (
               onSome: ({ changes }) => changes,
             }),
             changed(reads).pipe(
-              Stream.tap(() => Effect.sync(() => pdfLists.clear())),
+              Stream.tap(() =>
+                Effect.sync(() => {
+                  pdfLists = new Map();
+                }),
+              ),
             ),
           ),
           () => refreshHeld,
@@ -839,13 +871,7 @@ export const layerKeepOnDevice = (
       const watch = Effect.fn("KeepOnDevice.watch")(function* (
         itemKey: string,
       ) {
-        const known = (yield* SubscriptionRef.get(items)).get(itemKey);
-        if (known !== undefined) return known;
-        const event = { kind: "held", held: heldNow(itemKey) } as const;
-        // The synchronous file menu cannot wait for an inventory commit.
-        yield* Effect.forkIn(step(itemKey, event), scope, {
-          startImmediately: true,
-        });
+        const state = yield* stateNow(itemKey);
         if (pdfsUnknown(itemKey) && !learning.has(itemKey)) {
           learning.add(itemKey);
           yield* Effect.forkIn(
@@ -855,7 +881,7 @@ export const layerKeepOnDevice = (
             scope,
           );
         }
-        return stepItem(CLOUD, event);
+        return itemFiles(state, heldNow(itemKey));
       });
 
       const shape: KeepOnDeviceShape = {

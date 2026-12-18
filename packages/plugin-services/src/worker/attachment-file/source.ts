@@ -13,6 +13,24 @@ export interface FileIdentity {
   readonly size: number;
 }
 
+const Rejected = Schema.TaggedStruct("Rejected", {
+  reason: Schema.Literals(["size", "digest", "md5", "range-end"]),
+});
+export const FileCheck = Schema.Union([
+  Schema.TaggedStruct("Verified", {}),
+  Rejected,
+  Schema.TaggedStruct("Missing", {}),
+]);
+export type FileCheck = typeof FileCheck.Type;
+export const VERIFIED = { _tag: "Verified" } as const;
+export const MISSING = { _tag: "Missing" } as const;
+export const rejected = (
+  reason: typeof Rejected.Type.reason,
+): typeof Rejected.Type => ({ _tag: "Rejected", reason });
+
+export const checkDigest = (digest: string, current: Md5 | null) =>
+  current === null ? MISSING : digest === current ? VERIFIED : rejected("md5");
+
 export class SourceReadFailed extends Schema.TaggedError<
   SourceReadFailed,
   { readonly brand: unique symbol }
@@ -27,15 +45,32 @@ export class SourceReadFailed extends Schema.TaggedError<
     "stalled",
   ]),
   message: Schema.String,
-  digestMismatch: Schema.optionalKey(Schema.Literal(true)),
-}) {}
+  rejection: Schema.optionalKey(Rejected),
+}) {
+  get digestMismatch() {
+    return this.rejection !== undefined;
+  }
+}
+
+export const requireVerified = (check: Exclude<FileCheck, typeof MISSING>) =>
+  check._tag === "Verified"
+    ? Effect.void
+    : Effect.fail(
+        SourceReadFailed.make({
+          reason: "changed",
+          rejection: check,
+          message:
+            check.reason === "range-end"
+              ? "The PDF range does not match the requested interval."
+              : check.reason === "size"
+                ? "The PDF does not match its declared size."
+                : "The PDF does not match its MD5.",
+        }),
+      );
 
 export type VerifiedBytes<T extends Uint8Array | PartId = Uint8Array> = T & {
   readonly verifiedBytes: unique symbol;
 };
-
-export const isVerified = (digest: string, current: Md5 | null) =>
-  current !== null && digest === current;
 
 export function fileDigest(file: FileIdentity) {
   const hash = md5.create();
@@ -45,17 +80,11 @@ export function fileDigest(file: FileIdentity) {
       hash.update(bytes);
       length += bytes.byteLength;
     },
-    finish(): Effect.Effect<void, SourceReadFailed> {
-      return length === file.size &&
-        isVerified(Hex.encode(hash.digest()), file.md5)
-        ? Effect.void
-        : Effect.fail(
-            SourceReadFailed.make({
-              reason: "changed",
-              digestMismatch: true,
-              message: "The PDF does not match its MD5.",
-            }),
-          );
+    finish() {
+      if (length !== file.size) return rejected("size");
+      return Hex.encode(hash.digest()) === file.md5
+        ? VERIFIED
+        : rejected("digest");
     },
   };
 }
@@ -63,7 +92,7 @@ export function fileDigest(file: FileIdentity) {
 export function verifyBytes(file: FileIdentity, bytes: Uint8Array) {
   const digest = fileDigest(file);
   digest.update(bytes);
-  return Effect.as(digest.finish(), bytes as VerifiedBytes);
+  return Effect.as(requireVerified(digest.finish()), bytes as VerifiedBytes);
 }
 
 /**
@@ -134,7 +163,7 @@ export function stageDownload<E>(
         return write;
       })
       .pipe(
-        Effect.flatMap(() => digest.finish()),
+        Effect.flatMap(() => requireVerified(digest.finish())),
         Effect.as(part as VerifiedBytes<PartId>),
       );
   });
@@ -151,12 +180,7 @@ export const collectWhole = (
       .download((bytes) =>
         Effect.suspend(() => {
           if (at + bytes.byteLength > file.length)
-            return Effect.fail(
-              SourceReadFailed.make({
-                reason: "failed",
-                message: "The download exceeds the file size.",
-              }),
-            );
+            return requireVerified(rejected("size"));
           file.set(bytes, at);
           at += bytes.byteLength;
           return Effect.void;

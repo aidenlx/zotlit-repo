@@ -1,7 +1,11 @@
 import type { FileIdentity } from "#worker/attachment-file/source.ts";
 import { Effect } from "effect";
 
-import { fileDigest, verifyBytes } from "#worker/attachment-file/source.ts";
+import {
+  requireVerified,
+  fileDigest,
+  verifyBytes,
+} from "#worker/attachment-file/source.ts";
 import {
   missingRanges,
   presenceOf,
@@ -42,7 +46,7 @@ export function viewDigest(file: FileIdentity) {
     }
     seen = withRange(seen, range);
     if (next !== file.size) return Effect.succeed(bytes);
-    const checked = Effect.as(digest.finish(), bytes);
+    const checked = Effect.as(requireVerified(digest.finish()), bytes);
     reset();
     return checked;
   };
