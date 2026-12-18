@@ -103,6 +103,7 @@ function run(fetchFn: Fetch, controller = new AbortController()) {
     clientVersion: "2.3.0",
     credentialName: "Zotero on lab-mac",
     fetch: fetchFn,
+    newController: () => new AbortController(),
     sleep: async (ms) => {
       sleeps.push(ms);
       if (vi.isFakeTimers())
@@ -193,6 +194,58 @@ describe("sign-in deadlines", () => {
       }
     },
   );
+
+  it("ignores an approval at expiry even when the timer has not fired", async () => {
+    vi.useFakeTimers();
+    const { fetchFn, sent } = approved(6);
+    const flow = run(async (url, init) => {
+      const response = await fetchFn(url, init);
+      if (url.endsWith("/oauth2/token")) vi.setSystemTime(Date.now() + 1000);
+      return response;
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await flow.result).toBeUndefined();
+    expect(flow.last()).toEqual({ _tag: "Failed", reason: "expired" });
+    expect(sent).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("retries a timed-out poll with a fresh signal and the longer interval", async () => {
+    vi.useFakeTimers();
+    const { fetchFn } = approved(60);
+    const polls: AbortSignal[] = [];
+    const flow = run(async (url, init) => {
+      if (url.endsWith("/oauth2/token")) {
+        polls.push(init.signal);
+        if (polls.length === 1) return new Response(new ReadableStream());
+      }
+      return fetchFn(url, init);
+    });
+    await vi.advanceTimersByTimeAsync(
+      5000 + CLOUD_REQUEST_DEADLINE_MS + 10_000,
+    );
+    expect((await flow.result)?.username).toBe(credential.id);
+    expect(polls.map((signal) => signal.aborted)).toEqual([true, false]);
+    expect(flow.sleeps).toEqual([5000, 10_000]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels an active request and removes its timer even if the body stays open", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const started = Promise.withResolvers<AbortSignal>();
+    const flow = run(async (_url, init) => {
+      started.resolve(init.signal);
+      return new Response(new ReadableStream());
+    }, controller);
+    const active = await started.promise;
+    flow.dispatch({ _tag: "Cancel" });
+    controller.abort();
+    expect(await flow.result).toBeUndefined();
+    expect(active.aborted).toBe(true);
+    expect(flow.last()).toEqual({ _tag: "Idle" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
 
   it("ends at expiry when the next poll would start too late", async () => {
     vi.useFakeTimers();
@@ -648,14 +701,14 @@ describe("decoding the answers of ZotLit Cloud", () => {
     });
   });
 
-  it("reads the credential, its id as the user name, and refuses a credential with no password", () => {
+  it("reads the credential and flags an uncertain connection if its password is missing", () => {
     expect(decodeMint(201, credential)).toMatchObject({
       _tag: "Minted",
       login: { username: "wd_8f2k" },
     });
     expect(decodeMint(201, { ...credential, password: undefined })).toEqual({
       _tag: "Failed",
-      reason: "failed",
+      reason: "mint-unknown",
     });
   });
 

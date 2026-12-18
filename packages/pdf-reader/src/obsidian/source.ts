@@ -56,8 +56,9 @@ function limited(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
   };
 }
 
-/** The size and modification time of the file on disk that a ranged source reads. */
+/** The size and modification time of the file on disk. */
 interface OnDisk {
+  readonly path: string;
   readonly size: number;
   readonly mtime: number;
 }
@@ -128,7 +129,7 @@ function fetchedRanges(
  * file's resource URL when `servesRanges` finds that the app's local server
  * gives ranges. Otherwise it is read whole below `WHOLE_READ_LIMIT`, and
  * above it the load fails as `too-large` until the reader asks for a whole
- * read. A ranged source takes the size of the file on disk, which
+ * read. Each source takes the size of the file on disk, which
  * Obsidian may not have seen yet after a change.
  */
 export function vaultSource(
@@ -148,24 +149,48 @@ export function vaultSource(
     const changedOnDisk = () => {
       for (const onChange of watchers) onChange();
     };
+    const onDisk = async (signal: AbortSignal): Promise<OnDisk> => {
+      signal.throwIfAborted();
+      const path = file.path;
+      const stat = await adapter.stat(path);
+      signal.throwIfAborted();
+      if (
+        file.path !== path ||
+        stat?.type !== "file" ||
+        !Number.isSafeInteger(stat.size) ||
+        stat.size < 0 ||
+        !Number.isFinite(stat.mtime)
+      )
+        throw PdfLoadError.make({ reason: "unreadable" });
+      return { path, size: stat.size, mtime: stat.mtime };
+    };
+    const admit = (disk: OnDisk, large: boolean) => {
+      if (!large && disk.size >= WHOLE_READ_LIMIT)
+        throw PdfLoadError.make({ reason: "too-large" });
+    };
+    const check = (before: OnDisk, after: OnDisk) => {
+      if (
+        before.path !== after.path ||
+        before.size !== after.size ||
+        before.mtime !== after.mtime
+      ) {
+        changedOnDisk();
+        throw changed(file);
+      }
+    };
     // Obsidian's readBinary keeps reading even after a reload aborts its caller.
     const run = limited(1);
-    const wholeSource = (releaseWorkerOnClose: boolean): ReleasingSource => ({
-      get key() {
-        return file.path;
-      },
-      get name() {
-        return file.name;
-      },
-      read: (signal) =>
-        run(async () => {
-          signal.throwIfAborted();
-          return new Uint8Array(await app.vault.readBinary(file));
-        }),
-      releaseWorkerOnClose,
-    });
-    const whole = wholeSource(false);
-    const releasing = wholeSource(true);
+    const readWhole = (signal: AbortSignal, large: boolean, picked?: OnDisk) =>
+      run(async () => {
+        const opened = await onDisk(signal);
+        admit(opened, large);
+        if (picked) check(picked, opened);
+        const bytes = await app.vault.readBinary(file);
+        check(opened, await onDisk(signal));
+        if (bytes.byteLength !== opened.size)
+          throw PdfLoadError.make({ reason: "unreadable" });
+        return new Uint8Array(bytes);
+      });
     return {
       get key() {
         return file.path;
@@ -173,7 +198,7 @@ export function vaultSource(
       get name() {
         return file.name;
       },
-      read: (signal) => whole.read(signal),
+      read: (signal) => readWhole(signal, false),
       watch: (onChange) => {
         watchers.add(onChange);
         const stop = watch(onChange);
@@ -183,24 +208,24 @@ export function vaultSource(
         };
       },
       pick: async (signal, { large }) => {
-        if (file.stat.size < RANGE_READ_FROM) return whole;
-        const ranged = await servesRanges();
-        signal.throwIfAborted();
-        if (ranged) {
-          const now = await adapter.stat(file.path);
-          signal.throwIfAborted();
-          return fetchedRanges(app, file, {
-            opened: {
-              size: now?.size ?? file.stat.size,
-              mtime: now?.mtime ?? file.stat.mtime,
-            },
-            changedOnDisk,
-          });
+        let opened = await onDisk(signal);
+        if (opened.size >= RANGE_READ_FROM) {
+          const ranged = await servesRanges();
+          opened = await onDisk(signal);
+          if (ranged && opened.size >= RANGE_READ_FROM)
+            return fetchedRanges(app, file, { opened, changedOnDisk });
         }
-        if (!large && file.stat.size >= WHOLE_READ_LIMIT)
-          throw PdfLoadError.make({ reason: "too-large" });
-        // Even below the warning limit, an idle worker can keep the old bytes through the next whole read.
-        return releasing;
+        admit(opened, large);
+        return {
+          get key() {
+            return file.path;
+          },
+          get name() {
+            return file.name;
+          },
+          read: (signal) => readWhole(signal, large, opened),
+          releaseWorkerOnClose: opened.size >= RANGE_READ_FROM,
+        } satisfies ReleasingSource;
       },
     };
   }

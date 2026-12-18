@@ -426,7 +426,9 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
           : yield* Effect.tryPromise({
               try: (signal) => source.read(signal),
               catch: (cause) =>
-                PdfLoadError.make({ reason: "unreadable", cause }),
+                isPdfLoadError(cause)
+                  ? cause
+                  : PdfLoadError.make({ reason: "unreadable", cause }),
             });
       const bytes = source.kind === "ranged" ? source.size : data?.byteLength;
       const scriptResult = yield* Effect.promise(() => script);

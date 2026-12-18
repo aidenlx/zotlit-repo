@@ -266,6 +266,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
         clientVersion: options.clientVersion,
         credentialName: await nameOfThisComputer(),
         fetch: (url, init) => fetch(url, init),
+        newController: () => new window.AbortController(),
         sleep: (ms, signal) => sleepIn(window, ms, signal),
         now: () => Date.now(),
         openPage: launchExternalUrl,

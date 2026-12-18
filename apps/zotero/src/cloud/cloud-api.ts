@@ -18,6 +18,7 @@ import {
   storageOrigins,
   ZOTLIT_DAV_NAMESPACE,
 } from "@zotlit/cloud-contract/lines";
+import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 
 import type {
   DeviceCode,
@@ -45,6 +46,8 @@ export interface PostInit {
 export type Fetch = (url: string, init: PostInit) => Promise<Response>;
 
 export interface CloudHttp {
+  readonly newController: () => AbortController;
+  readonly now: () => number;
   readonly fetch: Fetch;
   readonly signal: AbortSignal;
 }
@@ -111,11 +114,9 @@ export function decodeTokenPoll(status: number, body: unknown): TokenPoll {
 
 export function decodeMint(status: number, body: unknown): MintAnswer {
   if (status === 402) return failed("plan-required");
-  const credential =
-    status === 200 || status === 201
-      ? Option.getOrUndefined(decodeCredential(body))
-      : undefined;
-  if (!credential) return failed("failed");
+  if (status !== 200 && status !== 201) return failed("failed");
+  const credential = Option.getOrUndefined(decodeCredential(body));
+  if (!credential) return failed("mint-unknown");
   return {
     _tag: "Minted",
     login: { username: credential.id, password: credential.password },
@@ -126,24 +127,58 @@ export function credentialName(text: string): string {
   return text.trim().slice(0, NAME_LIMIT).trim();
 }
 
-async function post(
-  http: CloudHttp,
+type Post = (
   url: string,
-  init: { body: string | URLSearchParams; headers?: Record<string, string> },
-): Promise<{ status: number; body: unknown }> {
-  const response = await http.fetch(url, {
-    ...init,
-    method: "POST",
-    redirect: "error",
-    signal: http.signal,
-  });
-  const body: unknown = await response.json().catch(() => undefined);
-  return { status: response.status, body };
+  init: Pick<PostInit, "body" | "headers">,
+) => Promise<{ status: number; body: unknown }>;
+
+export class CodeExpired extends Error {}
+
+export function signInPost(http: CloudHttp, expiresAt: number): Post {
+  return async (url, init) => {
+    http.signal.throwIfAborted();
+    const start = http.now();
+    const budget = Math.min(CLOUD_REQUEST_DEADLINE_MS, expiresAt - start);
+    if (budget <= 0) throw new CodeExpired();
+
+    const request = http.newController();
+    const stopped = Promise.withResolvers<never>();
+    const stop = () => {
+      stopped.reject(new Error("Sign-in request stopped"));
+      request.abort();
+    };
+    using cleanup = new DisposableStack();
+    http.signal.addEventListener("abort", stop);
+    cleanup.defer(() => http.signal.removeEventListener("abort", stop));
+    const timer = setTimeout(stop, budget);
+    cleanup.defer(() => clearTimeout(timer));
+
+    const check = () => {
+      request.signal.throwIfAborted();
+      if (http.now() >= start + budget) {
+        request.abort();
+        throw new Error("Sign-in request timed out");
+      }
+    };
+    const send = async () => {
+      const response = await http.fetch(url, {
+        ...init,
+        method: "POST",
+        redirect: "error",
+        signal: request.signal,
+      });
+      check();
+      const body: unknown = await response.json().catch(() => undefined);
+      check();
+      return { status: response.status, body };
+    };
+    return await Promise.race([send(), stopped.promise]);
+  };
 }
 
-export async function requestDeviceCode(http: CloudHttp, line: WorkerLine) {
+export async function requestDeviceCode(post: Post, line: WorkerLine) {
   const { issuer, apiAudience } = lineOrigins(line);
-  const { status, body } = await post(http, `${issuer}/device/code`, {
+  const { status, body } = await post(`${issuer}/device/code`, {
     body: new URLSearchParams({
       client_id: ZOTERO_CLIENT_ID,
       scope: ZOTERO_SCOPES.join(" "),
@@ -154,12 +189,12 @@ export async function requestDeviceCode(http: CloudHttp, line: WorkerLine) {
 }
 
 export async function pollToken(
-  http: CloudHttp,
+  post: Post,
   line: WorkerLine,
   deviceCode: Redacted.Redacted<string>,
 ): Promise<TokenPoll> {
   const { issuer, apiAudience } = lineOrigins(line);
-  const { status, body } = await post(http, `${issuer}/oauth2/token`, {
+  const { status, body } = await post(`${issuer}/oauth2/token`, {
     body: new URLSearchParams({
       grant_type: DEVICE_CODE_GRANT_TYPE,
       client_id: ZOTERO_CLIENT_ID,
@@ -171,7 +206,7 @@ export async function pollToken(
 }
 
 export async function mintCredential(
-  http: CloudHttp,
+  post: Post,
   line: WorkerLine,
   request: {
     readonly accessToken: Redacted.Redacted<string>;
@@ -181,7 +216,6 @@ export async function mintCredential(
 ): Promise<MintAnswer> {
   const { apiOrigin } = lineOrigins(line);
   const { status, body } = await post(
-    http,
     `${apiOrigin}${API_PREFIX}/webdav_credentials`,
     {
       body: JSON.stringify({ name: request.name }),

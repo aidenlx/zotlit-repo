@@ -4,8 +4,14 @@ import type { Redacted } from "effect";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 
-import type { Fetch } from "./cloud-api.ts";
-import { mintCredential, pollToken, requestDeviceCode } from "./cloud-api.ts";
+import type { CloudHttp } from "./cloud-api.ts";
+import {
+  CodeExpired,
+  mintCredential,
+  pollToken,
+  requestDeviceCode,
+  signInPost,
+} from "./cloud-api.ts";
 import type { FileSyncState, WebdavLogin } from "./file-sync.ts";
 import type { SignInPage } from "./sign-in-page.ts";
 
@@ -14,6 +20,7 @@ export type FailReason =
   | "denied"
   | "expired"
   | "plan-required"
+  | "mint-unknown"
   | "not-saved"
   | "failed";
 
@@ -149,6 +156,7 @@ const FAILURE_TEXT = {
   denied: "zotlit-prefs-cloud-failed-denied",
   expired: "zotlit-prefs-cloud-failed-expired",
   "plan-required": "zotlit-prefs-cloud-failed-plan",
+  "mint-unknown": "zotlit-prefs-cloud-failed-mint-unknown",
   "not-saved": "zotlit-prefs-cloud-failed-not-saved",
   failed: "zotlit-prefs-cloud-failed",
 } as const satisfies Record<FailReason, FluentMessageId>;
@@ -183,7 +191,8 @@ export function paneView(flow: Flow): PaneView {
         ? {
             text: FAILURE_TEXT[flow.reason],
             pricing: flow.reason === "plan-required",
-            account: flow.reason === "not-saved",
+            account:
+              flow.reason === "not-saved" || flow.reason === "mint-unknown",
           }
         : undefined,
     userCode: flow._tag === "Code" ? flow.userCode : undefined,
@@ -199,24 +208,24 @@ export function refreshedFlow(flow: Flow, state: FileSyncState): Flow {
   return initialFlow(state);
 }
 
-export interface SignInDeps {
+export interface SignInDeps extends CloudHttp {
   readonly line: WorkerLine;
   readonly clientVersion: string;
   readonly credentialName: string;
-  readonly fetch: Fetch;
   readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
-  readonly now: () => number;
   readonly openPage: (page: SignInPage) => void;
-  readonly signal: AbortSignal;
 }
 
 export async function signInAndMint(
   deps: SignInDeps,
   dispatch: (event: FlowEvent) => Flow,
 ): Promise<WebdavLogin | undefined> {
-  const http = { fetch: deps.fetch, signal: deps.signal };
+  let failure: FailReason = "offline";
   try {
-    const issued = await requestDeviceCode(http, deps.line);
+    const issued = await requestDeviceCode(
+      signInPost(deps, Infinity),
+      deps.line,
+    );
     if (issued._tag === "Failed") {
       logger.warning("device code refused");
       dispatch(issued);
@@ -229,25 +238,29 @@ export async function signInAndMint(
     });
     if (flow._tag !== "Code") return undefined;
     logger.debug("waiting for approval of the device code");
+    const post = signInPost(deps, flow.expiresAt);
     deps.openPage(flow.page);
     while (flow._tag === "Code") {
-      await deps.sleep(flow.intervalMs, deps.signal);
+      const left = flow.expiresAt - deps.now();
+      if (left > 0)
+        await deps.sleep(Math.min(flow.intervalMs, left), deps.signal);
       if (deps.now() >= flow.expiresAt) {
         dispatch({ _tag: "Failed", reason: "expired" });
         return undefined;
       }
       const answer = await pollToken(
-        http,
+        post,
         deps.line,
         issued.code.deviceCode,
       ).catch((error: unknown): TokenPoll => {
-        if (deps.signal.aborted) throw error;
+        if (deps.signal.aborted || error instanceof CodeExpired) throw error;
         return { _tag: "Unanswered" };
       });
       logger.debug("polled the token endpoint", { answer: answer._tag });
       flow = dispatch({ _tag: "Polled", answer });
       if (answer._tag === "Approved" && flow._tag === "Minting") {
-        const minted = await mintCredential(http, deps.line, {
+        failure = "mint-unknown";
+        const minted = await mintCredential(post, deps.line, {
           accessToken: answer.accessToken,
           name: deps.credentialName,
           clientVersion: deps.clientVersion,
@@ -264,7 +277,10 @@ export async function signInAndMint(
   } catch (error) {
     if (deps.signal.aborted) return undefined;
     logger.warning("could not reach ZotLit Cloud", { error });
-    dispatch({ _tag: "Failed", reason: "offline" });
+    dispatch({
+      _tag: "Failed",
+      reason: error instanceof CodeExpired ? "expired" : failure,
+    });
     return undefined;
   }
 }

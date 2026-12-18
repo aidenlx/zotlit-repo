@@ -258,29 +258,31 @@ const boundaries = [RANGE_READ_FROM, WHOLE_READ_LIMIT].flatMap((size) => [
 ]);
 
 describe("whole reads on Obsidian Mobile", () => {
-  it.each(boundaries)(
-    "selects the source for %i bytes on disk regardless of the cached size",
-    async (size) => {
-      for (const cached of boundaries) {
-        for (const ranges of [false, true]) {
-          for (const large of [false, true]) {
-            const { app, file, disk, readBinary } = await mobileVault(cached);
-            disk.size = size;
-            const source = vaultSource(app, file, async () => ranges);
-            const selection = source.pick?.(signal, { large });
-            const expected =
-              ranges && size >= RANGE_READ_FROM
-                ? { kind: "ranged", size }
-                : !large && size >= WHOLE_READ_LIMIT
-                  ? { reason: "too-large" }
-                  : { releaseWorkerOnClose: size >= RANGE_READ_FROM };
-            expect(
-              await selection?.catch((error: unknown) => error),
-            ).toMatchObject(expected);
-            expect(readBinary).not.toHaveBeenCalled();
-          }
+  it.each(
+    boundaries.flatMap((size) =>
+      boundaries.map((cached) => ({ size, cached })),
+    ),
+  )(
+    "selects for $size bytes on disk when the vault reports $cached",
+    async ({ size, cached }) => {
+      const { app, file, disk, readBinary } = await mobileVault(cached);
+      disk.size = size;
+      for (const ranges of [false, true]) {
+        const source = vaultSource(app, file, async () => ranges);
+        for (const large of [false, true]) {
+          const selection = await source
+            .pick?.(signal, { large })
+            .catch((error: unknown) => error);
+          const expected =
+            ranges && size >= RANGE_READ_FROM
+              ? { kind: "ranged", size }
+              : !large && size >= WHOLE_READ_LIMIT
+                ? { reason: "too-large" }
+                : { releaseWorkerOnClose: size >= RANGE_READ_FROM };
+          expect(selection).toMatchObject(expected);
         }
       }
+      expect(readBinary).not.toHaveBeenCalled();
     },
   );
 
@@ -352,6 +354,43 @@ describe("whole reads on Obsidian Mobile", () => {
     expect(readBinary).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])(
+    "uses the size after the range probe (ranges %s)",
+    async (ranges) => {
+      const { app, file, disk, readBinary } =
+        await mobileVault(RANGE_READ_FROM);
+      const source = vaultSource(app, file, async () => {
+        disk.size = WHOLE_READ_LIMIT;
+        return ranges;
+      });
+      const picked = await source
+        .pick?.(signal, { large: false })
+        .catch((error: unknown) => error);
+      expect(picked).toMatchObject(
+        ranges
+          ? { kind: "ranged", size: WHOLE_READ_LIMIT }
+          : { reason: "too-large" },
+      );
+      expect(readBinary).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reselects a changed file before reading even with consent", async () => {
+    const { app, file, disk, readBinary } = await mobileVault(WHOLE_READ_LIMIT);
+    const source = vaultSource(app, file, noRanges);
+    const reload = vi.fn();
+    source.watch?.(reload);
+    const picked = await source.pick?.(signal, { large: true });
+    if (!picked || picked.kind === "ranged")
+      throw new Error("expected a whole source");
+    disk.mtime++;
+    await expect(picked.read(signal)).rejects.toMatchObject({
+      reason: "changed",
+    });
+    expect(readBinary).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it("checks a waiting read after the previous read releases its permit", async () => {
     const { app, file, disk, readBinary } = await mobileVault(BYTES.length);
     const source = vaultSource(app, file, noRanges);
@@ -377,7 +416,7 @@ describe("whole reads on Obsidian Mobile", () => {
 
 describe("vaultSource on Obsidian Mobile", () => {
   it("reads a PDF below 200 MiB whole through the vault, with no check of ranges, and still reports a modify", async () => {
-    const { app, file, modify } = await mobileVault(200 * MiB - 1);
+    const { app, file, modify } = await mobileVault(BYTES.length);
     let checks = 0;
     const source = vaultSource(app, file, async () => {
       checks++;
@@ -414,14 +453,16 @@ describe("vaultSource on Obsidian Mobile", () => {
   it.each([200 * MiB, 400 * MiB - 1])(
     "reads %i bytes whole without a warning and releases the idle worker when ranges are unavailable",
     async (size) => {
-      const { app, file } = await mobileVault(size);
+      const { app, file, readBinary } = await mobileVault(size);
       const picked = await vaultSource(app, file, noRanges).pick?.(signal, {
         large: false,
       });
       if (!picked || picked.kind === "ranged")
         throw new Error("expected a whole source");
       expect(picked).toHaveProperty("releaseWorkerOnClose", true);
-      expect(await picked.read(signal)).toEqual(BYTES);
+      const stop = new Error("stop before allocating the large file");
+      readBinary.mockRejectedValueOnce(stop);
+      await expect(picked.read(signal)).rejects.toBe(stop);
     },
   );
 
@@ -435,15 +476,20 @@ describe("vaultSource on Obsidian Mobile", () => {
   });
 
   it("finishes an interrupted whole read before reading the file again", async () => {
-    const { app, file, readBinary } = await mobileVault(400 * MiB);
+    const { app, file, readBinary } = await mobileVault(BYTES.length);
     const source = vaultSource(app, file, noRanges);
     const picked = await source.pick?.(signal, { large: true });
     if (!picked || picked.kind === "ranged")
       throw new Error("expected a whole source");
     const gate = Promise.withResolvers<ArrayBuffer>();
-    readBinary.mockReturnValueOnce(gate.promise);
+    const readingStarted = Promise.withResolvers<void>();
+    readBinary.mockImplementationOnce(() => {
+      readingStarted.resolve();
+      return gate.promise;
+    });
     const first = new AbortController();
     const reading = picked.read(first.signal);
+    await readingStarted.promise;
     first.abort();
     const next = await source.pick?.(signal, { large: true });
     if (!next || next.kind === "ranged")
@@ -451,13 +497,14 @@ describe("vaultSource on Obsidian Mobile", () => {
     const reload = next.read(signal);
     const started = readBinary.mock.calls.length;
     gate.resolve(BYTES.slice().buffer);
-    await Promise.all([reading, reload]);
+    await expect(reading).rejects.toMatchObject({ name: "AbortError" });
+    expect(await reload).toEqual(BYTES);
     expect(started).toBe(1);
     expect(readBinary).toHaveBeenCalledTimes(2);
   });
 
   it("refuses a PDF of 400 MiB as too-large when Obsidian serves only whole files, and reads it whole once the reader asks", async () => {
-    const { app, file } = await mobileVault(400 * MiB);
+    const { app, file, readBinary } = await mobileVault(400 * MiB);
     const source = vaultSource(app, file, noRanges);
 
     const refused: unknown = await source.pick?.(signal, { large: false }).then(
@@ -470,7 +517,9 @@ describe("vaultSource on Obsidian Mobile", () => {
     if (!picked || picked.kind === "ranged")
       throw new Error("expected a whole source");
     expect(picked).toHaveProperty("releaseWorkerOnClose", true);
-    expect(await picked.read(signal)).toEqual(BYTES);
+    const stop = new Error("stop before allocating the large file");
+    readBinary.mockRejectedValueOnce(stop);
+    await expect(picked.read(signal)).rejects.toBe(stop);
   });
 
   it("reads only the bytes it asks for when the server sends the rest of the file after the range, as on Android, and cancels the rest", async () => {
