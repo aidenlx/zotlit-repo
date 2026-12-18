@@ -56,7 +56,6 @@ function limited(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
   };
 }
 
-/** The size and modification time of the file on disk. */
 interface OnDisk {
   readonly path: string;
   readonly size: number;
@@ -129,8 +128,8 @@ function fetchedRanges(
  * file's resource URL when `servesRanges` finds that the app's local server
  * gives ranges. Otherwise it is read whole below `WHOLE_READ_LIMIT`, and
  * above it the load fails as `too-large` until the reader asks for a whole
- * read. Each source takes the size of the file on disk, which
- * Obsidian may not have seen yet after a change.
+ * read. After a change on disk, Obsidian's `TFile.stat` can still report
+ * the previous file size.
  */
 export function vaultSource(
   app: App,
