@@ -21,7 +21,8 @@ import {
   ANNOTATION_GUIDE_EXAMPLES,
 } from "./annotation-guide.ts";
 import { queryFlags } from "./flags.ts";
-import { SEARCH_SECTION } from "./search-guide.ts";
+import type { WordSearch } from "./search-guide.ts";
+import { PLUGIN_SEARCH, searchGuide } from "./search-guide.ts";
 import { SEARCH_WARNING_HINTS } from "./search-warnings.ts";
 
 import {
@@ -433,13 +434,16 @@ ORDER OF DATES
 LIMIT
   limit is the most rows to return: a positive integer, or all for every
   match. The default is ${DEFAULT_CLI_LIMIT}. truncated is true when more rows match.
-  Rows from all Target Libraries are sorted and limited together.
+  Rows from all Target Libraries are sorted and limited together.`;
+
+const INDEX_LIMIT = `
   A search reads a window of the newest matches of each index. With a
   positive limit, it reads more windows while the rows do not pass the
   limit. With group, these are the rows of all groups together, so a group
   can have fewer rows than the limit when an index says cut. With
   limit=all, it reads one window, and search.indexes[].cut is true for an
-  index that has more matches.
+  index that has more matches.`;
+const SORT_EXAMPLE = `
     ${example({ sort: "title", limit: "all" })}`;
 
 const RESULTS_SECTION = `RESULTS AND DIAGNOSTICS
@@ -535,8 +539,7 @@ DIAGNOSTICS
   and default recovery actions follow; a diagnostic can give a more specific action:
   ${diagnosticCodes()}
   The Query Warnings of a search and their default recovery actions follow;
-  each warning gives the action for its case, and topic=search tells more:
-  ${codeList(Object.entries(SEARCH_WARNING_HINTS))}`;
+  each warning gives the action for its case, and topic=search tells more:`;
 
 const CANCEL_SECTION = `CANCEL A RUNNING QUERY
 
@@ -652,8 +655,8 @@ const GROUP_SECTION = `GROUP RESULTS
   the number of matched records. Element groups can overlap, so their counts
   can add up to more than totalCount. returnedCount is the number of row
   entries returned across all groups. truncated is true when any group was
-  cut. limit=all returns every match, and with a search each match of its
-  window.
+  cut. limit=all returns every match`;
+const GROUP_EXAMPLES = `
   The answer and output exports carry groups in place of rows.
   To count many groups, such as every Tag of a Library, use fields=[] for
   identity-only rows and limit=1: each count is exact before the limit.
@@ -700,19 +703,28 @@ const VALUES_SECTION = `COLLECTION AND TAG VALUES
   obsidian vault=<vault> ${QUERY_VALUES_COMMAND} kind=collections match=thesis
   obsidian vault=<vault> ${QUERY_VALUES_COMMAND} kind=tags library=all limit=all`;
 
-export const GUIDE_TOPICS = {
-  datasets: DATASETS_SECTION,
-  filter: `${FILTER_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.filter}`,
-  search: SEARCH_SECTION,
-  fields: `${FIELDS_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.fields}`,
-  sort: `${SORT_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.sort}`,
-  group: GROUP_SECTION,
-  results: RESULTS_SECTION,
-  schema: SCHEMA_SECTION,
-  values: VALUES_SECTION,
-  cancel: `${CANCEL_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.cancel}`,
-} as const satisfies Record<string, string>;
+function guideTopics(search: ReturnType<typeof searchGuide>) {
+  const indexed = search.wordSearch === "index";
+  const warnings = indexed
+    ? SEARCH_WARNING_HINTS
+    : {
+        "unknown-search-value": SEARCH_WARNING_HINTS["unknown-search-value"],
+      };
+  return {
+    datasets: DATASETS_SECTION,
+    filter: `${FILTER_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.filter}`,
+    search: search.section,
+    fields: `${FIELDS_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.fields}`,
+    sort: `${SORT_SECTION}${indexed ? INDEX_LIMIT : ""}${SORT_EXAMPLE}\n\n${ANNOTATION_GUIDE_SECTIONS.sort}`,
+    group: `${GROUP_SECTION}${indexed ? ", and with a search each match of its\n  window" : ""}.${GROUP_EXAMPLES}`,
+    results: `${RESULTS_SECTION}\n  ${codeList(Object.entries(warnings))}`,
+    schema: SCHEMA_SECTION,
+    values: VALUES_SECTION,
+    cancel: `${CANCEL_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.cancel}`,
+  } as const satisfies Record<string, string>;
+}
 
+const GUIDE_TOPICS = guideTopics(PLUGIN_SEARCH);
 export type GuideTopic = keyof typeof GUIDE_TOPICS;
 export const GUIDE_TOPIC_NAMES = Object.keys(
   GUIDE_TOPICS,
@@ -766,10 +778,17 @@ TOPICS
 SEE ALSO
   obsidian help ${QUERY_COMMAND}`;
 
-export function renderGuide(topic: GuideTopic | null): string {
-  return topic === null
-    ? [QUICKSTART, ...Object.values(GUIDE_TOPICS)].join("\n\n")
-    : GUIDE_TOPICS[topic];
+function renderer(topics: typeof GUIDE_TOPICS) {
+  return (topic: GuideTopic | null): string =>
+    topic === null
+      ? [QUICKSTART, ...Object.values(topics)].join("\n\n")
+      : topics[topic];
+}
+
+export const renderGuide = renderer(GUIDE_TOPICS);
+
+export function guideFor({ wordSearch }: { readonly wordSearch: WordSearch }) {
+  return renderer(guideTopics(searchGuide(wordSearch)));
 }
 
 examples.push(...ANNOTATION_GUIDE_EXAMPLES);

@@ -2,6 +2,8 @@ import { Schema } from "effect";
 
 import type { Diagnostic } from "@zotlit/query-views/worker/item-query/contract.ts";
 
+export const QUERY_CAPABILITIES = { wordSearch: "none" } as const;
+
 export const CLI_ARGUMENTS_SHAPE =
   "The arguments must be an object that maps each parameter name to a text value.";
 

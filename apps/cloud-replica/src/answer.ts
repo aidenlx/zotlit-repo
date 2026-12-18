@@ -28,7 +28,7 @@ import {
 } from "@zotlit/query-views/worker/item-query/decode.ts";
 import {
   decodeGuideArguments,
-  renderGuide,
+  guideFor,
 } from "@zotlit/query-views/worker/item-query/guide.ts";
 import { makeQueryJobRunner } from "@zotlit/query-views/worker/item-query/job.ts";
 import type { QueryCommand } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
@@ -43,6 +43,7 @@ import type {
   NoCopyDiagnostic,
   NoCopyStatus,
 } from "./interface.ts";
+import { QUERY_CAPABILITIES } from "./interface.ts";
 
 export interface AnswerSource {
   readonly connection: Connection["Service"];
@@ -50,6 +51,7 @@ export interface AnswerSource {
   readonly pluginVersion: string;
 }
 
+const renderGuide = guideFor(QUERY_CAPABILITIES);
 const runner = makeQueryJobRunner({ meter: {} });
 let jobs = 0;
 const decodeQuery = queryDecoder(() => true);

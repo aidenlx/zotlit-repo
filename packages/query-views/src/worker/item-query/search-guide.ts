@@ -16,18 +16,6 @@ import {
 
 export type SearchGuideExample = Readonly<Record<string, string>>;
 
-const examples: SearchGuideExample[] = [];
-
-export const SEARCH_GUIDE_EXAMPLES: readonly SearchGuideExample[] = examples;
-
-function example(args: SearchGuideExample): string {
-  examples.push(args);
-  const parts = Object.entries(args).map(([name, value]) =>
-    /^[\w:-]+$/.test(value) ? `${name}=${value}` : `${name}='${value}'`,
-  );
-  return [`obsidian ${QUERY_COMMAND}`, ...parts].join(" ");
-}
-
 function wrapped(text: string, indent: string): string {
   const lines = [""];
   for (const word of text.split(" ")) {
@@ -69,7 +57,22 @@ const MATCH_LINES = wrapped(
   "  ",
 );
 
-export const SEARCH_SECTION = `SEARCH
+export type WordSearch = "index" | "none";
+
+export function searchGuide(wordSearch: WordSearch) {
+  const examples: SearchGuideExample[] = [];
+
+  function example(args: SearchGuideExample): string {
+    examples.push(args);
+    const parts = Object.entries(args).map(([name, value]) =>
+      /^[\w:-]+$/.test(value) ? `${name}=${value}` : `${name}='${value}'`,
+    );
+    return [`obsidian ${QUERY_COMMAND}`, ...parts].join(" ");
+  }
+
+  const section =
+    wordSearch === "index"
+      ? `SEARCH
 
 DESCRIPTION
   search takes words and conditions, and gives the rows that they match.
@@ -258,4 +261,38 @@ VALUES OF A KEY
     ${example({ group: "collections[]", fields: "[]", limit: "1" })}
   Colors: the names are a closed list (CONDITIONS above). The count reads
   each annotation, so it takes some seconds in a large library:
-    ${example({ from: "annotations", group: "colorName", fields: "[]", limit: "1" })}`;
+    ${example({ from: "annotations", group: "colorName", fields: "[]", limit: "1" })}`
+      : `SEARCH
+
+DESCRIPTION
+  Use search for conditions only. To find text in a title, use filter
+  with icontains(). It ignores letter case and accents. A request can
+  have both a search and a filter. Each row must match both.
+    ${example({ filter: 'title.icontains("model")', fields: "title" })}
+    ${example({ search: "type:journalArticle", fields: "title,itemType" })}
+    ${example({ search: "year:2000..", filter: 'title.icontains("model")', fields: "title,date.year" })}
+
+CONDITIONS
+  Write key:value. Put a value with spaces in double quotes. Put - before
+  a key to exclude the condition. Use only the keys below and give each
+  key a value.
+${KEY_LINES}
+  Use commas for a list of types, years or colors. A row can match any
+  value in the list. Use OR between conditions on the same key to match
+  either condition. Use filter for other combinations.
+  On Attachments and Annotations, author, year, type and collection test
+  the parent paper. For a tag or collection, use ${QUERY_VALUES_COMMAND}
+  with kind=tags or kind=collections to find the name first.
+  To list authors, group by creators[].fullName and set limit=1.
+
+THE ANSWER
+  Check search.conditions and warnings before you report the rows.
+  For unknown-search-value, check the spelling and the library.
+  If you see search-incomplete, do not report that nothing was found.
+  Use only conditions in search and put text comparisons in filter.`;
+  return { wordSearch, section, examples };
+}
+
+export const PLUGIN_SEARCH = searchGuide("index");
+export const SEARCH_GUIDE_EXAMPLES: readonly SearchGuideExample[] =
+  PLUGIN_SEARCH.examples;

@@ -127,8 +127,9 @@ describe("the packed Cloud Replica Worker", () => {
     expect(otherSums(build.files)).toEqual(otherSums(files));
   });
 
-  test("names the commit, the main module and the Durable Object class", () => {
+  test("names the commit, search mode, main module and Durable Object class", () => {
     expect(build.revision).toBe(HEAD);
+    expect(build.manifest.wordSearch).toBe("none");
     expect(build.manifest.mainModule).toBe("worker.mjs");
     expect(build.manifest.durableObject).toEqual({
       exportName: "Replica",

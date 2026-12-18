@@ -129,6 +129,7 @@ export async function lookUp(
 }
 
 export interface Manifest {
+  readonly wordSearch?: "index" | "none";
   readonly mainModule: string;
   readonly modules: readonly {
     readonly name: string;
