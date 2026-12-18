@@ -90,7 +90,6 @@ export interface StoredAttachment {
 export interface StoreUsage {
   readonly kept: number;
   readonly notKept: number;
-  /** Ownership is uncertain. Counts are estimates and automatic removal stops. */
   readonly repairNeeded?: true;
 }
 

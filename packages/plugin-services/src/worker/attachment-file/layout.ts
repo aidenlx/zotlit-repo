@@ -20,8 +20,7 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * - `<attachmentKey>.owner`: a versioned owner record. The store writes
  *   `owner.tmp` and moves it over the record only after the write completes.
  * - `owners`: the last committed set of attachment keys and their records.
- *   A checksum protects the copy used for offline lookup. A count must agree
- *   with this set before automatic removal.
+ *   A checksum protects the copy used for offline lookup.
  * - `<part>.part`: the bytes of one whole download while it runs, at their
  *   offsets, under a name that the store makes for it. No read of a file
  *   sees them: the commit of the download moves the entry to `<md5>` once

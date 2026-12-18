@@ -569,8 +569,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
     return false;
   };
 
-  // The cached count is sufficient for usage. Before deleting bytes, check
-  // the owner records again, including keys that disappeared since the count.
   const verifyOwners = Effect.gen(function* () {
     const counted = yield* count(true);
     const owners = yield* ownersOf(counted);
@@ -619,8 +617,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const entry = { kind: "owner", attachmentKey } as const;
     if (record) yield* replace(pending, encodeOwner(record));
 
-    // Publish the owner first. If either operation fails, this session and
-    // the next count must not use an incomplete set to authorize removal.
     const next = committed;
     committed = null;
     if (record) {
