@@ -1,5 +1,9 @@
 import type { ReleasingSource } from "#/core/engine/engine.ts";
-import type { RangedDocumentSource, WatchedSource } from "#/core/index.ts";
+import type {
+  RangedDocumentSource,
+  ReaderHost,
+  WatchedSource,
+} from "#/core/index.ts";
 import type { NodeVaultAdapter } from "#/obsidian/private.ts";
 import { Cause, Effect, Exit, Semaphore } from "effect";
 import type { App, DataAdapter, TFile } from "obsidian";
@@ -7,7 +11,7 @@ import type { App, DataAdapter, TFile } from "obsidian";
 import { insideFile } from "@zotlit/plugin-kernel/worker/byte-range.ts";
 
 import { PdfLoadError } from "#/core/engine/error.ts";
-import { vaultRange } from "#/obsidian/ranges.ts";
+import { servesRanges, vaultRange } from "#/obsidian/ranges.ts";
 
 /**
  * On Obsidian Mobile, a PDF this large is read by range when the app's local
@@ -85,7 +89,11 @@ function fetchedRanges(
   const reloadOnce = once(changedOnDisk);
   const checkFile = async () => {
     const now = await app.vault.adapter.stat(file.path).catch(() => null);
-    if (now?.size !== size || now.mtime !== opened.mtime) {
+    if (!now)
+      throw Object.assign(new Error(`${file.path} is unavailable`), {
+        reason: "gone",
+      });
+    if (now.size !== size || now.mtime !== opened.mtime) {
       reloadOnce();
       throw changed(file);
     }
@@ -130,7 +138,7 @@ function fetchedRanges(
 export function vaultSource(
   app: App,
   file: TFile,
-  servesRanges: () => Promise<boolean>,
+  host?: Pick<ReaderHost, "log" | "report">,
 ): WatchedSource {
   const watch = (onChange: () => void) => {
     const ref = app.vault.on("modify", (modified) => {
@@ -180,20 +188,29 @@ export function vaultSource(
       },
       pick: async (signal, { large }) => {
         if (file.stat.size < RANGE_READ_FROM) return whole;
-        const ranged = await servesRanges();
+        const now = await adapter.stat(file.path);
         signal.throwIfAborted();
-        if (ranged) {
-          const now = await adapter.stat(file.path);
+        if (!now) throw PdfLoadError.make({ reason: "unreadable" });
+        const ranged = await servesRanges(
+          app.vault.getResourcePath(file),
+          signal,
+        ).catch((error: unknown) => {
           signal.throwIfAborted();
-          return fetchedRanges(app, file, {
-            opened: {
-              size: now?.size ?? file.stat.size,
-              mtime: now?.mtime ?? file.stat.mtime,
-            },
-            changedOnDisk,
-          });
-        }
-        if (!large && file.stat.size >= WHOLE_READ_LIMIT)
+          host?.report(error, { phase: "ranges" });
+          return false;
+        });
+        signal.throwIfAborted();
+        host?.log?.({
+          level: "info",
+          area: "source",
+          message: ranged
+            ? "Obsidian serves ranges of this PDF"
+            : "Obsidian serves this PDF whole",
+          fields: {},
+        });
+        if (ranged)
+          return fetchedRanges(app, file, { opened: now, changedOnDisk });
+        if (!large && now.size >= WHOLE_READ_LIMIT)
           throw PdfLoadError.make({ reason: "too-large" });
         // Even below the warning limit, an idle worker can keep the old bytes through the next whole read.
         return releasing;

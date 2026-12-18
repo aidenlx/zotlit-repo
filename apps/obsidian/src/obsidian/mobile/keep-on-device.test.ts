@@ -142,11 +142,11 @@ it.effect(
       const t = yield* keepWith({
         store: (store) => ({
           ...store,
-          write: (file, offset, bytes) =>
+          stage: (file, offset, bytes) =>
             writes.gate === null
-              ? store.write(file, offset, bytes)
+              ? store.stage(file, offset, bytes)
               : Deferred.await(writes.gate).pipe(
-                  Effect.andThen(store.write(file, offset, bytes)),
+                  Effect.andThen(store.stage(file, offset, bytes)),
                   Effect.uninterruptible,
                 ),
         }),
@@ -274,7 +274,7 @@ it.effect("has at most two ranges of a file in flight", () =>
 );
 
 it.effect(
-  "stops a download at Cancel, leaves the item unkept, and a later keep reads only the rest",
+  "stops a download at Cancel, leaves the item unkept, and a later keep starts again",
   () =>
     Effect.gen(function* () {
       const { r2, reopen } = serveR2(fileOf);
@@ -317,6 +317,8 @@ it.effect(
           m.keep_notice_done({ count: 1 }),
         ],
         resumed: [
+          `${FIRST} bytes=0-7`,
+          `${FIRST} bytes=8-15`,
           `${FIRST} bytes=16-23`,
           `${FIRST} bytes=24-31`,
           `${FIRST} bytes=32-39`,
@@ -683,7 +685,8 @@ it.effect(
   "shows each whole percent once while two ranges of a file arrive in pieces, and 100 only when the store holds the file",
   () =>
     Effect.gen(function* () {
-      const file = { ...fileOf(FIRST), bytes: bytesOf(3000, 3) };
+      const bytes = bytesOf(3000, 3);
+      const file = { ...fileOf(FIRST), bytes, md5: md5Of(bytes) };
       const { r2 } = serveR2(() => file);
       r2.pieceBytes = 10;
       const t = yield* keepWith({
@@ -865,7 +868,7 @@ it.effect("gives the menu entries of each state of a kept item", () =>
     }).toEqual({
       unkept: [DOWNLOAD_ROW, KEEP_ROW],
       running: [stopRow(40), REMOVE_ROW, KEPT_ROW],
-      failed: [DOWNLOAD_ROW, REMOVE_ROW, KEPT_ROW],
+      failed: [DOWNLOAD_ROW, KEPT_ROW],
       done: [REMOVE_ROW, KEPT_ROW],
       group: [DOWNLOAD_ROW, KEEP_ROW],
     });
@@ -1157,11 +1160,11 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { r2 } = serveR2(fileOf);
-      r2.holdFrom = 1;
+      r2.holdFrom = 2;
       const t = yield* keepWith();
       const keep = someKeep(t.keep);
       yield* keep.send(ITEM, "keep");
-      yield* r2.requested(3);
+      yield* r2.requested(4);
       const space = yield* Effect.map(AttachmentSpace, (found) =>
         Option.getOrThrow(found),
       ).pipe(
@@ -1964,8 +1967,6 @@ it.effect.each(
         yield* keep.send(ITEM, "stop");
         yield* settled(keep);
       } else yield* keepToEnd(t);
-      const newerBytes =
-        kind === "zotlit-cloud" && failure === "offline-at-half" ? 24 : 0;
       expect({
         status: yield* keep.watch(ITEM),
         ...(yield* heldOld(t.store)),
@@ -1982,7 +1983,7 @@ it.effect.each(
         stored: Option.some(OLD_MD5),
         whole: true,
         old: true,
-        usage: { kept: KEPT_OLD.byteLength + newerBytes, notKept: 0 },
+        usage: { kept: KEPT_OLD.byteLength, notKept: 0 },
         stages:
           failure === "waits-until-stopped"
             ? ["locate"]

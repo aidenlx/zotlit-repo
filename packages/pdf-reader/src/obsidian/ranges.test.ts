@@ -8,7 +8,7 @@ const FILE = Uint8Array.from(
   { length: 8192 },
   (_, index) => (index * 31) % 251,
 );
-const URL_OF_FILE = "capacitor://localhost/_capacitor_file_/vault/main.js";
+const URL_OF_FILE = "capacitor://localhost/_capacitor_file_/vault/book.pdf";
 
 interface Served {
   readonly asked: string[];

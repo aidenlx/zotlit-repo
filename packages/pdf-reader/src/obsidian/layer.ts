@@ -25,7 +25,6 @@ import type {
 import { mountExtensible } from "#/core/index.ts";
 import { makeFrontFirst } from "#/obsidian/front-first.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
-import { servesRanges } from "#/obsidian/ranges.ts";
 import { vaultSource } from "#/obsidian/source.ts";
 
 export interface ObsidianHostContext {
@@ -117,14 +116,6 @@ export interface LayerOptions {
   readonly report: ReaderHost["report"];
   readonly log: NonNullable<ReaderHost["log"]>;
   readonly foundOpen: ReadonlySet<WorkspaceLeaf>;
-  /**
-   * A vault file of at least 2 KiB, such as the plugin's `main.js`, whose
-   * resource URL tells whether Obsidian Mobile serves ranges of a file. The
-   * check reads two small ranges of it once a session, so it never asks for a
-   * large PDF on a server that would answer with the whole file. Without it,
-   * the check reads the PDF that is opening.
-   */
-  readonly rangeProbe?: string;
 }
 
 export interface OwnedLayer extends ReaderLayer, Disposable {
@@ -181,33 +172,8 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const foundOpen = new WeakSet(options.foundOpen);
   const frontFirst = makeFrontFirst();
   let unloading = false;
-  let ranges: Promise<boolean> | null = null;
-  const rangesOf = (file: TFile): Promise<boolean> => {
-    const { adapter } = options.app.vault;
-    ranges ??= servesRanges(
-      adapter.getResourcePath(options.rangeProbe ?? file.path),
-    ).then(
-      (served) => {
-        options.log({
-          level: "info",
-          area: "source",
-          message: served
-            ? "Obsidian serves ranges of a vault file"
-            : "Obsidian serves only whole vault files",
-          fields: {},
-        });
-        return served;
-      },
-      (error: unknown) => {
-        ranges = null;
-        options.report(error, { phase: "ranges" });
-        return false;
-      },
-    );
-    return ranges;
-  };
   const sourceOf = (file: TFile): WatchedSource =>
-    vaultSource(options.app, file, () => rangesOf(file));
+    vaultSource(options.app, file, options);
   const layer: OwnedLayer = {
     app: options.app,
     viewType: options.viewType,

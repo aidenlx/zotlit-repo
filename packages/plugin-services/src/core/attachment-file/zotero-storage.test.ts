@@ -8,6 +8,10 @@ import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import {
+  bodyCases,
+  bodyAnswer,
+} from "@zotlit/plugin-kernel/__fixtures__/range-answers.ts";
 import { RATE_LIMIT_DELAYS_SECONDS } from "@zotlit/web-library";
 import {
   FAKE_FILE_HOST,
@@ -18,9 +22,12 @@ import type { FakeRule } from "@zotlit/web-library/fake-zotero-api";
 import type { Group } from "@zotlit/zotero-api";
 import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
 
+import { writeWholeFile } from "./keep.ts";
 import type { ZoteroStorageAttachment } from "./zotero-storage.ts";
 import { makeZoteroStorage, WHOLE_FILE_LIMIT } from "./zotero-storage.ts";
 
+import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
+import { makeFileStore } from "#worker/attachment-file/file-store.ts";
 import { collectWhole, Md5 } from "#worker/attachment-file/source.ts";
 
 const PUBLIC_GROUP = publicGroup.group as Group;
@@ -128,6 +135,38 @@ const failureText = (exit: Exit.Exit<unknown, unknown>) =>
 const ADDRESS = { to: "api", method: "GET", file: true, key: "valid" };
 const HEAD = { to: "files", method: "HEAD", file: false, key: "absent" };
 const GET = { to: "files", method: "GET", file: false, key: "absent" };
+
+it.effect.each(bodyCases)(
+  "publishes only a verified Zotero Storage file for %s replies",
+  (mode) =>
+    Effect.gen(function* () {
+      const bytes = PDF;
+      const start = Math.ceil(bytes.length / 2);
+      const { body } = bodyAnswer(mode, bytes, { start, end: bytes.length });
+      const key = "PDF23456";
+      const stand = standOf([
+        { key, bytes: Uint8Array.from([...bytes.slice(0, start), ...body]) },
+      ]);
+      const storage = yield* stand.make;
+      const answer = yield* storage.locate(stand.access, attachment(key));
+      if (answer.kind !== "file" || answer.source.kind !== "whole")
+        return expect.fail("no whole file");
+      const source = answer.source;
+      const owner = {
+        attachmentKey: key,
+        itemKey: "WXYZ6789",
+        name: "Paper.pdf",
+      };
+      const store = yield* makeFileStore(memoryStoreFolder());
+      const kept = yield* Effect.exit(writeWholeFile({ store, source, owner }));
+      const valid = mode === "correct" || mode === "untagged";
+      const stored = yield* store.read(source, 0, source.size);
+      const presence = yield* store.open(source, owner);
+      expect(Exit.isSuccess(kept)).toBe(valid);
+      expect(stored).toEqual(valid ? Option.some(bytes) : Option.none());
+      if (!valid) expect(presence).toEqual([]);
+    }),
+);
 
 it.effect(
   "opens a file in Zotero storage: the key goes to the Web API alone with redirect manual, the file host gets HEAD and one GET with no key, and the md5 matches",

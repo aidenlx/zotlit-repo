@@ -142,7 +142,10 @@ type RangedDocumentSource = Extract<
 
 const PDF = new TextEncoder().encode("%PDF-1.7 a small file");
 const MD5 = Schema.decodeSync(Md5)(createHash("md5").update(PDF).digest("hex"));
-const OLD_MD5 = Schema.decodeSync(Md5)("fedcba9876543210fedcba9876543210");
+const OLD_PDF = new TextEncoder().encode("%PDF-1.7 an old file!");
+const OLD_MD5 = Schema.decodeSync(Md5)(
+  createHash("md5").update(OLD_PDF).digest("hex"),
+);
 const WEB = "https://www.zotero.org/sandbox_reader/items/ABCD2345";
 
 const ANNOTATION: OpenTarget = {
@@ -2794,7 +2797,6 @@ it.effect(
     }),
 );
 
-const OLD_PDF = new TextEncoder().encode("%PDF-1.7 an old file!");
 const OLD_FILE: FileIdentity = { md5: OLD_MD5, size: OLD_PDF.byteLength };
 
 const storedWhole = (file: FileIdentity, bytes: Uint8Array) =>
@@ -3143,9 +3145,7 @@ it.effect.each(
           current: false,
           usage: {
             kept: 0,
-            notKept:
-              OLD_PDF.byteLength +
-              (ranged && failure === "offline-at-half" ? HALF : 0),
+            notKept: OLD_PDF.byteLength,
           },
         },
         offline: Option.some(olderCopy(OFFLINE_NOTICE[kind]())),
@@ -3216,7 +3216,7 @@ it.effect(
       const both = {
         old: true,
         current: false,
-        usage: { kept: 0, notKept: OLD_PDF.byteLength + 8 },
+        usage: { kept: 0, notKept: OLD_PDF.byteLength },
       };
       expect({
         first: decoded(first.reads),

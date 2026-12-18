@@ -48,15 +48,15 @@ function staticEmbed(
   if (size !== undefined) file.stat = { size, mtime: 0, ctime: 0 };
   const app = Object.assign({} satisfies Partial<App> as App, {
     vault: {
-      adapter: {},
+      adapter: { stat: async () => file.stat },
+      getResourcePath: () => "data:application/pdf,%25PDF-",
       readBinary: async () => pagesPdf(2).slice().buffer,
       on: () => ({}),
       offref: () => {},
     },
   });
   const layer = {
-    vaultSource: (vaultFile: TFile) =>
-      vaultSource(app, vaultFile, async () => false),
+    vaultSource: (vaultFile: TFile) => vaultSource(app, vaultFile),
     engine: {
       [Symbol.dispose]: () => {},
       load: async (...args: Parameters<PdfEngine["load"]>) => {

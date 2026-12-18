@@ -74,6 +74,10 @@ const RENEWAL_REFUSED: Record<
   "plan-required": "refused",
 };
 
+const changedObject = failed(
+  "changed",
+  "R2 answered a range from another object.",
+);
 const otherLength = failed("failed", "R2 answered another number of bytes.");
 
 const readFailure = ({ reason }: HttpClientError.HttpClientError) =>
@@ -210,7 +214,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
     now < current.expiresAt ? Effect.succeed(current) : renew(current),
   );
 
-  let version: string | null = null;
+  let version: string | null | undefined;
   const parts = new Map<string, Part>();
 
   const fetchRange = Effect.fnUntraced(function* (
@@ -249,20 +253,20 @@ export const openCloudFile = Effect.fnUntraced(function* (
         `R2 answered ${response.status} with no matching range for ${request.header}.`,
       );
     const etag = response.headers["etag"] ?? null;
-    if (version !== null && etag !== version) {
+    const otherVersion = () => version !== undefined && etag !== version;
+    if (otherVersion()) {
       part.filled = 0;
-      return yield* failed(
-        "changed",
-        "R2 answered a range from another object.",
-      );
+      return yield* changedObject;
     }
-    version ??= etag;
+    if (etag !== null) version = etag;
     part.etag = etag;
     const body = Option.getOrUndefined(
       HttpClientResponse.toWeb(response),
     )?.body;
     if (!body) return yield* failed("failed", "R2 answered no body.");
     yield* bodyInto(body, part, answer);
+    if (otherVersion()) return yield* changedObject;
+    version = etag;
     return part.bytes;
   }, Effect.scoped);
 

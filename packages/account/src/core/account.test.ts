@@ -30,9 +30,14 @@ import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import type { Cloud, StandInAccount } from "@zotlit/cloud-testing";
 import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
-import { rangeAnswers } from "@zotlit/plugin-kernel/__fixtures__/range-answers.ts";
+import {
+  bodyCases,
+  bodyAnswer,
+  rangeAnswers,
+} from "@zotlit/plugin-kernel/__fixtures__/range-answers.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
+import { fillFile } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
@@ -1734,39 +1739,96 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
       }),
   );
 
-  it.effect(
-    "checks the interval and the file version across separate Cloud reads",
-    () =>
+  it.effect.each(bodyCases)(
+    "keeps only verified Cloud bytes for %s replies",
+    (mode) =>
       Effect.gen(function* () {
         const { source, forged } = yield* sourceOf;
-        for (const { header, from, length, valid } of rangeAnswers(
-          10,
-          110,
-          PDF.length,
-        )) {
-          forged.push(
-            new Response(PDF.slice(from, from + length), {
-              status: 206,
-              headers: header ? { "content-range": header } : {},
-            }),
-          );
-          const read = source.read(10, 100);
-          const answer = yield* valid ? read : failureOf(read);
-          assert.deepStrictEqual(answer, valid ? PDF.slice(10, 110) : "failed");
+        const store = yield* makeFileStore(memoryStoreFolder());
+        const owner = {
+          attachmentKey: KEY,
+          itemKey: "WXYZ6789",
+          name: "Paper.pdf",
+        };
+        const presence = yield* store.open(source, owner);
+        const options = {
+          store,
+          file: source,
+          owner,
+          presence,
+          network: Effect.succeed(source),
+        };
+        const view = yield* storeBackedSource(options);
+        const half = PDF.length / 2;
+        for (const start of [0, half, 0, half]) {
+          const { body, headers } = bodyAnswer(mode, PDF, {
+            start,
+            end: start + half,
+          });
+          forged.push(new Response(body, { status: 206, headers }));
         }
-        yield* source.read(0, 10);
-        forged.push(
-          new Response(PDF.slice(0, 100), {
-            status: 206,
-            headers: {
-              "content-range": "bytes 10-109/4096",
-              etag: '"replacement"',
-            },
+        yield* view.read(0, half);
+        const next = yield* Effect.exit(view.read(half, half));
+        yield* view.idle;
+        if (mode === "first untagged" || mode === "replacement")
+          assert.isTrue(Exit.isFailure(next));
+        const preview = yield* store.read(source, 0, 1);
+        assert.deepStrictEqual(preview, Option.none());
+        const kept = yield* Effect.exit(
+          fillFile(options, () => Effect.void, {
+            rangeBytes: half,
+            concurrentRanges: 1,
           }),
         );
-        const reason = yield* failureOf(source.read(10, 100));
-        assert.strictEqual(reason, "changed");
+        const valid = mode === "correct" || mode === "untagged";
+        assert.strictEqual(Exit.isSuccess(kept), valid);
+        const stored = yield* store.read(source, 0, PDF.length);
+        const after = yield* store.open(source, owner);
+        assert.deepStrictEqual(
+          stored,
+          valid ? Option.some(PDF) : Option.none(),
+        );
+        if (!valid) assert.isEmpty(after);
       }),
+  );
+
+  it.effect("checks the interval across separate Cloud reads", () =>
+    Effect.gen(function* () {
+      const { source, forged } = yield* sourceOf;
+      for (const { header, from, length, valid } of rangeAnswers(
+        10,
+        110,
+        PDF.length,
+      )) {
+        forged.push(
+          new Response(PDF.slice(from, from + length), {
+            status: 206,
+            headers: header ? { "content-range": header } : {},
+          }),
+        );
+        const read = source.read(10, 100);
+        const answer = yield* valid ? read : failureOf(read);
+        assert.deepStrictEqual(answer, valid ? PDF.slice(10, 110) : "failed");
+      }
+    }),
+  );
+
+  it.effect("rejects a changed ETag across separate Cloud reads", () =>
+    Effect.gen(function* () {
+      const { source, forged } = yield* sourceOf;
+      yield* source.read(0, 10);
+      forged.push(
+        new Response(PDF.slice(0, 100), {
+          status: 206,
+          headers: {
+            "content-range": "bytes 10-109/4096",
+            etag: '"replacement"',
+          },
+        }),
+      );
+      const reason = yield* failureOf(source.read(10, 100));
+      assert.strictEqual(reason, "changed");
+    }),
   );
 
   it.effect(
@@ -2532,7 +2594,7 @@ describe("a source that reads a file of ZotLit Cloud through the attachment stor
   });
 
   it.effect(
-    "asks R2 for the missing parts of a read only, one request each, and for nothing when the read comes again",
+    "asks R2 for the missing parts of each view until the whole PDF passes its MD5 check",
     () =>
       Effect.gen(function* () {
         const { store, file, network, ranges, locates } = yield* storeAndCloud;
@@ -2569,7 +2631,7 @@ describe("a source that reads a file of ZotLit Cloud through the attachment stor
             spanning: PDF.slice(512, 3584),
             again: PDF.slice(512, 3584),
             asked: ["bytes=1024-2047", "bytes=3072-3583"],
-            after: 2,
+            after: 4,
             locates: 1,
           },
         );

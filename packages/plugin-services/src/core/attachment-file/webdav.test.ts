@@ -1,17 +1,22 @@
 import type { WholeSource } from "#worker/attachment-file/source.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Redacted, Schema } from "effect";
+import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
 import { createHash, randomBytes } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
 
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
-import { rangeAnswers } from "@zotlit/plugin-kernel/__fixtures__/range-answers.ts";
+import {
+  bodyCases,
+  bodyAnswer,
+  rangeAnswers,
+} from "@zotlit/plugin-kernel/__fixtures__/range-answers.ts";
 
 import type { DavStandOptions } from "./__fixtures__/webdav-stand.ts";
 import { davStand, propXml } from "./__fixtures__/webdav-stand.ts";
 import type { ZipEntryInput } from "./__fixtures__/zip.ts";
 import { zipOf } from "./__fixtures__/zip.ts";
+import { writeWholeFile } from "./keep.ts";
 import type { WebDavAccess, WebDavAttachment, WebDavRoot } from "./webdav.ts";
 import {
   INFLATE_STEP_BYTES,
@@ -23,6 +28,8 @@ import {
 } from "./webdav.ts";
 import { WHOLE_FILE_LIMIT } from "./zotero-storage.ts";
 
+import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
+import { makeFileStore } from "#worker/attachment-file/file-store.ts";
 import {
   Md5,
   SourceReadFailed,
@@ -383,6 +390,44 @@ describe("makeWebDav", () => {
           reasons: keys.map(() => ({ kind: "not-in-source" })),
           requests: 0,
         });
+      }),
+  );
+
+  it.effect.each(bodyCases)(
+    "publishes only a verified WebDAV file for %s replies",
+    (mode) =>
+      Effect.gen(function* () {
+        const bytes = PDF.slice(0, 16384);
+        const stand = standWith(
+          [{ bytes }],
+          {
+            partial: ({ path, file, start, end }) => {
+              if (!path.endsWith(".zip") || start !== 4096) return null;
+              const answer = bodyAnswer(mode, file, { start, end: end + 1 });
+              return {
+                contentRange: answer.headers["content-range"],
+                body: answer.body,
+              };
+            },
+          },
+          4096,
+        );
+        const source = yield* located(stand, attachment(bytes));
+        const owner = {
+          attachmentKey: KEY,
+          itemKey: "WXYZ6789",
+          name: "Paper.pdf",
+        };
+        const store = yield* makeFileStore(memoryStoreFolder());
+        const kept = yield* Effect.exit(
+          writeWholeFile({ store, source, owner }),
+        );
+        const valid = mode === "correct" || mode === "untagged";
+        const stored = yield* store.read(source, 0, source.size);
+        const presence = yield* store.open(source, owner);
+        expect(Exit.isSuccess(kept)).toBe(valid);
+        expect(stored).toEqual(valid ? Option.some(bytes) : Option.none());
+        if (!valid) expect(presence).toEqual([]);
       }),
   );
 

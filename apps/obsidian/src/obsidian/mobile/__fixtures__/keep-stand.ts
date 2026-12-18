@@ -56,19 +56,19 @@ export const bytesOf = (size: number, seed: number) =>
 export const FILES: Record<string, { bytes: Uint8Array; md5: Md5 }> = {
   [FIRST]: {
     bytes: bytesOf(40, 3),
-    md5: Schema.decodeSync(Md5)("a".repeat(32)),
+    md5: Schema.decodeSync(Md5)("311eb56d9f61b3c528011570e64fd92b"),
   },
   [LATER]: {
     bytes: bytesOf(24, 7),
-    md5: Schema.decodeSync(Md5)("b".repeat(32)),
+    md5: Schema.decodeSync(Md5)("446ef7f13c0ac3d76296d54a76e9ad90"),
   },
   [THIRD]: {
     bytes: bytesOf(56, 11),
-    md5: Schema.decodeSync(Md5)("d".repeat(32)),
+    md5: Schema.decodeSync(Md5)("b0741da073ed546eefbde86bddd1d037"),
   },
   [NEW_FIRST]: {
     bytes: bytesOf(48, 13),
-    md5: Schema.decodeSync(Md5)("e".repeat(32)),
+    md5: Schema.decodeSync(Md5)("441a260bdedafe33cad5d111c3210004"),
   },
 };
 

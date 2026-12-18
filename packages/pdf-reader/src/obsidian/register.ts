@@ -115,9 +115,6 @@ export function registerPdfReader(
         .getLeavesOfType(viewType)
         .filter((leaf) => !leaf.isDeferred),
     ),
-    ...(plugin.manifest.dir
-      ? { rangeProbe: `${plugin.manifest.dir}/main.js` }
-      : {}),
   });
   const takeover = owned.use(
     makeTakeover(app, {

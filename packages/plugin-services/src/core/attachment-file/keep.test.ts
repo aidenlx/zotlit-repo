@@ -55,9 +55,12 @@ import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
 type Store = AttachmentStore["Service"];
 
 const SIZE = 256;
-const file = { md5: Schema.decodeSync(Md5)("c".repeat(32)), size: SIZE };
 const owner = { attachmentKey: "ABCD2345", itemKey: "WXYZ6789", name: "A.pdf" };
 const BYTES = Uint8Array.from({ length: SIZE }, (_, i) => (i * 5 + 1) & 255);
+const file = {
+  md5: Schema.decodeSync(Md5)(createHash("md5").update(BYTES).digest("hex")),
+  size: SIZE,
+};
 const SMALL: KeepOptions = { rangeBytes: 32, concurrentRanges: 2 };
 
 const presence = (...ranges: (readonly [number, number])[]): PresenceMap =>
@@ -442,87 +445,38 @@ describe("fillFile", () => {
     }),
   );
 
-  it.effect(
-    "has at most two ranges fetched and not yet in the store while the store is held, and ends when it is released",
-    () =>
-      Effect.gen(function* () {
-        const store = yield* makeFileStore(memoryStoreFolder());
-        const net = yield* network;
-        const gate = yield* Deferred.make<void>();
-        const stalls = yield* Queue.unbounded<void>();
-        let waiting = 0;
-        let most = 0;
-        const held: Store = {
-          ...store,
-          write: (target, offset, bytes) =>
-            Effect.suspend(() => {
-              waiting++;
-              most = Math.max(most, waiting);
-              return Queue.offer(stalls, undefined);
-            }).pipe(
-              Effect.andThen(Deferred.await(gate)),
-              Effect.andThen(store.write(target, offset, bytes)),
-              Effect.ensuring(
-                Effect.sync(() => {
-                  waiting--;
-                }),
-              ),
+  it.effect("stages a bounded batch privately and discards it on cancel", () =>
+    Effect.gen(function* () {
+      const store = yield* makeFileStore(memoryStoreFolder());
+      const net = yield* network;
+      const staged = yield* Deferred.make<void>();
+      const held: Store = {
+        ...store,
+        stage: (part, offset, bytes) =>
+          store
+            .stage(part, offset, bytes)
+            .pipe(
+              Effect.andThen(Deferred.succeed(staged, undefined)),
+              Effect.andThen(Effect.never),
             ),
-        };
-
-        const running = yield* Effect.forkChild(fill(held, net));
-        yield* Queue.take(stalls);
-        yield* Queue.take(stalls);
-        const stalled = {
-          fetched: net.reads.length - net.inFlight,
-          waiting,
-        };
-        yield* Deferred.succeed(gate, undefined);
-        yield* Fiber.join(running);
-
-        expect({ stalled, most, whole: yield* whole(store) }).toEqual({
-          stalled: { fetched: 2, waiting: 2 },
-          most: 2,
-          whole: true,
-        });
-      }),
+      };
+      const running = yield* Effect.forkChild(fill(held, net));
+      yield* Deferred.await(staged);
+      expect(net.reads).toHaveLength(2);
+      const preview = yield* store.read(file, 0, 1);
+      expect(preview).toEqual(Option.none());
+      yield* Fiber.interrupt(running);
+      const afterCancel = yield* store.open(file, owner);
+      expect(afterCancel).toEqual(presence());
+      const resumed = yield* network;
+      yield* fill(store, resumed);
+      expect(resumed.reads[0]).toEqual([0, 32]);
+      const complete = yield* whole(store);
+      expect(complete).toBe(true);
+    }),
   );
 
-  it.effect(
-    "keeps the ranges that landed before a cancel, and the next fill reads only the rest",
-    () =>
-      Effect.gen(function* () {
-        const store = yield* makeFileStore(memoryStoreFolder());
-        const net = yield* network;
-        net.holdFrom = 4;
-        const landed = yield* Queue.unbounded<void>();
-        const counted: Store = {
-          ...store,
-          write: (target, offset, bytes) =>
-            store
-              .write(target, offset, bytes)
-              .pipe(Effect.andThen(Queue.offer(landed, undefined))),
-        };
-
-        const running = yield* Effect.forkChild(fill(counted, net));
-        yield* Queue.takeN(landed, 4);
-        yield* Fiber.interrupt(running);
-        const resumed = yield* network;
-        yield* fill(store, resumed);
-
-        expect({ resumed: resumed.reads, whole: yield* whole(store) }).toEqual({
-          resumed: [
-            [128, 160],
-            [160, 192],
-            [192, 224],
-            [224, 256],
-          ],
-          whole: true,
-        });
-      }),
-  );
-
-  it.effect("stops with the reason of the network and keeps what landed", () =>
+  it.effect("discards unverified bytes when the network fails", () =>
     Effect.gen(function* () {
       const store = yield* makeFileStore(memoryStoreFolder());
       const net = yield* network;
@@ -536,7 +490,7 @@ describe("fillFile", () => {
         present,
       }).toEqual({
         failure: "offline",
-        present: presence([0, 64]),
+        present: presence(),
       });
     }),
   );
@@ -548,10 +502,10 @@ describe("fillFile", () => {
         const store = yield* makeFileStore(memoryStoreFolder());
         const failing: Store = {
           ...store,
-          write: (target, offset, bytes) =>
+          stage: (target, offset, bytes) =>
             offset === 64
               ? Effect.fail(StoreFailed.make({ message: "full" }))
-              : store.write(target, offset, bytes),
+              : store.stage(target, offset, bytes),
         };
         const events: DownloadEvent[] = [];
         const net = yield* network;

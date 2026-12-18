@@ -9,12 +9,16 @@ import type {
   FileOwner,
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
-import { Effect, Exit, Option, Schema } from "effect";
+import { md5 } from "@noble/hashes/legacy.js";
+import { Array as Arr, Effect, Exit, Option, Schema } from "effect";
 
 import { INDEXED_KEY_RE, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { StoreBackedSourceOptions } from "./stored-source.ts";
-import { storeBackedSource } from "./stored-source.ts";
+import type {
+  StoreBackedSource,
+  StoreBackedSourceOptions,
+} from "./stored-source.ts";
+import { planRead, storeBackedSource, verifyDigest } from "./stored-source.ts";
 
 import { BytesHeld } from "#worker/attachment-file/source.ts";
 import {
@@ -209,7 +213,6 @@ export const storedPresence = (
     .open(file, owner)
     .pipe(Effect.ensuring(Effect.ignore(store.close(file))));
 
-/** Large sequential reads: the store keeps them as written. */
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 
 export const writeWholeFile = Effect.fnUntraced(function* (
@@ -251,12 +254,16 @@ export function rangesToKeep(
   size: number,
   rangeBytes: number = KEEP_RANGE_BYTES,
 ): readonly ByteRange[] {
-  return missingRanges(presence, { start: 0, end: size }).flatMap((gap) => {
-    const parts: ByteRange[] = [];
-    for (let start = gap.start; start < gap.end; start += rangeBytes)
-      parts.push({ start, end: Math.min(gap.end, start + rangeBytes) });
-    return parts;
-  });
+  return missingRanges(presence, { start: 0, end: size }).flatMap((gap) =>
+    piecesOf(gap, rangeBytes),
+  );
+}
+
+function piecesOf(range: ByteRange, rangeBytes: number) {
+  const parts: ByteRange[] = [];
+  for (let start = range.start; start < range.end; start += rangeBytes)
+    parts.push({ start, end: Math.min(range.end, start + rangeBytes) });
+  return parts;
 }
 
 export interface KeepOptions {
@@ -269,15 +276,6 @@ export const KEEP_OPTIONS: KeepOptions = {
   concurrentRanges: KEEP_CONCURRENT_RANGES,
 };
 
-/**
- * Makes `file` whole in the store and reports each step. It reads the ranges
- * the store lacks through the store-backed source that a page read uses, so
- * the store stays the one record of what is present and the one writer of it.
- * It resumes from what the store holds. Before it ends, each range it read has
- * reached the store, also when a read failed; a cancel leaves the ranges in
- * flight. It fails with `StoreFailed` when the store still lacks a byte after
- * the last read.
- */
 export const fillFile = Effect.fnUntraced(function* (
   options: StoreBackedSourceOptions & { readonly owner: FileOwner },
   report: (event: DownloadEvent) => Effect.Effect<void>,
@@ -296,29 +294,48 @@ export const fillFile = Effect.fnUntraced(function* (
         return report({ kind: "progress", done });
       });
   };
-  yield* Effect.scoped(
-    Effect.gen(function* () {
-      const source = yield* storeBackedSource(options);
-      const reads = yield* Effect.exit(
-        Effect.forEach(
-          rangesToKeep(presence, file.size, rangeBytes),
-          (range) => {
-            const arrived = countRange();
-            return source
-              .fill(range)
-              .pipe(
-                Effect.provideService(BytesHeld, arrived),
-                Effect.andThen(arrived(range.end - range.start)),
-              );
-          },
-          { concurrency: concurrentRanges, discard: true },
-        ),
-      );
-      yield* source.idle;
-      return yield* reads;
-    }),
+  const ranges = planRead(presence, [], { start: 0, end: file.size }).flatMap(
+    ({ from, range }) =>
+      piecesOf(range, rangeBytes).map((piece) => ({ ...piece, from })),
   );
-  const stored = yield* storedPresence(store, file, owner);
+  const readBatch = (reader: StoreBackedSource, batch: typeof ranges) =>
+    Effect.forEach(
+      batch,
+      ({ start, end, from }) => {
+        const read = reader.readPart({ start, end });
+        if (from === "store") return read;
+        const arrived = countRange();
+        return read.pipe(
+          Effect.provideService(BytesHeld, arrived),
+          Effect.tap(() => arrived(end - start)),
+        );
+      },
+      { concurrency: concurrentRanges },
+    );
+  const source: WholeSource = {
+    kind: "whole",
+    md5: file.md5,
+    size: file.size,
+    download: (write) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const reader = yield* storeBackedSource(options);
+          const hash = md5.create();
+          let received = 0;
+          for (const batch of Arr.chunksOf(ranges, concurrentRanges)) {
+            const pieces = yield* readBatch(reader, batch);
+            for (const bytes of pieces) {
+              hash.update(bytes);
+              received += bytes.length;
+              if (received === file.size)
+                yield* verifyDigest(file, hash.digest());
+              yield* write(bytes);
+            }
+          }
+        }),
+      ),
+  };
+  const stored = yield* writeWholeFile({ store, source, owner });
   if (rangesToKeep(stored, file.size).length > 0)
     return yield* StoreFailed.make({
       message: "The attachment store lacks part of a file after its download",

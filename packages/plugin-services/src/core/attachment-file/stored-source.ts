@@ -7,44 +7,16 @@ import type {
   ByteRange,
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
+import { md5 } from "@noble/hashes/legacy.js";
 import type { Scope } from "effect";
-import {
-  Clock,
-  Deferred,
-  Effect,
-  Exit,
-  Latch,
-  Option,
-  Semaphore,
-} from "effect";
+import { Clock, Deferred, Effect, Latch, Option, Semaphore } from "effect";
+import { Hex } from "effect/encoding";
 
 import { exactRange } from "@zotlit/plugin-kernel/worker/byte-range.ts";
 
 import { SourceReadFailed } from "#worker/attachment-file/source.ts";
-import {
-  missingRanges,
-  presenceOf,
-  withRange,
-} from "#worker/attachment-file/store.ts";
+import { missingRanges, presenceOf } from "#worker/attachment-file/store.ts";
 
-/**
- * The file that a store-backed source reads: the store answers the ranges it
- * holds, and `network` answers the rest.
- *
- * - Presence is the byte ranges of the store's `PresenceMap`, as written.
- *   pdf.js asks for whole 64 KiB chunks and merges the chunks that touch, so
- *   the ranges stay on that grid with no widening of a fetch.
- * - A read asks the network for the parts that are neither present nor in
- *   flight. A part that another read is fetching waits for that one request.
- * - Fetched bytes reach the read before the store, so a page read never waits
- *   for a write. A failed write leaves the range missing, so a later read asks
- *   for it again.
- * - `fill` ends when its range is in the store: a fetch it starts or joins
- *   holds its bytes until the write has ended.
- * - Each read returns a new buffer, because pdf.js takes ownership of it.
- * - Nothing is fetched that no read asked for.
- * - `idle` waits until each fetch in flight has reached the store or failed.
- */
 export interface StoreBackedSourceOptions {
   readonly store: AttachmentStore["Service"];
   readonly file: FileIdentity;
@@ -113,13 +85,14 @@ export function planRead<Pending extends { readonly range: ByteRange }>(
 interface Fetch {
   readonly range: ByteRange;
   readonly bytes: Deferred.Deferred<Uint8Array, SourceReadFailed>;
-  readonly settled: Deferred.Deferred<void>;
 }
 
 type Planned = Exclude<ReadSegment<Fetch>, { readonly from: "network" }>;
 
 export interface StoreBackedSource extends RangedSource {
-  readonly fill: (range: ByteRange) => Effect.Effect<void, SourceReadFailed>;
+  readonly readPart: (
+    range: ByteRange,
+  ) => Effect.Effect<Uint8Array, SourceReadFailed>;
   readonly idle: Effect.Effect<void>;
 }
 
@@ -143,11 +116,16 @@ const logRange =
       ),
     );
 
-/**
- * The ranged source of `file` that reads through the store. A fetch runs in
- * the scope, so a read that stops waiting leaves it to finish for the others
- * and for the store.
- */
+export const verifyDigest = (file: FileIdentity, digest: Uint8Array) =>
+  Hex.encode(digest) === file.md5
+    ? Effect.void
+    : Effect.fail(
+        SourceReadFailed.make({
+          reason: "changed",
+          message: "The PDF does not match its MD5.",
+        }),
+      );
+
 export const storeBackedSource = Effect.fnUntraced(function* (
   options: StoreBackedSourceOptions,
 ): Effect.fn.Return<StoreBackedSource, never, Scope.Scope> {
@@ -209,21 +187,9 @@ export const storeBackedSource = Effect.fnUntraced(function* (
       Effect.flatMap((source) => source.read(range.start, lengthOf(range))),
       Effect.flatMap((bytes) => checked(range, bytes)),
       Effect.tapError((error) =>
-        error.reason === "changed" ? forget : Effect.void,
-      ),
-    );
-
-  const keep = (range: ByteRange, bytes: Uint8Array) =>
-    store.write(file, range.start, bytes).pipe(
-      Effect.andThen(
-        Effect.sync(() => {
-          presence = withRange(presence, range);
-        }),
-      ),
-      Effect.catch((error) =>
-        Effect.logWarning("The attachment store did not keep a range").pipe(
-          Effect.annotateLogs({ error }),
-        ),
+        error.reason === "changed"
+          ? Effect.uninterruptible(forget)
+          : Effect.void,
       ),
     );
 
@@ -231,20 +197,14 @@ export const storeBackedSource = Effect.fnUntraced(function* (
     Effect.sync(() => {
       inFlight = inFlight.filter((other) => other !== entry);
       if (inFlight.length === 0) idle.openUnsafe();
-      Deferred.doneUnsafe(entry.settled, Exit.void);
     });
 
   const fetch = (entry: Fetch) =>
     fromNetwork(entry.range).pipe(
       Effect.onExit((exit) =>
-        Effect.andThen(
-          Exit.isFailure(exit) ? settle(entry) : Effect.void,
-          Deferred.done(entry.bytes, exit),
-        ),
+        Effect.andThen(settle(entry), Deferred.done(entry.bytes, exit)),
       ),
-      Effect.flatMap((bytes) => keep(entry.range, bytes)),
       Effect.ignore,
-      Effect.ensuring(settle(entry)),
     );
 
   const plan = (range: ByteRange) =>
@@ -257,7 +217,6 @@ export const storeBackedSource = Effect.fnUntraced(function* (
             const entry: Fetch = {
               range: segment.range,
               bytes: Deferred.makeUnsafe(),
-              settled: Deferred.makeUnsafe(),
             };
             started.push(entry);
             return { from: "pending", range: segment.range, pending: entry };
@@ -353,25 +312,35 @@ export const storeBackedSource = Effect.fnUntraced(function* (
           ),
         );
 
+  const readWhole = Effect.gen(function* () {
+    const whole = { start: 0, end: file.size };
+    const bytes = yield* readRange(whole);
+    yield* verifyDigest(file, md5(bytes));
+    if (missingRanges(presence, whole).length === 0) return bytes;
+    yield* store.write(file, 0, bytes).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          presence = presenceOf([whole]);
+        }),
+      ),
+      Effect.catch((error) =>
+        Effect.logWarning("The attachment store did not keep the PDF").pipe(
+          Effect.annotateLogs({ error }),
+        ),
+      ),
+    );
+    return bytes;
+  });
+
   return {
     kind: "ranged",
     md5: file.md5,
     size: file.size,
     read: (offset, length) =>
-      readRange({ start: offset, end: offset + length }),
-    fill: (range) =>
-      Effect.flatMap(plan(range), (segments) =>
-        Effect.forEach(
-          segments,
-          (segment) =>
-            segment.from === "store"
-              ? Effect.void
-              : Deferred.await(segment.pending.bytes).pipe(
-                  Effect.andThen(Deferred.await(segment.pending.settled)),
-                ),
-          { concurrency: 1, discard: true },
-        ),
-      ),
+      offset === 0 && length === file.size
+        ? readWhole
+        : readRange({ start: offset, end: offset + length }),
+    readPart: readRange,
     idle: idle.await,
   };
 });

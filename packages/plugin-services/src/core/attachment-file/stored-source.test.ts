@@ -6,6 +6,7 @@ import type {
 import type { AttachmentStore } from "#worker/attachment-file/store.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
+import { createHash } from "node:crypto";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
@@ -19,13 +20,13 @@ import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
 type Store = AttachmentStore["Service"];
 
 const SIZE = 256;
-const file: FileIdentity = {
-  md5: Schema.decodeSync(Md5)("a".repeat(32)),
-  size: SIZE,
-};
 const owner = { attachmentKey: "ABCD2345", itemKey: "WXYZ6789", name: "A.pdf" };
 const OTHER_MD5 = Schema.decodeSync(Md5)("b".repeat(32));
 const BYTES = Uint8Array.from({ length: SIZE }, (_, i) => (i * 7 + 3) & 255);
+const file = {
+  md5: Schema.decodeSync(Md5)(createHash("md5").update(BYTES).digest("hex")),
+  size: SIZE,
+};
 
 interface Network {
   readonly reads: (readonly [number, number])[];
@@ -107,7 +108,7 @@ describe("a source that reads through the attachment store", () => {
   );
 
   it.effect(
-    "asks the network for the parts the store lacks only, keeps them, and asks for nothing on the next read",
+    "keeps a whole verified read, but never the gaps fetched for a view",
     () =>
       Effect.gen(function* () {
         const store = yield* storeIn(memoryStoreFolder());
@@ -121,6 +122,8 @@ describe("a source that reads through the attachment store", () => {
         const again = yield* source.read(0, SIZE);
         yield* source.idle;
         const whole = yield* store.read(file, 0, SIZE);
+        const cached = yield* source.read(64, 64);
+        expect(cached).toEqual(BYTES.slice(64, 128));
 
         expect({
           first: first,
@@ -135,10 +138,10 @@ describe("a source that reads through the attachment store", () => {
             [192, 224],
           ],
           again: BYTES,
-          after: 3,
+          after: 4,
           stored: true,
         });
-        expect(net.reads.at(-1)).toEqual([224, 256]);
+        expect(net.reads.at(-1)).toEqual([192, 256]);
       }),
   );
 
@@ -213,37 +216,41 @@ describe("a source that reads through the attachment store", () => {
   );
 
   it.effect(
-    "hands the fetched bytes to a page read while the store is held, and keeps them once the store goes on",
+    "rejects a complete read with a repeated prefix before publication",
     () =>
       Effect.gen(function* () {
         const store = yield* storeIn(memoryStoreFolder());
-        const gate = yield* Deferred.make<void>();
-        const held: Store = {
-          ...store,
-          write: (target, offset, bytes) =>
-            Deferred.await(gate).pipe(
-              Effect.andThen(store.write(target, offset, bytes)),
-            ),
-        };
         const net = network();
-        const source = yield* sourceOver(held, net);
-
-        const bytes = yield* source.read(0, 64);
-        const before = yield* store.read(file, 0, 64);
-        yield* Deferred.succeed(gate, undefined);
-        yield* source.idle;
-        const after = yield* store.read(file, 0, 64);
-
-        expect({
-          bytes,
-          before: Option.isSome(before),
-          after: Option.getOrNull(after),
-        }).toEqual({
-          bytes: BYTES.slice(0, 64),
-          before: false,
-          after: BYTES.slice(0, 64),
+        const source = yield* sourceOver(store, {
+          ...net,
+          source: Effect.map(net.source, (remote) => ({
+            ...remote,
+            read: () =>
+              Effect.succeed(
+                Uint8Array.from([
+                  ...BYTES.slice(0, 128),
+                  ...BYTES.slice(0, 128),
+                ]),
+              ),
+          })),
         });
+        const reason = yield* reasonOf(source.read(0, SIZE));
+        const present = yield* store.open(file, owner);
+        expect({ reason, present }).toEqual({ reason: "changed", present: [] });
       }),
+  );
+
+  it.effect("serves a page without writing a single unverified byte", () =>
+    Effect.gen(function* () {
+      const store = yield* storeIn(memoryStoreFolder());
+      const net = network();
+      const source = yield* sourceOver(store, net);
+      const page = yield* source.read(0, 64);
+      expect(page).toEqual(BYTES.slice(0, 64));
+      yield* source.idle;
+      const preview = yield* store.read(file, 0, 1);
+      expect(preview).toEqual(Option.none());
+    }),
   );
 
   it.effect(
@@ -258,16 +265,16 @@ describe("a source that reads through the attachment store", () => {
         const net = network();
         const source = yield* sourceOver(failing, net);
 
-        const first = yield* source.read(0, 64);
+        const first = yield* source.read(0, SIZE);
         yield* source.idle;
-        const second = yield* source.read(0, 64);
+        const second = yield* source.read(0, SIZE);
 
         expect({ first: first, second: second, reads: net.reads }).toEqual({
-          first: BYTES.slice(0, 64),
-          second: BYTES.slice(0, 64),
+          first: BYTES.slice(0, SIZE),
+          second: BYTES.slice(0, SIZE),
           reads: [
-            [0, 64],
-            [0, 64],
+            [0, SIZE],
+            [0, SIZE],
           ],
         });
       }),
@@ -307,6 +314,7 @@ describe("a source that reads through the attachment store", () => {
           refilled: BYTES.slice(64, 128),
           reads: [
             [0, 64],
+            [64, 128],
             [64, 128],
           ],
         });

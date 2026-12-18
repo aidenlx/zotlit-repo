@@ -95,12 +95,19 @@ export async function vaultRange(
 /**
  * On iOS, Obsidian ignores `Range` for a PDF and answers 200 with the whole file.
  */
-export async function servesRanges(url: string): Promise<boolean> {
-  const head = await vaultRange(url, {
-    start: 0,
-    end: PROBE_BYTES,
-    size: null,
-  });
+export async function servesRanges(
+  url: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const head = await vaultRange(
+    url,
+    {
+      start: 0,
+      end: PROBE_BYTES,
+      size: null,
+    },
+    signal,
+  );
   if (!head.bytes) return false;
   const half = PROBE_BYTES / 2;
   const prefix = head.bytes.subarray(0, half);
@@ -109,11 +116,15 @@ export async function servesRanges(url: string): Promise<boolean> {
     (byte, index) => byte === prefix[index],
   );
   if (replayWouldMatch) return false;
-  const tail = await vaultRange(url, {
-    start: half,
-    end: PROBE_BYTES,
-    size: head.total,
-  });
+  const tail = await vaultRange(
+    url,
+    {
+      start: half,
+      end: PROBE_BYTES,
+      size: head.total,
+    },
+    signal,
+  );
   return (
     tail.bytes !== null &&
     tail.bytes.every((byte, index) => byte === overlap[index])

@@ -3,6 +3,7 @@
 @source ".";
 @source "../../../packages/obsidian-desktop/src";
 @source "../../../packages/obsidian-kit/src";
+@source "../../../packages/pdf-reader/src";
 @source "../../../packages/plugin-kernel/src";
 @source "../../../packages/plugin-services/src";
 @source "../../../packages/plugin-shell/src";
