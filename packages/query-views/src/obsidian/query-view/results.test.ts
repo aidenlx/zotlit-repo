@@ -46,7 +46,7 @@ function outcome(formulas: Record<string, string>): QueryViewOutcome {
   return {
     kind: "failed",
     diagnostic: engineReply(error),
-    formulaDiagnostics: formulaReplies(error.formulaDiagnostics!),
+    formulaDiagnostics: formulaReplies(error.formulaDiagnostics!, "items"),
   };
 }
 
@@ -117,7 +117,9 @@ describe("formulaIssuesFrom", () => {
     const formulas = { year: "date.nope()", next: "formula.year + 1" };
     expect(formulaIssuesFrom(outcome(formulas), formulas, library)).toEqual({
       year: {
-        message: stringContaining('In formula.year: "nope"'),
+        message: stringContaining(
+          'In formula.year: A date has no method "nope"',
+        ),
         place: { text: "date.nope()", span: { from: 5, to: 9 } },
       },
       next: {

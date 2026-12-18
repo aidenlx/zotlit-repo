@@ -13,20 +13,19 @@ import {
   nameDictionary,
   comparisonMessage,
   shellArgument,
-  regexpRule,
-  operandMessage,
-  SEARCH_FORMS,
+  faultMessage,
 } from "@zotlit/item-query";
 import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 import type { LibrarySelector } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { selectorKey } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import type { Correction } from "./advice.ts";
+import { CLI_DATASETS } from "./datasets.ts";
 import type { SearchCut } from "./search-cut.ts";
 
 type Facts<C extends string> = Omit<
   EngineDiagnostic<C>,
-  "message" | "report" | "hint" | typeof COMPARISON
+  "message" | "report" | "hint"
 >;
 export interface Reply<Code extends string = string> extends Facts<Code> {
   readonly message: Diagnostic;
@@ -295,91 +294,65 @@ export const WARNING_CODES = {
 } satisfies Record<Warning["code"], string>;
 
 type Fault = ItemQueryError["fault"];
-type EngineFacts = Pick<ItemQueryError, "code" | "location"> & {
-  empty: boolean;
+type EngineFacts = Pick<ItemQueryError, "location"> & {
+  dataset: keyof typeof CLI_DATASETS;
   fault:
-    | Exclude<Fault, { kind: "plain" | "reads-faulted-formula" | "unknown" }>
-    | Pick<
-        Extract<Fault, { kind: "plain" }>,
-        "kind" | "regexp" | "form" | "indexAdvice"
-      >
-    | { kind: "reads-faulted-formula"; name: string }
-    | Pick<Extract<Fault, { kind: "unknown" }>, "kind" | "role" | "name">;
+    | Exclude<Fault, { kind: "plain" | "unknown" | "reads-faulted-formula" }>
+    | Pick<Extract<Fault, { kind: "plain" }>, "kind" | "reason">
+    | (Omit<
+        Extract<Fault, { kind: "unknown" }>,
+        "customFields" | "formulas"
+      > & { readonly dotted: boolean })
+    | { kind: "reads-faulted-formula"; name: string };
 } & Pick<EngineDiagnostic, "excerpt">;
 
 function engineMessage({
   fault,
-  code,
-  excerpt,
+  dataset,
   location,
-  empty,
+  excerpt,
 }: EngineFacts): string {
   switch (fault.kind) {
-    case "plain":
-      if (fault.regexp === "invalid")
-        return "The regular expression is invalid.";
-      if (fault.regexp)
-        return `ZotLit Query does not run this regular expression because ${regexpRule(fault.regexp)}.`;
-      if (fault.form && excerpt)
-        return `The part ${literal(quote(excerpt.at))} of the search ${SEARCH_FORMS[fault.form].says}.`;
-      if (code === "matches-without-search")
-        return "The requested field needs a search with at least one word.";
-      if (code === "relevance-without-search")
-        return "Sorting by relevance needs a search with at least one word.";
-      if (code === "invalid-search" && empty) return "The search is empty.";
-      if (code === "invalid-search" && !fault.indexAdvice)
-        return "The year condition needs a year or a range of years.";
-      break;
-    case "syntax":
-      return `Found ${fault.fault.found === null ? "end of filter" : literal(quote(fault.fault.found))} where the filter takes ${fault.fault.expected.join(", ")}.`;
     case "unknown":
       if (fault.role === "formula")
-        return `${literal(quote(excerpt?.at ?? fault.name))} reads the Formula ${literal(quote(fault.name))}, which the request does not define.`;
-      if (fault.role === "custom-field")
-        return `The library has no custom field named ${literal(quote(fault.name))}.`;
-      return `${literal(quote(fault.name))} — ${ENGINE_CODES[code]}`;
+        return fault.name === ""
+          ? "The formula reference has no name."
+          : `${literal(quote(excerpt?.at ?? fault.name))} reads the Formula ${literal(quote(fault.name))}, which the request does not define.`;
+      return faultMessage(fault, CLI_DATASETS[dataset].dataset);
     case "formula-cycle":
       return `The Formulas read each other in a cycle: ${fault.chain.map((name) => `formula.${label(quote(name))}`).join(" → ")}.`;
     case "reads-faulted-formula":
       return `${location.argument === "filter" ? "The filter" : `formula.${label(quote(location.path ?? ""))}`} reads formula.${label(quote(fault.name))}, which has a mistake.`;
-    case "arity":
-      return `${label(quote(fault.callee.name))} received ${fault.given} arguments. ${ENGINE_CODES[code]}`;
-    case "argument-type":
-      return `Argument ${fault.index + 1} of ${label(quote(fault.callee.name))} has type ${label(quote(fault.found))}. The function takes ${label(quote(fault.expected))} there.`;
-    case "operand-type":
-      return operandMessage(
-        fault.operator,
-        fault.operands.map((o) => o.type),
-      );
-    case "custom-key":
-      return "A custom field name must be a quoted string.";
     case "formula-name":
+      return `The Formula name ${literal(quote(fault.name))} is not an identifier.`;
     case "formula-result":
-    case "group":
-    case "unreadable":
-      return `${literal(quote(fault.name))} — ${ENGINE_CODES[code]}`;
+      return `formula.${label(quote(fault.name))} gives a ${fault.found}. A Formula gives a boolean, a number, a string, a list, or a date.`;
+    default:
+      return faultMessage(fault, CLI_DATASETS[dataset].dataset);
   }
-  return ENGINE_CODES[code];
 }
 
-interface WarningFacts {
-  readonly code: Warning["code"];
-  readonly value: Quoted;
-  readonly library: Quoted;
-  readonly comparison?: Warning[typeof COMPARISON];
-}
+type WarningFacts =
+  | {
+      code: "always-true" | "never-true";
+      comparison: Parameters<typeof comparisonMessage>[0];
+    }
+  | { code: "key-outside-target-libraries"; value: Quoted; library: Quoted }
+  | { code: "unused-formula" | "unknown-collection"; value: Quoted };
 
-function warningMessage({ code, value, library, comparison }: WarningFacts) {
-  switch (code) {
+function warningMessage(facts: WarningFacts): string {
+  switch (facts.code) {
     case "unused-formula":
-      return `The request defines formula.${label(value)} and reads it nowhere, so the query does not compute it.`;
-    case "key-outside-target-libraries":
+      return `The request defines formula.${label(facts.value)} and reads it nowhere, so the query does not compute it.`;
+    case "key-outside-target-libraries": {
+      const { value, library } = facts;
       return `Indexed Key ${literal(value)} names ${/^(?:personal|group:\d+)$/u.test(library.value) ? library.value : literal(library)}, which is outside the Target Libraries.`;
+    }
     case "unknown-collection":
-      return `Collection path ${literal(value)} was not found in the selected Libraries.`;
+      return `Collection path ${literal(facts.value)} was not found in the selected Libraries.`;
     case "always-true":
     case "never-true":
-      return comparison ? comparisonMessage(comparison) : WARNING_CODES[code];
+      return comparisonMessage(facts.comparison);
   }
 }
 
@@ -608,17 +581,16 @@ export function describe<C extends string>(
 
 function engineFault(fault: Fault): EngineFacts["fault"] {
   switch (fault.kind) {
-    case "plain": {
-      const { kind, regexp, form, indexAdvice } = fault;
-      return {
-        kind,
-        ...(regexp !== undefined && { regexp }),
-        ...(form && { form }),
-        ...(indexAdvice && { indexAdvice }),
-      };
+    case "plain":
+      return { kind: fault.kind, reason: fault.reason };
+    case "unknown": {
+      const {
+        customFields: _customFields,
+        formulas: _formulas,
+        ...facts
+      } = fault;
+      return { ...facts, dotted: fault.dotted === true };
     }
-    case "unknown":
-      return { kind: fault.kind, role: fault.role, name: fault.name };
     case "reads-faulted-formula":
       return { kind: fault.kind, name: fault.name };
     default:
@@ -626,15 +598,12 @@ function engineFault(fault: Fault): EngineFacts["fault"] {
   }
 }
 
-type EngineFailure = Pick<
-  ItemQueryError,
-  "fault" | "code" | "location" | "argumentText"
-> & {
+type EngineFailure = Pick<ItemQueryError, "fault" | "dataset" | "location"> & {
   readonly diagnostic: Facts<ItemQueryError["code"]>;
 };
 
 export function engineReply(error: EngineFailure) {
-  const { diagnostic, fault, code, location, argumentText } = error;
+  const { diagnostic, fault, dataset, location } = error;
   const notes: Diagnostic[] = [];
   if (
     fault.kind === "unknown" &&
@@ -643,10 +612,9 @@ export function engineReply(error: EngineFailure) {
   )
     notes.push(line("similar", diagnostic.suggestions.map(quote)));
   const message = line("engine", {
-    code,
+    dataset: dataset.id,
     location,
     fault: engineFault(fault),
-    empty: argumentText?.trim() === "",
     ...(diagnostic.excerpt && { excerpt: diagnostic.excerpt }),
   });
   const { argument, path } = location;
@@ -659,15 +627,17 @@ export function engineReply(error: EngineFailure) {
   );
 }
 
-export function formulaReplies(faults: FormulaDiagnostics) {
+export function formulaReplies(
+  faults: FormulaDiagnostics,
+  dataset: EngineFacts["dataset"],
+) {
   return nameDictionary(
     Object.entries(faults).map(([name, diagnostic]) => {
       const { [FORMULA_FAULT]: fault, ...facts } = diagnostic;
       const message = line("engine", {
-        code: facts.code,
+        dataset,
         location: { argument: "formulas", path: name },
         fault: engineFault(fault),
-        empty: false,
         ...(facts.excerpt && { excerpt: facts.excerpt }),
       });
       return [
@@ -683,16 +653,34 @@ export function formulaReplies(faults: FormulaDiagnostics) {
   );
 }
 
-export function warningReply(source: Warning) {
+function warningLine(source: Warning): Diagnostic {
   const { code, found, expected } = source;
+  switch (code) {
+    case "always-true":
+    case "never-true":
+      return line("warning", { code, comparison: source[COMPARISON] });
+    case "key-outside-target-libraries":
+      return line("warning", {
+        code,
+        value: quote(found),
+        library: quote(expected[0]!),
+      });
+    case "unused-formula":
+    case "unknown-collection":
+      return line("warning", { code, value: quote(found) });
+  }
+}
+
+export function warningReply(source: Warning) {
+  const { argument, path } = source.location ?? {};
+  const message = warningLine(source);
   return describe(
     source,
-    line("warning", {
-      code,
-      value: quote(found),
-      library: quote(expected[0] ?? ""),
-      ...(source[COMPARISON] && { comparison: source[COMPARISON] }),
-    }),
+    argument === "formulas" &&
+      path !== undefined &&
+      source.code !== "unused-formula"
+      ? line("in-formula", quote(path), message)
+      : message,
   );
 }
 

@@ -15,7 +15,10 @@ import {
 } from "#__fixtures__/item-query/guide-commands.ts";
 import { verifyCorrections } from "#__fixtures__/item-query/recovery-matrix.ts";
 import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
-import { FIXTURE_LIBRARY } from "#__fixtures__/item-query/search-scenario.ts";
+import {
+  FIXTURE_LIBRARY,
+  openSearchDatabase,
+} from "#__fixtures__/item-query/search-scenario.ts";
 import { DESCRIPTIONS, QUERY_COMMAND } from "#worker/item-query/contract.ts";
 import {
   GUIDE_TOPIC_NAMES,
@@ -292,9 +295,9 @@ it.each([
 });
 
 const operators = [
-  ["AND", "type:journalArticle year:2019"],
+  ["AND", null],
   ["&&", "type:journalArticle year:2019"],
-  ["NOT", "type:journalArticle -year:2019"],
+  ["NOT", null],
   ["|", "type:journalArticle OR type:book"],
   ["||", "type:journalArticle OR type:book"],
   ["OR", "type:journalArticle"],
@@ -362,6 +365,10 @@ it.effect.each(["index", "none"] as const)(
           const args = { from, search: `${search} ${operator}${right}` };
           const { warnings } = yield* query(args);
           const hint = warnings.find((w) => w.code === "search-hint")!;
+          if (fixed === null) {
+            expect(hint.suggestions).toEqual([]);
+            continue;
+          }
           expect(hint.suggestions).toHaveLength(1);
           expect(hint.hint).toContain(hint.suggestions[0]);
           for (const suggestion of hint.suggestions)
@@ -565,3 +572,80 @@ it.each(["index", "none"] as const)(
     }
   },
 );
+
+function generatedSearchDatabase() {
+  const db = openSearchDatabase();
+  db.sqlite.exec(`
+    insert or ignore into itemDataValues(value) values ('2014-00-00 2014'), ('2019-00-00 2019');
+    update itemAnnotations set color = case itemID % 2 when 0 then '#ffd400' else '#ff6666' end;
+    update itemData set valueID = (
+      select valueID from itemDataValues
+      where value = case itemID % 2 when 0 then '2014-00-00 2014' else '2019-00-00 2019' end
+    ) where fieldID in (select fieldID from fieldsCombined where fieldName = 'date');
+  `);
+  return db;
+}
+
+describe.skipIf(FIXTURE_LIBRARY === null)("operator corrections", () => {
+  it.effect.each([
+    { name: "Fixture", open: openFixtureSearchDatabase },
+    { name: "generated library", open: generatedSearchDatabase },
+  ])(
+    "preserves the matching keys on the $name",
+    ({ open }) =>
+      Effect.gen(function* () {
+        const db = yield* Effect.acquireDisposable(Effect.sync(open));
+        for (const wordSearch of ["index", "none"] as const) {
+          const run = yield* searchCli(db.db, { wordSearch });
+          const query = Effect.fnUntraced(function* (search: string) {
+            const text = yield* run({ search, fields: "[]", limit: "all" });
+            const result = JSON.parse(text) as {
+              ok: boolean;
+              rows: Row[];
+              warnings: Advice[];
+            };
+            expect(result.ok, search).toBe(true);
+            return {
+              keys: new Set(result.rows.map((row) => row.indexedKey)),
+              warnings: result.warnings,
+            };
+          });
+          for (const [left, right] of [
+            ["year:2014", "year:2019"],
+            ["type:book", "type:journalArticle"],
+            ["color:yellow", "color:red"],
+            ["type:journalArticle", "year:2014"],
+          ] as const) {
+            for (const operator of ["AND", "&&", "NOT", "|", "||", "OR"]) {
+              const search =
+                operator === "OR"
+                  ? `${left} OR`
+                  : [left, operator, right].join(" ");
+              const original = yield* query(search);
+              const warning = original.warnings.find(
+                (w) => w.code === "search-hint",
+              )!;
+              const label = `${wordSearch} ${search}`;
+              const sameKey = left.split(":")[0] === right.split(":")[0];
+              const safe =
+                operator === "OR" ||
+                (sameKey
+                  ? operator === "|" || operator === "||"
+                  : operator === "&&");
+              expect
+                .soft(warning.suggestions, label)
+                .toHaveLength(safe ? 1 : 0);
+              for (const edit of warning.suggestions) {
+                const [command] = guideCommands(
+                  `obsidian zotlit:query ${edit}`,
+                );
+                const edited = yield* query(command!.args.search!);
+                expect.soft(edited.keys, label).toEqual(original.keys);
+              }
+            }
+          }
+        }
+      }),
+    60000,
+  );
+});

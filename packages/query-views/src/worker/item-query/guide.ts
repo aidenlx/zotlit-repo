@@ -26,6 +26,7 @@ import {
 } from "./annotation-guide.ts";
 import { queryFlags } from "./flags.ts";
 import { ENGINE_CODES, WARNING_CODES, REPORT_ORDER } from "./render.ts";
+import { SEARCH_GUIDES } from "./search-guide.ts";
 import type { WordSearch } from "./search-help.ts";
 import { SEARCH_HELP } from "./search-help.ts";
 
@@ -566,7 +567,7 @@ const resultsSection = (
 ) => `RESULTS AND DIAGNOSTICS
 
 ENVELOPE
-  diagnostic.hint repeats the recovery action in diagnostic.report.
+  diagnostic.hint repeats the last line of diagnostic.report.
   ${HOST[mode].cancellation ? "Query, schema, and cancel" : "Query and schema"} answers are JSON with contractVersion, command,
   and ok. The guide prints text.
 ${
@@ -621,11 +622,11 @@ DIAGNOSTICS
   Read diagnostic.report first on failure, or each warnings entry's report
   on success. Each report starts with ${REPORT_ORDER[0]} and ends with ${REPORT_ORDER[1]}.
   Other lines can show a quoted excerpt, a caret or further errors.
-  ${HOST[mode].plugin ? "Follow the recovery action, then run the corrected query." : "A hint gives a checked correction or explains why none is available."}
+  A hint gives a checked correction or explains why none is available.
   On failure, ok is false and diagnostic describes the error. Warnings use
   the same fields and leave ok true:
     code identifies the kind of diagnostic.
-    message is the summary; hint is the most specific recovery action.
+    message summarizes the problem. Check hint before changing the query.
     severity is error on failure and warning for a Query Warning.
     excerpt contains before, at, and after; at is the exact marked text.
       The caret aligns with the JSON-escaped excerpt in the pretty JSON envelope.
@@ -643,8 +644,7 @@ DIAGNOSTICS
   The list gives each code and its meaning or default recovery action.
   A diagnostic can give a more specific action.
   ${diagnosticCodes(mode)}
-  The Query Warnings of a search and their default recovery actions follow;
-  each warning gives the action for its case, and topic=search tells more:`;
+  For more about these search warnings, read topic=search.`;
 
 const CANCEL_SECTION = `CANCEL A RUNNING QUERY
 
@@ -841,7 +841,7 @@ function guideTopics(mode: WordSearch) {
   const print = host.plugin ? example : cloudExample;
   const annotation = annotationSections(host);
 
-  const help = SEARCH_HELP[mode];
+  const help = SEARCH_GUIDES[mode];
   return {
     datasets: datasetsSection(host, print),
     filter: `${filterSection(host, print, host.plugin ? filter : (value) => `\`${value}\``)}\n\n${annotation.filter}`,
@@ -850,7 +850,7 @@ function guideTopics(mode: WordSearch) {
     sort: `${sortSection(host, print)}${help.limit}${sortExample(host, print)}\n\n${annotation.sort}`,
     group: `${groupSection(host)}${help.group}.
   ${HOST[mode].fileExport ? "The answer and output exports carry" : "The answer carries"} groups in place of rows.${groupExamples(host, print)}`,
-    results: `${resultsSection(mode, help.exportMatches)}\n  ${codeList(Object.entries(help.hints))}`,
+    results: `${resultsSection(mode, help.exportMatches)}\n  ${codeList(Object.entries(SEARCH_HELP[mode].hints))}`,
     schema: HOST[mode].fileExport
       ? SCHEMA_SECTION
       : `SCHEMA AND SOURCE FIELDS
@@ -914,7 +914,7 @@ WORKFLOW
       : `1. Read the dataset fields and defaults with ${QUERY_SCHEMA_COMMAND}.`
   }
   2. Run a query with filter, fields, sort, and limit.
-  3. ${HOST[mode].plugin ? "On ok false, follow diagnostic.hint and run the query again." : "On ok false, read diagnostic.report before you change the request."}
+  3. On ok false, read diagnostic.report before you change the request.
 
 SYNOPSIS
   obsidian ${QUERY_SCHEMA_COMMAND}

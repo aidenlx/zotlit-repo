@@ -946,7 +946,6 @@ class Validator<Item, Needs> {
         code: "invalid-filter",
         at,
         reason: ["invalid-regexp"],
-        regexp: "invalid",
       });
     }
     const linear = linearRegExp(ast.source, ast.flags);
@@ -954,7 +953,6 @@ class Validator<Item, Needs> {
     return fail({
       kind: "plain",
       code: "unsupported-regexp",
-      regexp: linear,
       at,
       reason: ["unsupported-regexp", `/${ast.source}/${ast.flags}`, linear],
     });

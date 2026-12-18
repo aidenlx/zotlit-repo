@@ -9,7 +9,7 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { customFieldError } from "./custom-field-uses.ts";
 import type { QueryDataset } from "./dataset.ts";
-import type { Diagnostic } from "./diagnose.ts";
+import type { Diagnostic, ExpressionWarning } from "./diagnose.ts";
 import type { ItemQueryErrorCode } from "./error.ts";
 import { isItemQueryError, ItemQueryError } from "./error.ts";
 import type { ItemQueryFault, PlainFault } from "./fault.ts";
@@ -153,13 +153,10 @@ export type QueryResult = QueryMetadata &
   );
 
 export interface QueryMetadata {
-  readonly warnings: readonly Diagnostic<
-    | "never-true"
-    | "always-true"
-    | "key-outside-target-libraries"
-    | "unknown-collection"
-    | "unused-formula"
-  >[];
+  readonly warnings: readonly (
+    | ExpressionWarning
+    | Diagnostic<"unused-formula">
+  )[];
   readonly formulaDiagnostics?: FormulaDiagnostics;
   readonly query: ItemQuery;
   /** The parts that the engine read from the search text, and the state of each index that the search read. A cut index did not give each match of the whole search. */

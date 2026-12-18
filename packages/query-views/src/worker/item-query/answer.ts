@@ -349,7 +349,7 @@ export function answerView(
       (summary) =>
         admitCollectedQuery(
           summary,
-          (admitted) => collectView(admitted, libraries),
+          (admitted) => collectView(admitted, libraries, view.from),
           view.rowsFrom,
         ),
     ).pipe(
@@ -371,7 +371,10 @@ export function answerView(
           diagnostic,
           ...(failed._tag === "ItemQueryError" &&
             failed.formulaDiagnostics && {
-              formulaDiagnostics: formulaReplies(failed.formulaDiagnostics),
+              formulaDiagnostics: formulaReplies(
+                failed.formulaDiagnostics,
+                view.from,
+              ),
             }),
         }),
       ),
@@ -391,6 +394,7 @@ const viewReply = (
 function collectView(
   summary: QuerySummary & { readonly overflowed?: true },
   libraries: readonly LibraryWire[],
+  dataset: DecodedQuery["from"],
 ) {
   const {
     groups: summaries,
@@ -403,7 +407,7 @@ function collectView(
     ...rest,
     warnings: warnings.map(warningReply),
     ...(formulaDiagnostics && {
-      formulaDiagnostics: formulaReplies(formulaDiagnostics),
+      formulaDiagnostics: formulaReplies(formulaDiagnostics, dataset),
     }),
   };
   const rows: QueryViewRow[] = [];

@@ -82,7 +82,6 @@ export function comparisonMessage({
 }
 
 export interface Diagnostic<Code extends string = string> {
-  readonly [COMPARISON]?: Comparison;
   readonly code: Code;
   readonly form?: UnsupportedSearchForm;
   readonly message: string;
@@ -118,6 +117,57 @@ export function diagnose(
   return inFormula(diagnostic, context.path);
 }
 
+type MessageFault =
+  | Exclude<
+      ItemQueryFault,
+      {
+        kind:
+          | "plain"
+          | "reads-faulted-formula"
+          | "formula-cycle"
+          | "formula-name"
+          | "formula-result";
+      }
+    >
+  | Pick<PlainFault, "kind" | "reason">;
+
+export function faultMessage(
+  fault: MessageFault,
+  dataset: Pick<QueryDataset, "family" | "customPrefix">,
+): string {
+  switch (fault.kind) {
+    case "plain":
+      return plainDiagnostic(fault.reason).message;
+    case "unknown":
+      return unknownMessage(fault, dataset);
+    case "syntax":
+      return syntaxMessage(fault.fault);
+    case "group": {
+      const name = JSON.stringify(fault.name);
+      if (fault.problem === "each")
+        return `The group path ${name} has ${fault.name.split("[]").length - 1} []; group takes a path with one [].`;
+      return fault.problem === "list"
+        ? `The group path ${name} is a list. Each group needs a scalar value.`
+        : `The group path ${name} must resolve to a scalar value.`;
+    }
+    case "arity":
+      return `${fault.callee.name} takes ${describeCount(definitionOf(fault.callee))}, not ${fault.given}.`;
+    case "argument-type":
+      return `Argument ${fault.index + 1} of ${fault.callee.name} is ${fault.found}; ${fault.callee.name} takes ${fault.expected} there.`;
+    case "operand-type":
+      return operandMessage(
+        fault.operator,
+        fault.operands.map((o) => o.type),
+      );
+    case "unreadable":
+      return fault.name === `${dataset.customPrefix}custom`
+        ? "custom is the set of all custom fields; a filter reads one of them."
+        : `A filter cannot read ${JSON.stringify(fault.name)}.`;
+    case "custom-key":
+      return "custom takes the name of one custom field as a quoted string.";
+  }
+}
+
 function diagnoseFault(
   fault: ItemQueryFault,
   text: string,
@@ -135,7 +185,7 @@ function diagnoseFault(
       return renderDiagnostic(
         {
           code: "wrong-argument-count",
-          message: `${fault.callee.name} takes ${describeCount(definition)}, not ${fault.given}.`,
+          message: faultMessage(fault, dataset),
           hint: `Call ${signature(callName(fault.callee), definition)}.`,
           location: faultLocation,
         },
@@ -147,7 +197,7 @@ function diagnoseFault(
       return renderDiagnostic(
         {
           code: "wrong-argument-type",
-          message: `Argument ${fault.index + 1} of ${fault.callee.name} is ${fault.found}; ${fault.callee.name} takes ${fault.expected} there.`,
+          message: faultMessage(fault, dataset),
           hint: `Call ${signature(callName(fault.callee), definition)}.`,
           location: faultLocation,
         },
@@ -180,9 +230,7 @@ function diagnoseFault(
       return renderDiagnostic(
         {
           code: "unfilterable-field",
-          message: custom
-            ? "custom is the set of all custom fields; a filter reads one of them."
-            : `A filter cannot read ${JSON.stringify(fault.name)}.`,
+          message: faultMessage(fault, dataset),
           hint: custom
             ? `Name one custom field, such as ${prefix}custom["review.status"].`
             : `Use a field that the ${dataset.family} Schema lists as filterable, such as ${expected.join(", ")}.`,
@@ -196,8 +244,7 @@ function diagnoseFault(
       return renderDiagnostic(
         {
           code: "invalid-filter",
-          message:
-            "custom takes the name of one custom field as a quoted string.",
+          message: faultMessage(fault, dataset),
           hint: `Name one custom field, such as ${dataset.customPrefix}custom["review.status"].`,
           location: faultLocation,
         },
@@ -575,13 +622,12 @@ function diagnoseGroup(
   text: string,
   { dataset, ...location }: DiagnosisContext,
 ): Diagnostic<"invalid-group"> {
-  const name = JSON.stringify(fault.name);
   if (fault.problem === "each") {
     const count = fault.name.split("[]").length - 1;
     return renderDiagnostic(
       {
         code: "invalid-group",
-        message: `The group path ${name} has ${count} []; group takes a path with one [].`,
+        message: faultMessage(fault, dataset),
         hint: "Keep one [], after the Relation List whose element values form the groups.",
         location,
       },
@@ -615,10 +661,7 @@ function diagnoseGroup(
   const diagnostic = renderDiagnostic(
     {
       code: "invalid-group",
-      message:
-        fault.problem === "list"
-          ? `The group path ${name} is a list. Each group needs a scalar value.`
-          : `The group path ${name} must resolve to a scalar value.`,
+      message: faultMessage(fault, dataset),
       hint,
       location,
     },
@@ -1008,7 +1051,7 @@ const searchColumnAction = (name: SearchColumn, at: string = name) =>
 
 function unknownMessage(
   fault: Extract<Fault, { readonly kind: "unknown" }>,
-  dataset: QueryDataset,
+  dataset: Pick<QueryDataset, "family">,
 ): string {
   const family = dataset.family;
   const { role, name, receiver } = fault;
@@ -1324,6 +1367,10 @@ const SPOKEN_OPERATORS: Readonly<Record<string, string>> = {
   "!": "NOT",
 };
 
+function syntaxMessage({ found, expected }: SyntaxFault) {
+  return `Found ${found === null ? "end of filter" : JSON.stringify(found)} where the filter takes ${expected.join(", ")}.`;
+}
+
 function diagnoseSyntax(
   fault: SyntaxFault,
   text: string,
@@ -1343,7 +1390,7 @@ function diagnoseSyntax(
   const diagnostic = renderDiagnostic(
     {
       code: "invalid-filter",
-      message: `Found ${fault.found === null ? "end of filter" : JSON.stringify(fault.found)} where the filter takes ${expected}.`,
+      message: syntaxMessage(fault),
       hint:
         suggestions.length > 0 ? `Try: ${suggestions[0]}` : `Use ${expected}.`,
       location: { ...location, span: { from: fault.from, to: fault.to } },
@@ -1387,20 +1434,22 @@ export interface WarningSource {
   readonly formula?: string;
 }
 
+export type ExpressionWarning =
+  | Diagnostic<"key-outside-target-libraries" | "unknown-collection">
+  | (Diagnostic<"always-true" | "never-true"> & {
+      readonly [COMPARISON]: Comparison;
+    });
+
 export function diagnoseWarning(
   fault:
     | Extract<Fault, { kind: "constant" }>
     | KeyLibraryWarning
     | CollectionWarning,
-  { text, formula }: WarningSource,
+  source: WarningSource,
   context: WarningContext,
-): Diagnostic<
-  | "never-true"
-  | "always-true"
-  | "key-outside-target-libraries"
-  | "unknown-collection"
-> {
-  const diagnostic = diagnoseExpressionWarning(fault, text, context);
+): ExpressionWarning {
+  const diagnostic = diagnoseExpressionWarning(fault, source, context);
+  const { formula } = source;
   if (formula === undefined) return diagnostic;
   return inFormula(
     {
@@ -1416,14 +1465,9 @@ function diagnoseExpressionWarning(
     | Extract<Fault, { kind: "constant" }>
     | KeyLibraryWarning
     | CollectionWarning,
-  text: string,
+  { text, formula }: WarningSource,
   { clock, dataset, context }: WarningContext,
-): Diagnostic<
-  | "never-true"
-  | "always-true"
-  | "key-outside-target-libraries"
-  | "unknown-collection"
-> {
+): ExpressionWarning {
   if (fault.kind === "unknown-collection") {
     return {
       ...renderDiagnostic(
@@ -1474,9 +1518,12 @@ function diagnoseExpressionWarning(
     node.type === "group" ? ungroup(node.expression) : node;
   const root = whole && ungroup(whole);
   const selectsAll =
-    fault.value && root?.from === fault.at.from && root.to === fault.at.to;
+    formula === undefined &&
+    fault.value &&
+    root?.from === fault.at.from &&
+    root.to === fault.at.to;
   const comparison = { left, right, fault, selectsAll, noun: dataset.noun };
-  const diagnostic = renderDiagnostic(
+  const diagnostic = renderDiagnostic<"always-true" | "never-true">(
     {
       code: fault.value ? "always-true" : "never-true",
       message: comparisonMessage(comparison),

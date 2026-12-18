@@ -13,7 +13,7 @@ import { searchCut } from "./search-cut.ts";
 
 export const SEARCH_WARNING_HINTS = {
   "search-incomplete":
-    "An index did not give each match of the search: narrow the search, or run the same call again later, as the hint of the warning says. Do not report that nothing was found while this warning is in the answer.",
+    "An index could not return all matches. Read the warning before reporting results. Narrow a search that was cut short. If the index is building, try again when it finishes.",
   "unknown-search-value":
     "Use a value that a Target Library has: list tags and collections with zotlit:query-values, list authors as zotlit:query-guide topic=search tells, or take a type or a color from expected.",
   "search-hint":
@@ -21,8 +21,6 @@ export const SEARCH_WARNING_HINTS = {
 } as const satisfies Record<string, string>;
 
 export type SearchWarningCode = keyof typeof SEARCH_WARNING_HINTS;
-
-export const INDEX_BUILD_WAIT = "30 seconds";
 
 type Condition = QuerySearch["conditions"][number][number];
 type Term = QuerySearch["terms"][number][number];
@@ -97,30 +95,45 @@ function unknownWarnings({
   ];
 }
 
-function operatorEdit(text: Hint["text"], query?: DecodedQuery): Correction[] {
-  if (!query?.search) return [];
+function operatorEdit(
+  { terms, conditions }: QuerySearch,
+  text: Hint["text"],
+  query?: DecodedQuery,
+): Correction[] {
+  // AND and NOT are words to find. Removing either changes the search.
+  if (!query?.search || terms.length > 0) return [];
   const parts: string[] =
     query.search.match(/(?:[^\s"]|"(?:[^"\\]|\\.)*")+/gu) ?? [];
   const at = parts.indexOf(text);
   if (at < 0) return [];
-  if (text === "NOT") {
-    const next = parts[at + 1];
-    if (!next || next.startsWith("-")) return [];
-    parts[at + 1] = `-${next}`;
+  if (text === "OR") {
+    if (at !== 0 && at !== parts.length - 1) return [];
+    parts.splice(at, 1);
+  } else {
+    if (at !== 1 || parts.length !== 3 || conditions.flat().length !== 2)
+      return [];
+    // The engine groups repeated years, types and colors into one disjunction.
+    const disjunction = conditions.length === 1;
+    if (text === "&&" && !disjunction) parts.splice(at, 1);
+    else if ((text === "|" || text === "||") && disjunction) parts[at] = "OR";
+    else return [];
   }
-  parts.splice(at, 1, ...(text === "|" || text === "||" ? ["OR"] : []));
   return [
     { request: { ...query, search: parts.join(" ") }, changes: ["search"] },
   ];
 }
 
-function hintWarning(hint: Hint, query?: DecodedQuery): SearchAdvice {
-  const { text } = hint;
-  const message = line("operator", hint);
-  return warning(
-    "search-hint",
-    { message, found: text },
-    operatorEdit(text, query),
+function hintWarnings(
+  search: QuerySearch,
+  query: DecodedQuery | undefined,
+  message: (hint: Hint) => Diagnostic,
+): SearchAdvice[] {
+  return search.hints.map((hint) =>
+    warning(
+      "search-hint",
+      { message: message(hint), found: hint.text },
+      operatorEdit(search, hint.text, query),
+    ),
   );
 }
 
@@ -133,7 +146,7 @@ export function searchWarnings(
   return [
     ...search.indexes.flatMap((coverage) => indexWarnings(coverage, terms)),
     ...search.conditions.flat().flatMap(unknownWarnings),
-    ...search.hints.map((hint) => hintWarning(hint, query)),
+    ...hintWarnings(search, query, (hint) => line("operator", hint)),
   ];
 }
 
@@ -144,15 +157,6 @@ export const CONDITION_HINTS = {
   "search-hint":
     "An OR group needs a condition on each side with the same key.",
 } satisfies Record<SearchWarningCode, string>;
-
-function conditionHint({ text }: Hint, query?: DecodedQuery) {
-  const message = line("condition-operator", text);
-  return warning(
-    "search-hint",
-    { message, found: text },
-    operatorEdit(text, query),
-  );
-}
 
 function incomplete(search: QuerySearch, query?: DecodedQuery) {
   const message = line("conditions-only");
@@ -185,6 +189,8 @@ export function conditionWarnings(
   return [
     ...(search.indexes.length > 0 ? [incomplete(search, query)] : []),
     ...search.conditions.flat().flatMap(unknownWarnings),
-    ...search.hints.map((hint) => conditionHint(hint, query)),
+    ...hintWarnings(search, query, (hint) =>
+      line("condition-operator", hint.text),
+    ),
   ];
 }

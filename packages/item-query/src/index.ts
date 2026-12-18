@@ -163,6 +163,7 @@ export {
 export {
   COMPARISON,
   comparisonMessage,
+  faultMessage,
   diagnoseDecode,
   decodeCorrection,
   correctedName,
@@ -173,7 +174,6 @@ export {
   type Diagnostic,
   type DiagnosticLocation,
 } from "./diagnose.ts";
-export { operandMessage } from "./filter-error.ts";
 export { checkQuery } from "./request.ts";
 export { nearMatches } from "./near-match.ts";
 export type {
@@ -190,7 +190,3 @@ export type {
 export { ATTACHMENTS } from "./query-attachments.ts";
 
 export { listQueryValues, type QueryValuesRequest } from "./query-values.ts";
-
-export { regexpRule } from "./linear-regexp.ts";
-
-export { SEARCH_FORMS } from "./plain-diagnostic.ts";

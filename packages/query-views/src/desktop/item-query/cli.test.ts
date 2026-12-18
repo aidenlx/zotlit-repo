@@ -457,13 +457,11 @@ describe("zotlit:query-guide", () => {
       "A diagnostic can give a more specific action.\n",
     );
     const [codes, warnings] = lists!.split(
-      "each warning gives the action for its case, and topic=search tells more:\n",
+      "  For more about these search warnings, read topic=search.\n",
     );
 
     expect({
-      codes: parse(
-        codes!.slice(0, codes!.lastIndexOf("\n  The Query Warnings")),
-      ),
+      codes: parse(codes!),
       warnings: parse(warnings!),
     }).toEqual({
       codes: {

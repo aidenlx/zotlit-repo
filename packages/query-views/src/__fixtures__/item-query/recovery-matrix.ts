@@ -50,7 +50,7 @@ function requests(from: (typeof QUERY_DATASETS)[number]): Args[] {
     ]),
     ...[
       "type:book AND year:2020",
-      'type:"Journal Article" AND year:2020',
+      'type:"Journal Article" && year:2020',
       "type:book AND year:2020 NOT tag:absent",
       'tag:"Research AND Design" AND type:book',
     ].flatMap((search): Args[] => [
@@ -408,7 +408,7 @@ export const verifyCorrections = Effect.fnUntraced(function* (
           expect.soft(message.suggestions).toHaveLength(1);
         if (
           message.code === "search-hint" &&
-          params.search === 'type:"Journal Article" AND year:2020' &&
+          params.search === 'type:"Journal Article" && year:2020' &&
           !params.fields &&
           !params.sort &&
           !params.filter

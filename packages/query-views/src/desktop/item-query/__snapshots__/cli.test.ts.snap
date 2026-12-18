@@ -750,7 +750,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails matches w
   "ok": false,
   "diagnostic": {
     "code": "matches-without-search",
-    "message": "The requested field needs a search with at least one word.",
+    "message": "matches tells where the search matched each row, and the search has only conditions.",
     "location": {
       "argument": "fields",
       "index": 1,
@@ -758,7 +758,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails matches w
     },
     "severity": "error",
     "report": [
-      "The requested field needs a search with at least one word.",
+      "matches tells where the search matched each row, and the search has only conditions.",
       "No correction. The host could not verify a change to fields."
     ],
     "found": "",
@@ -776,7 +776,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails relevance
   "ok": false,
   "diagnostic": {
     "code": "relevance-without-search",
-    "message": "Sorting by relevance needs a search with at least one word.",
+    "message": "relevance puts the rows in the order of how well they match the search, and the request has no search.",
     "location": {
       "argument": "sort",
       "index": 0,
@@ -784,7 +784,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails relevance
     },
     "severity": "error",
     "report": [
-      "Sorting by relevance needs a search with at least one word.",
+      "relevance puts the rows in the order of how well they match the search, and the request has no search.",
       "Try: sort='[]'"
     ],
     "found": "",

@@ -260,7 +260,7 @@ export function plainDiagnostic(reason: PlainReason) {
     case "formula-path": {
       const [, text, name] = reason;
       return {
-        message: `"${text}" is not a Formula path: fields reads a Formula as formula.<name>, and a Query Row holds its value under that key.`,
+        message: `${JSON.stringify(text)} is not a Formula path: fields reads a Formula as formula.<name>, and a Query Row holds its value under that key.`,
         hint:
           name !== null
             ? `Read the Formula as formula.${name}.`
@@ -277,7 +277,7 @@ export function plainDiagnostic(reason: PlainReason) {
     case "projection": {
       const [, text] = reason;
       return {
-        message: `"${text}" is not a valid Projection Path.`,
+        message: `${JSON.stringify(text)} is not a valid Projection Path.`,
         hint: 'Write the path in the template accessor grammar, such as date.year or custom["review.status"].',
       };
     }
