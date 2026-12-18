@@ -10,6 +10,10 @@ import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { regex } from "@zotlit/config/regex";
+import {
+  rangeHeaders,
+  rangeRequest,
+} from "@zotlit/plugin-kernel/worker/byte-range.ts";
 
 import type { SourceReason } from "./file-sync.ts";
 import type { ZipPlan } from "./webdav-zip.ts";
@@ -123,8 +127,7 @@ const ITEM_KEY = /^[\dA-Z]{8}$/u;
 const MTIME = regex("<mtime>\\s*(\\d{1,13})\\s*</mtime>", "u");
 const SECONDS = regex("^\\s*(\\d{1,10})\\s*$", "u");
 const HASH = regex("<hash>\\s*([\\da-fA-F]{32})\\s*</hash>", "u");
-const RANGE_TOTAL = regex("/(\\d+)$", "u");
-const PROP_RANGE = regex("^bytes 0-(\\d+)/(\\d+)$", "u");
+const propRequest = rangeRequest("prop", { start: 0, end: PROP_BYTES }, null);
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
@@ -236,11 +239,8 @@ function answersRange(
   response: HttpClientResponse.HttpClientResponse,
   bytes: number,
 ): boolean {
-  if (response.status !== 206) return false;
-  const told = PROP_RANGE.exec(response.headers["content-range"]?.trim() ?? "");
-  if (told === null) return false;
-  const end = Number(told[1]);
-  return end === bytes - 1 && end === Math.min(PROP_BYTES, Number(told[2])) - 1;
+  const answer = propRequest.check(rangeHeaders(response));
+  return typeof answer !== "string" && answer.accepts(bytes);
 }
 
 export function stepsOf(range: ByteRange, step: number): readonly ByteRange[] {
@@ -390,12 +390,17 @@ export function makeWebDav(
     range: ByteRange | null,
   ): Effect.fn.Return<Got, SourceReadFailed> {
     const { url, auth, size } = zip;
+    const request = rangeRequest(
+      "webdav",
+      range ?? { start: 0, end: size },
+      size,
+    );
     const sent = yield* Effect.result(
       send(
         ask("GET", url, {
           auth,
           ...(range !== null && {
-            range: `bytes=${range.start}-${range.end - 1}`,
+            range: request.header,
           }),
         }),
       ),
@@ -406,36 +411,21 @@ export function makeWebDav(
     }
     const response = sent.success;
     switch (response.status) {
+      case 200:
       case 206: {
-        const told = response.headers["content-range"]?.trim() ?? "";
-        if (
-          range === null ||
-          told !== `bytes ${range.start}-${range.end - 1}/${size}`
-        ) {
-          const total = RANGE_TOTAL.exec(told)?.[1];
+        const answer = request.check(rangeHeaders(response));
+        if (typeof answer === "string" || (range === null && !answer.whole))
           return yield* failed(
-            total !== undefined && Number(total) !== size
-              ? "changed"
-              : "failed",
+            typeof answer === "string" ? answer : "failed",
             "The WebDAV server answered another range than the one asked for",
           );
-        }
         const bytes = yield* bodyOf(response);
-        if (bytes.byteLength !== range.end - range.start)
+        if (!answer.accepts(bytes.byteLength))
           return yield* failed(
-            "failed",
+            answer.whole ? "changed" : "failed",
             "The WebDAV server sent another length than its range",
           );
-        return { kind: "bytes", bytes, whole: false };
-      }
-      case 200: {
-        const bytes = yield* bodyOf(response);
-        if (bytes.byteLength !== size)
-          return yield* failed(
-            "changed",
-            "The ZIP on the WebDAV server changed during the read",
-          );
-        return { kind: "bytes", bytes, whole: true };
+        return { kind: "bytes", bytes, whole: answer.whole };
       }
       case 401:
       case 403:
@@ -574,7 +564,7 @@ export function makeWebDav(
             send(
               ask("GET", `${access.root}${key}.prop`, {
                 auth,
-                range: `bytes=0-${PROP_BYTES - 1}`,
+                range: propRequest.header,
               }),
             ),
           ),

@@ -39,6 +39,7 @@ it.skipIf(!testElectron)(
       errors: [],
     });
     expect(report.watched).toEqual({ before: 3, after: 5 });
+    expect(report.surplus).toBe("unreadable");
     expect(report.wholeBytes).toBe(true);
     expect(report.lateFailure).toEqual({
       outcome: "unreadable",

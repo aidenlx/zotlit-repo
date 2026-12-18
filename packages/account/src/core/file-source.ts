@@ -18,6 +18,11 @@ import {
 } from "effect/http";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import type { RangeBody } from "@zotlit/plugin-kernel/worker/byte-range.ts";
+import {
+  rangeHeaders,
+  rangeRequest,
+} from "@zotlit/plugin-kernel/worker/byte-range.ts";
 import type {
   AttachmentFileAnswer,
   RangedSource,
@@ -130,19 +135,22 @@ const chunksOf = (body: ReadableStream<Uint8Array>, room: () => number) => {
 const bodyInto = Effect.fnUntraced(function* (
   body: ReadableStream<Uint8Array>,
   part: Part,
+  answer: RangeBody,
 ): Effect.fn.Return<void, SourceReadFailed> {
   const held = yield* BytesHeld;
   const { bytes } = part;
+  const initial = part.filled;
   const next = chunksOf(body, () => bytes.byteLength - part.filled);
   while (part.filled < bytes.byteLength) {
     const { done, value } = yield* nextChunk(next);
     if (done) return yield* otherLength;
-    if (part.filled + value.byteLength > bytes.byteLength) {
+    const take = answer.take(part.filled - initial, value.byteLength);
+    if (take === null) {
       part.filled = 0;
       return yield* otherLength;
     }
-    bytes.set(value, part.filled);
-    part.filled += value.byteLength;
+    bytes.set(value.subarray(0, take), part.filled);
+    part.filled += take;
     yield* held(part.filled);
   }
 });
@@ -202,6 +210,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
     now < current.expiresAt ? Effect.succeed(current) : renew(current),
   );
 
+  let version: string | null = null;
   const parts = new Map<string, Part>();
 
   const fetchRange = Effect.fnUntraced(function* (
@@ -214,13 +223,15 @@ export const openCloudFile = Effect.fnUntraced(function* (
   > {
     const { offset, length } = part;
     const from = offset + part.filled;
+    const request = rangeRequest(
+      "cloud",
+      { start: from, end: offset + length },
+      size,
+    );
     const response = yield* http
       .execute(
         HttpClientRequest.get(address.url).pipe(
-          HttpClientRequest.setHeader(
-            "range",
-            `bytes=${from}-${offset + length - 1}`,
-          ),
+          HttpClientRequest.setHeader("range", request.header),
         ),
       )
       .pipe(
@@ -231,29 +242,27 @@ export const openCloudFile = Effect.fnUntraced(function* (
         }),
       );
     if (response.status === 403 || response.status === 404) return RENEW;
-    if (response.status !== 206)
-      return yield* failed("failed", `R2 answered ${response.status}.`);
-    const end = offset + part.bytes.byteLength - 1;
-    const contentRange = response.headers["content-range"];
-    if (contentRange !== `bytes ${from}-${end}/${size}`)
+    const answer = request.check(rangeHeaders(response));
+    if (typeof answer === "string")
       return yield* failed(
         "failed",
-        `R2 answered ${response.status} "${contentRange}" to bytes=${from}-${end}.`,
+        `R2 answered ${response.status} with no matching range for ${request.header}.`,
       );
     const etag = response.headers["etag"] ?? null;
-    if (part.filled > 0 && etag !== part.etag) {
+    if (version !== null && etag !== version) {
       part.filled = 0;
       return yield* failed(
         "changed",
-        "R2 answered the rest of a range from another object.",
+        "R2 answered a range from another object.",
       );
     }
+    version ??= etag;
     part.etag = etag;
     const body = Option.getOrUndefined(
       HttpClientResponse.toWeb(response),
     )?.body;
     if (!body) return yield* failed("failed", "R2 answered no body.");
-    yield* bodyInto(body, part);
+    yield* bodyInto(body, part, answer);
     return part.bytes;
   }, Effect.scoped);
 

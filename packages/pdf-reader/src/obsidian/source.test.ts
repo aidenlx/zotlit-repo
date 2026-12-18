@@ -93,6 +93,34 @@ describe("vaultSource on desktop", () => {
     expect(reconciled).toEqual([]);
   });
 
+  it("refuses bytes if the file changes during a desktop read", async () => {
+    const known = await vaultFile();
+    const adapter = desktop([]);
+    const { app, file } = vault(known, {
+      ...adapter,
+      fsPromises: {
+        open: async (path: string) => {
+          const handle = await open(path, "r");
+          return {
+            stat: () => handle.stat(),
+            close: () => handle.close(),
+            read: async (buffer: Uint8Array) => {
+              const read = await handle.read(buffer);
+              const later = (known.stat.mtime + 60_000) / 1000;
+              await utimes(path, later, later);
+              return read;
+            },
+          };
+        },
+      },
+    });
+    const source = vaultSource(app, file, noRanges);
+    if (source.kind !== "ranged") throw new Error("expected a ranged source");
+    await expect(source.read(0, 4, signal)).rejects.toMatchObject({
+      reason: "changed",
+    });
+  });
+
   it("refuses a read as changed when the file on disk is not the one Obsidian knows, and asks Obsidian to stat it again", async () => {
     const reconciled: string[] = [];
     const known = await vaultFile();

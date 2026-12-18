@@ -4,8 +4,10 @@ import type { NodeVaultAdapter } from "#/obsidian/private.ts";
 import { Cause, Effect, Exit, Semaphore } from "effect";
 import type { App, DataAdapter, TFile } from "obsidian";
 
+import { insideFile } from "@zotlit/plugin-kernel/worker/byte-range.ts";
+
 import { PdfLoadError } from "#/core/engine/error.ts";
-import { bodyBytes, fetchRange } from "#/obsidian/ranges.ts";
+import { vaultRange } from "#/obsidian/ranges.ts";
 
 /**
  * On Obsidian Mobile, a PDF this large is read by range when the app's local
@@ -81,18 +83,12 @@ function fetchedRanges(
   const { size } = opened;
   const run = limited(READS_AT_ONCE);
   const reloadOnce = once(changedOnDisk);
-  const refusal = async (status: number): Promise<Error> => {
+  const checkFile = async () => {
     const now = await app.vault.adapter.stat(file.path).catch(() => null);
     if (now?.size !== size || now.mtime !== opened.mtime) {
       reloadOnce();
-      return changed(file);
+      throw changed(file);
     }
-    return Object.assign(
-      new Error(
-        `The local server answered ${status} with no range of ${file.path}`,
-      ),
-      { reason: "failed" },
-    );
   };
   return {
     kind: "ranged",
@@ -101,19 +97,19 @@ function fetchedRanges(
     size,
     read: (offset, length, signal) =>
       run(async () => {
-        const response = await fetchRange(app.vault.getResourcePath(file), {
-          offset,
-          length,
+        const { bytes, status } = await vaultRange(
+          app.vault.getResourcePath(file),
+          { start: offset, end: offset + length, size },
           signal,
-        });
-        const range = response.headers.get("Content-Range");
-        const total = range === null ? size : Number(range.split("/").at(-1));
-        if (response.status !== 206 || total !== size) {
-          await response.body?.cancel();
-          throw await refusal(response.status);
-        }
-        const bytes = await bodyBytes(response, length);
-        if (!bytes) throw await refusal(response.status);
+        );
+        await checkFile();
+        if (!bytes)
+          throw Object.assign(
+            new Error(
+              `The local server answered ${status} with no range of ${file.path}`,
+            ),
+            { reason: "failed" },
+          );
         return bytes;
       }),
   };
@@ -217,20 +213,22 @@ export function vaultSource(
     },
     read: async (offset, length, signal) => {
       signal.throwIfAborted();
+      const { size, mtime } = file.stat;
       const handle = await adapter.fsPromises.open(
         adapter.getFullPath(file.path),
         "r",
       );
       try {
-        const { size, mtimeMs } = await handle.stat();
-        if (
-          size !== file.stat.size ||
-          Math.round(mtimeMs) !== file.stat.mtime
-        ) {
-          // Obsidian has not seen the change yet. Its new stat reports `modify`, and the reader loads the file again.
+        const checkFile = async () => {
+          const now = await handle.stat();
+          if (now.size === size && Math.round(now.mtimeMs) === mtime) return;
+          // Reconciliation reports `modify`, and the reader loads the file again.
           void adapter.reconcileInternalFile?.(file.path);
           throw changed(file);
-        }
+        };
+        await checkFile();
+        if (!insideFile({ start: offset, end: offset + length }, size))
+          throw changed(file);
         const bytes = new Uint8Array(length);
         for (let at = 0; at < length;) {
           const { bytesRead } = await handle.read(
@@ -239,9 +237,10 @@ export function vaultSource(
             length - at,
             offset + at,
           );
-          if (bytesRead === 0) throw changed(file);
+          if (bytesRead <= 0 || bytesRead > length - at) throw changed(file);
           at += bytesRead;
         }
+        await checkFile();
         return bytes;
       } finally {
         await handle.close();

@@ -1,6 +1,8 @@
 import type { RangedDocumentSource } from "#/core/index.ts";
 import type { ReadStall, SourceLog } from "#/obsidian/source-state.ts";
 
+import { exactRange } from "@zotlit/plugin-kernel/worker/byte-range.ts";
+
 import { logSource } from "#/obsidian/source-state.ts";
 
 export interface ReadEvents {
@@ -59,15 +61,19 @@ export function watchReads(
     length,
     signal,
   }: PendingRead): Promise<Outcome> => {
-    const wanted = Math.max(0, Math.min(length, source.size - offset));
+    const range = {
+      start: offset,
+      end: Math.min(offset + length, source.size),
+    };
     try {
       const bytes = await source.read(offset, length, signal);
-      if (bytes.byteLength === wanted) return { ok: true, bytes };
+      if (exactRange(range, source.size, bytes.byteLength))
+        return { ok: true, bytes };
       return {
         ok: false,
         reason: "failed",
         cause: new Error(
-          `The read at ${offset} gave ${bytes.byteLength} of ${wanted} bytes`,
+          `The read at ${offset} gave ${bytes.byteLength} of ${range.end - offset} bytes`,
         ),
       };
     } catch (cause) {

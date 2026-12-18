@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { rangeAnswers } from "@zotlit/plugin-kernel/__fixtures__/range-answers.ts";
+
 import { servesRanges } from "#/obsidian/ranges.ts";
 
 const FILE = Uint8Array.from(
@@ -76,31 +78,32 @@ afterEach(() => {
 
 describe("servesRanges", () => {
   it("rejects a repeated prefix, even with matching bytes and plausible headers", async () => {
-    for (const replayHeader of [false, true]) {
-      serve(
-        ([start, end]) =>
-          new Response(new Uint8Array(2048), {
-            status: 206,
-            headers: {
-              "Content-Range": `bytes ${replayHeader ? 0 : start}-${end - 1}/8192`,
-            },
-          }),
-      );
-      expect.soft(await servesRanges(URL_OF_FILE)).toBe(false);
-    }
-  });
-
-  it("requires both probe responses to name the same file size", async () => {
     serve(
       ([start, end]) =>
-        new Response(FILE.slice(start, end), {
+        new Response(new Uint8Array(2048), {
           status: 206,
-          headers: {
-            "Content-Range": `bytes ${start}-${end - 1}/${FILE.length + start}`,
-          },
+          headers: { "Content-Range": `bytes ${start}-${end - 1}/8192` },
         }),
     );
     expect(await servesRanges(URL_OF_FILE)).toBe(false);
+  });
+
+  it("checks the second interval and total even when the overlap matches", async () => {
+    for (const { header, length, valid } of rangeAnswers(
+      1024,
+      2048,
+      FILE.length,
+    )) {
+      serve(([start, end]) =>
+        start === 0
+          ? partial([start, end])
+          : new Response(FILE.slice(start, start + length), {
+              status: 206,
+              headers: header ? { "Content-Range": header } : {},
+            }),
+      );
+      expect(await servesRanges(URL_OF_FILE), header).toBe(valid);
+    }
   });
 
   it("finds ranges when two overlapping ranges give the same bytes", async () => {

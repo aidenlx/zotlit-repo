@@ -9,7 +9,7 @@ export function rangeAnswers(start: number, end: number, size: number) {
     { header: "", from: 0, length, valid: false },
     { header: `invalid/${size}`, from: 0, length, valid: false },
     { header: exact, from: start, length: length - 1, valid: false },
-    ...[ -1, 1 ].flatMap((delta) =>
+    ...[-1, 1].flatMap((delta) =>
       [
         interval(start + delta, end, size),
         interval(start, end + delta, size),
@@ -17,8 +17,8 @@ export function rangeAnswers(start: number, end: number, size: number) {
         interval(start + delta, end + delta, size),
       ].map((header) => ({ header, from: start, length, valid: false })),
     ),
-    ...(start === 0 ? [] : [
-      { header: interval(0, length, size), from: 0, length, valid: false },
-    ]),
+    ...(start === 0
+      ? []
+      : [{ header: interval(0, length, size), from: 0, length, valid: false }]),
   ];
 }

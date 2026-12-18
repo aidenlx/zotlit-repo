@@ -44,6 +44,7 @@ export interface RangedReport {
   };
   readonly watched: { readonly before: number; readonly after: number };
   readonly wholeBytes: boolean;
+  readonly surplus: string;
   readonly lateFailure: LateRead;
   readonly lateChange: LateRead;
   readonly lateChangeUnwatched: LateRead;
@@ -469,6 +470,15 @@ export async function run(): Promise<RangedReport> {
     disposedDuringRead: await disposedDuringRead(bytes),
     watched: await watched(),
     wholeBytes: await wholeBytes(),
+    surplus: await outcome(
+      engine.load(
+        rangedStub(bytes, async (offset, length) => {
+          const part = new Uint8Array(length + 1);
+          part.set(bytes.subarray(offset, offset + length));
+          return part;
+        }),
+      ),
+    ),
     lateFailure: await lateRead(bytes, {
       failure: Object.assign(new Error("EACCES: permission denied"), {
         code: "EACCES",

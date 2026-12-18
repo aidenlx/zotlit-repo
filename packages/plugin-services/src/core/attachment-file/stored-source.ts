@@ -18,6 +18,8 @@ import {
   Semaphore,
 } from "effect";
 
+import { exactRange } from "@zotlit/plugin-kernel/worker/byte-range.ts";
+
 import { SourceReadFailed } from "#worker/attachment-file/source.ts";
 import {
   missingRanges,
@@ -192,9 +194,20 @@ export const storeBackedSource = Effect.fnUntraced(function* (
       );
   });
 
+  const checked = (range: ByteRange, bytes: Uint8Array) =>
+    exactRange(range, file.size, bytes.byteLength)
+      ? Effect.succeed(bytes)
+      : Effect.fail(
+          SourceReadFailed.make({
+            reason: "failed",
+            message: `Expected ${lengthOf(range)} bytes at ${range.start}, received ${bytes.byteLength}.`,
+          }),
+        );
+
   const fromNetwork = (range: ByteRange) =>
     network.pipe(
       Effect.flatMap((source) => source.read(range.start, lengthOf(range))),
+      Effect.flatMap((bytes) => checked(range, bytes)),
       Effect.tapError((error) =>
         error.reason === "changed" ? forget : Effect.void,
       ),
@@ -312,7 +325,7 @@ export const storeBackedSource = Effect.fnUntraced(function* (
                       "fromStore gave its first range from the store",
                     )
                   : Effect.void
-                ).pipe(Effect.as<Uint8Array>(bytes)),
+                ).pipe(Effect.andThen(checked(range, bytes))),
               onNone: () =>
                 logRange(range, started)(
                   Effect.logDebug,

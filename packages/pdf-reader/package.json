@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@effect/atom-react": "catalog:",
+    "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/reader-api": "workspace:*",
     "@zotlit/ui": "workspace:*",
     "effect": "catalog:",
@@ -39,7 +40,6 @@
     "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/pdfjs": "workspace:*",
-    "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "core-js": "catalog:",
     "lightningcss": "catalog:",
