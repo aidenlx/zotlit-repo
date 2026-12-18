@@ -46,18 +46,16 @@ describe("the attachment store over RPC", () => {
       yield* store.write(file, 0, bytes.slice(0, 16));
       const whole = yield* store.read(file, 0, 32);
       const found = yield* store.find(owner.attachmentKey);
-      const kept = yield* store.usage([owner.itemKey]);
-      const whileOpen = yield* store.evict(
-        { kind: "clear" },
-        { keptItems: [], open: [] },
-      );
+      yield* store.setKept(owner.itemKey, true);
+      const kept = yield* store.usage;
+      const items = yield* store.keptItems;
+      expect(items).toEqual([owner.itemKey]);
+      yield* store.setKept(owner.itemKey, false);
+      const whileOpen = yield* store.evict({ kind: "clear" }, { open: [] });
       yield* store.close(file);
-      const evicted = yield* store.evict(
-        { kind: "clear" },
-        { keptItems: [], open: [] },
-      );
+      const evicted = yield* store.evict({ kind: "clear" }, { open: [] });
       yield* store.open(file, owner);
-      yield* store.write(file, 0, bytes);
+      yield* store.write(file, 0, bytes.slice(0, 16));
       yield* store.drop(file);
       const dropped = yield* store.find(owner.attachmentKey);
       expect(before).toEqual(Option.none());
@@ -86,13 +84,14 @@ describe("the attachment store over RPC", () => {
         const part = yield* store.begin(file, owner);
         yield* store.stage(part, 0, bytes);
         const staged = yield* store.read(file, 0, 32);
-        const counted = yield* store.usage([owner.itemKey]);
+        yield* store.setKept(owner.itemKey, true);
+        const counted = yield* store.usage;
         yield* store.commit(part);
         const committed = yield* store.read(file, 0, 32);
         const other = yield* store.begin(file, owner);
         yield* store.stage(other, 0, bytes.slice(0, 16));
         yield* store.discard(other);
-        const after = yield* store.usage([owner.itemKey]);
+        const after = yield* store.usage;
         expect({ staged, counted, committed, after }).toEqual({
           staged: Option.none(),
           counted: { kept: 32, notKept: 0 },

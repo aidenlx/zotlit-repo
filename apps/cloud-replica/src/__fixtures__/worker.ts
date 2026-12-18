@@ -3,6 +3,8 @@ import { Duration, Effect, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { ZoteroDatabase } from "@zotlit/db";
+import { ItemQueryStatementObserver } from "@zotlit/db/item-query";
+import { ItemQueryTuning } from "@zotlit/item-query";
 import { openWasmClient } from "@zotlit/db/client/wasm";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
@@ -13,7 +15,12 @@ import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm"
 
 import { searchStatement } from "#__fixtures__/search.ts";
 import production from "#index.ts";
-import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
+import type {
+  CancelAnswer,
+  CliArguments,
+  ReplicaStatus,
+  SyncRequest,
+} from "#interface.ts";
 import type { LifecycleEffect } from "#lifecycle.ts";
 import {
   HELD_LIMIT_BYTES,
@@ -58,6 +65,11 @@ export interface Stretches {
 export interface StorageWork {
   readonly writesOutside: number;
   readonly readsInside: number;
+}
+
+export interface QueryStatements {
+  readonly run: number;
+  readonly atCancel: number | null;
 }
 
 export interface TextHits {
@@ -124,6 +136,7 @@ export class TestReplica extends Replica {
   readonly #answersWithSourceOpen: ("erase" | "alarm")[] = [];
   #stop: StopPoint | undefined;
   #heldReads: PromiseWithResolvers<void> | undefined;
+  #readsHeld = 0;
   #readArrived = Promise.withResolvers<void>();
   #storeReadFailures: number;
   readonly #storageWork = { depth: 0, writesOutside: 0, readsInside: 0 };
@@ -137,14 +150,34 @@ export class TestReplica extends Replica {
   #simulateTime = false;
   #syncClock: TestClock.TestClock | undefined;
   #stoppedClock: number | undefined;
+  #statements = 0;
+  #statementsAtCancel: number | null = null;
+  #readChunk: number | null = null;
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
     super(ctx, env, {
       stamp: otherBuilds.has(ctx.id.toString()) ? STORE_STAMP + 1 : STORE_STAMP,
       requestLimitMs: requestLimits.get(ctx.id.toString()) ?? REQUEST_LIMIT_MS,
+      read: (answer) => {
+        const chunk = this.#readChunk;
+        return answer.pipe(
+          Effect.provideService(ItemQueryStatementObserver, () => {
+            this.#statements++;
+          }),
+          chunk === null
+            ? (read) => read
+            : Effect.updateService(ItemQueryTuning, (tuning) => ({
+                ...tuning,
+                scanPageSize: chunk,
+                hydrateChunkSize: chunk,
+              })),
+        );
+      },
       beforeRead: () => {
         if (this.#heldReads === undefined) return Promise.resolve();
+        this.#readsHeld++;
         this.#readArrived.resolve();
+        this.#readArrived = Promise.withResolvers();
         return this.#heldReads.promise;
       },
       rowStore: (store) => {
@@ -291,6 +324,19 @@ export class TestReplica extends Replica {
 
   stopClock(at: number): void {
     this.#stoppedClock = at;
+  }
+
+  override async cancel(id: unknown): Promise<CancelAnswer> {
+    this.#statementsAtCancel = this.#statements;
+    return super.cancel(id);
+  }
+
+  readInChunksOf(items: number | null): void {
+    this.#readChunk = items;
+  }
+
+  queryStatements(): QueryStatements {
+    return { run: this.#statements, atCancel: this.#statementsAtCancel };
   }
 
   confirmWithin(limitMs: number): void {
@@ -460,11 +506,11 @@ export class TestReplica extends Replica {
 
   holdReadsAfterCheck(): void {
     this.#heldReads = Promise.withResolvers();
-    this.#readArrived = Promise.withResolvers();
+    this.#readsHeld = 0;
   }
 
-  async readHeld(): Promise<void> {
-    await this.#readArrived.promise;
+  async readHeld(count = 1): Promise<void> {
+    while (this.#readsHeld < count) await this.#readArrived.promise;
   }
 
   releaseReads(): void {

@@ -6,6 +6,7 @@ packages:
 patchedDependencies:
   "@better-auth/oauth-provider@1.7.29": patches/@better-auth__oauth-provider@1.7.29.patch
   "@codemirror/lang-liquid@6.3.2": patches/@codemirror__lang-liquid@6.3.2.patch
+  re2js@2.10.0: patches/re2js@2.10.0.patch
 
 allowBuilds:
   agent-browser: false

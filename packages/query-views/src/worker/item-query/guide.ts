@@ -5,6 +5,8 @@ import {
   ANNOTATIONS,
   ATTACHMENTS,
   ITEMS,
+  LITERAL_BYTES,
+  MAX_SEARCH_TEXT_LENGTH,
   REGEXP_PROGRAM_LIMIT,
 } from "@zotlit/item-query";
 import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
@@ -28,6 +30,7 @@ import {
   DEFAULT_CLI_LIMIT,
   DIAGNOSTIC_HINTS,
   INLINE_MAX_BYTES,
+  LOCAL_QUERY_TIME_LIMIT_MS,
   QUERY_CANCEL_COMMAND,
   QUERY_COMMAND,
   QUERY_GUIDE_COMMAND,
@@ -199,8 +202,9 @@ REGULAR EXPRESSIONS
   Each search of a regular expression takes time linear in its text, and
   gives the results of JavaScript. split and a replace with the g flag
   search once for each match, and each search can read the rest of the
-  text, so their time can grow with the square of the text. The query
-  fails with the code unsupported-regexp at the literal of a pattern that:
+  text, so their time can grow with the square of the text. The time
+  limit (see TIME LIMIT) stops such a call too. The query fails with
+  the code unsupported-regexp at the literal of a pattern that:
     has the v flag;
     holds a backreference (\\1 or \\k<name>) or a lookahead ((?=...) or (?!...));
     holds a capture group inside a lookbehind;
@@ -214,6 +218,36 @@ REGULAR EXPRESSIONS
     compiles to more than ${REGEXP_PROGRAM_LIMIT} instructions, such as [a-z]{1,300}.
   The message names the rule. Write the pattern without that part, or test
   the text with contains, startsWith, or endsWith.
+
+TIME LIMIT
+  A query stops with the code query-time-limit and gives no rows when it
+  does not end in time: after ${LOCAL_QUERY_TIME_LIMIT_MS / 1000} s in Obsidian, on a computer or
+  a phone, and after 20 s in ZotLit Cloud. ZotLit Cloud can stop a query
+  earlier when it does much work on the values of its Items, such as
+  split, replace, or sort() on long texts or lists. The work depends on
+  how much text each function reads and writes. For example, changing
+  case can take more work when one letter becomes several characters.
+  Narrow the query and run it again: add a condition that fewer Items
+  meet, such as a tag, a Collection, or a year; read one Library; or ask
+  for fewer rows with limit. A condition on the annotations or the
+  attachments of each Item reads the most: in ZotLit Cloud it can take
+  more than 20 s on a Library of 100,000 Items.
+  Three rules keep each step of a query short:
+    A text, regular expression pattern or list written in the query can
+    use up to ${LITERAL_BYTES} UTF-8 bytes per argument. This includes a list or
+    text before a method and counts the names in named() together.
+    A longer literal fails with invalid-filter. Library fields can be longer.
+    contains, icontains, containsAny, containsAll, named, and replace and
+    split with a text pattern search for a text of at most
+    ${MAX_SEARCH_TEXT_LENGTH} UTF-16 code units, counted after fold for icontains and
+    named. A longer literal fails the query with the code
+    wrong-argument-type; a longer text that the query makes is an error.
+    fold() and each comparison that ignores letter case and accents or
+    puts texts in order (<, <=, >, >=, sort()) read a run of more than 30
+    combining marks, such as accents, with U+034F after each 30 marks.
+    fold() removes the accents U+0300 to U+036F, and gives U+034F after
+    each 30 marks of a run that it keeps, such as Hebrew accents. No
+    written language has such a run.
 
 TAGS, COLLECTIONS, AND CREATORS
   tags, collections, and creators are lists of text.

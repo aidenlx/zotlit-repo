@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Stream } from "effect";
 
+import type { QueryStop } from "@zotlit/item-query";
 import { renderDiagnostic } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type {
@@ -47,10 +48,10 @@ import type {
 export interface AnswerSource {
   readonly connection: Connection["Service"];
   readonly budgetBytes: number;
+  readonly stop: () => QueryStop;
   readonly pluginVersion: string;
 }
 
-const runner = makeQueryJobRunner({ meter: {} });
 let jobs = 0;
 const decodeQuery = queryDecoder(() => true);
 const NO_VAULT = { name: "", path: "" };
@@ -59,9 +60,10 @@ const noFileSystem = FileSystem.layerNoop({});
 
 function answerJob(
   command: QueryCommand,
-  { connection, budgetBytes }: AnswerSource,
+  { connection, budgetBytes, stop }: AnswerSource,
   target: AnswerTarget = { kind: "inline" },
 ): Effect.Effect<CliAnswer> {
+  const runner = makeQueryJobRunner({ meter: {}, stop });
   const answer = Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* connection.borrow;

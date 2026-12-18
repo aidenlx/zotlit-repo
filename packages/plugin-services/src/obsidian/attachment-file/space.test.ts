@@ -34,7 +34,6 @@ import {
 } from "./space.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
-import { KEPT_ITEMS_KEY } from "#core/attachment-file/keep.ts";
 import { makeFileStore } from "#worker/attachment-file/file-store.ts";
 import { Md5 } from "#worker/attachment-file/source.ts";
 import { AttachmentStore, StoreFailed } from "#worker/attachment-file/store.ts";
@@ -97,37 +96,41 @@ const holds = (store: AttachmentStore["Service"], file: FileIdentity) =>
   Effect.map(store.read(file, 0, SIZE), (read) => Option.isSome(read));
 
 describe("the storage of attachment files", () => {
-  it.effect(
-    "keeps the files of an item that only the device key keeps, as right after a start",
-    () =>
-      Effect.gen(function* () {
-        const { storage } = deviceKeys({ [KEPT_ITEMS_KEY]: [ownerA.itemKey] });
-        const [cleared, a, b] = yield* withSpace(storage, [], (space, store) =>
-          Effect.all([space.clear, holds(store, fileA), holds(store, fileB)], {
+  it.effect("keeps the files of an item marked in the store", () =>
+    Effect.gen(function* () {
+      const { storage } = deviceKeys();
+      const [cleared, a, b] = yield* withSpace(storage, [], (space, store) =>
+        Effect.all(
+          [
+            Effect.andThen(store.setKept(ownerA.itemKey, true), space.clear),
+            holds(store, fileA),
+            holds(store, fileB),
+          ],
+          {
             concurrency: 1,
-          }),
-        );
-        expect(cleared).toEqual({
-          freed: SIZE,
-          files: 1,
-          usage: { kept: SIZE, notKept: 0 },
-        });
-        expect([a, b]).toEqual([true, false]);
-      }),
+          },
+        ),
+      );
+      expect(cleared).toEqual({
+        freed: SIZE,
+        files: 1,
+        usage: { kept: SIZE, notKept: 0 },
+      });
+      expect([a, b]).toEqual([true, false]);
+    }),
   );
 
   it.effect(
-    "removes the files of an item once the device key no longer keeps it, as after a cancel",
+    "removes the files of an item once the store no longer keeps it, as after a cancel",
     () =>
       Effect.gen(function* () {
-        const { storage, device } = deviceKeys({
-          [KEPT_ITEMS_KEY]: [ownerA.itemKey],
-        });
+        const { storage } = deviceKeys();
         const [kept, released] = yield* withSpace(storage, [], (space, store) =>
           Effect.gen(function* () {
+            yield* store.setKept(ownerA.itemKey, true);
             yield* space.evict;
             const before = yield* holds(store, fileA);
-            device.saveLocalStorage(KEPT_ITEMS_KEY, null);
+            yield* store.setKept(ownerA.itemKey, false);
             yield* space.clear;
             return [before, yield* holds(store, fileA)] as const;
           }),
@@ -140,11 +143,14 @@ describe("the storage of attachment files", () => {
     "removes the files of one item, and leaves the files of other items, of a kept item and of an attachment that a tab shows",
     () =>
       Effect.gen(function* () {
-        const { storage } = deviceKeys({ [KEPT_ITEMS_KEY]: [ownerB.itemKey] });
+        const { storage } = deviceKeys();
         const [one, a, b] = yield* withSpace(storage, [], (space, store) =>
           Effect.all(
             [
-              space.remove(ownerA.itemKey),
+              Effect.andThen(
+                store.setKept(ownerB.itemKey, true),
+                space.remove(ownerA.itemKey),
+              ),
               holds(store, fileA),
               holds(store, fileB),
             ],
@@ -152,9 +158,18 @@ describe("the storage of attachment files", () => {
           ),
         );
         const [kept, keptHeld] = yield* withSpace(storage, [], (space, store) =>
-          Effect.all([space.remove(ownerB.itemKey), holds(store, fileB)], {
-            concurrency: 1,
-          }),
+          Effect.all(
+            [
+              Effect.andThen(
+                store.setKept(ownerB.itemKey, true),
+                space.remove(ownerB.itemKey),
+              ),
+              holds(store, fileB),
+            ],
+            {
+              concurrency: 1,
+            },
+          ),
         );
         const [shown, shownHeld] = yield* withSpace(
           deviceKeys().storage,
@@ -208,15 +223,16 @@ describe("the storage of attachment files", () => {
     "shows the space in use after a clear as a new count of the store does",
     () =>
       Effect.gen(function* () {
-        const { storage } = deviceKeys({ [KEPT_ITEMS_KEY]: [ownerA.itemKey] });
+        const { storage } = deviceKeys();
         const [afterClear, counted] = yield* withSpace(
           storage,
           [],
           (space, store) =>
             Effect.gen(function* () {
+              yield* store.setKept(ownerA.itemKey, true);
               yield* space.clear;
               const shown = yield* space.view;
-              return [shown, yield* store.usage([ownerA.itemKey])] as const;
+              return [shown, yield* store.usage] as const;
             }),
         );
         expect(afterClear).toEqual({ kind: "read", usage: counted });
@@ -225,13 +241,14 @@ describe("the storage of attachment files", () => {
   );
 
   it.effect(
-    "evicts down to the limit of the device key, with the kept set and the open tabs",
+    "evicts down to the limit of the device key, with the open tabs",
     () =>
       Effect.gen(function* () {
         const calls: [EvictionGoal, EvictionGuard][] = [];
         const recording = stubService<AttachmentStore["Service"]>(
           "AttachmentStore",
           {
+            usage: Effect.succeed({ kept: 0, notKept: 0 }),
             evict: (goal, guard) =>
               Effect.sync(() => {
                 calls.push([goal, guard]);
@@ -240,7 +257,6 @@ describe("the storage of attachment files", () => {
           },
         );
         const { storage, device } = deviceKeys({
-          [KEPT_ITEMS_KEY]: [ownerA.itemKey],
           [SPACE_LIMIT_KEY]: 5e9,
         });
         const limits = yield* Effect.gen(function* () {
@@ -258,7 +274,6 @@ describe("the storage of attachment files", () => {
           Effect.provideService(DeviceStorage, storage),
         );
         const guard = {
-          keptItems: [ownerA.itemKey],
           open: [ownerB.attachmentKey],
         };
         expect(calls).toEqual([
@@ -280,7 +295,7 @@ describe("the storage of attachment files", () => {
         const failing = stubService<AttachmentStore["Service"]>(
           "AttachmentStore",
           {
-            usage: () => Effect.fail(failure),
+            usage: Effect.fail(failure),
             evict: () => Effect.fail(failure),
           },
         );
@@ -302,66 +317,6 @@ describe("the storage of attachment files", () => {
         expect(afterRefresh).toEqual({ kind: "unavailable", failure });
         expect(afterEvict).toEqual({ kind: "unavailable", failure });
         expect(cleared).toBe(failure);
-      }),
-  );
-
-  it.effect("removes nothing when the kept set cannot be read", () =>
-    Effect.gen(function* () {
-      const unreadable = makeDeviceStorage({
-        loadLocalStorage: () => {
-          throw new Error("localStorage refused");
-        },
-        saveLocalStorage: () => {},
-        keys: () => [],
-      });
-      const [error, a, b] = yield* withSpace(unreadable, [], (space, store) =>
-        Effect.all(
-          [
-            Effect.map(Effect.flip(space.clear), (failed) => failed._tag),
-            holds(store, fileA),
-            holds(store, fileB),
-          ],
-          { concurrency: 1 },
-        ),
-      );
-      expect([error, a, b]).toEqual(["KeptItemsUnreadable", true, true]);
-    }),
-  );
-
-  it.effect(
-    "removes nothing and says the kept list could not be read when the device key holds a damaged kept set",
-    () =>
-      Effect.gen(function* () {
-        const { storage } = deviceKeys({
-          [KEPT_ITEMS_KEY]: [ownerA.itemKey, "not-a-key"],
-        });
-        const seen = yield* withSpace(storage, [], (space, store) =>
-          Effect.gen(function* () {
-            yield* space.evict;
-            const afterEvict = yield* space.view;
-            const cleared = yield* space.clear.pipe(
-              Effect.match({
-                onFailure: (error) => error._tag,
-                onSuccess: ({ freed }) => `freed ${freed}`,
-              }),
-            );
-            yield* space.refresh;
-            return {
-              afterEvict,
-              cleared,
-              afterRefresh: yield* space.view,
-              a: yield* holds(store, fileA),
-              b: yield* holds(store, fileB),
-            };
-          }),
-        );
-        expect(seen).toEqual({
-          afterEvict: { kind: "kept-unreadable" },
-          cleared: "KeptItemsUnreadable",
-          afterRefresh: { kind: "kept-unreadable" },
-          a: true,
-          b: true,
-        });
       }),
   );
 

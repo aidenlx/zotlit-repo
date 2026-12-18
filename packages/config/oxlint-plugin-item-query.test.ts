@@ -1,7 +1,10 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noDatasetBranch } from "./oxlint-plugin-item-query.ts";
+import {
+  noDatasetBranch,
+  reserveAllocation,
+} from "./oxlint-plugin-item-query.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -66,4 +69,53 @@ tester.run("no-dataset-branch", noDatasetBranch, {
       errors: [{ messageId: "branch" }],
     },
   ],
+});
+
+tester.run("reserve-allocation", reserveAllocation, {
+  valid: [
+    'function split(s) { clock.work?.charge(s.length); return s.split(""); }',
+    "function capture(args) { chargeEngineSteps(args.length); return run(...args); }",
+    'work.charge(text.length * 4); Array.from(text).reverse().join("");',
+    "list.some(value => set.has(value));",
+    "work.charge(items.length); new Set(items);",
+    "const {stringify} = JSON; work.charge(n); stringify(s);",
+    "for (const s of list) { work.charge(s.length); encodeURI(s); }",
+  ],
+  invalid: [
+    'text.split("");',
+    'text["repeat"](count);',
+    "list.slice(0);",
+    "list.concat(more);",
+    "list.toReversed();",
+    "list.reverse();",
+    "list[method]();",
+    "list.slice!();",
+    "(list.slice as Function)();",
+    "list?.slice();",
+    "const METHOD_NAMES = () => list.slice();",
+    "list.unknownMethod();",
+    "new Set(list);",
+    "new Custom(list);",
+    "JSON.stringify(text);",
+    "structuredClone(text);",
+    "Array(text.length);",
+    "encodeURIComponent(text);",
+    "const {stringify} = JSON; stringify(text);",
+    "const {from: copy} = Array; copy(list);",
+    "work.charge(1); for (let i=0; i<n; i++) text = text.repeat(2);",
+    "work.charge(1); for (const s of list) s.slice();",
+    "work.charge(1); while (n--) list.flat();",
+    "const copy = {...object};",
+    "const METHODS = {call: () => list.slice()};",
+    "function f() { const METHOD_NAMES = list.slice(); }",
+    "text.padStart(n);",
+    "text.padEnd(n);",
+    "list.flatMap(fn);",
+    "list.flat(); work.charge(n);",
+    "Array.from(list);",
+    "const copy = [...list];",
+    "call(...values);",
+    'work.charge(n); const f = () => list.join("");',
+    'if (enabled) work.charge(n); list.join("");',
+  ].map((code) => ({ code, errors: [{ messageId: "reserve" }] })),
 });
