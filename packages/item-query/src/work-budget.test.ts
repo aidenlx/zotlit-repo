@@ -214,6 +214,61 @@ it("refuses surrogate conversion before replacing the first unit", () => {
   expect(replace).not.toHaveBeenCalled();
 });
 
+it("reserves each nested list before flat copies its children", () => {
+  const filter = "[[1,2,3,4,5],[6,7,8]].flat()";
+  const item = workItem({});
+  const full = charges(filter, item, Infinity).charges;
+  const first = 5 * WORK_UNITS.listElement;
+  const second = 3 * WORK_UNITS.listElement;
+  expect(full.slice(-3)).toEqual([
+    first,
+    second,
+    WORK_UNITS.node + first + second,
+  ]);
+  const throughFirst = full.slice(0, -2).reduce((sum, units) => sum + units, 0);
+  const refused = charges(filter, item, throughFirst);
+  expect(refused.stopped).toBe(true);
+  expect(refused.charges.at(-1)).toBe(second);
+});
+
+it.each(["reverse()", "slice(1)"])(
+  "reserves a non-text list before %s",
+  (method) => {
+    const result = charges(
+      `[1,true,null,4,5].${method}`,
+      workItem({}),
+      Infinity,
+    );
+    expect(result.charges.at(-2)).toBe(5 * WORK_UNITS.listElement);
+  },
+);
+
+it.each(['"a"[title]', "key.isType(title)"])(
+  "refuses JSON escaping before it starts in %s",
+  (filter) => {
+    const title = "\\".repeat(100_000);
+    const { root } = planned(filter);
+    const item = workItem({ title });
+    using stringify = vi.spyOn(JSON, "stringify");
+    expect(() =>
+      evaluate(root, item, { ...QUERY_CLOCK, work: counting(500_000)() }),
+    ).toThrow(ItemQueryStopped);
+    expect(stringify).not.toHaveBeenCalledWith(title);
+  },
+);
+
+it("reserves the dictionary of named captures per match", () => {
+  const pattern = Array.from({ length: 20 }, (_, i) => `(?<g${i}>a)`).join("|");
+  const result = charges(
+    `title.replace(/${pattern}/g,"$<g0>")`,
+    workItem({ title: "aa" }),
+    Infinity,
+  );
+  expect(
+    result.charges.filter((units) => units === 20 * WORK_UNITS.namedCapture),
+  ).toHaveLength(2);
+});
+
 it("stops partway through flattening before charging a complete result", () => {
   const result = charges(
     'title.slice(0,80000).split("").flat()',

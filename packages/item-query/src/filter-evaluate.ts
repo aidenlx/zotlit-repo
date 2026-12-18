@@ -1,7 +1,7 @@
 import type { BinaryOperator } from "@zotlit/filter-expression";
 
 import { addDuration } from "./filter-dates.ts";
-import { errorValue, firstError, isError } from "./filter-error.ts";
+import { errorValue, firstError, isError, quotedText } from "./filter-error.ts";
 import { finite, invoke, methodOf, propertyOf } from "./filter-functions.ts";
 import type { FilterNode } from "./filter-plan.ts";
 import type { FilterValue } from "./filter-values.ts";
@@ -65,14 +65,17 @@ export function evaluateFormula<Item>(
   if (typeof item !== "object" || item === null)
     return evaluate(root, item, clock);
   let values = formulaValues.get(item);
-  if (!values)
+  if (!values) {
+    clock.work?.charge(WORK_UNITS.binding);
     formulaValues.set(
       item,
       (values = new Map<FilterNode<never>, CachedValue>()),
     );
+  }
   const known = values.get(root);
   if (known?.clock === clock) return known.value;
   const value = evaluate(root, item, clock);
+  clock.work?.charge(WORK_UNITS.binding);
   values.set(root, { clock, value });
   return value;
 }
@@ -86,6 +89,15 @@ function valueOf<Item>(
   return value;
 }
 
+function valuesOf<Item>(
+  nodes: readonly FilterNode<Item>[],
+  context: Context<Item>,
+): readonly FilterValue[] {
+  if (nodes.length === 0) return [];
+  context.clock.work?.charge(nodes.length * WORK_UNITS.listElement);
+  return nodes.map((node) => valueOf(node, context));
+}
+
 function computed<Item>(
   node: FilterNode<Item>,
   context: Context<Item>,
@@ -96,10 +108,11 @@ function computed<Item>(
     case "literal":
       return node.value;
     case "list":
-      return node.elements.map(value);
+      return valuesOf(node.elements, context);
     case "field":
     case "custom-field":
-      return node.value.read(item);
+      clock.work?.charge(WORK_UNITS.node);
+      return node.value.read(item, clock.work);
     case "binding":
       return bindings.get(node.name) ?? null;
     case "formula":
@@ -128,14 +141,18 @@ function computed<Item>(
     case "function":
       return invoke(
         node.definition,
-        { name: node.name, subject: null, args: node.args.map(value) },
+        { name: node.name, subject: null, args: valuesOf(node.args, context) },
         clock,
       );
     case "method": {
       if (node.membership) {
         return invoke(
           node.membership,
-          { name: node.name, subject: null, args: node.args.map(value) },
+          {
+            name: node.name,
+            subject: null,
+            args: valuesOf(node.args, context),
+          },
           clock,
         );
       }
@@ -144,7 +161,7 @@ function computed<Item>(
       if (!method) return wrongSubject(subject, `${node.name}()`);
       return invoke(
         method,
-        { name: node.name, subject, args: node.args.map(value) },
+        { name: node.name, subject, args: valuesOf(node.args, context) },
         clock,
       );
     }
@@ -153,13 +170,19 @@ function computed<Item>(
     case "property": {
       const subject = value(node.subject);
       if (isError(subject)) return subject;
-      if (node.read) return node.read(subject);
+      if (node.read) {
+        clock.work?.charge(WORK_UNITS.node);
+        return node.read(subject);
+      }
       const property = propertyOf(typeOf(subject), node.name);
       return property
         ? chargedCall(
             clock,
             { rateKey: property.rateKey, reads: [subject] },
-            () => property.read(subject, clock),
+            () => {
+              clock.work?.charge(WORK_UNITS.node);
+              return property.read(subject, clock);
+            },
           )
         : wrongSubject(subject, node.name);
     }
@@ -189,7 +212,7 @@ function indexed(
   if (typeof index !== "number" || !Number.isInteger(index)) {
     const found =
       typeof index === "string"
-        ? JSON.stringify(index)
+        ? quotedText(index, clock.work)
         : toText(index, clock.work);
     return isError(found)
       ? found
@@ -213,17 +236,20 @@ function element<Item>(
 ): FilterValue {
   const subject = valueOf(node.subject, context);
   if (!isList(subject)) return wrongSubject(subject, `${node.name}()`);
-  const args = node.args.map((arg) => valueOf(arg, context));
+  const args = valuesOf(node.args, context);
   const failed = firstError(args);
   if (failed !== undefined) return failed;
   const at = (index: number, acc?: FilterValue): FilterValue => {
     context.clock.work?.charge(
-      WORK_UNITS.binding * (context.bindings.size + 3),
+      WORK_UNITS.binding * (context.bindings.size + 2),
     );
-    const bindings = new Map(context.bindings);
-    bindings.set("value", subject[index]!);
-    bindings.set("index", index);
-    if (acc !== undefined) bindings.set("acc", acc);
+    const bindings = new Map(context.bindings)
+      .set("value", subject[index]!)
+      .set("index", index);
+    if (acc !== undefined) {
+      context.clock.work?.charge(WORK_UNITS.binding);
+      bindings.set("acc", acc);
+    }
     return valueOf(node.expression, {
       item: context.item,
       clock: context.clock,
@@ -239,10 +265,13 @@ function element<Item>(
     () => {
       switch (node.name) {
         case "filter":
+          context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
           return subject.filter((_element, index) => truthy(at(index)));
         case "map":
+          context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
           return subject.map((_element, index) => at(index));
         case "reduce":
+          context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
           return subject.reduce<FilterValue>(
             (acc, _element, index) => at(index, acc),
             args[0] ?? null,
@@ -330,6 +359,7 @@ function operate(
       break;
     case "-":
       if (isDate(left) && isDuration(right)) {
+        clock.work?.charge(WORK_UNITS.date);
         return shifted(
           addDuration(left, right.duration.negated(), clock),
           operator,

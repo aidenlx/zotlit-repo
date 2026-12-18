@@ -1,4 +1,5 @@
 import type { FilterValue, FilterValueType } from "./filter-values.ts";
+import type { WorkMeter } from "./work-budget.ts";
 
 export type EvaluationFault =
   | {
@@ -88,22 +89,34 @@ export function typeNoun(type: string): string {
 export function operandMessage(
   operator: string,
   found: readonly string[],
+  work?: WorkMeter,
 ): string {
+  work?.charge(found.length * 16);
   return `The operator ${operator} cannot use ${found.map(typeNoun).join(" and ")}.`;
 }
 
-export function renderEvaluationFault(fault: EvaluationFault): string {
+/** A JSON string has two quotes and at most six characters per UTF-16 unit. */
+export function quotedText(text: string, work?: WorkMeter): string {
+  work?.charge(2 + 6 * text.length);
+  return JSON.stringify(text);
+}
+
+export function renderEvaluationFault(
+  fault: EvaluationFault,
+  work?: WorkMeter,
+): string {
   switch (fault.code) {
     case "wrong-operand-type":
-      return operandMessage(fault.operator, fault.found);
+      return operandMessage(fault.operator, fault.found, work);
     case "wrong-argument-type":
+      work?.charge(fault.expected.length * 16);
       return `Argument ${fault.index + 1} of ${fault.callee} is ${typeNoun(fault.found)}; ${fault.callee} takes ${fault.expected.join(" or ")} there.`;
     case "wrong-subject-type":
       return `${fault.callee} does not apply to ${typeNoun(fault.found)}.`;
     case "not-finite":
       return `The result of ${fault.operation} is not a finite number.`;
     case "unparseable-text":
-      return `${fault.callee}() cannot read ${JSON.stringify(fault.text)} as ${typeNoun(fault.callee)}.`;
+      return `${fault.callee}() cannot read ${quotedText(fault.text, work)} as ${typeNoun(fault.callee)}.`;
     case "argument-out-of-range":
       return `Argument ${fault.index + 1} of ${fault.callee} is ${fault.found}, outside the values that ${fault.callee} takes.`;
     case "invalid-index":

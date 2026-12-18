@@ -81,24 +81,102 @@ type Visitor = ReturnType<NonNullable<Rule["create"]>>;
 type CallNode = Parameters<NonNullable<Visitor["CallExpression"]>>[0];
 type Node = NonNullable<CallNode["parent"]>;
 
-const STATIC_REGISTRY_NAMES = [
-  "METHOD_ENTRIES",
-  "METHOD_NAMES",
-  "PROPERTY_ENTRIES",
-  "PROPERTY_NAMES",
-  "GLOBAL_FUNCTION_NAMES",
-  "COSTLIEST_RATE",
-];
-
-const ALLOCATIONS = new Set([
-  "split",
-  "flatMap",
-  "flat",
-  "join",
-  "repeat",
-  "padStart",
-  "padEnd",
+const READS = new Set([
+  "charCodeAt",
+  "includes",
+  "startsWith",
+  "endsWith",
+  "indexOf",
+  "get",
+  "has",
+  "some",
+  "every",
+  "find",
+  "test",
+  "compare",
 ]);
+
+const STATIC_READS = new Set([
+  "Array.isArray",
+  "Object.hasOwn",
+  "Number.isInteger",
+  "Number.isFinite",
+  "Number.isNaN",
+  "Number.parseFloat",
+  "Math.abs",
+  "Math.ceil",
+  "Math.floor",
+  "Math.log10",
+  "Math.max",
+  "Math.min",
+  "Math.round",
+]);
+
+function nonAllocating(node: Node) {
+  if (
+    node.type !== "MemberExpression" ||
+    node.computed ||
+    node.property.type !== "Identifier"
+  )
+    return false;
+  const name = node.property.name;
+  return (
+    name === "charge" ||
+    READS.has(name) ||
+    (node.object.type === "Identifier" &&
+      STATIC_READS.has(`${node.object.name}.${name}`))
+  );
+}
+
+// These declarations build the fixed registries and empty caches once at module load.
+// A registry member's call or read function still runs under the evaluator rule.
+const MODULE_SETUP = new Set([
+  "EMPTY_BINDINGS",
+  "formulaValues",
+  "COLLATOR",
+  "EVALUATION_ERROR_CODES",
+  "TEXT_RATES",
+  "COSTLIEST_RATE",
+  "VALUE_TYPES",
+  "TYPE_NAMES",
+  "GLOBAL_FUNCTION_NAMES",
+  "METHOD_ENTRIES",
+  "PROPERTY_ENTRIES",
+  "METHOD_NAMES",
+  "PROPERTY_NAMES",
+]);
+
+function moduleSetup(node: Node): boolean {
+  for (let at = node; at.parent; at = at.parent) {
+    if (at.type === "VariableDeclarator" && at.id.type === "Identifier") {
+      const owner = at.parent.parent;
+      return (
+        (owner?.type === "Program" ||
+          owner?.type === "ExportNamedDeclaration") &&
+        MODULE_SETUP.has(at.id.name)
+      );
+    }
+    if (at.type === "BlockStatement" || at.type === "FunctionExpression")
+      return false;
+    if (
+      at.type === "ArrowFunctionExpression" &&
+      at.parent.type !== "CallExpression"
+    ) {
+      // The two curried builders only stamp rate keys on registry entries.
+      const factory = at.parent;
+      return (
+        at.body.type === "NewExpression" &&
+        factory.type === "ArrowFunctionExpression" &&
+        factory.parent.type === "VariableDeclarator" &&
+        factory.parent.id.type === "Identifier" &&
+        (factory.parent.id.name === "functions" ||
+          factory.parent.id.name === "properties") &&
+        factory.parent.parent.parent?.type === "Program"
+      );
+    }
+  }
+  return false;
+}
 
 function isReservation(node: Node): boolean {
   if (node.type === "ChainExpression") return isReservation(node.expression);
@@ -116,9 +194,15 @@ function isReservation(node: Node): boolean {
 function reserved(node: Node): boolean {
   for (let at = node; at.parent; at = at.parent) {
     const block = at.parent;
-    if (block.type === "BlockStatement" || block.type === "Program") {
+    if (
+      block.type === "BlockStatement" ||
+      block.type === "Program" ||
+      block.type === "SwitchCase"
+    ) {
+      const statements =
+        block.type === "SwitchCase" ? block.consequent : block.body;
       const before =
-        block.body[block.body.findIndex((statement) => statement === at) - 1];
+        statements[statements.findIndex((statement) => statement === at) - 1];
       return (
         before?.type === "ExpressionStatement" &&
         isReservation(before.expression)
@@ -148,51 +232,26 @@ export const reserveAllocation: Rule = {
     schema: [],
   },
   create(context) {
+    function check(node: Node) {
+      if (!reserved(node) && !moduleSetup(node))
+        context.report({ node, messageId: "reserve" });
+    }
     return {
       CallExpression(node) {
-        const { callee } = node;
-        if (callee.type !== "MemberExpression") return;
-        const { object } = callee;
-        const name = !callee.computed
-          ? callee.property.name
-          : callee.property.type === "Literal"
-            ? callee.property.value
-            : undefined;
-        if (typeof name !== "string") return;
-        if (
-          name === "flatMap" &&
-          object.type === "Identifier" &&
-          object.name === "VALUE_TYPES"
+        let callee: Node = node.callee;
+        while (
+          callee.type === "ChainExpression" ||
+          callee.type === "TSAsExpression" ||
+          callee.type === "TSNonNullExpression" ||
+          callee.type === "TSTypeAssertion" ||
+          callee.type === "TSSatisfiesExpression"
         )
-          return;
-        if (
-          !ALLOCATIONS.has(name) &&
-          !(
-            name === "from" &&
-            object.type === "Identifier" &&
-            object.name === "Array"
-          )
-        )
-          return;
-        if (!reserved(node)) context.report({ node, messageId: "reserve" });
+          callee = callee.expression;
+        if (callee.type === "MemberExpression" && !nonAllocating(callee))
+          check(node);
       },
-      SpreadElement(node) {
-        if (node.parent.type === "ObjectExpression") return;
-        for (let at: Node = node; at.parent; at = at.parent) {
-          if (
-            at.type === "VariableDeclarator" &&
-            at.id.type === "Identifier" &&
-            STATIC_REGISTRY_NAMES.includes(at.id.name)
-          )
-            return;
-        }
-        if (
-          node.argument.type === "Identifier" &&
-          node.argument.name === "VALUE_TYPES"
-        )
-          return;
-        if (!reserved(node)) context.report({ node, messageId: "reserve" });
-      },
+      NewExpression: check,
+      SpreadElement: check,
     };
   },
 };

@@ -45,6 +45,32 @@ function* shapes(): Generator<Shape> {
       };
     }
   }
+  const named = Array.from({ length: 49 }, (_, i) => `(?<g${i}>a)`).join("|");
+  const captures = Array.from({ length: 49 }, () => "(a)").join("|");
+  const branches = Array.from({ length: 38 }, () => "(xa)").join("|");
+  for (const [member, filter] of [
+    ["string.replace", `title.replace(/${named}/g, "$<g0>")`],
+    ["string.replace", `title.replace(/${captures}/g, "$1")`],
+    ["string.split", `title.split(/${named}/).length`],
+    ["regexp.matches", `/${branches}|z/g.matches(title)`],
+  ] as const)
+    yield {
+      kind: "registry",
+      member,
+      name: `NFA capture copies / ${filter}`,
+      filter,
+      item: (size) =>
+        workItem({
+          title: member === "regexp.matches" ? `${"x".repeat(size)}z` : "a".repeat(size / 10),
+        }),
+    };
+  yield {
+    kind: "stress",
+    member: "operator.[]",
+    name: "escaped string index",
+    filter: '"a"[title]',
+    item: (size) => workItem({ title: "\\".repeat(size) }),
+  };
   for (const words of [1, 32, 128]) {
     for (const names of [1, 16]) {
       yield {

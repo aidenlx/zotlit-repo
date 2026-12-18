@@ -1,8 +1,11 @@
+import { chargeEngineSteps } from "re2js";
+
 import { searchFold } from "@zotlit/shared/search-fold";
 
 import type { ErrorValue } from "./filter-error.ts";
 import { errorValue } from "./filter-error.ts";
-import { LinearRegExp } from "./linear-regexp.ts";
+import { LinearRegExp } from "./regexp-runtime.ts";
+import { WORK_UNITS } from "./work-budget.ts";
 
 export const MAX_TEXT_LENGTH = 1_000_000;
 
@@ -124,14 +127,18 @@ export function replacedRegExpLengthBound(
   regexp: RegExp,
   replacement: string,
 ): number {
-  if (!(regexp instanceof LinearRegExp))
+  if (!(regexp instanceof LinearRegExp)) {
+    chargeEngineSteps(WORK_UNITS.call);
     throw new TypeError("Expected a linear regular expression.");
+  }
   const { literal, match, before, after, captures } = templateOf(
     replacement,
     regexp,
   );
   let length = text.length;
   regexp.lastIndex = 0;
+  // LinearRegExp charges each capture and each copied part of the text.
+  chargeEngineSteps(WORK_UNITS.call);
   text.replace(regexp, (found: string, ...rest: unknown[]) => {
     const offset = rest[regexp.captureCount] as number;
     let longest = 0;

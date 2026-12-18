@@ -16,6 +16,7 @@ import type {
   Role,
   Span,
 } from "./fault.ts";
+import { methodsNamed, propertiesNamed } from "./filter-signatures.ts";
 export type { Span } from "./fault.ts";
 import type {
   FieldNeeds,
@@ -29,12 +30,10 @@ import {
   GLOBAL_FUNCTION_NAMES,
   GLOBAL_FUNCTIONS,
   IF_FUNCTION,
-  literalMembership,
+  membershipCandidates,
   methodOf,
-  methodsNamed,
   parameterAt,
   parameterTypes,
-  propertiesNamed,
   propertyOf,
   takesType,
 } from "./filter-functions.ts";
@@ -62,6 +61,7 @@ import type { HitCondition } from "./search.ts";
 import type { LongForms, ShortForm } from "./short-forms.ts";
 import { isShortForm } from "./short-forms.ts";
 import { MAX_SEARCH_TEXT_LENGTH, searchTextLength } from "./text-limit.ts";
+import { WORK_UNITS } from "./work-budget.ts";
 
 export type StaticType = FilterValueType | "unknown";
 
@@ -257,7 +257,10 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
         }
       : { kind: "syntax", fault: parsed.error };
   const { ast } = parsed;
-  const oversized = literalProblem(ast);
+  const oversized = literalProblem(ast, (name) => {
+    const field = registry.field(name);
+    return field?.filterable ? field.value.type : undefined;
+  });
   if (oversized) return oversized;
   const lifted =
     match === "lift"
@@ -1505,6 +1508,46 @@ function literal(
   value: FilterValue,
 ): Span & { kind: "literal"; value: FilterValue } {
   return { ...span, kind: "literal", value };
+}
+
+type Member = null | boolean | number | string;
+
+const isMember = (value: FilterValue): value is Member =>
+  value === null ||
+  typeof value === "boolean" ||
+  typeof value === "string" ||
+  (typeof value === "number" && !Number.isNaN(value));
+
+const MEMBERSHIP: Readonly<
+  Record<
+    string,
+    (
+      args: readonly FilterValue[],
+      has: (value: FilterValue) => boolean,
+    ) => boolean
+  >
+> = {
+  contains: ([value = null], has) => has(value),
+  containsAny: (args, has) => membershipCandidates(args).some(has),
+  containsAll: (args, has) => membershipCandidates(args).every(has),
+};
+
+function literalMembership(
+  name: string,
+  elements: readonly FilterValue[],
+): FunctionDefinition | undefined {
+  const test = Object.hasOwn(MEMBERSHIP, name) ? MEMBERSHIP[name] : undefined;
+  const method = methodOf("list", name);
+  if (!test || !method || !elements.every(isMember)) return undefined;
+  const members = new Set<FilterValue>(elements);
+  return {
+    ...method,
+    call: (_subject, args, { clock }) =>
+      test(args, (value) => {
+        clock.work?.charge(WORK_UNITS.comparison);
+        return members.has(value);
+      }),
+  };
 }
 
 function literalValues(

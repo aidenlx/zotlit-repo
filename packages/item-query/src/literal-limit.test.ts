@@ -4,7 +4,8 @@ import { parseExpressionAst } from "@zotlit/filter-expression";
 
 import { SCENARIO_QUERIES } from "./__fixtures__/scenario-queries.ts";
 import { WORK_CASES } from "./__fixtures__/work-cases.ts";
-import { literalProblem } from "./literal-limit.ts";
+import { planFilter } from "./filter-plan.ts";
+import { literalProblem, LITERAL_BYTES } from "./literal-limit.ts";
 
 it("accepts the literal arguments in every scenario and work fixture", () => {
   const expressions = new Set([
@@ -21,3 +22,20 @@ it("accepts the literal arguments in every scenario and work fixture", () => {
   });
   expect(rejected).toEqual([]);
 });
+
+it.each([
+  ["tags.contains", "value"],
+  ["tags.containsAny", "values"],
+  ["tags.containsAll", "values"],
+  ["title.contains", "text"],
+  ["title.containsAny", "texts"],
+])(
+  "names the parameter of %s for an oversized literal",
+  (method, parameter) => {
+    const result = planFilter(`${method}("${"a".repeat(LITERAL_BYTES + 1)}")`);
+    expect(result).toMatchObject({
+      code: "invalid-filter",
+      message: `The literal for ${parameter} of ${method.split(".")[1]}() exceeds the limit of ${LITERAL_BYTES} UTF-8 bytes.`,
+    });
+  },
+);

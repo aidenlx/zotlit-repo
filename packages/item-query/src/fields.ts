@@ -44,6 +44,7 @@ import { noteVocabulary } from "./record-vocabularies.ts";
 import type { ProjectionValue } from "./request.ts";
 import { LONG_FORMS } from "./short-forms.ts";
 import type { ProjectionJson } from "./value-text.ts";
+import type { WorkMeter } from "./work-budget.ts";
 
 export interface QueryItem {
   readonly scan: ScanRow;
@@ -105,7 +106,7 @@ export interface FieldDefinition<Item = QueryItem, Needs = FieldNeeds> {
 
 export interface FilterValueDefinition<Item = QueryItem> {
   readonly type: Exclude<FilterValueType, "null">;
-  readonly read: (item: Item) => FilterValue;
+  readonly read: (item: Item, work?: WorkMeter) => FilterValue;
 }
 
 const STRING: ValueShape = { kind: "scalar", type: "string" };
@@ -182,7 +183,7 @@ function zoteroField(name: string): FieldDefinition {
     valueSortKey: firstDay,
     filter: {
       type: "date",
-      read: (item) => fromItemDate(parseItemDate(read(item))),
+      read: (item, work) => fromItemDate(parseItemDate(read(item)), work),
     },
   };
 }
@@ -191,7 +192,8 @@ function accessDateField(
   builtIn: readonly string[],
   read: (item: QueryItem) => string | null,
 ): FieldDefinition {
-  const value = (item: QueryItem) => fromAccessDate(read(item));
+  const value = (item: QueryItem, work?: WorkMeter) =>
+    fromAccessDate(read(item), work);
   return {
     shape: STRING,
     needs: () => ({ builtIn }),

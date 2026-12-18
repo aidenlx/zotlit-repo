@@ -16,10 +16,11 @@ export const WORK_UNITS = {
   listElement: 3,
   titledWord: 12,
   replacedText: 8,
-  templateUnit: 2,
+  templateUnit: 1,
   splitPart: 2,
   formatToken: 12,
   namedName: 64,
+  namedCapture: 16,
   namePart: 4,
   listElementText: 3,
 } as const;

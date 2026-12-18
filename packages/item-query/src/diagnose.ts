@@ -24,8 +24,6 @@ import {
   METHOD_ENTRIES,
   methodOf,
   METHOD_NAMES,
-  methodsNamed,
-  propertiesNamed,
   PROPERTY_ENTRIES,
   PROPERTY_NAMES,
   propertyOf,
@@ -33,6 +31,7 @@ import {
 } from "./filter-functions.ts";
 import type { StaticType } from "./filter-plan.ts";
 import { hasBareForm } from "./filter-plan.ts";
+import { methodsNamed, propertiesNamed } from "./filter-signatures.ts";
 import type { FilterValue } from "./filter-values.ts";
 import { nearMatches } from "./near-match.ts";
 import { planPath } from "./projection.ts";

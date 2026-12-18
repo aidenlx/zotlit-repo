@@ -3,15 +3,17 @@ import type { ExpressionNode } from "@zotlit/filter-expression";
 import {
   GLOBAL_FUNCTIONS,
   IF_FUNCTION,
-  methodsNamed,
+  methodOf,
   parameterAt,
 } from "./filter-functions.ts";
 import type { FilterFailure } from "./filter-plan.ts";
+import { methodsNamed } from "./filter-signatures.ts";
+import type { FilterValueType } from "./filter-values.ts";
 
 /**
  * At 4 KiB the largest charge in the Node and workerd literal cases of cost-search.ts
- * was 4,415,246 units for a replacement with 480 matches. At the Cloud rate this is
- * 4,415,246 × 14 ns × 6.5 = 402 ms of the 500 ms between cancel checks.
+ * was 4,437,666 units for a replacement with 480 matches. At the Cloud rate this is
+ * 4,437,666 × 14 ns × 6.5 = 404 ms of the 500 ms between cancel checks.
  */
 export const LITERAL_BYTES = 4096;
 const encoder = new TextEncoder();
@@ -22,8 +24,18 @@ function ungroup(node: ExpressionNode): ExpressionNode {
 
 export function literalProblem(
   root: ExpressionNode,
+  fieldType?: (name: string) => FilterValueType | undefined,
 ): FilterFailure | undefined {
   let problem: FilterFailure | undefined;
+
+  function methodDefinition(subject: ExpressionNode, name: string) {
+    if (subject.type === "array") return methodOf("list", name);
+    if (subject.type === "identifier") {
+      const type = fieldType?.(subject.name);
+      if (type) return methodOf(type, name);
+    }
+    return methodsNamed(name)[0]?.[1];
+  }
 
   function check(
     { from, to }: ExpressionNode,
@@ -79,7 +91,7 @@ export function literalProblem(
         if (method && receiver !== undefined)
           check(callee.object, receiver, receiverLabel);
         const definition = method
-          ? methodsNamed(name)[0]?.[1]
+          ? methodDefinition(ungroup(callee.object), name)
           : name === "if"
             ? IF_FUNCTION
             : GLOBAL_FUNCTIONS.get(name);

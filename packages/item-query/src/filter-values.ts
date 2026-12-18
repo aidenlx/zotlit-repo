@@ -102,7 +102,7 @@ export function equals(
     );
   }
   if (isDate(a)) return isDate(b) && compareDates("==", [a, b], clock);
-  if (isDuration(a)) return isDuration(b) && durationsEqual(a, b);
+  if (isDuration(a)) return isDuration(b) && durationsEqual(a, b, clock.work);
   if (isRegexp(a)) {
     return (
       isRegexp(b) &&
@@ -151,19 +151,20 @@ function scalarText(
   work: WorkMeter | undefined,
 ): string {
   if (value === null) return "null";
-  if (isError(value)) {
-    const { fault } = value;
-    if (fault.code === "unparseable-text") work?.charge(6 * fault.text.length);
-    return errorValueText(renderEvaluationFault(fault));
-  }
+  if (isError(value))
+    return errorValueText(renderEvaluationFault(value.fault, work));
   if (isDate(value)) return dateText(value, work);
-  if (isDuration(value)) return value.duration.toString();
+  if (isDuration(value)) {
+    work?.charge(WORK_UNITS.date);
+    return value.duration.toString();
+  }
   if (isRegexp(value)) {
     const { source, flags } = value.regexp;
     work?.charge(source.length + flags.length + 2);
     return `/${source}/${flags}`;
   }
   if (isQueryRecord(value)) {
+    work?.charge(WORK_UNITS.node);
     const key = value.read("indexedKey");
     return typeof key === "string" ? key : "null";
   }
@@ -197,15 +198,16 @@ export function joinText(
     length += between.length * Math.max(0, values.length - 1);
     if (length > MAX_TEXT_LENGTH) return false;
     work?.charge(values.length * WORK_UNITS.listElementText);
-    for (const [index, value] of values.entries()) {
-      if (index > 0 && between !== "") parts.push(between);
+    for (let index = 0; index < values.length; index++) {
+      const value = values[index]!;
+      if (index > 0 && between !== "") parts[parts.length] = between;
       if (isList(value)) {
         if (!append(value, ", ", false)) return false;
       } else if (value !== null || !emptyNull) {
         const text = scalarText(value, work);
         length += text.length;
         if (length > MAX_TEXT_LENGTH) return false;
-        parts.push(text);
+        parts[parts.length] = text;
       }
     }
     return true;

@@ -4,7 +4,8 @@ import { describe, expect, test } from "vitest";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
 
-import { linearRegExp, PROGRAM_LIMIT, textCompares } from "#linear-regexp.ts";
+import { linearRegExp, PROGRAM_LIMIT } from "#linear-regexp.ts";
+import { meteredSearches, textCompares } from "#regexp-runtime.ts";
 
 const REASON = "a pattern of the differential test of linearRegExp";
 
@@ -488,6 +489,26 @@ test("re2js is 2.10.0, whose RE2 matchWithGroup runs an unanchored search from a
   const re2 = RE2JS.compile("\\bb").re2();
   expect(re2.matchWithGroup("a b", 2, 3, 0, 0)[0]).toBe(true);
   expect(re2.matchWithGroup("ab", 1, 2, 0, 0)[0]).toBe(false);
+});
+
+test("charges both slots of each additional capture at every NFA copy", () => {
+  const engine = RE2JS.compile("(a)|(a)").re2();
+  const text = "a".repeat(50_000);
+  function steps(groups: number) {
+    let units = 0;
+    const matched = meteredSearches(
+      {
+        charge: (n) => {
+          units += n;
+        },
+      },
+      () => engine.matchWithGroup(text, 0, text.length, 1, groups)[0] === true,
+    );
+    expect(matched).toBe(true);
+    return units;
+  }
+  // Two anchored alternatives, the shared MATCH instruction and the final match copy.
+  expect(steps(3) - steps(1)).toBe(2 * 2 * 4);
 });
 
 /** mulberry32. */
