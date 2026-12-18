@@ -28,10 +28,7 @@ import {
   QUERY_GUIDE_COMMAND,
   QUERY_VALUES_COMMAND,
 } from "#worker/item-query/contract.ts";
-import {
-  INDEX_BUILD_WAIT,
-  SEARCH_WARNING_HINTS,
-} from "#worker/item-query/search-warnings.ts";
+import { SEARCH_WARNING_HINTS } from "#worker/item-query/search-warnings.ts";
 
 class Scenario extends Context.Service<
   Scenario,
@@ -98,7 +95,7 @@ const CUT_UNITS = {
   code: "search-incomplete",
   message:
     "The annotation, note and abstract index has more matches than this search read, so rows can be missing.",
-  hint: "Narrow the search with a second word or a condition, such as year:2015..2020.",
+  hint: "No correction. The results can be incomplete.",
 };
 
 const exports = mkdtempSync(join(tmpdir(), "zotlit-search-warnings-"));
@@ -143,28 +140,28 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 code: "unknown-search-value",
                 message:
                   'No Target Library has the tag "nowhere", so tag:nowhere holds for no row.',
-                hint: "List the tags whose name holds a part of it: zotlit:query-values kind=tags match=<part>.",
+                hint: "No correction. The host could not verify a change to search.",
                 found: "nowhere",
               },
               {
                 code: "unknown-search-value",
                 message:
                   'No Target Library has the collection "Lost Shelf", so -collection:"Lost Shelf" removes no row.',
-                hint: "List the collection paths that hold a part of it: zotlit:query-values kind=collections match=<part>.",
+                hint: "No correction. The host could not verify a change to search.",
                 found: "Lost Shelf",
               },
               {
                 code: "unknown-search-value",
                 message:
                   'Zotero has no item type "novel", so type:novel holds for no row.',
-                hint: 'Use an item type of expected, or its label as Zotero shows it, such as journalArticle or "Journal Article".',
+                hint: "No correction. The host could not verify a change to search.",
                 found: "novel",
               },
               {
                 code: "unknown-search-value",
                 message:
                   'ZotLit has no color named "pink", so color:pink holds for no row.',
-                hint: "Use a color name of expected, or a hex value, such as color:yellow or color:#ff6666.",
+                hint: "No correction. The host could not verify a change to search.",
                 found: "pink",
               },
             ]);
@@ -202,7 +199,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                   code: "unknown-search-value",
                   message:
                     'No Target Library has a creator named "Nobody", so author:Nobody holds for no row.',
-                  hint: "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group='creators[].fullName' fields='[]' limit=1.",
+                  hint: "No correction. The host could not verify a change to search.",
                 },
               ],
               rows: [],
@@ -221,25 +218,25 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                   code: "search-hint",
                   message:
                     "The search reads AND as a word to find, not as an operator.",
-                  hint: "Leave out AND: a unit must hold each word of the search already. Write other logic in the filter.",
+                  hint: "No correction. The host could not verify a change to search.",
                 },
                 {
                   code: "search-hint",
                   message:
                     "The search reads NOT as a word to find, not as an operator.",
-                  hint: "Put - before a word to exclude it, such as -survey, or write ! in the filter.",
+                  hint: "No correction. The host could not verify a change to search.",
                 },
                 {
                   code: "search-hint",
                   message:
                     "The search reads || as punctuation, not as an operator.",
-                  hint: "Write OR in capitals between two words, such as memory OR attention, or write || in the filter.",
+                  hint: "No correction. The host could not verify a change to search.",
                 },
                 {
                   code: "search-hint",
                   message:
                     "The search reads an OR with no word or condition on one side as nothing.",
-                  hint: "Put a word or a condition on each side of OR, such as memory OR attention.",
+                  hint: "No correction. The host could not verify a change to search.",
                 },
               ]),
           ),
@@ -260,7 +257,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                   code: "search-incomplete",
                   message:
                     "The search has 17 words, and the annotation, note and abstract index reads only the first 16, so the rows can differ from the rows of all the words.",
-                  hint: "Use 16 words or fewer. Give the other parts as conditions, such as year:2015..2020, or in the filter.",
+                  hint: "No correction. The results can be incomplete.",
                 },
               ]),
           ),
@@ -278,7 +275,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 code: "search-incomplete",
                 message:
                   "A phrase of the search has more than 16 words, and the annotation, note and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
-                hint: "Give each phrase 16 words or fewer, and in Chinese, Japanese or Korean 16 characters or fewer.",
+                hint: "No correction. The results can be incomplete.",
               },
             ]),
           ),
@@ -376,7 +373,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                     code: "search-incomplete",
                     message:
                       "A phrase of the search has more than 16 words, and the annotation, note and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
-                    hint: "Give each phrase 16 words or fewer, and in Chinese, Japanese or Korean 16 characters or fewer.",
+                    hint: "No correction. The results can be incomplete.",
                   },
                 ],
               }),
@@ -405,7 +402,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             const building = (name: string, of: string) => ({
               code: "search-incomplete",
               message: `ZotLit builds ${name} now: ${of} records are in it. The rows come only from the records in it, and the same call gives the full answer when the index is complete.`,
-              hint: `Run the same call again after ${INDEX_BUILD_WAIT}. Do not report that the library has no match while this warning is in the answer.`,
+              hint: "No correction. The results can be incomplete.",
             });
             const warnings = yield* warningsOf({ search: "sampling" });
             expect(warnings).toEqual([
@@ -431,7 +428,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         code: "search-incomplete",
         message:
           "The annotation, note and abstract index can lack the latest changes of the library, so a later run can find more.",
-        hint: `Run the same call again after ${INDEX_BUILD_WAIT}: it can then find the matches of the latest changes.`,
+        hint: "No correction. The results can be incomplete.",
       };
 
       it.effect.each([
@@ -443,7 +440,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               code: "search-incomplete",
               message:
                 "The search cannot read the paper index on this device: ZotLit could not complete the index. The rows have no match of that index.",
-              hint: 'Ask the user to read the Search index row in the settings of ZotLit, which tells why. A filter reads the library without the index, such as title.icontains("memory").',
+              hint: "No correction. The results can be incomplete.",
             },
             updating,
           ],
@@ -470,7 +467,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                     code: "search-incomplete",
                     message:
                       "The search cannot read the annotation, note and abstract index on this device: ZotLit Resource Pack gives no search tokenizer to this device. The rows have no match of that index.",
-                    hint: 'Ask the user to read the Search index row in the settings of ZotLit, which tells why. A filter reads the library without the index, such as title.icontains("memory").',
+                    hint: "No correction. The results can be incomplete.",
                   },
                 ]),
             ),

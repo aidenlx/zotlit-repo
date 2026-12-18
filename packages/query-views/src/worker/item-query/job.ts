@@ -32,6 +32,7 @@ import {
 import { makeAttachmentFileResolver } from "./attachment-files.ts";
 import type { QueryIdentity } from "./contract.ts";
 import { LOCAL_QUERY_TIME_LIMIT_MS } from "./contract.ts";
+import type { WordSearch } from "./search-help.ts";
 import type { QueryMeter, WorkerMeasurement } from "./trace.ts";
 import { createTrace, finishTrace } from "./trace.ts";
 import type {
@@ -43,6 +44,7 @@ import type {
 const localQueryStop = () => deadlineStop(LOCAL_QUERY_TIME_LIMIT_MS);
 
 export interface QueryJobEnv {
+  readonly wordSearch?: WordSearch;
   readonly yieldToForeground?: boolean;
   readonly stop?: () => QueryStop;
   readonly budgetBytes?: number;
@@ -101,13 +103,14 @@ export function answerParts(
             job,
             {
               identity: env.identity,
+              wordSearch: env.wordSearch,
               attachmentFiles: env.attachmentFiles,
               instrument: trace?.instrument,
               onAnswerStep: trace && ((ms: number) => answerSteps.push(ms)),
             },
             sink,
           ).pipe(
-            queryFailed(job),
+            queryFailed(job, env),
             Effect.mapError((failed) =>
               measured
                 ? QueryFailed.make({
@@ -222,6 +225,7 @@ export function answerStream<E, R>(
 }
 
 export interface QueryJobRoot {
+  readonly wordSearch?: WordSearch;
   readonly yieldToForeground?: boolean;
   readonly stop?: () => QueryStop;
   readonly meter: QueryMeter;
@@ -229,6 +233,7 @@ export interface QueryJobRoot {
 
 export const makeQueryJobRunner = ({
   meter,
+  wordSearch = "index",
   yieldToForeground,
   stop = localQueryStop,
 }: QueryJobRoot): QueryJobRunner => ({
@@ -254,6 +259,7 @@ export const makeQueryJobRunner = ({
         makeAttachmentFileResolver(job.attachmentPaths),
         (attachmentFiles) =>
           answerParts(job, {
+            wordSearch,
             yieldToForeground,
             stop,
             budgetBytes,

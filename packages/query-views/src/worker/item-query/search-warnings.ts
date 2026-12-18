@@ -1,18 +1,22 @@
-import { renderDiagnostic, SEARCH_COLOR_NAMES } from "@zotlit/item-query";
-import type {
-  Diagnostic,
-  QuerySearch,
-  SearchIndexCoverage,
-} from "@zotlit/item-query";
-import type { SearchKey } from "@zotlit/shared/search-string";
+import { Equal } from "effect";
+
+import { SEARCH_COLOR_NAMES } from "@zotlit/item-query";
+import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
+import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
+import type { SearchKey, SearchPart } from "@zotlit/shared/search-string";
+import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
-import type { SearchCut } from "./search-cut.ts";
+import type { Advice, Correction } from "./advice.ts";
+import { advice } from "./advice.ts";
+import { CLI_DATASETS } from "./datasets.ts";
+import type { Diagnostic, Reply } from "./render.ts";
+import { problem, line, quote } from "./render.ts";
 import { searchCut } from "./search-cut.ts";
 
 export const SEARCH_WARNING_HINTS = {
   "search-incomplete":
-    "An index did not give each match of the search: narrow the search, or run the same call again later, as the hint of the warning says. Do not report that nothing was found while this warning is in the answer.",
+    "An index could not return all matches. Read the warning before reporting results. Narrow a search that was cut short. If the index is building, try again when it finishes.",
   "unknown-search-value":
     "Use a value that a Target Library has: list tags and collections with zotlit:query-values, list authors as zotlit:query-guide topic=search tells, or take a type or a color from expected.",
   "search-hint":
@@ -21,223 +25,217 @@ export const SEARCH_WARNING_HINTS = {
 
 export type SearchWarningCode = keyof typeof SEARCH_WARNING_HINTS;
 
-export const INDEX_BUILD_WAIT = "30 seconds";
-
 type Condition = QuerySearch["conditions"][number][number];
 type Term = QuerySearch["terms"][number][number];
 type Hint = QuerySearch["hints"][number];
-type Unavailable = Extract<
-  SearchIndexCoverage["state"],
-  { _tag: "Unavailable" }
->;
-
 interface Words {
-  readonly message: string;
-  readonly hint: string;
-  readonly found?: string;
+  readonly message: Diagnostic;
   readonly expected?: readonly string[];
+  readonly found?: string;
 }
 
-const INDEX_NAMES: Readonly<Record<SearchIndexCoverage["index"], string>> = {
-  items: "the paper index",
-  units: "the annotation, note and abstract index",
+const EXPECTED: Record<Exclude<SearchKey, "year">, readonly string[]> = {
+  tag: [],
+  author: [],
+  collection: [],
+  type: ITEM_TYPES.map(({ name }) => name),
+  color: SEARCH_COLOR_NAMES,
 };
 
-const UNAVAILABLE: Readonly<Record<Unavailable["reason"], string>> = {
-  "search-tokenizer":
-    "ZotLit Resource Pack gives no search tokenizer to this device",
-  "sqlite-engine": "the SQLite Engine of ZotLit Resource Pack is not available",
-  index: "ZotLit could not complete the index",
-};
-
-interface UnknownWords {
-  readonly message: (value: string) => string;
-  readonly hint: string;
-  readonly expected: readonly string[];
-}
-
-const UNKNOWN: Readonly<Record<SearchKey, UnknownWords | null>> = {
-  tag: {
-    message: (value) => `No Target Library has the tag ${value}`,
-    hint: "List the tags whose name holds a part of it: zotlit:query-values kind=tags match=<part>.",
-    expected: [],
-  },
-  collection: {
-    message: (value) => `No Target Library has the collection ${value}`,
-    hint: "List the collection paths that hold a part of it: zotlit:query-values kind=collections match=<part>.",
-    expected: [],
-  },
-  author: {
-    message: (value) => `No Target Library has a creator named ${value}`,
-    hint: "List the creator names that hold a part of it: zotlit:query filter='creators.filter(value.icontains(\"<part>\")).length > 0' group='creators[].fullName' fields='[]' limit=1.",
-    expected: [],
-  },
-  type: {
-    message: (value) => `Zotero has no item type ${value}`,
-    hint: 'Use an item type of expected, or its label as Zotero shows it, such as journalArticle or "Journal Article".',
-    expected: ITEM_TYPES.map(({ name }) => name),
-  },
-  color: {
-    message: (value) => `ZotLit has no color named ${value}`,
-    hint: "Use a color name of expected, or a hex value, such as color:yellow or color:#ff6666.",
-    expected: SEARCH_COLOR_NAMES,
-  },
-  year: null,
-};
-
-type Operator = Extract<Hint, { kind: "operator" }>["text"];
-
-const OPERATORS: Readonly<
-  Record<
-    Operator,
-    { readonly read: "word" | "punctuation"; readonly hint: string }
-  >
-> = {
-  AND: {
-    read: "word",
-    hint: "Leave out AND: a unit must hold each word of the search already. Write other logic in the filter.",
-  },
-  "&&": {
-    read: "punctuation",
-    hint: "Leave out &&: a unit must hold each word of the search already. Write other logic in the filter.",
-  },
-  NOT: {
-    read: "word",
-    hint: "Put - before a word to exclude it, such as -survey, or write ! in the filter.",
-  },
-  "|": {
-    read: "punctuation",
-    hint: "Write OR in capitals between two words, such as memory OR attention, or write || in the filter.",
-  },
-  "||": {
-    read: "punctuation",
-    hint: "Write OR in capitals between two words, such as memory OR attention, or write || in the filter.",
-  },
-};
-
-const counted = new Intl.NumberFormat("en");
-
-const capitalized = (text: string) =>
-  text.charAt(0).toUpperCase() + text.slice(1);
+type SearchAdvice = Advice<Reply<SearchWarningCode>>;
 
 function warning(
   code: SearchWarningCode,
-  { message, hint, ...data }: Words,
-): Diagnostic<SearchWarningCode> {
-  return {
-    ...renderDiagnostic(
-      { code, message, hint, location: { argument: "search" } },
-      "",
-      data,
-    ),
-    severity: "warning",
-  };
-}
-
-function stateWords(
-  name: string,
-  state: SearchIndexCoverage["state"],
-): Words | null {
-  switch (state._tag) {
-    case "Unavailable":
-      return {
-        message: `The search cannot read ${name} on this device: ${UNAVAILABLE[state.reason]}. The rows have no match of that index.`,
-        hint: 'Ask the user to read the Search index row in the settings of ZotLit, which tells why. A filter reads the library without the index, such as title.icontains("memory").',
-      };
-    case "Building":
-      return {
-        message: `ZotLit builds ${name} now: ${counted.format(state.done)} of ${counted.format(state.total)} records are in it. The rows come only from the records in it, and the same call gives the full answer when the index is complete.`,
-        hint: `Run the same call again after ${INDEX_BUILD_WAIT}. Do not report that the library has no match while this warning is in the answer.`,
-      };
-    case "Ready":
-      return state.updating
-        ? {
-            message: `${capitalized(name)} can lack the latest changes of the library, so a later run can find more.`,
-            hint: `Run the same call again after ${INDEX_BUILD_WAIT}: it can then find the matches of the latest changes.`,
-          }
-        : null;
-  }
-}
-
-function cutWords(name: string, cut: SearchCut): Words {
-  switch (cut.cause) {
-    case "terms":
-      return {
-        message: `The search has ${cut.terms} words, and ${name} reads only the first ${cut.limit}, so the rows can differ from the rows of all the words.`,
-        hint: `Use ${cut.limit} words or fewer. Give the other parts as conditions, such as year:2015..2020, or in the filter.`,
-      };
-    case "phrase":
-      return {
-        message: `A phrase of the search has more than ${cut.limit} words, and ${name} reads only its first ${cut.limit}, so the rows can differ from the rows of the whole phrase.`,
-        hint: `Give each phrase ${cut.limit} words or fewer, and in Chinese, Japanese or Korean ${cut.limit} characters or fewer.`,
-      };
-    case "matches":
-      return {
-        message: `${capitalized(name)} has more matches than this search read, so rows can be missing.`,
-        hint: "Narrow the search with a second word or a condition, such as year:2015..2020.",
-      };
-  }
+  { message, ...data }: Words,
+  corrections: readonly Correction[] = [],
+): SearchAdvice {
+  return advice<Reply<SearchWarningCode>>(
+    {
+      ...problem(code, message),
+      ...data,
+      location: { argument: "search" },
+      severity: "warning",
+    },
+    corrections,
+  );
 }
 
 function indexWarnings(
   coverage: SearchIndexCoverage,
   terms: readonly Term[],
-): Diagnostic<SearchWarningCode>[] {
-  const name = INDEX_NAMES[coverage.index];
+): SearchAdvice[] {
+  const { index, state } = coverage;
   const cut = searchCut(coverage, terms.length);
-  return [
-    stateWords(name, coverage.state),
-    cut === null ? null : cutWords(name, cut),
-  ]
-    .filter((words) => words !== null)
-    .map((words) => warning("search-incomplete", words));
+  const warnings: SearchAdvice[] = [];
+  if (state._tag !== "Ready" || state.updating)
+    warnings.push(
+      warning("search-incomplete", {
+        message: line("index-state", index, state),
+      }),
+    );
+  if (cut)
+    warnings.push(
+      warning("search-incomplete", {
+        message: line("index-cut", index, cut),
+      }),
+    );
+  return warnings;
 }
 
-const written = ({ key, value, excluded }: Condition) =>
-  `${excluded ? "-" : ""}${key}:${/[\s,()]/u.test(value) ? JSON.stringify(value) : value}`;
-
-function unknownWarnings(
-  condition: Condition,
-): Diagnostic<SearchWarningCode>[] {
-  const words = UNKNOWN[condition.key];
-  if (!condition.unknown || words === null) return [];
+function unknownWarnings({
+  key,
+  unknown,
+  value,
+  excluded,
+}: Condition): SearchAdvice[] {
+  if (!unknown || key === "year") return [];
   return [
     warning("unknown-search-value", {
-      message: `${words.message(JSON.stringify(condition.value))}, so ${written(condition)} ${condition.excluded ? "removes no row" : "holds for no row"}.`,
-      hint: words.hint,
-      found: condition.value,
-      expected: words.expected,
+      message: line("unknown-search-value", key, quote(value), excluded),
+      found: value,
+      expected: EXPECTED[key],
     }),
   ];
 }
 
-function hintWarning(hint: Hint): Diagnostic<SearchWarningCode> {
-  if (hint.kind === "skipped")
-    return warning("search-hint", {
-      message:
-        "The search reads an OR with no word or condition on one side as nothing.",
-      hint: "Put a word or a condition on each side of OR, such as memory OR attention.",
-      found: hint.text,
-    });
-  const { read, hint: action } = OPERATORS[hint.text];
-  return warning("search-hint", {
-    message:
-      read === "word"
-        ? `The search reads ${hint.text} as a word to find, not as an operator.`
-        : `The search reads ${hint.text} as punctuation, not as an operator.`,
-    hint: action,
-    found: hint.text,
-  });
+interface SearchEdit {
+  readonly from: number;
+  readonly to: number;
+  readonly replacement: string;
+}
+
+function applyEdits(source: string, edits: readonly SearchEdit[]) {
+  return edits.reduceRight(
+    (text, { from, to, replacement }) =>
+      text.slice(0, from) + replacement + text.slice(to),
+    source,
+  );
+}
+
+function removeOperator(source: string, { from, to }: SearchPart): SearchEdit {
+  if (source[from - 1] === " ") return { from: from - 1, to, replacement: "" };
+  return {
+    from,
+    to: from === 0 && source[to] === " " ? to + 1 : to,
+    replacement: "",
+  };
+}
+
+function operatorEdit(
+  { terms, conditions }: QuerySearch,
+  text: Hint["text"],
+  query?: DecodedQuery,
+): Correction[] {
+  // AND and NOT are words to find. Removing either changes the search.
+  if (!query?.search || terms.length > 0) return [];
+  const source = query.search;
+  const parts: SearchPart[] = [];
+  const parsed = parseSearch(source, SEARCH_KEYS, (part) => parts.push(part));
+  const edits: SearchEdit[] = [];
+  if (text === "OR") {
+    for (const part of parsed.loneOrs) {
+      if (part.from !== parts[0]?.from && part.to !== parts.at(-1)?.to)
+        return [];
+      edits.push(removeOperator(source, part));
+    }
+  } else {
+    const operator = parts[1];
+    if (
+      parts.length !== 3 ||
+      operator?.text !== text ||
+      conditions.flat().length !== 2
+    )
+      return [];
+    // The engine groups repeated years, types and colors into one disjunction.
+    const disjunction = conditions.length === 1;
+    if (text === "&&" && !disjunction)
+      edits.push(removeOperator(source, operator));
+    if ((text === "|" || text === "||") && disjunction)
+      edits.push({ ...operator, replacement: "OR" });
+  }
+  if (edits.length === 0) return [];
+  const search = applyEdits(source, edits);
+  // Changing an operator can also change how nearby parentheses are parsed.
+  const edited = parseSearch(search, SEARCH_KEYS);
+  const tokens =
+    text === "|" || text === "||" ? [parsed.tokens.flat()] : parsed.tokens;
+  const words = text === "OR" ? parsed.terms : [];
+  if (
+    !Equal.equals(edited.tokens, tokens) ||
+    !Equal.equals(edited.terms, words)
+  )
+    return [];
+  return [{ request: { ...query, search }, changes: ["search"] }];
+}
+
+function hintWarnings(
+  search: QuerySearch,
+  query: DecodedQuery | undefined,
+  message: (hint: Hint) => Diagnostic,
+): SearchAdvice[] {
+  return search.hints.map((hint) =>
+    warning(
+      "search-hint",
+      { message: message(hint), found: hint.text },
+      operatorEdit(search, hint.text, query),
+    ),
+  );
 }
 
 export function searchWarnings(
   search: QuerySearch | undefined,
-): Diagnostic<SearchWarningCode>[] {
+  query?: DecodedQuery,
+): SearchAdvice[] {
   if (search === undefined) return [];
   const terms = search.terms.flat();
   return [
     ...search.indexes.flatMap((coverage) => indexWarnings(coverage, terms)),
     ...search.conditions.flat().flatMap(unknownWarnings),
-    ...search.hints.map(hintWarning),
+    ...hintWarnings(search, query, (hint) => line("operator", hint)),
+  ];
+}
+
+export const CONDITION_HINTS = {
+  "search-incomplete":
+    "Use only conditions in search. Use a filter to compare text. Do not report that nothing was found.",
+  "unknown-search-value": SEARCH_WARNING_HINTS["unknown-search-value"],
+  "search-hint":
+    "An OR group needs a condition on each side with the same key.",
+} satisfies Record<SearchWarningCode, string>;
+
+function incomplete(search: QuerySearch, query?: DecodedQuery) {
+  const message = line("conditions-only");
+  const base = warning("search-incomplete", { message });
+  const terms = search.terms.flat();
+  const term = terms[0];
+  if (
+    !query ||
+    !term ||
+    terms.length !== 1 ||
+    term.excluded ||
+    search.hints.length > 0 ||
+    search.conditions.length > 0
+  )
+    return base;
+  const { title } = CLI_DATASETS[query.from];
+  const test = `${title}.icontains(${JSON.stringify(term.text)})`;
+  const filter = query.filter ? `(${query.filter}) && ${test}` : test;
+  const { search: _search, ...rest } = query;
+  return warning("search-incomplete", { message }, [
+    { request: { ...rest, filter }, changes: ["filter"], omitSearch: true },
+  ]);
+}
+
+export function conditionWarnings(
+  search: QuerySearch | undefined,
+  query?: DecodedQuery,
+): SearchAdvice[] {
+  if (!search) return [];
+  return [
+    ...(search.indexes.length > 0 ? [incomplete(search, query)] : []),
+    ...search.conditions.flat().flatMap(unknownWarnings),
+    ...hintWarnings(search, query, (hint) =>
+      line("condition-operator", hint.text),
+    ),
   ];
 }

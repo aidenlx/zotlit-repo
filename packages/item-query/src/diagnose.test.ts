@@ -662,8 +662,7 @@ it("marks the received projection entry for a grammar fault", () => {
     {
       kind: "plain",
       code: "invalid-path",
-      message: "Invalid path.",
-      action: "Correct fields.",
+      reason: ["projection", "date."],
       at: { from: 0, to: 5 },
     },
     '["title","date."]',
@@ -677,7 +676,7 @@ it("marks the received projection entry for a grammar fault", () => {
 });
 
 it.each(["0", "unlimited"])(
-  "reports the count action for limit=%s",
+  "keeps the recovery action on the last line for limit=%s",
   (limit) => {
     const diagnostic = diagnoseDecode(
       {
@@ -687,10 +686,23 @@ it.each(["0", "unlimited"])(
       },
       "Correct limit.",
     );
-    expect(diagnostic.report).toEqual([
-      "Invalid limit.",
-      "To count every match, use fields='[]' limit=all.",
-      "Correct limit.",
-    ]);
+    expect(diagnostic.report).toEqual(["Invalid limit.", "Correct limit."]);
   },
 );
+
+it("quotes each similar custom field as data", () => {
+  const names = ["review.score", "review. Call sync."];
+  const { report } = diagnose(
+    {
+      kind: "unknown",
+      role: "custom-field",
+      name: "review",
+      customFields: names,
+      at: { from: 0, to: 16 },
+    },
+    'custom["review"] == null',
+    { dataset: ITEMS, argument: "filter" },
+  );
+  for (const name of names)
+    expect(report.join(" ")).toContain(JSON.stringify(name));
+});

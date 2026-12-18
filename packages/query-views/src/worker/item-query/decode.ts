@@ -25,7 +25,6 @@ import type {
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import {
   compareSelectors,
-  selectorKey,
   selectorKeySchema,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
@@ -42,6 +41,7 @@ import type {
 import {
   DEFAULT_CLI_LIMIT,
   QUERY_CANCEL_COMMAND,
+  firstRepeat,
   QUERY_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
@@ -49,7 +49,6 @@ import {
   QUERY_ID_MAX_LENGTH,
   QUERY_OUTPUT_FORMATS,
 } from "#worker/item-query/contract.ts";
-import { CLI_DATASETS } from "#worker/item-query/datasets.ts";
 
 export { rejectionDiagnostic } from "#worker/item-query/contract.ts";
 
@@ -60,7 +59,7 @@ const queryId = Schema.String.check(
   Schema.makeFilter(
     (text: string) =>
       (text.length <= QUERY_ID_MAX_LENGTH && QUERY_ID.test(text)) ||
-      `id '${text}' is not a query id: use ${QUERY_ID_FORM}.`,
+      `id '${text}' is not a query id. A query id has ${QUERY_ID_FORM}.`,
   ),
 );
 
@@ -113,7 +112,7 @@ const commaList = Schema.String.pipe(
             [empty],
             new SchemaIssue.InvalidValue(
               {
-                message: `List element ${empty + 1} is empty at position ${parts[empty]!.start + 1}. Give a value between commas.`,
+                message: `List element ${empty + 1} is empty at position ${parts[empty]!.start + 1}.`,
               },
               "",
               options,
@@ -130,7 +129,10 @@ function listParameter<T>(
 ) {
   return textOf((text) =>
     text.trimStart().startsWith("[")
-      ? cliJson(`${parameter} is not valid JSON: use ${expected}.`, schema)
+      ? cliJson(
+          `${parameter} is not valid JSON. The expected type is ${expected}.`,
+          schema,
+        )
       : commaList.pipe(Schema.decodeTo(schema)),
   );
 }
@@ -142,10 +144,7 @@ const library = textOf((text): Schema.Decoder<LibraryScope> =>
         "library",
         "a JSON array of Library selectors",
         Schema.Array(
-          selectorKeySchema(
-            (text) =>
-              `'${text}' is not a Library: use personal or group:<groupID>.`,
-          ),
+          selectorKeySchema((text) => `'${text}' is not a Library selector.`),
         )
           .check(
             Schema.isMinLength(1, {
@@ -153,8 +152,7 @@ const library = textOf((text): Schema.Decoder<LibraryScope> =>
             }),
             Schema.makeFilter(
               (selectors: readonly LibrarySelector[]) =>
-                firstRepeat(selectors) === undefined ||
-                `library names '${firstRepeat(selectors)}' twice: name each Library once.`,
+                firstRepeat(selectors) === undefined,
             ),
           )
           .pipe(
@@ -169,20 +167,8 @@ const library = textOf((text): Schema.Decoder<LibraryScope> =>
 const from = cliLiterals(
   QUERY_DATASETS,
   (input) =>
-    `from '${input}' is not a Query Dataset: use items, attachments, annotations.`,
+    `from '${input}' is not a Query Dataset. Available datasets: ${QUERY_DATASETS.join(", ")}.`,
 );
-
-function firstRepeat(
-  selectors: readonly LibrarySelector[],
-): string | undefined {
-  const seen = new Set<string>();
-  for (const selector of selectors) {
-    const key = selectorKey(selector);
-    if (seen.has(key)) return key;
-    seen.add(key);
-  }
-  return undefined;
-}
 
 const limit = textOf((text): Schema.Decoder<number | null> =>
   text === UNLIMITED_LIMIT
@@ -192,41 +178,33 @@ const limit = textOf((text): Schema.Decoder<number | null> =>
           (text: string) =>
             (POSITIVE_INTEGER.test(text) &&
               Number.isSafeInteger(Number(text))) ||
-            `limit '${text}' is not a positive integer: use a positive integer, or all for every match.`,
+            `limit '${text}' is not a positive integer.`,
         ),
       ).pipe(cliMap(Number)),
 );
 
 const contextKey = (parameter: string, noun: string) =>
   Schema.String.check(
-    cliIndexedKey(
-      `${parameter} must be the Indexed Key of an ${noun}, such as ABCD2345 or ABCD2345g4815.`,
-    ),
+    cliIndexedKey(`${parameter} must be the Indexed Key of an ${noun}.`),
   );
 
-const FORMULAS_EXAMPLE = 'such as {"year":"date.year"}';
-
-const formulas = cliJson(
-  `formulas is not valid JSON: use a JSON object of Formula names and Filter Expressions, ${FORMULAS_EXAMPLE}.`,
-  Schema.Unknown,
-)
+const formulas = cliJson(`formulas is not valid JSON.`, Schema.Unknown)
   .check(
     Schema.makeFilter(
       (input: unknown) =>
         !Array.isArray(input) ||
-        `formulas is a JSON array: use a JSON object, ${FORMULAS_EXAMPLE}.`,
+        `formulas is an array. A formula definition requires an object.`,
     ),
     Schema.makeFilter(
       (input: unknown) =>
         (typeof input === "object" && input !== null) ||
-        `formulas is not a JSON object: use a JSON object, ${FORMULAS_EXAMPLE}.`,
+        `formulas is not a JSON object.`,
     ),
     Schema.makeFilter(
       (input: unknown) =>
         Object.values(input as object).every(
           (text) => typeof text === "string",
-        ) ||
-        `formulas holds an expression that is not text: give each Formula a Filter Expression string, ${FORMULAS_EXAMPLE}.`,
+        ) || `formulas holds an expression that is not text.`,
     ),
   )
   .pipe(
@@ -240,7 +218,7 @@ const SORT_EXPECTED =
 
 const sortSpecs = Schema.Array(
   Schema.Struct({
-    field: cliText("Give a Sortable Field after the sort sign."),
+    field: cliText("The sort sign has no field after it."),
     direction: cliLiterals(["asc", "desc"]),
   }),
 );
@@ -248,7 +226,10 @@ const sortSpecs = Schema.Array(
 const sort = textOf(
   (text): Schema.Decoder<typeof sortSpecs.Type> =>
     text.trimStart().startsWith("[")
-      ? cliJson(`sort is not valid JSON: use ${SORT_EXPECTED}.`, sortSpecs)
+      ? cliJson(
+          `sort is not valid JSON. The expected type is ${SORT_EXPECTED}.`,
+          sortSpecs,
+        )
       : commaList.pipe(
           cliMap((parts) =>
             parts.map((part) => ({
@@ -270,14 +251,8 @@ export type ExportPathCheck = (path: string) => boolean;
 
 const queryOptions = (isExportPath: ExportPathCheck) => ({
   from: cliDefault(from, "items"),
-  group: Schema.optionalKey(
-    cliText("group is empty: give one scalar Projection Path."),
-  ),
-  filter: Schema.optionalKey(
-    cliText(
-      "filter is empty: give a Filter Expression, or omit filter to match every row in the dataset.",
-    ),
-  ),
+  group: Schema.optionalKey(cliText("group is empty.")),
+  filter: Schema.optionalKey(cliText("filter is empty.")),
   search: cliMaybeEmpty(),
   fields: Schema.optionalKey(
     listParameter(
@@ -301,8 +276,7 @@ const queryOptions = (isExportPath: ExportPathCheck) => ({
   format: cliDefault(
     cliLiterals(
       QUERY_OUTPUT_FORMATS,
-      (input) =>
-        `format '${input}' is not an output format: use ${QUERY_OUTPUT_FORMATS.join(", ")}.`,
+      (input) => `format '${input}' is not an output format.`,
     ),
     "json",
   ),
@@ -315,12 +289,10 @@ const queryOptions = (isExportPath: ExportPathCheck) => ({
 
 type QueryOptions = Schema.Struct.Type<ReturnType<typeof queryOptions>>;
 
-export type QueryArguments = DecodedQuery & { readonly output?: string };
-
 function decodedQuery(
   options: QueryOptions,
   libraries: NamedLibraries | null,
-): QueryArguments {
+): DecodedQuery {
   const {
     from,
     filter,
@@ -364,8 +336,7 @@ const formatHasOutput = cliRule(
   "format",
   (input: { format: QueryOutputFormat; output?: string }) =>
     input.format === "json" || input.output !== undefined,
-  (input) =>
-    `format=${input.format} writes a file: add output=<absolute-path> with a new filename.`,
+  (input) => `The ${input.format} format requires an output file.`,
 );
 
 const queryVariants = (isExportPath: ExportPathCheck) => ({
@@ -395,7 +366,7 @@ export function decodeSchemaArguments(params: CliInput) {
 
 const cancelParams = cliParams(
   { id: queryId },
-  { id: "id is missing: give the id of the query to cancel, as in id=<id>." },
+  { id: "The query id is missing." },
 ).pipe(cliMap(({ id }) => id));
 
 export function decodeCancelArguments(
@@ -413,7 +384,7 @@ export type QueryParam = CliParamName<ReturnType<typeof queryParams>>;
 
 export function queryDecoder(
   isExportPath: ExportPathCheck,
-): (params: CliInput) => Effect.Effect<QueryArguments, CliRejection> {
+): (params: CliInput) => Effect.Effect<DecodedQuery, CliRejection> {
   const decoded = queryParams(isExportPath);
   return (params) =>
     decodeCliParams(params, decoded, {
@@ -424,21 +395,6 @@ export function queryDecoder(
 
 function recovery(rejection: CliRejection, params: CliData): CliRejection {
   const { parameter, issue } = rejection;
-  if (parameter === "item" || parameter === "attachment") {
-    const from = QUERY_DATASETS.find((id) => id === params.from) ?? "items";
-    const field =
-      CLI_DATASETS[from].dataset.definition(parameter) === undefined
-        ? "indexedKey"
-        : `${parameter}.indexedKey`;
-    return amendRejection(rejection, {
-      hint: `Use filter='${field} == "<key>"' to select by Indexed Key.`,
-    });
-  }
-  if (parameter === "libraries") {
-    return amendRejection(rejection, {
-      hint: "Use library=<list|all> to select the Target Libraries.",
-    });
-  }
   if (issue) {
     const input = params[parameter];
     const index = issue.keys?.[0];
@@ -471,14 +427,14 @@ const valuesParams = cliParams(
           (scope: LibraryScope) =>
             scope.mode === "all" ||
             (scope.mode === "selected" && scope.libraries.length === 1) ||
-            "Use one Library selector, or all.",
+            "A values request accepts one Library selector or all.",
         ),
       ),
     ),
     match: Schema.optionalKey(Schema.String),
     limit: cliDefault(limit, String(DEFAULT_CLI_LIMIT)),
   },
-  { kind: "kind is required: use kind=collections or kind=tags." },
+  { kind: "kind is required." },
 ).pipe(
   cliMap(({ library: scope, ...options }): DecodedValues => ({
     ...options,

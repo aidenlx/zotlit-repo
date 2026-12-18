@@ -17,7 +17,6 @@ import { FetchHttpClient } from "effect/http";
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
-import { renderDiagnostic } from "@zotlit/item-query";
 import {
   heldRowStore,
   openPageStore,
@@ -26,13 +25,10 @@ import {
 import type { HeldRowStore, PageStore, RowStore } from "@zotlit/page-store";
 import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
 import {
-  CONTRACT_VERSION,
   QUERY_COMMAND,
   QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
-  diagnostic,
-  failure,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
 import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
@@ -51,13 +47,12 @@ import {
 } from "@zotlit/zotero-reads/worker/web-api-source.ts";
 
 import type { AnswerSource } from "./answer.ts";
-import { answerCli, noCopyAnswer } from "./answer.ts";
+import { answerCli, noCopyAnswer, replicaFailure } from "./answer.ts";
 import { BUILD } from "./build.ts";
 import type {
   CancelAnswer,
   CliAnswer,
   Copy,
-  InternalErrorDiagnostic,
   InvalidSyncRequest,
   NoCopyStatus,
   ReplicaMethods,
@@ -66,7 +61,6 @@ import type {
   SyncCommand,
 } from "./interface.ts";
 import {
-  CLI_ARGUMENTS_SHAPE,
   CliArguments,
   QUERY_ID_RULE,
   QueryId,
@@ -108,43 +102,10 @@ const decodeCliArguments = Schema.decodeUnknownResult(CliArguments);
 const decodeQueryId = Schema.decodeUnknownResult(QueryId);
 const decodeReadId = Schema.decodeUnknownResult(Schema.UndefinedOr(QueryId));
 
-const callerFault = (
-  command: QueryCliCommand,
-  code: "invalid-argument" | "query-id-in-use",
-  message: string,
-): CliAnswer =>
-  failure(command, {
-    ...diagnostic(code, message),
-    hint: "Run the command again. If it fails again, report the command and the time of the call to the maintainers of ZotLit.",
-  });
-
-const invalidArguments = (command: QueryCliCommand): CliAnswer =>
-  failure(command, {
-    ...diagnostic("invalid-argument", CLI_ARGUMENTS_SHAPE),
-    hint: 'Send the arguments as one JSON object of text values, such as {"filter": "tags.contains(\\"to-read\\")", "limit": "20"}.',
-  });
-
-const INTERNAL_ERROR: InternalErrorDiagnostic = renderDiagnostic({
-  code: "internal-error",
-  message: "ZotLit Query failed with an internal error of the replica.",
-  hint: "Run the command again. If it fails again, report the command and the time of the call to the maintainers of ZotLit.",
-});
-
 const internalError = (command: QueryCliCommand, error: unknown) =>
   Effect.logError("ZotLit Query failed with an internal error").pipe(
     Effect.annotateLogs({ command, cause: Cause.pretty(Cause.die(error)) }),
-    Effect.as(
-      JSON.stringify(
-        {
-          contractVersion: CONTRACT_VERSION,
-          command,
-          ok: false,
-          diagnostic: INTERNAL_ERROR,
-        },
-        null,
-        2,
-      ),
-    ),
+    Effect.as(replicaFailure(command, "internal-error")),
     Effect.runPromise,
   );
 
@@ -715,7 +676,8 @@ export class Replica
     answer: (args: CliArguments) => Promise<CliAnswer>,
   ): Promise<CliAnswer> {
     const args = decodeCliArguments(input);
-    if (Result.isFailure(args)) return invalidArguments(command);
+    if (Result.isFailure(args))
+      return replicaFailure(command, "invalid-argument");
     try {
       return await answer(args.success);
     } catch (error) {
@@ -739,15 +701,10 @@ export class Replica
     ) => Effect.Effect<CliAnswer>,
   ): Promise<CliAnswer> {
     const decoded = decodeReadId(idInput);
-    if (Result.isFailure(decoded))
-      return callerFault(command, "invalid-argument", QUERY_ID_RULE);
+    if (Result.isFailure(decoded)) return replicaFailure(command, "invalid-id");
     const id = decoded.success;
     if (id !== undefined && this.#reads.has(id))
-      return callerFault(
-        command,
-        "query-id-in-use",
-        "Another read with the id of this read runs on the replica.",
-      );
+      return replicaFailure(command, "query-id-in-use");
     const read = { cancelled: false };
     const stop = () => objectQueryStop(() => read.cancelled);
     if (id !== undefined) this.#reads.set(id, read);

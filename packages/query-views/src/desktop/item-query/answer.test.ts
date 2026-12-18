@@ -1,5 +1,4 @@
 import type { AnswerEnv } from "#worker/item-query/answer.ts";
-import type { Diagnostic } from "#worker/item-query/contract.ts";
 import { it } from "@effect/vitest";
 import type { Scope } from "effect";
 import { Cause, Effect, Exit, Fiber, Scheduler } from "effect";
@@ -16,6 +15,7 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
+import type { Diagnostic as WireDiagnostic } from "@zotlit/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
 import {
   anyOf,
@@ -30,6 +30,7 @@ import {
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import { answerText } from "#__fixtures__/item-query/answer-text.ts";
+import { expectDescription } from "#__fixtures__/item-query/operational-diagnostic.ts";
 import { workerQuery } from "#__fixtures__/item-query/worker-query.ts";
 import {
   QUERY_COMMAND,
@@ -612,7 +613,7 @@ describe("zotlit:query default Libraries", () => {
           ok: false,
           diagnostic: {
             code: "no-library-available",
-            hint: stringContaining("library="),
+            hint: stringContaining("No correction"),
           },
         });
       }),
@@ -847,6 +848,12 @@ describe("zotlit:query borrowed source", () => {
 
         const answer = yield* run();
 
+        expectDescription(answer.diagnostic);
+        const { message, report } = answer.diagnostic as WireDiagnostic;
+        expect(message).toBe(
+          "ZotLit Query could not read the Zotero database.",
+        );
+        expect(report.join(" ")).not.toMatch(/SQL|SELECT|closed database/iu);
         expect(answer).toMatchObject({
           ok: false,
           diagnostic: {
@@ -870,6 +877,7 @@ describe("zotlit:query borrowed source", () => {
 
         const answer = yield* run();
 
+        expectDescription(answer.diagnostic);
         expect(answer).toMatchObject({
           contractVersion: 4,
           command: QUERY_COMMAND,
@@ -880,7 +888,7 @@ describe("zotlit:query borrowed source", () => {
             hint: anyOf(String),
           },
         });
-        expect((answer.diagnostic as Diagnostic).report[0]).toContain(
+        expect((answer.diagnostic as WireDiagnostic).report[0]).toContain(
           "the table itemDataValues",
         );
       }),
@@ -1080,7 +1088,7 @@ it.effect(
       const run = setup(scenario).run;
       const failed = yield* run({ filter: 'creators.lastName == "Smith"' });
       expect(failed.contractVersion).toBe(4);
-      const diagnostic = failed.diagnostic as Diagnostic;
+      const diagnostic = failed.diagnostic as WireDiagnostic;
       expect(diagnostic.report[0]).toBe(diagnostic.message);
       expect(diagnostic.report.at(-1)).toBe(diagnostic.hint);
       expect(diagnostic.excerpt?.at).toBe("lastName");
@@ -1098,7 +1106,7 @@ it.effect(
       const failed = yield* setup(scenario).run({
         filter: 'itemType == "book" AND date.year > 2010',
       });
-      const diagnostic = failed.diagnostic as Diagnostic;
+      const diagnostic = failed.diagnostic as WireDiagnostic;
       expect(diagnostic.code).toBe("invalid-filter");
       expect(diagnostic.location?.span).toEqual({ from: 19, to: 22 });
       expect(diagnostic.found).toBe("AND");

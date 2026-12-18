@@ -1,4 +1,5 @@
 import type { ExportFiles } from "#core/item-query/export-files.ts";
+import type { Replay } from "#worker/item-query/advice.ts";
 import type {
   Diagnostic,
   QueryCliCommand,
@@ -64,7 +65,6 @@ import {
   QUERY_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
-  deliveryDiagnostic,
   diagnostic,
   failure,
   queryCancelledText,
@@ -76,6 +76,7 @@ import {
   decodeValues,
   queryDecoder,
 } from "#worker/item-query/decode.ts";
+import { queryRejection, replayInline } from "#worker/item-query/recovery.ts";
 
 function readRefusal(error: ReadTooLarge): Diagnostic {
   return diagnostic(
@@ -83,10 +84,9 @@ function readRefusal(error: ReadTooLarge): Diagnostic {
       {
         queue: "online-read-busy",
         record: "online-record-too-large",
-        request: "online-result-too-large",
+        request: "online-request-too-large",
       } as const
     )[error.reason],
-    error.message,
   );
 }
 
@@ -258,12 +258,9 @@ export function layerQueryService({
                 Effect.catchTags({
                   ReadTooLarge: (error) =>
                     Effect.succeed(failedAnswer(command, readRefusal(error))),
-                  DbUnavailable: (error) =>
+                  DbUnavailable: () =>
                     Effect.succeed(
-                      failedAnswer(
-                        command,
-                        diagnostic("source-unavailable", error.message),
-                      ),
+                      failedAnswer(command, diagnostic("source-unavailable")),
                     ),
                 }),
               ),
@@ -321,15 +318,24 @@ export function layerQueryService({
       const query = (params: CliInput, measure?: QueryMeasure) =>
         Effect.gen(function* () {
           const command = QUERY_COMMAND;
-          const request = yield* decodeOrAnswer(command, decodeQuery(params));
+          const request = yield* decodeOrAnswer(command, decodeQuery(params), {
+            decodeQuery,
+            replay: replayInline((query) =>
+              start(
+                command,
+                job({ schema: false, dataset: query.from, command, query }),
+                query.id,
+              ),
+            ),
+          });
           if (Result.isFailure(request)) return request.failure;
-          const { query, target } = answerTarget(request.success);
+          const query = request.success;
           return yield* start(
             command,
             job(
               { schema: false, dataset: query.from, command, query },
               measure,
-              target,
+              answerTarget(query),
             ),
             query.id,
           );
@@ -450,24 +456,16 @@ function replyFailure(command: QueryCommand) {
   ): Effect.Effect<string, ItemQueryError, R> =>
     reply.pipe(
       Effect.catchTags({
-        DbUnavailable: (error) =>
+        DbUnavailable: () =>
           Effect.succeed(
-            failure(
-              command.command,
-              diagnostic("source-unavailable", error.message),
-            ),
+            failure(command.command, diagnostic("source-unavailable")),
           ),
         ReadTooLarge: (error) =>
           Effect.succeed(failure(command.command, readRefusal(error))),
         QueryFailed: (error) =>
           Effect.succeed(failure(command.command, error.diagnostic)),
-        DeliveryFailure: ({ code, message }) =>
-          Effect.succeed(
-            failure(
-              command.command,
-              deliveryDiagnostic(code, message, command.command),
-            ),
-          ),
+        DeliveryFailure: ({ code }) =>
+          Effect.succeed(failure(command.command, diagnostic(code))),
       }),
     );
 }
@@ -475,10 +473,19 @@ function replyFailure(command: QueryCommand) {
 function decodeOrAnswer<A>(
   command: QueryCliCommand,
   decode: Effect.Effect<A, CliRejection>,
+  recovery?: {
+    decodeQuery: ReturnType<typeof queryDecoder>;
+    replay: Replay<never>;
+  },
 ): Effect.Effect<Result.Result<A, string>> {
   return decode.pipe(
-    Effect.mapError((rejection) =>
-      failure(command, rejectionDiagnostic(rejection)),
+    Effect.catch((rejection) =>
+      Effect.flatMap(
+        recovery
+          ? queryRejection(rejection, "index", recovery)
+          : Effect.succeed(rejectionDiagnostic(rejection)),
+        (diagnostic) => Effect.fail(failure(command, diagnostic)),
+      ),
     ),
     Effect.result,
   );

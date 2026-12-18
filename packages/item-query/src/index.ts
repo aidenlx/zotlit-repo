@@ -136,6 +136,7 @@ export {
   FORMULA_NAME,
   FORMULA_SEGMENT,
   formulaReferences,
+  FORMULA_FAULT,
   type FormulaFaultPolicy,
   type FormulaReference,
 } from "./formulas.ts";
@@ -160,12 +161,20 @@ export {
 } from "./scheduler.ts";
 
 export {
+  COMPARISON,
+  comparisonMessage,
+  faultMessage,
   diagnoseDecode,
+  decodeCorrection,
+  correctedName,
+  shellArgument,
+  indexAdvice,
   renderDiagnostic,
   type DecodeFault,
   type Diagnostic,
   type DiagnosticLocation,
 } from "./diagnose.ts";
+export { checkQuery } from "./request.ts";
 export { nearMatches } from "./near-match.ts";
 export type {
   Fault,

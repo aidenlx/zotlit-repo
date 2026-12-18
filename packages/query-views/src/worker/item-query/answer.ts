@@ -38,25 +38,30 @@ import {
   resolveLibraryScope,
   selectorKey,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
-import type {
-  LibraryScope,
-  LibrarySelector,
-} from "@zotlit/zotero-reads/contract/library-scope.ts";
+import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
   DecodedQuery,
   NamedLibraries,
 } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 
+import type { Replay } from "./advice.ts";
+import { checkedAdvice } from "./advice.ts";
 import type {
   Diagnostic,
+  ReceiptSummary,
   LibraryValues,
   QueryCliCommand,
   QueryIdentity,
   QueryOutputFormat,
   LibraryWire,
 } from "./contract.ts";
-import { DEFAULT_CLI_LIMIT, diagnostic, envelope } from "./contract.ts";
+import {
+  INLINE_MAX_BYTES,
+  DEFAULT_CLI_LIMIT,
+  diagnostic,
+  envelope,
+} from "./contract.ts";
 import { CLI_DATASETS } from "./datasets.ts";
 import type { EmitPiece } from "./encode.ts";
 import { encodeAnswer } from "./encode.ts";
@@ -65,7 +70,11 @@ import type {
   QueryViewResult,
   QueryViewRow,
 } from "./query-view.ts";
-import { searchWarnings } from "./search-warnings.ts";
+import { recoverQuery, recoverWarning } from "./recovery.ts";
+import type { Reply } from "./render.ts";
+import { engineReply, warningReply, formulaReplies } from "./render.ts";
+import type { WordSearch } from "./search-help.ts";
+import { SEARCH_HELP } from "./search-help.ts";
 import type {
   QueryAnswer,
   QueryCommand,
@@ -80,6 +89,7 @@ export type AnswerJob = QueryCommand & {
 };
 
 export interface AnswerEnv {
+  readonly wordSearch?: WordSearch | undefined;
   identity: Effect.Effect<QueryIdentity, DbUnavailable>;
   attachmentFiles?: ResolveAttachmentFile;
   instrument?: QueryInstrument;
@@ -98,7 +108,7 @@ export class TargetLibrariesUnavailable extends Schema.TaggedError<
   missing: Schema.optionalKey(librarySelectorSchema),
 }) {}
 
-export type AnswerSummary = {
+export type AnswerSummary = ReceiptSummary & {
   readonly ok: true;
   readonly identity: QueryIdentity;
 } & Readonly<Record<string, unknown>>;
@@ -118,15 +128,26 @@ export function encodeCommand(
   return encodeQuery(job, env, sink);
 }
 
-export function queryFailed(job: AnswerJob) {
+export function queryFailed(job: AnswerJob, env: AnswerEnv) {
   const parameter = namedParameter(job);
   return <A, R>(
     run: Effect.Effect<A, AnswerFailure, R>,
-  ): Effect.Effect<A, QueryFailed, R> =>
+  ): Effect.Effect<A, QueryFailed, R | ItemQueryDatabase> =>
     run.pipe(
       Effect.catch((failed) =>
-        Effect.flatMap(failureDiagnostic(failed, parameter), (diagnostic) =>
-          Effect.fail(QueryFailed.make({ diagnostic })),
+        Effect.flatMap(
+          failureDiagnostic(
+            failed,
+            parameter,
+            !job.schema && job.query !== undefined
+              ? {
+                  query: job.query,
+                  wordSearch: env.wordSearch ?? "index",
+                  replay: replayOn(job, env),
+                }
+              : undefined,
+          ),
+          (diagnostic) => Effect.fail(QueryFailed.make({ diagnostic })),
         ),
       ),
       Effect.catchDefect((defect) => dieOfDefect(defect)),
@@ -201,7 +222,7 @@ function encodeQuery(
   sink: AnswerSink,
 ): Effect.Effect<void, AnswerFailure, ItemQueryDatabase> {
   return runQuery(job, env, (summary, context) =>
-    createDocument(summary, context, sink),
+    createDocument(summary, context, { sink, replay: replayOn(job, env) }),
   );
 }
 
@@ -249,7 +270,7 @@ function runQuery<A, E, R>(
       (summary) =>
         consume(summary, {
           command,
-          from: decoded.from,
+          query: decoded,
           identity,
           libraries: available.map(({ selector, name }) =>
             selector.type === "group"
@@ -257,6 +278,7 @@ function runQuery<A, E, R>(
               : selector,
           ),
           format: decoded.format,
+          wordSearch: env.wordSearch ?? "index",
           onAnswerStep: env.onAnswerStep,
         }),
     ).pipe(
@@ -327,7 +349,7 @@ export function answerView(
       (summary) =>
         admitCollectedQuery(
           summary,
-          (admitted) => collectView(admitted, libraries),
+          (admitted) => collectView(admitted, libraries, view.from),
           view.rowsFrom,
         ),
     ).pipe(
@@ -349,7 +371,10 @@ export function answerView(
           diagnostic,
           ...(failed._tag === "ItemQueryError" &&
             failed.formulaDiagnostics && {
-              formulaDiagnostics: failed.formulaDiagnostics,
+              formulaDiagnostics: formulaReplies(
+                failed.formulaDiagnostics,
+                view.from,
+              ),
             }),
         }),
       ),
@@ -369,8 +394,22 @@ const viewReply = (
 function collectView(
   summary: QuerySummary & { readonly overflowed?: true },
   libraries: readonly LibraryWire[],
+  dataset: DecodedQuery["from"],
 ) {
-  const { groups: summaries, totalCount, ...metadata } = summary;
+  const {
+    groups: summaries,
+    totalCount,
+    warnings,
+    formulaDiagnostics,
+    ...rest
+  } = summary;
+  const metadata = {
+    ...rest,
+    warnings: warnings.map(warningReply),
+    ...(formulaDiagnostics && {
+      formulaDiagnostics: formulaReplies(formulaDiagnostics, dataset),
+    }),
+  };
   const rows: QueryViewRow[] = [];
   const groups =
     summaries &&
@@ -507,7 +546,8 @@ const emitListings = Effect.fnUntraced(function* (
 const indent = (text: string, by: string) => text.replaceAll("\n", `\n${by}`);
 
 interface DocumentContext {
-  from: DecodedQuery["from"];
+  wordSearch: WordSearch;
+  query: DecodedQuery;
   command: QueryCliCommand;
   identity: QueryIdentity;
   libraries: readonly LibraryWire[];
@@ -515,13 +555,30 @@ interface DocumentContext {
   onAnswerStep?: (ms: number) => void;
 }
 
-function answerSummary(result: QuerySummary, context: DocumentContext) {
+function warningAdvice(result: QuerySummary, context: DocumentContext) {
+  return [
+    ...result.warnings.map((warning) =>
+      recoverWarning(context.query, warning, context.libraries),
+    ),
+    ...SEARCH_HELP[context.wordSearch].warnings(result.search, context.query),
+  ];
+}
+
+type Warning = Reply<
+  ReturnType<typeof warningAdvice>[number]["diagnostic"]["code"]
+>;
+
+function answerSummary(
+  result: QuerySummary,
+  context: DocumentContext,
+  warnings: readonly Warning[],
+) {
   return {
     ok: true as const,
     identity: context.identity,
     libraries: context.libraries,
     request: {
-      from: context.from,
+      from: context.query.from,
       library: context.libraries.map(selectorKey),
       ...result.query,
     },
@@ -530,30 +587,75 @@ function answerSummary(result: QuerySummary, context: DocumentContext) {
     ...(result.totalCount === undefined
       ? {}
       : { totalCount: result.totalCount }),
-    warnings: [...result.warnings, ...searchWarnings(result.search)],
+    warnings: [
+      ...new Map(
+        warnings.map((warning) => [JSON.stringify(warning), warning]),
+      ).values(),
+    ],
     ...(result.search === undefined ? {} : { search: result.search }),
+  };
+}
+
+const encoder = new TextEncoder();
+
+function replayOn(job: QueryJobOf, env: AnswerEnv): Replay<ItemQueryDatabase> {
+  return (query) => {
+    let bytes = 0;
+    return runQuery(
+      { ...job, query, dataset: query.from },
+      env,
+      (result, context) => {
+        if (warningAdvice(result, context).length > 0)
+          return Effect.fail("warning");
+        const summary = answerSummary(result, context, []);
+        return encodeAnswer(result, jsonDocument(result, context, summary), {
+          emit: (piece) => {
+            bytes += encoder.encode(piece).length;
+            return bytes <= INLINE_MAX_BYTES
+              ? Effect.void
+              : Effect.fail("too-large");
+          },
+        });
+      },
+    ).pipe(Effect.isSuccess);
+  };
+}
+
+function jsonDocument(
+  result: QuerySummary,
+  context: DocumentContext,
+  summary: ReturnType<typeof answerSummary>,
+) {
+  return {
+    format: "json" as const,
+    head: envelope(context.command, {
+      ...summary,
+      ...(result.groups !== undefined ? { groups: [] } : { rows: [] }),
+    }),
   };
 }
 
 const createDocument = Effect.fnUntraced(function* (
   result: QuerySummary,
   context: DocumentContext,
-  sink: AnswerSink,
+  { sink, replay }: { sink: AnswerSink; replay: Replay<ItemQueryDatabase> },
 ) {
-  const summary = answerSummary(result, context);
+  const warnings = yield* Effect.forEach(
+    warningAdvice(result, context),
+    (entry) =>
+      checkedAdvice<Warning, ItemQueryDatabase>(
+        context.wordSearch,
+        entry,
+        replay,
+      ),
+    { concurrency: 1 },
+  );
+  const summary = answerSummary(result, context, warnings);
   yield* sink.head(summary);
   const { format } = context;
   return yield* encodeAnswer(
     result,
-    format === "json"
-      ? {
-          format,
-          head: envelope(context.command, {
-            ...summary,
-            ...(result.groups !== undefined ? { groups: [] } : { rows: [] }),
-          }),
-        }
-      : { format },
+    format === "json" ? jsonDocument(result, context, summary) : { format },
     { emit: sink.emit, onAnswerStep: context.onAnswerStep },
   );
 });
@@ -581,38 +683,43 @@ const dieOfDefect = (defect: unknown): Effect.Effect<never> =>
 function failureDiagnostic(
   failed: AnswerFailure,
   parameter: NamedLibraries["parameter"] | undefined,
-): Effect.Effect<Diagnostic> {
+  context?: Pick<DocumentContext, "wordSearch" | "query"> & {
+    replay: Replay<ItemQueryDatabase>;
+  },
+): Effect.Effect<Diagnostic, never, ItemQueryDatabase> {
   if (failed._tag === "ItemQueryResultTooLarge")
     return Effect.succeed(
       failed.reason === "row"
-        ? diagnostic("online-record-too-large", failed.message, {
+        ? diagnostic("online-record-too-large", {
             parameter: "fields",
           })
-        : diagnostic("online-result-too-large", failed.message, {
+        : diagnostic("online-result-too-large", {
             parameter: "limit",
           }),
     );
   if (failed._tag === "ItemQueryTimeLimit")
-    return Effect.succeed(diagnostic("query-time-limit", failed.message));
+    return Effect.succeed(
+      diagnostic("query-time-limit", { limitMs: failed.limitMs }),
+    );
   if (failed._tag === "TargetLibrariesUnavailable")
     return Effect.succeed(targetLibrariesFailure(failed, parameter));
   if (failed._tag === "ItemQueryError")
-    return Effect.succeed(failed.diagnostic);
+    return context
+      ? checkedAdvice(
+          context.wordSearch,
+          recoverQuery(context.query, context.wordSearch, failed),
+          context.replay,
+        )
+      : Effect.succeed(engineReply(failed));
   if (failed._tag === "DbUnavailable")
+    return Effect.succeed(diagnostic("database-error"));
+  if (failed._tag === "ItemQueryLayoutError")
     return Effect.succeed(
-      diagnostic(
-        "database-error",
-        `ZotLit Query could not read the Zotero database: ${failed.message}`,
-      ),
+      diagnostic("unsupported-database-layout", { missing: failed.missing }),
     );
-  if (failed._tag === "ItemQueryLayoutError") {
-    return Effect.succeed(
-      diagnostic("unsupported-database-layout", failed.message),
-    );
-  }
   if (failed.cause instanceof ItemQuerySortRecordTooLarge)
     return Effect.succeed(
-      diagnostic("online-record-too-large", failed.cause.message, {
+      diagnostic("online-record-too-large", {
         parameter: "sort",
       }),
     );
@@ -621,12 +728,7 @@ function failureDiagnostic(
   ).pipe(
     Effect.annotateLogs({ error: failed }),
     withLogCategory("item-query"),
-    Effect.as(
-      diagnostic(
-        "database-error",
-        `ZotLit Query could not read the Zotero database: ${messageOf(failed.cause)}`,
-      ),
-    ),
+    Effect.as(diagnostic("database-error")),
   );
 }
 
@@ -634,31 +736,9 @@ function targetLibrariesFailure(
   { reason, missing }: TargetLibrariesUnavailable,
   parameter: NamedLibraries["parameter"] | undefined,
 ): Diagnostic {
-  if (reason === "named-missing" && missing) {
-    return diagnostic(
-      "library-not-found",
-      `The connected Zotero source holds no ${describeSelector(missing)}.`,
-      parameter && { parameter },
-    );
-  }
-  if (reason === "named-none") {
-    return diagnostic(
-      "source-unavailable",
-      "The connected Zotero source holds no Library.",
-    );
-  }
+  if (reason === "named-missing" && missing)
+    return diagnostic("library-not-found", { library: missing, parameter });
   return diagnostic(
-    "no-library-available",
-    "The connected Zotero source holds no Library of the Library Scope.",
+    reason === "named-none" ? "source-unavailable" : "no-library-available",
   );
-}
-
-function describeSelector(selector: LibrarySelector): string {
-  return selector.type === "group"
-    ? `group Library with the group ID ${selector.groupID}`
-    : "personal Library";
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

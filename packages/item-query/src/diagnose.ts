@@ -34,10 +34,10 @@ import { hasBareForm } from "./filter-plan.ts";
 import { methodsNamed, propertiesNamed } from "./filter-signatures.ts";
 import type { FilterValue } from "./filter-values.ts";
 import { nearMatches } from "./near-match.ts";
+import { plainDiagnostic } from "./plain-diagnostic.ts";
 import { planPath } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
 import type { QueryContext } from "./request.ts";
-import { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
 import type { SearchColumn } from "./search-matches.ts";
 import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
 import { NO_RESCAN_CHARGE } from "./work-budget.ts";
@@ -61,6 +61,26 @@ export interface DiagnosticLocation {
   readonly span?: Span;
   readonly path?: string;
 }
+export const COMPARISON = Symbol("comparison");
+
+interface Comparison {
+  readonly left: string;
+  readonly right: string;
+  readonly fault: Extract<Fault, { kind: "constant" }>;
+  readonly selectsAll: boolean;
+  readonly noun: string;
+}
+
+export function comparisonMessage({
+  left,
+  right,
+  fault,
+  selectsAll,
+  noun,
+}: Comparison) {
+  return `${JSON.stringify(left)} is a ${fault.left.type} and ${JSON.stringify(right)} is a ${fault.right.type}: ${fault.operator} between them is ${fault.value ? "always" : "never"} true.${selectsAll ? ` The filter selects every ${noun}.` : ""}`;
+}
+
 export interface Diagnostic<Code extends string = string> {
   readonly code: Code;
   readonly form?: UnsupportedSearchForm;
@@ -97,6 +117,57 @@ export function diagnose(
   return inFormula(diagnostic, context.path);
 }
 
+type MessageFault =
+  | Exclude<
+      ItemQueryFault,
+      {
+        kind:
+          | "plain"
+          | "reads-faulted-formula"
+          | "formula-cycle"
+          | "formula-name"
+          | "formula-result";
+      }
+    >
+  | Pick<PlainFault, "kind" | "reason">;
+
+export function faultMessage(
+  fault: MessageFault,
+  dataset: Pick<QueryDataset, "family" | "customPrefix">,
+): string {
+  switch (fault.kind) {
+    case "plain":
+      return plainDiagnostic(fault.reason).message;
+    case "unknown":
+      return unknownMessage(fault, dataset);
+    case "syntax":
+      return syntaxMessage(fault.fault);
+    case "group": {
+      const name = JSON.stringify(fault.name);
+      if (fault.problem === "each")
+        return `The group path ${name} has ${fault.name.split("[]").length - 1} []; group takes a path with one [].`;
+      return fault.problem === "list"
+        ? `The group path ${name} is a list. Each group needs a scalar value.`
+        : `The group path ${name} must resolve to a scalar value.`;
+    }
+    case "arity":
+      return `${fault.callee.name} takes ${describeCount(definitionOf(fault.callee))}, not ${fault.given}.`;
+    case "argument-type":
+      return `Argument ${fault.index + 1} of ${fault.callee.name} is ${fault.found}; ${fault.callee.name} takes ${fault.expected} there.`;
+    case "operand-type":
+      return operandMessage(
+        fault.operator,
+        fault.operands.map((o) => o.type),
+      );
+    case "unreadable":
+      return fault.name === `${dataset.customPrefix}custom`
+        ? "custom is the set of all custom fields; a filter reads one of them."
+        : `A filter cannot read ${JSON.stringify(fault.name)}.`;
+    case "custom-key":
+      return "custom takes the name of one custom field as a quoted string.";
+  }
+}
+
 function diagnoseFault(
   fault: ItemQueryFault,
   text: string,
@@ -114,7 +185,7 @@ function diagnoseFault(
       return renderDiagnostic(
         {
           code: "wrong-argument-count",
-          message: `${fault.callee.name} takes ${describeCount(definition)}, not ${fault.given}.`,
+          message: faultMessage(fault, dataset),
           hint: `Call ${signature(callName(fault.callee), definition)}.`,
           location: faultLocation,
         },
@@ -126,7 +197,7 @@ function diagnoseFault(
       return renderDiagnostic(
         {
           code: "wrong-argument-type",
-          message: `Argument ${fault.index + 1} of ${fault.callee.name} is ${fault.found}; ${fault.callee.name} takes ${fault.expected} there.`,
+          message: faultMessage(fault, dataset),
           hint: `Call ${signature(callName(fault.callee), definition)}.`,
           location: faultLocation,
         },
@@ -152,16 +223,14 @@ function diagnoseFault(
       const prefix = dataset.customPrefix;
       const custom = fault.name === `${prefix}custom`;
       const expected = custom
-        ? [`${prefix}custom["name"]`]
+        ? ["a custom field name"]
         : dataset.defaultFields.filter(
             (name) => dataset.filterField(name)?.filterable,
           );
       return renderDiagnostic(
         {
           code: "unfilterable-field",
-          message: custom
-            ? "custom is the set of all custom fields; a filter reads one of them."
-            : `A filter cannot read ${JSON.stringify(fault.name)}.`,
+          message: faultMessage(fault, dataset),
           hint: custom
             ? `Name one custom field, such as ${prefix}custom["review.status"].`
             : `Use a field that the ${dataset.family} Schema lists as filterable, such as ${expected.join(", ")}.`,
@@ -175,8 +244,7 @@ function diagnoseFault(
       return renderDiagnostic(
         {
           code: "invalid-filter",
-          message:
-            "custom takes the name of one custom field as a quoted string.",
+          message: faultMessage(fault, dataset),
           hint: `Name one custom field, such as ${dataset.customPrefix}custom["review.status"].`,
           location: faultLocation,
         },
@@ -190,17 +258,14 @@ function diagnoseFault(
       const diagnostic = renderDiagnostic(
         {
           code: fault.code,
-          message: fault.message,
-          hint: fault.action,
+          ...plainDiagnostic(fault.reason),
           location: faultLocation,
         },
         entry,
       );
       if (location.argument === "fields") return { ...diagnostic, location };
       if (fault.form !== undefined) return { ...diagnostic, form: fault.form };
-      return fault.code === "invalid-limit"
-        ? withCountNote(diagnostic)
-        : diagnostic;
+      return diagnostic;
     }
     case "unknown":
       return diagnoseUnknown(fault, text, { ...location, dataset, context });
@@ -449,11 +514,16 @@ function diagnoseUnknown(
     ...roleNotes(fault, guidance),
     ...(fault.role === "field" && fault.customFields?.some(hasBareForm)
       ? [
-          `Custom fields with a bare form: ${fault.customFields.filter(hasBareForm).join(", ")}.`,
+          `Custom fields with a bare form: ${fault.customFields
+            .filter(hasBareForm)
+            .map((name) => JSON.stringify(name))
+            .join(", ")}.`,
         ]
       : []),
     ...(nearby.length > 1
-      ? [`Similar ${rolePlural(fault.role)}: ${nearby.join(", ")}.`]
+      ? [
+          `Similar ${rolePlural(fault.role)}: ${nearby.map((name) => (fault.role === "custom-field" ? JSON.stringify(name) : name)).join(", ")}.`,
+        ]
       : []),
   ];
   return {
@@ -469,50 +539,32 @@ function diagnoseUnknownFormula(
   location: ItemQueryErrorLocation,
 ): Diagnostic<"unknown-formula"> {
   const defined = fault.formulas ?? [];
-  const nearby = nearMatches(fault.name, defined);
+  const hint =
+    defined.length === 0
+      ? "No correction. The request defines no formulas."
+      : `No correction. Defined formulas: ${defined.join(", ")}.`;
   if (location.argument === "filter" || location.argument === "formulas") {
-    const suggestions = nearby.map((name) => `formula.${name}`);
-    return {
-      ...renderDiagnostic(
-        {
-          code: "unknown-formula",
-          message:
-            fault.name === ""
-              ? "formula alone names no Formula; a filter reads a Formula as formula.<name>."
-              : `formula.${fault.name} reads the Formula ${JSON.stringify(fault.name)}, which the request does not define.`,
-          hint:
-            nearby.length === 1
-              ? `Try: ${text.slice(0, fault.at.from)}${suggestions[0]!}${text.slice(fault.at.to)}`
-              : defined.length > 0
-                ? `Read a Formula of the request: ${defined.map((name) => `formula.${name}`).join(", ")}.`
-                : fault.name === ""
-                  ? `Define a Formula in formulas, such as formulas='{"year":"date.year"}', and read it as formula.year.`
-                  : `Define the Formula in formulas, such as formulas='${JSON.stringify({ [fault.name]: "date.year" })}'.`,
-          location: { ...location, span: fault.at },
-        },
-        text,
-        { found: fault.name, expected: defined },
-      ),
-      suggestions,
-    };
+    return renderDiagnostic(
+      {
+        code: "unknown-formula",
+        message:
+          fault.name === ""
+            ? "The formula reference has no name."
+            : `formula.${fault.name} reads the Formula ${JSON.stringify(fault.name)}, which the request does not define.`,
+        hint,
+        location: { ...location, span: fault.at },
+      },
+      text,
+      { found: fault.name, expected: defined },
+    );
   }
-  const replaced =
-    nearby.length === 1 && location.index !== undefined
-      ? replaceJsonValue(text, [location.index], `formula.${nearby[0]!}`)
-      : undefined;
-  const corrected =
-    replaced === undefined ? undefined : shellArgument("fields", replaced);
   const entry =
     projectionEntry(text, location.index) ?? `formula.${fault.name}`;
   const diagnostic = renderDiagnostic(
     {
       code: "unknown-formula",
       message: `${JSON.stringify(entry)} reads the Formula ${JSON.stringify(fault.name)}, which the request does not define.`,
-      hint: corrected
-        ? `Try: ${corrected}`
-        : defined.length > 0
-          ? `Read a Formula of the request: ${defined.map((name) => `formula.${name}`).join(", ")}.`
-          : `Define the Formula in formulas, such as formulas='${JSON.stringify({ [fault.name]: "date.year" })}'.`,
+      hint,
       location: { ...location, span: { from: 0, to: entry.length } },
     },
     entry,
@@ -525,7 +577,6 @@ function diagnoseUnknownFormula(
       index: location.index,
       path: location.path,
     },
-    suggestions: corrected ? [corrected] : nearby,
   };
 }
 
@@ -571,13 +622,12 @@ function diagnoseGroup(
   text: string,
   { dataset, ...location }: DiagnosisContext,
 ): Diagnostic<"invalid-group"> {
-  const name = JSON.stringify(fault.name);
   if (fault.problem === "each") {
     const count = fault.name.split("[]").length - 1;
     return renderDiagnostic(
       {
         code: "invalid-group",
-        message: `The group path ${name} has ${count} []; group takes a path with one [].`,
+        message: faultMessage(fault, dataset),
         hint: "Keep one [], after the Relation List whose element values form the groups.",
         location,
       },
@@ -611,10 +661,7 @@ function diagnoseGroup(
   const diagnostic = renderDiagnostic(
     {
       code: "invalid-group",
-      message:
-        fault.problem === "list"
-          ? `The group path ${name} is a list; group takes one scalar value, so name its elements with [].`
-          : `The group path ${name} must resolve to a scalar value.`,
+      message: faultMessage(fault, dataset),
       hint,
       location,
     },
@@ -654,13 +701,13 @@ function scalarFields(shape: ValueShape): readonly string[] | undefined {
   return undefined;
 }
 
-function diagnoseRequestName(
+function requestNames(
   fault: Extract<Fault, { kind: "unknown" }>,
-  text: string,
-  { dataset, ...location }: DiagnosisContext,
-): Diagnostic<ItemQueryErrorCode> {
+  dataset: QueryDataset,
+  argument: ItemQueryErrorLocation["argument"],
+) {
   const sort = fault.role === "sortable-field";
-  const group = location.argument === "group";
+  const group = argument === "group";
   const custom = fault.role === "custom-field";
   const candidates = sort
     ? dataset.sortableFields
@@ -688,6 +735,47 @@ function diagnoseRequestName(
         : exact.length > 0
           ? exact
           : nearMatches(fault.name, candidates);
+  return { sort, group, custom, candidates, root, nearby };
+}
+
+export function correctedName(
+  fault: ItemQueryFault,
+  dataset: QueryDataset,
+  argument: ItemQueryErrorLocation["argument"],
+) {
+  if (fault.kind !== "unknown" || fault.role === "formula") return;
+  const { nearby, custom, candidates } = requestNames(fault, dataset, argument);
+  if (
+    nearby.length === 0 &&
+    !custom &&
+    dataset.customPrefix &&
+    !fault.name.includes(".")
+  ) {
+    const parent = candidates.filter((name) =>
+      name.startsWith(dataset.customPrefix),
+    );
+    const matches = nearMatches(
+      fault.name,
+      parent.map((name) => name.slice(dataset.customPrefix.length)),
+    );
+    if (matches.length === 1) return dataset.customPrefix + matches[0];
+  }
+  if (nearby.length !== 1) return;
+  return custom
+    ? `${dataset.customPrefix}custom[${JSON.stringify(nearby[0])}]`
+    : nearby[0];
+}
+
+function diagnoseRequestName(
+  fault: Extract<Fault, { kind: "unknown" }>,
+  text: string,
+  { dataset, ...location }: DiagnosisContext,
+): Diagnostic<ItemQueryErrorCode> {
+  const { sort, group, custom, candidates, root, nearby } = requestNames(
+    fault,
+    dataset,
+    location.argument,
+  );
   const keys =
     location.index === undefined
       ? []
@@ -725,7 +813,7 @@ function diagnoseRequestName(
       : corrected !== undefined
         ? `Try: ${suggestions[0]}`
         : nearby.length > 0
-          ? `Similar ${sort ? "Sortable Fields" : "Projection Paths"}: ${nearby.join(", ")}.`
+          ? `Similar ${sort ? "Sortable Fields" : "Projection Paths"}: ${nearby.map((name) => (fault.role === "custom-field" ? JSON.stringify(name) : name)).join(", ")}.`
           : recoveryAction(fault.role, candidates, { dataset });
   const diagnostic = renderDiagnostic(
     {
@@ -948,12 +1036,22 @@ const searchColumnBelow = ({
     : null;
 };
 
+export function indexAdvice(fault: ItemQueryFault): PlainFault["indexAdvice"] {
+  if (fault.kind === "plain") return fault.indexAdvice;
+  if (
+    fault.kind === "unknown" &&
+    (searchColumnOf(fault) || searchColumnBelow(fault))
+  )
+    return "fields";
+  return undefined;
+}
+
 const searchColumnAction = (name: SearchColumn, at: string = name) =>
   `Remove ${at} here. ${name} ${SEARCH_COLUMN_PREDICATES[name]}: give ${name} in fields.`;
 
 function unknownMessage(
   fault: Extract<Fault, { readonly kind: "unknown" }>,
-  dataset: QueryDataset,
+  dataset: Pick<QueryDataset, "family">,
 ): string {
   const family = dataset.family;
   const { role, name, receiver } = fault;
@@ -981,7 +1079,7 @@ function unknownMessage(
         : `${quoted} is not a property of a value.`;
     case "custom-field":
       return fault.dotted
-        ? `${quoted} is a custom field of the connected Zotero source; read it with bracket access.`
+        ? `${quoted} is a custom field that requires bracket access.`
         : `The Zotero source has no custom field named ${quoted}.`;
     case "projection-path":
       if (fault.pathResolution?.expected === "list")
@@ -1132,14 +1230,14 @@ function crossRoleGuidance(
     if (!global) return undefined;
     const usage = signature(name, global);
     return {
-      note: `\`${name}\` is a function; call it as \`${usage}\`.`,
+      note: `\`${name}\` is a function.`,
       action: `Call it as \`${usage}\`. For a custom field with the name ${name}, write \`${customPrefix}custom.${name}\`.`,
     };
   }
   if (role === "global" && methodsNamed(name).length > 0) {
     const usage = `value.${name}(...)`;
     return {
-      note: `\`${name}\` is a method; call it on a value as \`${usage}\`.`,
+      note: `\`${name}\` is a method.`,
       action: `Call it on a value as \`${usage}\`.`,
     };
   }
@@ -1148,20 +1246,20 @@ function crossRoleGuidance(
     if (global) {
       const usage = signature(name, global);
       return {
-        note: `\`${name}\` is a global function; call it as \`${usage}\`.`,
+        note: `\`${name}\` is a global function.`,
         action: `Call it as \`${usage}\`.`,
       };
     }
     if (propertiesNamed(name).length > 0)
       return {
-        note: `\`${name}\` is a property; read it as \`value.${name}\`.`,
+        note: `\`${name}\` is a property.`,
         action: `Read it as \`value.${name}\`.`,
       };
   }
   if (role === "property") {
     if (methodsNamed(name).length > 0)
       return {
-        note: `\`${name}\` is a method; call it as \`value.${name}(...)\`.`,
+        note: `\`${name}\` is a method.`,
         action: `Call it as \`value.${name}(...)\`.`,
       };
   }
@@ -1269,6 +1367,10 @@ const SPOKEN_OPERATORS: Readonly<Record<string, string>> = {
   "!": "NOT",
 };
 
+function syntaxMessage({ found, expected }: SyntaxFault) {
+  return `Found ${found === null ? "end of filter" : JSON.stringify(found)} where the filter takes ${expected.join(", ")}.`;
+}
+
 function diagnoseSyntax(
   fault: SyntaxFault,
   text: string,
@@ -1288,7 +1390,7 @@ function diagnoseSyntax(
   const diagnostic = renderDiagnostic(
     {
       code: "invalid-filter",
-      message: `Found ${fault.found === null ? "end of filter" : JSON.stringify(fault.found)} where the filter takes ${expected}.`,
+      message: syntaxMessage(fault),
       hint:
         suggestions.length > 0 ? `Try: ${suggestions[0]}` : `Use ${expected}.`,
       location: { ...location, span: { from: fault.from, to: fault.to } },
@@ -1308,7 +1410,7 @@ function diagnoseSyntax(
     notes.push(
       `${" ".repeat(
         JSON.stringify(text.slice(markerStart, opener.from)).length - 2,
-      )}^ Opened here; close with ${JSON.stringify(opener.closer)}.`,
+      )}^ Opened here. Missing ${JSON.stringify(opener.closer)}.`,
     );
     report.splice(report.length - 1, 0, ...notes);
   }
@@ -1332,20 +1434,22 @@ export interface WarningSource {
   readonly formula?: string;
 }
 
+export type ExpressionWarning =
+  | Diagnostic<"key-outside-target-libraries" | "unknown-collection">
+  | (Diagnostic<"always-true" | "never-true"> & {
+      readonly [COMPARISON]: Comparison;
+    });
+
 export function diagnoseWarning(
   fault:
     | Extract<Fault, { kind: "constant" }>
     | KeyLibraryWarning
     | CollectionWarning,
-  { text, formula }: WarningSource,
+  source: WarningSource,
   context: WarningContext,
-): Diagnostic<
-  | "never-true"
-  | "always-true"
-  | "key-outside-target-libraries"
-  | "unknown-collection"
-> {
-  const diagnostic = diagnoseExpressionWarning(fault, text, context);
+): ExpressionWarning {
+  const diagnostic = diagnoseExpressionWarning(fault, source, context);
+  const { formula } = source;
   if (formula === undefined) return diagnostic;
   return inFormula(
     {
@@ -1361,21 +1465,16 @@ function diagnoseExpressionWarning(
     | Extract<Fault, { kind: "constant" }>
     | KeyLibraryWarning
     | CollectionWarning,
-  text: string,
+  { text, formula }: WarningSource,
   { clock, dataset, context }: WarningContext,
-): Diagnostic<
-  | "never-true"
-  | "always-true"
-  | "key-outside-target-libraries"
-  | "unknown-collection"
-> {
+): ExpressionWarning {
   if (fault.kind === "unknown-collection") {
     return {
       ...renderDiagnostic(
         {
           code: "unknown-collection",
-          message: `Collection path ${JSON.stringify(fault.path)} was not found in the selected Libraries. List the Collection paths with zotlit:query-values kind=collections.`,
-          hint: "Use the exact Collection path, including letter case. Run zotlit:query-values kind=collections with the same library selection before you filter.",
+          message: `Collection path ${JSON.stringify(fault.path)} was not found in the selected Libraries.`,
+          hint: "Collection paths are case-sensitive. Each selected Library has its own paths.",
           location: { argument: "filter", span: fault.at },
         },
         text,
@@ -1389,20 +1488,22 @@ function diagnoseExpressionWarning(
     };
   }
   if (fault.kind === "key-library") {
-    const suggestion = `library=${fault.include}`;
+    const suggestion = fault.include && `library=${fault.include}`;
     return {
       ...renderDiagnostic(
         {
           code: "key-outside-target-libraries",
           message: `Indexed Key "${fault.key}" names ${fault.library}, which is outside the Target Libraries.`,
-          hint: `Use ${suggestion} to include ${fault.library}.`,
+          hint: suggestion
+            ? `Use ${suggestion} to include ${fault.library}.`
+            : "Check the Indexed Key. This source does not have the specified library.",
           location: { argument: "filter", span: fault.at },
         },
         text,
         { found: fault.key, expected: [fault.library] },
       ),
       severity: "warning",
-      suggestions: [suggestion],
+      suggestions: suggestion ? [suggestion] : [],
     };
   }
   const left = text.slice(fault.left.at.from, fault.left.at.to);
@@ -1417,11 +1518,15 @@ function diagnoseExpressionWarning(
     node.type === "group" ? ungroup(node.expression) : node;
   const root = whole && ungroup(whole);
   const selectsAll =
-    fault.value && root?.from === fault.at.from && root.to === fault.at.to;
-  const diagnostic = renderDiagnostic(
+    formula === undefined &&
+    fault.value &&
+    root?.from === fault.at.from &&
+    root.to === fault.at.to;
+  const comparison = { left, right, fault, selectsAll, noun: dataset.noun };
+  const diagnostic = renderDiagnostic<"always-true" | "never-true">(
     {
       code: fault.value ? "always-true" : "never-true",
-      message: `${left} is a ${fault.left.type} and ${right} is a ${fault.right.type}: ${fault.operator} between them is ${fault.value ? "always" : "never"} true.${selectsAll ? ` The filter selects every ${dataset.noun}.` : ""}`,
+      message: comparisonMessage(comparison),
       hint: suggestion
         ? `Try: ${suggestion}`
         : "Compare values of the same type.",
@@ -1445,6 +1550,7 @@ function diagnoseExpressionWarning(
   return {
     ...diagnostic,
     severity: "warning",
+    [COMPARISON]: comparison,
     report,
     suggestions: suggestion ? [suggestion] : [],
   };
@@ -1552,15 +1658,10 @@ export interface DecodeFault {
   readonly accepted?: readonly string[];
 }
 
-export function diagnoseDecode(
-  fault: DecodeFault,
-  action: string,
-): Diagnostic<"invalid-argument"> {
+export function decodeCorrection(fault: DecodeFault) {
   const issue = fault.issue;
-  const expected = issue?.allowed ?? (issue ? [issue.expected] : []);
   const raw =
     fault.received?.find(([key]) => key === fault.parameter)?.[1] ?? "";
-  const suggestions: string[] = [];
   if (issue?.allowed && typeof issue.input === "string") {
     const input = issue.input;
     const prefixes = issue.allowed.filter((value) => input.startsWith(value));
@@ -1569,7 +1670,7 @@ export function diagnoseDecode(
     if (matches.length === 1) {
       const corrected = replaceJsonValue(raw, issue.keys ?? [], matches[0]!);
       if (corrected !== undefined)
-        suggestions.push(shellArgument(fault.parameter, corrected));
+        return { parameter: fault.parameter, value: corrected };
     }
   }
   if (fault.shellSplit && fault.received) {
@@ -1581,11 +1682,26 @@ export function diagnoseDecode(
       const tokens = rest
         .slice(0, next === -1 ? undefined : next)
         .map(([key, value]) => (value === "true" ? key : `${key}=${value}`));
-      suggestions.push(
-        shellArgument(previous[0], [previous[1], ...tokens].join(" ")),
-      );
+      return {
+        parameter: previous[0],
+        value: [previous[1], ...tokens].join(" "),
+      };
     }
   }
+}
+
+export function diagnoseDecode(
+  fault: DecodeFault,
+  action: string,
+): Diagnostic<"invalid-argument"> {
+  const issue = fault.issue;
+  const expected = issue?.allowed ?? (issue ? [issue.expected] : []);
+  const raw =
+    fault.received?.find(([key]) => key === fault.parameter)?.[1] ?? "";
+  const correction = decodeCorrection(fault);
+  const suggestions = correction
+    ? [shellArgument(correction.parameter, correction.value)]
+    : [];
   const jsonIssue =
     issue && (fault.parameter === "fields" || fault.parameter === "sort");
   const found =
@@ -1653,20 +1769,10 @@ export function diagnoseDecode(
         }
       : {}),
   };
-  return fault.parameter === "limit" ? withCountNote(result) : result;
+  return result;
 }
 
-function withCountNote<Code extends string>(
-  diagnostic: Diagnostic<Code>,
-): Diagnostic<Code> {
-  const note = `To count every match, use ${shellArgument("fields", JSON.stringify(COUNT_FIELDS))} limit=${UNLIMITED_LIMIT}.`;
-  return {
-    ...diagnostic,
-    report: [...diagnostic.report.slice(0, -1), note, diagnostic.hint],
-  };
-}
-
-function shellArgument(name: string, value: string): string {
+export function shellArgument(name: string, value: string): string {
   return `${name}='${value.replaceAll("'", "'\"'\"'")}'`;
 }
 

@@ -41,6 +41,7 @@ import {
   QUERY_COMMAND,
 } from "#worker/item-query/contract.ts";
 import { answerParts, makeQueryJobRunner } from "#worker/item-query/job.ts";
+import { serializeReply } from "#worker/item-query/render.ts";
 
 const testFileSystem = NodeFileSystem.layer;
 
@@ -390,10 +391,15 @@ describe("the Query Job runner", () => {
           _tag: "QueryFailed",
           diagnostic: {
             code: "query-time-limit",
-            hint: DIAGNOSTIC_HINTS["query-time-limit"],
+            hint: { code: "narrow-query" },
           },
         });
-        expect(stopped.diagnostic.message).toContain("within 1 s");
+        expect(serializeReply(stopped.diagnostic).hint).toBe(
+          DIAGNOSTIC_HINTS["query-time-limit"],
+        );
+        expect(serializeReply(stopped.diagnostic).message).toContain(
+          "within 1 s",
+        );
         const answered = yield* answerOf(runner.answer(job, env)).pipe(
           Effect.provide(testFileSystem),
         );

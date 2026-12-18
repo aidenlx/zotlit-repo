@@ -207,7 +207,8 @@ it.each([
       code: "unknown-formula",
       location: { argument: "fields", index: 1, path: "fields[1]" },
       found: "yeer",
-      suggestions: ['fields=\'["title","formula.year"]\''],
+      expected: ["year"],
+      suggestions: [],
     },
   ],
   [
@@ -323,14 +324,14 @@ it("reserves formula: a filter reads a Formula as formula.<name>", async () => {
     code: "unknown-formula",
     location: { argument: "filter", span: { from: 0, to: 7 } },
   });
-  expect(error.diagnostic.hint).toContain("formula.year");
+  expect(error.diagnostic.expected).toEqual(["year"]);
   const alone = await failure(scenario, { filter: 'formula == "x"' });
   expect(alone.diagnostic).toMatchObject({
     code: "unknown-formula",
     location: { argument: "filter", span: { from: 0, to: 7 } },
   });
-  expect(alone.diagnostic.hint).not.toContain('{"":');
-  expect(alone.diagnostic.hint).toContain("formula.year");
+  expect(alone.diagnostic.expected).toEqual([]);
+  expect(alone.diagnostic.suggestions).toEqual([]);
 });
 
 it("selects the records whose Formula value the filter accepts", async () => {
@@ -381,7 +382,8 @@ it("fails a filter that reads a Formula the request does not define", async () =
     code: "unknown-formula",
     location: { argument: "filter", span: { from: 17, to: 29 } },
     found: "yeer",
-    suggestions: ["formula.year"],
+    expected: ["year"],
+    suggestions: [],
   });
   expect(error.fault).toMatchObject({ kind: "unknown", role: "formula" });
   expect(error.diagnostic.report.join("\n")).toContain("formula.yeer");
@@ -417,7 +419,7 @@ it("warns about a comparison in the text of a Formula, at the Formula", async ()
     {
       code: stringMatching(/^(?:never|always)-true$/),
       message: stringMatching(
-        /^In formula\.x: date is a date and "2019" is a string/,
+        /^In formula\.x: "date" is a date and "\\"2019\\"" is a string/,
       ),
       location: { argument: "formulas", path: "x", span: { from: 0, to: 13 } },
     },

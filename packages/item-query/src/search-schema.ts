@@ -5,7 +5,7 @@ import type { SearchKey } from "@zotlit/shared/search-string";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import type { ItemQueryErrorCode } from "./error.ts";
-import { SEARCH_FORMS } from "./request.ts";
+import { SEARCH_FORMS } from "./plain-diagnostic.ts";
 import {
   FIELD_ORDER,
   MATCHES_SHOWN,

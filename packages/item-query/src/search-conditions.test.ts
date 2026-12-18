@@ -1135,11 +1135,10 @@ describe("a condition on match in the filter", () => {
   );
 
   it("lists in the action of a refused condition on match each form that the search takes, and no other", async () => {
-    const { fault } = await failure({
+    const { hint: action } = await failure({
       search: "excerpt",
       filter: 'match.color == "red"',
     });
-    const action = "action" in fault ? fault.action : "";
     const listed = (form: string) =>
       [" ", ","].some((before) =>
         [",", " or ", ";"].some((after) =>

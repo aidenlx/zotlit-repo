@@ -1050,6 +1050,7 @@
   "modal_online_data_remove_index_title": "Remove the search index of {id}?",
   "modal_online_data_remove_index_content": "ZotLit deletes the search index of the local Zotero database that a removed vault left on this device. Your Zotero library does not change.",
   "online_library_read_large_record": "This record is too large to read from the online library.",
+  "online_library_read_large_request": "This request is too large for the online library.",
   "online_library_read_queue_full": "The online library is busy. Try again when the current read finishes.",
   "online_library_read_too_large": "This online library result is too large. Select fewer items or narrow the query.",
   "command_sync_online_library_name": "Sync Zotero online library",

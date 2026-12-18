@@ -17,6 +17,7 @@ import {
   waitForEnd,
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
+import { expectNoCopy } from "#__fixtures__/no-copy.ts";
 
 const CASE = "small@2#1/scattered-edits";
 const STOPPED =
@@ -45,16 +46,13 @@ afterAll(async () => {
 });
 
 async function expectNoCopyAnswers(object: string, replica: ReplicaStatus) {
-  for (const [method, command, args] of READS)
-    expect(
-      JSON.parse(
-        await answered(method, worker.call<string>(object, method, args)),
-      ),
-    ).toMatchObject({
-      command,
-      ok: false,
-      diagnostic: { code: "source-unavailable", replica },
-    });
+  for (const [method, command, args] of READS) {
+    const text = await answered(
+      method,
+      worker.call<string>(object, method, args),
+    );
+    expectNoCopy(text, replica, command);
+  }
 }
 
 async function stopFirstSync(object: string) {
