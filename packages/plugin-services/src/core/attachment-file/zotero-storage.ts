@@ -9,7 +9,13 @@ import { Hex } from "effect/encoding";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
-import { backoffSeconds, retryAfterSeconds } from "@zotlit/shared/retry-delay";
+import type { RetryDelay } from "@zotlit/shared/retry-delay";
+import {
+  backoffMs,
+  retryAfterMs,
+  retryAt,
+  retryDelayMs,
+} from "@zotlit/shared/retry-delay";
 import { makeClient, ZoteroWebApi } from "@zotlit/zotero-api";
 
 import type { SourceReason } from "./file-sync.ts";
@@ -104,7 +110,7 @@ function fileAddressOf(body: string): FileAddress | null {
 /** The status of the file host for an address that has expired (measured on 2026-12-11). */
 const EXPIRED = 410;
 
-const RATE_LIMIT_PAUSE_SECONDS = 30;
+const RATE_LIMIT_PAUSE = retryDelayMs(30_000);
 
 const failed = (reason: SourceReadFailed["reason"], message: string) =>
   SourceReadFailed.make({ reason, message });
@@ -141,9 +147,9 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
 ) {
   const http = yield* HttpClient.HttpClient;
   const pausedUntil = yield* Ref.make(0);
-  const pauseFor = (seconds: number) =>
+  const pauseFor = (delay: RetryDelay) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      Ref.update(pausedUntil, (until) => Math.max(until, now + seconds * 1000)),
+      Ref.update(pausedUntil, (until) => Math.max(until, retryAt(now, delay))),
     );
   const paused = Effect.zipWith(
     Ref.get(pausedUntil),
@@ -176,11 +182,11 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
 
   const heed = (response: HttpClientResponse.HttpClientResponse) =>
     Effect.gen(function* () {
-      const backoff = backoffSeconds(response.headers);
+      const backoff = backoffMs(response.headers);
       if (backoff !== undefined) yield* pauseFor(backoff);
-      const retryAfter = retryAfterSeconds(response.headers);
+      const retryAfter = retryAfterMs(response.headers);
       if (response.status === 429)
-        yield* pauseFor(retryAfter ?? RATE_LIMIT_PAUSE_SECONDS);
+        yield* pauseFor(retryAfter ?? RATE_LIMIT_PAUSE);
       if (response.status === 503 && retryAfter !== undefined)
         yield* pauseFor(retryAfter);
       return retryAfter;

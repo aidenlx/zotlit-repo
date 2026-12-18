@@ -2,7 +2,8 @@ import { Clock, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClientResponse } from "effect/http";
 import { Headers } from "effect/http";
 
-import { retryDelayMs } from "@zotlit/shared/retry-delay";
+import type { RetryDelay } from "@zotlit/shared/retry-delay";
+import { retryAt, retryDelayMs } from "@zotlit/shared/retry-delay";
 
 export const DEFAULT_WAIT_SECONDS = 60;
 
@@ -39,16 +40,15 @@ const Body = Schema.Struct({
 });
 const decodeBody = Schema.decodeUnknownOption(Body);
 
-const waitMs = (value: string | undefined, now: number) =>
+const waitMs = (value: string | undefined, now: number): RetryDelay =>
   Option.fromUndefinedOr(value).pipe(
     Option.flatMap((text) => Result.getSuccess(Headers.parseRetryAfter(text))),
-    Option.match({
-      onNone: () => DEFAULT_WAIT_SECONDS * 1000,
-      onSome: (retryAfter) =>
-        retryDelayMs(
-          Duration.toMillis(Headers.retryAfterDelay(retryAfter, now)),
-        ),
-    }),
+    Option.map((retryAfter) =>
+      Duration.toMillis(Headers.retryAfterDelay(retryAfter, now)),
+    ),
+    Option.filter((ms) => Number.isSafeInteger(ms)),
+    Option.getOrElse(() => DEFAULT_WAIT_SECONDS * 1000),
+    retryDelayMs,
   );
 
 export const refusalOf = (
@@ -69,7 +69,7 @@ export const refusalOf = (
     return Option.some({
       kind,
       code,
-      retryAt: now + waitMs(response.headers["retry-after"], now),
+      retryAt: retryAt(now, waitMs(response.headers["retry-after"], now)),
       ...(requestId === undefined ? {} : { requestId }),
     });
   });

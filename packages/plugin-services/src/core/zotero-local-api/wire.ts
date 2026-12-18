@@ -11,7 +11,8 @@ import {
   isTransportAbort,
   parseJson,
 } from "@zotlit/plugin-kernel/zotero-http.ts";
-import { retryAfterSeconds } from "@zotlit/shared/retry-delay";
+import type { RetryDelay } from "@zotlit/shared/retry-delay";
+import { retryAfterMs, retryDelayMs } from "@zotlit/shared/retry-delay";
 import { AnnotationDraft } from "@zotlit/zotero-api";
 import type { Item, ItemPatch, WriteResult } from "@zotlit/zotero-api";
 import { formatIndexedKey, isItemKey } from "@zotlit/zotero-types/keys";
@@ -48,7 +49,12 @@ export type LocalApiFailure =
 
 export type LocalApiResult<T> = { value: T } | { failure: LocalApiFailure };
 
-const AUTHORIZE_RATE_LIMIT_SECONDS = 60;
+const AUTHORIZE_RATE_LIMIT = retryDelayMs(60_000);
+
+const cooldown = (delay: RetryDelay): LocalApiFailure => ({
+  kind: "cooldown",
+  retryAfter: Duration.millis(delay),
+});
 
 export type LocalItem = Item;
 
@@ -165,9 +171,7 @@ export function failureOf(
     return invalid(`${label}: ${issueOf(error)}`);
   }
   if ("body" in error) {
-    const seconds =
-      retryAfterSeconds(error.headers) ?? AUTHORIZE_RATE_LIMIT_SECONDS;
-    return { kind: "cooldown", retryAfter: Duration.seconds(seconds) };
+    return cooldown(retryAfterMs(error.headers) ?? AUTHORIZE_RATE_LIMIT);
   }
   if (error._tag === "Denied") return { kind: "denied" };
   const body = error.text.trim();

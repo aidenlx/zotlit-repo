@@ -4,6 +4,7 @@ import { RuleTester } from "oxlint/plugins-dev";
 import {
   noChainedTypeAssertions,
   noReportTextCast,
+  noRetryDelayCast,
 } from "./oxlint-plugin-types.ts";
 
 RuleTester.describe = (name, fn) => {
@@ -69,6 +70,21 @@ tester.run("no-report-text-cast", noReportTextCast, {
     {
       filename: "/repo/packages/notes/src/core/template/render-report.test.ts",
       code: "const a = `Title: ${title}` as ReportText;",
+      errors: cast,
+    },
+  ],
+});
+
+tester.run("no-retry-delay-cast", noRetryDelayCast, {
+  valid: ["const delay: RetryDelay = retryDelayMs(ms);"],
+  invalid: [
+    {
+      code: 'const { "retry": ms } = event; sleepForRetry(ms as RetryDelay);',
+      errors: cast,
+    },
+    { code: "const delay = <Retry.RetryDelay>ms;", errors: cast },
+    {
+      code: 'import type { RetryDelay as Delay } from "@zotlit/shared/retry-delay"; const delay = ms as Delay | undefined;',
       errors: cast,
     },
   ],

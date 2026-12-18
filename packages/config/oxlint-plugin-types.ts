@@ -111,10 +111,52 @@ export const noReportTextCast: Rule = {
   },
 };
 
+export const noRetryDelayCast: Rule = {
+  meta: {
+    type: "problem",
+    docs: { description: "Disallow casts to RetryDelay." },
+    messages: {
+      cast: "Decode retry delays with retryDelayMs so the product minimum applies.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const names = new Set(["RetryDelay"]);
+    return {
+      ImportSpecifier(node) {
+        if (
+          node.imported.type === "Identifier" &&
+          node.imported.name === "RetryDelay"
+        )
+          names.add(node.local.name);
+      },
+      TSTypeReference(node) {
+        const name = node.typeName;
+        if (name.type === "ThisExpression") return;
+        const id = name.type === "TSQualifiedName" ? name.right : name;
+        if (!names.has(id.name)) return;
+        let parent = node.parent;
+        while (
+          parent.type === "TSUnionType" ||
+          parent.type === "TSIntersectionType" ||
+          parent.type === "TSParenthesizedType"
+        )
+          parent = parent.parent;
+        if (
+          parent.type === "TSAsExpression" ||
+          parent.type === "TSTypeAssertion"
+        )
+          context.report({ node, messageId: "cast" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-types" },
   rules: {
     "no-chained-type-assertions": noChainedTypeAssertions,
     "no-report-text-cast": noReportTextCast,
+    "no-retry-delay-cast": noRetryDelayCast,
   },
 };

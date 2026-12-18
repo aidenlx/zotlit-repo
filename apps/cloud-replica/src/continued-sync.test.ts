@@ -453,38 +453,33 @@ test("a sync that makes no progress and whose source refuses the stop ends faile
 });
 
 test("a sync whose source refuses the stop, and which Zotero then refuses, ends with the reason of Zotero and not with the no-progress reason", async () => {
+  const object = "refused-then-403";
   const request = ownKey();
-  let stop = answerEach(request.apiKey, {
+  const stop = answerEach(request.apiKey, {
     status: 429,
     headers: { "Retry-After": "0" },
   });
-  const idle = {
-    requests: 1,
-    rows: Number.MAX_SAFE_INTEGER,
-    wallMs: 300,
+  const wallMs = 3_000;
+  await worker.call(object, "sliceAt", {
+    ...SLICE,
+    wallMs,
     slicesWithoutProgress: 2,
-  };
-  await worker.call("refused-then-403", "sliceAt", idle);
-  await worker.call("refused-then-403", "refuseStops");
-  await worker.call("refused-then-403", "holdAlarms");
-  await worker.call("refused-then-403", "sync", request);
-  for (let slice = 1; ; slice++) {
-    await answered(
-      `the alarm after slice ${slice}`,
-      worker.call("refused-then-403", "alarmHeld"),
-    );
-    if ((await worker.call<number>("refused-then-403", "refusedStops")) > 0)
-      break;
-    await worker.call("refused-then-403", "passAlarm");
-  }
-  stop();
-  stop = answerEach(request.apiKey, { status: 403 });
-  await worker.call("refused-then-403", "releaseAlarms");
-  const end = await waitForEnd(worker, "refused-then-403");
-  stop();
-
-  expect(end).not.toMatchObject({
-    reason: noProgress(idle.slicesWithoutProgress * idle.wallMs),
   });
+  await worker.call(object, "simulateSyncTime");
+  await worker.call(object, "refuseStops");
+  await worker.call(object, "sync", request);
+  const deadlines = () => worker.call<number[]>(object, "syncDeadlines");
+  for (const at of [3_000, 6_000, 9_000]) {
+    await expect.poll(deadlines).toEqual([at, 10_000]);
+    await worker.call(object, "advanceSyncTime", wallMs);
+  }
+  await expect.poll(deadlines).toEqual([10_000, 12_000]);
+  expect(await worker.call(object, "refusedStops")).toBeGreaterThan(0);
+  stop();
+  const refuse = answerEach(request.apiKey, { status: 403 });
+  await worker.call(object, "advanceSyncTime", 1_000);
+  const end = await waitForEnd(worker, object);
+  refuse();
+
   expect(end.state).toBe("refused");
 });

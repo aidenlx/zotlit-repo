@@ -1,6 +1,7 @@
 import type { Redacted } from "effect";
 import { Clock, Effect, MutableHashMap, Option } from "effect";
 
+import { retryAt } from "@zotlit/shared/retry-delay";
 import type { RequestPause } from "@zotlit/web-library";
 
 export function makeKeyPauses() {
@@ -22,9 +23,9 @@ export function makeKeyPauses() {
         MutableHashMap.remove(deadlines, entry);
         return 0;
       }),
-      extend: (until) =>
-        Effect.sync(() => {
-          const next = Math.max(deadlineOf(entry), until);
+      extend: (delay) =>
+        Effect.map(Clock.currentTimeMillis, (now) => {
+          const next = Math.max(deadlineOf(entry), retryAt(now, delay));
           MutableHashMap.set(deadlines, entry, next);
           return next;
         }),

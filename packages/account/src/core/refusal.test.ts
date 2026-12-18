@@ -60,6 +60,11 @@ describe("the refusal of a cloud answer", () => {
       },
     ],
     [
+      "a 503 whose Retry-After overflows safe milliseconds",
+      answer(503, "", { "retry-after": "9007199254741" }),
+      { kind: "unavailable", code: "TEMPORARILY_UNAVAILABLE", retryAt: 60_000 },
+    ],
+    [
       "a 503 whose Retry-After is not a number of seconds",
       answer(503, "", { "retry-after": "1.5" }),
       { kind: "unavailable", code: "TEMPORARILY_UNAVAILABLE", retryAt: 60_000 },

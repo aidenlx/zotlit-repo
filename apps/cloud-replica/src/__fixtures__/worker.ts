@@ -1,4 +1,6 @@
 import type { DurableObjectState } from "cloudflare:workers";
+import { Duration, Effect, Scope } from "effect";
+import { TestClock } from "effect/testing";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { openWasmClient } from "@zotlit/db/client/wasm";
@@ -132,6 +134,8 @@ export class TestReplica extends Replica {
   #stretchFrom: number | undefined;
   readonly #stretches: number[] = [];
   #waitsWithNoWrite = 0;
+  #simulateTime = false;
+  #syncClock: TestClock.TestClock | undefined;
   #stoppedClock: number | undefined;
 
   constructor(ctx: DurableObjectState, env: ReplicaEnv) {
@@ -209,6 +213,17 @@ export class TestReplica extends Replica {
       },
       heldLimitBytes: () => this.#heldLimitBytes,
       slices: () => this.#slices,
+      syncClock: (scope) => {
+        if (!this.#simulateTime) return undefined;
+        const clock = Effect.runSync(Scope.provide(TestClock.make(), scope));
+        this.#syncClock = clock;
+        return {
+          clock,
+          now: () => clock.currentTimeMillisUnsafe(),
+          after: (ms, run) =>
+            Effect.runCallback(Effect.map(clock.sleep(Duration.millis(ms)), run)),
+        };
+      },
       stopSync: (stop) => {
         if (!this.#refuseStops) return stop();
         this.#refusedStops++;
@@ -260,6 +275,18 @@ export class TestReplica extends Replica {
     if (this.#stretchFrom !== undefined)
       this.#stretches.push(this.#rowsDone() - this.#stretchFrom);
     this.#stretchFrom = undefined;
+  }
+
+  simulateSyncTime(): void {
+    this.#simulateTime = true;
+  }
+
+  syncDeadlines(): number[] {
+    return this.#syncClock?.stateUnsafe().sleeps.map(([at]) => at) ?? [];
+  }
+
+  advanceSyncTime(ms: number): Promise<void> {
+    return Effect.runPromise(this.#syncClock!.adjust(ms));
   }
 
   stopClock(at: number): void {
