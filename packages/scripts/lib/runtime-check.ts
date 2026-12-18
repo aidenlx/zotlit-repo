@@ -1,4 +1,4 @@
-import { globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { Worker } from "node:worker_threads";
@@ -21,6 +21,7 @@ import {
 
 import type { TsProgram, TsSession } from "./ts-program.ts";
 import { withSession } from "./ts-program.ts";
+import { diskFiles, globMatcher, listFiles } from "./workspace-files.ts";
 
 const CAPABILITY_NAMES: Record<Capability, string> = {
   dom: "the DOM",
@@ -118,12 +119,16 @@ function platformSpecifier(specifier: string): string | undefined {
   );
 }
 
+const isSource = globMatcher(["src/**/*.{ts,tsx}"]);
+
 function zoneFiles(workspace: Workspace, zone: ZoneName): string[] {
   return workspace.packages
     .flatMap((pkg) =>
-      globSync("src/**/*.{ts,tsx}", { cwd: pkg.dir }).map((file) =>
-        join(pkg.dir, file),
-      ),
+      existsSync(join(pkg.dir, "src"))
+        ? diskFiles(pkg.dir, "src")
+            .filter(isSource)
+            .map((file) => join(pkg.dir, file))
+        : [],
     )
     .filter((file) => zoneOf(workspace, file) === zone)
     .toSorted();
@@ -263,6 +268,8 @@ export function runtimeCheckSync(
     (plan.zones?.length ?? 0) + (plan.builtRoots?.length ?? 0) > 0
       ? readWorkspace(workspaceRoot)
       : { packages: [] };
+  const files =
+    (plan.boundaries?.length ?? 0) > 0 ? listFiles(workspaceRoot) : [];
   const zones = (plan.zones ?? []).map((zone) => ({
     zone,
     closure: {
@@ -281,7 +288,7 @@ export function runtimeCheckSync(
   }));
   const boundaries = (plan.boundaries ?? []).map((boundary) => ({
     boundary,
-    roots: boundaryRoots(workspaceRoot, boundary),
+    roots: boundaryRoots(workspaceRoot, files, boundary),
   }));
   return withSession(workspaceRoot, session, (open) => {
     // Each closure gets a program of its own: an ambient module that another
@@ -553,11 +560,12 @@ export interface BoundaryReport {
 
 function boundaryRoots(
   workspaceRoot: string,
+  files: readonly string[],
   { scope }: ModuleBoundary,
 ): string[] {
-  return scope
-    .flatMap((pattern) => globSync(pattern, { cwd: workspaceRoot }))
-    .filter((file) => !TEST_SUPPORT.test(file.split(sep).join("/")))
+  return files
+    .filter(globMatcher(scope))
+    .filter((file) => !TEST_SUPPORT.test(file))
     .map((file) => resolve(workspaceRoot, file))
     .toSorted();
 }

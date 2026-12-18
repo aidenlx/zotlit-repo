@@ -442,6 +442,24 @@ describe("checkZone", () => {
     expect(report).toEqual({ zone: "host-free", files: 1, violations: [] });
   });
 
+  it("checks a file under a folder that starts with a dot", async () => {
+    await using ws = await workspace({
+      feature: { files: { "src/core/.h/view.ts": 'import "obsidian";\n' } },
+    });
+    const report = await checkZone(ws.root, "host-free");
+    expect(report).toEqual({
+      zone: "host-free",
+      files: 1,
+      violations: [
+        {
+          file: "packages/feature/src/core/.h/view.ts",
+          rule: "A host-free file loads in a renderer on each host, where the obsidian module is absent.",
+          chain: ["packages/feature/src/core/.h/view.ts", "obsidian"],
+        },
+      ],
+    });
+  });
+
   it.each([
     ["worker", { layer: "worker", files: { "src/query.ts": "" } }],
     ["host-free", { files: { "src/core/query.ts": "" } }],
@@ -746,5 +764,34 @@ describe("runtimeCheck", () => {
       },
       { zone: "desktop", violations: [] },
     ]);
+  });
+});
+
+describe("checkBoundary", () => {
+  it("reports a scope file under a folder that starts with a dot", async () => {
+    await using ws = await workspace({
+      feature: {
+        files: {
+          "src/.h/view.ts":
+            'import { open } from "../../lib/open.ts";\nexport const view = open;\n',
+          "lib/open.ts": "export const open = 1;\n",
+        },
+      },
+    });
+    const report = runtimeCheck.checkBoundary(ws.root, {
+      scope: ["packages/*/src/**/*.ts"],
+      zone: "desktop",
+      forbid: ["packages/feature/lib/"],
+      rule: "No database.",
+    });
+    expect({
+      files: report.files,
+      chains: report.violations.map(({ chain }) => chain.map(slashed)),
+    }).toEqual({
+      files: 1,
+      chains: [
+        ["packages/feature/src/.h/view.ts", "packages/feature/lib/open.ts"],
+      ],
+    });
   });
 });

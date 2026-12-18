@@ -26,6 +26,7 @@
     "./lib/test-gates.ts",
     "./lib/ts-program.ts",
     "./lib/vendor-upstream.ts",
+    "./lib/workspace-files.ts",
     "./lib/zotlit-check.ts",
     "./scripts/ai-attribution.ts",
     "./scripts/commit-tree.ts",
