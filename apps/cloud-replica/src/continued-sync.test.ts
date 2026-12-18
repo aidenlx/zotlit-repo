@@ -157,6 +157,80 @@ test("each alarm of a sync is after the clock and after the alarm before it, als
   expect(Math.min(...gaps)).toBeGreaterThan(0);
 });
 
+test.each(["first", "after erase"])(
+  "each progress call repairs each lost wakeup of a sync (%s) once",
+  async (start) => {
+    const methods = await worker.call<string[]>("inventory", "progressMethods");
+    expect(methods).toContain("status");
+    for (const method of methods) {
+      const object = `${method} repairs ${start}`;
+      const before = server.requests();
+      await worker.call(object, "sliceAt", SLICE);
+      let clock = Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds;
+      await worker.call(object, "stopClock", clock);
+      if (start === "first") await worker.call(object, "sync", served);
+      else
+        await worker.call(object, "inOneTurn", {
+          calls: ["erase", "sync"],
+          request: served,
+          query: {},
+          limitMs: 30_000,
+        });
+
+      const call = () =>
+        worker.call(object, method, method === "sync" ? served : {});
+      const stored = () => worker.call<number | null>(object, "storedAlarm");
+      let now = await probe(object);
+      while (now.status.state === "syncing") {
+        const label = `${object} after ${now.alarms} slices`;
+        expect(now.alarms, label).toBeLessThan(cleanRequests);
+        const due = now.alarmAt!;
+        clock = due + ALARM_LOST_AFTER_MS;
+        await worker.call(object, "stopClock", clock);
+        await call();
+        expect(await stored(), label).toBe(due);
+
+        await worker.call(object, "stopClock", clock + 1);
+        await Promise.all([call(), call()]);
+        expect(await stored(), label).toBe(clock + 2);
+
+        await worker.call(object, "loseAlarm");
+        await worker.call(object, "stopClock", clock - 100);
+        await Promise.all([call(), call()]);
+        expect(await stored(), label).toBe(clock + 3);
+        await worker.call(object, "runAlarm");
+        now = await probe(object);
+      }
+      expect(now.status.state, object).toBe("ready");
+      expect(now.alarms).toBeGreaterThan(1);
+      expect(server.requests() - before).toBe(cleanRequests);
+      expect(await copyDigest(worker, object)).toEqual(clean);
+    }
+  },
+);
+
+test("progress calls leave an active slice in charge of the next alarm", async () => {
+  const object = "active slice";
+  const request = ownKey();
+  const hold = worker.holdKey(request.apiKey);
+  await worker.call(object, "sliceAt", SLICE);
+  await worker.call(object, "sync", request);
+  try {
+    await answered("the first request", hold.held);
+    const methods = await worker.call<string[]>(object, "progressMethods");
+    await Promise.all(
+      methods.map((method) =>
+        worker.call(object, method, method === "sync" ? request : {}),
+      ),
+    );
+    expect(await worker.call(object, "storedAlarm")).toBeNull();
+    expect((await probe(object)).alarms).toBe(1);
+  } finally {
+    hold.release();
+  }
+  expect((await waitForEnd(worker, object)).state).toBe("ready");
+});
+
 const START_POINTS = [
   { at: "before the first slice", slices: 0 },
   { at: "between two slices", slices: 1 },

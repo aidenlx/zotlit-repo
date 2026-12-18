@@ -404,6 +404,16 @@ export class TestReplica extends Replica {
     this.#heldAlarms = undefined;
   }
 
+  progressMethods(): string[] {
+    return Object.getOwnPropertyNames(Replica.prototype).filter(
+      (name) => !["constructor", "alarm", "erase", "source", "guide"].includes(name),
+    );
+  }
+
+  storedAlarm(): Promise<number | null> {
+    return this.ctx.storage.getAlarm();
+  }
+
   loseAlarm(): Promise<void> {
     return this.ctx.storage.deleteAlarm();
   }

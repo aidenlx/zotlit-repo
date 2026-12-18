@@ -5,7 +5,7 @@ import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
-import { STREAM_ORIGIN } from "@zotlit/zotero-api";
+import { STREAM_ORIGIN, StreamCloseReasons } from "@zotlit/zotero-api";
 import type { MemoryWebSocket } from "@zotlit/zotero-api/memory-socket";
 import { memoryStreamServer } from "@zotlit/zotero-api/memory-socket";
 
@@ -295,9 +295,14 @@ describe("libraryStream", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect(
-    "connects at most 12 times and makes at most 12 syncs due in 60 minutes when the server refuses each subscription with 4403 and each sync succeeds",
-    () =>
+  it.effect.each(
+    Object.entries(StreamCloseReasons).map(([reason, { codes }]) => ({
+      reason,
+      code: codes[0],
+    })),
+  )(
+    "connects at most 12 times in an hour when each subscription ends with $reason and the server asks for an immediate retry",
+    ({ reason, code }) =>
       Effect.gen(function* () {
         const server = yield* memoryStreamServer;
         const key =
@@ -313,9 +318,9 @@ describe("libraryStream", () => {
             const socket = yield* server.nextSocket;
             connections++;
             if (connections > 50) return;
-            socket.receive(frame("connected", { retry: 10_000 }));
+            socket.receive(frame("connected", { retry: 0 }));
             yield* socket.nextSent;
-            socket.close(4403);
+            socket.close(code);
           }),
         ).pipe(Effect.forkScoped({ startImmediately: true }));
         yield* Stream.runForEach(
@@ -342,7 +347,7 @@ describe("libraryStream", () => {
           yield* TestClock.adjust("1 minute");
         expect(connections).toBeGreaterThan(1);
         expect(connections).toBeLessThanOrEqual(12);
-        expect(syncs).toBeLessThanOrEqual(12);
+        expect(syncs).toBe(reason === "invalidKey" ? connections : 0);
       }).pipe(Effect.scoped),
   );
 
