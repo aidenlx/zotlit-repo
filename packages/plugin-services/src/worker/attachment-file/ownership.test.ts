@@ -1,6 +1,6 @@
 import type { MemoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { expect, it } from "@effect/vitest";
-import { Effect, Equal, Option, Random, Schema } from "effect";
+import { Deferred, Effect, Equal, Fiber, Option, Random, Schema } from "effect";
 
 import { makeFileStore } from "./file-store.ts";
 import type { StoreFolder } from "./layout.ts";
@@ -60,7 +60,14 @@ function disk(base: MemoryStoreFolder) {
   const checkpoint = () => {
     crashes.push(base.snapshotAfterCrash());
   };
-  const faults = { cap: Infinity, interrupt: false, locked: false };
+  const faults = {
+    cap: Infinity,
+    quota: Infinity,
+    interrupt: false,
+    locked: false,
+    read: "",
+    write: "",
+  };
   const folder: StoreFolder = {
     ...base,
     open: (name, mode) =>
@@ -72,11 +79,22 @@ function disk(base: MemoryStoreFolder) {
           return {
             ...handle,
             read: (data, options) => {
-              if (name === "owners" && faults.locked)
-                throw new Error("Inventory locked");
+              if (name === faults.read || (name === "owners" && faults.locked))
+                throw new Error("Read failed");
               return handle.read(data.subarray(0, faults.cap), options);
             },
             write: (data, options) => {
+              if (
+                name === faults.write ||
+                (faults.write === ".part" && name.endsWith(".part"))
+              )
+                throw new Error("Write failed");
+              const growth = Math.max(
+                0,
+                options.at + data.length - handle.getSize(),
+              );
+              if (base.bytes() + growth > faults.quota)
+                throw new DOMException("Full", "QuotaExceededError");
               changed = true;
               if (
                 faults.interrupt &&
@@ -86,6 +104,11 @@ function disk(base: MemoryStoreFolder) {
                 throw new Error("Inventory write interrupted");
               }
               return handle.write(data.subarray(0, faults.cap), options);
+            },
+            truncate: (size) => {
+              if (base.bytes() + size - handle.getSize() > faults.quota)
+                throw new DOMException("Full", "QuotaExceededError");
+              handle.truncate(size);
             },
             flush: () => {
               handle.flush();
@@ -166,11 +189,33 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
             }),
           );
         }
-        const restarted = yield* makeFileStore(base.snapshotAfterCrash());
-        yield* restarted.evict({ kind: "fit", limit: 0 }, guard());
+        const snapshot = base.snapshotAfterCrash();
+        const full = disk(snapshot);
+        full.faults.quota = snapshot.bytes();
+        const goal = yield* Random.choice([
+          { kind: "clear" },
+          { kind: "fit", limit: 0 },
+          { kind: "item", itemKey: c.itemKey },
+        ] as const);
+        const restarted = yield* makeFileStore(full.folder);
+        const removed = yield* restarted.evict(goal, guard());
+        if (goal.kind !== "item")
+          check(removed.usage.notKept === 0, "full store did not clear");
+        const reopened = yield* makeFileStore(full.folder);
+        const fit = yield* reopened.evict({ kind: "fit", limit: 0 }, guard());
+        check(fit.usage.notKept === 0, "full store did not fit after restart");
+        yield* readable(reopened);
         yield* readable(restarted);
       });
-      let store = yield* makeFileStore(folder);
+      const counting = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      let store = yield* makeFileStore({
+        ...folder,
+        entries: folder.entries.pipe(
+          Effect.tap(() => Deferred.succeed(counting, undefined)),
+          Effect.tap(() => Deferred.await(resume)),
+        ),
+      });
       yield* download(store, a, shared);
       crashes.length = 0;
       const network = (pdf: typeof shared) =>
@@ -189,6 +234,14 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
           network: network(partial),
         });
       });
+      const clear = yield* Random.nextBoolean;
+      const eviction = yield* Effect.forkChild(
+        store.evict(
+          clear ? { kind: "clear" } : { kind: "fit", limit: 0 },
+          guard(),
+        ),
+      );
+      yield* Deferred.await(counting);
       const first = yield* reader(b);
       const cut = yield* Random.nextIntBetween(1, size - 1);
       yield* store.write(other, 0, bytes(other).slice(0, cut));
@@ -241,6 +294,9 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
       }
       yield* store.close(other);
       yield* store.close(other);
+      yield* Deferred.succeed(resume, undefined);
+      yield* Fiber.join(eviction);
+      yield* readable(store);
       yield* download(store, b, shared);
       yield* store.open(partial, c);
       yield* store.write(partial, 0, bytes(partial).slice(0, 2));
