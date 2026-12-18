@@ -311,23 +311,24 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const inventoryEntry = { kind: "inventory" } as const;
   const pendingInventory = { kind: "pendingInventory" } as const;
   let committed: Inventory = { owners: new Map(), kept: new Set() };
-  let inventorySize = 0;
-  // Keep room for the next removal even if a download uses all remaining space.
-  let reserved = false;
-  const reserve = Effect.gen(function* () {
-    if (reserved) return;
-    yield* writeEntry(pendingInventory, (file) => file.truncate(inventorySize));
-    reserved = true;
+  let committedInventoryBytes = 0;
+  let removalSpaceReserved = false;
+  const reserveSpaceForRemoval = Effect.gen(function* () {
+    if (removalSpaceReserved) return;
+    yield* writeEntry(pendingInventory, (file) =>
+      file.truncate(committedInventoryBytes),
+    );
+    removalSpaceReserved = true;
   });
   const commitInventory = Effect.fnUntraced(
     function* (next: Inventory) {
       const bytes = encodeInventory(next);
-      reserved = false;
+      removalSpaceReserved = false;
       yield* writeEntry(pendingInventory, (file) => {
-        // Rename releases the old inventory. Check that its space plus the
-        // remaining quota will also cover the next temporary file.
-        if (bytes.length > inventorySize)
-          file.truncate(2 * bytes.length - inventorySize);
+        if (bytes.length > committedInventoryBytes) {
+          const inventoryAndReserveBytes = 2 * bytes.length;
+          file.truncate(inventoryAndReserveBytes - committedInventoryBytes);
+        }
         file.write(bytes, { at: 0 });
         file.truncate(bytes.length);
         file.flush();
@@ -337,9 +338,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
         entryName(inventoryEntry),
       );
       committed = next;
-      inventorySize = bytes.length;
+      committedInventoryBytes = bytes.length;
     },
-    Effect.ensuring(Effect.ignore(reserve)),
+    Effect.ensuring(Effect.ignore(reserveSpaceForRemoval)),
     Effect.uninterruptible,
   );
 
@@ -360,8 +361,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
     }
     if (saved) {
       committed = saved;
-      inventorySize = bytes.length;
-      yield* Effect.ignore(reserve);
+      committedInventoryBytes = bytes.length;
+      yield* Effect.ignore(reserveSpaceForRemoval);
     } else yield* commitInventory(committed);
     if (reset) {
       yield* Effect.logWarning(
@@ -678,7 +679,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     open: Effect.fn("AttachmentStore.open")(function* (file, owner) {
       const attachmentKey = yield* parseKey(owner.attachmentKey);
       const itemKey = yield* parseKey(owner.itemKey);
-      yield* reserve;
+      yield* reserveSpaceForRemoval;
       const openedAt = yield* Clock.currentTimeMillis;
       yield* touch(file.md5);
       yield* writeEntry({ kind: "head", md5: file.md5 }, (head) =>
@@ -733,7 +734,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     write: Effect.fn("AttachmentStore.write")(
       function* (file: FileIdentity, offset: number, bytes: Uint8Array) {
         yield* checkRange(file, offset, bytes.byteLength);
-        yield* reserve;
+        yield* reserveSpaceForRemoval;
         yield* touch(file.md5);
         yield* Effect.flatMap(
           withData(file.md5, "create", (data) =>
@@ -852,7 +853,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     ) {
       const part = yield* partOf(id);
       yield* checkRange(part.file, offset, bytes.byteLength);
-      yield* reserve;
+      yield* reserveSpaceForRemoval;
       const data = yield* partHandle(id, part);
       yield* attempt(() => data.write(bytes, { at: offset }));
       part.written = withRange(part.written, {
@@ -872,7 +873,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
         const entry: StoreEntry = { kind: "part", id };
         const present = yield* presence(md5);
         if (missingRanges(present, whole).length > 0) {
-          yield* reserve;
+          yield* reserveSpaceForRemoval;
           yield* touch(md5);
           yield* remove({ kind: "ranges", md5 });
           yield* remove({ kind: "data", md5 });
