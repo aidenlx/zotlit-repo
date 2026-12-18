@@ -8,8 +8,6 @@ import {
   withRange,
 } from "#worker/attachment-file/store.ts";
 
-// pdf.js takes ownership of the buffers it reads. Only out-of-order bytes
-// need a private copy until the gap before them closes.
 export function viewDigest(file: FileIdentity) {
   let digest = fileDigest(file);
   let next = 0;
@@ -30,6 +28,7 @@ export function viewDigest(file: FileIdentity) {
     for (const { start, end } of missingRanges(seen, range)) {
       const piece = bytes.subarray(start - offset, end - offset);
       if (start !== next) {
+        // pdf.js takes ownership of the buffers it reads.
         waiting.set(start, piece.slice());
         continue;
       }

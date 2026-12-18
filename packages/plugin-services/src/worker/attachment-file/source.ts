@@ -81,15 +81,13 @@ export interface RangedSource extends FileIdentity {
   read(
     offset: number,
     length: number,
-    /** An outer read verifies the assembled file, including parts from the store. */
-    purpose?: "assembly",
+    digestOwner?: "assembly",
   ): Effect.Effect<Uint8Array, SourceReadFailed>;
 }
 
 /**
  * Hands the bytes of a whole file to `write` in file order, from offset 0,
- * each piece a copy of at most `WHOLE_PIECE_BYTES`. Only a successful
- * digest check permits the writer to publish the result.
+ * each piece a copy of at most `WHOLE_PIECE_BYTES`.
  */
 export type WholeDownload = <E>(
   write: (bytes: Uint8Array) => Effect.Effect<void, E>,

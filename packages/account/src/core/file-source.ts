@@ -289,7 +289,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
     kind: "ranged",
     md5,
     size,
-    read: (offset, length, purpose) =>
+    read: (offset, length, digestOwner) =>
       Effect.suspend(() => {
         const key = `${offset}+${length}`;
         const part = parts.get(key) ?? {
@@ -312,7 +312,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
           Effect.flatMap((bytes) => {
             if (offset === 0 && bytes.byteLength === size)
               return digest.whole(bytes);
-            return purpose === "assembly"
+            return digestOwner === "assembly"
               ? Effect.succeed(bytes)
               : digest.part(offset, bytes);
           }),

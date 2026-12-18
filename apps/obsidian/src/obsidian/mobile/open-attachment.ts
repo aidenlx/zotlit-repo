@@ -547,11 +547,11 @@ const countedSource = <S extends AttachmentSource>(
   source.kind === "ranged"
     ? {
         ...source,
-        read: (offset: number, length: number, purpose?: "assembly") =>
+        read: (offset: number, length: number, digestOwner?: "assembly") =>
           Effect.gen(function* () {
             const start = yield* Clock.currentTimeMillis;
             const read = track.reading(from, offset, length);
-            const bytes = yield* source.read(offset, length, purpose).pipe(
+            const bytes = yield* source.read(offset, length, digestOwner).pipe(
               Effect.provideService(BytesHeld, read.arrived),
               Effect.onExit((exit) => read.ended(exit)),
             );
