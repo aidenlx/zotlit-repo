@@ -32,12 +32,10 @@ import type { DownloadEvent, FileDownload, KeepOptions } from "./keep.ts";
 import {
   fillFile,
   itemKeep,
-  keptItemsOf,
   QUEUED,
   rangesToKeep,
   stepDownload,
   storedPresence,
-  wholeKeptItemsOf,
   writeWholeFile,
 } from "./keep.ts";
 import type { WebDavRoot } from "./webdav.ts";
@@ -65,40 +63,6 @@ const SMALL: KeepOptions = { rangeBytes: 32, concurrentRanges: 2 };
 
 const presence = (...ranges: (readonly [number, number])[]): PresenceMap =>
   presenceOf(ranges.map(([start, end]) => ({ start, end })));
-
-describe("the kept set", () => {
-  it("reads each Indexed Key that a device key holds, and leaves out an entry that is not one", () => {
-    expect([
-      keptItemsOf(["ABCD2345", "WXYZ6789g17"]),
-      keptItemsOf(null),
-      keptItemsOf("ABCD2345"),
-      keptItemsOf(["ABCD2345", "not a key"]),
-    ]).toEqual([
-      new Set(["ABCD2345", "WXYZ6789g17"]),
-      new Set(),
-      new Set(),
-      new Set(["ABCD2345"]),
-    ]);
-  });
-
-  it("gives eviction the item keys of the kept set, and none when the device key holds a value that does not decode as a whole", () => {
-    expect([
-      wholeKeptItemsOf(["ABCD2345", "WXYZ6789g17"]),
-      wholeKeptItemsOf(null),
-      wholeKeptItemsOf([]),
-      wholeKeptItemsOf("ABCD2345"),
-      wholeKeptItemsOf(["ABCD2345", "not a key"]),
-      wholeKeptItemsOf({ ABCD2345: true }),
-    ]).toEqual([
-      Option.some(new Set(["ABCD2345", "WXYZ6789"])),
-      Option.some(new Set()),
-      Option.some(new Set()),
-      Option.none(),
-      Option.none(),
-      Option.none(),
-    ]);
-  });
-});
 
 describe("a download", () => {
   const run = (events: readonly DownloadEvent[], from: FileDownload = QUEUED) =>
@@ -619,7 +583,7 @@ describe("writeWholeFile", () => {
     return {
       failed: Exit.isFailure(exit),
       wroteFirst: written > 0,
-      usage: yield* store.usage([]),
+      usage: yield* store.usage,
       presence: yield* storedPresence(store, source, DAV_OWNER),
       tail:
         data.byteLength === named.byteLength &&
@@ -829,7 +793,7 @@ describe("a whole download beside the file of its md5", () => {
         ),
         bytes: store.read(file, 0, SIZE),
         presence: presenceIn(store),
-        usage: store.usage([owner.itemKey]),
+        usage: store.usage,
       },
       { concurrency: 1 },
     );
@@ -861,6 +825,7 @@ describe("a whole download beside the file of its md5", () => {
           (how) =>
             Effect.gen(function* () {
               const store = yield* makeFileStore(memoryStoreFolder());
+              yield* store.setKept(owner.itemKey, true);
               const group = yield* download({
                 holdAfter: 0,
                 ...(how === "fails" && { failAt: 1 }),
@@ -891,6 +856,7 @@ describe("a whole download beside the file of its md5", () => {
           (how) =>
             Effect.gen(function* () {
               const store = yield* makeFileStore(memoryStoreFolder());
+              yield* store.setKept(owner.itemKey, true);
               const open = yield* download({
                 holdAfter: 0,
                 ...(how === "fails" && { failAt: 1 }),
@@ -1043,13 +1009,13 @@ describe("a whole download beside the file of its md5", () => {
         const crashed = yield* storeWith(folder).pipe(
           Effect.provideService(Scope.Scope, scope),
         );
-        const before = yield* crashed.usage([]);
+        const before = yield* crashed.usage;
         const group = yield* download({ holdAfter: 1 });
         yield* Effect.forkChild(write(crashed, group));
         yield* Deferred.await(group.landed);
         const during = {
           read: yield* crashed.read(file, 0, 2 * PIECE),
-          usage: yield* crashed.usage([]),
+          usage: yield* crashed.usage,
         };
         const parts = Effect.map(
           folder.names,
@@ -1070,7 +1036,7 @@ describe("a whole download beside the file of its md5", () => {
           after: {
             parts: yield* parts,
             read: yield* restarted.read(file, 0, 2 * PIECE),
-            usage: yield* restarted.usage([]),
+            usage: yield* restarted.usage,
           },
         }).toEqual({
           before: { kept: 0, notKept: 0 },
@@ -1095,6 +1061,7 @@ describe("a whole download beside the file of its md5", () => {
       Effect.gen(function* () {
         const folder = memoryStoreFolder();
         const store = yield* storeWith(folder, [0, PIECE]);
+        yield* store.setKept(owner.itemKey, true);
         const before = folder.bytes();
         folder.peak();
         const keep = yield* download();
@@ -1121,6 +1088,7 @@ describe("a whole download beside the file of its md5", () => {
       Effect.gen(function* () {
         const folder = memoryStoreFolder();
         const store = yield* storeWith(folder);
+        yield* store.setKept(owner.itemKey, true);
         const first = yield* download({ holdAfter: 0 });
         const second = yield* download();
         const one = yield* Effect.forkChild(write(store, first));

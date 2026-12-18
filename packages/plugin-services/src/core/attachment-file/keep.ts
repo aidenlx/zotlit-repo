@@ -10,9 +10,7 @@ import type {
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
 import { md5 } from "@noble/hashes/legacy.js";
-import { Array as Arr, Effect, Exit, Option, Schema } from "effect";
-
-import { INDEXED_KEY_RE, parseIndexedKey } from "@zotlit/zotero-types/keys";
+import { Array as Arr, Effect, Exit } from "effect";
 
 import type {
   StoreBackedSource,
@@ -26,50 +24,6 @@ import {
   presentBytes,
   StoreFailed,
 } from "#worker/attachment-file/store.ts";
-
-/**
- * Keep on this device: the items whose PDF files stay whole in the attachment
- * store of this vault on this device.
- *
- * - The kept set holds top-level items by their Indexed Key, not files: each
- *   PDF of a kept item is kept, also one that Zotero adds to it later. An item
- *   of My Library is its item key, as the set held before group libraries.
- * - It is a device key of the vault (`app.saveLocalStorage`), so Obsidian Sync
- *   carries none of it to another device, and a store that the system cleared
- *   still knows what to download again. Eviction reads the kept set from
- *   this key at each call; the store keeps no copy of it.
- */
-export const KEPT_ITEMS_KEY = "zotlit-kept-items";
-
-export const KeptItem = Schema.String.check(
-  Schema.isPattern(INDEXED_KEY_RE),
-).pipe(Schema.brand("KeptItem"));
-export type KeptItem = typeof KeptItem.Type;
-
-export const KeptItems = Schema.Array(KeptItem);
-
-const decodeKept = Schema.decodeUnknownOption(KeptItems);
-const isKeptItem = Schema.is(KeptItem);
-
-export function keptItemsOf(raw: unknown): ReadonlySet<KeptItem> {
-  return new Set(Array.isArray(raw) ? raw.filter(isKeptItem) : []);
-}
-
-/**
- * The kept set as eviction reads it, as the item keys that the owner records
- * of the store name: `None` when the device key holds a value that does not
- * decode as a whole, because then no file can be shown to be not kept. A
- * missing key is an empty set.
- */
-export function wholeKeptItemsOf(
-  raw: unknown,
-): Option.Option<ReadonlySet<string>> {
-  if (raw === null || raw === undefined) return Option.some(new Set());
-  return Option.map(
-    decodeKept(raw),
-    (items) => new Set(items.map((item) => parseIndexedKey(item)!.key)),
-  );
-}
 
 export type KeepStop =
   | "signed-out"

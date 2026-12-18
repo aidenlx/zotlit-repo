@@ -16,9 +16,7 @@ import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import {
-  DeviceStorage,
   layerDeviceStorageFrom,
-  makeDeviceStorage,
 } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -111,9 +109,6 @@ export interface Stand {
   readonly store?: (
     store: AttachmentStore["Service"],
   ) => AttachmentStore["Service"];
-  readonly deviceStorage?: (
-    storage: DeviceStorage["Service"],
-  ) => DeviceStorage["Service"];
 }
 
 export interface KeepLibrary {
@@ -144,11 +139,6 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
   const open: string[] = [];
   const storeLayer = Layer.succeed(AttachmentStore, stand.store?.(store) ?? store);
   const deviceLayer = layerDeviceStorageFrom(device);
-  const keepStorage = makeDeviceStorage(device);
-  const keepDeviceLayer = Layer.succeed(
-    DeviceStorage,
-    stand.deviceStorage?.(keepStorage) ?? keepStorage,
-  );
   type Reads = ZoteroReads["Service"]["reads"];
   const context = yield* Layer.build(
     layerKeepOnDevice({
@@ -199,7 +189,7 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
           }),
         ).pipe(Layer.provide(notifier.layer)),
         storeLayer,
-        keepDeviceLayer,
+        deviceLayer,
         layerAttachmentSpace(Effect.sync(() => [...open])).pipe(
           Layer.provide([storeLayer, deviceLayer]),
         ),
