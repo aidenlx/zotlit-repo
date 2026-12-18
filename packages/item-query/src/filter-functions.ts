@@ -187,16 +187,32 @@ function wordsOf(value: string): string[] {
   return words.length > 0 ? words : [value];
 }
 
-export function isNamed(name: string, typed: string): boolean {
-  return isFoldedNamed(searchFold(name), searchFold(typed));
+function nameQuery(typed: string) {
+  const value = searchFold(typed);
+  return {
+    words: wordsOf(value),
+    joined: JOINED_NAME.test(value) ? value : undefined,
+  };
 }
 
-function isFoldedNamed(folded: FoldedText, value: FoldedText): boolean {
-  const parts = folded.split(NAME_PARTS);
-  if (wordsOf(value).every((word) => parts.includes(word))) return true;
-  if (!JOINED_NAME.test(value)) return false;
-  const spaced = folded.split(" ");
-  return spaced.toReversed().join("") === value || spaced.join("") === value;
+function indexName(folded: FoldedText, clock?: QueryClock) {
+  const words = folded.split(NAME_PARTS);
+  clock?.work?.charge(words.length * WORK_UNITS.namePart);
+  const parts = new Set(words);
+  let joined: readonly string[] | undefined;
+  return ({ words, joined: value }: ReturnType<typeof nameQuery>) => {
+    if (words.every((word) => parts.has(word))) return true;
+    if (value === undefined) return false;
+    if (joined === undefined) {
+      const spaced = folded.split(" ");
+      joined = [spaced.join(""), spaced.toReversed().join("")];
+    }
+    return joined.includes(value);
+  };
+}
+
+export function isNamed(name: string, typed: string): boolean {
+  return indexName(searchFold(name))(nameQuery(typed));
 }
 
 export function asciiNameWords(typed: string): readonly string[] | null {
@@ -582,6 +598,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           const text = subject as string;
           if (isRegexp(pattern)) {
             const { regexp } = pattern;
+            clock.work?.charge(
+              (replacement as string).length * WORK_UNITS.templateUnit,
+            );
             return meteredSearches(clock.work, () => {
               const length = replacedRegExpLengthBound(
                 text,
@@ -693,9 +712,11 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "The elements of the list as text joined by `separator`, with null as the empty text.",
         parameters: [string("separator")],
         returns: "string",
-        call: (subject, [separator]) => {
-          const texts = (subject as readonly FilterValue[]).map((element) =>
-            element === null ? "" : toText(element),
+        call: (subject, [separator], { clock }) => {
+          const list = subject as readonly FilterValue[];
+          clock.work?.charge(list.length * WORK_UNITS.listElementText);
+          const texts = list.map((element) =>
+            element === null ? "" : toText(element, clock.work),
           );
           const length = texts.reduce(
             (total, text) => total + text.length,
@@ -739,12 +760,12 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "The list with only the first of each group of equal elements.",
         parameters: NONE,
         returns: "list",
-        call: (subject, _args, context) =>
-          (subject as readonly FilterValue[]).reduce<FilterValue[]>(
-            (kept, element) =>
-              includes(kept, element, context) ? kept : [...kept, element],
-            [],
-          ),
+        call: (subject, _args, context) => {
+          const kept: FilterValue[] = [];
+          for (const element of subject as readonly FilterValue[])
+            if (!includes(kept, element, context)) kept.push(element);
+          return kept;
+        },
       },
       filter: elementMethod({
         description:
@@ -772,14 +793,15 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         rest: searched("names", "folded"),
         returns: "boolean",
         call: (subject, names, { clock, read }) => {
-          const folded = names.map((name) => searchFold(name as string));
+          const queries = names.map((name) => nameQuery(name as string));
           return (subject as readonly FilterValue[]).some((element) => {
             if (typeof element !== "string") return false;
-            const text = searchFold(element);
-            return folded.some((name, index) => {
+            const matches = indexName(searchFold(element), clock);
+            return queries.some((name, index) => {
               clock.work?.charge(WORK_UNITS.namedName);
-              read(element, names[index]!);
-              return isFoldedNamed(text, name);
+              if (index === 0) read(element);
+              read(names[index]!);
+              return matches(name);
             });
           });
         },
@@ -859,7 +881,7 @@ const ANY_METHODS: Registry<FunctionDefinition> = functions("any")({
     description: "The value as text.",
     parameters: NONE,
     returns: "string",
-    call: (subject: FilterValue) => toText(subject),
+    call: (subject, _args, { clock }) => toText(subject, clock.work),
   } satisfies FunctionEntry,
   isType: {
     description:
@@ -962,15 +984,15 @@ const isMember = (value: FilterValue): value is Member =>
 const MEMBERSHIP: Readonly<
   Record<
     string,
-    (has: (value: FilterValue) => boolean) => FunctionDefinition["call"]
+    (
+      args: readonly FilterValue[],
+      has: (value: FilterValue) => boolean,
+    ) => boolean
   >
 > = {
-  contains:
-    (has) =>
-    (_subject, [value = null]) =>
-      has(value),
-  containsAny: (has) => (_subject, args) => candidates(args).some(has),
-  containsAll: (has) => (_subject, args) => candidates(args).every(has),
+  contains: ([value = null], has) => has(value),
+  containsAny: (args, has) => candidates(args).some(has),
+  containsAll: (args, has) => candidates(args).every(has),
 };
 
 export function literalMembership(
@@ -981,7 +1003,14 @@ export function literalMembership(
   const method = METHODS.list.get(name);
   if (!test || !method || !elements.every(isMember)) return undefined;
   const members = new Set<FilterValue>(elements);
-  return { ...method, call: test((value) => members.has(value)) };
+  return {
+    ...method,
+    call: (_subject, args, { clock }) =>
+      test(args, (value) => {
+        clock.work?.charge(WORK_UNITS.comparison);
+        return members.has(value);
+      }),
+  };
 }
 
 export function methodsNamed(

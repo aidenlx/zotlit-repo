@@ -17,9 +17,12 @@ export const WORK_UNITS = {
   date: 150,
   titledWord: 12,
   replacedText: 8,
+  templateUnit: 2,
   splitPart: 2,
   formatToken: 12,
   namedName: 64,
+  namePart: 4,
+  listElementText: 3,
 } as const;
 
 export function comparisonWork(a: unknown, b: unknown): number {

@@ -8,8 +8,8 @@ import { compareDates, dateText, durationsEqual } from "./filter-dates.ts";
 import type { ErrorValue } from "./filter-error.ts";
 import { errorValue, isError, renderEvaluationFault } from "./filter-error.ts";
 import type { QueryClock } from "./query-clock.ts";
-import type { CallContext } from "./work-budget.ts";
-import { comparisonWork, orderWork } from "./work-budget.ts";
+import type { CallContext, WorkMeter } from "./work-budget.ts";
+import { comparisonWork, orderWork, WORK_UNITS } from "./work-budget.ts";
 
 export type FilterValue =
   | null
@@ -146,10 +146,13 @@ export function errorValueText(message: string): string {
   return `Error: ${message}`;
 }
 
-export function toText(value: FilterValue): string {
+export function toText(value: FilterValue, work?: WorkMeter): string {
   if (value === null) return "null";
   if (isError(value)) return errorValueText(renderEvaluationFault(value.fault));
-  if (isList(value)) return value.map(toText).join(", ");
+  if (isList(value)) {
+    work?.charge(value.length * WORK_UNITS.listElementText);
+    return value.map((element) => toText(element, work)).join(", ");
+  }
   if (isDate(value)) return dateText(value);
   if (isDuration(value)) return value.duration.toString();
   if (isRegexp(value)) return `/${value.regexp.source}/${value.regexp.flags}`;

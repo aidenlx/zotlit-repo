@@ -39,7 +39,6 @@ import type {
 import { planRequest } from "./request.ts";
 import { markWithoutRows, searchAnswer } from "./search-conditions.ts";
 import { readSearchSet } from "./search-set.ts";
-import type { WorkMeter } from "./work-budget.ts";
 
 export interface QuerySummary extends QueryMetadata {
   readonly groups?: Iterable<Omit<QueryGroup, "rows">> & {
@@ -266,7 +265,7 @@ export function consumeQuery<A, E, R>(
  * its `afterStatement` after each SQL statement, and `ItemQueryTimeLimit` when it stops the read.
  */
 export function withQueryStop<A, E, R>(
-  read: (work: WorkMeter | undefined) => Effect.Effect<A, E, R>,
+  read: (work: QueryStop | undefined) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | ItemQueryTimeLimit, R> {
   return Effect.gen(function* () {
     const stop = (yield* ItemQueryStop)?.();
@@ -286,7 +285,7 @@ function consumeDatasetQuery<A, E, R>(
     readonly begin: (
       summary: QuerySummary,
     ) => Effect.Effect<QueryConsumer<A, E, R>, E, R>;
-    readonly work: WorkMeter | undefined;
+    readonly work: QueryStop | undefined;
   },
 ) {
   return Effect.gen(function* () {
@@ -315,6 +314,7 @@ function consumeDatasetQuery<A, E, R>(
     return yield* consumeDataset(
       {
         ...run,
+        betweenRows: work?.betweenRows,
         dataset: engine,
         search,
         searchAnswer:

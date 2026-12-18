@@ -46,6 +46,7 @@ import type {
 import { isQueryRecord } from "./filter-values.ts";
 import { FORMULA_SEGMENT } from "./formulas.ts";
 import { linearRegExp } from "./linear-regexp.ts";
+import { literalProblem } from "./literal-limit.ts";
 import type { MatchUse } from "./match-condition.ts";
 import {
   conjuncts,
@@ -256,6 +257,8 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
         }
       : { kind: "syntax", fault: parsed.error };
   const { ast } = parsed;
+  const oversized = literalProblem(ast);
+  if (oversized) return oversized;
   const lifted =
     match === "lift"
       ? conjuncts(ast).filter((part) => matchRead(part) !== null)

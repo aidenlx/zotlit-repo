@@ -1,0 +1,136 @@
+import type { ExpressionNode } from "@zotlit/filter-expression";
+
+import {
+  GLOBAL_FUNCTIONS,
+  IF_FUNCTION,
+  methodsNamed,
+  parameterAt,
+} from "./filter-functions.ts";
+import type { FilterFailure } from "./filter-plan.ts";
+
+/**
+ * At 4 KiB the largest charge in the Node and workerd literal cases of cost-search.ts
+ * was 4,415,246 units for a replacement with 480 matches. At the Cloud rate this is
+ * 4,415,246 × 14 ns × 6.5 = 402 ms of the 500 ms between cancel checks.
+ * The 113k study, guide and count runs and all scenario and work fixtures fit.
+ * Library values and other computed inputs still need the evaluator meter.
+ */
+export const LITERAL_BYTES = 4096;
+const encoder = new TextEncoder();
+
+export function literalProblem(
+  root: ExpressionNode,
+): FilterFailure | undefined {
+  let problem: FilterFailure | undefined;
+
+  function check(
+    { from, to }: ExpressionNode,
+    bytes: number,
+    argument: string,
+  ) {
+    if (bytes > LITERAL_BYTES)
+      problem ??= {
+        kind: "plain",
+        code: "invalid-filter",
+        at: { from, to },
+        message: `The literal for ${argument} exceeds the limit of ${LITERAL_BYTES} UTF-8 bytes.`,
+        action: "Shorten the text, pattern or list, or split the query.",
+      };
+    return bytes;
+  }
+
+  function visit(
+    node: ExpressionNode,
+    label = "this expression",
+  ): number | undefined {
+    if (problem) return undefined;
+    switch (node.type) {
+      case "string":
+        return check(node, encoder.encode(node.value).length, label);
+      case "regexp":
+        return check(node, encoder.encode(node.source).length, label);
+      case "group":
+        return visit(node.expression, label);
+      case "array": {
+        let bytes = 2 + Math.max(0, node.elements.length - 1);
+        for (const element of node.elements) {
+          bytes += visit(element, label) ?? 0;
+          if (element.type === "string") bytes += 2;
+          if (bytes > LITERAL_BYTES) break;
+        }
+        return check(node, bytes, label);
+      }
+      case "call": {
+        const { callee, args } = node;
+        const method = callee.type === "object-access";
+        const name = method
+          ? callee.property
+          : callee.type === "identifier"
+            ? callee.name
+            : "";
+        const receiver = method
+          ? visit(callee.object, `the receiver of ${name}()`)
+          : visit(callee);
+        const definition = method
+          ? methodsNamed(name)[0]?.[1]
+          : name === "if"
+            ? IF_FUNCTION
+            : GLOBAL_FUNCTIONS.get(name);
+        let rest = 0;
+        for (const [index, arg] of args.entries()) {
+          const parameter = definition && parameterAt(definition, index);
+          const argument = `${parameter?.name ?? `argument ${index + 1}`} of ${name}()`;
+          const bytes = visit(arg, argument);
+          if (bytes === undefined) continue;
+          if (
+            definition &&
+            "rest" in definition &&
+            parameter &&
+            parameter === definition.rest
+          ) {
+            rest += bytes + Number(index > 0);
+            check(arg, rest, argument);
+          } else check(arg, bytes, argument);
+        }
+        const count = args[0];
+        if (
+          method &&
+          name === "repeat" &&
+          receiver !== undefined &&
+          count?.type === "number" &&
+          Number.isInteger(count.value)
+        )
+          return receiver * count.value;
+        return undefined;
+      }
+      case "binary": {
+        const left = visit(node.left, label);
+        const right = visit(node.right, label);
+        return node.operator === "+" &&
+          left !== undefined &&
+          right !== undefined
+          ? left + right
+          : undefined;
+      }
+      case "unary":
+        visit(node.operand, label);
+        return undefined;
+      case "object-access":
+        visit(node.object, label);
+        return undefined;
+      case "array-access":
+        visit(node.object, label);
+        visit(node.index, label);
+        return undefined;
+      case "identifier":
+        return undefined;
+      case "null":
+      case "number":
+      case "boolean":
+        return node.to - node.from;
+    }
+  }
+
+  visit(root);
+  return problem;
+}

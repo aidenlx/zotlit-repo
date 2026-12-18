@@ -11,6 +11,9 @@ import type { WorkMeter } from "./work-budget.ts";
  */
 export interface QueryStop extends WorkMeter {
   readonly limitMs: number;
+  readonly betweenRows?: () =>
+    | Effect.Effect<void, ItemQueryTimeLimit>
+    | undefined;
   readonly afterStatement: Effect.Effect<void, ItemQueryStopped>;
 }
 

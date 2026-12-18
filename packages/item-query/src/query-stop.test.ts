@@ -135,3 +135,21 @@ it("gives the rows of a query that ends before its deadline", async () => {
   expect(Exit.isSuccess(ended), String(ended)).toBe(true);
   expect(ended).toEqual(await query(filter, undefined));
 });
+
+it("can cancel between two rows of one scan page", async () => {
+  let charged = false;
+  const stopped = failure(
+    await query('key.lower() == "x"', () => ({
+      limitMs: 2000,
+      charge: () => {
+        charged = true;
+      },
+      afterStatement: Effect.void,
+      betweenRows: () =>
+        charged
+          ? Effect.fail(ItemQueryTimeLimit.make({ limitMs: 2000 }))
+          : undefined,
+    })),
+  );
+  expect(stopped).toBeInstanceOf(ItemQueryTimeLimit);
+});

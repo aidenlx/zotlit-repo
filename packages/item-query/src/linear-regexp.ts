@@ -5,6 +5,7 @@ import { chargeEngineSteps, meterEngineSteps, RE2JS } from "re2js";
 import { dynamicRegExp } from "@zotlit/config/regex";
 
 import type { WorkMeter } from "./work-budget.ts";
+import { WORK_UNITS } from "./work-budget.ts";
 
 /** Why the linear engine does not run a pattern, as a clause: "it holds a backreference (\\1)". */
 export interface UnsupportedRegExp {
@@ -595,7 +596,7 @@ interface Program {
   readonly lineEnds: boolean;
   readonly lookbehind: boolean;
   readonly captures: number;
-  readonly names: readonly (readonly [string, readonly number[]])[];
+  readonly names: ReadonlyMap<string, readonly number[]>;
 }
 
 function modesOf(flags: string): string {
@@ -670,7 +671,7 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
     lineEnds: translation.lineEnds,
     lookbehind: translation.lookbehinds > 0,
     captures: translation.captures,
-    names: [...translation.names],
+    names: translation.names,
   };
 }
 
@@ -811,8 +812,10 @@ function substitution(
   const start = bounds[0] ?? 0;
   const end = bounds[1] ?? start;
   const groups = bounds.length / 2 - 1;
+  chargeEngineSteps(WORK_UNITS.templateUnit * template.length);
   let out = "";
   let at = 0;
+  let named = names.size > 0;
   while (at < template.length) {
     const dollar = template.indexOf("$", at);
     if (dollar < 0 || dollar === template.length - 1) {
@@ -838,11 +841,14 @@ function substitution(
           ? capture(input, bounds, group)
           : template.slice(dollar, at);
     } else if (next === 0x3c) {
-      const close = template.indexOf(">", at);
-      if (close < 0 || names.length === 0) out += "$<";
-      else {
+      const close = named ? template.indexOf(">", at) : -1;
+      if (close < 0) {
+        named = false;
+        out += "$<";
+      } else {
         const name = template.slice(at, close);
-        const indexes = names.find(([named]) => named === name)?.[1] ?? [];
+        const indexes = names.get(name) ?? [];
+        if (indexes.length > 1) chargeEngineSteps(indexes.length);
         const group = indexes.find((index) => (bounds[2 * index] ?? -1) >= 0);
         out += group === undefined ? "" : capture(input, bounds, group);
         at = close + 1;
@@ -856,7 +862,7 @@ function substitution(
 }
 
 /** The host's match and matchAll call exec as the spec says; test, replace and split take the spec's steps here. */
-class LinearRegExp extends RegExp {
+export class LinearRegExp extends RegExp {
   readonly #program: Program;
   #view: View | undefined;
 
@@ -878,6 +884,14 @@ class LinearRegExp extends RegExp {
 
   static #programOf(pattern: LinearRegExp | Program): Program {
     return pattern instanceof LinearRegExp ? pattern.#program : pattern;
+  }
+
+  get captureCount() {
+    return this.#program.captures;
+  }
+
+  get hasNamedCaptures() {
+    return this.#program.names.size > 0;
   }
 
   override test(string: string): boolean {
@@ -907,6 +921,7 @@ class LinearRegExp extends RegExp {
     const replacer =
       typeof replaceValue === "function" ? replaceValue : undefined;
     const template = replacer === undefined ? String(replaceValue) : "";
+    const substitute = template.includes("$");
     const matches: Found[] = [];
     if (this.global) this.lastIndex = 0;
     for (;;) {
@@ -924,15 +939,13 @@ class LinearRegExp extends RegExp {
       const end = bounds[1] ?? start;
       let replacement: string;
       if (replacer === undefined)
-        replacement = template.includes("$")
+        replacement = substitute
           ? substitution(template, { input, bounds, names })
           : template;
       else {
         const captures = capturesOf(input, bounds);
         const named =
-          names.length === 0
-            ? []
-            : [groupsOf(names, (group) => captures[group])];
+          names.size === 0 ? [] : [groupsOf(names, (group) => captures[group])];
         replacement = String(
           replacer(
             captures[0] ?? "",
@@ -1055,7 +1068,7 @@ class LinearRegExp extends RegExp {
       index: found.start,
       input,
       groups:
-        names.length === 0
+        names.size === 0
           ? undefined
           : groupsOf(names, (group) => captures[group]),
     });
@@ -1063,7 +1076,7 @@ class LinearRegExp extends RegExp {
     return Object.assign(result, {
       indices: Object.assign(indices, {
         groups:
-          names.length === 0
+          names.size === 0
             ? undefined
             : groupsOf(names, (group) => indices[group]),
       }),

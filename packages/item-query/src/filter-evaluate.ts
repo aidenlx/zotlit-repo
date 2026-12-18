@@ -287,8 +287,8 @@ function operate(
       return compare(operator, [left, right], clock);
     case "+":
       if (typeof left === "string" || typeof right === "string") {
-        const before = left === null ? "" : toText(left);
-        const after = right === null ? "" : toText(right);
+        const before = left === null ? "" : toText(left, clock.work);
+        const after = right === null ? "" : toText(right, clock.work);
         return before.length + after.length > MAX_TEXT_LENGTH
           ? textTooLong(operator, 1)
           : before + after;

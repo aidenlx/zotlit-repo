@@ -43,7 +43,7 @@ import {
   ITEMS,
 } from "./index.ts";
 import type { QueryClock } from "./query-clock.ts";
-import { TEXT_RATES, WORK_UNIT_NS } from "./work-budget.ts";
+import { TEXT_RATES, WORK_UNITS, WORK_UNIT_NS } from "./work-budget.ts";
 
 const LIMIT = 5_000;
 
@@ -172,6 +172,19 @@ function charges(
     return { stopped: true, charges: charged };
   }
 }
+
+it("charges every visit to the index of a literal list", () => {
+  const count = (creators: string[]) =>
+    charges(
+      '["x"].containsAny(creators)',
+      workItem({ creators }),
+      Infinity,
+    ).charges.reduce((a, b) => a + b, 0);
+  const misses = Array.from({ length: 100 }, () => "a");
+  expect(
+    count(misses) - count(["x", ...misses.slice(1)]),
+  ).toBeGreaterThanOrEqual(99 * WORK_UNITS.comparison);
+});
 
 const SEARCHES: readonly [kind: string, filter: string][] = [
   ["split", "title.split(/a[^!]*!|a/).length < 0"],

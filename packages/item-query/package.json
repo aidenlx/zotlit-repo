@@ -13,6 +13,7 @@
     "./schema": "./src/schema.ts",
     "./library-page": "./src/__fixtures__/library-page.ts",
     "./rate-sweep": "./src/__fixtures__/rate-sweep.ts",
+    "./cost-search": "./src/__fixtures__/cost-search.ts",
     "./query.schema.json": "./generated/query.schema.json",
     "./diagnostic-reports.json": "./src/diagnostic-reports.json",
     "./package.json": "./package.json"

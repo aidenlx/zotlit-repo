@@ -5,6 +5,7 @@ import {
   ANNOTATIONS,
   ATTACHMENTS,
   ITEMS,
+  LITERAL_BYTES,
   MAX_SEARCH_TEXT_LENGTH,
   REGEXP_PROGRAM_LIMIT,
 } from "@zotlit/item-query";
@@ -231,7 +232,11 @@ TIME LIMIT
   for fewer rows with limit. A condition on the annotations or the
   attachments of each Item reads the most: in ZotLit Cloud it can take
   more than 20 s on a Library of 100,000 Items.
-  Two rules keep each step of a query short:
+  Three rules keep each step of a query short:
+    A text, regular expression pattern or list written in the query can
+    use up to ${LITERAL_BYTES} UTF-8 bytes per argument. This includes a list or
+    text before a method and counts the names in named() together.
+    A longer literal fails with invalid-filter. Library fields can be longer.
     contains, icontains, containsAny, containsAll, named, and replace and
     split with a text pattern search for a text of at most
     ${MAX_SEARCH_TEXT_LENGTH} UTF-16 code units, counted after fold for icontains and

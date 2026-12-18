@@ -21,11 +21,14 @@ export const ENGINE_QUERY_LIMIT_MS = 30_000;
 export const QUERY_TIME_LIMIT_MS = 20_000;
 export const QUERY_PAUSE_STATEMENTS = 8;
 export const QUERY_READ_SHARE = 1 / 4;
-const EVALUATOR_CLOUDFLARE_CPU_MS =
-  ENGINE_QUERY_LIMIT_MS * (1 - QUERY_READ_SHARE);
-/** Work between two opportunities for the caller to cancel. */
+export const QUERY_CANCEL_MS = 500;
+/**
+ * Between pauses the evaluator gets 500 ms / 6.5 / 14 ns, rounded down to
+ * 5.4 million units (491.4 ms). The cost search allows 80% of 14 ns per unit.
+ * SQLite runs outside this meter.
+ */
 export const QUERY_WORK_LIMIT = workLimitFor(
-  EVALUATOR_CLOUDFLARE_CPU_MS / CLOUDFLARE_CPU_FACTOR,
+  QUERY_CANCEL_MS / CLOUDFLARE_CPU_FACTOR,
 );
 /** Keep the same share for reads if a caller never sends its cancel. */
 export const INVOCATION_WORK_LIMIT = workLimitFor(

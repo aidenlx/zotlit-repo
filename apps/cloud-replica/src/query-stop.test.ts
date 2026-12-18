@@ -65,7 +65,7 @@ it("renews the step limit only after a pause and keeps the invocation limit", as
   while (remaining >= QUERY_WORK_LIMIT) {
     stop.charge(QUERY_WORK_LIMIT);
     remaining -= QUERY_WORK_LIMIT;
-    await statementsBeforeStop(stop, QUERY_PAUSE_STATEMENTS);
+    await statementsBeforeStop(stop, 1);
   }
   stop.charge(remaining);
   expect(() => stop.charge(1)).toThrow();
@@ -73,7 +73,13 @@ it("renews the step limit only after a pause and keeps the invocation limit", as
 
 it("keeps counting across statements before the pause", async () => {
   const stop = objectQueryStop(() => false);
-  stop.charge(QUERY_WORK_LIMIT);
+  stop.charge(QUERY_WORK_LIMIT / 2 - 1);
   await statementsBeforeStop(stop, QUERY_PAUSE_STATEMENTS - 1);
-  expect(() => stop.charge(1)).toThrow();
+  expect(() => stop.charge(QUERY_WORK_LIMIT / 2 + 2)).toThrow();
+});
+
+it("checks for a cancel after one statement that used half the allowance", async () => {
+  const stop = objectQueryStop(() => true);
+  stop.charge(QUERY_WORK_LIMIT / 2);
+  expect(await statementsBeforeStop(stop, 1)).toBe(0);
 });
