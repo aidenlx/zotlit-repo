@@ -480,7 +480,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     return matches;
   });
 
-  const holdsWhole = Effect.fnUntraced(function* (file: FileIdentity) {
+  const hasVerifiedFile = Effect.fnUntraced(function* (file: FileIdentity) {
     const present = yield* withData(file.md5, (data) =>
       Effect.gen(function* () {
         const size = yield* attempt(() => data.getSize());
@@ -497,7 +497,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const isWhole = Effect.fnUntraced(function* (md5: Md5) {
     const head = yield* decoded({ kind: "head", md5 }, decodeHead);
-    return head !== null && (yield* holdsWhole({ md5, size: head.size }));
+    return head !== null && (yield* hasVerifiedFile({ md5, size: head.size }));
   });
 
   let index: Files = new Map();
@@ -658,7 +658,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const settle = Effect.fnUntraced(function* (file: FileIdentity) {
     const waiting = upgrades.get(file.md5);
-    if (waiting === undefined || !(yield* holdsWhole(file))) return;
+    if (waiting === undefined || !(yield* hasVerifiedFile(file))) return;
     upgrades.delete(file.md5);
     for (const attachmentKey of waiting) {
       const record = committed.owners.get(attachmentKey);
@@ -771,7 +771,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
       yield* writeEntry({ kind: "head", md5: file.md5 }, (head) =>
         head.write(encodeHead({ size: file.size, openedAt }), { at: 0 }),
       );
-      // Recheck on open. Only a verified publication can replace a rejected copy.
       if (verifiedOnDisk.get(file.md5)) verifiedOnDisk.delete(file.md5);
       const previous = committed.owners.get(attachmentKey);
       const { md5, newer, retired } = yield* versionsAfter(
@@ -793,7 +792,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const held = inUse.get(file.md5) ?? { uses: 0, data: null };
       held.uses += 1;
       inUse.set(file.md5, held);
-      return yield* holdsWhole(file).pipe(
+      return yield* hasVerifiedFile(file).pipe(
         Effect.map((whole) =>
           presenceOf(whole ? [{ start: 0, end: file.size }] : []),
         ),
@@ -810,7 +809,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       length: number,
     ) {
       yield* checkRange(file, offset, length);
-      if (!(yield* holdsWhole(file))) return Option.none();
+      if (!(yield* hasVerifiedFile(file))) return Option.none();
       const bytes = new Uint8Array(length);
       const read = yield* withData(file.md5, (data) =>
         attempt(() => data.read(bytes, { at: offset })),
@@ -921,9 +920,10 @@ export const makeFileStore = Effect.fnUntraced(function* (
           owners,
         } of yield* inventory) {
           if (bytes === 0 || owners.length === 0) continue;
-          const whole =
-            size !== undefined && (yield* holdsWhole({ md5, size }));
-          for (const owner of owners) held.push({ ...owner, md5, whole });
+          const digestVerified =
+            size !== undefined && (yield* hasVerifiedFile({ md5, size }));
+          for (const owner of owners)
+            held.push({ ...owner, md5, whole: digestVerified });
         }
         return held;
       }),

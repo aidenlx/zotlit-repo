@@ -1756,7 +1756,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       },
     };
 
-    const extension: ReaderExtension = {
+    const firstPageProgress: ReaderExtension = {
       id: "zotlit-open-progress",
       attachSource: ({ reader, host }) => {
         if (host.source.owner !== SOURCE_OWNER) return;
@@ -1787,8 +1787,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       },
     };
 
-    // Reader 1.11 disposes each view's extension independently of first-page progress.
-    const legacyInvalidation: ReaderExtension = {
+    const legacyViewInvalidation: ReaderExtension = {
       id: "zotlit-file-invalidation",
       attachSource: ({ host: { source, view } }) => {
         if (!view || source.owner !== SOURCE_OWNER) return;
@@ -1804,11 +1803,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
         Effect.sync(() => {
           const removes = [
             api.addSourceResolver(resolver),
-            api.addExtension(extension),
+            api.addExtension(firstPageProgress),
           ];
           if (api.api.minor < INVALIDATION_SINCE_MINOR) {
             legacyFiles = new Map();
-            removes.push(api.addExtension(legacyInvalidation));
+            removes.push(api.addExtension(legacyViewInvalidation));
           }
           return removes;
         }),

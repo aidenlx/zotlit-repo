@@ -67,10 +67,6 @@ export interface FileOwner {
   readonly name: string;
 }
 
-/**
- * An attachment of which the store holds a byte, by the item key of its owner
- * record: `whole` when the bytes match the digest of a stored version.
- */
 export interface Holding {
   readonly attachmentKey: string;
   readonly itemKey: string;
