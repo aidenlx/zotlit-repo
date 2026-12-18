@@ -7,7 +7,8 @@
   "sideEffects": false,
   "imports": {
     "#*": "./src/*",
-    "#drizzle/*": "./drizzle/*"
+    "#drizzle/*": "./drizzle/*",
+    "#scripts/*": "./scripts/*"
   },
   "exports": {
     ".": "./src/index.ts",

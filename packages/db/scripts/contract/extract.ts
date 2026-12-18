@@ -19,9 +19,11 @@ import type {
 import {
   getTextOfJSDocComment,
   isArrayTypeNode,
+  isConditionalTypeNode,
   isIndexedAccessTypeNode,
   isIndexSignatureDeclaration,
   isInterfaceDeclaration,
+  isIntersectionTypeNode,
   isLiteralTypeNode,
   isNumericLiteral,
   isParenthesizedTypeNode,
@@ -29,9 +31,11 @@ import {
   isSignatureDeclaration,
   isStringLiteral,
   isTypeAliasDeclaration,
+  isTypeOperatorNode,
   isTypeReferenceNode,
   isUnionTypeNode,
 } from "typescript/ast";
+import { SyntaxKind } from "typescript/ast";
 import type {
   Checker,
   NodeHandle,
@@ -83,6 +87,16 @@ interface NamedType {
   declaration: Node;
 }
 
+/** The type arguments of an alias being expanded, by type parameter name. */
+type Substitution = ReadonlyMap<string, WrittenArgument>;
+
+interface WrittenArgument {
+  node: TypeNode;
+  substitution: Substitution;
+}
+
+const NO_SUBSTITUTION: Substitution = new Map();
+
 export class ContractExtractor {
   readonly #srcDir: string;
   readonly #project: Project;
@@ -115,13 +129,16 @@ export class ContractExtractor {
     return handle?.resolve(this.#project);
   }
 
-  #register(type: Type, named: NamedType): ContractRef {
+  #register(type: Type, named: NamedType, written?: TypeNode): ContractRef {
     const identity = this.#text(type);
     const registered = this.#registered.get(named.name);
     if (registered === undefined) {
       this.#registered.set(named.name, identity);
       this.#types.set(named.name, WALKING);
-      this.#types.set(named.name, this.#define(type, named.declaration));
+      this.#types.set(
+        named.name,
+        this.#define(type, named.declaration, written),
+      );
     } else if (registered !== identity) {
       throw new Error(
         `Two contract types claim the name ${named.name}: ${registered} and ${identity}`,
@@ -130,7 +147,11 @@ export class ContractExtractor {
     return { kind: "ref", name: named.name };
   }
 
-  #define(type: Type, declaration: Node): ContractNamedType {
+  #define(
+    type: Type,
+    declaration: Node,
+    written: TypeNode | undefined,
+  ): ContractNamedType {
     const description = jsDocOf(declaration);
     if (isUnion(type)) {
       return {
@@ -141,7 +162,10 @@ export class ContractExtractor {
           this.#options(
             type,
             declaration,
-            isTypeAliasDeclaration(declaration) ? declaration.type : undefined,
+            written ??
+              (isTypeAliasDeclaration(declaration)
+                ? declaration.type
+                : undefined),
           ),
       };
     }
@@ -232,6 +256,7 @@ export class ContractExtractor {
       );
     }
     const [signature] = signatures;
+    const signatureDeclaration = this.#resolve(signature!.declaration);
     const helper: ContractType = {
       kind: "helper",
       name,
@@ -241,6 +266,9 @@ export class ContractExtractor {
       value: this.#walk(
         this.#checker.getReturnTypeOfSignature(signature!),
         location,
+        signatureDeclaration && isSignatureDeclaration(signatureDeclaration)
+          ? signatureDeclaration.type
+          : undefined,
       ),
     };
     const values = options
@@ -249,7 +277,9 @@ export class ContractExtractor {
           !hasFlag(option, TypeFlags.Undefined) &&
           this.#callSignatures(option).length === 0,
       )
-      .map((option) => this.#walk(option, location));
+      .map((option) =>
+        this.#walk(option, location, this.#writtenOption(option, written)),
+      );
     if (values.length === 0) return helper;
     return { kind: "union", options: [helper, ...sortNullsLast(values)] };
   }
@@ -278,11 +308,9 @@ export class ContractExtractor {
     if (hasFlag(type, TypeFlags.AnyOrUnknown)) return { kind: "unknown" };
     if (this.#checker.isArrayType(type) && type.isTypeReference()) {
       const [element] = this.#checker.getTypeArguments(type);
-      const elementNode =
-        written && isArrayTypeNode(written) ? written.elementType : undefined;
       return {
         kind: "array",
-        items: this.#walk(element!, location, elementNode),
+        items: this.#walk(element!, location, writtenElement(written)),
       };
     }
 
@@ -296,7 +324,7 @@ export class ContractExtractor {
     }
 
     const named = this.#nameOf(type);
-    if (named) return this.#register(type, named);
+    if (named) return this.#register(type, named, written);
 
     if (isUnion(type)) {
       const options = this.#options(type, location, written);
@@ -315,15 +343,20 @@ export class ContractExtractor {
   #options(type: Type, location: Node, written?: TypeNode): ContractType[] {
     const options = this.#unionTypes(type, written)
       .filter((option) => !hasFlag(option, TypeFlags.Undefined))
-      .map((option) => this.#walk(option, location));
+      .map((option) =>
+        this.#walk(option, location, this.#writtenOption(option, written)),
+      );
     return sortNullsLast(options);
   }
 
-  // TypeScript 7 orders the members of a union by a sorted key; the contract
-  // lists them as the source writes them, through aliases and `T[keyof T]`.
+  // TypeScript 7 orders the members of a union by a sorted key. Where a type
+  // node exists, the contract lists them as the source writes them; see
+  // ADR 0015 for the shapes that it follows.
   #unionTypes(type: Type, written: TypeNode | undefined): readonly Type[] {
     const types = unionTypes(type) ?? [];
-    const order = written ? this.#writtenOrder(written) : [];
+    const order = written
+      ? this.#writtenOrder(written, NO_SUBSTITUTION, new Set())
+      : [];
     const rank = (option: Type): number => {
       const index = order.indexOf(typeKey(option));
       return index === -1 ? order.length : index;
@@ -331,27 +364,90 @@ export class ContractExtractor {
     return types.toSorted((a, b) => rank(a) - rank(b));
   }
 
-  #writtenOrder(node: TypeNode): string[] {
-    if (isUnionTypeNode(node)) {
-      return node.types.flatMap((member) => this.#writtenOrder(member));
+  /** The member of a written union whose type is this option. */
+  #writtenOption(
+    option: Type,
+    written: TypeNode | undefined,
+  ): TypeNode | undefined {
+    if (!written) return undefined;
+    return unionMembers(written).find(
+      (member) => this.#checker.getTypeFromTypeNode(member).id === option.id,
+    );
+  }
+
+  #writtenOrder(
+    node: TypeNode,
+    substitution: Substitution,
+    expanding: Set<string>,
+  ): string[] {
+    const order = (child: TypeNode): string[] =>
+      this.#writtenOrder(child, substitution, expanding);
+    if (isUnionTypeNode(node) || isIntersectionTypeNode(node)) {
+      return node.types.flatMap(order);
     }
-    if (isParenthesizedTypeNode(node)) return this.#writtenOrder(node.type);
+    if (isParenthesizedTypeNode(node)) return order(node.type);
+    if (isConditionalTypeNode(node)) {
+      return [...order(node.trueType), ...order(node.falseType)];
+    }
+    if (isTypeOperatorNode(node) && node.operator === SyntaxKind.KeyOfKeyword) {
+      return this.#checker
+        .getPropertiesOfType(this.#checker.getTypeFromTypeNode(node.type))
+        .flatMap(({ name }) => propertyKeys(name));
+    }
     if (isIndexedAccessTypeNode(node)) {
       const object = this.#checker.getTypeFromTypeNode(node.objectType);
-      return this.#checker
-        .getPropertiesOfType(object)
-        .flatMap((property) =>
-          constituentKeys(this.#checker.getTypeOfSymbol(property)),
-        );
+      return this.#checker.getPropertiesOfType(object).flatMap((property) => {
+        const declaration = this.#resolve(property.valueDeclaration);
+        return declaration &&
+          isPropertySignatureDeclaration(declaration) &&
+          declaration.type
+          ? this.#writtenOrder(declaration.type, NO_SUBSTITUTION, expanding)
+          : constituentKeys(this.#checker.getTypeOfSymbol(property));
+      });
     }
-    const type = this.#checker.getTypeFromTypeNode(node);
     if (isTypeReferenceNode(node)) {
-      const alias = this.#resolve(type.getAliasSymbol()?.declarations[0]);
-      if (alias && isTypeAliasDeclaration(alias)) {
-        return this.#writtenOrder(alias.type);
-      }
+      const expanded = this.#referenceOrder(node, substitution, expanding);
+      if (expanded) return expanded;
     }
-    return constituentKeys(type);
+    return constituentKeys(this.#checker.getTypeFromTypeNode(node));
+  }
+
+  /** Expands a reference to a type parameter or a type alias. */
+  #referenceOrder(
+    node: TypeNode & { typeName: Node; typeArguments?: readonly TypeNode[] },
+    substitution: Substitution,
+    expanding: Set<string>,
+  ): string[] | undefined {
+    let symbol = this.#checker.getSymbolAtLocation(node.typeName);
+    if (!symbol) return undefined;
+    if ((symbol.flags & SymbolFlags.TypeParameter) !== 0) {
+      const argument = substitution.get(symbol.name);
+      return argument
+        ? this.#writtenOrder(argument.node, argument.substitution, expanding)
+        : undefined;
+    }
+    if ((symbol.flags & SymbolFlags.Alias) !== 0) {
+      symbol = this.#checker.getAliasedSymbol(symbol);
+    }
+    const declaration = this.#resolve(symbol.declarations[0]);
+    if (!declaration || !isTypeAliasDeclaration(declaration)) return undefined;
+    const key = `${declaration.getSourceFile().fileName}:${declaration.pos}`;
+    if (expanding.has(key)) return undefined;
+    const parameters = declaration.typeParameters ?? [];
+    const inner = new Map(
+      parameters.flatMap((parameter, index) => {
+        const argument = node.typeArguments?.[index] ?? parameter.defaultType;
+        return argument
+          ? [[parameter.name.text, { node: argument, substitution }] as const]
+          : [];
+      }),
+    );
+    expanding.add(key);
+    try {
+      return this.#writtenOrder(declaration.type, inner, expanding);
+    } finally {
+      expanding.delete(key);
+    }
   }
 
   #stringIndexType(type: Type): Type | undefined {
@@ -477,14 +573,49 @@ function unionTypes(type: Type): readonly Type[] | undefined {
   return type.isUnionType() ? type.getTypes() : undefined;
 }
 
+function unionMembers(node: TypeNode): TypeNode[] {
+  if (isUnionTypeNode(node)) return node.types.flatMap(unionMembers);
+  if (isParenthesizedTypeNode(node)) return unionMembers(node.type);
+  return [node];
+}
+
+/** The element type node of a written array: `T[]`, `readonly T[]` or `Array<T>`. */
+function writtenElement(node: TypeNode | undefined): TypeNode | undefined {
+  if (!node) return undefined;
+  if (isParenthesizedTypeNode(node)) return writtenElement(node.type);
+  if (isArrayTypeNode(node)) return node.elementType;
+  if (
+    isTypeOperatorNode(node) &&
+    node.operator === SyntaxKind.ReadonlyKeyword
+  ) {
+    return writtenElement(node.type);
+  }
+  if (
+    isTypeReferenceNode(node) &&
+    ["Array", "ReadonlyArray"].includes(node.typeName.getText()) &&
+    node.typeArguments?.length === 1
+  ) {
+    return node.typeArguments[0];
+  }
+  return undefined;
+}
+
+function propertyKeys(name: string): string[] {
+  const keys = [literalKey(name)];
+  if (String(Number(name)) === name) keys.push(literalKey(Number(name)));
+  return keys;
+}
+
 function constituentKeys(type: Type): string[] {
   return (unionTypes(type) ?? [type]).map(typeKey);
 }
 
 function typeKey(type: Type): string {
-  return type.isLiteralType()
-    ? `${typeof type.value}:${String(type.value)}`
-    : `id:${type.id}`;
+  return type.isLiteralType() ? literalKey(type.value) : `id:${type.id}`;
+}
+
+function literalKey(value: string | number | boolean | bigint): string {
+  return `${typeof value}:${String(value)}`;
 }
 
 function literalValue(type: Type): string | number | boolean | bigint {

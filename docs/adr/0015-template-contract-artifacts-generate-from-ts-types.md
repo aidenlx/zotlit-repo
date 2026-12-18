@@ -19,9 +19,14 @@ extractor used ts-morph and the TypeScript 6.0 that ts-morph vendors, because
 TypeScript 7.0 had no API. ts-morph and that copy of TypeScript 6.0 are gone.
 
 TypeScript 7 sorts the members of a union by its own key, not in source order.
-The extractor lists them as the source writes them: it follows unions, type
-aliases and `T[keyof T]` lookups. So the committed output does not depend on
-the order of the compiler.
+Where a member, alias or helper has a written type, the extractor lists the
+union as the source writes it. It follows unions, intersections and
+parentheses; aliases, local or imported, with their type arguments put in place
+(`Exclude`, `Extract` and `NonNullable` keep the order of their first
+argument); `keyof X` and `X[keyof X]` in the property order of `X`, with a
+property's own written type; the element of `T[]`, `readonly T[]` and
+`Array<T>`; and the return type of a helper. Any other union keeps the order of
+the compiler, and a change in that order shows as a regeneration diff.
 
 ## Considered options
 
