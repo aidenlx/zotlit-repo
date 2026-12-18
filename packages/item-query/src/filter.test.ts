@@ -497,6 +497,22 @@ describe("string methods", () => {
     ['title.icontains("")', true],
     ['publisher.icontains("ecology")', null],
     ["title.icontains([1][0])", error("wrong-argument-type")],
+    ['"a".repeat(300).contains("a".repeat(256))', true],
+    [
+      '"a".repeat(300).contains("a".repeat(257))',
+      error("argument-out-of-range"),
+    ],
+    ['"a".repeat(300).icontains("A".repeat(256))', true],
+    ['title.icontains("ß".repeat(129))', error("argument-out-of-range")],
+    ['title.containsAny("x", "a".repeat(257))', error("argument-out-of-range")],
+    ['title.containsAll("a".repeat(257))', error("argument-out-of-range")],
+    ['title.replace("a".repeat(257), "")', error("argument-out-of-range")],
+    ['title.replace("o", "a".repeat(257)).length', 786],
+    ['title.split("a".repeat(257))', error("argument-out-of-range")],
+    ['creators.named("a ".repeat(129))', error("argument-out-of-range")],
+    [`("a" + "\u{301}".repeat(61)).fold()`, "a"],
+    [`("a" + "\u{301}".repeat(61)).icontains("A")`, true],
+    [`("a" + "\u{301}".repeat(61)) < "b"`, true],
     ['title.lower().contains("ecology")', true],
     ['title.contains("Éclairs")', true],
     ['title.contains("Eclairs")', false],
@@ -578,36 +594,42 @@ describe("text helpers", () => {
     ['"ab".repeat(1.5)', error("argument-out-of-range")],
     ['"ab".repeat(10000).length', 20_000],
     ['"ab".repeat(10001)', error("argument-out-of-range")],
-    ['"a".repeat(10000).repeat(100).length', 1_000_000],
-    ['"a".repeat(10000).repeat(101)', error("argument-out-of-range")],
+    ["title[0].repeat(10000).repeat(100).length", 1_000_000],
+    ["title[0].repeat(10000).repeat(101)", error("argument-out-of-range")],
     ['"ab".repeat(null)', null],
-    ['("a".repeat(10000).repeat(100) + "").length', 1_000_000],
-    ['"a".repeat(10000).repeat(100) + "b"', error("argument-out-of-range")],
-    ['"b" + "a".repeat(10000).repeat(100)', error("argument-out-of-range")],
-    ['"a".repeat(10000).repeat(50).replace("a", "aa").length', 1_000_000],
+    ['(title[0].repeat(10000).repeat(100) + "").length', 1_000_000],
     [
-      '"a".repeat(10000).repeat(50).replace("a", "aaa")',
+      'title[0].repeat(10000).repeat(100) + "b"',
+      error("argument-out-of-range"),
+    ],
+    [
+      '"b" + title[0].repeat(10000).repeat(100)',
+      error("argument-out-of-range"),
+    ],
+    ['title[0].repeat(10000).repeat(50).replace("E", "EE").length', 1_000_000],
+    [
+      'title[0].repeat(10000).repeat(50).replace("E", "EEE")',
       error("argument-out-of-range"),
     ],
     [
       '"a".repeat(1000).replace("", "a".repeat(1000))',
       error("argument-out-of-range"),
     ],
-    ['"a".repeat(10000).repeat(50).replace(/a/g, "aa").length', 1_000_000],
+    ['title[0].repeat(10000).repeat(50).replace(/E/g, "EE").length', 1_000_000],
     [
-      '"a".repeat(10000).repeat(50).replace(/a/g, "aaa")',
+      'title[0].repeat(10000).repeat(50).replace(/E/g, "EEE")',
       error("argument-out-of-range"),
     ],
     [
-      '"a".repeat(10000).repeat(100).replace(/a/g, "$&".repeat(10000))',
+      'title[0].repeat(10000).repeat(100).replace(/E/g, "$&".repeat(2000))',
       error("argument-out-of-range"),
     ],
     [
-      '["a".repeat(10000).repeat(50), "a".repeat(10000).repeat(50)].join("").length',
+      '["a", "a"].map(value.repeat(10000).repeat(50)).join("").length',
       1_000_000,
     ],
     [
-      '["a".repeat(10000).repeat(50), "a".repeat(10000).repeat(50)].join("b")',
+      '["a", "a"].map(value.repeat(10000).repeat(50)).join("b")',
       error("argument-out-of-range"),
     ],
     ['"ab".repeat(tags[0])', error("wrong-argument-type")],
@@ -691,6 +713,13 @@ describe("regular expressions", () => {
     ['"a  b   c".replace(/\\s+/, " ")', "a b   c"],
     ['"Ada Lovelace".replace(/(\\w+) (\\w+)/, "$2, $1")', "Lovelace, Ada"],
     ['"abc".replace(/B/i, "x")', "axc"],
+    ['"abc".replace(/(abc)/, "$10-$01-$<x$1>")', "abc0-abc-$<xabc>"],
+    ['"aa".replace(/(?<x>a)/g, "$<x>$<missing>$<$1")', "a$<aa$<a"],
+    ['"a".repeat(1000).replace(/(a)/g, "$1".repeat(1000)).length', 1_000_000],
+    [
+      '"a".repeat(1000).replace(/(a)/g, "$10".repeat(1000))',
+      error("argument-out-of-range"),
+    ],
     ['"abc".replace(/x/, "y")', "abc"],
     ['title.replace(/é/i, "e")', "Ecology of eclairs"],
     ['title.replace(/o/g, "0")', "Ec0l0gy 0f Éclairs"],
@@ -872,10 +901,10 @@ describe("membership in a literal list", () => {
   ]);
 
   it("finds the Items whose key is in a long key list", () => {
-    const keys = Array.from({ length: 200_000 }, (_, i) => `K${i}`);
+    const keys = Array.from({ length: 500 }, (_, i) => `K${i}`);
     const { root } = plan(`${JSON.stringify(keys)}.contains(volume)`);
     const items = Array.from({ length: 500 }, (_, i) =>
-      item({ fields: { volume: i % 2 !== 0 ? `K${i * 7}` : `none${i}` } }),
+      item({ fields: { volume: i % 2 !== 0 ? `K${i}` : `none${i}` } }),
     );
     const found = items.filter((each) => matches(root, each, CLOCK)).length;
     expect(found).toBe(250);
@@ -1748,6 +1777,8 @@ describe("validation", () => {
     ['title == "a', "invalid-filter", [11, 11]],
     ["title ==", "invalid-filter", [8, 8]],
     ["title.contains(/ab/)", "wrong-argument-type", [15, 19]],
+    [`title.contains("${"a".repeat(257)}")`, "wrong-argument-type", [15, 274]],
+    [`title.icontains("${"ß".repeat(129)}")`, "wrong-argument-type", [16, 147]],
     ["(title)(1)", "invalid-filter", [0, 7]],
     ["custom[mood]", "invalid-filter", [7, 11]],
     ['noSuchFunction("a")', "unknown-function", [0, 14]],
@@ -2142,3 +2173,52 @@ it.each([
     expect(valueOf(expression, source)).toEqual(expected);
   },
 );
+
+describe("literal arguments", () => {
+  const full = "é".repeat(2048);
+  it("counts decoded UTF-8 bytes per argument and leaves library data alone", () => {
+    expect(
+      valueOf(
+        `title.replace(/./, "${full}").length`,
+        item({ fields: { title: "x".repeat(8192) } }),
+      ),
+    ).toBe(8191 + 2048);
+    expect(valueOf(`"${full}".length`)).toBe(2048);
+    expect(valueOf('("a".repeat((4095)) + "B").lower().length')).toBe(4096);
+    expect(valueOf(`[${Array(1023).fill("/a/").join(",")},-1].length`)).toBe(
+      1024,
+    );
+  });
+
+  it.each([
+    [`title.replace(/./, ("${full}x"))`, "replacement"],
+    ['title.replace(/./, "a".repeat(((4097))))', "replacement"],
+    [`("${full}" + "x").lower()`, "lower"],
+    ['"a".repeat(4097).lower()', "lower"],
+    [`[${Array(600).fill("-1234567").join(",")}].length`, "expression"],
+    [`[${Array(1024).fill("/a/").join(",")}].length`, "expression"],
+    [`[${Array(820).fill("(/a/i)").join(",")}].length`, "expression"],
+    ['title.replace(/./, "$<".repeat(500).repeat(1000))', "replacement"],
+    [`title.replace(/${"a".repeat(4097)}/, "")`, "pattern"],
+    [
+      `creators.named(${Array.from({ length: 17 }, () => JSON.stringify("a".repeat(256))).join(",")})`,
+      "names",
+    ],
+    [`["${full}", ["x"]].contains(key)`, "contains"],
+    ['["a ".repeat(1000).repeat(50) + "z"].named("z")', "named"],
+    [`"${full}x".lower()`, "lower"],
+    [`title.replace(/./, "${full}" + "z")`, "replacement"],
+  ])("names the argument at the byte limit (case %#)", (expression, name) => {
+    const failure = problem(expression);
+    expect(failure).toMatchObject({ kind: "plain", code: "invalid-filter" });
+    if (failure.kind !== "plain") throw new Error(failure.kind);
+    expect(failure.message).toContain(name);
+    expect(failure.message).toContain("4096");
+  });
+  it("rejects the old 200,000-key list before it makes the membership index", () => {
+    const keys = Array.from({ length: 200_000 }, (_, i) => `K${i}`);
+    expect(problem(`${JSON.stringify(keys)}.contains(volume)`)).toMatchObject({
+      code: "invalid-filter",
+    });
+  });
+});

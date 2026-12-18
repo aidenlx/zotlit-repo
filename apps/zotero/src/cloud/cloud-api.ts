@@ -18,6 +18,7 @@ import {
   storageOrigins,
   ZOTLIT_DAV_NAMESPACE,
 } from "@zotlit/cloud-contract/lines";
+import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 
 import type {
   DeviceCode,
@@ -45,6 +46,8 @@ export interface PostInit {
 export type Fetch = (url: string, init: PostInit) => Promise<Response>;
 
 export interface CloudHttp {
+  readonly newController: () => AbortController;
+  readonly now: () => number;
   readonly fetch: Fetch;
   readonly signal: AbortSignal;
 }
@@ -110,12 +113,14 @@ export function decodeTokenPoll(status: number, body: unknown): TokenPoll {
 }
 
 export function decodeMint(status: number, body: unknown): MintAnswer {
-  if (status === 402) return failed("plan-required");
-  const credential =
-    status === 200 || status === 201
-      ? Option.getOrUndefined(decodeCredential(body))
-      : undefined;
-  if (!credential) return failed("failed");
+  if (status >= 400 && status < 500 && status !== 408)
+    return {
+      _tag: "Refused",
+      reason: status === 402 ? "plan-required" : "failed",
+    };
+  if (status !== 200 && status !== 201) return { _tag: "Unknown" };
+  const credential = Option.getOrUndefined(decodeCredential(body));
+  if (!credential) return { _tag: "Unknown" };
   return {
     _tag: "Minted",
     login: { username: credential.id, password: credential.password },
@@ -126,24 +131,72 @@ export function credentialName(text: string): string {
   return text.trim().slice(0, NAME_LIMIT).trim();
 }
 
-async function post(
-  http: CloudHttp,
+type Post = (
   url: string,
-  init: { body: string | URLSearchParams; headers?: Record<string, string> },
-): Promise<{ status: number; body: unknown }> {
-  const response = await http.fetch(url, {
-    ...init,
-    method: "POST",
-    redirect: "error",
-    signal: http.signal,
-  });
-  const body: unknown = await response.json().catch(() => undefined);
-  return { status: response.status, body };
+  init: Pick<PostInit, "body" | "headers">,
+) => Promise<{ status: number; body: unknown }>;
+
+export class CodeExpired extends Error {}
+
+async function withRequestDeadline<A>(
+  request: AbortController,
+  {
+    now,
+    expiresAt,
+  }: { readonly now: () => number; readonly expiresAt: number },
+  send: (check: () => void) => Promise<A>,
+): Promise<A> {
+  const { signal } = request;
+  signal.throwIfAborted();
+  const start = now();
+  const budget = Math.min(CLOUD_REQUEST_DEADLINE_MS, expiresAt - start);
+  if (budget <= 0) throw new CodeExpired();
+
+  const stopped = Promise.withResolvers<never>();
+  const stop = () => stopped.reject(new Error("Cloud request stopped"));
+  using cleanup = new DisposableStack();
+  signal.addEventListener("abort", stop);
+  cleanup.defer(() => signal.removeEventListener("abort", stop));
+  const timer = setTimeout(() => request.abort(), budget);
+  cleanup.defer(() => clearTimeout(timer));
+
+  const check = () => {
+    if (now() >= start + budget) request.abort();
+    signal.throwIfAborted();
+  };
+  return await Promise.race([send(check), stopped.promise]);
 }
 
-export async function requestDeviceCode(http: CloudHttp, line: WorkerLine) {
+export function signInPost(http: CloudHttp, expiresAt: number): Post {
+  return async (url, init) => {
+    http.signal.throwIfAborted();
+    const request = http.newController();
+    const stop = () => request.abort();
+    using cleanup = new DisposableStack();
+    http.signal.addEventListener("abort", stop);
+    cleanup.defer(() => http.signal.removeEventListener("abort", stop));
+    return await withRequestDeadline(
+      request,
+      { now: http.now, expiresAt },
+      async (check) => {
+        const response = await http.fetch(url, {
+          ...init,
+          method: "POST",
+          redirect: "error",
+          signal: request.signal,
+        });
+        check();
+        const body: unknown = await response.json().catch(() => undefined);
+        check();
+        return { status: response.status, body };
+      },
+    );
+  };
+}
+
+export async function requestDeviceCode(post: Post, line: WorkerLine) {
   const { issuer, apiAudience } = lineOrigins(line);
-  const { status, body } = await post(http, `${issuer}/device/code`, {
+  const { status, body } = await post(`${issuer}/device/code`, {
     body: new URLSearchParams({
       client_id: ZOTERO_CLIENT_ID,
       scope: ZOTERO_SCOPES.join(" "),
@@ -154,12 +207,12 @@ export async function requestDeviceCode(http: CloudHttp, line: WorkerLine) {
 }
 
 export async function pollToken(
-  http: CloudHttp,
+  post: Post,
   line: WorkerLine,
   deviceCode: Redacted.Redacted<string>,
 ): Promise<TokenPoll> {
   const { issuer, apiAudience } = lineOrigins(line);
-  const { status, body } = await post(http, `${issuer}/oauth2/token`, {
+  const { status, body } = await post(`${issuer}/oauth2/token`, {
     body: new URLSearchParams({
       grant_type: DEVICE_CODE_GRANT_TYPE,
       client_id: ZOTERO_CLIENT_ID,
@@ -171,7 +224,7 @@ export async function pollToken(
 }
 
 export async function mintCredential(
-  http: CloudHttp,
+  post: Post,
   line: WorkerLine,
   request: {
     readonly accessToken: Redacted.Redacted<string>;
@@ -180,19 +233,23 @@ export async function mintCredential(
   },
 ): Promise<MintAnswer> {
   const { apiOrigin } = lineOrigins(line);
-  const { status, body } = await post(
-    http,
-    `${apiOrigin}${API_PREFIX}/webdav_credentials`,
-    {
-      body: JSON.stringify({ name: request.name }),
-      headers: {
-        authorization: `Bearer ${Redacted.value(request.accessToken)}`,
-        "content-type": "application/json",
-        [CLIENT_VERSION_HEADER]: request.clientVersion,
+  try {
+    const { status, body } = await post(
+      `${apiOrigin}${API_PREFIX}/webdav_credentials`,
+      {
+        body: JSON.stringify({ name: request.name }),
+        headers: {
+          authorization: `Bearer ${Redacted.value(request.accessToken)}`,
+          "content-type": "application/json",
+          [CLIENT_VERSION_HEADER]: request.clientVersion,
+        },
       },
-    },
-  );
-  return decodeMint(status, body);
+    );
+    return decodeMint(status, body);
+  } catch (error) {
+    if (error instanceof CodeExpired) throw error;
+    return { _tag: "Unknown" };
+  }
 }
 
 const QUOTA_QUERY = `<?xml version="1.0" encoding="utf-8"?><propfind xmlns="DAV:" xmlns:Z="${ZOTLIT_DAV_NAMESPACE}"><prop><quota-used-bytes/><quota-available-bytes/><Z:quota-bytes/></prop></propfind>`;
@@ -225,32 +282,41 @@ export function decodeStorageUsage(
 
 export interface StorageHttp {
   readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
-  readonly signal: AbortSignal;
+  readonly aborter: AbortController;
 }
 
-export async function requestStorageUsage(
+export function requestStorageUsage(
   http: StorageHttp,
   line: WorkerLine,
   login: WebdavLogin,
 ): Promise<StorageAnswer> {
-  const basic = btoa(`${login.username}:${Redacted.value(login.password)}`);
-  const response = await http.fetch(`${storageOrigins[line]}/zotero/`, {
-    method: "PROPFIND",
-    headers: {
-      authorization: `Basic ${basic}`,
-      depth: "0",
-      "content-type": "application/xml; charset=utf-8",
+  return withRequestDeadline(
+    http.aborter,
+    { now: Date.now, expiresAt: Infinity },
+    async (check) => {
+      const basic = btoa(`${login.username}:${Redacted.value(login.password)}`);
+      const response = await http.fetch(`${storageOrigins[line]}/zotero/`, {
+        method: "PROPFIND",
+        headers: {
+          authorization: `Basic ${basic}`,
+          depth: "0",
+          "content-type": "application/xml; charset=utf-8",
+        },
+        body: QUOTA_QUERY,
+        credentials: "omit",
+        redirect: "error",
+        signal: http.aborter.signal,
+      });
+      check();
+      const body = await response.text();
+      check();
+      const answer = decodeStorageUsage(response.status, body);
+      if (answer._tag === "Failed") {
+        logger.warning("the storage Worker gave no storage use", {
+          status: response.status,
+        });
+      }
+      return answer;
     },
-    body: QUOTA_QUERY,
-    credentials: "omit",
-    redirect: "error",
-    signal: http.signal,
-  });
-  const answer = decodeStorageUsage(response.status, await response.text());
-  if (answer._tag === "Failed") {
-    logger.warning("the storage Worker gave no storage use", {
-      status: response.status,
-    });
-  }
-  return answer;
+  );
 }

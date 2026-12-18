@@ -740,6 +740,7 @@
   "annot_view_save_name_characters": "A file name cannot contain any of these characters: * \" \\ / < > : | ?",
   "annot_view_save_name_taken": "{file} already exists.",
   "annot_view_save_failed": "The query file was not saved.",
+  "annot_view_save_search_too_long": "Shorten the search to {limit} characters or fewer to save it as a query file.",
   "annot_view_attachment_locked_reader": "The Zotero reader chooses this attachment",
   "annot_view_attachment_label": "{name} ({count})",
   "annot_view_attachment_unnamed": "Untitled attachment",
@@ -2621,7 +2622,11 @@
     "prefs_cloud_failed_expired": "The sign-in code expired. Try again to get a new code.",
     "prefs_cloud_failed_plan": "Zotero file sync comes with a plan. Get a plan to connect Zotero.",
     "prefs_cloud_failed": "Couldn't set up file sync with ZotLit Cloud. Try again.",
+    "prefs_cloud_failed_mint_unknown": "Zotero couldn't confirm whether ZotLit Cloud created a connection. Your file sync settings are unchanged. Check Connected Zotero apps on your ZotLit account page. If a new connection appears for this Zotero, remove it before you try again.",
     "prefs_cloud_failed_not_saved": "ZotLit Cloud made a connection for this Zotero, but Zotero couldn't save its password, so your file sync settings are unchanged. The connection is listed under Connected Zotero apps on your ZotLit account page. Remove it there, then try again.",
+    "prefs_cloud_account_checked": {
+      "label": "I checked my account"
+    },
     "prefs_cloud_account": {
       "label": "Open account page"
     },
@@ -3126,6 +3131,8 @@
   "pdf_reader_error_unreadable": "The file cannot be read.",
   "pdf_reader_error_invalid": "The file is not a valid PDF.",
   "pdf_reader_error_too_large": "This PDF is too large to open safely on this device. Loading it anyway may close Obsidian.",
+  "pdf_reader_error_changed": "This PDF changed or moved. Open it again to read the current version.",
+  "pdf_reader_open_again": "Open again",
   "pdf_reader_load_anyway": "Load anyway",
   "pdf_reader_error_password_cancelled": "The PDF stays closed because it needs a password.",
   "pdf_reader_error_engine_disposed": "The PDF reader stopped. Open the file again.",

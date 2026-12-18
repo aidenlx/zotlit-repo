@@ -3,6 +3,7 @@ import { configure, reset } from "@logtape/logtape";
 import { Redacted } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { initialFlow, refreshedFlow, step } from "./device-flow.ts";
 import type {
   FileSyncPatch,
   WebdavLogin,
@@ -48,6 +49,7 @@ function fakeZotero(
     settings: { ...settings, verified: true },
     logins: { ...logins },
     record: "",
+    pending: false,
     writes: [] as FileSyncPatch[],
     resets: 0,
     drops: 0,
@@ -62,6 +64,10 @@ function fakeZotero(
       Object.assign(zotero.settings, patch);
     },
     readRecord: () => zotero.record,
+    accountCheckPending: () => zotero.pending,
+    setAccountCheckPending(value) {
+      zotero.pending = value;
+    },
     saveRecord(json) {
       zotero.record = json;
     },
@@ -289,3 +295,21 @@ describe("secrets", () => {
     expect(JSON.stringify(logs)).not.toContain(PASSWORD);
   });
 });
+
+it.each([ZOTERO_STORAGE, OWN_WEBDAV])(
+  "restores a pending account check over $protocol settings",
+  (settings) => {
+    const { port } = fakeZotero(settings, {});
+    const idle = initialFlow(readFileSyncState(port));
+    port.setAccountCheckPending(true);
+    const reopened = initialFlow(readFileSyncState(port));
+    expect(reopened).toEqual({ _tag: "Failed", reason: "mint-unknown" });
+    expect(refreshedFlow(idle, readFileSyncState(port))).toEqual(reopened);
+    expect(step(reopened, { _tag: "Start", otherServer: undefined })).toBe(
+      reopened,
+    );
+    port.setAccountCheckPending(false);
+    expect(refreshedFlow(reopened, readFileSyncState(port))).toEqual(idle);
+    expect(port.read()).toEqual(settings);
+  },
+);

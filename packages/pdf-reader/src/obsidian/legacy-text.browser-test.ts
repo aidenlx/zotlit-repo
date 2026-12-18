@@ -4,13 +4,16 @@ import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 import libSource from "@obsidian-pdfjs/pdf.min.mjs?raw";
 import workerSource from "@obsidian-pdfjs/pdf.worker.min.mjs?raw";
+import type { App, TFile } from "obsidian";
 
 import { regex } from "@zotlit/config/regex";
 
 import { legacyText } from "#/obsidian/legacy-text.ts";
+import { vaultSource, WHOLE_READ_LIMIT } from "#/obsidian/source.ts";
 import { inlineBytes } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { testHost } from "#test/host.ts";
+import { pagesPdf } from "#test/pdf.ts";
 import {
   fixtureSource,
   forkItems,
@@ -481,7 +484,58 @@ async function lifecycle(engine: PdfEngine): Promise<LifecycleReport> {
   };
 }
 
+async function largeSelection(engine: PdfEngine) {
+  const raw = new TextDecoder().decode(pagesPdf(2));
+  const xref = raw.indexOf("xref\n");
+  const head = new TextEncoder().encode(raw.slice(0, xref));
+  const tail = new TextEncoder().encode(
+    raw
+      .slice(xref)
+      .replace(`startxref\n${xref}`, `startxref\n${WHOLE_READ_LIMIT}`),
+  );
+  const size = WHOLE_READ_LIMIT + tail.length;
+  const app = Object.assign({} satisfies Partial<App> as App, {
+    vault: {
+      adapter: { stat: async () => ({ type: "file", size, mtime: 1 }) },
+      getResourcePath: () => "app://vault/book.pdf",
+    },
+  });
+  const file = Object.assign({} satisfies Partial<TFile> as TFile, {
+    path: "book.pdf",
+    name: "book.pdf",
+  });
+  const source = vaultSource(app, file, async () => true);
+  const picked = await source.pick(new AbortController().signal, {
+    large: false,
+  });
+  if (picked.kind !== "ranged") throw new Error("expected a ranged source");
+  const requests: number[] = [];
+  const record = opens();
+  using mounted = mountFixture(engine, {
+    host: legacyHost(record, file.name),
+    source: {
+      ...picked,
+      read: async (offset: number, length: number) => {
+        requests.push(length);
+        if (length > 1024 * 1024)
+          throw new Error("selection requested the rest of the PDF");
+        const bytes = new Uint8Array(length).fill(32);
+        if (offset === 0) bytes.set(head);
+        if (offset + length === size) bytes.set(tail, length - tail.length);
+        return bytes;
+      },
+    },
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await within("first page", reader.settled());
+  requests.length = 0;
+  await land(reader, "#page=1&selection=0,0,0,1");
+  return { requests, opened: record.opened, status: reader.state.get().status };
+}
+
 export interface LegacySelectionReport {
+  readonly large: Awaited<ReturnType<typeof largeSelection>>;
   readonly version: string;
   readonly read: Readonly<Record<string, ReadReport>>;
   readonly write: WriteReport;
@@ -495,6 +549,7 @@ export async function run(): Promise<LegacySelectionReport> {
   const { version } = await obsidianPdfJs();
   return {
     version,
+    large: await largeSelection(engine),
     read: {
       "mock-form p1": await readDirection(engine, {
         name: "pdf-reader/mock-form.pdf",

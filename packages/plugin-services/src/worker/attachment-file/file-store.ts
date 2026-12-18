@@ -360,8 +360,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
         names.includes("owners") ? "buffer" : "owners",
       );
     const bytes = yield* contents(inventoryEntry);
-    const saved = decodeInventory(bytes);
-    const legacy = saved ? null : decodeInventory(bytes, 1);
+    const inventory = decodeInventory(bytes);
+    const saved = inventory && "owners" in inventory ? inventory : null;
+    const legacy = saved ? null : inventory;
     index.clear();
     changedBeforeCount = new Set();
     if (!saved) {

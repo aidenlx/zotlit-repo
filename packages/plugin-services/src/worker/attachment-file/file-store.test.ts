@@ -245,11 +245,10 @@ const SWAP_POINTS: readonly (readonly [string, Fault | null])[] = [
 const dataWithNoOwner = (folder: MemoryStoreFolder) =>
   Effect.map(folder.names, (names) => {
     const records = decodeInventory(folder.contents("owners")!);
+    const owners =
+      records && "owners" in records ? records.owners.values() : [];
     const named = new Set<string | null>(
-      Array.from(records!.owners.values()).flatMap((record) => [
-        record.md5,
-        record.newerInPart,
-      ]),
+      Array.from(owners).flatMap((record) => [record.md5, record.newerInPart]),
     );
     return names.filter(
       (name) => parseEntryName(name)?.kind === "data" && !named.has(name),
@@ -257,9 +256,9 @@ const dataWithNoOwner = (folder: MemoryStoreFolder) =>
   });
 
 describe("kept copies and exact transfers", () => {
-  it.effect(
-    "drops unverified version 1 ranges but preserves Keep selections",
-    () =>
+  it.effect.each([1, 2])(
+    "drops ranges from an unmarked development inventory %i but preserves Keep selections",
+    (version) =>
       Effect.gen(function* () {
         const folder = memoryStoreFolder();
         yield* inStore(folder, (store) =>
@@ -271,7 +270,25 @@ describe("kept copies and exact transfers", () => {
         );
         const inventory = folder.contents("owners")!;
         const records = inventory.subarray(32);
-        records[0] = 1;
+        expect(records[0]).toBe(1);
+        records[0] = version;
+        const body = JSON.stringify({
+          owners: [
+            [
+              ownerA.attachmentKey,
+              {
+                md5: fileA.md5,
+                itemKey: ownerA.itemKey,
+                name: ownerA.name,
+                newerInPart: null,
+              },
+            ],
+          ],
+          kept: [ownerA.itemKey],
+          removing: "-".repeat(32),
+        });
+        records.fill(0x20, 5);
+        records.set(new TextEncoder().encode(body), 5);
         inventory.set(createHash("sha256").update(records).digest());
         const opened = yield* folder.open("owners", "existing");
         const handle = Option.getOrThrow(opened);

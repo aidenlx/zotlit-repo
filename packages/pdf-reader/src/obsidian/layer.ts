@@ -25,6 +25,7 @@ import type {
 import { mountExtensible } from "#/core/index.ts";
 import { makeFrontFirst } from "#/obsidian/front-first.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
+import { servesRanges } from "#/obsidian/ranges.ts";
 import { vaultSource } from "#/obsidian/source.ts";
 
 export interface ObsidianHostContext {
@@ -173,7 +174,23 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
   const frontFirst = makeFrontFirst();
   let unloading = false;
   const sourceOf = (file: TFile): WatchedSource =>
-    vaultSource(options.app, file, options);
+    vaultSource(options.app, file, async (url, signal) => {
+      const ranged = await servesRanges(url, signal).catch((error: unknown) => {
+        signal.throwIfAborted();
+        options.report(error, { phase: "ranges" });
+        return false;
+      });
+      signal.throwIfAborted();
+      options.log({
+        level: "info",
+        area: "source",
+        message: ranged
+          ? "Obsidian serves ranges of this PDF"
+          : "Obsidian serves this PDF whole",
+        fields: {},
+      });
+      return ranged;
+    });
   const layer: OwnedLayer = {
     app: options.app,
     viewType: options.viewType,

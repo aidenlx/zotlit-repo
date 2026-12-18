@@ -1,5 +1,7 @@
+import type { BinaryOperator } from "@zotlit/filter-expression";
+
 import { addDuration } from "./filter-dates.ts";
-import { errorValue, firstError, isError } from "./filter-error.ts";
+import { errorValue, firstError, isError, quotedText } from "./filter-error.ts";
 import { finite, invoke, methodOf, propertyOf } from "./filter-functions.ts";
 import type { FilterNode } from "./filter-plan.ts";
 import type { FilterValue } from "./filter-values.ts";
@@ -9,12 +11,20 @@ import {
   isDate,
   isDuration,
   isList,
+  joinText,
   toText,
   truthy,
   typeOf,
 } from "./filter-values.ts";
 import type { QueryClock } from "./query-clock.ts";
 import { MAX_TEXT_LENGTH, textTooLong } from "./text-limit.ts";
+import type { CallContext } from "./work-budget.ts";
+import {
+  chargedCall,
+  NO_RESCAN_CHARGE,
+  WORK_UNITS,
+  workForValueOccurrence,
+} from "./work-budget.ts";
 
 type Bindings = ReadonlyMap<string, FilterValue>;
 
@@ -37,8 +47,10 @@ export function evaluate<Item>(
   item: Item,
   clock: QueryClock,
 ): FilterValue {
-  return valueOf(node, { item, clock, bindings: new Map() });
+  return valueOf(node, { item, clock, bindings: EMPTY_BINDINGS });
 }
+
+const EMPTY_BINDINGS: Bindings = new Map();
 
 interface CachedValue {
   readonly clock: QueryClock;
@@ -58,19 +70,41 @@ export function evaluateFormula<Item>(
   if (typeof item !== "object" || item === null)
     return evaluate(root, item, clock);
   let values = formulaValues.get(item);
-  if (!values)
+  if (!values) {
+    clock.work?.charge(WORK_UNITS.binding);
     formulaValues.set(
       item,
       (values = new Map<FilterNode<never>, CachedValue>()),
     );
+  }
   const known = values.get(root);
   if (known?.clock === clock) return known.value;
   const value = evaluate(root, item, clock);
+  clock.work?.charge(WORK_UNITS.binding);
   values.set(root, { clock, value });
   return value;
 }
 
 function valueOf<Item>(
+  node: FilterNode<Item>,
+  context: Context<Item>,
+): FilterValue {
+  const value = computed(node, context);
+  const { work } = context.clock;
+  work?.charge(WORK_UNITS.node + workForValueOccurrence(value, work));
+  return value;
+}
+
+function valuesOf<Item>(
+  nodes: readonly FilterNode<Item>[],
+  context: Context<Item>,
+): readonly FilterValue[] {
+  if (nodes.length === 0) return [];
+  context.clock.work?.charge(nodes.length * WORK_UNITS.listElement);
+  return nodes.map((node) => valueOf(node, context));
+}
+
+function computed<Item>(
   node: FilterNode<Item>,
   context: Context<Item>,
 ): FilterValue {
@@ -80,25 +114,29 @@ function valueOf<Item>(
     case "literal":
       return node.value;
     case "list":
-      return node.elements.map(value);
+      return valuesOf(node.elements, context);
     case "field":
     case "custom-field":
-      return node.value.read(item);
+      clock.work?.charge(WORK_UNITS.field);
+      return node.value.read(item, clock.work);
     case "binding":
       return bindings.get(node.name) ?? null;
     case "formula":
       return evaluateFormula(node.root, item, clock);
     case "unary": {
       const operand = value(node.operand);
-      if (node.operator === "!") return !truthy(operand);
-      if (operand === null || isError(operand)) return operand;
-      return typeof operand === "number"
-        ? -operand
-        : errorValue({
-            code: "wrong-operand-type",
-            operator: "-",
-            found: [typeOf(operand)],
-          });
+      const rateKey = node.operator === "!" ? "operator.!" : "operator.unary -";
+      return chargedCall(clock, { rateKey, reads: [operand] }, () => {
+        if (node.operator === "!") return !truthy(operand);
+        if (operand === null || isError(operand)) return operand;
+        return typeof operand === "number"
+          ? -operand
+          : errorValue({
+              code: "wrong-operand-type",
+              operator: "-",
+              found: [typeOf(operand)],
+            });
+      });
     }
     case "binary":
       return binary(node, context);
@@ -109,14 +147,18 @@ function valueOf<Item>(
     case "function":
       return invoke(
         node.definition,
-        { name: node.name, subject: null, args: node.args.map(value) },
+        { name: node.name, subject: null, args: valuesOf(node.args, context) },
         clock,
       );
     case "method": {
       if (node.membership) {
         return invoke(
           node.membership,
-          { name: node.name, subject: null, args: node.args.map(value) },
+          {
+            name: node.name,
+            subject: null,
+            args: valuesOf(node.args, context),
+          },
           clock,
         );
       }
@@ -125,7 +167,7 @@ function valueOf<Item>(
       if (!method) return wrongSubject(subject, `${node.name}()`);
       return invoke(
         method,
-        { name: node.name, subject, args: node.args.map(value) },
+        { name: node.name, subject, args: valuesOf(node.args, context) },
         clock,
       );
     }
@@ -134,31 +176,55 @@ function valueOf<Item>(
     case "property": {
       const subject = value(node.subject);
       if (isError(subject)) return subject;
-      if (node.read) return node.read(subject);
+      if (node.read) {
+        clock.work?.charge(WORK_UNITS.node);
+        return node.read(subject, clock.work);
+      }
       const property = propertyOf(typeOf(subject), node.name);
       return property
-        ? property.read(subject, clock)
+        ? chargedCall(
+            clock,
+            { rateKey: property.rateKey, reads: [subject] },
+            () => {
+              clock.work?.charge(WORK_UNITS.node);
+              return property.read(subject, clock);
+            },
+          )
         : wrongSubject(subject, node.name);
     }
     case "index": {
       const subject = value(node.subject);
       const index = value(node.index);
-      if (isError(subject)) return subject;
-      if (isError(index)) return index;
-      if (subject === null || index === null) return null;
-      if (!isList(subject) && typeof subject !== "string") {
-        return wrongSubject(subject, "index access");
-      }
-      if (typeof index !== "number" || !Number.isInteger(index)) {
-        return errorValue({
-          code: "invalid-index",
-          found:
-            typeof index === "string" ? JSON.stringify(index) : toText(index),
-        });
-      }
-      return subject[index < 0 ? index + subject.length : index] ?? null;
+      return chargedCall(
+        clock,
+        { rateKey: "operator.[]", reads: [subject, index] },
+        () => indexed(subject, index, clock),
+      );
     }
   }
+}
+
+function indexed(
+  subject: FilterValue,
+  index: FilterValue,
+  clock: QueryClock,
+): FilterValue {
+  if (isError(subject)) return subject;
+  if (isError(index)) return index;
+  if (subject === null || index === null) return null;
+  if (!isList(subject) && typeof subject !== "string") {
+    return wrongSubject(subject, "index access");
+  }
+  if (typeof index !== "number" || !Number.isInteger(index)) {
+    const found =
+      typeof index === "string"
+        ? quotedText(index, clock.work)
+        : toText(index, clock.work);
+    return isError(found)
+      ? found
+      : errorValue({ code: "invalid-index", found });
+  }
+  return subject[index < 0 ? index + subject.length : index] ?? null;
 }
 
 function wrongSubject(subject: FilterValue, callee: string): FilterValue {
@@ -176,32 +242,51 @@ function element<Item>(
 ): FilterValue {
   const subject = valueOf(node.subject, context);
   if (!isList(subject)) return wrongSubject(subject, `${node.name}()`);
-  const args = node.args.map((arg) => valueOf(arg, context));
+  const args = valuesOf(node.args, context);
   const failed = firstError(args);
   if (failed !== undefined) return failed;
-  const at = (index: number, acc?: FilterValue): FilterValue =>
-    valueOf(node.expression, {
-      ...context,
-      bindings: new Map([
-        ...context.bindings,
-        ["value", subject[index]!],
-        ["index", index],
-        ...(acc === undefined ? [] : [["acc", acc] as const]),
-      ]),
+  const at = (index: number, acc?: FilterValue): FilterValue => {
+    context.clock.work?.charge(
+      WORK_UNITS.binding * (context.bindings.size + 2),
+    );
+    const bindings = new Map(context.bindings)
+      .set("value", subject[index]!)
+      .set("index", index);
+    if (acc !== undefined) {
+      context.clock.work?.charge(WORK_UNITS.binding);
+      bindings.set("acc", acc);
+    }
+    return valueOf(node.expression, {
+      item: context.item,
+      clock: context.clock,
+      bindings,
     });
-  switch (node.name) {
-    case "filter":
-      return subject.filter((_element, index) => truthy(at(index)));
-    case "map":
-      return subject.map((_element, index) => at(index));
-    case "reduce":
-      return subject.reduce<FilterValue>(
-        (acc, _element, index) => at(index, acc),
-        args[0] ?? null,
-      );
-    default:
-      return null;
-  }
+  };
+  return chargedCall(
+    context.clock,
+    {
+      rateKey: `list.${node.name}`,
+      reads: [subject, args],
+    },
+    () => {
+      switch (node.name) {
+        case "filter":
+          context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
+          return subject.filter((_element, index) => truthy(at(index)));
+        case "map":
+          context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
+          return subject.map((_element, index) => at(index));
+        case "reduce":
+          context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
+          return subject.reduce<FilterValue>(
+            (acc, _element, index) => at(index, acc),
+            args[0] ?? null,
+          );
+        default:
+          return null;
+      }
+    },
+  );
 }
 
 function shifted(date: FilterValue, operator: string): FilterValue {
@@ -215,6 +300,8 @@ function binary<Item>(
   const { operator } = node;
   const { clock } = context;
   const value = (child: FilterNode<Item>) => valueOf(child, context);
+  if (operator === "&&" || operator === "||")
+    clock.work?.charge(WORK_UNITS.call);
   if (operator === "&&") {
     return truthy(value(node.left)) && truthy(value(node.right));
   }
@@ -223,8 +310,28 @@ function binary<Item>(
   }
   const left = value(node.left);
   const right = value(node.right);
-  if (operator === "==") return equals(left, right, clock);
-  if (operator === "!=") return !equals(left, right, clock);
+  if (typeof left === "number" && typeof right === "number") {
+    clock.work?.charge(WORK_UNITS.call);
+    return operate(operator, [left, right], {
+      clock,
+      chargeRescan: NO_RESCAN_CHARGE,
+    });
+  }
+  return chargedCall(
+    clock,
+    { rateKey: `operator.${operator}`, reads: [left, right] },
+    (call) => operate(operator, [left, right], call),
+  );
+}
+
+function operate(
+  operator: Exclude<BinaryOperator, "&&" | "||">,
+  [left, right]: readonly [FilterValue, FilterValue],
+  context: CallContext,
+): FilterValue {
+  const { clock } = context;
+  if (operator === "==") return equals(left, right, context);
+  if (operator === "!=") return !equals(left, right, context);
   if (isError(left)) return left;
   if (isError(right)) return right;
   switch (operator) {
@@ -235,13 +342,27 @@ function binary<Item>(
       return compare(operator, [left, right], clock);
     case "+":
       if (typeof left === "string" || typeof right === "string") {
-        const before = left === null ? "" : toText(left);
-        const after = right === null ? "" : toText(right);
-        return before.length + after.length > MAX_TEXT_LENGTH
-          ? textTooLong(operator, 1)
-          : before + after;
+        if (isList(left) || isList(right))
+          return joinText(
+            [left, right],
+            { separator: "", callee: "+" },
+            clock.work,
+          );
+        const before = left === null ? "" : toText(left, clock.work);
+        const after = right === null ? "" : toText(right, clock.work);
+        if (isError(before)) return before;
+        if (isError(after)) return after;
+        const length = before.length + after.length;
+        if (length > MAX_TEXT_LENGTH) return textTooLong(operator, 1);
+        clock.work?.charge(length >>> 6);
+        return before + after;
       }
-      if (isList(left) && isList(right)) return [...left, ...right];
+      if (isList(left) && isList(right)) {
+        clock.work?.charge(
+          (left.length + right.length) * WORK_UNITS.listElement,
+        );
+        return left.concat(right);
+      }
       if (isDate(left) && isDuration(right)) {
         return shifted(addDuration(left, right.duration, clock), operator);
       }
@@ -251,6 +372,7 @@ function binary<Item>(
       break;
     case "-":
       if (isDate(left) && isDuration(right)) {
+        clock.work?.charge(WORK_UNITS.date);
         return shifted(
           addDuration(left, right.duration.negated(), clock),
           operator,

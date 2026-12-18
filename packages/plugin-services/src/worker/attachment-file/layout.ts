@@ -213,6 +213,7 @@ const reservedRemovalMd5 = "--------------------------------";
 const decodeOwners = Schema.decodeOption(
   Schema.fromJsonString(
     Schema.Struct({
+      checkedRanges: Schema.optionalKey(Schema.Literal(true)),
       removing: Schema.Union([Md5, Schema.Literal(reservedRemovalMd5)]),
       owners: Schema.Array(Schema.Tuple([ZoteroKey, Owner])),
       kept: Schema.Array(Schema.String.check(Schema.isPattern(INDEXED_KEY_RE))),
@@ -220,7 +221,7 @@ const decodeOwners = Schema.decodeOption(
   ),
 );
 
-const RECORD_VERSION = 2;
+const RECORD_VERSION = 1;
 const HEADER_BYTES = 5;
 
 function encodeFramedJson(value: unknown, minimum: number): Uint8Array {
@@ -233,11 +234,10 @@ function encodeFramedJson(value: unknown, minimum: number): Uint8Array {
   return bytes;
 }
 
-function decodeFramedJsonText(
-  bytes: Uint8Array,
-  version: number,
-): string | null {
-  if (bytes.length < HEADER_BYTES || bytes[0] !== version) return null;
+function decodeFramedJsonText(bytes: Uint8Array): string | null {
+  if (bytes.length < HEADER_BYTES) return null;
+  // A development build used 2 before the first release. Recover only its Keep selections.
+  if (bytes[0] !== RECORD_VERSION && bytes[0] !== 2) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   if (view.getUint32(1) !== bytes.length - HEADER_BYTES) return null;
   try {
@@ -259,6 +259,7 @@ export function encodeInventory(
 ) {
   const records = encodeFramedJson(
     {
+      checkedRanges: true,
       owners: [...owners],
       kept: [...kept],
       removing: removing ?? reservedRemovalMd5,
@@ -271,20 +272,24 @@ export function encodeInventory(
   return bytes;
 }
 
-export function decodeInventory(bytes: Uint8Array, version = RECORD_VERSION) {
+export function decodeInventory(
+  bytes: Uint8Array,
+): Inventory | Pick<Inventory, "kept"> | null {
   const records = bytes.subarray(sha256.outputLen);
   if (!sha256(records).every((byte, i) => byte === bytes[i])) return null;
-  const text = decodeFramedJsonText(records, version);
+  const text = decodeFramedJsonText(records);
   if (text === null) return null;
   const rows = Option.getOrNull(decodeOwners(text));
   if (rows === null) return null;
   const owners = new Map(rows.owners);
   const kept = new Set(rows.kept);
-  return owners.size === rows.owners.length && kept.size === rows.kept.length
-    ? {
-        owners,
-        kept,
-        removing: rows.removing === reservedRemovalMd5 ? null : rows.removing,
-      }
-    : null;
+  if (owners.size !== rows.owners.length || kept.size !== rows.kept.length)
+    return null;
+  // Earlier development builds wrote the same frame without checking ranges.
+  if (records[0] !== RECORD_VERSION || !rows.checkedRanges) return { kept };
+  return {
+    owners,
+    kept,
+    removing: rows.removing === reservedRemovalMd5 ? null : rows.removing,
+  };
 }

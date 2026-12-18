@@ -128,7 +128,7 @@ it("reads a page's text again after a failed read and keeps the text that succee
       getPage: () => Promise.resolve(page),
     },
   );
-  const { document } = manageDocument(proxy, "key");
+  const { document } = manageDocument(proxy, "key", async () => null);
 
   await expect(document.textContent(0)).rejects.toBe(failure);
   const [first, second] = await Promise.all([

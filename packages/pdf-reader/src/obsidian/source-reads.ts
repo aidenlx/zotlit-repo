@@ -149,11 +149,7 @@ export function watchReads(
 
   return {
     source: {
-      kind: "ranged",
-      key: source.key,
-      name: source.name,
-      size: source.size,
-      ...(source.owner === undefined ? {} : { owner: source.owner }),
+      ...source,
       read,
     },
     retry: () => {

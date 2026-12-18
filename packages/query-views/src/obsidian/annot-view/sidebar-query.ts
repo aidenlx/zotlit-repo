@@ -9,7 +9,9 @@ import type { PropertyOption } from "#obsidian/query-view/properties.ts";
 import type { Menu } from "obsidian";
 
 import { annotationColorsForName, annotationColorToName } from "@zotlit/db";
+import { MAX_SEARCH_TEXT_LENGTH } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { searchFold } from "@zotlit/shared/search-fold";
 import type { MatchTree } from "@zotlit/templates/facade";
 
 import { visibleText } from "#core/item-query/visible-text.ts";
@@ -153,6 +155,12 @@ function colorCondition(color: string): string {
   if (name && annotationColorsForName(name).length === 1)
     return `colorName == ${JSON.stringify(name)}`;
   return `color.lower() == ${JSON.stringify(color.toLowerCase())}`;
+}
+
+export function sidebarSaveRefusal({ query }: SidebarFilterBar): string | null {
+  return searchFold(query).length > MAX_SEARCH_TEXT_LENGTH
+    ? m.annot_view_save_search_too_long({ limit: MAX_SEARCH_TEXT_LENGTH })
+    : null;
 }
 
 function searchCondition(query: string): string {

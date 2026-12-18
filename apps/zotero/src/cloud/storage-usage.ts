@@ -1,7 +1,6 @@
 import type { FluentMessage } from "#lib/l10n.ts";
 import { getLogger } from "@logtape/logtape";
 
-import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 import type { StorageUsageWords } from "@zotlit/shared/storage-usage";
 import { storageUsageWords } from "@zotlit/shared/storage-usage";
 
@@ -24,36 +23,22 @@ export type StorageUsage =
 
 export type StorageAnswer = Exclude<StorageUsage, { readonly _tag: "Reading" }>;
 
-export interface StorageRead {
-  readonly fetch: StorageHttp["fetch"];
-  readonly aborter: AbortController;
-}
-
 export async function readStorageUsage(
   port: Pick<ZoteroFileSyncPort, "readRecord" | "readPassword">,
-  { fetch, aborter }: StorageRead,
+  http: StorageHttp,
 ): Promise<StorageAnswer> {
   const record = decodeRecord(port.readRecord());
   const password = record && (await port.readPassword(record.username));
   if (!record || !password) return { _tag: "Failed" };
-  let late = false;
-  const deadline = setTimeout(() => {
-    late = true;
-    aborter.abort();
-  }, CLOUD_REQUEST_DEADLINE_MS);
   try {
-    return await requestStorageUsage(
-      { fetch, signal: aborter.signal },
-      record.line,
-      { username: record.username, password },
-    );
+    return await requestStorageUsage(http, record.line, {
+      username: record.username,
+      password,
+    });
   } catch (error) {
-    if (late || !aborter.signal.aborted) {
-      logger.warning("could not read the storage use", { error, late });
-    }
+    if (!http.aborter.signal.aborted)
+      logger.warning("could not read the storage use", { error });
     return { _tag: "Failed" };
-  } finally {
-    clearTimeout(deadline);
   }
 }
 

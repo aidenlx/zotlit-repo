@@ -3,8 +3,17 @@ import { Scheduler } from "effect";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
-import { ItemQueryScheduler, ItemQuerySearch } from "@zotlit/item-query";
-import type { ResolveAttachmentFile, SearchPort } from "@zotlit/item-query";
+import {
+  deadlineStop,
+  ItemQueryScheduler,
+  ItemQuerySearch,
+  ItemQueryStop,
+} from "@zotlit/item-query";
+import type {
+  QueryStop,
+  ResolveAttachmentFile,
+  SearchPort,
+} from "@zotlit/item-query";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { scheduleWorkerTask } from "@zotlit/plugin-kernel/worker/scheduling.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
@@ -22,6 +31,7 @@ import {
 } from "./answer.ts";
 import { makeAttachmentFileResolver } from "./attachment-files.ts";
 import type { QueryIdentity } from "./contract.ts";
+import { LOCAL_QUERY_TIME_LIMIT_MS } from "./contract.ts";
 import type { QueryMeter, WorkerMeasurement } from "./trace.ts";
 import { createTrace, finishTrace } from "./trace.ts";
 import type {
@@ -30,8 +40,11 @@ import type {
   QueryTypedJob,
 } from "./worker-protocol.ts";
 
+const localQueryStop = () => deadlineStop(LOCAL_QUERY_TIME_LIMIT_MS);
+
 export interface QueryJobEnv {
   readonly yieldToForeground?: boolean;
+  readonly stop?: () => QueryStop;
   readonly budgetBytes?: number;
   client: ZoteroDatabase;
   readonly libraryRevision?: (libraryID: number) => object;
@@ -49,6 +62,7 @@ export function runQueryJob(
     | "client"
     | "attachmentFiles"
     | "yieldToForeground"
+    | "stop"
     | "libraryRevision"
     | "recentRows"
     | "budgetBytes"
@@ -115,6 +129,7 @@ const onItemQueryDatabase =
   ({
     client,
     yieldToForeground,
+    stop,
     libraryRevision,
     recentRows,
     budgetBytes,
@@ -123,6 +138,7 @@ const onItemQueryDatabase =
     QueryJobEnv,
     | "client"
     | "yieldToForeground"
+    | "stop"
     | "libraryRevision"
     | "recentRows"
     | "budgetBytes"
@@ -137,6 +153,7 @@ const onItemQueryDatabase =
         ...(recentRows && { recentRows }),
       }),
       Effect.provideService(ItemQuerySearch, search ?? null),
+      Effect.provideService(ItemQueryStop, stop),
       Effect.provideService(
         Scheduler.Scheduler,
         new ItemQueryScheduler(
@@ -206,17 +223,20 @@ export function answerStream<E, R>(
 
 export interface QueryJobRoot {
   readonly yieldToForeground?: boolean;
+  readonly stop?: () => QueryStop;
   readonly meter: QueryMeter;
 }
 
 export const makeQueryJobRunner = ({
   meter,
   yieldToForeground,
+  stop = localQueryStop,
 }: QueryJobRoot): QueryJobRunner => ({
   run: (job, { client, libraryRevision, recentRows, budgetBytes, search }) =>
     Effect.gen(function* () {
       return yield* runQueryJob(job, {
         yieldToForeground,
+        stop,
         budgetBytes,
         client,
         libraryRevision,
@@ -235,6 +255,7 @@ export const makeQueryJobRunner = ({
         (attachmentFiles) =>
           answerParts(job, {
             yieldToForeground,
+            stop,
             budgetBytes,
             client,
             libraryRevision,
