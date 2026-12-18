@@ -1,7 +1,7 @@
 import { expect, expectTypeOf, it } from "vitest";
 
 import type { retryAt, sleepForRetry } from "./retry-delay.ts";
-import { backoffMs, retryAfterMs } from "./retry-delay.ts";
+import { decodeRetryResponse } from "./retry-delay.ts";
 
 it.each([
   ["0", 10_000],
@@ -14,8 +14,12 @@ it.each([
   ["", undefined],
   ["9".repeat(30), undefined],
 ] as const)("decodes a delay of %s seconds for either header", (value, ms) => {
-  expect(backoffMs({ backoff: value })).toBe(ms);
-  expect(retryAfterMs({ "retry-after": value })).toBe(ms);
+  const headers = { backoff: value, "retry-after": value };
+  expect(decodeRetryResponse({ status: 429, headers })).toEqual({
+    status: 429,
+    backoffMs: ms,
+    retryAfterMs: ms,
+  });
 });
 
 it("rejects raw milliseconds at the retry sleep and deadline", () => {

@@ -40,8 +40,8 @@ const Body = Schema.Struct({
 });
 const decodeBody = Schema.decodeUnknownOption(Body);
 
-const waitMs = (value: string | undefined, now: number): RetryDelay =>
-  Option.fromUndefinedOr(value).pipe(
+const waitMs = (headers: Headers.Headers, now: number): RetryDelay =>
+  Option.fromUndefinedOr(headers["retry-after"]).pipe(
     Option.flatMap((text) => Result.getSuccess(Headers.parseRetryAfter(text))),
     Option.map((retryAfter) =>
       Duration.toMillis(Headers.retryAfterDelay(retryAfter, now)),
@@ -69,7 +69,7 @@ export const refusalOf = (
     return Option.some({
       kind,
       code,
-      retryAt: retryAt(now, waitMs(response.headers["retry-after"], now)),
+      retryAt: retryAt(now, waitMs(response.headers, now)),
       ...(requestId === undefined ? {} : { requestId }),
     });
   });

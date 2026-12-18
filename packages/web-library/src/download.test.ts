@@ -1321,16 +1321,21 @@ describe("downloadReplica", () => {
       ),
   );
 
-  it.effect.each([429, 503])(
-    "spaces all five attempts after a %i with zero Retry-After and Backoff",
-    (status) =>
+  it.effect.each([
+    [429, { "Retry-After": "0" }],
+    [503, { "Retry-After": "0" }],
+    [429, { "Retry-After": "0", Backoff: "0" }],
+    [503, { "Retry-After": "0", Backoff: "0" }],
+  ] as const)(
+    "spaces all five attempts after a %i with %j",
+    ([status, headers]) =>
       Effect.gen(function* () {
         const harness = yield* syncHarness();
         const path = `${USER}/settings`;
         harness.api.inject({
           match: (request) => request.path === path,
           times: 5,
-          answer: { status, headers: { "Retry-After": "0", Backoff: "0" } },
+          answer: { status, headers },
         });
         const clock = yield* Clock.Clock;
         const attempts: number[] = [];

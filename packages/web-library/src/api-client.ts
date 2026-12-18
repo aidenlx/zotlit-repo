@@ -19,10 +19,9 @@ import {
 } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
-import type { RetryDelay } from "@zotlit/shared/retry-delay";
+import type { RetryDelay, RetryResponse } from "@zotlit/shared/retry-delay";
 import {
-  backoffMs,
-  retryAfterMs,
+  decodeRetryResponse,
   retryAt,
   retryDelayMs,
   sleepForRetry,
@@ -176,7 +175,7 @@ export interface WebApiClient {
 }
 
 interface Exchanged<A> {
-  readonly response: HttpClientResponse.HttpClientResponse;
+  readonly response: RetryResponse;
   readonly burst: number;
   readonly answer:
     | Result.Result<
@@ -262,38 +261,34 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
     }
   });
 
-  const exchange = <A, E>({ path, send, decode }: WebApiRead<A, E>) =>
+  const exchange = <A, E>({
+    path,
+    send,
+    decode,
+  }: WebApiRead<A, E>): Effect.Effect<Exchanged<A>, WebApiNetworkError> =>
     permits.withPermit(
-      Effect.andThen(
-        waitWhilePaused,
-        Effect.flatMap(Ref.get(rateDelay), ({ burst }) =>
-          send(api).pipe(
-            Effect.mapError((error) => networkError(path, error.reason.cause)),
-            Effect.flatMap((response) =>
-              response.status === 200 || response.status === 304
-                ? decode(response).pipe(
-                    Effect.mapError((cause) => unreadable(path, cause)),
-                    Effect.result,
-                    Effect.flatMap((answer) =>
-                      Result.isFailure(answer) &&
-                      answer.failure._tag === "WebApiNetworkError"
-                        ? Effect.fail(answer.failure)
-                        : Effect.succeed<Exchanged<A>>({
-                            response,
-                            burst,
-                            answer,
-                          }),
-                    ),
-                  )
-                : Effect.as(release(response), {
-                    response,
-                    burst,
-                    answer: undefined,
-                  } satisfies Exchanged<A>),
-            ),
-          ),
-        ),
-      ),
+      Effect.gen(function* () {
+        yield* waitWhilePaused;
+        const { burst } = yield* Ref.get(rateDelay);
+        const raw = yield* send(api).pipe(
+          Effect.mapError((error) => networkError(path, error.reason.cause)),
+        );
+        const response = decodeRetryResponse(raw);
+        if (response.status !== 200 && response.status !== 304) {
+          yield* release(raw);
+          return { response, burst, answer: undefined };
+        }
+        const answer = yield* decode(raw).pipe(
+          Effect.mapError((cause) => unreadable(path, cause)),
+          Effect.result,
+        );
+        if (
+          Result.isFailure(answer) &&
+          answer.failure._tag === "WebApiNetworkError"
+        )
+          return yield* answer.failure;
+        return { response, burst, answer };
+      }),
     );
 
   const read = Effect.fnUntraced(function* <A, E>(
@@ -319,14 +314,13 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
         return yield* sent.failure;
       }
       const { response, burst, answer } = sent.success;
-      const backoff = backoffMs(response.headers);
+      const { backoffMs: backoff, retryAfterMs: retryAfter } = response;
       if (backoff !== undefined) {
         yield* Effect.logDebug("The Zotero Web API asked for a pause").pipe(
           Effect.annotateLogs({ path, seconds: backoff / 1000 }),
         );
         yield* pause(endpoint, backoff);
       }
-      const retryAfter = retryAfterMs(response.headers);
       const throttled =
         response.status === 429 ||
         (response.status === 503 && retryAfter !== undefined);

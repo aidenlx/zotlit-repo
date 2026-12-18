@@ -25,5 +25,17 @@ function delayFromSeconds(value: string | undefined) {
 export const retryAfterMs = (headers: ResponseHeaders) =>
   delayFromSeconds(headers["retry-after"]);
 
-export const backoffMs = (headers: ResponseHeaders) =>
-  delayFromSeconds(headers["backoff"]);
+export interface RetryResponse {
+  readonly status: number;
+  readonly retryAfterMs: RetryDelay | undefined;
+  readonly backoffMs: RetryDelay | undefined;
+}
+
+export const decodeRetryResponse = (response: {
+  readonly status: number;
+  readonly headers: ResponseHeaders;
+}): RetryResponse => ({
+  status: response.status,
+  retryAfterMs: retryAfterMs(response.headers),
+  backoffMs: delayFromSeconds(response.headers["backoff"]),
+});
