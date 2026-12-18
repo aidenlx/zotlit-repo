@@ -12,9 +12,7 @@ interface Reference {
   value: string;
 }
 
-// Merge only occupied positions. The program limit bounds the number
-// of lists, regardless of the number of references in the template.
-function merge(left: number[], right: number[]) {
+function mergePositions(left: number[], right: number[]) {
   if (left.length === 0) return right;
   const positions: number[] = [];
   let i = 0,
@@ -183,7 +181,7 @@ export function replacementTemplate(template: string, program: Program) {
       let active = literals;
       chargeEngineSteps(WORK_UNITS.listElement);
       for (const [, ref] of references) {
-        if (ref.value) active = merge(active, ref.positions);
+        if (ref.value) active = mergePositions(active, ref.positions);
       }
       for (const i of active) {
         chargeEngineSteps(WORK_UNITS.listElement);

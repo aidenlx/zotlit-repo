@@ -945,8 +945,6 @@ function inputSize(value: FilterValue): number {
 }
 
 // The scan costs are the observed steps of the same operations on fbb99f984.
-// Every call must fit twice the scan plus 64. Allow 256 steps per input unit
-// and per replacement output unit. Date overlap only has the scan bound.
 for (const size of [8, 64, 256, "boundaries"] as const) {
   it(`bounds each operation by the scan and the input at size ${size}`, () => {
     let index = 0;

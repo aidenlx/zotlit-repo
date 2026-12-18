@@ -118,6 +118,8 @@ const REPEAT_LIMIT = 1000;
 /** Bound expansion before RE2 can count instructions. One property can contribute over 900 ranges. */
 const PROPERTY_RANGE_LIMIT = 32_768;
 
+const CAPTURE_OPEN_MARKER = "\0";
+
 const LAST_UNIT = 0xffff;
 const LAST_CODE_POINT = 0x10ffff;
 const NEWLINE = 0x0a;
@@ -575,8 +577,7 @@ function translate(
         indexes.push(translation.captures);
         translation.names.set(node.name, indexes);
       }
-      // Atoms use hex escapes, so a NUL marks a capture opening unambiguously.
-      return `\0${alternatives(node.alternatives, mode, translation)})`;
+      return `${CAPTURE_OPEN_MARKER}${alternatives(node.alternatives, mode, translation)})`;
     }
     case "Quantifier":
       return quantifier(node, mode, translation);
@@ -640,7 +641,7 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
     pattern.alternatives,
     mode,
     translation,
-  ).split("\0");
+  ).split(CAPTURE_OPEN_MARKER);
   if (translation.unsupported !== undefined)
     return { unsupported: translation.unsupported };
   let engine: RE2JS;

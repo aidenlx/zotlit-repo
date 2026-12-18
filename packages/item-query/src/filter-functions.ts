@@ -784,7 +784,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (
           subject,
           [pattern = null, replacement],
-          { clock, chargeRescan, prepareTextSearch },
+          { clock, chargeRescan, setTextRateFromSources },
         ) => {
           const text = subject as string;
           chargeRescan(text);
@@ -793,12 +793,11 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
             const output = meteredSearches(clock.work, () =>
               replaceRegExp(text, pattern.regexp, template),
             );
-            // Expansion only copies units from the input and the template.
             if (
               typeof output === "string" &&
               output.length > text.length + template.length
             )
-              prepareTextSearch?.(text, template);
+              setTextRateFromSources?.(text, template);
             return output;
           }
           clock.work?.charge(2 * literalSearchWork(text, pattern as string));

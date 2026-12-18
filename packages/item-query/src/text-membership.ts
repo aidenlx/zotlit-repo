@@ -55,7 +55,7 @@ function* scan(
   function prepare() {
     if (prepared) return;
     work?.charge(WORK_UNITS.comparison);
-    context.prepareTextSearch?.(text);
+    context.setTextRateFromSources?.(text);
     prepared = true;
   }
   function* rest(needle: string): Steps<boolean> {

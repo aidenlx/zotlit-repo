@@ -99,7 +99,7 @@ const NEVER = Symbol("not equal to itself");
 type Cursor = Generator<unknown, void>;
 interface Branch {
   children?: Map<unknown, Branch>;
-  tail?: Cursor;
+  pendingSuffix?: Cursor;
 }
 
 function* indexed(
@@ -148,8 +148,6 @@ function* indexed(
       }
   }
 
-  // A leaf holds an unopened suffix. Only a second value with the same
-  // prefix can force the next component, even inside a nested tuple.
   function* visit(
     value: FilterValue,
     insert: boolean,
@@ -178,18 +176,18 @@ function* indexed(
       if (part.done) return true;
       if (
         part.value === DATE &&
-        (insert || node.children?.has(DATE) || node.tail)
+        (insert || node.children?.has(DATE) || node.pendingSuffix)
       )
         return undefined;
       if (part.value === NEVER) return false;
-      if (node.tail) {
-        const tail = node.tail;
+      if (node.pendingSuffix) {
+        const pendingSuffix = node.pendingSuffix;
         work?.charge(WORK_UNITS.comparison);
-        const next = tail.next();
+        const next = pendingSuffix.next();
         if (next.value === DATE) return undefined;
         work?.charge(WORK_UNITS.record);
-        node.children = new Map([[next.value, { tail }]]);
-        delete node.tail;
+        node.children = new Map([[next.value, { pendingSuffix }]]);
+        delete node.pendingSuffix;
       }
       const child = node.children?.get(part.value);
       if (!child) {
@@ -197,7 +195,7 @@ function* indexed(
           work?.charge(WORK_UNITS.listElement);
           node.children ??= new Map();
           work?.charge(WORK_UNITS.listElement);
-          node.children.set(part.value, { tail: cursor });
+          node.children.set(part.value, { pendingSuffix: cursor });
         }
         return false;
       }
