@@ -470,7 +470,7 @@ function replyFailure(command: QueryCommand) {
           Effect.succeed(
             failure(
               command.command,
-              deliveryDiagnostic(code, message, command.command),
+              deliveryDiagnostic({ code, message }, command.command),
             ),
           ),
       }),

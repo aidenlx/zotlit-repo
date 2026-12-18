@@ -8,7 +8,6 @@ import type {
   SchemaCustomField,
   SortSpec,
 } from "@zotlit/item-query";
-import { renderDiagnostic } from "@zotlit/item-query";
 import {
   INVALID_ARGUMENT_HINT,
   SOURCE_UNAVAILABLE_HINT,
@@ -19,6 +18,8 @@ import type { WorkbenchIdentity } from "@zotlit/template-workbench/worker/cli/wo
 import { QUERY_EXPORT_FORMATS } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
+import type { WordSearch } from "./advice.ts";
+import { checkedAdvice, HOST } from "./advice.ts";
 import contractVersion from "./contract-version.json" with { type: "json" };
 import type { SearchWarningCode } from "./search-warnings.ts";
 
@@ -55,8 +56,7 @@ export const DIAGNOSTIC_HINTS = {
     "Exclude this record from the online library request.",
   "online-result-too-large":
     "Narrow the query with a filter or a limit, or request fewer fields.",
-  "result-too-large":
-    "Run the query with output=<absolute-path> to write the complete response to a new JSON file, or reduce the fields or limit.",
+  "result-too-large": HOST.index.largeResult,
   "export-unavailable":
     "Run the query again without output and format to get the answer inline, and reduce the fields or the limit until the answer fits the inline limit.",
   "output-error":
@@ -103,22 +103,24 @@ export function diagnostic(
 }
 
 export function deliveryDiagnostic(
-  code: "result-too-large" | "output-error" | "export-unavailable",
-  message: string,
+  {
+    code,
+    message,
+  }: {
+    code: "result-too-large" | "output-error" | "export-unavailable";
+    message: string;
+  },
   commandName: QueryCliCommand,
+  mode: WordSearch = "index",
 ): Diagnostic {
   if (code === "export-unavailable")
     return diagnostic(code, message, { parameter: "output" });
-  const hint =
-    code === "result-too-large" &&
-    Object.hasOwn(RESULT_TOO_LARGE_HINTS, commandName)
-      ? RESULT_TOO_LARGE_HINTS[
-          commandName as keyof typeof RESULT_TOO_LARGE_HINTS
-        ]
-      : undefined;
-  return hint === undefined
-    ? diagnostic(code, message)
-    : renderDiagnostic({ ...diagnostic(code, message), hint });
+  if (code !== "result-too-large") return diagnostic(code, message);
+  const hints: Partial<Record<QueryCliCommand, string>> =
+    RESULT_TOO_LARGE_HINTS;
+  return checkedAdvice(mode, diagnostic(code, message), {
+    fallback: hints[commandName] ?? HOST[mode].largeResult,
+  });
 }
 
 export function rejectionDiagnostic(rejection: DecodeFault): Diagnostic {

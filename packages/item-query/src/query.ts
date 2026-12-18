@@ -1,6 +1,10 @@
 import { Effect, Schema } from "effect";
 
-import { ItemQueryDatabase, sortOperation } from "@zotlit/db/item-query";
+import {
+  ItemQueryDatabase,
+  readLibraries,
+  sortOperation,
+} from "@zotlit/db/item-query";
 import type {
   ItemQueryDatabaseError,
   ItemQueryLayoutError,
@@ -18,7 +22,10 @@ import { diagnoseUnusedFormula, diagnoseWarning } from "./diagnose.ts";
 import type { ItemQueryError } from "./error.ts";
 import { consumeDataset } from "./execution.ts";
 import type { FilterPlan } from "./filter-plan.ts";
-import { indexedKeyWarnings } from "./indexed-key-selection.ts";
+import {
+  indexedKeyWarnings,
+  keyLibrarySelector,
+} from "./indexed-key-selection.ts";
 import { readQueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
 import { openQuerySources } from "./query-sources.ts";
@@ -57,10 +64,19 @@ const expressionWarnings = Effect.fnUntraced(function* (
     warning: Parameters<typeof diagnoseWarning>[2];
   },
 ) {
+  const keys = indexedKeyWarnings(expression.root, dataset.id, libraries);
+  const available =
+    keys.length > 0
+      ? new Set(
+          (yield* readLibraries).map((row) => keyLibrarySelector(row.groupID)),
+        )
+      : undefined;
   return [
     ...expression.warnings,
     ...(yield* collectionWarnings(expression.root, libraries, sources)),
-    ...indexedKeyWarnings(expression.root, dataset.id, libraries),
+    ...keys.map((key) =>
+      available?.has(key.library) ? key : { ...key, include: null },
+    ),
   ]
     .sort((a, b) => a.at.from - b.at.from)
     .map((fault) => diagnoseWarning(fault, source, warning));

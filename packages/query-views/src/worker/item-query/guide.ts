@@ -16,6 +16,7 @@ import {
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
+import { HOST } from "./advice.ts";
 import {
   ANNOTATION_GUIDE_SECTIONS,
   ANNOTATION_GUIDE_EXAMPLES,
@@ -66,9 +67,12 @@ const ITEM_DEFAULT_SORT_TEXT = listOf(
   ),
 );
 
-function querySynopsis(): string {
+function querySynopsis(mode: WordSearch): string {
   const lines = [`obsidian ${QUERY_COMMAND}`];
   for (const [name, flag] of Object.entries(queryFlags)) {
+    if (!HOST[mode].fileExport && (name === "output" || name === "format"))
+      continue;
+    if (!HOST[mode].cancellation && name === "id") continue;
     const parameter = `[${name}=${flag.value}]`;
     const last = lines.at(-1)!;
     if (last.length + parameter.length < 72) {
@@ -97,9 +101,17 @@ function codeList(entries: readonly (readonly [string, string])[]): string {
     .join("\n  ");
 }
 
-function diagnosticCodes(): string {
+function diagnosticCodes(mode: WordSearch): string {
   return codeList([
-    ...Object.entries(DIAGNOSTIC_HINTS),
+    ...Object.entries({
+      ...DIAGNOSTIC_HINTS,
+      "result-too-large": HOST[mode].largeResult,
+    }).filter(([code]) => {
+      if (code === "query-id-in-use") return HOST[mode].cancellation;
+      if (code === "export-unavailable" || code === "output-error")
+        return HOST[mode].fileExport;
+      return true;
+    }),
     ...Object.entries(RESULT_TOO_LARGE_HINTS).map(
       ([command, hint]) => [`result-too-large from ${command}`, hint] as const,
     ),
@@ -438,42 +450,7 @@ LIMIT
 const SORT_EXAMPLE = `
     ${example({ sort: "title", limit: "all" })}`;
 
-const resultsSection = (exportMatches: string) => `RESULTS AND DIAGNOSTICS
-
-ENVELOPE
-  diagnostic.hint repeats the recovery action in diagnostic.report.
-  Query, schema, and cancel answers are JSON with contractVersion, command,
-  and ok. The guide prints text.
-  On success, the query answer has identity (the vault and the Zotero
-  source), libraries, request (the query after defaults), returnedCount,
-  truncated, warnings, and rows or groups. identity.source names the source:
-  kind "file" with id and databasePath for the local Zotero database (id is
-  null while ZotLit still reads a database that the Zotero preferences no
-  longer name; databasePath is null when ZotLit does not know the path of
-  the database it reads), or kind "web-api" with id, userID, and username
-  for the Zotero online library; its id is web-api:<userID>, or
-  web-api:unsynced before the first sync. Each row is
-  {"indexedKey","values"}; values has one entry for each path in
-  request.fields. Attachment Rows also have itemIndexedKey. Annotation Rows
-  also have attachmentIndexedKey and itemIndexedKey.
-  A grouped response has totalCount and groups in place of rows. Each group
-  has value, count, and rows. count and totalCount are before the per-group
-  limit. totalCount is the number of matched records. returnedCount is the
-  number of row entries returned across all groups; a record in two groups
-  counts twice.
-  warnings is an array of diagnostics, empty when there are no warnings.
-  Read warnings before you report an empty result. File receipts include it too.
-  unknown-collection means a literal Collection path was not found in any
-  Target Library. Check its suggestions and list exact paths with
-  zotlit:query-values kind=collections using the same library selection.
-  libraries lists each Library the query read, My Library first and then
-  the groups by group ID. Each entry is {"type":"personal"} or
-  {"type":"group","groupID","name"}. request.library has the same
-  Libraries in the form of the library argument. request.from always names
-  the effective dataset.
-  An Indexed Key from a group Library ends with g and the group ID.
-
-FILE EXPORTS
+const fileExports = (exportMatches: string) => `FILE EXPORTS
   Inline responses contain at most ${INLINE_MAX_BYTES} UTF-8 bytes. For a large
   result, add output=<absolute-path> with a new filename in an existing
   directory. The file contains the complete JSON envelope described above.
@@ -501,7 +478,52 @@ FILE EXPORTS
   with CRLF; TSV has no byte order mark and ends each line with LF.
   file.format names the format. The CLI answer itself is always JSON, so csv
   and tsv need output. Read JSON for the structured values.
-  Example: add format=csv output=/absolute/path/items.csv to a limit=all query.
+  Example: add format=csv output=/absolute/path/items.csv to a limit=all query.`;
+
+const resultsSection = (
+  mode: WordSearch,
+  exportMatches: string,
+) => `RESULTS AND DIAGNOSTICS
+
+ENVELOPE
+  diagnostic.hint repeats the recovery action in diagnostic.report.
+  ${HOST[mode].cancellation ? "Query, schema, and cancel" : "Query and schema"} answers are JSON with contractVersion, command,
+  and ok. The guide prints text.
+  On success, the query answer has identity (the vault and the Zotero
+  source), libraries, request (the query after defaults), returnedCount,
+  truncated, warnings, and rows or groups. identity.source names the source:
+  kind "file" with id and databasePath for the local Zotero database (id is
+  null while ZotLit still reads a database that the Zotero preferences no
+  longer name; databasePath is null when ZotLit does not know the path of
+  the database it reads), or kind "web-api" with id, userID, and username
+  for the Zotero online library; its id is web-api:<userID>, or
+  web-api:unsynced before the first sync. Each row is
+  {"indexedKey","values"}; values has one entry for each path in
+  request.fields. Attachment Rows also have itemIndexedKey. Annotation Rows
+  also have attachmentIndexedKey and itemIndexedKey.
+  A grouped response has totalCount and groups in place of rows. Each group
+  has value, count, and rows. count and totalCount are before the per-group
+  limit. totalCount is the number of matched records. returnedCount is the
+  number of row entries returned across all groups; a record in two groups
+  counts twice.
+  warnings is an array of diagnostics, empty when there are no warnings.
+  Read warnings before you report an empty result.${HOST[mode].fileExport ? " File receipts include it too." : ""}
+  unknown-collection means a literal Collection path was not found in any
+  Target Library. Check its suggestions and list exact paths with
+  zotlit:query-values kind=collections using the same library selection.
+  libraries lists each Library the query read, My Library first and then
+  the groups by group ID. Each entry is {"type":"personal"} or
+  {"type":"group","groupID","name"}. request.library has the same
+  Libraries in the form of the library argument. request.from always names
+  the effective dataset.
+  An Indexed Key from a group Library ends with g and the group ID.
+
+${
+  HOST[mode].fileExport
+    ? fileExports(exportMatches)
+    : `INLINE RESULTS
+  The response can contain up to ${INLINE_MAX_BYTES} UTF-8 bytes.`
+}
 
 DIAGNOSTICS
   Read diagnostic.report first on failure, or each warnings entry's report
@@ -528,7 +550,7 @@ DIAGNOSTICS
   Operational failures have two report lines, message and hint, and no excerpt.
   Query errors have codes such as unknown-field. The adapter's registered codes
   and default recovery actions follow; a diagnostic can give a more specific action:
-  ${diagnosticCodes()}
+  ${diagnosticCodes(mode)}
   The Query Warnings of a search and their default recovery actions follow;
   each warning gives the action for its case, and topic=search tells more:`;
 
@@ -648,7 +670,6 @@ const GROUP_SECTION = `GROUP RESULTS
   entries returned across all groups. truncated is true when any group was
   cut. limit=all returns every match`;
 const GROUP_EXAMPLES = `
-  The answer and output exports carry groups in place of rows.
   To count many groups, such as every Tag of a Library, use fields=[] for
   identity-only rows and limit=1: each count is exact before the limit.
 
@@ -702,11 +723,21 @@ function guideTopics(mode: WordSearch) {
     search: help.section,
     fields: `${FIELDS_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.fields}`,
     sort: `${SORT_SECTION}${help.limit}${SORT_EXAMPLE}\n\n${ANNOTATION_GUIDE_SECTIONS.sort}`,
-    group: `${GROUP_SECTION}${help.group}.${GROUP_EXAMPLES}`,
-    results: `${resultsSection(help.exportMatches)}\n  ${codeList(Object.entries(help.hints))}`,
-    schema: SCHEMA_SECTION,
+    group: `${GROUP_SECTION}${help.group}.
+  ${HOST[mode].fileExport ? "The answer and output exports carry" : "The answer carries"} groups in place of rows.${GROUP_EXAMPLES}`,
+    results: `${resultsSection(mode, help.exportMatches)}\n  ${codeList(Object.entries(help.hints))}`,
+    schema: HOST[mode].fileExport
+      ? SCHEMA_SECTION
+      : `SCHEMA AND SOURCE FIELDS
+
+  ${QUERY_SCHEMA_COMMAND} returns identity, schema, customFields and defaults.
+  Choose from=items, from=attachments or from=annotations to see the
+  fields and defaults for one dataset. Read topic=search for the search
+  conditions available on this library.`,
     values: VALUES_SECTION,
-    cancel: `${CANCEL_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.cancel}`,
+    cancel: HOST[mode].cancellation
+      ? `${CANCEL_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.cancel}`
+      : "",
   } as const satisfies Record<string, string>;
 }
 
@@ -716,25 +747,48 @@ export const GUIDE_TOPIC_NAMES = Object.keys(
   GUIDE_TOPICS,
 ) as readonly GuideTopic[];
 
-const QUICKSTART = `ZotLit Query
+const LIBRARY_EXAMPLES = `LIBRARIES
+  library names one Library: personal (My Library), or group:<groupID>.
+  The group ID is the number in the group's address on zotero.org.
+    ${example({ library: "personal", limit: "5" })}
+  library also takes a comma list, a JSON array, or all for every Library:
+    ${example({ library: "all", limit: "5" })}
+  Name each Library once. Omit library to use the Library scope setting.
+
+EXAMPLES
+  ${example({ filter: 'tags.contains("to-read")', fields: "title,date.year,creators[0].fullName", limit: "20" })}
+  ${example({ filter: 'itemType == "journalArticle" && dateAdded >= today() - duration("30 days")', sort: "title" })}`;
+
+export function guideTopicNames(mode: WordSearch) {
+  return GUIDE_TOPIC_NAMES.filter(
+    (topic) => topic !== "cancel" || HOST[mode].cancellation,
+  );
+}
+
+function quickstart(mode: WordSearch) {
+  const names = guideTopicNames(mode);
+  return `ZotLit Query
 
 ZotLit Query reads items, attachments, and annotations in your Zotero libraries.
 It returns the selected values as JSON. Choose the dataset with from=items,
 from=attachments, or from=annotations.
 
 WORKFLOW
-  Put vault=<vault> before each command and check identity in its JSON answer.
+  ${
+    HOST[mode].fileExport
+      ? `Put vault=<vault> before each command and check identity in its JSON answer.
   1. Get the schema download, source custom fields, and CLI defaults.
-     Read topic=schema to download once and inspect entries with jq.
+     Read topic=schema to download once and inspect entries with jq.`
+      : `1. Read the dataset fields and defaults with ${QUERY_SCHEMA_COMMAND}.`
+  }
   2. Run a query with filter, fields, sort, and limit.
   3. On ok false, follow diagnostic.hint and run the query again.
 
 SYNOPSIS
   obsidian ${QUERY_SCHEMA_COMMAND}
   obsidian ${QUERY_VALUES_COMMAND} kind=<collections|tags> [library=<selector|all>] [match=<text>] [limit=<n|all>]
-  ${querySynopsis()}
-  obsidian ${QUERY_CANCEL_COMMAND} id=<id>
-  obsidian ${QUERY_GUIDE_COMMAND} [topic=<${GUIDE_TOPIC_NAMES.join("|")}>]
+  ${querySynopsis(mode)}${HOST[mode].cancellation ? `\n  obsidian ${QUERY_CANCEL_COMMAND} id=<id>` : ""}
+  obsidian ${QUERY_GUIDE_COMMAND} [topic=<${names.join("|")}>]
 
 DEFAULTS
   Without arguments, from defaults to items. The query reads the Libraries
@@ -745,54 +799,50 @@ DEFAULTS
   Library scope setting. defaults.attachments and defaults.annotations describe
   the other dataset defaults.
 
-LIBRARIES
-  library names one Library: personal (My Library), or group:<groupID>.
-  The group ID is the number in the group's address on zotero.org.
-    ${example({ library: "personal", limit: "5" })}
-  library also takes a comma list, a JSON array, or all for every Library:
-    ${example({ library: "all", limit: "5" })}
-  Name each Library once. Omit library to use the Library scope setting.
-
-EXAMPLES
-  ${example({ filter: 'tags.contains("to-read")', fields: "title,date.year,creators[0].fullName", limit: "20" })}
-  ${example({ filter: 'itemType == "journalArticle" && dateAdded >= today() - duration("30 days")', sort: "title" })}
+${LIBRARY_EXAMPLES}
 
 TOPICS
-  ${GUIDE_TOPIC_NAMES.join(", ")}
+  ${names.join(", ")}
   Read one topic with obsidian ${QUERY_GUIDE_COMMAND} topic=<name>.
 
 SEE ALSO
   obsidian help ${QUERY_COMMAND}`;
+}
 
-function renderer(topics: typeof GUIDE_TOPICS) {
+function renderer(mode: WordSearch) {
+  const topics = guideTopics(mode);
   return (topic: GuideTopic | null): string =>
     topic === null
-      ? [QUICKSTART, ...Object.values(topics)].join("\n\n")
+      ? [quickstart(mode), ...Object.values(topics).filter(Boolean)].join(
+          "\n\n",
+        )
       : topics[topic];
 }
 
-export const renderGuide = renderer(GUIDE_TOPICS);
+export const renderGuide = renderer("index");
 
 export function guideFor({ wordSearch }: { readonly wordSearch: WordSearch }) {
-  return renderer(guideTopics(wordSearch));
+  return renderer(wordSearch);
 }
 
 examples.push(...ANNOTATION_GUIDE_EXAMPLES);
 
-const guideParams = cliParams({
-  topic: Schema.optionalKey(
-    cliLiterals(
-      GUIDE_TOPIC_NAMES,
-      (input) =>
-        `topic '${input}' is not a guide topic: use ${GUIDE_TOPIC_NAMES.join(", ")}.`,
+const guideParams = (names: readonly GuideTopic[]) =>
+  cliParams({
+    topic: Schema.optionalKey(
+      cliLiterals(
+        names,
+        (input) =>
+          `topic '${input}' is not a guide topic: use ${names.join(", ")}.`,
+      ),
     ),
-  ),
-}).pipe(cliMap(({ topic }): GuideTopic | null => topic ?? null));
+  }).pipe(cliMap(({ topic }): GuideTopic | null => topic ?? null));
 
 export function decodeGuideArguments(
   params: CliInput,
+  mode: WordSearch = "index",
 ): Effect.Effect<GuideTopic | null, CliRejection> {
-  return decodeCliParams(params, guideParams, {
+  return decodeCliParams(params, guideParams(guideTopicNames(mode)), {
     command: QUERY_GUIDE_COMMAND,
   });
 }

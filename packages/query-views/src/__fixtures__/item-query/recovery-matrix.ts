@@ -246,6 +246,7 @@ function requests(from: (typeof QUERY_DATASETS)[number]): Args[] {
 interface Advice {
   code: string;
   hint: string;
+  report: string[];
   suggestions: string[];
   location: { argument: string; path: string };
 }
@@ -297,7 +298,11 @@ export const verifyCorrections = Effect.fnUntraced(function* (
       const args = { from, limit: "2", ...params };
       const answer = yield* query(args);
       for (const message of answer.warnings ?? [answer.diagnostic!]) {
+        expect(message.report.at(-1)).toBe(message.hint);
+        if (message.hint.startsWith("Try: "))
+          expect(message.suggestions).toContain(message.hint.slice(5));
         if (params.fields === "formula.x" && !params.formulas) {
+          expect(message.suggestions).toHaveLength(1);
           const year = fields[from].year;
           expect.soft(message.hint).toContain(JSON.stringify({ x: year }));
         }

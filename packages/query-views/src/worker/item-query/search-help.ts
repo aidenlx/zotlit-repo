@@ -1,6 +1,7 @@
 import { indexAdvice } from "@zotlit/item-query";
 import type { ItemQueryError } from "@zotlit/item-query";
 
+import type { WordSearch } from "./advice.ts";
 import { INDEXED_SEARCH, CONDITIONS_SEARCH } from "./search-guide.ts";
 import type { SearchWarningCode } from "./search-warnings.ts";
 import {
@@ -10,8 +11,7 @@ import {
   searchWarnings,
   conditionWarnings,
 } from "./search-warnings.ts";
-
-export type WordSearch = "index" | "none";
+export type { WordSearch } from "./advice.ts";
 
 interface SearchHelp {
   readonly section: string;
@@ -70,6 +70,7 @@ export const SEARCH_HELP = {
     warnings: searchWarnings,
     recover: (error) => error.diagnostic,
     features: [
+      /\b(?:exports?|cancel\w*|output|csv|tsv|file receipts?)\b/iu,
       /\b(?:prefix[- ](?:search|match|quer|look)|(?:search|match|word) (?:by )?prefix|start of a longer word|full[- ]text|word search|search for a word|search units?|matched units?|search\.(?:terms|rest|indexes|found)|(?:paper|annotation|unit|word) index\b)/iu,
       /\b(?:matchCount|relevance|snippets?|ranges|phrases?|words|searchKinds|longPhrase|droppedTerms|atLeast)\b/iu,
       /\b(?:a|one|second|another|extra|first|last|search|additional|more|new|single|next) word\b/iu,

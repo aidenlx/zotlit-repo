@@ -158,7 +158,8 @@ it.each([
   ]);
   expect(exit.value.warnings).toHaveLength(1);
   expect(exit.value.warnings[0]!.message).toContain("group:118");
-  expect(exit.value.warnings[0]!.hint).toContain("personal,group:118");
+  expect(exit.value.warnings[0]!.hint).not.toContain("library=");
+  expect(exit.value.warnings[0]!.suggestions).toEqual([]);
 });
 
 it("finds papers with no usable PDF on this machine", async () => {

@@ -118,7 +118,14 @@ function replyFailure(command: QueryCliCommand) {
           Effect.succeed(failure(command, error.diagnostic)),
         DeliveryFailure: ({ code, message }) =>
           Effect.succeed(
-            failure(command, deliveryDiagnostic(code, message, command)),
+            failure(
+              command,
+              deliveryDiagnostic(
+                { code, message },
+                command,
+                QUERY_CAPABILITIES.wordSearch,
+              ),
+            ),
           ),
       }),
     );
@@ -214,7 +221,7 @@ export const answerCli = {
   guide: (args: CliArguments) =>
     decoded(
       QUERY_GUIDE_COMMAND,
-      decodeGuideArguments(cliInput(args)),
+      decodeGuideArguments(cliInput(args), QUERY_CAPABILITIES.wordSearch),
       (topic) => Effect.succeed(renderGuide(topic)),
     ),
 };

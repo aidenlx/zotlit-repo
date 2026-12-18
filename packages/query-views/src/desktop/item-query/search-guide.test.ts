@@ -207,10 +207,14 @@ it.effect(
       const shared = (render: typeof renderGuide) =>
         render(null).replace(render("search"), "");
       const commands = (text: string) => [...guideCommands(text)];
-      expect(commands(shared(renderGuide))).toEqual(
-        commands(shared(conditions)),
+      const plugin = shared(renderGuide);
+      const cloud = commands(shared(conditions));
+      const sharedCommands = commands(plugin).filter(
+        ({ args, line }) =>
+          args.id === undefined && !line.includes(" > query-source.json"),
       );
-      const commonKeys = yield* runExamples(shared(conditions), run);
+      expect(cloud).toEqual(sharedCommands);
+      const commonKeys = yield* runExamples(plugin, run);
       const searchKeys = yield* runExamples(conditions("search"), run);
       expect(commonKeys).toMatchSnapshot("shared commands");
       expect(searchKeys).toMatchSnapshot("conditions and title filters");

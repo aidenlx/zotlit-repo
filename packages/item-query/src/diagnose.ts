@@ -486,8 +486,8 @@ function diagnoseUnknownFormula(
               : defined.length > 0
                 ? `Read a Formula of the request: ${defined.map((name) => `formula.${name}`).join(", ")}.`
                 : fault.name === ""
-                  ? `Define a Formula in formulas, such as formulas='{"year":"date.year"}', and read it as formula.year.`
-                  : `Define the Formula in formulas, such as formulas='${JSON.stringify({ [fault.name]: "date.year" })}'.`,
+                  ? "Define a formula named year in formulas and read it as formula.year."
+                  : `Define ${JSON.stringify(fault.name)} in formulas.`,
           location: { ...location, span: fault.at },
         },
         text,
@@ -512,7 +512,7 @@ function diagnoseUnknownFormula(
         ? `Try: ${corrected}`
         : defined.length > 0
           ? `Read a Formula of the request: ${defined.map((name) => `formula.${name}`).join(", ")}.`
-          : `Define the Formula in formulas, such as formulas='${JSON.stringify({ [fault.name]: "date.year" })}'.`,
+          : `Define ${JSON.stringify(fault.name)} in formulas.`,
       location: { ...location, span: { from: 0, to: entry.length } },
     },
     entry,
@@ -1444,20 +1444,22 @@ function diagnoseExpressionWarning(
     };
   }
   if (fault.kind === "key-library") {
-    const suggestion = `library=${fault.include}`;
+    const suggestion = fault.include && `library=${fault.include}`;
     return {
       ...renderDiagnostic(
         {
           code: "key-outside-target-libraries",
           message: `Indexed Key "${fault.key}" names ${fault.library}, which is outside the Target Libraries.`,
-          hint: `Use ${suggestion} to include ${fault.library}.`,
+          hint: suggestion
+            ? `Use ${suggestion} to include ${fault.library}.`
+            : "Check the Indexed Key. This source does not have the specified library.",
           location: { argument: "filter", span: fault.at },
         },
         text,
         { found: fault.key, expected: [fault.library] },
       ),
       severity: "warning",
-      suggestions: [suggestion],
+      suggestions: suggestion ? [suggestion] : [],
     };
   }
   const left = text.slice(fault.left.at.from, fault.left.at.to);

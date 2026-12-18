@@ -594,8 +594,10 @@ it.each([
   "gives result-too-large of %s the recovery action of that command",
   (command, hint) => {
     const value = deliveryDiagnostic(
-      "result-too-large",
-      "The JSON response exceeds the inline limit.",
+      {
+        code: "result-too-large",
+        message: "The JSON response exceeds the inline limit.",
+      },
       command,
     );
     expect(value).toMatchObject({ code: "result-too-large", hint });

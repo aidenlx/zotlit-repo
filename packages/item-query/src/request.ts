@@ -34,6 +34,7 @@ import {
 } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
+import { customFieldError } from "./query-sources.ts";
 import type {
   PlannedSearch,
   ResolvedSearch,
@@ -722,7 +723,9 @@ function parseRequest(
 
 export function checkQuery(
   dataset: QueryDataset,
-  query: Omit<ItemQueryRequest, "libraries">,
+  query: Omit<ItemQueryRequest, "libraries"> & {
+    customFields?: readonly string[] | undefined;
+  },
   indexed: boolean,
 ) {
   const parsed = parseRequest(
@@ -746,7 +749,7 @@ export function checkQuery(
         action: "Use conditions or a filter.",
       },
     });
-  return null;
+  return customFieldError(parsed, query.customFields ?? []);
 }
 
 export function planRequest(

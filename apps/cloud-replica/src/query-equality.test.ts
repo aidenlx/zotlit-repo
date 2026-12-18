@@ -9,7 +9,7 @@ import {
 } from "@zotlit/query-views/__fixtures__/item-query/guide-commands.ts";
 import { verifyCloudCorrections } from "@zotlit/query-views/__fixtures__/item-query/recovery-matrix.ts";
 import {
-  GUIDE_TOPIC_NAMES,
+  guideTopicNames,
   guideFor,
 } from "@zotlit/query-views/worker/item-query/guide.ts";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
@@ -68,6 +68,9 @@ test(
 
 test("the cloud recommends only inline results", async () => {
   const full = await worker.call<string>("library", "guide", {});
+  expect(
+    await worker.call<string>("library", "guide", { topic: "cancel" }),
+  ).toContain("invalid-argument");
   expect.soft(full).not.toMatch(/\b(?:exports?|cancel\w*|output|csv|tsv)\b/iu);
   const reply = await worker.call<string>("library", "query", {
     sort: "title",
@@ -85,7 +88,7 @@ test("the full guide and each topic teach only searches that the cloud query can
     worker.call<string>("library", "guide", args);
   const full = await guide({});
   const search = await guide({ topic: "search" });
-  for (const topic of GUIDE_TOPIC_NAMES) {
+  for (const topic of guideTopicNames("none")) {
     const section = await guide({ topic });
     expect(full.includes(section), topic).toBe(true);
   }
@@ -167,6 +170,7 @@ test.each([
   [{ search: "year:wrong" }, "invalid-search", "2019"],
   [{ search: "tag:not-a-tag" }, "unknown-search-value", "query-values"],
   [{ group: "matches" }, "unknown-field", "field"],
+  [{ format: "csv" }, "invalid-argument", "Omit the file options"],
 ] as const)(
   "the cloud gives a supported recovery for %o",
   async (args, code, action) => {

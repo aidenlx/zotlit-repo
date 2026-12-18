@@ -1,5 +1,4 @@
 import {
-  checkQuery,
   shellArgument,
   renderDiagnostic,
   SEARCH_COLOR_NAMES,
@@ -16,6 +15,7 @@ import type {
 import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
+import { checkedAdvice } from "./advice.ts";
 import { CLI_DATASETS } from "./datasets.ts";
 import type { SearchCut } from "./search-cut.ts";
 import { searchCut } from "./search-cut.ts";
@@ -44,7 +44,6 @@ type Unavailable = Extract<
 interface Words {
   readonly message: string;
   readonly hint: string;
-  readonly suggestions?: readonly string[];
   readonly found?: string;
   readonly expected?: readonly string[];
 }
@@ -133,7 +132,7 @@ const capitalized = (text: string) =>
 
 function warning(
   code: SearchWarningCode,
-  { message, hint, suggestions = [], ...data }: Words,
+  { message, hint, ...data }: Words,
 ): Diagnostic<SearchWarningCode> {
   return {
     ...renderDiagnostic(
@@ -141,7 +140,6 @@ function warning(
       "",
       data,
     ),
-    suggestions,
     severity: "warning",
   };
 }
@@ -288,10 +286,10 @@ export const CONDITION_HINTS = {
   "search-hint": CONDITION_OPERATORS.OR,
 } satisfies Record<SearchWarningCode, string>;
 
-function conditionHint(text: Hint["text"], query?: DecodedQuery): Words {
+function conditionHint(text: Hint["text"], query?: DecodedQuery) {
   const message = `The search cannot use ${text} as an operator here.`;
   const hint = CONDITION_OPERATORS[text];
-  const base = { message, hint, found: text };
+  const base = warning("search-hint", { message, hint, found: text });
   if (!query?.search || query.search.includes('"')) return base;
   const parts = query.search.trim().split(/\s+/u);
   const at = parts.indexOf(text);
@@ -299,15 +297,24 @@ function conditionHint(text: Hint["text"], query?: DecodedQuery): Words {
   if (text === "NOT" && parts[at + 1]) parts[at + 1] = `-${parts[at + 1]}`;
   parts.splice(at, 1, ...(text === "|" || text === "||" ? ["OR"] : []));
   const search = parts.join(" ");
-  if (checkQuery(CLI_DATASETS[query.from].dataset, { ...query, search }, false))
-    return base;
-  return { ...base, suggestions: [shellArgument("search", search)] };
+  return checkedAdvice("none", base, {
+    fallback: hint,
+    query,
+    candidates: [
+      {
+        request: { ...query, search },
+        suggestion: shellArgument("search", search),
+        hint,
+      },
+    ],
+  });
 }
 
-function incomplete(search: QuerySearch, query?: DecodedQuery): Words {
+function incomplete(search: QuerySearch, query?: DecodedQuery) {
   const message =
     "This library supports search conditions only. The results can be incomplete.";
   const hint = CONDITION_HINTS["search-incomplete"];
+  const base = warning("search-incomplete", { message, hint });
   const terms = search.terms.flat();
   const term = terms[0];
   if (
@@ -318,23 +325,21 @@ function incomplete(search: QuerySearch, query?: DecodedQuery): Words {
     search.hints.length > 0 ||
     search.conditions.length > 0
   )
-    return { message, hint };
+    return base;
   const { title } = CLI_DATASETS[query.from];
   const test = `${title}.icontains(${JSON.stringify(term.text)})`;
   const filter = query.filter ? `(${query.filter}) && ${test}` : test;
-  if (
-    checkQuery(
-      CLI_DATASETS[query.from].dataset,
-      { ...query, search: undefined, filter },
-      false,
-    )
-  )
-    return { message, hint };
-  return {
-    message,
-    hint: `Omit search. To find text in a title, use filter with ${filter}. Do not report that nothing was found.`,
-    suggestions: [shellArgument("filter", filter)],
-  };
+  return checkedAdvice("none", base, {
+    fallback: hint,
+    query,
+    candidates: [
+      {
+        request: { ...query, search: undefined, filter },
+        hint: `Omit search. To find text in a title, use filter with ${filter}. Do not report that nothing was found.`,
+        suggestion: shellArgument("filter", filter),
+      },
+    ],
+  });
 }
 
 export function conditionWarnings(
@@ -343,12 +348,8 @@ export function conditionWarnings(
 ): Diagnostic<SearchWarningCode>[] {
   if (!search) return [];
   return [
-    ...(search.indexes.length > 0
-      ? [warning("search-incomplete", incomplete(search, query))]
-      : []),
+    ...(search.indexes.length > 0 ? [incomplete(search, query)] : []),
     ...search.conditions.flat().flatMap(unknownWarnings),
-    ...search.hints.map(({ text }) =>
-      warning("search-hint", conditionHint(text, query)),
-    ),
+    ...search.hints.map(({ text }) => conditionHint(text, query)),
   ];
 }

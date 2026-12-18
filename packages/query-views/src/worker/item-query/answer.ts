@@ -61,7 +61,7 @@ import type {
   QueryViewResult,
   QueryViewRow,
 } from "./query-view.ts";
-import { recoverQuery } from "./recovery.ts";
+import { recoverQuery, recoverWarnings } from "./recovery.ts";
 import type { WordSearch } from "./search-help.ts";
 import { SEARCH_HELP } from "./search-help.ts";
 import type {
@@ -525,7 +525,7 @@ interface DocumentContext {
 
 function answerSummary(result: QuerySummary, context: DocumentContext) {
   const warnings = [
-    ...result.warnings,
+    ...recoverWarnings(context.query, context.wordSearch, result.warnings),
     ...SEARCH_HELP[context.wordSearch].warnings(result.search, context.query),
   ];
   return {
