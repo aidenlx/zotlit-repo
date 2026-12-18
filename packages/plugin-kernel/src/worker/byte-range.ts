@@ -26,7 +26,6 @@ export function exactRange(
 }
 
 export const rangePolicies = {
-  // On Android, Capacitor can send bytes past the range in its last chunk.
   vault: { whole: false, clamp: false, surplus: "cancel" },
   cloud: { whole: false, clamp: true, surplus: "reject" },
   webdav: { whole: true, clamp: false, surplus: "reject" },
