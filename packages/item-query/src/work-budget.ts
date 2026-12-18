@@ -70,7 +70,6 @@ const COSTLIEST_RATE: TextRate = [...TEXT_RATES.values()].reduce(
   { ascii: 0, mixed: 0, other: 0, search: 0 },
 );
 
-/** Charges the rate of the call for each code unit of the texts of `values`. */
 export interface CallContext {
   readonly clock: QueryClock;
   readonly read: TextRead;
@@ -79,12 +78,7 @@ type TextRead = (...values: readonly FilterValue[]) => void;
 
 export const NO_TEXT_READ: TextRead = () => {};
 
-/**
- * Runs one call of `member` on its operands. It charges `WORK_UNITS.call`, the rate of the member
- * for each code unit of the texts of `searched` and of `reads`, and after the call for each code
- * unit of the texts of the result. A call that reads a text more than once charges each further
- * read with `read`.
- */
+/** A call that reads a text more than once charges each further read with `read`. */
 export function chargedCall<Value extends FilterValue>(
   clock: QueryClock,
   {

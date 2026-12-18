@@ -12,7 +12,6 @@ import { QUERY_TIME_LIMIT_MS, QUERY_PAUSE_STATEMENTS } from "#limits.ts";
 
 const CASE = "small@2#1/scattered-edits";
 const OBJECT = "library";
-/** Before the stop, H8 gave no answer in 180 s on 56,500 items. */
 const BOUND_MS = 30_000;
 const H3_FILTER =
   'title.lower().contains("zzq") || abstractNote.lower().contains("zzq") || publicationTitle.lower().contains("zzq") || creators.contains("zzq") || tags.contains("zzq") || collections.contains("zzq") || DOI.contains("zzq") || extra.contains("zzq")';

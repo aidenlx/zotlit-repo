@@ -260,10 +260,6 @@ export function consumeQuery<A, E, R>(
   );
 }
 
-/**
- * Runs one read under the stop of its host: one `QueryStop` from `ItemQueryStop` for the read,
- * its `afterStatement` after each SQL statement, and `ItemQueryTimeLimit` when it stops the read.
- */
 export function withQueryStop<A, E, R>(
   read: (work: QueryStop | undefined) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | ItemQueryTimeLimit, R> {

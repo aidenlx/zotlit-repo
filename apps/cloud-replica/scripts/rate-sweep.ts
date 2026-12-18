@@ -15,7 +15,6 @@ import {
 
 import { bundleWorker, COMPATIBILITY } from "./bundle.ts";
 
-/** The cases of one request, so that each answer comes within the time limit of a fetch. */
 const CASES_PER_REQUEST = 20;
 
 const { values } = parseArgs({

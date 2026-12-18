@@ -41,7 +41,6 @@ export const DEFAULT_CLI_LIMIT = 100;
 export const QUERY_OUTPUT_FORMATS = QUERY_EXPORT_FORMATS;
 export type QueryOutputFormat = (typeof QUERY_OUTPUT_FORMATS)[number];
 export const QUERY_ID_MAX_LENGTH = 128;
-/** The time that Obsidian on a computer or a phone gives one query: its target is 30 s. */
 export const LOCAL_QUERY_TIME_LIMIT_MS = 25_000;
 export const INLINE_MAX_BYTES = 1024 * 1024;
 export const QUERY_ID_FORM = `1 to ${QUERY_ID_MAX_LENGTH} ASCII letters, digits, ., _, or -`;

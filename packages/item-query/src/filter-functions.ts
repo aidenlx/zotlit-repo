@@ -68,7 +68,6 @@ export interface FunctionParameter {
 }
 
 export interface FunctionDefinition {
-  /** The row of the member in `TEXT_RATES`, such as `string.lower` or `function.number`. */
   readonly member: string;
   readonly description: string;
   readonly diagnosticCorrection?: "membership" | "conversion";

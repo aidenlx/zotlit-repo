@@ -15,7 +15,6 @@ const LETTER = dynamicRegExp(
   "gu",
 );
 const fold = (letter: string) => LETTERS[letter] ?? letter;
-/** The keys of the letter table that are ASCII, such as the backtick, with their folds: the ASCII path replaces each in one native call, with no call for each letter. */
 const ASCII_LETTERS = Object.entries(letters).filter(([letter]) =>
   isAsciiText(letter),
 );

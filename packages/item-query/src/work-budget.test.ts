@@ -201,7 +201,6 @@ describe("a regular expression whose searches read the rest of the text", () => 
         1_000_000,
       );
       expect(stopped).toBe(true);
-      // A single input charge precedes the engine batches.
       const [largest, ...batches] = charged.toSorted((a, b) => b - a);
       expect(largest).toBeLessThan(1_000_000);
       expect(Math.max(...batches)).toBeLessThan(10_000);

@@ -1,7 +1,7 @@
 import type { ClassRequest } from "@zotlit/item-query/rate-sweep";
 import { measureClass } from "@zotlit/item-query/rate-sweep";
 
-/** In local workerd, performance.now() moves while a turn runs, in steps of 1 ms. Batch the calls for at least 2 ms in screening and 8 ms in measurement. */
+/** In local workerd, performance.now() moves while a turn runs, in steps of 1 ms. */
 const now = () => performance.now() * 1_000_000;
 
 export default {

@@ -32,7 +32,6 @@ import { roundDownToTwoDigits, WORK_UNIT_NS } from "./work-budget.ts";
 const ONLY = process.env.ZOTLIT_BENCH_ONLY;
 const OUT = process.env.ZOTLIT_BENCH_OUT;
 const RUNS = Number(process.env.ZOTLIT_BENCH_RUNS ?? 3);
-/** The file that the workerd sweep of `apps/cloud-replica/scripts/rate-sweep.ts` wrote, or `node` for a sweep in Node only. */
 const SWEEP = process.env.ZOTLIT_RATE_SWEEP;
 const WRITE = process.env.ZOTLIT_RATE_SWEEP_WRITE === "1";
 const RATES = new URL("./text-rates.json", import.meta.url);

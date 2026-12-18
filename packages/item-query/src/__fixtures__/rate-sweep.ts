@@ -23,15 +23,12 @@ import { planFilter } from "#filter-plan.ts";
 import { MAX_SEARCH_TEXT_LENGTH } from "#text-limit.ts";
 import { TEXT_RATES, WORK_UNIT_NS } from "#work-budget.ts";
 
-/** The share of `WORK_UNIT_NS` that the sweep sets each rate to: a later run can measure up to 25 % more and still pass. */
 export const RATE_TARGET = 0.8;
 
 export const SWEEP_SIZES = [10_000, 100_000, 1_000_000] as const;
 
-/** The classes of each call, by the rate that they need at the first size, that the sweep runs at each size: this many per class kind. */
 const STRONGEST = 2;
 
-/** The units after which one evaluation stops, so that a call of a list of 1,000,000 elements ends. */
 const CAP_UNITS = 20_000_000;
 
 const BINARY: Readonly<Record<BinaryOperator, true>> = {
@@ -55,11 +52,9 @@ type SlotType = FunctionParameter["type"] | FilterValueType | "any";
 interface Slot {
   readonly type: SlotType;
   readonly parameter?: FunctionParameter;
-  /** An expression that the evaluator runs for each element: the member does not read its value. */
   readonly element?: true;
 }
 
-/** A member of the language as the sweep calls it: `write` puts the text of each operand in place. */
 interface SweptMember {
   readonly member: string;
   readonly slots: readonly Slot[];
@@ -79,7 +74,6 @@ const parametersOf = (definition: {
     }),
   );
 
-/** Each function, method and property of the registry, and each operator. */
 export const SWEPT_MEMBERS: readonly SweptMember[] = [
   ...GLOBAL_FUNCTION_NAMES.map((name) => ({
     member: `function.${name}`,
@@ -122,7 +116,6 @@ export const SWEPT_MEMBERS: readonly SweptMember[] = [
   },
 ];
 
-/** The operand that holds a long text of the class, in the item that `classItems` builds. */
 type LongOperand =
   | "text"
   | "second"
@@ -193,10 +186,6 @@ function operandsOf(slot: Slot): readonly Operand[] {
   });
 }
 
-/**
- * How the second long text differs from the first when a call reads two, or, as "half", the text
- * that equals each element of a list of two texts.
- */
 type SecondText = "same" | "case" | "end" | "half";
 
 interface SweepCase {
@@ -204,7 +193,6 @@ interface SweepCase {
   readonly variant: string;
   readonly filter: string;
   readonly longs: readonly LongOperand[];
-  /** The long operands that the member gets as values, apart from an element expression. */
   readonly read: readonly LongOperand[];
   readonly second?: SecondText;
 }
@@ -212,13 +200,6 @@ interface SweepCase {
 export const caseId = ({ member, variant }: SweepCase): string =>
   `${member} | ${variant}`;
 
-/**
- * The calls of each member: each operand that can hold a long text holds one while the others
- * hold short values; two text operands hold two long texts that are the same, that differ in
- * letter case at the start, and that differ at the end; and two list operands, or a list and a
- * text, hold texts that are equal. A call that takes only literal values, such as a short form,
- * holds short values.
- */
 export function sweepCases(members = SWEPT_MEMBERS): readonly SweepCase[] {
   return members.flatMap(({ member, slots, write }) => {
     const choices = slots.map(operandsOf);
@@ -316,7 +297,6 @@ export function sweepCases(members = SWEPT_MEMBERS): readonly SweepCase[] {
   });
 }
 
-/** A class of characters: a text of the class repeats its units in turn. */
 export interface TextClass {
   readonly name: string;
   readonly units: readonly string[];
@@ -325,7 +305,6 @@ export interface TextClass {
 export const isAsciiClass = ({ units }: TextClass): boolean =>
   units.every((unit) => /^\p{ASCII}*$/u.test(unit));
 
-/** A class with at most this share of code units above U+007F sets the mixed rate. */
 const SPARSE_SHARE = 1 / 8;
 
 const otherShare = ({ units }: TextClass): number => {
@@ -357,7 +336,6 @@ function classText(textClass: TextClass, length: number): string {
   return block.repeat(Math.ceil(length / block.length)).slice(0, length);
 }
 
-/** The longest text of the class that a search argument takes, with a last code unit that no text of a class holds. */
 function searchText(textClass: TextClass): string {
   let text = "";
   for (const unit of classUnits(textClass, MAX_SEARCH_TEXT_LENGTH)) {
@@ -372,10 +350,6 @@ function searchText(textClass: TextClass): string {
   return text + NOT_FOUND;
 }
 
-/**
- * The items of the calls on one class and one length: each long operand holds a text of the class
- * of that many code units. Each item is built once for the cases that read the same operands.
- */
 export function classItems(
   textClass: TextClass,
   length: number,
@@ -421,10 +395,6 @@ export function classItems(
 
 const TEST_NOW = Temporal.Instant.from("2024-07-15T12:00:00Z");
 
-/**
- * A marker exceeds every ordinary charge and every operand length. Multiples of the four
- * markers let the meter recover each count independently of the rates currently installed.
- */
 const ASCII_MARK = 2 ** 30;
 const MIXED_MARK = 2 ** 30 + 1;
 const OTHER_MARK = 2 ** 30 + 2;
@@ -433,17 +403,11 @@ const SEARCH_MARK = 2 ** 30 + 3;
 const CAPPED = new Error("Sweep evaluation reached its work limit.");
 
 interface TextCount {
-  /** The units of the evaluation apart from the text charges of the member. */
   readonly base: number;
-  /** The code units that the member charged at its ASCII rate. */
   readonly asciiText: number;
-  /** The code units that the member charged at its mixed rate. */
   readonly mixedText: number;
-  /** The code units above U+007F that the member charged at its other rate. */
   readonly otherText: number;
-  /** The code units that the member charged at its search rate. */
   readonly searchText: number;
-  /** Whether the evaluation stopped at `CAP_UNITS` before its end. */
   readonly capped: boolean;
 }
 
@@ -452,14 +416,9 @@ export interface SweepRow extends TextCount {
   readonly variant: string;
   readonly className: string;
   readonly size: number;
-  /** CPU or wall time of one evaluation, in nanoseconds. */
   readonly ns: number;
 }
 
-/**
- * Runs `body` with an evaluation of the case on the item that counts the text charges of the member
- * apart from its other units.
- */
 function withCount<Result>(
   sweepCase: SweepCase,
   item: ReturnType<typeof workItem>,
@@ -524,7 +483,6 @@ function withCount<Result>(
   }
 }
 
-/** The units that the case charges on the item. */
 export const countText = (
   sweepCase: SweepCase,
   item: ReturnType<typeof workItem>,
@@ -535,14 +493,11 @@ export const countText = (
   });
 
 interface Timing {
-  /** The time of the host, in nanoseconds. */
   readonly now: () => number;
-  /** The time that each run repeats the evaluation for. */
   readonly minNs: number;
   readonly runs: number;
 }
 
-/** The best time of one evaluation over the runs, with the units that it charged. */
 function measureCase(
   sweepCase: SweepCase,
   item: ReturnType<typeof workItem>,
@@ -574,7 +529,6 @@ function measureCase(
 export interface ClassRequest {
   readonly textClass: TextClass;
   readonly size: number;
-  /** The ids of the cases, from `caseId`. */
   readonly cases: readonly string[];
   readonly precise: boolean;
 }
@@ -588,7 +542,6 @@ const CASES = new Map(
   sweepCases().map((sweepCase) => [caseId(sweepCase), sweepCase]),
 );
 
-/** Measures the cases of the request on texts of its class and size. */
 export function measureClass(
   { textClass, size, cases, precise }: ClassRequest,
   timing: HostTiming,
@@ -613,20 +566,14 @@ export function measureClass(
 
 const textOf = (row: TextCount) => row.asciiText + row.mixedText;
 
-/** The units of the row above its other units, at `RATE_TARGET` of `WORK_UNIT_NS` for each unit. */
 const excess = (row: SweepRow) =>
   row.ns / (WORK_UNIT_NS * RATE_TARGET) - row.base;
 
-/** How far the row is above its units: the rate that it needs, below 0 when its other units cover it, or its time for each unit when it reads no text. */
 const strength = (row: SweepRow) => {
   const text = textOf(row) + row.searchText;
   return text > 0 ? excess(row) / text : row.ns / Math.max(1, row.base);
 };
 
-/**
- * Runs each case on each class at the first size with the coarse timing, then the strongest classes
- * of each case at each size with the precise timing, and gives the precise rows.
- */
 export async function runSweep(
   classes: readonly TextClass[],
   measure: (request: ClassRequest) => Promise<readonly SweepRow[]>,
@@ -634,7 +581,6 @@ export async function runSweep(
     only,
     log = () => {},
   }: {
-    /** Runs only the cases whose id holds this text. */
     readonly only?: string;
     readonly log?: (line: string) => void;
   } = {},
@@ -714,20 +660,11 @@ export interface RateTable {
 
 const ceilTo = (value: number, step: number) => Math.ceil(value / step) * step;
 
-/** A row sets the rates of the texts that its member reads and writes when they are this many times its searched texts; the search rate takes the time of each other row beyond those rates. */
 const MAIN_TEXT_SHARE = 16;
 
 export const rowName = (row: SweepRow): string =>
   [row.member, row.variant, row.className, row.size].join(" | ");
 
-/**
- * The rate of each member, from the rows whose texts are `MAIN_TEXT_SHARE` times their searched
- * texts: for ASCII texts the highest rate that a row of an ASCII class needs, and for other texts
- * first the highest rate that a row of a class with at most `SPARSE_SHARE` of code units above
- * U+007F needs, then the highest rate that each row needs for its code units above U+007F beside
- * that charge. Then the search rate: the highest rate that a row needs for its searched texts
- * beside the charge of its other texts. Each rate is rounded up to a multiple of 0.01.
- */
 export function solveRates(
   rows: readonly (SweepRow & { readonly host: string })[],
 ): RateTable {
@@ -821,7 +758,6 @@ export function solveRates(
   return { rates, worst };
 }
 
-/** The units that the row charges at the rates. */
 export const chargedUnits = (
   row: Omit<TextCount, "capped">,
   rate: TextRate | undefined,
@@ -832,7 +768,6 @@ export const chargedUnits = (
   row.otherText * (rate?.other ?? 0) +
   row.searchText * (rate?.search ?? 0);
 
-/** The rows that take more than `RATE_TARGET` of `WORK_UNIT_NS` for each unit that they charge at the rates, the slowest first. */
 export function slowRows<Row extends SweepRow>(
   rows: readonly Row[],
   rates: Readonly<Record<string, TextRate>>,
@@ -846,7 +781,6 @@ export function slowRows<Row extends SweepRow>(
     .toSorted((a, b) => b.nsPerUnit - a.nsPerUnit);
 }
 
-/** Two small classes, one ASCII, whose counts `text-rates.json` keeps for each case. */
 export const COUNT_CLASSES: readonly TextClass[] = [
   { name: "ascii", units: ["a", "b", "a", "B", " "] },
   { name: "latin", units: ["é", "b", "é", "É", " "] },
@@ -854,7 +788,6 @@ export const COUNT_CLASSES: readonly TextClass[] = [
 
 export const COUNT_SIZE = 1000;
 
-/** The text counts of each case on `COUNT_CLASSES`: the code units charged at the ASCII, the mixed, the other and the search rate on each class in turn. */
 export function caseCounts(): Record<string, readonly number[]> {
   const items = COUNT_CLASSES.map((textClass) =>
     classItems(textClass, COUNT_SIZE),
@@ -873,7 +806,6 @@ export function caseCounts(): Record<string, readonly number[]> {
   );
 }
 
-/** The code units of the long operands that the case reads, on the item of `classItems`. */
 export function readLength(sweepCase: SweepCase, size: number): number {
   const lengths: Readonly<Record<LongOperand, number>> = {
     text:
@@ -924,7 +856,7 @@ const GENERAL_CATEGORIES = [
   "Zp",
 ] as const;
 
-/** The long names of the values of the Script property, Unicode 17. A name that the host does not know is left out. */
+/** The long names of the values of the Script property, Unicode 17. */
 const SCRIPTS = [
   "Adlam",
   "Ahom",
@@ -1123,7 +1055,6 @@ const ZWJ = character(0x200d);
 /** A combining grapheme joiner between two code points blocks a contraction and a reordering of the collator. */
 const CGJ = character(0x34f);
 
-/** The code points of large blocks of one kind, which the scans read only one in 64 of. */
 const isBulk = (codePoint: number) =>
   (codePoint >= 0x3400 && codePoint <= 0x9fff) ||
   (codePoint >= 0xac00 && codePoint <= 0xd7a3) ||
@@ -1131,12 +1062,6 @@ const isBulk = (codePoint: number) =>
   (codePoint >= 0x17000 && codePoint <= 0x18cff) ||
   codePoint >= 0x20000;
 
-/**
- * The classes of characters from the Unicode properties of the host: each general category, split
- * into its ASCII and its other code points; the cased letters of each script; the code points whose
- * case mapping gives more code points; the pairs that the collator joins or reorders; runs of
- * marks; the code points of each major category above U+FFFF; and emoji sequences.
- */
 const ASCII_UNITS = Array.from({ length: 128 }, (_, at) => character(at));
 
 /** Code points that each sparse class puts after each 128 ASCII code units: common ones and the slowest ones of the sweeps. */
@@ -1298,7 +1223,6 @@ function propertyClasses(): TextClass[] {
   return classes;
 }
 
-/** Native text calls of the members whose time depends most on the code point that they read. */
 const NATIVES: Readonly<Record<string, (text: string) => unknown>> = {
   lower: (text) => text.toLowerCase(),
   upper: (text) => text.toUpperCase(),
@@ -1308,10 +1232,6 @@ const NATIVES: Readonly<Record<string, (text: string) => unknown>> = {
   normalize: (text) => text.normalize("NFKD").normalize("NFC"),
 };
 
-/**
- * Times each native call on a run of each assigned code point, one in 64 of the large blocks, and
- * gives the code points with the highest time for each code unit, top of them for each call.
- */
 function costliestCodePoints(
   now: () => number,
   top: number,
@@ -1352,7 +1272,6 @@ const codePointClass = (codePoint: number): TextClass => ({
   units: [character(codePoint)],
 });
 
-/** The classes of `propertyClasses`, and a class of each code point that `costliestCodePoints` finds, `top` for each native call. */
 export function sweepClasses(now: () => number, top = 4): TextClass[] {
   const classes = propertyClasses();
   const names = new Set(classes.map(({ name }) => name));
@@ -1366,6 +1285,5 @@ export function sweepClasses(now: () => number, top = 4): TextClass[] {
   return classes;
 }
 
-/** The rates that the code charges, from `text-rates.json`. */
 export const committedRates = (): Record<string, TextRate> =>
   Object.fromEntries(TEXT_RATES);
