@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { rangeAnswers } from "@zotlit/plugin-kernel/__fixtures__/range-answers.ts";
+
 import { PdfLoadError } from "#/core/engine/error.ts";
 import { vaultSource } from "#/obsidian/source.ts";
 
@@ -248,6 +250,39 @@ async function rangedOf(source: ReturnType<typeof vaultSource>) {
 }
 
 describe("vaultSource on Obsidian Mobile", () => {
+  it("returns only the requested interval before the file changes", async () => {
+    const size = 400 * MiB;
+    const { app, file, disk } = await mobileVault(size);
+    const picked = await rangedOf(vaultSource(app, file, async () => true));
+    for (const start of [0, 8, size - 4]) {
+      for (const { header, from, length, valid } of rangeAnswers(
+        start,
+        start + 4,
+        size,
+      )) {
+        vi.stubGlobal(
+          "fetch",
+          async () =>
+            new Response(bytesOf(from, length).slice(), {
+              status: 206,
+              headers: header ? { "Content-Range": header } : {},
+            }),
+        );
+        const answer = await picked
+          .read(start, 4, signal)
+          .catch((error: unknown) => error);
+        expect
+          .soft(answer, header || "missing")
+          .toMatchObject(valid ? bytesOf(start, 4) : { reason: "failed" });
+      }
+    }
+    localServer(size);
+    disk.mtime++;
+    await expect(picked.read(8, 4, signal)).rejects.toMatchObject({
+      reason: "changed",
+    });
+  });
+
   it("reads a PDF below 200 MiB whole through the vault, with no check of ranges, and still reports a modify", async () => {
     const { app, file, modify } = await mobileVault(200 * MiB - 1);
     let checks = 0;

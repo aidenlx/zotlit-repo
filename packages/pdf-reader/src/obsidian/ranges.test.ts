@@ -75,6 +75,34 @@ afterEach(() => {
 });
 
 describe("servesRanges", () => {
+  it("rejects a repeated prefix, even with matching bytes and plausible headers", async () => {
+    for (const replayHeader of [false, true]) {
+      serve(
+        ([start, end]) =>
+          new Response(new Uint8Array(2048), {
+            status: 206,
+            headers: {
+              "Content-Range": `bytes ${replayHeader ? 0 : start}-${end - 1}/8192`,
+            },
+          }),
+      );
+      expect.soft(await servesRanges(URL_OF_FILE)).toBe(false);
+    }
+  });
+
+  it("requires both probe responses to name the same file size", async () => {
+    serve(
+      ([start, end]) =>
+        new Response(FILE.slice(start, end), {
+          status: 206,
+          headers: {
+            "Content-Range": `bytes ${start}-${end - 1}/${FILE.length + start}`,
+          },
+        }),
+    );
+    expect(await servesRanges(URL_OF_FILE)).toBe(false);
+  });
+
   it("finds ranges when two overlapping ranges give the same bytes", async () => {
     const served = serve(partial);
 

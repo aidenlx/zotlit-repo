@@ -6,6 +6,7 @@ import { deflateRawSync } from "node:zlib";
 
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { rangeAnswers } from "@zotlit/plugin-kernel/__fixtures__/range-answers.ts";
 
 import type { DavStandOptions } from "./__fixtures__/webdav-stand.ts";
 import { davStand, propXml } from "./__fixtures__/webdav-stand.ts";
@@ -383,6 +384,33 @@ describe("makeWebDav", () => {
           requests: 0,
         });
       }),
+  );
+
+  it.effect("accepts only the requested ZIP tail", () =>
+    Effect.gen(function* () {
+      const entry = { bytes: PDF.slice(0, 8192) };
+      const size = zipOf([entry]).length;
+      const length = 4096;
+      for (const answer of rangeAnswers(size - length, size, size)) {
+        const stand = standWith(
+          [entry],
+          {
+            partial: ({ path, file }) =>
+              path.endsWith(".zip")
+                ? {
+                    contentRange: answer.header,
+                    body: file.slice(answer.from, answer.from + answer.length),
+                  }
+                : null,
+          },
+          length,
+        );
+        const result = yield* Effect.exit(
+          located(stand, attachment(entry.bytes)),
+        );
+        expect(Exit.isSuccess(result), answer.header).toBe(answer.valid);
+      }
+    }),
   );
 
   it.effect(

@@ -5,7 +5,7 @@ import type {
 } from "#worker/attachment-file/source.ts";
 import type { AttachmentStore } from "#worker/attachment-file/store.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Option, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
@@ -83,6 +83,29 @@ const reasonOf = <A>(read: Effect.Effect<A, SourceReadFailed>) =>
   Effect.map(Effect.flip(read), ({ reason }) => reason);
 
 describe("a source that reads through the attachment store", () => {
+  it.effect(
+    "never publishes or stores a network part of the wrong length",
+    () =>
+      Effect.gen(function* () {
+        for (const length of [0, 15, 17]) {
+          const store = yield* storeIn(memoryStoreFolder());
+          const net = network();
+          const source = yield* sourceOver(store, {
+            ...net,
+            source: Effect.map(net.source, (remote) => ({
+              ...remote,
+              read: () => Effect.succeed(BYTES.slice(8, 8 + length)),
+            })),
+          });
+          const result = yield* Effect.exit(source.read(8, 16));
+          yield* source.idle;
+          const kept = yield* store.read(file, 8, 1);
+          expect(kept).toEqual(Option.none());
+          expect(Exit.isFailure(result)).toBe(true);
+        }
+      }),
+  );
+
   it.effect(
     "asks the network for the parts the store lacks only, keeps them, and asks for nothing on the next read",
     () =>

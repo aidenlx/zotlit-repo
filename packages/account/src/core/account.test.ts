@@ -30,6 +30,7 @@ import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import type { Cloud, StandInAccount } from "@zotlit/cloud-testing";
 import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
+import { rangeAnswers } from "@zotlit/plugin-kernel/__fixtures__/range-answers.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
@@ -1730,6 +1731,41 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
             cache: "no-store" as const,
           })),
         );
+      }),
+  );
+
+  it.effect(
+    "checks the interval and the file version across separate Cloud reads",
+    () =>
+      Effect.gen(function* () {
+        const { source, forged } = yield* sourceOf;
+        for (const { header, from, length, valid } of rangeAnswers(
+          10,
+          110,
+          PDF.length,
+        )) {
+          forged.push(
+            new Response(PDF.slice(from, from + length), {
+              status: 206,
+              headers: header ? { "content-range": header } : {},
+            }),
+          );
+          const read = source.read(10, 100);
+          const answer = yield* valid ? read : failureOf(read);
+          assert.deepStrictEqual(answer, valid ? PDF.slice(10, 110) : "failed");
+        }
+        yield* source.read(0, 10);
+        forged.push(
+          new Response(PDF.slice(0, 100), {
+            status: 206,
+            headers: {
+              "content-range": "bytes 10-109/4096",
+              etag: '"replacement"',
+            },
+          }),
+        );
+        const reason = yield* failureOf(source.read(10, 100));
+        assert.strictEqual(reason, "changed");
       }),
   );
 
