@@ -50,6 +50,20 @@ function requests(from: (typeof QUERY_DATASETS)[number]): Args[] {
       fields: "formula.year",
     })),
     { sort, format: "csv" },
+    { sort, format: "xyz" },
+    { sort, format: "tsv" },
+    { sort, formulas: "[]",fields:"formula.year" },
+    { sort,library:"group:123",formulas:"[]",fields:"formula.year" },
+    {search:"type:book AND year:2019 NOT type:thesis"},
+    {search:"type:book AND year:2019 AND type:thesis"},
+    {search:"-model -attention"},
+    {search:"model",filter:'match.colorName == "red" || date.year > 2015'},
+    {search:"type:book AND year:2020",sort:"relevance",filter:'tags == "abc"'},
+    {formulas:'{"x":"1","y":"2"}'},
+    {fields:"formula.x",formulas:'{"x":"1","y":"2"}'},
+    {search:'type:"Journal Article" year:2020',fields:"matches"},
+    {group:"creators[].fullName",limit:"1"},
+    {group:"item.creators[].fullName",limit:"1"},
     { format: "tsv" },
     { sort, formulas: "[]" },
     { unknown: "x" },
@@ -322,7 +336,7 @@ export const verifyCorrections = Effect.fnUntraced(function* (
   });
   for (const from of QUERY_DATASETS) {
     const cases = requests(from);
-    expect(cases).toHaveLength(480);
+    expect(cases).toHaveLength(494);
     const correctedCodes = new Set<string>();
     const failures: unknown[] = [];
     for (const params of cases) {
@@ -335,7 +349,8 @@ export const verifyCorrections = Effect.fnUntraced(function* (
             .soft(message.hint, JSON.stringify(args))
             .toMatch(/^No correction/u);
         } else {
-          expect.soft(message.hint).toContain(message.suggestions[0]);
+          const prefix=message.code==="search-incomplete"?"Omit search. ":"";
+          expect.soft(message.hint).toBe(`${prefix}Try: ${message.suggestions[0]}`);
         }
         if (mode === "none")
           expect
@@ -343,7 +358,7 @@ export const verifyCorrections = Effect.fnUntraced(function* (
             .not.toMatch(
               /output=|\boutput\b|this-(?:item|attachment)|\bvault\b|plugin log/iu,
             );
-        if (params.fields === "formula.year") {
+        if (params.fields === "formula.year" && !params.library) {
           expect.soft(message.suggestions).toHaveLength(1);
           expect
             .soft(message.hint)
@@ -351,8 +366,9 @@ export const verifyCorrections = Effect.fnUntraced(function* (
         }
         if (params.library === "personal")
           expect.soft(message.suggestions).toHaveLength(1);
-        if (message.hint.startsWith("Try: "))
-          expect(message.suggestions).toContain(message.hint.slice(5));
+        if(message.code==="search-hint" && params.search==='type:"Journal Article" AND year:2020' && !params.fields && !params.sort && !params.filter){
+          expect(message.suggestions).toEqual([`search='type:"Journal Article" year:2020'`]);
+        }
         if (params.fields === "formula.x" && !params.formulas) {
           expect(message.suggestions).toHaveLength(1);
           const year = fields[from].year;

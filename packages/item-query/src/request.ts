@@ -426,29 +426,12 @@ function withHit(
 
 function parseRequest(
   dataset: QueryDataset,
-  request: ItemQueryRequest,
+  request: Omit<ItemQueryRequest, "libraries">,
   {
     indexed,
     sourceCheck,
   }: { indexed: boolean; sourceCheck?: FormulaSourceCheck | undefined },
 ) {
-  const libraryIDs = request.libraries.map((library) => library.libraryID);
-  const repeated = libraryIDs.findIndex(
-    (libraryID, index) => libraryIDs.indexOf(libraryID) !== index,
-  );
-  if (repeated !== -1) {
-    return ItemQueryError.make({
-      dataset,
-      location: { argument: "libraries", index: repeated },
-      fault: {
-        kind: "plain",
-        code: "duplicate-library",
-        message: `The request names the Library with the local ID ${libraryIDs[repeated]} twice.`,
-        action: "Name each Target Library once.",
-      },
-    });
-  }
-
   let context: QueryContext | undefined;
   for (const member of ["item", "attachment"] as const) {
     const key = request.context?.[member];
@@ -728,11 +711,7 @@ export function checkQuery(
   },
   indexed: boolean,
 ) {
-  const parsed = parseRequest(
-    dataset,
-    { ...query, libraries: [] },
-    { indexed },
-  );
+  const parsed = parseRequest(dataset, query, { indexed });
   if (isItemQueryError(parsed)) return parsed;
   if (
     parsed.read &&
@@ -763,6 +742,23 @@ export function planRequest(
 > {
   return Effect.gen(function* () {
     const sourceCheck = yield* sources.formulaSourceCheck(request);
+    const libraryIDs = request.libraries.map((library) => library.libraryID);
+    const repeated = libraryIDs.findIndex(
+      (libraryID, index) => libraryIDs.indexOf(libraryID) !== index,
+    );
+    if (repeated !== -1) {
+      return yield* ItemQueryError.make({
+        dataset,
+        location: { argument: "libraries", index: repeated },
+        fault: {
+          kind: "plain",
+          code: "duplicate-library",
+          message: `The request names the Library with the local ID ${libraryIDs[repeated]} twice.`,
+          action: "Name each Target Library once.",
+        },
+      });
+    }
+
     const parsed = parseRequest(dataset, request, {
       indexed: true,
       sourceCheck,

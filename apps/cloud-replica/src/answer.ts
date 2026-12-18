@@ -11,6 +11,7 @@ import {
   answerTarget,
   deliverAnswer,
 } from "@zotlit/query-views/obsidian/item-query/delivery.ts";
+import { noCorrection } from "@zotlit/query-views/worker/item-query/advice.ts";
 import {
   QUERY_COMMAND,
   QUERY_GUIDE_COMMAND,
@@ -22,6 +23,7 @@ import {
   rejectionDiagnostic,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
 import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
+import type { QueryArguments } from "@zotlit/query-views/worker/item-query/decode.ts";
 import {
   decodeSchemaArguments,
   decodeValues,
@@ -32,7 +34,10 @@ import {
   guideFor,
 } from "@zotlit/query-views/worker/item-query/guide.ts";
 import { makeQueryJobRunner } from "@zotlit/query-views/worker/item-query/job.ts";
-import { queryRejection } from "@zotlit/query-views/worker/item-query/recovery.ts";
+import {
+  queryRejection,
+  replayInline,
+} from "@zotlit/query-views/worker/item-query/recovery.ts";
 import type { QueryCommand } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
@@ -118,21 +123,11 @@ function replyFailure(command: QueryCliCommand) {
           Effect.succeed(failure(command, error.diagnostic)),
         DeliveryFailure: ({ code, message }) =>
           Effect.succeed(
-            failure(
-              command,
-              deliveryDiagnostic(
-                { code, message },
-                command,
-                QUERY_CAPABILITIES.wordSearch,
-              ),
-            ),
+            failure(command, deliveryDiagnostic({ code, message })),
           ),
       }),
     );
 }
-
-const NO_COPY_HINT =
-  "Read diagnostic.replica for the state of the copy. When no sync runs, call sync with a Zotero API key that can read the library. When status() gives ready, run the command again.";
 
 function noCopyMessage(replica: NoCopyStatus): string {
   switch (replica.state) {
@@ -153,11 +148,13 @@ export function noCopyAnswer(
   replica: NoCopyStatus,
 ): CliAnswer {
   const value: NoCopyDiagnostic = {
-    ...renderDiagnostic({
-      code: "source-unavailable",
-      message: noCopyMessage(replica),
-      hint: NO_COPY_HINT,
-    }),
+    ...noCorrection(
+      renderDiagnostic({
+        code: "source-unavailable",
+        message: noCopyMessage(replica),
+        hint: "",
+      }),
+    ),
     replica,
   };
   return failure(command, value);
@@ -171,31 +168,36 @@ function decoded<A>(
   return decode.pipe(
     Effect.matchEffect({
       onFailure: (rejection) =>
-        command === QUERY_COMMAND
-          ? Effect.map(
-              queryRejection(
-                rejection,
-                QUERY_CAPABILITIES.wordSearch,
-                decodeQuery,
-              ),
-              (diagnostic) => failure(command, diagnostic),
-            )
-          : Effect.succeed(failure(command, rejectionDiagnostic(rejection))),
+        Effect.succeed(failure(command, rejectionDiagnostic(rejection))),
       onSuccess: answer,
     }),
   );
 }
 
 export const answerCli = {
-  query: (args: CliArguments, source: AnswerSource) =>
-    decoded(QUERY_COMMAND, decodeQuery(cliInput(args)), (request) => {
+  query: (args: CliArguments, source: AnswerSource) => {
+    const run = (request: QueryArguments) => {
       const { query, target } = answerTarget(request);
       return answerJob(
         { schema: false, dataset: query.from, command: QUERY_COMMAND, query },
         source,
         target,
       );
-    }),
+    };
+    return decodeQuery(cliInput(args)).pipe(
+      Effect.matchEffect({
+        onFailure: (rejection) =>
+          Effect.map(
+            queryRejection(rejection, QUERY_CAPABILITIES.wordSearch, {
+              decodeQuery,
+              replay: replayInline(run),
+            }),
+            (diagnostic) => failure(QUERY_COMMAND, diagnostic),
+          ),
+        onSuccess: run,
+      }),
+    );
+  },
   values: (args: CliArguments, source: AnswerSource) =>
     decoded(QUERY_VALUES_COMMAND, decodeValues(cliInput(args)), (values) =>
       answerJob(

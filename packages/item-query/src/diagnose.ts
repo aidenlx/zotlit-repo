@@ -1429,7 +1429,7 @@ function diagnoseExpressionWarning(
       ...renderDiagnostic(
         {
           code: "unknown-collection",
-          message: `Collection path ${JSON.stringify(fault.path)} was not found in the selected Libraries. List the Collection paths with zotlit:query-values kind=collections.`,
+          message: `Collection path ${JSON.stringify(fault.path)} was not found in the selected Libraries.`,
           hint: "Use the exact Collection path, including letter case. Run zotlit:query-values kind=collections with the same library selection before you filter.",
           location: { argument: "filter", span: fault.at },
         },

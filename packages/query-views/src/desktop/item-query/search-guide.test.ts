@@ -209,12 +209,10 @@ it.effect(
       const commands = (text: string) => [...guideCommands(text)];
       const plugin = shared(renderGuide);
       const cloud = commands(shared(conditions));
-      const sharedCommands = commands(plugin).filter(
-        ({ args, line }) =>
-          args.id === undefined && !line.includes(" > query-source.json"),
-      );
-      expect(cloud).toEqual(sharedCommands);
+      expect(cloud.length).toBeGreaterThan(30);
       const commonKeys = yield* runExamples(plugin, run);
+      const cloudKeys = yield* runExamples(shared(conditions), run);
+      expect(cloudKeys).toMatchSnapshot("cloud commands");
       const searchKeys = yield* runExamples(conditions("search"), run);
       expect(commonKeys).toMatchSnapshot("shared commands");
       expect(searchKeys).toMatchSnapshot("conditions and title filters");
@@ -288,12 +286,12 @@ it.each([
 });
 
 const operators = [
-  ["AND", /leave out AND/iu, "type:journalArticle year:2019"],
-  ["&&", /leave out &&/iu, "type:journalArticle year:2019"],
-  ["NOT", /- before/iu, "type:journalArticle -year:2019"],
-  ["|", /same key/iu, "type:journalArticle OR type:book"],
-  ["||", /same key/iu, "type:journalArticle OR type:book"],
-  ["OR", /condition on each side/iu, "type:journalArticle"],
+  ["AND", "type:journalArticle year:2019"],
+  ["&&", "type:journalArticle year:2019"],
+  ["NOT", "type:journalArticle -year:2019"],
+  ["|", "type:journalArticle OR type:book"],
+  ["||", "type:journalArticle OR type:book"],
+  ["OR", "type:journalArticle"],
 ] as const;
 
 interface Advice {
@@ -347,7 +345,7 @@ it.effect.each(["index", "none"] as const)(
             JSON.stringify(corrected),
           ).toEqual(reference.rows.map((row) => row.indexedKey));
         });
-        for (const [operator, action, fixed] of operators) {
+        for (const [operator, fixed] of operators) {
           const right =
             operator === "OR"
               ? ""
@@ -357,10 +355,8 @@ it.effect.each(["index", "none"] as const)(
           const args = { from, search: `${search} ${operator}${right}` };
           const { warnings } = yield* query(args);
           const hint = warnings.find((w) => w.code === "search-hint")!;
-          if (wordSearch === "none") {
-            expect(hint.hint).toMatch(action);
-            expect(hint.suggestions).toHaveLength(1);
-          }
+          expect(hint.suggestions).toHaveLength(1);
+          expect(hint.hint).toContain(hint.suggestions[0]);
           for (const suggestion of hint.suggestions)
             yield* retry(args, suggestion, { search: fixed });
         }

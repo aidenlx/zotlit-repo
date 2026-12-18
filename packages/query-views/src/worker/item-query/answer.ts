@@ -21,6 +21,7 @@ import type {
   ItemQueryRequest,
   ItemQueryError,
   QueryRow,
+  Diagnostic as QueryDiagnostic,
   QuerySummary,
   ResolveAttachmentFile,
 } from "@zotlit/item-query";
@@ -44,6 +45,8 @@ import type {
 } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 
+import type { Replay } from "./advice.ts";
+import { checkedAdvice } from "./advice.ts";
 import type {
   Diagnostic,
   LibraryValues,
@@ -52,7 +55,12 @@ import type {
   QueryOutputFormat,
   LibraryWire,
 } from "./contract.ts";
-import { DEFAULT_CLI_LIMIT, diagnostic, envelope } from "./contract.ts";
+import {
+  INLINE_MAX_BYTES,
+  DEFAULT_CLI_LIMIT,
+  diagnostic,
+  envelope,
+} from "./contract.ts";
 import { CLI_DATASETS } from "./datasets.ts";
 import type { EmitPiece } from "./encode.ts";
 import { encodeAnswer } from "./encode.ts";
@@ -61,7 +69,7 @@ import type {
   QueryViewResult,
   QueryViewRow,
 } from "./query-view.ts";
-import { recoverQuery, recoverWarnings } from "./recovery.ts";
+import { recoverQuery, recoverWarning } from "./recovery.ts";
 import type { WordSearch } from "./search-help.ts";
 import { SEARCH_HELP } from "./search-help.ts";
 import type {
@@ -117,11 +125,11 @@ export function encodeCommand(
   return encodeQuery(job, env, sink);
 }
 
-export function queryFailed(job: AnswerJob, wordSearch?: WordSearch) {
+export function queryFailed(job: AnswerJob, env: AnswerEnv) {
   const parameter = namedParameter(job);
   return <A, R>(
     run: Effect.Effect<A, AnswerFailure, R>,
-  ): Effect.Effect<A, QueryFailed, R> =>
+  ): Effect.Effect<A, QueryFailed, R | ItemQueryDatabase> =>
     run.pipe(
       Effect.catch((failed) =>
         Effect.flatMap(
@@ -129,7 +137,11 @@ export function queryFailed(job: AnswerJob, wordSearch?: WordSearch) {
             failed,
             parameter,
             !job.schema && job.query !== undefined
-              ? { query: job.query, wordSearch: wordSearch ?? "index" }
+              ? {
+                  query: job.query,
+                  wordSearch: env.wordSearch ?? "index",
+                  replay: replayOn(job, env),
+                }
               : undefined,
           ),
           (diagnostic) => Effect.fail(QueryFailed.make({ diagnostic })),
@@ -207,7 +219,7 @@ function encodeQuery(
   sink: AnswerSink,
 ): Effect.Effect<void, AnswerFailure, ItemQueryDatabase> {
   return runQuery(job, env, (summary, context) =>
-    createDocument(summary, context, sink),
+    createDocument(summary, context, { sink, replay: replayOn(job, env) }),
   );
 }
 
@@ -523,11 +535,24 @@ interface DocumentContext {
   onAnswerStep?: (ms: number) => void;
 }
 
-function answerSummary(result: QuerySummary, context: DocumentContext) {
-  const warnings = [
-    ...recoverWarnings(context.query, context.wordSearch, result.warnings),
+function warningAdvice(result: QuerySummary, context: DocumentContext) {
+  return [
+    ...result.warnings.map((warning) =>
+      recoverWarning(context.query, warning, context.libraries),
+    ),
     ...SEARCH_HELP[context.wordSearch].warnings(result.search, context.query),
   ];
+}
+
+type Warning = QueryDiagnostic<
+  ReturnType<typeof warningAdvice>[number]["diagnostic"]["code"]
+>;
+
+function answerSummary(
+  result: QuerySummary,
+  context: DocumentContext,
+  warnings: readonly Warning[],
+) {
   return {
     ok: true as const,
     identity: context.identity,
@@ -551,25 +576,66 @@ function answerSummary(result: QuerySummary, context: DocumentContext) {
   };
 }
 
+const encoder = new TextEncoder();
+
+function replayOn(job: QueryJobOf, env: AnswerEnv): Replay<ItemQueryDatabase> {
+  return (query) => {
+    let bytes = 0;
+    return runQuery(
+      { ...job, query, dataset: query.from },
+      env,
+      (result, context) => {
+        if (warningAdvice(result, context).length > 0)
+          return Effect.fail("warning");
+        const summary = answerSummary(result, context, []);
+        return encodeAnswer(result, jsonDocument(result, context, summary), {
+          emit: (piece) => {
+            bytes += encoder.encode(piece).length;
+            return bytes <= INLINE_MAX_BYTES
+              ? Effect.void
+              : Effect.fail("too-large");
+          },
+        });
+      },
+    ).pipe(Effect.isSuccess);
+  };
+}
+
+function jsonDocument(
+  result: QuerySummary,
+  context: DocumentContext,
+  summary: ReturnType<typeof answerSummary>,
+) {
+  return {
+    format: "json" as const,
+    head: envelope(context.command, {
+      ...summary,
+      ...(result.groups !== undefined ? { groups: [] } : { rows: [] }),
+    }),
+  };
+}
+
 const createDocument = Effect.fnUntraced(function* (
   result: QuerySummary,
   context: DocumentContext,
-  sink: AnswerSink,
+  { sink, replay }: { sink: AnswerSink; replay: Replay<ItemQueryDatabase> },
 ) {
-  const summary = answerSummary(result, context);
+  const warnings = yield* Effect.forEach(
+    warningAdvice(result, context),
+    (entry) =>
+      checkedAdvice<Warning, ItemQueryDatabase>(
+        context.wordSearch,
+        entry,
+        replay,
+      ),
+    { concurrency: 1 },
+  );
+  const summary = answerSummary(result, context, warnings);
   yield* sink.head(summary);
   const { format } = context;
   return yield* encodeAnswer(
     result,
-    format === "json"
-      ? {
-          format,
-          head: envelope(context.command, {
-            ...summary,
-            ...(result.groups !== undefined ? { groups: [] } : { rows: [] }),
-          }),
-        }
-      : { format },
+    format === "json" ? jsonDocument(result, context, summary) : { format },
     { emit: sink.emit, onAnswerStep: context.onAnswerStep },
   );
 });
@@ -596,8 +662,10 @@ const dieOfDefect = (defect: unknown): Effect.Effect<never> =>
 function failureDiagnostic(
   failed: AnswerFailure,
   parameter: NamedLibraries["parameter"] | undefined,
-  context?: Pick<DocumentContext, "wordSearch" | "query">,
-): Effect.Effect<Diagnostic> {
+  context?: Pick<DocumentContext, "wordSearch" | "query"> & {
+    replay: Replay<ItemQueryDatabase>;
+  },
+): Effect.Effect<Diagnostic, never, ItemQueryDatabase> {
   if (failed._tag === "ItemQueryResultTooLarge")
     return Effect.succeed(
       failed.reason === "row"
@@ -611,11 +679,13 @@ function failureDiagnostic(
   if (failed._tag === "TargetLibrariesUnavailable")
     return Effect.succeed(targetLibrariesFailure(failed, parameter));
   if (failed._tag === "ItemQueryError")
-    return Effect.succeed(
-      context
-        ? recoverQuery(context.query, context.wordSearch, failed)
-        : failed.diagnostic,
-    );
+    return context
+      ? checkedAdvice(
+          context.wordSearch,
+          recoverQuery(context.query, context.wordSearch, failed),
+          context.replay,
+        )
+      : Effect.succeed(failed.diagnostic);
   if (failed._tag === "DbUnavailable")
     return Effect.succeed(
       diagnostic(

@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { isAbsolute } from "node:path";
 import { describe, expect } from "vitest";
 
+import { decodeCorrection } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type {
@@ -246,7 +247,7 @@ describe("removed libraries parameter", () => {
         expect(query).toMatchObject({
           ...rejected("libraries"),
           message: stringContaining("Unknown parameter 'libraries'"),
-          hint: stringContaining("Use library="),
+          suggestions: [],
         });
       }),
   );
@@ -480,10 +481,14 @@ describe("decodeQuery parameters", () => {
         received: Object.entries(params),
         shellSplit: true,
       });
+      expect(decodeCorrection(error)).toEqual({
+        parameter: "filter",
+        value: 'itemType == "book"',
+      });
       const query = yield* decodeQuery(params);
       expect(query).toMatchObject({
         ...rejected("=="),
-        suggestions: ["filter='itemType == \"book\"'"],
+        suggestions: [],
       });
     }),
   );
@@ -590,13 +595,17 @@ it.effect(
           }),
         ),
       );
+      expect(decodeCorrection(rejection)).toEqual({
+        parameter: "sort",
+        value: '[{"field":"title","direction":"asc"}]',
+      });
       const diagnostic = decode.rejectionDiagnostic(rejection);
       expect(diagnostic).toMatchObject({
         severity: "error",
         location: { path: "sort[0].direction" },
         found: '"ascending"',
         expected: ["asc", "desc"],
-        suggestions: ['sort=\'[{"field":"title","direction":"asc"}]\''],
+        suggestions: [],
       });
       expect(diagnostic.report[0]).toBe(diagnostic.message);
       expect(diagnostic.report.at(-1)).toBe(diagnostic.hint);
@@ -616,9 +625,9 @@ it.effect(
         received: Object.entries(params),
         shellSplit: true,
       });
-      const query = yield* decodeQuery(params);
-      expect(query).toMatchObject({
-        suggestions: ["filter='itemType == book'"],
+      expect(decodeCorrection(rejection)).toEqual({
+        parameter: "filter",
+        value: "itemType == book",
       });
     }),
 );
@@ -628,9 +637,12 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const params = { filter: "title", "": "=", '"O\'Brien"': "true" };
-      const query = yield* decodeQuery(params);
-      expect(query).toMatchObject({
-        suggestions: ["filter='title == \"O'\"'\"'Brien\"'"],
+      const rejection = yield* Effect.flip(
+        desktopDecodeQuery(cliInput(params)),
+      );
+      expect(decodeCorrection(rejection)).toEqual({
+        parameter: "filter",
+        value: `title == "O'Brien"`,
       });
     }),
 );
@@ -638,15 +650,15 @@ it.effect(
 const decodeAnnotationQuery = (params: CliData) =>
   decodeQuery({ ...params, from: "annotations" });
 it.effect.each([
-  ["items", "item", "indexedKey"],
-  ["items", "attachment", "indexedKey"],
-  ["attachments", "item", "item.indexedKey"],
-  ["attachments", "attachment", "indexedKey"],
-  ["annotations", "item", "item.indexedKey"],
-  ["annotations", "attachment", "attachment.indexedKey"],
+  ["items", "item"],
+  ["items", "attachment"],
+  ["attachments", "item"],
+  ["attachments", "attachment"],
+  ["annotations", "item"],
+  ["annotations", "attachment"],
 ] as const)(
-  "rejects %s %s with filter selection guidance",
-  ([from, parameter, field]) =>
+  "rejects %s %s without a placeholder correction",
+  ([from, parameter]) =>
     Effect.gen(function* () {
       const diagnostic = yield* decodeQuery({
         from,
@@ -657,7 +669,7 @@ it.effect.each([
         code: "invalid-argument",
         message: stringContaining("Unknown parameter"),
         location: { argument: parameter },
-        hint: `Use filter='${field} == "<key>"' to select by Indexed Key.`,
+        suggestions: [],
       });
     }),
 );
@@ -696,6 +708,10 @@ it.effect("preserves shell-split evidence for Annotation filters", () =>
       ),
     );
     expect(request).toMatchObject({ shellSplit: true });
+    expect(decodeCorrection(request)).toEqual({
+      parameter: "filter",
+      value: 'tags == "figure"',
+    });
     const annotationQuery = yield* decodeAnnotationQuery({
       filter: "tags",
       "==": "true",
@@ -703,7 +719,7 @@ it.effect("preserves shell-split evidence for Annotation filters", () =>
     });
     expect(annotationQuery).toMatchObject({
       code: "invalid-argument",
-      suggestions: ["filter='tags == \"figure\"'"],
+      suggestions: [],
     });
   }),
 );

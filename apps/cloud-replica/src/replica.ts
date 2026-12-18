@@ -24,6 +24,7 @@ import {
 } from "@zotlit/page-store";
 import type { HeldRowStore, PageStore, RowStore } from "@zotlit/page-store";
 import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
+import { noCorrection } from "@zotlit/query-views/worker/item-query/advice.ts";
 import {
   CONTRACT_VERSION,
   QUERY_COMMAND,
@@ -97,16 +98,15 @@ const invalidSyncRequest = (issue: SchemaIssue.Issue): InvalidSyncRequest => ({
 const decodeCliArguments = Schema.decodeUnknownResult(CliArguments);
 
 const invalidArguments = (command: QueryCliCommand): CliAnswer =>
-  failure(command, {
-    ...diagnostic("invalid-argument", CLI_ARGUMENTS_SHAPE),
-    hint: 'Send the arguments as one JSON object of text values, such as {"filter": "tags.contains(\\"to-read\\")", "limit": "20"}.',
-  });
+  failure(command, diagnostic("invalid-argument", CLI_ARGUMENTS_SHAPE));
 
-const INTERNAL_ERROR: InternalErrorDiagnostic = renderDiagnostic({
-  code: "internal-error",
-  message: "ZotLit Query failed with an internal error of the replica.",
-  hint: "Run the command again. If it fails again, report the command and the time of the call to the maintainers of ZotLit.",
-});
+const INTERNAL_ERROR: InternalErrorDiagnostic = noCorrection(
+  renderDiagnostic({
+    code: "internal-error",
+    message: "ZotLit Query failed with an internal error of the replica.",
+    hint: "",
+  }),
+);
 
 const internalError = (command: QueryCliCommand, error: unknown) =>
   Effect.logError("ZotLit Query failed with an internal error").pipe(

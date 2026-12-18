@@ -273,9 +273,9 @@ DESCRIPTION
   Use search for conditions only. To find text in a title, use filter
   with icontains(). It ignores letter case and accents. A request can
   have both a search and a filter. Each row must match both.
-    ${example({ filter: 'title.icontains("model")', fields: "title" })}
-    ${example({ search: "type:journalArticle", fields: "title,itemType" })}
-    ${example({ search: "year:2000..", filter: 'title.icontains("model")', fields: "title,date.year" })}
+    ${example({ from: "items", filter: 'title.icontains("model")', fields: "title" })}
+    ${example({ from: "items", search: "type:journalArticle", fields: "title,itemType" })}
+    ${example({ from: "items", search: "year:2000..", filter: 'title.icontains("model")', fields: "title,date.year" })}
 
 CONDITIONS
   Write key:value. Put a value with spaces in double quotes. Put - before
@@ -288,7 +288,8 @@ ${KEY_LINES}
   On Attachments and Annotations, author, year, type and collection test
   the parent paper. For a tag or collection, use ${QUERY_VALUES_COMMAND}
   with kind=tags or kind=collections to find the name first.
-  To list authors, group by creators[].fullName and set limit=1.
+  To list authors, see topic=group. It shows the parent path for files
+  and annotations and how to keep the response small.
 
 THE ANSWER
   Check search.conditions and warnings before you report the rows.

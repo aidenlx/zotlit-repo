@@ -91,13 +91,14 @@ test("each cloud command fits inline on every dataset it advertises", async () =
       /\bvault\b|annotation-image|this[.-](?:item|attachment)|plugin log|library scope|on this machine|local Zotero/iu,
     );
   const authors = new Set<string>();
+  const methods = new Map<string, "query" | "values" | "schema">([
+    ["zotlit:query", "query"],
+    ["zotlit:query-values", "values"],
+    ["zotlit:query-schema", "schema"],
+  ] as const);
   for (const { command, args, line } of guideCommands(full)) {
-    const method =
-      command === "zotlit:query"
-        ? "query"
-        : command === "zotlit:query-values"
-          ? "values"
-          : "schema";
+    const method = methods.get(command);
+    if (!method) throw new Error(line);
     const datasets =
       method === "values" || args.from
         ? [args.from]
@@ -176,17 +177,17 @@ test.each([
   [
     { search: "type:journalArticle OR" },
     "search-hint",
-    "type:journalArticle OR type:book",
+    "search='type:journalArticle'",
   ],
   [
     { search: "type:journalArticle && year:2020" },
     "search-hint",
-    "Leave out &&",
+    "search='type:journalArticle year:2020'",
   ],
   [
     { search: "type:journalArticle OR year:2020" },
     "invalid-search",
-    "same key",
+    "two-keys",
   ],
   [
     { fields: "formula.x", formulas: '{"x":"match.colorName"}' },
@@ -206,12 +207,12 @@ test.each([
   ],
   [{ sort: "relevance" }, "relevance-without-search", "sort"],
   [{ filter: 'match.colorName == "red"' }, "match-without-search", "filter"],
-  [{ search: "memory OR type:book" }, "invalid-search", "condition"],
-  [{ search: "" }, "invalid-search", "condition"],
-  [{ search: "year:wrong" }, "invalid-search", "2019"],
-  [{ search: "tag:not-a-tag" }, "unknown-search-value", "query-values"],
-  [{ group: "matches" }, "unknown-field", "field"],
-  [{ format: "csv" }, "invalid-argument", "Omit the file options"],
+  [{ search: "memory OR type:book" }, "invalid-search", "No correction"],
+  [{ search: "" }, "invalid-search", "No correction"],
+  [{ search: "year:wrong" }, "invalid-search", "No correction"],
+  [{ search: "tag:not-a-tag" }, "unknown-search-value", "No correction"],
+  [{ group: "matches" }, "unknown-field", "group"],
+  [{ format: "csv" }, "invalid-argument", "No correction"],
 ] as const)(
   "the cloud gives a supported recovery for %o",
   async (args, code, action) => {

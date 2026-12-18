@@ -9,6 +9,7 @@ import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 import { SEARCH_KEYS } from "@zotlit/shared/search-string";
 
 import { unsupportedFeature } from "#__fixtures__/item-query/guide-commands.ts";
+import { noCorrection } from "#worker/item-query/advice.ts";
 import { guideFor, GUIDE_TOPIC_NAMES } from "#worker/item-query/guide.ts";
 import { SEARCH_HELP } from "#worker/item-query/search-help.ts";
 
@@ -63,7 +64,9 @@ const MODES = Object.keys(SEARCH_HELP) as WordSearch[];
 const SURFACES = MODES.map((wordSearch) => {
   const render = guideFor({ wordSearch });
   const help = SEARCH_HELP[wordSearch];
-  const warnings = SEARCHES.flatMap((search) => help.warnings(search));
+  const warnings = SEARCHES.flatMap((search) => help.warnings(search)).map(
+    ({ diagnostic }) => noCorrection(diagnostic),
+  );
   return { wordSearch, render, warnings, hints: help.hints };
 });
 

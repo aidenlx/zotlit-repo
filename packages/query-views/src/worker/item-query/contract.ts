@@ -18,8 +18,7 @@ import type { WorkbenchIdentity } from "@zotlit/template-workbench/worker/cli/wo
 import { QUERY_EXPORT_FORMATS } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
-import type { WordSearch } from "./advice.ts";
-import { checkedAdvice, HOST } from "./advice.ts";
+import { noCorrection, HOST } from "./advice.ts";
 import contractVersion from "./contract-version.json" with { type: "json" };
 import type { SearchWarningCode } from "./search-warnings.ts";
 
@@ -99,32 +98,26 @@ export function diagnostic(
   message: string,
   details?: Diagnostic["details"],
 ): Diagnostic {
-  return base.diagnostic(code, message, details);
+  return noCorrection(base.diagnostic(code, message, details));
 }
 
-export function deliveryDiagnostic(
-  {
+export function deliveryDiagnostic({
+  code,
+  message,
+}: {
+  code: "result-too-large" | "output-error" | "export-unavailable";
+  message: string;
+}): Diagnostic {
+  return diagnostic(
     code,
     message,
-  }: {
-    code: "result-too-large" | "output-error" | "export-unavailable";
-    message: string;
-  },
-  commandName: QueryCliCommand,
-  mode: WordSearch = "index",
-): Diagnostic {
-  if (code === "export-unavailable")
-    return diagnostic(code, message, { parameter: "output" });
-  if (code !== "result-too-large") return diagnostic(code, message);
-  const hints: Partial<Record<QueryCliCommand, string>> =
-    RESULT_TOO_LARGE_HINTS;
-  return checkedAdvice(mode, diagnostic(code, message), {
-    fallback: hints[commandName] ?? HOST[mode].largeResult,
-  });
+    code === "export-unavailable" ? { parameter: "output" } : undefined,
+  );
 }
 
 export function rejectionDiagnostic(rejection: DecodeFault): Diagnostic {
-  return base.rejectionDiagnostic(rejection);
+  const result = base.rejectionDiagnostic(rejection);
+  return noCorrection({ ...result, report: [result.message, ""] });
 }
 
 export interface QueryIdentity {
@@ -165,10 +158,9 @@ export type EnvelopeTail =
       totalCount?: number;
       groups?: readonly QueryGroup[];
       truncated: boolean;
-      warnings: readonly (
-        | QuerySummary["warnings"][number]
-        | QueryDiagnostic<SearchWarningCode>
-      )[];
+      warnings: readonly QueryDiagnostic<
+        QuerySummary["warnings"][number]["code"] | SearchWarningCode
+      >[];
       search?: QuerySearch;
       rows?: readonly { indexedKey: string; values: object }[];
       file?: { path: string; bytes: number; format: QueryOutputFormat };

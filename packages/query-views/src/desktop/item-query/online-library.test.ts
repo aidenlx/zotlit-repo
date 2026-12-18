@@ -58,7 +58,6 @@ import {
   readerWarningText,
 } from "#obsidian/query-view/reader-failure.ts";
 import { ViewPlanner } from "#obsidian/query-view/view-plan/view-plan.ts";
-import { DIAGNOSTIC_HINTS } from "#worker/item-query/contract.ts";
 import { makeQueryJobRunner } from "#worker/item-query/job.ts";
 
 const withoutState = (outcome: QueryViewOutcome) =>
@@ -576,7 +575,7 @@ describe("ZotLit Query over the online library", () => {
           ok: false,
           diagnostic: {
             code: "export-unavailable",
-            hint: DIAGNOSTIC_HINTS["export-unavailable"],
+            hint: "No correction. The host cannot write a file.",
             details: { parameter: "output" },
           },
         });

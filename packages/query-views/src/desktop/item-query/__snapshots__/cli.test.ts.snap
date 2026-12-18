@@ -49,7 +49,6 @@ exports[`zotlit:query formula answer text > keeps the answer text for a Formula 
     {
       "code": "unused-formula",
       "message": "The request defines formula.unused and reads it nowhere, so the query does not compute it.",
-      "hint": "Add formula.unused to fields to get its value, or remove it from formulas.",
       "location": {
         "argument": "formulas",
         "path": "unused"
@@ -57,12 +56,13 @@ exports[`zotlit:query formula answer text > keeps the answer text for a Formula 
       "severity": "warning",
       "report": [
         "The request defines formula.unused and reads it nowhere, so the query does not compute it.",
-        "Add formula.unused to fields to get its value, or remove it from formulas."
+        "No correction. The host could not verify a change to formulas."
       ],
       "found": "unused",
       "expected": [
         "formula.<name> in fields"
       ],
+      "hint": "No correction. The host could not verify a change to formulas.",
       "suggestions": []
     }
   ],
@@ -86,7 +86,6 @@ exports[`zotlit:query formula answer text > keeps the answer text for a Formula 
   "diagnostic": {
     "code": "unknown-formula",
     "message": "\\"formula.yeer\\" reads the Formula \\"yeer\\", which the request does not define.",
-    "hint": "Try: fields='[\\"title\\",\\"formula.year\\"]'",
     "location": {
       "argument": "fields",
       "index": 1,
@@ -108,6 +107,7 @@ exports[`zotlit:query formula answer text > keeps the answer text for a Formula 
     "expected": [
       "year"
     ],
+    "hint": "Try: fields='[\\"title\\",\\"formula.year\\"]'",
     "suggestions": [
       "fields='[\\"title\\",\\"formula.year\\"]'"
     ]
@@ -123,7 +123,6 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
   "diagnostic": {
     "code": "wrong-operand-type",
     "message": "In formula.bad: The operator * cannot use a string and a number.",
-    "hint": "* takes two numbers. Convert a text first with number(), such as number(volume), or with date().",
     "location": {
       "argument": "formulas",
       "path": "bad",
@@ -137,7 +136,7 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
       "In formula.bad: The operator * cannot use a string and a number.",
       "title * 2",
       "^^^^^^^^^",
-      "* takes two numbers. Convert a text first with number(), such as number(volume), or with date()."
+      "No correction. The host could not verify a change to formulas."
     ],
     "excerpt": {
       "before": "",
@@ -146,6 +145,7 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
     },
     "found": "a string and a number",
     "expected": [],
+    "hint": "No correction. The host could not verify a change to formulas.",
     "suggestions": []
   }
 }"
@@ -159,7 +159,6 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
   "diagnostic": {
     "code": "wrong-operand-type",
     "message": "In formula.bad: The operator * cannot use a string and a number.",
-    "hint": "* takes two numbers. Convert a text first with number(), such as number(volume), or with date().",
     "location": {
       "argument": "formulas",
       "path": "bad",
@@ -173,7 +172,7 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
       "In formula.bad: The operator * cannot use a string and a number.",
       "title * 2",
       "^^^^^^^^^",
-      "* takes two numbers. Convert a text first with number(), such as number(volume), or with date()."
+      "No correction. The host could not verify a change to formulas."
     ],
     "excerpt": {
       "before": "",
@@ -182,6 +181,7 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
     },
     "found": "a string and a number",
     "expected": [],
+    "hint": "No correction. The host could not verify a change to formulas.",
     "suggestions": []
   }
 }"
@@ -195,7 +195,6 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
   "diagnostic": {
     "code": "wrong-operand-type",
     "message": "In formula.bad: The operator * cannot use a string and a number.",
-    "hint": "* takes two numbers. Convert a text first with number(), such as number(volume), or with date().",
     "location": {
       "argument": "formulas",
       "path": "bad",
@@ -209,7 +208,7 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
       "In formula.bad: The operator * cannot use a string and a number.",
       "title * 2",
       "^^^^^^^^^",
-      "* takes two numbers. Convert a text first with number(), such as number(volume), or with date()."
+      "No correction. The host could not verify a change to formulas."
     ],
     "excerpt": {
       "before": "",
@@ -218,6 +217,7 @@ exports[`zotlit:query formula answer text > keeps the answer text for a wrong Fo
     },
     "found": "a string and a number",
     "expected": [],
+    "hint": "No correction. The host could not verify a change to formulas.",
     "suggestions": []
   }
 }"
@@ -693,7 +693,6 @@ exports[`zotlit:query search= on the indexed scenario database > fails an OR bet
   "diagnostic": {
     "code": "invalid-search",
     "message": "The part \\"memory OR tag:x\\" of the search joins a word and a condition with OR.",
-    "hint": "Join only words, such as memory OR attention, or only conditions of one key, such as tag:a OR tag:b. For a word or a condition, do one search for the word and one search for the condition.",
     "location": {
       "argument": "search",
       "span": {
@@ -706,7 +705,7 @@ exports[`zotlit:query search= on the indexed scenario database > fails an OR bet
       "The part \\"memory OR tag:x\\" of the search joins a word and a condition with OR.",
       "memory OR tag:x",
       "^^^^^^^^^^^^^^^",
-      "Join only words, such as memory OR attention, or only conditions of one key, such as tag:a OR tag:b. For a word or a condition, do one search for the word and one search for the condition."
+      "No correction. The search form word-or-condition is invalid."
     ],
     "excerpt": {
       "before": "",
@@ -715,8 +714,9 @@ exports[`zotlit:query search= on the indexed scenario database > fails an OR bet
     },
     "found": "",
     "expected": [],
-    "suggestions": [],
-    "form": "word-or-condition"
+    "form": "word-or-condition",
+    "hint": "No correction. The search form word-or-condition is invalid.",
+    "suggestions": []
   }
 }"
 `;
@@ -729,17 +729,17 @@ exports[`zotlit:query search= on the indexed scenario database > fails an empty 
   "diagnostic": {
     "code": "invalid-search",
     "message": "The search is empty.",
-    "hint": "Give a word, such as climate, or a condition, such as author:Posner, or omit the search.",
     "location": {
       "argument": "search"
     },
     "severity": "error",
     "report": [
       "The search is empty.",
-      "Give a word, such as climate, or a condition, such as author:Posner, or omit the search."
+      "No correction. The host could not verify a change to search."
     ],
     "found": "",
     "expected": [],
+    "hint": "No correction. The host could not verify a change to search.",
     "suggestions": []
   }
 }"
@@ -753,7 +753,6 @@ exports[`zotlit:query search= on the indexed scenario database > fails matches w
   "diagnostic": {
     "code": "matches-without-search",
     "message": "matches tells where the search matched each row, and the search has only conditions.",
-    "hint": "Give a word in the search, or remove matches from the fields.",
     "location": {
       "argument": "fields",
       "index": 1,
@@ -762,10 +761,11 @@ exports[`zotlit:query search= on the indexed scenario database > fails matches w
     "severity": "error",
     "report": [
       "matches tells where the search matched each row, and the search has only conditions.",
-      "Give a word in the search, or remove matches from the fields."
+      "No correction. The host could not verify a change to fields."
     ],
     "found": "",
     "expected": [],
+    "hint": "No correction. The host could not verify a change to fields.",
     "suggestions": []
   }
 }"
@@ -779,7 +779,6 @@ exports[`zotlit:query search= on the indexed scenario database > fails relevance
   "diagnostic": {
     "code": "relevance-without-search",
     "message": "relevance puts the rows in the order of how well they match the search, and the request has no search.",
-    "hint": "Give a search, or sort by another field, such as dateModified.",
     "location": {
       "argument": "sort",
       "index": 0,
@@ -788,11 +787,14 @@ exports[`zotlit:query search= on the indexed scenario database > fails relevance
     "severity": "error",
     "report": [
       "relevance puts the rows in the order of how well they match the search, and the request has no search.",
-      "Give a search, or sort by another field, such as dateModified."
+      "Try: sort='[]'"
     ],
     "found": "",
     "expected": [],
-    "suggestions": []
+    "hint": "Try: sort='[]'",
+    "suggestions": [
+      "sort='[]'"
+    ]
   }
 }"
 `;

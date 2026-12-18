@@ -612,7 +612,7 @@ describe("zotlit:query default Libraries", () => {
           ok: false,
           diagnostic: {
             code: "no-library-available",
-            hint: stringContaining("library="),
+            hint: stringContaining("No correction"),
           },
         });
       }),

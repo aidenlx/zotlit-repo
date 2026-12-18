@@ -1,4 +1,5 @@
 import type { ExportFiles } from "#core/item-query/export-files.ts";
+import type { Replay } from "#worker/item-query/advice.ts";
 import type {
   Diagnostic,
   QueryCliCommand,
@@ -76,7 +77,7 @@ import {
   decodeValues,
   queryDecoder,
 } from "#worker/item-query/decode.ts";
-import { queryRejection } from "#worker/item-query/recovery.ts";
+import { queryRejection, replayInline } from "#worker/item-query/recovery.ts";
 
 function readRefusal(error: ReadTooLarge): Diagnostic {
   return diagnostic(
@@ -322,11 +323,16 @@ export function layerQueryService({
       const query = (params: CliInput, measure?: QueryMeasure) =>
         Effect.gen(function* () {
           const command = QUERY_COMMAND;
-          const request = yield* decodeOrAnswer(
-            command,
-            decodeQuery(params),
+          const request = yield* decodeOrAnswer(command, decodeQuery(params), {
             decodeQuery,
-          );
+            replay: replayInline((query) =>
+              start(
+                command,
+                job({ schema: false, dataset: query.from, command, query }),
+                query.id,
+              ),
+            ),
+          });
           if (Result.isFailure(request)) return request.failure;
           const { query, target } = answerTarget(request.success);
           return yield* start(
@@ -468,10 +474,7 @@ function replyFailure(command: QueryCommand) {
           Effect.succeed(failure(command.command, error.diagnostic)),
         DeliveryFailure: ({ code, message }) =>
           Effect.succeed(
-            failure(
-              command.command,
-              deliveryDiagnostic({ code, message }, command.command),
-            ),
+            failure(command.command, deliveryDiagnostic({ code, message })),
           ),
       }),
     );
@@ -480,13 +483,16 @@ function replyFailure(command: QueryCommand) {
 function decodeOrAnswer<A>(
   command: QueryCliCommand,
   decode: Effect.Effect<A, CliRejection>,
-  decodeQuery?: ReturnType<typeof queryDecoder>,
+  recovery?: {
+    decodeQuery: ReturnType<typeof queryDecoder>;
+    replay: Replay<never>;
+  },
 ): Effect.Effect<Result.Result<A, string>> {
   return decode.pipe(
     Effect.catch((rejection) =>
       Effect.flatMap(
-        decodeQuery
-          ? queryRejection(rejection, "index", decodeQuery)
+        recovery
+          ? queryRejection(rejection, "index", recovery)
           : Effect.succeed(rejectionDiagnostic(rejection)),
         (diagnostic) => Effect.fail(failure(command, diagnostic)),
       ),

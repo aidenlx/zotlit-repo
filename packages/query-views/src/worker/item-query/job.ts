@@ -96,7 +96,7 @@ export function answerParts(
             },
             sink,
           ).pipe(
-            queryFailed(job, env.wordSearch),
+            queryFailed(job, env),
             Effect.mapError((failed) =>
               measured
                 ? QueryFailed.make({

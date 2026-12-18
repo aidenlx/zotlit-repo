@@ -74,11 +74,7 @@ import {
   layerTestQueryService,
 } from "#__fixtures__/item-query.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
-import {
-  QUERY_VALUES_COMMAND,
-  RESULT_TOO_LARGE_HINTS,
-  queryCancelledText,
-} from "#worker/item-query/contract.ts";
+import { queryCancelledText } from "#worker/item-query/contract.ts";
 
 const scenarioOf = (options?: Parameters<typeof openScenarioDatabase>[1]) =>
   Effect.acquireDisposable(
@@ -904,7 +900,7 @@ describe("Item Query worker jobs", () => {
           ok: false,
           diagnostic: {
             code: "result-too-large",
-            hint: "Run the query with output=<absolute-path> to write the complete response to a new JSON file, or reduce the fields or limit.",
+            hint: "No correction. The answer exceeds the inline size limit.",
           },
         });
         expect(leases()).toBe(0);
@@ -943,7 +939,7 @@ describe("Item Query worker jobs", () => {
           diagnostic: { code: "result-too-large" },
         });
         expect(result.diagnostic.hint).toBe(
-          RESULT_TOO_LARGE_HINTS[QUERY_VALUES_COMMAND],
+          "No correction. The answer exceeds the inline size limit.",
         );
         expect(result.diagnostic.report.at(-1)).toBe(result.diagnostic.hint);
         expect(leases()).toBe(0);
@@ -1794,7 +1790,8 @@ describe("typed Query View call", () => {
         code: "unknown-field",
         location: { argument: "filter" },
       });
-      expect(outcome).toEqual({ kind: "failed", diagnostic: cli.diagnostic });
+      const { hint: _hint, report: _report, ...facts } = cli.diagnostic;
+      expect(outcome).toMatchObject({ kind: "failed", diagnostic: facts });
       expect(leases()).toBe(0);
 
       const unavailable = yield* harness(scenario, () => {
@@ -2029,9 +2026,9 @@ it.effect("tells a Query View of a Use recorded after it subscribes", () =>
 );
 
 for (const [reason, code, hint] of [
-  ["queue", "online-read-busy", "retry"],
-  ["record", "online-record-too-large", "Exclude this record"],
-  ["request", "online-result-too-large", "Narrow the query"],
+  ["queue", "online-read-busy", "in progress"],
+  ["record", "online-record-too-large", "A record exceeds"],
+  ["request", "online-result-too-large", "The result exceeds"],
 ] as const) {
   it.effect(
     `reports an online ${reason} refusal in both the Query View and CLI`,
@@ -2066,8 +2063,8 @@ for (const [reason, code, hint] of [
 }
 
 for (const [titleLength, code, hint] of [
-  [1_050_000, "online-record-too-large", "Exclude this record"],
-  [10_000, "online-result-too-large", "Narrow the query"],
+  [1_050_000, "online-record-too-large", "A record exceeds"],
+  [10_000, "online-result-too-large", "The result exceeds"],
 ] as const) {
   it.effect(
     `delivers the Worker's ${code} refusal through the Item Query RPC`,

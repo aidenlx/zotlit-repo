@@ -49,7 +49,6 @@ import {
   QUERY_ID_MAX_LENGTH,
   QUERY_OUTPUT_FORMATS,
 } from "#worker/item-query/contract.ts";
-import { CLI_DATASETS } from "#worker/item-query/datasets.ts";
 
 export { rejectionDiagnostic } from "#worker/item-query/contract.ts";
 
@@ -204,29 +203,26 @@ const contextKey = (parameter: string, noun: string) =>
     ),
   );
 
-const FORMULAS_EXAMPLE = 'such as {"year":"date.year"}';
-
 const formulas = cliJson(
-  `formulas is not valid JSON: use a JSON object of Formula names and Filter Expressions, ${FORMULAS_EXAMPLE}.`,
+  `formulas is not valid JSON: use a JSON object of Formula names and Filter Expressions.`,
   Schema.Unknown,
 )
   .check(
     Schema.makeFilter(
       (input: unknown) =>
-        !Array.isArray(input) ||
-        `formulas is a JSON array: use a JSON object, ${FORMULAS_EXAMPLE}.`,
+        !Array.isArray(input) || `formulas is a JSON array: use a JSON object.`,
     ),
     Schema.makeFilter(
       (input: unknown) =>
         (typeof input === "object" && input !== null) ||
-        `formulas is not a JSON object: use a JSON object, ${FORMULAS_EXAMPLE}.`,
+        `formulas is not a JSON object: use a JSON object.`,
     ),
     Schema.makeFilter(
       (input: unknown) =>
         Object.values(input as object).every(
           (text) => typeof text === "string",
         ) ||
-        `formulas holds an expression that is not text: give each Formula a Filter Expression string, ${FORMULAS_EXAMPLE}.`,
+        `formulas holds an expression that is not text: give each Formula a Filter Expression string.`,
     ),
   )
   .pipe(
@@ -424,21 +420,6 @@ export function queryDecoder(
 
 function recovery(rejection: CliRejection, params: CliData): CliRejection {
   const { parameter, issue } = rejection;
-  if (parameter === "item" || parameter === "attachment") {
-    const from = QUERY_DATASETS.find((id) => id === params.from) ?? "items";
-    const field =
-      CLI_DATASETS[from].dataset.definition(parameter) === undefined
-        ? "indexedKey"
-        : `${parameter}.indexedKey`;
-    return amendRejection(rejection, {
-      hint: `Use filter='${field} == "<key>"' to select by Indexed Key.`,
-    });
-  }
-  if (parameter === "libraries") {
-    return amendRejection(rejection, {
-      hint: "Use library=<list|all> to select the Target Libraries.",
-    });
-  }
   if (issue) {
     const input = params[parameter];
     const index = issue.keys?.[0];

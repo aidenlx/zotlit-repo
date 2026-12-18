@@ -49,7 +49,6 @@ import {
   QUERY_COMMAND,
   QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
-  QUERY_VALUES_COMMAND,
   rejectionDiagnostic,
 } from "#worker/item-query/contract.ts";
 import { queryDecoder } from "#worker/item-query/decode.ts";
@@ -586,21 +585,14 @@ it.each(Object.keys(DIAGNOSTIC_HINTS) as (keyof typeof DIAGNOSTIC_HINTS)[])(
   },
 );
 
-it.each([
-  [QUERY_COMMAND, DIAGNOSTIC_HINTS["result-too-large"]],
-  [QUERY_VALUES_COMMAND, RESULT_TOO_LARGE_HINTS[QUERY_VALUES_COMMAND]],
-  [QUERY_SCHEMA_COMMAND, RESULT_TOO_LARGE_HINTS[QUERY_SCHEMA_COMMAND]],
-] as const)(
-  "gives result-too-large of %s the recovery action of that command",
-  (command, hint) => {
-    const value = deliveryDiagnostic(
-      {
-        code: "result-too-large",
-        message: "The JSON response exceeds the inline limit.",
-      },
-      command,
-    );
-    expect(value).toMatchObject({ code: "result-too-large", hint });
-    expect(value.report.at(-1)).toBe(hint);
-  },
-);
+it("gives no unchecked correction for a result over the inline limit", () => {
+  const value = deliveryDiagnostic({
+    code: "result-too-large",
+    message: "The JSON response exceeds the inline limit.",
+  });
+  expect(value.hint).toBe(
+    "No correction. The answer exceeds the inline size limit.",
+  );
+  expect(value.report).toEqual([value.message, value.hint]);
+  expect(value.suggestions).toEqual([]);
+});

@@ -16,9 +16,10 @@ import {
 } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
-import { HOST } from "./advice.ts";
+import type { Host } from "./advice.ts";
+import { HOST, supportsArgument } from "./advice.ts";
 import {
-  ANNOTATION_GUIDE_SECTIONS,
+  annotationSections,
   ANNOTATION_GUIDE_EXAMPLES,
 } from "./annotation-guide.ts";
 import { queryFlags } from "./flags.ts";
@@ -49,6 +50,14 @@ export const GUIDE_FILTERS: readonly string[] = filters;
 
 function example(args: GuideExample): string {
   examples.push(args);
+  return commandExample(args);
+}
+
+function cloudExample(args: GuideExample) {
+  return commandExample({ from: "items", ...args });
+}
+
+function commandExample(args: GuideExample) {
   const parts = Object.entries(args).map(([name, value]) =>
     /^[\w:-]+$/.test(value) ? `${name}=${value}` : `${name}='${value}'`,
   );
@@ -70,9 +79,7 @@ const ITEM_DEFAULT_SORT_TEXT = listOf(
 function querySynopsis(mode: WordSearch): string {
   const lines = [`obsidian ${QUERY_COMMAND}`];
   for (const [name, flag] of Object.entries(queryFlags)) {
-    if (!HOST[mode].fileExport && (name === "output" || name === "format"))
-      continue;
-    if (!HOST[mode].cancellation && name === "id") continue;
+    if (!supportsArgument(mode, name)) continue;
     const parameter = `[${name}=${flag.value}]`;
     const last = lines.at(-1)!;
     if (last.length + parameter.length < 72) {
@@ -105,6 +112,11 @@ function diagnosticCodes(mode: WordSearch): string {
   return codeList([
     ...Object.entries({
       ...DIAGNOSTIC_HINTS,
+      ...(!HOST[mode].plugin && {
+        "no-library-available": "My Library is unavailable.",
+        "database-error": "The library copy could not be read.",
+        "source-unavailable": "The cloud copy is not ready.",
+      }),
       "result-too-large": HOST[mode].largeResult,
     }).filter(([code]) => {
       if (code === "query-id-in-use") return HOST[mode].cancellation;
@@ -123,7 +135,11 @@ function filter(expression: string): string {
   return expression;
 }
 
-const FILTER_SECTION = `FILTER EXPRESSIONS
+const filterSection = (
+  host: Host,
+  example: typeof commandExample,
+  filter: (value: string) => string,
+) => `FILTER EXPRESSIONS
 
 DESCRIPTION
   filter selects rows from the Query Dataset: a row matches when the
@@ -152,20 +168,29 @@ FIELDS
   Library selector, and the library value that includes it. The query reads
   only the Target Libraries, even when another filter branch matches.
   Check warnings before you report an empty result.
-  this.item is the Item that this-item=<Indexed Key> binds, the Query
+${
+  host.context
+    ? `  this.item is the Item that this-item=<Indexed Key> binds, the Query
   Context of the query; this.item.indexedKey is its Indexed Key. On
   Attachments and Annotations, item == this.item selects its records:
     ${example({ filter: "indexedKey == this.item.indexedKey", "this-item": "ART2FULL" })}
   this.attachment works the same with this-attachment=<Indexed Key>. A filter
   that reads this when nothing is bound fails with unbound-context.
-  attachments is a Relation List of Attachment records. An empty list is
+`
+    : ``
+}  attachments is a Relation List of Attachment records. An empty list is
   falsy, so !attachments and attachments.isEmpty() find papers with no file:
     ${filter("!attachments")}
   Each element has its dataset's fields. value and index refer to the element
   and its position from 0 in the current list method. Nested methods bind
-  their own value and index. Papers with no usable PDF on this machine:
+  their own value and index.${
+    host.plugin
+      ? ` Papers with no usable PDF on this machine:
     ${filter('attachments.filter(value.contentType == "application/pdf" && value.exists).isEmpty()')}
-  Papers in a Collection with no highlight yet:
+`
+      : `
+`
+  }  Papers in a Collection with no highlight yet:
     ${filter('collections.within("Shared key") && annotations.filter(value.type == "highlight").isEmpty()')}
   Papers with more than one PDF:
     ${filter('attachments.filter(value.contentType == "application/pdf").length > 1')}
@@ -285,7 +310,7 @@ DATES
   the Item gives: a year, a month, or a day. The dateAdded and dateModified
   fields of all three Query Datasets are timestamps. Item accessDate is a
   timestamp, or a day when Zotero stores only a day; another stored accessDate
-  is null. Calendar days follow the time zone of this computer.
+  is null. Calendar days follow the time zone of ${host.plugin ? "this computer" : "the server"}.
     ${filter("date.year >= 2020")}
     ${filter('date == date("2020")')}
     ${filter('dateAdded >= today() - duration("7 days")')}
@@ -326,7 +351,10 @@ SEE ALSO
   call with a one-sentence description and its parameters. Read guide
   topic=schema to obtain the catalog.`;
 
-const FIELDS_SECTION = `FIELDS AND PROJECTION PATHS
+const fieldsSection = (
+  host: Host,
+  example: typeof commandExample,
+) => `FIELDS AND PROJECTION PATHS
 
 DESCRIPTION
   Every dataset projects indexedKey and key. key is the bare Zotero Key;
@@ -391,9 +419,14 @@ FORMULAS
   A Formula name has letters, digits, and _, with a letter or _ first, and
   letter case counts. formula is a reserved first path segment in every
   dataset; a custom field named formula is custom["formula"].
-  A Formula reads the fields of the selected dataset, the other Formulas,
+${
+  host.context
+    ? `  A Formula reads the fields of the selected dataset, the other Formulas,
   and this.item and this.attachment when the query binds them. It gives a
-  boolean, a number, a string, a list, or a date; a date has the shape of
+`
+    : `  A Formula reads fields of the selected dataset and other Formulas. It gives a
+`
+}  boolean, a number, a string, a list, or a date; a date has the shape of
   the date field, and a timestamp is ISO 8601 text. A missing value is
   null. A value that one row cannot compute is an error object, such as
   {"kind":"error","code":"unparseable-text","message":"..."}; match on
@@ -408,7 +441,10 @@ FORMULAS
   Formula codes. The catalog's formulas entry
   lists the name form, the result types, and these codes.`;
 
-const SORT_SECTION = `SORT AND LIMIT
+const sortSection = (
+  host: Host,
+  example: typeof commandExample,
+) => `SORT AND LIMIT
 
 SORT
   sort takes a comma list: -field is descending, +field or field is ascending.
@@ -440,15 +476,15 @@ ORDER OF TEXT
 ORDER OF DATES
   An Item bibliographic date sorts as its first possible day: 2020 sorts as
   1 January 2020. A date without a year comes last. Timestamps sort by time;
-  a day sorts from its start in the time zone of this computer.
+  a day sorts from its start in the time zone of ${host.plugin ? "this computer" : "the server"}.
 
 LIMIT
   limit is the most rows to return: a positive integer, or all for every
   match. The default is ${DEFAULT_CLI_LIMIT}. truncated is true when more rows match.
   Rows from all Target Libraries are sorted and limited together.`;
 
-const SORT_EXAMPLE = `
-    ${example({ sort: "title", limit: "all" })}`;
+const sortExample = (host: Host, example: typeof commandExample) => `
+    ${example({ sort: "title", limit: host.fileExport ? "all" : "10" })}`;
 
 const fileExports = (exportMatches: string) => `FILE EXPORTS
   Inline responses contain at most ${INLINE_MAX_BYTES} UTF-8 bytes. For a large
@@ -489,7 +525,9 @@ ENVELOPE
   diagnostic.hint repeats the recovery action in diagnostic.report.
   ${HOST[mode].cancellation ? "Query, schema, and cancel" : "Query and schema"} answers are JSON with contractVersion, command,
   and ok. The guide prints text.
-  On success, the query answer has identity (the vault and the Zotero
+${
+  HOST[mode].plugin
+    ? `  On success, the query answer has identity (the vault and the Zotero
   source), libraries, request (the query after defaults), returnedCount,
   truncated, warnings, and rows or groups. identity.source names the source:
   kind "file" with id and databasePath for the local Zotero database (id is
@@ -498,7 +536,11 @@ ENVELOPE
   the database it reads), or kind "web-api" with id, userID, and username
   for the Zotero online library; its id is web-api:<userID>, or
   web-api:unsynced before the first sync. Each row is
-  {"indexedKey","values"}; values has one entry for each path in
+`
+    : `  A successful answer has identity, libraries, request, returnedCount,
+  truncated, warnings, and rows or groups. Each row is
+`
+}  {"indexedKey","values"}; values has one entry for each path in
   request.fields. Attachment Rows also have itemIndexedKey. Annotation Rows
   also have attachmentIndexedKey and itemIndexedKey.
   A grouped response has totalCount and groups in place of rows. Each group
@@ -529,7 +571,7 @@ DIAGNOSTICS
   Read diagnostic.report first on failure, or each warnings entry's report
   on success. Each array entry is one line: message first, hint last, with
   an excerpt, caret, and explanatory notes between them when available.
-  Follow the recovery action, then run the corrected query.
+  ${HOST[mode].plugin ? "Follow the recovery action, then run the corrected query." : "A hint gives a checked correction or explains why none is available."}
   On failure, ok is false and diagnostic describes the error. Warnings use
   the same fields and leave ok true:
     code identifies the kind of diagnostic.
@@ -615,7 +657,10 @@ INSPECT LOCALLY
   Keep the downloaded catalog while schema.url is unchanged. Refresh the
   live response when the Zotero source or its custom fields change.`;
 
-const DATASETS_SECTION = `QUERY DATASETS
+const datasetsSection = (
+  host: Host,
+  example: typeof commandExample,
+) => `QUERY DATASETS
 
   Choose the dataset that represents one result row. from=items (the default)
   reads top-level Items outside the trash: start here for papers and books.
@@ -641,10 +686,15 @@ const DATASETS_SECTION = `QUERY DATASETS
   projects as its fixed summary; topic=fields lists the summary fields.
   The Attachment default fields are ${listOf(ATTACHMENTS.defaultFields)}.
   Attachments sort by dateModified descending, then Indexed Key.
-  path is null for URL-only or unresolved files; exists is false then.
+${
+  host.plugin
+    ? `  path is null for URL-only or unresolved files; exists is false then.
   Broken linked files:
     ${example({ from: "attachments", filter: 'linkMode == "linked_file" && !exists' })}
-  Files of one paper (replace the citation key with the paper's key):
+`
+    : `  The cloud copy cannot check file paths on your computer.
+`
+}  Files of one paper (replace the citation key with the paper's key):
     ${example({ from: "attachments", filter: 'item.citationKey == "rougierTenSimpleRules2014"', fields: "title,contentType,path" })}
   The annotation default fields are ${listOf(ANNOTATIONS.defaultFields)}.
   Its default sort is ${listOf(ANNOTATIONS.defaultSort.map(({ field, direction }) => `${field} ${direction}`))}.
@@ -669,7 +719,7 @@ const GROUP_SECTION = `GROUP RESULTS
   can add up to more than totalCount. returnedCount is the number of row
   entries returned across all groups. truncated is true when any group was
   cut. limit=all returns every match`;
-const GROUP_EXAMPLES = `
+const groupExamples = (host: Host, example: typeof commandExample) => `
   To count many groups, such as every Tag of a Library, use fields=[] for
   identity-only rows and limit=1: each count is exact before the limit.
 
@@ -683,16 +733,26 @@ const GROUP_EXAMPLES = `
     ${example({ from: "attachments", group: "fileType" })}
   Papers per tag:
     ${example({ group: "tags[].name", fields: "[]", limit: "1" })}
-  Papers per Collection inside one Collection:
+${
+  host.plugin
+    ? `  Papers per Collection inside one Collection:
     ${example({ group: "collections[]", filter: 'collections.within("Shared key")', fields: "[]", limit: "1" })}
-  Papers per file type (PDF, EPUB, web page):
+`
+    : `  To list authors, request only the names. Each group has one row.
+    ${example({ from: "items", group: "creators[].fullName", fields: "[]", limit: "1" })}
+    ${example({ from: "attachments", group: "item.creators[].fullName", fields: "[]", limit: "1" })}
+    ${example({ from: "annotations", group: "item.creators[].fullName", fields: "[]", limit: "1" })}
+  Papers per Collection:
+    ${example({ group: "collections[]", fields: "[]", limit: "1" })}
+`
+}  Papers per file type (PDF, EPUB, web page):
     ${example({ group: "attachments[].fileType", fields: "[]", limit: "1" })}
   Files per tag:
     ${example({ from: "attachments", group: "tags[]", fields: "[]", limit: "1" })}`;
 
-const VALUES_SECTION = `COLLECTION AND TAG VALUES
+const valuesSection = (host: Host) => `COLLECTION AND TAG VALUES
 
-  obsidian vault=<vault> ${QUERY_VALUES_COMMAND} kind=<collections|tags>
+  obsidian ${host.plugin ? "vault=<vault> " : ""}${QUERY_VALUES_COMMAND} kind=<collections|tags>
     [library=<selector|all>] [match=<text>] [limit=<n|all>]
 
   List names before writing a Collection or Tag filter. kind is required.
@@ -702,7 +762,7 @@ const VALUES_SECTION = `COLLECTION AND TAG VALUES
   used with both types has two entries. Tags on non-trashed records are listed.
 
   Each Library stays separate. library takes personal, group:<groupID>, or
-  all for every Library of the source. Omit it to use Library scope, as for
+  all for every Library of the source. Omit it to use ${host.plugin ? "Library scope" : "My Library"}, as for
   zotlit:query. match keeps names containing the text, ignoring letter case
   and accents. Values use the query string order. limit defaults to
   ${DEFAULT_CLI_LIMIT} per Library; limit=all returns every matching value.
@@ -712,19 +772,23 @@ const VALUES_SECTION = `COLLECTION AND TAG VALUES
   truncated. Check identity and Libraries before using a returned name.
   If the inline response is too large, narrow match or reduce limit.
 
-  obsidian vault=<vault> ${QUERY_VALUES_COMMAND} kind=collections match=thesis
-  obsidian vault=<vault> ${QUERY_VALUES_COMMAND} kind=tags library=all limit=all`;
+  obsidian ${host.plugin ? "vault=<vault> " : ""}${QUERY_VALUES_COMMAND} kind=collections match=thesis
+  obsidian ${host.plugin ? "vault=<vault> " : ""}${QUERY_VALUES_COMMAND} kind=tags library=all limit=all`;
 
 function guideTopics(mode: WordSearch) {
+  const host = HOST[mode];
+  const print = host.plugin ? example : cloudExample;
+  const annotation = annotationSections(host);
+
   const help = SEARCH_HELP[mode];
   return {
-    datasets: DATASETS_SECTION,
-    filter: `${FILTER_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.filter}`,
+    datasets: datasetsSection(host, print),
+    filter: `${filterSection(host, print, host.plugin ? filter : (value) => value)}\n\n${annotation.filter}`,
     search: help.section,
-    fields: `${FIELDS_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.fields}`,
-    sort: `${SORT_SECTION}${help.limit}${SORT_EXAMPLE}\n\n${ANNOTATION_GUIDE_SECTIONS.sort}`,
+    fields: `${fieldsSection(host, print)}\n\n${annotation.fields}`,
+    sort: `${sortSection(host, print)}${help.limit}${sortExample(host, print)}\n\n${annotation.sort}`,
     group: `${GROUP_SECTION}${help.group}.
-  ${HOST[mode].fileExport ? "The answer and output exports carry" : "The answer carries"} groups in place of rows.${GROUP_EXAMPLES}`,
+  ${HOST[mode].fileExport ? "The answer and output exports carry" : "The answer carries"} groups in place of rows.${groupExamples(host, print)}`,
     results: `${resultsSection(mode, help.exportMatches)}\n  ${codeList(Object.entries(help.hints))}`,
     schema: HOST[mode].fileExport
       ? SCHEMA_SECTION
@@ -732,32 +796,39 @@ function guideTopics(mode: WordSearch) {
 
   ${QUERY_SCHEMA_COMMAND} returns identity, schema, customFields and defaults.
   Choose from=items, from=attachments or from=annotations to see the
-  fields and defaults for one dataset. Read topic=search for the search
-  conditions available on this library.`,
-    values: VALUES_SECTION,
+  fields and defaults for one dataset. schema.url links to the catalog.
+  Read topic=search for the conditions available on this library.`,
+    values: valuesSection(host),
     cancel: HOST[mode].cancellation
-      ? `${CANCEL_SECTION}\n\n${ANNOTATION_GUIDE_SECTIONS.cancel}`
+      ? `${CANCEL_SECTION}\n\n${annotation.cancel}`
       : "",
   } as const satisfies Record<string, string>;
 }
 
 const GUIDE_TOPICS = guideTopics("index");
+const CLOUD_TOPICS = guideTopics("none");
 export type GuideTopic = keyof typeof GUIDE_TOPICS;
 export const GUIDE_TOPIC_NAMES = Object.keys(
   GUIDE_TOPICS,
 ) as readonly GuideTopic[];
 
-const LIBRARY_EXAMPLES = `LIBRARIES
+const libraryExamples = (
+  host: Host,
+  example: typeof commandExample,
+) => `LIBRARIES
   library names one Library: personal (My Library), or group:<groupID>.
   The group ID is the number in the group's address on zotero.org.
     ${example({ library: "personal", limit: "5" })}
   library also takes a comma list, a JSON array, or all for every Library:
     ${example({ library: "all", limit: "5" })}
-  Name each Library once. Omit library to use the Library scope setting.
+  Name each Library once. Omit library to use ${host.plugin ? "the Library scope setting" : "My Library"}.
 
 EXAMPLES
   ${example({ filter: 'tags.contains("to-read")', fields: "title,date.year,creators[0].fullName", limit: "20" })}
   ${example({ filter: 'itemType == "journalArticle" && dateAdded >= today() - duration("30 days")', sort: "title" })}`;
+
+const LIBRARY_EXAMPLES = libraryExamples(HOST.index, example);
+const CLOUD_LIBRARIES = libraryExamples(HOST.none, cloudExample);
 
 export function guideTopicNames(mode: WordSearch) {
   return GUIDE_TOPIC_NAMES.filter(
@@ -782,7 +853,7 @@ WORKFLOW
       : `1. Read the dataset fields and defaults with ${QUERY_SCHEMA_COMMAND}.`
   }
   2. Run a query with filter, fields, sort, and limit.
-  3. On ok false, follow diagnostic.hint and run the query again.
+  3. ${HOST[mode].plugin ? "On ok false, follow diagnostic.hint and run the query again." : "On ok false, read diagnostic.report before you change the request."}
 
 SYNOPSIS
   obsidian ${QUERY_SCHEMA_COMMAND}
@@ -791,7 +862,9 @@ SYNOPSIS
   obsidian ${QUERY_GUIDE_COMMAND} [topic=<${names.join("|")}>]
 
 DEFAULTS
-  Without arguments, from defaults to items. The query reads the Libraries
+${
+  HOST[mode].plugin
+    ? `  Without arguments, from defaults to items. The query reads the Libraries
   that ZotLit searches (the Library scope setting) as one result set and
   returns at most ${DEFAULT_CLI_LIMIT} rows, sorted by ${ITEM_DEFAULT_SORT_TEXT}.
   Each row has ${ITEM_DEFAULT_FIELD_LIST}.
@@ -799,18 +872,27 @@ DEFAULTS
   Library scope setting. defaults.attachments and defaults.annotations describe
   the other dataset defaults.
 
-${LIBRARY_EXAMPLES}
+`
+    : `  The default dataset is Items in My Library. The default limit is ${DEFAULT_CLI_LIMIT}.
+  Each row has ${ITEM_DEFAULT_FIELD_LIST}.
+
+`
+}${HOST[mode].plugin ? LIBRARY_EXAMPLES : CLOUD_LIBRARIES}
 
 TOPICS
   ${names.join(", ")}
-  Read one topic with obsidian ${QUERY_GUIDE_COMMAND} topic=<name>.
+  Read one topic with obsidian ${QUERY_GUIDE_COMMAND} topic=<name>.${
+    HOST[mode].plugin
+      ? `
 
 SEE ALSO
-  obsidian help ${QUERY_COMMAND}`;
+  obsidian help ${QUERY_COMMAND}`
+      : ``
+  }`;
 }
 
 function renderer(mode: WordSearch) {
-  const topics = guideTopics(mode);
+  const topics = mode === "index" ? GUIDE_TOPICS : CLOUD_TOPICS;
   return (topic: GuideTopic | null): string =>
     topic === null
       ? [quickstart(mode), ...Object.values(topics).filter(Boolean)].join(
