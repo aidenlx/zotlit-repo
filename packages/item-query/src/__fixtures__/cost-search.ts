@@ -27,6 +27,27 @@ function* shapes(): Generator<Shape> {
       };
     }
   }
+  const numbers = 'title.split("").map(index)';
+  for (const [member, filter] of [
+    ["list.unique", `${numbers}.unique()`],
+    ["list.containsAny", `${numbers}.containsAny(${numbers}.map(-index-1))`],
+    ["list.containsAll", `${numbers}.containsAll(${numbers}.reverse())`],
+    ["list.named", 'title.split(",").named("Ada z","Li z","Müller z","王明","Ann z")'],
+    ["string.replace", "title.replace(/(?<absent>b)?a/g,extra)"],
+    ["string.containsAny", 'title.containsAny("b","c","d","e","f")'],
+    ["string.containsAll", 'title.containsAll("a","aa","aaa","aaaa","aaaaa")'],
+  ] as const) {
+    yield {
+      kind: "registry",
+      member,
+      name: `indexed ${member}`,
+      filter,
+      item: size => workItem({
+        title: member === "list.named" ? "Ada Li,".repeat(Math.ceil(size/7)) : "a".repeat(size),
+        extra: "$<absent>".repeat(Math.ceil(size/9)),
+      }),
+    };
+  }
   for (const token of ["$<", "$1", "$<group>", "$$", "$&", "$01", "$<a$1>"]) {
     for (const matches of ["miss", "one", "many"]) {
       yield {

@@ -42,7 +42,9 @@ import {
   ItemQueryTimeLimit,
   ITEMS,
 } from "./index.ts";
+import { linearRegExp } from "./linear-regexp.ts";
 import type { QueryClock } from "./query-clock.ts";
+import { meteredSearches } from "./regexp-runtime.ts";
 import {
   TEXT_RATES,
   WORK_UNITS,
@@ -305,14 +307,21 @@ it.each(['"a"[title]', "key.isType(title)"])(
 
 it("reserves the dictionary of named captures per match", () => {
   const pattern = Array.from({ length: 20 }, (_, i) => `(?<g${i}>a)`).join("|");
-  const result = charges(
+  const regexp = linearRegExp(pattern, "g");
+  if (!(regexp instanceof RegExp)) throw Error(regexp.unsupported);
+  const costs: number[] = [];
+  meteredSearches({ charge: (cost) => costs.push(cost) }, () =>
+    "aa".replace(regexp, () => ""),
+  );
+  expect(
+    costs.filter((units) => units === 20 * WORK_UNITS.namedCapture),
+  ).toHaveLength(2);
+  const query = charges(
     `title.replace(/${pattern}/g,"$<g0>")`,
     workItem({ title: "aa" }),
     Infinity,
   );
-  expect(
-    result.charges.filter((units) => units === 20 * WORK_UNITS.namedCapture),
-  ).toHaveLength(2);
+  expect(query.charges).not.toContain(20 * WORK_UNITS.namedCapture);
 });
 
 it("stops partway through flattening before charging a complete result", () => {

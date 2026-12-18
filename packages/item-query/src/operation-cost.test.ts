@@ -5,11 +5,12 @@ import { searchFold } from "@zotlit/shared/search-fold";
 
 import { observed } from "./__fixtures__/observed-work.ts";
 import { parseDate, parseDuration } from "./filter-dates.ts";
-import { errorValue } from "./filter-error.ts";
+import { errorValue, isError } from "./filter-error.ts";
 import { invoke, METHOD_ENTRIES, methodOf } from "./filter-functions.ts";
 import type { FilterValue } from "./filter-values.ts";
 import { equals } from "./filter-values.ts";
 import { linearRegExp } from "./linear-regexp.ts";
+import type { Membership } from "./list-membership.ts";
 import { deadlineStop } from "./query-stop.ts";
 import { NO_RESCAN_CHARGE } from "./work-budget.ts";
 
@@ -64,17 +65,17 @@ function measure(
 const context = { clock, chargeRescan: NO_RESCAN_CHARGE };
 function reference(
   list: readonly FilterValue[],
-  name: string,
+  mode: Membership | "unique",
   values: readonly FilterValue[],
 ) {
   const has = (value: FilterValue) =>
     list.some((element) => equals(element, value, context));
-  switch (name) {
-    case "contains":
-      return has(values[0]!);
-    case "containsAny":
+  switch (mode) {
+    case "one":
+      return isError(values[0]) ? values[0] : has(values[0]!);
+    case "some":
       return values.some(has);
-    case "containsAll":
+    case "every":
       return values.every(has);
     case "unique": {
       const kept: FilterValue[] = [];
@@ -83,8 +84,6 @@ function reference(
           kept.push(value);
       return kept;
     }
-    default:
-      throw Error(name);
   }
 }
 
@@ -95,15 +94,17 @@ function record(identity: object | string): FilterValue {
 const methods = METHOD_ENTRIES.filter(
   ([type, name, definition]) =>
     (type === "list" || type === "string") &&
-    (definition.rest !== undefined ||
+    (definition.membership !== undefined ||
+      definition.rest !== undefined ||
       name === "unique" ||
       name === "replace" ||
       name === "contains"),
 );
 
-for (const [, name] of methods.filter(
-  ([type, name]) => type === "list" && name !== "named",
+for (const [, name, definition] of methods.filter(
+  ([, key, entry]) => entry.membership !== undefined || key === "unique",
 )) {
+  const mode = definition.membership ?? "unique";
   it(`list.${name} agrees with a scan in each order and at each depth`, () => {
     const id = {};
     const source = [
@@ -130,6 +131,12 @@ for (const [, name] of methods.filter(
         "2024-02-29T23:30:00Z",
         "2024-03-01T01:00:00Z",
       ].map((s) => parseDate(s, clock)!),
+      ...["2024", "2024-04", "2023-12"].flatMap((month) =>
+        ["2024-01", "2024-01-01", "2024-02"].map((day) => [
+          parseDate(month, clock)!,
+          [parseDate(day, clock)!],
+        ]),
+      ),
       parseDuration("1d")!,
       parseDuration("P1D")!,
       pattern(/a/),
@@ -144,19 +151,13 @@ for (const [, name] of methods.filter(
           const list = order.slice(0, i);
           const candidates = order.slice(i, i + 3);
           const args =
-            name === "unique"
+            mode === "unique"
               ? []
-              : name === "contains"
+              : mode === "one"
                 ? [candidates[0]!]
                 : [candidates];
-          if (
-            name === "contains" &&
-            depth === 0 &&
-            candidates[0] === source.at(-1)
-          )
-            continue;
           expect(measure(list, name, args).result).toEqual(
-            reference(list, name, candidates),
+            reference(list, mode, candidates),
           );
         }
       }
@@ -164,7 +165,7 @@ for (const [, name] of methods.filter(
     }
   });
 }
-for (const [type, name] of methods) {
+for (const [type, name, definition] of methods) {
   it(`${type}.${name} scales with both inputs and polls a frozen clock`, () => {
     function run(size: number, nested: boolean) {
       const indexes = Array.from({ length: size }, (_, i) => i);
@@ -181,7 +182,7 @@ for (const [type, name] of methods) {
           name,
           indexes.map((i) => `Ada z${i}`),
         );
-      const all = name === "containsAll";
+      const all = definition.membership === "every" || name === "containsAll";
       if (type === "string") {
         const text = "a".repeat(size * 8);
         const needles = indexes.map((i) =>
@@ -197,12 +198,14 @@ for (const [type, name] of methods) {
         name,
         name === "unique"
           ? []
-          : name === "contains"
+          : definition.membership === "one"
             ? [candidates[0]!]
             : [candidates],
       );
     }
-    for (const nested of [false, true]) {
+    const variants =
+      (type === "list" && name !== "named") || name === "replace";
+    for (const nested of variants ? [false, true] : [false]) {
       const small = run(128, nested);
       const large = run(512, nested);
       expect(small.steps).toBeGreaterThan(0);
@@ -212,6 +215,80 @@ for (const [type, name] of methods) {
     }
   });
 }
+
+for (const [, name] of methods.filter(
+  ([type, , definition]) => type === "string" && definition.rest !== undefined,
+)) {
+  it(`string.${name} agrees with independent UTF-16 searches`, () => {
+    const terms = [
+      "",
+      "ab",
+      "ab",
+      "b",
+      "ba",
+      "bab",
+      "😀",
+      "\ud83d",
+      "\ude00",
+      "é",
+      "é",
+    ];
+    for (const text of [
+      "",
+      "abab",
+      "bababa",
+      "😀",
+      "ab😀b",
+      "éé",
+      "abba",
+      "abab😀éé",
+    ]) {
+      for (let i = 0; i <= terms.length; i++) {
+        for (const args of [terms.slice(i), terms.slice(0, i)]) {
+          const found = (term: string) => text.includes(term);
+          expect(measure(text, name, args).result).toBe(
+            name === "containsAll" ? args.every(found) : args.some(found),
+          );
+        }
+      }
+    }
+  });
+}
+
+it("checks only overlapping dates in nested tuples", () => {
+  const common = parseDate("2024", clock)!;
+  const dates = Array.from({ length: 512 }, (_, i) => [
+    common,
+    [parseDate(String(2000 + i), clock)!],
+  ]);
+  const small = measure(dates.slice(0, 128), "unique", []);
+  const large = measure(dates, "unique", []);
+  expect(large.result).toEqual(dates);
+  expect(large.steps).toBeLessThan(6 * small.steps);
+  expect(large.gap).toBeLessThan(8192);
+});
+
+it("polls through long lists, non-ASCII text and dense literal matches", () => {
+  const text = "é".repeat(32_768);
+  const list = Array.from({ length: 32_768 }, (_, i) => i);
+  for (const run of [
+    measure(list, "unique", []),
+    measure(
+      list.map(() => "x".repeat(32)),
+      "unique",
+      [],
+    ),
+    measure(
+      list.map(() => "é".repeat(180)),
+      "unique",
+      [],
+    ),
+    measure(text, "replace", ["é", ""]),
+    measure(text, "replace", ["é", "x"]),
+  ]) {
+    expect(run.gap).toBeLessThan(8192);
+  }
+});
 
 it("matches native replacement across match densities and capture widths", () => {
   for (const native of [
@@ -245,6 +322,19 @@ it("matches native replacement across match densities and capture widths", () =>
       }
     }
   }
+});
+
+it("checks repeated requests for words in separate names once", () => {
+  const run = (size: number) =>
+    measure(
+      Array.from({ length: size }, (_, i) => (i % 2 === 0 ? "John" : "Doe")),
+      "named",
+      Array.from({ length: size }, () => "John Doe"),
+    );
+  const small = run(128);
+  const large = run(512);
+  expect(large.result).toBe(false);
+  expect(large.steps).toBeLessThan(6 * small.steps);
 });
 
 it("finds the words of one name and the joined forms in either order", () => {

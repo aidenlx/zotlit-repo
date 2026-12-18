@@ -455,7 +455,7 @@ export const WORK_CASES: readonly WorkCase[] = [
     variant: "a regexp, rest of text",
     item: { title: ASCII.slice(0, 1000) },
     filter: each(8, 'title.replace(/a(?:.*!)?/g, "")'),
-    units: 20_000_000,
+    units: 8_200_000,
   },
   {
     member: "string.split",
@@ -546,14 +546,14 @@ export const WORK_CASES: readonly WorkCase[] = [
     variant: "two long lists",
     item: { title: many(2000, (index) => `t${index}`).join(), abstractNote: many(2000, (index) => `c${index}`).join() },
     filter: each(8, 'title.split(",").containsAny(abstractNote.split(","))'),
-    units: 89_000_000,
+    units: 170_000,
   },
   {
     member: "list.containsAll",
     variant: "two long lists",
     item: { title: many(2000, (index) => `t${index}`).join() },
     filter: each(8, 'title.split(",").containsAll(title.split(",").reverse())'),
-    units: 45_000_000,
+    units: 200_000,
   },
   {
     member: "list.flat",
@@ -632,14 +632,14 @@ export const WORK_CASES: readonly WorkCase[] = [
     variant: "long texts",
     item: { title: PREFIXED.join() },
     filter: each(8, 'title.split(",").unique()'),
-    units: 24_000_000,
+    units: 570_000,
   },
   {
     member: "list.unique",
     variant: "dates",
     item: { title: DAYS.join() },
     filter: each(8, 'title.split(",").map(date(value)).unique()'),
-    units: 37_000_000,
+    units: 440_000,
   },
   {
     member: "list.filter",

@@ -30,7 +30,6 @@ import {
   GLOBAL_FUNCTION_NAMES,
   GLOBAL_FUNCTIONS,
   IF_FUNCTION,
-  membershipCandidates,
   methodOf,
   parameterAt,
   parameterTypes,
@@ -45,6 +44,7 @@ import type {
 import { isQueryRecord } from "./filter-values.ts";
 import { FORMULA_SEGMENT } from "./formulas.ts";
 import { linearRegExp } from "./linear-regexp.ts";
+import { testMembership } from "./list-membership.ts";
 import { literalProblem } from "./literal-limit.ts";
 import type { MatchUse } from "./match-condition.ts";
 import {
@@ -1511,42 +1511,22 @@ function literal(
   return { ...span, kind: "literal", value };
 }
 
-type Member = null | boolean | number | string;
-
-const isMember = (value: FilterValue): value is Member =>
-  value === null ||
-  typeof value === "boolean" ||
-  typeof value === "string" ||
-  (typeof value === "number" && !Number.isNaN(value));
-
-const MEMBERSHIP: Readonly<
-  Record<
-    string,
-    (
-      args: readonly FilterValue[],
-      has: (value: FilterValue) => boolean,
-    ) => boolean
-  >
-> = {
-  contains: ([value = null], has) => has(value),
-  containsAny: (args, has) => membershipCandidates(args).some(has),
-  containsAll: (args, has) => membershipCandidates(args).every(has),
-};
-
 function literalMembership(
   name: string,
   elements: readonly FilterValue[],
 ): FunctionDefinition | undefined {
-  const test = Object.hasOwn(MEMBERSHIP, name) ? MEMBERSHIP[name] : undefined;
   const method = methodOf("list", name);
-  if (!test || !method || !elements.every(isMember)) return undefined;
+  const mode = method?.membership;
+  if (!method || !mode) return undefined;
+  if (!elements.every((value) => value === null || typeof value !== "object"))
+    return undefined;
   const members = new Set<FilterValue>(elements);
   return {
     ...method,
     call: (_subject, args, { clock }) =>
-      test(args, (value) => {
+      testMembership(mode, args, (value) => {
         clock.work?.charge(WORK_UNITS.comparison);
-        return members.has(value);
+        return !Number.isNaN(value) && members.has(value);
       }),
   };
 }

@@ -1,6 +1,7 @@
 import type { RE2JS } from "re2js";
 import { chargeEngineSteps, meterEngineSteps } from "re2js";
 
+import { replacementTemplate } from "./replacement.ts";
 import type { WorkMeter } from "./work-budget.ts";
 import { WORK_UNITS } from "./work-budget.ts";
 
@@ -180,71 +181,7 @@ function portion(input: string, start: number, end = input.length) {
   return input.slice(start, end);
 }
 
-function isDigit(code: number): boolean {
-  return code >= 0x30 && code <= 0x39;
-}
-
-interface Matched {
-  readonly input: string;
-  readonly bounds: readonly number[];
-  readonly names: Program["names"];
-}
-
-function getSubstitution(
-  template: string,
-  { input, bounds, names }: Matched,
-): string {
-  const start = bounds[0] ?? 0;
-  const end = bounds[1] ?? start;
-  const groups = bounds.length / 2 - 1;
-  chargeEngineSteps(WORK_UNITS.templateUnit * template.length);
-  let out = "";
-  let at = 0;
-  let named = names.size > 0;
-  while (at < template.length) {
-    const dollar = template.indexOf("$", at);
-    if (dollar < 0 || dollar === template.length - 1) {
-      out += portion(template, at);
-      break;
-    }
-    out += portion(template, at, dollar);
-    const next = template.charCodeAt(dollar + 1);
-    at = dollar + 2;
-    if (next === 0x24) out += "$";
-    else if (next === 0x26) out += portion(input, start, end);
-    else if (next === 0x60) out += portion(input, 0, start);
-    else if (next === 0x27) out += portion(input, Math.min(end, input.length));
-    else if (isDigit(next)) {
-      let group = next - 0x30;
-      const second = template.charCodeAt(dollar + 2);
-      if (isDigit(second) && group * 10 + second - 0x30 <= groups) {
-        group = group * 10 + second - 0x30;
-        at += 1;
-      }
-      out +=
-        group >= 1 && group <= groups
-          ? capture(input, bounds, group)
-          : portion(template, dollar, at);
-    } else if (next === 0x3c) {
-      const close = named ? template.indexOf(">", at) : -1;
-      if (close < 0) {
-        named = false;
-        out += "$<";
-      } else {
-        const name = portion(template, at, close);
-        const indexes = names.get(name) ?? [];
-        if (indexes.length > 1) chargeEngineSteps(indexes.length);
-        const group = indexes.find((index) => (bounds[2 * index] ?? -1) >= 0);
-        out += group === undefined ? "" : capture(input, bounds, group);
-        at = close + 1;
-      }
-    } else {
-      out += "$";
-      at = dollar + 1;
-    }
-  }
-  return out;
-}
+type Replacement = string | ((substring: string, ...args: unknown[]) => string);
 
 export class LinearRegExp extends RegExp {
   readonly #program: Program;
@@ -263,14 +200,6 @@ export class LinearRegExp extends RegExp {
         `A linear pattern cannot change its flags ${this.#program.modes} to ${flags}`,
       );
     }
-  }
-
-  get captureCount() {
-    return this.#program.captures;
-  }
-
-  get hasNamedCaptures() {
-    return this.#program.names.size > 0;
   }
 
   override test(string: string): boolean {
@@ -292,40 +221,59 @@ export class LinearRegExp extends RegExp {
     return this.#result(view.newestInput, found);
   }
 
-  override [Symbol.replace](
+  override [Symbol.replace](string: string, replaceValue: Replacement): string {
+    chargeEngineSteps(WORK_UNITS.call);
+    return this.replaceWithin(string, replaceValue, Infinity)!;
+  }
+
+  replaceWithin(
     string: string,
-    replaceValue: string | ((substring: string, ...args: unknown[]) => string),
-  ): string {
+    replaceValue: Replacement,
+    limit: number,
+  ): string | undefined {
     chargeEngineSteps(WORK_UNITS.call);
     const view = this.#viewOf(String(string));
     const { newestInput: input } = view;
     const replacer =
       typeof replaceValue === "function" ? replaceValue : undefined;
     const template = replacer === undefined ? String(replaceValue) : "";
-    const substitute = template.includes("$");
+    chargeEngineSteps(template.length);
+    const substitute = template.includes("$")
+      ? replacementTemplate(template, this.#program)
+      : undefined;
+    let length = input.length;
     const matches: Found[] = [];
     if (this.global) this.lastIndex = 0;
     for (;;) {
       chargeEngineSteps(WORK_UNITS.node);
       const found = this.#execWithLastIndex(view);
       if (found === null) break;
+      if (limit !== Infinity) {
+        const { bounds, start } = found;
+        const end = bounds[1]!;
+        chargeEngineSteps(bounds.length);
+        length +=
+          (substitute?.bound(input.length, bounds) ?? template.length) -
+          (end - start);
+      }
       chargeEngineSteps(WORK_UNITS.listElement);
       matches.push(found);
       if (!this.global) break;
       if (found.bounds[1] === found.start)
         this.lastIndex = advance(input, toLength(this.lastIndex), this.unicode);
     }
+    if (length > limit) return undefined;
+    if (limit !== Infinity) chargeEngineSteps(length);
     const { names } = this.#program;
     let out = "";
     let next = 0;
     for (const { start, bounds } of matches) {
       const end = bounds[1] ?? start;
       let replacement: string;
-      if (replacer === undefined)
-        replacement = substitute
-          ? getSubstitution(template, { input, bounds, names })
-          : template;
-      else {
+      if (replacer === undefined) {
+        chargeEngineSteps(WORK_UNITS.node);
+        replacement = substitute?.expand(input, bounds) ?? template;
+      } else {
         chargeEngineSteps(bounds.length);
         const captures = capturesOf(input, bounds);
         const named =
