@@ -21,6 +21,7 @@
     "./lib/prepare.ts",
     "./lib/read-config.ts",
     "./lib/runtime-check.ts",
+    "./lib/runtime-check-worker.ts",
     "./lib/secret-rules.ts",
     "./lib/test-gates.ts",
     "./lib/ts-program.ts",

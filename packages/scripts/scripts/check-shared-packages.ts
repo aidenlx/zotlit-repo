@@ -406,6 +406,14 @@ for (const name of ["@zotlit/config", "@zotlit/scripts"]) {
 const ZOTLIT_CHECK_CONFIG = `import { defineConfig } from "@zotlit/scripts/zotlit-check";
 
 export default defineConfig({
+  boundaries: [
+    {
+      scope: ["src/**/*.ts"],
+      zone: "obsidian",
+      forbid: ["node:fs"],
+      rule: "A test boundary.",
+    },
+  ],
   secrets: [
     {
       files: ["src/**/*.ts"],
@@ -566,7 +574,11 @@ function runBins(consumer: string, scratch: string): void {
     join(consumer, "src/headers.ts"),
     '// zotlit-check-disable-next-line secret-sink -- a test of the directive\nexport const headers = { Authorization: "" };\n',
   );
-  mustRun("bin zotlit-check", bin("zotlit-check"), { cwd: consumer });
+  const passed = mustRun("bin zotlit-check", bin("zotlit-check"), {
+    cwd: consumer,
+  });
+  if (!passed.stdout.includes("1 file(s) behind a module boundary"))
+    fail(`bin zotlit-check ran no boundary: ${passed.stdout}`);
 }
 
 async function main(): Promise<void> {

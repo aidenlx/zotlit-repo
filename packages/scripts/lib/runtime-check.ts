@@ -1,5 +1,7 @@
 import { globSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { availableParallelism } from "node:os";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { Worker } from "node:worker_threads";
 import { parse } from "yaml";
 
 import { regex } from "@zotlit/config/regex";
@@ -165,7 +167,7 @@ export function checkZone(
   zone: ZoneName,
   session?: TsSession,
 ): ZoneReport {
-  return runtimeCheck(workspaceRoot, { zones: [zone] }, session).zones[0]!;
+  return runtimeCheckSync(workspaceRoot, { zones: [zone] }, session).zones[0]!;
 }
 
 export function checkRoot(
@@ -173,7 +175,7 @@ export function checkRoot(
   zone: ZoneName,
   files: readonly string[],
 ): ZoneReport {
-  return runtimeCheck(workspaceRoot, { builtRoots: [{ zone, files }] })
+  return runtimeCheckSync(workspaceRoot, { builtRoots: [{ zone, files }] })
     .builtRoots[0]!;
 }
 
@@ -182,11 +184,77 @@ export function checkBoundary(
   boundary: ModuleBoundary,
   session?: TsSession,
 ): BoundaryReport {
-  return runtimeCheck(workspaceRoot, { boundaries: [boundary] }, session)
+  return runtimeCheckSync(workspaceRoot, { boundaries: [boundary] }, session)
     .boundaries[0]!;
 }
 
-export function runtimeCheck(
+/**
+ * Checks each zone and each group of built roots in a worker of its own, so
+ * that the programs build at the same time.
+ */
+export async function runtimeCheck(
+  workspaceRoot: string,
+  plan: RuntimePlan,
+): Promise<RuntimeResult> {
+  const tasks: RuntimePlan[] = [
+    ...(plan.zones ?? []).map((zone) => ({ zones: [zone] })),
+    ...(plan.builtRoots ?? []).map((group) => ({ builtRoots: [group] })),
+    ...((plan.boundaries?.length ?? 0) > 0
+      ? [{ boundaries: plan.boundaries }]
+      : []),
+  ];
+  const results = await mapLimited(
+    tasks,
+    Math.max(1, Math.floor(availableParallelism() / 2)),
+    (task) => inWorker(workspaceRoot, task),
+  );
+  return {
+    zones: results.flatMap(({ zones }) => zones),
+    builtRoots: results.flatMap(({ builtRoots }) => builtRoots),
+    boundaries: results.flatMap(({ boundaries }) => boundaries),
+  };
+}
+
+function inWorker(
+  workspaceRoot: string,
+  plan: RuntimePlan,
+): Promise<RuntimeResult> {
+  const worker = new Worker(
+    new URL(
+      `./runtime-check-worker${extname(import.meta.url)}`,
+      import.meta.url,
+    ),
+    { workerData: { workspaceRoot, plan } },
+  );
+  return new Promise((done, fail) => {
+    worker.once("message", (result: RuntimeResult) => done(result));
+    worker.once("error", fail);
+    worker.once("exit", (code) => {
+      if (code !== 0)
+        fail(new Error(`The runtime check worker exited with ${code}.`));
+    });
+  });
+}
+
+async function mapLimited<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await run(items[index]!);
+      }
+    }),
+  );
+  return results;
+}
+
+export function runtimeCheckSync(
   workspaceRoot: string,
   plan: RuntimePlan,
   session?: TsSession,
@@ -215,81 +283,73 @@ export function runtimeCheck(
     boundary,
     roots: boundaryRoots(workspaceRoot, boundary),
   }));
-  const wanted = [
-    ...[...zones, ...builtRoots].map(({ zone, closure }) => ({
-      zone,
-      roots: closure.roots,
-    })),
-    ...boundaries.map(({ boundary, roots: files }) => ({
-      zone: boundary.zone,
-      roots: files,
-    })),
-  ].filter(({ roots: files }) => files.length > 0);
-  if (wanted.length === 0)
-    return {
-      zones: zones.map(({ zone }) => ({ zone, files: 0, violations: [] })),
-      builtRoots: builtRoots.map(({ zone }) => ({
-        zone,
-        files: 0,
-        violations: [],
-      })),
-      boundaries: boundaries.map(() => ({ files: 0, violations: [] })),
-    };
   return withSession(workspaceRoot, session, (open) => {
-    const programs = new Map<string, TsProgram>();
-    try {
-      const key = (zone: ZoneName) => JSON.stringify(ZONES[zone].lib);
-      const rootsOf = Map.groupBy(wanted, ({ zone }) => key(zone));
-      const programOf = (zone: ZoneName) => {
-        let program = programs.get(key(zone));
-        if (!program) {
-          const files = [
-            ...new Set(
-              (rootsOf.get(key(zone)) ?? []).flatMap(({ roots: r }) => r),
-            ),
-          ].toSorted();
-          program = zoneProgram(open, zone, files);
-          programs.set(key(zone), program);
-        }
-        return program;
-      };
-      const closureReport = ({
-        zone,
-        closure,
-      }: {
-        zone: ZoneName;
-        closure: Closure;
-      }): ZoneReport =>
-        closure.roots.length === 0
-          ? { zone, files: 0, violations: [] }
-          : {
-              zone,
-              files: closure.roots.length,
-              violations: closureViolations(workspaceRoot, programOf(zone), {
-                ...closure,
-                zone,
-              }),
-            };
+    // Each closure gets a program of its own: an ambient module that another
+    // closure loads, such as `declare module "electron"`, would hide the
+    // diagnostic that reports an unresolved import or augmentation.
+    const closureReport = ({
+      zone,
+      closure,
+    }: {
+      zone: ZoneName;
+      closure: Closure;
+    }): ZoneReport => {
+      if (closure.roots.length === 0) return { zone, files: 0, violations: [] };
+      using program = zoneProgram(open, zone, closure.roots);
       return {
-        boundaries: boundaries.map(({ boundary, roots: files }) =>
-          files.length === 0
-            ? { files: 0, violations: [] }
-            : {
-                files: files.length,
-                violations: boundaryViolations(
-                  workspaceRoot,
-                  programOf(boundary.zone),
-                  { boundary, roots: files },
-                ),
-              },
-        ),
-        zones: zones.map(closureReport),
-        builtRoots: builtRoots.map(closureReport),
+        zone,
+        files: closure.roots.length,
+        violations: closureViolations(workspaceRoot, program, {
+          ...closure,
+          zone,
+        }),
       };
-    } finally {
-      for (const program of programs.values()) program[Symbol.dispose]();
-    }
+    };
+    return {
+      boundaries: boundaryReports(workspaceRoot, open, boundaries),
+      zones: zones.map(closureReport),
+      builtRoots: builtRoots.map(closureReport),
+    };
   });
+}
+
+/** A boundary reads only resolved imports, which do not depend on the other files of a program, so boundaries of one lib set share a program. */
+function boundaryReports(
+  workspaceRoot: string,
+  session: TsSession,
+  boundaries: readonly {
+    readonly boundary: ModuleBoundary;
+    readonly roots: readonly string[];
+  }[],
+): BoundaryReport[] {
+  const libOf = (zone: ZoneName) => JSON.stringify(ZONES[zone].lib);
+  const programs = new Map<string, TsProgram>();
+  try {
+    for (const [lib, group] of Map.groupBy(
+      boundaries.filter(({ roots }) => roots.length > 0),
+      ({ boundary }) => libOf(boundary.zone),
+    ))
+      programs.set(
+        lib,
+        zoneProgram(session, group[0]!.boundary.zone, [
+          ...new Set(group.flatMap(({ roots }) => roots)),
+        ]),
+      );
+    return boundaries.map(({ boundary, roots }) =>
+      roots.length === 0
+        ? { files: 0, violations: [] }
+        : {
+            files: roots.length,
+            violations: boundaryViolations(
+              workspaceRoot,
+              programs.get(libOf(boundary.zone))!,
+              { boundary, roots },
+            ),
+          },
+    );
+  } finally {
+    for (const program of programs.values()) program[Symbol.dispose]();
+  }
 }
 
 /** The workspace files, from the workspace root with "/" between the parts, that the program of `roots` in a zone loads. */

@@ -19,6 +19,7 @@
     "lib/pr-artifact.ts",
     "lib/prepare.ts",
     "lib/read-config.ts",
+    "lib/runtime-check-worker.ts",
     "lib/runtime-check.ts",
     "lib/secret-rules.ts",
     "lib/test-gates.ts",
