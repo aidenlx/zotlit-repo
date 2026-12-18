@@ -53,6 +53,7 @@ import type { AnswerSource } from "./answer.ts";
 import { answerCli, noCopyAnswer } from "./answer.ts";
 import { BUILD } from "./build.ts";
 import type {
+  CancelAnswer,
   CliAnswer,
   Copy,
   InternalErrorDiagnostic,
@@ -63,7 +64,13 @@ import type {
   SourceOffer,
   SyncCommand,
 } from "./interface.ts";
-import { CLI_ARGUMENTS_SHAPE, CliArguments, SyncRequest } from "./interface.ts";
+import {
+  CLI_ARGUMENTS_SHAPE,
+  CliArguments,
+  QUERY_ID_RULE,
+  QueryId,
+  SyncRequest,
+} from "./interface.ts";
 import type {
   Lifecycle,
   LifecycleEffect,
@@ -83,6 +90,7 @@ import {
   SPILL_BYTES,
   SYNC_CACHE_BYTES,
 } from "./limits.ts";
+import { objectQueryStop } from "./query-stop.ts";
 import type { SlicedFetch, SlicePlan } from "./slices.ts";
 import { slicedFetch } from "./slices.ts";
 
@@ -95,6 +103,18 @@ const invalidSyncRequest = (issue: SchemaIssue.Issue): InvalidSyncRequest => ({
 });
 
 const decodeCliArguments = Schema.decodeUnknownResult(CliArguments);
+const decodeQueryId = Schema.decodeUnknownResult(QueryId);
+const decodeReadId = Schema.decodeUnknownResult(Schema.UndefinedOr(QueryId));
+
+const callerFault = (
+  command: QueryCliCommand,
+  code: "invalid-argument" | "query-id-in-use",
+  message: string,
+): CliAnswer =>
+  failure(command, {
+    ...diagnostic(code, message),
+    hint: "Run the command again. If it fails again, report the command and the time of the call to the maintainers of ZotLit.",
+  });
 
 const invalidArguments = (command: QueryCliCommand): CliAnswer =>
   failure(command, {
@@ -234,6 +254,7 @@ const sourceState = ({ sync }: Source) =>
 export interface ReplicaHooks {
   readonly stamp: number;
   readonly requestLimitMs: number;
+  readonly read: (answer: Effect.Effect<CliAnswer>) => Effect.Effect<CliAnswer>;
   readonly beforeRead: () => Promise<void>;
   readonly rowStore: (store: RowStore) => RowStore;
   readonly heldLimitBytes: () => number;
@@ -256,6 +277,7 @@ export const STORE_STAMP = replicaStoreStamp(FULL_TEXT);
 const NO_HOOKS: ReplicaHooks = {
   stamp: STORE_STAMP,
   requestLimitMs: REQUEST_LIMIT_MS,
+  read: (answer) => answer,
   beforeRead: () => Promise.resolve(),
   rowStore: (store) => store,
   heldLimitBytes: () => HELD_LIMIT_BYTES,
@@ -284,6 +306,7 @@ export class Replica
   #unconfirmed = false;
   #confirming: Promise<void> = Promise.resolve();
   #alarmAt = 0;
+  readonly #reads = new Map<string, { cancelled: boolean }>();
   readonly #hooks: ReplicaHooks;
   readonly #stamp: number;
 
@@ -410,16 +433,32 @@ export class Replica
     return this.#withProgress(statusOf(this.#life));
   }
 
-  query(input: unknown): Promise<CliAnswer> {
-    return this.#read(QUERY_COMMAND, input, answerCli.query);
+  query(input: unknown, id?: unknown): Promise<CliAnswer> {
+    return this.#read({ command: QUERY_COMMAND, input, id }, answerCli.query);
   }
 
-  values(input: unknown): Promise<CliAnswer> {
-    return this.#read(QUERY_VALUES_COMMAND, input, answerCli.values);
+  values(input: unknown, id?: unknown): Promise<CliAnswer> {
+    return this.#read(
+      { command: QUERY_VALUES_COMMAND, input, id },
+      answerCli.values,
+    );
   }
 
-  schema(input: unknown): Promise<CliAnswer> {
-    return this.#read(QUERY_SCHEMA_COMMAND, input, answerCli.schema);
+  schema(input: unknown, id?: unknown): Promise<CliAnswer> {
+    return this.#read(
+      { command: QUERY_SCHEMA_COMMAND, input, id },
+      answerCli.schema,
+    );
+  }
+
+  async cancel(input: unknown): Promise<CancelAnswer> {
+    const id = decodeQueryId(input);
+    if (Result.isFailure(id))
+      return { state: "invalid-request", reason: QUERY_ID_RULE };
+    const read = this.#reads.get(id.success);
+    if (read === undefined) return { state: "not-running" };
+    read.cancelled = true;
+    return { state: "stopping" };
   }
 
   guide(input: unknown): Promise<CliAnswer> {
@@ -658,40 +697,67 @@ export class Replica
     }
   }
 
-  #read(
-    command: QueryCliCommand,
-    input: unknown,
+  async #read(
+    {
+      command,
+      input,
+      id: idInput,
+    }: {
+      readonly command: QueryCliCommand;
+      readonly input: unknown;
+      readonly id: unknown;
+    },
     answer: (
       args: CliArguments,
       source: AnswerSource,
     ) => Effect.Effect<CliAnswer>,
   ): Promise<CliAnswer> {
-    return this.#answer(command, input, async (args) => {
-      const status = statusOf(this.#life);
-      if (holdsNoCopy(status))
-        return noCopyAnswer(command, await this.#withProgress(status));
-      const source = await this.#inOrder(async () => {
-        const now = statusOf(this.#life);
-        return now.state !== "never-synced" && holdsNoCopy(now)
-          ? now
-          : this.#borrowSource();
+    const decoded = decodeReadId(idInput);
+    if (Result.isFailure(decoded))
+      return callerFault(command, "invalid-argument", QUERY_ID_RULE);
+    const id = decoded.success;
+    if (id !== undefined && this.#reads.has(id))
+      return callerFault(
+        command,
+        "query-id-in-use",
+        "Another read with the id of this read runs on the replica.",
+      );
+    const read = { cancelled: false };
+    const stop = () => objectQueryStop(() => read.cancelled);
+    if (id !== undefined) this.#reads.set(id, read);
+    try {
+      return await this.#answer(command, input, async (args) => {
+        const status = statusOf(this.#life);
+        if (holdsNoCopy(status))
+          return noCopyAnswer(command, await this.#withProgress(status));
+        const source = await this.#inOrder(async () => {
+          const now = statusOf(this.#life);
+          return now.state !== "never-synced" && holdsNoCopy(now)
+            ? now
+            : this.#borrowSource();
+        });
+        if ("state" in source)
+          return noCopyAnswer(command, await this.#withProgress(source));
+        try {
+          await this.#hooks.beforeRead();
+          return await Effect.runPromise(
+            this.#hooks.read(
+              answer(args, {
+                connection: source.connection,
+                budgetBytes: BUDGET_BYTES,
+                stop,
+                pluginVersion: BUILD.pluginVersion,
+              }),
+            ),
+          );
+        } finally {
+          source.readers--;
+          if (source.readers === 0) source.idle?.resolve();
+        }
       });
-      if ("state" in source)
-        return noCopyAnswer(command, await this.#withProgress(source));
-      try {
-        await this.#hooks.beforeRead();
-        return await Effect.runPromise(
-          answer(args, {
-            connection: source.connection,
-            budgetBytes: BUDGET_BYTES,
-            pluginVersion: BUILD.pluginVersion,
-          }),
-        );
-      } finally {
-        source.readers--;
-        if (source.readers === 0) source.idle?.resolve();
-      }
-    });
+    } finally {
+      if (id !== undefined) this.#reads.delete(id);
+    }
   }
 
   async #startSync(request: SyncCommand, before: Copy | null): Promise<void> {

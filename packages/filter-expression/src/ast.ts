@@ -9,20 +9,23 @@ interface Positioned {
   to: number;
 }
 
-export type BinaryOperator =
-  | "||"
-  | "&&"
-  | "=="
-  | "!="
-  | "<="
-  | ">="
-  | "<"
-  | ">"
-  | "+"
-  | "-"
-  | "*"
-  | "/"
-  | "%";
+export const BINARY_OPERATORS = [
+  "||",
+  "&&",
+  "==",
+  "!=",
+  "<=",
+  ">=",
+  "<",
+  ">",
+  "+",
+  "-",
+  "*",
+  "/",
+  "%",
+] as const;
+export const UNARY_OPERATORS = ["!", "-"] as const;
+export type BinaryOperator = (typeof BINARY_OPERATORS)[number];
 
 export type ExpressionNode =
   | (Positioned & {
@@ -33,7 +36,7 @@ export type ExpressionNode =
     })
   | (Positioned & {
       type: "unary";
-      operator: "!" | "-";
+      operator: (typeof UNARY_OPERATORS)[number];
       operand: ExpressionNode;
     })
   | (Positioned & {

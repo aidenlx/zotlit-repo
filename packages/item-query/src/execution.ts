@@ -28,6 +28,7 @@ import type { FilterNode } from "./filter-plan.ts";
 import type { Matches } from "./matches.ts";
 import { allMatches, firstMatches } from "./matches.ts";
 import type { QuerySources } from "./query-sources.ts";
+import type { QueryStop, ItemQueryTimeLimit } from "./query-stop.ts";
 import type { QueryConsumer, QuerySummary } from "./query.ts";
 import type { Loader } from "./record-loader.ts";
 import type {
@@ -76,6 +77,7 @@ export interface DatasetRun<I extends { scan: ScanRow }> {
 
 export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly dataset: CandidateDataset;
+  readonly betweenRows: QueryStop["betweenRows"];
   readonly sources: QuerySources;
   readonly filter: FilterNode<never> | undefined;
   readonly search: SearchSet | null;
@@ -103,7 +105,11 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
 export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
   run: QueryRun<I>,
   begin: (summary: QuerySummary) => Effect.Effect<QueryConsumer<A, E, R>, E, R>,
-): Effect.Effect<A, ItemQueryReaderError | E, ItemQueryDatabase | R> {
+): Effect.Effect<
+  A,
+  ItemQueryReaderError | ItemQueryTimeLimit | E,
+  ItemQueryDatabase | R
+> {
   type Spool = SortedQueryPages<Match<I["scan"]>, GroupValue>;
   const consume = (disk?: Spool) =>
     Effect.gen(function* () {
@@ -149,6 +155,8 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         const grouped = new Map<GroupValue, Match<I["scan"]>[]>();
         for (const item of items) {
           if (search && !search.rows.has(item.scan.itemID)) continue;
+          const pause = run.betweenRows?.();
+          if (pause) yield pause;
           if (!run.matches(item)) continue;
           if (search) passed.add(item.scan.itemID);
           const keys = run.keys(item);
@@ -189,11 +197,12 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const drain = Effect.fnUntraced(function* (
         adding: ReturnType<typeof addChunk>,
       ) {
-        while (
-          !(yield* (disk ? sortOperation : Effect.sync)(() => adding.next()))
-            .done
-        )
-          yield* Effect.yieldNow;
+        const step = disk ? sortOperation : Effect.sync;
+        for (;;) {
+          const next = yield* step(() => adding.next());
+          if (next.done) return;
+          yield* next.value ?? Effect.yieldNow;
+        }
       });
       const takeChunk = (library: number, chunk: readonly I["scan"][]) =>
         Effect.flatMap(
@@ -253,20 +262,19 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
                   run.searchColumns.includes("matches"),
                 )
               : null;
-          const rows = yield* Effect.sync(() => {
-            const rows: QueryRow[] = [];
-            for (const [index, { library, scan }] of chunk.entries()) {
-              const item = items[index]!;
-              rows.push(
-                run.project(item, {
-                  library: libraries[library]!,
-                  scan,
-                  search: searches?.[index] ?? null,
-                }),
-              );
-            }
-            return rows;
-          });
+          const rows: QueryRow[] = [];
+          for (const [index, { library, scan }] of chunk.entries()) {
+            const pause = run.betweenRows?.();
+            if (pause) yield* pause;
+            const item = items[index]!;
+            rows.push(
+              run.project(item, {
+                library: libraries[library]!,
+                scan,
+                search: searches?.[index] ?? null,
+              }),
+            );
+          }
           yield* consumer.write(rows, groupIndex);
         });
       if (

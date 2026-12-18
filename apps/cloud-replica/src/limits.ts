@@ -1,3 +1,5 @@
+import { workLimitFor } from "@zotlit/item-query";
+
 export const BUDGET_BYTES = 64 * 1024 * 1024;
 export const HELD_LIMIT_BYTES = BUDGET_BYTES / 8;
 export const SPILL_BYTES = BUDGET_BYTES / 4;
@@ -7,10 +9,25 @@ export const REQUEST_LIMIT_MS = 30_000;
 
 /** Durable Objects docs, Platform, Limits, "Wall time limits by invocation type": alarm handlers have 15 minutes of wall time. */
 export const ALARM_WALL_MS = 15 * 60_000;
-/** `limits.cpuMs` of the engine Worker of ZotLit Cloud (`apps/replica/cloudflare.config.ts`): the most that the Durable Objects docs allow ("CPU per request: 30 seconds (default) / configurable to 5 minutes"). Each alarm is an invocation with this limit. A Worker cannot read its own CPU time. */
+/** `limits.cpuMs` of the engine Worker of ZotLit Cloud (`apps/replica/cloudflare.config.ts`): the most that the Durable Objects docs allow ("CPU per request: 30 seconds (default) / configurable to 5 minutes"). Each alarm and each call is an invocation with this limit. A Worker cannot read its own CPU time. On Cloudflare in December 2026, a call past it failed with "Durable Object exceeded its CPU time limit and was reset": the object lost its memory, so a running sync ends `failed`, and kept its storage and its alarm. */
 export const INVOCATION_CPU_MS = 300_000;
 /** CPU of a first sync on Cloudflare against local workerd, measured in December 2026: 3.4 to 6.5 times. A later sync took up to 9.2 times, and the last commit of a sync of a tag 5.5 to 7.9 times. */
 export const CLOUDFLARE_CPU_FACTOR = 6.5;
+/** `ENGINE_TIME_LIMITS.query` of `packages/cloud-copy/src/engine.ts` of ZotLit Cloud: the wall time that the MCP server and the api wait for the answer of a query. */
+export const ENGINE_QUERY_LIMIT_MS = 30_000;
+/**
+ * The wall time after which ZotLit Cloud calls `cancel` for a query, and the time that the refusal of a stopped query names. The object reads no clock for it: on Cloudflare in December 2026 the clock of the object moved only by the length of each wait for a timer, 390 ms in a query of 1.0 to 1.5 s, and a timer set at the start of a query did not fire during it. The rest of `ENGINE_QUERY_LIMIT_MS` is for the statements before the next pause and the answer: one statement took 0.76 to 1.45 s in local workerd at 113,000 Items, so up to 9.4 s on Cloudflare at `CLOUDFLARE_CPU_FACTOR`.
+ */
+export const QUERY_TIME_LIMIT_MS = 20_000;
+export const QUERY_PAUSE_STATEMENTS = 8;
+export const QUERY_READ_SHARE = 1 / 4;
+export const QUERY_CANCEL_MS = 500;
+export const QUERY_WORK_LIMIT = workLimitFor(
+  QUERY_CANCEL_MS / CLOUDFLARE_CPU_FACTOR,
+);
+export const INVOCATION_WORK_LIMIT = workLimitFor(
+  (INVOCATION_CPU_MS * (1 - QUERY_READ_SHARE)) / CLOUDFLARE_CPU_FACTOR,
+);
 /** Local CPU of a first sync for each request to Zotero at 226,000 items, the largest size measured: 486 s for 10,102 requests. */
 export const LOCAL_CPU_MS_PER_REQUEST = 48;
 /** Local CPU of a first sync for each row that the row store reads or writes: at most 65 µs in a slice of more than 100,000 rows, at 56,500 items. */

@@ -1,3 +1,5 @@
+import { streamSafe } from "@zotlit/shared/search-fold";
+
 const COLLATOR = new Intl.Collator("en", {
   usage: "sort",
   sensitivity: "variant",
@@ -7,7 +9,7 @@ const COLLATOR = new Intl.Collator("en", {
 });
 
 export function compareStrings(a: string, b: string): number {
-  return COLLATOR.compare(a, b);
+  return COLLATOR.compare(streamSafe(a), streamSafe(b));
 }
 
 export function compareScalars(
