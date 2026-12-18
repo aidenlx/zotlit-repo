@@ -113,10 +113,14 @@ export function decodeTokenPoll(status: number, body: unknown): TokenPoll {
 }
 
 export function decodeMint(status: number, body: unknown): MintAnswer {
-  if (status === 402) return failed("plan-required");
-  if (status !== 200 && status !== 201) return failed("failed");
+  if (status >= 400 && status < 500 && status !== 408)
+    return {
+      _tag: "Refused",
+      reason: status === 402 ? "plan-required" : "failed",
+    };
+  if (status !== 200 && status !== 201) return { _tag: "Unknown" };
   const credential = Option.getOrUndefined(decodeCredential(body));
-  if (!credential) return failed("mint-unknown");
+  if (!credential) return { _tag: "Unknown" };
   return {
     _tag: "Minted",
     login: { username: credential.id, password: credential.password },
@@ -134,45 +138,59 @@ type Post = (
 
 export class CodeExpired extends Error {}
 
+async function withRequestDeadline<A>(
+  request: AbortController,
+  {
+    now,
+    expiresAt,
+  }: { readonly now: () => number; readonly expiresAt: number },
+  send: (check: () => void) => Promise<A>,
+): Promise<A> {
+  const { signal } = request;
+  signal.throwIfAborted();
+  const start = now();
+  const budget = Math.min(CLOUD_REQUEST_DEADLINE_MS, expiresAt - start);
+  if (budget <= 0) throw new CodeExpired();
+
+  const stopped = Promise.withResolvers<never>();
+  const stop = () => stopped.reject(new Error("Cloud request stopped"));
+  using cleanup = new DisposableStack();
+  signal.addEventListener("abort", stop);
+  cleanup.defer(() => signal.removeEventListener("abort", stop));
+  const timer = setTimeout(() => request.abort(), budget);
+  cleanup.defer(() => clearTimeout(timer));
+
+  const check = () => {
+    if (now() >= start + budget) request.abort();
+    signal.throwIfAborted();
+  };
+  return await Promise.race([send(check), stopped.promise]);
+}
+
 export function signInPost(http: CloudHttp, expiresAt: number): Post {
   return async (url, init) => {
     http.signal.throwIfAborted();
-    const start = http.now();
-    const budget = Math.min(CLOUD_REQUEST_DEADLINE_MS, expiresAt - start);
-    if (budget <= 0) throw new CodeExpired();
-
     const request = http.newController();
-    const stopped = Promise.withResolvers<never>();
-    const stop = () => {
-      stopped.reject(new Error("Sign-in request stopped"));
-      request.abort();
-    };
+    const stop = () => request.abort();
     using cleanup = new DisposableStack();
     http.signal.addEventListener("abort", stop);
     cleanup.defer(() => http.signal.removeEventListener("abort", stop));
-    const timer = setTimeout(stop, budget);
-    cleanup.defer(() => clearTimeout(timer));
-
-    const check = () => {
-      request.signal.throwIfAborted();
-      if (http.now() >= start + budget) {
-        request.abort();
-        throw new Error("Sign-in request timed out");
-      }
-    };
-    const send = async () => {
-      const response = await http.fetch(url, {
-        ...init,
-        method: "POST",
-        redirect: "error",
-        signal: request.signal,
-      });
-      check();
-      const body: unknown = await response.json().catch(() => undefined);
-      check();
-      return { status: response.status, body };
-    };
-    return await Promise.race([send(), stopped.promise]);
+    return await withRequestDeadline(
+      request,
+      { now: http.now, expiresAt },
+      async (check) => {
+        const response = await http.fetch(url, {
+          ...init,
+          method: "POST",
+          redirect: "error",
+          signal: request.signal,
+        });
+        check();
+        const body: unknown = await response.json().catch(() => undefined);
+        check();
+        return { status: response.status, body };
+      },
+    );
   };
 }
 
@@ -215,18 +233,23 @@ export async function mintCredential(
   },
 ): Promise<MintAnswer> {
   const { apiOrigin } = lineOrigins(line);
-  const { status, body } = await post(
-    `${apiOrigin}${API_PREFIX}/webdav_credentials`,
-    {
-      body: JSON.stringify({ name: request.name }),
-      headers: {
-        authorization: `Bearer ${Redacted.value(request.accessToken)}`,
-        "content-type": "application/json",
-        [CLIENT_VERSION_HEADER]: request.clientVersion,
+  try {
+    const { status, body } = await post(
+      `${apiOrigin}${API_PREFIX}/webdav_credentials`,
+      {
+        body: JSON.stringify({ name: request.name }),
+        headers: {
+          authorization: `Bearer ${Redacted.value(request.accessToken)}`,
+          "content-type": "application/json",
+          [CLIENT_VERSION_HEADER]: request.clientVersion,
+        },
       },
-    },
-  );
-  return decodeMint(status, body);
+    );
+    return decodeMint(status, body);
+  } catch (error) {
+    if (error instanceof CodeExpired) throw error;
+    return { _tag: "Unknown" };
+  }
 }
 
 const QUOTA_QUERY = `<?xml version="1.0" encoding="utf-8"?><propfind xmlns="DAV:" xmlns:Z="${ZOTLIT_DAV_NAMESPACE}"><prop><quota-used-bytes/><quota-available-bytes/><Z:quota-bytes/></prop></propfind>`;
@@ -259,32 +282,41 @@ export function decodeStorageUsage(
 
 export interface StorageHttp {
   readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
-  readonly signal: AbortSignal;
+  readonly aborter: AbortController;
 }
 
-export async function requestStorageUsage(
+export function requestStorageUsage(
   http: StorageHttp,
   line: WorkerLine,
   login: WebdavLogin,
 ): Promise<StorageAnswer> {
-  const basic = btoa(`${login.username}:${Redacted.value(login.password)}`);
-  const response = await http.fetch(`${storageOrigins[line]}/zotero/`, {
-    method: "PROPFIND",
-    headers: {
-      authorization: `Basic ${basic}`,
-      depth: "0",
-      "content-type": "application/xml; charset=utf-8",
+  return withRequestDeadline(
+    http.aborter,
+    { now: Date.now, expiresAt: Infinity },
+    async (check) => {
+      const basic = btoa(`${login.username}:${Redacted.value(login.password)}`);
+      const response = await http.fetch(`${storageOrigins[line]}/zotero/`, {
+        method: "PROPFIND",
+        headers: {
+          authorization: `Basic ${basic}`,
+          depth: "0",
+          "content-type": "application/xml; charset=utf-8",
+        },
+        body: QUOTA_QUERY,
+        credentials: "omit",
+        redirect: "error",
+        signal: http.aborter.signal,
+      });
+      check();
+      const body = await response.text();
+      check();
+      const answer = decodeStorageUsage(response.status, body);
+      if (answer._tag === "Failed") {
+        logger.warning("the storage Worker gave no storage use", {
+          status: response.status,
+        });
+      }
+      return answer;
     },
-    body: QUOTA_QUERY,
-    credentials: "omit",
-    redirect: "error",
-    signal: http.signal,
-  });
-  const answer = decodeStorageUsage(response.status, await response.text());
-  if (answer._tag === "Failed") {
-    logger.warning("the storage Worker gave no storage use", {
-      status: response.status,
-    });
-  }
-  return answer;
+  );
 }

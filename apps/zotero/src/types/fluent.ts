@@ -60,6 +60,7 @@ export type FluentMessages = {
   "zotlit-note-status-refreshed-title": never;
   "zotlit-note-status-refreshing-title": never;
   "zotlit-prefs-cloud-account": never;
+  "zotlit-prefs-cloud-account-checked": never;
   "zotlit-prefs-cloud-cancel": never;
   "zotlit-prefs-cloud-code-intro": never;
   "zotlit-prefs-cloud-copy": never;

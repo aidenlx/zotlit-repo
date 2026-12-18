@@ -1,5 +1,5 @@
-import type { ReleasingSource } from "#/core/engine/engine.ts";
-import type { RangedDocumentSource, WatchedSource } from "#/core/index.ts";
+import type { DocumentBytes, ReleasingSource } from "#/core/engine/engine.ts";
+import type { DocumentSource, RangedDocumentSource } from "#/core/index.ts";
 import type { NodeVaultAdapter } from "#/obsidian/private.ts";
 import { Cause, Effect, Exit, Semaphore } from "effect";
 import type { App, DataAdapter, TFile } from "obsidian";
@@ -70,53 +70,208 @@ function once(run: () => void): () => void {
   };
 }
 
-function fetchedRanges(
-  app: App,
+function sameFile(a: OnDisk, b: OnDisk): boolean {
+  return a.path === b.path && a.size === b.size && a.mtime === b.mtime;
+}
+
+async function onDisk(
+  adapter: DataAdapter,
+  path: string,
+  signal: AbortSignal,
+): Promise<OnDisk> {
+  signal.throwIfAborted();
+  const stat = await adapter.stat(path).catch((cause: unknown) => {
+    throw PdfLoadError.make({ reason: "unreadable", cause });
+  });
+  signal.throwIfAborted();
+  if (
+    stat?.type !== "file" ||
+    !Number.isSafeInteger(stat.size) ||
+    stat.size < 0 ||
+    !Number.isFinite(stat.mtime)
+  )
+    throw PdfLoadError.make({ reason: "unreadable" });
+  return { path, size: stat.size, mtime: stat.mtime };
+}
+
+type VaultSource = DocumentSource &
+  DocumentBytes & {
+    watch(onChange: () => void): () => void;
+    pick(
+      signal: AbortSignal,
+      options: { readonly large: boolean },
+    ): Promise<DocumentSource & DocumentBytes>;
+  };
+
+function desktopRead(
+  adapter: NodeVaultAdapter,
   file: TFile,
-  {
-    opened,
-    changedOnDisk,
-  }: { readonly opened: OnDisk; readonly changedOnDisk: () => void },
-): RangedDocumentSource {
-  const { size } = opened;
-  const run = limited(READS_AT_ONCE);
-  const reloadOnce = once(changedOnDisk);
-  const refusal = async (status: number): Promise<Error> => {
-    const now = await app.vault.adapter.stat(file.path).catch(() => null);
-    if (now?.size !== size || now.mtime !== opened.mtime) {
-      reloadOnce();
-      return changed(file);
-    }
-    return Object.assign(
-      new Error(
-        `The local server answered ${status} with no range of ${file.path}`,
-      ),
-      { reason: "failed" },
+  opened: OnDisk,
+): RangedDocumentSource["read"] {
+  const { path, size, mtime } = opened;
+  return async (offset, length, signal) => {
+    signal.throwIfAborted();
+    if (file.path !== path) throw changed(file);
+    const handle = await adapter.fsPromises.open(
+      adapter.getFullPath(path),
+      "r",
     );
-  };
-  return {
-    kind: "ranged",
-    key: file.path,
-    name: file.name,
-    size,
-    read: (offset, length, signal) =>
-      run(async () => {
-        const response = await fetchRange(app.vault.getResourcePath(file), {
-          offset,
-          length,
-          signal,
-        });
-        const range = response.headers.get("Content-Range");
-        const total = range === null ? size : Number(range.split("/").at(-1));
-        if (response.status !== 206 || total !== size) {
-          await response.body?.cancel();
-          throw await refusal(response.status);
+    try {
+      const check = async () => {
+        const now = await handle.stat();
+        signal.throwIfAborted();
+        if (
+          file.path !== path ||
+          now.size !== size ||
+          Math.round(now.mtimeMs) !== mtime
+        ) {
+          void adapter.reconcileInternalFile?.(file.path);
+          throw changed(file);
         }
-        const bytes = await bodyBytes(response, length);
-        if (!bytes) throw await refusal(response.status);
-        return bytes;
-      }),
+      };
+      await check();
+      const bytes = new Uint8Array(length);
+      for (let at = 0; at < length;) {
+        const { bytesRead } = await handle.read(
+          bytes,
+          at,
+          length - at,
+          offset + at,
+        );
+        if (bytesRead <= 0 || bytesRead > length - at) throw changed(file);
+        at += bytesRead;
+      }
+      await check();
+      return bytes;
+    } finally {
+      await handle.close();
+    }
   };
+}
+
+async function mobileRange(
+  url: string,
+  {
+    offset,
+    length,
+    size,
+    signal,
+  }: {
+    readonly offset: number;
+    readonly length: number;
+    readonly size: number;
+    readonly signal: AbortSignal;
+  },
+) {
+  const response = await fetchRange(url, { offset, length, signal });
+  const expected = `bytes ${offset}-${offset + length - 1}/${size}`;
+  if (
+    response.status !== 206 ||
+    response.headers.get("Content-Range")?.trim() !== expected
+  ) {
+    await response.body?.cancel();
+    return { status: response.status, bytes: null };
+  }
+  return { status: response.status, bytes: await bodyBytes(response, length) };
+}
+
+interface VaultReads {
+  readonly app: App;
+  readonly file: TFile;
+  readonly runWhole: ReturnType<typeof limited>;
+  readonly changedOnDisk: () => void;
+}
+
+function vaultHandle(
+  { app, file, runWhole, changedOnDisk }: VaultReads,
+  opened: OnDisk,
+  large: boolean,
+) {
+  const { path, size } = opened;
+  const { adapter } = app.vault;
+  const reload = once(changedOnDisk);
+  const inspect = (signal: AbortSignal) => onDisk(adapter, path, signal);
+  const check = (signal: AbortSignal, disk = opened) => {
+    signal.throwIfAborted();
+    if (file.path !== path || !sameFile(opened, disk)) {
+      reload();
+      throw changed(file);
+    }
+  };
+  const allowed = (disk: OnDisk) => large || disk.size < WHOLE_READ_LIMIT;
+  const admit = (disk: OnDisk) => {
+    if (!allowed(disk)) throw PdfLoadError.make({ reason: "too-large" });
+  };
+  const readWhole = (signal: AbortSignal, read: () => Promise<Uint8Array>) =>
+    runWhole(async () => {
+      check(signal);
+      const disk = await inspect(signal);
+      admit(disk);
+      check(signal, disk);
+      const bytes = await read();
+      check(signal, await inspect(signal));
+      if (bytes.byteLength !== size)
+        throw PdfLoadError.make({ reason: "unreadable" });
+      return bytes;
+    });
+  const handle = {
+    key: path,
+    name: file.name,
+    copyWhole: (signal: AbortSignal, copy: () => Promise<Uint8Array>) =>
+      allowed(opened) ? readWhole(signal, copy) : Promise.resolve(null),
+  };
+  const whole = (): ReleasingSource & DocumentBytes => {
+    admit(opened);
+    return {
+      ...handle,
+      releaseWorkerOnClose: size >= RANGE_READ_FROM,
+      read: (signal) =>
+        readWhole(
+          signal,
+          async () => new Uint8Array(await app.vault.readBinary(file)),
+        ),
+    };
+  };
+  const ranged = (): RangedDocumentSource & DocumentBytes => {
+    const run = limited(READS_AT_ONCE);
+    const fetch: RangedDocumentSource["read"] = (offset, length, signal) =>
+      run(async () => {
+        check(signal);
+        const { bytes, status } = await mobileRange(
+          app.vault.getResourcePath(file),
+          { offset, length, size, signal },
+        );
+        check(signal, await inspect(signal));
+        if (!bytes)
+          throw Object.assign(
+            new Error(
+              `The local server answered ${status} with no range of ${path}`,
+            ),
+            { reason: "failed" },
+          );
+        return bytes;
+      });
+    const read = hasNode(adapter) ? desktopRead(adapter, file, opened) : fetch;
+    return {
+      ...handle,
+      kind: "ranged",
+      size,
+      read: (offset, length, signal) => {
+        if (
+          !Number.isSafeInteger(offset) ||
+          !Number.isSafeInteger(length) ||
+          offset < 0 ||
+          length <= 0 ||
+          offset + length > size
+        )
+          return Promise.reject(changed(file));
+        if (length === size)
+          return readWhole(signal, () => read(offset, length, signal));
+        return read(offset, length, signal);
+      },
+    };
+  };
+  return { whole, ranged };
 }
 
 /**
@@ -135,142 +290,85 @@ export function vaultSource(
   app: App,
   file: TFile,
   servesRanges: () => Promise<boolean>,
-): WatchedSource {
+): VaultSource {
+  const { adapter } = app.vault;
+  const watchers = new Set<() => void>();
+  const changedOnDisk = () => {
+    for (const onChange of watchers) onChange();
+  };
+  // Obsidian's readBinary keeps reading even after a reload aborts its caller.
+  const reads = { app, file, runWhole: limited(1), changedOnDisk };
+  let warned: OnDisk | undefined;
   const watch = (onChange: () => void) => {
+    watchers.add(onChange);
     const ref = app.vault.on("modify", (modified) => {
       if (modified === file) onChange();
     });
-    return () => app.vault.offref(ref);
+    return () => {
+      watchers.delete(onChange);
+      app.vault.offref(ref);
+    };
   };
-  const { adapter } = app.vault;
-  if (!hasNode(adapter)) {
-    const watchers = new Set<() => void>();
-    const changedOnDisk = () => {
-      for (const onChange of watchers) onChange();
-    };
-    const onDisk = async (signal: AbortSignal): Promise<OnDisk> => {
-      signal.throwIfAborted();
-      const path = file.path;
-      const stat = await adapter.stat(path);
-      signal.throwIfAborted();
-      if (
-        file.path !== path ||
-        stat?.type !== "file" ||
-        !Number.isSafeInteger(stat.size) ||
-        stat.size < 0 ||
-        !Number.isFinite(stat.mtime)
-      )
-        throw PdfLoadError.make({ reason: "unreadable" });
-      return { path, size: stat.size, mtime: stat.mtime };
-    };
-    const admit = (disk: OnDisk, large: boolean) => {
-      if (!large && disk.size >= WHOLE_READ_LIMIT)
-        throw PdfLoadError.make({ reason: "too-large" });
-    };
-    const check = (before: OnDisk, after: OnDisk) => {
-      if (
-        before.path !== after.path ||
-        before.size !== after.size ||
-        before.mtime !== after.mtime
-      ) {
-        changedOnDisk();
-        throw changed(file);
-      }
-    };
-    // Obsidian's readBinary keeps reading even after a reload aborts its caller.
-    const run = limited(1);
-    const readWhole = (signal: AbortSignal, large: boolean, picked?: OnDisk) =>
-      run(async () => {
-        const opened = await onDisk(signal);
-        admit(opened, large);
-        if (picked) check(picked, opened);
-        const bytes = await app.vault.readBinary(file);
-        check(opened, await onDisk(signal));
-        if (bytes.byteLength !== opened.size)
-          throw PdfLoadError.make({ reason: "unreadable" });
-        return new Uint8Array(bytes);
-      });
+  const pick: VaultSource["pick"] = async (signal, { large }) => {
+    const path = file.path;
+    let disk = await onDisk(adapter, path, signal);
+    let ranged = hasNode(adapter);
+    if (!ranged && disk.size >= RANGE_READ_FROM) {
+      ranged = await servesRanges();
+      disk = await onDisk(adapter, path, signal);
+      ranged = ranged && disk.size >= RANGE_READ_FROM;
+    }
+    signal.throwIfAborted();
+    if (file.path !== path) {
+      changedOnDisk();
+      throw changed(file);
+    }
+    const consent = large && (!warned || sameFile(warned, disk));
+    const handle = vaultHandle(reads, disk, consent);
+    if (ranged) return handle.ranged();
+    if (disk.size >= WHOLE_READ_LIMIT) warned = disk;
+    return handle.whole();
+  };
+  const source = {
+    watch,
+    pick,
+    copyWhole: async () => null,
+  };
+  if (hasNode(adapter))
     return {
+      ...source,
+      kind: "ranged",
       get key() {
         return file.path;
       },
       get name() {
         return file.name;
       },
-      read: (signal) => readWhole(signal, false),
-      watch: (onChange) => {
-        watchers.add(onChange);
-        const stop = watch(onChange);
-        return () => {
-          watchers.delete(onChange);
-          stop();
-        };
+      get size() {
+        return file.stat.size;
       },
-      pick: async (signal, { large }) => {
-        let opened = await onDisk(signal);
-        if (opened.size >= RANGE_READ_FROM) {
-          const ranged = await servesRanges();
-          opened = await onDisk(signal);
-          if (ranged && opened.size >= RANGE_READ_FROM)
-            return fetchedRanges(app, file, { opened, changedOnDisk });
-        }
-        admit(opened, large);
-        return {
-          get key() {
-            return file.path;
-          },
-          get name() {
-            return file.name;
-          },
-          read: (signal) => readWhole(signal, large, opened),
-          releaseWorkerOnClose: opened.size >= RANGE_READ_FROM,
-        } satisfies ReleasingSource;
+      read: (offset, length, signal) => {
+        const disk = {
+          path: file.path,
+          size: file.stat.size,
+          mtime: file.stat.mtime,
+        };
+        return vaultHandle(reads, disk, false)
+          .ranged()
+          .read(offset, length, signal);
       },
     };
-  }
   return {
-    kind: "ranged",
+    ...source,
     get key() {
       return file.path;
     },
     get name() {
       return file.name;
     },
-    get size() {
-      return file.stat.size;
+    read: async (signal) => {
+      const disk = await onDisk(adapter, file.path, signal);
+      return vaultHandle(reads, disk, false).whole().read(signal);
     },
-    read: async (offset, length, signal) => {
-      signal.throwIfAborted();
-      const handle = await adapter.fsPromises.open(
-        adapter.getFullPath(file.path),
-        "r",
-      );
-      try {
-        const { size, mtimeMs } = await handle.stat();
-        if (
-          size !== file.stat.size ||
-          Math.round(mtimeMs) !== file.stat.mtime
-        ) {
-          // Obsidian has not seen the change yet. Its new stat reports `modify`, and the reader loads the file again.
-          void adapter.reconcileInternalFile?.(file.path);
-          throw changed(file);
-        }
-        const bytes = new Uint8Array(length);
-        for (let at = 0; at < length;) {
-          const { bytesRead } = await handle.read(
-            bytes,
-            at,
-            length - at,
-            offset + at,
-          );
-          if (bytesRead === 0) throw changed(file);
-          at += bytesRead;
-        }
-        return bytes;
-      } finally {
-        await handle.close();
-      }
-    },
-    watch,
   };
 }

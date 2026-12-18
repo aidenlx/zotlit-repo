@@ -59,10 +59,12 @@ export type TokenPoll =
 
 export type MintAnswer =
   | { readonly _tag: "Minted"; readonly login: WebdavLogin }
-  | { readonly _tag: "Failed"; readonly reason: FailReason };
+  | { readonly _tag: "Refused"; readonly reason: "failed" | "plan-required" }
+  | { readonly _tag: "Unknown" };
 
 export type FlowEvent =
   | { readonly _tag: "Start"; readonly otherServer: string | undefined }
+  | { readonly _tag: "AccountChecked" }
   | { readonly _tag: "Confirmed" }
   | { readonly _tag: "Cancel" }
   | {
@@ -112,13 +114,25 @@ function afterPoll(
   }
 }
 
+function needsAccountCheck(flow: Flow): boolean {
+  return flow._tag === "Failed" && flow.reason === "mint-unknown";
+}
+
+function canStart(flow: Flow): boolean {
+  return (
+    flow._tag === "Idle" || (flow._tag === "Failed" && !needsAccountCheck(flow))
+  );
+}
+
 export function step(flow: Flow, event: FlowEvent): Flow {
   switch (event._tag) {
     case "Start":
-      if (flow._tag !== "Idle" && flow._tag !== "Failed") return flow;
+      if (!canStart(flow)) return flow;
       return event.otherServer === undefined
         ? { _tag: "Requesting" }
         : { _tag: "Confirm", server: event.otherServer };
+    case "AccountChecked":
+      return needsAccountCheck(flow) ? { _tag: "Idle" } : flow;
     case "Confirmed":
       return flow._tag === "Confirm" ? { _tag: "Requesting" } : flow;
     case "Cancel":
@@ -143,7 +157,9 @@ export function step(flow: Flow, event: FlowEvent): Flow {
         ? { _tag: "InUse", justMade: true }
         : flow;
     case "Failed":
-      return flow._tag === "Idle" || flow._tag === "InUse"
+      return flow._tag === "Idle" ||
+        flow._tag === "InUse" ||
+        needsAccountCheck(flow)
         ? flow
         : { _tag: "Failed", reason: event.reason };
     case "Stopped":
@@ -176,6 +192,7 @@ export interface PaneView {
         readonly text: FluentMessageId;
         readonly pricing: boolean;
         readonly account: boolean;
+        readonly checkAccount: boolean;
       }
     | undefined;
   readonly userCode: string | undefined;
@@ -184,15 +201,15 @@ export interface PaneView {
 
 export function paneView(flow: Flow): PaneView {
   return {
-    idle: flow._tag === "Idle" || flow._tag === "Failed",
+    idle: canStart(flow),
     status: BUSY_TEXT[flow._tag],
     failure:
       flow._tag === "Failed"
         ? {
             text: FAILURE_TEXT[flow.reason],
             pricing: flow.reason === "plan-required",
-            account:
-              flow.reason === "not-saved" || flow.reason === "mint-unknown",
+            account: flow.reason === "not-saved" || needsAccountCheck(flow),
+            checkAccount: needsAccountCheck(flow),
           }
         : undefined,
     userCode: flow._tag === "Code" ? flow.userCode : undefined,
@@ -220,7 +237,6 @@ export async function signInAndMint(
   deps: SignInDeps,
   dispatch: (event: FlowEvent) => Flow,
 ): Promise<WebdavLogin | undefined> {
-  let failure: FailReason = "offline";
   try {
     const issued = await requestDeviceCode(
       signInPost(deps, Infinity),
@@ -259,15 +275,22 @@ export async function signInAndMint(
       logger.debug("polled the token endpoint", { answer: answer._tag });
       flow = dispatch({ _tag: "Polled", answer });
       if (answer._tag === "Approved" && flow._tag === "Minting") {
-        failure = "mint-unknown";
         const minted = await mintCredential(post, deps.line, {
           accessToken: answer.accessToken,
           name: deps.credentialName,
           clientVersion: deps.clientVersion,
         });
         logger.debug("asked for a WebDAV credential", { answer: minted._tag });
-        dispatch(minted._tag === "Minted" ? { _tag: "Minted" } : minted);
-        return minted._tag === "Minted" ? minted.login : undefined;
+        if (deps.signal.aborted) return undefined;
+        if (minted._tag === "Minted") {
+          dispatch({ _tag: "Minted" });
+          return minted.login;
+        }
+        dispatch({
+          _tag: "Failed",
+          reason: minted._tag === "Unknown" ? "mint-unknown" : minted.reason,
+        });
+        return undefined;
       }
     }
     if (flow._tag === "Failed") {
@@ -279,7 +302,7 @@ export async function signInAndMint(
     logger.warning("could not reach ZotLit Cloud", { error });
     dispatch({
       _tag: "Failed",
-      reason: error instanceof CodeExpired ? "expired" : failure,
+      reason: error instanceof CodeExpired ? "expired" : "offline",
     });
     return undefined;
   }

@@ -54,6 +54,7 @@ export function holdDocument(inner: ReaderDocument): ManagedDocument {
 export function manageDocument(
   proxy: PDFDocumentProxy,
   key: string,
+  bytes: () => Promise<Uint8Array | null>,
 ): ManagedDocument {
   let live = true;
   const texts = new Map<number, Promise<TextContent>>();
@@ -76,7 +77,7 @@ export function manageDocument(
       fingerprint: proxy.fingerprints[0]!,
       key,
       current: () => live,
-      bytes: () => whileCurrent(() => proxy.getData()),
+      bytes: () => whileCurrent(bytes),
       page: (pageIndex) => whileCurrent(() => proxy.getPage(pageIndex + 1)),
       textContent: (pageIndex) => whileCurrent(() => text(pageIndex)),
     },

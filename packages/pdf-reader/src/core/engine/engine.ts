@@ -33,6 +33,14 @@ export interface PdfEngineOptions {
   log?(record: ReaderLogRecord): void;
 }
 
+export interface DocumentBytes {
+  /** A copy from PDF.js can fetch all the missing ranges. The source can decline it. */
+  copyWhole(
+    signal: AbortSignal,
+    copy: () => Promise<Uint8Array>,
+  ): Promise<Uint8Array | null>;
+}
+
 export interface WholeDocumentSource {
   readonly kind?: "whole";
   readonly key: string;
@@ -390,7 +398,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     };
 
   const open = (
-    source: DocumentSource,
+    source: DocumentSource & Partial<DocumentBytes>,
     access: {
       readonly password?: Redacted.Redacted<string>;
       readonly ownerDocument?: Document;
@@ -475,7 +483,10 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       yield* Effect.logDebug("Loaded a PDF").pipe(
         Effect.annotateLogs({ bytes, pages: proxy.numPages }),
       );
-      const managed = manageDocument(proxy, source.key);
+      const copy = () => proxy.getData();
+      const managed = manageDocument(proxy, source.key, () =>
+        source.copyWhole ? source.copyWhole(reads, copy) : copy(),
+      );
       const retire = () => {
         managed.retire();
         lifetime.abort();

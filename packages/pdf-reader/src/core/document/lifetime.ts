@@ -486,6 +486,7 @@ export class DocumentLifetime<K> {
   }
 
   #failed(error: PdfLoadError): void {
+    if (error.reason === "too-large") this.#large = false;
     if (
       error.reason === "password-required" ||
       error.reason === "password-incorrect"

@@ -185,8 +185,8 @@ describe("sign-in deadlines", () => {
             reason: initial ? "offline" : mint ? "mint-unknown" : "expired",
           });
           expect(paneView(flow.last())).toMatchObject({
-            idle: true,
-            failure: { account: mint },
+            idle: !mint,
+            failure: { account: mint, checkAccount: mint },
           });
           expect(await flow.result).toBeUndefined();
           expect(requests).toHaveLength(1);
@@ -406,6 +406,34 @@ describe("signing in with the device flow", () => {
     expect(sent.some((s) => s.url.includes("/webdav_credentials"))).toBe(false);
   });
 
+  it.each([201, 502, 504])(
+    "requires an account check before another attempt after HTTP %i with no credential",
+    async (status) => {
+      const { fetchFn, sent } = server([{ status: 200, body: tokenAnswer }], {
+        status,
+        body: undefined,
+      });
+      const flow = run(fetchFn);
+      expect(await flow.result).toBeUndefined();
+      expect(
+        sent.filter(({ url }) => url.endsWith("/webdav_credentials")),
+      ).toHaveLength(1);
+      expect(flow.last()).toEqual({ _tag: "Failed", reason: "mint-unknown" });
+      expect(paneView(flow.last())).toMatchObject({
+        idle: false,
+        failure: { account: true, checkAccount: true },
+      });
+      const start = { _tag: "Start", otherServer: undefined } as const;
+      expect(flow.dispatch(start)._tag).toBe("Failed");
+      expect(flow.dispatch({ _tag: "Failed", reason: "failed" })).toEqual({
+        _tag: "Failed",
+        reason: "mint-unknown",
+      });
+      expect(flow.dispatch({ _tag: "AccountChecked" })._tag).toBe("Idle");
+      expect(flow.dispatch(start)._tag).toBe("Requesting");
+    },
+  );
+
   it("ends as plan-required when the account has no plan", async () => {
     const { fetchFn } = server([{ status: 200, body: tokenAnswer }], {
       status: 402,
@@ -609,6 +637,7 @@ describe("what the pane shows", () => {
           text: "zotlit-prefs-cloud-failed-offline",
           pricing: false,
           account: false,
+          checkAccount: false,
         },
       },
     ],
@@ -621,6 +650,7 @@ describe("what the pane shows", () => {
           text: "zotlit-prefs-cloud-failed-plan",
           pricing: true,
           account: false,
+          checkAccount: false,
         },
       },
     ],
@@ -633,6 +663,7 @@ describe("what the pane shows", () => {
           text: "zotlit-prefs-cloud-failed-not-saved",
           pricing: false,
           account: true,
+          checkAccount: false,
         },
       },
     ],
@@ -707,8 +738,7 @@ describe("decoding the answers of ZotLit Cloud", () => {
       login: { username: "wd_8f2k" },
     });
     expect(decodeMint(201, { ...credential, password: undefined })).toEqual({
-      _tag: "Failed",
-      reason: "mint-unknown",
+      _tag: "Unknown",
     });
   });
 

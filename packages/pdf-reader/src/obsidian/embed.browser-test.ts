@@ -1,4 +1,4 @@
-import type { PdfEngine } from "#/core/index.ts";
+import type { PdfEngine, WatchedSource } from "#/core/index.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
 import type { PDFPageProxy } from "#/pdfjs.ts";
 import type { App } from "obsidian";
@@ -63,7 +63,7 @@ function staticEmbed(
     },
   });
   const layer = {
-    vaultSource: (vaultFile: TFile) =>
+    vaultSource: (vaultFile: TFile): WatchedSource =>
       vaultSource(app, vaultFile, async () => false),
     engine: {
       [Symbol.dispose]: () => {},

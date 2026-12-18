@@ -72,6 +72,7 @@ function paneElements(doc: Document) {
     error: get("zotlit-cloud-error"),
     pricing: get("zotlit-cloud-pricing"),
     account: get("zotlit-cloud-account"),
+    checked: get("zotlit-cloud-account-checked"),
     idle: get("zotlit-cloud-idle"),
     use: get("zotlit-cloud-use"),
     status: get("zotlit-cloud-status"),
@@ -211,6 +212,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
       setText(ui.error, view.failure.text);
       ui.pricing.hidden = !view.failure.pricing;
       ui.account.hidden = !view.failure.account;
+      ui.checked.hidden = !view.failure.checkAccount;
     }
     if (view.userCode !== undefined) ui.userCode.value = view.userCode;
     if (view.inUse) renderInUse(view.inUse.justMade);
@@ -342,6 +344,12 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
       act("account", () =>
         launchExternalUrl(`${lineOrigins(options.line).accountOrigin}/account`),
       ),
+    ],
+    [
+      ui.checked,
+      act("account-checked", () => {
+        dispatch({ _tag: "AccountChecked" });
+      }),
     ],
     [ui.stop, act("stop", stop)],
     [
