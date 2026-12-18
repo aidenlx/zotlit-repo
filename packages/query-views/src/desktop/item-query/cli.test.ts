@@ -586,6 +586,19 @@ it.each(Object.keys(DESCRIPTIONS) as (keyof typeof DESCRIPTIONS)[])(
   },
 );
 
+it.each([
+  ["online-record-too-large", "fields", "One row of the result"],
+  ["online-record-too-large", "sort", "One sort record"],
+  ["online-result-too-large", "limit", "The complete result"],
+] as const)(
+  "describes the memory limit for %s on %s",
+  (code, parameter, subject) => {
+    const value = diagnostic(code, { parameter });
+    expect(value.message).toBe(`${subject} exceeds the available memory.`);
+    expectDescription(value);
+  },
+);
+
 it("gives no unchecked correction for a result over the inline limit", () => {
   const value = diagnostic("result-too-large");
   expect(value.hint).toBe(
