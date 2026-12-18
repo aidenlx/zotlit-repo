@@ -385,19 +385,19 @@ export async function runCheck(
   config: ZotlitCheckConfig,
   { workers, configFile }: RunOptions = {},
 ): Promise<CheckResult> {
-  const runtime = runtimeCheck(
-    root,
-    {
-      zones: config.zones,
-      builtRoots: config.builtRoots,
-      boundaries: config.boundaries,
-    },
-    workers,
-  );
-  // A rejection is read by the await below, after the secret and program rules.
-  runtime.catch(() => undefined);
-  const secrets = checkSecretRules(root, config, configFile);
-  return { runtime: await runtime, ...secrets };
+  const [runtime, secrets] = await Promise.all([
+    runtimeCheck(
+      root,
+      {
+        zones: config.zones,
+        builtRoots: config.builtRoots,
+        boundaries: config.boundaries,
+      },
+      workers,
+    ),
+    Promise.resolve().then(() => checkSecretRules(root, config, configFile)),
+  ]);
+  return { runtime, ...secrets };
 }
 
 function checkSecretRules(

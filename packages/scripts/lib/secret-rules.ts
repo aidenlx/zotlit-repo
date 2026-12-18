@@ -452,11 +452,6 @@ export interface SecretRules {
   readonly sink?: SecretSinkOptions;
 }
 
-/**
- * The Effect names of expressions in one source file: the import-qualified
- * name of an expression through named, namespace and renamed imports,
- * re-exports and const aliases; undefined when no Effect name reaches it.
- */
 export function fileBindings(source: SourceFile, bindings: Bindings) {
   const { effectCarrierNames, unshadowedImports } = bindingNames(source);
 
