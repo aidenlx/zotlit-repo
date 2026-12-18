@@ -82,9 +82,6 @@ export interface StoredAttachment {
   readonly owner: FileOwner;
 }
 
-/**
- * Bytes in complete files and private downloads, grouped by Keep selection.
- */
 export interface StoreUsage {
   readonly kept: number;
   readonly notKept: number;
@@ -111,10 +108,6 @@ export interface EvictionGuard {
   readonly open: readonly string[];
 }
 
-/**
- * What an eviction removed and the space in use after it. The unit is a whole
- * file of one md5, including its bytes, head and owner records.
- */
 export interface Eviction {
   readonly freed: number;
   readonly files: number;
@@ -148,12 +141,6 @@ export class AttachmentStore extends Context.Service<
     /**
      * Records the open of `file` by `owner` and answers what is present. The
      * file is in use from here until a `close` of it: no eviction removes it.
-     *
-     * A whole file of the attachment stays its file while `file`, a newer
-     * version, is not whole. The store makes `file` the attachment's file
-     * and removes the older one when `file` becomes whole: at its `commit`,
-     * at the `write` of the whole file, or at an `open` or `find` after.
-     * An older version that is not whole goes at once.
      */
     open(
       file: FileIdentity,
@@ -166,7 +153,6 @@ export class AttachmentStore extends Context.Service<
       offset: number,
       length: number,
     ): Effect.Effect<Option.Option<Uint8Array<ArrayBuffer>>, StoreFailed>;
-    /** Publishes a complete file at offset zero after verifying its digest. */
     write(
       file: FileIdentity,
       offset: number,
@@ -191,11 +177,6 @@ export class AttachmentStore extends Context.Service<
       offset: number,
       bytes: Uint8Array,
     ): Effect.Effect<void, StoreFailed>;
-    /**
-     * Ends the part as the whole file of its md5, in one call: the store
-     * checks coverage and the digest on disk before the rename. A failed
-     * check leaves the part available for `discard`.
-     */
     commit(part: PartId): Effect.Effect<void, StoreFailed>;
     /** Ends the part and removes its bytes; a part that ended stays as it is. */
     discard(part: PartId): Effect.Effect<void, StoreFailed>;

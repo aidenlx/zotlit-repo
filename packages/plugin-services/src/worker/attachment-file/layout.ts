@@ -7,19 +7,6 @@ import { INDEXED_KEY_RE } from "@zotlit/zotero-types/keys";
 import { Md5 } from "./source.ts";
 import type { StoreFailed } from "./store.ts";
 
-/**
- * The attachment file store of a vault is one folder of the origin private
- * file system, `zotlit/<vault ID path>/files/`, beside the replica's pool.
- *
- * - `<md5>.verified-v1`: a complete, immutable download. The name records
- *   the checked digest. Only a rename from a flushed part creates this entry.
- * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
- *   opened (ms since the epoch), rewritten at each open and at no page read.
- *   Eviction removes the files opened longest ago first.
- * - `<part>.part`: the bytes of one whole download while it runs, at their
- *   offsets, under a name that the store makes for it. No read of a file
- *   sees them until the rename. Startup removes abandoned parts.
- */
 export const FILES_FOLDER = "files";
 
 export const ZoteroKey = Schema.String.check(

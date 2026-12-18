@@ -531,12 +531,7 @@ describe("writeWholeFile", () => {
     return answer.source;
   });
 
-  /**
-   * Writes `source` into a store that `wrap` may change, after a rejected
-   * partial write of the last `TAIL` bytes of `named`, and tells
-   * what the store and its folder hold after.
-   */
-  const writtenOf = Effect.fnUntraced(function* (
+  const downloadAfterRejectedTailWrite = Effect.fnUntraced(function* (
     source: WholeSource,
     named: Uint8Array,
     {
@@ -663,7 +658,7 @@ describe("writeWholeFile", () => {
           ([cause, [entry, named, options, wrap]]) =>
             davFile(entry, named, options).pipe(
               Effect.flatMap((source) =>
-                writtenOf(source, named, {
+                downloadAfterRejectedTailWrite(source, named, {
                   wrap,
                   interruptAfterFirst: cause === "interrupted",
                 }),

@@ -192,7 +192,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const oneCount = (yield* Semaphore.make(1)).withPermits(1);
   const inUse = new Map<Md5, InUse>();
   const parts = new Map<PartIdType, Part>();
-  const verified = new Set<Md5>();
+  const verifiedOnDisk = new Set<Md5>();
   const upgrades = new Map<Md5, Set<ZoteroKeyType>>();
   let openHandles = 0;
   const shut = (file: StoreFile) => {
@@ -346,7 +346,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const inventory = decodeInventory(bytes);
     const saved = inventory && "owners" in inventory ? inventory : null;
     const legacy = saved ? null : inventory;
-    verified.clear();
+    verifiedOnDisk.clear();
     index.clear();
     changedBeforeCount = new Set();
     if (!saved) {
@@ -480,9 +480,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const size = yield* attempt(() => data.getSize());
         if (size === 0 || size !== file.size) return false;
-        if (verified.has(file.md5)) return true;
+        if (verifiedOnDisk.has(file.md5)) return true;
         if (!(yield* matchesDigest(file, data))) return false;
-        verified.add(file.md5);
+        verifiedOnDisk.add(file.md5);
         return true;
       }),
     );
@@ -623,7 +623,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const removeEntries = Effect.fnUntraced(function* (md5: Md5) {
     yield* touch(md5);
-    verified.delete(md5);
+    verifiedOnDisk.delete(md5);
     yield* remove({ kind: "data", md5 });
     yield* remove({ kind: "head", md5 });
     index.delete(md5);
@@ -728,7 +728,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       entryName({ kind: "part", id }),
       entryName({ kind: "data", md5 }),
     );
-    verified.add(md5);
+    verifiedOnDisk.add(md5);
     yield* settle(file);
   });
 
@@ -765,8 +765,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       yield* writeEntry({ kind: "head", md5: file.md5 }, (head) =>
         head.write(encodeHead({ size: file.size, openedAt }), { at: 0 }),
       );
-      // Recheck the disk copy once per open. Page reads share that result.
-      verified.delete(file.md5);
+      verifiedOnDisk.delete(file.md5);
       const previous = committed.owners.get(attachmentKey);
       const { md5, newer, retired } = yield* versionsAfter(
         previous ?? null,
