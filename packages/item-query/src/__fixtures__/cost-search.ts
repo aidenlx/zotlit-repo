@@ -276,5 +276,13 @@ export function searchCost(
   if (violations(screen).length === 0) return screen;
   if (sizes.length === 2)
     sizes.splice(1, 0, Math.round(Math.sqrt(sizes[0]! * sizes[1]!)));
-  return batch(20_000_000);
+  const confirm = () => batch(20_000_000);
+  const first = confirm();
+  if (violations(first).length === 0) return first;
+
+  // A slowdown can span all three rounds at one size. Revisit it after the other sizes.
+  return confirm().map((row, index) => {
+    const previous = first[index]!;
+    return row.rate < previous.rate ? row : previous;
+  });
 }
