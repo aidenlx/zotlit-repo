@@ -2,7 +2,7 @@ import type { MemoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Equal, Fiber, Option, Random, Schema } from "effect";
 
-import { makeFileStore } from "./file-store.ts";
+import { makeFileStore, storeFailed } from "./file-store.ts";
 import type { StoreFolder } from "./layout.ts";
 import { Md5 } from "./source.ts";
 import type { AttachmentStore, StoreFailed } from "./store.ts";
@@ -63,12 +63,27 @@ function disk(base: MemoryStoreFolder) {
     crashes.push(base.snapshotAfterCrash());
   };
   const faults = {
+    failAt: Infinity,
+    compete: false,
     cap: Infinity,
     quota: Infinity,
     interrupt: false,
     read: "",
     write: "",
   };
+  const mutate = () => {
+    if (--faults.failAt === 0) throw new Error("Mutation refused");
+  };
+  const change = (action: Effect.Effect<void, StoreFailed>) =>
+    Effect.try({ try: mutate, catch: storeFailed }).pipe(
+      Effect.andThen(action),
+      Effect.tap(() =>
+        Effect.sync(() => {
+          if (faults.compete) faults.quota = base.bytes();
+          checkpoint();
+        }),
+      ),
+    );
   const folder: StoreFolder = {
     ...base,
     open: (name, mode) =>
@@ -84,6 +99,7 @@ function disk(base: MemoryStoreFolder) {
               return handle.read(data.subarray(0, faults.cap), options);
             },
             write: (data, options) => {
+              mutate();
               if (
                 name === faults.write ||
                 (faults.write === ".part" && name.endsWith(".part"))
@@ -98,7 +114,9 @@ function disk(base: MemoryStoreFolder) {
               changed = true;
               if (
                 faults.interrupt &&
-                (name === "owners" || name === "owners.tmp")
+                (name === "owners" ||
+                  name === "owners.tmp" ||
+                  name === "buffer")
               ) {
                 handle.write(data.subarray(0, 1), options);
                 throw new Error("Inventory write interrupted");
@@ -106,11 +124,13 @@ function disk(base: MemoryStoreFolder) {
               return handle.write(data.subarray(0, faults.cap), options);
             },
             truncate: (size) => {
+              mutate();
               if (base.bytes() + size - handle.getSize() > faults.quota)
                 throw new DOMException("Full", "QuotaExceededError");
               handle.truncate(size);
             },
             flush: () => {
+              mutate();
               handle.flush();
               if (changed) checkpoint();
               changed = false;
@@ -122,8 +142,8 @@ function disk(base: MemoryStoreFolder) {
           };
         }),
       ),
-    remove: (name) => Effect.map(base.remove(name), () => checkpoint()),
-    move: (from, to) => Effect.map(base.move(from, to), () => checkpoint()),
+    remove: (name) => change(base.remove(name)),
+    move: (from, to) => change(base.move(from, to)),
   };
   return { folder, crashes, faults };
 }
@@ -456,4 +476,67 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
       yield* readable(store);
       expect(Object.fromEntries(failures)).toEqual({});
     }).pipe(Random.withSeed(seed)),
+);
+
+const goals = [
+  { kind: "fit", limit: 0 },
+  { kind: "clear" },
+  { kind: "item", itemKey: b.itemKey },
+] as const;
+
+it.effect.each(Array.from({ length: 192 }, (_, i) => 31000 + i))(
+  "recovers a full folder shared by two stores at each mutation (seed %i)",
+  (seed) =>
+    Effect.gen(function* () {
+      const base = memoryStoreFolder();
+      const { folder, faults, crashes } = disk(base);
+      const first = yield* makeFileStore(folder);
+      const second = yield* makeFileStore(folder);
+      const goal = goals[seed % goals.length]!;
+      const guard = { open: [] };
+      const check = Effect.fnUntraced(function* (store: Store) {
+        const saved = yield* store.keptItems;
+        expect(saved).toContain(a.itemKey);
+        const lookup = yield* store.find(a.attachmentKey);
+        const found = Option.getOrThrow(lookup);
+        yield* store.open(found.file, found.owner);
+        const actual = yield* store.read(shared, 0, size);
+        expect(actual).toEqual(Option.some(bytes(shared)));
+        yield* store.close(shared);
+      });
+      yield* second.setKept(a.itemKey, true);
+      yield* download(second, a, shared);
+      yield* download(first, b, other);
+      yield* first.setKept(b.itemKey, true);
+      crashes.length = 0;
+      faults.quota = base.bytes();
+      faults.compete = true;
+      faults.failAt = 1 + Math.floor((seed - 31000) / 6);
+      const unkeep = first.setKept(b.itemKey, false);
+      const remove = first.evict(goal, guard);
+      const result = yield* Effect.result(Effect.andThen(unkeep, remove));
+      if (faults.failAt > 0) expect(result._tag).toBe("Success");
+      faults.failAt = Infinity;
+      if (base.contents(other.md5)) {
+        expect(
+          (yield* first.holdings).some((h) => h.itemKey === b.itemKey),
+        ).toBe(true);
+      }
+      if ((seed - 31000) % 6 < 3) {
+        yield* unkeep;
+        yield* remove;
+        expect(base.contents(other.md5)).toBeUndefined();
+      }
+      for (const snapshot of [base.snapshotAfterCrash(), ...crashes]) {
+        const full = disk(snapshot);
+        full.faults.quota = snapshot.bytes();
+        full.faults.compete = true;
+        const restarted = yield* makeFileStore(full.folder);
+        yield* check(restarted);
+        yield* restarted.setKept(b.itemKey, false);
+        yield* restarted.evict(goal, guard);
+        expect(snapshot.contents(other.md5)).toBeUndefined();
+        yield* check(restarted);
+      }
+    }),
 );
