@@ -4,7 +4,6 @@ import type {
   QueryCliCommand,
   QueryOutputFormat,
 } from "#worker/item-query/contract.ts";
-import type { QueryArguments } from "#worker/item-query/decode.ts";
 import type {
   CancellationEvent,
   QueryObserver,
@@ -38,17 +37,10 @@ export type AnswerTarget =
       readonly format: QueryOutputFormat;
     };
 
-export function answerTarget({ output, ...query }: QueryArguments): {
-  readonly query: DecodedQuery;
-  readonly target: AnswerTarget;
-} {
-  return {
-    query,
-    target:
-      output === undefined
-        ? { kind: "inline" }
-        : { kind: "file", path: output, format: query.format },
-  };
+export function answerTarget({ output, format }: DecodedQuery): AnswerTarget {
+  return output === undefined
+    ? { kind: "inline" }
+    : { kind: "file", path: output, format };
 }
 
 export class DeliveryFailure extends Schema.TaggedError<

@@ -49,47 +49,88 @@ export function* guideCommands(guide: string) {
   }
 }
 
-export function* cloudExamples(guide: string) {
+const filterDatasets = new Map([
+  ["FILTER EXPRESSIONS", "items"],
+  ["ANNOTATION FILTERS", "annotations"],
+]);
+
+function* codeSpans(guide: string) {
   let section = "";
   let fenced = false;
   for (const raw of guide.split("\n")) {
-    if (/^\s*```/u.test(raw)) {
+    const line = raw.trim();
+    if (line.startsWith("```")) {
       fenced = !fenced;
       continue;
     }
-    const line = raw.trim();
     if (!line) continue;
-    if (["FILTER EXPRESSIONS", "ANNOTATION FILTERS", "SEARCH", "FIELDS AND PROJECTION PATHS", "GROUP RESULTS", "RESULTS AND DIAGNOSTICS"].includes(raw)) section = raw;
-    const spans = [...line.matchAll(regex("`([^`]+)`","gu"))].map((match) => match[1]!);
-    if (fenced || line.startsWith("obsidian "))
-      spans.push(line);
-    else if (/^    \S/u.test(raw) && spans.length === 0) {
-      if (section === "SEARCH") spans.push(...line.split(/  +/u));
-      else if ((section === "FILTER EXPRESSIONS" || section === "ANNOTATION FILTERS") && !/^(?:has |holds |repeats |names |compiles )/u.test(line))
-        spans.push(line);
+    if (fenced || line.startsWith("obsidian ")) {
+      if (
+        !/^obsidian zotlit:query(?:-guide)? \[|^obsidian zotlit:query-values kind=</u.test(
+          line,
+        )
+      )
+        yield { section, code: line };
+      continue;
     }
-    for(const code of spans) {
-      if (/^(?:obsidian |zotlit:query)/u.test(code)) {
-        if (code.includes("=<")) continue;
-        const [command] = guideCommands(code.startsWith("obsidian ") ? code : `obsidian ${code}`);
-        if (!command) throw new Error(code);
-        yield command;
-        continue;
-      }
-      if (/<[^>]+>/u.test(code)) continue;
-      const args: Record<string,string> = {};
-      if (/^[\w-]+=(?!=)/u.test(code)) {
-        const [command] = guideCommands(`obsidian zotlit:query ${code}`);
-        Object.assign(args,command!.args);
-      } else if (/^-?\w+:/u.test(code)) args.search=code;
-      else if (section === "GROUP RESULTS") args.group=code;
-      else {
-        args.filter=code;
-        if(section==="FILTER EXPRESSIONS") args.from="items";
-        if(section==="ANNOTATION FILTERS") args.from="annotations";
-      }
-      yield {command:"zotlit:query", line:code,args};
+    if (
+      filterDatasets.has(raw) ||
+      [
+        "SEARCH",
+        "FIELDS AND PROJECTION PATHS",
+        "GROUP RESULTS",
+        "RESULTS AND DIAGNOSTICS",
+      ].includes(raw)
+    )
+      section = raw;
+    if (line.includes("`")) {
+      const parts = line.split("`");
+      if (parts.length % 2 === 0) throw new Error(line);
+      for (let index = 1; index < parts.length; index += 2)
+        yield { section, code: parts[index]! };
+      continue;
     }
+    if (!/^    \S/u.test(raw)) continue;
+    if (section === "SEARCH") {
+      for (const code of line.split(/  +/u))
+        if (!code.includes("<")) yield { section, code };
+    } else if (
+      filterDatasets.has(section) &&
+      !/^(?:has |holds |repeats |names |compiles )/u.test(line)
+    )
+      yield { section, code: line };
+    else if (
+      section === "GROUP RESULTS" ||
+      /^(?:zotlit:query |[\w-]+=(?!=|<)|[!\w.]+\(|[\w.]+ (?:==|!=|>|<))/u.test(
+        line,
+      )
+    )
+      yield { section, code: line };
   }
-  if(fenced) throw new Error("Unclosed guide code block");
+  if (fenced) throw new Error("Unclosed guide code block");
+}
+
+export function* cloudExamples(guide: string) {
+  for (const { section, code } of codeSpans(guide)) {
+    if (/^(?:obsidian |zotlit:query|[\w-]+=(?!=))/u.test(code)) {
+      const prefix = code.startsWith("obsidian ")
+        ? ""
+        : code.startsWith("zotlit:")
+          ? "obsidian "
+          : "obsidian zotlit:query ";
+      const [command] = guideCommands(prefix + code);
+      if (!command) throw new Error(code);
+      yield command;
+      continue;
+    }
+    const args: Record<string, string> = {};
+    if (/^-?\w+:/u.test(code)) args.search = code;
+    else if (section === "GROUP RESULTS") args.group = code;
+    else {
+      args.filter = code;
+      const from = filterDatasets.get(section);
+      if (from) args.from = from;
+    }
+    yield { command: "zotlit:query", line: code, args };
+  }
 }

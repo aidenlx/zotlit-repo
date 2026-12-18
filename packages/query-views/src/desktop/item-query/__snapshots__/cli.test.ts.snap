@@ -96,7 +96,7 @@ exports[`zotlit:query formula answer text > keeps the answer text for a Formula 
       "\\"formula.yeer\\" reads the Formula \\"yeer\\", which the request does not define.",
       "formula.yeer",
       "^^^^^^^^^^^^",
-      "Try: fields='[\\"title\\",\\"formula.year\\"]'"
+      "No correction. Defined formulas: year."
     ],
     "excerpt": {
       "before": "",
@@ -107,10 +107,8 @@ exports[`zotlit:query formula answer text > keeps the answer text for a Formula 
     "expected": [
       "year"
     ],
-    "hint": "Try: fields='[\\"title\\",\\"formula.year\\"]'",
-    "suggestions": [
-      "fields='[\\"title\\",\\"formula.year\\"]'"
-    ]
+    "hint": "No correction. Defined formulas: year.",
+    "suggestions": []
   }
 }"
 `;

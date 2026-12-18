@@ -1,7 +1,10 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noDatasetBranch } from "./oxlint-plugin-item-query.ts";
+import {
+  diagnosticFacts,
+  noDatasetBranch,
+} from "./oxlint-plugin-item-query.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -66,4 +69,18 @@ tester.run("no-dataset-branch", noDatasetBranch, {
       errors: [{ messageId: "branch" }],
     },
   ],
+});
+
+tester.run("diagnostic-facts", diagnosticFacts, {
+  valid: [
+    'const d = { message: "A search cannot use this operator.", hint: "Try: x" };',
+    'const expected = ["replace", "title"];',
+  ],
+  invalid: [
+    'const d = { message: "The filter is empty. Omit filter." };',
+    "const d = { expected: [`Use ${key}.`] };",
+    'messages.push("limit=all");',
+    'const note = "An example, such as title.lower().";',
+    'cliText("Give a value.");',
+  ].map((code) => ({ code, errors: [{ messageId: "edit" }] })),
 });

@@ -334,13 +334,13 @@ export function layerQueryService({
             ),
           });
           if (Result.isFailure(request)) return request.failure;
-          const { query, target } = answerTarget(request.success);
+          const query = request.success;
           return yield* start(
             command,
             job(
               { schema: false, dataset: query.from, command, query },
               measure,
-              target,
+              answerTarget(query),
             ),
             query.id,
           );

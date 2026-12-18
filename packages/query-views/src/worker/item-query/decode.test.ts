@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { isAbsolute } from "node:path";
 import { describe, expect } from "vitest";
 
+import { instruction } from "@zotlit/config/query-diagnostic";
 import { decodeCorrection } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
@@ -25,9 +26,16 @@ const answered =
   <T>(decoder: (params: CliInput) => Effect.Effect<T, CliRejection>) =>
   (params: CliData) =>
     decoder(cliInput(params)).pipe(
-      Effect.catchTag("CliRejection", (rejection) =>
-        Effect.succeed(decode.rejectionDiagnostic(rejection)),
-      ),
+      Effect.catchTag("CliRejection", (rejection) => {
+        const diagnostic = decode.rejectionDiagnostic(rejection);
+        const facts = [
+          diagnostic.message,
+          ...diagnostic.expected,
+          ...diagnostic.report.slice(0, -1),
+        ];
+        expect(facts.filter(instruction)).toEqual([]);
+        return Effect.succeed(diagnostic);
+      }),
     );
 
 const decodeQuery = answered(desktopDecodeQuery);

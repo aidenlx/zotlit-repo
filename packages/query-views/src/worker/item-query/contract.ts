@@ -116,7 +116,15 @@ export function deliveryDiagnostic({
 }
 
 export function rejectionDiagnostic(rejection: DecodeFault): Diagnostic {
-  const result = base.rejectionDiagnostic(rejection);
+  const { parameter } = rejection;
+  const result = base.rejectionDiagnostic(
+    parameter.startsWith("--") || parameter === "vault"
+      ? {
+          ...rejection,
+          message: `Parameter '${parameter}' is not valid after the command name.`,
+        }
+      : rejection,
+  );
   return noCorrection({ ...result, report: [result.message, ""] });
 }
 

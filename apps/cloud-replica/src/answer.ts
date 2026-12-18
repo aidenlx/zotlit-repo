@@ -23,7 +23,6 @@ import {
   rejectionDiagnostic,
 } from "@zotlit/query-views/worker/item-query/contract.ts";
 import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
-import type { QueryArguments } from "@zotlit/query-views/worker/item-query/decode.ts";
 import {
   decodeSchemaArguments,
   decodeValues,
@@ -41,6 +40,7 @@ import {
 import type { QueryCommand } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
+import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import type { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
 
@@ -176,14 +176,12 @@ function decoded<A>(
 
 export const answerCli = {
   query: (args: CliArguments, source: AnswerSource) => {
-    const run = (request: QueryArguments) => {
-      const { query, target } = answerTarget(request);
-      return answerJob(
+    const run = (query: DecodedQuery) =>
+      answerJob(
         { schema: false, dataset: query.from, command: QUERY_COMMAND, query },
         source,
-        target,
+        answerTarget(query),
       );
-    };
     return decodeQuery(cliInput(args)).pipe(
       Effect.matchEffect({
         onFailure: (rejection) =>

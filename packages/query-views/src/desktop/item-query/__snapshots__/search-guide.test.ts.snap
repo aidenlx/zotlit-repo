@@ -43,6 +43,7 @@ exports[`runs every shared example and the conditions-only examples on known rec
   "obsidian zotlit:query from=items group='collections[]' fields='[]' limit=1 => GRP2BK22g4815 ART2FULL BK2MNTH2 CHP2YEAR ART2FULL ART2FULLg4815",
   "obsidian zotlit:query from=items group='attachments[].fileType' fields='[]' limit=1 => ART2FULLg4815 ART2FULL GRP2BK22g4815",
   "obsidian zotlit:query from=attachments group='tags[]' fields='[]' limit=1 => PDF2LINK PDF2GRUPg4815",
+  "obsidian zotlit:query from=annotations group='tags[]' fields='[]' limit=1 => ANN2GRUPg4815 ANL2IMAG",
 ]
 `;
 

@@ -191,7 +191,7 @@ ${
       : `
 `
   }  Papers in a Collection with no highlight yet:
-    ${filter('collections.within("Shared key") && annotations.filter(value.type == "highlight").isEmpty()')}
+    ${filter(`collections.within("${host.plugin ? "Shared key" : "Trial"}") && annotations.filter(value.type == "highlight").isEmpty()`)}
   Papers with more than one PDF:
     ${filter('attachments.filter(value.contentType == "application/pdf").length > 1')}
   Papers with a yellow mark on any file:
@@ -219,7 +219,7 @@ TEXT HELPERS
     ${filter('title.title().startsWith("The ")')}
     ${filter('number(volume).toFixed(1) == "12.0"')}
     ${filter("publisher.isTruthy()")}
-    ${filter('list(custom["review.status"]).contains("done")')}
+    ${filter(host.plugin ? 'list(custom["review.status"]).contains("done")' : 'list(publisher).contains("Nature")')}
 
 REGULAR EXPRESSIONS
   Write a regular expression as /pattern/flags, with JavaScript syntax
@@ -254,14 +254,19 @@ REGULAR EXPRESSIONS
 
 TAGS, COLLECTIONS, AND CREATORS
   tags, collections, and creators are lists of text.
-  List the paths with zotlit:query-values kind=collections before you write a Collection filter.
+  ${
+    host.plugin
+      ? "List the paths with zotlit:query-values kind=collections before you write a Collection filter."
+      : `Run \`zotlit:query-values kind=collections\` once per selected Library.
+  Use the exact paths from the results in place of the sample path below.`
+  }
     ${filter('tags.contains("to-read")')}
     ${filter('tags.containsAny("to-read", "cited")')}
   A Collection is its full path from the top-level Collection of its
   Library, joined by /. A path matches in each Library that has it.
   within matches that Collection and every Collection below it:
-    ${filter('collections.contains("Thesis/Methods")')}
-    ${filter('collections.within("Thesis")')}
+    ${filter(host.plugin ? 'collections.contains("Thesis/Methods")' : 'collections.contains("Trial")')}
+    ${filter(host.plugin ? 'collections.within("Thesis")' : 'collections.within("Trial")')}
   A Creator is the full name, given name first:
     ${filter('creators.contains("Ada Lovelace")')}
 
@@ -552,7 +557,13 @@ ${
   Read warnings before you report an empty result.${HOST[mode].fileExport ? " File receipts include it too." : ""}
   unknown-collection means a literal Collection path was not found in any
   Target Library. Check its suggestions and list exact paths with
-  zotlit:query-values kind=collections using the same library selection.
+  ${
+    HOST[mode].plugin
+      ? "zotlit:query-values kind=collections using the same library selection."
+      : `\`zotlit:query-values kind=collections\` once per selected Library.
+  Each call takes one Library selector. For all Libraries, one call with
+  \`zotlit:query-values kind=collections library=all\` covers them all.`
+  }
   libraries lists each Library the query read, My Library first and then
   the groups by group ID. Each entry is {"type":"personal"} or
   {"type":"group","groupID","name"}. request.library has the same
@@ -702,12 +713,17 @@ ${
     ${example({ from: "annotations", fields: "text,item.title,attachment.path", limit: "5" })}
     ${example({ from: "annotations", filter: 'item.indexedKey == "ART2FULL"', fields: "text,item.title", limit: "all" })}`;
 
-const GROUP_SECTION = `GROUP RESULTS
+const groupSection = (host: Host) => `GROUP RESULTS
 
   group takes one scalar Projection Path, or one Projection Path with
   exactly one [] whose element is scalar. It works on each Query Dataset and
   on parent paths. Lists and records give a request Fault; name the elements
-  with [], such as tags[].name. A path with two [] gives a request Fault.
+  with []${
+    host.plugin
+      ? ", such as tags[].name."
+      : `. The tag path depends on the dataset. The examples below
+  show how to group papers, files and annotations by tag.`
+  } A path with two [] gives a request Fault.
   With an element path, each record joins one group for each distinct
   element value: a paper with the Tags methods and review is in both groups,
   and a paper with two PDF files is in the pdf group once. A record with an
@@ -748,7 +764,13 @@ ${
 }  Papers per file type (PDF, EPUB, web page):
     ${example({ group: "attachments[].fileType", fields: "[]", limit: "1" })}
   Files per tag:
-    ${example({ from: "attachments", group: "tags[]", fields: "[]", limit: "1" })}`;
+    ${example({ from: "attachments", group: "tags[]", fields: "[]", limit: "1" })}${
+      host.plugin
+        ? ""
+        : `
+  Annotations per tag:
+    ${example({ from: "annotations", group: "tags[]", fields: "[]", limit: "1" })}`
+    }`;
 
 const valuesSection = (host: Host) => `COLLECTION AND TAG VALUES
 
@@ -783,11 +805,11 @@ function guideTopics(mode: WordSearch) {
   const help = SEARCH_HELP[mode];
   return {
     datasets: datasetsSection(host, print),
-    filter: `${filterSection(host, print, host.plugin ? filter : (value) => value)}\n\n${annotation.filter}`,
+    filter: `${filterSection(host, print, host.plugin ? filter : (value) => `\`${value}\``)}\n\n${annotation.filter}`,
     search: help.section,
     fields: `${fieldsSection(host, print)}\n\n${annotation.fields}`,
     sort: `${sortSection(host, print)}${help.limit}${sortExample(host, print)}\n\n${annotation.sort}`,
-    group: `${GROUP_SECTION}${help.group}.
+    group: `${groupSection(host)}${help.group}.
   ${HOST[mode].fileExport ? "The answer and output exports carry" : "The answer carries"} groups in place of rows.${groupExamples(host, print)}`,
     results: `${resultsSection(mode, help.exportMatches)}\n  ${codeList(Object.entries(help.hints))}`,
     schema: HOST[mode].fileExport
@@ -912,11 +934,7 @@ examples.push(...ANNOTATION_GUIDE_EXAMPLES);
 const guideParams = (names: readonly GuideTopic[]) =>
   cliParams({
     topic: Schema.optionalKey(
-      cliLiterals(
-        names,
-        (input) =>
-          `topic '${input}' is not a guide topic: use ${names.join(", ")}.`,
-      ),
+      cliLiterals(names, (input) => `topic '${input}' is not a guide topic.`),
     ),
   }).pipe(cliMap(({ topic }): GuideTopic | null => topic ?? null));
 

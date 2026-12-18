@@ -793,7 +793,7 @@ describe("Item Query worker jobs", () => {
           ok: false,
           diagnostic: {
             code: "invalid-argument",
-            message: stringContaining("add output=<absolute-path>"),
+            message: stringContaining("requires an output file"),
             details: { parameter: "format" },
           },
         });
@@ -805,8 +805,7 @@ describe("Item Query worker jobs", () => {
           ok: false,
           diagnostic: {
             code: "invalid-argument",
-            message:
-              "format 'xlsx' is not an output format: use json, csv, tsv.",
+            message: "format 'xlsx' is not an output format.",
             details: { parameter: "format" },
           },
         });

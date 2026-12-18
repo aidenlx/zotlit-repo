@@ -34,23 +34,24 @@ const LEVELS = {
   "paper-or-annotation": "It tests the paper, its files and the annotation.",
 } as const;
 
-const KEY_LINES = SEARCH_SCHEMA.keys
-  .map(({ forms, description, level, name, values }) =>
-    [
-      `    ${forms.join("  ")}`,
-      wrapped(
-        [
-          description,
-          LEVELS[level],
-          ...(name === "color" && values
-            ? [`The names: ${values.join(", ")}.`]
-            : []),
-        ].join(" "),
-        "        ",
-      ),
-    ].join("\n"),
-  )
-  .join("\n");
+const keyLines = (indexed: boolean) =>
+  SEARCH_SCHEMA.keys
+    .map(({ forms, description, level, name, values }) =>
+      [
+        `    ${(indexed || name !== "collection" ? forms : ["collection:<name>", "collection:Trial"]).join("  ")}`,
+        wrapped(
+          [
+            description,
+            LEVELS[level],
+            ...(name === "color" && values
+              ? [`The names: ${values.join(", ")}.`]
+              : []),
+          ].join(" "),
+          "        ",
+        ),
+      ].join("\n"),
+    )
+    .join("\n");
 
 const MATCH_LINES = wrapped(
   `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the first 3 matches of the row: the match in the record, then the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. On Items, the matches of a paper are its record, its abstract, its child notes and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation, note or abstract), key (the Zotero key of the annotation or the note, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, note, abstract.`,
@@ -126,7 +127,7 @@ CONDITIONS
   any letter case. A value with a space is in quotes: author:"Ada Lovelace".
   A value with a hyphen needs none: tag:figure-design. An unknown key, and
   a key with no value, are words. The keys:
-${KEY_LINES}
+${keyLines(true)}
   type, year and color take a list with commas that means one of them:
   color:red,yellow. The same key two times: year, type and color mean one
   of them, and tag, author and collection mean all of them. OR joins
@@ -281,7 +282,7 @@ CONDITIONS
   Write key:value. Put a value with spaces in double quotes. Put - before
   a key to exclude the condition. Use only the keys below and give each
   key a value.
-${KEY_LINES}
+${keyLines(false)}
   Use commas for a list of types, years or colors. A row can match any
   value in the list. Use OR between conditions on the same key to match
   either condition. Use filter for other combinations.

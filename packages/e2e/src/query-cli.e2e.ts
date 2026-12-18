@@ -1300,6 +1300,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ok: false,
       diagnostic: {
         code: "unknown-formula",
+        expected: [],
+        suggestions: [],
+        hint: stringContaining("No correction"),
         location: { argument: "fields", index: 0 },
       },
     });

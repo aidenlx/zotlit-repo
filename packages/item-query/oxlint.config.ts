@@ -96,6 +96,12 @@ export default defineConfig({
     "zotlit-item-query/no-dataset-branch": "error",
   },
   overrides: [
+    {
+      files: [
+        "src/{diagnose,request,projection,projection-path,filter-plan,filter-error,match-condition,formulas}.ts",
+      ],
+      rules: { "zotlit-item-query/diagnostic-facts": "error" },
+    },
     // diagnostics quote a key or argument as JSON text, and the text sweep keys its cache by a JSON array of strings and numbers
     jsonWireText(["src/request.ts", "src/text-sweep.ts"]),
     {

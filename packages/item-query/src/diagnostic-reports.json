@@ -81,7 +81,7 @@
       "Found end of filter where the filter takes !=, %, &&, (, ), *, +, ,, -, ., /, <, <=, ==, >, >=, [, ||.",
       "title.contains(\"x\"",
       "                    ^",
-      "              ^ Opened here; close with \")\".",
+      "              ^ Opened here. Missing \")\".",
       "Use !=, %, &&, (, ), *, +, ,, -, ., /, <, <=, ==, >, >=, [, ||."
     ]
   },
@@ -94,7 +94,7 @@
       "Found end of filter where the filter takes \".",
       "title == \"climate",
       "                  ^",
-      "         ^ Opened here; close with \"\\\"\".",
+      "         ^ Opened here. Missing \"\\\"\".",
       "Use \"."
     ]
   },
@@ -155,7 +155,7 @@
       "filter": "review.status == \"include\""
     },
     "report": [
-      "\"review.status\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.status\" is a custom field that requires bracket access.",
       "review.status == \"include\"",
       "^^^^^^^^^^^^^",
       "Try: custom[\"review.status\"] == \"include\""
@@ -167,7 +167,7 @@
       "filter": "custom.review.status == \"include\""
     },
     "report": [
-      "\"review.status\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.status\" is a custom field that requires bracket access.",
       "custom.review.status == \"include\"",
       "^^^^^^^^^^^^^^^^^^^^",
       "Try: custom[\"review.status\"] == \"include\""
@@ -207,7 +207,7 @@
       "\"contains\" is not a global function of Item Query.",
       "contains(title, \"x\")",
       "^^^^^^^^",
-      "`contains` is a method; call it on a value as `value.contains(...)`.",
+      "`contains` is a method.",
       "Call it on a value as `value.contains(...)`."
     ]
   },
@@ -271,7 +271,7 @@
       "\"now\" is a function, not a field.",
       "now > 3",
       "^^^",
-      "`now` is a function; call it as `now()`.",
+      "`now` is a function.",
       "Call it as `now()`. For a custom field with the name now, write `custom.now`."
     ]
   },
@@ -411,7 +411,7 @@
       "\"contains\" is not a global function of Item Query.",
       "contains(title, \"a\")",
       "^^^^^^^^",
-      "`contains` is a method; call it on a value as `value.contains(...)`.",
+      "`contains` is a method.",
       "Call it on a value as `value.contains(...)`."
     ]
   },
@@ -425,7 +425,7 @@
       "title.number()",
       "      ^^^^^^",
       "`title` is a string in a filter.",
-      "`number` is a global function; call it as `number(value)`.",
+      "`number` is a global function.",
       "Call it as `number(value)`."
     ]
   },
@@ -439,7 +439,7 @@
       "title.list()",
       "      ^^^^",
       "`title` is a string in a filter.",
-      "`list` is a global function; call it as `list(value)`.",
+      "`list` is a global function.",
       "Call it as `list(value)`."
     ]
   },
@@ -660,7 +660,7 @@
       "Found end of filter where the filter takes \".",
       "f([\"x",
       "      ^",
-      "   ^ Opened here; close with \"\\\"\".",
+      "   ^ Opened here. Missing \"\\\"\".",
       "Use \"."
     ]
   },
@@ -824,7 +824,7 @@
       "     ^^^",
       "`tags` is a list of text in a filter.",
       "In a Query Row, each `tags` entry has these Projection Paths: `tags[0].name`, `tags[0].type`.",
-      "`max` is a global function; call it as `max(...values)`.",
+      "`max` is a global function.",
       "Call it as `max(...values)`."
     ]
   },
@@ -838,7 +838,7 @@
       "title.length()",
       "      ^^^^^^",
       "`title` is a string in a filter.",
-      "`length` is a property; read it as `value.length`.",
+      "`length` is a property.",
       "Read it as `value.length`."
     ]
   },
@@ -852,7 +852,7 @@
       "title.lower",
       "      ^^^^^",
       "`title` is a string in a filter.",
-      "`lower` is a method; call it as `value.lower(...)`.",
+      "`lower` is a method.",
       "Call it as `value.lower(...)`."
     ]
   },
@@ -875,7 +875,7 @@
       "filter": "review.length == 4"
     },
     "report": [
-      "\"review.length\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.length\" is a custom field that requires bracket access.",
       "review.length == 4",
       "^^^^^^^^^^^^^",
       "Try: custom[\"review.length\"] == 4"
@@ -888,7 +888,7 @@
       "filter": "custom.review.length == 4"
     },
     "report": [
-      "\"review.length\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.length\" is a custom field that requires bracket access.",
       "custom.review.length == 4",
       "^^^^^^^^^^^^^^^^^^^^",
       "Try: custom[\"review.length\"] == 4"
@@ -914,7 +914,7 @@
       "filter": "item.review.status == \"done\""
     },
     "report": [
-      "\"review.status\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.status\" is a custom field that requires bracket access.",
       "item.review.status == \"done\"",
       "^^^^^^^^^^^^^^^^^^",
       "Try: item.custom[\"review.status\"] == \"done\""
@@ -927,7 +927,7 @@
       "filter": "item.custom.review.status == \"done\""
     },
     "report": [
-      "\"review.status\" is a custom field of the connected Zotero source; read it with bracket access.",
+      "\"review.status\" is a custom field that requires bracket access.",
       "item.custom.review.status == \"done\"",
       "^^^^^^^^^^^^^^^^^^^^^^^^^",
       "Try: item.custom[\"review.status\"] == \"done\""
@@ -1005,7 +1005,7 @@
       "Collection path \"thesis\" was not found in the selected Libraries.",
       "collections.within(\"thesis\")",
       "                   ^^^^^^^^^^",
-      "Use the exact Collection path, including letter case. Run zotlit:query-values kind=collections with the same library selection before you filter."
+      "Collection paths are case-sensitive. Each selected Library has its own paths."
     ]
   },
   {
@@ -1014,7 +1014,7 @@
       "group": "tags"
     },
     "report": [
-      "The group path \"tags\" is a list; group takes one scalar value, so name its elements with [].",
+      "The group path \"tags\" is a list. Each group needs a scalar value.",
       "tags",
       "^^^^",
       "tags[] has these fields: name, type.",
@@ -1129,7 +1129,7 @@
       "\"hasTag\" is a function, not a field.",
       "hasTag == \"x\"",
       "^^^^^^",
-      "`hasTag` is a function; call it as `hasTag(...names)`.",
+      "`hasTag` is a function.",
       "Call it as `hasTag(...names)`. For a custom field with the name hasTag, write `custom.hasTag`."
     ]
   },

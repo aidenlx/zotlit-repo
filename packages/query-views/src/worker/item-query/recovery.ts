@@ -15,7 +15,6 @@ import {
   compareSelectors,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { LibrarySelector } from "@zotlit/zotero-reads/contract/library-scope.ts";
-import { QUERY_DATASETS } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
 import type { Advice, Correction, Edit, Replay } from "./advice.ts";
@@ -125,13 +124,14 @@ export function recoverQuery(
   while (error) {
     const { argument, index, path } = error.location;
     const current = describe(error, mode);
+    if (current.code === "unknown-formula") complete = false;
     if (
       names === undefined &&
       error.fault.kind === "unknown" &&
       error.fault.customFields !== undefined
     ) {
       faults.push(
-        `${path ?? argument} — Check the field name against the source schema.`,
+        `${path ?? argument} — The source schema is unavailable for this field.`,
       );
       complete = false;
       break;
@@ -181,15 +181,6 @@ export function recoverQuery(
   }
   if (faults.length === 1) {
     if (!initial) return advice(first, [{ request: query, changes: edits }]);
-    if (
-      first.code === "unknown-formula" &&
-      first.found &&
-      first.expected.length === 0
-    ) {
-      return advice(first, [
-        expressionEdit(query, first.found, `${dataset.customPrefix}date.year`),
-      ]);
-    }
     if (!complete)
       return first.suggestions.length > 0
         ? expressionAdvice(initial, query)
@@ -251,13 +242,6 @@ function decodeProblem(rejection: CliRejection, mode: WordSearch): Diagnostic {
   return { ...problem, report: [problem.message, ""] };
 }
 
-function yearFormula(from: string | undefined) {
-  const id = QUERY_DATASETS.find((id) => id === from) ?? "items";
-  return JSON.stringify({
-    year: `${CLI_DATASETS[id].dataset.customPrefix}date.year`,
-  });
-}
-
 export const queryRejection = Effect.fnUntraced(function* (
   rejection: CliRejection,
   mode: WordSearch,
@@ -269,20 +253,27 @@ export const queryRejection = Effect.fnUntraced(function* (
   const first = decodeProblem(rejection, mode);
   const args = Object.fromEntries(rejection.received ?? []);
   const messages = [first.message];
-  const edits = new Set<Edit>();
+  let edits: Set<Edit> | null = new Set();
   let problem = rejection;
   while (!problem.shellSplit) {
     const key = problem.parameter;
-    if (key !== "sort" && key !== "formulas" && key !== "from") break;
-    const value =
-      key === "formulas"
-        ? yearFormula(args.from)
-        : decodeCorrection(problem)?.value;
-    if (value === undefined || args[key] === value) break;
-    edits.add(key);
-    args[key] = value;
+    if (!Object.hasOwn(args, key)) break;
+    const value = decodeCorrection(problem)?.value;
+    if (
+      (key === "sort" || key === "from") &&
+      value !== undefined &&
+      value !== args[key]
+    ) {
+      edits?.add(key);
+      args[key] = value;
+    } else {
+      // Continue decoding for other faults. A partial request cannot be a correction.
+      edits = null;
+      delete args[key];
+    }
     const decoded = yield* Effect.result(decodeQuery(cliInput(args)));
     if (Result.isSuccess(decoded)) {
+      if (!edits) break;
       const diagnostic = {
         ...first,
         message: messages.join(" "),

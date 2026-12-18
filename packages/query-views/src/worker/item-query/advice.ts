@@ -113,8 +113,13 @@ function reason({
   code,
   location,
   form,
-}: Pick<Diagnostic, "code" | "location" | "form">) {
+  expected,
+}: Pick<Diagnostic, "code" | "location" | "form" | "expected">) {
   switch (code) {
+    case "unknown-formula":
+      return expected.length === 0
+        ? "The request defines no formulas."
+        : `Defined formulas: ${expected.join(", ")}.`;
     case "online-read-busy":
       return "Another library read is in progress.";
     case "online-record-too-large":
@@ -163,7 +168,7 @@ export function checkedAdvice<D extends Diagnostic, R>(
       const { request } = correction;
       if (
         request.format !== "json" ||
-        "output" in request ||
+        request.output !== undefined ||
         (!HOST[mode].context && request.context !== undefined) ||
         (!HOST[mode].cancellation && request.id !== undefined) ||
         checkQuery(

@@ -677,7 +677,7 @@ it("marks the received projection entry for a grammar fault", () => {
 });
 
 it.each(["0", "unlimited"])(
-  "reports the count action for limit=%s",
+  "keeps the recovery action on the last line for limit=%s",
   (limit) => {
     const diagnostic = diagnoseDecode(
       {
@@ -687,10 +687,6 @@ it.each(["0", "unlimited"])(
       },
       "Correct limit.",
     );
-    expect(diagnostic.report).toEqual([
-      "Invalid limit.",
-      "To count every match, use fields='[]' limit=all.",
-      "Correct limit.",
-    ]);
+    expect(diagnostic.report).toEqual(["Invalid limit.", "Correct limit."]);
   },
 );

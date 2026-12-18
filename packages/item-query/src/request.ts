@@ -724,7 +724,7 @@ export function checkQuery(
         kind: "plain",
         code: "invalid-search",
         indexAdvice: "search",
-        message: "Check the search terms and operators.",
+        message: "The search has invalid terms or operators.",
         action: "Use conditions or a filter.",
       },
     });

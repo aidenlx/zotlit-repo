@@ -2,11 +2,11 @@ import type { WordSearch } from "#worker/item-query/search-help.ts";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
+import { instruction } from "@zotlit/config/query-diagnostic";
 import { checkQuery } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { QUERY_DATASETS } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
-import { instruction } from "@zotlit/config/query-diagnostic";
 import { guideCommands } from "./guide-commands.ts";
 
 import { CLI_DATASETS } from "#worker/item-query/datasets.ts";
@@ -67,18 +67,22 @@ function requests(from: (typeof QUERY_DATASETS)[number]): Args[] {
     { sort, format: "csv" },
     { sort, format: "xyz" },
     { sort, format: "tsv" },
-    { sort, formulas: "[]",fields:"formula.year" },
-    { sort,library:"group:123",formulas:"[]",fields:"formula.year" },
-    {search:"type:book AND year:2019 NOT type:thesis"},
-    {search:"type:book AND year:2019 AND type:thesis"},
-    {search:"-model -attention"},
-    {search:"model",filter:'match.colorName == "red" || date.year > 2015'},
-    {search:"type:book AND year:2020",sort:"relevance",filter:'tags == "abc"'},
-    {formulas:'{"x":"1","y":"2"}'},
-    {fields:"formula.x",formulas:'{"x":"1","y":"2"}'},
-    {search:'type:"Journal Article" year:2020',fields:"matches"},
-    {group:"creators[].fullName",limit:"1"},
-    {group:"item.creators[].fullName",limit:"1"},
+    { sort, formulas: "[]", fields: "formula.year" },
+    { sort, library: "group:123", formulas: "[]", fields: "formula.year" },
+    { search: "type:book AND year:2019 NOT type:thesis" },
+    { search: "type:book AND year:2019 AND type:thesis" },
+    { search: "-model -attention" },
+    { search: "model", filter: 'match.colorName == "red" || date.year > 2015' },
+    {
+      search: "type:book AND year:2020",
+      sort: "relevance",
+      filter: 'tags == "abc"',
+    },
+    { formulas: '{"x":"1","y":"2"}' },
+    { fields: "formula.x", formulas: '{"x":"1","y":"2"}' },
+    { search: 'type:"Journal Article" year:2020', fields: "matches" },
+    { group: "creators[].fullName", limit: "1" },
+    { group: "item.creators[].fullName", limit: "1" },
     { format: "tsv" },
     { sort, formulas: "[]" },
     { unknown: "x" },
@@ -352,7 +356,7 @@ export const verifyCorrections = Effect.fnUntraced(function* (
       warnings?: Advice[];
     };
     for (const d of answer.warnings ?? [answer.diagnostic!]) {
-      for (const text of [d.message, ...d.expected, ...d.report.slice(0,-1)])
+      for (const text of [d.message, ...d.expected, ...d.report.slice(0, -1)])
         if (instruction(text)) instructions.add(text);
     }
     return answer;
@@ -372,8 +376,11 @@ export const verifyCorrections = Effect.fnUntraced(function* (
             .soft(message.hint, JSON.stringify(args))
             .toMatch(/^No correction/u);
         } else {
-          const prefix=message.code==="search-incomplete"?"Omit search. ":"";
-          expect.soft(message.hint).toBe(`${prefix}Try: ${message.suggestions[0]}`);
+          const prefix =
+            message.code === "search-incomplete" ? "Omit search. " : "";
+          expect
+            .soft(message.hint)
+            .toBe(`${prefix}Try: ${message.suggestions[0]}`);
         }
         if (mode === "none")
           expect
@@ -381,16 +388,33 @@ export const verifyCorrections = Effect.fnUntraced(function* (
             .not.toMatch(
               /output=|\boutput\b|this-(?:item|attachment)|\bvault\b|plugin log/iu,
             );
+        if (params.sort && params.formulas === "[]") {
+          expect.soft(message.report.join(" ")).toContain("sort[0].direction");
+          expect.soft(message.suggestions).toEqual([]);
+        }
         if (message.code === "unknown-formula") {
           expect.soft(message.suggestions).toEqual([]);
-          expect.soft(message.expected).toEqual(Object.keys(JSON.parse(params.formulas ?? "{}") as Args));
+          expect
+            .soft(message.expected)
+            .toEqual(Object.keys(JSON.parse(params.formulas ?? "{}") as Args));
         }
-        if (params.fields === "formula.year" || params.fields === "tytle,formula.x")
+        if (
+          params.fields === "formula.year" ||
+          params.fields === "tytle,formula.x"
+        )
           expect.soft(message.suggestions).toEqual([]);
         if (params.library === "personal")
           expect.soft(message.suggestions).toHaveLength(1);
-        if(message.code==="search-hint" && params.search==='type:"Journal Article" AND year:2020' && !params.fields && !params.sort && !params.filter){
-          expect(message.suggestions).toEqual([`search='type:"Journal Article" year:2020'`]);
+        if (
+          message.code === "search-hint" &&
+          params.search === 'type:"Journal Article" AND year:2020' &&
+          !params.fields &&
+          !params.sort &&
+          !params.filter
+        ) {
+          expect(message.suggestions).toEqual([
+            `search='type:"Journal Article" year:2020'`,
+          ]);
         }
         for (const suggestion of message.suggestions) {
           const corrected = retry(args, message, suggestion);

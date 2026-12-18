@@ -18,6 +18,7 @@ import { cloudExamples } from "@zotlit/query-views/__fixtures__/item-query/guide
 import { INLINE_MAX_BYTES } from "@zotlit/query-views/worker/item-query/contract.ts";
 import type { WordSearch } from "@zotlit/query-views/worker/item-query/search-help.ts";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
+import { QUERY_DATASETS } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
 import type { Packed } from "./pack.ts";
 import { pack, withCommit } from "./pack.ts";
@@ -233,8 +234,10 @@ describe("the packed Cloud Replica Worker", () => {
       .not.toMatch(
         /\bvault\b|annotation-image|this[.-](?:item|attachment)|plugin log|library scope|on this machine|local Zotero/iu,
       );
+    expect.soft(full).not.toContain("using the same library selection");
     expect.soft(full).toContain("once per selected Library");
     const authors = new Set<string>();
+    const tags = new Set<string>();
     const methods = new Map<string, "query" | "values" | "schema">([
       ["zotlit:query", "query"],
       ["zotlit:query-values", "values"],
@@ -244,9 +247,7 @@ describe("the packed Cloud Replica Worker", () => {
       const method = methods.get(command);
       if (!method) throw new Error(line);
       const datasets =
-        method === "values" || args.from
-          ? [args.from]
-          : ["items", "annotations", "attachments"];
+        method === "values" || args.from ? [args.from] : QUERY_DATASETS;
       for (const from of datasets) {
         const text = await worker.call<string>(
           "library",
@@ -263,13 +264,15 @@ describe("the packed Cloud Replica Worker", () => {
         };
         expect.soft(answer.ok, `${line} ${from}`).toBe(true);
         expect.soft(answer.warnings ?? [], `${line} ${from}`).toEqual([]);
+        if (from && args.group?.startsWith("tags[")) tags.add(from);
         if (from && args.group?.endsWith("creators[].fullName")) {
           if ((answer.returnedCount ?? 0) === 0) throw new Error(line);
           authors.add(from);
         }
       }
     }
-    expect(authors).toEqual(new Set(["items", "annotations", "attachments"]));
+    expect(authors).toEqual(new Set(QUERY_DATASETS));
+    expect(tags).toEqual(new Set(QUERY_DATASETS));
   }, 60000);
 
   test("answers over RPC only the eight methods of its interface", async () => {
