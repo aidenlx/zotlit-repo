@@ -64,6 +64,7 @@
     "./repositories": "./src/worker/repositories.ts",
     "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
     "./oxlint-configs": "./oxlint-configs.ts",
+    "./lint-ignores": "./lint-ignores.ts",
     "./secret-lists": "./secret-lists.ts",
     "./oxlint-test-rules": "./oxlint-test-rules.ts",
     "./oxlint-rule-docs": "./oxlint-rule-docs.ts",

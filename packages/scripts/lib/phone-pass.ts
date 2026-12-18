@@ -289,7 +289,6 @@ export async function phonePass(inputs: PassInputs): Promise<PassVerdict> {
   };
 }
 
-/** The inputs of phonePass for the checkout at `root`. The TypeScript API reads the module graphs, which takes some seconds. */
 export async function repositoryInputs(
   root: string,
   tag: string | undefined,

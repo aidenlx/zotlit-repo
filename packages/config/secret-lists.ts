@@ -43,14 +43,12 @@ export const secretSinks = {
   calls: ["setSecret", "bearerToken", "basicAuth"],
 };
 
-/** The files that send a secret: the adapters, and the files that forward one. */
 export const secretSinkFiles = [
   ...secretAdapters,
   // Forwards the Authorization header of Zotero, and unwraps no Redacted.
   "apps/zotero/src/storage/direct-upload.ts",
 ];
 
-/** Tests and fixtures build made-up secrets and read them back. */
 export const secretTestFiles = [
   "**/*.test.{ts,tsx}",
   "**/*.browser-test.ts",

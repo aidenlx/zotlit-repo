@@ -32,30 +32,29 @@ export type {
 };
 
 /**
- * One entry of the secret rules, as an override of an oxlint config: the
- * last entry whose files hold a file and that names a rule gives that rule's
- * options for the file, and "off" turns the rule off there.
+ * For each file and rule, the last scope that matches the file and names the
+ * rule wins. "off" turns the rule off for its files.
  */
 export interface SecretScope {
   /** Globs from the check root. */
   readonly files: readonly string[];
+  /** Globs from the check root. */
   readonly excludeFiles?: readonly string[];
   readonly "secret-at-source"?: SecretAtSourceOptions | "off";
   readonly "secret-sink"?: SecretSinkOptions | "off";
 }
 
 export interface ZotlitCheckConfig {
-  /** Each zone whose files the runtime check reads (ADR 0117 of ZotLit Repo). */
+  /** The runtime zones to check (ADR 0117 of ZotLit Repo). */
   readonly zones?: readonly ZoneName[];
-  /** Built roots, from the check root, each checked against its zone. */
-  readonly builtRoots?: RuntimePlan["roots"];
-  /** Sets of files that must not reach some modules through any import chain. */
+  /** Entry files, from the check root, each checked against its zone. */
+  readonly builtRoots?: RuntimePlan["builtRoots"];
+  /** Files that must not reach the modules a boundary forbids. */
   readonly boundaries?: readonly ModuleBoundary[];
-  /** Where secret-at-source and secret-sink apply, and their options. */
   readonly secrets?: readonly SecretScope[];
-  /** Globs, from the check root, of files that no secret rule reads, as the ignorePatterns of an oxlint config. Git-ignored files are left out too. */
+  /** Globs, from the check root, that the secret rules skip. Git-ignored files are always skipped. */
   readonly ignore?: readonly string[];
-  /** Compiler options of the program that the secret rules read. */
+  /** Compiler options for the program of the secret rules. */
   readonly compilerOptions?: Readonly<Record<string, unknown>>;
 }
 
@@ -65,9 +64,7 @@ export function defineConfig(config: ZotlitCheckConfig): ZotlitCheckConfig {
 
 export interface CheckResult {
   readonly runtime: RuntimeResult;
-  /** The files that a secret rule read. */
-  readonly secretFiles: number;
-  /** The findings of the secret rules and of the directives, after the directives. */
+  readonly secretFileCount: number;
   readonly findings: readonly Finding[];
 }
 
@@ -85,7 +82,6 @@ const SECRET_OPTIONS: Readonly<Record<string, unknown>> = {
   types: [],
 };
 
-/** The files of the root that git does not ignore, with "/" between the parts. */
 function listFiles(root: string): string[] {
   try {
     return execFileSync(
@@ -103,7 +99,6 @@ function listFiles(root: string): string[] {
   }
 }
 
-/** The options of each secret rule for each file that one of them reads. */
 export function secretRulesOf(
   files: readonly string[],
   scopes: readonly SecretScope[],
@@ -147,7 +142,7 @@ export function runCheck(
     root,
     {
       zones: config.zones,
-      roots: config.builtRoots,
+      builtRoots: config.builtRoots,
       boundaries: config.boundaries,
     },
     session,
@@ -179,13 +174,13 @@ export function runCheck(
       );
     }
   }
-  return { runtime, secretFiles: rules.size, findings };
+  return { runtime, secretFileCount: rules.size, findings };
 }
 
 /** The report of a run, as the bin prints it, and whether it passes. */
 export function formatResult(
   root: string,
-  { runtime, secretFiles, findings }: CheckResult,
+  { runtime, secretFileCount, findings }: CheckResult,
   seconds: string,
 ): {
   readonly errors: string[];
@@ -194,7 +189,7 @@ export function formatResult(
 } {
   const violations: Violation[] = [
     ...runtime.zones,
-    ...runtime.roots,
+    ...runtime.builtRoots,
     ...runtime.boundaries,
   ].flatMap(({ violations: found }) => found);
   const errors = [
@@ -209,14 +204,14 @@ export function formatResult(
   ];
   const parts = [
     ...runtime.zones.map(({ zone, files }) => `${zone} ${files} files`),
-    ...runtime.roots.map(
+    ...runtime.builtRoots.map(
       ({ zone, files }) => `${files} built root(s) in ${zone}`,
     ),
     ...runtime.boundaries.map(
       ({ files }) => `${files} file(s) behind a module boundary`,
     ),
-    ...(secretFiles > 0
-      ? [`${secretFiles} file(s) under the secret rules`]
+    ...(secretFileCount > 0
+      ? [`${secretFileCount} file(s) under the secret rules`]
       : []),
   ].join(", ");
   const count = violations.length + findings.length;

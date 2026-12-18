@@ -9,21 +9,11 @@ import { regex } from "@zotlit/config/regex";
 
 import type { Finding } from "./secret-rules.ts";
 
-/**
- * The comments that turn a finding of zotlit-check off. A reason after " -- "
- * is required on each disable, a directive that turns off no finding is an
- * error, and so is a rule name that the check does not know.
- *
- *     // zotlit-check-disable-next-line <rule>[, <rule>] -- <reason>
- *     /* zotlit-check-disable <rule>[, <rule>] -- <reason> *\/
- *     /* zotlit-check-enable <rule>[, <rule>] *\/
- */
 export const DIRECTIVE_RULE = "directive";
 
 const PREFIX = "zotlit-check-";
 const DIRECTIVE = regex("^zotlit-check-(?<verb>[a-z-]+)(?<rest>[^]*)$", "u");
-/** The " -- " between the rules and the reason. */
-const REASON = /(?:^|\s)--(?:\s|$)/u;
+const REASON_SEPARATOR = /(?:^|\s)--(?:\s|$)/u;
 const VERBS = new Set(["disable-next-line", "disable", "enable"]);
 
 interface Directive {
@@ -31,7 +21,6 @@ interface Directive {
   readonly rules: readonly string[];
   readonly pos: number;
   readonly end: number;
-  /** 1-based line of the comment's end. */
   readonly endLine: number;
 }
 
@@ -64,9 +53,13 @@ function body(text: string): string {
 }
 
 /**
- * Drops each finding that a directive of the file turns off, and adds a
- * finding for each directive that is malformed, names an unknown rule or
- * turns off nothing.
+ * The comments that turn a finding of zotlit-check off. A reason after " -- "
+ * is required on each disable, a directive that turns off no finding is an
+ * error, and so is a rule name that the check does not know.
+ *
+ *     // zotlit-check-disable-next-line <rule>[, <rule>] -- <reason>
+ *     /* zotlit-check-disable <rule>[, <rule>] -- <reason> *\/
+ *     /* zotlit-check-enable <rule>[, <rule>] *\/
  */
 export function applyDirectives(
   source: SourceFile,
@@ -105,7 +98,7 @@ export function applyDirectives(
       continue;
     }
     const rest = match.groups?.rest ?? "";
-    const split = REASON.exec(rest);
+    const split = REASON_SEPARATOR.exec(rest);
     const names = (split ? rest.slice(0, split.index) : rest)
       .split(",")
       .map((name) => name.trim())
@@ -141,8 +134,7 @@ export function applyDirectives(
     });
   }
 
-  // Each rule of each disable directive, with the findings it turns off.
-  const uses = new Map<string, number>();
+  const suppressionCounts = new Map<string, number>();
   const key = (directive: Directive, rule: string) =>
     `${directive.pos}:${rule}`;
   const regions: {
@@ -154,12 +146,12 @@ export function applyDirectives(
   for (const directive of directives) {
     for (const rule of directive.rules) {
       if (directive.verb === "disable-next-line") {
-        uses.set(key(directive, rule), 0);
+        suppressionCounts.set(key(directive, rule), 0);
       } else if (directive.verb === "disable") {
         const before = open.get(rule);
         if (before) regions.push({ rule, from: before, to: directive.pos });
         open.set(rule, directive);
-        uses.set(key(directive, rule), 0);
+        suppressionCounts.set(key(directive, rule), 0);
       } else {
         const before = open.get(rule);
         if (!before) {
@@ -191,13 +183,13 @@ export function applyDirectives(
     const by = nextLine ?? region?.from;
     if (!by) return true;
     const used = key(by, finding.rule);
-    uses.set(used, (uses.get(used) ?? 0) + 1);
+    suppressionCounts.set(used, (suppressionCounts.get(used) ?? 0) + 1);
     return false;
   });
   for (const directive of directives) {
     if (directive.verb === "enable") continue;
     for (const rule of directive.rules)
-      if (uses.get(key(directive, rule)) === 0)
+      if (suppressionCounts.get(key(directive, rule)) === 0)
         problem(
           directive.pos,
           directive.verb === "disable-next-line"

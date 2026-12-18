@@ -9,9 +9,7 @@ import { createFileSystemLayer } from "typescript/fs";
 import type { AnyAPIRequestGenerator, Checker, Program } from "typescript/sync";
 import { API, DiagnosticCategory } from "typescript/sync";
 
-/** One compiler process of TypeScript 7, shared by each program that a check builds. */
 export interface TsSession extends Disposable {
-  /** Builds a program of `rootFiles` with tsconfig-style compiler options. */
   program(
     rootFiles: readonly string[],
     compilerOptions: Readonly<Record<string, unknown>>,
@@ -20,41 +18,29 @@ export interface TsSession extends Disposable {
 }
 
 export interface Edges {
-  /** The program files that the file imports, references or augments. */
-  readonly resolved: readonly string[];
-  /** Each module name that the file asks for, resolved or not. */
-  readonly asked: readonly string[];
+  readonly resolvedFiles: readonly string[];
+  readonly specifiers: readonly string[];
 }
 
 export interface TsDiagnostic {
   readonly file: string;
-  /** 1-based. */
   readonly line: number;
   readonly pos: number;
   readonly code: number;
-  /** The first line of the message. */
   readonly message: string;
 }
 
 export interface TsProgram extends Disposable {
-  /** Each file of the program, as an absolute native path. */
   readonly files: ReadonlySet<string>;
   readonly checker: Checker;
   sourceFile(file: string): SourceFile | undefined;
   edges(file: string): Edges;
-  /** Reads the edges of many files in a few round trips. */
   loadEdges(files: readonly string[]): void;
-  /** The syntactic and semantic errors of `files`. */
   errors(files: readonly string[]): TsDiagnostic[];
 }
 
 const LIB_FILE = /[/\\]lib\.[\w.]+\.d\.ts$/u;
 
-/**
- * Opens a compiler process. Raw `lib` and `target` strings crash the compiler
- * when they reach createProgram, so each program takes its options through
- * parseJsonConfigFileContent, which turns them into the compiler's values.
- */
 export function openSession(cwd: string): TsSession {
   const api = new API({ cwd });
   return {
@@ -64,7 +50,6 @@ export function openSession(cwd: string): TsSession {
   };
 }
 
-/** Runs `use` in a session of its own, unless the caller passes one. */
 export function withSession<T>(
   cwd: string,
   session: TsSession | undefined,
@@ -86,12 +71,12 @@ function createProgram(
   cwd: string,
   { rootFiles, compilerOptions, overlay }: ProgramRequest,
 ): TsProgram {
+  // Raw `lib` and `target` strings crash the compiler when they reach
+  // createProgram; parseJsonConfigFileContent turns them into its values.
   const parsed = api.parseJsonConfigFileContent(
     { files: rootFiles, compilerOptions },
     { configDirectory: cwd },
   );
-  // Files that exist only in memory, such as the cases of a test, lie over
-  // the disk in a snapshot of their own.
   const snapshot = overlay
     ? api.createSnapshot({
         fileSystem: createFileSystemLayer(Object.entries(overlay)),
@@ -113,7 +98,6 @@ function createProgram(
     const path = resolve(file);
     return files.has(path) ? path : undefined;
   };
-  // One request for each import is slow; a batch of them is one round trip.
   const loadEdges = (list: readonly string[]) => {
     const wanted = list.filter((file) => !edges.has(file));
     const named = wanted.filter((file) => LIB_FILE.test(file));
@@ -124,25 +108,21 @@ function createProgram(
       named.filter((_, i) => metadata[i]?.isDefaultLibrary === true),
     );
     const sources = wanted.filter((file) => !libraries.has(file));
-    for (const file of wanted) edges.set(file, { resolved: [], asked: [] });
+    for (const file of wanted)
+      edges.set(file, { resolvedFiles: [], specifiers: [] });
     const asts = api.batch(
       ...sources.map((file) => program.getSourceFile.gen(file)),
     );
-    const lookups: { file: string; asked?: string }[] = [];
+    const lookups: { file: string; specifier?: string }[] = [];
     const requests: AnyAPIRequestGenerator[] = [];
     sources.forEach((file, i) => {
       const source = asts[i];
       if (!source) return;
-      // `declare global` is a module augmentation too, but names no module.
       for (const specifier of [
         ...source.imports,
         ...source.moduleAugmentations,
-      ].filter(
-        (node): node is StringLiteralLikeNode =>
-          node.kind === SyntaxKind.StringLiteral ||
-          node.kind === SyntaxKind.NoSubstitutionTemplateLiteral,
-      )) {
-        lookups.push({ file, asked: specifier.text });
+      ].filter(isModuleNameLiteral)) {
+        lookups.push({ file, specifier: specifier.text });
         requests.push(
           program.getResolvedModuleFromModuleSpecifier.gen(specifier, file),
         );
@@ -165,14 +145,15 @@ function createProgram(
       | { readonly resolvedFileName?: string }
       | undefined
     )[];
-    lookups.forEach(({ file, asked }, i) => {
-      if (asked !== undefined) (edges.get(file)!.asked as string[]).push(asked);
+    lookups.forEach(({ file, specifier }, i) => {
+      if (specifier !== undefined)
+        (edges.get(file)!.specifiers as string[]).push(specifier);
       const path = inProgram(results[i]?.resolvedFileName);
       if (path) add(file, path);
     });
   };
   function add(file: string, path: string) {
-    const found = edges.get(file)!.resolved as string[];
+    const found = edges.get(file)!.resolvedFiles as string[];
     if (path !== file && !found.includes(path)) found.push(path);
   }
   const diagnostics = new Map<string, TsDiagnostic[]>();
@@ -222,6 +203,16 @@ function createProgram(
       snapshot?.dispose();
     },
   };
+}
+
+/** A module name, unlike the identifier of a `declare global` augmentation. */
+function isModuleNameLiteral(node: {
+  readonly kind: SyntaxKind;
+}): node is StringLiteralLikeNode {
+  return (
+    node.kind === SyntaxKind.StringLiteral ||
+    node.kind === SyntaxKind.NoSubstitutionTemplateLiteral
+  );
 }
 
 function referencedFile(

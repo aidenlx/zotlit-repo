@@ -1,5 +1,6 @@
 import { defineConfig } from "oxlint";
 
+import { REPO_IGNORE_PATTERNS } from "./packages/config/lint-ignores.ts";
 import { testRules } from "./packages/config/oxlint-test-rules.ts";
 import baseConfig, {
   baseImports,
@@ -12,32 +13,7 @@ import { restrictImports } from "./packages/config/restrict-imports.ts";
 export default defineConfig({
   extends: [baseConfig],
   options: { reportUnusedDisableDirectives: "deny" },
-  ignorePatterns: [
-    // Build output, caches and installed packages are not source.
-    "**/dist/**",
-    "**/dist-dev/**",
-    "**/dist-mobile/**",
-    "**/build/**",
-    "**/.turbo/**",
-    "**/.next/**",
-    "**/node_modules/**",
-    "**/coverage/**",
-    "**/*.min.js",
-    "pnpm-lock.yaml",
-    // Agent skills and settings; most skills are upstream copies (skills-lock.json).
-    ".agents/**",
-    ".claude/**",
-    // Probes and drafts, which git ignores.
-    ".scratch/**",
-    // Generated Fixture Vaults and the prebuilt plugin that they install.
-    "tests/fixture-vault-*/**",
-    "packages/scripts/lib/fixture/vault-plugins/**",
-    // Lint test input that breaks the Effect rules on purpose.
-    "packages/config/__fixtures__/effect-lint/**",
-    // Upstream pdf.js types and the build of the pdf.js fork (provenance.json).
-    "packages/pdfjs-dist/**",
-    "packages/pdfjs/dist/**",
-  ],
+  ignorePatterns: REPO_IGNORE_PATTERNS,
   overrides: [
     {
       files: [

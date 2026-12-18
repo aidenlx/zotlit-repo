@@ -4,26 +4,21 @@ import { NodeFlags, SyntaxKind } from "typescript/ast";
 import type { Checker, Symbol as TsSymbol } from "typescript/sync";
 import { SymbolFlags } from "typescript/sync";
 
-/**
- * Options of secret-at-source. With envSecrets and envPublic, an env read is a
- * secret when its name is in envSecrets, or when its name ends in SECRET, KEY,
- * TOKEN or PASSWORD and is not in envPublic. With neither, an env read is a
- * secret when its name ends in one of those words.
- */
 export interface SecretAtSourceOptions {
-  /** Files, from the check root, that may unwrap Redacted: the adapters that consume a secret. */
-  readonly use?: readonly string[];
+  /** Files, from the check root, that may unwrap Redacted. */
+  readonly allowedFiles?: readonly string[];
+  /** Env names that hold a secret. */
   readonly envSecrets?: readonly string[];
+  /** Env names that hold no secret, though they end in SECRET, KEY, TOKEN or PASSWORD. */
   readonly envPublic?: readonly string[];
 }
 
-/** Options of secret-sink. With neither names nor calls, the rule reports nothing. */
 export interface SecretSinkOptions {
   /** Files, from the check root, that may send a secret. */
-  readonly use?: readonly string[];
+  readonly allowedFiles?: readonly string[];
   /** Header names that carry a secret, such as authorization. */
   readonly names?: readonly string[];
-  /** Methods that store a secret or put it into a header, such as setSecret. */
+  /** Methods that store or send a secret, such as setSecret. */
   readonly calls?: readonly string[];
 }
 
@@ -33,9 +28,7 @@ export type SecretRule = (typeof SECRET_RULES)[number];
 export interface Finding {
   readonly file: string;
   readonly pos: number;
-  /** 1-based. */
   readonly line: number;
-  /** 1-based. */
   readonly column: number;
   readonly rule: string;
   readonly message: string;
@@ -49,10 +42,10 @@ export const SECRET_MESSAGES = {
   type: "Type this secret field as Redacted.Redacted<string>.",
   setting:
     "Keep this secret in Obsidian secret storage; the setting holds only the secret name.",
-  sink: "Send the secret from an adapter, or add this file to the use list of this rule in the check config.",
+  sink: "Send the secret from an adapter, or add this file to the allowedFiles of this rule in the check config.",
 } as const;
 
-const secretName = /(?:SECRET|KEY|TOKEN|PASSWORD)$/u;
+const SECRET_ENV_NAME = /(?:SECRET|KEY|TOKEN|PASSWORD)$/u;
 const secretField =
   /(?:secret|token|password|verifier|device_?code|api[-_]?key)$/iu;
 const ENV_TYPES = new Set([
@@ -80,8 +73,7 @@ const IMPORTS = new Set<SyntaxKind>([
   SyntaxKind.NamespaceImport,
   SyntaxKind.ImportClause,
 ]);
-/** Each declaration whose name can shadow an import. */
-const DECLARATIONS = new Set<SyntaxKind>([
+const SHADOWING_DECLARATIONS = new Set<SyntaxKind>([
   ...IMPORTS,
   SyntaxKind.VariableDeclaration,
   SyntaxKind.Parameter,
@@ -104,7 +96,6 @@ const OBJECT_MEMBERS = new Set<SyntaxKind>([
   SyntaxKind.GetAccessor,
   SyntaxKind.SetAccessor,
 ]);
-/** A TypeScript node, read through the fields that these rules use. */
 interface AnyNode extends Node {
   readonly text?: string;
   readonly name?: AnyNode;
@@ -131,15 +122,13 @@ interface AnyNode extends Node {
 const kind = (node: Node | undefined, ...kinds: SyntaxKind[]) =>
   node !== undefined && kinds.includes(node.kind);
 
-/** The node without the parentheses around it. */
-function down(node: AnyNode | undefined): AnyNode | undefined {
+function skipParens(node: AnyNode | undefined): AnyNode | undefined {
   let at = node;
   while (at?.kind === SyntaxKind.ParenthesizedExpression) at = at.expression;
   return at;
 }
 
-/** The parent of the node, above the parentheses around it. */
-function up(node: AnyNode): AnyNode {
+function parentAboveParens(node: AnyNode): AnyNode {
   let at: AnyNode = node.parent;
   while (at.kind === SyntaxKind.ParenthesizedExpression) at = at.parent;
   return at;
@@ -155,10 +144,9 @@ function staticText(node: AnyNode | undefined): string | undefined {
     : undefined;
 }
 
-/** The member name of a property or element access. */
-function property(node: AnyNode): string | undefined {
+function memberName(node: AnyNode): string | undefined {
   if (node.kind === SyntaxKind.ElementAccessExpression)
-    return staticText(down(node.argumentExpression));
+    return staticText(skipParens(node.argumentExpression));
   const name = node.name;
   if (name?.kind === SyntaxKind.PrivateIdentifier) return name.text?.slice(1);
   return name?.text;
@@ -171,7 +159,6 @@ const isMember = (node: AnyNode | undefined) =>
     SyntaxKind.ElementAccessExpression,
   );
 
-/** The key of a property, binding element or import name as ESTree spells it. */
 function keyName(key: AnyNode | undefined): string | undefined {
   const node =
     key?.kind === SyntaxKind.ComputedPropertyName ? key.expression : key;
@@ -196,7 +183,6 @@ function walk(node: Node, visit: (node: AnyNode) => void): void {
   });
 }
 
-/** Reads, through the checker, where the bindings of the program come from. */
 export class Bindings {
   readonly #checker: Checker;
   readonly #effectNames = new Map<number, string | undefined>();
@@ -205,7 +191,6 @@ export class Bindings {
     this.#checker = checker;
   }
 
-  /** The symbol that an identifier in an expression names. */
   symbol(node: AnyNode): TsSymbol | undefined {
     const parent: AnyNode = node.parent;
     if (parent.kind === SyntaxKind.ShorthandPropertyAssignment)
@@ -213,18 +198,12 @@ export class Bindings {
     return this.#checker.getSymbolAtLocation(node);
   }
 
-  /** The first declaration of the binding that an identifier names, when the file declares it. */
-  declaration(node: AnyNode): AnyNode | undefined {
+  localDeclaration(node: AnyNode): AnyNode | undefined {
     const handle = this.symbol(node)?.declarations[0];
     const found = handle?.resolve() as AnyNode | undefined;
     return found?.getSourceFile() === node.getSourceFile() ? found : undefined;
   }
 
-  /**
-   * The effect name of a symbol, such as Redacted.make, or undefined when it
-   * does not come from the effect package. Each alias, re-export and
-   * namespace re-export resolves through the checker.
-   */
   effectName(symbol: TsSymbol): string | undefined {
     if (this.#effectNames.has(symbol.id))
       return this.#effectNames.get(symbol.id);
@@ -252,7 +231,6 @@ export class Bindings {
     return name;
   }
 
-  /** The effect name of a member of the module that a namespace import names. */
   memberEffectName(namespace: TsSymbol, key: string): string | undefined {
     const cached = `${namespace.id}:${key}`;
     if (this.#memberNames.has(cached)) return this.#memberNames.get(cached);
@@ -273,7 +251,6 @@ export class Bindings {
   }
 }
 
-/** The subpath of a module of the effect package, such as "Redacted" ("" for its index). */
 function effectModule(quoted: string): string | undefined {
   const path = quoted.slice(1, -1).replaceAll("\\", "/");
   const at = path.lastIndexOf("/node_modules/effect/");
@@ -288,7 +265,6 @@ function effectModule(quoted: string): string | undefined {
 interface Declaration {
   readonly node: AnyNode;
   readonly kind: "import" | "const" | "parameter" | "binding" | "other";
-  /** The name that an import binding imports: "*" for a namespace, "default" for a default import. */
   readonly imported?: string;
   readonly source?: string;
 }
@@ -352,12 +328,52 @@ function describe(node: AnyNode): Declaration {
   }
 }
 
+/** A name in envSecrets is a secret; otherwise a name that ends in SECRET, KEY, TOKEN or PASSWORD is, unless envPublic lists it. */
+function isEnvSecret(
+  name: string,
+  { envSecrets, envPublic }: SecretAtSourceOptions,
+): boolean {
+  if (envSecrets?.includes(name) === true) return true;
+  return SECRET_ENV_NAME.test(name) && envPublic?.includes(name) !== true;
+}
+
+/**
+ * Only an import or a variable can carry an effect name, so any other
+ * identifier needs no checker. A name that only an import declares names that
+ * import wherever it appears, so it needs no checker either.
+ */
+function bindingNames(source: SourceFile): {
+  effectCarrierNames: ReadonlySet<string>;
+  unshadowedImports: ReadonlyMap<string, AnyNode>;
+} {
+  const effectCarrierNames = new Set<string>();
+  const declarationCounts = new Map<string, number>();
+  const imports = new Map<string, AnyNode>();
+  walk(source, (node) => {
+    if (
+      !SHADOWING_DECLARATIONS.has(node.kind) ||
+      node.name?.kind !== SyntaxKind.Identifier
+    )
+      return;
+    const name = node.name.text!;
+    declarationCounts.set(name, (declarationCounts.get(name) ?? 0) + 1);
+    if (IMPORTS.has(node.kind)) {
+      effectCarrierNames.add(name);
+      imports.set(name, node);
+    } else if (node.kind === SyntaxKind.VariableDeclaration)
+      effectCarrierNames.add(name);
+  });
+  const unshadowedImports = new Map(
+    [...imports].filter(([name]) => declarationCounts.get(name) === 1),
+  );
+  return { effectCarrierNames, unshadowedImports };
+}
+
 export interface SecretRules {
   readonly atSource?: SecretAtSourceOptions;
   readonly sink?: SecretSinkOptions;
 }
 
-/** Runs secret-at-source and secret-sink on one file. */
 export function checkSecrets(
   source: SourceFile,
   bindings: Bindings,
@@ -377,37 +393,16 @@ export function checkSecrets(
       message,
     });
   };
-  const uses = (list: readonly string[] | undefined) =>
+  const isAllowedFile = (list: readonly string[] | undefined) =>
     (list ?? []).some((entry) => file === resolve(root, entry));
 
-  // A binding that the file declares under no import or const name cannot
-  // carry an effect name, so only those names reach the checker. A name that
-  // the file declares once, by an import, names that import wherever it
-  // appears, so it needs no checker either.
-  const aliasNames = new Set<string>();
-  const declared = new Map<string, number>();
-  const imports = new Map<string, AnyNode>();
-  walk(source, (node) => {
-    if (
-      !DECLARATIONS.has(node.kind) ||
-      node.name?.kind !== SyntaxKind.Identifier
-    )
-      return;
-    const name = node.name.text!;
-    declared.set(name, (declared.get(name) ?? 0) + 1);
-    if (IMPORTS.has(node.kind)) {
-      aliasNames.add(name);
-      imports.set(name, node);
-    } else if (node.kind === SyntaxKind.VariableDeclaration)
-      aliasNames.add(name);
-  });
+  const { effectCarrierNames, unshadowedImports } = bindingNames(source);
 
   const declarations = new Map<AnyNode, Declaration | undefined>();
   const definition = (node: AnyNode): Declaration | undefined => {
     if (!declarations.has(node)) {
-      const text = node.text!;
-      const only = declared.get(text) === 1 ? imports.get(text) : undefined;
-      const found = only ?? bindings.declaration(node);
+      const found =
+        unshadowedImports.get(node.text!) ?? bindings.localDeclaration(node);
       declarations.set(node, found ? describe(found) : undefined);
     }
     return declarations.get(node);
@@ -425,14 +420,14 @@ export function checkSecrets(
     raw: AnyNode | undefined,
     seen = new Set<AnyNode>(),
   ): string | undefined => {
-    const node = down(raw);
+    const node = skipParens(raw);
     if (!node || seen.has(node)) return undefined;
     seen.add(node);
     if (isMember(node)) {
-      const key = property(node);
-      const object = down(node.expression);
+      const key = memberName(node);
+      const object = skipParens(node.expression);
       if (key && object?.kind === SyntaxKind.Identifier) {
-        const ns = aliasNames.has(object.text!)
+        const ns = effectCarrierNames.has(object.text!)
           ? definition(object)
           : undefined;
         if (ns?.kind === "import" && ns.imported === "*") {
@@ -445,7 +440,10 @@ export function checkSecrets(
         ? [base, key].filter(Boolean).join(".")
         : undefined;
     }
-    if (node.kind !== SyntaxKind.Identifier || !aliasNames.has(node.text!))
+    if (
+      node.kind !== SyntaxKind.Identifier ||
+      !effectCarrierNames.has(node.text!)
+    )
       return undefined;
     const def = definition(node);
     if (def?.kind === "import") return importEffectName(def.node);
@@ -454,18 +452,19 @@ export function checkSecrets(
       : undefined;
   };
   if (rules.atSource) atSource(rules.atSource);
-  if (rules.sink && !uses(rules.sink.use)) sink(rules.sink);
+  if (rules.sink && !isAllowedFile(rules.sink.allowedFiles)) sink(rules.sink);
   return findings.toSorted((a, b) => a.pos - b.pos);
 
   function atSource(options: SecretAtSourceOptions): void {
-    const mayUnwrap = uses(options.use);
-    const { envSecrets, envPublic } = options;
+    const mayUnwrap = isAllowedFile(options.allowedFiles);
+    const hasEnvLists =
+      options.envSecrets !== undefined || options.envPublic !== undefined;
 
     const binding = (
       raw: AnyNode | undefined,
       seen = new Set<AnyNode>(),
     ): boolean => {
-      const node = down(raw);
+      const node = skipParens(raw);
       if (!node || seen.has(node)) return false;
       seen.add(node);
       if (node.kind === SyntaxKind.Identifier) {
@@ -485,15 +484,15 @@ export function checkSecrets(
       raw: AnyNode | undefined,
       seen = new Set<AnyNode>(),
     ): boolean => {
-      const node = down(raw);
+      const node = skipParens(raw);
       if (!node || seen.has(node)) return false;
       seen.add(node);
       if (isMember(node)) {
-        const object = down(node.expression);
+        const object = skipParens(node.expression);
         return (
           object?.kind === SyntaxKind.Identifier &&
           object.text === "process" &&
-          property(node) === "env"
+          memberName(node) === "env"
         );
       }
       if (node.kind !== SyntaxKind.Identifier) return false;
@@ -516,34 +515,27 @@ export function checkSecrets(
       );
     };
 
-    const isSecret =
-      !envSecrets && !envPublic
-        ? undefined
-        : (name: string) =>
-            envSecrets?.includes(name) ||
-            (secretName.test(name) && !envPublic?.includes(name));
     const readEnv = (name: string, object: AnyNode | undefined): boolean =>
-      isSecret
-        ? isSecret(name) && (envObject(object) || binding(object))
-        : secretName.test(name) && binding(object);
+      isEnvSecret(name, options) &&
+      (hasEnvLists ? envObject(object) || binding(object) : binding(object));
 
     const wrapped = (node: AnyNode) => {
-      const call = up(node);
+      const call = parentAboveParens(node);
       return (
         call.kind === SyntaxKind.CallExpression &&
-        down(call.arguments?.[0]) === node &&
+        skipParens(call.arguments?.[0]) === node &&
         effectName(call.expression) === "Redacted.make"
       );
     };
 
     const schemaName = (raw: AnyNode | undefined) => {
-      const node = down(raw);
+      const node = skipParens(raw);
       return node?.kind === SyntaxKind.CallExpression
         ? (effectName(node.expression) ?? "")
         : "";
     };
     const redactedSchema = (raw: AnyNode | undefined): boolean => {
-      const node = down(raw);
+      const node = skipParens(raw);
       if (/^Schema\.Redacted(?:FromValue)?$/u.test(schemaName(node)))
         return true;
       if (
@@ -551,16 +543,16 @@ export function checkSecrets(
         redactedSchema(node?.arguments?.[0])
       )
         return true;
-      const callee = down(node?.expression);
+      const callee = skipParens(node?.expression);
       return (
         node?.kind === SyntaxKind.CallExpression &&
         isMember(callee) &&
-        /^annotate(?:Key)?$/u.test(property(callee!) ?? "") &&
+        /^annotate(?:Key)?$/u.test(memberName(callee!) ?? "") &&
         redactedSchema(callee!.expression)
       );
     };
     const secretFields = (raw: AnyNode | undefined) => {
-      const shape = down(raw);
+      const shape = skipParens(raw);
       return shape?.kind === SyntaxKind.ObjectLiteralExpression
         ? (shape.properties ?? []).filter((field) =>
             secretField.test(keyName(memberKey(field)) ?? ""),
@@ -568,7 +560,6 @@ export function checkSecrets(
         : [];
     };
 
-    /** Each reference to the binding that `name` declares, in the function `scope`. */
     const references = (scope: AnyNode, name: AnyNode): AnyNode[] => {
       const symbol = bindings.symbol(name);
       if (!symbol) return [];
@@ -630,10 +621,10 @@ export function checkSecrets(
             report(node, "secret-at-source", SECRET_MESSAGES.type);
           return;
         case SyntaxKind.CallExpression: {
-          const callee = down(node.expression);
+          const callee = skipParens(node.expression);
           if (
             isMember(callee) &&
-            property(callee!) === "getSecret" &&
+            memberName(callee!) === "getSecret" &&
             !wrapped(node)
           )
             report(node, "secret-at-source", SECRET_MESSAGES.wrap);
@@ -685,7 +676,7 @@ export function checkSecrets(
           return;
         case SyntaxKind.PropertyAccessExpression:
         case SyntaxKind.ElementAccessExpression: {
-          const key = property(node);
+          const key = memberName(node);
           if (!mayUnwrap && effectName(node) === "Redacted.value")
             report(node, "secret-at-source", SECRET_MESSAGES.unwrap);
           if (
@@ -761,7 +752,7 @@ export function checkSecrets(
               key.kind === SyntaxKind.ComputedPropertyName
                 ? key.expression
                 : key;
-            if (inPattern && isCall(staticText(down(expression))))
+            if (inPattern && isCall(staticText(skipParens(expression))))
               report(expression!, "secret-sink", SECRET_MESSAGES.sink);
             return;
           }
@@ -771,9 +762,10 @@ export function checkSecrets(
         }
         case SyntaxKind.PropertyAccessExpression:
         case SyntaxKind.ElementAccessExpression: {
-          const name = property(node);
-          const parent = up(node);
-          const assigned = isAssignment(parent) && down(parent.left) === node;
+          const name = memberName(node);
+          const parent = parentAboveParens(node);
+          const assigned =
+            isAssignment(parent) && skipParens(parent.left) === node;
           if (
             isCall(name) ||
             (assigned &&

@@ -145,12 +145,9 @@ interface Closure {
   readonly followsTestSupport: boolean;
 }
 
-/** The checks of one run. Each set of compiler options gets one program, which the checks that share it read. */
 export interface RuntimePlan {
-  /** Each zone whose files the check takes as roots. */
   readonly zones?: readonly ZoneName[];
-  /** Built roots, from the workspace root, whose closures may include test support. */
-  readonly roots?: readonly {
+  readonly builtRoots?: readonly {
     readonly zone: ZoneName;
     readonly files: readonly string[];
   }[];
@@ -159,7 +156,7 @@ export interface RuntimePlan {
 
 export interface RuntimeResult {
   readonly zones: readonly ZoneReport[];
-  readonly roots: readonly ZoneReport[];
+  readonly builtRoots: readonly ZoneReport[];
   readonly boundaries: readonly BoundaryReport[];
 }
 
@@ -176,7 +173,8 @@ export function checkRoot(
   zone: ZoneName,
   files: readonly string[],
 ): ZoneReport {
-  return runtimeCheck(workspaceRoot, { roots: [{ zone, files }] }).roots[0]!;
+  return runtimeCheck(workspaceRoot, { builtRoots: [{ zone, files }] })
+    .builtRoots[0]!;
 }
 
 export function checkBoundary(
@@ -193,9 +191,8 @@ export function runtimeCheck(
   plan: RuntimePlan,
   session?: TsSession,
 ): RuntimeResult {
-  // Only zones read the package manifests; a boundary needs none.
   const workspace: Workspace =
-    (plan.zones?.length ?? 0) + (plan.roots?.length ?? 0) > 0
+    (plan.zones?.length ?? 0) + (plan.builtRoots?.length ?? 0) > 0
       ? readWorkspace(workspaceRoot)
       : { packages: [] };
   const zones = (plan.zones ?? []).map((zone) => ({
@@ -206,7 +203,7 @@ export function runtimeCheck(
       followsTestSupport: false,
     },
   }));
-  const roots = (plan.roots ?? []).map(({ zone, files }) => ({
+  const builtRoots = (plan.builtRoots ?? []).map(({ zone, files }) => ({
     zone,
     closure: {
       workspace,
@@ -219,7 +216,7 @@ export function runtimeCheck(
     roots: boundaryRoots(workspaceRoot, boundary),
   }));
   const wanted = [
-    ...[...zones, ...roots].map(({ zone, closure }) => ({
+    ...[...zones, ...builtRoots].map(({ zone, closure }) => ({
       zone,
       roots: closure.roots,
     })),
@@ -231,7 +228,11 @@ export function runtimeCheck(
   if (wanted.length === 0)
     return {
       zones: zones.map(({ zone }) => ({ zone, files: 0, violations: [] })),
-      roots: roots.map(({ zone }) => ({ zone, files: 0, violations: [] })),
+      builtRoots: builtRoots.map(({ zone }) => ({
+        zone,
+        files: 0,
+        violations: [],
+      })),
       boundaries: boundaries.map(() => ({ files: 0, violations: [] })),
     };
   return withSession(workspaceRoot, session, (open) => {
@@ -283,7 +284,7 @@ export function runtimeCheck(
               },
         ),
         zones: zones.map(closureReport),
-        roots: roots.map(closureReport),
+        builtRoots: builtRoots.map(closureReport),
       };
     } finally {
       for (const program of programs.values()) program[Symbol.dispose]();
@@ -326,19 +327,14 @@ function zoneProgram(
   });
 }
 
-/**
- * Walks the imports of `roots` breadth first, in path order, and stops at
- * each file where `stop` holds. Each reached file maps to the file whose
- * import reached it first (a root maps to undefined).
- */
 function walk(
   program: TsProgram,
   roots: readonly string[],
   stop: (file: string) => boolean,
-): { queue: string[]; parent: Map<string, string | undefined> } {
-  const parent = new Map<string, string | undefined>();
+): { queue: string[]; firstImporter: Map<string, string | undefined> } {
+  const firstImporter = new Map<string, string | undefined>();
   const queue = roots.filter((file) => program.files.has(file));
-  for (const file of queue) parent.set(file, undefined);
+  for (const file of queue) firstImporter.set(file, undefined);
   let loaded = 0;
   for (let i = 0; i < queue.length; i++) {
     const file = queue[i]!;
@@ -347,13 +343,13 @@ function walk(
       program.loadEdges(queue.slice(i).filter((next) => !stop(next)));
       loaded = queue.length;
     }
-    for (const next of program.edges(file).resolved.toSorted()) {
-      if (parent.has(next)) continue;
-      parent.set(next, file);
+    for (const next of program.edges(file).resolvedFiles.toSorted()) {
+      if (firstImporter.has(next)) continue;
+      firstImporter.set(next, file);
       queue.push(next);
     }
   }
-  return { queue, parent };
+  return { queue, firstImporter };
 }
 
 function closureViolations(
@@ -411,13 +407,13 @@ function closureViolations(
       : undefined;
   };
 
-  const { queue, parent } = walk(program, roots, (file) =>
+  const { queue, firstImporter } = walk(program, roots, (file) =>
     Boolean(targetOf(file)),
   );
   const importers = new Map<string, string[]>();
   for (const file of queue) {
     if (targetOf(file)) continue;
-    for (const next of program.edges(file).resolved) {
+    for (const next of program.edges(file).resolvedFiles) {
       const list = importers.get(next) ?? [];
       list.push(file);
       importers.set(next, list);
@@ -425,7 +421,7 @@ function closureViolations(
   }
   const chainTo = (file: string): string[] => {
     const chain: string[] = [];
-    for (let at: string | undefined = file; at; at = parent.get(at))
+    for (let at: string | undefined = file; at; at = firstImporter.get(at))
       chain.unshift(targetOf(at)?.label ?? relative(workspaceRoot, at));
     return chain;
   };
@@ -438,7 +434,7 @@ function closureViolations(
     const target = targetOf(file);
     if (!target) continue;
     const from = (importers.get(file) ?? []).toSorted();
-    if (parent.get(file) === undefined || from.length === 0)
+    if (firstImporter.get(file) === undefined || from.length === 0)
       report(chainTo(file), target.rule);
     else
       for (const importer of from)
@@ -448,7 +444,7 @@ function closureViolations(
   const { title, typeCheck } = ZONES[zone];
   const checked = queue.filter((file) => !targetOf(file));
   for (const { file, line, code, message } of program.errors(checked)) {
-    if (!parent.has(file) || targetOf(file)) continue;
+    if (!firstImporter.has(file) || targetOf(file)) continue;
     const at = `${relative(workspaceRoot, file)}:${line}`;
     const name = QUOTED.exec(message)?.groups.name ?? "";
     const platform = platformSpecifier(name);
@@ -526,20 +522,18 @@ function boundaryViolations(
     file.includes(`${sep}node_modules${sep}`);
   // A built-in module such as node:sqlite resolves to an ambient declaration,
   // which the file list does not name, so read the names that each file asks for.
-  const named = (name: string) =>
+  const isForbiddenSpecifier = (name: string) =>
     specifiers.some(
       (specifier) => name === specifier || name.startsWith(`${specifier}/`),
     );
-  // A declaration file of a dependency names the whole Node API; only an
-  // import from workspace code counts.
-  const { queue, parent } = walk(
+  const { queue, firstImporter } = walk(
     program,
     roots,
     (file) => Boolean(forbidden(file)) || inDependency(file),
   );
   const chainTo = (file: string): string[] => {
     const chain: string[] = [];
-    for (let at: string | undefined = file; at; at = parent.get(at))
+    for (let at: string | undefined = file; at; at = firstImporter.get(at))
       chain.unshift(relative(workspaceRoot, at));
     return chain;
   };
@@ -551,8 +545,8 @@ function boundaryViolations(
     const asking = queue.filter((file) => !inDependency(file));
     program.loadEdges(asking);
     for (const file of asking)
-      for (const name of new Set(program.edges(file).asked))
-        if (named(name)) report([...chainTo(file), name]);
+      for (const name of new Set(program.edges(file).specifiers))
+        if (isForbiddenSpecifier(name)) report([...chainTo(file), name]);
   }
   return violations;
 }

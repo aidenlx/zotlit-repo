@@ -2,7 +2,6 @@ import type { AstNode, Context, Rule } from "./oxlint-ast.ts";
 import { constOf, definitionOf, importOf } from "./oxlint-ast.ts";
 import { envDeclared } from "./oxlint-env-reads.ts";
 
-/** The effect name of an import of the effect package, such as Schema.optional ("" for its index). */
 function effectImport({
   source,
   name,

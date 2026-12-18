@@ -12,8 +12,6 @@ import {
 import type { TsProgram, TsSession } from "./ts-program.ts";
 import { openSession } from "./ts-program.ts";
 
-// Each case is a file beside the fixtures, so that "effect" resolves from
-// this package and a relative import reaches a fixture.
 const root = join(import.meta.dirname, "__fixtures__/secret-rules");
 const kernelEffect = resolve(
   import.meta.dirname,
@@ -23,7 +21,6 @@ const kernelEffect = resolve(
 interface Case {
   readonly code: string;
   readonly rules: SecretRules;
-  /** The file of the case, from the fixture folder. */
   readonly file?: string;
 }
 
@@ -37,7 +34,7 @@ const lists = {
   envPublic: ["NODE_ENV", "SIGNING_PUBLIC_KEY", "PUBLIC_KEY"],
 };
 const sinkOptions = {
-  use: ["api-client.ts"],
+  allowedFiles: ["api-client.ts"],
   names: [
     "authorization",
     "proxy-authorization",
@@ -99,7 +96,7 @@ const sourceValid: Case[] = [
   ].map(listed),
   {
     file: "api-client.ts",
-    rules: { atSource: { use: ["api-client.ts"] } },
+    rules: { atSource: { allowedFiles: ["api-client.ts"] } },
     code: 'import { Redacted } from "effect"; headers["Zotero-API-Key"] = Redacted.value(apiKey)',
   },
 ];
@@ -240,11 +237,10 @@ const sourceInvalid: (Case & { readonly errors: string[] })[] = [
   },
   {
     file: "service.ts",
-    rules: { atSource: { use: ["api-client.ts"] } },
+    rules: { atSource: { allowedFiles: ["api-client.ts"] } },
     code: 'import { Redacted } from "effect"; const same = Redacted.value(a) === Redacted.value(b)',
     errors: ["unwrap", "unwrap"],
   },
-  // The checker follows each re-export to the effect package.
   {
     ...source('import {Secret} from "./effect-exports.ts"; Secret.value(key)'),
     errors: ["unwrap"],
@@ -271,7 +267,6 @@ const sourceInvalid: (Case & { readonly errors: string[] })[] = [
     ),
     errors: ["unwrap", "unwrap"],
   },
-  // A local binding of the same name hides the import.
   {
     ...source(
       'import { Redacted } from "effect"; function f(Redacted: { value(x: unknown): unknown }) { return Redacted.value(1) }',
