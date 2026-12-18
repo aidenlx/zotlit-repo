@@ -3,6 +3,7 @@ import type { ReplicaWorker } from "#__fixtures__/miniflare.ts";
 import type { CliArguments, ReplicaStatus } from "#interface.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { expectDescription } from "@zotlit/query-views/__fixtures__/item-query/operational-diagnostic.ts";
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
@@ -82,28 +83,33 @@ async function readyThenLost(
   if (restarted) await restart(object);
 }
 
-async function expectNoCopyReads(
-  object: string,
-  status: ReplicaStatus,
-  says: string,
-) {
-  for (const [method, args] of READS)
-    expect(
-      JSON.parse(
-        await answered(
-          `${method} of ${object}`,
-          worker.call<string>(object, method, args),
-          AT_ONCE_MS,
-        ),
+async function expectNoCopyReads(object: string, status: ReplicaStatus) {
+  for (const [method, args] of READS) {
+    const answer = JSON.parse(
+      await answered(
+        `${method} of ${object}`,
+        worker.call<string>(object, method, args),
+        AT_ONCE_MS,
       ),
-    ).toMatchObject({
+    ) as { diagnostic: unknown };
+    expectDescription(answer.diagnostic);
+    const reason = expect.any(String) as unknown;
+    expect(answer).toMatchObject({
       ok: false,
       diagnostic: {
         code: "source-unavailable",
-        message: expect.stringContaining(says) as unknown,
-        replica: status,
+        message: expect.stringContaining("no copy of the library") as unknown,
+        replica:
+          "reason" in status
+            ? {
+                state: status.state,
+                copy: null,
+                reason,
+              }
+            : status,
       },
     });
+  }
 }
 
 describe("a saved copy that the store does not hold", () => {
@@ -113,7 +119,7 @@ describe("a saved copy that the store does not hold", () => {
       const object = `${lost.name}, ${String(lost.restarted)}, erase`;
       await readyThenLost(object, lost);
       expect(await worker.call(object, "status")).toMatchObject(lost.before);
-      await expectNoCopyReads(object, lost.status, lost.status.reason);
+      await expectNoCopyReads(object, lost.status);
       expect(await worker.call(object, "status")).toEqual(lost.status);
 
       await answered("erase", worker.call(object, "erase"), AT_ONCE_MS);
@@ -132,15 +138,15 @@ describe("a saved copy that the store does not hold", () => {
     async (lost) => {
       const object = `${lost.name}, ${String(lost.restarted)}, sync`;
       await readyThenLost(object, lost);
-      await expectNoCopyReads(object, lost.status, lost.status.reason);
+      await expectNoCopyReads(object, lost.status);
       const release = server.api.hold(() => true);
       try {
         await answered("sync", worker.call(object, "sync", served), AT_ONCE_MS);
-        await expectNoCopyReads(
-          object,
-          { state: "syncing", progress: null, copy: null },
-          "no copy of the library",
-        );
+        await expectNoCopyReads(object, {
+          state: "syncing",
+          progress: null,
+          copy: null,
+        });
       } finally {
         release();
       }

@@ -73,6 +73,7 @@ import {
   buildQueryService,
   layerTestQueryService,
 } from "#__fixtures__/item-query.ts";
+import { expectDescription } from "#__fixtures__/item-query/operational-diagnostic.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { queryCancelledText } from "#worker/item-query/contract.ts";
 
@@ -2037,7 +2038,7 @@ it.effect("tells a Query View of a Use recorded after it subscribes", () =>
 for (const [reason, code, hint] of [
   ["queue", "online-read-busy", "in progress"],
   ["record", "online-record-too-large", "A record exceeds"],
-  ["request", "online-result-too-large", "The result exceeds"],
+  ["request", "online-request-too-large", "The request exceeds"],
 ] as const) {
   it.effect(
     `reports an online ${reason} refusal in both the Query View and CLI`,
@@ -2051,7 +2052,9 @@ for (const [reason, code, hint] of [
           code,
           hint: stringContaining(hint),
         });
-        expect(cli.diagnostic.hint).not.toContain("output=");
+        expectDescription(cli.diagnostic);
+        if (reason === "request")
+          expect(cli.diagnostic.message).toContain("request");
       }).pipe(
         Effect.provide(
           layerTestQueryService({

@@ -30,6 +30,7 @@ import {
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import { answerText } from "#__fixtures__/item-query/answer-text.ts";
+import { expectDescription } from "#__fixtures__/item-query/operational-diagnostic.ts";
 import { workerQuery } from "#__fixtures__/item-query/worker-query.ts";
 import {
   QUERY_COMMAND,
@@ -870,6 +871,7 @@ describe("zotlit:query borrowed source", () => {
 
         const answer = yield* run();
 
+        expectDescription(answer.diagnostic);
         expect(answer).toMatchObject({
           contractVersion: 4,
           command: QUERY_COMMAND,

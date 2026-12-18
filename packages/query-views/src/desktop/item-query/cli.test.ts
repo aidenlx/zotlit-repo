@@ -34,6 +34,7 @@ import {
 } from "./cli.ts";
 
 import { answerText } from "#__fixtures__/item-query/answer-text.ts";
+import { expectDescription } from "#__fixtures__/item-query/operational-diagnostic.ts";
 import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
 import {
   FIXTURE_LIBRARY,
@@ -570,7 +571,7 @@ describe("registerQueryCli", () => {
 it.each(Object.keys(DIAGNOSTIC_HINTS) as (keyof typeof DIAGNOSTIC_HINTS)[])(
   "renders operational %s without an excerpt",
   (code) => {
-    const value = diagnostic(code, "Operational failure");
+    const value = diagnostic(code, "Try again.");
     const answer = JSON.parse(failure(QUERY_COMMAND, value)) as {
       diagnostic: Diagnostic;
     };
@@ -580,7 +581,7 @@ it.each(Object.keys(DIAGNOSTIC_HINTS) as (keyof typeof DIAGNOSTIC_HINTS)[])(
       expected: [],
       suggestions: [],
     });
-    expect(answer.diagnostic.report).toEqual([value.message, value.hint]);
+    expectDescription(answer.diagnostic);
     expect(answer.diagnostic.excerpt).toBeUndefined();
   },
 );

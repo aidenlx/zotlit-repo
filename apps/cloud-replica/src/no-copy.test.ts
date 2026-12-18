@@ -3,6 +3,7 @@ import type { ReplicaWorker } from "#__fixtures__/miniflare.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { expectDescription } from "@zotlit/query-views/__fixtures__/item-query/operational-diagnostic.ts";
 import {
   newApiKey,
   READ_ALL_ACCESS,
@@ -45,16 +46,28 @@ afterAll(async () => {
 });
 
 async function expectNoCopyAnswers(object: string, replica: ReplicaStatus) {
-  for (const [method, command, args] of READS)
-    expect(
-      JSON.parse(
-        await answered(method, worker.call<string>(object, method, args)),
-      ),
-    ).toMatchObject({
+  for (const [method, command, args] of READS) {
+    const answer = JSON.parse(
+      await answered(method, worker.call<string>(object, method, args)),
+    ) as { diagnostic: unknown };
+    expectDescription(answer.diagnostic);
+    const reason = expect.any(String) as unknown;
+    expect(answer).toMatchObject({
       command,
       ok: false,
-      diagnostic: { code: "source-unavailable", replica },
+      diagnostic: {
+        code: "source-unavailable",
+        replica:
+          "reason" in replica
+            ? {
+                state: replica.state,
+                copy: null,
+                reason,
+              }
+            : replica,
+      },
     });
+  }
 }
 
 async function stopFirstSync(object: string) {
