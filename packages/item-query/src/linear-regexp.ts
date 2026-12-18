@@ -3,7 +3,11 @@ import { RegExpParser } from "@eslint-community/regexpp";
 import { RE2JS } from "re2js";
 
 import type { Program } from "./regexp-runtime.ts";
-import { LinearRegExp, modesOf, SURROGATE_SHIFT } from "./regexp-runtime.ts";
+import {
+  LinearRegExp,
+  modesOf,
+  LEGACY_SURROGATE_SHIFT,
+} from "./regexp-runtime.ts";
 import tables from "./regexp-unicode.json" with { type: "json" };
 
 /** Why the linear engine does not run a pattern, as a clause: "it holds a backreference (\\1)". */
@@ -238,12 +242,12 @@ function re2Class(set: CodeSet): string {
 
 function sameOnSurrogates(set: CodeSet): boolean {
   const shifted = within(set, 0xd800, 0xdfff).map(
-    (bound) => bound + SURROGATE_SHIFT,
+    (bound) => bound + LEGACY_SURROGATE_SHIFT,
   );
   const images = within(
     set,
-    0xd800 + SURROGATE_SHIFT,
-    0xdfff + SURROGATE_SHIFT,
+    0xd800 + LEGACY_SURROGATE_SHIFT,
+    0xdfff + LEGACY_SURROGATE_SHIFT,
   );
   return (
     shifted.length === images.length &&

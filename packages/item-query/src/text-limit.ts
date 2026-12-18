@@ -137,7 +137,6 @@ export function replacedRegExpLengthBound(
   );
   let length = text.length;
   regexp.lastIndex = 0;
-  // LinearRegExp charges each capture and each copied part of the text.
   chargeEngineSteps(WORK_UNITS.call);
   text.replace(regexp, (found: string, ...rest: unknown[]) => {
     const offset = rest[regexp.captureCount] as number;

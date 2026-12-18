@@ -4,15 +4,9 @@ import { chargeEngineSteps, meterEngineSteps } from "re2js";
 import type { WorkMeter } from "./work-budget.ts";
 import { WORK_UNITS } from "./work-budget.ts";
 
-/** Without the u flag, the text holds each surrogate code unit as this much higher, in U+E000 to U+E7FF. */
-export const SURROGATE_SHIFT = 0x800;
+export const LEGACY_SURROGATE_SHIFT = 0x800;
 const RE2_UNANCHORED = 0;
-/**
- * Up to 262,144 / PROGRAM_LIMIT = 1,310 characters, re2js finds the captures with its backtracker,
- * which is fast. On a longer text it steps its NFA, so a search there first asks the DFA whether a
- * match exists.
- */
-const SHORT_TEXT = 1000;
+const MAX_DIRECT_CAPTURE_INPUT_LENGTH = 1000;
 /**
  * The work units of each search, for the steps of this class around the engine and of replace and
  * split between two searches: replace(/a/g) on a text of a's took 1.1 µs for each
@@ -40,15 +34,14 @@ export function modesOf(flags: string): string {
   return modes;
 }
 
-/** Each code unit stays at its own index. */
-function engineText(input: string, program: Program): string {
+function indexPreservingText(input: string, program: Program): string {
   chargeEngineSteps(input.length >>> 3);
   let text = input;
   if (!program.unicode && SURROGATE_UNIT.test(input)) {
     chargeEngineSteps(input.length * WORK_UNITS.surrogate);
     text = input.replaceAll(/[\uD800-\uDFFF]/g, (unit) => {
       chargeEngineSteps(1);
-      return String.fromCharCode(unit.charCodeAt(0) + SURROGATE_SHIFT);
+      return String.fromCharCode(unit.charCodeAt(0) + LEGACY_SURROGATE_SHIFT);
     });
   }
   if (program.lineEnds && /[\r\u2028\u2029]/.test(input)) {
@@ -83,8 +76,11 @@ export function textCompares(): number {
   return heldTextCompares;
 }
 
-/** re2js's DFA takes no captures and so runs faster than its NFA. RE2.matchWithGroup is an internal of re2js 2.10.0 (a test pins it). */
-function exists(program: Program, text: string, from: number): boolean {
+function matchesWithoutCaptures(
+  program: Program,
+  text: string,
+  from: number,
+): boolean {
   chargeEngineSteps(SEARCH_WORK);
   const found: unknown = program.engine
     .re2()
@@ -104,7 +100,11 @@ function search(program: Program, view: View, from: number): Found | null {
     }
     return { start: bounds[0] ?? 0, bounds };
   }
-  if (text.length > SHORT_TEXT && !exists(program, text, from)) return null;
+  if (
+    text.length > MAX_DIRECT_CAPTURE_INPUT_LENGTH &&
+    !matchesWithoutCaptures(program, text, from)
+  )
+    return null;
   chargeEngineSteps(SEARCH_WORK + 2 * (program.captures + 1));
   const result: unknown[] = program.engine
     .re2()
@@ -196,8 +196,7 @@ interface Matched {
   readonly names: Program["names"];
 }
 
-/** GetSubstitution of the spec. */
-function substitution(
+function getSubstitution(
   template: string,
   { input, bounds, names }: Matched,
 ): string {
@@ -253,7 +252,6 @@ function substitution(
   return out;
 }
 
-/** The host's match and matchAll call exec as the spec says; test, replace and split take the spec's steps here. */
 export class LinearRegExp extends RegExp {
   readonly #program: Program;
   #view: View | undefined;
@@ -287,23 +285,19 @@ export class LinearRegExp extends RegExp {
     chargeEngineSteps(WORK_UNITS.call);
     const view = this.#viewOf(String(string));
     if (view.last?.from === 0) return view.last.found !== null;
-    return exists(this.#program, view.text, 0);
+    return matchesWithoutCaptures(this.#program, view.text, 0);
   }
 
   override exec(string: string): RegExpExecArray | null {
     chargeEngineSteps(WORK_UNITS.call);
     const view = this.#viewOf(String(string));
     chargeEngineSteps(WORK_UNITS.node);
-    const found = this.#next(view);
+    const found = this.#execWithLastIndex(view);
     if (found === null) return null;
     chargeEngineSteps(found.bounds.length);
     return this.#result(view.newestInput, found);
   }
 
-  /**
-   * The steps of RegExp.prototype[Symbol.replace], which read each match from re2js and make no
-   * exec array: on a short text, the host's steps through exec cost more than the search.
-   */
   override [Symbol.replace](
     string: string,
     replaceValue: string | ((substring: string, ...args: unknown[]) => string),
@@ -319,7 +313,7 @@ export class LinearRegExp extends RegExp {
     if (this.global) this.lastIndex = 0;
     for (;;) {
       chargeEngineSteps(WORK_UNITS.node);
-      const found = this.#next(view);
+      const found = this.#execWithLastIndex(view);
       if (found === null) break;
       chargeEngineSteps(WORK_UNITS.listElement);
       matches.push(found);
@@ -335,7 +329,7 @@ export class LinearRegExp extends RegExp {
       let replacement: string;
       if (replacer === undefined)
         replacement = substitute
-          ? substitution(template, { input, bounds, names })
+          ? getSubstitution(template, { input, bounds, names })
           : template;
       else {
         chargeEngineSteps(bounds.length);
@@ -359,8 +353,7 @@ export class LinearRegExp extends RegExp {
     return out + portion(input, next);
   }
 
-  /** The next match as exec finds it, with lastIndex set as exec sets it. */
-  #next(view: View): Found | null {
+  #execWithLastIndex(view: View): Found | null {
     const { newestInput: input } = view;
     const advancing = this.global || this.sticky;
     let from = advancing ? toLength(this.lastIndex) : 0;
@@ -448,7 +441,7 @@ export class LinearRegExp extends RegExp {
         return held;
       }
     }
-    const text = engineText(input, this.#program);
+    const text = indexPreservingText(input, this.#program);
     chargeEngineSteps(this.#program.lookbehind ? SEARCH_WORK : WORK_UNITS.node);
     const matcher = this.#program.lookbehind
       ? this.#program.engine.matcher(text)

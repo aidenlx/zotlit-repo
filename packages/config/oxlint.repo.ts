@@ -13,7 +13,6 @@ import baseConfig, {
 
 export * from "./oxlint.base.ts";
 
-/** The package modules reachable through value imports and re-exports, including # aliases. */
 export function packageRuntimeFiles(name: string, entry: string): string[] {
   const directory = join(import.meta.dirname, "..", name);
   const files = new Set<string>();

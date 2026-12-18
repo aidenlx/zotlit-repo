@@ -128,9 +128,7 @@ function nonAllocating(node: Node) {
   );
 }
 
-// These declarations build the fixed registries and empty caches once at module load.
-// A registry member's call or read function still runs under the evaluator rule.
-const MODULE_SETUP = new Set([
+const EXEMPT_MODULE_BINDINGS = new Set([
   "EMPTY_BINDINGS",
   "formulaValues",
   "COLLATOR",
@@ -146,14 +144,14 @@ const MODULE_SETUP = new Set([
   "PROPERTY_NAMES",
 ]);
 
-function moduleSetup(node: Node): boolean {
+function isExemptModuleInitializer(node: Node): boolean {
   for (let at = node; at.parent; at = at.parent) {
     if (at.type === "VariableDeclarator" && at.id.type === "Identifier") {
       const owner = at.parent.parent;
       return (
         (owner?.type === "Program" ||
           owner?.type === "ExportNamedDeclaration") &&
-        MODULE_SETUP.has(at.id.name)
+        EXEMPT_MODULE_BINDINGS.has(at.id.name)
       );
     }
     if (at.type === "BlockStatement" || at.type === "FunctionExpression")
@@ -162,16 +160,15 @@ function moduleSetup(node: Node): boolean {
       at.type === "ArrowFunctionExpression" &&
       at.parent.type !== "CallExpression"
     ) {
-      // The two curried builders only stamp rate keys on registry entries.
-      const factory = at.parent;
+      const registryBuilder = at.parent;
       return (
         at.body.type === "NewExpression" &&
-        factory.type === "ArrowFunctionExpression" &&
-        factory.parent.type === "VariableDeclarator" &&
-        factory.parent.id.type === "Identifier" &&
-        (factory.parent.id.name === "functions" ||
-          factory.parent.id.name === "properties") &&
-        factory.parent.parent.parent?.type === "Program"
+        registryBuilder.type === "ArrowFunctionExpression" &&
+        registryBuilder.parent.type === "VariableDeclarator" &&
+        registryBuilder.parent.id.type === "Identifier" &&
+        (registryBuilder.parent.id.name === "functions" ||
+          registryBuilder.parent.id.name === "properties") &&
+        registryBuilder.parent.parent.parent?.type === "Program"
       );
     }
   }
@@ -233,7 +230,7 @@ export const reserveAllocation: Rule = {
   },
   create(context) {
     function check(node: Node) {
-      if (!reserved(node) && !moduleSetup(node))
+      if (!reserved(node) && !isExemptModuleInitializer(node))
         context.report({ node, messageId: "reserve" });
     }
     return {
