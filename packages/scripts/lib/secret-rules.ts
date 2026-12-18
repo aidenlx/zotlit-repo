@@ -452,28 +452,12 @@ export interface SecretRules {
   readonly sink?: SecretSinkOptions;
 }
 
-export function checkSecrets(
-  source: SourceFile,
-  bindings: Bindings,
-  { rules, root }: { readonly rules: SecretRules; readonly root: string },
-): Finding[] {
-  const findings: Finding[] = [];
-  const file = resolve(source.fileName);
-  const report = (node: Node, rule: SecretRule, message: string) => {
-    const pos = node.getStart(source);
-    const { line, character } = source.getLineAndCharacterOfPosition(pos);
-    findings.push({
-      file,
-      pos,
-      line: line + 1,
-      column: character + 1,
-      rule,
-      message,
-    });
-  };
-  const isAllowedFile = (list: readonly string[] | undefined) =>
-    (list ?? []).some((entry) => file === resolve(root, entry));
-
+/**
+ * The Effect names of expressions in one source file: the import-qualified
+ * name of an expression through named, namespace and renamed imports,
+ * re-exports and const aliases; undefined when no Effect name reaches it.
+ */
+export function fileBindings(source: SourceFile, bindings: Bindings) {
   const { effectCarrierNames, unshadowedImports } = bindingNames(source);
 
   const declarations = new Map<AnyNode, Declaration | undefined>();
@@ -529,6 +513,37 @@ export function checkSecrets(
       ? effectName(def.node.initializer, seen)
       : undefined;
   };
+  return {
+    definition,
+    effectName: (node: Node | undefined): string | undefined =>
+      effectName(node),
+  };
+}
+
+export function checkSecrets(
+  source: SourceFile,
+  bindings: Bindings,
+  { rules, root }: { readonly rules: SecretRules; readonly root: string },
+): Finding[] {
+  const findings: Finding[] = [];
+  const file = resolve(source.fileName);
+  const report = (node: Node, rule: SecretRule, message: string) => {
+    const pos = node.getStart(source);
+    const { line, character } = source.getLineAndCharacterOfPosition(pos);
+    findings.push({
+      file,
+      pos,
+      line: line + 1,
+      column: character + 1,
+      rule,
+      message,
+    });
+  };
+  const isAllowedFile = (list: readonly string[] | undefined) =>
+    (list ?? []).some((entry) => file === resolve(root, entry));
+
+  const { definition, effectName } = fileBindings(source, bindings);
+
   if (rules.atSource) atSource(rules.atSource);
   if (rules.sink && !isAllowedFile(rules.sink.allowedFiles)) sink(rules.sink);
   return findings.toSorted((a, b) => a.pos - b.pos);

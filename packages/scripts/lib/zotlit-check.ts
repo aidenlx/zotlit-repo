@@ -1,6 +1,16 @@
 import { existsSync } from "node:fs";
-import { relative, resolve, sep } from "node:path";
+import {
+  mkdir,
+  mkdtempDisposable,
+  realpath,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Node, SourceFile } from "typescript/ast";
+import type { Checker } from "typescript/sync";
 
 import type { ZoneName } from "@zotlit/config/runtime-zones";
 import { ZONES } from "@zotlit/config/runtime-zones";
@@ -19,7 +29,12 @@ import type {
   SecretRules,
   SecretSinkOptions,
 } from "./secret-rules.ts";
-import { Bindings, checkSecrets, SECRET_RULES } from "./secret-rules.ts";
+import {
+  Bindings,
+  checkSecrets,
+  fileBindings,
+  SECRET_RULES,
+} from "./secret-rules.ts";
 import { openSession } from "./ts-program.ts";
 import {
   invalidGlobReason,
@@ -49,6 +64,40 @@ export interface SecretScope {
   readonly "secret-sink"?: SecretSinkOptions | "off";
 }
 
+/**
+ * A rule that a repository configures in zotlit-check.config.ts. Its options
+ * are closed over in the config that builds it.
+ */
+export interface ProgramRule {
+  /** Shown as the `rule` of each finding and named by zotlit-check directives; non-empty, unique and not a built-in rule name. */
+  readonly name: string;
+  /** Globs from the check root, matched as `SecretScope.files` is; at least one. */
+  readonly files: readonly string[];
+  /** Globs from the check root, matched as `files` is; a file that matches one is skipped. */
+  readonly excludeFiles?: readonly string[];
+  /** Called once for each matching source file of the program (`files` and no `excludeFiles`). A throw fails the run as a `ConfigError` (exit 2 from the bin). */
+  readonly check: (file: RuleFile) => void;
+}
+
+/** The file that a `ProgramRule.check` receives. */
+export interface RuleFile {
+  /** The parsed TypeScript source file of this file. */
+  readonly source: SourceFile;
+  /** The checker of the program that holds this file. */
+  readonly checker: Checker;
+  /** The file's path from the check root, with "/" separators. */
+  readonly path: string;
+  /**
+   * The name in the `effect` package that an expression denotes
+   * ("Effect.logInfo", "Redacted.make"), following named, namespace and
+   * renamed imports, re-exports and const aliases; undefined when no `effect`
+   * name reaches it.
+   */
+  effectName(node: Node): string | undefined;
+  /** Records a finding at `node` with `message`, under the rule's name. */
+  report(node: Node, message: string): void;
+}
+
 export interface ZotlitCheckConfig {
   /** The runtime zones to check (ADR 0117 of ZotLit Repo). */
   readonly zones?: readonly ZoneName[];
@@ -57,13 +106,15 @@ export interface ZotlitCheckConfig {
   /** Files that must not reach the modules a boundary forbids. */
   readonly boundaries?: readonly ModuleBoundary[];
   readonly secrets?: readonly SecretScope[];
-  /** Globs, from the check root, that the secret rules skip, matched as `files` is and not as gitignore, unlike oxlint's ignorePatterns. Git-ignored files are always skipped. */
+  /** Rules that run in the main thread on the same program as the secret rules. */
+  readonly rules?: readonly ProgramRule[];
+  /** Globs, from the check root, that every rule skips, matched as `files` is and not as gitignore, unlike oxlint's ignorePatterns. Git-ignored files are always skipped. */
   readonly ignore?: readonly string[];
   /**
-   * Compiler options for the program of the secret rules. Its root files are
-   * the files of the secret scopes, so a read through a parameter typed as the
-   * Worker env needs the generated Worker types in `types`, such as
-   * "./.cloudflare/types/index.d.ts".
+   * Compiler options for the program of the secret and program rules. Its
+   * root files are the files matched by the secret scopes and the rules, so a
+   * read through a parameter typed as the Worker env needs the generated
+   * Worker types in `types`, such as "./.cloudflare/types/index.d.ts".
    */
   readonly compilerOptions?: Readonly<Record<string, unknown>>;
 }
@@ -96,6 +147,7 @@ const CONFIG_KEYS = new Set([
   "builtRoots",
   "boundaries",
   "secrets",
+  "rules",
   "ignore",
   "compilerOptions",
 ]);
@@ -186,6 +238,29 @@ export function validateConfig(
     if (typeof entry.rule !== "string")
       fail(`boundaries[${i}].rule must be a string.`);
   });
+  const ruleNames = new Map<string, number>();
+  array(value.rules, "rules").forEach((entry, i) => {
+    const at = `rules[${i}]`;
+    if (!isRecord(entry)) return fail(`${at} must be an object.`);
+    const name = entry.name;
+    if (typeof name !== "string" || name === "")
+      return fail(`${at}.name must be a non-empty string.`);
+    if (SECRET_RULES.some((rule) => rule === name))
+      fail(`${at}.name is "${name}", the name of a built-in rule.`);
+    const first = ruleNames.get(name);
+    if (first !== undefined)
+      fail(`${at}.name is "${name}", the name of rules[${first}].`);
+    ruleNames.set(name, i);
+    const fields = entry.files;
+    if (!isStrings(fields))
+      return fail(`${at}.files must be an array of globs.`);
+    if (fields.length === 0)
+      fail(`${at}.files must be a non-empty array of globs.`);
+    globs(fields, `${at}.files`);
+    globs(entry.excludeFiles, `${at}.excludeFiles`);
+    if (typeof entry.check !== "function")
+      fail(`${at}.check must be a function.`);
+  });
   array(value.secrets, "secrets").forEach((scope, i) => {
     const at = `secrets[${i}]`;
     if (!isRecord(scope)) return fail(`${at} must be an object.`);
@@ -273,14 +348,38 @@ export function parseWorkers(
   return Number(value);
 }
 
+function programRulesOf(
+  files: readonly string[],
+  rules: readonly ProgramRule[],
+  ignore: readonly string[] = [],
+): Map<string, ProgramRule[]> {
+  const result = new Map<string, ProgramRule[]>();
+  const ignored = oxlintGlobMatcher(ignore);
+  const matchers = rules.map((rule) => ({
+    rule,
+    inFiles: oxlintGlobMatcher(rule.files),
+    excluded: oxlintGlobMatcher(rule.excludeFiles ?? []),
+  }));
+  for (const file of files) {
+    if (ignored(file)) continue;
+    for (const { rule, inFiles, excluded } of matchers) {
+      if (!inFiles(file) || excluded(file)) continue;
+      const list = result.get(file);
+      if (list) list.push(rule);
+      else result.set(file, [rule]);
+    }
+  }
+  return result;
+}
+
 export interface RunOptions {
   /** The number of runtime check workers; by default it follows the cores and the memory. */
   readonly workers?: number;
-  /** The config file, which the secret rules skip. */
+  /** The config file, which the rules skip. */
   readonly configFile?: string;
 }
 
-/** Runs the runtime check in workers while the secret rules run here. */
+/** Runs the runtime check in workers while the secret and program rules run here. */
 export async function runCheck(
   root: string,
   config: ZotlitCheckConfig,
@@ -295,7 +394,7 @@ export async function runCheck(
     },
     workers,
   );
-  // A rejection is read by the await below, after the secret rules.
+  // A rejection is read by the await below, after the secret and program rules.
   runtime.catch(() => undefined);
   const secrets = checkSecretRules(root, config, configFile);
   return { runtime: await runtime, ...secrets };
@@ -310,14 +409,28 @@ function checkSecretRules(
     configFile === undefined
       ? undefined
       : relative(root, resolve(root, configFile)).split(sep).join("/");
-  const rules = secretRulesOf(
+  return checkFiles(
+    root,
+    config,
     listFiles(root).filter((file) => file !== own),
-    config.secrets ?? [],
+  );
+}
+
+function checkFiles(
+  root: string,
+  config: ZotlitCheckConfig,
+  listed: readonly string[],
+): Pick<CheckResult, "secretFileCount" | "findings"> {
+  const rules = secretRulesOf(listed, config.secrets ?? [], config.ignore);
+  const programRules = programRulesOf(
+    listed,
+    config.rules ?? [],
     config.ignore,
   );
+  const roots = [...new Set([...rules.keys(), ...programRules.keys()])];
   const findings: Finding[] = [];
-  if (rules.size > 0) {
-    const files = [...rules.keys()].map((file) => resolve(root, file));
+  if (roots.length > 0) {
+    const files = roots.map((file) => resolve(root, file));
     using session = openSession(root);
     using program = session.program(files, {
       ...SECRET_OPTIONS,
@@ -329,21 +442,97 @@ function checkSecretRules(
         `zotlit-check: compilerOptions.types names ${missing.map((name) => JSON.stringify(name)).join(", ")}, which does not resolve. Generate the Worker types first (such as cf workers types), or remove the entry.`,
       );
     const bindings = new Bindings(program);
-    const known = new Set<string>(SECRET_RULES);
-    for (const [file, fileRules] of rules) {
+    const known = new Set<string>([
+      ...SECRET_RULES,
+      ...(config.rules ?? []).map(({ name }) => name),
+    ]);
+    for (const file of roots) {
       const path = resolve(root, file);
       const source = program.sourceFile(path);
       if (!source) continue;
-      findings.push(
-        ...applyDirectives(
-          source,
-          checkSecrets(source, bindings, { rules: fileRules, root }),
-          known,
-        ),
-      );
+      const found: Finding[] = [];
+      const secretRules = rules.get(file);
+      if (secretRules)
+        found.push(
+          ...checkSecrets(source, bindings, { rules: secretRules, root }),
+        );
+      const matched = programRules.get(file) ?? [];
+      if (matched.length > 0) {
+        const names = fileBindings(source, bindings);
+        for (const rule of matched) {
+          const ruleFile: RuleFile = {
+            source,
+            checker: program.checker,
+            path: file,
+            effectName: (node: Node) => names.effectName(node),
+            report: (node: Node, message: string) => {
+              const pos = node.getStart(source);
+              const { line, character } =
+                source.getLineAndCharacterOfPosition(pos);
+              found.push({
+                file: path,
+                pos,
+                line: line + 1,
+                column: character + 1,
+                rule: rule.name,
+                message,
+              });
+            },
+          };
+          try {
+            rule.check(ruleFile);
+          } catch (error) {
+            throw new ConfigError(
+              `zotlit-check: rule "${rule.name}" failed on ${file}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
+      }
+      findings.push(...applyDirectives(source, found, known));
     }
   }
   return { secretFileCount: rules.size, findings };
+}
+
+function workspaceNodeModules(): string | undefined {
+  for (let dir = resolve(process.cwd()); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, "pnpm-workspace.yaml"))) {
+      const modules = join(dir, "node_modules");
+      return existsSync(modules) ? modules : undefined;
+    }
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
+/** Runs one program rule over files in a temporary directory and returns its findings. In a pnpm workspace the directory links the workspace's node_modules, so imports such as `effect` resolve. */
+export async function checkRule(
+  rule: ProgramRule,
+  {
+    files,
+    compilerOptions,
+  }: {
+    readonly files: Readonly<Record<string, string>>;
+    readonly compilerOptions?: Readonly<Record<string, unknown>>;
+  },
+): Promise<readonly Finding[]> {
+  await using dir = await mkdtempDisposable(
+    join(tmpdir(), "zotlit-check-rule-"),
+  );
+  const root = await realpath(dir.path);
+  const modules = workspaceNodeModules();
+  if (modules) await symlink(modules, join(root, "node_modules"), "dir");
+  for (const [file, content] of Object.entries(files)) {
+    await mkdir(dirname(join(root, file)), { recursive: true });
+    await writeFile(join(root, file), content);
+  }
+  return checkFiles(
+    root,
+    {
+      rules: [rule],
+      ...(compilerOptions === undefined ? {} : { compilerOptions }),
+    },
+    Object.keys(files),
+  ).findings;
 }
 
 /** The report of a run, as the bin prints it, and whether it passes. */
