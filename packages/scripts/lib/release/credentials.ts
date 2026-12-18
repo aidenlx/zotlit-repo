@@ -6,7 +6,7 @@ export type CommandEnv = Readonly<Record<string, string | Credential>>;
 
 export function takeReleaseRepoToken(): Credential | undefined {
   const stored = Redacted.make(process.env.RELEASE_REPO_TOKEN);
-  // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- removes the variable, so that no child process inherits it
+  // zotlit-check-disable-next-line secret-at-source -- removes the variable, so that no child process inherits it
   delete process.env.RELEASE_REPO_TOKEN;
   const token = Redacted.value(stored);
   return token ? Redacted.make(token) : undefined;

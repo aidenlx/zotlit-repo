@@ -6,7 +6,6 @@ import {
   nodeGlobalNames,
   nonEffectConfig,
 } from "@zotlit/config/oxlint";
-import { secretAtSource } from "@zotlit/config/oxlint-secrets";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const companionNodeFix =
@@ -122,7 +121,6 @@ export default defineConfig({
     "no-restricted-imports": ["error", companionImports],
   },
   overrides: [
-    { ...secretAtSource, files: ["scripts/**/*.{ts,tsx}"] },
     {
       // Zotero's Firefox 140 ESR ships no Temporal.
       files: ["src/**"],

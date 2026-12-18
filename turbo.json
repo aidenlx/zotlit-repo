@@ -121,7 +121,7 @@
     "//#lint:plugin-packages": {
       "outputLogs": "errors-only"
     },
-    "//#lint:runtime-zones": {
+    "//#lint:program": {
       "dependsOn": ["//#lint:repo:deps"],
       "outputLogs": "errors-only"
     },

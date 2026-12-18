@@ -1,9 +1,9 @@
 import { defineConfig } from "oxlint";
 
+import { PACKAGE_IGNORE_PATTERNS } from "@zotlit/config/lint-ignores";
 import baseConfig from "@zotlit/config/oxlint";
 
 export default defineConfig({
   extends: [baseConfig],
-  // The ZotLit Cloud contract, copied as written (provenance.json).
-  ignorePatterns: ["zotlit-cloud/**"],
+  ignorePatterns: [...PACKAGE_IGNORE_PATTERNS["packages/cloud-contract"]],
 });

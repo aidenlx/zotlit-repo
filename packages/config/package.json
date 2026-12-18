@@ -8,7 +8,6 @@
     "directory": "packages/config"
   },
   "files": [
-    "boundary-imports.ts",
     "env-schema.ts",
     "memory-gate.ts",
     "memory-guard.ts",
@@ -65,7 +64,8 @@
     "./repositories": "./src/worker/repositories.ts",
     "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
     "./oxlint-configs": "./oxlint-configs.ts",
-    "./oxlint-secrets": "./oxlint-secrets.ts",
+    "./lint-ignores": "./lint-ignores.ts",
+    "./secret-lists": "./secret-lists.ts",
     "./oxlint-test-rules": "./oxlint-test-rules.ts",
     "./oxlint-rule-docs": "./oxlint-rule-docs.ts",
     "./restrict-imports": "./restrict-imports.ts",
@@ -130,10 +130,6 @@
       "./oxlint-ast": {
         "types": "./oxlint-ast.ts",
         "default": "./dist/oxlint-ast.js"
-      },
-      "./boundary-imports": {
-        "types": "./boundary-imports.ts",
-        "default": "./dist/boundary-imports.js"
       },
       "./vitest-memory-gate": {
         "types": "./vitest-memory-gate.ts",

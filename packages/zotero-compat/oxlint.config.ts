@@ -1,13 +1,13 @@
 import { defineConfig } from "oxlint";
 
+import { PACKAGE_IGNORE_PATTERNS } from "@zotlit/config/lint-ignores";
 import { baseImports, nonEffectConfig } from "@zotlit/config/oxlint";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
 export default defineConfig({
   extends: [nonEffectConfig],
   plugins: ["node"],
-  // Upstream Zotero files, copied as written (provenance.json).
-  ignorePatterns: ["zotero-client/**"],
+  ignorePatterns: [...PACKAGE_IGNORE_PATTERNS["packages/zotero-compat"]],
   overrides: [
     {
       files: ["src/**"],

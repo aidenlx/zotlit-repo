@@ -1,0 +1,350 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, globSync } from "node:fs";
+import { matchesGlob, relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import type { ZoneName } from "@zotlit/config/runtime-zones";
+import { ZONES } from "@zotlit/config/runtime-zones";
+
+import { applyDirectives } from "./check-directives.ts";
+import type {
+  ModuleBoundary,
+  RuntimePlan,
+  RuntimeResult,
+  Violation,
+} from "./runtime-check.ts";
+import { runtimeCheck } from "./runtime-check.ts";
+import type {
+  Finding,
+  SecretAtSourceOptions,
+  SecretRules,
+  SecretSinkOptions,
+} from "./secret-rules.ts";
+import { Bindings, checkSecrets, SECRET_RULES } from "./secret-rules.ts";
+import { openSession } from "./ts-program.ts";
+
+export type {
+  Finding,
+  ModuleBoundary,
+  SecretAtSourceOptions,
+  SecretSinkOptions,
+  Violation,
+  ZoneName,
+};
+
+/**
+ * For each file and rule, the last scope that matches the file and names the
+ * rule wins. "off" turns the rule off for its files.
+ */
+export interface SecretScope {
+  /** Globs from the check root. */
+  readonly files: readonly string[];
+  /** Globs from the check root. */
+  readonly excludeFiles?: readonly string[];
+  readonly "secret-at-source"?: SecretAtSourceOptions | "off";
+  readonly "secret-sink"?: SecretSinkOptions | "off";
+}
+
+export interface ZotlitCheckConfig {
+  /** The runtime zones to check (ADR 0117 of ZotLit Repo). */
+  readonly zones?: readonly ZoneName[];
+  /** Entry files, from the check root, each checked against its zone. */
+  readonly builtRoots?: RuntimePlan["builtRoots"];
+  /** Files that must not reach the modules a boundary forbids. */
+  readonly boundaries?: readonly ModuleBoundary[];
+  readonly secrets?: readonly SecretScope[];
+  /** Globs, from the check root, that the secret rules skip. Git-ignored files are always skipped. */
+  readonly ignore?: readonly string[];
+  /** Compiler options for the program of the secret rules. */
+  readonly compilerOptions?: Readonly<Record<string, unknown>>;
+}
+
+export function defineConfig(config: ZotlitCheckConfig): ZotlitCheckConfig {
+  return config;
+}
+
+/** A config that zotlit-check cannot run; its message names the file and the field. */
+export class ConfigError extends Error {}
+
+export async function loadConfig(path: string): Promise<ZotlitCheckConfig> {
+  if (!existsSync(path))
+    throw new ConfigError(
+      `zotlit-check: ${path} does not exist. Write zotlit-check.config.ts in the root of the repository, or pass --config <file>.`,
+    );
+  let loaded: { readonly default?: unknown };
+  try {
+    loaded = (await import(pathToFileURL(path).href)) as typeof loaded;
+  } catch (error) {
+    throw new ConfigError(
+      `zotlit-check: ${path} does not load: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return validateConfig(loaded.default, path);
+}
+
+const CONFIG_KEYS = new Set([
+  "zones",
+  "builtRoots",
+  "boundaries",
+  "secrets",
+  "ignore",
+  "compilerOptions",
+]);
+const SCOPE_KEYS = new Set([
+  "files",
+  "excludeFiles",
+  "secret-at-source",
+  "secret-sink",
+]);
+const RULE_KEYS = {
+  "secret-at-source": new Set(["allowedFiles", "envSecrets", "envPublic"]),
+  "secret-sink": new Set(["allowedFiles", "names", "calls"]),
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/** The config, when its shape is one that zotlit-check runs; a ConfigError otherwise. */
+export function validateConfig(
+  value: unknown,
+  path: string,
+): ZotlitCheckConfig {
+  const fail = (message: string): never => {
+    throw new ConfigError(`zotlit-check: ${path}: ${message}`);
+  };
+  const unknownKeys = (
+    record: Record<string, unknown>,
+    known: ReadonlySet<string>,
+    at: string,
+  ) => {
+    const extra = Object.keys(record).filter((key) => !known.has(key));
+    if (extra.length > 0)
+      fail(
+        `${at} has the unknown key ${extra.join(", ")}; the keys are ${[...known].join(", ")}.`,
+      );
+  };
+  if (!isRecord(value))
+    return fail(
+      "the default export must be the config object: export default defineConfig({ … }).",
+    );
+  unknownKeys(value, CONFIG_KEYS, "the config");
+  const zoneNames = Object.keys(ZONES);
+  const zone = (name: unknown, at: string) => {
+    if (typeof name !== "string" || !zoneNames.includes(name))
+      fail(
+        `${at} is ${JSON.stringify(name)}; a zone is one of ${zoneNames.join(", ")}.`,
+      );
+  };
+  const strings = (field: unknown, at: string) => {
+    if (field !== undefined && !isStrings(field))
+      fail(`${at} must be an array of strings.`);
+  };
+  const array = (field: unknown, at: string): unknown[] => {
+    if (field === undefined) return [];
+    if (!Array.isArray(field)) return fail(`${at} must be an array.`);
+    return field;
+  };
+  array(value.zones, "zones").forEach((name, i) => {
+    zone(name, `zones[${i}]`);
+  });
+  array(value.builtRoots, "builtRoots").forEach((entry, i) => {
+    if (!isRecord(entry))
+      return fail(`builtRoots[${i}] must be { zone, files }.`);
+    zone(entry.zone, `builtRoots[${i}].zone`);
+    if (!isStrings(entry.files))
+      fail(`builtRoots[${i}].files must be an array of strings.`);
+  });
+  array(value.boundaries, "boundaries").forEach((entry, i) => {
+    if (!isRecord(entry))
+      return fail(`boundaries[${i}] must be { scope, zone, forbid, rule }.`);
+    zone(entry.zone, `boundaries[${i}].zone`);
+    if (!isStrings(entry.scope) || !isStrings(entry.forbid))
+      fail(`boundaries[${i}].scope and .forbid must be arrays of strings.`);
+    if (typeof entry.rule !== "string")
+      fail(`boundaries[${i}].rule must be a string.`);
+  });
+  array(value.secrets, "secrets").forEach((scope, i) => {
+    const at = `secrets[${i}]`;
+    if (!isRecord(scope)) return fail(`${at} must be an object.`);
+    unknownKeys(scope, SCOPE_KEYS, at);
+    if (!isStrings(scope.files)) fail(`${at}.files must be an array of globs.`);
+    strings(scope.excludeFiles, `${at}.excludeFiles`);
+    for (const rule of SECRET_RULES) {
+      const options = scope[rule];
+      if (options === undefined || options === "off") continue;
+      if (!isRecord(options))
+        return fail(`${at}["${rule}"] must be an options object or "off".`);
+      unknownKeys(options, RULE_KEYS[rule], `${at}["${rule}"]`);
+      for (const [key, field] of Object.entries(options))
+        strings(field, `${at}["${rule}"].${key}`);
+    }
+  });
+  strings(value.ignore, "ignore");
+  if (value.compilerOptions !== undefined && !isRecord(value.compilerOptions))
+    fail("compilerOptions must be an object.");
+  return value;
+}
+
+export interface CheckResult {
+  readonly runtime: RuntimeResult;
+  readonly secretFileCount: number;
+  readonly findings: readonly Finding[];
+}
+
+const SECRET_OPTIONS: Readonly<Record<string, unknown>> = {
+  target: "es2025",
+  lib: ["es2025", "dom"],
+  module: "esnext",
+  moduleResolution: "bundler",
+  jsx: "react-jsx",
+  strict: true,
+  skipLibCheck: true,
+  noEmit: true,
+  allowImportingTsExtensions: true,
+  resolveJsonModule: true,
+  types: [],
+};
+
+function listFiles(root: string): string[] {
+  try {
+    return execFileSync(
+      "git",
+      ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+      { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 },
+    )
+      .split("\0")
+      .filter(Boolean);
+  } catch {
+    return globSync("**/*", {
+      cwd: root,
+      exclude: (name) => name === "node_modules" || name === ".git",
+    }).map((file) => file.split(sep).join("/"));
+  }
+}
+
+export function secretRulesOf(
+  files: readonly string[],
+  scopes: readonly SecretScope[],
+  ignore: readonly string[] = [],
+): Map<string, SecretRules> {
+  const result = new Map<string, SecretRules>();
+  for (const file of files) {
+    if (ignore.some((glob) => matchesGlob(file, glob))) continue;
+    let atSource: SecretAtSourceOptions | "off" | undefined;
+    let sink: SecretSinkOptions | "off" | undefined;
+    for (const scope of scopes) {
+      if (
+        !scope.files.some((glob) => matchesGlob(file, glob)) ||
+        (scope.excludeFiles ?? []).some((glob) => matchesGlob(file, glob))
+      )
+        continue;
+      atSource = scope["secret-at-source"] ?? atSource;
+      sink = scope["secret-sink"] ?? sink;
+    }
+    const rules: SecretRules = {
+      ...(atSource !== undefined && atSource !== "off" ? { atSource } : {}),
+      ...(sink !== undefined && sink !== "off" ? { sink } : {}),
+    };
+    if (rules.atSource !== undefined || rules.sink !== undefined)
+      result.set(file, rules);
+  }
+  return result;
+}
+
+/** Runs the runtime check in workers while the secret rules run here. */
+export async function runCheck(
+  root: string,
+  config: ZotlitCheckConfig,
+): Promise<CheckResult> {
+  const runtime = runtimeCheck(root, {
+    zones: config.zones,
+    builtRoots: config.builtRoots,
+    boundaries: config.boundaries,
+  });
+  // A rejection is read by the await below, after the secret rules.
+  runtime.catch(() => undefined);
+  const secrets = checkSecretRules(root, config);
+  return { runtime: await runtime, ...secrets };
+}
+
+function checkSecretRules(
+  root: string,
+  config: ZotlitCheckConfig,
+): Pick<CheckResult, "secretFileCount" | "findings"> {
+  const rules = secretRulesOf(
+    listFiles(root),
+    config.secrets ?? [],
+    config.ignore,
+  );
+  const findings: Finding[] = [];
+  if (rules.size > 0) {
+    const files = [...rules.keys()].map((file) => resolve(root, file));
+    using session = openSession(root);
+    using program = session.program(files, {
+      ...SECRET_OPTIONS,
+      ...config.compilerOptions,
+    });
+    const bindings = new Bindings(program.checker);
+    const known = new Set<string>(SECRET_RULES);
+    for (const [file, fileRules] of rules) {
+      const path = resolve(root, file);
+      const source = program.sourceFile(path);
+      if (!source) continue;
+      findings.push(
+        ...applyDirectives(
+          source,
+          checkSecrets(source, bindings, { rules: fileRules, root }),
+          known,
+        ),
+      );
+    }
+  }
+  return { secretFileCount: rules.size, findings };
+}
+
+/** The report of a run, as the bin prints it, and whether it passes. */
+export function formatResult(
+  root: string,
+  { runtime, secretFileCount, findings }: CheckResult,
+  seconds: string,
+): {
+  readonly errors: string[];
+  readonly summary: string;
+  readonly ok: boolean;
+} {
+  const violations: Violation[] = [
+    ...runtime.zones,
+    ...runtime.builtRoots,
+    ...runtime.boundaries,
+  ].flatMap(({ violations: found }) => found);
+  const errors = [
+    ...violations.map(
+      ({ file, rule, chain }) =>
+        `${file}\n  ${rule}\n  ${chain.join("\n  → ")}`,
+    ),
+    ...findings.map(
+      ({ file, line, column, rule, message }) =>
+        `${relative(root, file)}:${line}:${column}: ${message} [${rule}]`,
+    ),
+  ];
+  const parts = [
+    ...runtime.zones.map(({ zone, files }) => `${zone} ${files} files`),
+    ...runtime.builtRoots.map(
+      ({ zone, files }) => `${files} built root(s) in ${zone}`,
+    ),
+    ...runtime.boundaries.map(
+      ({ files }) => `${files} file(s) behind a module boundary`,
+    ),
+    ...(secretFileCount > 0
+      ? [`${secretFileCount} file(s) under the secret rules`]
+      : []),
+  ].join(", ");
+  const count = violations.length + findings.length;
+  const summary =
+    count === 0
+      ? `zotlit-check: ${parts}, no finding (${seconds} s).`
+      : `zotlit-check: ${count} finding(s) in ${parts} (${seconds} s).${violations.length > 0 ? " Runtime zones: see docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md of ZotLit Repo." : ""}`;
+  return { errors, summary, ok: count === 0 };
+}

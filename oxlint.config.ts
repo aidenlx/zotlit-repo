@@ -1,10 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import {
-  envLists,
-  secretAtSource,
-  secretSinks,
-} from "./packages/config/oxlint-secrets.ts";
+import { REPO_IGNORE_PATTERNS } from "./packages/config/lint-ignores.ts";
 import { testRules } from "./packages/config/oxlint-test-rules.ts";
 import baseConfig, {
   baseImports,
@@ -17,32 +13,7 @@ import { restrictImports } from "./packages/config/restrict-imports.ts";
 export default defineConfig({
   extends: [baseConfig],
   options: { reportUnusedDisableDirectives: "deny" },
-  ignorePatterns: [
-    // Build output, caches and installed packages are not source.
-    "**/dist/**",
-    "**/dist-dev/**",
-    "**/dist-mobile/**",
-    "**/build/**",
-    "**/.turbo/**",
-    "**/.next/**",
-    "**/node_modules/**",
-    "**/coverage/**",
-    "**/*.min.js",
-    "pnpm-lock.yaml",
-    // Agent skills and settings; most skills are upstream copies (skills-lock.json).
-    ".agents/**",
-    ".claude/**",
-    // Probes and drafts, which git ignores.
-    ".scratch/**",
-    // Generated Fixture Vaults and the prebuilt plugin that they install.
-    "tests/fixture-vault-*/**",
-    "packages/scripts/lib/fixture/vault-plugins/**",
-    // Lint test input that breaks the Effect rules on purpose.
-    "packages/config/__fixtures__/effect-lint/**",
-    // Upstream pdf.js types and the build of the pdf.js fork (provenance.json).
-    "packages/pdfjs-dist/**",
-    "packages/pdfjs/dist/**",
-  ],
+  ignorePatterns: REPO_IGNORE_PATTERNS,
   overrides: [
     {
       files: [
@@ -114,27 +85,6 @@ export default defineConfig({
       },
     },
     {
-      // The scripts that release hold its credentials. The `token` of desktop-slot.ts is a lock owner, not a secret.
-      ...secretAtSource,
-      files: ["packages/scripts/{scripts,lib/release,lib/shell}/**/*.ts"],
-      rules: {
-        "zotlit-boundaries/secret-sink": [
-          "error",
-          {
-            use: ["packages/scripts/lib/release/credentials.ts"],
-            ...secretSinks,
-          },
-        ],
-        "zotlit-boundaries/secret-at-source": [
-          "error",
-          {
-            use: ["packages/scripts/lib/release/credentials.ts"],
-            ...envLists,
-          },
-        ],
-      },
-    },
-    {
       // The skill scripts are Node CLIs and eval runners, not Effect programs; they wrap callback APIs in Promises.
       files: ["skills/**"],
       rules: { "effecttsgo/new-promise": "off" },
@@ -145,14 +95,6 @@ export default defineConfig({
       rules: { "effecttsgo/unnecessary-arrow-block": "off" },
     },
     ...testRules.journeys,
-    {
-      // The journeys drive a test vault with secrets that the test makes.
-      files: ["packages/e2e/src/**"],
-      rules: {
-        "zotlit-boundaries/secret-at-source": "off",
-        "zotlit-boundaries/secret-sink": "off",
-      },
-    },
     {
       files: ["packages/e2e/src/**/*.ts"],
       rules: {

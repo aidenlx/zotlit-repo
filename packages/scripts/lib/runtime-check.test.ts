@@ -14,8 +14,8 @@ import * as runtimeCheck from "./runtime-check.ts";
 
 const slashed = (text: string) => text.replaceAll(sep, "/");
 
-const posixReport = async (report: Promise<ZoneReport>) => {
-  const { violations, ...rest } = await report;
+const posixReport = (report: ZoneReport) => {
+  const { violations, ...rest } = report;
   return {
     ...rest,
     violations: violations.map(({ file, rule, chain }) => ({
@@ -26,10 +26,10 @@ const posixReport = async (report: Promise<ZoneReport>) => {
   };
 };
 
-const checkZone = (...args: Parameters<typeof runtimeCheck.checkZone>) =>
+const checkZone = async (...args: Parameters<typeof runtimeCheck.checkZone>) =>
   posixReport(runtimeCheck.checkZone(...args));
 
-const checkRoot = (...args: Parameters<typeof runtimeCheck.checkRoot>) =>
+const checkRoot = async (...args: Parameters<typeof runtimeCheck.checkRoot>) =>
   posixReport(runtimeCheck.checkRoot(...args));
 
 interface Pkg {
@@ -682,6 +682,69 @@ describe("checkZone", () => {
           "packages/engine/src/desktop/client.ts",
         ],
       },
+    ]);
+  });
+});
+
+describe("runtimeCheck", () => {
+  it("judges each zone without the ambient modules that another zone loads", async () => {
+    await using ws = await workspace({
+      app: {
+        files: {
+          "src/obsidian/open.ts":
+            'import { shell } from "electron";\nexport const open = shell;\n',
+          "src/core/augment.ts":
+            'declare module "electron" {\n  interface Shell {\n    probe: true;\n  }\n}\nexport {};\n',
+          "src/core/env.ts":
+            'import { env } from "cloudflare:workers";\nexport const read = env;\n',
+          "src/desktop/window.ts":
+            '/// <reference path="./workers-ambient.d.ts" />\nimport { shell } from "electron";\nexport const open = shell;\n',
+          "src/desktop/workers-ambient.d.ts":
+            'declare module "cloudflare:workers" {\n  export const env: unknown;\n}\n',
+          "src/desktop/node_modules/electron/package.json": JSON.stringify({
+            name: "electron",
+            types: "electron.d.ts",
+          }),
+          "src/desktop/node_modules/electron/electron.d.ts":
+            'declare module "electron" {\n  export const shell: unknown;\n}\n',
+        },
+      },
+    });
+    const result = await runtimeCheck.runtimeCheck(ws.root, {
+      zones: ["host-free", "obsidian", "desktop"],
+    });
+    expect(
+      result.zones.map(({ zone, violations }) => ({
+        zone,
+        violations: violations.map(({ rule, chain }) => ({
+          rule: slashed(rule),
+          chain: chain.map(slashed),
+        })),
+      })),
+    ).toEqual([
+      {
+        zone: "host-free",
+        violations: [
+          {
+            rule: "A host-free file loads in a renderer on each host, where Electron is absent.",
+            chain: ["packages/app/src/core/augment.ts", "electron"],
+          },
+          {
+            rule: 'The check cannot resolve "cloudflare:workers", so it cannot follow it (packages/app/src/core/env.ts:1). Import it by a relative path or a package subpath import.',
+            chain: ["packages/app/src/core/env.ts"],
+          },
+        ],
+      },
+      {
+        zone: "obsidian",
+        violations: [
+          {
+            rule: "An Obsidian file loads in Obsidian on Mobile and desktop, where Electron is absent.",
+            chain: ["packages/app/src/obsidian/open.ts", "electron"],
+          },
+        ],
+      },
+      { zone: "desktop", violations: [] },
     ]);
   });
 });
