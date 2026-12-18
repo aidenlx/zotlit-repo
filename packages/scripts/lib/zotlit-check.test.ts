@@ -135,6 +135,44 @@ describe("the zotlit-check bin", () => {
     },
   );
 
+  it.each([
+    [
+      "exits 2 on a types entry that does not resolve",
+      false,
+      {
+        status: 2,
+        stderr:
+          'zotlit-check: compilerOptions.types names "./worker/index.d.ts", which does not resolve. Generate the Worker types first (such as cf workers types), or remove the entry.',
+      },
+    ],
+    [
+      "passes with a types entry that resolves",
+      true,
+      { status: 0, stderr: "" },
+    ],
+  ])("%s", async (_, generated, expected) => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    const cwd = await realpath(dir.path);
+    await mkdir(join(cwd, "src"));
+    await writeFile(join(cwd, "src/x.ts"), "export const x = 1;\n");
+    await writeFile(
+      join(cwd, "zotlit-check.config.ts"),
+      'export default { compilerOptions: { types: ["./worker/index.d.ts"] }, secrets: [{ files: ["src/**"], "secret-at-source": {} }] };\n',
+    );
+    if (generated) {
+      await mkdir(join(cwd, "worker"));
+      await writeFile(
+        join(cwd, "worker/index.d.ts"),
+        "interface Env {\n  readonly DB: unknown;\n}\n",
+      );
+    }
+    execFileSync("git", ["init", "--quiet"], { cwd });
+    const result = run(cwd);
+    expect({ status: result.status, stderr: result.stderr.trim() }).toEqual(
+      expected,
+    );
+  });
+
   it("names a config that exports no object and exits 2", async () => {
     await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
     await writeFile(

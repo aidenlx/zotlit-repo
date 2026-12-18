@@ -9,6 +9,8 @@ import { createFileSystemLayer } from "typescript/fs";
 import type { AnyAPIRequestGenerator, Checker, Program } from "typescript/sync";
 import { API, DiagnosticCategory } from "typescript/sync";
 
+import { regex } from "@zotlit/config/regex";
+
 export interface TsSession extends Disposable {
   program(
     rootFiles: readonly string[],
@@ -37,9 +39,13 @@ export interface TsProgram extends Disposable {
   edges(file: string): Edges;
   loadEdges(files: readonly string[]): void;
   errors(files: readonly string[]): TsDiagnostic[];
+  /** The entries of the `types` option that do not resolve (TS2688). */
+  missingTypes(): string[];
 }
 
 const LIB_FILE = /[/\\]lib\.[\w.]+\.d\.ts$/u;
+const TYPE_NOT_FOUND = 2688;
+const QUOTED_NAME = regex("'(?<name>[^']+)'");
 
 export function openSession(cwd: string): TsSession {
   const api = new API({ cwd });
@@ -162,6 +168,11 @@ function createProgram(
     checker: program.getProject().checker,
     sourceFile,
     loadEdges,
+    missingTypes: () =>
+      program
+        .getProgramDiagnostics()
+        .filter(({ code, fileName }) => code === TYPE_NOT_FOUND && !fileName)
+        .map(({ text }) => QUOTED_NAME.exec(text ?? "")?.groups.name ?? ""),
     edges(file) {
       if (!edges.has(file)) loadEdges([file]);
       return edges.get(file)!;
