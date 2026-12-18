@@ -5,29 +5,20 @@ import { Option, Schema } from "effect";
 import { INDEXED_KEY_RE } from "@zotlit/zotero-types/keys";
 
 import { Md5 } from "./source.ts";
-import type { ByteRange, StoreFailed } from "./store.ts";
+import type { StoreFailed } from "./store.ts";
 
 /**
  * The attachment file store of a vault is one folder of the origin private
  * file system, `zotlit/<vault ID path>/files/`, beside the replica's pool.
  *
- * - `<md5>`: the file's bytes at their own offsets. A range that was never
- *   written is a hole, so the file is only as long as its last written byte.
- * - `<md5>.ranges`: the presence log, one 16-byte record (start, end as
- *   little-endian float64) appended after each write of a range.
+ * - `<md5>.verified-v1`: a complete, immutable download. The name records
+ *   the checked digest. Only a rename from a flushed part creates this entry.
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
  *   opened (ms since the epoch), rewritten at each open and at no page read.
  *   Eviction removes the files opened longest ago first.
  * - `<part>.part`: the bytes of one whole download while it runs, at their
  *   offsets, under a name that the store makes for it. No read of a file
- *   sees them: the commit of the download moves the entry to `<md5>` once
- *   its md5 is checked, and every other end of the download removes it, as
- *   the next start of the store removes one that a crash left.
- *
- * A half-written state reads as less, never as wrong bytes. A write lands its
- * bytes before its range record, so a lost or torn record leaves the range
- * missing. A torn tail of the log is ignored, and a range counts only up to
- * the length of `<md5>`, so a store that the system cleared reads as empty.
+ *   sees them until the rename. Startup removes abandoned parts.
  */
 export const FILES_FOLDER = "files";
 
@@ -47,8 +38,7 @@ export type PartId = typeof PartId.Type;
 
 export type StoreEntry =
   | { readonly kind: "data"; readonly md5: Md5 }
-  | { readonly kind: "ranges"; readonly md5: Md5 }
-  | { readonly kind: "bad"; readonly md5: Md5 }
+  | { readonly kind: "legacy"; readonly md5: Md5; readonly name: string }
   | { readonly kind: "head"; readonly md5: Md5 }
   | { readonly kind: "inventory" }
   | { readonly kind: "pendingInventory" }
@@ -69,7 +59,6 @@ const Owner = Schema.Struct({
 });
 export type OwnerRecord = typeof Owner.Type;
 
-export const RANGE_RECORD_BYTES = 16;
 export const HEAD_BYTES = 16;
 
 /**
@@ -118,20 +107,19 @@ export function storeFolderPath(vaultId: string): readonly string[] {
   return ["zotlit", ...parts, FILES_FOLDER];
 }
 
+const VERIFIED_FILE_VERSION = 1;
 const SUFFIX = {
-  data: "",
-  ranges: ".ranges",
+  data: `.verified-v${VERIFIED_FILE_VERSION}`,
   head: ".head",
-  bad: ".bad",
 } as const;
 
 export function entryName(entry: StoreEntry): string {
   switch (entry.kind) {
     case "data":
-    case "ranges":
-    case "bad":
     case "head":
       return entry.md5 + SUFFIX[entry.kind];
+    case "legacy":
+      return entry.name;
     case "inventory":
       return "owners";
     case "buffer":
@@ -156,8 +144,8 @@ export function parseEntryName(name: string): StoreEntry | null {
   const suffix = dot === -1 ? "" : name.slice(dot);
   if (isMd5(stem)) {
     if (suffix === SUFFIX.data) return { kind: "data", md5: stem };
-    if (suffix === SUFFIX.ranges) return { kind: "ranges", md5: stem };
-    if (suffix === SUFFIX.bad) return { kind: "bad", md5: stem };
+    if (suffix === "" || suffix === ".ranges" || suffix === ".bad")
+      return { kind: "legacy", md5: stem, name };
     if (suffix === SUFFIX.head) return { kind: "head", md5: stem };
     return null;
   }
@@ -174,23 +162,6 @@ const float64s = (values: readonly number[]): Uint8Array => {
 };
 
 const isOffset = (value: number) => Number.isSafeInteger(value) && value >= 0;
-
-export function encodeRange(range: ByteRange): Uint8Array {
-  return float64s([range.start, range.end]);
-}
-
-export function decodeRanges(bytes: Uint8Array): readonly ByteRange[] {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const ranges: ByteRange[] = [];
-  const whole = bytes.byteLength - (bytes.byteLength % RANGE_RECORD_BYTES);
-  for (let at = 0; at < whole; at += RANGE_RECORD_BYTES) {
-    const start = view.getFloat64(at, true);
-    const end = view.getFloat64(at + 8, true);
-    if (isOffset(start) && isOffset(end) && end > start)
-      ranges.push({ start, end });
-  }
-  return ranges;
-}
 
 export function encodeHead(head: FileHead): Uint8Array {
   return float64s([head.size, head.openedAt]);
@@ -212,7 +183,7 @@ const reservedRemovalMd5 = "--------------------------------";
 const decodeOwners = Schema.decodeOption(
   Schema.fromJsonString(
     Schema.Struct({
-      checkedRanges: Schema.optionalKey(Schema.Literal(true)),
+      verifiedFiles: Schema.optionalKey(Schema.Literal(true)),
       removing: Schema.Union([Md5, Schema.Literal(reservedRemovalMd5)]),
       owners: Schema.Array(Schema.Tuple([ZoteroKey, Owner])),
       kept: Schema.Array(Schema.String.check(Schema.isPattern(INDEXED_KEY_RE))),
@@ -221,7 +192,7 @@ const decodeOwners = Schema.decodeOption(
 );
 
 const RECORD_VERSION = 1;
-const KEEP_ONLY_RECORD_VERSION = 2;
+
 const HEADER_BYTES = 5;
 
 function encodeFramedJson(value: unknown, minimum: number): Uint8Array {
@@ -236,8 +207,7 @@ function encodeFramedJson(value: unknown, minimum: number): Uint8Array {
 
 function decodeFramedJsonText(bytes: Uint8Array): string | null {
   if (bytes.length < HEADER_BYTES) return null;
-  if (bytes[0] !== RECORD_VERSION && bytes[0] !== KEEP_ONLY_RECORD_VERSION)
-    return null;
+  if (bytes[0] !== RECORD_VERSION && bytes[0] !== 2) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   if (view.getUint32(1) !== bytes.length - HEADER_BYTES) return null;
   try {
@@ -259,7 +229,7 @@ export function encodeInventory(
 ) {
   const records = encodeFramedJson(
     {
-      checkedRanges: true,
+      verifiedFiles: true,
       owners: [...owners],
       kept: [...kept],
       removing: removing ?? reservedRemovalMd5,
@@ -285,7 +255,7 @@ export function decodeInventory(
   const kept = new Set(rows.kept);
   if (owners.size !== rows.owners.length || kept.size !== rows.kept.length)
     return null;
-  if (records[0] !== RECORD_VERSION || !rows.checkedRanges) return { kept };
+  if (records[0] !== RECORD_VERSION || !rows.verifiedFiles) return { kept };
   return {
     owners,
     kept,

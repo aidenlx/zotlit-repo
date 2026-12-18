@@ -17,17 +17,15 @@ import type {
 import {
   decodeHead,
   decodeInventory,
-  decodeRanges,
   encodeHead,
   encodeInventory,
-  encodeRange,
   entryName,
   parseEntryName,
   PartId,
-  RANGE_RECORD_BYTES,
   ZoteroKey,
 } from "./layout.ts";
 import type { FileIdentity, Md5 } from "./source.ts";
+import { fileDigest, WHOLE_PIECE_BYTES } from "./source.ts";
 import type {
   AttachmentStore,
   EvictionGoal,
@@ -142,24 +140,10 @@ type Files = Map<Md5, FileRecord | null>;
 
 const COUNT_READS = 64;
 
-const presentIn = (log: Uint8Array, length: number) =>
-  presenceOf(
-    decodeRanges(log).map((range) => ({
-      start: range.start,
-      end: Math.min(range.end, length),
-    })),
-  );
-
-const fileRecord = (
-  present: PresenceMap,
-  length: number,
-  head: FileHead | null,
-): FileRecord => ({
-  bytes: present.length > 0 ? presentBytes(present) : length,
+const fileRecord = (length: number, head: FileHead | null): FileRecord => ({
+  bytes: length,
   openedAt: head?.openedAt ?? Number.NEGATIVE_INFINITY,
-  whole:
-    head !== null &&
-    missingRanges(present, { start: 0, end: head.size }).length === 0,
+  whole: length > 0 && length === head?.size,
 });
 
 const EMPTY = new Uint8Array(0);
@@ -208,7 +192,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const oneCount = (yield* Semaphore.make(1)).withPermits(1);
   const inUse = new Map<Md5, InUse>();
   const parts = new Map<PartIdType, Part>();
-  const corrupt = new Set<Md5>();
+  const verified = new Set<Md5>();
   const upgrades = new Map<Md5, Set<ZoteroKeyType>>();
   let openHandles = 0;
   const shut = (file: StoreFile) => {
@@ -281,15 +265,14 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const withData = <A, E>(
     md5: Md5,
-    mode: "existing" | "create",
     use: (file: StoreFile) => Effect.Effect<A, E>,
   ) => {
     const entry: StoreEntry = { kind: "data", md5 };
     const held = inUse.get(md5);
-    if (held === undefined) return withEntry(entry, mode, use);
+    if (held === undefined) return withEntry(entry, "existing", use);
     return Effect.gen(function* () {
       if (held.data === null) {
-        const opened = yield* openEntry(entry, mode);
+        const opened = yield* openEntry(entry, "existing");
         if (Option.isNone(opened)) return Option.none<A>();
         held.data = opened.value;
       }
@@ -363,6 +346,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const inventory = decodeInventory(bytes);
     const saved = inventory && "owners" in inventory ? inventory : null;
     const legacy = saved ? null : inventory;
+    verified.clear();
     index.clear();
     changedBeforeCount = new Set();
     if (!saved) {
@@ -374,7 +358,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const entry = parseEntryName(name);
       if (entry?.kind === "part") {
         if (!parts.has(entry.id)) yield* Effect.ignore(folder.remove(name));
-      } else if (saved && entry?.kind === "bad") corrupt.add(entry.md5);
+      } else if (entry?.kind === "legacy")
+        yield* Effect.ignore(folder.remove(name));
       else if (saved && entry && "md5" in entry) index.set(entry.md5, null);
       else if (legacy && entry && !("md5" in entry)) continue;
       else if (!saved && entry !== null) {
@@ -438,7 +423,10 @@ export const makeFileStore = Effect.fnUntraced(function* (
         );
   };
 
-  const partHandle = Effect.fnUntraced(function* (id: PartIdType, part: Part) {
+  const partHandle = Effect.fnUntraced(function* (
+    id: PartIdType,
+    part: Pick<Part, "handle">,
+  ) {
     if (part.handle) return part.handle;
     const entry: StoreEntry = { kind: "part", id };
     const handle = yield* Effect.flatMap(
@@ -449,7 +437,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     return handle;
   });
 
-  const closePart = (part: Part) => {
+  const closePart = (part: Pick<Part, "handle">) => {
     const { handle } = part;
     part.handle = null;
     return handle ? attempt(() => shut(handle)) : Effect.void;
@@ -465,27 +453,43 @@ export const makeFileStore = Effect.fnUntraced(function* (
       superseded: false,
     }));
 
-  const stored = Effect.fnUntraced(function* (md5: Md5) {
-    const length = yield* withData(md5, "existing", (data) =>
-      attempt(() => data.getSize()),
+  const storedSize = (md5: Md5) =>
+    Effect.map(
+      withData(md5, (data) => attempt(() => data.getSize())),
+      Option.getOrElse(() => 0),
     );
-    if (Option.isNone(length)) return { present: presenceOf([]), length: 0 };
-    const log = yield* contents({ kind: "ranges", md5 });
-    return { present: presentIn(log, length.value), length: length.value };
+
+  const matchesDigest = Effect.fnUntraced(function* (
+    file: FileIdentity,
+    data: StoreFile,
+  ) {
+    const digest = fileDigest(file);
+    yield* attempt(() => {
+      const buffer = new Uint8Array(Math.min(file.size, WHOLE_PIECE_BYTES));
+      for (let at = 0; at < file.size; at += buffer.length) {
+        const piece = buffer.subarray(0, file.size - at);
+        data.read(piece, { at });
+        digest.update(piece);
+      }
+    });
+    return yield* Effect.isSuccess(digest.finish());
   });
 
-  const presence = (md5: Md5) =>
-    Effect.map(stored(md5), ({ present }) => present);
-
-  const holdsWhole = (file: FileIdentity) =>
-    Effect.map(
-      presence(file.md5),
-      (present) =>
-        missingRanges(present, { start: 0, end: file.size }).length === 0,
+  const holdsWhole = Effect.fnUntraced(function* (file: FileIdentity) {
+    const present = yield* withData(file.md5, (data) =>
+      Effect.gen(function* () {
+        const size = yield* attempt(() => data.getSize());
+        if (size === 0 || size !== file.size) return false;
+        if (verified.has(file.md5)) return true;
+        if (!(yield* matchesDigest(file, data))) return false;
+        verified.add(file.md5);
+        return true;
+      }),
     );
+    return Option.getOrElse(present, () => false);
+  });
 
   const isWhole = Effect.fnUntraced(function* (md5: Md5) {
-    if (corrupt.has(md5)) return false;
     const head = yield* decoded({ kind: "head", md5 }, decodeHead);
     return head !== null && (yield* holdsWhole({ md5, size: head.size }));
   });
@@ -505,19 +509,20 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const files = new Map<Md5, FileRecord | null>();
     const entriesOf = new Map<
       Md5,
-      Partial<Record<"data" | "ranges" | "head", ListedEntry>>
+      Partial<Record<"data" | "head", ListedEntry>>
     >();
     const reads: Effect.Effect<void>[] = [];
     for (const listed of yield* folder.entries) {
       const entry = parseEntryName(listed.name);
-      if (entry === null || entry.kind === "bad" || !("md5" in entry)) continue;
+      if (entry === null || entry.kind === "legacy" || !("md5" in entry))
+        continue;
       files.set(entry.md5, null);
       entriesOf.set(entry.md5, {
         ...entriesOf.get(entry.md5),
         [entry.kind]: listed,
       });
     }
-    for (const [md5, { data, ranges, head }] of entriesOf)
+    for (const [md5, { data, head }] of entriesOf)
       reads.push(
         Effect.ignore(
           Effect.map(
@@ -526,16 +531,12 @@ export const makeFileStore = Effect.fnUntraced(function* (
                 length: data
                   ? Effect.map(data.file, (file) => file.size)
                   : Effect.succeed(0),
-                log: readBytes(ranges),
                 opened: readBytes(head),
               },
               { concurrency: 1 },
             ),
-            ({ length, log, opened }) => {
-              files.set(
-                md5,
-                fileRecord(presentIn(log, length), length, decodeHead(opened)),
-              );
+            ({ length, opened }) => {
+              files.set(md5, fileRecord(length, decodeHead(opened)));
             },
           ),
         ),
@@ -575,9 +576,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
     );
 
   const recordOf = Effect.fnUntraced(function* (md5: Md5) {
-    const { present, length } = yield* stored(md5);
+    const length = yield* storedSize(md5);
     const head = yield* decoded({ kind: "head", md5 }, decodeHead);
-    return fileRecord(present, length, head);
+    return fileRecord(length, head);
   });
 
   const inventory = Effect.gen(function* () {
@@ -594,7 +595,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
     );
     const files: StoredFile[] = [];
     for (const [md5, known] of index) {
-      if (corrupt.has(md5)) continue;
       const record = known ?? (yield* recordOf(md5));
       index.set(md5, record);
       files.push({
@@ -623,7 +623,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const removeEntries = Effect.fnUntraced(function* (md5: Md5) {
     yield* touch(md5);
-    yield* remove({ kind: "ranges", md5 });
+    verified.delete(md5);
     yield* remove({ kind: "data", md5 });
     yield* remove({ kind: "head", md5 });
     index.delete(md5);
@@ -703,15 +703,34 @@ export const makeFileStore = Effect.fnUntraced(function* (
     yield* removeEntries(md5);
   });
 
-  const purgeIfCorrupt = Effect.fnUntraced(function* (md5: Md5) {
-    if (!corrupt.has(md5)) return;
-    yield* writeEntry({ kind: "bad", md5 }, (marker) => marker.flush());
-    const removing = committed.removing;
-    yield* finishRemoval;
-    if (removing !== md5) yield* removeFile(md5);
-    yield* remove({ kind: "bad", md5 });
-    corrupt.delete(md5);
-  }, Effect.uninterruptible);
+  const publish = Effect.fnUntraced(function* (
+    id: PartIdType,
+    file: FileIdentity,
+    part: Pick<Part, "handle">,
+  ) {
+    const data = yield* partHandle(id, part);
+    const { md5, size } = file;
+    yield* attempt(() => {
+      data.flush();
+      if (data.getSize() !== size)
+        throw new Error("Incomplete attachment file");
+    });
+    if (!(yield* matchesDigest(file, data)))
+      return yield* StoreFailed.make({
+        message: "The staged file does not match its MD5.",
+      });
+    if (committed.removing === md5) yield* finishRemoval;
+    const held = inUse.get(md5);
+    if (held) yield* closeData(held);
+    yield* touch(md5);
+    yield* closePart(part);
+    yield* folder.move(
+      entryName({ kind: "part", id }),
+      entryName({ kind: "data", md5 }),
+    );
+    verified.add(md5);
+    yield* settle(file);
+  });
 
   yield* Effect.ignore(serial(finishRemoval));
 
@@ -719,12 +738,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
     invalidations: new Set(),
     find: Effect.fn("AttachmentStore.find")(function* (attachmentKey: string) {
       const key = yield* parseKey(attachmentKey);
-      const prior = committed.owners.get(key);
-      if (prior) {
-        yield* purgeIfCorrupt(prior.md5);
-        if (prior.newerInPart !== null)
-          yield* purgeIfCorrupt(prior.newerInPart);
-      }
       const owner = committed.owners.get(key);
       if (!owner) return Option.none<StoredAttachment>();
       const md5 =
@@ -746,13 +759,14 @@ export const makeFileStore = Effect.fnUntraced(function* (
     open: Effect.fn("AttachmentStore.open")(function* (file, owner) {
       const attachmentKey = yield* parseKey(owner.attachmentKey);
       const itemKey = yield* parseKey(owner.itemKey);
-      yield* purgeIfCorrupt(file.md5);
       if (committed.removing === file.md5) yield* finishRemoval;
       const openedAt = yield* Clock.currentTimeMillis;
       yield* touch(file.md5);
       yield* writeEntry({ kind: "head", md5: file.md5 }, (head) =>
         head.write(encodeHead({ size: file.size, openedAt }), { at: 0 }),
       );
+      // Recheck the disk copy once per open. Page reads share that result.
+      verified.delete(file.md5);
       const previous = committed.owners.get(attachmentKey);
       const { md5, newer, retired } = yield* versionsAfter(
         previous ?? null,
@@ -773,7 +787,10 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const held = inUse.get(file.md5) ?? { uses: 0, data: null };
       held.uses += 1;
       inUse.set(file.md5, held);
-      return yield* presence(file.md5).pipe(
+      return yield* holdsWhole(file).pipe(
+        Effect.map((whole) =>
+          presenceOf(whole ? [{ start: 0, end: file.size }] : []),
+        ),
         Effect.onError(() => Effect.ignore(endUse(file.md5))),
       );
     }, serial),
@@ -787,42 +804,30 @@ export const makeFileStore = Effect.fnUntraced(function* (
       length: number,
     ) {
       yield* checkRange(file, offset, length);
-      yield* purgeIfCorrupt(file.md5);
-      const present = yield* presence(file.md5);
-      if (
-        missingRanges(present, { start: offset, end: offset + length }).length >
-        0
-      )
-        return Option.none();
+      if (!(yield* holdsWhole(file))) return Option.none();
       const bytes = new Uint8Array(length);
-      const read = yield* withData(file.md5, "existing", (data) =>
+      const read = yield* withData(file.md5, (data) =>
         attempt(() => data.read(bytes, { at: offset })),
       );
       return Option.map(read, () => bytes);
     }, serial),
     write: Effect.fn("AttachmentStore.write")(
       function* (file: FileIdentity, offset: number, bytes: Uint8Array) {
-        yield* checkRange(file, offset, bytes.byteLength);
-        yield* purgeIfCorrupt(file.md5);
-        if (committed.removing === file.md5) yield* finishRemoval;
-        yield* touch(file.md5);
-        yield* Effect.flatMap(
-          withData(file.md5, "create", (data) =>
-            attempt(() => {
-              data.write(bytes, { at: offset });
-              data.flush();
-            }),
+        if (offset !== 0 || bytes.length !== file.size)
+          return yield* StoreFailed.make({
+            message: "Only complete files can be published",
+          });
+        const id = yield* newPartId;
+        const part: Pick<Part, "handle"> = { handle: null };
+        const data = yield* partHandle(id, part);
+        yield* attempt(() => data.write(bytes, { at: 0 })).pipe(
+          Effect.andThen(() => publish(id, file, part)),
+          Effect.onError(() =>
+            Effect.ignore(
+              Effect.andThen(closePart(part), remove({ kind: "part", id })),
+            ),
           ),
-          created({ kind: "data", md5: file.md5 }),
         );
-        yield* writeEntry({ kind: "ranges", md5: file.md5 }, (log) => {
-          const size = log.getSize();
-          log.write(
-            encodeRange({ start: offset, end: offset + bytes.byteLength }),
-            { at: size - (size % RANGE_RECORD_BYTES) },
-          );
-        });
-        yield* settle(file);
       },
       Effect.uninterruptible,
       serial,
@@ -875,11 +880,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       file: FileIdentity,
       reason?: "corrupt",
     ) {
-      if (reason === "corrupt") corrupt.add(file.md5);
-      if (corrupt.has(file.md5)) return yield* purgeIfCorrupt(file.md5);
-      const head = yield* decoded({ kind: "head", md5: file.md5 }, decodeHead);
-      if (yield* holdsWhole({ md5: file.md5, size: head?.size ?? file.size }))
-        return;
+      if (reason !== "corrupt" && (yield* isWhole(file.md5))) return;
       yield* finishRemoval;
       yield* removeFile(file.md5);
     }, serial),
@@ -921,7 +922,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
     begin: Effect.fn("AttachmentStore.begin")(function* (file, owner) {
       const attachmentKey = yield* parseKey(owner.attachmentKey);
       const itemKey = yield* parseKey(owner.itemKey);
-      yield* purgeIfCorrupt(file.md5);
       const id = yield* newPartId;
       const part: Part = {
         file,
@@ -950,35 +950,14 @@ export const makeFileStore = Effect.fnUntraced(function* (
     commit: Effect.fn("AttachmentStore.commit")(
       function* (id: PartIdType) {
         const part = yield* partOf(id);
-        const { md5, size } = part.file;
+        const { size } = part.file;
         const whole = { start: 0, end: size };
         if (missingRanges(part.written, whole).length > 0)
           return yield* StoreFailed.make({
             message: "The download lacks part of the file",
           });
-        const entry: StoreEntry = { kind: "part", id };
-        yield* purgeIfCorrupt(md5);
-        if (committed.removing === md5) yield* finishRemoval;
-        const present = yield* presence(md5);
-        if (missingRanges(present, whole).length > 0) {
-          yield* touch(md5);
-          yield* remove({ kind: "ranges", md5 });
-          yield* remove({ kind: "data", md5 });
-          const data = yield* partHandle(id, part);
-          yield* attempt(() => data.flush());
-          yield* closePart(part);
-          yield* folder.move(
-            entryName(entry),
-            entryName({ kind: "data", md5 }),
-          );
-          yield* writeEntry({ kind: "ranges", md5 }, (log) =>
-            log.write(encodeRange(whole), { at: 0 }),
-          );
-        }
+        yield* publish(id, part.file, part);
         parts.delete(id);
-        yield* closePart(part);
-        yield* remove(entry);
-        yield* settle(part.file);
       },
       Effect.uninterruptible,
       serial,

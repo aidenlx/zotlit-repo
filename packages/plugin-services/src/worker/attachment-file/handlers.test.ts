@@ -1,23 +1,24 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { RpcClient, RpcServer } from "effect/rpc";
 
 import { makeInMemoryRpcProtocols } from "@zotlit/plugin-kernel/worker/effect-rpc-in-process.ts";
 
 import { layerAttachmentStoreHandlers } from "./handlers.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
-import { Md5 } from "./source.ts";
 
+import { fileIdentity } from "#__fixtures__/attachment-file.ts";
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { storeOverClient } from "#core/attachment-file/worker-host.ts";
 
-const file = { md5: Schema.decodeSync(Md5)("e".repeat(32)), size: 32 };
 const owner = {
   attachmentKey: "ABCD2345",
   itemKey: "WXYZ6789",
   name: "Paper.pdf",
 };
 const bytes = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+
+const file = fileIdentity(bytes);
 
 const inProcessStore = Effect.gen(function* () {
   const protocols = yield* makeInMemoryRpcProtocols;
@@ -55,9 +56,11 @@ describe("the attachment store over RPC", () => {
       const store = yield* inProcessStore;
       const before = yield* store.find(owner.attachmentKey);
       const presence = yield* store.open(file, owner);
-      yield* store.write(file, 16, bytes.slice(16));
+      const part = yield* store.begin(file, owner);
+      yield* store.stage(part, 16, bytes.slice(16));
       const gap = yield* store.read(file, 0, 32);
-      yield* store.write(file, 0, bytes.slice(0, 16));
+      yield* store.stage(part, 0, bytes.slice(0, 16));
+      yield* store.commit(part);
       const whole = yield* store.read(file, 0, 32);
       const found = yield* store.find(owner.attachmentKey);
       yield* store.setKept(owner.itemKey, true);
@@ -69,7 +72,7 @@ describe("the attachment store over RPC", () => {
       yield* store.close(file);
       const evicted = yield* store.evict({ kind: "clear" }, { open: [] });
       yield* store.open(file, owner);
-      yield* store.write(file, 0, bytes.slice(0, 16));
+      yield* Effect.flip(store.write(file, 0, bytes.slice(0, 16)));
       yield* store.drop(file);
       const dropped = yield* store.find(owner.attachmentKey);
       expect(before).toEqual(Option.none());

@@ -50,10 +50,7 @@ import type {
   SourceNeed,
   SourceReason,
 } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
-import {
-  storedPresence,
-  writeWholeFile,
-} from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { writeWholeFile } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import {
   purgeFile,
   storeBackedSource,
@@ -113,6 +110,7 @@ type ReaderProgress = NonNullable<Parameters<SourceResolver["resolve"]>[2]>;
 type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
 
 export const OPEN_PENDING_SINCE_MINOR = 9;
+const INVALIDATION_SINCE_MINOR = 12;
 
 export interface MobileOpensShape {
   readonly opens: Opens;
@@ -347,12 +345,6 @@ export function refusalNotice(
   }
 }
 
-const olderCopyNotice = (notice: NoticeContent): NoticeContent => ({
-  ...notice,
-  title: m.notice_open_mobile_older_copy(),
-  lines: [notice.title, ...(notice.lines ?? [])],
-});
-
 type ServeRange = (
   offset: number,
   length: number,
@@ -407,11 +399,6 @@ interface StoredFile extends StoredAttachment {
   readonly presence: PresenceMap;
 }
 
-interface StoredFallback {
-  readonly refusal: OpenRefusal | null;
-  readonly olderThanLibrary: boolean;
-}
-
 const holdsAll = ({ file, presence }: StoredFile) =>
   missingRanges(presence, { start: 0, end: file.size }).length === 0;
 
@@ -424,16 +411,15 @@ type Choice =
       readonly kind: "chosen";
       readonly name: string;
       readonly source: AttachmentSource;
-      readonly tellAfter: StoredFallback | null;
     };
 
 const refuse = (refusal: OpenRefusal): Choice => ({ kind: "refused", refusal });
 
-const chosen = (
-  name: string,
-  source: AttachmentSource,
-  tellAfter: StoredFallback | null = null,
-): Choice => ({ kind: "chosen", name, source, tellAfter });
+const chosen = (name: string, source: AttachmentSource): Choice => ({
+  kind: "chosen",
+  name,
+  source,
+});
 
 const purgeMismatch =
   (store: AttachmentStore["Service"], file: FileIdentity) =>
@@ -669,7 +655,13 @@ export const layerMobileTargetOpener = Layer.effectContext(
         withLogCategory("attachment-open"),
       );
 
-    const servedTo = (entry: OpenEntry, track: Track): ServeRange => {
+    const legacyFiles = new WeakMap<OpenEntry, FileIdentity>();
+    const servedTo = (
+      entry: OpenEntry,
+      track: Track,
+      { md5, size }: FileIdentity,
+    ): ServeRange => {
+      legacyFiles.set(entry, { md5, size });
       let asked = 0;
       const failedOnce = new Set<string>();
       const isLastRead = (
@@ -1032,7 +1024,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const notify = Effect.fnUntraced(function* (
       refusal: OpenRefusal,
       attachment: AttachmentRef,
-      olderThanLibrary = false,
     ) {
       yield* Effect.logDebug("Open refused on Mobile").pipe(
         Effect.annotateLogs({ attachmentKey: attachment.key, ...refusal }),
@@ -1053,20 +1044,13 @@ export const layerMobileTargetOpener = Layer.effectContext(
           window.open(url);
         },
       });
-      yield* notifier.show(olderThanLibrary ? olderCopyNotice(notice) : notice);
+      yield* notifier.show(notice);
     });
 
     const refused = (refusal: OpenRefusal, attachment: AttachmentRef) =>
       Effect.as(notify(refusal, attachment), {
         kind: "failed",
       } satisfies OpenOutcome);
-
-    const tell = (fallback: StoredFallback, attachment: AttachmentRef) =>
-      fallback.refusal === null
-        ? Effect.asVoid(
-            notifier.show({ title: m.notice_open_mobile_older_copy() }),
-          )
-        : notify(fallback.refusal, attachment, fallback.olderThanLibrary);
 
     const logStoreFailure = (failure: StoreFailed) =>
       Effect.logWarning(
@@ -1096,16 +1080,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
               ).pipe(Effect.annotateLogs({ error })),
             ),
           ),
-      ).pipe(
-        Effect.filterOrElse(
-          (presence) =>
-            presence.length === 0 || holdsAll({ file, owner, presence }),
-          () =>
-            Effect.andThen(
-              store.drop(file),
-              storedPresence(store, file, owner),
-            ),
-        ),
       );
 
     const storedOf = (
@@ -1213,7 +1187,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           documentSource(
             { store, key: target.attachmentKey, name, source },
             run,
-            servedTo(entry, track),
+            servedTo(entry, track, source),
           ),
           { pane, ...(subpath ? { subpath } : {}) },
         ),
@@ -1369,18 +1343,14 @@ export const layerMobileTargetOpener = Layer.effectContext(
         ],
         { concurrency: 2 },
       );
-      const replicaMd5 = Option.isSome(stored) ? named : null;
-      const older =
-        Option.isSome(stored) &&
-        replicaMd5 !== null &&
-        replicaMd5 !== stored.value.file.md5;
+      const current = Option.isSome(stored) && named === stored.value.file.md5;
       if (Option.isSome(stored))
         yield* track.compared(
           stored.value.file.md5,
-          replicaMd5,
-          holdsAll(stored.value) && !older ? "stored" : "locate",
+          named,
+          current && holdsAll(stored.value) ? "stored" : "locate",
         );
-      if (Option.isSome(stored) && holdsAll(stored.value) && !older) {
+      if (Option.isSome(stored) && current && holdsAll(stored.value)) {
         const { file, owner, presence } = stored.value;
         yield* track.chose(from.id, true);
         const source = yield* fromStore(file, presence, later(file));
@@ -1392,7 +1362,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         need === null &&
         from.shape === "ranged" &&
         Option.isSome(stored) &&
-        !older &&
+        current &&
         !(yield* from.planEnded)
       ) {
         const { file, owner, presence } = stored.value;
@@ -1410,25 +1380,14 @@ export const layerMobileTargetOpener = Layer.effectContext(
           (yield* Clock.currentTimeMillis) - asked,
           answer.kind === "file" ? "file" : answer.reason.kind,
         );
-      const storedCopy = (
-        { file, owner, presence }: StoredFile,
-        refusal: OpenRefusal | null,
-      ) =>
-        Effect.map(fromStore(file, presence, later(file)), (source) =>
-          chosen(owner.name, source, { refusal, olderThanLibrary: older }),
-        );
-      const whole = Option.filter(stored, (file) => holdsAll(file));
       if (answer.kind === "unavailable") {
         const refusal = answered(from.id, answer.reason);
-        if (refusal.kind === "file-changed") {
-          if (Option.isNone(whole)) return yield* changedFile;
-          yield* syncSoon;
-          return yield* storedCopy(whole.value, refusal);
-        }
-        if (Option.isNone(stored)) return refuse(refusal);
-        return yield* storedCopy(stored.value, refusal);
+        return refusal.kind === "file-changed"
+          ? yield* changedFile
+          : refuse(refusal);
       }
       const located = answer.source;
+      if (named !== null && located.md5 !== named) return yield* changedFile;
       const same = Option.filter(stored, ({ file }) => sameFile(file, located));
       const unstored = countedSource(track, from.id, located);
       if (unstored.kind === "ranged" && Option.isSome(same)) {
@@ -1465,23 +1424,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
         );
         return chosen(answer.name, source);
       }
-      const download = downloadWhole(
+      return yield* downloadWhole(
         { from: from.id, owner, located: unstored },
         onStoreFailed,
         track,
       );
-      if (Option.isNone(whole)) return yield* download;
-      const downloaded = yield* Effect.result(download);
-      if (Result.isSuccess(downloaded)) {
-        const choice = downloaded.success;
-        if (choice.kind === "chosen" || choice.refusal.kind === "reader")
-          return choice;
-        return yield* storedCopy(whole.value, choice.refusal);
-      }
-      yield* Effect.logWarning(
-        "The download of the newer file failed, so Open shows the stored file",
-      ).pipe(Effect.annotateLogs({ error: downloaded.failure }));
-      return yield* storedCopy(whole.value, null);
     });
 
     const tabOpened = (entry: OpenEntry) =>
@@ -1556,7 +1503,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
         return outcome;
       }
       yield* tabOpened(entry);
-      if (choice.tellAfter !== null) yield* tell(choice.tellAfter, attachment);
       yield* evictLater;
       return outcome;
     }, Effect.scoped);
@@ -1766,13 +1712,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
               ),
             );
           }
-          if (tapped && choice.tellAfter !== null)
-            yield* tell(choice.tellAfter, attachment);
           yield* evictLater;
           return documentSource(
             { store, key, name: choice.name, source: choice.source },
             run,
-            servedTo(entry, track),
+            servedTo(entry, track, choice.source),
           );
         });
         return run(
@@ -1823,6 +1767,21 @@ export const layerMobileTargetOpener = Layer.effectContext(
               );
           }),
         ];
+        const file = legacyFiles.get(entry);
+        const view = host.view;
+        const state = bridge.runSync(connection.current);
+        if (
+          file &&
+          view &&
+          state.status === "connected" &&
+          state.api.api.minor < INVALIDATION_SINCE_MINOR
+        )
+          stops.push(
+            watchFile(
+              store,
+              file,
+            )(() => bridge.runSync(leave(view.leaf, null))),
+          );
         return {
           [Symbol.dispose]: () => {
             for (const stop of stops) stop();

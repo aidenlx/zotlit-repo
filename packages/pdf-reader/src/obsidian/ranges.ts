@@ -98,7 +98,9 @@ export async function vaultRange(
 export async function servesRanges(
   url: string,
   signal?: AbortSignal,
+  reserve?: (length: number) => void,
 ): Promise<boolean> {
+  reserve?.(PROBE_BYTES);
   const head = await vaultRange(
     url,
     {
@@ -116,6 +118,7 @@ export async function servesRanges(
     (byte, index) => byte === prefix[index],
   );
   if (replayWouldMatch) return false;
+  reserve?.(half);
   const tail = await vaultRange(
     url,
     {

@@ -12,7 +12,6 @@ import {
   Layer,
   Option,
   Queue,
-  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -33,15 +32,16 @@ import {
   SPACE_LIMIT_KEY,
 } from "./space.ts";
 
+import { fileIdentity } from "#__fixtures__/attachment-file.ts";
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { makeFileStore } from "#worker/attachment-file/file-store.ts";
-import { Md5 } from "#worker/attachment-file/source.ts";
 import { AttachmentStore, StoreFailed } from "#worker/attachment-file/store.ts";
 
-const md5 = Schema.decodeSync(Md5);
 const SIZE = 64;
-const fileA: FileIdentity = { md5: md5("a".repeat(32)), size: SIZE };
-const fileB: FileIdentity = { md5: md5("b".repeat(32)), size: SIZE };
+const bytesA = new Uint8Array(SIZE).fill(1);
+const bytesB = new Uint8Array(SIZE).fill(2);
+const fileA = fileIdentity(bytesA);
+const fileB = fileIdentity(bytesB);
 const ownerA = {
   attachmentKey: "AAAA2345",
   itemKey: "IAAA2345",
@@ -75,12 +75,12 @@ const withSpace = <A, E>(
   Effect.scoped(
     Effect.gen(function* () {
       const store = yield* makeFileStore(memoryStoreFolder());
-      for (const [file, owner] of [
-        [fileA, ownerA],
-        [fileB, ownerB],
+      for (const [file, owner, bytes] of [
+        [fileA, ownerA, bytesA],
+        [fileB, ownerB, bytesB],
       ] as const) {
         yield* store.open(file, owner);
-        yield* store.write(file, 0, new Uint8Array(SIZE).fill(1));
+        yield* store.write(file, 0, bytes);
         yield* store.close(file);
       }
       const space = yield* spaceOf.pipe(
@@ -326,12 +326,12 @@ describe("the storage of attachment files", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const store = yield* makeFileStore(memoryStoreFolder());
-          for (const [file, owner] of [
-            [fileA, ownerA],
-            [fileB, ownerB],
+          for (const [file, owner, bytes] of [
+            [fileA, ownerA, bytesA],
+            [fileB, ownerB, bytesB],
           ] as const) {
             yield* store.open(file, owner);
-            yield* store.write(file, 0, new Uint8Array(SIZE).fill(1));
+            yield* store.write(file, 0, bytes);
             yield* store.close(file);
           }
           const { storage } = deviceKeys();

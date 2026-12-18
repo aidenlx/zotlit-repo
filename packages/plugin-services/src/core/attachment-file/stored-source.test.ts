@@ -33,6 +33,7 @@ const file = {
 interface Network {
   readonly reads: (readonly [number, number])[];
   connects: number;
+  bytes: Uint8Array;
   failWith: SourceReadFailed["reason"] | null;
   gate: Deferred.Deferred<void> | null;
   readonly source: Effect.Effect<RangedSource, SourceReadFailed>;
@@ -42,6 +43,7 @@ function network(identity: FileIdentity = file): Network {
   const state: Network = {
     reads: [],
     connects: 0,
+    bytes: BYTES,
     failWith: null,
     gate: null,
     source: Effect.sync(() => {
@@ -58,7 +60,7 @@ function network(identity: FileIdentity = file): Network {
                 reason: state.failWith,
                 message: "the stand-in refused",
               });
-            return BYTES.slice(offset, offset + length);
+            return state.bytes.slice(offset, offset + length);
           }),
       };
     }),
@@ -133,21 +135,14 @@ describe("a source that reads through the attachment store", () => {
       }),
   );
 
-  it.effect.each([
-    "whole",
-    "view",
-    "keep",
-    "stored whole",
-    "keep stored whole",
-  ] as const)(
+  it.effect.each(["whole", "view", "keep"] as const)(
     "purges all corrupt ranges after a %s mismatch and lets a fresh read and Keep succeed",
     (mode) =>
       Effect.gen(function* () {
         const store = yield* storeIn(memoryStoreFolder());
         yield* store.open(file, owner);
-        yield* store.write(file, 0, new Uint8Array(64).fill(177));
-        yield* write(store, mode.endsWith("stored whole") ? 64 : 192, SIZE);
         const net = network();
+        net.bytes = BYTES.slice().fill(177, 0, 64);
         const source = yield* sourceOver(store, net);
         let closed = 0;
         const unwatch = source.onInvalidated?.(() => closed++);
@@ -176,6 +171,7 @@ describe("a source that reads through the attachment store", () => {
         unwatch?.();
         const left = yield* store.open(file, owner);
         expect(left).toEqual([]);
+        net.bytes = BYTES;
         if (mode.startsWith("keep")) yield* keep;
         const retry = yield* source.read(0, SIZE);
         expect(retry).toEqual(BYTES);
@@ -213,8 +209,6 @@ describe("a source that reads through the attachment store", () => {
     () =>
       Effect.gen(function* () {
         const store = yield* storeIn(memoryStoreFolder());
-        yield* write(store, 0, 64);
-        yield* write(store, 128, 192);
         const net = network();
         const source = yield* sourceOver(store, net);
 
@@ -234,15 +228,12 @@ describe("a source that reads through the attachment store", () => {
           stored: Option.isSome(whole),
         }).toEqual({
           first: BYTES.slice(32, 224),
-          asked: [
-            [64, 128],
-            [192, 224],
-          ],
+          asked: [[32, 224]],
           again: BYTES,
-          after: 4,
+          after: 2,
           stored: true,
         });
-        expect(net.reads.at(-1)).toEqual([192, 256]);
+        expect(net.reads.at(-1)).toEqual([0, SIZE]);
       }),
   );
 
@@ -298,7 +289,7 @@ describe("a source that reads through the attachment store", () => {
   it.effect("returns a new buffer for each read", () =>
     Effect.gen(function* () {
       const store = yield* storeIn(memoryStoreFolder());
-      yield* write(store, 0, 64);
+      yield* write(store, 0, SIZE);
       const source = yield* sourceOver(store, network());
 
       const [stored, again, fetched, refetched] = yield* Effect.all(
@@ -428,7 +419,7 @@ describe("a source that reads through the attachment store", () => {
       Effect.gen(function* () {
         using logs = captureLogRecords();
         const store = yield* storeIn(memoryStoreFolder());
-        yield* write(store, 0, 64);
+        yield* write(store, 0, SIZE);
         const source = yield* sourceOver(store, network());
         yield* source.read(0, 128);
         yield* source.read(0, 64);
@@ -463,14 +454,14 @@ describe("a source that reads through the attachment store", () => {
             0,
             128,
             1,
-            1,
+            0,
             "number",
           ],
           [
             "debug",
             "fromStore gave its first range from the store",
             0,
-            64,
+            128,
             null,
             null,
             "number",
@@ -543,18 +534,18 @@ describe("a source that reads through the attachment store", () => {
   );
 
   it.effect(
-    "fails a read of a missing range with the reason of the network, and still reads what the store holds",
+    "fails a read of a missing range with the reason of the network, including a prefix that was never verified",
     () =>
       Effect.gen(function* () {
         const store = yield* storeIn(memoryStoreFolder());
-        yield* write(store, 0, 64);
+        yield* Effect.flip(write(store, 0, 64));
         const net = network();
         net.failWith = "offline";
         const source = yield* sourceOver(store, net);
 
         const missing = yield* reasonOf(source.read(64, 64));
         const spanning = yield* reasonOf(source.read(0, 128));
-        const present = yield* source.read(0, 64);
+        const present = yield* reasonOf(source.read(0, 64));
         net.failWith = null;
         const online = yield* source.read(64, 64);
 
@@ -566,7 +557,7 @@ describe("a source that reads through the attachment store", () => {
         }).toEqual({
           missing: "offline",
           spanning: "offline",
-          present: BYTES.slice(0, 64),
+          present: "offline",
           online: BYTES.slice(64, 128),
         });
       }),
@@ -578,7 +569,7 @@ describe("a source that reads through the attachment store", () => {
       Effect.gen(function* () {
         for (const late of [false, true]) {
           const store = yield* storeIn(memoryStoreFolder());
-          yield* write(store, 0, 64);
+          yield* Effect.flip(write(store, 0, 64));
           const net = late ? network() : network({ ...file, md5: OTHER_MD5 });
           if (late) net.failWith = "changed";
           const source = yield* sourceOver(store, net);
@@ -600,12 +591,12 @@ describe("a source that reads through the attachment store", () => {
   );
 
   it.effect(
-    "keeps the stored bytes when the file is gone from the network or the plan ended",
+    "keeps the owner but no unverified bytes when the file is gone from the network or the plan ended",
     () =>
       Effect.gen(function* () {
         for (const reason of ["gone", "refused"] as const) {
           const store = yield* storeIn(memoryStoreFolder());
-          yield* write(store, 0, 64);
+          yield* Effect.flip(write(store, 0, 64));
           const net = network();
           net.failWith = reason;
           const source = yield* sourceOver(store, net);
@@ -618,7 +609,7 @@ describe("a source that reads through the attachment store", () => {
             failed,
             found: Option.isSome(found),
             stored: Option.isSome(stored),
-          }).toEqual({ failed: reason, found: true, stored: true });
+          }).toEqual({ failed: reason, found: true, stored: false });
         }
       }),
   );

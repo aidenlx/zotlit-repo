@@ -48,7 +48,6 @@ import {
   rangesToKeep,
   READ_STOP,
   storedPresence,
-  verifyStoredFile,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
@@ -484,6 +483,9 @@ export const layerKeepOnDevice = (
           if (answer.kind === "unavailable")
             return yield* stopWith(keepStopOf(source.id, answer.reason));
           const file = answer.source;
+          const named = yield* namedFile(attachment);
+          if (named !== null && named.md5 !== file.md5)
+            return yield* stopWith("file-changed");
           const owner = { attachmentKey, itemKey, name: answer.name };
           const presence = yield* storedPresence(store, file, owner);
           yield* report({
@@ -548,7 +550,7 @@ export const layerKeepOnDevice = (
             itemKey,
           });
           const whole = rangesToKeep(presence, file.size).length === 0;
-          const current = named === null || named.md5 === file.md5;
+          const current = named?.md5 === file.md5;
           yield* Effect.logInfo(
             "A keep compared the stored file with the file that the online library names",
           ).pipe(
@@ -560,44 +562,11 @@ export const layerKeepOnDevice = (
               path: whole && current ? "stored" : "locate",
             }),
           );
-          if (whole)
-            yield* verifyStoredFile(store, file).pipe(
-              Effect.catchTag("SourceReadFailed", () =>
-                stopWith("file-changed"),
-              ),
-            );
-          const onDevice = Effect.andThen(
-            report({ kind: "start", done: file.size, total: file.size }),
-            report({ kind: "finish" }),
-          );
-          if (whole && current) return yield* Effect.as(onDevice, null);
-          if (!whole) return yield* fetchFile(attachment, itemKey, report);
-          const keepsStored = (stop: KeepStopped) =>
-            Effect.logInfo(
-              "A keep kept the stored file while the newer one is not on this device",
-            ).pipe(
-              Effect.annotateLogs({
-                itemKey,
-                attachmentKey,
-                reason: stop.reason,
-              }),
-              Effect.andThen(onDevice),
-            );
-          const next = yield* fetchFile(attachment, itemKey, report).pipe(
-            Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
-            Effect.catchTag("KeepStopped", (stop) =>
-              Effect.as(keepsStored(stop), null),
-            ),
-          );
-          return next === null
-            ? null
-            : {
-                download: Effect.catchTag(
-                  next.download,
-                  "KeepStopped",
-                  (stop) => keepsStored(stop),
-                ),
-              };
+          if (!whole || !current)
+            return yield* fetchFile(attachment, itemKey, report);
+          yield* report({ kind: "start", done: file.size, total: file.size });
+          yield* report({ kind: "finish" });
+          return null;
         },
         Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
       );

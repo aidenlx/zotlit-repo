@@ -8,7 +8,7 @@ import type {
   FileOwner,
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
-import { Array as Arr, Effect, Exit, Option } from "effect";
+import { Array as Arr, Effect, Exit } from "effect";
 
 import type {
   PublicationStore,
@@ -17,11 +17,7 @@ import type {
 } from "./stored-source.ts";
 import { planRead, storeBackedSource, purgeFile } from "./stored-source.ts";
 
-import {
-  BytesHeld,
-  fileDigest,
-  stageDownload,
-} from "#worker/attachment-file/source.ts";
+import { BytesHeld, stageDownload } from "#worker/attachment-file/source.ts";
 import {
   missingRanges,
   presentBytes,
@@ -172,28 +168,6 @@ export const storedPresence = (
 
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 
-export const verifyStoredFile = Effect.fnUntraced(function* (
-  store: PublicationStore,
-  file: FileIdentity,
-) {
-  const digest = fileDigest(file);
-  for (let start = 0; start < file.size; start += KEEP_RANGE_BYTES) {
-    const bytes = yield* store.read(
-      file,
-      start,
-      Math.min(KEEP_RANGE_BYTES, file.size - start),
-    );
-    if (Option.isNone(bytes))
-      return yield* StoreFailed.make({
-        message: "The stored PDF is incomplete.",
-      });
-    digest.update(bytes.value);
-  }
-  yield* digest
-    .finish()
-    .pipe(Effect.tapError(() => purgeFile(store, file, true)));
-});
-
 export const writeWholeFile = Effect.fnUntraced(function* (
   options: {
     readonly store: PublicationStore;
@@ -204,10 +178,8 @@ export const writeWholeFile = Effect.fnUntraced(function* (
 ): Effect.fn.Return<PresenceMap, StoreFailed | SourceReadFailed> {
   const { store, source, owner } = options;
   const before = yield* storedPresence(store, source, owner);
-  if (missingRanges(before, { start: 0, end: source.size }).length === 0) {
-    yield* verifyStoredFile(store, source);
+  if (missingRanges(before, { start: 0, end: source.size }).length === 0)
     return before;
-  }
   yield* Effect.acquireUseRelease(
     store.begin(source, owner),
     (part) =>

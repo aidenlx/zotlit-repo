@@ -43,6 +43,7 @@ import { makeWebDav } from "./webdav.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { makeFileStore } from "#worker/attachment-file/file-store.ts";
+import { entryName } from "#worker/attachment-file/layout.ts";
 import {
   BytesHeld,
   Md5,
@@ -296,7 +297,7 @@ describe("fillFile", () => {
       Effect.gen(function* () {
         const store = yield* makeFileStore(memoryStoreFolder());
         yield* store.open(file, owner);
-        yield* store.write(file, 0, BYTES.slice(0, 64));
+        yield* Effect.flip(store.write(file, 0, BYTES.slice(0, 64)));
         const net = yield* network;
         const source: RangedSource = {
           ...net.source,
@@ -321,10 +322,11 @@ describe("fillFile", () => {
         );
 
         expect(events).toEqual([
-          { kind: "start", done: 64, total: SIZE },
-          { kind: "progress", done: 112 },
-          { kind: "progress", done: 160 },
-          { kind: "progress", done: 208 },
+          { kind: "start", done: 0, total: SIZE },
+          ...[48, 96, 144, 192, 224].map((done) => ({
+            kind: "progress",
+            done,
+          })),
           { kind: "progress", done: 256 },
           { kind: "finish" },
         ]);
@@ -337,7 +339,7 @@ describe("fillFile", () => {
       Effect.gen(function* () {
         const store = yield* makeFileStore(memoryStoreFolder());
         yield* store.open(file, owner);
-        yield* store.write(file, 0, BYTES.slice(0, 100));
+        yield* Effect.flip(store.write(file, 0, BYTES.slice(0, 100)));
         const net = yield* network;
 
         const events = yield* fill(store, net);
@@ -350,14 +352,8 @@ describe("fillFile", () => {
           whole: yield* whole(store),
           second: again.reads,
         }).toEqual({
-          reads: [
-            [100, 132],
-            [132, 164],
-            [164, 196],
-            [196, 228],
-            [228, 256],
-          ],
-          start: { kind: "start", done: 100, total: SIZE },
+          reads: Array.from({ length: 8 }, (_, i) => [i * 32, (i + 1) * 32]),
+          start: { kind: "start", done: 0, total: SIZE },
           whole: true,
           second: [],
         });
@@ -536,8 +532,8 @@ describe("writeWholeFile", () => {
   });
 
   /**
-   * Writes `source` into a store that `wrap` may change, whose file of the
-   * md5 holds the last `TAIL` bytes of `named` from a ranged read, and tells
+   * Writes `source` into a store that `wrap` may change, after a rejected
+   * partial write of the last `TAIL` bytes of `named`, and tells
    * what the store and its folder hold after.
    */
   const writtenOf = Effect.fnUntraced(function* (
@@ -558,7 +554,7 @@ describe("writeWholeFile", () => {
     yield* store.close(OTHER);
     const tail = named.byteLength - TAIL;
     yield* store.open(source, DAV_OWNER);
-    yield* store.write(source, tail, named.slice(tail));
+    yield* Effect.flip(store.write(source, tail, named.slice(tail)));
     yield* store.close(source);
     const landed = yield* Deferred.make<void>();
     let written = 0;
@@ -579,7 +575,9 @@ describe("writeWholeFile", () => {
       yield* Fiber.interrupt(fiber);
     }
     const exit = yield* Fiber.await(fiber);
-    const data = folder.contents(source.md5) ?? new Uint8Array(0);
+    const data =
+      folder.contents(entryName({ kind: "data", md5: source.md5 })) ??
+      new Uint8Array(0);
     return {
       failed: Exit.isFailure(exit),
       wroteFirst: written > 0,
@@ -594,7 +592,7 @@ describe("writeWholeFile", () => {
   });
 
   it.effect(
-    "discards failed downloads and purges old ranges only on a digest mismatch",
+    "discards failed downloads and never publishes an unchecked range",
     () =>
       Effect.gen(function* () {
         const file = new Uint8Array(randomBytes(6 * MIB));
@@ -674,28 +672,16 @@ describe("writeWholeFile", () => {
             ),
           { concurrency: 1 },
         );
-        const asBefore = (named: Uint8Array) => ({
-          failed: true,
-          wroteFirst: true,
-          usage: { kept: 0, notKept: SIZE + TAIL },
-          presence: presence([named.byteLength - TAIL, named.byteLength]),
-          tail: true,
-          unchecked: false,
-          parts: [],
-        });
-        expect(Object.fromEntries(cases)).toEqual({
-          inflatesPastItsSize: asBefore(head),
-          brokenDeflate: asBefore(file),
-          connectionLost: asBefore(file),
-          storeFull: asBefore(file),
-          otherMd5: {
-            ...asBefore(file),
-            tail: false,
-            presence: [],
+        for (const [cause, result] of cases)
+          expect(result, cause).toEqual({
+            failed: true,
+            wroteFirst: true,
             usage: { kept: 0, notKept: SIZE },
-          },
-          interrupted: asBefore(file),
-        });
+            presence: [],
+            tail: false,
+            unchecked: false,
+            parts: [],
+          });
       }),
     60_000,
   );
@@ -783,7 +769,7 @@ describe("a whole download beside the file of its md5", () => {
     const store = yield* makeFileStore(folder);
     yield* store.open(file, owner);
     for (const [start, end] of ranges)
-      yield* store.write(file, start, BYTES.slice(start, end));
+      yield* Effect.flip(store.write(file, start, BYTES.slice(start, end)));
     yield* store.close(file);
     return store;
   });
@@ -949,7 +935,7 @@ describe("a whole download beside the file of its md5", () => {
   );
 
   it.effect(
-    "keeps ranges on interruption or connection failure and purges them when the file changed",
+    "publishes no ranges after interruption, connection failure or a digest mismatch",
     () =>
       Effect.gen(function* () {
         const outcomes = yield* Effect.forEach(
@@ -989,16 +975,16 @@ describe("a whole download beside the file of its md5", () => {
         );
         const untouched = {
           during: {
-            first: Option.some(BYTES.slice(0, PIECE)),
+            first: Option.none(),
             second: Option.none(),
-            presence: presence([0, PIECE]),
+            presence: [],
           },
           failed: true,
-          first: Option.some(BYTES.slice(0, PIECE)),
-          presence: presence([0, PIECE]),
+          first: Option.none(),
+          presence: [],
         };
         expect(Object.fromEntries(outcomes)).toEqual({
-          stale: { ...untouched, first: Option.none(), presence: [] },
+          stale: untouched,
           fails: untouched,
           interrupted: untouched,
         });
@@ -1061,7 +1047,7 @@ describe("a whole download beside the file of its md5", () => {
   );
 
   it.effect(
-    "makes the file whole and byte-equal over the ranges a ranged read wrote, needing its own size once and no more at its commit",
+    "publishes the complete file after a refused partial write, needing its own size once and no more at its commit",
     () =>
       Effect.gen(function* () {
         const folder = memoryStoreFolder();

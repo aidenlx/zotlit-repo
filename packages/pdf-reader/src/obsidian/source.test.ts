@@ -623,6 +623,22 @@ describe("whole reads on Obsidian Mobile", () => {
     expect(await picked.read(1024, 4, signal)).toHaveLength(4);
   });
 
+  it("charges both mobile probes before reserving a recovery range", async () => {
+    const size = WHOLE_READ_LIMIT - 1024;
+    const { app, file } = await mobileVault(size);
+    const server = localServer(size);
+    const picked = await rangedOf(vaultSource(app, file));
+    expect(server.asked).toEqual(["bytes=0-2047", "bytes=1024-2047"]);
+    const stop = vi.fn(async () => {
+      throw new Error("unexpected large read");
+    });
+    vi.stubGlobal("fetch", stop);
+    await expect(picked.read(0, size, signal)).rejects.toMatchObject({
+      reason: "too-large",
+    });
+    expect(stop).not.toHaveBeenCalled();
+  });
+
   it.each([0, 201])(
     "counts both edge reads before the recovery range of a PDF %i bytes above the limit",
     async (extra) => {
@@ -833,7 +849,7 @@ describe("vaultSource on Obsidian Mobile", () => {
     ]);
   });
 
-  it.each([200 * MiB, 400 * MiB - 1])(
+  it.each([200 * MiB, 400 * MiB - 2049])(
     "reads %i bytes whole without a warning and releases the idle worker when ranges are unavailable",
     async (size) => {
       const { app, file, readBinary } = await mobileVault(size);

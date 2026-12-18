@@ -83,9 +83,7 @@ export interface StoredAttachment {
 }
 
 /**
- * The bytes written of the stored files, summed per side of the kept set. A
- * file counts its written bytes (`presentBytes`), not its length: the data
- * file is as long as the PDF once its end is read.
+ * Bytes in complete files and private downloads, grouped by Keep selection.
  */
 export interface StoreUsage {
   readonly kept: number;
@@ -115,8 +113,7 @@ export interface EvictionGuard {
 
 /**
  * What an eviction removed and the space in use after it. The unit is a whole
- * file of one md5, its bytes, presence log, head and owner records: a file
- * that holds only some ranges goes whole.
+ * file of one md5, including its bytes, head and owner records.
  */
 export interface Eviction {
   readonly freed: number;
@@ -155,7 +152,7 @@ export class AttachmentStore extends Context.Service<
      * A whole file of the attachment stays its file while `file`, a newer
      * version, is not whole. The store makes `file` the attachment's file
      * and removes the older one when `file` becomes whole: at its `commit`,
-     * at the `write` of its last range, or at an `open` or `find` after.
+     * at the `write` of the whole file, or at an `open` or `find` after.
      * An older version that is not whole goes at once.
      */
     open(
@@ -169,6 +166,7 @@ export class AttachmentStore extends Context.Service<
       offset: number,
       length: number,
     ): Effect.Effect<Option.Option<Uint8Array<ArrayBuffer>>, StoreFailed>;
+    /** Publishes a complete file at offset zero after verifying its digest. */
     write(
       file: FileIdentity,
       offset: number,
@@ -194,11 +192,9 @@ export class AttachmentStore extends Context.Service<
       bytes: Uint8Array,
     ): Effect.Effect<void, StoreFailed>;
     /**
-     * Ends the part as the whole file of its md5, in one call: its bytes
-     * take the place of what the store held of that file, unless the store
-     * holds that file whole already. The caller commits only bytes whose md5
-     * it checked. Fails when the part lacks a byte, and keeps the part for
-     * `discard`.
+     * Ends the part as the whole file of its md5, in one call: the store
+     * checks coverage and the digest on disk before the rename. A failed
+     * check leaves the part available for `discard`.
      */
     commit(part: PartId): Effect.Effect<void, StoreFailed>;
     /** Ends the part and removes its bytes; a part that ended stays as it is. */

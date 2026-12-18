@@ -374,8 +374,11 @@ const filled = (
     Effect.gen(function* () {
       const store = yield* makeFileStore(folder);
       yield* store.open(file, STORED_OWNER);
+      const part = yield* store.begin(file, STORED_OWNER);
       for (const [start, end] of ranges)
-        yield* store.write(file, start, PDF.slice(start, end));
+        yield* store.stage(part, start, PDF.slice(start, end));
+      if (ranges.some(([start, end]) => start === 0 && end === file.size))
+        yield* store.commit(part);
       return folder;
     }),
   );
@@ -569,9 +572,11 @@ const drawAtOnce = (extensions: readonly ReaderExtension[], key: string) =>
 
 function attachAtOnce(
   extensions: readonly ReaderExtension[],
-  key: string,
+  target: string | { key: string; view: View },
   outcome: "drawn" | "waiting" | "failed" | "released",
 ) {
+  const { key, view } =
+    typeof target === "string" ? { key: target, view: null } : target;
   for (const extension of extensions) {
     const listeners: (() => void)[] = [];
     const attached = extension.attachSource?.({
@@ -605,7 +610,7 @@ function attachAtOnce(
         Parameters<NonNullable<ReaderExtension["attachSource"]>>[0]["host"]
       >("ReaderSourceContext", {
         source: { key, name: "", owner: SOURCE_OWNER },
-        view: null,
+        view,
       }),
       subpath: null,
     });
@@ -1627,7 +1632,7 @@ it.effect(
       const ranges = servePdf();
       const store = yield* makeFileStore(memoryStoreFolder());
       yield* store.open(FILE, STORED_OWNER);
-      yield* store.write(FILE, 0, new Uint8Array(4).fill(177));
+      yield* Effect.flip(store.write(FILE, 0, new Uint8Array(4).fill(177)));
       yield* store.close(FILE);
       for (let attempt = 0; attempt < 2; attempt++) {
         const { reads } = yield* openWith(ANNOTATION, {
@@ -1876,7 +1881,7 @@ it.effect.each(["Keep", "complete read", "last range"] as const)(
       const store = yield* makeFileStore(memoryStoreFolder());
       const replacement = PDF.slice().fill(177);
       yield* store.open(FILE, STORED_OWNER);
-      yield* store.write(FILE, 0, replacement.slice(0, 4));
+      yield* Effect.flip(store.write(FILE, 0, replacement.slice(0, 4)));
       yield* store.close(FILE);
       serveR2(() => ({ md5: MD5, bytes: replacement, name: "book.pdf" }));
       const t = standOf({
@@ -2055,10 +2060,10 @@ it.effect(
           after: kept,
         },
         {
-          outcome: { kind: "reader" },
+          outcome: { kind: "failed" },
           titles: [m.notice_open_mobile_plan_required()],
-          reads: ["refused", "refused"],
-          locates: 3,
+          reads: [],
+          locates: 1,
           after: kept,
         },
       ]);
@@ -2917,50 +2922,32 @@ const openStored = (
   });
 
 const SHOWN = new TextDecoder().decode(PDF);
-const OLD_SHOWN = new TextDecoder().decode(OLD_PDF);
 
 it.effect.each(SOURCE_KINDS)(
-  "opens a whole stored file of %s with no request while the online library names its md5 or names none",
+  "reuses a whole stored file of %s only when the library names its digest",
   (kind) =>
     Effect.gen(function* () {
       const same = yield* openStored(kind, [FILE, PDF]);
       const unnamed = yield* openStored(kind, [OLD_FILE, OLD_PDF], {
         replicaFile: null,
       });
-      expect({
-        same: [same.sent, same.seen],
-        unnamed: [unnamed.sent, unnamed.seen],
-      }).toEqual({
-        same: [
-          0,
-          {
-            outcome: { kind: "reader" },
-            shown: [SHOWN],
-            located: 0,
-            notices: [],
-            held: {
-              old: false,
-              current: true,
-              usage: { kept: 0, notKept: PDF.byteLength },
-            },
-            compared: [MD5, MD5, "stored"],
-          },
-        ],
-        unnamed: [
-          0,
-          {
-            outcome: { kind: "reader" },
-            shown: [OLD_SHOWN],
-            located: 0,
-            notices: [],
-            held: {
-              old: true,
-              current: false,
-              usage: { kept: 0, notKept: OLD_PDF.byteLength },
-            },
-            compared: [OLD_MD5, null, "stored"],
-          },
-        ],
+      expect(unnamed.seen.compared).toEqual([OLD_MD5, null, "locate"]);
+      expect(unnamed.seen.located).toBe(1);
+      expect(unnamed.seen.shown).toEqual(
+        kind === "zotlit-cloud" ? [SHOWN] : [],
+      );
+      expect(same.sent).toBe(0);
+      expect(same.seen).toEqual({
+        outcome: { kind: "reader" },
+        shown: [SHOWN],
+        located: 0,
+        notices: [],
+        held: {
+          old: false,
+          current: true,
+          usage: { kept: 0, notKept: PDF.byteLength },
+        },
+        compared: [MD5, MD5, "stored"],
       });
     }),
 );
@@ -2987,19 +2974,17 @@ it.effect.each(SOURCE_KINDS)(
 );
 
 it.effect.each(SOURCE_KINDS)(
-  "opens the whole stored file when %s cannot be reached for the newer one that the online library names, and says it is the copy on this device",
+  "refuses the old file when %s cannot provide the one the library names",
   (kind) =>
     Effect.gen(function* () {
       const { seen, offline } = yield* openStored(kind, [OLD_FILE, OLD_PDF], {
         online: false,
       });
       expect(seen).toEqual({
-        outcome: { kind: "reader" },
-        shown: [OLD_SHOWN],
+        outcome: { kind: "failed" },
+        shown: [],
         located: 1,
-        notices: [
-          { title: m.notice_open_mobile_older_copy(), lines: [offline] },
-        ],
+        notices: [{ title: offline }],
         held: {
           old: true,
           current: false,
@@ -3101,14 +3086,13 @@ const storeOf = (folder: MemoryStoreFolder) =>
   );
 
 const HALF = Math.floor(PDF.byteLength / 2);
-const OLD_PIECES = [OLD_SHOWN.slice(0, HALF), OLD_SHOWN.slice(HALF)];
 
 it.effect.each(
   SOURCE_KINDS.flatMap((kind) =>
     SOURCE_FAILURES.map((failure) => [kind, failure] as const),
   ),
 )(
-  "keeps the whole stored file when the newer one from %s fails as %s, and opens it offline with the older-copy notice",
+  "keeps the whole stored file when the newer one from %s fails as %s, and refuses to show stale bytes offline",
   ([kind, failure]) =>
     Effect.gen(function* () {
       const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
@@ -3116,22 +3100,14 @@ it.effect.each(
       const afterFirst = yield* storeOf(folder);
       const offline = yield* openThrough(kind, "unreachable", { folder });
       const ranged = kind === "zotlit-cloud";
-      const olderCopy = (line: string | null) => ({
-        outcome: { kind: "reader" },
-        shown: OLD_PIECES,
-        notices: [
-          {
-            title: m.notice_open_mobile_older_copy(),
-            lines: line === null ? undefined : [line],
-          },
-        ],
+      const unavailable = (refused = false) => ({
+        outcome: { kind: "failed" },
+        shown: [],
+        notices: refused ? [] : [{ title: OFFLINE_NOTICE[kind]() }],
       });
       const seenFirst = (): Option.Option<unknown> => {
         if (failure === "waits-until-stopped") return Option.none();
-        if (!ranged)
-          return Option.some(
-            olderCopy(failure === "refused" ? null : OFFLINE_NOTICE[kind]()),
-          );
+        if (!ranged) return Option.some(unavailable(failure === "refused"));
         return Option.some({
           outcome: { kind: "reader" },
           shown:
@@ -3152,7 +3128,7 @@ it.effect.each(
             notKept: OLD_PDF.byteLength,
           },
         },
-        offline: Option.some(olderCopy(OFFLINE_NOTICE[kind]())),
+        offline: Option.some(unavailable()),
       });
       const afterOffline = yield* storeOf(folder);
       expect(afterOffline).toEqual(afterFirst);
@@ -3198,7 +3174,7 @@ it.effect.each(SOURCE_KINDS)(
 );
 
 it.effect(
-  "keeps the whole stored file while ZotLit Cloud is read by ranges for the newer one, and opens it with the older-copy notice when the phone goes offline after the first page",
+  "keeps the whole stored file while ZotLit Cloud is read by ranges for the newer one, and refuses stale bytes when the phone goes offline after the first page",
   () =>
     Effect.gen(function* () {
       const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
@@ -3237,14 +3213,9 @@ it.effect(
         asked: ["bytes=0-7"],
         afterFirst: both,
         second: {
-          outcome: { kind: "reader" },
-          notices: [
-            {
-              title: m.notice_open_mobile_older_copy(),
-              lines: [m.notice_open_mobile_offline()],
-            },
-          ],
-          shown: ["%PDF-1.7", " an old file!"],
+          outcome: { kind: "failed" },
+          notices: [{ title: m.notice_open_mobile_offline() }],
+          shown: [],
         },
         afterSecond: both,
       });
@@ -3284,41 +3255,34 @@ it.effect.each(SOURCE_KINDS)(
     }),
 );
 
-it.effect(
-  "opens the whole stored file with the older-copy notice while the WebDAV server still names its md5 and the online library a newer one, and asks for a sync",
-  () =>
-    Effect.gen(function* () {
-      const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
-      const opened = yield* openWith(ANNOTATION, {
-        device: webDavChosen(),
-        secrets: DAV_SECRETS,
-        webdav: davHolding({}, [{ bytes: OLD_PDF, method: 8 }], OLD_MD5),
-        folder,
-        reads: [[0, OLD_PDF.byteLength]],
-      });
-      expect({
-        outcome: opened.outcome,
-        notices: opened.notices.map(({ title, lines }) => ({ title, lines })),
-        shown: decoded(opened.reads),
-        syncs: opened.syncs,
-        held: yield* holdingsOf(folder),
-      }).toEqual({
-        outcome: { kind: "reader" },
-        notices: [
-          {
-            title: m.notice_open_mobile_older_copy(),
-            lines: [m.notice_open_mobile_file_changed()],
-          },
-        ],
-        shown: [OLD_SHOWN],
-        syncs: 1,
-        held: {
-          old: true,
-          current: false,
-          usage: { kept: 0, notKept: OLD_PDF.byteLength },
-        },
-      });
-    }),
+it.effect("refuses the older WebDAV digest and asks for a sync", () =>
+  Effect.gen(function* () {
+    const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
+    const opened = yield* openWith(ANNOTATION, {
+      device: webDavChosen(),
+      secrets: DAV_SECRETS,
+      webdav: davHolding({}, [{ bytes: OLD_PDF, method: 8 }], OLD_MD5),
+      folder,
+      reads: [[0, OLD_PDF.byteLength]],
+    });
+    expect({
+      outcome: opened.outcome,
+      notices: opened.notices.map(({ title, lines }) => ({ title, lines })),
+      shown: decoded(opened.reads),
+      syncs: opened.syncs,
+      held: yield* holdingsOf(folder),
+    }).toEqual({
+      outcome: { kind: "failed" },
+      notices: [{ title: m.notice_open_mobile_file_changed() }],
+      shown: [],
+      syncs: 1,
+      held: {
+        old: true,
+        current: false,
+        usage: { kept: 0, notKept: OLD_PDF.byteLength },
+      },
+    });
+  }),
 );
 
 it.effect.each([
@@ -3366,7 +3330,7 @@ it.effect.each([
     [m.notice_open_mobile_rate_limited()],
   ],
 ] as const)(
-  "opens the whole stored file with the older-copy notice when the newer one needs %s",
+  "refuses stale bytes when the current file needs %s",
   ([, stand, lines]) =>
     Effect.gen(function* () {
       const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
@@ -3380,9 +3344,14 @@ it.effect.each([
         notices: opened.notices.map(({ title, lines }) => ({ title, lines })),
         shown: decoded(opened.reads),
       }).toEqual({
-        outcome: { kind: "reader" },
-        notices: [{ title: m.notice_open_mobile_older_copy(), lines }],
-        shown: [OLD_SHOWN],
+        outcome: { kind: "failed" },
+        notices: [
+          {
+            title: lines[0],
+            lines: lines.length > 1 ? lines.slice(1) : undefined,
+          },
+        ],
+        shown: [],
       });
     }),
 );
@@ -5451,4 +5420,65 @@ it.effect(
         });
       }).pipe(Effect.provide(t.layer));
     }),
+);
+
+it.effect.each([true, false])(
+  "closes the Reader 1.11 tab on Keep mismatch (direct %s)",
+  (direct) =>
+    Effect.gen(function* () {
+      const store = yield* makeFileStore(memoryStoreFolder());
+      const t = standOf({
+        readerMinor: 11,
+        changes: Stream.make("connected"),
+        store: direct
+          ? { ...store, find: (key) => failingFind().find(key) }
+          : store,
+      });
+      yield* Effect.gen(function* () {
+        yield* TargetOpener;
+        while (t.resolvers.length === 0) yield* Effect.yieldNow;
+        const key = ANNOTATION.attachmentKey;
+        const tab = t.addTab(key, true);
+        const view = stubService<View>("View", { leaf: tab.leaf });
+        const source = yield* Effect.promise(() =>
+          t.resolvers.at(-1)!.resolve(key, tab.signal),
+        );
+        expect(source.kind).toBe("ranged");
+        attachAtOnce(t.extensions, { key, view }, "drawn");
+        yield* Effect.yieldNow;
+        const mismatch = yield* Effect.flip(
+          fillFile(
+            {
+              store,
+              file: FILE,
+              owner: STORED_OWNER,
+              presence: yield* storedPresence(store, FILE, STORED_OWNER),
+              network: Effect.succeed({
+                ...FILE,
+                kind: "ranged",
+                read: (_, length) =>
+                  Effect.succeed(new Uint8Array(length).fill(177)),
+              }),
+            },
+            () => Effect.void,
+          ),
+        );
+        expect(mismatch).toMatchObject({ digestMismatch: true });
+        expect(t.tabs.detached).toBe(1);
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect("refuses a cached PDF when Cloud repeats an obsolete digest", () =>
+  Effect.gen(function* () {
+    const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
+    const opened = yield* openWith(ANNOTATION, {
+      folder,
+      locate: () =>
+        Effect.succeed({ ...located, file: { ...located.file, md5: OLD_MD5 } }),
+      reads: [[0, 4]],
+    });
+    expect(opened.reads).toEqual([]);
+    expect(opened.titles).toEqual([m.notice_open_mobile_file_changed()]);
+  }),
 );

@@ -156,7 +156,10 @@ interface VaultReads {
 function vaultHandle(
   { app, file, runWhole, changedOnDisk, warn }: VaultReads,
   opened: OnDisk,
-  consent?: OnDisk,
+  {
+    consent,
+    budget = { used: 0 },
+  }: { consent?: OnDisk | undefined; budget?: { used: number } } = {},
 ) {
   const { path, size } = opened;
   const { adapter } = app.vault;
@@ -180,12 +183,11 @@ function vaultHandle(
 
   // Reserve before I/O so concurrent ranges share the same limit.
   const approved = consent !== undefined && sameFile(opened, consent);
-  let used = 0;
   const allowed = (length: number) =>
-    approved || used + length < WHOLE_READ_LIMIT;
+    approved || budget.used + length < WHOLE_READ_LIMIT;
   const reserve = (length: number) => {
     if (!allowed(length)) warn(opened);
-    used += length;
+    budget.used += length;
   };
   const readWhole = (signal: AbortSignal, read: () => Promise<Uint8Array>) =>
     runWhole(async () => {
@@ -206,7 +208,7 @@ function vaultHandle(
     name: file.name,
     copyWhole: (signal: AbortSignal, copy: () => Promise<Uint8Array>) => {
       // PDF.js must fill any missing ranges before it can return the copy.
-      const missing = Math.max(0, size - used);
+      const missing = Math.max(0, size - budget.used);
       return allowed(size + missing)
         ? readWhole(signal, copy)
         : Promise.resolve(null);
@@ -285,7 +287,11 @@ function vaultHandle(
 export function vaultSource(
   app: App,
   file: TFile,
-  probe: (url: string, signal: AbortSignal) => Promise<boolean> = servesRanges,
+  probe: (
+    url: string,
+    signal: AbortSignal,
+    reserve: (length: number) => void,
+  ) => Promise<boolean> = servesRanges,
 ): VaultSource {
   const { adapter } = app.vault;
   const watchers = new Set<Watcher>();
@@ -324,14 +330,24 @@ export function vaultSource(
     };
     let disk = await onDisk(adapter, path, signal);
     checkPath();
+    const budget = { used: 0 };
     let ranged = hasNode(adapter);
     if (!ranged && disk.size >= RANGE_READ_FROM) {
-      ranged = await probe(app.vault.getResourcePath(file), signal);
+      ranged = await probe(
+        app.vault.getResourcePath(file),
+        signal,
+        (length) => {
+          budget.used += length;
+        },
+      );
       disk = await onDisk(adapter, path, signal);
       checkPath();
       ranged = ranged && disk.size >= RANGE_READ_FROM;
     }
-    const handle = vaultHandle(reads, disk, large ? warned : undefined);
+    const handle = vaultHandle(reads, disk, {
+      consent: large ? warned : undefined,
+      budget,
+    });
     return ranged ? handle.ranged() : handle.whole();
   };
   let direct:

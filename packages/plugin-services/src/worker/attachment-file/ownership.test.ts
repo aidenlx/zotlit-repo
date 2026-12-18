@@ -19,9 +19,11 @@ import { makeInMemoryRpcProtocols } from "@zotlit/plugin-kernel/worker/effect-rp
 import { makeFileStore, storeFailed } from "./file-store.ts";
 import { serveFolder } from "./folder-owner.ts";
 import type { StoreFolder } from "./layout.ts";
+import { entryName } from "./layout.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
 import { Md5 } from "./source.ts";
 import type { AttachmentStore, StoreFailed } from "./store.ts";
+import { presenceOf } from "./store.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { fillFile, storedPresence } from "#core/attachment-file/keep.ts";
@@ -40,6 +42,8 @@ const file = (id: string) => {
   );
   return { md5, size, bytes };
 };
+const dataName = (pdf: typeof shared) =>
+  entryName({ kind: "data", md5: pdf.md5 });
 const shared = file("a");
 const partial = file("b");
 const other = file("c");
@@ -247,7 +251,10 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
         full.faults.quota = snapshot.bytes();
         const restarted = yield* makeFileStore(full.folder);
         const removed = yield* restarted.evict(goal, guard);
-        check(!snapshot.contents(unkept.md5), "item remained in full store");
+        check(
+          !snapshot.contents(dataName(unkept)),
+          "item remained in full store",
+        );
         if (goal.kind !== "item")
           check(removed.usage.notKept === 0, "full store did not clear");
         else check(removed.freed === size, "wrong item removed");
@@ -276,8 +283,8 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
       const part = yield* store.begin(shared, a);
       const fault = yield* Random.choice([
         {
-          read: shared.md5,
-          write: shared.md5,
+          read: dataName(shared),
+          write: ".part",
           load: store.read(shared, 0, size),
           save: store.write(shared, 0, bytes(shared)),
         },
@@ -288,13 +295,7 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
           save: store.open(shared, a),
         },
         {
-          read: `${shared.md5}.ranges`,
-          write: `${shared.md5}.ranges`,
-          load: store.read(shared, 0, size),
-          save: store.write(shared, 0, bytes(shared)),
-        },
-        {
-          read: shared.md5,
+          read: dataName(shared),
           write: ".part",
           load: store.read(shared, 0, size),
           save: store.stage(part, 0, bytes(shared)),
@@ -336,7 +337,7 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
       yield* Deferred.await(counting);
       const first = yield* reader(b);
       const cut = yield* Random.nextIntBetween(1, size - 1);
-      yield* store.write(other, 0, bytes(other).slice(0, cut));
+      yield* Effect.flip(store.write(other, 0, bytes(other).slice(0, cut)));
       const second = yield* reader(c);
       const presence = yield* storedPresence(store, other, d);
       const staged = yield* Random.nextBoolean;
@@ -395,7 +396,7 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
       yield* readable(store);
       yield* download(store, b, shared);
       yield* store.open(partial, c);
-      yield* store.write(partial, 0, bytes(partial).slice(0, 2));
+      yield* Effect.flip(store.write(partial, 0, bytes(partial).slice(0, 2)));
       yield* store.close(partial);
       yield* checkCrashes(new Map(kept));
       for (let step = 0; step < 16; step++) {
@@ -457,7 +458,7 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
             break;
           }
           case "pending PDF":
-            if (kept.has(a) && base.contents(partial.md5)?.length === 2) {
+            if (kept.has(a)) {
               yield* store.open(partial, a);
               yield* store.close(partial);
             }
@@ -530,7 +531,7 @@ it.effect(
       base.tear("owners", 1);
       const reset = yield* store.usage;
       expect(reset).toEqual({ kept: 0, notKept: 0 });
-      expect(base.contents(shared.md5)).toBeUndefined();
+      expect(base.contents(dataName(shared))).toBeUndefined();
     }),
 );
 
@@ -571,9 +572,10 @@ it.effect.each(Array.from({ length: 2016 }, (_, i) => 31000 + i))(
       yield* download(second, a, shared);
       const cut = yield* Random.nextIntBetween(0, size - 1);
       yield* first.open(other, b);
-      if (cut > 0) yield* first.write(other, 0, bytes(other).slice(0, cut));
+      if (cut > 0)
+        yield* Effect.flip(first.write(other, 0, bytes(other).slice(0, cut)));
       yield* first.close(other);
-      expect((yield* first.usage).notKept).toBe(cut);
+      expect((yield* first.usage).notKept).toBe(0);
       faults.failAt = 6;
       yield* Effect.flip(first.setKept(c.itemKey, true));
       faults.failAt = Infinity;
@@ -651,7 +653,7 @@ it.effect.each(Array.from({ length: 2016 }, (_, i) => 31000 + i))(
       const result = yield* Effect.result(Effect.andThen(unkeep, remove));
       if (faults.failAt > 0) expect(result._tag).toBe("Success");
       faults.failAt = Infinity;
-      const remaining = base.contents(other.md5)?.length ?? 0;
+      const remaining = base.contents(dataName(other))?.length ?? 0;
       if (remaining > 0) {
         expect(
           (yield* second.holdings).some((h) => h.itemKey === b.itemKey),
@@ -661,7 +663,7 @@ it.effect.each(Array.from({ length: 2016 }, (_, i) => 31000 + i))(
         yield* unkeep;
         const retried = yield* remove;
         expect(retried.freed).toBe(remaining);
-        expect(base.contents(other.md5)).toBeUndefined();
+        expect(base.contents(dataName(other))).toBeUndefined();
       }
       yield* second.close(shared);
       for (const snapshot of [base.snapshotAfterCrash(), ...crashes]) {
@@ -672,8 +674,107 @@ it.effect.each(Array.from({ length: 2016 }, (_, i) => 31000 + i))(
         yield* check(restarted);
         yield* restarted.setKept(b.itemKey, false);
         yield* restarted.evict(goal, guard);
-        expect(snapshot.contents(other.md5)).toBeUndefined();
+        expect(snapshot.contents(dataName(other))).toBeUndefined();
         yield* check(restarted);
       }
     }).pipe(Random.withSeed(seed)),
+);
+
+it.effect.each([false, true])(
+  "never reuses unverified bytes with all cache mutations refused (restart %s)",
+  (restart) =>
+    Effect.gen(function* () {
+      const base = memoryStoreFolder();
+      let refused = false;
+      const readOnly = (folder: StoreFolder): StoreFolder => {
+        const failure = Effect.fail(storeFailed("read only"));
+        return {
+          ...folder,
+          open: (name, mode) =>
+            refused && mode === "create" ? failure : folder.open(name, mode),
+          move: (from, to) => (refused ? failure : folder.move(from, to)),
+          remove: (name) => (refused ? failure : folder.remove(name)),
+        };
+      };
+      const store = yield* makeFileStore(readOnly(base));
+      yield* store.open(shared, a);
+      yield* store.close(shared);
+      yield* put(base, shared.md5, bytes(other));
+      const log = new Uint8Array(16);
+      new DataView(log.buffer).setFloat64(8, size, true);
+      yield* put(base, `${shared.md5}.ranges`, log);
+      refused = true;
+      yield* Effect.ignore(store.drop(shared, "corrupt"));
+      const next = restart
+        ? yield* makeFileStore(readOnly(base.snapshotAfterCrash()))
+        : store;
+      const read = yield* next.read(shared, 0, 4);
+      expect(read).toEqual(Option.none());
+      yield* Effect.flip(next.open(shared, a));
+      const network = Effect.succeed({
+        ...shared,
+        kind: "ranged" as const,
+        read: (offset: number, length: number) =>
+          Effect.succeed(shared.bytes.slice(offset, offset + length)),
+      });
+      yield* Effect.flip(
+        fillFile(
+          {
+            store: next,
+            owner: a,
+            file: shared,
+            presence: presenceOf([]),
+            network,
+          },
+          () => Effect.void,
+        ),
+      );
+      refused = false;
+      const presence = yield* storedPresence(next, shared, a);
+      expect(presence).toEqual([]);
+      yield* fillFile(
+        { store: next, owner: a, file: shared, presence, network },
+        () => Effect.void,
+      );
+      const kept = yield* next.read(shared, 0, size);
+      expect(kept).toEqual(Option.some(shared.bytes));
+    }),
+);
+
+it.effect.each(["write", "commit"])(
+  "refuses a complete wrong digest at %s before publication",
+  (path) =>
+    Effect.gen(function* () {
+      const folder = memoryStoreFolder();
+      const store = yield* makeFileStore(folder);
+      yield* store.open(shared, a);
+      if (path === "write")
+        yield* Effect.flip(store.write(shared, 0, bytes(other)));
+      else {
+        const part = yield* store.begin(shared, a);
+        yield* store.stage(part, 0, bytes(other));
+        yield* Effect.flip(store.commit(part));
+      }
+      const restarted = yield* makeFileStore(folder.snapshotAfterCrash());
+      const read = yield* restarted.read(shared, 0, 1);
+      expect(read).toEqual(Option.none());
+    }),
+);
+
+it.effect.each([false, true])(
+  "rechecks a damaged verified file even if Drop never reaches the worker (restart %s)",
+  (restart) =>
+    Effect.gen(function* () {
+      const base = memoryStoreFolder();
+      const first = yield* makeFileStore(base);
+      yield* download(first, a, shared);
+      yield* put(base, dataName(shared), bytes(other));
+      const store = restart
+        ? yield* makeFileStore(base.snapshotAfterCrash())
+        : first;
+      const presence = yield* storedPresence(store, shared, a);
+      expect(presence).toEqual([]);
+      const prefix = yield* store.read(shared, 0, 4);
+      expect(prefix).toEqual(Option.none());
+    }),
 );

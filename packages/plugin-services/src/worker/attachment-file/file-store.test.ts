@@ -7,22 +7,34 @@ import { createHash } from "node:crypto";
 
 import { makeFileStore, storeFailed } from "./file-store.ts";
 import type { StoreFile, StoreFolder } from "./layout.ts";
-import { decodeInventory, parseEntryName } from "./layout.ts";
+import { decodeInventory, entryName, parseEntryName } from "./layout.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
 import type { FileIdentity } from "./source.ts";
-import { Md5 } from "./source.ts";
 import type { AttachmentStore, EvictionGuard, StoreFailed } from "./store.ts";
 
+import { fileIdentity } from "#__fixtures__/attachment-file.ts";
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 
 type Store = AttachmentStore["Service"];
 
-const md5 = Schema.decodeSync(Md5);
 const SIZE = 64;
-const fileA: FileIdentity = { md5: md5("a".repeat(32)), size: SIZE };
-const fileB: FileIdentity = { md5: md5("b".repeat(32)), size: SIZE };
-const fileC: FileIdentity = { md5: md5("c".repeat(32)), size: SIZE };
-const fileD: FileIdentity = { md5: md5("d".repeat(32)), size: SIZE };
+const files = new Map<string, Uint8Array>();
+const sample = (seed: number, size = SIZE): FileIdentity => {
+  const bytes = Uint8Array.from(
+    { length: size },
+    (_, i) => (seed + i * 7) & 255,
+  );
+  new DataView(bytes.buffer).setUint32(0, seed);
+  const file = fileIdentity(bytes);
+  files.set(file.md5, bytes);
+  return file;
+};
+const dataName = (file: FileIdentity) =>
+  entryName({ kind: "data", md5: file.md5 });
+const fileA = sample(1001);
+const fileB = sample(1002);
+const fileC = sample(1003);
+const fileD = sample(1004);
 const ownerA = {
   attachmentKey: "AAAA2345",
   itemKey: "IAAA2345",
@@ -39,12 +51,7 @@ const ownerC = {
   name: "C.pdf",
 };
 
-const bytesOf = (file: FileIdentity) =>
-  Uint8Array.from(
-    { length: file.size },
-    (_, i) => (i * 7 + file.md5.charCodeAt(0)) & 255,
-  );
-
+const bytesOf = (file: FileIdentity) => files.get(file.md5)!.slice();
 const range = (file: FileIdentity, start: number, end: number) =>
   bytesOf(file).slice(start, end);
 
@@ -54,21 +61,13 @@ const inStore = <A, E>(
 ) =>
   Effect.scoped(Effect.flatMap(makeFileStore(folder), (store) => run(store)));
 
-const writeRange = (store: Store, file: FileIdentity, start: number) =>
-  store.write(file, start, range(file, start, start + 16));
-
 const writeWhole = (store: Store, file: FileIdentity) =>
-  Effect.forEach([0, 16, 32, 48], (start) => writeRange(store, file, start), {
-    concurrency: 1,
-    discard: true,
-  });
-
+  store.write(file, 0, bytesOf(file));
 const NO_TABS: EvictionGuard = { open: [] };
 
-const md5Of = (i: number) => md5(i.toString(16).padStart(32, "0"));
 const keyOf = (i: number, letter: string) =>
   `${letter}${String(i).padStart(3, "0").replaceAll("0", "Z").replaceAll("1", "Y")}2345`;
-const fileOf = (i: number): FileIdentity => ({ md5: md5Of(i), size: SIZE });
+const fileOf = (i: number): FileIdentity => sample(i, 16);
 const ownerOf = (i: number) => ({
   attachmentKey: keyOf(i, "A"),
   itemKey: keyOf(i, "I"),
@@ -83,7 +82,7 @@ const storeEach = (store: Store, files: readonly number[]) =>
     (i) =>
       Effect.gen(function* () {
         yield* store.open(fileOf(i), ownerOf(i));
-        yield* writeRange(store, fileOf(i), 0);
+        yield* writeWhole(store, fileOf(i));
         yield* store.close(fileOf(i));
       }),
     { concurrency: 1, discard: true },
@@ -220,11 +219,11 @@ const endingAt = (base: StoreFolder, fault: Fault | null) => {
 const SWAP_POINTS: readonly (readonly [string, Fault | null])[] = [
   [
     "before the removal of the older file",
-    { call: "remove", entry: `${fileA.md5}.ranges` },
+    { call: "remove", entry: dataName(fileA) },
   ],
   [
     "between the removals of the older file",
-    { call: "remove", entry: fileA.md5 },
+    { call: "remove", entry: `${fileA.md5}.head` },
   ],
   ["before the inventory write", { call: "create", entry: "buffer" }],
   [
@@ -250,22 +249,27 @@ const dataWithNoOwner = (folder: MemoryStoreFolder) =>
     const named = new Set<string | null>(
       Array.from(owners).flatMap((record) => [record.md5, record.newerInPart]),
     );
-    return names.filter(
-      (name) => parseEntryName(name)?.kind === "data" && !named.has(name),
-    );
+    return names.filter((name) => {
+      const entry = parseEntryName(name);
+      return entry?.kind === "data" && !named.has(entry.md5);
+    });
   });
 
 describe("kept copies and exact transfers", () => {
-  it.effect.each([1, 2])(
-    "drops ranges from an unmarked development inventory %i but preserves Keep selections",
-    (version) =>
+  it.effect.each([
+    [1, false],
+    [1, true],
+    [2, false],
+  ] as const)(
+    "drops legacy inventory %i (checked ranges %s) but preserves Keep selections",
+    ([version, checkedRanges]) =>
       Effect.gen(function* () {
         const folder = memoryStoreFolder();
         yield* inStore(folder, (store) =>
           Effect.gen(function* () {
             yield* store.setKept(ownerA.itemKey, true);
             yield* store.open(fileA, ownerA);
-            yield* writeRange(store, fileA, 0);
+            yield* writeWhole(store, fileA);
           }),
         );
         const inventory = folder.contents("owners")!;
@@ -273,6 +277,7 @@ describe("kept copies and exact transfers", () => {
         expect(records[0]).toBe(1);
         records[0] = version;
         const body = JSON.stringify({
+          ...(checkedRanges && { checkedRanges }),
           owners: [
             [
               ownerA.attachmentKey,
@@ -308,49 +313,7 @@ describe("kept copies and exact transfers", () => {
             }),
           );
         }
-        expect(folder.contents(fileA.md5)).toBeUndefined();
-      }),
-  );
-
-  it.effect.each([false, true])(
-    "retries a corrupt file purge after a refused inventory rename (restart %s)",
-    (restart) =>
-      Effect.gen(function* () {
-        const folder = memoryStoreFolder();
-        let refuse = false;
-        const store = yield* makeFileStore({
-          ...folder,
-          move: (from, to) =>
-            refuse && from === "owners"
-              ? Effect.fail(storeFailed("rename refused"))
-              : folder.move(from, to),
-        });
-        yield* store.open(fileA, ownerA);
-        yield* writeRange(store, fileA, 0);
-        yield* store.close(fileA);
-        refuse = true;
-        yield* Effect.flip(store.drop(fileA, "corrupt"));
-        yield* Effect.flip(store.read(fileA, 0, 4));
-        yield* Effect.flip(store.open(fileA, ownerA));
-        yield* Effect.flip(store.find(ownerA.attachmentKey));
-        yield* Effect.flip(store.begin(fileA, ownerA));
-        yield* store.open(fileB, ownerB);
-        yield* writeWhole(store, fileB);
-        const other = yield* store.read(fileB, 0, SIZE);
-        expect(other).toEqual(Option.some(bytesOf(fileB)));
-        refuse = false;
-        const retry = restart
-          ? yield* makeFileStore(folder.snapshotAfterCrash())
-          : store;
-        const prefix = yield* retry.read(fileA, 0, 4);
-        const present = yield* retry.open(fileA, ownerA);
-        expect({ prefix, present }).toEqual({
-          prefix: Option.none(),
-          present: [],
-        });
-        yield* writeWhole(retry, fileA);
-        const recovered = yield* retry.read(fileA, 0, SIZE);
-        expect(recovered).toEqual(Option.some(bytesOf(fileA)));
+        expect(folder.contents(dataName(fileA))).toBeUndefined();
       }),
   );
 
@@ -439,10 +402,9 @@ describe("kept copies and exact transfers", () => {
               Option.map((file) => ({
                 ...file,
                 read: (buffer, options) =>
-                  name === fileA.md5 ? 0 : file.read(buffer, options),
+                  name === dataName(fileA) ? 0 : file.read(buffer, options),
                 write: (buffer, options) =>
-                  (operation === "write" && name === fileA.md5) ||
-                  name.endsWith(".part")
+                  operation !== "read" && name.endsWith(".part")
                     ? 0
                     : file.write(buffer, options),
               })),
@@ -464,9 +426,9 @@ describe("kept copies and exact transfers", () => {
               const read = yield* failure(store.read(fileA, 0, SIZE));
               expect(read).toBe("StoreFailed");
             } else {
-              const written = yield* failure(writeRange(store, fileA, 0));
+              const written = yield* failure(writeWhole(store, fileA));
               expect(written).toBe("StoreFailed");
-              expect(base.contents(`${fileA.md5}.ranges`)).toBeUndefined();
+              expect(base.contents(dataName(fileA))).toBeUndefined();
             }
           }),
         );
@@ -481,8 +443,10 @@ describe("the file store", () => {
       yield* inStore(folder, (store) =>
         Effect.gen(function* () {
           yield* store.open(fileA, ownerA);
+          const part = yield* store.begin(fileA, ownerA);
           for (const start of [32, 0, 48, 16])
-            yield* writeRange(store, fileA, start);
+            yield* store.stage(part, start, range(fileA, start, start + 16));
+          yield* store.commit(part);
         }),
       );
       const [presence, whole] = yield* inStore(folder, (store) =>
@@ -495,51 +459,25 @@ describe("the file store", () => {
     }),
   );
 
-  it.effect("answers None for a read that spans a gap", () =>
+  it.effect("keeps staged ranges private even after an incomplete commit", () =>
     Effect.gen(function* () {
-      const reads = yield* inStore(memoryStoreFolder(), (store) =>
-        Effect.gen(function* () {
-          yield* writeRange(store, fileA, 0);
-          yield* writeRange(store, fileA, 32);
-          return yield* Effect.all(
-            [
-              store.read(fileA, 8, 32),
-              store.read(fileA, 0, 16),
-              store.read(fileA, 32, 16),
-            ],
-            { concurrency: 1 },
-          );
-        }),
-      );
-      expect(reads).toEqual([
-        Option.none(),
-        Option.some(range(fileA, 0, 16)),
-        Option.some(range(fileA, 32, 48)),
-      ]);
+      const store = yield* makeFileStore(memoryStoreFolder());
+      const part = yield* store.begin(fileA, ownerA);
+      yield* store.stage(part, 0, range(fileA, 0, 16));
+      yield* store.stage(part, 32, range(fileA, 32, 48));
+      yield* Effect.flip(store.commit(part));
+      const read = yield* store.read(fileA, 0, 16);
+      expect(read).toEqual(Option.none());
     }),
   );
 
-  it.effect("leaves the same presence after the same write twice", () =>
+  it.effect("keeps just one copy after the same write twice", () =>
     Effect.gen(function* () {
-      const [presence, read, usage] = yield* inStore(
-        memoryStoreFolder(),
-        (store) =>
-          Effect.gen(function* () {
-            yield* writeRange(store, fileA, 16);
-            yield* writeRange(store, fileA, 16);
-            return yield* Effect.all(
-              [
-                store.open(fileA, ownerA),
-                store.read(fileA, 16, 16),
-                store.usage,
-              ],
-              { concurrency: 1 },
-            );
-          }),
-      );
-      expect(presence).toEqual([{ start: 16, end: 32 }]);
-      expect(read).toEqual(Option.some(range(fileA, 16, 32)));
-      expect(usage).toEqual({ kept: 0, notKept: 16 });
+      const store = yield* makeFileStore(memoryStoreFolder());
+      yield* writeWhole(store, fileA);
+      yield* writeWhole(store, fileA);
+      const usage = yield* store.usage;
+      expect(usage).toEqual({ kept: 0, notKept: SIZE });
     }),
   );
 
@@ -569,49 +507,17 @@ describe("the file store", () => {
     }),
   );
 
-  it.effect(
-    "ignores a torn range record and appends after the whole ones",
-    () =>
-      Effect.gen(function* () {
-        const folder = memoryStoreFolder();
-        yield* inStore(folder, (store) =>
-          Effect.andThen(
-            writeRange(store, fileA, 0),
-            writeRange(store, fileA, 16),
-          ),
-        );
-        folder.tear(`${fileA.md5}.ranges`, 5);
-        const [presence, torn, later, first] = yield* inStore(folder, (store) =>
-          Effect.gen(function* () {
-            const opened = yield* store.open(fileA, ownerA);
-            const tornRead = yield* store.read(fileA, 16, 16);
-            yield* writeRange(store, fileA, 48);
-            return [
-              opened,
-              tornRead,
-              yield* store.read(fileA, 48, 16),
-              yield* store.read(fileA, 0, 16),
-            ] as const;
-          }),
-        );
-        expect(presence).toEqual([{ start: 0, end: 16 }]);
-        expect(torn).toEqual(Option.none());
-        expect(later).toEqual(Option.some(range(fileA, 48, 64)));
-        expect(first).toEqual(Option.some(range(fileA, 0, 16)));
-      }),
-  );
-
-  it.effect("counts a range only up to the length of the data file", () =>
+  it.effect("refuses even the prefix of a truncated file", () =>
     Effect.gen(function* () {
       const folder = memoryStoreFolder();
       yield* inStore(folder, (store) => writeWhole(store, fileA));
-      folder.tear(fileA.md5, 8);
+      folder.tear(dataName(fileA), 8);
       const [presence, tail] = yield* inStore(folder, (store) =>
         Effect.all([store.open(fileA, ownerA), store.read(fileA, 48, 16)], {
           concurrency: 1,
         }),
       );
-      expect(presence).toEqual([{ start: 0, end: SIZE - 8 }]);
+      expect(presence).toEqual([]);
       expect(tail).toEqual(Option.none());
     }),
   );
@@ -633,7 +539,7 @@ describe("the file store", () => {
             ],
             { concurrency: 1 },
           );
-          yield* writeRange(store, fileA, 16);
+          yield* writeWhole(store, fileA);
           return [...before, yield* store.read(fileA, 16, 16)] as const;
         }),
       );
@@ -672,7 +578,7 @@ describe("the file store", () => {
   );
 
   it.effect(
-    "drops the bytes of a partial file and each attachment that names it, and keeps the others",
+    "drops every owner of an unpublished file and keeps the others",
     () =>
       Effect.gen(function* () {
         const folder = memoryStoreFolder();
@@ -680,7 +586,6 @@ describe("the file store", () => {
           Effect.gen(function* () {
             yield* store.open(fileA, ownerA);
             yield* store.open(fileA, { ...ownerC, name: "copy.pdf" });
-            yield* writeRange(store, fileA, 0);
             yield* store.open(fileB, ownerB);
             yield* writeWhole(store, fileB);
             yield* store.drop(fileA);
@@ -780,11 +685,9 @@ describe("the file store", () => {
           { kept: 0, notKept: SIZE },
         ]);
         expect(folder.removals).toEqual([
-          `${fileA.md5}.ranges`,
-          fileA.md5,
+          dataName(fileA),
           `${fileA.md5}.head`,
-          `${fileC.md5}.ranges`,
-          fileC.md5,
+          dataName(fileC),
           `${fileC.md5}.head`,
         ]);
       }),
@@ -800,7 +703,7 @@ describe("the file store", () => {
             Effect.gen(function* () {
               yield* store.setKept(ownerA.itemKey, true);
               yield* store.open(fileA, ownerA);
-              yield* writeRange(store, fileA, 0);
+              yield* writeWhole(store, fileA);
               yield* store.close(fileA);
               yield* TestClock.adjust("1 second");
               yield* store.open(fileB, ownerB);
@@ -822,14 +725,14 @@ describe("the file store", () => {
               ] as const;
             }),
         );
-        expect(counted).toEqual({ kept: 16, notKept: SIZE });
+        expect(counted).toEqual({ kept: SIZE, notKept: SIZE });
         expect(evicted).toEqual({
           freed: SIZE,
           files: 1,
-          usage: { kept: 16, notKept: 0 },
+          usage: { kept: SIZE, notKept: 0 },
         });
         expect(read).toEqual(Option.some(range(fileA, 0, 16)));
-        expect(released).toEqual({ kept: 0, notKept: 16 });
+        expect(released).toEqual({ kept: 0, notKept: SIZE });
       }),
   );
 
@@ -842,7 +745,7 @@ describe("the file store", () => {
           (store) =>
             Effect.gen(function* () {
               yield* store.open(fileA, ownerA);
-              yield* writeRange(store, fileA, 0);
+              yield* writeWhole(store, fileA);
               yield* store.close(fileA);
               yield* store.open(fileB, ownerB);
               yield* writeWhole(store, fileB);
@@ -870,7 +773,7 @@ describe("the file store", () => {
             {
               attachmentKey: ownerA.attachmentKey,
               itemKey: ownerA.itemKey,
-              whole: false,
+              whole: true,
             },
             {
               attachmentKey: ownerB.attachmentKey,
@@ -878,12 +781,12 @@ describe("the file store", () => {
               whole: true,
             },
           ],
-          evicted: { freed: SIZE, files: 1, usage: { kept: 0, notKept: 16 } },
+          evicted: { freed: SIZE, files: 1, usage: { kept: 0, notKept: SIZE } },
           after: [
             {
               attachmentKey: ownerA.attachmentKey,
               itemKey: ownerA.itemKey,
-              whole: false,
+              whole: true,
             },
           ],
         });
@@ -936,9 +839,9 @@ describe("the file store", () => {
         const late = yield* inStore(folder, (store) =>
           Effect.gen(function* () {
             yield* store.open(fileA, ownerA);
-            yield* writeRange(store, fileA, 0);
-            yield* store.drop(fileA);
-            yield* writeRange(store, fileA, 32);
+            yield* writeWhole(store, fileA);
+            yield* store.drop(fileA, "corrupt");
+            yield* writeWhole(store, fileA);
             yield* store.setKept(ownerA.itemKey, true);
             return yield* store.usage;
           }),
@@ -953,15 +856,15 @@ describe("the file store", () => {
             { concurrency: 1 },
           ),
         );
-        expect(late).toEqual({ kept: 0, notKept: 16 });
-        expect(restarted).toEqual({ kept: 0, notKept: 16 });
+        expect(late).toEqual({ kept: 0, notKept: SIZE });
+        expect(restarted).toEqual({ kept: 0, notKept: SIZE });
         expect(eviction).toEqual({
-          freed: 16,
+          freed: SIZE,
           files: 1,
           usage: { kept: 0, notKept: 0 },
         });
         expect(after).toEqual({ kept: 0, notKept: 0 });
-        expect(folder.removals).toContain(fileA.md5);
+        expect(folder.removals).toContain(dataName(fileA));
       }),
   );
 
@@ -979,15 +882,14 @@ describe("the file store", () => {
             ] as const) {
               yield* TestClock.adjust("1 second");
               yield* store.open(file, owner);
-              yield* writeRange(store, file, 0);
-              yield* writeRange(store, file, 32);
+              yield* writeWhole(store, file);
               yield* store.close(file);
             }
             yield* store.setKept(ownerB.itemKey, true);
             yield* store.usage;
-            yield* writeRange(store, fileC, 16);
+            yield* writeWhole(store, fileC);
             return yield* store.evict(
-              { kind: "fit", limit: 50 },
+              { kind: "fit", limit: SIZE },
               {
                 open: [],
               },
@@ -996,7 +898,7 @@ describe("the file store", () => {
         );
         const counted = yield* inStore(folder, (store) => store.usage);
         expect(eviction.usage).toEqual(counted);
-        expect(counted).toEqual({ kept: 32, notKept: 48 });
+        expect(counted).toEqual({ kept: SIZE, notKept: SIZE });
       }),
   );
 
@@ -1019,7 +921,7 @@ describe("the file store", () => {
             reads.length = 0;
             const second = yield* store.usage;
             const unchanged = [...reads];
-            yield* writeRange(store, fileA, 0);
+            yield* writeWhole(store, fileA);
             yield* store.open(fileB, ownerB);
             reads.length = 0;
             const third = yield* store.usage;
@@ -1053,14 +955,15 @@ describe("the file store", () => {
             yield* store.open(fileA, ownerA);
             yield* writeWhole(store, fileA);
             yield* store.open(fileB, ownerA);
-            for (const start of [0, 16, 32])
-              yield* writeRange(store, fileB, start);
+            const part = yield* store.begin(fileB, ownerA);
+            yield* store.stage(part, 0, range(fileB, 0, 48));
             const during = {
               found: yield* foundOf(store),
               old: yield* store.read(fileA, 0, SIZE),
               usage: yield* store.usage,
             };
-            yield* writeRange(store, fileB, 48);
+            yield* store.stage(part, 48, range(fileB, 48, SIZE));
+            yield* store.commit(part);
             const after = {
               found: yield* foundOf(store),
               old: yield* store.read(fileA, 0, SIZE),
@@ -1146,9 +1049,7 @@ describe("the file store", () => {
             yield* store.open(fileA, ownerA);
             yield* writeWhole(store, fileA);
             yield* store.open(fileB, ownerA);
-            yield* writeRange(store, fileB, 0);
             yield* store.open(fileC, ownerA);
-            yield* writeRange(store, fileC, 0);
             const foundA = yield* store.find(ownerA.attachmentKey);
             const third = {
               found: Option.map(foundA, ({ file }) => file.md5),
@@ -1156,7 +1057,6 @@ describe("the file store", () => {
               usage: yield* store.usage,
             };
             yield* store.open(fileD, ownerB);
-            yield* writeRange(store, fileD, 0);
             yield* store.open(fileB, ownerB);
             const foundB = yield* store.find(ownerB.attachmentKey);
             return {
@@ -1172,7 +1072,7 @@ describe("the file store", () => {
           third: {
             found: Option.some(fileA.md5),
             b: Option.none(),
-            usage: { kept: 0, notKept: SIZE + 16 },
+            usage: { kept: 0, notKept: SIZE },
           },
           partly: { found: Option.some(fileB.md5), d: Option.none() },
         });
@@ -1194,10 +1094,9 @@ describe("the file store", () => {
             yield* store.close(fileA);
             yield* TestClock.adjust("1 second");
             yield* store.open(fileB, ownerA);
-            yield* writeRange(store, fileB, 0);
             yield* store.close(fileB);
             const evicted = yield* store.evict(
-              { kind: "fit", limit: SIZE + 16 },
+              { kind: "fit", limit: SIZE },
               NO_TABS,
             );
             const found = yield* store.find(ownerA.attachmentKey);
@@ -1216,10 +1115,10 @@ describe("the file store", () => {
           evicted: {
             freed: SIZE,
             files: 1,
-            usage: { kept: 0, notKept: SIZE + 16 },
+            usage: { kept: 0, notKept: SIZE },
           },
           found: Option.some(fileB.md5),
-          reads: [false, true, true],
+          reads: [false, false, true],
         });
       }),
   );
@@ -1253,10 +1152,8 @@ describe("the file store", () => {
                 arm();
                 yield* store.commit(part);
               } else {
-                for (const start of [0, 16, 32])
-                  yield* writeRange(store, fileB, start);
                 arm();
-                yield* writeRange(store, fileB, 48);
+                yield* writeWhole(store, fileB);
               }
             }),
           ),
@@ -1400,7 +1297,10 @@ describe("the file store", () => {
           Effect.andThen(
             Effect.andThen(
               first.open(fileA, ownerA),
-              writeRange(first, fileA, 0),
+              Effect.andThen(
+                writeWhole(first, fileA),
+                first.read(fileA, 0, 16),
+              ),
             ),
             Effect.flip(inStore(folder, (second) => second.read(fileA, 0, 16))),
           ),
@@ -1422,7 +1322,10 @@ describe("the file store", () => {
           Effect.andThen(
             Effect.andThen(
               first.open(fileA, ownerA),
-              writeRange(first, fileA, 0),
+              Effect.andThen(
+                writeWhole(first, fileA),
+                first.read(fileA, 0, 16),
+              ),
             ),
             Effect.flip(inStore(folder, (second) => second.read(fileA, 0, 16))),
           ),
@@ -1452,7 +1355,7 @@ describe("the file store", () => {
         const base = memoryStoreFolder();
         const { folder, arm } = endingAt(base, {
           call: "remove",
-          entry: fileB.md5,
+          entry: dataName(fileB),
         });
         const guard = { open: [] };
         yield* inStore(folder, (store) =>
@@ -1476,7 +1379,7 @@ describe("the file store", () => {
             expect(found).toEqual(Option.none());
             const fit = yield* store.evict({ kind: "fit", limit: 0 }, guard);
             expect(fit.freed).toBe(0);
-            expect(base.contents(fileB.md5)).toBeUndefined();
+            expect(base.contents(dataName(fileB))).toBeUndefined();
             const read = yield* store.read(fileA, 0, SIZE);
             expect(read).toEqual(Option.some(bytesOf(fileA)));
           }),
@@ -1485,14 +1388,14 @@ describe("the file store", () => {
   );
 
   it.effect(
-    "counts a file whose range log is gone at the length of its data, and a clear removes it",
+    "counts a file whose head is gone at the length of its data, and a clear removes it",
     () =>
       Effect.gen(function* () {
         const folder = memoryStoreFolder();
         yield* inStore(folder, (store) =>
           Effect.andThen(store.open(fileA, ownerA), writeWhole(store, fileA)),
         );
-        yield* folder.remove(`${fileA.md5}.ranges`);
+        yield* folder.remove(`${fileA.md5}.head`);
         const [usage, eviction, after] = yield* inStore(folder, (store) =>
           Effect.all(
             [store.usage, store.evict({ kind: "clear" }, NO_TABS), store.usage],
@@ -1547,9 +1450,9 @@ describe("the file store", () => {
           (store) =>
             Effect.gen(function* () {
               yield* store.open(fileA, ownerA);
-              yield* writeRange(store, fileA, 0);
-              yield* store.drop(fileA);
-              yield* writeRange(store, fileA, 32);
+              yield* writeWhole(store, fileA);
+              yield* store.drop(fileA, "corrupt");
+              yield* writeWhole(store, fileA);
               const first = yield* store.evict({ kind: "clear" }, NO_TABS);
               yield* store.close(fileA);
               const second = yield* store.evict({ kind: "clear" }, NO_TABS);
@@ -1559,10 +1462,10 @@ describe("the file store", () => {
         expect(whileOpen).toEqual({
           freed: 0,
           files: 0,
-          usage: { kept: 0, notKept: 16 },
+          usage: { kept: 0, notKept: SIZE },
         });
         expect(afterClose).toEqual({
-          freed: 16,
+          freed: SIZE,
           files: 1,
           usage: { kept: 0, notKept: 0 },
         });
@@ -1620,7 +1523,7 @@ describe("the handles of the file store", () => {
             );
             const next = fileOf(FILES);
             const presence = yield* store.open(next, ownerOf(FILES));
-            yield* writeRange(store, next, 0);
+            yield* writeWhole(store, next);
             const read = yield* store.read(next, 0, 16);
             const whileOpen = handles.open();
             yield* store.close(next);
@@ -1644,7 +1547,7 @@ describe("the handles of the file store", () => {
           read: Option.some(range(fileOf(FILES), 0, 16)),
           whileOpen: 1,
           openAtEnd: 0,
-          peak: 2,
+          peak: 1,
         });
       }),
   );
@@ -1675,10 +1578,12 @@ describe("the handles of the file store", () => {
         const result = yield* inStore(handles.folder, (store) =>
           Effect.gen(function* () {
             yield* store.open(fileA, ownerA);
-            yield* writeRange(store, fileA, 0);
+            yield* writeWhole(store, fileA);
             yield* store.close(fileA);
             const part = yield* store.begin(fileB, ownerB);
+            const another = yield* store.begin(fileC, ownerC);
             const opened = yield* Effect.exit(store.open(fileA, ownerA));
+            yield* store.discard(another);
             yield* store.discard(part);
             const afterOpen = handles.open();
             const eviction = yield* store.evict({ kind: "clear" }, NO_TABS);
@@ -1688,7 +1593,7 @@ describe("the handles of the file store", () => {
         expect(result).toEqual({
           opened: true,
           afterOpen: 0,
-          eviction: { freed: 16, files: 1, usage: { kept: 0, notKept: 0 } },
+          eviction: { freed: SIZE, files: 1, usage: { kept: 0, notKept: 0 } },
         });
       }),
   );
@@ -1701,8 +1606,9 @@ describe("the handles of the file store", () => {
         const error = yield* inStore(handles.folder, (store) =>
           Effect.gen(function* () {
             yield* store.open(fileA, ownerA);
-            yield* writeRange(store, fileA, 0);
+            yield* writeWhole(store, fileA);
             yield* store.begin(fileB, ownerB);
+            yield* store.begin(fileC, ownerC);
             return yield* Effect.flip(store.usage);
           }),
         );
@@ -1907,7 +1813,7 @@ describe("the count of the file store", () => {
             yield* writeWhole(store, fileA);
             yield* store.close(fileA);
             yield* store.open(fileB, ownerB);
-            yield* writeRange(store, fileB, 0);
+            yield* writeWhole(store, fileB);
             yield* store.close(fileB);
           }),
         );
@@ -1921,13 +1827,13 @@ describe("the count of the file store", () => {
             yield* store.setKept(ownerA.itemKey, true);
             yield* store.setKept(ownerC.itemKey, true);
             yield* store.open(fileC, ownerA);
-            yield* writeRange(store, fileC, 0);
+            yield* writeWhole(store, fileC);
             yield* store.close(fileC);
             yield* store.open(fileD, ownerC);
-            yield* writeRange(store, fileD, 0);
+            yield* writeWhole(store, fileD);
             yield* store.close(fileD);
             yield* store.open(fileB, ownerB);
-            yield* writeRange(store, fileB, 16);
+            yield* writeWhole(store, fileB);
             yield* store.close(fileB);
             yield* held.release;
             return yield* Fiber.join(clearing);
@@ -1935,11 +1841,11 @@ describe("the count of the file store", () => {
         );
         expect({ eviction, data: yield* dataNames(folder) }).toEqual({
           eviction: {
-            freed: 32,
+            freed: SIZE,
             files: 1,
-            usage: { kept: SIZE + 32, notKept: 0 },
+            usage: { kept: SIZE * 2, notKept: 0 },
           },
-          data: [fileA.md5, fileC.md5, fileD.md5],
+          data: [fileC, fileD].map(dataName),
         });
       }),
   );
@@ -1955,7 +1861,7 @@ describe("the count of the file store", () => {
         const held: StoreFolder = {
           ...folder,
           open: (name, mode) =>
-            armed && name === `${fileA.md5}.ranges`
+            armed && name === dataName(fileA)
               ? Effect.andThen(
                   Effect.suspend(() => {
                     armed = false;
@@ -2007,7 +1913,7 @@ describe("the count of the file store", () => {
             return yield* dataNames(folder);
           }),
         );
-        expect(left).toEqual([fileOf(2).md5]);
+        expect(left).toEqual([dataName(fileOf(2))]);
       }),
   );
 });

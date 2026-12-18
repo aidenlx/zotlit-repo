@@ -1,8 +1,8 @@
-import { Effect, Fiber, Schema } from "effect";
+import { Effect, Fiber } from "effect";
 
-import { Md5 } from "./source.ts";
 import type { AttachmentStore } from "./store.ts";
 
+import { fileIdentity } from "#__fixtures__/attachment-file.ts";
 import { connectAttachmentStore } from "#core/attachment-file/worker-host.ts";
 
 declare const __ATTACHMENT_STORE_WORKER__: string;
@@ -13,12 +13,10 @@ const MIB = 1024 * 1024;
 const ROUND_TRIPS = 10;
 const ROOT = "zotlit-attachment-store-test";
 const FOLDER = [ROOT, "vault", "files"];
-const file = { md5: Schema.decodeSync(Md5)("0".repeat(32)), size: SIZE };
-const downloaded = {
-  md5: Schema.decodeSync(Md5)("2".repeat(32)),
-  size: 4 * RANGE,
-};
-const leftover = { md5: Schema.decodeSync(Md5)("1".repeat(32)), size: RANGE };
+const bytes = seededBytes();
+const file = fileIdentity(bytes);
+const downloaded = fileIdentity(bytes.subarray(0, 4 * RANGE));
+const leftover = fileIdentity(bytes.subarray(0, RANGE));
 const owner = {
   attachmentKey: "ABCD2345",
   itemKey: "WXYZ6789",
@@ -108,10 +106,8 @@ const keyOf = (i: number) =>
         Math.floor(i / KEY_LETTERS.length ** place) % KEY_LETTERS.length
       ],
   ).join("");
-const manyFile = (i: number) => ({
-  md5: Schema.decodeSync(Md5)(`f${i.toString(16).padStart(31, "0")}`),
-  size: 1024,
-});
+const manyBytes = (i: number) => bytes.slice(i, i + 1024);
+const manyFile = (i: number) => fileIdentity(manyBytes(i));
 const manyOwner = (i: number) => ({
   attachmentKey: keyOf(i),
   itemKey: keyOf(i + MANY),
@@ -123,16 +119,18 @@ const equal = (a: Uint8Array, b: Uint8Array) =>
 
 export async function run(): Promise<unknown> {
   const source = __ATTACHMENT_STORE_WORKER__;
-  const bytes = seededBytes();
+
   const written = await withStore(source, (store) =>
     Effect.gen(function* () {
       yield* store.open(file, owner);
+      const part = yield* store.begin(file, owner);
       let usable = 0;
       for (const start of shuffledStarts()) {
         const range = bytes.slice(start, start + RANGE);
-        yield* store.write(file, start, range);
+        yield* store.stage(part, start, range);
         if (equal(range, bytes.subarray(start, start + RANGE))) usable++;
       }
+      yield* store.commit(part);
       return usable;
     }),
   );
@@ -166,7 +164,7 @@ export async function run(): Promise<unknown> {
       };
     }),
   );
-  const renamed = { ...owner, name: `Paper\n${downloaded.md5}` };
+  const renamed = { ...owner, name: `Paper\n${"2".repeat(32)}` };
   const nameAfterReplace = await withStore(source, (store) =>
     Effect.gen(function* () {
       yield* store.setKept(owner.itemKey, true);
@@ -269,7 +267,7 @@ export async function run(): Promise<unknown> {
       (i) =>
         Effect.gen(function* () {
           yield* store.open(manyFile(i), manyOwner(i));
-          yield* store.write(manyFile(i), 0, bytes.slice(0, 1024));
+          yield* store.write(manyFile(i), 0, manyBytes(i));
           yield* store.close(manyFile(i));
         }),
       { concurrency: 1, discard: true },

@@ -57,6 +57,11 @@ export const formatVersions: readonly FormatVersion[] = [
     constant: "RECORD_VERSION",
   },
   {
+    name: "Verified attachment file",
+    file: "packages/plugin-services/src/worker/attachment-file/layout.ts",
+    constant: "VERIFIED_FILE_VERSION",
+  },
+  {
     name: "Account session record",
     file: "packages/account/src/core/session-record.ts",
     constant: "SESSION_RECORD_VERSION",

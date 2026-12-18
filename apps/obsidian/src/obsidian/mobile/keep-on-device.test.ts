@@ -263,7 +263,7 @@ it.effect("retries a failed inventory read before keeping another item", () =>
   }),
 );
 
-it.effect("resumes from the ranges the store already holds", () =>
+it.effect("starts at zero after a partial write was refused", () =>
   Effect.gen(function* () {
     const { r2 } = serveR2(fileOf);
     const t = yield* keepWith();
@@ -273,12 +273,16 @@ it.effect("resumes from the ranges the store already holds", () =>
       itemKey: ITEM,
       name: "A.pdf",
     });
-    yield* t.store.write(file, 0, FILES[FIRST]!.bytes.slice(0, 16));
+    yield* Effect.flip(
+      t.store.write(file, 0, FILES[FIRST]!.bytes.slice(0, 16)),
+    );
 
     yield* keepToEnd(t);
 
     expect({ asked: r2.asked, whole: yield* isWhole(t.store, FIRST) }).toEqual({
       asked: [
+        `${FIRST} bytes=0-7`,
+        `${FIRST} bytes=8-15`,
         `${FIRST} bytes=16-23`,
         `${FIRST} bytes=24-31`,
         `${FIRST} bytes=32-39`,
@@ -541,7 +545,7 @@ it.effect(
         itemKey: ITEM,
         name: "A.pdf",
       });
-      yield* t.store.write(old, 0, new Uint8Array(16));
+      yield* Effect.flip(t.store.write(old, 0, new Uint8Array(16)));
 
       yield* keepToEnd(t);
       const found = yield* t.store.find(FIRST);
@@ -636,6 +640,7 @@ it.effect(
         itemKey: ITEM,
         name: "A.pdf",
       });
+      t.library.files.set(FIRST, { ...file, mtime: 1_700_000_000_000 });
       yield* t.store.write(file, 0, FILES[FIRST]!.bytes);
       const keep = someKeep(t.keep);
 
@@ -1298,6 +1303,11 @@ it.effect(
       const fetched = r2.asked.length;
 
       device.saveLocalStorage(FILE_SYNC_SOURCE_KEY, "webdav");
+      t.library.files.set(FIRST, {
+        md5: FILES[FIRST]!.md5,
+        size: 40,
+        mtime: 1_700_000_000_000,
+      });
       const firstAfterChange = yield* isWhole(t.store, FIRST);
       t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER)]);
       yield* PubSub.publish(t.events, { _tag: "changed" });
@@ -1753,7 +1763,9 @@ it.effect(
             itemKey: ITEM,
             name: "A.pdf",
           });
-          yield* t.store.write(file, 0, FILES[FIRST]!.bytes.slice(0, stored));
+          yield* Effect.flip(
+            t.store.write(file, 0, FILES[FIRST]!.bytes.slice(0, stored)),
+          );
         }
         yield* keepToEnd(t);
         const shown = percentsShown(t.notifier);
@@ -1773,7 +1785,7 @@ it.effect(
         }),
       }).toEqual({
         zotlitCloud: [null, 10, 20, 30, 40, 50, 60, 70, 80, 90, 97, 100],
-        resumed: [null, 40, 50, 60, 70, 80, 90, 97, 100],
+        resumed: [null, 10, 20, 30, 40, 50, 60, 70, 80, 90, 97, 100],
         zoteroStorage: [null, 97, 100],
         webdav: [null, 40, 80, 99, 100],
       });
@@ -1882,7 +1894,7 @@ const keepStored = (
   });
 
 it.effect.each(KEEP_SOURCES)(
-  "takes a whole stored file of %s as done with no request while the online library names its md5 or names none",
+  "rechecks %s when the library cannot confirm the stored digest",
   (kind) =>
     Effect.gen(function* () {
       const same = yield* keepStored(kind, {
@@ -1890,31 +1902,16 @@ it.effect.each(KEEP_SOURCES)(
         named: "current",
       });
       const unnamed = yield* keepStored(kind, { stored: "old", named: null });
-      expect({
-        same: [same.sent, same.seen],
-        unnamed: [unnamed.sent, unnamed.seen],
-      }).toEqual({
-        same: [
-          0,
-          {
-            status: KEPT,
-            stored: Option.some("current"),
-            whole: true,
-            old: false,
-            usage: { kept: same.size, notKept: 0 },
-          },
-        ],
-        unnamed: [
-          0,
-          {
-            status: KEPT,
-            stored: Option.some(OLD_MD5),
-            whole: true,
-            old: true,
-            usage: { kept: KEPT_OLD.byteLength, notKept: 0 },
-          },
-        ],
-      });
+      expect(same.sent).toBe(0);
+      expect(unnamed.sent).toBeGreaterThan(0);
+      for (const { seen, size } of [same, unnamed])
+        expect(seen).toEqual({
+          status: KEPT,
+          stored: Option.some("current"),
+          whole: true,
+          old: false,
+          usage: { kept: size, notKept: 0 },
+        });
     }),
 );
 
@@ -1938,7 +1935,7 @@ it.effect.each(KEEP_SOURCES)(
 );
 
 it.effect.each(KEEP_SOURCES)(
-  "keeps the older whole file as the kept copy when %s cannot be reached for the newer one",
+  "reports Keep as stopped when %s cannot be reached for the newer file",
   (kind) =>
     Effect.gen(function* () {
       const { seen } = yield* keepStored(kind, {
@@ -1947,7 +1944,12 @@ it.effect.each(KEEP_SOURCES)(
         online: false,
       });
       expect(seen).toEqual({
-        status: KEPT,
+        status: {
+          kind: "stopped",
+          kept: true,
+          held: "whole",
+          reason: STOPPED_BY[kind]["offline-at-start"],
+        },
         stored: Option.some(OLD_MD5),
         whole: true,
         old: true,
@@ -2005,7 +2007,7 @@ it.effect.each(
     SOURCE_FAILURES.map((failure) => [kind, failure] as const),
   ),
 )(
-  "keeps the older whole file of a kept paper when the newer one from %s fails as %s, and logs why",
+  "keeps the older whole file of a kept paper when the newer one from %s fails as %s, and reports why",
   ([kind, failure]) =>
     Effect.gen(function* () {
       const log: string[] = [];
@@ -2038,7 +2040,14 @@ it.effect.each(
           ),
       }).toEqual({
         status:
-          failure === "waits-until-stopped" ? { kind: "downloaded" } : KEPT,
+          failure === "waits-until-stopped"
+            ? { kind: "downloaded" }
+            : {
+                kind: "stopped",
+                kept: true,
+                held: "whole",
+                reason: STOPPED_BY[kind][failure],
+              },
         stored: Option.some(OLD_MD5),
         whole: true,
         old: true,
@@ -2046,10 +2055,7 @@ it.effect.each(
           failure === "waits-until-stopped"
             ? { kept: 0, notKept: KEPT_OLD.byteLength }
             : { kept: KEPT_OLD.byteLength, notKept: 0 },
-        stages:
-          failure === "waits-until-stopped"
-            ? ["locate"]
-            : ["locate", STOPPED_BY[kind][failure]],
+        stages: ["locate"],
       });
     }),
 );
@@ -2074,7 +2080,12 @@ it.effect(
         status: yield* someKeep(t.keep).watch(ITEM),
         ...(yield* heldOld(t.store)),
       }).toEqual({
-        status: KEPT,
+        status: {
+          kind: "stopped",
+          kept: true,
+          held: "whole",
+          reason: "webdav-offline",
+        },
         stored: Option.some(OLD_MD5),
         whole: true,
         old: true,
@@ -2144,5 +2155,30 @@ it.effect(
         again: KEPT,
         requests: [1, 0],
       });
+    }),
+);
+
+it.effect(
+  "does not mark a stale PDF kept when the server repeats its digest",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* keptOldWith({
+        device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotlit-cloud"]]),
+        sources: [
+          scriptedSource(
+            "zotlit-cloud",
+            { ...fileOf(FIRST), md5: OLD_MD5, bytes: KEPT_OLD },
+            { failure: null, log: [] },
+          ),
+        ],
+      });
+      t.library.files.set(FIRST, {
+        md5: FILES[FIRST]!.md5,
+        mtime: 1_700_000_000_000,
+        size: null,
+      });
+      yield* keepToEnd(t);
+      const status = yield* someKeep(t.keep).watch(ITEM);
+      expect(status).toMatchObject({ kind: "stopped", reason: "file-changed" });
     }),
 );

@@ -1,5 +1,6 @@
 import { Effect, Fiber, Option, Schema } from "effect";
 
+import { fileIdentity } from "@zotlit/plugin-services/__fixtures__/attachment-file.ts";
 import { connectAttachmentStore } from "@zotlit/plugin-services/core/attachment-file/worker-host.ts";
 import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
@@ -60,15 +61,17 @@ type Identity = Parameters<Store["open"]>[0];
 const write = (store: Store, file: Identity, bytes: Uint8Array) =>
   Effect.gen(function* () {
     yield* store.open(file, PROBE_OWNER);
+    const part = yield* store.begin(file, PROBE_OWNER);
     let written = 0;
     for (const start of shuffledStarts()) {
-      yield* store.write(
-        file,
+      yield* store.stage(
+        part,
         start,
         bytes.subarray(start, start + PROBE_RANGE),
       );
       written++;
     }
+    yield* store.commit(part);
     const presence = yield* store.open(file, PROBE_OWNER);
     return { written, presentBytes: presentBytes(presence) };
   });
@@ -90,27 +93,28 @@ const read = (store: Store, file: Identity) =>
     return { presence, whole, times, usage };
   });
 
-const smallFile = (i: number) =>
-  Effect.map(
-    Schema.decodeEffect(Md5)(`e${i.toString(16).padStart(31, "0")}`),
-    (md5) => ({
-      file: { md5, size: SMALL },
-      owner: {
-        attachmentKey: keyOf(i),
-        itemKey: keyOf(i + 1e6),
-        name: `${i}.pdf`,
-      },
-    }),
-  );
+const smallFile = (i: number) => {
+  const bytes = new Uint8Array(SMALL);
+  new DataView(bytes.buffer).setUint32(0, i);
+  return {
+    file: fileIdentity(bytes),
+    bytes,
+    owner: {
+      attachmentKey: keyOf(i),
+      itemKey: keyOf(i + 1e6),
+      name: `${i}.pdf`,
+    },
+  };
+};
 
-const seed = (store: Store, count: number, bytes: Uint8Array) =>
+const seed = (store: Store, count: number) =>
   Effect.forEach(
     Array.from({ length: count }, (_, i) => i),
     (i) =>
       Effect.gen(function* () {
-        const { file, owner } = yield* smallFile(i);
+        const { file, owner, bytes } = smallFile(i);
         yield* store.open(file, owner);
-        yield* store.write(file, 0, bytes.subarray(0, SMALL));
+        yield* store.write(file, 0, bytes);
         yield* store.close(file);
       }),
     { concurrency: 1, discard: true },
@@ -129,7 +133,7 @@ const timed = <A, E>(effect: Effect.Effect<A, E>) =>
 
 const firstPage = (store: Store) =>
   Effect.gen(function* () {
-    const { file, owner } = yield* smallFile(0);
+    const { file, owner } = smallFile(0);
     const start = performance.now();
     yield* store.find(owner.attachmentKey);
     const findMs = sinceMs(start);
@@ -153,8 +157,7 @@ const openThenEvict = (store: Store) =>
     return { ...opened, evictMs: evicted.ms, evicted: evicted.value.files };
   });
 
-const started = (store: Store) =>
-  Effect.flatMap(smallFile(0), ({ owner }) => store.find(owner.attachmentKey));
+const started = (store: Store) => store.find(smallFile(0).owner.attachmentKey);
 
 const firstPageWhileCounting = (store: Store) =>
   Effect.gen(function* () {
@@ -167,7 +170,7 @@ const firstPageWhileCounting = (store: Store) =>
     return { ...opened, countMs: counted.ms };
   });
 
-const recount = (store: Store, count: number, bytes: Uint8Array) =>
+const recount = (store: Store, count: number) =>
   Effect.gen(function* () {
     const start = performance.now();
     const usage = yield* store.usage;
@@ -176,9 +179,9 @@ const recount = (store: Store, count: number, bytes: Uint8Array) =>
       { kind: "fit", limit: 100 * SMALL },
       { open: [] },
     );
-    const { file, owner } = yield* smallFile(count);
+    const { file, owner, bytes } = smallFile(count);
     yield* store.open(file, owner);
-    yield* store.write(file, 0, bytes.subarray(0, SMALL));
+    yield* store.write(file, 0, bytes);
     const read = yield* store.read(file, 0, SMALL);
     yield* store.close(file);
     return {
@@ -216,7 +219,7 @@ export async function run(): Promise<unknown> {
   const count = Number(scope.zotlitAttachmentStoreProbeFiles);
   const failed = (error: unknown) => ({ failed: String(error) });
   const seeded = () =>
-    inStore((store) => seed(store, count, bytes)).then(() => count, failed);
+    inStore((store) => seed(store, count)).then(() => count, failed);
   const measured = async () => ({
     opened: await inStore(openThenEvict).catch(failed),
     counted: await inStore((store) =>
@@ -233,9 +236,9 @@ export async function run(): Promise<unknown> {
   if (phase === "clear") return { phase, cleared: await cleared() };
   if (phase === "many") {
     const many = { seeded: await seeded(), ...(await measured()) };
-    const counted = await inStore((store) =>
-      recount(store, count, bytes),
-    ).catch(failed);
+    const counted = await inStore((store) => recount(store, count)).catch(
+      failed,
+    );
     return {
       phase,
       folder: FOLDER.join("/"),
