@@ -76,7 +76,6 @@ function writeScratch(wasm: FastGlob, ...parts: readonly Uint8Array[]): void {
   }
 }
 
-/** Why oxlint would reject the glob at config load (fast_glob::validate), or undefined for a valid glob. */
 export function invalidGlobReason(glob: string): string | undefined {
   const wasm = loadFastGlob();
   const encoded = encoder.encode(glob);

@@ -406,7 +406,6 @@ function describe(node: AnyNode): Declaration {
   }
 }
 
-/** A name in envPublic is no secret; a name in envSecrets is one; otherwise a name that the pattern matches is one. */
 function isSecretName(
   name: string,
   { envSecrets, envPublic }: SecretAtSourceOptions,
