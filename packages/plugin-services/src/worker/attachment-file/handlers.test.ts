@@ -57,7 +57,7 @@ describe("the attachment store over RPC", () => {
         { keptItems: [], open: [] },
       );
       yield* store.open(file, owner);
-      yield* store.write(file, 0, bytes);
+      yield* store.write(file, 0, bytes.slice(0, 16));
       yield* store.drop(file);
       const dropped = yield* store.find(owner.attachmentKey);
       expect(before).toEqual(Option.none());

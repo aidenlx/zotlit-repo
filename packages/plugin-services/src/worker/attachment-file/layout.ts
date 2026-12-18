@@ -16,6 +16,8 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
  *   opened (ms since the epoch), rewritten at each open and at no page read.
  *   Eviction removes the files opened longest ago first.
+ * - `owners`: the attachment inventory. A change replaces it with the flushed
+ *   file `owners.tmp` in one move.
  * - `<part>.part`: the bytes of one whole download while it runs, at their
  *   offsets, under a name that the store makes for it. No read of a file
  *   sees them: the commit of the download moves the entry to `<md5>` once
@@ -47,10 +49,8 @@ export type StoreEntry =
   | { readonly kind: "data"; readonly md5: Md5 }
   | { readonly kind: "ranges"; readonly md5: Md5 }
   | { readonly kind: "head"; readonly md5: Md5 }
-  | { readonly kind: "owner"; readonly attachmentKey: ZoteroKey }
   | { readonly kind: "inventory" }
   | { readonly kind: "pendingInventory" }
-  | { readonly kind: "pendingOwner" }
   | { readonly kind: "part"; readonly id: PartId };
 
 export interface FileHead {
@@ -63,14 +63,11 @@ const Owner = Schema.Struct({
   itemKey: ZoteroKey,
   name: Schema.String,
   newerInPart: Schema.NullOr(Md5),
-  legacy: Schema.optionalKey(Schema.Literal(true)),
 });
 export type OwnerRecord = typeof Owner.Type;
 
 export const RANGE_RECORD_BYTES = 16;
 export const HEAD_BYTES = 16;
-const OWNER_KEYS_BYTES = 40;
-const NEWLINE = 0x0a;
 
 /**
  * The subset of `FileSystemSyncAccessHandle` that the store uses. Each call
@@ -126,27 +123,21 @@ export function entryName(entry: StoreEntry): string {
     case "ranges":
     case "head":
       return entry.md5 + SUFFIX[entry.kind];
-    case "owner":
-      return `${entry.attachmentKey}.owner`;
     case "inventory":
       return "owners";
     case "pendingInventory":
       return "owners.tmp";
-    case "pendingOwner":
-      return "owner.tmp";
     case "part":
       return `${entry.id}.part`;
   }
 }
 
 const isMd5 = Schema.is(Md5);
-const isZoteroKey = Schema.is(ZoteroKey);
 const isPartId = Schema.is(PartId);
 
 export function parseEntryName(name: string): StoreEntry | null {
   if (name === "owners") return { kind: "inventory" };
   if (name === "owners.tmp") return { kind: "pendingInventory" };
-  if (name === "owner.tmp") return { kind: "pendingOwner" };
   const dot = name.indexOf(".");
   const stem = dot === -1 ? name : name.slice(0, dot);
   const suffix = dot === -1 ? "" : name.slice(dot);
@@ -158,9 +149,7 @@ export function parseEntryName(name: string): StoreEntry | null {
   }
   if (isPartId(stem))
     return suffix === ".part" ? { kind: "part", id: stem } : null;
-  return isZoteroKey(stem) && suffix === ".owner"
-    ? { kind: "owner", attachmentKey: stem }
-    : null;
+  return null;
 }
 
 const float64s = (values: readonly number[]): Uint8Array => {
@@ -205,7 +194,6 @@ export function decodeHead(bytes: Uint8Array): FileHead | null {
 
 const encoder = new TextEncoder();
 const utf8 = new TextDecoder("utf-8", { fatal: true });
-const decodeRecord = Schema.decodeOption(Schema.fromJsonString(Owner));
 const decodeOwners = Schema.decodeOption(
   Schema.fromJsonString(Schema.Array(Schema.Tuple([ZoteroKey, Owner]))),
 );
@@ -250,44 +238,4 @@ export function decodeInventory(bytes: Uint8Array) {
   if (rows === null) return null;
   const owners = new Map(rows);
   return owners.size === rows.length ? owners : null;
-}
-
-export function encodeOwner(owner: OwnerRecord): Uint8Array {
-  return encodeFramedJson(owner);
-}
-
-export function decodeOwner(bytes: Uint8Array): OwnerRecord | null {
-  if (bytes[0] === RECORD_VERSION) {
-    const text = decodeFramedJsonText(bytes);
-    return text === null ? null : Option.getOrNull(decodeRecord(text));
-  }
-
-  return decodeLegacyOwner(bytes);
-}
-
-export function decodeLegacyOwner(bytes: Uint8Array): OwnerRecord | null {
-  if (bytes.byteLength <= OWNER_KEYS_BYTES + 1 || bytes.at(-1) !== NEWLINE)
-    return null;
-  let text: string;
-  try {
-    text = utf8.decode(bytes);
-  } catch {
-    return null;
-  }
-  const md5 = text.slice(0, 32);
-  const itemKey = text.slice(32, OWNER_KEYS_BYTES);
-  const rest = text.slice(OWNER_KEYS_BYTES, -1);
-  const cut = rest.lastIndexOf("\n");
-  const tail = rest.slice(cut + 1);
-  const line = cut !== -1 && isMd5(tail) ? tail : null;
-  const name = line === null ? rest : rest.slice(0, cut);
-  return isMd5(md5) && isZoteroKey(itemKey)
-    ? {
-        md5,
-        itemKey,
-        name,
-        newerInPart: line === md5 ? null : line,
-        legacy: true,
-      }
-    : null;
 }

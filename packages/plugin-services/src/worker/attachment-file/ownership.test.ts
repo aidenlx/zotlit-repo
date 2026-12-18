@@ -157,7 +157,6 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
         }
       });
       const checkCrashes = Effect.fnUntraced(function* (before: typeof kept) {
-        crashes.push(base.snapshotAfterCrash());
         for (const crash of crashes.splice(0)) {
           yield* Effect.scoped(
             Effect.gen(function* () {
@@ -167,6 +166,9 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
             }),
           );
         }
+        const restarted = yield* makeFileStore(base.snapshotAfterCrash());
+        yield* restarted.evict({ kind: "fit", limit: 0 }, guard());
+        yield* readable(restarted);
       });
       let store = yield* makeFileStore(folder);
       yield* download(store, a, shared);
@@ -231,6 +233,12 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
         yield* readable(store);
         yield* checkCrashes(before);
       }
+      if (!kept.has(d)) {
+        trace.push("retry");
+        yield* download(store, d, other);
+        kept.set(d, other);
+        yield* readable(store);
+      }
       yield* store.close(other);
       yield* store.close(other);
       yield* download(store, b, shared);
@@ -288,9 +296,6 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
             store = yield* makeFileStore(folder);
             break;
           case "drop":
-            store = yield* makeFileStore(folder);
-            yield* store.evict({ kind: "fit", limit: 0 }, guard());
-            yield* readable(store);
             yield* store.drop(partial);
             break;
           case "fit": {

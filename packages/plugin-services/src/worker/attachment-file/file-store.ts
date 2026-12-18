@@ -14,12 +14,9 @@ import type {
 import {
   decodeHead,
   decodeInventory,
-  decodeLegacyOwner,
-  decodeOwner,
   decodeRanges,
   encodeHead,
   encodeInventory,
-  encodeOwner,
   encodeRange,
   entryName,
   parseEntryName,
@@ -200,7 +197,7 @@ const keptBy = (keptItems: readonly string[]) => {
 export const makeFileStore = Effect.fnUntraced(function* (
   folder: StoreFolder,
 ): Effect.fn.Return<AttachmentStore["Service"], never, Scope.Scope> {
-  const serial = (yield* Semaphore.make(1)).withPermits(1);
+  const locked = (yield* Semaphore.make(1)).withPermits(1);
   const oneCount = (yield* Semaphore.make(1)).withPermits(1);
   const inUse = new Map<Md5, InUse>();
   const parts = new Map<PartIdType, Part>();
@@ -218,11 +215,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
       parts.clear();
     }),
   );
-  const names = yield* Effect.option(folder.names);
-  if (Option.isSome(names))
-    for (const name of names.value)
-      if (parseEntryName(name)?.kind === "part")
-        yield* Effect.ignore(folder.remove(name));
   const started = yield* Clock.currentTimeMillis;
   let begun = 0;
   const newPartId = Effect.suspend(() =>
@@ -313,40 +305,50 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const decoded = <A>(entry: StoreEntry, decode: (bytes: Uint8Array) => A) =>
     Effect.map(contents(entry), (bytes) => decode(bytes));
 
-  const replace = (entry: StoreEntry, bytes: Uint8Array) =>
-    writeEntry(entry, (file) => {
+  const manifest = { kind: "inventory" } as const;
+  const pending = { kind: "pendingInventory" } as const;
+  let committed: Owners = new Map();
+  const publish = Effect.fnUntraced(function* (next: Owners) {
+    const bytes = encodeInventory(next);
+    yield* writeEntry(pending, (file) => {
       file.write(bytes, { at: 0 });
       file.truncate(bytes.length);
       file.flush();
     });
-
-  const manifest = { kind: "inventory" } as const;
-  const pending = { kind: "pendingInventory" } as const;
-  const publish = Effect.fnUntraced(function* (next: Owners) {
-    yield* replace(pending, encodeInventory(next));
     yield* folder.move(entryName(pending), entryName(manifest));
-  });
+    committed = next;
+  }, Effect.uninterruptible);
 
-  const loadOwners = Effect.gen(function* () {
-    if (Option.isNone(names)) return null;
-    if (names.value.includes(entryName(manifest)))
-      return yield* decoded(manifest, decodeInventory);
-
-    const legacy: Owners = new Map();
-    let hasData = false;
-    for (const name of names.value) {
+  let loaded = false;
+  const initialize = Effect.gen(function* () {
+    if (loaded) return;
+    const names = yield* folder.names;
+    const saved = names.includes(entryName(manifest))
+      ? yield* decoded(manifest, decodeInventory)
+      : null;
+    let reset = false;
+    for (const name of names) {
       const entry = parseEntryName(name);
-      if (entry?.kind === "data" || entry?.kind === "ranges") hasData = true;
-      if (entry?.kind !== "owner") continue;
-      const record = yield* decoded(entry, decodeLegacyOwner);
-      if (!record) return null;
-      legacy.set(entry.attachmentKey, record);
+      if (entry?.kind === "part" || entry?.kind === "pendingInventory")
+        yield* Effect.ignore(folder.remove(name));
+      else if (!saved && entry !== null) {
+        yield* folder.remove(name);
+        reset = true;
+      }
     }
-    if (legacy.size === 0) return hasData ? null : legacy;
-    yield* publish(legacy);
-    return legacy;
+    if (saved) committed = saved;
+    else yield* publish(new Map());
+    if (reset) {
+      yield* Effect.logWarning(
+        "Cleared the attachment cache because its inventory was missing or invalid",
+      );
+    }
+    loaded = true;
   });
-  let committed = yield* loadOwners.pipe(Effect.orElseSucceed(() => null));
+
+  yield* Effect.ignore(initialize);
+  const serial = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    locked(Effect.andThen(initialize, effect));
 
   const closeData = (held: InUse) => {
     const { data } = held;
@@ -439,6 +441,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     });
 
   const count = Effect.gen(function* () {
+    yield* locked(initialize);
     const files = new Map<Md5, FileRecord | null>();
     const entriesOf = new Map<
       Md5,
@@ -514,60 +517,15 @@ export const makeFileStore = Effect.fnUntraced(function* (
     return fileRecord(present, length, head);
   });
 
-  const verifyOwners = Effect.fnUntraced(
-    function* (keptItems: readonly string[]) {
-      const owners = committed;
-      if (owners === null) return false;
-      const missing = new Set(keptItems);
-      let migrated = false;
-      for (const owner of owners.values()) {
-        missing.delete(owner.itemKey);
-        if (owner.legacy) migrated = true;
-      }
-      if (migrated && missing.size > 0) return false;
-
-      const checks: Effect.Effect<boolean, StoreFailed>[] = [];
-      let records = 0;
-      let found = false;
-      for (const listed of yield* folder.entries) {
-        const entry = parseEntryName(listed.name);
-        if (entry?.kind !== "owner" && entry?.kind !== "inventory") continue;
-        const read = readBytes(listed).pipe(
-          Effect.catch(() => contents(entry)),
-        );
-        if (entry.kind === "inventory") {
-          found = true;
-          checks.push(
-            Effect.map(read, (bytes) =>
-              Equal.equals(decodeInventory(bytes), owners),
-            ),
-          );
-        } else {
-          records++;
-          checks.push(
-            Effect.map(read, (bytes) =>
-              Equal.equals(owners.get(entry.attachmentKey), decodeOwner(bytes)),
-            ),
-          );
-        }
-      }
-      if (records !== owners.size || (!found && owners.size > 0)) return false;
-      const results = yield* Effect.all(checks, { concurrency: COUNT_READS });
-      return results.every(Boolean);
-    },
-    Effect.orElseSucceed(() => false),
-  );
-
   const inventory = Effect.gen(function* () {
-    const records = committed ?? new Map<ZoteroKeyType, OwnerRecord>();
-    const versions = Array.from(records, ([attachmentKey, record]) =>
+    const versions = Array.from(committed, ([attachmentKey, record]) =>
       [record.md5, record.newerInPart].flatMap((md5) =>
         md5 === null ? [] : [{ md5, attachmentKey, itemKey: record.itemKey }],
       ),
     ).flat();
     const owners = Map.groupBy(versions, ({ md5 }) => md5);
     const superseded = new Set(
-      Array.from(records.values(), (record) =>
+      Array.from(committed.values(), (record) =>
         record.newerInPart === null ? [] : [record.md5],
       ).flat(),
     );
@@ -590,24 +548,11 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const writeOwner = Effect.fnUntraced(function* (
     attachmentKey: ZoteroKeyType,
-    record: OwnerRecord | null,
+    record: OwnerRecord,
   ) {
-    const entry = { kind: "owner", attachmentKey } as const;
-    const cache = { kind: "pendingOwner" } as const;
-    if (record) yield* replace(cache, encodeOwner(record));
-    if (
-      committed !== null &&
-      !Equal.equals(committed.get(attachmentKey), record)
-    ) {
-      const next = new Map(committed);
-      if (record) next.set(attachmentKey, record);
-      else next.delete(attachmentKey);
-      yield* publish(next);
-      committed = next;
-    }
-    if (record) yield* folder.move(entryName(cache), entryName(entry));
-    else yield* remove(entry);
-  }, Effect.uninterruptible);
+    if (Equal.equals(committed.get(attachmentKey), record)) return;
+    yield* publish(new Map(committed).set(attachmentKey, record));
+  });
 
   const removeEntries = Effect.fnUntraced(function* (md5: Md5) {
     yield* touch(md5);
@@ -618,17 +563,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
     upgrades.delete(md5);
   });
 
-  const retire = Effect.fnUntraced(function* (
-    md5: Md5,
-    leaving: ZoteroKeyType | null = null,
-  ) {
-    if (committed === null || !(yield* verifyOwners([]))) return;
-    for (const [attachmentKey, record] of committed)
-      if (
-        attachmentKey !== leaving &&
-        (record.md5 === md5 || record.newerInPart === md5)
-      )
-        return;
+  const retire = Effect.fnUntraced(function* (md5: Md5) {
+    for (const record of committed.values())
+      if (record.md5 === md5 || record.newerInPart === md5) return;
     yield* removeEntries(md5);
   });
 
@@ -637,13 +574,12 @@ export const makeFileStore = Effect.fnUntraced(function* (
     record: OwnerRecord,
     newer: Md5,
   ) {
-    if (!Equal.equals(committed?.get(attachmentKey), record)) return newer;
-    yield* retire(record.md5, attachmentKey);
     yield* writeOwner(attachmentKey, {
       ...record,
       md5: newer,
       newerInPart: null,
     });
+    yield* retire(record.md5);
     return newer;
   });
 
@@ -652,7 +588,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     if (waiting === undefined || !(yield* holdsWhole(file))) return;
     upgrades.delete(file.md5);
     for (const attachmentKey of waiting) {
-      const record = committed?.get(attachmentKey);
+      const record = committed.get(attachmentKey);
       if (record?.newerInPart === file.md5)
         yield* promote(attachmentKey, record, file.md5);
     }
@@ -677,30 +613,23 @@ export const makeFileStore = Effect.fnUntraced(function* (
     return { md5, newer: null, retired: others };
   });
 
-  const removeFile = Effect.fnUntraced(function* (file: StoredFile) {
-    yield* removeEntries(file.md5);
-    for (const { attachmentKey } of file.owners) {
-      const record = committed?.get(attachmentKey);
-      const left =
-        record?.md5 === file.md5 ? record.newerInPart : (record?.md5 ?? null);
-      if (left === null || record === undefined)
-        yield* writeOwner(attachmentKey, null);
-      else
-        yield* writeOwner(attachmentKey, {
-          ...record,
-          md5: left,
-          newerInPart: null,
-        });
+  const removeFile = Effect.fnUntraced(function* (md5: Md5) {
+    let next: Owners | undefined;
+    for (const [key, record] of committed) {
+      if (record.md5 !== md5 && record.newerInPart !== md5) continue;
+      next ??= new Map(committed);
+      const left = record.md5 === md5 ? record.newerInPart : record.md5;
+      if (left === null) next.delete(key);
+      else next.set(key, { ...record, md5: left, newerInPart: null });
     }
+    if (next) yield* publish(next);
+    yield* removeEntries(md5);
   });
 
   return {
     find: Effect.fn("AttachmentStore.find")(function* (attachmentKey: string) {
       const key = yield* parseKey(attachmentKey);
-      const owner =
-        committed === null
-          ? yield* decoded({ kind: "owner", attachmentKey: key }, decodeOwner)
-          : committed.get(key);
+      const owner = committed.get(key);
       if (!owner) return Option.none<StoredAttachment>();
       const md5 =
         owner.newerInPart !== null && (yield* isWhole(owner.newerInPart))
@@ -726,27 +655,17 @@ export const makeFileStore = Effect.fnUntraced(function* (
       yield* writeEntry({ kind: "head", md5: file.md5 }, (head) =>
         head.write(encodeHead({ size: file.size, openedAt }), { at: 0 }),
       );
-      const cached = yield* decoded(
-        { kind: "owner", attachmentKey },
-        decodeOwner,
-      );
-      const previous = committed?.get(attachmentKey);
+      const previous = committed.get(attachmentKey);
       const { md5, newer, retired } = yield* versionsAfter(
-        committed === null ? cached : (previous ?? null),
+        previous ?? null,
         file.md5,
       );
-      const record: OwnerRecord = {
+      yield* writeOwner(attachmentKey, {
         md5,
         itemKey,
         name: owner.name,
         newerInPart: newer,
-        ...(previous?.legacy && previous.md5 === md5 ? { legacy: true } : {}),
-      };
-      if (
-        !Equal.equals(record, cached) ||
-        (committed !== null && !Equal.equals(previous, record))
-      )
-        yield* writeOwner(attachmentKey, record);
+      });
       for (const old of retired) yield* retire(old);
       if (newer !== null)
         upgrades.set(
@@ -811,7 +730,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
       goal: EvictionGoal,
       guard: EvictionGuard,
     ) {
-      const verified = yield* verifyOwners(guard.keptItems);
       const files = yield* inventory;
       const isKept = keptBy(guard.keptItems);
       const tabs = new Set(guard.open);
@@ -819,24 +737,12 @@ export const makeFileStore = Effect.fnUntraced(function* (
         inUse.has(file.md5) ||
         file.owners.some(({ attachmentKey }) => tabs.has(attachmentKey));
       const usage = usageOf([...files, ...partFiles()], isKept);
-      if (
-        !verified &&
-        (goal.kind !== "clear" ||
-          guard.keptItems.length > 0 ||
-          guard.open.length > 0)
-      )
-        return {
-          freed: 0,
-          files: 0,
-          usage: { ...usage, repairNeeded: true as const },
-        };
       let notKept = usage.notKept;
       let freed = 0;
       let removed = 0;
       const inGoal = (file: StoredFile) => {
         switch (goal.kind) {
           case "fit":
-            return file.owners.length > 0;
           case "clear":
             return true;
           case "item":
@@ -848,48 +754,24 @@ export const makeFileStore = Effect.fnUntraced(function* (
         .sort(supersededThenOldest);
       for (const file of oldestFirst) {
         if (goal.kind === "fit" && notKept <= goal.limit) break;
-        yield* removeFile(file);
+        yield* removeFile(file.md5);
         notKept -= file.bytes;
         freed += file.bytes;
         removed += 1;
       }
-      const empty = index.size === 0 && inUse.size === 0;
-      if (empty && goal.kind === "clear") {
-        for (const name of yield* folder.names) {
-          const entry = parseEntryName(name);
-          if (
-            entry?.kind === "owner" ||
-            entry?.kind === "pendingInventory" ||
-            entry?.kind === "pendingOwner"
-          )
-            yield* folder.remove(name);
-        }
-        yield* remove(manifest);
-        committed = new Map();
-      }
-      return {
-        freed,
-        files: removed,
-        usage: {
-          kept: usage.kept,
-          notKept,
-          ...(!verified && !empty ? { repairNeeded: true as const } : {}),
-        },
-      };
+      return { freed, files: removed, usage: { kept: usage.kept, notKept } };
     }, afterCount),
     drop: Effect.fn("AttachmentStore.drop")(function* (file: FileIdentity) {
-      if (committed === null) return;
-      const stored = (yield* inventory).find(({ md5 }) => md5 === file.md5);
-      if (stored) yield* removeFile(stored);
-    }, afterCount),
+      const head = yield* decoded({ kind: "head", md5: file.md5 }, decodeHead);
+      if (yield* holdsWhole({ md5: file.md5, size: head?.size ?? file.size }))
+        return;
+      yield* removeFile(file.md5);
+    }, serial),
     usage: Effect.fn("AttachmentStore.usage")(function* (
       keptItems: readonly string[],
     ) {
       const files = yield* inventory;
-      const usage = usageOf([...files, ...partFiles()], keptBy(keptItems));
-      return (yield* verifyOwners(keptItems))
-        ? usage
-        : { ...usage, repairNeeded: true as const };
+      return usageOf([...files, ...partFiles()], keptBy(keptItems));
     }, afterCount),
     holdings: afterCount(
       Effect.map(inventory, (files) => {

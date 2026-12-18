@@ -718,21 +718,18 @@ export const layerKeepOnDevice = (
         Effect.gen(function* () {
           const parsed = parseIndexedKey(itemKey);
           if (parsed === null || Option.isNone(space)) return;
-          const removed = yield* space.value
-            .remove(parsed.key)
-            .pipe(
-              Effect.catch((error) =>
-                Effect.logWarning("The files of an item were not removed").pipe(
-                  Effect.annotateLogs({ error }),
-                  Effect.andThen(notifier.show(m.keep_notice_remove_failed())),
-                  Effect.as(null),
-                ),
+          const removed = yield* space.value.remove(parsed.key).pipe(
+            Effect.as(true),
+            Effect.catch((error) =>
+              Effect.logWarning("The files of an item were not removed").pipe(
+                Effect.annotateLogs({ error }),
+                Effect.andThen(notifier.show(m.keep_notice_remove_failed())),
+                Effect.as(false),
               ),
-            );
+            ),
+          );
           yield* refreshHeld;
-          if (removed?.usage.repairNeeded)
-            yield* notifier.show(m.notice_attachment_space_repair());
-          else if (removed && heldNow(itemKey) !== "none")
+          if (removed && heldNow(itemKey) !== "none")
             yield* notifier.show(m.keep_notice_remove_open());
         });
 

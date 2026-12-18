@@ -176,12 +176,15 @@ export async function run(): Promise<unknown> {
       yield* store.open(file, renamed);
       yield* store.close(file);
       yield* store.open(file, manyOwner(0));
+      yield* store.drop(file);
       const found = yield* store.find(owner.attachmentKey);
       return found._tag === "Some" ? found.value.owner.name : null;
     }),
   );
   const directory = await directoryOfStore();
-  await directory.removeEntry(`${owner.attachmentKey}.owner`);
+  await directory.getFileHandle(`${owner.attachmentKey}.owner`, {
+    create: true,
+  });
   const shared = await withStore(source, (store) =>
     Effect.gen(function* () {
       const keptItems = [owner.itemKey];
@@ -194,7 +197,7 @@ export async function run(): Promise<unknown> {
       return {
         nameAfterReplace,
         freed: eviction.freed,
-        repair: eviction.usage.repairNeeded && usage.repairNeeded,
+        kept: usage.kept,
         equal: read._tag === "Some" && equal(read.value, bytes),
       };
     }),

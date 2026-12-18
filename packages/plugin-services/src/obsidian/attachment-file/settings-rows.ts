@@ -51,8 +51,6 @@ export function spaceWords(
     case "reading":
       return { text: m.settings_attachment_space_reading(), warning: false };
     case "read":
-      if (view.usage.repairNeeded)
-        return { text: m.settings_attachment_space_repair(), warning: true };
       return {
         text: m.settings_attachment_space_usage({
           kept: dataSize(view.usage.kept),
@@ -78,7 +76,6 @@ export function spaceWords(
 }
 
 export function clearedNotice({ freed, usage }: Eviction): string {
-  if (usage.repairNeeded) return m.notice_attachment_space_repair();
   if (freed > 0)
     return m.notice_attachment_space_cleared({ size: dataSize(freed) });
   return usage.notKept > 0

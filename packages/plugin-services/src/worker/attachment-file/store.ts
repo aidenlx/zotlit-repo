@@ -90,7 +90,6 @@ export interface StoredAttachment {
 export interface StoreUsage {
   readonly kept: number;
   readonly notKept: number;
-  readonly repairNeeded?: true;
 }
 
 /**
@@ -99,8 +98,7 @@ export interface StoreUsage {
  * - `fit`: after an open or a new limit. It removes the files that are not
  *   kept, an older version that the store holds beside a newer one first,
  *   then the least recently opened, until the files that are not kept use at
- *   most `limit` bytes. A file with no owner record, or a torn one, stays: the
- *   store cannot show that it is not kept.
+ *   most `limit` bytes. This includes files left without an owner after a crash.
  * - `clear`: the user's clear. It removes every file that is not kept and not
  *   in use, also one with no owner record and one that holds no counted byte.
  * - `item`: the user's Remove download of one item. It removes each file whose
@@ -190,7 +188,7 @@ export class AttachmentStore extends Context.Service<
       offset: number,
       bytes: Uint8Array,
     ): Effect.Effect<void, StoreFailed>;
-    /** Removes the bytes of `file` and each attachment that names it. */
+    /** Discards a changed partial file unless another download made it whole. */
     drop(file: FileIdentity): Effect.Effect<void, StoreFailed>;
     /**
      * Starts a whole download of `file` for `owner` into a part of its own.
