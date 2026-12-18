@@ -1060,6 +1060,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   });
 
+  it("removes a stray OR without losing an open quote or changing the matching books", async () => {
+    const search = 'type:"book';
+    const args = { fields: "[]", limit: "all" };
+    const original = await searchQuery({ ...args, search: `OR ${search}` });
+    expect(original.warnings).toMatchObject([
+      { code: "search-hint", suggestions: [`search='${search}'`] },
+    ]);
+    expect(original.rows!.length).toBeGreaterThan(0);
+    const corrected = await searchQuery({ ...args, search });
+    expect(corrected.warnings).toEqual([]);
+    expect(corrected.rows).toEqual(original.rows);
+  });
+
   it("answers a zotlit:query search= that joins a word and a condition with OR with invalid-search at that part, and a tag that no Library has with unknown-search-value", async () => {
     const part = "figure OR tag:methodology";
     const joined = `year:2014 ${part}`;

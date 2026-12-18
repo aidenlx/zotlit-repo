@@ -43,7 +43,7 @@ import type {
 } from "./filter-values.ts";
 import { isQueryRecord } from "./filter-values.ts";
 import { FORMULA_SEGMENT } from "./formulas.ts";
-import { linearRegExp } from "./linear-regexp.ts";
+import { linearRegExp, regexpProblem } from "./linear-regexp.ts";
 import { literalProblem } from "./literal-limit.ts";
 import type { MatchUse } from "./match-condition.ts";
 import {
@@ -934,6 +934,7 @@ class Validator<Item, Needs> {
 
   #regexp(ast: Extract<ExpressionNode, { type: "regexp" }>): RegExp {
     const at = { from: ast.from, to: ast.to };
+    const literal = `/${ast.source}/${ast.flags}`;
     try {
       dynamicRegExp(
         "a pattern that the user wrote in the filter",
@@ -945,7 +946,7 @@ class Validator<Item, Needs> {
         kind: "plain",
         code: "invalid-filter",
         at,
-        reason: ["invalid-regexp"],
+        reason: ["invalid-regexp", literal, regexpProblem(literal)],
       });
     }
     const linear = linearRegExp(ast.source, ast.flags);
@@ -954,7 +955,7 @@ class Validator<Item, Needs> {
       kind: "plain",
       code: "unsupported-regexp",
       at,
-      reason: ["unsupported-regexp", `/${ast.source}/${ast.flags}`, linear],
+      reason: ["unsupported-regexp", literal, linear],
     });
   }
 

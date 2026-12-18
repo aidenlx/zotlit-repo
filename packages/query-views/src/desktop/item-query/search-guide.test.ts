@@ -577,6 +577,12 @@ function generatedSearchDatabase() {
   const db = openSearchDatabase();
   db.sqlite.exec(`
     insert or ignore into itemDataValues(value) values ('2014-00-00 2014'), ('2019-00-00 2019');
+    insert into tags(name) values ('case study'), ('case  study'), ('case   study');
+    insert into itemTags(itemID, tagID, type)
+      select itemID, tagID, 0 from items join tags on name = case key
+        when 'BK2MNTH2' then 'case study'
+        when 'CNF2TEXT' then 'case  study'
+        when 'RPT2NDTE' then 'case   study' end;
     update itemAnnotations set color = case itemID % 2 when 0 then '#ffd400' else '#ff6666' end;
     update itemData set valueID = (
       select valueID from itemDataValues
@@ -610,39 +616,75 @@ describe.skipIf(FIXTURE_LIBRARY === null)("operator corrections", () => {
               warnings: result.warnings,
             };
           });
+          const check = Effect.fnUntraced(function* (
+            search: string,
+            expected: string | null,
+          ) {
+            const original = yield* query(search);
+            const warning = original.warnings.find(
+              (w) => w.code === "search-hint",
+            )!;
+            const label = `${wordSearch} ${search}`;
+            expect
+              .soft(warning.suggestions, label)
+              .toHaveLength(expected === null ? 0 : 1);
+            for (const edit of warning.suggestions) {
+              const [command] = guideCommands(`obsidian zotlit:query ${edit}`);
+              const corrected = command!.args.search!;
+              expect.soft(corrected, label).toBe(expected);
+              const edited = yield* query(corrected);
+              expect.soft(edited.keys, label).toEqual(original.keys);
+            }
+          });
+          yield* check('OR type:"book', 'type:"book');
+          yield* check(
+            'OR type:book   type:"journalArticle',
+            'type:book   type:"journalArticle',
+          );
+          yield* check(
+            "OR type:“book”   type:journalArticle OR",
+            "type:“book”   type:journalArticle",
+          );
+          yield* check(
+            'type:“book”   ||  type:"journalArticle',
+            'type:“book”   OR  type:"journalArticle',
+          );
+          yield* check("OR (type:book)", null);
+          if (open === generatedSearchDatabase) {
+            for (const [left, right] of [
+              ['"', '"'],
+              ["“", "”"],
+              ["＂", "＂"],
+            ]) {
+              for (const gap of [" ", "  ", "   "]) {
+                const tag = `tag:${left}case${gap}study`;
+                const phrase = tag + right;
+                yield* check(`OR ${tag}`, tag);
+                yield* check(`OR ${phrase}`, phrase);
+                yield* check(`${phrase}   OR`, `${phrase}  `);
+                yield* check(`${phrase} && type:book`, `${phrase} type:book`);
+              }
+            }
+          }
           for (const [left, right] of [
             ["year:2014", "year:2019"],
             ["type:book", "type:journalArticle"],
             ["color:yellow", "color:red"],
             ["type:journalArticle", "year:2014"],
           ] as const) {
-            for (const operator of ["AND", "&&", "NOT", "|", "||", "OR"]) {
-              const search =
-                operator === "OR"
-                  ? `${left} OR`
-                  : [left, operator, right].join(" ");
-              const original = yield* query(search);
-              const warning = original.warnings.find(
-                (w) => w.code === "search-hint",
-              )!;
-              const label = `${wordSearch} ${search}`;
-              const sameKey = left.split(":")[0] === right.split(":")[0];
-              const safe =
-                operator === "OR" ||
-                (sameKey
-                  ? operator === "|" || operator === "||"
-                  : operator === "&&");
-              expect
-                .soft(warning.suggestions, label)
-                .toHaveLength(safe ? 1 : 0);
-              for (const edit of warning.suggestions) {
-                const [command] = guideCommands(
-                  `obsidian zotlit:query ${edit}`,
-                );
-                const edited = yield* query(command!.args.search!);
-                expect.soft(edited.keys, label).toEqual(original.keys);
-              }
-            }
+            const sameKey = left.split(":")[0] === right.split(":")[0];
+            yield* check(`${left} OR`, left);
+            yield* check(`${left} AND ${right}`, null);
+            yield* check(`${left} NOT ${right}`, null);
+            yield* check(
+              `${left} && ${right}`,
+              sameKey ? null : `${left} ${right}`,
+            );
+            for (const operator of ["|", "||"])
+              yield* check(
+                `${left} ${operator} ${right}`,
+                sameKey ? `${left} OR ${right}` : null,
+              );
           }
         }
       }),

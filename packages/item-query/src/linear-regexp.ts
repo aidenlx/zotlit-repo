@@ -1,5 +1,5 @@
 import type { AST } from "@eslint-community/regexpp";
-import { RegExpParser } from "@eslint-community/regexpp";
+import { RegExpParser, RegExpSyntaxError } from "@eslint-community/regexpp";
 import { RE2JS } from "re2js";
 
 import type { Program } from "./regexp-runtime.ts";
@@ -9,6 +9,47 @@ import {
   LEGACY_SURROGATE_SHIFT,
 } from "./regexp-runtime.ts";
 import tables from "./regexp-unicode.json" with { type: "json" };
+
+export type RegExpProblem =
+  | ["duplicate-flag", string]
+  | ["flags"]
+  | ["unterminated-group"]
+  | ["unterminated-class"]
+  | ["unmatched-close"]
+  | ["nothing-to-repeat"]
+  | ["syntax", number]
+  | ["host"];
+
+export function regexpProblem(literal: string): RegExpProblem {
+  try {
+    new RegExpParser({ ecmaVersion: 2025 }).parseLiteral(literal);
+  } catch (error) {
+    if (!(error instanceof RegExpSyntaxError)) return ["host"];
+    const cause = error.message.slice(error.message.lastIndexOf(": ") + 2);
+    if (cause.startsWith("Duplicated flag")) {
+      const flags = literal.slice(error.index);
+      const repeated = Array.from(flags).find(
+        (flag, i) => flags.indexOf(flag) < i,
+      );
+      return repeated ? ["duplicate-flag", repeated] : ["flags"];
+    }
+    switch (cause) {
+      case "Invalid regular expression flags":
+        return ["flags"];
+      case "Unterminated group":
+        return ["unterminated-group"];
+      case "Unterminated character class":
+        return ["unterminated-class"];
+      case "Unmatched ')'":
+        return ["unmatched-close"];
+      case "Nothing to repeat":
+        return ["nothing-to-repeat"];
+      default:
+        return ["syntax", error.index];
+    }
+  }
+  return ["host"];
+}
 
 type RegExpRule =
   | ["v-flag"]

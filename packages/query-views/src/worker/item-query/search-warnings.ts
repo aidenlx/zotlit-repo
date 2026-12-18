@@ -1,6 +1,9 @@
+import { Equal } from "effect";
+
 import { SEARCH_COLOR_NAMES } from "@zotlit/item-query";
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
-import type { SearchKey } from "@zotlit/shared/search-string";
+import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
+import type { SearchKey, SearchPart } from "@zotlit/shared/search-string";
 import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
@@ -95,6 +98,29 @@ function unknownWarnings({
   ];
 }
 
+interface SearchEdit {
+  readonly from: number;
+  readonly to: number;
+  readonly replacement: string;
+}
+
+function applyEdits(source: string, edits: readonly SearchEdit[]) {
+  return edits.reduceRight(
+    (text, { from, to, replacement }) =>
+      text.slice(0, from) + replacement + text.slice(to),
+    source,
+  );
+}
+
+function removeOperator(source: string, { from, to }: SearchPart): SearchEdit {
+  if (source[from - 1] === " ") return { from: from - 1, to, replacement: "" };
+  return {
+    from,
+    to: from === 0 && source[to] === " " ? to + 1 : to,
+    replacement: "",
+  };
+}
+
 function operatorEdit(
   { terms, conditions }: QuerySearch,
   text: Hint["text"],
@@ -102,25 +128,44 @@ function operatorEdit(
 ): Correction[] {
   // AND and NOT are words to find. Removing either changes the search.
   if (!query?.search || terms.length > 0) return [];
-  const parts: string[] =
-    query.search.match(/(?:[^\s"]|"(?:[^"\\]|\\.)*")+/gu) ?? [];
-  const at = parts.indexOf(text);
-  if (at < 0) return [];
+  const source = query.search;
+  const parts: SearchPart[] = [];
+  const parsed = parseSearch(source, SEARCH_KEYS, (part) => parts.push(part));
+  const edits: SearchEdit[] = [];
   if (text === "OR") {
-    if (at !== 0 && at !== parts.length - 1) return [];
-    parts.splice(at, 1);
+    for (const part of parsed.loneOrs) {
+      if (part.from !== parts[0]?.from && part.to !== parts.at(-1)?.to)
+        return [];
+      edits.push(removeOperator(source, part));
+    }
   } else {
-    if (at !== 1 || parts.length !== 3 || conditions.flat().length !== 2)
+    const operator = parts[1];
+    if (
+      parts.length !== 3 ||
+      operator?.text !== text ||
+      conditions.flat().length !== 2
+    )
       return [];
     // The engine groups repeated years, types and colors into one disjunction.
     const disjunction = conditions.length === 1;
-    if (text === "&&" && !disjunction) parts.splice(at, 1);
-    else if ((text === "|" || text === "||") && disjunction) parts[at] = "OR";
-    else return [];
+    if (text === "&&" && !disjunction)
+      edits.push(removeOperator(source, operator));
+    if ((text === "|" || text === "||") && disjunction)
+      edits.push({ ...operator, replacement: "OR" });
   }
-  return [
-    { request: { ...query, search: parts.join(" ") }, changes: ["search"] },
-  ];
+  if (edits.length === 0) return [];
+  const search = applyEdits(source, edits);
+  // Changing an operator can also change how nearby parentheses are parsed.
+  const edited = parseSearch(search, SEARCH_KEYS);
+  const tokens =
+    text === "|" || text === "||" ? [parsed.tokens.flat()] : parsed.tokens;
+  const words = text === "OR" ? parsed.terms : [];
+  if (
+    !Equal.equals(edited.tokens, tokens) ||
+    !Equal.equals(edited.terms, words)
+  )
+    return [];
+  return [{ request: { ...query, search }, changes: ["search"] }];
 }
 
 function hintWarnings(

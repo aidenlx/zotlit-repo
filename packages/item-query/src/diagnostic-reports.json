@@ -231,7 +231,7 @@
       "filter": "title.matches(/(unclosed/)"
     },
     "report": [
-      "The regular expression is invalid.",
+      "The regular expression /(unclosed/ has an unterminated group.",
       "title.matches(/(unclosed/)",
       "              ^^^^^^^^^^^",
       "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."
@@ -344,7 +344,7 @@
       "filter": "/(/.matches(title)"
     },
     "report": [
-      "The regular expression is invalid.",
+      "The regular expression /(/ has an unterminated group.",
       "/(/.matches(title)",
       "^^^",
       "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."
@@ -356,7 +356,7 @@
       "filter": "/a/gg.matches(title)"
     },
     "report": [
-      "The regular expression is invalid.",
+      "The regular expression /a/gg repeats the g flag.",
       "/a/gg.matches(title)",
       "^^^^^",
       "Write a regular expression as /pattern/flags with JavaScript syntax, such as /^the /i, and the flags d, g, i, m, s, u, and y at most once each."

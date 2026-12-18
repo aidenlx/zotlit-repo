@@ -4,7 +4,7 @@ import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 
 import type { QueryDataset } from "./dataset.ts";
 import { GLOBAL_FUNCTION_NAMES } from "./filter-functions.ts";
-import type { UnsupportedRegExp } from "./linear-regexp.ts";
+import type { RegExpProblem, UnsupportedRegExp } from "./linear-regexp.ts";
 import { regexpRule } from "./linear-regexp.ts";
 import { LITERAL_BYTES } from "./literal-limit.ts";
 import { FORMS, MATCH } from "./match-condition.ts";
@@ -148,6 +148,27 @@ function searchKindsProblem([, dataset, read, index, kind]: Extract<
   );
 }
 
+function regexpCause(problem: RegExpProblem) {
+  switch (problem[0]) {
+    case "duplicate-flag":
+      return `repeats the ${problem[1]} flag`;
+    case "flags":
+      return "has invalid flags";
+    case "unterminated-group":
+      return "has an unterminated group";
+    case "unterminated-class":
+      return "has an unterminated character class";
+    case "unmatched-close":
+      return "has an unmatched closing parenthesis";
+    case "nothing-to-repeat":
+      return "has a quantifier with nothing to repeat";
+    case "syntax":
+      return `has a syntax error at character ${problem[1] + 1}`;
+    case "host":
+      return "is invalid on this host";
+  }
+}
+
 export type PlainReason =
   | readonly ["search", string, SearchProblem]
   | readonly [
@@ -158,7 +179,7 @@ export type PlainReason =
       string | null,
     ]
   | readonly ["depth"]
-  | readonly ["invalid-regexp"]
+  | readonly ["invalid-regexp", pattern: string, problem: RegExpProblem]
   | readonly ["unsupported-regexp", pattern: string, linear: UnsupportedRegExp]
   | readonly ["context", bound: boolean]
   | readonly ["context-member", member: string]
@@ -195,7 +216,7 @@ export function plainDiagnostic(reason: PlainReason) {
     }
     case "invalid-regexp": {
       return {
-        message: "The regular expression is invalid.",
+        message: `The regular expression ${reason[1]} ${regexpCause(reason[2])}.`,
         hint: HINTS.regexp,
       };
     }

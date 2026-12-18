@@ -1767,6 +1767,20 @@ describe("validation", () => {
   });
 
   it.each([
+    ["/(unclosed/", ["unterminated-group"]],
+    ["/a/igi", ["duplicate-flag", "i"]],
+    ["/a/uv", ["flags"]],
+    ["/[/", ["unterminated-class"]],
+    ["/a)/", ["unmatched-close"]],
+    ["/+/", ["nothing-to-repeat"]],
+  ] as const)("keeps the parser cause for %s", (literal, cause) => {
+    expect(problem(`${literal}.matches(title)`)).toMatchObject({
+      kind: "plain",
+      reason: ["invalid-regexp", literal, cause],
+    });
+  });
+
+  it.each([
     ["", "invalid-filter", [0, 0]],
     ["   ", "invalid-filter", [3, 3]],
     [
