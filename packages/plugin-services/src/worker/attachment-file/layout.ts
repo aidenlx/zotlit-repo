@@ -96,8 +96,7 @@ export interface ListedEntry {
 }
 
 export interface StoreFolder {
-  /** Shared by all workers that can change this folder. */
-  readonly lock: Effect.Effect<Effect.Effect<void>, StoreFailed>;
+  readonly crossWorkerLock: Effect.Effect<Effect.Effect<void>, StoreFailed>;
   readonly names: Effect.Effect<readonly string[], StoreFailed>;
   readonly entries: Effect.Effect<readonly ListedEntry[], StoreFailed>;
   open(
@@ -202,12 +201,11 @@ export function decodeHead(bytes: Uint8Array): FileHead | null {
 
 const encoder = new TextEncoder();
 const utf8 = new TextDecoder("utf-8", { fatal: true });
-// A removal must fit even when the inventory cannot grow by one byte.
-const idle = "--------------------------------";
+const reservedRemovalMd5 = "--------------------------------";
 const decodeOwners = Schema.decodeOption(
   Schema.fromJsonString(
     Schema.Struct({
-      removing: Schema.Union([Md5, Schema.Literal(idle)]),
+      removing: Schema.Union([Md5, Schema.Literal(reservedRemovalMd5)]),
       owners: Schema.Array(Schema.Tuple([ZoteroKey, Owner])),
       kept: Schema.Array(Schema.String.check(Schema.isPattern(INDEXED_KEY_RE))),
     }),
@@ -252,7 +250,7 @@ export function encodeInventory(
     {
       owners: [...owners],
       kept: [...kept],
-      removing: removing ?? idle,
+      removing: removing ?? reservedRemovalMd5,
     },
     capacity - sha256.outputLen,
   );
@@ -272,6 +270,10 @@ export function decodeInventory(bytes: Uint8Array) {
   const owners = new Map(rows.owners);
   const kept = new Set(rows.kept);
   return owners.size === rows.owners.length && kept.size === rows.kept.length
-    ? { owners, kept, removing: rows.removing === idle ? null : rows.removing }
+    ? {
+        owners,
+        kept,
+        removing: rows.removing === reservedRemovalMd5 ? null : rows.removing,
+      }
     : null;
 }

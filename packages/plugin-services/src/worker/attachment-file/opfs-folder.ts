@@ -58,7 +58,7 @@ export const opfsFolder = Effect.fnUntraced(function* (
       Effect.tryPromise({ try: () => run(opened), catch: storeFailed }),
     );
   const folder: StoreFolder = {
-    lock: Effect.callback((resume) => {
+    crossWorkerLock: Effect.callback((resume) => {
       const held = Promise.withResolvers<void>();
       navigator.locks
         .request(`zotlit:${path.join("/")}`, () => {

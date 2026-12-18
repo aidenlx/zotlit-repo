@@ -91,7 +91,9 @@ export function memoryStoreFolder(
     most = Math.max(most, total());
   };
   return {
-    lock: Effect.map(mutex.take(1), () => Effect.asVoid(mutex.release(1))),
+    crossWorkerLock: Effect.map(mutex.take(1), () =>
+      Effect.asVoid(mutex.release(1)),
+    ),
     names: Effect.andThen(
       Effect.yieldNow,
       Effect.sync(() => [...entries.keys()]),

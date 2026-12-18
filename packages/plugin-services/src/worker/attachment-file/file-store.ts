@@ -322,9 +322,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const restoreBuffer = folder.move("backup", "buffer");
 
-  // Growing the inventory also grows its second slot before publication.
-  // Otherwise rotate the two slots without giving any space back to other
-  // writers. All three names must be the same length at the Android quota.
+  // At quota, Android WebView rejects a rename to a longer file name.
   const commitInventory = Effect.fnUntraced(function* (next: Inventory) {
     if (!loaded && previousBytes.length > 0) yield* restoreBuffer;
     const bytes = encodeInventory(next, previousBytes.length);
@@ -385,7 +383,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const exclusive = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     locked(
       Effect.acquireUseRelease(
-        folder.lock,
+        folder.crossWorkerLock,
         () => effect,
         (release) => release,
       ),
