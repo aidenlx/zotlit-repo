@@ -29,29 +29,28 @@ import type { QueryClock } from "./query-clock.ts";
 import { ITEMS } from "./query-items.ts";
 import { roundDownToTwoDigits, WORK_UNIT_NS } from "./work-budget.ts";
 
-const ONLY = process.env.ZOTLIT_BENCH_ONLY;
-const OUT = process.env.ZOTLIT_BENCH_OUT;
-const RUNS = Number(process.env.ZOTLIT_BENCH_RUNS ?? 3);
+const LOAD_FILTER = process.env.ZOTLIT_BENCH_ONLY;
+const ROWS_PATH = process.env.ZOTLIT_BENCH_OUT;
+const RUNS_PER_LOAD = Number(process.env.ZOTLIT_BENCH_RUNS ?? 3);
 const SWEEP = process.env.ZOTLIT_RATE_SWEEP;
 const WRITE = process.env.ZOTLIT_RATE_SWEEP_WRITE === "1";
 const RATES = new URL("./text-rates.json", import.meta.url);
 
-function cpuMs(run: () => void): number {
+function processCpuMs(run: () => void): number {
   const started = process.cpuUsage();
   run();
   const used = process.cpuUsage(started);
   return (used.user + used.system) / 1000;
 }
 
-/** The CPU time of this thread, without the threads of the garbage collector that run beside it. */
-function cpuNs(): number {
+function threadCpuNs(): number {
   const used = process.threadCpuUsage();
   return (used.user + used.system) * 1000;
 }
 
 const NODE_TIMING: HostTiming = {
-  coarse: { now: cpuNs, minNs: 500_000, runs: 2 },
-  precise: { now: cpuNs, minNs: 4_000_000, runs: 3 },
+  coarse: { now: threadCpuNs, minNs: 500_000, runs: 2 },
+  precise: { now: threadCpuNs, minNs: 4_000_000, runs: 3 },
 };
 
 interface HostSweep {
@@ -63,7 +62,10 @@ interface HostSweep {
 it("measures the CPU time of one work unit for each load of the language", () => {
   const rows = [];
   for (const load of WORK_CASES) {
-    if (ONLY !== undefined && !`${load.member} ${load.variant}`.includes(ONLY))
+    if (
+      LOAD_FILTER !== undefined &&
+      !`${load.member} ${load.variant}`.includes(LOAD_FILTER)
+    )
       continue;
     const plan = planFilter(load.filter);
     if ("kind" in plan)
@@ -80,11 +82,11 @@ it("measures the CPU time of one work unit for each load of the language", () =>
       },
     };
     let best = Infinity;
-    for (let run = 0; run < RUNS; run++) {
+    for (let run = 0; run < RUNS_PER_LOAD; run++) {
       units = 0;
       best = Math.min(
         best,
-        cpuMs(() => evaluate(plan.root, item, clock)),
+        processCpuMs(() => evaluate(plan.root, item, clock)),
       );
     }
     const nsPerUnit = (best * 1e6) / units;
@@ -110,30 +112,33 @@ it("measures the CPU time of one work unit for each load of the language", () =>
       1,
     ),
   );
-  if (OUT !== undefined)
-    writeFileSync(OUT, JSON.stringify({ load: loadavg(), rows }, null, 1));
+  if (ROWS_PATH !== undefined)
+    writeFileSync(
+      ROWS_PATH,
+      JSON.stringify({ load: loadavg(), rows }, null, 1),
+    );
 });
 
 it.runIf(SWEEP !== undefined)(
   "sweeps each member of the language over the classes of characters and holds each call to WORK_UNIT_NS",
   async () => {
-    if (WRITE && (ONLY !== undefined || SWEEP === "node"))
+    if (WRITE && (LOAD_FILTER !== undefined || SWEEP === "node"))
       throw new Error("A sweep of some cases writes no rates.");
     const workerd =
       SWEEP === "node"
         ? undefined
         : (JSON.parse(readFileSync(SWEEP!, "utf8")) as HostSweep);
-    const classes = workerd?.classes ?? sweepClasses(cpuNs);
+    const classes = workerd?.classes ?? sweepClasses(threadCpuNs);
     const node = await runSweep(
       classes,
       async (request) => measureClass(request, NODE_TIMING),
-      { only: ONLY, log: (line) => console.log(line) },
+      { only: LOAD_FILTER, log: (line) => console.log(line) },
     );
     const rows = [
       ...node.map((row) => ({ ...row, host: `node ${process.version}` })),
       ...(workerd?.rows ?? []).map((row) => ({ ...row, host: workerd!.host })),
     ];
-    if (ONLY === undefined) {
+    if (LOAD_FILTER === undefined) {
       for (const hostRows of [node, ...(workerd ? [workerd.rows] : [])]) {
         const seen = new Set(hostRows.map(({ member }) => member));
         for (const { member } of SWEPT_MEMBERS)
@@ -166,8 +171,8 @@ it.runIf(SWEEP !== undefined)(
         )}\n`,
       );
     }
-    if (OUT !== undefined)
-      writeFileSync(OUT, JSON.stringify({ load: loadavg(), rows }));
+    if (ROWS_PATH !== undefined)
+      writeFileSync(ROWS_PATH, JSON.stringify({ load: loadavg(), rows }));
     const slow = slowRows(rows, table.rates);
     console.log(
       JSON.stringify(

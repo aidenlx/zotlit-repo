@@ -162,7 +162,7 @@ export interface ReplicaMethods {
   status(): Promise<ReplicaStatus>;
   /**
    * `zotlit:query` on the copy. A query starts no sync and does not wait for the end of a sync. When the object holds a copy, the query waits until the steps of the lifecycle that came before it have run.
-   * `id` ({@link QueryId}) names the read for `cancel`. An id that another running read holds answers `query-id-in-use`, and an id of another form answers `invalid-argument`. A read with no id stops only at `QUERY_WORK_LIMIT` and at the CPU limit of the object.
+   * `id` ({@link QueryId}) names the read for `cancel`. An id that another running read holds answers `query-id-in-use`, and an id of another form answers `invalid-argument`.
    */
   query(args: CliArguments, id?: string): Promise<CliAnswer>;
   /** `zotlit:query-values` on the copy. `id` as in `query`. */

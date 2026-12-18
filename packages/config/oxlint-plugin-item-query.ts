@@ -81,6 +81,15 @@ type Visitor = ReturnType<NonNullable<Rule["create"]>>;
 type CallNode = Parameters<NonNullable<Visitor["CallExpression"]>>[0];
 type Node = NonNullable<CallNode["parent"]>;
 
+const STATIC_REGISTRY_NAMES = [
+  "METHOD_ENTRIES",
+  "METHOD_NAMES",
+  "PROPERTY_ENTRIES",
+  "PROPERTY_NAMES",
+  "GLOBAL_FUNCTION_NAMES",
+  "COSTLIEST_RATE",
+];
+
 const ALLOCATIONS = new Set([
   "split",
   "flatMap",
@@ -169,19 +178,11 @@ export const reserveAllocation: Rule = {
       },
       SpreadElement(node) {
         if (node.parent.type === "ObjectExpression") return;
-        // The module builds its registries from fixed vocabulary at import time.
         for (let at: Node = node; at.parent; at = at.parent) {
           if (
             at.type === "VariableDeclarator" &&
             at.id.type === "Identifier" &&
-            [
-              "METHOD_ENTRIES",
-              "METHOD_NAMES",
-              "PROPERTY_ENTRIES",
-              "PROPERTY_NAMES",
-              "GLOBAL_FUNCTION_NAMES",
-              "COSTLIEST_RATE",
-            ].includes(at.id.name)
+            STATIC_REGISTRY_NAMES.includes(at.id.name)
           )
             return;
         }

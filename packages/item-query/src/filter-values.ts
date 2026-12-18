@@ -81,7 +81,6 @@ export function truthy(value: FilterValue): boolean {
   return Boolean(value);
 }
 
-/** `chargeRescan` charges each pair of texts of one length, which `===` compares code unit by code unit. */
 export function equals(
   a: FilterValue,
   b: FilterValue,

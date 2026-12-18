@@ -3,11 +3,6 @@ import type { FilterValue } from "./filter-values.ts";
 import type { QueryClock } from "./query-clock.ts";
 import measured from "./text-rates.json" with { type: "json" };
 
-/**
- * The fixed weights complement the measured text rates.
- * `work-units.bench.ts` measures each load of `__fixtures__/work-cases.ts`. A text that a member
- * reads or writes is charged apart, by `TEXT_RATES`.
- */
 export const WORK_UNITS = {
   node: 4,
   call: 24,
@@ -42,29 +37,18 @@ export function orderWork(a: unknown, b: unknown): number {
     : comparisonWork(a, b);
 }
 
-/** The work units of one call of a member for each UTF-16 code unit of the texts that it reads and writes. */
-export interface TextRate {
-  /** Each code unit, when each text that the call reads is ASCII. */
+export interface WorkPerCodeUnit {
   readonly ascii: number;
-  /** Each code unit, when a text that the call reads is not ASCII. */
   readonly mixed: number;
-  /** Each code unit above U+007F, on top of `mixed`. */
   readonly other: number;
-  /** Each code unit of an argument that the call searches for, such as the text of `icontains`, which holds at most `MAX_SEARCH_TEXT_LENGTH` code units. */
   readonly search: number;
 }
 
-/**
- * The text rate of each member of the language, such as `string.lower`, `list.sort`,
- * `function.number` and `operator.<`. The sweep of `work-units.bench.ts` measures each member
- * on texts of each class of characters, at three lengths, in Node and in workerd, and writes the
- * worst rate of each member to `text-rates.json`.
- */
-export const TEXT_RATES: ReadonlyMap<string, TextRate> = new Map(
+export const TEXT_RATES: ReadonlyMap<string, WorkPerCodeUnit> = new Map(
   Object.entries(measured.rates),
 );
 
-const COSTLIEST_RATE: TextRate = [...TEXT_RATES.values()].reduce(
+const COSTLIEST_RATE: WorkPerCodeUnit = [...TEXT_RATES.values()].reduce(
   (costliest, rate) => ({
     ascii: Math.max(costliest.ascii, rate.ascii),
     mixed: Math.max(costliest.mixed, rate.mixed),
@@ -99,19 +83,20 @@ export function chargedCall<Value extends FilterValue>(
   if (work === undefined) return run({ clock, chargeRescan: NO_RESCAN_CHARGE });
   const rate = TEXT_RATES.get(rateKey) ?? COSTLIEST_RATE;
   work.charge(WORK_UNITS.call);
-  const searchLength = rate.search === 0 ? 0 : textLength(searched);
-  if (searchLength > 0) work.charge(Math.ceil(searchLength * rate.search));
+  const searchArgumentLength = rate.search === 0 ? 0 : textLength(searched);
+  if (searchArgumentLength > 0)
+    work.charge(Math.ceil(searchArgumentLength * rate.search));
   const ascii =
     (rate.ascii === rate.mixed && rate.other === 0) ||
     reads.every(isAsciiValue);
-  const perUnit = ascii ? rate.ascii : rate.mixed;
-  const perOther = ascii ? 0 : rate.other;
+  const baseRate = ascii ? rate.ascii : rate.mixed;
+  const extraPerNonAsciiUnit = ascii ? 0 : rate.other;
 
   const chargeText = (values: readonly FilterValue[]) => {
     const length = textLength(values);
-    if (length > 0) work.charge(Math.ceil(length * perUnit));
-    const other = perOther === 0 ? 0 : otherLength(values);
-    if (other > 0) work.charge(Math.ceil(other * perOther));
+    if (length > 0) work.charge(Math.ceil(length * baseRate));
+    const nonAscii = extraPerNonAsciiUnit === 0 ? 0 : nonAsciiLength(values);
+    if (nonAscii > 0) work.charge(Math.ceil(nonAscii * extraPerNonAsciiUnit));
   };
   chargeText(reads);
   const result = run({
@@ -137,13 +122,13 @@ function textLength(values: readonly FilterValue[]): number {
   return length;
 }
 
-function otherLength(values: readonly FilterValue[]): number {
+function nonAsciiLength(values: readonly FilterValue[]): number {
   let length = 0;
   for (const value of values)
     if (typeof value === "string") {
       for (let at = 0; at < value.length; at++)
         if (value.charCodeAt(at) > 0x7f) length++;
-    } else if (Array.isArray(value)) length += otherLength(value);
+    } else if (Array.isArray(value)) length += nonAsciiLength(value);
   return length;
 }
 
@@ -159,11 +144,6 @@ function isAsciiValue(value: FilterValue): boolean {
   return Array.isArray(value) ? value.every(isAsciiValue) : true;
 }
 
-/**
- * Target CPU time of one work unit in nanoseconds. The sweep of `work-units.bench.ts` fails when
- * a call in Node or in workerd takes more for each unit that it charges, and `text-rates.json`
- * holds each call of the sweep to `RATE_TARGET` of it.
- */
 export const WORK_UNIT_NS = 14;
 
 export function workLimitFor(ms: number): number {

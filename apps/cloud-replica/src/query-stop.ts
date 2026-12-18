@@ -17,14 +17,14 @@ const pause = Effect.callback<void>((resume) => {
 });
 
 export function objectQueryStop(cancelled: () => boolean): QueryStop {
-  let left = QUERY_WORK_LIMIT;
-  let totalLeft = INVOCATION_WORK_LIMIT;
+  let evaluatorUnitsLeft = QUERY_WORK_LIMIT;
+  let invocationUnitsLeft = INVOCATION_WORK_LIMIT;
   let statements = 0;
   const check = pause.pipe(
     Effect.andThen(
       Effect.suspend(() => {
         if (cancelled()) return Effect.fail(ItemQueryStopped.make({}));
-        left = QUERY_WORK_LIMIT;
+        evaluatorUnitsLeft = QUERY_WORK_LIMIT;
         statements = 0;
         return Effect.void;
       }),
@@ -33,14 +33,15 @@ export function objectQueryStop(cancelled: () => boolean): QueryStop {
   const rowPause = Effect.mapError(check, () =>
     ItemQueryTimeLimit.make({ limitMs: QUERY_TIME_LIMIT_MS }),
   );
-  const due = () => left <= QUERY_WORK_LIMIT / 2;
+  const due = () => evaluatorUnitsLeft <= QUERY_WORK_LIMIT / 2;
   return {
     betweenRows: () => (due() ? rowPause : undefined),
     limitMs: QUERY_TIME_LIMIT_MS,
     charge: (units) => {
-      left -= units;
-      totalLeft -= units;
-      if (left < 0 || totalLeft < 0) throw ItemQueryStopped.make({});
+      evaluatorUnitsLeft -= units;
+      invocationUnitsLeft -= units;
+      if (evaluatorUnitsLeft < 0 || invocationUnitsLeft < 0)
+        throw ItemQueryStopped.make({});
     },
     afterStatement: Effect.suspend(() =>
       ++statements >= QUERY_PAUSE_STATEMENTS || due() ? check : Effect.void,

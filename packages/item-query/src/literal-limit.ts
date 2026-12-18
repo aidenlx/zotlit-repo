@@ -12,8 +12,6 @@ import type { FilterFailure } from "./filter-plan.ts";
  * At 4 KiB the largest charge in the Node and workerd literal cases of cost-search.ts
  * was 4,415,246 units for a replacement with 480 matches. At the Cloud rate this is
  * 4,415,246 × 14 ns × 6.5 = 402 ms of the 500 ms between cancel checks.
- * The 113k study, guide and count runs and all scenario and work fixtures fit.
- * Library values and other computed inputs still need the evaluator meter.
  */
 export const LITERAL_BYTES = 4096;
 const encoder = new TextEncoder();

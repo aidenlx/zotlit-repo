@@ -22,7 +22,6 @@ export const QUERY_TIME_LIMIT_MS = 20_000;
 export const QUERY_PAUSE_STATEMENTS = 8;
 export const QUERY_READ_SHARE = 1 / 4;
 export const QUERY_CANCEL_MS = 500;
-/** SQLite runs outside this meter. */
 export const QUERY_WORK_LIMIT = workLimitFor(
   QUERY_CANCEL_MS / CLOUDFLARE_CPU_FACTOR,
 );

@@ -107,7 +107,6 @@ function without(set: CodeSet, low: number, high: number): CodeSet {
   return within(set, 0, low - 1).concat(within(set, high + 1, LAST_CODE_POINT));
 }
 
-// generate:unicode stores the distances between bounds to keep the worker bundle small.
 const propertySets = tables.deltas.map((deltas) => {
   let bound = 0;
   return deltas.map((delta) => (bound += delta));

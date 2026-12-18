@@ -23,7 +23,7 @@ export const ItemQueryStop = Context.Reference<(() => QueryStop) | undefined>(
 );
 
 /**
- * Stops a query after `limitMs` of wall time, on a host whose clock moves while a task runs. A read of `performance.now()` took 17 to 71 ns.
+ * Stops a query after `limitMs` of wall time, on a host whose clock moves while a task runs.
  */
 export function deadlineStop(
   limitMs: number,

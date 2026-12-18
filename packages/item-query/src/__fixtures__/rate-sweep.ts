@@ -1,7 +1,7 @@
 import type { FunctionParameter } from "#filter-functions.ts";
 import type { FilterValueType } from "#filter-values.ts";
 import type { QueryClock } from "#query-clock.ts";
-import type { TextRate } from "#work-budget.ts";
+import type { WorkPerCodeUnit } from "#work-budget.ts";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
 import type { BinaryOperator } from "@zotlit/filter-expression";
@@ -310,7 +310,7 @@ export const isAsciiClass = ({ units }: TextClass): boolean =>
 
 const SPARSE_SHARE = 1 / 8;
 
-const otherShare = ({ units }: TextClass): number => {
+const nonAsciiShare = ({ units }: TextClass): number => {
   const text = units.join("");
   return text.replaceAll(/\p{ASCII}/gu, "").length / text.length;
 };
@@ -320,7 +320,7 @@ const CLASS_KINDS = ["ascii", "sparse", "dense"] as const;
 const classKind = (textClass: TextClass): (typeof CLASS_KINDS)[number] =>
   isAsciiClass(textClass)
     ? "ascii"
-    : otherShare(textClass) <= SPARSE_SHARE
+    : nonAsciiShare(textClass) <= SPARSE_SHARE
       ? "sparse"
       : "dense";
 
@@ -403,7 +403,7 @@ const MIXED_MARK = 2 ** 30 + 1;
 const OTHER_MARK = 2 ** 30 + 2;
 const SEARCH_MARK = 2 ** 30 + 3;
 
-const encodeCountsAsMarkerMultiples = (): TextRate => ({
+const encodeCountsAsMarkerMultiples = (): WorkPerCodeUnit => ({
   ascii: ASCII_MARK,
   mixed: MIXED_MARK,
   other: OTHER_MARK,
@@ -448,7 +448,7 @@ function withCount<Result>(
   const plan = planFilter(sweepCase.filter);
   if ("kind" in plan)
     throw new Error(`${sweepCase.filter}: the plan fails with ${plan.kind}`);
-  const rates = TEXT_RATES as Map<string, TextRate>;
+  const rates = TEXT_RATES as Map<string, WorkPerCodeUnit>;
   const committed = rates.get(sweepCase.member);
   const tally: Tally = {
     base: 0,
@@ -662,10 +662,10 @@ interface WorstRow extends Omit<TextCount, "capped"> {
   readonly ns: number;
 }
 
-type RateKind = keyof TextRate;
+type RateKind = keyof WorkPerCodeUnit;
 
 export interface RateTable {
-  readonly rates: Readonly<Record<string, TextRate>>;
+  readonly rates: Readonly<Record<string, WorkPerCodeUnit>>;
   readonly worst: Readonly<
     Record<string, Readonly<Partial<Record<RateKind | "peak", WorstRow>>>>
   >;
@@ -685,14 +685,14 @@ const setsMixedRate = (row: TextCount) =>
 
 const textRate = (row: SweepRow) => excess(row) / textOf(row);
 
-const otherRate = (
+const extraNonAsciiRate = (
   row: SweepRow,
-  { ascii, mixed }: Pick<TextRate, "ascii" | "mixed">,
+  { ascii, mixed }: Pick<WorkPerCodeUnit, "ascii" | "mixed">,
 ) =>
   (excess(row) - row.asciiText * ascii - row.mixedText * mixed) /
   row.otherText;
 
-const searchRate = (row: SweepRow, rate: TextRate | undefined) =>
+const searchRate = (row: SweepRow, rate: WorkPerCodeUnit | undefined) =>
   (excess(row) - chargedUnits({ ...row, base: 0 }, rate)) / row.searchText;
 
 const roundedRate = (
@@ -743,12 +743,12 @@ export function solveRates(
       consider(
         row,
         "other",
-        otherRate(row, {
+        extraNonAsciiRate(row, {
           ascii: roundedRate(need[row.member]!, "ascii"),
           mixed: roundedRate(need[row.member]!, "mixed"),
         }),
       );
-  const rates: Record<string, TextRate> = {};
+  const rates: Record<string, WorkPerCodeUnit> = {};
   for (const [member, needs] of Object.entries(need))
     rates[member] = {
       ascii: roundedRate(needs, "ascii"),
@@ -785,7 +785,7 @@ export function solveRates(
 
 export const chargedUnits = (
   row: Omit<TextCount, "capped">,
-  rate: TextRate | undefined,
+  rate: WorkPerCodeUnit | undefined,
 ): number =>
   row.base +
   row.asciiText * (rate?.ascii ?? 0) +
@@ -795,7 +795,7 @@ export const chargedUnits = (
 
 export function slowRows<Row extends SweepRow>(
   rows: readonly Row[],
-  rates: Readonly<Record<string, TextRate>>,
+  rates: Readonly<Record<string, WorkPerCodeUnit>>,
 ): (Row & { readonly nsPerUnit: number })[] {
   return rows
     .map((row) => ({
@@ -1089,7 +1089,6 @@ const isBulk = (codePoint: number) =>
 
 const ASCII_UNITS = Array.from({ length: 128 }, (_, at) => character(at));
 
-/** Code points that each sparse class puts after each 128 ASCII code units: common ones and the slowest ones of the sweeps. */
 const SPARSE_CODE_POINTS = [
   0xe9, 0x130, 0x2013, 0x4e2d, 0x20dd, 0xf73, 0x2057, 0xfdfa, 0x1f600,
 ];
@@ -1310,5 +1309,5 @@ export function sweepClasses(now: () => number, top = 4): TextClass[] {
   return classes;
 }
 
-export const committedRates = (): Record<string, TextRate> =>
+export const committedRates = (): Record<string, WorkPerCodeUnit> =>
   Object.fromEntries(TEXT_RATES);
