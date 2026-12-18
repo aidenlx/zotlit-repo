@@ -5,7 +5,7 @@ import { Deferred, Effect, Equal, Fiber, Option, Random, Schema } from "effect";
 import { makeFileStore } from "./file-store.ts";
 import type { StoreFolder } from "./layout.ts";
 import { Md5 } from "./source.ts";
-import type { AttachmentStore } from "./store.ts";
+import type { AttachmentStore, StoreFailed } from "./store.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { fillFile, storedPresence } from "#core/attachment-file/keep.ts";
@@ -30,6 +30,8 @@ const b = owner("B");
 const c = owner("C");
 const d = owner("D");
 const e = owner("E");
+const disposable = owner("F");
+const unkept = file("f");
 const bytes = (pdf: typeof shared) =>
   Uint8Array.from({ length: size }, (_, i) => pdf.md5.charCodeAt(0) + i);
 
@@ -64,7 +66,6 @@ function disk(base: MemoryStoreFolder) {
     cap: Infinity,
     quota: Infinity,
     interrupt: false,
-    locked: false,
     read: "",
     write: "",
   };
@@ -79,8 +80,7 @@ function disk(base: MemoryStoreFolder) {
           return {
             ...handle,
             read: (data, options) => {
-              if (name === faults.read || (name === "owners" && faults.locked))
-                throw new Error("Read failed");
+              if (name === faults.read) throw new Error("Read failed");
               return handle.read(data.subarray(0, faults.cap), options);
             },
             write: (data, options) => {
@@ -149,11 +149,8 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
     Effect.gen(function* () {
       const base = memoryStoreFolder();
       const { folder, crashes, faults } = disk(base);
-      const kept = new Map([[a, shared]]);
-      const guard = () => ({
-        keptItems: Array.from(kept.keys(), (key) => key.itemKey),
-        open: [],
-      });
+      const kept = new Map<typeof a, typeof shared | null>([[a, shared]]);
+      const guard = { open: [] };
       const trace: string[] = [];
       const failures = new Map<string, string>();
       const check = (ok: boolean, reason: string) => {
@@ -165,8 +162,17 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
         previous: typeof kept = kept,
       ) {
         const suffix = previous === kept ? "" : " after crash";
+        const saved = yield* store.keptItems;
+        if (previous === kept)
+          check(
+            Equal.equals(
+              new Set(saved),
+              new Set(Array.from(kept.keys(), (key) => key.itemKey)),
+            ),
+            "wrong kept set",
+          );
         for (const [key, pdf] of previous) {
-          if (!kept.has(key)) continue;
+          if (!kept.has(key) || pdf === null) continue;
           const found = yield* store.find(key.attachmentKey);
           check(
             Option.isSome(found) && found.value.file.md5 === pdf.md5,
@@ -184,28 +190,32 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
           yield* Effect.scoped(
             Effect.gen(function* () {
               const restarted = yield* makeFileStore(crash);
-              yield* restarted.evict({ kind: "fit", limit: 0 }, guard());
+              yield* restarted.evict({ kind: "fit", limit: 0 }, guard);
               yield* readable(restarted, before);
             }),
           );
         }
         const snapshot = base.snapshotAfterCrash();
         const full = disk(snapshot);
-        full.faults.quota = snapshot.bytes();
+
         const goal = yield* Random.choice([
           { kind: "clear" },
           { kind: "fit", limit: 0 },
-          { kind: "item", itemKey: c.itemKey },
+          { kind: "item", itemKey: disposable.itemKey },
         ] as const);
+        const seeded = yield* makeFileStore(snapshot);
+        yield* download(seeded, disposable, unkept);
+        full.faults.quota = snapshot.bytes();
         const restarted = yield* makeFileStore(full.folder);
-        const removed = yield* restarted.evict(goal, guard());
+        const removed = yield* restarted.evict(goal, guard);
+        check(!snapshot.contents(unkept.md5), "item remained in full store");
         if (goal.kind !== "item")
           check(removed.usage.notKept === 0, "full store did not clear");
+        else check(removed.freed === size, "wrong item removed");
         const reopened = yield* makeFileStore(full.folder);
-        const fit = yield* reopened.evict({ kind: "fit", limit: 0 }, guard());
+        const fit = yield* reopened.evict({ kind: "fit", limit: 0 }, guard);
         check(fit.usage.notKept === 0, "full store did not fit after restart");
         yield* readable(reopened);
-        yield* readable(restarted);
       });
       const counting = yield* Deferred.make<void>();
       const resume = yield* Deferred.make<void>();
@@ -216,8 +226,51 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
           Effect.tap(() => Deferred.await(resume)),
         ),
       });
+      yield* store.setKept(a.itemKey, true);
       yield* download(store, a, shared);
-      crashes.length = 0;
+      const refused = Effect.fnUntraced(function* (
+        operation: Effect.Effect<unknown, StoreFailed>,
+      ) {
+        const result = yield* Effect.result(operation);
+        check(result._tag === "Failure", "record failure hidden");
+      });
+      const part = yield* store.begin(shared, a);
+      const fault = yield* Random.choice([
+        {
+          read: shared.md5,
+          write: shared.md5,
+          load: store.read(shared, 0, size),
+          save: store.write(shared, 0, bytes(shared)),
+        },
+        {
+          read: `${shared.md5}.head`,
+          write: `${shared.md5}.head`,
+          load: store.find(a.attachmentKey),
+          save: store.open(shared, a),
+        },
+        {
+          read: `${shared.md5}.ranges`,
+          write: `${shared.md5}.ranges`,
+          load: store.read(shared, 0, size),
+          save: store.write(shared, 0, bytes(shared)),
+        },
+        {
+          read: shared.md5,
+          write: ".part",
+          load: store.read(shared, 0, size),
+          save: store.stage(part, 0, bytes(shared)),
+        },
+      ]);
+      trace.push(fault.write);
+      faults.read = fault.read;
+      yield* refused(fault.load);
+      faults.read = "";
+      faults.write = fault.write;
+      yield* refused(fault.save);
+      faults.write = "";
+      yield* store.discard(part);
+      yield* readable(store);
+      yield* checkCrashes(new Map());
       const network = (pdf: typeof shared) =>
         Effect.succeed({
           kind: "ranged" as const,
@@ -238,7 +291,7 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
       const eviction = yield* Effect.forkChild(
         store.evict(
           clear ? { kind: "clear" } : { kind: "fit", limit: 0 },
-          guard(),
+          guard,
         ),
       );
       yield* Deferred.await(counting);
@@ -249,6 +302,8 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
       const presence = yield* storedPresence(store, other, d);
       const staged = yield* Random.nextBoolean;
       const keep = Effect.gen(function* () {
+        yield* store.setKept(d.itemKey, true);
+        kept.set(d, null);
         if (staged) {
           const part = yield* store.begin(other, d);
           yield* store.stage(part, cut, bytes(other).slice(cut));
@@ -286,11 +341,13 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
         yield* readable(store);
         yield* checkCrashes(before);
       }
-      if (!kept.has(d)) {
+      if (!kept.get(d)) {
+        const before = new Map(kept);
         trace.push("retry");
         yield* download(store, d, other);
         kept.set(d, other);
         yield* readable(store);
+        yield* checkCrashes(before);
       }
       yield* store.close(other);
       yield* store.close(other);
@@ -301,7 +358,6 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
       yield* store.open(partial, c);
       yield* store.write(partial, 0, bytes(partial).slice(0, 2));
       yield* store.close(partial);
-      yield* store.usage(guard().keptItems);
       yield* checkCrashes(new Map(kept));
       for (let step = 0; step < 16; step++) {
         const op =
@@ -316,12 +372,14 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
           case "keep": {
             const key = yield* Random.choice([a, d, e] as const);
             const pdf = key === a ? shared : other;
+            yield* store.setKept(key.itemKey, true);
             yield* download(store, key, pdf);
             kept.set(key, pdf);
             break;
           }
           case "unkeep": {
             const key = yield* Random.choice([a, d, e] as const);
+            yield* store.setKept(key.itemKey, false);
             kept.delete(key);
             break;
           }
@@ -341,10 +399,10 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
           case "fail": {
             faults.interrupt = true;
             const result = yield* Effect.result(
-              store.open(other, { ...d, name: `${step}.pdf` }),
+              store.setKept(e.itemKey, !kept.has(e)),
             );
             faults.interrupt = false;
-            if (result._tag === "Success") yield* store.close(other);
+            store = yield* makeFileStore(folder);
             check(result._tag === "Failure", "write failure hidden");
             break;
           }
@@ -356,7 +414,7 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
             break;
           case "fit": {
             const limit = yield* Random.nextIntBetween(0, size);
-            yield* store.evict({ kind: "fit", limit }, guard());
+            yield* store.evict({ kind: "fit", limit }, guard);
             break;
           }
           case "pending PDF":
@@ -369,11 +427,13 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
             yield* download(store, b, other);
             break;
           case "read failure": {
-            faults.locked = true;
+            faults.read = "owners";
             store = yield* makeFileStore(folder);
-            const result = yield* Effect.result(download(store, e, other));
-            faults.locked = false;
-            if (result._tag === "Failure") yield* download(store, e, other);
+            const result = yield* Effect.result(store.setKept(e.itemKey, true));
+            faults.read = "";
+            check(result._tag === "Failure", "read failure hidden");
+            yield* store.setKept(e.itemKey, true);
+            yield* download(store, e, other);
             kept.set(e, other);
             store = yield* makeFileStore(folder);
             break;
@@ -381,7 +441,7 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
           case "extra owner": {
             yield* put(base, `${a.attachmentKey}.owner`, bytes(partial));
             store = yield* makeFileStore(folder);
-            const fit = yield* store.evict({ kind: "fit", limit: 0 }, guard());
+            const fit = yield* store.evict({ kind: "fit", limit: 0 }, guard);
             check(fit.usage.notKept === 0, "extra owner blocked eviction");
             break;
           }
@@ -391,7 +451,7 @@ it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
       }
       trace.push("restart", "fit 0");
       store = yield* makeFileStore(folder);
-      const fit = yield* store.evict({ kind: "fit", limit: 0 }, guard());
+      const fit = yield* store.evict({ kind: "fit", limit: 0 }, guard);
       check(fit.usage.notKept === 0, "unclaimed bytes after restart");
       yield* readable(store);
       expect(Object.fromEntries(failures)).toEqual({});

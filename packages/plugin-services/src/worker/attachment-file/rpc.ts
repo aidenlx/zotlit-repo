@@ -72,7 +72,6 @@ export class AttachmentStoreRpc extends RpcGroup.make(
         Schema.Struct({ kind: Schema.Literal("clear") }),
         Schema.Struct({ kind: Schema.Literal("item"), itemKey: Schema.String }),
       ]),
-      keptItems: Schema.Array(Schema.String),
       open: Schema.Array(Schema.String),
     },
     success: Schema.Struct({
@@ -82,8 +81,15 @@ export class AttachmentStoreRpc extends RpcGroup.make(
     }),
     error: StoreFailed,
   }),
+  Rpc.make("SetKept", {
+    payload: { indexedKey: Schema.String, kept: Schema.Boolean },
+    error: StoreFailed,
+  }),
+  Rpc.make("KeptItems", {
+    success: Schema.Array(Schema.String),
+    error: StoreFailed,
+  }),
   Rpc.make("Usage", {
-    payload: { keptItems: Schema.Array(Schema.String) },
     success: StoreUsageSchema,
     error: StoreFailed,
   }),

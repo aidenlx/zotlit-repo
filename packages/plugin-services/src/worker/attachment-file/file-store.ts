@@ -1,7 +1,10 @@
 import type { Scope } from "effect";
 import { Clock, Effect, Equal, Option, Schema, Semaphore } from "effect";
 
+import { isIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
+
 import type {
+  Inventory,
   FileHead,
   ListedEntry,
   OwnerRecord,
@@ -188,8 +191,8 @@ const supersededThenOldest = (a: StoredFile, b: StoredFile) =>
     ? a.openedAt - b.openedAt
     : Number(b.superseded) - Number(a.superseded);
 
-const keptBy = (keptItems: readonly string[]) => {
-  const kept = new Set(keptItems);
+const keptBy = (items: ReadonlySet<string>) => {
+  const kept = new Set(Array.from(items, (item) => parseIndexedKey(item)!.key));
   return (file: StoredFile) =>
     file.owners.some((owner) => kept.has(owner.itemKey));
 };
@@ -307,37 +310,59 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const inventoryEntry = { kind: "inventory" } as const;
   const pendingInventory = { kind: "pendingInventory" } as const;
-  let committed: Owners = new Map();
-  const commitInventory = Effect.fnUntraced(function* (next: Owners) {
-    const bytes = encodeInventory(next);
-    yield* writeEntry(pendingInventory, (file) => {
-      file.write(bytes, { at: 0 });
-      file.truncate(bytes.length);
-      file.flush();
-    });
-    yield* folder.move(entryName(pendingInventory), entryName(inventoryEntry));
-    committed = next;
-  }, Effect.uninterruptible);
+  let committed: Inventory = { owners: new Map(), kept: new Set() };
+  let inventorySize = 0;
+  // Keep room for the next removal even if a download uses all remaining space.
+  let reserved = false;
+  const reserve = Effect.gen(function* () {
+    if (reserved) return;
+    yield* writeEntry(pendingInventory, (file) => file.truncate(inventorySize));
+    reserved = true;
+  });
+  const commitInventory = Effect.fnUntraced(
+    function* (next: Inventory) {
+      const bytes = encodeInventory(next);
+      reserved = false;
+      yield* writeEntry(pendingInventory, (file) => {
+        // Rename releases the old inventory. Check that its space plus the
+        // remaining quota will also cover the next temporary file.
+        if (bytes.length > inventorySize)
+          file.truncate(2 * bytes.length - inventorySize);
+        file.write(bytes, { at: 0 });
+        file.truncate(bytes.length);
+        file.flush();
+      });
+      yield* folder.move(
+        entryName(pendingInventory),
+        entryName(inventoryEntry),
+      );
+      committed = next;
+      inventorySize = bytes.length;
+    },
+    Effect.ensuring(Effect.ignore(reserve)),
+    Effect.uninterruptible,
+  );
 
   let loaded = false;
   const initialize = Effect.gen(function* () {
     if (loaded) return;
     const names = yield* folder.names;
-    const saved = names.includes(entryName(inventoryEntry))
-      ? yield* decoded(inventoryEntry, decodeInventory)
-      : null;
+    const bytes = yield* contents(inventoryEntry);
+    const saved = decodeInventory(bytes);
     let reset = false;
     for (const name of names) {
       const entry = parseEntryName(name);
-      if (entry?.kind === "part" || entry?.kind === "pendingInventory")
-        yield* Effect.ignore(folder.remove(name));
+      if (entry?.kind === "part") yield* Effect.ignore(folder.remove(name));
       else if (!saved && entry !== null) {
         yield* folder.remove(name);
         reset = true;
       }
     }
-    if (saved) committed = saved;
-    else yield* commitInventory(new Map());
+    if (saved) {
+      committed = saved;
+      inventorySize = bytes.length;
+      yield* Effect.ignore(reserve);
+    } else yield* commitInventory(committed);
     if (reset) {
       yield* Effect.logWarning(
         "Cleared the attachment cache because its inventory was missing or invalid",
@@ -518,14 +543,14 @@ export const makeFileStore = Effect.fnUntraced(function* (
   });
 
   const inventory = Effect.gen(function* () {
-    const versions = Array.from(committed, ([attachmentKey, record]) =>
+    const versions = Array.from(committed.owners, ([attachmentKey, record]) =>
       [record.md5, record.newerInPart].flatMap((md5) =>
         md5 === null ? [] : [{ md5, attachmentKey, itemKey: record.itemKey }],
       ),
     ).flat();
     const owners = Map.groupBy(versions, ({ md5 }) => md5);
     const superseded = new Set(
-      Array.from(committed.values(), (record) =>
+      Array.from(committed.owners.values(), (record) =>
         record.newerInPart === null ? [] : [record.md5],
       ).flat(),
     );
@@ -550,8 +575,11 @@ export const makeFileStore = Effect.fnUntraced(function* (
     attachmentKey: ZoteroKeyType,
     record: OwnerRecord,
   ) {
-    if (Equal.equals(committed.get(attachmentKey), record)) return;
-    yield* commitInventory(new Map(committed).set(attachmentKey, record));
+    if (Equal.equals(committed.owners.get(attachmentKey), record)) return;
+    yield* commitInventory({
+      ...committed,
+      owners: new Map(committed.owners).set(attachmentKey, record),
+    });
   });
 
   const removeEntries = Effect.fnUntraced(function* (md5: Md5) {
@@ -564,7 +592,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
   });
 
   const retire = Effect.fnUntraced(function* (md5: Md5) {
-    for (const record of committed.values())
+    for (const record of committed.owners.values())
       if (record.md5 === md5 || record.newerInPart === md5) return;
     yield* removeEntries(md5);
   });
@@ -588,7 +616,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     if (waiting === undefined || !(yield* holdsWhole(file))) return;
     upgrades.delete(file.md5);
     for (const attachmentKey of waiting) {
-      const record = committed.get(attachmentKey);
+      const record = committed.owners.get(attachmentKey);
       if (record?.newerInPart === file.md5)
         yield* promote(attachmentKey, record, file.md5);
     }
@@ -615,21 +643,21 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   const removeFile = Effect.fnUntraced(function* (md5: Md5) {
     let next: Owners | undefined;
-    for (const [key, record] of committed) {
+    for (const [key, record] of committed.owners) {
       if (record.md5 !== md5 && record.newerInPart !== md5) continue;
-      next ??= new Map(committed);
+      next ??= new Map(committed.owners);
       const left = record.md5 === md5 ? record.newerInPart : record.md5;
       if (left === null) next.delete(key);
       else next.set(key, { ...record, md5: left, newerInPart: null });
     }
-    if (next) yield* commitInventory(next);
+    if (next) yield* commitInventory({ ...committed, owners: next });
     yield* removeEntries(md5);
   });
 
   return {
     find: Effect.fn("AttachmentStore.find")(function* (attachmentKey: string) {
       const key = yield* parseKey(attachmentKey);
-      const owner = committed.get(key);
+      const owner = committed.owners.get(key);
       if (!owner) return Option.none<StoredAttachment>();
       const md5 =
         owner.newerInPart !== null && (yield* isWhole(owner.newerInPart))
@@ -650,12 +678,13 @@ export const makeFileStore = Effect.fnUntraced(function* (
     open: Effect.fn("AttachmentStore.open")(function* (file, owner) {
       const attachmentKey = yield* parseKey(owner.attachmentKey);
       const itemKey = yield* parseKey(owner.itemKey);
+      yield* reserve;
       const openedAt = yield* Clock.currentTimeMillis;
       yield* touch(file.md5);
       yield* writeEntry({ kind: "head", md5: file.md5 }, (head) =>
         head.write(encodeHead({ size: file.size, openedAt }), { at: 0 }),
       );
-      const previous = committed.get(attachmentKey);
+      const previous = committed.owners.get(attachmentKey);
       const { md5, newer, retired } = yield* versionsAfter(
         previous ?? null,
         file.md5,
@@ -704,6 +733,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     write: Effect.fn("AttachmentStore.write")(
       function* (file: FileIdentity, offset: number, bytes: Uint8Array) {
         yield* checkRange(file, offset, bytes.byteLength);
+        yield* reserve;
         yield* touch(file.md5);
         yield* Effect.flatMap(
           withData(file.md5, "create", (data) =>
@@ -731,7 +761,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       guard: EvictionGuard,
     ) {
       const files = yield* inventory;
-      const isKept = keptBy(guard.keptItems);
+      const isKept = keptBy(committed.kept);
       const tabs = new Set(guard.open);
       const isInUse = (file: StoredFile) =>
         inUse.has(file.md5) ||
@@ -767,12 +797,26 @@ export const makeFileStore = Effect.fnUntraced(function* (
         return;
       yield* removeFile(file.md5);
     }, serial),
-    usage: Effect.fn("AttachmentStore.usage")(function* (
-      keptItems: readonly string[],
+    setKept: Effect.fn("AttachmentStore.setKept")(function* (
+      indexedKey: string,
+      keep: boolean,
     ) {
-      const files = yield* inventory;
-      return usageOf([...files, ...partFiles()], keptBy(keptItems));
-    }, afterCount),
+      if (!isIndexedKey(indexedKey))
+        return yield* StoreFailed.make({ message: "Invalid item key" });
+      if (committed.kept.has(indexedKey) === keep) return;
+      const kept = new Set(committed.kept);
+      if (keep) kept.add(indexedKey);
+      else kept.delete(indexedKey);
+      yield* commitInventory({ ...committed, kept });
+    }, serial),
+    keptItems: serial(Effect.sync(() => [...committed.kept])).pipe(
+      Effect.withSpan("AttachmentStore.keptItems"),
+    ),
+    usage: afterCount(
+      Effect.map(inventory, (files) =>
+        usageOf([...files, ...partFiles()], keptBy(committed.kept)),
+      ),
+    ).pipe(Effect.withSpan("AttachmentStore.usage")),
     holdings: afterCount(
       Effect.map(inventory, (files) => {
         const held = new Map<string, Holding>();
@@ -808,6 +852,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     ) {
       const part = yield* partOf(id);
       yield* checkRange(part.file, offset, bytes.byteLength);
+      yield* reserve;
       const data = yield* partHandle(id, part);
       yield* attempt(() => data.write(bytes, { at: offset }));
       part.written = withRange(part.written, {
@@ -827,6 +872,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
         const entry: StoreEntry = { kind: "part", id };
         const present = yield* presence(md5);
         if (missingRanges(present, whole).length > 0) {
+          yield* reserve;
           yield* touch(md5);
           yield* remove({ kind: "ranges", md5 });
           yield* remove({ kind: "data", md5 });

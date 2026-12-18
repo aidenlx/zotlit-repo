@@ -2,6 +2,8 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import type { Effect } from "effect";
 import { Option, Schema } from "effect";
 
+import { INDEXED_KEY_RE } from "@zotlit/zotero-types/keys";
+
 import { Md5 } from "./source.ts";
 import type { ByteRange, StoreFailed } from "./store.ts";
 
@@ -193,7 +195,12 @@ export function decodeHead(bytes: Uint8Array): FileHead | null {
 const encoder = new TextEncoder();
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const decodeOwners = Schema.decodeOption(
-  Schema.fromJsonString(Schema.Array(Schema.Tuple([ZoteroKey, Owner]))),
+  Schema.fromJsonString(
+    Schema.Struct({
+      owners: Schema.Array(Schema.Tuple([ZoteroKey, Owner])),
+      kept: Schema.Array(Schema.String.check(Schema.isPattern(INDEXED_KEY_RE))),
+    }),
+  ),
 );
 
 const RECORD_VERSION = 1;
@@ -219,8 +226,13 @@ function decodeFramedJsonText(bytes: Uint8Array): string | null {
   }
 }
 
-export function encodeInventory(owners: ReadonlyMap<ZoteroKey, OwnerRecord>) {
-  const records = encodeFramedJson([...owners]);
+export interface Inventory {
+  readonly owners: ReadonlyMap<ZoteroKey, OwnerRecord>;
+  readonly kept: ReadonlySet<string>;
+}
+
+export function encodeInventory({ owners, kept }: Inventory) {
+  const records = encodeFramedJson({ owners: [...owners], kept: [...kept] });
   const bytes = new Uint8Array(sha256.outputLen + records.length);
   bytes.set(sha256(records));
   bytes.set(records, sha256.outputLen);
@@ -234,6 +246,9 @@ export function decodeInventory(bytes: Uint8Array) {
   if (text === null) return null;
   const rows = Option.getOrNull(decodeOwners(text));
   if (rows === null) return null;
-  const owners = new Map(rows);
-  return owners.size === rows.length ? owners : null;
+  const owners = new Map(rows.owners);
+  const kept = new Set(rows.kept);
+  return owners.size === rows.owners.length && kept.size === rows.kept.length
+    ? { owners, kept }
+    : null;
 }

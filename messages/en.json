@@ -1774,7 +1774,6 @@
   "settings_attachment_space_usage": "Kept: {kept}. Other downloaded PDFs: {notKept} of {limit}.",
   "settings_attachment_space_reading": "Reading the files on this device…",
   "settings_attachment_space_unavailable": "ZotLit cannot save files on this device now, so it downloads a PDF each time you open it.",
-  "settings_attachment_space_kept_unreadable": "ZotLit cannot read the list of kept items on this device, so it removes no files.",
   "settings_attachment_space_limit_name": "Space for other downloaded PDFs",
   "settings_attachment_space_limit_desc": "After you open a PDF, ZotLit removes other downloaded PDFs, opened longest ago first, until they fit in this space. The default is {size}. Kept PDFs do not count. When you stop the download of an item, it is no longer kept.",
   "settings_attachment_space_clear_name": "Clear other downloaded PDFs",

@@ -20,9 +20,10 @@ export const layerAttachmentStoreHandlers = (folder: StoreFolder) =>
         Write: ({ file, offset, bytes }) => store.write(file, offset, bytes),
         Close: ({ file }) => store.close(file),
         Drop: ({ file }) => store.drop(file),
-        Evict: ({ goal, keptItems, open }) =>
-          store.evict(goal, { keptItems, open }),
-        Usage: ({ keptItems }) => store.usage(keptItems),
+        Evict: ({ goal, open }) => store.evict(goal, { open }),
+        SetKept: ({ indexedKey, kept }) => store.setKept(indexedKey, kept),
+        KeptItems: () => store.keptItems,
+        Usage: () => store.usage,
         Holdings: () => store.holdings,
         Begin: ({ file, owner }) => store.begin(file, owner),
         Stage: ({ part, offset, bytes }) => store.stage(part, offset, bytes),
