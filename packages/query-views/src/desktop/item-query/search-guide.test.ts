@@ -13,6 +13,7 @@ import {
   guideCommands,
   unsupportedFeature,
 } from "#__fixtures__/item-query/guide-commands.ts";
+import { verifyCorrections } from "#__fixtures__/item-query/recovery-matrix.ts";
 import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
 import { FIXTURE_LIBRARY } from "#__fixtures__/item-query/search-scenario.ts";
 import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
@@ -501,6 +502,15 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
   `the examples of the search topic on the Fixture with search indexes${skip}`,
   () => {
     layer(scenario, { timeout: 60_000 })((it) => {
+      it.effect(
+        "replays the recovery matrix on the indexed library",
+        () =>
+          Effect.flatMap(Scenario, ({ run }) =>
+            verifyCorrections("index", run),
+          ),
+        60_000,
+      );
+
       it.effect("each printed search example returns the expected keys", () =>
         Effect.gen(function* () {
           const { run } = yield* Scenario;

@@ -31,16 +31,17 @@ export function* guideCommands(guide: string) {
     )
       continue;
     const args: Record<string, string> = {};
-    let text = rest.replace(/ > \S+$/u, "");
+    let text = rest.replace(/ > [\w.-]+$/u, "");
     while (text) {
-      const part = regex("^ +([\\w-]+)=('[^']*'|\"[^\"]*\"|\\S+)", "u").exec(
-        text,
-      );
+      const part = regex(
+        "^ +([\\w-]+)=('(?:[^']|'\"'\"')*'|\"[^\"]*\"|\\S+)",
+        "u",
+      ).exec(text);
       if (!part) throw new Error(`Cannot read guide example: ${line}`);
       const [token, key, value] = part;
       args[key] =
         value.startsWith("'") || value.startsWith('"')
-          ? value.slice(1, -1)
+          ? value.slice(1, -1).replaceAll(`'"'"'`, "'")
           : value;
       text = text.slice(token.length);
     }

@@ -7,6 +7,7 @@ import {
   guideCommands,
   unsupportedFeature,
 } from "@zotlit/query-views/__fixtures__/item-query/guide-commands.ts";
+import { verifyCloudCorrections } from "@zotlit/query-views/__fixtures__/item-query/recovery-matrix.ts";
 import {
   GUIDE_TOPIC_NAMES,
   guideFor,
@@ -55,6 +56,29 @@ const rows = (answer: string) =>
 async function firstRow(args: CliArguments) {
   return rows(await node.query({ ...args, limit: "1" }))[0]!.values;
 }
+
+test(
+  "replays the recovery matrix on the cloud copy",
+  () =>
+    verifyCloudCorrections((args) =>
+      worker.call<string>("library", "query", args),
+    ),
+  60_000,
+);
+
+test("the cloud recommends only inline results", async () => {
+  const full = await worker.call<string>("library", "guide", {});
+  expect.soft(full).not.toMatch(/\b(?:exports?|cancel\w*|output|csv|tsv)\b/iu);
+  const reply = await worker.call<string>("library", "query", {
+    sort: "title",
+    limit: "all",
+  });
+  const { diagnostic } = JSON.parse(reply) as {
+    diagnostic: { code: string; report: string[] };
+  };
+  expect(diagnostic.code).toBe("result-too-large");
+  expect(diagnostic.report.join(" ")).not.toMatch(/output|export/iu);
+});
 
 test("the full guide and each topic teach only searches that the cloud query can run", async () => {
   const guide = (args: CliArguments) =>
