@@ -39,6 +39,7 @@ const TABLE: Record<ViewFailureCode, ByRead> = {
     missing: locate,
   },
   "online-read-busy": m.online_library_read_queue_full,
+  "online-request-too-large": m.online_library_read_large_request,
   "online-record-too-large": m.online_library_read_large_record,
   "online-result-too-large": m.query_view_failure_too_large,
   "database-error": m.query_view_failure_read_error,
@@ -121,6 +122,11 @@ describe("the reader text of a failed Query View", () => {
       "这条记录过大，无法从在线文库读取。",
     ],
     [
+      "online-request-too-large",
+      "This request is too large for the online library.",
+      "这次请求过大，在线文库无法处理。",
+    ],
+    [
       "online-result-too-large",
       "The results are too large to show. Add a filter or a limit to the view.",
       "结果太多，无法显示。请为此视图添加筛选条件或数量上限。",
@@ -135,6 +141,8 @@ describe("the reader text of a failed Query View", () => {
           schemaVersion: 1,
           locale: "zh-CN",
           messages: {
+            online_library_read_large_request:
+              chinesePack.messages.online_library_read_large_request,
             online_library_read_queue_full:
               chinesePack.messages.online_library_read_queue_full,
             online_library_read_large_record:
@@ -152,6 +160,7 @@ describe("the reader text of a failed Query View", () => {
 
   it("has an English and a Chinese text for each catalogue message", () => {
     const keys = [
+      "online_library_read_large_request",
       "online_library_read_queue_full",
       "online_library_read_large_record",
       "query_view_failure_library_loading",

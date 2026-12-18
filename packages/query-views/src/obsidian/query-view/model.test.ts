@@ -5,7 +5,7 @@ import type {
 import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it } from "vitest";
 
-import { nameDictionary } from "@zotlit/item-query";
+import { checkQuery, ITEMS, nameDictionary } from "@zotlit/item-query";
 import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 
 import {
@@ -33,6 +33,7 @@ import type { QueryViewState } from "./view.tsx";
 import { bodyShows } from "./view.tsx";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
+import { engineReply } from "#worker/item-query/render.ts";
 
 const READERS = {
   shownFile,
@@ -72,16 +73,13 @@ const answer = (
   },
 });
 
-const mistake: NonNullable<Answer["formulaDiagnostics"]>[string] = {
-  code: "unknown-function",
-  message: "In formula.year: nope is not a method of string.",
-  hint: "Use slice.",
-  severity: "error",
-  report: [],
-  found: "nope",
-  expected: [],
-  suggestions: [],
-};
+const mistake = engineReply(
+  checkQuery(
+    ITEMS,
+    { formulas: { year: "date.nope()" }, fields: ["formula.year"] },
+    true,
+  )!,
+);
 
 function loadingView(text: string) {
   const registry = makeAtomRegistry();

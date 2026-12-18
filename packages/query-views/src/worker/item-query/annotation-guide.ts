@@ -1,3 +1,5 @@
+import type { Host } from "./advice.ts";
+
 import {
   QUERY_COMMAND,
   QUERY_CANCEL_COMMAND,
@@ -46,16 +48,16 @@ PARENT RECORDS
     ${filter('type == "image" && item.title.contains("Exact")')}
     ${example({ filter: 'type == "highlight" && item.title.contains("Exact")', fields: "text,item.title", limit: "20" })}`;
 
-const KEYS_SECTION = `ITEM, ATTACHMENT, AND ANNOTATION KEYS
-
-SELECT PARENTS
-  Select with item.indexedKey or attachment.indexedKey in the filter.
-  Use indexedKey for the Annotation itself, and && to combine conditions.
-  A literal list selects several keys with .contains(item.indexedKey).
-  Set library to include each key's Library; a key outside the Target Libraries
-  gives a Query Warning and leaves the Target Libraries unchanged.
-    ${example({ filter: 'item.indexedKey == "ART2FULL"', limit: "all" })}
-    ${example({ filter: 'attachment.indexedKey == "PDF2LIVE"', fields: "text,pageLabel", limit: "all" })}
+const parentExample = example({
+  filter: 'item.indexedKey == "ART2FULL"',
+  limit: "all",
+});
+const fileExample = example({
+  filter: 'attachment.indexedKey == "PDF2LIVE"',
+  fields: "text,pageLabel",
+  limit: "all",
+});
+const CONTEXT = `
 
 QUERY CONTEXT
   this-item=<Indexed Key> binds this.item, and this-attachment=<Indexed Key>
@@ -64,7 +66,18 @@ QUERY CONTEXT
   Attachment. Both select by key, as fast as the item.indexedKey form. A
   filter that reads this when nothing is bound fails with unbound-context.
     ${example({ filter: "item == this.item", "this-item": "ART2FULL", limit: "all" })}
-    ${example({ filter: "attachment == this.attachment", "this-attachment": "PDF2LIVE", fields: "text,pageLabel", limit: "all" })}
+    ${example({ filter: "attachment == this.attachment", "this-attachment": "PDF2LIVE", fields: "text,pageLabel", limit: "all" })}`;
+
+const keysSection = (context: boolean) => `ITEM, ATTACHMENT, AND ANNOTATION KEYS
+
+SELECT PARENTS
+  Select with item.indexedKey or attachment.indexedKey in the filter.
+  Use indexedKey for the Annotation itself, and && to combine conditions.
+  A literal list selects several keys with .contains(item.indexedKey).
+  Set library to include each key's Library; a key outside the Target Libraries
+  gives a Query Warning and leaves the Target Libraries unchanged.
+    ${parentExample}
+    ${fileExample}${context ? CONTEXT : ""}
 
 RESULT IDENTITIES
   Every row has indexedKey for the Annotation, attachmentIndexedKey for its
@@ -83,19 +96,20 @@ POSITION KINDS
   snapshot-text, or unknown. unknown carries the stored JSON in raw. PDF x and
   y coordinates are PDF points from the bottom-left origin. The row's
   pageIndex is a zero-based PDF page index and is null for EPUB and snapshot
-  Annotations. pageLabel is the document's own page or location label.
+  Annotations. pageLabel is the document's own page or location label.`;
 
-ATTACHMENT FILE
+const ATTACHMENT_FILE = `ATTACHMENT FILE
   Projecting attachment returns its fixed Attachment summary. path is absolute
   when the file can be resolved on this device; exists states whether that
   path exists at query time.`;
 
-const SORT_SECTION = `ANNOTATION ORDER
+const sortAll = example({ sort: "pageIndex", limit: "all" });
+const sortSection = (command: string) => `ANNOTATION ORDER
 
   The schema catalog marks Sortable Fields. Missing values come last. The
   Sort Index and then the Annotation Indexed Key resolve ties after the
   requested sort fields.
-    ${example({ sort: "pageIndex", limit: "all" })}
+    ${command}
   truncated is true when more Annotations match the request than it returns.`;
 
 const IMAGES_SECTION = `EXCERPT IMAGES
@@ -123,9 +137,15 @@ const CANCEL_SECTION = `ANNOTATION CANCEL EXAMPLE
   query prints: Error: ${queryCancelledText("annotations-1")}
   A completed or unknown id returns cancelRequested false.`;
 
-export const ANNOTATION_GUIDE_SECTIONS = {
-  filter: `${FILTER_SECTION}\n\n${KEYS_SECTION}`,
-  fields: `${FIELDS_SECTION}\n\n${IMAGES_SECTION}`,
-  sort: SORT_SECTION,
-  cancel: CANCEL_SECTION,
-};
+export function annotationSections(host: Host) {
+  return {
+    filter: `${FILTER_SECTION}\n\n${keysSection(host.context)}`,
+    fields: `${FIELDS_SECTION}${host.plugin ? `\n\n${ATTACHMENT_FILE}` : ""}${host.annotationImages ? `\n\n${IMAGES_SECTION}` : ""}`,
+    sort: sortSection(
+      host.fileExport
+        ? sortAll
+        : `obsidian ${QUERY_COMMAND} from=annotations sort=pageIndex limit=10`,
+    ),
+    cancel: host.cancellation ? CANCEL_SECTION : "",
+  };
+}

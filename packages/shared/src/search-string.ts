@@ -406,6 +406,7 @@ const atomsOf = <Name extends string>(operand: Operand<Name>) =>
 export function parseSearch<const Name extends string>(
   text: string,
   names: readonly Name[],
+  onPart?: (part: SearchPart) => void,
 ): ParsedSearch<Name> {
   const byName = new Map(names.map((name) => [name.toLowerCase(), name]));
   const part = ({ from, to }: Span): SearchPart => ({
@@ -444,6 +445,7 @@ export function parseSearch<const Name extends string>(
     text,
   );
   const items = itemsOf(lex(read), { ors, unpaired }, byName);
+  if (onPart) for (const item of items) onPart(part(item));
   const bounds = [
     ...withOr.map(({ open }) => ({ kind: "open" as const, at: open })),
     ...withOr.map(({ close }) => ({ kind: "close" as const, at: close })),

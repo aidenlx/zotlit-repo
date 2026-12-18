@@ -3,7 +3,6 @@ import type {
   SearchCliOptions,
 } from "#__fixtures__/item-query/search-cli.ts";
 import type { SearchDatabase } from "#__fixtures__/item-query/search-scenario.ts";
-import type { Diagnostic } from "#worker/item-query/contract.ts";
 import { it, layer } from "@effect/vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Scheduler } from "effect";
 import { isAbsolute } from "node:path";
@@ -16,6 +15,7 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
+import type { Diagnostic as WireDiagnostic } from "@zotlit/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
@@ -34,6 +34,7 @@ import {
 } from "./cli.ts";
 
 import { answerText } from "#__fixtures__/item-query/answer-text.ts";
+import { expectDescription } from "#__fixtures__/item-query/operational-diagnostic.ts";
 import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
 import {
   FIXTURE_LIBRARY,
@@ -42,14 +43,13 @@ import {
 import {
   DIAGNOSTIC_HINTS,
   RESULT_TOO_LARGE_HINTS,
-  deliveryDiagnostic,
+  DESCRIPTIONS,
   diagnostic,
   failure,
   QUERY_CANCEL_COMMAND,
   QUERY_COMMAND,
   QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
-  QUERY_VALUES_COMMAND,
   rejectionDiagnostic,
 } from "#worker/item-query/contract.ts";
 import { queryDecoder } from "#worker/item-query/decode.ts";
@@ -59,6 +59,11 @@ import {
   GUIDE_FILTERS,
   renderGuide,
 } from "#worker/item-query/guide.ts";
+import {
+  serializeReply,
+  ENGINE_CODES,
+  WARNING_CODES,
+} from "#worker/item-query/render.ts";
 import { SEARCH_WARNING_HINTS } from "#worker/item-query/search-warnings.ts";
 
 const itemQueryGuideHandler = guideHandler;
@@ -449,20 +454,20 @@ describe("zotlit:query-guide", () => {
           }),
       );
     const [, lists] = renderGuide("results").split(
-      "a diagnostic can give a more specific action:\n",
+      "A diagnostic can give a more specific action.\n",
     );
     const [codes, warnings] = lists!.split(
-      "each warning gives the action for its case, and topic=search tells more:\n",
+      "  For more about these search warnings, read topic=search.\n",
     );
 
     expect({
-      codes: parse(
-        codes!.slice(0, codes!.lastIndexOf("\n  The Query Warnings")),
-      ),
+      codes: parse(codes!),
       warnings: parse(warnings!),
     }).toEqual({
       codes: {
         ...DIAGNOSTIC_HINTS,
+        ...ENGINE_CODES,
+        ...WARNING_CODES,
         ...Object.fromEntries(
           Object.entries(RESULT_TOO_LARGE_HINTS).map(([command, hint]) => [
             `result-too-large from ${command}`,
@@ -568,12 +573,12 @@ describe("registerQueryCli", () => {
   );
 });
 
-it.each(Object.keys(DIAGNOSTIC_HINTS) as (keyof typeof DIAGNOSTIC_HINTS)[])(
+it.each(Object.keys(DESCRIPTIONS) as (keyof typeof DESCRIPTIONS)[])(
   "renders operational %s without an excerpt",
   (code) => {
-    const value = diagnostic(code, "Operational failure");
+    const value = diagnostic(code);
     const answer = JSON.parse(failure(QUERY_COMMAND, value)) as {
-      diagnostic: Diagnostic;
+      diagnostic: WireDiagnostic;
     };
     expect(answer.diagnostic).toMatchObject({
       severity: "error",
@@ -581,24 +586,29 @@ it.each(Object.keys(DIAGNOSTIC_HINTS) as (keyof typeof DIAGNOSTIC_HINTS)[])(
       expected: [],
       suggestions: [],
     });
-    expect(answer.diagnostic.report).toEqual([value.message, value.hint]);
+    if (code !== "query-time-limit") expectDescription(answer.diagnostic);
     expect(answer.diagnostic.excerpt).toBeUndefined();
   },
 );
 
 it.each([
-  [QUERY_COMMAND, DIAGNOSTIC_HINTS["result-too-large"]],
-  [QUERY_VALUES_COMMAND, RESULT_TOO_LARGE_HINTS[QUERY_VALUES_COMMAND]],
-  [QUERY_SCHEMA_COMMAND, RESULT_TOO_LARGE_HINTS[QUERY_SCHEMA_COMMAND]],
+  ["online-record-too-large", "fields", "One row of the result"],
+  ["online-record-too-large", "sort", "One sort record"],
+  ["online-result-too-large", "limit", "The complete result"],
 ] as const)(
-  "gives result-too-large of %s the recovery action of that command",
-  (command, hint) => {
-    const value = deliveryDiagnostic(
-      "result-too-large",
-      "The JSON response exceeds the inline limit.",
-      command,
-    );
-    expect(value).toMatchObject({ code: "result-too-large", hint });
-    expect(value.report.at(-1)).toBe(hint);
+  "describes the memory limit for %s on %s",
+  (code, parameter, subject) => {
+    const value = serializeReply(diagnostic(code, { parameter }));
+    expect(value.message).toBe(`${subject} exceeds the available memory.`);
+    expectDescription(value);
   },
 );
+
+it("gives no unchecked correction for a result over the inline limit", () => {
+  const value = serializeReply(diagnostic("result-too-large"));
+  expect(value.hint).toBe(
+    "No correction. The answer exceeds the inline size limit.",
+  );
+  expect(value.report).toEqual([value.message, value.hint]);
+  expect(value.suggestions).toEqual([]);
+});

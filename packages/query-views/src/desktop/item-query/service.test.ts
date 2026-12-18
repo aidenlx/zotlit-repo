@@ -73,12 +73,10 @@ import {
   buildQueryService,
   layerTestQueryService,
 } from "#__fixtures__/item-query.ts";
+import { expectDescription } from "#__fixtures__/item-query/operational-diagnostic.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
-import {
-  QUERY_VALUES_COMMAND,
-  RESULT_TOO_LARGE_HINTS,
-  queryCancelledText,
-} from "#worker/item-query/contract.ts";
+import { queryCancelledText } from "#worker/item-query/contract.ts";
+import { serializeReply } from "#worker/item-query/render.ts";
 
 const scenarioOf = (options?: Parameters<typeof openScenarioDatabase>[1]) =>
   Effect.acquireDisposable(
@@ -573,7 +571,7 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
           diagnostic: { code: "unknown-field" },
         });
         const unavailable = yield* harness(scenario, () => {
-          throw new Error("source closed");
+          throw new Error("The source is closed. Try again.");
         });
         for (const [answered, answer] of [
           [
@@ -584,12 +582,15 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
             schemaCommand,
             yield* unavailable.service.schema(cliInput({ from: dataset })),
           ],
-        ] as const)
-          expect(JSON.parse(answer)).toMatchObject({
+        ] as const) {
+          const result = parseAnswer(answer);
+          expect(result).toMatchObject({
             command: answered,
             ok: false,
             diagnostic: { code: "source-unavailable" },
           });
+          expectDescription(result.diagnostic);
+        }
         expect(unavailable.leases()).toBe(0);
       }),
   );
@@ -797,7 +798,7 @@ describe("Item Query worker jobs", () => {
           ok: false,
           diagnostic: {
             code: "invalid-argument",
-            message: stringContaining("add output=<absolute-path>"),
+            message: stringContaining("requires an output file"),
             details: { parameter: "format" },
           },
         });
@@ -809,8 +810,7 @@ describe("Item Query worker jobs", () => {
           ok: false,
           diagnostic: {
             code: "invalid-argument",
-            message:
-              "format 'xlsx' is not an output format: use json, csv, tsv.",
+            message: "format 'xlsx' is not an output format.",
             details: { parameter: "format" },
           },
         });
@@ -904,7 +904,7 @@ describe("Item Query worker jobs", () => {
           ok: false,
           diagnostic: {
             code: "result-too-large",
-            hint: "Run the query with output=<absolute-path> to write the complete response to a new JSON file, or reduce the fields or limit.",
+            hint: "No correction. The answer exceeds the inline size limit.",
           },
         });
         expect(leases()).toBe(0);
@@ -943,7 +943,7 @@ describe("Item Query worker jobs", () => {
           diagnostic: { code: "result-too-large" },
         });
         expect(result.diagnostic.hint).toBe(
-          RESULT_TOO_LARGE_HINTS[QUERY_VALUES_COMMAND],
+          "No correction. The answer exceeds the inline size limit.",
         );
         expect(result.diagnostic.report.at(-1)).toBe(result.diagnostic.hint);
         expect(leases()).toBe(0);
@@ -1504,11 +1504,21 @@ it.effect(
         inline.indexOf('"rows"'),
       );
       const output = join(dirname(scenario.path), "warning-annotations.json");
-      yield* service.query(
+      const receipt = yield* service.query(
         cliInput({ from: "annotations", ...params, output }),
       );
       const text = yield* readText(output);
-      expect(text).toBe(inline);
+      for (const answer of [receipt, text])
+        expect(JSON.parse(answer)).toMatchObject({
+          warnings: [
+            {
+              code: "never-true",
+              suggestions: [],
+              hint: stringContaining("No correction"),
+            },
+          ],
+        });
+      expect(text.indexOf('"warnings"')).toBeLessThan(text.indexOf('"rows"'));
     }),
 );
 
@@ -1794,7 +1804,10 @@ describe("typed Query View call", () => {
         code: "unknown-field",
         location: { argument: "filter" },
       });
-      expect(outcome).toEqual({ kind: "failed", diagnostic: cli.diagnostic });
+      const { hint: _hint, report: _report, ...facts } = cli.diagnostic;
+      expect(
+        outcome.kind === "failed" && serializeReply(outcome.diagnostic),
+      ).toMatchObject(facts);
       expect(leases()).toBe(0);
 
       const unavailable = yield* harness(scenario, () => {
@@ -1903,11 +1916,14 @@ describe("typed Query View call", () => {
           ...request,
           filter: "formula.next > 2000",
         });
+        expect(
+          filtered.kind === "failed" &&
+            serializeReply(filtered.diagnostic).message,
+        ).toBe("The filter reads formula.next, which has a mistake.");
         expect(filtered).toMatchObject({
           kind: "failed",
           diagnostic: {
             code: "reads-faulted-formula",
-            message: "The filter reads formula.next, which has a mistake.",
             location: { argument: "filter" },
           },
           formulaDiagnostics: {
@@ -2029,9 +2045,9 @@ it.effect("tells a Query View of a Use recorded after it subscribes", () =>
 );
 
 for (const [reason, code, hint] of [
-  ["queue", "online-read-busy", "retry"],
-  ["record", "online-record-too-large", "Exclude this record"],
-  ["request", "online-result-too-large", "Narrow the query"],
+  ["queue", "online-read-busy", "in progress"],
+  ["record", "online-record-too-large", "A record exceeds"],
+  ["request", "online-request-too-large", "The request exceeds"],
 ] as const) {
   it.effect(
     `reports an online ${reason} refusal in both the Query View and CLI`,
@@ -2045,7 +2061,9 @@ for (const [reason, code, hint] of [
           code,
           hint: stringContaining(hint),
         });
-        expect(cli.diagnostic.hint).not.toContain("output=");
+        expectDescription(cli.diagnostic);
+        if (reason === "request")
+          expect(cli.diagnostic.message).toContain("request");
       }).pipe(
         Effect.provide(
           layerTestQueryService({
@@ -2066,8 +2084,8 @@ for (const [reason, code, hint] of [
 }
 
 for (const [titleLength, code, hint] of [
-  [1_050_000, "online-record-too-large", "Exclude this record"],
-  [10_000, "online-result-too-large", "Narrow the query"],
+  [1_050_000, "online-record-too-large", "A record exceeds"],
+  [10_000, "online-result-too-large", "The result exceeds"],
 ] as const) {
   it.effect(
     `delivers the Worker's ${code} refusal through the Item Query RPC`,
@@ -2101,11 +2119,43 @@ for (const [titleLength, code, hint] of [
             sort: [{ field: "title", direction: "asc" }],
             limit: null,
           });
-          expect(result).toMatchObject({
-            kind: "failed",
-            diagnostic: { code, hint: stringContaining(hint) },
-          });
+          expect(result.kind).toBe("failed");
+          if (result.kind === "failed")
+            expect(serializeReply(result.diagnostic)).toMatchObject({
+              code,
+              hint: stringContaining(hint),
+            });
         }
       }).pipe(Effect.scoped),
   );
 }
+
+it.effect.each<{ args: Record<string, string>; detail: string }>([
+  {
+    args: {
+      filter: "/a/ii.matches(title)",
+      sort: '[{"field":"key","direction":"des"}]',
+    },
+    detail: "regular expression",
+  },
+  { args: { library: '["personal",null]' }, detail: "library[1]" },
+  {
+    args: {
+      sort: '[{"field":"title","direction":"des"},{"field":"key","direction":"as"}]',
+    },
+    detail: "sort[1].direction",
+  },
+])("reports $detail from structured query facts", ({ args, detail }) =>
+  Effect.gen(function* () {
+    const scenario = yield* scenarioOf();
+    const { service } = yield* harness(scenario);
+    const { diagnostic } = yield* json(service.query(cliInput(args)));
+    const { message, report, hint } = diagnostic;
+    expect(report.join(" ")).toContain(detail);
+    expect(report.join(" ")).not.toMatch(
+      /RegExp constructor|Invalid type: Expected/iu,
+    );
+    expect(report[0]).toBe(message);
+    expect(report.at(-1)).toBe(hint);
+  }),
+);
