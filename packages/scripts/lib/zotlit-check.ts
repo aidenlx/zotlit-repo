@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import type { ZoneName } from "@zotlit/config/runtime-zones";
@@ -55,7 +55,12 @@ export interface ZotlitCheckConfig {
   readonly secrets?: readonly SecretScope[];
   /** Globs, from the check root, that the secret rules skip. Git-ignored files are always skipped. */
   readonly ignore?: readonly string[];
-  /** Compiler options for the program of the secret rules. */
+  /**
+   * Compiler options for the program of the secret rules. Its root files are
+   * the files of the secret scopes, so a read through a parameter typed as the
+   * Worker env needs the generated Worker types in `types`, such as
+   * "./.cloudflare/types/index.d.ts".
+   */
   readonly compilerOptions?: Readonly<Record<string, unknown>>;
 }
 
@@ -238,28 +243,58 @@ export function secretRulesOf(
   return result;
 }
 
+/** The worker count that --workers or ZOTLIT_CHECK_WORKERS gives, a positive integer. */
+export function parseWorkers(
+  value: string | undefined,
+  from: string,
+): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^[1-9]\d*$/u.test(value))
+    throw new ConfigError(
+      `zotlit-check: ${from} is ${JSON.stringify(value)}; give the number of workers, a whole number from 1.`,
+    );
+  return Number(value);
+}
+
+export interface RunOptions {
+  /** The number of runtime check workers; by default it follows the cores and the memory. */
+  readonly workers?: number;
+  /** The config file, which the secret rules skip. */
+  readonly configFile?: string;
+}
+
 /** Runs the runtime check in workers while the secret rules run here. */
 export async function runCheck(
   root: string,
   config: ZotlitCheckConfig,
+  { workers, configFile }: RunOptions = {},
 ): Promise<CheckResult> {
-  const runtime = runtimeCheck(root, {
-    zones: config.zones,
-    builtRoots: config.builtRoots,
-    boundaries: config.boundaries,
-  });
+  const runtime = runtimeCheck(
+    root,
+    {
+      zones: config.zones,
+      builtRoots: config.builtRoots,
+      boundaries: config.boundaries,
+    },
+    workers,
+  );
   // A rejection is read by the await below, after the secret rules.
   runtime.catch(() => undefined);
-  const secrets = checkSecretRules(root, config);
+  const secrets = checkSecretRules(root, config, configFile);
   return { runtime: await runtime, ...secrets };
 }
 
 function checkSecretRules(
   root: string,
   config: ZotlitCheckConfig,
+  configFile: string | undefined,
 ): Pick<CheckResult, "secretFileCount" | "findings"> {
+  const own =
+    configFile === undefined
+      ? undefined
+      : relative(root, resolve(root, configFile)).split(sep).join("/");
   const rules = secretRulesOf(
-    listFiles(root),
+    listFiles(root).filter((file) => file !== own),
     config.secrets ?? [],
     config.ignore,
   );
@@ -271,6 +306,11 @@ function checkSecretRules(
       ...SECRET_OPTIONS,
       ...config.compilerOptions,
     });
+    const missing = program.missingTypes();
+    if (missing.length > 0)
+      throw new ConfigError(
+        `zotlit-check: compilerOptions.types names ${missing.map((name) => JSON.stringify(name)).join(", ")}, which does not resolve. Generate the Worker types first (such as cf workers types), or remove the entry.`,
+      );
     const bindings = new Bindings(program.checker);
     const known = new Set<string>(SECRET_RULES);
     for (const [file, fileRules] of rules) {

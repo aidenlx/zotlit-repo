@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { Node, SourceFile } from "typescript/ast";
 import { NodeFlags, SyntaxKind } from "typescript/ast";
-import type { Checker, Symbol as TsSymbol } from "typescript/sync";
+import type { Checker, Type, Symbol as TsSymbol } from "typescript/sync";
 import { SymbolFlags } from "typescript/sync";
 
 export interface SecretAtSourceOptions {
@@ -48,6 +48,11 @@ export const SECRET_MESSAGES = {
 const SECRET_ENV_NAME = /(?:SECRET|KEY|TOKEN|PASSWORD)$/u;
 const secretField =
   /(?:secret|token|password|verifier|device_?code|api[-_]?key)$/iu;
+const GLOBAL_ENV = "Env";
+const CLOUDFLARE_ENV = "Cloudflare.Env";
+const MODULE_FILE_ENV = /^"[^"]*"\.Env$/u;
+const isWorkerEnvName = (name: string) =>
+  name === GLOBAL_ENV || name === CLOUDFLARE_ENV || MODULE_FILE_ENV.test(name);
 const ENV_TYPES = new Set([
   "ProcessEnv",
   "NodeJS.ProcessEnv",
@@ -117,6 +122,7 @@ interface AnyNode extends Node {
   readonly isTypeOnly?: boolean;
   readonly phaseModifier?: SyntaxKind;
   readonly moduleSpecifier?: AnyNode;
+  readonly keywordToken?: SyntaxKind;
 }
 
 const kind = (node: Node | undefined, ...kinds: SyntaxKind[]) =>
@@ -176,6 +182,16 @@ const isAssignment = (node: AnyNode) =>
   node.operatorToken!.kind >= SyntaxKind.FirstAssignment &&
   node.operatorToken!.kind <= SyntaxKind.LastAssignment;
 
+const isImportMetaEnv = (node: AnyNode) => {
+  const object = skipParens(node.expression);
+  return (
+    isMember(node) &&
+    memberName(node) === "env" &&
+    object?.kind === SyntaxKind.MetaProperty &&
+    object.keywordToken === SyntaxKind.ImportKeyword
+  );
+};
+
 function walk(node: Node, visit: (node: AnyNode) => void): void {
   visit(node);
   node.forEachChild((child) => {
@@ -187,6 +203,7 @@ export class Bindings {
   readonly #checker: Checker;
   readonly #effectNames = new Map<number, string | undefined>();
   readonly #memberNames = new Map<string, string | undefined>();
+  readonly #workerEnvSymbols = new Map<number, boolean>();
   constructor(checker: Checker) {
     this.#checker = checker;
   }
@@ -229,6 +246,38 @@ export class Bindings {
     }
     this.#effectNames.set(symbol.id, name);
     return name;
+  }
+
+  isWorkerEnvMember(object: Node, key: string): boolean {
+    return this.#isWorkerEnv(this.#checker.getTypeAtLocation(object), key, 0);
+  }
+
+  #isWorkerEnv(type: Type, key: string, depth: number): boolean {
+    if (depth > 4) return false;
+    if (type.isUnionType() || type.isIntersectionType())
+      return type
+        .getTypes()
+        .some((part) => this.#isWorkerEnv(part, key, depth + 1));
+    const symbol = type.getSymbol();
+    if (symbol && this.#isWorkerEnvSymbol(symbol)) return true;
+    const owner = type.getProperty(key)?.getParent();
+    if (owner && this.#isWorkerEnvSymbol(owner)) return true;
+    const related = [
+      ...type.getAliasTypeArguments(),
+      ...(type.isClassOrInterface() ? (type.getBaseTypes() ?? []) : []),
+    ];
+    return related.some((other) => this.#isWorkerEnv(other, key, depth + 1));
+  }
+
+  #isWorkerEnvSymbol(symbol: TsSymbol): boolean {
+    let found = this.#workerEnvSymbols.get(symbol.id);
+    if (found === undefined) {
+      found =
+        (symbol.flags & SymbolFlags.Interface) !== 0 &&
+        isWorkerEnvName(this.#checker.getFullyQualifiedName(symbol));
+      this.#workerEnvSymbols.set(symbol.id, found);
+    }
+    return found;
   }
 
   memberEffectName(namespace: TsSymbol, key: string): string | undefined {
@@ -327,6 +376,11 @@ function describe(node: AnyNode): Declaration {
       return { node, kind: "other" };
   }
 }
+
+const isListedSecret = (
+  name: string,
+  { envSecrets, envPublic }: SecretAtSourceOptions,
+) => envSecrets?.includes(name) === true && envPublic?.includes(name) !== true;
 
 /** A name in envSecrets is a secret; otherwise a name that ends in SECRET, KEY, TOKEN or PASSWORD is, unless envPublic lists it. */
 function isEnvSecret(
@@ -476,7 +530,8 @@ export function checkSecrets(
           (def?.kind === "import" && def.imported === "env")
         );
       }
-      if (isMember(node)) return binding(node.expression, seen);
+      if (isMember(node))
+        return isImportMetaEnv(node) || binding(node.expression, seen);
       return false;
     };
 
@@ -490,9 +545,10 @@ export function checkSecrets(
       if (isMember(node)) {
         const object = skipParens(node.expression);
         return (
-          object?.kind === SyntaxKind.Identifier &&
-          object.text === "process" &&
-          memberName(node) === "env"
+          isImportMetaEnv(node) ||
+          (object?.kind === SyntaxKind.Identifier &&
+            object.text === "process" &&
+            memberName(node) === "env")
         );
       }
       if (node.kind !== SyntaxKind.Identifier) return false;
@@ -516,8 +572,13 @@ export function checkSecrets(
     };
 
     const readEnv = (name: string, object: AnyNode | undefined): boolean =>
-      isEnvSecret(name, options) &&
-      (hasEnvLists ? envObject(object) || binding(object) : binding(object));
+      (isEnvSecret(name, options) &&
+        (hasEnvLists
+          ? envObject(object) || binding(object)
+          : binding(object))) ||
+      (object !== undefined &&
+        isListedSecret(name, options) &&
+        bindings.isWorkerEnvMember(object, name));
 
     const wrapped = (node: AnyNode) => {
       const call = parentAboveParens(node);
@@ -654,18 +715,21 @@ export function checkSecrets(
           const declarator = pattern.parent as AnyNode;
           if (
             pattern.kind !== SyntaxKind.ObjectBindingPattern ||
-            declarator.kind !== SyntaxKind.VariableDeclaration ||
             node.dotDotDotToken
           )
             return;
           const name = keyName(memberKey(node));
           if (name === undefined) return;
-          if (readEnv(name, declarator.initializer))
+          const initializer =
+            declarator.kind === SyntaxKind.VariableDeclaration
+              ? declarator.initializer
+              : undefined;
+          if (readEnv(name, initializer ?? pattern))
             report(node, "secret-at-source", SECRET_MESSAGES.wrap);
           if (
             !mayUnwrap &&
             name === "value" &&
-            effectName(declarator.initializer) === "Redacted"
+            effectName(initializer) === "Redacted"
           )
             report(node, "secret-at-source", SECRET_MESSAGES.unwrap);
           return;
