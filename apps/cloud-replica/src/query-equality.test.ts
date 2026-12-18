@@ -2,6 +2,9 @@ import type { ReplicaWorker } from "#__fixtures__/miniflare.ts";
 import type { CliArguments } from "#interface.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
+import { SEARCH_SCHEMA } from "@zotlit/item-query";
+import { GUIDE_TOPIC_NAMES } from "@zotlit/query-views/worker/item-query/guide.ts";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
@@ -42,6 +45,63 @@ const rows = (answer: string) =>
 async function firstRow(args: CliArguments) {
   return rows(await node.query({ ...args, limit: "1" }))[0]!.values;
 }
+
+test("the full guide and each topic teach only searches that the cloud query can run", async () => {
+  const guide = (args: CliArguments) =>
+    worker.call<string>("library", "guide", args);
+  const full = await guide({});
+  const advice =
+    /^(?:WORDS|MATCHES|ORDER)\b|search takes words|matchCount|relevance|search\.indexes|windows? of (?:the newest )?matches|search-hint|with a search each match of its window/mu;
+  let search = "";
+  for (const topic of GUIDE_TOPIC_NAMES) {
+    const section = await guide({ topic });
+    expect(full.includes(section), topic).toBe(true);
+    expect
+      .soft(advice.exec(section.replaceAll(/\n +/gu, " "))?.[0], topic)
+      .toBeUndefined();
+    if (topic === "search") search = section;
+  }
+  for (const { name } of SEARCH_SCHEMA.keys)
+    expect(search.includes(`${name  }:`), name).toBe(true);
+  const examples = full
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line.startsWith("obsidian zotlit:query ") &&
+        (search.includes(line) || line.includes(" search=")),
+    );
+  expect(examples.some((line) => line.includes(" search="))).toBe(true);
+  expect
+    .soft(examples.some((line) => line.includes("title.icontains(")))
+    .toBe(true);
+  for (const line of examples) {
+    const args: Record<string, string> = {};
+    const parameter = regex(" ([\\w-]+)=('[^']*'|\\S+)", "gu");
+    for (
+      let match = parameter.exec(line);
+      match;
+      match = parameter.exec(line)
+    ) {
+      const [, key, value] = match;
+      args[key] = value.startsWith("'") ? value.slice(1, -1) : value;
+    }
+    const reply = JSON.parse(
+      await worker.call<string>("library", "query", args),
+    ) as {
+      rows?: unknown[];
+      groups?: unknown[];
+    };
+    expect.soft(reply, line).toMatchObject({
+      ok: true,
+      warnings: [],
+      ...(args.search && { search: { terms: [], indexes: [] } }),
+    });
+    expect
+      .soft((reply.rows ?? reply.groups ?? []).length, line)
+      .toBeGreaterThan(0);
+  }
+});
 
 describe("the cloud copy answers as the Node driver does", () => {
   test.each<[string, () => Promise<CliArguments>]>([
