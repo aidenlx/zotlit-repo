@@ -452,7 +452,21 @@ export interface SecretRules {
   readonly sink?: SecretSinkOptions;
 }
 
+const fileBindingsCache = new WeakMap<
+  SourceFile,
+  ReturnType<typeof readFileBindings>
+>();
+
 export function fileBindings(source: SourceFile, bindings: Bindings) {
+  let names = fileBindingsCache.get(source);
+  if (!names) {
+    names = readFileBindings(source, bindings);
+    fileBindingsCache.set(source, names);
+  }
+  return names;
+}
+
+function readFileBindings(source: SourceFile, bindings: Bindings) {
   const { effectCarrierNames, unshadowedImports } = bindingNames(source);
 
   const declarations = new Map<AnyNode, Declaration | undefined>();

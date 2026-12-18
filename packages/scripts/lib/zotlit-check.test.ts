@@ -420,6 +420,28 @@ describe("the program rules", () => {
     );
   });
 
+  it("gives a program rule only TypeScript and JavaScript files", async () => {
+    const paths: string[] = [];
+    await checkRule(
+      {
+        name: "test/paths",
+        files: ["**/*"],
+        check(file) {
+          paths.push(file.path);
+        },
+      },
+      {
+        files: {
+          "src/a.ts": "export const a = 1;\n",
+          "src/b.mjs": "export const b = 1;\n",
+          "src/c.json": "{}\n",
+        },
+        compilerOptions: { allowJs: true },
+      },
+    );
+    expect(paths.toSorted()).toEqual(["src/a.ts", "src/b.mjs"]);
+  });
+
   it("runs one rule in a temporary directory with checkRule", async () => {
     const findings = await checkRule(
       {
@@ -458,7 +480,7 @@ const a = 1;
 const b = 2;
 `,
     });
-    const { findings, runtime, secretFileCount } = await runCheck(root, {
+    const result = await runCheck(root, {
       rules: [
         {
           name: "test/flag",
@@ -470,10 +492,12 @@ const b = 2;
         },
       ],
     });
-    expect(findings.map(({ rule }) => rule)).toEqual(["test/flag"]);
-    expect(
-      formatResult(root, { runtime, secretFileCount, findings }, "0.0").ok,
-    ).toBe(false);
+    expect(result.findings.map(({ rule }) => rule)).toEqual(["test/flag"]);
+    const { ok, summary } = formatResult(root, result, "0.0");
+    expect(ok).toBe(false);
+    expect(summary).toBe(
+      "zotlit-check: 1 finding(s) in 1 file(s) under the program rules (0.0 s).",
+    );
   });
 
   it("reports an unused directive for a program rule", async () => {
@@ -530,6 +554,16 @@ const b = 2;
       "with a built-in name",
       'rules: [{ name: "secret-at-source", files: ["src/**"], check() {} }]',
       'rules[0].name is "secret-at-source", the name of a built-in rule.',
+    ],
+    [
+      "named as directive problems are",
+      'rules: [{ name: "directive", files: ["src/**"], check() {} }]',
+      'rules[0].name is "directive", the name of a built-in rule.',
+    ],
+    [
+      "with an unknown key",
+      'rules: [{ name: "test/x", files: ["src/**"], check() {}, severity: "warn" }]',
+      "rules[0] has the unknown key severity",
     ],
     [
       "with an invalid files glob",

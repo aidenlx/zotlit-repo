@@ -15,7 +15,7 @@ import type { Checker } from "typescript/sync";
 import type { ZoneName } from "@zotlit/config/runtime-zones";
 import { ZONES } from "@zotlit/config/runtime-zones";
 
-import { applyDirectives } from "./check-directives.ts";
+import { applyDirectives, DIRECTIVE_RULE } from "./check-directives.ts";
 import type {
   ModuleBoundary,
   RuntimePlan,
@@ -75,7 +75,7 @@ export interface ProgramRule {
   readonly files: readonly string[];
   /** Globs from the check root, matched as `files` is; a file that matches one is skipped. */
   readonly excludeFiles?: readonly string[];
-  /** Called once for each matching source file of the program (`files` and no `excludeFiles`). A throw fails the run as a `ConfigError` (exit 2 from the bin). */
+  /** Called once for each matching TypeScript or JavaScript file of the program (`files` and no `excludeFiles`). A throw fails the run as a `ConfigError` (exit 2 from the bin). */
   readonly check: (file: RuleFile) => void;
 }
 
@@ -157,6 +157,8 @@ const SCOPE_KEYS = new Set([
   "secret-at-source",
   "secret-sink",
 ]);
+const PROGRAM_RULE_KEYS = new Set(["name", "files", "excludeFiles", "check"]);
+const SOURCE_FILE = /\.[cm]?[jt]sx?$/u;
 const RULE_KEYS = {
   "secret-at-source": new Set(["allowedFiles", "envSecrets", "envPublic"]),
   "secret-sink": new Set(["allowedFiles", "names", "calls"]),
@@ -242,10 +244,11 @@ export function validateConfig(
   array(value.rules, "rules").forEach((entry, i) => {
     const at = `rules[${i}]`;
     if (!isRecord(entry)) return fail(`${at} must be an object.`);
+    unknownKeys(entry, PROGRAM_RULE_KEYS, at);
     const name = entry.name;
     if (typeof name !== "string" || name === "")
       return fail(`${at}.name must be a non-empty string.`);
-    if (SECRET_RULES.some((rule) => rule === name))
+    if (name === DIRECTIVE_RULE || SECRET_RULES.some((rule) => rule === name))
       fail(`${at}.name is "${name}", the name of a built-in rule.`);
     const first = ruleNames.get(name);
     if (first !== undefined)
@@ -287,6 +290,7 @@ export function validateConfig(
 export interface CheckResult {
   readonly runtime: RuntimeResult;
   readonly secretFileCount: number;
+  readonly programFileCount: number;
   readonly findings: readonly Finding[];
 }
 
@@ -361,7 +365,7 @@ function programRulesOf(
     excluded: oxlintGlobMatcher(rule.excludeFiles ?? []),
   }));
   for (const file of files) {
-    if (ignored(file)) continue;
+    if (!SOURCE_FILE.test(file) || ignored(file)) continue;
     for (const { rule, inFiles, excluded } of matchers) {
       if (!inFiles(file) || excluded(file)) continue;
       const list = result.get(file);
@@ -404,7 +408,7 @@ function checkSecretRules(
   root: string,
   config: ZotlitCheckConfig,
   configFile: string | undefined,
-): Pick<CheckResult, "secretFileCount" | "findings"> {
+): Pick<CheckResult, "secretFileCount" | "programFileCount" | "findings"> {
   const own =
     configFile === undefined
       ? undefined
@@ -420,7 +424,7 @@ function checkFiles(
   root: string,
   config: ZotlitCheckConfig,
   listed: readonly string[],
-): Pick<CheckResult, "secretFileCount" | "findings"> {
+): Pick<CheckResult, "secretFileCount" | "programFileCount" | "findings"> {
   const rules = secretRulesOf(listed, config.secrets ?? [], config.ignore);
   const programRules = programRulesOf(
     listed,
@@ -491,7 +495,11 @@ function checkFiles(
       findings.push(...applyDirectives(source, found, known));
     }
   }
-  return { secretFileCount: rules.size, findings };
+  return {
+    secretFileCount: rules.size,
+    programFileCount: programRules.size,
+    findings,
+  };
 }
 
 function workspaceNodeModules(): string | undefined {
@@ -538,7 +546,7 @@ export async function checkRule(
 /** The report of a run, as the bin prints it, and whether it passes. */
 export function formatResult(
   root: string,
-  { runtime, secretFileCount, findings }: CheckResult,
+  { runtime, secretFileCount, programFileCount, findings }: CheckResult,
   seconds: string,
 ): {
   readonly errors: string[];
@@ -570,6 +578,9 @@ export function formatResult(
     ),
     ...(secretFileCount > 0
       ? [`${secretFileCount} file(s) under the secret rules`]
+      : []),
+    ...(programFileCount > 0
+      ? [`${programFileCount} file(s) under the program rules`]
       : []),
   ].join(", ");
   const count = violations.length + findings.length;
