@@ -1,5 +1,5 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { availableParallelism, totalmem } from "node:os";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { Worker } from "node:worker_threads";
 import { parse } from "yaml";
@@ -197,6 +197,37 @@ export function checkBoundary(
     .boundaries[0]!;
 }
 
+/** The peak memory of one worker, measured on the desktop zone of ZotLit Repo (2.0 GB), the largest program. */
+export const WORKER_MEMORY = 2 * 1024 ** 3;
+
+/** The memory that the workers may take together: half of the memory of the machine or of its cgroup. */
+export function memoryBudget(
+  total = totalmem(),
+  constrained = process.constrainedMemory(),
+): number {
+  return (constrained > 0 ? Math.min(total, constrained) : total) / 2;
+}
+
+/** As many workers as programs, at most half of the cores and as many as the memory budget holds, and at least one. */
+export function workerCount({
+  cores,
+  programs,
+  memory,
+}: {
+  readonly cores: number;
+  readonly programs: number;
+  readonly memory: number;
+}): number {
+  return Math.max(
+    1,
+    Math.min(
+      Math.floor(cores / 2),
+      programs,
+      Math.floor(memory / WORKER_MEMORY),
+    ),
+  );
+}
+
 /**
  * Checks each zone and each group of built roots in a worker of its own, so
  * that the programs build at the same time.
@@ -204,6 +235,7 @@ export function checkBoundary(
 export async function runtimeCheck(
   workspaceRoot: string,
   plan: RuntimePlan,
+  workers?: number,
 ): Promise<RuntimeResult> {
   const tasks: RuntimePlan[] = [
     ...(plan.zones ?? []).map((zone) => ({ zones: [zone] })),
@@ -214,7 +246,12 @@ export async function runtimeCheck(
   ];
   const results = await mapLimited(
     tasks,
-    Math.max(1, Math.floor(availableParallelism() / 2)),
+    workers ??
+      workerCount({
+        cores: availableParallelism(),
+        programs: tasks.length,
+        memory: memoryBudget(),
+      }),
     (task) => inWorker(workspaceRoot, task),
   );
   return {

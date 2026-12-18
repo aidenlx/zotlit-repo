@@ -795,3 +795,36 @@ describe("checkBoundary", () => {
     });
   });
 });
+
+describe("workerCount", () => {
+  const GB = 1024 ** 3;
+  it.each([
+    ["half of the cores", { cores: 12, programs: 8, memory: 64 * GB }, 6],
+    ["the number of programs", { cores: 12, programs: 3, memory: 64 * GB }, 3],
+    ["the memory budget", { cores: 12, programs: 6, memory: 4 * GB }, 2],
+    ["at least one", { cores: 1, programs: 6, memory: 1 * GB }, 1],
+    [
+      "at least one with no program",
+      { cores: 12, programs: 0, memory: 16 * GB },
+      1,
+    ],
+  ])("is bounded by %s", (_, input, expected) => {
+    expect(runtimeCheck.workerCount(input)).toBe(expected);
+  });
+
+  it("budgets half of the machine, or of a smaller cgroup", () => {
+    expect(runtimeCheck.memoryBudget(32 * GB, 0)).toBe(16 * GB);
+    expect(runtimeCheck.memoryBudget(32 * GB, 8 * GB)).toBe(4 * GB);
+    expect(runtimeCheck.memoryBudget(8 * GB, 2 ** 62)).toBe(4 * GB);
+  });
+
+  it("runs two workers on a machine of 8 GB and 12 cores", () => {
+    expect(
+      runtimeCheck.workerCount({
+        cores: 12,
+        programs: 6,
+        memory: runtimeCheck.memoryBudget(8 * GB, 0),
+      }),
+    ).toBe(2);
+  });
+});
