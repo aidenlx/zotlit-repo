@@ -274,13 +274,15 @@ const KEY_BEFORE_PARENTHESES = regex(
 );
 const OR_BETWEEN = /\s+OR\s+/u;
 
-function keyBeforeEach(rest: string): string | undefined {
+export function keyBeforeEach(rest: string): string | undefined {
   const { key, minus, inside } =
     KEY_BEFORE_PARENTHESES.exec(rest)?.groups ?? {};
   if (key === undefined || inside === undefined) return undefined;
   const join = minus === "" ? " OR " : " ";
-  const form = inside.split(OR_BETWEEN).map((value) => key + value);
-  return `Write ${form.join(join)}, with the key before each value.`;
+  return inside
+    .split(OR_BETWEEN)
+    .map((value) => key + value)
+    .join(join);
 }
 
 function searchFault(text: string, found: SearchProblem): PlainFault {
@@ -321,16 +323,19 @@ function searchFault(text: string, found: SearchProblem): PlainFault {
     case "form": {
       const { kind, text: part, from, to } = found.part;
       const { says, action } = SEARCH_FORMS[kind];
+      const written =
+        kind === "word-or-condition"
+          ? keyBeforeEach(text.slice(from))
+          : undefined;
       return {
         kind: "plain",
         code: "invalid-search",
         at: { from, to },
         form: kind,
         message: `The part ${JSON.stringify(part)} of the search ${says}.`,
-        action:
-          (kind === "word-or-condition"
-            ? keyBeforeEach(text.slice(from))
-            : undefined) ?? action,
+        action: written
+          ? `Write ${written}, with the key before each value.`
+          : action,
       };
     }
   }

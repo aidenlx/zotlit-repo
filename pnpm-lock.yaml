@@ -2705,6 +2705,12 @@ importers:
         specifier: 'catalog:'
         version: 2.9.1
     devDependencies:
+      '@codemirror/commands':
+        specifier: 'catalog:'
+        version: 6.11.0
+      '@codemirror/state':
+        specifier: 6.7.6
+        version: 6.7.6
       '@codemirror/view':
         specifier: 6.43.13
         version: 6.43.13

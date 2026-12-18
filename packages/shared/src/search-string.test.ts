@@ -4,6 +4,8 @@ import { parseSearch as parseSearchBeforeOr } from "./__fixtures__/search-string
 import type {
   ParsedSearch,
   SearchGroup,
+  SearchMark,
+  SearchMarkKind,
   SearchPart,
   SearchTerm,
   SearchToken,
@@ -11,7 +13,7 @@ import type {
   UnsupportedSearchPart,
   YearSpan,
 } from "./search-string.ts";
-import { parseSearch, parseYearSpan } from "./search-string.ts";
+import { parseSearch, parseYearSpan, searchMarks } from "./search-string.ts";
 
 const NAMES = ["tag", "color"] as const;
 type Name = (typeof NAMES)[number];
@@ -633,6 +635,263 @@ describe("OR and parentheses", () => {
         expect(input.slice(part.from, part.to), where).toBe(part.text);
       for (const part of read.loneOrs) expect(part.text, where).toBe("OR");
     }
+  });
+});
+
+const mark = (kind: SearchMarkKind, from: number, to: number): SearchMark => ({
+  from,
+  to,
+  kind,
+});
+
+const QUOTES = /["“”＂]/u;
+const MINUSES = /^[-－]/u;
+
+function written(slice: string, excluded: boolean) {
+  const body = excluded ? slice.slice(1) : slice;
+  if (!QUOTES.test(body.charAt(0)))
+    return { text: body.split(QUOTES)[0], quoted: false };
+  const inner = body.slice(1);
+  return {
+    text: QUOTES.test(inner.at(-1) ?? "") ? inner.slice(0, -1) : inner,
+    quoted: true,
+  };
+}
+
+const holds = (outer: SearchMark, inner: SearchMark) =>
+  outer !== inner && outer.from <= inner.from && inner.to <= outer.to;
+
+const overlaps = (a: SearchMark, b: SearchMark) =>
+  a !== b && a.from < b.to && b.from < a.to;
+
+const mayOverlap = (a: SearchMark, b: SearchMark) =>
+  a.kind === "unsupported" ||
+  b.kind === "unsupported" ||
+  [
+    [a, b],
+    [b, a],
+  ].some(
+    ([wide, narrow]) =>
+      holds(wide!, narrow!) &&
+      wide!.kind === "excluded" &&
+      (narrow!.kind === "key" || narrow!.kind === "value"),
+  );
+
+function expectMarksReadAsParsed(input: string) {
+  const marks = searchMarks(input, NAMES);
+  const read = parseSearch(input, NAMES);
+  const where = JSON.stringify(input);
+  const slice = ({ from, to }: SearchMark) => input.slice(from, to);
+  expect(
+    marks.every(({ from, to }) => 0 <= from && from < to && to <= input.length),
+    where,
+  ).toBe(true);
+  expect(marks, where).toEqual(
+    marks.toSorted((a, b) =>
+      a.from === b.from ? b.to - a.to : a.from - b.from,
+    ),
+  );
+  expect(
+    marks.flatMap((a) =>
+      marks
+        .filter((b) => overlaps(a, b) && !mayOverlap(a, b))
+        .map((b) => [a.kind, b.kind]),
+    ),
+    where,
+  ).toEqual([]);
+  const inExcluded = (inner: SearchMark) =>
+    marks.some((outer) => outer.kind === "excluded" && holds(outer, inner));
+  const keys = marks.filter(({ kind }) => kind === "key");
+  const words = marks.filter(
+    (word) =>
+      ["word", "phrase", "excluded"].includes(word.kind) &&
+      !keys.some((key) => holds(word, key)),
+  );
+  expect(
+    words.map((word) => {
+      const excluded = word.kind === "excluded";
+      return {
+        kind: word.kind,
+        minus: !excluded || MINUSES.test(slice(word)),
+        ...written(slice(word), excluded),
+      };
+    }),
+    where,
+  ).toEqual(
+    read.terms.flat().map(({ text, quoted, excluded }) => ({
+      kind: excluded ? "excluded" : quoted ? "phrase" : "word",
+      minus: true,
+      text,
+      quoted,
+    })),
+  );
+  const values = marks.filter(({ kind }) => kind === "value");
+  expect(
+    keys.map((key, index) => {
+      const value = values[index]!;
+      return {
+        name: slice(key).slice(0, -1).toLowerCase(),
+        colon: /[:：]$/u.test(slice(key)),
+        adjacent: value.from === key.to,
+        excluded: inExcluded(key) && inExcluded(value),
+        ...written(slice(value), false),
+      };
+    }),
+    where,
+  ).toEqual(
+    read.tokens.flat().map(({ name, text, quoted, excluded }) => ({
+      name,
+      colon: true,
+      adjacent: true,
+      excluded,
+      text,
+      quoted,
+    })),
+  );
+  expect(values.length, where).toBe(keys.length);
+  const partsOf = (kind: SearchMarkKind) =>
+    marks
+      .filter((one) => one.kind === kind)
+      .map((one) => ({ text: slice(one), from: one.from, to: one.to }));
+  expect(partsOf("skipped-or"), where).toEqual(
+    read.loneOrs.toSorted((a, b) => a.from - b.from),
+  );
+  expect(partsOf("unsupported"), where).toEqual(
+    read.unsupported.map(({ text, from, to }) => ({ text, from, to })),
+  );
+  expect(
+    [...partsOf("or"), ...partsOf("parenthesis")].filter(
+      ({ text }) => !/^(?:OR|[()（）])$/u.test(text),
+    ),
+    where,
+  ).toEqual([]);
+}
+
+describe("searchMarks", () => {
+  it.each<[string, SearchMark[]]>([
+    ["", []],
+    [
+      "tag:x memory OR attention",
+      [
+        mark("key", 0, 4),
+        mark("value", 4, 5),
+        mark("word", 6, 12),
+        mark("or", 13, 15),
+        mark("word", 16, 25),
+      ],
+    ],
+    [
+      '-tag:"a b" -survey "deep learning" -"x y"',
+      [
+        mark("excluded", 0, 10),
+        mark("key", 1, 5),
+        mark("value", 5, 10),
+        mark("excluded", 11, 18),
+        mark("phrase", 19, 34),
+        mark("excluded", 35, 41),
+      ],
+    ],
+    ["memory OR", [mark("word", 0, 6), mark("skipped-or", 7, 9)]],
+    [
+      "(a OR b) c",
+      [
+        mark("parenthesis", 0, 1),
+        mark("word", 1, 2),
+        mark("or", 3, 5),
+        mark("word", 6, 7),
+        mark("parenthesis", 7, 8),
+        mark("word", 9, 10),
+      ],
+    ],
+    [
+      "tag：a （b OR c）",
+      [
+        mark("key", 0, 4),
+        mark("value", 4, 5),
+        mark("parenthesis", 6, 7),
+        mark("word", 7, 8),
+        mark("or", 9, 11),
+        mark("word", 12, 13),
+        mark("parenthesis", 13, 14),
+      ],
+    ],
+    [
+      "memory OR tag:x",
+      [
+        mark("unsupported", 0, 15),
+        mark("word", 0, 6),
+        mark("or", 7, 9),
+        mark("key", 10, 14),
+        mark("value", 14, 15),
+      ],
+    ],
+    [
+      "f(x) (LeCun 2015)",
+      [mark("word", 0, 4), mark("word", 5, 11), mark("word", 12, 17)],
+    ],
+    [
+      "(tag:a OR tag:b",
+      [
+        mark("word", 0, 1),
+        mark("key", 1, 5),
+        mark("value", 5, 6),
+        mark("or", 7, 9),
+        mark("key", 10, 14),
+        mark("value", 14, 15),
+      ],
+    ],
+    [
+      "figure tag:talk）",
+      [
+        mark("word", 0, 6),
+        mark("key", 7, 11),
+        mark("value", 11, 15),
+        mark("word", 15, 16),
+      ],
+    ],
+    [
+      "x -(a b)",
+      [
+        mark("word", 0, 1),
+        mark("unsupported", 2, 8),
+        mark("excluded", 2, 5),
+        mark("word", 6, 8),
+      ],
+    ],
+  ])("marks %j", (input, marks) => {
+    expect(searchMarks(input, NAMES)).toEqual(marks);
+  });
+
+  it("gives marks that agree with what parseSearch reads, for 5,000 random texts", () => {
+    const next = random(GENERATED_SEED + 3);
+    const pieces = [
+      ...PIECES,
+      "OR",
+      "OR",
+      "a",
+      '"c d"',
+      "-e",
+      "tag:x",
+      "-tag:y",
+      'tag:"z w"',
+      "color:red",
+      "tag:)",
+      "(",
+      ")",
+      "(f",
+      "g)",
+      "-(",
+      "（",
+      "）",
+      "😀",
+    ];
+    for (let index = 0; index < 5000; index++)
+      expectMarksReadAsParsed(
+        Array.from(
+          { length: 1 + Math.floor(next() * 10) },
+          () => pieces[Math.floor(next() * pieces.length)],
+        ).join(next() < 0.7 ? " " : ""),
+      );
   });
 });
 

@@ -1,0 +1,314 @@
+import type { SearchViewState, Shown } from "#core/search-view/model.ts";
+import { useAtomValue } from "@effect/atom-react";
+import { Menu } from "obsidian";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+
+import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
+import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import {
+  focusBackOnHide,
+  showMenuAtButton,
+} from "@zotlit/obsidian-kit/menu.ts";
+import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+import { useUniqueId } from "@zotlit/ui";
+import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
+
+import { failureLine } from "./failure-line.ts";
+import { indexLineRow } from "./index-settings.ts";
+import { Help, NothingFound, Papers } from "./results.tsx";
+import type { SearchSurface } from "./surface.ts";
+import { FOCUS, PLAIN } from "./surface.ts";
+
+import {
+  countedShown,
+  countText,
+  emptyAnswerText,
+  faultOf,
+  fieldLine,
+  indexLineText,
+  kindCounts,
+  listShown,
+  liveText,
+  offersAllKinds,
+  readingOf,
+} from "#core/search-view/presentation.ts";
+import { hitKind, SEARCH_SORTS } from "#core/search-view/tables.ts";
+import { PHONE_TAP } from "#obsidian/phone-tap.ts";
+import { SearchInput } from "#obsidian/search-input/search-input.tsx";
+
+/** The live region speaks the count of an answer once the text has been still this long. */
+const LIVE_PAUSE_MS = 1000;
+
+function SettingsButton({ surface }: { surface: SearchSurface }) {
+  const { sort } = useAtomValue(surface.asked);
+  return (
+    <IconButton
+      icon="sliders-horizontal"
+      aria-label={m.search_view_settings()}
+      aria-haspopup="menu"
+      className={cn("zt:relative zt:h-(--input-height) zt:shrink-0", PHONE_TAP)}
+      data-search-settings=""
+      onClick={(event) => {
+        const menu = new Menu().setNoIcon();
+        menu.addItem((item) =>
+          item.setTitle(m.search_view_sort_heading()).setIsLabel(true),
+        );
+        for (const entry of SEARCH_SORTS)
+          menu.addItem((item) =>
+            item
+              .setTitle(entry.label())
+              .setChecked(entry.sort === sort)
+              .onClick(() => surface.change({ sort: entry.sort })),
+          );
+        focusBackOnHide(menu, event.currentTarget);
+        showMenuAtButton(menu, event.currentTarget, "end");
+      }}
+    />
+  );
+}
+
+/* oxlint-disable zotlit-css/native-control-layout -- the settings link of an index line takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
+const SETTINGS_LINK = cn(
+  PLAIN,
+  FOCUS,
+  PHONE_TAP,
+  "zt:relative zt:inline-block zt:cursor-(--cursor) zt:rounded-(--radius-s) zt:whitespace-nowrap zt:text-accent-text zt:underline zt:underline-offset-2",
+);
+/* oxlint-enable zotlit-css/native-control-layout */
+
+function StateLine({
+  surface,
+  state,
+}: {
+  surface: SearchSurface;
+  state: SearchViewState;
+}) {
+  const library = useAtomValue(zoteroStateAtom);
+  const line = fieldLine(state);
+  if (line === null) return null;
+  if (line._tag === "Failed") {
+    const { text, row } = failureLine(line.code, library);
+    return (
+      <LineOf
+        surface={surface}
+        text={text}
+        row={row}
+        data={{ "data-search-failed": line.code }}
+      />
+    );
+  }
+  return (
+    <LineOf
+      surface={surface}
+      text={indexLineText(line.line)}
+      row={indexLineRow(line.line)}
+      data={{ "data-search-index": line.line._tag }}
+    />
+  );
+}
+
+function LineOf({
+  surface,
+  text,
+  row,
+  data,
+}: {
+  surface: SearchSurface;
+  text: string;
+  row: string | null;
+  data: Readonly<Record<`data-${string}`, string>>;
+}) {
+  return (
+    <p
+      className="zt:m-0 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)"
+      {...data}
+    >
+      {text}
+      {row !== null && (
+        <>
+          {" "}
+          <button
+            type="button"
+            className={SETTINGS_LINK}
+            data-search-index-settings={row}
+            onClick={() => surface.openSetting(row)}
+          >
+            {m.search_view_index_open_settings()}
+          </button>
+        </>
+      )}
+    </p>
+  );
+}
+
+/* oxlint-disable zotlit-css/native-control-layout -- a kind chip takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
+const CHIP = cn(
+  PLAIN,
+  FOCUS,
+  "zt:inline-flex zt:h-6 zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-full zt:border zt:border-(--background-modifier-border) zt:px-2 zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:hover:bg-(--background-modifier-hover)",
+  "zt:aria-pressed:border-(--text-accent) zt:aria-pressed:bg-primary-soft zt:aria-pressed:ps-1.25",
+  "zt:relative zt:[.is-phone_&]:h-8 zt:[.is-phone_&]:px-3",
+  PHONE_TAP,
+);
+/* oxlint-enable zotlit-css/native-control-layout */
+
+function KindRow({
+  surface,
+  shown,
+}: {
+  surface: SearchSurface;
+  shown: Shown | null;
+}) {
+  const { kinds } = useAtomValue(surface.asked);
+  const labelId = useUniqueId();
+  const row = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  const counts = kindCounts(shown);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (el) setOver(el.scrollWidth > el.clientWidth);
+  }, [shown, kinds]);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const observed = observeResize(el, [el], () =>
+      setOver(el.scrollWidth > el.clientWidth),
+    );
+    return () => observed[Symbol.dispose]();
+  }, []);
+  return (
+    <div
+      ref={row}
+      role="group"
+      aria-labelledby={labelId}
+      data-over={over ? "" : undefined}
+      className="zt:flex zt:flex-nowrap zt:gap-(--size-4-1) zt:overflow-x-auto zt:[scrollbar-width:none] zt:[.is-phone_&]:-my-1 zt:[.is-phone_&]:py-1 zt:data-over:pe-6 zt:data-over:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] zt:rtl:data-over:[mask-image:linear-gradient(to_left,#000_calc(100%-28px),transparent)]"
+      data-search-kinds=""
+    >
+      <span id={labelId} hidden>
+        {m.search_view_kinds_label()}
+      </span>
+      {counts.map(({ kind, count, atLeast }) => {
+        const pressed = kinds.includes(kind);
+        return (
+          <button
+            key={kind}
+            type="button"
+            className={CHIP}
+            aria-pressed={pressed}
+            data-search-kind={kind}
+            onClick={() =>
+              surface.change({
+                kinds: pressed
+                  ? kinds.filter((each) => each !== kind)
+                  : [...kinds, kind],
+              })
+            }
+          >
+            {pressed && <Icon name="check" size={10} strokeWidth={3.5} />}
+            <span>{hitKind(kind).chip()}</span>
+            {count !== null && (
+              <span className="zt:text-(--text-muted) zt:tabular-nums">
+                {countText(count, atLeast)}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function LiveRegion({ state }: { state: SearchViewState }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [spoken, setSpoken] = useState("");
+  useEffect(() => {
+    const text = liveText(state);
+    const win = el.current?.win;
+    if (text === null || !win) return;
+    const timer = win.setTimeout(() => setSpoken(text), LIVE_PAUSE_MS);
+    return () => win.clearTimeout(timer);
+  }, [state]);
+  return (
+    <div ref={el} role="status" className="zt:sr-only" data-search-live="">
+      {spoken}
+    </div>
+  );
+}
+
+function List({
+  surface,
+  state,
+}: {
+  surface: SearchSurface;
+  state: SearchViewState;
+}) {
+  const extending = useAtomValue(surface.runner.extending);
+  const list = listShown(state);
+  switch (list._tag) {
+    case "Help":
+      return <Help surface={surface} />;
+    case "Blank":
+      return null;
+    case "NothingFound":
+    case "Cut":
+      return (
+        <NothingFound
+          surface={surface}
+          text={emptyAnswerText(list)}
+          cut={list._tag === "Cut"}
+          stale={list.stale}
+          allKinds={offersAllKinds(list.shown)}
+        />
+      );
+    case "Rows":
+      return (
+        <Papers
+          surface={surface}
+          shown={list.shown}
+          busy={list.busy}
+          stale={list.stale}
+          extending={extending}
+        />
+      );
+  }
+}
+
+export function SearchViewBody({ surface }: { surface: SearchSurface }) {
+  const state = useAtomValue(surface.runner.state);
+  const { text } = useAtomValue(surface.asked);
+  const reading = useMemo(() => readingOf(state), [state]);
+  const fault = useMemo(() => faultOf(state), [state]);
+  return (
+    <div
+      className={cn(
+        "zt:flex zt:h-full zt:min-h-0 zt:flex-col zt:text-(length:--font-ui-small) zt:[--background-modifier-border-focus:var(--text-accent)]",
+        "zt:[--zt-sv-bar:3px] zt:[--zt-sv-column:64ch] zt:[--zt-sv-row:var(--size-4-2)] zt:[--zt-sv-step:var(--size-4-3)]",
+        "zt:[--zt-sv-edge:max(var(--size-4-3),calc((100%-var(--zt-sv-column))/2))] zt:[.mod-root_&]:[--zt-sv-edge:max(var(--size-4-4),calc((100%-var(--zt-sv-column))/2))] zt:[.is-phone_&]:[--zt-sv-edge:var(--size-4-4)]",
+      )}
+      data-search-view=""
+    >
+      <div className="zt:flex zt:shrink-0 zt:flex-col zt:gap-(--size-4-2) zt:px-(--zt-sv-edge) zt:pt-(--size-4-2) zt:pb-(--size-4-2)">
+        <SearchInput
+          value={text}
+          onChange={(next) => surface.change({ text: next })}
+          reading={reading}
+          fault={fault}
+          label={m.search_view_field_label()}
+          placeholder={m.search_view_field_label()}
+          trailing={<SettingsButton surface={surface} />}
+        />
+        <StateLine surface={surface} state={state} />
+        {state._tag !== "Empty" && (
+          <KindRow surface={surface} shown={countedShown(state)} />
+        )}
+      </div>
+      <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
+        <List surface={surface} state={state} />
+      </div>
+      <LiveRegion state={state} />
+    </div>
+  );
+}

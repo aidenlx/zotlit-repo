@@ -7,12 +7,16 @@ import type {
   QuerySearch,
   SearchCursor,
   SearchHit,
-  SearchIndexCoverage,
   SearchIndexState,
   SearchKind,
   SearchRequest,
 } from "./search.ts";
-import { foundNothing, ItemQuerySearch, searchIndexes } from "./search.ts";
+import {
+  countAtLeast,
+  foundNothing,
+  ItemQuerySearch,
+  searchIndexes,
+} from "./search.ts";
 
 export interface SearchRow {
   readonly rank: number;
@@ -64,22 +68,6 @@ export const readSearchSet = Effect.fnUntraced(function* (
     };
   });
 });
-
-const COUNTED_COVERAGE: ReadonlySet<string> = new Set([
-  "index",
-  "state",
-  "cut",
-]);
-
-/**
- * atLeast of the count of the matches that a search read from an index with this coverage, or null when the count is neither exact nor a lower bound. It is an allow-list: a coverage with a key that it does not name, such as longPhrase or droppedTerms, or with a state that it does not name gives null.
- */
-function countAtLeast(coverage: SearchIndexCoverage): boolean | null {
-  if (Object.keys(coverage).some((key) => !COUNTED_COVERAGE.has(key)))
-    return null;
-  const { state, cut } = coverage;
-  return state._tag === "Ready" && !state.updating ? cut : null;
-}
 
 export function hitsByKind(
   set: SearchSet,

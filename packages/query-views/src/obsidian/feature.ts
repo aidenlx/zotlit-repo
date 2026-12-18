@@ -3,6 +3,7 @@ import { citationsPageSlots } from "@zotlit/citations/obsidian/citation-index/se
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import {
   defineFeature,
@@ -24,6 +25,8 @@ import {
 } from "./query-view/register.ts";
 import { literatureNotes } from "./query-view/table-notes.ts";
 import type { QueryViewDeps } from "./query-view/view.tsx";
+import { PaperMenu } from "./search-view/paper-menu.ts";
+import { registerSearchView } from "./search-view/view.tsx";
 
 function queryViewDeps(
   ctx: FeatureContext,
@@ -64,10 +67,22 @@ export const queryViews = defineFeature({
   },
   handles: (ctx) => ({ queryViewDeps: queryViewDeps(ctx) }),
   onload: (ctx) => {
-    const { plugin, app } = ctx;
+    const { plugin, app, manifest, bridge, read } = ctx;
     const { queryViewDeps: deps } = ctx.handlesOf(queryViews);
     registerQueryFileView(plugin, deps);
     registerQueryBlock(plugin, deps);
+    const menus = read(PaperMenu);
+    const menuHost = {
+      registry: deps.registry,
+      literatureNotes: deps.literatureNotes,
+    };
+    registerSearchView(plugin, {
+      registry: deps.registry,
+      opener: deps.opener,
+      navigation: read(LiteratureNoteNavigation),
+      paperMenu: (paper) => bridge.runSync(menus.menu(paper, menuHost)),
+      openSetting: (row) => revealSetting(app, manifest.id, row),
+    });
     return {
       fileMenu: { "query-file": queryFileFileMenu(app) },
       folderMenu: { "query-file": queryFileFolderMenu(app) },

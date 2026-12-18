@@ -1,0 +1,341 @@
+import type { Opened } from "#core/search-view/answer.ts";
+import type {
+  Ask,
+  Paper,
+  SearchViewEvent,
+  SearchViewState,
+  Shown,
+} from "#core/search-view/model.ts";
+import type { Diagnostic } from "#worker/item-query/contract.ts";
+import type {
+  QueryViewOutcome,
+  QueryViewRequest,
+  QueryViewResult,
+} from "#worker/item-query/query-view.ts";
+import type { Fiber } from "effect";
+import { Duration, Effect } from "effect";
+import * as Atom from "effect/reactivity/Atom";
+
+import type {
+  ViewRegistryHandle,
+  ViewServices,
+} from "@zotlit/obsidian-kit/view-atoms.ts";
+import { latestSlot } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+
+import {
+  annotationKeys,
+  hitsRequest,
+  hitsToReopen,
+  moreHitsRequest,
+  openedOf,
+  PAPERS_PAGE,
+  papersRequest,
+  readAnswer,
+  withMoreHits,
+  withMorePapers,
+} from "#core/search-view/answer.ts";
+import {
+  askAgain,
+  EMPTY,
+  isBlank,
+  searchViewStep,
+  shownOf,
+} from "#core/search-view/model.ts";
+import { shownIndexes, unitsBuilding } from "#core/search-view/presentation.ts";
+import { QueryService } from "#obsidian/item-query/service.ts";
+import { diagnostic } from "#worker/item-query/contract.ts";
+
+export type Reading = "loading" | "failed";
+
+/** The reads that extend the shown answer of one Ask: Show more under a paper, and the next page of papers. */
+export interface Extending {
+  readonly ask: Ask | null;
+  readonly hits: ReadonlyMap<string, Reading>;
+  readonly papers: Reading | null;
+}
+
+const NO_EXTENDING: Extending = {
+  ask: null,
+  hits: new Map(),
+  papers: null,
+};
+
+const UNITS_POLL = Duration.seconds(1);
+
+export interface SearchRunner extends Disposable {
+  readonly state: Atom.Atom<SearchViewState>;
+  readonly extending: Atom.Atom<Extending>;
+  ask(ask: Ask): void;
+  again(): void;
+  moreHits(paper: Paper): void;
+  morePapers(): void;
+}
+
+type Read =
+  | {
+      readonly kind: "read";
+      readonly papers: QueryViewResult;
+      readonly hits: QueryViewResult | null;
+    }
+  | { readonly kind: "failed"; readonly fault: Diagnostic }
+  | { readonly kind: "cancelled" };
+
+type Answer =
+  | { readonly kind: "answer"; readonly shown: Shown }
+  | Exclude<Read, { readonly kind: "read" }>;
+
+const run = (request: QueryViewRequest) =>
+  Effect.flatMap(QueryService, (query) => query.run(request)).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("The Search View could not read the search").pipe(
+        Effect.annotateLogs({ error }),
+        Effect.as<QueryViewOutcome>({
+          kind: "failed",
+          diagnostic: diagnostic("database-error", error.message),
+        }),
+      ),
+    ),
+  );
+
+const failedOf = (
+  outcome: Exclude<QueryViewOutcome, { kind: "result" }>,
+): Exclude<Read, { readonly kind: "read" }> =>
+  outcome.kind === "failed"
+    ? { kind: "failed", fault: outcome.diagnostic }
+    : outcome;
+
+const answerOf = Effect.fn("SearchView.answer")(function* (
+  ask: Ask,
+  pages: Parameters<typeof papersRequest>[1],
+) {
+  const papers = yield* run(papersRequest(ask, pages));
+  if (papers.kind !== "result") return failedOf(papers);
+  const keys = annotationKeys(papers.result.rows ?? []);
+  if (keys.length === 0)
+    return { kind: "read", papers: papers.result, hits: null } satisfies Read;
+  const hits = yield* run(hitsRequest(keys));
+  if (hits.kind !== "result") return failedOf(hits);
+  return {
+    kind: "read",
+    papers: papers.result,
+    hits: hits.result,
+  } satisfies Read;
+});
+
+const answerFor = Effect.fn("SearchView.ask")(function* (
+  ask: Ask,
+  opened: Opened | null,
+) {
+  const read = yield* answerOf(ask, { pages: opened?.pages ?? 1 });
+  if (read.kind !== "read") return read;
+  let shown = readAnswer(ask, read.papers, read.hits);
+  for (const more of opened ? hitsToReopen(shown, opened) : []) {
+    const outcome = yield* run(more.asked);
+    if (outcome.kind !== "result") return failedOf(outcome);
+    shown = withMoreHits(shown, { ...more, result: outcome.result });
+  }
+  return { kind: "answer", shown } satisfies Answer;
+});
+
+const withReading = (
+  readings: ReadonlyMap<string, Reading>,
+  key: string,
+  reading: Reading | null,
+) => {
+  const next = new Map(readings);
+  if (reading === null) next.delete(key);
+  else next.set(key, reading);
+  return next;
+};
+
+/**
+ * Runs the reads of a Search View and keeps its state. A new Ask interrupts the
+ * read of the old one. A signal of new data asks the same Ask again once the
+ * reads in flight end, and reads again the papers and the hits that the person
+ * opened; Show more of the person stops that read and starts it again after.
+ */
+export function makeSearchRunner(
+  registry: ViewRegistryHandle,
+  tasks: Pick<ViewRunner, "run">,
+  { poll = UNITS_POLL }: { readonly poll?: Duration.Input } = {},
+): SearchRunner {
+  const state = Atom.make<SearchViewState>(EMPTY);
+  const extending = Atom.make<Extending>(NO_EXTENDING);
+  const releases = [registry.mount(state), registry.mount(extending)];
+  const answers = latestSlot(tasks.run);
+  const polls = latestSlot(tasks.run);
+  const extensions = new Set<Fiber.Fiber<unknown, unknown>>();
+  let asking: Ask | null = null;
+  let stale = false;
+
+  const step = (event: SearchViewEvent) =>
+    registry.set(state, searchViewStep(registry.get(state), event));
+
+  const extend = (ask: Ask, to: (from: Shown) => Shown) => {
+    const from = shownOf(registry.get(state));
+    if (from?.ask === ask) step({ _tag: "Extended", from, to: to(from) });
+  };
+
+  const read = (ask: Ask, change: (current: Extending) => Extending) =>
+    registry.update(extending, (current) =>
+      change(current.ask === ask ? current : { ...NO_EXTENDING, ask }),
+    );
+
+  const settle = (ask: Ask, change: (current: Extending) => Extending) =>
+    registry.update(extending, (current) =>
+      current.ask === ask ? change(current) : current,
+    );
+
+  const extension = (
+    ask: Ask,
+    effect: Effect.Effect<void, never, ViewServices>,
+  ) => {
+    if (asking === ask) {
+      answers.interrupt();
+      asking = null;
+      stale = true;
+    }
+    const fiber = tasks.run(effect.pipe(withLogCategory("search-view")));
+    extensions.add(fiber);
+    fiber.addObserver(() => {
+      extensions.delete(fiber);
+      if (stale) again();
+    });
+  };
+
+  const land = (ask: Ask, outcome: Answer) => {
+    asking = null;
+    switch (outcome.kind) {
+      case "answer": {
+        const { shown } = outcome;
+        step({ _tag: "Answered", shown });
+        if (!stale && unitsBuilding(shownIndexes(shown)))
+          polls.run(
+            Effect.sleep(poll).pipe(Effect.andThen(Effect.sync(again))),
+          );
+        break;
+      }
+      case "failed":
+        step({ _tag: "Failed", ask, fault: outcome.fault });
+        break;
+      case "cancelled":
+        break;
+    }
+    if (stale) again();
+  };
+
+  const start = (next: Ask, opened: Opened | null) => {
+    stale = false;
+    polls.interrupt();
+    step({ _tag: "Asked", ask: next });
+    if (isBlank(next.text)) {
+      asking = null;
+      answers.interrupt();
+      return;
+    }
+    asking = next;
+    answers.run(
+      answerFor(next, opened).pipe(
+        Effect.flatMap((outcome) => Effect.sync(() => land(next, outcome))),
+        withLogCategory("search-view"),
+      ),
+    );
+  };
+
+  function ask(next: Ask): void {
+    stale = false;
+    for (const fiber of extensions) fiber.interruptUnsafe();
+    registry.set(extending, NO_EXTENDING);
+    start(next, null);
+  }
+
+  function again(): void {
+    if (asking !== null || extensions.size > 0) {
+      stale = true;
+      return;
+    }
+    const now = registry.get(state);
+    const shown = shownOf(now);
+    if (now._tag !== "Empty" && shown?.ask === now.ask)
+      return start(now.ask, openedOf(shown));
+    const next = askAgain(now);
+    if (next !== null) ask(next);
+    else stale = false;
+  }
+
+  return {
+    state,
+    extending,
+    ask,
+    again,
+    moreHits(paper) {
+      const shown = shownOf(registry.get(state));
+      if (!shown) return;
+      const { ask } = shown;
+      const current = registry.get(extending);
+      if (current.ask === ask && current.hits.get(paper.key) === "loading")
+        return;
+      const asked = moreHitsRequest(ask, paper);
+      read(ask, (now) => ({
+        ...now,
+        hits: withReading(now.hits, paper.key, "loading"),
+      }));
+      extension(
+        ask,
+        Effect.flatMap(run(asked), (outcome) =>
+          Effect.sync(() => {
+            if (outcome.kind === "result")
+              extend(ask, (from) =>
+                withMoreHits(from, {
+                  paper: paper.key,
+                  asked,
+                  result: outcome.result,
+                }),
+              );
+            settle(ask, (now) => ({
+              ...now,
+              hits: withReading(
+                now.hits,
+                paper.key,
+                outcome.kind === "failed" ? "failed" : null,
+              ),
+            }));
+          }),
+        ),
+      );
+    },
+    morePapers() {
+      const shown = shownOf(registry.get(state));
+      if (!shown?.more) return;
+      const { ask } = shown;
+      const current = registry.get(extending);
+      if (current.ask === ask && current.papers === "loading") return;
+      read(ask, (now) => ({ ...now, papers: "loading" }));
+      const page = Math.ceil(shown.papers.length / PAPERS_PAGE);
+      extension(
+        ask,
+        Effect.flatMap(answerOf(ask, { page }), (outcome) =>
+          Effect.sync(() => {
+            if (outcome.kind === "read")
+              extend(ask, (from) =>
+                withMorePapers(from, outcome.papers, outcome.hits),
+              );
+            settle(ask, (now) => ({
+              ...now,
+              papers: outcome.kind === "failed" ? "failed" : null,
+            }));
+          }),
+        ),
+      );
+    },
+    [Symbol.dispose]() {
+      stale = false;
+      answers.interrupt();
+      polls.interrupt();
+      for (const fiber of extensions) fiber.interruptUnsafe();
+      for (const release of releases) release();
+    },
+  };
+}
