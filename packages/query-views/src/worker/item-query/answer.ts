@@ -8,7 +8,10 @@ import type {
   ItemQueryDatabaseError,
   ItemQueryLayoutError,
 } from "@zotlit/db/item-query";
-import type { ItemQueryResultTooLarge } from "@zotlit/item-query";
+import type {
+  ItemQueryResultTooLarge,
+  ItemQueryTimeLimit,
+} from "@zotlit/item-query";
 import { admitCollectedQuery } from "@zotlit/item-query";
 import {
   listQueryValues,
@@ -16,6 +19,7 @@ import {
   consumeQuery,
   describeQueryCustomFields,
   ITEMS,
+  withQueryStop,
 } from "@zotlit/item-query";
 import type {
   ItemQueryRequest,
@@ -118,8 +122,8 @@ export function encodeCommand(
   env: AnswerEnv,
   sink: AnswerSink,
 ): Effect.Effect<void, AnswerFailure, ItemQueryDatabase> {
-  if ("values" in job) return encodeValues(job, env, sink);
-  if (job.schema) return encodeSchema(job, env, sink);
+  if ("values" in job) return withQueryStop(() => encodeValues(job, env, sink));
+  if (job.schema) return withQueryStop(() => encodeSchema(job, env, sink));
   return encodeQuery(job, env, sink);
 }
 
@@ -640,6 +644,7 @@ const createDocument = Effect.fnUntraced(function* (
 
 export type AnswerFailure =
   | ItemQueryResultTooLarge
+  | ItemQueryTimeLimit
   | DbUnavailable
   | ItemQueryError
   | ItemQueryLayoutError
@@ -673,6 +678,10 @@ function failureDiagnostic(
         : diagnostic("online-result-too-large", {
             parameter: "limit",
           }),
+    );
+  if (failed._tag === "ItemQueryTimeLimit")
+    return Effect.succeed(
+      diagnostic("query-time-limit", { limitMs: failed.limitMs }),
     );
   if (failed._tag === "TargetLibrariesUnavailable")
     return Effect.succeed(targetLibrariesFailure(failed, parameter));

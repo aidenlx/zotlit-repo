@@ -1,0 +1,280 @@
+import { caseId, classItems, RATE_TARGET, sweepCases } from "./rate-sweep.ts";
+import { workItem } from "./work-cases.ts";
+
+import { evaluate } from "#filter-evaluate.ts";
+import { planFilter } from "#filter-plan.ts";
+import { LITERAL_BYTES } from "#literal-limit.ts";
+import { MAX_TEXT_LENGTH } from "#text-limit.ts";
+import { WORK_UNIT_NS } from "#work-budget.ts";
+
+interface Shape {
+  readonly member: string;
+  readonly name: string;
+  readonly filter: string | ((size: number) => string);
+  readonly kind: "registry" | "stress" | "literal";
+  readonly item: (size: number) => ReturnType<typeof workItem>;
+}
+
+function* shapes(): Generator<Shape> {
+  for (const test of sweepCases()) {
+    for (const units of test.longs.length > 0 ? ["a", "a é ", "$<x>"] : ["a"]) {
+      yield {
+        kind: "registry",
+        member: test.member,
+        name: `${caseId(test)} | ${units}`,
+        filter: test.filter,
+        item: (size) => classItems({ name: units, units: [units] }, size)(test),
+      };
+    }
+  }
+  for (const token of ["$<", "$1", "$<group>", "$$", "$&", "$01", "$<a$1>"]) {
+    for (const matches of ["miss", "one", "many"]) {
+      yield {
+        kind: "stress",
+        member: "string.replace",
+        name: `template ${token} / ${matches}`,
+        filter: "abstractNote.replace(/(?<group>a)/g, title)",
+        item: (size) =>
+          workItem({
+            title: token.repeat(Math.floor(size / token.length)),
+            abstractNote:
+              matches === "miss"
+                ? "b"
+                : "a".repeat(matches === "one" ? 1 : Math.ceil(size / 64)),
+          }),
+      };
+    }
+  }
+  const named = Array.from({ length: 49 }, (_, i) => `(?<g${i}>a)`).join("|");
+  const captures = Array.from({ length: 49 }, () => "(a)").join("|");
+  const branches = Array.from({ length: 38 }, () => "(xa)").join("|");
+  for (const [member, filter] of [
+    ["string.replace", `title.replace(/${named}/g, "$<g0>")`],
+    ["string.replace", `title.replace(/${captures}/g, "$1")`],
+    ["string.split", `title.split(/${named}/).length`],
+    ["regexp.matches", `/${branches}|z/g.matches(title)`],
+  ] as const)
+    yield {
+      kind: "registry",
+      member,
+      name: `NFA capture copies / ${filter}`,
+      filter,
+      item: (size) =>
+        workItem({
+          title: member === "regexp.matches" ? `${"x".repeat(size)}z` : "a".repeat(size / 10),
+        }),
+    };
+  yield {
+    kind: "stress",
+    member: "operator.[]",
+    name: "escaped string index",
+    filter: '"a"[title]',
+    item: (size) => workItem({ title: "\\".repeat(size) }),
+  };
+  for (const words of [1, 32, 128]) {
+    for (const names of [1, 16]) {
+      yield {
+        kind: "stress",
+        member: "list.named",
+        name: `name end / ${words} words / ${names} names`,
+        filter: `[title].named(${[...Array.from({ length: names - 1 }, () => '"x"'), "extra"].join(",")})`,
+        item: (size) =>
+          workItem({
+            title: `${"a ".repeat(size / 2 - 1)} z`,
+            extra: "z ".repeat(words),
+          }),
+      };
+    }
+  }
+  for (const test of sweepCases().filter(
+    ({ member, variant }) =>
+      member.startsWith("list.") && variant.startsWith("many"),
+  )) {
+    yield {
+      kind: "stress",
+      member: test.member,
+      name: `split / ${caseId(test)}`,
+      filter: test.filter.replace("creators", 'title.split("")'),
+      item: (size) => workItem({ title: "ba".repeat(size / 2) }),
+    };
+  }
+  for (const [member, filter] of [
+    ["string.split", "title.split(/(a)/)"],
+    ["string.lower", 'title.split("").map(value.lower()).join("")'],
+    ["string.reverse", "title.reverse().lower().reverse()"],
+    ["string.replace", 'title.replace(/(a)/g,"$1")'],
+    ["list.reduce", 'title.split("").reduce(acc+1,0)'],
+    ["list.unique", 'title.split("").map(index).slice(0,1000).unique()'],
+  ] as const)
+    yield {
+      kind: "stress",
+      member,
+      name: filter,
+      filter,
+      item: (size) => workItem({ title: "a".repeat(size) }),
+    };
+  for (const [member, expression] of [
+    ["regexp.matches", "/^./.matches(value)"],
+    ["string.split", "value.split(/x/)"],
+    ["string.replace", 'value.replace(/x/,"")'],
+  ] as const)
+    for (const unit of ["😀", "\ud800"]) {
+      yield {
+        kind: "registry",
+        member,
+        name: `changing ${unit === "😀" ? "emoji" : "surrogates"} / ${expression}`,
+        filter: `[title,abstractNote].map(${expression}).length`,
+        item: (size) => {
+          const title = unit.repeat(size / unit.length);
+          const last = unit === "😀" ? "😁" : "x";
+          return workItem({ title, abstractNote: title.slice(0, -unit.length) + last });
+        },
+      };
+    }
+  for (const [member, expression] of [
+    ["function.date", 'date("2024-02-30")'],
+    ["function.duration", "duration(value)"],
+  ] as const)
+    yield {
+      kind: "registry",
+      member,
+      name: `invalid ${expression}`,
+      filter: `title.split("").map(${expression}).length`,
+      item: (size) => workItem({ title: "a".repeat(size / 10) }),
+    };
+  for (const token of ["$<", "$1", "$<name>", "$$", "$&"]) {
+    yield {
+      kind: "literal",
+      member: "string.replace",
+      name: `literal template ${token}`,
+      filter: (size) =>
+        `title.replace(/(?<name>a)/g,"${token.repeat(Math.floor(size / token.length))}")`,
+      item: () => workItem({ title: "a".repeat(token === "$<" ? 240 : 480) }),
+    };
+  }
+  yield {
+    kind: "literal",
+    member: "string.replace",
+    name: "literal pattern",
+    filter: (size) => `title.replace(/[${"a".repeat(size - 2)}]/g,"")`,
+    item: (size) => workItem({ title: "a".repeat(size) }),
+  };
+  yield {
+    kind: "literal",
+    member: "list.named",
+    name: "literal names",
+    filter: (size) =>
+      `[title].named(${Array.from({ length: size / 256 }, (_, i) => JSON.stringify((i === size / 256 - 1 ? "z " : "x ").repeat(127))).join(",")})`,
+    item: (size) => workItem({ title: `${"a ".repeat(size / 2 - 1)}z` }),
+  };
+  yield {
+    kind: "literal",
+    member: "list.unique",
+    name: "literal distinct numbers",
+    filter: (size) =>
+      `[${Array.from({ length: Math.floor(size / 4) }, (_, i) => i).join(",")}].unique()`,
+    item: () => workItem({}),
+  };
+}
+
+export const COST_SHAPES = [...shapes()];
+
+export interface Cost {
+  readonly member: string;
+  readonly name: string;
+  readonly size: number;
+  readonly units: number;
+  readonly ns: number;
+  readonly rate: number;
+}
+
+const now = Temporal.Instant.from("2024-07-15T12:00:00Z");
+
+function measureCost(
+  shape: Shape,
+  size: number,
+  timing: { clock: () => number; batchNs: number },
+): Cost {
+  const { member, name } = shape;
+  const filter =
+    typeof shape.filter === "string" ? shape.filter : shape.filter(size);
+  const plan = planFilter(filter);
+  if ("kind" in plan)
+    throw new Error(`Invalid cost case ${name}: ${plan.kind}`);
+  const item = shape.item(size);
+  let units = 0;
+  const clock = {
+    now,
+    timeZone: "UTC",
+    work: {
+      charge: (value: number) => {
+        units += value;
+      },
+    },
+  };
+  const run = () => {
+    units = 0;
+    evaluate(plan.root, item, clock);
+  };
+  run();
+  let ns = Infinity;
+  for (let round = 0; round < 3; round++) {
+    const start = timing.clock();
+    let reps = 0;
+    let elapsed = 0;
+    do {
+      for (let i = 0; i < Math.max(1, reps); i++) run();
+      reps += Math.max(1, reps);
+      elapsed = timing.clock() - start;
+    } while (elapsed < timing.batchNs);
+    ns = Math.min(ns, elapsed / reps);
+  }
+  if (units <= 0) throw new Error(`No work charged for ${name}`);
+  return { member, name, size, units, ns, rate: ns / units };
+}
+
+export const RATE_LIMIT = WORK_UNIT_NS * RATE_TARGET;
+function sizesFor(shape: Shape, quick: boolean) {
+  if (shape.kind === "literal")
+    return [LITERAL_BYTES / 4, LITERAL_BYTES / 2, LITERAL_BYTES];
+  if (shape.kind === "registry") return [10_000, 100_000];
+  return quick ? [32_768, 131_072] : [32_768, 131_072, MAX_TEXT_LENGTH];
+}
+
+export function violations(rows: readonly Cost[]) {
+  return [...Map.groupBy(rows, (row) => row.name).values()].flatMap(
+    (series) => {
+      const first = series[0]!;
+      const last = series.at(-1)!;
+      const peak = series.reduce((a, b) => (a.rate > b.rate ? a : b));
+      const growth = last.rate / first.rate;
+      const rising = series
+        .slice(1)
+        .every((row, index) => row.rate > 1.25 * series[index]!.rate);
+      return peak.rate > RATE_LIMIT ||
+        (rising && growth > 2 && last.rate - first.rate > 1)
+        ? [{ ...peak, growth }]
+        : [];
+    },
+  );
+}
+
+export interface SearchOptions {
+  readonly quick: boolean;
+  readonly batchNs: number;
+}
+
+export function searchCost(
+  shape: Shape,
+  options: SearchOptions,
+  clock: () => number,
+): Cost[] {
+  const sizes = sizesFor(shape, options.quick);
+  const batch = (batchNs: number) =>
+    sizes.map((size) => measureCost(shape, size, { clock, batchNs }));
+  const screen = batch(options.batchNs);
+  if (violations(screen).length === 0) return screen;
+  if (sizes.length === 2)
+    sizes.splice(1, 0, Math.round(Math.sqrt(sizes[0]! * sizes[1]!)));
+  return batch(20_000_000);
+}

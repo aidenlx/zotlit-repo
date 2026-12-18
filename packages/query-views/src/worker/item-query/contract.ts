@@ -43,7 +43,7 @@ export const DEFAULT_CLI_LIMIT = 100;
 export const QUERY_OUTPUT_FORMATS = QUERY_EXPORT_FORMATS;
 export type QueryOutputFormat = (typeof QUERY_OUTPUT_FORMATS)[number];
 export const QUERY_ID_MAX_LENGTH = 128;
-
+export const LOCAL_QUERY_TIME_LIMIT_MS = 25_000;
 export const QUERY_ID_FORM = `1 to ${QUERY_ID_MAX_LENGTH} ASCII letters, digits, ., _, or -`;
 
 export function queryCancelledText(id: string): string {
@@ -59,6 +59,8 @@ export const DIAGNOSTIC_HINTS = {
   "online-result-too-large":
     "Narrow the query with a filter or a limit, or request fewer fields.",
   "result-too-large": HOST.index.largeResult,
+  "query-time-limit":
+    "Narrow the query and run it again: add a condition that fewer Items meet, such as a tag, a Collection or a year; read one Library with library=<library> in place of library=all; or ask for fewer rows with limit=<n>. A condition on the annotations or attachments of each Item of a large Library takes the most time.",
   "export-unavailable":
     "Run the query again without output and format to get the answer inline, and reduce the fields or the limit until the answer fits the inline limit.",
   "output-error":

@@ -48,6 +48,7 @@ const METHODS = Object.keys({
   guide: true,
   erase: true,
   source: true,
+  cancel: true,
 } satisfies Record<keyof ReplicaMethods, true>);
 
 const MEMBERS = `import { Replica } from "./worker.mjs";

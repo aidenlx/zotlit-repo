@@ -86,6 +86,8 @@ export async function checkGenerated({
 }
 
 export const UNGATED_GENERATORS: Readonly<Record<string, string>> = {
+  "@zotlit/item-query#generate:unicode":
+    "refreshes checked-in tables on demand when Node or regexpp changes",
   "@zotlit/plugin-messages#generate:language-packs":
     "writes generated/, which git ignores; the lint and test tasks build it",
   "@zotlit/reader-messages#generate:language-packs":

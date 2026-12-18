@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Stream } from "effect";
 
+import type { QueryStop } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type {
@@ -58,11 +59,11 @@ import { QUERY_CAPABILITIES } from "./interface.ts";
 export interface AnswerSource {
   readonly connection: Connection["Service"];
   readonly budgetBytes: number;
+  readonly stop: () => QueryStop;
   readonly pluginVersion: string;
 }
 
 const renderGuide = guideFor(QUERY_CAPABILITIES);
-const runner = makeQueryJobRunner({ meter: {}, ...QUERY_CAPABILITIES });
 let jobs = 0;
 const decodeQuery = queryDecoder(() => true);
 const NO_VAULT = { name: "", path: "" };
@@ -71,9 +72,10 @@ const noFileSystem = FileSystem.layerNoop({});
 
 function answerJob(
   command: QueryCommand,
-  { connection, budgetBytes }: AnswerSource,
+  { connection, budgetBytes, stop }: AnswerSource,
   target: AnswerTarget = { kind: "inline" },
 ): Effect.Effect<CliAnswer> {
+  const runner = makeQueryJobRunner({ meter: {}, stop, ...QUERY_CAPABILITIES });
   const answer = Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* connection.borrow;
@@ -130,9 +132,16 @@ function replyFailure(command: QueryCliCommand) {
 
 export function replicaFailure(
   command: QueryCliCommand,
-  code: "internal-error" | "invalid-argument",
+  code:
+    | "internal-error"
+    | "invalid-argument"
+    | "invalid-id"
+    | "query-id-in-use",
 ): CliAnswer {
-  const diagnostic = problem(code, render("replica", code));
+  const diagnostic = problem(
+    code === "invalid-id" ? "invalid-argument" : code,
+    render("replica", code),
+  );
   return JSON.stringify(
     { contractVersion: CONTRACT_VERSION, command, ok: false, diagnostic },
     null,

@@ -24,8 +24,6 @@ import {
   METHOD_ENTRIES,
   methodOf,
   METHOD_NAMES,
-  methodsNamed,
-  propertiesNamed,
   PROPERTY_ENTRIES,
   PROPERTY_NAMES,
   propertyOf,
@@ -33,6 +31,7 @@ import {
 } from "./filter-functions.ts";
 import type { StaticType } from "./filter-plan.ts";
 import { hasBareForm } from "./filter-plan.ts";
+import { methodsNamed, propertiesNamed } from "./filter-signatures.ts";
 import type { FilterValue } from "./filter-values.ts";
 import { nearMatches } from "./near-match.ts";
 import { planPath } from "./projection.ts";
@@ -40,6 +39,7 @@ import type { QueryClock } from "./query-clock.ts";
 import type { QueryContext } from "./request.ts";
 import type { SearchColumn } from "./search-matches.ts";
 import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
+import { NO_RESCAN_CHARGE } from "./work-budget.ts";
 
 interface DiagnosisContext extends ItemQueryErrorLocation {
   readonly dataset: QueryDataset;
@@ -1574,7 +1574,12 @@ function constantCorrection(
           definition.diagnosticCorrection === "conversion" &&
           definition.returns === fault.left.type &&
           eligible(definition) &&
-          converts(definition.call(null, [rightAst.value], clock)),
+          converts(
+            definition.call(null, [rightAst.value], {
+              clock,
+              chargeRescan: NO_RESCAN_CHARGE,
+            }),
+          ),
       );
       if (conversions.length === 1)
         replacement = `${left} ${fault.operator} ${conversions[0]![0]}(${right})`;

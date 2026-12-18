@@ -2,6 +2,7 @@ import { defineConfig } from "oxlint";
 
 import baseConfig, {
   baseImports,
+  packageRuntimeFiles,
   dateGlobals,
   jsonWireText,
   jsPlugin,
@@ -102,6 +103,10 @@ export default defineConfig({
         "src/{diagnose,request,projection,projection-path,filter-plan,filter-error,match-condition,formulas}.ts",
       ],
       rules: { "zotlit-item-query/diagnostic-facts": "error" },
+    },
+    {
+      files: packageRuntimeFiles("item-query", "src/filter-evaluate.ts"),
+      rules: { "zotlit-item-query/reserve-allocation": "error" },
     },
     // diagnostics quote a key or argument as JSON text, and the text sweep keys its cache by a JSON array of strings and numbers
     jsonWireText(["src/request.ts", "src/text-sweep.ts"]),

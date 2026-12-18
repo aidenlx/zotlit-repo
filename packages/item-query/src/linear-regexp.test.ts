@@ -5,11 +5,15 @@ import { describe, expect, test } from "vitest";
 import { dynamicRegExp } from "@zotlit/config/regex";
 
 import {
-  regexpRule,
-  linearRegExp,
-  PROGRAM_LIMIT,
-  textCompares,
-} from "#linear-regexp.ts";
+  FLAG_SET,
+  PatternMaker,
+  mulberry32,
+  text,
+  textFromPatternChars,
+} from "./__fixtures__/patterns.ts";
+
+import { linearRegExp, regexpRule, PROGRAM_LIMIT } from "#linear-regexp.ts";
+import { meteredSearches, textCompares } from "#regexp-runtime.ts";
 
 const REASON = "a pattern of the differential test of linearRegExp";
 
@@ -298,6 +302,15 @@ describe("unsupported patterns", () => {
   });
 });
 
+test("limits Unicode expansion even before a long program reaches RE2", () => {
+  const letters = "\\p{L}".repeat(818);
+  expect(linearRegExp(letters, "iu")).toEqual({
+    unsupported:
+      "its Unicode properties expand beyond the limit of 32768 ranges",
+  });
+  expect(accepted(v8(`[${letters}]`, "iu")).test("字")).toBe(true);
+});
+
 describe("character sets equal the host's on every code point", () => {
   const units = Array.from({ length: 0x10 }, (_, block) =>
     String.fromCharCode(
@@ -336,6 +349,10 @@ describe("character sets equal the host's on every code point", () => {
     ["\\w", "iu"],
     ["\\W", "iu"],
     ["\\p{L}", "u"],
+    ["\\p{gc=Letter}", "u"],
+    ["\\p{Gr_Base}", "u"],
+    ["\\P{scx=Hira}", "u"],
+    ["\\p{space}", "u"],
     ["\\p{Lu}", "iu"],
     ["\\P{Ll}", "iu"],
     ["\\p{Script=Han}", "u"],
@@ -489,161 +506,47 @@ test("re2js is 2.10.0, whose RE2 matchWithGroup runs an unanchored search from a
   expect(re2.matchWithGroup("ab", 1, 2, 0, 0)[0]).toBe(false);
 });
 
-/** mulberry32. */
-function seeded(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = state;
-    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
-
-/** The characters where V8 and RE2 can differ: case, white space, line ends, surrogates. */
-const HARD = [
-  ...[
-    0x61, 0x41, 0x73, 0x53, 0x17f, 0x6b, 0x4b, 0x212a, 0x20, 0xa0, 0x3000, 0x09,
-    0x0a, 0x0d, 0x2028, 0x2029, 0x1f600, 0x6f22, 0x31, 0x5f, 0x2d, 0x2e, 0xe9,
-  ].map((point) => String.fromCodePoint(point)),
-  String.fromCharCode(0xd83d),
-];
-const SYNTAX = new Set("\\^$.|?*+()[]{}/-");
-const ESCAPES: Record<string, string> = {
-  "\n": "\\n",
-  "\r": "\\r",
-  "\t": "\\t",
-};
-const RANGES = [
-  ["a", "z"],
-  ["A", "Z"],
-  ["0", "9"],
-  ["k", "s"],
-  ["\\t", "\\r"],
-  [String.fromCodePoint(0xe0), String.fromCodePoint(0xff)],
-];
-const SETS = ["\\d", "\\w", "\\s", "\\D", "\\W", "\\S"];
-const PROPERTIES = ["\\p{L}", "\\p{Lu}", "\\P{Ll}", "\\p{Script=Han}"];
-const FLAG_SET = ["g", "i", "s", "u", "y", "d"];
-const MODIFIERS = ["i", "-i", "s", "-s", "m", "-m", "i-s", "ms-i"];
-
-class PatternMaker {
-  #names = 0;
-  readonly random: () => number;
-  readonly unicode: boolean;
-
-  constructor(random: () => number, unicode: boolean) {
-    this.random = random;
-    this.unicode = unicode;
-  }
-
-  pick<T>(items: readonly T[]): T {
-    return items[Math.floor(this.random() * items.length)] as T;
-  }
-
-  literal(inClass: boolean): string {
-    const character = this.pick(HARD);
-    if (character in ESCAPES) return ESCAPES[character] ?? character;
-    return SYNTAX.has(character) || (inClass && character === "^")
-      ? `\\${character}`
-      : character;
-  }
-
-  characterClass(): string {
-    const items: string[] = [];
-    for (let count = 1 + Math.floor(this.random() * 3); count > 0; count--) {
-      const roll = this.random();
-      if (roll < 0.4) items.push(this.literal(true));
-      else if (roll < 0.7) items.push(this.pick(RANGES).join("-"));
-      else
-        items.push(this.pick(this.unicode && roll > 0.9 ? PROPERTIES : SETS));
-    }
-    return `[${this.random() < 0.3 ? "^" : ""}${items.join("")}]`;
-  }
-
-  quantifier(): string {
-    const lazy = this.random() < 0.3 ? "?" : "";
-    const low = Math.floor(this.random() * 3);
-    const high = low + Math.floor(this.random() * 3);
-    return (
-      this.pick(["*", "+", "?", `{${low}}`, `{${low},}`, `{${low},${high}}`]) +
-      lazy
+test("literal searches find matches across window boundaries and from a nonzero offset", () => {
+  const text = `${"a".repeat(32)}bc${"a".repeat(288)}bc${"a".repeat(2336)}bc`;
+  for (const regexp of [/abc/g, /abc\b/g, v8("ab(c)", "g")]) {
+    expect(observe(accepted(regexp), text)).toStrictEqual(
+      observe(regexp, text),
     );
   }
+});
 
-  element(depth: number): [source: string, quantifiable: boolean] {
-    const roll = this.random();
-    if (depth <= 0 || roll < 0.35) return [this.literal(false), true];
-    if (roll < 0.45) return [this.characterClass(), true];
-    if (roll < 0.52) return [".", true];
-    if (roll < 0.6)
-      return [this.pick(this.unicode ? [...SETS, ...PROPERTIES] : SETS), true];
-    if (roll < 0.68) return [this.pick(["^", "$", "\\b", "\\B"]), false];
-    if (roll < 0.72) return [`(?:${this.alternation(depth - 1)})`, true];
-    if (roll < 0.76)
-      return [
-        `(?${this.pick(MODIFIERS)}:${this.alternation(depth - 1)})`,
-        true,
-      ];
-    if (roll < 0.86) return [`(${this.alternation(depth - 1)})`, true];
-    if (roll < 0.92) {
-      const name = `n${this.#names++}`;
-      return [`(?<${name}>${this.alternation(depth - 1)})`, true];
-    }
-    return [
-      `(?<${this.random() < 0.5 ? "=" : "!"}${this.alternation(depth - 1)})`,
-      false,
-    ];
+test("charges both slots of each additional capture at every NFA copy", () => {
+  const engine = RE2JS.compile("(a)|(a)").re2();
+  const text = "a".repeat(50_000);
+  function steps(groups: number) {
+    let units = 0;
+    const matched = meteredSearches(
+      {
+        charge: (n) => {
+          units += n;
+        },
+      },
+      () => engine.matchWithGroup(text, 0, text.length, 1, groups)[0] === true,
+    );
+    expect(matched).toBe(true);
+    return units;
   }
-
-  sequence(depth: number): string {
-    let out = "";
-    for (let count = 1 + Math.floor(this.random() * 3); count > 0; count--) {
-      const [element, quantifiable] = this.element(depth);
-      out +=
-        quantifiable && this.random() < 0.35
-          ? element + this.quantifier()
-          : element;
-    }
-    return out;
-  }
-
-  alternation(depth: number): string {
-    const parts = [this.sequence(depth)];
-    while (this.random() < 0.25) parts.push(this.sequence(depth));
-    return parts.join("|");
-  }
-}
-
-function text(
-  random: () => number,
-  alphabet: readonly string[] = HARD,
-): string {
-  let out = "";
-  for (let count = Math.floor(random() * 9); count > 0; count--)
-    out += alphabet[Math.floor(random() * alphabet.length)];
-  return out;
-}
-
-/** So that more parts of the pattern match. */
-function textFor(random: () => number, source: string): string {
-  const named = HARD.filter((character) => source.includes(character));
-  return text(random, named.length > 0 ? named : HARD);
-}
+  // Two anchored alternatives, the shared MATCH instruction and the final match copy.
+  expect(steps(3) - steps(1)).toBe(2 * 2 * 4);
+});
 
 describe("differential property test", () => {
   test("each supported generated pattern gives the results of the host's RegExp", async ({
     annotate,
   }) => {
-    const random = seeded(20_261_212);
+    const random = mulberry32(20_261_212);
     const unsupported = new Map<string, number>();
     let generated = 0;
     let supported = 0;
     for (let attempt = 0; generated < 2600; attempt++) {
-      const flags =
-        FLAG_SET.filter((_, bit) => ((attempt >> bit) & 1) === 1).join("") +
-        (((attempt >> 6) & 1) === 1 ? "m" : "");
+      const flags = FLAG_SET.filter(
+        (_, bit) => ((attempt >> bit) & 1) === 1,
+      ).join("");
       const source = new PatternMaker(random, flags.includes("u")).alternation(
         2 + (attempt % 2),
       );
@@ -657,8 +560,8 @@ describe("differential property test", () => {
         "",
         text(random),
         text(random),
-        textFor(random, source),
-        textFor(random, source),
+        textFromPatternChars(random, source),
+        textFromPatternChars(random, source),
       ];
       const linear = linearRegExp(source, flags);
       if (!(linear instanceof RegExp)) {

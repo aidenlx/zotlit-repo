@@ -1,6 +1,7 @@
-import { Effect, Schema } from "effect";
+import { Cause, Effect, Predicate, Result, Schema } from "effect";
 
 import {
+  ItemQueryAfterStatement,
   ItemQueryDatabase,
   readLibraries,
   sortOperation,
@@ -29,6 +30,8 @@ import {
 import { readQueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
 import { openQuerySources } from "./query-sources.ts";
+import type { QueryStop } from "./query-stop.ts";
+import { ItemQueryStop, ItemQueryTimeLimit } from "./query-stop.ts";
 import type {
   ItemQueryRequest,
   QueryResult,
@@ -214,6 +217,7 @@ export function collectQuery(
   | ItemQueryError
   | ItemQueryLayoutError
   | ItemQueryDatabaseError
+  | ItemQueryTimeLimit
   | ItemQueryResultTooLarge,
   ItemQueryDatabase
 > {
@@ -257,14 +261,50 @@ export function consumeQuery<A, E, R>(
   begin: (summary: QuerySummary) => Effect.Effect<QueryConsumer<A, E, R>, E, R>,
 ): Effect.Effect<
   A,
-  ItemQueryError | ItemQueryLayoutError | ItemQueryDatabaseError | E,
+  | ItemQueryError
+  | ItemQueryLayoutError
+  | ItemQueryDatabaseError
+  | ItemQueryTimeLimit
+  | E,
   ItemQueryDatabase | R
 > {
+  return withQueryStop((work) =>
+    consumeDatasetQuery(dataset, request, { begin, work }),
+  );
+}
+
+export function withQueryStop<A, E, R>(
+  read: (work: QueryStop | undefined) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ItemQueryTimeLimit, R> {
+  return Effect.gen(function* () {
+    const stop = (yield* ItemQueryStop)?.();
+    return yield* stop === undefined
+      ? read(undefined)
+      : stopAt(stop, read(stop));
+  });
+}
+
+function consumeDatasetQuery<A, E, R>(
+  dataset: QueryDataset,
+  request: ItemQueryRequest,
+  {
+    begin,
+    work,
+  }: {
+    readonly begin: (
+      summary: QuerySummary,
+    ) => Effect.Effect<QueryConsumer<A, E, R>, E, R>;
+    readonly work: QueryStop | undefined;
+  },
+) {
   return Effect.gen(function* () {
     const sources = yield* openQuerySources;
     const plan = yield* planRequest(dataset, request, sources);
     const { query, sorts } = plan;
-    const clock = yield* readQueryClock;
+    const clock = {
+      ...(yield* readQueryClock),
+      ...(work !== undefined && { work }),
+    };
     const engine = datasetEngine(dataset);
     const words =
       plan.search !== null && plan.search.terms.length > 0 ? plan.search : null;
@@ -283,6 +323,7 @@ export function consumeQuery<A, E, R>(
     return yield* consumeDataset(
       {
         ...run,
+        betweenRows: work?.betweenRows,
         dataset: engine,
         search,
         searchAnswer:
@@ -335,4 +376,32 @@ export function consumeQuery<A, E, R>(
       (summary) => Effect.flatMap(markWithoutRows(summary, vocabulary), begin),
     );
   });
+}
+
+function stopAt<A, E, R>(
+  stop: QueryStop,
+  run: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ItemQueryTimeLimit, R> {
+  const stopped = ItemQueryTimeLimit.make({ limitMs: stop.limitMs });
+  return run.pipe(
+    Effect.provideService(ItemQueryAfterStatement, stop.afterStatement),
+    Effect.mapError((error) => (stoppedIn(error) ? stopped : error)),
+    Effect.catchCauseIf(diedStopped, () => Effect.fail(stopped)),
+  );
+}
+
+function diedStopped<E>(cause: Cause.Cause<E>): boolean {
+  const defect = Cause.findDefect(cause);
+  return (
+    Result.isSuccess(defect) &&
+    Predicate.isTagged(defect.success, "ItemQueryStopped")
+  );
+}
+
+function stoppedIn(error: unknown): boolean {
+  return (
+    Predicate.isTagged(error, "ItemQueryDatabaseError") &&
+    Predicate.hasProperty(error, "cause") &&
+    Predicate.isTagged(error.cause, "ItemQueryStopped")
+  );
 }

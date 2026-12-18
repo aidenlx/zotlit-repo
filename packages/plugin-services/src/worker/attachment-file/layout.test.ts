@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   decodeHead,
-  decodeOwner,
+  decodeInventory,
   decodeRanges,
   encodeHead,
-  encodeOwner,
+  encodeInventory,
   encodeRange,
   entryName,
   parseEntryName,
@@ -63,7 +63,10 @@ describe("entry names", () => {
       { kind: "data", md5 },
       { kind: "ranges", md5 },
       { kind: "head", md5 },
-      { kind: "owner", attachmentKey },
+      { kind: "inventory" },
+      { kind: "pendingInventory" },
+      { kind: "buffer" },
+      { kind: "backup" },
     ] as const)
       expect(parseEntryName(entryName(entry))).toEqual(entry);
   });
@@ -124,49 +127,41 @@ describe("the head", () => {
   });
 });
 
-describe("the owner", () => {
-  it("reads back the md5, the item key and the name", () => {
-    const owner = {
-      md5,
-      itemKey,
-      name: "Lovelace 論文.pdf",
-      newerInPart: null,
-    };
-    expect(decodeOwner(encodeOwner(owner))).toEqual(owner);
-  });
+it("rejects an inventory with a changed key even when the key is valid", () => {
+  const owners = new Map([
+    [attachmentKey, { md5, itemKey, name: "A.pdf", newerInPart: null }],
+  ]);
+  const inventory = {
+    owners,
+    removing: null,
+    kept: new Set([itemKey, `${itemKey}g118`]),
+  };
+  const bytes = encodeInventory(inventory);
+  expect(decodeInventory(bytes)).toEqual(inventory);
+  const key = new TextEncoder().encode(itemKey);
+  const start = bytes.findIndex((_, i) =>
+    key.every((byte, j) => bytes[i + j] === byte),
+  );
+  expect(start).toBeGreaterThan(0);
+  bytes[start] = "A".charCodeAt(0);
+  expect(decodeInventory(bytes)).toBeNull();
+});
 
-  it("reads back the md5 of a newer version, and a record from before as having none", () => {
-    const newer = Schema.decodeSync(Md5)("b".repeat(32));
-    const owner = {
-      md5,
-      itemKey,
-      name: "Lovelace 論文.pdf",
-      newerInPart: newer,
-    };
-    const before = new TextEncoder().encode(`${md5}${itemKey}A.pdf\n`);
-    expect([
-      decodeOwner(encodeOwner(owner)),
-      decodeOwner(before),
-      decodeOwner(encodeOwner(owner).subarray(0, -1)),
-    ]).toEqual([
-      owner,
-      { md5, itemKey, name: "A.pdf", newerInPart: null },
-      null,
-    ]);
-  });
-
-  it("reads a torn or foreign owner as absent", () => {
-    const bytes = encodeOwner({
-      md5,
-      itemKey,
-      name: "論文.pdf",
-      newerInPart: null,
-    });
-    expect(decodeOwner(bytes.subarray(0, 39))).toBeNull();
-    expect(decodeOwner(bytes.subarray(0, 40))).toBeNull();
-    expect(decodeOwner(bytes.subarray(0, 41))).toBeNull();
-    expect(decodeOwner(bytes.subarray(0, -1))).toBeNull();
-    expect(decodeOwner(bytes.subarray(0, -2))).toBeNull();
-    expect(decodeOwner(new TextEncoder().encode("x".repeat(48)))).toBeNull();
-  });
+it("keeps names separate from pending versions and rejects every truncated inventory", () => {
+  const newer = Schema.decodeSync(Md5)("b".repeat(32));
+  for (const name of ["", `論文\n${newer}`, "A.pdf\n", "A.pdf"])
+    for (const newerInPart of [null, newer]) {
+      const owners = new Map([
+        [attachmentKey, { md5, itemKey, name, newerInPart }],
+      ]);
+      const inventory = {
+        owners,
+        removing: null,
+        kept: new Set([itemKey, `${itemKey}g118`]),
+      };
+      const bytes = encodeInventory(inventory);
+      expect(decodeInventory(bytes)).toEqual(inventory);
+      for (let cut = 0; cut < bytes.length; cut++)
+        expect(decodeInventory(bytes.subarray(0, cut))).toBeNull();
+    }
 });

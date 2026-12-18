@@ -5,6 +5,7 @@ import type { ParentRecord } from "./parent-records.ts";
 import type { PathSegment } from "./projection-path.ts";
 import { readSegments } from "./projection.ts";
 import type { ProjectionValue } from "./request.ts";
+import { WORK_UNITS } from "./work-budget.ts";
 
 export interface RecordVocabulary<Row, Needs> {
   readonly id: "items" | "attachments" | "annotations" | "notes";
@@ -58,7 +59,9 @@ export function recordField<Item, Needs, Row, ChildNeeds>(options: {
   readonly list: boolean;
   readonly needs: (needs: readonly ChildNeeds[]) => Needs;
 }): FieldDefinition<Item, Needs> {
-  const { vocabulary, rows, list, needs } = options;
+  const { rows, list, needs } = options;
+  let schema: RecordVocabulary<Row, ChildNeeds> | undefined;
+  const vocabulary = () => (schema ??= options.vocabulary());
   const filterField = (
     name: string,
   ): FilterField<Row, ChildNeeds> | undefined => {
@@ -83,9 +86,10 @@ export function recordField<Item, Needs, Row, ChildNeeds>(options: {
   const record = (row: Row): FilterValue => ({
     type: "record",
     identity: `${vocabulary().id}:${vocabulary().field("indexedKey")!.read(row) as string}`,
-    read: (name) => {
+    read: (name, work) => {
+      work?.charge(WORK_UNITS.recordMember);
       const field = filterField(name);
-      return field?.filterable ? field.value.read(row) : null;
+      return field?.filterable ? field.value.read(row, work) : null;
     },
   });
   const navigation: FilterNavigation<Needs> = {
@@ -106,13 +110,13 @@ export function recordField<Item, Needs, Row, ChildNeeds>(options: {
             ),
             value: {
               type: field.value.type,
-              read: (value) =>
+              read: (value, work) =>
                 value !== null &&
                 typeof value === "object" &&
                 !Array.isArray(value) &&
                 "type" in value &&
                 value.type === "record"
-                  ? value.read(name)
+                  ? value.read(name, work)
                   : null,
             },
           }
@@ -169,12 +173,16 @@ export function recordField<Item, Needs, Row, ChildNeeds>(options: {
     navigation: list ? { element: navigation } : navigation,
     filter: {
       type: list ? "list" : "record",
-      read: (item) =>
-        list
-          ? rows(item).map(record)
-          : rows(item)[0] === undefined
-            ? null
-            : record(rows(item)[0]!),
+      read: (item, work) => {
+        const values = rows(item);
+        if (!list) {
+          if (values[0] === undefined) return null;
+          work?.charge(WORK_UNITS.record);
+          return record(values[0]);
+        }
+        work?.charge(values.length * WORK_UNITS.record);
+        return values.map(record);
+      },
     },
   };
 }

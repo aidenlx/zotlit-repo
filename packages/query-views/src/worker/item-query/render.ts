@@ -55,9 +55,14 @@ export interface FailureFacts {
   readonly library?: LibrarySelector;
   readonly missing?: ItemQueryLayoutError["missing"];
   readonly id?: Quoted;
+  readonly limitMs?: number;
 }
 
 export const DESCRIPTIONS = {
+  "query-time-limit": ({ limitMs }) =>
+    limitMs === undefined
+      ? "The query exceeded the time limit."
+      : `The query did not end within ${limitMs / 1000} s, the time that this host gives one query, so it stopped and gave no rows.`,
   "online-read-busy": "The online library read queue is full.",
   "online-request-too-large":
     "The online library request exceeds the input size limit.",
@@ -408,7 +413,10 @@ const UNKNOWN = {
 
 type Line =
   | ["adapter", AdapterDiagnosticCode, FailureFacts]
-  | ["replica", "invalid-argument" | "internal-error"]
+  | [
+      "replica",
+      "invalid-argument" | "internal-error" | "invalid-id" | "query-id-in-use",
+    ]
   | ["no-copy", keyof typeof NO_COPY_REASON]
   | ["argument", Argument]
   | ["cloud-argument"]
@@ -440,6 +448,9 @@ export function render(...line: Line): string {
       return typeof describe === "string" ? describe : describe(b);
     }
     case "replica":
+      if (a === "invalid-id") return "The id of the read is invalid.";
+      if (a === "query-id-in-use")
+        return "Another read with the id of this read runs on the replica.";
       return a === "invalid-argument"
         ? CLI_ARGUMENTS_SHAPE
         : "ZotLit Query failed with an internal error of the replica.";
