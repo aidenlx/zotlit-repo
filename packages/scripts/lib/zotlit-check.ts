@@ -75,7 +75,7 @@ export interface ProgramRule {
   readonly files: readonly string[];
   /** Globs from the check root, matched as `files` is; a file that matches one is skipped. */
   readonly excludeFiles?: readonly string[];
-  /** Called once for each matching TypeScript or JavaScript file of the program (`files` and no `excludeFiles`). A throw fails the run as a `ConfigError` (exit 2 from the bin). */
+  /** Called once for each matching TypeScript file of the program (`files` and no `excludeFiles`), and each matching JavaScript file when `compilerOptions.allowJs` is on. A throw fails the run as a `ConfigError` (exit 2 from the bin). */
   readonly check: (file: RuleFile) => void;
 }
 
@@ -433,6 +433,7 @@ function checkFiles(
   );
   const roots = [...new Set([...rules.keys(), ...programRules.keys()])];
   const findings: Finding[] = [];
+  let programFileCount = 0;
   if (roots.length > 0) {
     const files = roots.map((file) => resolve(root, file));
     using session = openSession(root);
@@ -461,6 +462,7 @@ function checkFiles(
           ...checkSecrets(source, bindings, { rules: secretRules, root }),
         );
       const matched = programRules.get(file) ?? [];
+      if (matched.length > 0) programFileCount += 1;
       if (matched.length > 0) {
         const names = fileBindings(source, bindings);
         for (const rule of matched) {
@@ -497,7 +499,7 @@ function checkFiles(
   }
   return {
     secretFileCount: rules.size,
-    programFileCount: programRules.size,
+    programFileCount,
     findings,
   };
 }

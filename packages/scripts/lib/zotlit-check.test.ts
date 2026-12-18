@@ -442,6 +442,19 @@ describe("the program rules", () => {
     expect(paths.toSorted()).toEqual(["src/a.ts", "src/b.mjs"]);
   });
 
+  it("counts only the files that a program rule checks", async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
+    const root = await realpath(dir.path);
+    await write(root, {
+      "src/a.ts": "export const a = 1;\n",
+      "src/b.js": "export const b = 1;\n",
+    });
+    const { programFileCount } = await runCheck(root, {
+      rules: [{ name: "test/none", files: ["src/**"], check() {} }],
+    });
+    expect(programFileCount).toBe(1);
+  });
+
   it("runs one rule in a temporary directory with checkRule", async () => {
     const findings = await checkRule(
       {
