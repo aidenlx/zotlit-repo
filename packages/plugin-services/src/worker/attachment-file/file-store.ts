@@ -305,17 +305,17 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const decoded = <A>(entry: StoreEntry, decode: (bytes: Uint8Array) => A) =>
     Effect.map(contents(entry), (bytes) => decode(bytes));
 
-  const manifest = { kind: "inventory" } as const;
-  const pending = { kind: "pendingInventory" } as const;
+  const inventoryEntry = { kind: "inventory" } as const;
+  const pendingInventory = { kind: "pendingInventory" } as const;
   let committed: Owners = new Map();
-  const publish = Effect.fnUntraced(function* (next: Owners) {
+  const commitInventory = Effect.fnUntraced(function* (next: Owners) {
     const bytes = encodeInventory(next);
-    yield* writeEntry(pending, (file) => {
+    yield* writeEntry(pendingInventory, (file) => {
       file.write(bytes, { at: 0 });
       file.truncate(bytes.length);
       file.flush();
     });
-    yield* folder.move(entryName(pending), entryName(manifest));
+    yield* folder.move(entryName(pendingInventory), entryName(inventoryEntry));
     committed = next;
   }, Effect.uninterruptible);
 
@@ -323,8 +323,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const initialize = Effect.gen(function* () {
     if (loaded) return;
     const names = yield* folder.names;
-    const saved = names.includes(entryName(manifest))
-      ? yield* decoded(manifest, decodeInventory)
+    const saved = names.includes(entryName(inventoryEntry))
+      ? yield* decoded(inventoryEntry, decodeInventory)
       : null;
     let reset = false;
     for (const name of names) {
@@ -337,7 +337,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       }
     }
     if (saved) committed = saved;
-    else yield* publish(new Map());
+    else yield* commitInventory(new Map());
     if (reset) {
       yield* Effect.logWarning(
         "Cleared the attachment cache because its inventory was missing or invalid",
@@ -551,7 +551,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     record: OwnerRecord,
   ) {
     if (Equal.equals(committed.get(attachmentKey), record)) return;
-    yield* publish(new Map(committed).set(attachmentKey, record));
+    yield* commitInventory(new Map(committed).set(attachmentKey, record));
   });
 
   const removeEntries = Effect.fnUntraced(function* (md5: Md5) {
@@ -622,7 +622,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       if (left === null) next.delete(key);
       else next.set(key, { ...record, md5: left, newerInPart: null });
     }
-    if (next) yield* publish(next);
+    if (next) yield* commitInventory(next);
     yield* removeEntries(md5);
   });
 

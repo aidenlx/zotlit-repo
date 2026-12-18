@@ -16,8 +16,6 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
  *   opened (ms since the epoch), rewritten at each open and at no page read.
  *   Eviction removes the files opened longest ago first.
- * - `owners`: the attachment inventory. A change replaces it with the flushed
- *   file `owners.tmp` in one move.
  * - `<part>.part`: the bytes of one whole download while it runs, at their
  *   offsets, under a name that the store makes for it. No read of a file
  *   sees them: the commit of the download moves the entry to `<md5>` once
