@@ -6,12 +6,12 @@
    (FIRST_RETRY, LONGEST_RETRY, RATE_LIMIT_WAIT), the reset of failures after a
    subscription of LONGEST_RETRY, the refused key (invalidKey: emit changed, wait
    for ports.synced to pass the count it saw), waitFor(ports.active).
-   One Tick is 10 seconds: the retry that the stream server sends in connected
-   (retryTime 10 of zotero-stream-server, the same as FIRST_RETRY).
+   One Tick is 10 seconds, the minimum retry of a decoded connected event
+   (STREAM_RETRY_MS.minimum) and the default before that event (FIRST_RETRY).
    The model counts what the session makes: connections, and the changed that it
    emits itself (a subscription after a failure, a refused key). A topicUpdated
    changes no state of the session, so the model leaves it out.
-   Leaves out: a key change (switchMap starts a new session), a retry other than
+   Leaves out: a key change (switchMap starts a new session), a decoded retry above
    10 s in connected, committed and changesNothing, the scope that closes. *)
 EXTENDS Naturals
 
@@ -38,7 +38,7 @@ Max(a, b) == IF a > b THEN a ELSE b
 Backoff(f, r) == LET b == Min(Retry * 2^(f - 1), Longest)    \* delayAfter
                  IN IF r = "rateLimited" THEN Max(b, RateWait) ELSE b
 \* The count of failures past which delayAfter stays at LONGEST_RETRY.
-MaxFail == CHOOSE f \in 1..Longest :
+MaxFail == IF Retry = 0 THEN 1 ELSE CHOOSE f \in 1..Longest :
              Backoff(f, "dropped") = Longest /\ (f = 1 \/ Backoff(f - 1, "dropped") < Longest)
 Bound == IF CheckWindow = "connections" THEN MaxConn ELSE MaxSelf
 \* The promise, apart from delayAfter: 10 s, 2 times longer for each close in a row, to 10 minutes;

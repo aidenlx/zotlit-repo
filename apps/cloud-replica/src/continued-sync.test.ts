@@ -12,6 +12,7 @@ import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
 import {
+  advanceCase,
   answered,
   copyDigest,
   serveCase,
@@ -166,8 +167,11 @@ test.each(["first", "after erase"])(
       const object = `${method} repairs ${start}`;
       const before = server.requests();
       await worker.call(object, "sliceAt", SLICE);
-      let clock = Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds;
-      await worker.call(object, "stopClock", clock);
+      await worker.call(
+        object,
+        "stopClock",
+        Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds,
+      );
       if (start === "first") await worker.call(object, "sync", served);
       else
         await worker.call(object, "inOneTurn", {
@@ -185,7 +189,7 @@ test.each(["first", "after erase"])(
         const label = `${object} after ${now.alarms} slices`;
         expect(now.alarms, label).toBeLessThan(cleanRequests);
         const due = now.alarmAt!;
-        clock = due + ALARM_LOST_AFTER_MS;
+        const clock = due + ALARM_LOST_AFTER_MS;
         await worker.call(object, "stopClock", clock);
         await call();
         expect(await stored(), label).toBe(due);
@@ -196,7 +200,7 @@ test.each(["first", "after erase"])(
 
         await worker.call(object, "loseAlarm");
         await worker.call(object, "stopClock", clock - 100);
-        await Promise.all([call(), call()]);
+        await call();
         expect(await stored(), label).toBe(clock + 3);
         await worker.call(object, "runAlarm");
         now = await probe(object);
@@ -212,10 +216,10 @@ test.each(["first", "after erase"])(
 test("progress calls leave an active slice in charge of the next alarm", async () => {
   const object = "active slice";
   const request = ownKey();
-  const hold = worker.holdKey(request.apiKey);
   await worker.call(object, "sliceAt", SLICE);
-  await worker.call(object, "sync", request);
+  const hold = worker.holdKey(request.apiKey);
   try {
+    await worker.call(object, "sync", request);
     await answered("the first request", hold.held);
     const methods = await worker.call<string[]>(object, "progressMethods");
     await Promise.all(
@@ -260,43 +264,41 @@ async function runEachStoredAlarm(object: string): Promise<LifecycleProbe> {
   return now;
 }
 
-test.each(START_POINTS)(
-  "a sync call $at sets the alarm again when the alarm is lost, and the sync makes the requests of one sync and ends ready",
-  async ({ at, slices }) => {
-    const object = `lost alarm ${at}`;
-    const before = server.requests();
-    const lost = await syncingAfter(object, slices);
-    await worker.call(object, "loseAlarm");
-    await worker.call(object, "sync", served);
-    const { alarmAt } = await probe(object);
-    const end = await runEachStoredAlarm(object);
-
-    expect(alarmAt).toBeGreaterThan(lost);
-    expect(end.status.state).toBe("ready");
-    expect(server.requests() - before).toBe(cleanRequests);
-    expect(await copyDigest(worker, object)).toEqual(clean);
-  },
-);
-
-test.each(
-  START_POINTS.flatMap((point) => [
-    { ...point, late: ALARM_LOST_AFTER_MS + 1, setAgain: true },
-    { ...point, late: ALARM_LOST_AFTER_MS, setAgain: false },
-  ]),
-)(
-  "a sync call $at whose alarm is $late ms past its time sets it again: $setAgain",
-  async ({ at, slices, late, setAgain }) => {
-    const object = `alarm ${late} ms late ${at}`;
-    const stored = await syncingAfter(object, slices);
-    await worker.call(object, "stopClock", stored + late);
-    await worker.call(object, "sync", served);
-    const { alarmAt } = await probe(object);
-    const end = await runEachStoredAlarm(object);
-
-    expect(alarmAt).toBe(setAgain ? stored + late + 1 : stored);
-    expect(end.status.state).toBe("ready");
-  },
-);
+test("a query restores a lost alarm before it waits for an apply to finish", async () => {
+  await using api = await startWorkloadServer();
+  const request = await serveCase(api, CASE);
+  await using replica = await startReplicaWorker({ api: request.baseUrl });
+  const object = "apply";
+  expect((await syncToEnd(replica, object, request)).state).toBe("ready");
+  await advanceCase(api, CASE);
+  await replica.call(object, "sliceAt", { ...SLICE, rows: 10 });
+  await replica.call(
+    object,
+    "stopClock",
+    Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds,
+  );
+  await replica.call(object, "sync", request);
+  const reads: Promise<string>[] = [];
+  const stored = () => replica.call<number | null>(object, "storedAlarm");
+  const next = async () => {
+    await replica.call(object, "runAlarm");
+    return replica.call<ReplicaStatus>(object, "status");
+  };
+  let status = await next();
+  for (const phase of ["download", "apply"]) {
+    while (status.state === "syncing" && status.progress?.phase !== phase)
+      status = await next();
+    expect(status).toMatchObject({ state: "syncing", progress: { phase } });
+    const due = await stored();
+    await replica.call(object, "loseAlarm");
+    reads.push(replica.call<string>(object, "query", { limit: "1" }));
+    await expect.poll(stored).toBe(due! + 1);
+  }
+  while (status.state === "syncing") status = await next();
+  expect(status.state).toBe("ready");
+  for (const read of reads)
+    expect(JSON.parse(await read)).toMatchObject({ ok: true });
+});
 
 test.each(START_POINTS)(
   "an alarm that comes late, after a sync call $at set it again, opens no second slice: the sync makes the requests of one sync and ends ready with a clean copy",

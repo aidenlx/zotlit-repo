@@ -8,13 +8,18 @@ import type {
   StreamConnection,
   StreamEvent,
 } from "@zotlit/zotero-api";
-import { connectStream, StreamClosed, topicLibrary } from "@zotlit/zotero-api";
+import {
+  connectStream,
+  STREAM_RETRY_MS,
+  StreamClosed,
+  topicLibrary,
+} from "@zotlit/zotero-api";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import type { StreamSignal } from "./schedule.ts";
 
-export const FIRST_RETRY = Duration.seconds(10);
-export const LONGEST_RETRY = Duration.minutes(10);
+export const FIRST_RETRY = Duration.millis(STREAM_RETRY_MS.minimum);
+export const LONGEST_RETRY = Duration.millis(STREAM_RETRY_MS.maximum);
 export const RATE_LIMIT_WAIT = Duration.minutes(1);
 
 export type LibraryVersion = Pick<
