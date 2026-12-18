@@ -47,15 +47,12 @@ const put = Effect.fnUntraced(function* (
   handle.close();
 });
 
-const download = Effect.fnUntraced(function* (
-  store: Store,
-  attachment: typeof a,
-  pdf: typeof shared,
-) {
-  yield* store.open(pdf, attachment);
-  yield* store.write(pdf, 0, bytes(pdf));
-  yield* store.close(pdf);
-});
+const download = (store: Store, attachment: typeof a, pdf: typeof shared) =>
+  Effect.acquireUseRelease(
+    store.open(pdf, attachment),
+    () => store.write(pdf, 0, bytes(pdf)),
+    () => store.close(pdf),
+  );
 
 function disk(base: MemoryStoreFolder) {
   const crashes: MemoryStoreFolder[] = [];
@@ -506,8 +503,24 @@ it.effect.each(Array.from({ length: 192 }, (_, i) => 31000 + i))(
       });
       yield* second.setKept(a.itemKey, true);
       yield* download(second, a, shared);
-      yield* download(first, b, other);
-      yield* first.setKept(b.itemKey, true);
+      const publishers = [
+        download(first, b, other),
+        second.setKept(b.itemKey, true),
+      ] as const;
+      faults.failAt = 1 + ((seed - 31000) % 24);
+      const writes = yield* Effect.all(publishers, {
+        concurrency: 2,
+        mode: "result",
+      });
+      faults.failAt = Infinity;
+      yield* check(first);
+      for (const [i, result] of writes.entries())
+        if (result._tag === "Failure") yield* publishers[i]!;
+      yield* check(second);
+      const saved = yield* second.keptItems;
+      expect(saved).toContain(b.itemKey);
+      const downloaded = yield* second.find(b.attachmentKey);
+      expect(Option.isSome(downloaded)).toBe(true);
       crashes.length = 0;
       faults.quota = base.bytes();
       faults.compete = true;
@@ -517,14 +530,16 @@ it.effect.each(Array.from({ length: 192 }, (_, i) => 31000 + i))(
       const result = yield* Effect.result(Effect.andThen(unkeep, remove));
       if (faults.failAt > 0) expect(result._tag).toBe("Success");
       faults.failAt = Infinity;
-      if (base.contents(other.md5)) {
+      const remaining = base.contents(other.md5)?.length ?? 0;
+      if (remaining > 0) {
         expect(
           (yield* first.holdings).some((h) => h.itemKey === b.itemKey),
         ).toBe(true);
       }
       if ((seed - 31000) % 6 < 3) {
         yield* unkeep;
-        yield* remove;
+        const retried = yield* remove;
+        expect(retried.freed).toBe(remaining);
         expect(base.contents(other.md5)).toBeUndefined();
       }
       for (const snapshot of [base.snapshotAfterCrash(), ...crashes]) {

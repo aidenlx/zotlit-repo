@@ -65,6 +65,8 @@ describe("entry names", () => {
       { kind: "head", md5 },
       { kind: "inventory" },
       { kind: "pendingInventory" },
+      { kind: "buffer" },
+      { kind: "backup" },
     ] as const)
       expect(parseEntryName(entryName(entry))).toEqual(entry);
   });
@@ -129,7 +131,11 @@ it("rejects an inventory with a changed key even when the key is valid", () => {
   const owners = new Map([
     [attachmentKey, { md5, itemKey, name: "A.pdf", newerInPart: null }],
   ]);
-  const inventory = { owners, kept: new Set([itemKey, `${itemKey}g118`]) };
+  const inventory = {
+    owners,
+    removing: null,
+    kept: new Set([itemKey, `${itemKey}g118`]),
+  };
   const bytes = encodeInventory(inventory);
   expect(decodeInventory(bytes)).toEqual(inventory);
   const key = new TextEncoder().encode(itemKey);
@@ -148,7 +154,11 @@ it("keeps names separate from pending versions and rejects every truncated inven
       const owners = new Map([
         [attachmentKey, { md5, itemKey, name, newerInPart }],
       ]);
-      const inventory = { owners, kept: new Set([itemKey, `${itemKey}g118`]) };
+      const inventory = {
+        owners,
+        removing: null,
+        kept: new Set([itemKey, `${itemKey}g118`]),
+      };
       const bytes = encodeInventory(inventory);
       expect(decodeInventory(bytes)).toEqual(inventory);
       for (let cut = 0; cut < bytes.length; cut++)

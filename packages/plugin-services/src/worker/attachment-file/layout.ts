@@ -51,6 +51,8 @@ export type StoreEntry =
   | { readonly kind: "head"; readonly md5: Md5 }
   | { readonly kind: "inventory" }
   | { readonly kind: "pendingInventory" }
+  | { readonly kind: "buffer" }
+  | { readonly kind: "backup" }
   | { readonly kind: "part"; readonly id: PartId };
 
 export interface FileHead {
@@ -94,6 +96,8 @@ export interface ListedEntry {
 }
 
 export interface StoreFolder {
+  /** Shared by all workers that can change this folder. */
+  readonly lock: Effect.Effect<Effect.Effect<void>, StoreFailed>;
   readonly names: Effect.Effect<readonly string[], StoreFailed>;
   readonly entries: Effect.Effect<readonly ListedEntry[], StoreFailed>;
   open(
@@ -125,6 +129,9 @@ export function entryName(entry: StoreEntry): string {
       return entry.md5 + SUFFIX[entry.kind];
     case "inventory":
       return "owners";
+    case "buffer":
+    case "backup":
+      return entry.kind;
     case "pendingInventory":
       return "owners.tmp";
     case "part":
@@ -136,6 +143,7 @@ const isMd5 = Schema.is(Md5);
 const isPartId = Schema.is(PartId);
 
 export function parseEntryName(name: string): StoreEntry | null {
+  if (name === "buffer" || name === "backup") return { kind: name };
   if (name === "owners") return { kind: "inventory" };
   if (name === "owners.tmp") return { kind: "pendingInventory" };
   const dot = name.indexOf(".");
@@ -194,9 +202,12 @@ export function decodeHead(bytes: Uint8Array): FileHead | null {
 
 const encoder = new TextEncoder();
 const utf8 = new TextDecoder("utf-8", { fatal: true });
+// A removal must fit even when the inventory cannot grow by one byte.
+const idle = "--------------------------------";
 const decodeOwners = Schema.decodeOption(
   Schema.fromJsonString(
     Schema.Struct({
+      removing: Schema.Union([Md5, Schema.Literal(idle)]),
       owners: Schema.Array(Schema.Tuple([ZoteroKey, Owner])),
       kept: Schema.Array(Schema.String.check(Schema.isPattern(INDEXED_KEY_RE))),
     }),
@@ -206,11 +217,12 @@ const decodeOwners = Schema.decodeOption(
 const RECORD_VERSION = 1;
 const HEADER_BYTES = 5;
 
-function encodeFramedJson(value: unknown): Uint8Array {
+function encodeFramedJson(value: unknown, minimum: number): Uint8Array {
   const body = encoder.encode(JSON.stringify(value));
-  const bytes = new Uint8Array(HEADER_BYTES + body.length);
+  const bytes = new Uint8Array(Math.max(minimum, HEADER_BYTES + body.length));
   bytes[0] = RECORD_VERSION;
-  new DataView(bytes.buffer).setUint32(1, body.length);
+  new DataView(bytes.buffer).setUint32(1, bytes.length - HEADER_BYTES);
+  bytes.fill(0x20, HEADER_BYTES + body.length);
   bytes.set(body, HEADER_BYTES);
   return bytes;
 }
@@ -227,12 +239,23 @@ function decodeFramedJsonText(bytes: Uint8Array): string | null {
 }
 
 export interface Inventory {
+  readonly removing: Md5 | null;
   readonly owners: ReadonlyMap<ZoteroKey, OwnerRecord>;
   readonly kept: ReadonlySet<string>;
 }
 
-export function encodeInventory({ owners, kept }: Inventory) {
-  const records = encodeFramedJson({ owners: [...owners], kept: [...kept] });
+export function encodeInventory(
+  { owners, kept, removing }: Inventory,
+  capacity = 0,
+) {
+  const records = encodeFramedJson(
+    {
+      owners: [...owners],
+      kept: [...kept],
+      removing: removing ?? idle,
+    },
+    capacity - sha256.outputLen,
+  );
   const bytes = new Uint8Array(sha256.outputLen + records.length);
   bytes.set(sha256(records));
   bytes.set(records, sha256.outputLen);
@@ -249,6 +272,6 @@ export function decodeInventory(bytes: Uint8Array) {
   const owners = new Map(rows.owners);
   const kept = new Set(rows.kept);
   return owners.size === rows.owners.length && kept.size === rows.kept.length
-    ? { owners, kept }
+    ? { owners, kept, removing: rows.removing === idle ? null : rows.removing }
     : null;
 }

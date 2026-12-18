@@ -93,15 +93,16 @@ const countingReads = (folder: MemoryStoreFolder) => {
   const counted = (name: string, file: StoreFile): StoreFile => ({
     ...file,
     getSize: () => {
-      reads.push(name);
+      if (name !== "owners") reads.push(name);
       return file.getSize();
     },
     read: (buffer, options) => {
-      reads.push(name);
+      if (name !== "owners") reads.push(name);
       return file.read(buffer, options);
     },
   });
   const wrapped: StoreFolder = {
+    lock: folder.lock,
     names: folder.names,
     entries: folder.entries,
     remove: (name) => folder.remove(name),
@@ -138,6 +139,7 @@ const cappedHandles = (base: StoreFolder, cap: number) => {
     };
   };
   const folder: StoreFolder = {
+    lock: base.lock,
     names: base.names,
     entries: base.entries,
     remove: (name) => base.remove(name),
@@ -189,6 +191,7 @@ const endingAt = (base: StoreFolder, fault: Fault | null) => {
     },
   });
   const folder: StoreFolder = {
+    lock: base.lock,
     names: base.names,
     entries: base.entries,
     open: (entry, mode) =>
@@ -225,18 +228,18 @@ const SWAP_POINTS: readonly (readonly [string, Fault | null])[] = [
     "between the removals of the older file",
     { call: "remove", entry: fileA.md5 },
   ],
-  ["before the inventory write", { call: "create", entry: "owners.tmp" }],
+  ["before the inventory write", { call: "create", entry: "buffer" }],
   [
     "inside the inventory checksum",
-    { call: "write", entry: "owners.tmp", lands: 16 },
+    { call: "write", entry: "buffer", lands: 16 },
   ],
   [
     "inside the inventory records",
-    { call: "write", entry: "owners.tmp", lands: 64 },
+    { call: "write", entry: "buffer", lands: 64 },
   ],
   [
     "between the inventory write and its truncate",
-    { call: "truncate", entry: "owners.tmp" },
+    { call: "truncate", entry: "buffer" },
   ],
   ["after the record", null],
 ];
@@ -1348,7 +1351,7 @@ describe("the file store", () => {
   );
 
   it.effect(
-    "fits files left without owners when removal failed after publication",
+    "finishes an interrupted removal at startup and keeps the other PDF",
     () =>
       Effect.gen(function* () {
         const base = memoryStoreFolder();
@@ -1377,7 +1380,8 @@ describe("the file store", () => {
             const found = yield* store.find(ownerB.attachmentKey);
             expect(found).toEqual(Option.none());
             const fit = yield* store.evict({ kind: "fit", limit: 0 }, guard);
-            expect(fit.freed).toBe(SIZE);
+            expect(fit.freed).toBe(0);
+            expect(base.contents(fileB.md5)).toBeUndefined();
             const read = yield* store.read(fileA, 0, SIZE);
             expect(read).toEqual(Option.some(bytesOf(fileA)));
           }),
@@ -1405,13 +1409,13 @@ describe("the file store", () => {
           freed: eviction.freed,
           files: eviction.files,
           after,
-          left: yield* folder.names,
+          left: (yield* folder.names).toSorted(),
         }).toEqual({
           usage: { kept: 0, notKept: SIZE },
           freed: SIZE,
           files: 1,
           after: { kept: 0, notKept: 0 },
-          left: ["owners", "owners.tmp"],
+          left: ["buffer", "owners"],
         });
       }),
   );
@@ -1564,7 +1568,7 @@ describe("the handles of the file store", () => {
       expect({
         whileOpen,
         names: yield* handles.folder.names,
-      }).toEqual({ whileOpen: 0, names: ["owners", "owners.tmp"] });
+      }).toEqual({ whileOpen: 0, names: ["buffer", "owners"] });
     }),
   );
 
@@ -1635,6 +1639,7 @@ const slowed = (base: StoreFolder): StoreFolder => {
   const later = <A, E>(call: Effect.Effect<A, E>) =>
     Effect.andThen(Effect.sleep("1 millis"), call);
   return {
+    lock: base.lock,
     names: later(base.names),
     entries: later(
       Effect.map(base.entries, (listed) =>
