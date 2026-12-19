@@ -29,6 +29,8 @@ Run commands from the repository root.
 
 Prove behavior below the UI in the package that owns it. Keep UI views humble: test presentation decisions and view-atom transitions in Node, and prove view wiring and host behavior in `@zotlit/e2e` ([UI testing](policies/ui-testing.md)). `pnpm test:linux` runs on this Mac the Linux tests that CI runs. Use it to reproduce a Linux-only CI failure. Give each spec one journey for its user workflow, extending an existing one when it covers that workflow.
 
+A test asserts counts, order or state, not time: a complexity limit counts steps, and CPU timing goes in a `*.bench.ts`, which CI does not run.
+
 When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)). Run the full suite yourself for a shared start-up or lifecycle change, or when the user asks for it.
 
 ## Target users

@@ -20,6 +20,7 @@ import {
   noRawMenuItem,
   noRawWindowFocus,
   noTestOutput,
+  noRealClock,
 } from "./oxlint-plugin-tests.ts";
 
 RuleTester.describe = (name, fn) => {
@@ -846,6 +847,153 @@ tester.run("no-mounted-view-test", noMountedViewTest, {
       code: 'const dom = await import("react-dom/client");',
       filename: "apps/obsidian/src/services/citations/__fixtures__/view.ts",
       errors: [{ messageId: "mountedView" }],
+    },
+  ],
+});
+
+const inRepo = (path: string) => join(import.meta.dirname, "../..", path);
+const stopTest = inRepo("packages/item-query/src/query-stop.test.ts");
+const itemQueryImport =
+  'import { deadlineStop, ItemQueryStop } from "./index.ts";\n';
+const read = [{ messageId: "read" }];
+
+tester.run("no-real-clock", noRealClock, {
+  valid: [
+    'const performance = { now: () => 5 }; it("reads", () => { expect(performance.now()).toBe(5); });',
+    'it("counts", () => { const clock = { now: () => tick++ }; expect(run(clock)).toBe(3); });',
+    'import { Effect, TestClock } from "effect"; it.effect("waits", () => Effect.gen(function* () { yield* TestClock.adjust("1 second"); }));',
+    'vi.useFakeTimers(); it("times", () => { const at = performance.now(); vi.advanceTimersByTime(10); expect(performance.now() - at).toBe(10); });',
+    'vi.spyOn(Temporal.Now, "instant").mockReturnValue(at); it("stamps", () => { expect(stamp(Temporal.Now.instant())).toBe(1); });',
+    "const zone = Temporal.Now.timeZoneId();",
+    'const at = new Date("2026-12-19");',
+    {
+      code: `${itemQueryImport}const stop = deadlineStop(1_000, () => now++);`,
+      filename: stopTest,
+    },
+    {
+      code: "const deadlineStop = (ms) => ms; const stop = deadlineStop(2_000);",
+      filename: stopTest,
+    },
+    {
+      code: "// real-clock: measures the speed of the PDF worker, until 2999-12-31, approved by Aiden\nconst at = performance.now();",
+    },
+    {
+      code: "const at = performance.now(); // real-clock: reads the start of the run, until 2999-12-31, approved by Aiden",
+    },
+    {
+      code: "const started = performance.now();\nconst ms = performance.now() - started;",
+      filename: inRepo(
+        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
+      ),
+      options: [
+        {
+          baseline: {
+            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
+          },
+        },
+      ],
+    },
+  ],
+  invalid: [
+    // The lines of query-stop.test.ts at commit fbb99f9, whose test of 2,000 ms failed on CI shard 4.
+    {
+      code: `${itemQueryImport}it("compares texts with long runs of marks before its deadline", async () => {
+  const marks = \`key.replace(/.+/, "\\u{300}\\u{316}").repeat(10000).repeat(2)\`;
+  const ended = await query(\`("A" + \${marks}) > ("a" + \${marks})\`, () =>
+    deadlineStop(2_000),
+  );
+});`,
+      filename: stopTest,
+      errors: read,
+    },
+    // The clock of cost-search.test.ts, whose CPU rate per unit failed 8 times in 30 days.
+    {
+      code: `const clock = () => {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) * 1000;
+};`,
+      filename: inRepo("packages/item-query/src/cost-search.test.ts"),
+      errors: read,
+    },
+    { code: "const at = performance.now();", errors: read },
+    { code: "const at = globalThis.performance.now();", errors: read },
+    {
+      code: 'import { performance } from "node:perf_hooks"; const at = performance.now();',
+      errors: read,
+    },
+    {
+      code: 'import process from "node:process"; const at = process.hrtime.bigint();',
+      errors: read,
+    },
+    { code: "const used = process.cpuUsage();", errors: read },
+    { code: "const at = Temporal.Now.instant();", errors: read },
+    { code: "const at = Date.now();", errors: read },
+    { code: "const at = new Date();", errors: read },
+    {
+      code: "const clock = { now: () => performance.now() };",
+      errors: read,
+    },
+    {
+      code: 'vi.spyOn(performance, "now"); const at = Temporal.Now.instant();',
+      errors: read,
+    },
+    {
+      code: `import { deadlineStop } from "@zotlit/item-query";\nconst stop = deadlineStop(30_000);`,
+      errors: read,
+    },
+    {
+      code: "const started = performance.now();\nconst ms = performance.now() - started;\nconst again = performance.now();",
+      filename: inRepo(
+        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
+      ),
+      options: [
+        {
+          baseline: {
+            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
+          },
+        },
+      ],
+      errors: [read[0]!, read[0]!, read[0]!],
+    },
+    {
+      code: "const started = performance.now();",
+      filename: inRepo(
+        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
+      ),
+      options: [
+        {
+          baseline: {
+            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
+          },
+        },
+      ],
+      errors: [{ messageId: "stale" }],
+    },
+    {
+      code: "const at = 1;",
+      filename: inRepo(
+        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
+      ),
+      options: [
+        {
+          baseline: {
+            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
+          },
+        },
+      ],
+      errors: [{ messageId: "stale" }],
+    },
+    {
+      code: "// real-clock: measures the speed of the PDF worker, until 2026-01-31, approved by Aiden\nconst at = performance.now();",
+      errors: [{ messageId: "expired" }],
+    },
+    {
+      code: "// real-clock: measures the speed of the PDF worker, until 2999-12-31\nconst at = performance.now();",
+      errors: [{ messageId: "exception" }],
+    },
+    {
+      code: "// real-clock: until 2999-02-30, approved by Aiden\nconst at = performance.now();",
+      errors: [{ messageId: "exception" }],
     },
   ],
 });

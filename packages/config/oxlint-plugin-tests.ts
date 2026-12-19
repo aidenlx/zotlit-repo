@@ -1,3 +1,4 @@
+import { dirname, relative, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 import { regex } from "@zotlit/config/regex";
@@ -7,6 +8,8 @@ import {
   constOf,
   declaredName,
   definitionOf,
+  findWorkspaceRoot,
+  importOf,
   isWindowMember,
   resolveSource,
 } from "./oxlint-ast.ts";
@@ -1839,6 +1842,228 @@ export const noMountedViewTest: Rule = {
   },
 };
 
+/** The repository-relative path of each test file that read a real clock before no-real-clock came, with the count of its reads. */
+export type ClockBaseline = Readonly<Record<string, number>>;
+
+const CLOCK_OBJECTS = new Set(["Date", "performance", "process", "Temporal"]);
+const PROCESS_CLOCKS = new Set([
+  "hrtime",
+  "cpuUsage",
+  "threadCpuUsage",
+  "resourceUsage",
+]);
+/** The clocks that vi.useFakeTimers replaces with its own. */
+const FAKE_TIMER_CLOCKS = new Set([
+  "Date.now",
+  "new Date()",
+  "performance.now",
+  "process.hrtime",
+]);
+const EXCEPTION = /^\s*real-clock:/u;
+const EXCEPTION_FORM = regex(
+  "^\\s*real-clock:\\s*\\S.*?,\\s*until (?<until>\\d{4}-\\d{2}-\\d{2}),\\s*approved by Aiden\\s*$",
+  "u",
+);
+const workspaceRoots = new Map<string, string>();
+
+function workspacePath(filename: string): string {
+  const folder = dirname(filename);
+  let root = workspaceRoots.get(folder);
+  if (root === undefined) {
+    root = findWorkspaceRoot(folder);
+    workspaceRoots.set(folder, root);
+  }
+  return relative(root, filename).split(sep).join("/");
+}
+
+function isItemQuery(source: string, importer: string): boolean {
+  return (
+    source === "@zotlit/item-query" ||
+    source.startsWith("@zotlit/item-query/") ||
+    resolveSource(source, importer).includes("/item-query/src/")
+  );
+}
+
+export const noRealClock: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects, in a test file or a test fixture, a read of a real clock: Date.now, new Date() with no argument, performance.now, process.hrtime, process.cpuUsage, process.threadCpuUsage, process.resourceUsage and Temporal.Now (except timeZoneId), as a global, a member of globalThis, window or self, or an import of node:perf_hooks or node:process, and a call of deadlineStop of @zotlit/item-query with no clock argument. A local object of the same name is a fake and passes, as do a clock that the file replaces with vi.spyOn and, in a file that calls vi.useFakeTimers, Date, performance.now and process.hrtime. A file may keep the count of reads that its entry of the baseline option allows; a file with fewer reads than its entry fails until the entry goes down. A read with the comment `real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above passes until that date.",
+    },
+    messages: {
+      read: "{{what}} reads the real clock, so the test passes or fails by the load of the machine (real-clock reads in this file: {{count}}; the baseline allows {{allowed}}). Inject a clock or use TestClock, count steps (the work units that @zotlit/item-query charges to its QueryStop), wait on a completion signal, or move CPU timing to a *.bench.ts, which CI does not run. Only a read that Aiden approved stays, with the comment `// real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above.",
+      stale:
+        "Real-clock reads in this file: {{count}}. Its entry in realClockBaseline of packages/config/oxlint-test-rules.ts allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.",
+      exception:
+        "Write a real-clock exception as `// real-clock: <reason>, until YYYY-MM-DD, approved by Aiden`, on the line of the read or the line above it.",
+      expired:
+        "This real-clock exception ended on {{until}}. Remove the clock read, or get a new date approved by Aiden.",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          baseline: {
+            type: "object",
+            additionalProperties: { type: "integer", minimum: 1 },
+          },
+        },
+        additionalProperties: false,
+      },
+    ],
+  },
+  create(context) {
+    const { baseline = {} } = (context.options[0] ?? {}) as {
+      baseline?: ClockBaseline;
+    };
+    let fakeTimers = false;
+    const spied = new Set<string>();
+    const reads: { node: AnyNode; what: string }[] = [];
+    /** The clock object that the node names: a global, a member of a window object, or an import of its Node module. A local binding is a fake. */
+    function clockObject(node: AnyNode): string | undefined {
+      if (node.type === "MemberExpression")
+        return [...CLOCK_OBJECTS].find(
+          (name) =>
+            isWindowMember(node, name) &&
+            node.object.type === "Identifier" &&
+            definitionOf(context, node.object) === undefined,
+        );
+      if (node.type !== "Identifier" || !CLOCK_OBJECTS.has(node.name))
+        return undefined;
+      const definition = definitionOf(context, node);
+      if (definition === undefined) return node.name;
+      const imported = importOf(definition);
+      const module = imported?.source.replace(/^node:/u, "");
+      return (node.name === "performance" &&
+        module === "perf_hooks" &&
+        imported?.name === "performance") ||
+        (node.name === "process" &&
+          module === "process" &&
+          (imported?.name === "default" || imported?.name === "*"))
+        ? node.name
+        : undefined;
+    }
+    /** The clock that the member names, as `process.hrtime` or `Temporal.Now.instant`. */
+    function clockOf(node: AnyNode): string | undefined {
+      if (node.type !== "MemberExpression") return undefined;
+      const name = staticName(node);
+      if (name === undefined) return undefined;
+      const owner = node.object;
+      if (name === "now") {
+        const clock = clockObject(owner);
+        if (clock === "Date" || clock === "performance") return `${clock}.now`;
+      }
+      if (PROCESS_CLOCKS.has(name) && clockObject(owner) === "process")
+        return `process.${name}`;
+      return name !== "timeZoneId" &&
+        owner.type === "MemberExpression" &&
+        staticName(owner) === "Now" &&
+        clockObject(owner.object) === "Temporal"
+        ? `Temporal.Now.${name}`
+        : undefined;
+    }
+    return {
+      MemberExpression(node) {
+        const what = clockOf(node);
+        const { parent } = node;
+        if (
+          what !== undefined &&
+          !(parent.type === "AssignmentExpression" && parent.left === node)
+        )
+          reads.push({ node, what });
+      },
+      NewExpression(node) {
+        if (node.arguments.length === 0 && clockObject(node.callee) === "Date")
+          reads.push({ node, what: "new Date()" });
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        if (callee.type === "MemberExpression" && rootName(callee) === "vi") {
+          const method = staticName(callee);
+          if (method === "useFakeTimers") fakeTimers = true;
+          const [target, member] = node.arguments;
+          if (
+            method === "spyOn" &&
+            target &&
+            member?.type === "Literal" &&
+            typeof member.value === "string"
+          ) {
+            const owner =
+              target.type === "MemberExpression" &&
+              staticName(target) === "Now" &&
+              clockObject(target.object) === "Temporal"
+                ? "Temporal.Now"
+                : clockObject(target);
+            if (owner !== undefined) spied.add(`${owner}.${member.value}`);
+          }
+        }
+        if (callee.type !== "Identifier" || node.arguments.length >= 2) return;
+        const imported = importOf(definitionOf(context, callee));
+        if (
+          imported?.name === "deadlineStop" &&
+          isItemQuery(imported.source, context.filename)
+        )
+          reads.push({
+            node,
+            what: "deadlineStop with no clock argument",
+          });
+      },
+      "Program:exit"(program) {
+        const exceptions = context.sourceCode
+          .getAllComments()
+          .filter((comment) => EXCEPTION.test(comment.value));
+        const reported = new Set<unknown>();
+        const today = Temporal.Now.plainDateISO();
+        const counted = reads.filter(({ node, what }) => {
+          if (spied.has(what) || (fakeTimers && FAKE_TIMER_CLOCKS.has(what)))
+            return false;
+          const { line } = node.loc.start;
+          const comment = exceptions.find(
+            ({ loc }) => loc.end.line === line - 1 || loc.start.line === line,
+          );
+          if (comment === undefined) return true;
+          if (reported.has(comment)) return false;
+          reported.add(comment);
+          const until = EXCEPTION_FORM.exec(comment.value)?.groups.until;
+          let end: Temporal.PlainDate | undefined;
+          try {
+            end =
+              until === undefined
+                ? undefined
+                : Temporal.PlainDate.from(until, { overflow: "reject" });
+          } catch {
+            end = undefined;
+          }
+          if (end === undefined)
+            context.report({ loc: comment.loc, messageId: "exception" });
+          else if (Temporal.PlainDate.compare(end, today) < 0)
+            context.report({
+              loc: comment.loc,
+              messageId: "expired",
+              data: { until: end.toString() },
+            });
+          return false;
+        });
+        const allowed = baseline[workspacePath(context.filename)] ?? 0;
+        const data = {
+          count: String(counted.length),
+          allowed: String(allowed),
+        };
+        if (counted.length > allowed)
+          for (const { node, what } of counted)
+            context.report({
+              node,
+              messageId: "read",
+              data: { ...data, what },
+            });
+        else if (counted.length < allowed)
+          context.report({ node: program, messageId: "stale", data });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-tests" },
   rules: {
@@ -1859,5 +2084,6 @@ export default {
     "no-raw-menu-item": noRawMenuItem,
     "no-raw-window-focus": noRawWindowFocus,
     "no-test-output": noTestOutput,
+    "no-real-clock": noRealClock,
   },
 };
