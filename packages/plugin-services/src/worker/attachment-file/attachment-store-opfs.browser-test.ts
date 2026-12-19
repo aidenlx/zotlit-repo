@@ -262,6 +262,36 @@ export async function run(): Promise<unknown> {
     }),
   );
   await removeFolder();
+  // Listen before the owner does so it stops after the peer forwards Open but before the reply.
+  const stopOnOpen = `
+    new BroadcastChannel(${JSON.stringify(`zotlit:${FOLDER.join("/")}`)}).onmessage = ({ data }) => {
+      if (data.kind === "call" && data.request.tag === "Open") self.close();
+    };
+  `;
+  const stopped = await withStore(stopOnOpen + source, (first) =>
+    Effect.gen(function* () {
+      yield* first.open(leftover, owner);
+      yield* first.write(leftover, 0, bytes.slice(0, RANGE));
+      yield* first.close(leftover);
+      return yield* Effect.promise(() =>
+        withStore(source, (second) =>
+          Effect.gen(function* () {
+            const error = yield* Effect.flip(second.open(leftover, owner));
+            const cleared = yield* second.evict(
+              { kind: "clear" },
+              { open: [] },
+            );
+            return {
+              tag: error._tag,
+              message: error.message,
+              freed: cleared.freed,
+            };
+          }),
+        ),
+      );
+    }),
+  );
+  await removeFolder();
   await withStore(source, (store) =>
     Effect.forEach(
       Array.from({ length: MANY }, (_, i) => i),
@@ -308,6 +338,7 @@ export async function run(): Promise<unknown> {
     staged: { ...staged, leftByCrash, leftAfterStart },
     removed,
     held,
+    stopped,
     dead: dead._tag,
     readRoundTripMs: reopened.medianMs,
     many: many.usage,
