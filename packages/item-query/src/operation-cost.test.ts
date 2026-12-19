@@ -1279,7 +1279,7 @@ it("bounds cold and alternating capture work even for expanded Unicode propertie
   }
 });
 
-it("compares the full text when long keys have the same hash", () => {
+it("separates long keys that collide under FNV-1a", () => {
   const prefix = "x".repeat(16_378);
   const key = `${prefix}009pf8`;
   const fnv1aCollision = `${prefix}00arj6`;
@@ -1290,7 +1290,9 @@ it("compares the full text when long keys have the same hash", () => {
   const collision = measure([key], "containsAny", [fnv1aCollision]);
   const miss = measure([key], "containsAny", [`${prefix}000000`]);
   expect(collision.result).toBe(false);
-  expect(collision.units - miss.units).toBeGreaterThanOrEqual(key.length / 16);
+  expect(collision.units).toBe(miss.units);
+  const hit = measure([key], "containsAny", [key]);
+  expect(hit.units - miss.units).toBeGreaterThanOrEqual(key.length / 16);
   expect(measure([key], "containsAll", [[key, fnv1aCollision]]).result).toBe(
     false,
   );
@@ -1299,3 +1301,44 @@ it("compares the full text when long keys have the same hash", () => {
       .result,
   ).toBe(true);
 });
+
+it.each([16, 40])(
+  "indexes reordered subject words only once with %i requested words",
+  (count) => {
+    const words = Array.from({ length: count }, (_, i) => `w${i}`);
+    const subset = words.slice(0, 12);
+    function run(size: number) {
+      const ids = Array.from({ length: size }, (_, i) => i);
+      const names = ids.map((i) => {
+        const parts = [...words];
+        for (let j = 1; j < subset.length; j++)
+          if ((i & (1 << j)) !== 0)
+            [parts[0], parts[j]] = [parts[j]!, parts[0]!];
+        return [...parts, i % 2 === 1 ? "y" : "z"].join(" ");
+      });
+      const requests = ids.map((i) =>
+        [...subset.filter((_, j) => (i & (1 << j)) !== 0), "y", "z"].join(" "),
+      );
+      requests.push([...words, "y", "z"].join(" "));
+      const result = measure(names, "named", requests);
+      expect(result.result).toBe(false);
+      expect(result.gap).toBeLessThan(8192);
+      return result.steps;
+    }
+    expect(run(4096)).toBeLessThan(6 * run(1024));
+  },
+);
+
+it.each(["$1", "$&"])(
+  "batches repeated %s references between literals",
+  (token) => {
+    const native = regex("(a)(b)?()()()()()()()(c)?", "g");
+    const input = "aa";
+    const template = `[${token.repeat(16384)}0]${token.repeat(129)}`;
+    const run = measure(input, "replace", [pattern(native), template]);
+    const expected = input.replace(native, template);
+    expect(run.result).toBe(expected);
+    expect(run.steps).toBeLessThan(template.length + expected.length);
+    expect(run.gap).toBeLessThan(8192);
+  },
+);

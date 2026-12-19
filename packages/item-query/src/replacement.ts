@@ -9,7 +9,25 @@ const AFTER = -1;
 interface Reference {
   readonly positions: number[];
   readonly slot: number;
+  count: number;
   value: string;
+}
+
+type Part = string | Reference | { ref: Reference; count: number };
+
+function expandPart(part: Part) {
+  if (typeof part === "string") return part;
+  if ("value" in part) return part.value;
+  const { value } = part.ref;
+  if (value.length === 1) {
+    chargeEngineSteps(WORK_UNITS.listElement);
+    return value.repeat(part.count);
+  }
+  // A wide capture can exceed the polling interval in a single repeat.
+  chargeEngineSteps(part.count);
+  let text = "";
+  for (let i = 0; i < part.count; i++) text += value;
+  return text;
 }
 
 function mergePositions(left: number[], right: number[]) {
@@ -33,25 +51,26 @@ export function replacementTemplate(template: string, program: Program) {
     return undefined;
   }
   chargeEngineSteps(WORK_UNITS.record);
-  const parts: (string | Reference)[] = [];
+  const parts: Part[] = [];
   chargeEngineSteps(WORK_UNITS.record);
   const references = new Map<number, Reference>();
   const literals: number[] = [];
   let literal = 0;
   let captures = 0;
-  function reference(index: number) {
+  function reference(index: number, count: number) {
     let ref = references.get(index);
     if (!ref) {
       if (program.empty.has(index)) return;
       captures = Math.max(captures, index);
       chargeEngineSteps(WORK_UNITS.record);
-      ref = { positions: [], slot: index, value: "" };
+      ref = { positions: [], slot: index, count: 0, value: "" };
       chargeEngineSteps(WORK_UNITS.listElement);
       references.set(index, ref);
     }
     chargeEngineSteps(WORK_UNITS.listElement);
     ref.positions.push(parts.length);
-    parts[parts.length] = ref;
+    ref.count += count;
+    parts[parts.length] = count === 1 ? ref : { ref, count };
   }
   let named = program.names.size > 0;
   let start = 0;
@@ -68,6 +87,19 @@ export function replacementTemplate(template: string, program: Program) {
       text = "";
     }
   }
+  function runLength(offset: number, marker: string, numeric: boolean) {
+    let at = offset;
+    let count = 1;
+    while (count < 128 && template[at] === "$" && template[at + 1] === marker) {
+      // Leave a possible two-digit capture for the next parse.
+      const digit = template.charCodeAt(at + 2) - 48;
+      if (numeric && digit >= 0 && digit <= 9) break;
+      count++;
+      at += 2;
+    }
+    if (count > 1) chargeEngineSteps((count - 1) * WORK_UNITS.templateUnit);
+    return count;
+  }
   for (let at = first; at < template.length;) {
     chargeEngineSteps(WORK_UNITS.templateUnit);
     const dollar = template.indexOf("$", at);
@@ -78,12 +110,9 @@ export function replacementTemplate(template: string, program: Program) {
     if (next === "$") {
       chargeEngineSteps(dollar - start);
       text += template.slice(start, dollar);
-      let count = 1;
-      while (count < 128 && template[at] === "$" && template[at + 1] === "$") {
-        count++;
-        at += 2;
-      }
-      chargeEngineSteps(count + (count - 1) * WORK_UNITS.templateUnit);
+      const count = runLength(at, next, false);
+      at += 2 * (count - 1);
+      chargeEngineSteps(count);
       text += "$".repeat(count);
       start = at;
       continue;
@@ -119,18 +148,21 @@ export function replacementTemplate(template: string, program: Program) {
     } else continue;
 
     if (dollar > start || text !== "") flush(dollar);
+    if (typeof part === "number") {
+      const count = at === dollar + 2 ? runLength(at, next, part > 0) : 1;
+      at += 2 * (count - 1);
+      reference(part, count);
+    } else if (part) {
+      for (const group of part) reference(group, 1);
+    }
     start = at;
-
-    if (part === undefined) continue;
-    if (typeof part === "number") reference(part);
-    else for (const group of part) reference(group);
   }
   flush(template.length);
 
   function bound(length: number, bounds: readonly number[]) {
     let size = literal;
     chargeEngineSteps(WORK_UNITS.listElement);
-    for (const [, { slot, positions }] of references) {
+    for (const [, { slot, count }] of references) {
       chargeEngineSteps(WORK_UNITS.comparison);
       const width =
         slot === BEFORE
@@ -138,7 +170,7 @@ export function replacementTemplate(template: string, program: Program) {
           : slot === AFTER
             ? length - bounds[1]!
             : bounds[2 * slot + 1]! - bounds[2 * slot]!;
-      size += positions.length * width;
+      size += count * width;
     }
     return size;
   }
@@ -170,8 +202,7 @@ export function replacementTemplate(template: string, program: Program) {
     if (present === parts.length) {
       for (let i = 0; i < parts.length; i++) {
         if (i % 128 === 0) chargeEngineSteps();
-        const part = parts[i]!;
-        out += typeof part === "string" ? part : part.value;
+        out += expandPart(parts[i]!);
       }
     } else {
       let active = literals;
@@ -181,8 +212,7 @@ export function replacementTemplate(template: string, program: Program) {
       }
       for (const i of active) {
         chargeEngineSteps(WORK_UNITS.listElement);
-        const part = parts[i]!;
-        out += typeof part === "string" ? part : part.value;
+        out += expandPart(parts[i]!);
       }
     }
     return (previous = out);

@@ -42,14 +42,20 @@ const HASH_BATCH = 256;
 
 function hashString(key: string, work?: WorkMeter) {
   const { imul } = Math;
-  let hash = 0x811c9dc5;
+  let low = 0x811c9dc5;
+  let high = 0x9e3779b9;
   for (let start = 0; start < key.length; start += HASH_BATCH) {
     const end = Math.min(key.length, start + HASH_BATCH);
     work?.charge(Math.ceil((end - start) / 2));
-    for (let i = start; i < end; i++)
-      hash = imul(hash ^ key.charCodeAt(i), 0x01000193);
+    for (let i = start; i < end; i++) {
+      const unit = key.charCodeAt(i);
+      low = imul(low ^ unit, 0x01000193);
+      high = imul(high + unit, 0x85ebca6b);
+      high ^= high >>> 13;
+    }
   }
-  return hash;
+  // Combine two independent accumulators in the 53 exact bits of a number.
+  return (high >>> 11) * 0x1_0000_0000 + (low >>> 0);
 }
 
 function keyIndex(work?: WorkMeter) {

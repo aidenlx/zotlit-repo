@@ -45,7 +45,7 @@ import {
   textTooLong,
 } from "./text-limit.ts";
 import { containsTexts } from "./text-membership.ts";
-import type { CallContext } from "./work-budget.ts";
+import type { CallContext, WorkMeter } from "./work-budget.ts";
 import {
   chargedCall,
   keyWork,
@@ -220,6 +220,16 @@ function joinedForms(folded: string, clock?: QueryClock) {
   return [spaced.join(""), spaced.toReversed().join("")];
 }
 
+function wordSetKey(words: string[], length: number, work?: WorkMeter) {
+  work?.charge(words.length);
+  words.sort((a, b) => {
+    work?.charge(WORK_UNITS.comparison + Math.min(a.length, b.length));
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  work?.charge(length + words.length);
+  return words.join(" ");
+}
+
 function named(
   list: readonly FilterValue[],
   names: readonly string[],
@@ -230,7 +240,7 @@ function named(
   const work = clock?.work;
   type SparseNameBits = Map<number, number>;
   work?.charge(WORK_UNITS.record);
-  const byWord = new Map<string, SparseNameBits>();
+  const byWord = new Map<string, { bit: number; blocks: SparseNameBits }>();
   work?.charge(WORK_UNITS.record);
   const singles = new Set<string>();
   work?.charge(WORK_UNITS.record);
@@ -251,13 +261,7 @@ function named(
     }
     work?.charge(WORK_UNITS.record + words.length * WORK_UNITS.key);
     const distinct = [...new Set(words)];
-    work?.charge(distinct.length);
-    distinct.sort((a, b) => {
-      work?.charge(WORK_UNITS.comparison + Math.min(a.length, b.length));
-      return a < b ? -1 : a > b ? 1 : 0;
-    });
-    work?.charge(name.length + distinct.length);
-    const key = distinct.join(" ");
+    const key = wordSetKey(distinct, name.length, work);
     work?.charge(keyWork(key));
     if (seen.has(key)) continue;
     work?.charge(WORK_UNITS.listElement);
@@ -265,21 +269,21 @@ function named(
     const request: SparseNameBits[] = [];
     for (const word of distinct) {
       work?.charge(keyWork(word));
-      let blocks = byWord.get(word);
-      if (!blocks) {
-        work?.charge(WORK_UNITS.record);
-        blocks = new Map();
+      let entry = byWord.get(word);
+      if (!entry) {
+        work?.charge(2 * WORK_UNITS.record);
+        entry = { bit: 1 << byWord.size, blocks: new Map() };
         work?.charge(WORK_UNITS.listElement);
-        byWord.set(word, blocks);
+        byWord.set(word, entry);
       }
       work?.charge(WORK_UNITS.listElement);
-      request.push(blocks);
+      request.push(entry.blocks);
     }
     work?.charge(WORK_UNITS.listElement);
     requests.push(request);
   }
   work?.charge(WORK_UNITS.record);
-  const indexed = new Set<string>();
+  const indexed = new Set<string | number>();
   for (const element of list) {
     work?.charge(WORK_UNITS.listElement);
     if (typeof element !== "string") continue;
@@ -294,19 +298,26 @@ function named(
     }
     work?.charge(WORK_UNITS.record);
     const parts = new Set<string>();
+    let mask = 0;
     work?.charge((folded.length + 1) * WORK_UNITS.namePart);
     const words = folded.split(NAME_PARTS);
     for (const part of words) {
       work?.charge(keyWork(part));
       if (singles.has(part)) return true;
-      if (byWord.has(part)) {
+      const entry = byWord.get(part);
+      if (entry) {
+        mask |= entry.bit;
         work?.charge(WORK_UNITS.listElement);
         parts.add(part);
       }
     }
     if (parts.size === 0) continue;
-    work?.charge(parts.size + folded.length);
-    const key = [...parts].join(" ");
+    // A bit per requested word gives the same key in every order without a sort.
+    let key: number | string = mask;
+    if (byWord.size > 32) {
+      work?.charge(parts.size);
+      key = wordSetKey([...parts], folded.length, work);
+    }
     const position = indexed.size;
     work?.charge(keyWork(key));
     indexed.add(key);
@@ -314,11 +325,12 @@ function named(
     const block = position >>> 5;
     for (const part of parts) {
       work?.charge(keyWork(part));
-      const blocks = byWord.get(part)!;
+      const { blocks } = byWord.get(part)!;
       work?.charge(WORK_UNITS.comparison);
       blocks.set(block, (blocks.get(block) ?? 0) | (1 << (position & 31)));
     }
   }
+  if (indexed.size === 0) return false;
   for (const request of requests) {
     let shortest = request[0]!;
     for (const blocks of request) {
