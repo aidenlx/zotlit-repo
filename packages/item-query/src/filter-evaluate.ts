@@ -81,8 +81,15 @@ export function evaluateFormula<Item>(
   if (known?.clock === clock) return known.value;
   const value = evaluate(root, item, clock);
   clock.work?.charge(WORK_UNITS.binding);
+  clock.work?.memory?.charge("entry", 1);
   values.set(root, { clock, value });
   return value;
+}
+
+export function releaseFormulas(item: object, work: QueryClock["work"]) {
+  if (!formulaValues.has(item)) return;
+  work?.charge(WORK_UNITS.binding);
+  formulaValues.delete(item);
 }
 
 function valueOf<Item>(
@@ -99,6 +106,7 @@ function valuesOf<Item>(
   nodes: readonly FilterNode<Item>[],
   context: Context<Item>,
 ): readonly FilterValue[] {
+  context.clock.work?.memory?.charge("list", nodes.length);
   if (nodes.length === 0) return [];
   context.clock.work?.charge(nodes.length * WORK_UNITS.listElement);
   return nodes.map((node) => valueOf(node, context));
@@ -224,6 +232,7 @@ function indexed(
       ? found
       : errorValue({ code: "invalid-index", found });
   }
+  if (typeof subject === "string") clock.work?.memory?.charge("text", 1);
   return subject[index < 0 ? index + subject.length : index] ?? null;
 }
 
@@ -269,6 +278,8 @@ function element<Item>(
       reads: [subject, args],
     },
     () => {
+      if (node.name !== "reduce")
+        context.clock.work?.memory?.charge("list", subject.length);
       switch (node.name) {
         case "filter":
           context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
@@ -355,24 +366,29 @@ function operate(
         const length = before.length + after.length;
         if (length > MAX_TEXT_LENGTH) return textTooLong(operator, 1);
         clock.work?.charge(length >>> 6);
+        clock.work?.memory?.charge("text", length);
         return before + after;
       }
       if (isList(left) && isList(right)) {
         clock.work?.charge(
           (left.length + right.length) * WORK_UNITS.listElement,
         );
+        clock.work?.memory?.charge("list", left.length + right.length);
         return left.concat(right);
       }
       if (isDate(left) && isDuration(right)) {
+        clock.work?.memory?.charge("temporal", 1);
         return shifted(addDuration(left, right.duration, clock), operator);
       }
       if (isDuration(left) && isDate(right)) {
+        clock.work?.memory?.charge("temporal", 1);
         return shifted(addDuration(right, left.duration, clock), operator);
       }
       break;
     case "-":
       if (isDate(left) && isDuration(right)) {
         clock.work?.charge(WORK_UNITS.date);
+        clock.work?.memory?.charge("temporal", 1);
         return shifted(
           addDuration(left, right.duration.negated(), clock),
           operator,

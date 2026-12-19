@@ -1,8 +1,10 @@
 import { Context } from "effect";
 
 import { HYDRATE_CHUNK_SIZE, SCAN_PAGE_SIZE } from "@zotlit/db/item-query";
+import { onlineReadLimits } from "@zotlit/shared/worker-memory";
 
 export interface Tuning {
+  readonly memoryBytes: number;
   readonly capRatio: number;
   readonly textSweepSparseRatio: number;
   readonly relationPageBudget: number;
@@ -14,6 +16,7 @@ export interface Tuning {
 }
 
 export const PRODUCTION_TUNING: Tuning = {
+  memoryBytes: onlineReadLimits.completeViewBytes,
   capRatio: 0.25,
   textSweepSparseRatio: 8,
   relationPageBudget: 8,

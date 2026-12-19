@@ -64,6 +64,7 @@ export function textReplacement(
   work?.charge(
     (pattern === "" ? matches : matches % 128) * WORK_UNITS.replacedText,
   );
+  work?.memory?.charge("part", matches);
   return text.length + matches * (replacement.length - pattern.length);
 }
 

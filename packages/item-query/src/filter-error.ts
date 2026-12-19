@@ -98,6 +98,7 @@ export function operandMessage(
 /** A JSON string has two quotes and at most six characters per UTF-16 unit. */
 export function quotedText(text: string, work?: WorkMeter): string {
   work?.charge(2 + 6 * text.length);
+  work?.memory?.charge("text", 2 + 6 * text.length);
   return JSON.stringify(text);
 }
 
@@ -105,6 +106,13 @@ export function renderEvaluationFault(
   fault: EvaluationFault,
   work?: WorkMeter,
 ): string {
+  work?.memory?.charge(
+    "text",
+    128 +
+      ("found" in fault && typeof fault.found === "string"
+        ? fault.found.length
+        : 0),
+  );
   switch (fault.code) {
     case "wrong-operand-type":
       return operandMessage(fault.operator, fault.found, work);

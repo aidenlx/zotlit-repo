@@ -4,6 +4,7 @@ import { workItem } from "./work-cases.ts";
 import { evaluate } from "#filter-evaluate.ts";
 import { planFilter } from "#filter-plan.ts";
 import { LITERAL_BYTES } from "#literal-limit.ts";
+import { MemoryBudget } from "#memory-budget.ts";
 import { MAX_TEXT_LENGTH } from "#text-limit.ts";
 import { WORK_UNIT_NS } from "#work-budget.ts";
 
@@ -313,6 +314,7 @@ export function prepareCost(shape: Shape, size: number) {
     now,
     timeZone: "UTC",
     work: {
+      memory: new MemoryBudget(Infinity),
       charge: (value: number) => {
         units += value;
       },
@@ -320,6 +322,7 @@ export function prepareCost(shape: Shape, size: number) {
   };
   return () => {
     units = 0;
+    clock.work.memory.endRow();
     evaluate(plan.root, item, clock);
     return units;
   };

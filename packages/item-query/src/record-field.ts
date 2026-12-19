@@ -178,9 +178,12 @@ export function recordField<Item, Needs, Row, ChildNeeds>(options: {
         if (!list) {
           if (values[0] === undefined) return null;
           work?.charge(WORK_UNITS.record);
+          work?.memory?.charge("record", 1);
           return record(values[0]);
         }
         work?.charge(values.length * WORK_UNITS.record);
+        work?.memory?.charge("list", values.length);
+        work?.memory?.charge("record", values.length);
         return values.map(record);
       },
     },

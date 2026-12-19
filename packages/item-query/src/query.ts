@@ -22,11 +22,13 @@ import type { WarningSource } from "./diagnose.ts";
 import { diagnoseUnusedFormula, diagnoseWarning } from "./diagnose.ts";
 import type { ItemQueryError } from "./error.ts";
 import { consumeDataset } from "./execution.ts";
+import { releaseFormulas } from "./filter-evaluate.ts";
 import type { FilterPlan } from "./filter-plan.ts";
 import {
   indexedKeyWarnings,
   keyLibrarySelector,
 } from "./indexed-key-selection.ts";
+import { ItemQueryMemoryLimit, MemoryBudget } from "./memory-budget.ts";
 import { readQueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
 import { openQuerySources } from "./query-sources.ts";
@@ -43,6 +45,7 @@ import type {
 import { planRequest } from "./request.ts";
 import { markWithoutRows, searchAnswer } from "./search-conditions.ts";
 import { readSearchSet } from "./search-set.ts";
+import { ItemQueryTuning } from "./tuning.ts";
 
 export interface QuerySummary extends QueryMetadata {
   readonly groups?: Iterable<Omit<QueryGroup, "rows">> & {
@@ -218,6 +221,7 @@ export function collectQuery(
   | ItemQueryLayoutError
   | ItemQueryDatabaseError
   | ItemQueryTimeLimit
+  | ItemQueryMemoryLimit
   | ItemQueryResultTooLarge,
   ItemQueryDatabase
 > {
@@ -265,11 +269,30 @@ export function consumeQuery<A, E, R>(
   | ItemQueryLayoutError
   | ItemQueryDatabaseError
   | ItemQueryTimeLimit
+  | ItemQueryMemoryLimit
   | E,
   ItemQueryDatabase | R
 > {
   return withQueryStop((work) =>
-    consumeDatasetQuery(dataset, request, { begin, work }),
+    consumeDatasetQuery(dataset, request, { begin, work }).pipe(
+      Effect.mapError((error) =>
+        Predicate.isTagged(error, "ItemQueryDatabaseError") &&
+        Predicate.hasProperty(error, "cause") &&
+        Schema.is(ItemQueryMemoryLimit)(error.cause)
+          ? error.cause
+          : error,
+      ),
+      Effect.catchCauseIf(
+        (cause) => {
+          const defect = Cause.findDefect(cause);
+          return (
+            Result.isSuccess(defect) &&
+            Schema.is(ItemQueryMemoryLimit)(defect.success)
+          );
+        },
+        () => Effect.fail(ItemQueryMemoryLimit.make({})),
+      ),
+    ),
   );
 }
 
@@ -301,9 +324,10 @@ function consumeDatasetQuery<A, E, R>(
     const sources = yield* openQuerySources;
     const plan = yield* planRequest(dataset, request, sources);
     const { query, sorts } = plan;
+    const memory = new MemoryBudget((yield* ItemQueryTuning).memoryBytes);
     const clock = {
       ...(yield* readQueryClock),
-      ...(work !== undefined && { work }),
+      work: { charge: work?.charge ?? (() => {}), memory },
     };
     const engine = datasetEngine(dataset);
     const words =
@@ -323,6 +347,8 @@ function consumeDatasetQuery<A, E, R>(
     return yield* consumeDataset(
       {
         ...run,
+        memory,
+        releaseFormulas: (item) => releaseFormulas(item, clock.work),
         betweenRows: work?.betweenRows,
         dataset: engine,
         search,

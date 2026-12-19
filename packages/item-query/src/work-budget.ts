@@ -1,5 +1,6 @@
 import { isError } from "./filter-error.ts";
 import type { FilterValue } from "./filter-values.ts";
+import type { MemoryBudget } from "./memory-budget.ts";
 import type { QueryClock } from "./query-clock.ts";
 import measured from "./text-rates.json" with { type: "json" };
 
@@ -235,15 +236,18 @@ export function roundDownToTwoDigits(value: number): number {
 }
 
 export interface WorkMeter {
+  readonly memory?: MemoryBudget;
   readonly charge: (units: number) => void;
 }
 
 export function workForValueOccurrence(
   value: FilterValue,
   work: WorkMeter,
+  depth = 0,
 ): number {
   if (typeof value === "string") return value.length >>> ASCII_SCAN_SHIFT;
   if (Array.isArray(value)) {
+    if (depth > 0) work.memory?.charge("depth", depth);
     const elements: readonly FilterValue[] = value;
     let pendingUnits = 0;
     for (const element of elements) {
@@ -252,7 +256,7 @@ export function workForValueOccurrence(
         work.charge(pendingUnits);
         pendingUnits = 0;
       }
-      pendingUnits += workForValueOccurrence(element, work);
+      pendingUnits += workForValueOccurrence(element, work, depth + 1);
     }
     return pendingUnits;
   }

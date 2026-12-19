@@ -8,11 +8,13 @@ import {
 import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryStopped } from "@zotlit/db/item-query";
 
+import type { RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type { QueryStop } from "./index.ts";
 import {
   collectQuery,
   deadlineStop,
+  ItemQueryMemoryLimit,
   ItemQueryStop,
   ItemQueryTimeLimit,
   ITEMS,
@@ -21,6 +23,7 @@ import {
 async function query(
   filter: string | undefined,
   stop: (() => QueryStop) | undefined,
+  options: RunOptions = {},
 ) {
   using scenario = openScenarioDatabase(connectClient);
   const { exit } = await runEffect(
@@ -31,7 +34,7 @@ async function query(
       filter,
       limit: null,
     }).pipe(Effect.provideService(ItemQueryStop, stop)),
-    { client: scenario.db },
+    { ...options, client: scenario.db },
   );
   return exit;
 }
@@ -152,4 +155,40 @@ it("can cancel between two rows of one scan page", async () => {
     })),
   );
   expect(stopped).toBeInstanceOf(ItemQueryTimeLimit);
+});
+
+it("stops a short query before flat copies 1,100,000 elements", async () => {
+  const stopped = failure(
+    await query(
+      'key.slice(0,1).repeat(110).split("").map(value.repeat(10000).split("")).flat().length > 0',
+      () => deadlineStop(30_000),
+    ),
+  );
+  expect(stopped).toBeInstanceOf(ItemQueryMemoryLimit);
+});
+
+it.each([undefined, 32768])(
+  "stops in memory or disk sorting with a typed memory failure (disk budget %s)",
+  async (budgetBytes) => {
+    const exit = await query("key.repeat(1000).length > 0", undefined, {
+      budgetBytes,
+      tuning: { memoryBytes: 1024 },
+    });
+    expect(failure(exit)).toBeInstanceOf(ItemQueryMemoryLimit);
+  },
+);
+
+it("charges distinct groups even with one result per group", async () => {
+  using scenario = openScenarioDatabase(connectClient);
+  const { exit } = await runEffect(
+    collectQuery(ITEMS, {
+      libraries: [SCENARIO_LIBRARIES.personal],
+      fields: ["key"],
+      group: "title",
+      sort: [{ field: "key", direction: "asc" }],
+      limit: 1,
+    }),
+    { client: scenario.db, tuning: { memoryBytes: 1800, hydrateChunkSize: 1 } },
+  );
+  expect(failure(exit)).toBeInstanceOf(ItemQueryMemoryLimit);
 });

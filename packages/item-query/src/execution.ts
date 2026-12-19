@@ -27,6 +27,7 @@ import type { SortKey } from "./fields.ts";
 import type { FilterNode } from "./filter-plan.ts";
 import type { Matches } from "./matches.ts";
 import { allMatches, firstMatches } from "./matches.ts";
+import type { MemoryBudget } from "./memory-budget.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type { QueryStop, ItemQueryTimeLimit } from "./query-stop.ts";
 import type { QueryConsumer, QuerySummary } from "./query.ts";
@@ -77,6 +78,8 @@ export interface DatasetRun<I extends { scan: ScanRow }> {
 
 export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly dataset: CandidateDataset;
+  readonly memory: MemoryBudget;
+  readonly releaseFormulas: (item: I) => void;
   readonly betweenRows: QueryStop["betweenRows"];
   readonly sources: QuerySources;
   readonly filter: FilterNode<never> | undefined;
@@ -99,7 +102,9 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
     itemIDs: readonly number[];
   }) => Read<readonly I["scan"][]>;
   readonly keys: (item: I) => readonly SortKey[];
-  readonly groupValues: ((item: I) => readonly GroupValue[]) | null;
+  readonly groupValues:
+    | ((item: I, memory: MemoryBudget) => readonly GroupValue[])
+    | null;
 }
 
 export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
@@ -146,7 +151,9 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const retain = () =>
         limit === null
           ? allMatches(compare, sizeWithin(tuning.mergeStepSize, Infinity))
-          : firstMatches(limit + 1, compare);
+          : firstMatches(limit + 1, compare, (row) =>
+              run.memory.dropMatch(row.keys),
+            );
       const matches = retain();
       const groups = new Map<GroupValue, GroupMatches<I["scan"]>>();
       let totalCount = 0;
@@ -157,24 +164,31 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           if (search && !search.rows.has(item.scan.itemID)) continue;
           const pause = run.betweenRows?.();
           if (pause) yield pause;
-          if (!run.matches(item)) continue;
+          const matched = run.matches(item);
+          run.releaseFormulas(item);
+          run.memory.endRow();
+          if (!matched) continue;
           if (search) passed.add(item.scan.itemID);
+          run.memory.charge("list", run.sort.length);
           const keys = run.keys(item);
           totalCount++;
           if (disk) {
             if (run.groupValues) {
-              for (const group of run.groupValues(item))
+              for (const group of run.groupValues(item, run.memory))
                 yield* disk.add({ scan: item.scan, keys, library, group });
             } else yield* disk.add({ scan: item.scan, keys, library });
+            run.memory.endRow();
             continue;
           }
           if (run.groupValues) {
-            for (const value of run.groupValues(item)) {
+            for (const value of run.groupValues(item, run.memory)) {
               let group = groups.get(value);
               if (!group) {
+                run.memory.retainGroup(value);
                 group = { value, count: 0, matches: retain() };
                 groups.set(value, group);
               }
+              run.memory.retainMatch(keys);
               group.count++;
               let chunk = grouped.get(value);
               if (!chunk) {
@@ -187,7 +201,11 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
                 library,
               });
             }
-          } else matching.push({ scan: item.scan, keys, library });
+          } else {
+            run.memory.retainMatch(keys);
+            matching.push({ scan: item.scan, keys, library });
+          }
+          run.memory.endRow();
         }
         if (query.group === undefined) matches.add(matching);
         else
@@ -274,8 +292,10 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
                 search: searches?.[index] ?? null,
               }),
             );
+            run.releaseFormulas(item);
           }
           yield* consumer.write(rows, groupIndex);
+          run.memory.endRow();
         });
       if (
         !disk &&

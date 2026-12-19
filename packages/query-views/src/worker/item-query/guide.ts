@@ -262,6 +262,11 @@ REGULAR EXPRESSIONS
   The message names the rule. Write the pattern without that part, or test
   the text with contains, startsWith, or endsWith.
 
+MEMORY LIMIT
+  A query stops with query-memory-limit when its lists and text would
+  exceed the memory budget. Shorten long lists before mapping, sorting
+  or joining them, or ask for fewer fields.
+
 TIME LIMIT
   A query stops with the code query-time-limit and gives no rows when it
   does not end in time: after ${LOCAL_QUERY_TIME_LIMIT_MS / 1000} s in Obsidian, on a computer or

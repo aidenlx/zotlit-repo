@@ -184,6 +184,7 @@ function zoteroField(name: string): FieldDefinition {
       read: (item, work) => {
         const raw = read(item);
         if (!raw) return null;
+        work?.memory?.charge("temporal", 1);
         work?.charge(WORK_UNITS.parseTemporal + raw.length);
         return fromItemDate(parseItemDate(raw), work);
       },
@@ -303,6 +304,7 @@ const creatorsField: FieldDefinition = {
     read: readOnce((item, work) => {
       const creators = item.hydrated.creators ?? [];
       work?.charge(creators.length * WORK_UNITS.listElement);
+      work?.memory?.charge("list", creators.length);
       return creators.map((creator) => {
         chargeName(creator, work);
         return fullName(creator);
@@ -312,6 +314,10 @@ const creatorsField: FieldDefinition = {
 };
 
 function chargeName(creator: HydratedCreator, work?: WorkMeter) {
+  work?.memory?.charge(
+    "text",
+    creator.firstName.length + creator.lastName.length + 1,
+  );
   work?.charge(
     WORK_UNITS.call + creator.firstName.length + creator.lastName.length,
   );
@@ -446,6 +452,7 @@ const firstAuthorField: FieldDefinition = {
       const creator = firstAuthor(item);
       if (!creator) return null;
       chargeName(creator, work);
+      work?.memory?.charge("record", 1);
       const value = templateCreator(creator) as Record<string, string | null>;
       return {
         type: "record",
@@ -487,6 +494,7 @@ const tagsField: FieldDefinition = {
     read: readOnce((item, work) => {
       const tags = item.hydrated.tags ?? [];
       work?.charge(tags.length * WORK_UNITS.listElement);
+      work?.memory?.charge("list", tags.length);
       return sortedField(
         tags.map((tag) => tag.name),
         work,
@@ -498,11 +506,13 @@ const tagsField: FieldDefinition = {
 function collectionPaths(item: QueryItem, work?: WorkMeter): string[] {
   const collections = item.hydrated.collections ?? [];
   work?.charge(collections.length * WORK_UNITS.listElement);
+  work?.memory?.charge("list", collections.length);
   const paths = collections.map((path) => {
     if (work) {
       work.charge(path.length * WORK_UNITS.listElement);
       let length = 0;
       for (const part of path) length += part.length + 1;
+      work.memory?.charge("text", length);
       work.charge(length);
     }
     return path.join("/");

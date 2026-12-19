@@ -586,7 +586,8 @@ it.each(Object.keys(DESCRIPTIONS) as (keyof typeof DESCRIPTIONS)[])(
       expected: [],
       suggestions: [],
     });
-    if (code !== "query-time-limit") expectDescription(answer.diagnostic);
+    if (code !== "query-memory-limit" && code !== "query-time-limit")
+      expectDescription(answer.diagnostic);
     expect(answer.diagnostic.excerpt).toBeUndefined();
   },
 );

@@ -199,14 +199,20 @@ const JOINED_NAME =
 
 const ASCII = /^\p{ASCII}*$/u;
 
+function foldedText(text: string, work?: WorkMeter) {
+  work?.memory?.charge("fold", text);
+  return searchFold(text);
+}
+
 function wordsOf(value: string, clock?: QueryClock): string[] {
   clock?.work?.charge((value.length + 1) * WORK_UNITS.namePart);
+  clock?.work?.memory?.charge("entry", value.length + 1);
   const words = value.split(NAME_PARTS).filter((word) => word !== "");
   return words.length > 0 ? words : [value];
 }
 
 function nameQuery(typed: string, clock?: QueryClock) {
-  const value = searchFold(typed);
+  const value = foldedText(typed, clock?.work);
   return {
     words: wordsOf(value, clock),
     joined: JOINED_NAME.test(value) ? value : undefined,
@@ -215,6 +221,7 @@ function nameQuery(typed: string, clock?: QueryClock) {
 
 function joinedForms(folded: string, clock?: QueryClock) {
   clock?.work?.charge((folded.length + 1) * WORK_UNITS.namePart);
+  clock?.work?.memory?.charge("entry", folded.length + 1);
   const spaced = folded.split(" ");
   clock?.work?.charge(2 * folded.length + spaced.length);
   return [spaced.join(""), spaced.toReversed().join("")];
@@ -227,6 +234,7 @@ function wordSetKey(words: string[], length: number, work?: WorkMeter) {
     return a < b ? -1 : a > b ? 1 : 0;
   });
   work?.charge(length + words.length);
+  work?.memory?.charge("text", length + words.length);
   return words.join(" ");
 }
 
@@ -260,6 +268,7 @@ function named(
       continue;
     }
     work?.charge(WORK_UNITS.record + words.length * WORK_UNITS.key);
+    work?.memory?.charge("entry", words.length);
     const distinct = [...new Set(words)];
     const key = wordSetKey(distinct, name.length, work);
     work?.charge(keyWork(key));
@@ -272,6 +281,7 @@ function named(
       let entry = byWord.get(word);
       if (!entry) {
         work?.charge(2 * WORK_UNITS.record);
+        work?.memory?.charge("trieNode", 1);
         entry = { bit: 1 << byWord.size, blocks: new Map() };
         work?.charge(WORK_UNITS.listElement);
         byWord.set(word, entry);
@@ -289,7 +299,7 @@ function named(
     if (typeof element !== "string") continue;
     work?.charge(WORK_UNITS.listElement);
     context?.chargeRescan(element);
-    const folded = searchFold(element);
+    const folded = foldedText(element, work);
     if (joined.size > 0 && !ASCII.test(folded)) {
       for (const form of joinedForms(folded, clock)) {
         work?.charge(keyWork(form));
@@ -300,6 +310,7 @@ function named(
     const parts = new Set<string>();
     let requestedWordMask = 0;
     work?.charge((folded.length + 1) * WORK_UNITS.namePart);
+    work?.memory?.charge("entry", folded.length + 1);
     const words = folded.split(NAME_PARTS);
     for (const part of words) {
       work?.charge(keyWork(part));
@@ -326,6 +337,7 @@ function named(
       work?.charge(keyWork(part));
       const { blocks } = byWord.get(part)!;
       work?.charge(WORK_UNITS.comparison);
+      work?.memory?.charge("entry", 1);
       blocks.set(block, (blocks.get(block) ?? 0) | (1 << (position & 31)));
     }
   }
@@ -356,6 +368,14 @@ export function isNamed(name: string, typed: string): boolean {
 export function asciiNameWords(typed: string): readonly string[] | null {
   const words = wordsOf(searchFold(typed));
   return words.every((word) => ASCII.test(word)) ? words : null;
+}
+
+function sliceLength(length: number, start: number, end = length) {
+  const offset = (at: number) => {
+    const index = at < 0 ? Math.ceil(at) : Math.floor(at);
+    return index < 0 ? Math.max(0, length + index) : Math.min(index, length);
+  };
+  return Math.max(0, offset(end) - offset(start));
 }
 
 function isCount(value: FilterValue | undefined, max: number): value is number {
@@ -472,8 +492,11 @@ export const GLOBAL_FUNCTIONS: Registry<FunctionDefinition> = functions(
       "The value as a list: a list unchanged, null as the empty list, and any other value as a list of that one element.",
     parameters: [any("value")],
     returns: "list",
-    call: (_subject, [value = null]) =>
-      value === null ? [] : isList(value) ? value : [value],
+    call: (_subject, [value = null], { clock }) => {
+      if (isList(value)) return value;
+      clock.work?.memory?.charge("list", value === null ? 0 : 1);
+      return value === null ? [] : [value];
+    },
   },
   hasTag: shortForm(
     "names",
@@ -612,6 +635,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           if (!inRange(precision, MAX_PRECISION))
             return outOfRange("toFixed", 0, precision);
           clock.work?.charge(precision + 24);
+          clock.work?.memory?.charge("text", precision + 24);
           return (subject as number).toFixed(precision);
         },
       },
@@ -628,6 +652,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, _args, { clock }) => {
           const text = subject as string;
           clock.work?.charge(3 * text.length);
+          clock.work?.memory?.charge("text", 3 * text.length);
           return text.toLowerCase();
         },
       },
@@ -636,7 +661,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "The text as the search compares it: in lower case and with no accents, so that Müller gives muller, Łódź gives lodz and Straße gives strasse.",
         parameters: NONE,
         returns: "string",
-        call: (subject) => searchFold(subject as string),
+        call: (subject, _args, { clock }) =>
+          foldedText(subject as string, clock.work),
       },
       startsWith: {
         description: "Whether the text starts with `prefix`.",
@@ -664,8 +690,10 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "Whether `text` occurs in the text, ignoring letter case and accents, so that muller finds Müller and lodz finds Łódź.",
         parameters: [searched("text", "folded")],
         returns: "boolean",
-        call: (subject, [text]) =>
-          searchFold(subject as string).includes(searchFold(text as string)),
+        call: (subject, [text], { clock }) =>
+          foldedText(subject as string, clock.work).includes(
+            foldedText(text as string, clock.work),
+          ),
       },
       containsAny: {
         incremental: true,
@@ -700,6 +728,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, _args, { clock }) => {
           const text = subject as string;
           clock.work?.charge(text.length);
+          clock.work?.memory?.charge("text", text.length);
           return text.trim();
         },
       },
@@ -711,6 +740,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, _args, { clock }) => {
           const text = subject as string;
           clock.work?.charge(3 * text.length);
+          clock.work?.memory?.charge("entry", Math.ceil(text.length / 2));
+          clock.work?.memory?.charge("text", 3 * text.length);
           return text.replaceAll(
             regex("(^|\\s)(\\S)", "gu"),
             (_match, before: string, first: string) => {
@@ -732,6 +763,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           )
             return outOfRange("repeat", 0, count);
           clock.work?.charge(text.length * count);
+          clock.work?.memory?.charge("text", text.length * count);
           return text.repeat(count);
         },
       },
@@ -742,6 +774,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, _args, { clock }) => {
           const text = subject as string;
           clock.work?.charge(text.length * (WORK_UNITS.listElement + 1));
+          clock.work?.memory?.charge("list", text.length);
+          clock.work?.memory?.charge("text", text.length);
           return Array.from(text).reverse().join("");
         },
       },
@@ -754,6 +788,14 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, [start, end], { clock }) => {
           const text = subject as string;
           clock.work?.charge(text.length >>> 6);
+          clock.work?.memory?.charge(
+            "text",
+            sliceLength(
+              text.length,
+              start as number,
+              end as number | undefined,
+            ),
+          );
           return text.slice(start as number, end as number | undefined);
         },
       },
@@ -794,6 +836,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
           let emitted = 0;
           clock.work?.charge(length);
+          clock.work?.memory?.charge("text", length);
           return text.replaceAll(pattern as string, () => {
             if (++emitted % 128 === 0) clock.work?.charge(0);
             return replacement as string;
@@ -821,6 +864,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
               return separator.regexp[Symbol.split](text, limit);
             });
             clock.work?.charge(parts.length * WORK_UNITS.listElement);
+            clock.work?.memory?.charge("list", parts.length);
             return parts.map((part) => part ?? null);
           }
           const delimiter = separator as string;
@@ -832,6 +876,23 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
             Math.min(bound, limit) * WORK_UNITS.splitPart +
               literalSearchWork(text, delimiter),
           );
+          let count = Math.min(bound, limit);
+          let units = count;
+          if (delimiter !== "" && count > 0 && clock.work?.memory) {
+            count = 1;
+            let start = 0;
+            let at = text.indexOf(delimiter);
+            while (at >= 0 && count < limit) {
+              if (++count % 128 === 0) clock.work.charge(128);
+              start = at + delimiter.length;
+              at = text.indexOf(delimiter, start);
+            }
+            units =
+              (at < 0 ? text.length : at) - (count - 1) * delimiter.length;
+            clock.work.memory.charge("fragment", count);
+          }
+          clock.work?.memory?.charge("list", count);
+          clock.work?.memory?.charge("text", units);
           return text.split(delimiter, limit);
         },
       },
@@ -854,11 +915,11 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: [string("text")],
         returns: "boolean",
         call: (subject, [text], { clock }) => {
-          const needle = searchFold(text as string);
+          const needle = foldedText(text as string, clock.work);
           return (subject as readonly FilterValue[]).some((value) => {
             if (typeof value !== "string") return false;
             clock.work?.charge(comparisonWork(value, needle));
-            return searchFold(value) === needle;
+            return foldedText(value, clock.work) === needle;
           });
         },
       },
@@ -885,15 +946,20 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         returns: "list",
         call: (subject, _args, { clock }) => {
           const list = subject as readonly FilterValue[];
+          let count = 0;
+          for (const value of list) {
+            const size = isList(value) ? value.length : 1;
+            clock.work?.charge(size * WORK_UNITS.listElement);
+            count += size;
+          }
+          clock.work?.memory?.charge("list", count);
           const result: FilterValue[] = [];
+          result.length = count;
+          let index = 0;
           for (const value of list) {
             if (isList(value)) {
-              clock.work?.charge(value.length * WORK_UNITS.listElement);
-              for (const child of value) result[result.length] = child;
-            } else {
-              clock.work?.charge(WORK_UNITS.listElement);
-              result.push(value);
-            }
+              for (const child of value) result[index++] = child;
+            } else result[index++] = value;
           }
           return result;
         },
@@ -917,6 +983,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, _args, { clock }) => {
           const list = subject as readonly FilterValue[];
           clock.work?.charge(list.length * WORK_UNITS.listElement);
+          clock.work?.memory?.charge("list", list.length);
           return list.toReversed();
         },
       },
@@ -929,6 +996,14 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, [start, end], { clock }) => {
           const list = subject as readonly FilterValue[];
           clock.work?.charge(list.length * WORK_UNITS.listElement);
+          clock.work?.memory?.charge(
+            "list",
+            sliceLength(
+              list.length,
+              start as number,
+              end as number | undefined,
+            ),
+          );
           return list.slice(start as number, end as number | undefined);
         },
       },
@@ -940,6 +1015,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, _args, context) => {
           const list = subject as readonly FilterValue[];
           context.clock.work?.charge(list.length * WORK_UNITS.listElement);
+          context.clock.work?.memory?.charge("list", 2 * list.length);
           return list.toSorted((a, b) => sortOrder(a, b, context));
         },
       },
@@ -990,6 +1066,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: [string("path")],
         returns: "boolean",
         call: (subject, [path], { clock, chargeRescan }) => {
+          clock.work?.memory?.charge("text", (path as string).length + 1);
           const below = `${path as string}/`;
           return (subject as readonly FilterValue[]).some((element) => {
             if (typeof element !== "string") return false;
@@ -1279,11 +1356,15 @@ function checkedCall(
     }
     if (parameter.search !== undefined && typeof value === "string") {
       const searched =
-        parameter.search === "folded" ? searchFold(value) : value;
+        parameter.search === "folded"
+          ? foldedText(value, context.clock.work)
+          : value;
       if (searched.length > MAX_SEARCH_TEXT_LENGTH)
         return searchTextTooLong(name, index, parameter.search);
     }
   }
+  if (definition.returns === "date" || definition.returns === "duration")
+    context.clock.work?.memory?.charge("temporal", 1);
   context.clock.work?.charge(WORK_UNITS.node);
   return definition.call(subject, args, context);
 }

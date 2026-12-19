@@ -30,7 +30,7 @@ import {
   quote,
   line,
   serializeReply,
-  TIME_LIMIT_HINTS,
+  LIMIT_HINTS,
 } from "./render.ts";
 export { DESCRIPTIONS, INLINE_MAX_BYTES } from "./render.ts";
 export type { AdapterDiagnosticCode } from "./render.ts";
@@ -73,7 +73,8 @@ export const DIAGNOSTIC_HINTS = {
   "online-result-too-large":
     "Narrow the query with a filter or a limit, or request fewer fields.",
   "result-too-large": HOST.index.largeResult,
-  "query-time-limit": TIME_LIMIT_HINTS.hint,
+  "query-memory-limit": LIMIT_HINTS.memory,
+  "query-time-limit": LIMIT_HINTS.time,
   "export-unavailable":
     "Run the query again without output and format to get the answer inline, and reduce the fields or the limit until the answer fits the inline limit.",
   "output-error":
