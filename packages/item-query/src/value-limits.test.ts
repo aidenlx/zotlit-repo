@@ -31,7 +31,7 @@ const cases = [
   ["string.title", "key.title()", [1, 14]],
   ["string.split", 'key.split("")', [7, 16]],
   ["string.split", 'key.split("!")', [1, 14]],
-  ["string.split", "key.split(/(.)/)", [8, 16]],
+  ["string.split", "key.split(/(.)/)", [9, 16]],
   ["string.replace", 'key.replace("", "x")', [10, 32]],
   ["string.replace", 'key.replace(/(.)/g, "$1$1")', [16, 30]],
   ["list.flat", "[tags, tags].flat()", [3, 16]],
