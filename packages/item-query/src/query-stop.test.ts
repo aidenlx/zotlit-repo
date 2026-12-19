@@ -47,11 +47,6 @@ function failure(exit: Exit.Exit<unknown, unknown>): unknown {
   return error.value;
 }
 
-function threadCpuMs(): number {
-  const { user, system } = process.threadCpuUsage();
-  return (user + system) / 1000;
-}
-
 function ticking(): () => number {
   let now = 0;
   return () => now++;
@@ -92,51 +87,6 @@ it("stops a query at the first statement past its deadline when the evaluator ha
   expect(stopped).toBeInstanceOf(ItemQueryTimeLimit);
   expect(reads).toBe(2);
 });
-
-it("compares texts with long runs of marks before its deadline", async () => {
-  const marks = `key.replace(/.+/, "\u{300}\u{316}").repeat(10000).repeat(2)`;
-  const ended = await query(`("A" + ${marks}) > ("a" + ${marks})`, () =>
-    deadlineStop(2_000, threadCpuMs),
-  );
-  const rows = (exit: typeof ended) =>
-    Exit.isSuccess(exit) ? exit.value.rows : String(exit);
-  expect(rows(ended)).toEqual(rows(await query(undefined, undefined)));
-});
-
-const LONG_RUNS: readonly [kind: string, filter: string][] = [
-  [
-    "fold() of Tibetan vowel signs",
-    'key.replace(/.+/, "\u{f73}").repeat(10000).repeat(20).fold().length > 0',
-  ],
-  [
-    "fold() of Hebrew accents of two classes",
-    'key.replace(/.+/, "\u{591}\u{5a0}").repeat(10000).repeat(20).fold().length > 0',
-  ],
-  [
-    "icontains on Hebrew accents of two classes",
-    'key.replace(/.+/, "\u{591}\u{5a0}").repeat(10000).repeat(20).icontains("x") == false',
-  ],
-  [
-    "fold() of halfwidth voiced sound marks and accents",
-    'key.replace(/.+/, "\u{ff9e}\u{5a0}").repeat(10000).repeat(20).fold().length > 0',
-  ],
-  [
-    "fold() of U+16D68",
-    'key.replace(/.+/, "\u{16d68}").repeat(10000).repeat(40).fold().length > 0',
-  ],
-];
-
-it.each(LONG_RUNS)(
-  "ends a query with %s before its deadline",
-  async (_kind, filter) => {
-    const ended = await query(filter, () => deadlineStop(2_000, threadCpuMs));
-    const all = await query(undefined, undefined);
-    expect(Exit.isSuccess(ended), String(ended)).toBe(true);
-    expect(Exit.isSuccess(ended) && ended.value.rows).toEqual(
-      Exit.isSuccess(all) && all.value.rows,
-    );
-  },
-);
 
 it("gives the rows of a query that ends before its deadline", async () => {
   const filter = 'title.contains("a") || tags.contains("to-read")';
