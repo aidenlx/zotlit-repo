@@ -895,7 +895,6 @@ tester.run("no-real-clock", noRealClock, {
     },
   ],
   invalid: [
-    // The lines of query-stop.test.ts at commit fbb99f9, whose test of 2,000 ms failed on CI shard 4.
     {
       code: `${itemQueryImport}it("compares texts with long runs of marks before its deadline", async () => {
   const marks = \`key.replace(/.+/, "\\u{300}\\u{316}").repeat(10000).repeat(2)\`;
@@ -906,7 +905,6 @@ tester.run("no-real-clock", noRealClock, {
       filename: stopTest,
       errors: read,
     },
-    // The clock of cost-search.test.ts, whose CPU rate per unit failed 8 times in 30 days.
     {
       code: `const clock = () => {
   const { user, system } = process.threadCpuUsage();
