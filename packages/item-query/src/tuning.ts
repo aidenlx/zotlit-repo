@@ -2,7 +2,11 @@ import { Context } from "effect";
 
 import { HYDRATE_CHUNK_SIZE, SCAN_PAGE_SIZE } from "@zotlit/db/item-query";
 
+import type { ValueLimits } from "./value-limits.ts";
+import { VALUE_LIMITS } from "./value-limits.ts";
+
 export interface Tuning {
+  readonly valueLimits: ValueLimits;
   readonly capRatio: number;
   readonly textSweepSparseRatio: number;
   readonly relationPageBudget: number;
@@ -14,6 +18,7 @@ export interface Tuning {
 }
 
 export const PRODUCTION_TUNING: Tuning = {
+  valueLimits: VALUE_LIMITS,
   capRatio: 0.25,
   textSweepSparseRatio: 8,
   relationPageBudget: 8,

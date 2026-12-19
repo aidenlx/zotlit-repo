@@ -517,6 +517,7 @@ export function projectColumns<Item>(
       case "formula":
         values[`${FORMULA_SEGMENT}.${column.formula.name}`] = formulaValue(
           evaluateFormula(column.formula.plan.root, item, clock),
+          clock.work,
         );
         break;
       case "search":
@@ -527,15 +528,26 @@ export function projectColumns<Item>(
   return values;
 }
 
-export function formulaValue(value: FilterValue): ProjectionValue {
+export function formulaValue(
+  value: FilterValue,
+  work?: QueryClock["work"],
+): ProjectionValue {
+  if (isList(value)) work?.valueLimits?.countList(0)(value);
+  return projectValue(value, work);
+}
+
+function projectValue(
+  value: FilterValue,
+  work: QueryClock["work"],
+): ProjectionValue {
   if (value === null || typeof value !== "object") return value;
-  if (isList(value)) return value.map(formulaValue);
+  if (isList(value)) return value.map((child) => projectValue(child, work));
   if (isDate(value)) return dateObject(value);
   if (isError(value)) {
     return {
       kind: "error",
       code: value.fault.code,
-      message: renderEvaluationFault(value.fault),
+      message: renderEvaluationFault(value.fault, work),
     };
   }
   return null;

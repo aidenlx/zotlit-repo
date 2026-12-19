@@ -98,10 +98,15 @@ function valueOf<Item>(
 function valuesOf<Item>(
   nodes: readonly FilterNode<Item>[],
   context: Context<Item>,
+  include?: (value: FilterValue) => void,
 ): readonly FilterValue[] {
   if (nodes.length === 0) return [];
   context.clock.work?.charge(nodes.length * WORK_UNITS.listElement);
-  return nodes.map((node) => valueOf(node, context));
+  return nodes.map((node) => {
+    const value = valueOf(node, context);
+    include?.(value);
+    return value;
+  });
 }
 
 function computed<Item>(
@@ -113,8 +118,14 @@ function computed<Item>(
   switch (node.kind) {
     case "literal":
       return node.value;
-    case "list":
-      return valuesOf(node.elements, context);
+    case "list": {
+      const countList = clock.work?.valueLimits?.countList;
+      return valuesOf(
+        node.elements,
+        context,
+        countList?.(node.elements.length),
+      );
+    }
     case "field":
     case "custom-field":
       clock.work?.charge(WORK_UNITS.field);
@@ -273,9 +284,16 @@ function element<Item>(
         case "filter":
           context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
           return subject.filter((_element, index) => truthy(at(index)));
-        case "map":
+        case "map": {
+          const countList = context.clock.work?.valueLimits?.countList;
+          const include = countList?.(subject.length);
           context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
-          return subject.map((_element, index) => at(index));
+          return subject.map((_element, index) => {
+            const value = at(index);
+            include?.(value);
+            return value;
+          });
+        }
         case "reduce":
           context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
           return subject.reduce<FilterValue>(
@@ -354,10 +372,18 @@ function operate(
         if (isError(after)) return after;
         const length = before.length + after.length;
         if (length > MAX_TEXT_LENGTH) return textTooLong(operator, 1);
+        const checkSize = clock.work?.valueLimits?.checkSize;
+        checkSize?.(0, length);
         clock.work?.charge(length >>> 6);
         return before + after;
       }
       if (isList(left) && isList(right)) {
+        const countList = clock.work?.valueLimits?.countList;
+        const include = countList?.(left.length + right.length);
+        if (include) {
+          for (const value of left) include(value);
+          for (const value of right) include(value);
+        }
         clock.work?.charge(
           (left.length + right.length) * WORK_UNITS.listElement,
         );

@@ -2,6 +2,7 @@ import { isError } from "./filter-error.ts";
 import type { FilterValue } from "./filter-values.ts";
 import type { QueryClock } from "./query-clock.ts";
 import measured from "./text-rates.json" with { type: "json" };
+import type { ValueLimits } from "./value-limits.ts";
 
 export const WORK_UNITS = {
   node: 4,
@@ -235,6 +236,7 @@ export function roundDownToTwoDigits(value: number): number {
 }
 
 export interface WorkMeter {
+  readonly valueLimits?: ValueLimits;
   readonly charge: (units: number) => void;
 }
 

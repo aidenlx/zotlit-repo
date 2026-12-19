@@ -10,6 +10,7 @@ import type {
 } from "@zotlit/db/item-query";
 import type {
   ItemQueryResultTooLarge,
+  ItemQueryMemoryLimit,
   ItemQueryTimeLimit,
 } from "@zotlit/item-query";
 import { admitCollectedQuery } from "@zotlit/item-query";
@@ -662,6 +663,7 @@ const createDocument = Effect.fnUntraced(function* (
 
 export type AnswerFailure =
   | ItemQueryResultTooLarge
+  | ItemQueryMemoryLimit
   | ItemQueryTimeLimit
   | DbUnavailable
   | ItemQueryError
@@ -697,6 +699,8 @@ function failureDiagnostic(
             parameter: "limit",
           }),
     );
+  if (failed._tag === "ItemQueryMemoryLimit")
+    return Effect.succeed(diagnostic("query-memory-limit"));
   if (failed._tag === "ItemQueryTimeLimit")
     return Effect.succeed(
       diagnostic("query-time-limit", { limitMs: failed.limitMs }),

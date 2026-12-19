@@ -37,6 +37,7 @@ import type { QueryClock } from "./query-clock.ts";
 import { meteredSearches } from "./regexp-runtime.ts";
 import type { SearchText } from "./text-limit.ts";
 import {
+  linearPattern,
   MAX_SEARCH_TEXT_LENGTH,
   MAX_TEXT_LENGTH,
   replaceRegExp,
@@ -472,8 +473,15 @@ export const GLOBAL_FUNCTIONS: Registry<FunctionDefinition> = functions(
       "The value as a list: a list unchanged, null as the empty list, and any other value as a list of that one element.",
     parameters: [any("value")],
     returns: "list",
-    call: (_subject, [value = null]) =>
-      value === null ? [] : isList(value) ? value : [value],
+    call: (_subject, [value = null], { clock }) => {
+      if (isList(value)) return value;
+      const checkSize = clock.work?.valueLimits?.checkSize;
+      checkSize?.(
+        value === null ? 0 : 1,
+        typeof value === "string" ? value.length : 0,
+      );
+      return value === null ? [] : [value];
+    },
   },
   hasTag: shortForm(
     "names",
@@ -627,6 +635,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         returns: "string",
         call: (subject, _args, { clock }) => {
           const text = subject as string;
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          checkSize?.(0, ASCII.test(text) ? text.length : 3 * text.length);
           clock.work?.charge(3 * text.length);
           return text.toLowerCase();
         },
@@ -636,7 +646,11 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           "The text as the search compares it: in lower case and with no accents, so that Müller gives muller, Łódź gives lodz and Straße gives strasse.",
         parameters: NONE,
         returns: "string",
-        call: (subject) => searchFold(subject as string),
+        call: (subject, _args, { clock }) => {
+          const checkFold = clock.work?.valueLimits?.checkFold;
+          checkFold?.(subject as string);
+          return searchFold(subject as string);
+        },
       },
       startsWith: {
         description: "Whether the text starts with `prefix`.",
@@ -710,6 +724,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         returns: "string",
         call: (subject, _args, { clock }) => {
           const text = subject as string;
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          checkSize?.(0, ASCII.test(text) ? text.length : 3 * text.length);
           clock.work?.charge(3 * text.length);
           return text.replaceAll(
             regex("(^|\\s)(\\S)", "gu"),
@@ -731,6 +747,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
             text.length * count > MAX_TEXT_LENGTH
           )
             return outOfRange("repeat", 0, count);
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          checkSize?.(0, text.length * count);
           clock.work?.charge(text.length * count);
           return text.repeat(count);
         },
@@ -776,7 +794,10 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           if (isRegexp(pattern)) {
             const template = replacement as string;
             const output = meteredSearches(clock.work, () =>
-              replaceRegExp(text, pattern.regexp, template),
+              replaceRegExp(text, linearPattern(pattern.regexp), {
+                template,
+                limits: clock.work?.valueLimits,
+              }),
             );
             if (
               typeof output === "string" &&
@@ -793,6 +814,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           );
           if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
           let emitted = 0;
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          checkSize?.(0, length);
           clock.work?.charge(length);
           return text.replaceAll(pattern as string, () => {
             if (++emitted % 128 === 0) clock.work?.charge(0);
@@ -818,7 +841,11 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           if (isRegexp(separator)) {
             const parts = meteredSearches(clock.work, () => {
               clock.work?.charge(WORK_UNITS.call);
-              return separator.regexp[Symbol.split](text, limit);
+              return linearPattern(separator.regexp)[Symbol.split](
+                text,
+                limit,
+                clock.work?.valueLimits?.checkSize,
+              );
             });
             clock.work?.charge(parts.length * WORK_UNITS.listElement);
             return parts.map((part) => part ?? null);
@@ -828,6 +855,23 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
             delimiter === ""
               ? text.length
               : Math.floor(text.length / delimiter.length) + 1;
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          if (checkSize) {
+            let count = Math.min(bound, limit);
+            let units = count;
+            if (delimiter !== "" && count > 0) {
+              count = 1;
+              let at = text.indexOf(delimiter);
+              while (at >= 0 && count < limit) {
+                if (++count % 128 === 0) clock.work?.charge(128);
+                checkSize(count);
+                at = text.indexOf(delimiter, at + delimiter.length);
+              }
+              units =
+                (at < 0 ? text.length : at) - (count - 1) * delimiter.length;
+            }
+            checkSize(count, units);
+          }
           clock.work?.charge(
             Math.min(bound, limit) * WORK_UNITS.splitPart +
               literalSearchWork(text, delimiter),
@@ -885,15 +929,21 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         returns: "list",
         call: (subject, _args, { clock }) => {
           const list = subject as readonly FilterValue[];
+          let count = 0;
+          for (const value of list) {
+            const size = isList(value) ? value.length : 1;
+            clock.work?.charge(size * WORK_UNITS.listElement);
+            count += size;
+          }
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          checkSize?.(count);
           const result: FilterValue[] = [];
+          result.length = count;
+          let index = 0;
           for (const value of list) {
             if (isList(value)) {
-              clock.work?.charge(value.length * WORK_UNITS.listElement);
-              for (const child of value) result[result.length] = child;
-            } else {
-              clock.work?.charge(WORK_UNITS.listElement);
-              result.push(value);
-            }
+              for (const child of value) result[index++] = child;
+            } else result[index++] = value;
           }
           return result;
         },

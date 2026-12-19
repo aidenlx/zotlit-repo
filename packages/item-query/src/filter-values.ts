@@ -172,6 +172,8 @@ function scalarText(
   }
   if (isRegexp(value)) {
     const { source, flags } = value.regexp;
+    const checkSize = work?.valueLimits?.checkSize;
+    checkSize?.(0, source.length + flags.length + 2);
     work?.charge(source.length + flags.length + 2);
     return `/${source}/${flags}`;
   }
@@ -202,6 +204,8 @@ export function joinText(
 ): string | ErrorValue {
   const parts: string[] = [];
   let length = 0;
+  let slots = 0;
+  const checkSize = work?.valueLimits?.checkSize;
   function append(
     values: readonly FilterValue[],
     between: string,
@@ -209,11 +213,15 @@ export function joinText(
   ): boolean {
     length += between.length * Math.max(0, values.length - 1);
     if (length > MAX_TEXT_LENGTH) return false;
+    slots +=
+      values.length + (between === "" ? 0 : Math.max(0, values.length - 1));
+    checkSize?.(slots, length);
     work?.charge(values.length * WORK_UNITS.listElementText);
     for (let index = 0; index < values.length; index++) {
       const value = values[index]!;
       if (index > 0 && between !== "") parts[parts.length] = between;
       if (isList(value)) {
+        slots--;
         if (!append(value, ", ", false)) return false;
       } else if (value !== null || !emptyNull) {
         const text = scalarText(value, work);
@@ -226,6 +234,7 @@ export function joinText(
   }
   if (!append(list, separator, callee !== "toString"))
     return textTooLong(callee, callee === "+" ? 1 : 0);
+  checkSize?.(0, length);
   work?.charge(length);
   return parts.join("");
 }

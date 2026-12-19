@@ -43,6 +43,8 @@ import type {
 import { planRequest } from "./request.ts";
 import { markWithoutRows, searchAnswer } from "./search-conditions.ts";
 import { readSearchSet } from "./search-set.ts";
+import { ItemQueryTuning } from "./tuning.ts";
+import { ItemQueryMemoryLimit } from "./value-limits.ts";
 
 export interface QuerySummary extends QueryMetadata {
   readonly groups?: Iterable<Omit<QueryGroup, "rows">> & {
@@ -218,6 +220,7 @@ export function collectQuery(
   | ItemQueryLayoutError
   | ItemQueryDatabaseError
   | ItemQueryTimeLimit
+  | ItemQueryMemoryLimit
   | ItemQueryResultTooLarge,
   ItemQueryDatabase
 > {
@@ -265,11 +268,30 @@ export function consumeQuery<A, E, R>(
   | ItemQueryLayoutError
   | ItemQueryDatabaseError
   | ItemQueryTimeLimit
+  | ItemQueryMemoryLimit
   | E,
   ItemQueryDatabase | R
 > {
   return withQueryStop((work) =>
-    consumeDatasetQuery(dataset, request, { begin, work }),
+    consumeDatasetQuery(dataset, request, { begin, work }).pipe(
+      Effect.mapError((error) =>
+        Predicate.isTagged(error, "ItemQueryDatabaseError") &&
+        Predicate.hasProperty(error, "cause") &&
+        Schema.is(ItemQueryMemoryLimit)(error.cause)
+          ? error.cause
+          : error,
+      ),
+      Effect.catchCauseIf(
+        (cause) => {
+          const defect = Cause.findDefect(cause);
+          return (
+            Result.isSuccess(defect) &&
+            Schema.is(ItemQueryMemoryLimit)(defect.success)
+          );
+        },
+        () => Effect.fail(ItemQueryMemoryLimit.make({})),
+      ),
+    ),
   );
 }
 
@@ -301,9 +323,10 @@ function consumeDatasetQuery<A, E, R>(
     const sources = yield* openQuerySources;
     const plan = yield* planRequest(dataset, request, sources);
     const { query, sorts } = plan;
+    const { valueLimits } = yield* ItemQueryTuning;
     const clock = {
       ...(yield* readQueryClock),
-      ...(work !== undefined && { work }),
+      work: { charge: work?.charge ?? (() => {}), valueLimits },
     };
     const engine = datasetEngine(dataset);
     const words =

@@ -97,6 +97,8 @@ export function operandMessage(
 
 /** A JSON string has two quotes and at most six characters per UTF-16 unit. */
 export function quotedText(text: string, work?: WorkMeter): string {
+  const checkSize = work?.valueLimits?.checkSize;
+  checkSize?.(0, 2 + 6 * text.length);
   work?.charge(2 + 6 * text.length);
   return JSON.stringify(text);
 }

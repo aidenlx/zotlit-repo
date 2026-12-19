@@ -5,6 +5,7 @@ import { evaluate } from "#filter-evaluate.ts";
 import { planFilter } from "#filter-plan.ts";
 import { LITERAL_BYTES } from "#literal-limit.ts";
 import { MAX_TEXT_LENGTH } from "#text-limit.ts";
+import { valueLimits } from "#value-limits.ts";
 import { WORK_UNIT_NS } from "#work-budget.ts";
 
 interface Shape {
@@ -313,6 +314,7 @@ export function prepareCost(shape: Shape, size: number) {
     now,
     timeZone: "UTC",
     work: {
+      valueLimits: valueLimits(Infinity, Infinity),
       charge: (value: number) => {
         units += value;
       },

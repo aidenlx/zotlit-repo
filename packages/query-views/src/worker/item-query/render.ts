@@ -53,8 +53,9 @@ function label(data: Quoted) {
     : literal(data);
 }
 
-export const TIME_LIMIT_HINTS = {
-  hint: "Narrow the query with a more specific condition, one Library or fewer rows.",
+export const LIMIT_HINTS = {
+  memory: "Shorten the lists or text in the query, or simplify the formula.",
+  time: "Narrow the query with a more specific condition, one Library or fewer rows.",
 };
 export const INLINE_MAX_BYTES = 1024 * 1024;
 export interface FailureFacts {
@@ -72,6 +73,8 @@ export interface FailureFacts {
 }
 
 export const DESCRIPTIONS = {
+  "query-memory-limit":
+    "The query stopped because a list or text value exceeded the memory limit.",
   "query-time-limit": ({ limitMs }) =>
     limitMs === undefined
       ? "The query exceeded the time limit."
@@ -427,6 +430,7 @@ type BaseLine =
   | ["conditions-only"]
   | ["no-correction", Parameters<typeof reason>[0]]
   | ["correction", Correction, string]
+  | ["reduce-memory"]
   | ["narrow-query"];
 
 type Entry<T> = T extends [infer Code, ...infer Params]
@@ -500,8 +504,10 @@ function render({ code, params }: Diagnostic): string {
       return "This library supports search conditions only. The results can be incomplete.";
     case "no-correction":
       return `No correction. ${reason(params[0])}`;
+    case "reduce-memory":
+      return LIMIT_HINTS.memory;
     case "narrow-query":
-      return TIME_LIMIT_HINTS.hint;
+      return LIMIT_HINTS.time;
     case "correction": {
       const hint = `${params[0].omitSearch ? "Omit search. " : ""}Try: ${suggestion(params[0], params[1])}`;
       return hint;
@@ -559,7 +565,9 @@ export function describe<C extends string>(
   const hint =
     facts.code === "query-time-limit"
       ? line("narrow-query")
-      : noCorrectionHint(facts);
+      : facts.code === "query-memory-limit"
+        ? line("reduce-memory")
+        : noCorrectionHint(facts);
   const { excerpt } = facts;
   const lines: Diagnostic[] = [];
   if (excerpt) {

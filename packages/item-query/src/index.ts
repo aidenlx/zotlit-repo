@@ -87,6 +87,7 @@ export {
   ItemQueryLayoutError,
 } from "@zotlit/db/item-query";
 export { QueryTimeZone } from "./query-clock.ts";
+export { ItemQueryMemoryLimit } from "./value-limits.ts";
 export {
   deadlineStop,
   ItemQueryStop,

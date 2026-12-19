@@ -68,12 +68,36 @@ async function timed(args: CliArguments) {
   return { answer: answered, status: await status, ms };
 }
 
+const MEMORY_CASES: readonly [string, string, string?][] = [
+  [
+    "flat",
+    'key.slice(0,1).repeat(110).split("").map(value.repeat(10000).split("")).flat().length > 0',
+  ],
+  ["join", 'key.repeat(5000).split("").map(index).join(",").length > 0'],
+  [
+    "nested join",
+    'key.slice(0,1).repeat(25).split("").map(formula.child).join(",").length > 0',
+    JSON.stringify({ child: 'key.slice(0,1).repeat(10000).split("")' }),
+  ],
+  [
+    "list concatenation",
+    'key.repeat(4).split("").reduce(acc + acc, [key]).length > 0',
+  ],
+  ["split", 'key.repeat(10000).repeat(6).split("").length > 0'],
+];
+
 const STOPPED: readonly [name: string, filter: string][] = [
   ["H4", 'title.repeat(100).split("").reduce(acc + value, "").length < 0'],
-  ["H8", 'title.repeat(1000).split("").reduce(acc + value, "").length < 0'],
-  ["map", 'title.repeat(1000).split("").map(value + "x").length < 0'],
-  ["sort", 'title.repeat(1000).split("").sort().length < 0'],
-  ["unique", 'title.repeat(1000).split("").map(index).unique().length < 0'],
+  [
+    "H8",
+    'title.repeat(1000).split("", 60000).reduce(acc + value, "").length < 0',
+  ],
+  ["map", 'title.repeat(1000).split("", 60000).map(value + "x").length < 0'],
+  [
+    "unique",
+    'title.repeat(1000).split("", 60000).map(index).unique().length < 0',
+  ],
+  ["sort", 'title.repeat(1000).split("", 60000).sort().length < 0'],
   ["regexp", '("ab".repeat(5000) + key).replace(/(a)|b.*c/g, "").length < 0'],
 ];
 
@@ -95,6 +119,22 @@ describe("a query with no cancel that does more work than the work limit", () =>
     },
   );
 });
+
+test.each(MEMORY_CASES)(
+  "%s stops at the memory limit and keeps serving the library",
+  async (_name, filter, formulas) => {
+    const { answer, status, ms } = await timed({
+      filter,
+      ...(formulas && { formulas }),
+    });
+    expect(ms).toBeLessThan(BOUND_MS);
+    expect(answer.diagnostic?.code).toBe("query-memory-limit");
+    expect(answer.diagnostic?.message).toContain("memory limit");
+    expect(answer.diagnostic?.hint).toContain("Shorten");
+    expect(status.state).toBe("ready");
+    expect((await query({ filter: 'title.contains("a")' })).ok).toBe(true);
+  },
+);
 
 const LONG: CliArguments = { filter: H3_FILTER, limit: "all" };
 const SHORT: CliArguments = { filter: 'title.contains("a")', limit: "all" };

@@ -1,6 +1,7 @@
 import { chargeEngineSteps } from "re2js";
 
 import type { Program } from "./regexp-runtime.ts";
+import type { ValueLimits } from "./value-limits.ts";
 import { WORK_UNITS } from "./work-budget.ts";
 
 const BEFORE = -2;
@@ -43,7 +44,11 @@ function mergePositions(left: number[], right: number[]) {
   return positions;
 }
 
-export function replacementTemplate(template: string, program: Program) {
+export function replacementTemplate(
+  template: string,
+  program: Program,
+  checkSize?: ValueLimits["checkSize"],
+) {
   const first = template.indexOf("$", 0);
   if (first < 0) {
     chargeEngineSteps(template.length);
@@ -66,6 +71,7 @@ export function replacementTemplate(template: string, program: Program) {
       chargeEngineSteps(WORK_UNITS.listElement);
       references.set(index, ref);
     }
+    checkSize?.(parts.length + 1);
     chargeEngineSteps(WORK_UNITS.listElement);
     ref.positions.push(parts.length);
     ref.count += count;
@@ -79,6 +85,7 @@ export function replacementTemplate(template: string, program: Program) {
     text += template.slice(start, end);
     if (text !== "") {
       literal += text.length;
+      checkSize?.(parts.length + 1);
       chargeEngineSteps(WORK_UNITS.listElement);
       literals.push(parts.length);
       chargeEngineSteps(WORK_UNITS.listElement);

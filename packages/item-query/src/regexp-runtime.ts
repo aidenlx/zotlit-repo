@@ -2,6 +2,7 @@ import type { RE2JS } from "re2js";
 import { chargeEngineSteps, meterEngineSteps } from "re2js";
 
 import { replacementTemplate } from "./replacement.ts";
+import type { ValueLimits } from "./value-limits.ts";
 import type { WorkMeter } from "./work-budget.ts";
 import { comparisonWork, WORK_UNITS } from "./work-budget.ts";
 
@@ -258,13 +259,16 @@ export class LinearRegExp extends RegExp {
 
   override [Symbol.replace](string: string, replaceValue: Replacement): string {
     chargeEngineSteps(WORK_UNITS.call);
-    return this.replaceWithin(string, replaceValue, Infinity)!;
+    return this.replaceWithin(string, replaceValue, { limit: Infinity })!;
   }
 
   replaceWithin(
     string: string,
     replaceValue: Replacement,
-    limit: number,
+    {
+      limit,
+      checkSize,
+    }: { limit: number; checkSize?: ValueLimits["checkSize"] },
   ): string | undefined {
     chargeEngineSteps(WORK_UNITS.call);
     const view = this.#viewOf(String(string));
@@ -283,7 +287,7 @@ export class LinearRegExp extends RegExp {
       const first = this.#execWithLastIndex(view, 0);
       if (!first) return input.length > limit ? undefined : input;
       this.lastIndex = start;
-      substitute = replacementTemplate(template, this.#program);
+      substitute = replacementTemplate(template, this.#program, checkSize);
       captures = substitute?.captures ?? 0;
     }
     for (;;) {
@@ -302,6 +306,7 @@ export class LinearRegExp extends RegExp {
           return undefined;
         }
       }
+      checkSize?.((matches.length + 1) * (captures + 1));
       chargeEngineSteps(WORK_UNITS.listElement);
       matches.push(found);
       if (!this.global) break;
@@ -309,7 +314,10 @@ export class LinearRegExp extends RegExp {
         this.lastIndex = advance(input, toLength(this.lastIndex), this.unicode);
     }
     if (length > limit) return undefined;
-    if (limit !== Infinity) chargeEngineSteps(length);
+    if (limit !== Infinity) {
+      checkSize?.(0, length);
+      chargeEngineSteps(length);
+    }
     const { names } = this.#program;
     let out = "";
     let next = 0;
@@ -368,11 +376,20 @@ export class LinearRegExp extends RegExp {
    * exec at each index up to the next match, this moves to the start of that match, since no
    * index between can match. V8's own loop costs about 0.1 s for each 1,000,000 indexes.
    */
-  override [Symbol.split](string: string, limit?: number): string[] {
+  override [Symbol.split](
+    string: string,
+    limit?: number,
+    checkSize?: ValueLimits["checkSize"],
+  ): string[] {
     chargeEngineSteps(WORK_UNITS.call);
     const view = this.#viewOf(String(string));
     const { newestInput: input } = view;
     const parts: (string | undefined)[] = [];
+    let units = 0;
+    const checkPart = (length: number) => {
+      units += length;
+      checkSize?.(parts.length + 1, units);
+    };
     const most = limit === undefined ? 2 ** 32 - 1 : limit >>> 0;
     if (most === 0) return [];
     if (input.length === 0) {
@@ -394,18 +411,21 @@ export class LinearRegExp extends RegExp {
         at = advance(input, at, this.#program.unicode);
         continue;
       }
+      checkPart(at - end);
       chargeEngineSteps(WORK_UNITS.splitPart + at - end);
       parts.push(input.slice(end, at));
       if (parts.length === most) return parts as string[];
       end = matchEnd;
       for (let k = 2; k < found.bounds.length; k += 2) {
         const start = found.bounds[k] ?? -1;
+        checkPart(start < 0 ? 0 : found.bounds[k + 1]! - start);
         chargeEngineSteps(WORK_UNITS.splitPart);
         parts.push(start < 0 ? undefined : capture(input, found.bounds, k / 2));
         if (parts.length === most) return parts as string[];
       }
       at = end;
     }
+    checkPart(input.length - end);
     chargeEngineSteps(WORK_UNITS.splitPart + input.length - end);
     parts.push(input.slice(end));
     return parts as string[];
