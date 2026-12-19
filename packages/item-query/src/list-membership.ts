@@ -1,7 +1,7 @@
 import type { FilterValue } from "./filter-values.ts";
 import { equals, isList, isQueryRecord, typeOf } from "./filter-values.ts";
-import type { CallContext } from "./work-budget.ts";
-import { keyWork, WORK_UNITS } from "./work-budget.ts";
+import type { CallContext, WorkMeter } from "./work-budget.ts";
+import { comparisonWork, keyWork, WORK_UNITS } from "./work-budget.ts";
 
 type Values = readonly FilterValue[];
 export type Membership = "one" | "some" | "every";
@@ -36,6 +36,71 @@ function keyOf(value: FilterValue) {
   return isQueryRecord(value) ? value.identity : value;
 }
 
+// V8 uses only the length as the hash from 16,384 UTF-16 units onward.
+const LONG_KEY = 16_384;
+const HASH_BATCH = 256;
+
+function hashString(key: string, work?: WorkMeter) {
+  const { imul } = Math;
+  let hash = 0x811c9dc5;
+  for (let start = 0; start < key.length; start += HASH_BATCH) {
+    const end = Math.min(key.length, start + HASH_BATCH);
+    work?.charge(Math.ceil((end - start) / 2));
+    for (let i = start; i < end; i++)
+      hash = imul(hash ^ key.charCodeAt(i), 0x01000193);
+  }
+  return hash;
+}
+
+function keyIndex(work?: WorkMeter) {
+  work?.charge(WORK_UNITS.record);
+  const keys = new Set<ReturnType<typeof keyOf>>();
+  work?.charge(WORK_UNITS.record);
+  const long = new Map<number, string[]>();
+
+  function update(value: FilterValue, action: "add" | "delete") {
+    const key = keyOf(value);
+    if (typeof key !== "string" || key.length < LONG_KEY) {
+      const size = keys.size;
+      if (action === "delete") {
+        work?.charge(keyWork(key));
+        return !Number.isNaN(key) && keys.delete(key);
+      }
+      work?.charge(keyWork(key));
+      keys.add(key);
+      return keys.size !== size || Number.isNaN(key);
+    }
+
+    const hash = hashString(key, work);
+    work?.charge(WORK_UNITS.key);
+    const bucket = long.get(hash);
+    if (!bucket) {
+      if (action === "delete") return false;
+      work?.charge(WORK_UNITS.record);
+      long.set(hash, [key]);
+      return true;
+    }
+    for (let i = 0; i < bucket.length; i++) {
+      work?.charge(comparisonWork(key, bucket[i]));
+      if (key !== bucket[i]) continue;
+      if (action === "add") return false;
+      bucket[i] = bucket[bucket.length - 1]!;
+      work?.charge(WORK_UNITS.listElement);
+      bucket.pop();
+      if (bucket.length === 0) {
+        work?.charge(WORK_UNITS.key);
+        long.delete(hash);
+      }
+      return true;
+    }
+    if (action === "delete") return false;
+    work?.charge(WORK_UNITS.listElement);
+    bucket.push(key);
+    return true;
+  }
+  return { update, empty: () => keys.size === 0 && long.size === 0 };
+}
+
 function indexed(
   list: Values,
   { probes, all }: { probes: Values; all: boolean },
@@ -43,20 +108,14 @@ function indexed(
 ) {
   const kind = indexKind(probes);
   if (!kind) return undefined;
-  context.clock.work?.charge(WORK_UNITS.record);
-  const missing = new Set<ReturnType<typeof keyOf>>();
+  const { update, empty } = keyIndex(context.clock.work);
   for (const value of probes) {
     if (typeOf(value) !== kind) return undefined;
-    const key = keyOf(value);
-    context.clock.work?.charge(keyWork(key));
-    missing.add(key);
+    update(value, "add");
   }
   for (const element of list) {
     if (typeOf(element) !== kind) return undefined;
-    const key = keyOf(element);
-    context.clock.work?.charge(keyWork(key));
-    const found = !Number.isNaN(key) && missing.delete(key);
-    if (found && (!all || missing.size === 0)) return true;
+    if (update(element, "delete") && (!all || empty())) return true;
   }
   return false;
 }
@@ -86,17 +145,12 @@ export function unique(
 ) {
   const list = subject as Values;
   const kind = indexKind(list);
-  context.clock.work?.charge(WORK_UNITS.record);
-  const keys = new Set<ReturnType<typeof keyOf>>();
+  const { update } = keyIndex(context.clock.work);
   const kept: FilterValue[] = [];
   let indexed = kind !== undefined;
   for (const value of list) {
     if (indexed && typeOf(value) === kind) {
-      const key = keyOf(value);
-      const size = keys.size;
-      context.clock.work?.charge(keyWork(key));
-      keys.add(key);
-      if (keys.size === size && !Number.isNaN(key)) continue;
+      if (!update(value, "add")) continue;
     } else {
       indexed = false;
       if (kept.some((other) => equals(other, value, context))) continue;

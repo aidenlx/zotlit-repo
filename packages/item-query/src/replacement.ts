@@ -8,7 +8,7 @@ const AFTER = -1;
 
 interface Reference {
   readonly positions: number[];
-  slot: number;
+  readonly slot: number;
   value: string;
 }
 
@@ -38,10 +38,12 @@ export function replacementTemplate(template: string, program: Program) {
   const references = new Map<number, Reference>();
   const literals: number[] = [];
   let literal = 0;
+  let captures = 0;
   function reference(index: number) {
-    if (program.empty.has(index)) return;
     let ref = references.get(index);
     if (!ref) {
+      if (program.empty.has(index)) return;
+      captures = Math.max(captures, index);
       chargeEngineSteps(WORK_UNITS.record);
       ref = { positions: [], slot: index, value: "" };
       chargeEngineSteps(WORK_UNITS.listElement);
@@ -124,12 +126,6 @@ export function replacementTemplate(template: string, program: Program) {
     else for (const group of part) reference(group);
   }
   flush(template.length);
-  chargeEngineSteps(references.size * WORK_UNITS.comparison);
-  const groups = [...references.keys()]
-    .filter((i) => i > 0)
-    .sort((a, b) => a - b);
-  for (let i = 0; i < groups.length; i++)
-    references.get(groups[i]!)!.slot = i + 1;
 
   function bound(length: number, bounds: readonly number[]) {
     let size = literal;
@@ -191,5 +187,5 @@ export function replacementTemplate(template: string, program: Program) {
     }
     return (previous = out);
   }
-  return { groups, bound, expand };
+  return { captures, bound, expand };
 }

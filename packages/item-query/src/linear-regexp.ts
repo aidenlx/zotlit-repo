@@ -118,8 +118,6 @@ const REPEAT_LIMIT = 1000;
 /** Bound expansion before RE2 can count instructions. One property can contribute over 900 ranges. */
 const PROPERTY_RANGE_LIMIT = 32_768;
 
-const CAPTURE_OPEN_MARKER = "\0";
-
 const LAST_UNIT = 0xffff;
 const LAST_CODE_POINT = 0x10ffff;
 const NEWLINE = 0x0a;
@@ -577,7 +575,7 @@ function translate(
         indexes.push(translation.captures);
         translation.names.set(node.name, indexes);
       }
-      return `${CAPTURE_OPEN_MARKER}${alternatives(node.alternatives, mode, translation)})`;
+      return `(${alternatives(node.alternatives, mode, translation)})`;
     }
     case "Quantifier":
       return quantifier(node, mode, translation);
@@ -637,16 +635,12 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
     caseTurnedOff: false,
     unsupported: undefined,
   };
-  const sourceParts = alternatives(
-    pattern.alternatives,
-    mode,
-    translation,
-  ).split(CAPTURE_OPEN_MARKER);
+  const translated = alternatives(pattern.alternatives, mode, translation);
   if (translation.unsupported !== undefined)
     return { unsupported: translation.unsupported };
   let engine: RE2JS;
   try {
-    engine = RE2JS.compile(sourceParts.join("("), RE2JS.LOOKBEHINDS);
+    engine = RE2JS.compile(translated, RE2JS.LOOKBEHINDS);
   } catch {
     return { unsupported: ["compile"] };
   }
@@ -664,7 +658,6 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
     lookbehind: translation.lookbehinds > 0,
     captures: translation.captures,
     empty: translation.empty,
-    sourceParts,
     maxWidth: maxWidth(pattern),
     names: translation.names,
   };
@@ -679,7 +672,7 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
 export function linearRegExp(
   source: string,
   flags: string,
-): RegExp | UnsupportedRegExp {
+): LinearRegExp | UnsupportedRegExp {
   const program = compile(source, flags);
   return "unsupported" in program ? program : new LinearRegExp(program, flags);
 }

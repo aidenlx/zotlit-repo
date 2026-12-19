@@ -15,6 +15,18 @@ interface Shape {
   readonly item: (size: number) => ReturnType<typeof workItem>;
 }
 
+export function equivalentNameRequests(size: number) {
+  const ids = Array.from({ length: size }, (_, i) => String(10_000 + i));
+  const punctuation = "!.,:;?-/()";
+  return {
+    names: ids.map((id, i) => `${i % 2 === 0 ? "a" : "b"} ${id}`),
+    requests: ids.flatMap(id => [
+      `a b${id.replaceAll(/\d/g, digit => punctuation[Number(digit)]!)}`,
+      `${id} z`,
+    ]),
+  };
+}
+
 function* shapes(): Generator<Shape> {
   for (const test of sweepCases()) {
     for (const units of test.longs.length > 0 ? ["a", "a é ", "$<x>"] : ["a"]) {
@@ -48,6 +60,45 @@ function* shapes(): Generator<Shape> {
       }),
     };
   }
+  for (const length of [16_383, 16_384]) {
+    const keys = `title.split("").map(abstractNote.slice(index,index + ${length}))`;
+    for (const [member, filter] of [
+      ["list.unique", `${keys}.unique()`],
+      ["list.containsAny", `["z"].containsAny(${keys})`],
+      ["list.containsAny", `key.split("").containsAny(${keys})`],
+    ] as const)
+      yield {
+        kind: "registry",
+        member,
+        name: `primitive ${filter} / ${length} common prefix`,
+        filter,
+        item(size) {
+          const title = "x".repeat(size / 200);
+          return workItem({ title, abstractNote: `${"x".repeat(length - 1)}y${title}` });
+        },
+      };
+  }
+  for (const [label, pattern, divisor] of [
+    ["bounded repeat", "(a)(b{0,90})", 26],
+    ["Unicode properties", `(a)(${"\\p{L}?".repeat(47)})`, 25_000],
+  ] as const)
+    yield {
+      kind: "registry",
+      member: "string.replace",
+      name: `primitive alternating captures / ${label}`,
+      filter: `title.split("").map("a".replace(/${pattern}/gu,if(value == "a","$1","$2")))`,
+      item: size => workItem({ title: "ab".repeat(Math.ceil(size / divisor)) }),
+    };
+  yield {
+    kind: "registry",
+    member: "list.named",
+    name: "primitive equivalent word sets",
+    filter(size) {
+      const { requests } = equivalentNameRequests(size / 50);
+      return `creators.named(${requests.map(request => `${JSON.stringify(request)}.repeat(key.length - 7)`).join(",")})`;
+    },
+    item: size => workItem({ creators: equivalentNameRequests(size / 50).names }),
+  };
   const references = Array.from({ length: 49 }, (_, i) => `$${i + 1}`).join("");
   for (const [member, filter, length] of [
     ["list.unique", "creators.unique()"],

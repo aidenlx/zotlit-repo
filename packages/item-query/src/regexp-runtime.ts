@@ -1,4 +1,5 @@
-import { RE2JS, chargeEngineSteps, meterEngineSteps } from "re2js";
+import type { RE2JS } from "re2js";
+import { chargeEngineSteps, meterEngineSteps } from "re2js";
 
 import { replacementTemplate } from "./replacement.ts";
 import type { WorkMeter } from "./work-budget.ts";
@@ -21,7 +22,6 @@ export interface Program {
   readonly lookbehind: boolean;
   readonly captures: number;
   readonly empty: ReadonlySet<number>;
-  readonly sourceParts: readonly string[];
   readonly maxWidth: number;
   readonly names: ReadonlyMap<string, readonly number[]>;
 }
@@ -56,7 +56,6 @@ interface Found {
 }
 
 interface View {
-  readonly engine: RE2JS;
   newestInput: string;
   readonly text: string;
   /** Only for a program with a lookbehind: the matcher keeps the lookbehind state from one search to the next. */
@@ -105,7 +104,7 @@ function search(
   }
   function find(input: string, offset: number): Found | null {
     chargeEngineSteps(SEARCH_OVERHEAD_UNITS + 2 * (captures + 1));
-    const result: unknown[] = view.engine
+    const result: unknown[] = program.engine
       .re2()
       .matchWithGroup(
         input,
@@ -147,7 +146,7 @@ function search(
       )
         return local;
     }
-    if (!matchesWithoutCaptures(view.engine, text, from)) return null;
+    if (!matchesWithoutCaptures(program.engine, text, from)) return null;
   }
   return find(text, 0);
 }
@@ -222,37 +221,6 @@ type Replacement = string | ((substring: string, ...args: unknown[]) => string);
 export class LinearRegExp extends RegExp {
   readonly #program: Program;
   #view: View | undefined;
-  #projection: { key: string; engine: RE2JS } | undefined;
-
-  #project(view: View, groups: readonly number[]): View {
-    if (groups.length === this.#program.captures) return view;
-    chargeEngineSteps(groups.length * WORK_UNITS.listElement);
-    const key = groups.join(",");
-    if (this.#projection?.key !== key) {
-      const { sourceParts } = this.#program;
-      let source = sourceParts[0]!;
-      let next = 0;
-      for (let i = 1; i < sourceParts.length; i++) {
-        chargeEngineSteps(WORK_UNITS.call + sourceParts[i]!.length);
-        if (groups[next] === i) {
-          next++;
-          source += "(";
-        } else source += "(?:";
-        source += sourceParts[i]!;
-      }
-      chargeEngineSteps(WORK_UNITS.call + source.length);
-      const engine = RE2JS.compile(source, RE2JS.LOOKBEHINDS);
-      this.#projection = { key, engine };
-    }
-    const { engine } = this.#projection;
-    chargeEngineSteps(WORK_UNITS.record);
-    return {
-      ...view,
-      engine,
-      matcher: view.matcher ? engine.matcher(view.text) : undefined,
-      last: undefined,
-    };
-  }
 
   /** The species constructor of matchAll passes a LinearRegExp with its flags. */
   constructor(pattern: LinearRegExp | Program, flags: string) {
@@ -275,7 +243,7 @@ export class LinearRegExp extends RegExp {
     chargeEngineSteps(WORK_UNITS.call);
     const view = this.#viewOf(String(string));
     if (view.last?.from === 0) return view.last.found !== null;
-    return matchesWithoutCaptures(view.engine, view.text, 0);
+    return matchesWithoutCaptures(this.#program.engine, view.text, 0);
   }
 
   override exec(string: string): RegExpExecArray | null {
@@ -299,7 +267,7 @@ export class LinearRegExp extends RegExp {
     limit: number,
   ): string | undefined {
     chargeEngineSteps(WORK_UNITS.call);
-    let view = this.#viewOf(String(string));
+    const view = this.#viewOf(String(string));
     const { newestInput: input } = view;
     const replacer =
       typeof replaceValue === "function" ? replaceValue : undefined;
@@ -316,10 +284,7 @@ export class LinearRegExp extends RegExp {
       if (!first) return input.length > limit ? undefined : input;
       this.lastIndex = start;
       substitute = replacementTemplate(template, this.#program);
-      const groups = substitute?.groups ?? [];
-      chargeEngineSteps(WORK_UNITS.node);
-      view = this.#project(view, groups);
-      captures = groups.length;
+      captures = substitute?.captures ?? 0;
     }
     for (;;) {
       chargeEngineSteps(WORK_UNITS.node);
@@ -483,7 +448,6 @@ export class LinearRegExp extends RegExp {
       ? this.#program.engine.matcher(text)
       : undefined;
     this.#view = {
-      engine: this.#program.engine,
       newestInput: input,
       text,
       matcher,

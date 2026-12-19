@@ -3,7 +3,11 @@ import { expect, it } from "vitest";
 import { dynamicRegExp, regex } from "@zotlit/config/regex";
 import { searchFold } from "@zotlit/shared/search-fold";
 
-import { COST_SHAPES, prepareCost } from "./__fixtures__/cost-search.ts";
+import {
+  COST_SHAPES,
+  equivalentNameRequests,
+  prepareCost,
+} from "./__fixtures__/cost-search.ts";
 import { observed } from "./__fixtures__/observed-work.ts";
 import { parseDate, parseDuration } from "./filter-dates.ts";
 import { errorValue, isError } from "./filter-error.ts";
@@ -1131,7 +1135,7 @@ it("keeps offsets and boundary context when a bounded pattern matches long text"
   }
 });
 
-it("projects sparse capture numbers without changing subsequent matches", () => {
+it("reads sparse capture numbers without changing subsequent matches", () => {
   const native = dynamicRegExp(
     "Only the last and first captures are referenced",
     `(a)${"(b)".repeat(62)}(?<last>c)`,
@@ -1225,4 +1229,66 @@ it("intersects requested words within a name across blocks of 32 names", () => {
   expect(measure(names, "named", [...requests, names.at(-1)!]).result).toBe(
     true,
   );
+});
+
+it("avoids repeated intersections for equivalent word sets", () => {
+  const run = (size: number) => {
+    const { names, requests } = equivalentNameRequests(size);
+    const measured = measure(names, "named", requests);
+    expect(measured.result).toBe(false);
+    expect(measured.gap).toBeLessThan(8192);
+    return measured.steps;
+  };
+  expect(run(8192)).toBeLessThan(6 * run(2048));
+});
+
+it("polls during long key hashing and resolves duplicates by value", () => {
+  const keys = Array.from({ length: 64 }, (_, i) =>
+    ["x".repeat(16_379), String(10_000 + i)].join(""),
+  );
+  const duplicate = ["x".repeat(16_379), "10001"].join("");
+  for (const wrap of [(s: string) => s, record]) {
+    const list = keys.map(wrap);
+    const probes = [wrap(duplicate), wrap(keys[0]!)];
+    const result = measure([...list, ...probes], "unique", []);
+    expect(result.result).toEqual(list);
+    expect(result.gap).toBeLessThan(8192);
+    expect(result.steps).toBeLessThanOrEqual(8 * result.units);
+    expect(result.units).toBeGreaterThanOrEqual((keys.length * 16_384) / 2);
+    for (const name of ["containsAny", "containsAll"])
+      expect(measure(list, name, [probes]).result).toBe(true);
+  }
+});
+
+it("bounds cold and alternating capture work even for expanded Unicode properties", () => {
+  for (const native of [
+    regex("(a)(b{0,90})", "g"),
+    dynamicRegExp(
+      "Expanded Unicode properties",
+      `(a)(${"\\p{L}?".repeat(47)})`,
+      "gu",
+    ),
+  ]) {
+    const regexp = pattern(native);
+    for (const template of ["$1", "$2", "$1", "$2"]) {
+      const run = measure("a", "replace", [regexp, template]);
+      expect(run.result).toBe("a".replace(native, template));
+      expect(run.gap).toBeLessThan(8192);
+      expect(run.steps).toBeLessThan(8 * run.units);
+    }
+  }
+});
+
+it("compares the full text when long keys have the same hash", () => {
+  // These suffixes collide under FNV-1a after the common prefix.
+  const prefix = "x".repeat(16_378);
+  const a = `${prefix}009pf8`;
+  const b = `${prefix}00arj6`;
+  expect(measure([a, b, a], "unique", []).result).toEqual([a, b]);
+  const collision = measure([a], "containsAny", [b]);
+  const miss = measure([a], "containsAny", [`${prefix}000000`]);
+  expect(collision.result).toBe(false);
+  expect(collision.units - miss.units).toBeGreaterThanOrEqual(a.length / 16);
+  expect(measure([a], "containsAll", [[a, b]]).result).toBe(false);
+  expect(measure([b, a], "containsAll", [[a, b]]).result).toBe(true);
 });

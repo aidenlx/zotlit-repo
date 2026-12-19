@@ -239,10 +239,6 @@ function named(
   work?.charge(WORK_UNITS.record);
   const seen = new Set<string>();
   for (const name of names) {
-    work?.charge(keyWork(name));
-    if (seen.has(name)) continue;
-    work?.charge(WORK_UNITS.listElement);
-    seen.add(name);
     const { words, joined: form } = nameQuery(name, clock);
     if (form !== undefined) {
       work?.charge(keyWork(form));
@@ -253,8 +249,21 @@ function named(
       singles.add(words[0]!);
       continue;
     }
+    work?.charge(WORK_UNITS.record + words.length * WORK_UNITS.key);
+    const distinct = [...new Set(words)];
+    work?.charge(distinct.length);
+    distinct.sort((a, b) => {
+      work?.charge(WORK_UNITS.comparison + Math.min(a.length, b.length));
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+    work?.charge(name.length + distinct.length);
+    const key = distinct.join(" ");
+    work?.charge(keyWork(key));
+    if (seen.has(key)) continue;
+    work?.charge(WORK_UNITS.listElement);
+    seen.add(key);
     const request: SparseNameBits[] = [];
-    for (const word of words) {
+    for (const word of distinct) {
       work?.charge(keyWork(word));
       let blocks = byWord.get(word);
       if (!blocks) {

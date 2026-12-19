@@ -55,13 +55,14 @@ import {
   mergeHits,
 } from "./match-condition.ts";
 import type { FilterNavigation } from "./record-field.ts";
+import { LinearRegExp } from "./regexp-runtime.ts";
 import type { QueryContext } from "./request.ts";
 import type { HitCondition } from "./search.ts";
 import type { LongForms, ShortForm } from "./short-forms.ts";
 import { isShortForm } from "./short-forms.ts";
 import { MAX_SEARCH_TEXT_LENGTH, searchTextLength } from "./text-limit.ts";
 import type { WorkMeter } from "./work-budget.ts";
-import { keyWork } from "./work-budget.ts";
+import { keyWork, WORK_UNITS } from "./work-budget.ts";
 
 export type StaticType = FilterValueType | "unknown";
 
@@ -547,6 +548,7 @@ class Validator<Item, Needs> {
   readonly #needs: Needs[];
   readonly #customFields: FilterCustomFieldUse[];
   readonly #warnings: Extract<Fault, { kind: "constant" }>[];
+  readonly #patterns = new Map<string, LinearRegExp>();
   readonly #scopes: (readonly string[])[] = [];
   readonly #elements: (FilterNavigation<Needs> | undefined)[] = [];
   readonly #navigation = new WeakMap<
@@ -935,6 +937,8 @@ class Validator<Item, Needs> {
   #regexp(ast: Extract<ExpressionNode, { type: "regexp" }>): RegExp {
     const at = { from: ast.from, to: ast.to };
     const literal = `/${ast.source}/${ast.flags}`;
+    const compiled = this.#patterns.get(literal);
+    if (compiled) return new LinearRegExp(compiled, ast.flags);
     try {
       dynamicRegExp(
         "a pattern that the user wrote in the filter",
@@ -950,7 +954,10 @@ class Validator<Item, Needs> {
       });
     }
     const linear = linearRegExp(ast.source, ast.flags);
-    if (linear instanceof RegExp) return linear;
+    if (linear instanceof RegExp) {
+      this.#patterns.set(literal, linear);
+      return linear;
+    }
     return fail({
       kind: "plain",
       code: "unsupported-regexp",
@@ -1498,10 +1505,18 @@ function literalMembership(
   if (!elements.every((value) => value === null || typeof value !== "object"))
     return undefined;
   const members = new Set<FilterValue>(elements);
+  let longest = 0;
+  for (const element of members)
+    if (typeof element === "string")
+      longest = Math.max(longest, element.length);
   return {
     ...method,
     call: (_subject, args, { clock }) =>
       testMembership(mode, args, (value) => {
+        if (typeof value === "string" && value.length > longest) {
+          clock.work?.charge(WORK_UNITS.comparison);
+          return false;
+        }
         clock.work?.charge(keyWork(value));
         return !Number.isNaN(value) && members.has(value);
       }),
