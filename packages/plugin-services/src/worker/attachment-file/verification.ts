@@ -164,21 +164,21 @@ export function unknownInventory(
       reportCheck(store.invalidations, { md5 }, UNKNOWN);
 }
 
-/** A cache miss on a first open has no earlier availability to revoke. */
 export function storedChecks(listeners: ReadonlySet<Invalidation>) {
-  const available = new Set<Md5>();
+  const previouslyVerified = new Set<Md5>();
   const record = (file: FileIdentity, check: FileCheck) => {
-    if (check._tag === "Verified") available.add(file.md5);
-    else if (available.delete(file.md5) || check._tag === "Rejected")
+    if (check._tag === "Verified") previouslyVerified.add(file.md5);
+    else if (previouslyVerified.delete(file.md5) || check._tag === "Rejected")
       reportCheck(listeners, file, check);
     return check;
   };
   return {
     record,
     unknown(md5: Md5) {
-      if (available.delete(md5)) reportCheck(listeners, { md5 }, UNKNOWN);
+      if (previouslyVerified.delete(md5))
+        reportCheck(listeners, { md5 }, UNKNOWN);
     },
-    forget: (md5: Md5) => available.delete(md5),
+    forget: (md5: Md5) => previouslyVerified.delete(md5),
   };
 }
 
@@ -246,21 +246,16 @@ export const reportFailure =
       (!rejection && error.reason !== "changed")
     )
       return report;
-    // A stale locator does not disprove a concurrent Keep of the requested file.
-    return store
-      .drop(
-        file,
-        rejection && rejection.reason !== "md5" ? "corrupt" : undefined,
-      )
-      .pipe(
-        Effect.catch((failure) =>
-          Effect.logWarning(
-            "The attachment store could not finish removing a changed file",
-          ).pipe(Effect.annotateLogs({ error: failure })),
-        ),
-        Effect.ensuring(report),
-        Effect.uninterruptible,
-      );
+    const bytesRejected = rejection && rejection.reason !== "md5";
+    return store.drop(file, bytesRejected ? "corrupt" : undefined).pipe(
+      Effect.catch((failure) =>
+        Effect.logWarning(
+          "The attachment store could not finish removing a changed file",
+        ).pipe(Effect.annotateLogs({ error: failure })),
+      ),
+      Effect.ensuring(report),
+      Effect.uninterruptible,
+    );
   };
 
 export const locateFile = Effect.fnUntraced(function* <
@@ -333,7 +328,6 @@ export function stageDownload<E>(
   });
 }
 
-/** The bytes of a whole source in memory: for a file that its size allows to hold whole. */
 export const collectWhole = (
   source: WholeSource,
 ): Effect.Effect<VerifiedBytes, SourceReadFailed> =>
