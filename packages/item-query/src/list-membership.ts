@@ -40,7 +40,7 @@ function keyOf(value: FilterValue) {
 const LONG_KEY = 16_384;
 const HASH_BATCH = 256;
 
-function hashString(key: string, work?: WorkMeter) {
+function hashString53(key: string, work?: WorkMeter) {
   const { imul } = Math;
   let low = 0x811c9dc5;
   let high = 0x9e3779b9;
@@ -54,7 +54,6 @@ function hashString(key: string, work?: WorkMeter) {
       high ^= high >>> 13;
     }
   }
-  // Combine two independent accumulators in the 53 exact bits of a number.
   return (high >>> 11) * 0x1_0000_0000 + (low >>> 0);
 }
 
@@ -77,7 +76,7 @@ function keyIndex(work?: WorkMeter) {
       return keys.size !== size || Number.isNaN(key);
     }
 
-    const hash = hashString(key, work);
+    const hash = hashString53(key, work);
     work?.charge(WORK_UNITS.key);
     const bucket = long.get(hash);
     if (!bucket) {

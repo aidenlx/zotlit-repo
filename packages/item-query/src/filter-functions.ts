@@ -298,7 +298,7 @@ function named(
     }
     work?.charge(WORK_UNITS.record);
     const parts = new Set<string>();
-    let mask = 0;
+    let requestedWordMask = 0;
     work?.charge((folded.length + 1) * WORK_UNITS.namePart);
     const words = folded.split(NAME_PARTS);
     for (const part of words) {
@@ -306,14 +306,13 @@ function named(
       if (singles.has(part)) return true;
       const entry = byWord.get(part);
       if (entry) {
-        mask |= entry.bit;
+        requestedWordMask |= entry.bit;
         work?.charge(WORK_UNITS.listElement);
         parts.add(part);
       }
     }
     if (parts.size === 0) continue;
-    // A bit per requested word gives the same key in every order without a sort.
-    let key: number | string = mask;
+    let key: number | string = requestedWordMask;
     if (byWord.size > 32) {
       work?.charge(parts.size);
       key = wordSetKey([...parts], folded.length, work);

@@ -23,7 +23,6 @@ function expandPart(part: Part) {
     chargeEngineSteps(WORK_UNITS.listElement);
     return value.repeat(part.count);
   }
-  // A wide capture can exceed the polling interval in a single repeat.
   chargeEngineSteps(part.count);
   let text = "";
   for (let i = 0; i < part.count; i++) text += value;
@@ -91,9 +90,8 @@ export function replacementTemplate(template: string, program: Program) {
     let at = offset;
     let count = 1;
     while (count < 128 && template[at] === "$" && template[at + 1] === marker) {
-      // Leave a possible two-digit capture for the next parse.
-      const digit = template.charCodeAt(at + 2) - 48;
-      if (numeric && digit >= 0 && digit <= 9) break;
+      const secondDigit = template.charCodeAt(at + 2) - 48;
+      if (numeric && secondDigit >= 0 && secondDigit <= 9) break;
       count++;
       at += 2;
     }
