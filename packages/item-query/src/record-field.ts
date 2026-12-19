@@ -5,7 +5,6 @@ import type { ParentRecord } from "./parent-records.ts";
 import type { PathSegment } from "./projection-path.ts";
 import { readSegments } from "./projection.ts";
 import type { ProjectionValue } from "./request.ts";
-import type { WorkMeter } from "./work-budget.ts";
 import { WORK_UNITS } from "./work-budget.ts";
 
 export interface RecordVocabulary<Row, Needs> {
@@ -132,43 +131,30 @@ export function recordField<Item, Needs, Row, ChildNeeds>(options: {
       typeof name === "string" ? vocabulary().field(name) : undefined;
     return field ? [field.needs(rest)] : [];
   };
-  const project = (
-    row: Row,
-    path: readonly PathSegment[],
-    work?: WorkMeter,
-  ): ProjectionValue => {
+  const project = (row: Row, path: readonly PathSegment[]): ProjectionValue => {
     const [name, ...rest] = path;
-    if (name === undefined) {
-      work?.memory?.charge("record", 1);
+    if (name === undefined)
       return Object.fromEntries(
-        vocabulary().summary.map((key) => [key, project(row, [key], work)]),
+        vocabulary().summary.map((key) => [key, project(row, [key])]),
       );
-    }
     const field =
       typeof name === "string" ? vocabulary().field(name) : undefined;
     if (!field) return null;
     return field.project
-      ? field.project(row, rest, work)
-      : readSegments(field.read(row, work), rest, work);
+      ? field.project(row, rest)
+      : readSegments(field.read(row), rest);
   };
   const projectRows = (
     item: Item,
     path: readonly PathSegment[],
-    work?: WorkMeter,
   ): ProjectionValue => {
     const values = rows(item);
-    if (!list)
-      return values[0] === undefined ? null : project(values[0], path, work);
+    if (!list) return values[0] === undefined ? null : project(values[0], path);
     const [first, ...rest] = path;
     if (first === "length") return values.length;
     if (typeof first === "number")
-      return values[first] === undefined
-        ? null
-        : project(values[first], rest, work);
-    work?.memory?.charge("list", values.length);
-    return values.map((row) =>
-      project(row, first === undefined ? [] : rest, work),
-    );
+      return values[first] === undefined ? null : project(values[first], rest);
+    return values.map((row) => project(row, first === undefined ? [] : rest));
   };
   return {
     shape: list ? { kind: "list", element: shape } : shape,
@@ -181,7 +167,7 @@ export function recordField<Item, Needs, Row, ChildNeeds>(options: {
             : childNeeds(path[0] === undefined ? [] : path.slice(1))
           : childNeeds(path),
       ),
-    read: (item, work) => projectRows(item, [], work),
+    read: (item) => projectRows(item, []),
     project: projectRows,
     filterNeeds: needs([]),
     navigation: list ? { element: navigation } : navigation,
@@ -191,23 +177,11 @@ export function recordField<Item, Needs, Row, ChildNeeds>(options: {
         const values = rows(item);
         if (!list) {
           if (values[0] === undefined) return null;
-          const row = values[0];
-          const read = () => {
-            work?.charge(WORK_UNITS.record);
-            work?.memory?.charge("record", 1);
-            return record(row);
-          };
-          return work?.memory && typeof row === "object" && row !== null
-            ? work.memory.stored(row, read)
-            : read();
+          work?.charge(WORK_UNITS.record);
+          return record(values[0]);
         }
-        const read = () => {
-          work?.charge(values.length * WORK_UNITS.record);
-          work?.memory?.charge("list", values.length);
-          work?.memory?.charge("record", values.length);
-          return values.map(record);
-        };
-        return work?.memory ? work.memory.stored(values, read) : read();
+        work?.charge(values.length * WORK_UNITS.record);
+        return values.map(record);
       },
     },
   };

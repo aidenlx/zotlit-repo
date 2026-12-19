@@ -512,7 +512,7 @@ export function projectColumns<Item>(
   for (const column of columns) {
     switch (column.kind) {
       case "path":
-        values[column.path.text] = readPath(column.path, item, clock.work);
+        values[column.path.text] = readPath(column.path, item);
         break;
       case "formula":
         values[`${FORMULA_SEGMENT}.${column.formula.name}`] = formulaValue(
@@ -532,13 +532,16 @@ export function formulaValue(
   value: FilterValue,
   work?: QueryClock["work"],
 ): ProjectionValue {
-  if (typeof value === "string") work?.memory?.charge("text", value.length);
+  if (typeof value === "string") work?.memory?.keepFormulaText(value.length);
   if (value === null || typeof value !== "object") return value;
   if (isList(value)) {
     work?.memory?.charge("list", value.length);
-    return value.map((entry) => formulaValue(entry, work));
+    return value.map((entry) => {
+      if (typeof entry !== "string") return formulaValue(entry, work);
+      work?.memory?.charge("text", entry.length);
+      return entry;
+    });
   }
-  work?.memory?.charge("temporal", 1);
   if (isDate(value)) return dateObject(value);
   if (isError(value)) {
     return {

@@ -39,7 +39,9 @@ export function matches<Item>(
   item: Item,
   clock: QueryClock,
 ): boolean {
-  return truthy(evaluate(root, item, clock));
+  return truthy(
+    valueOf(root, { item, clock, bindings: EMPTY_BINDINGS }, "predicate"),
+  );
 }
 
 export function evaluate<Item>(
@@ -79,11 +81,11 @@ export function evaluateFormula<Item>(
   }
   const known = values.get(root);
   if (known?.clock === clock) return known.value;
-  const memory = clock.work?.memory;
-  const mark = memory?.scratch ?? 0;
-  const value = evaluate(root, item, clock);
-  memory?.charge("entry", 1);
-  memory?.keepForRow(mark);
+  const value = valueOf(
+    root,
+    { item, clock, bindings: EMPTY_BINDINGS },
+    "formula",
+  );
   clock.work?.charge(WORK_UNITS.binding);
   values.set(root, { clock, value });
   return value;
@@ -98,14 +100,18 @@ export function releaseFormulas(item: object, work: QueryClock["work"]) {
 function valueOf<Item>(
   node: FilterNode<Item>,
   context: Context<Item>,
-  scope?: number | "predicate",
+  scope?: number | "predicate" | "formula",
 ): FilterValue {
   const { work } = context.clock;
   const memory = work?.memory;
   const mark = typeof scope === "number" ? scope : (memory?.scratch ?? 0);
   const value = computed(node, context);
   work?.charge(WORK_UNITS.node + workForValueOccurrence(value, work));
-  memory?.finishStep(mark, scope === "predicate" ? null : value);
+  memory?.finishStep(
+    mark,
+    scope === "predicate" ? null : value,
+    scope === "formula",
+  );
   return value;
 }
 
@@ -113,7 +119,6 @@ function valuesOf<Item>(
   nodes: readonly FilterNode<Item>[],
   context: Context<Item>,
 ): readonly FilterValue[] {
-  context.clock.work?.memory?.charge("list", nodes.length);
   if (nodes.length === 0) return [];
   context.clock.work?.charge(nodes.length * WORK_UNITS.listElement);
   return nodes.map((node) => valueOf(node, context));
@@ -129,6 +134,7 @@ function computed<Item>(
     case "literal":
       return node.value;
     case "list":
+      clock.work?.memory?.charge("list", node.elements.length);
       return valuesOf(node.elements, context);
     case "field":
     case "custom-field":
@@ -239,7 +245,6 @@ function indexed(
       ? found
       : errorValue({ code: "invalid-index", found });
   }
-  if (typeof subject === "string") clock.work?.memory?.charge("text", 1);
   return subject[index < 0 ? index + subject.length : index] ?? null;
 }
 
@@ -295,13 +300,12 @@ function element<Item>(
       reads: [subject, args],
     },
     () => {
-      if (node.name !== "reduce")
-        context.clock.work?.memory?.charge("list", subject.length);
       switch (node.name) {
         case "filter":
           context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
           return subject.filter((_element, index) => truthy(at(index)));
         case "map":
+          context.clock.work?.memory?.charge("list", subject.length);
           context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
           return subject.map((_element, index) => at(index));
         case "reduce":
@@ -394,18 +398,15 @@ function operate(
         return left.concat(right);
       }
       if (isDate(left) && isDuration(right)) {
-        clock.work?.memory?.charge("temporal", 1);
         return shifted(addDuration(left, right.duration, clock), operator);
       }
       if (isDuration(left) && isDate(right)) {
-        clock.work?.memory?.charge("temporal", 1);
         return shifted(addDuration(right, left.duration, clock), operator);
       }
       break;
     case "-":
       if (isDate(left) && isDuration(right)) {
         clock.work?.charge(WORK_UNITS.date);
-        clock.work?.memory?.charge("temporal", 1);
         return shifted(
           addDuration(left, right.duration.negated(), clock),
           operator,

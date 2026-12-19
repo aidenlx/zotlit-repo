@@ -71,7 +71,6 @@ function keyIndex(work?: WorkMeter) {
         work?.charge(keyWork(key));
         return !Number.isNaN(key) && keys.delete(key);
       }
-      if (work?.memory && !keys.has(key)) work.memory.charge("entry", 1);
       work?.charge(keyWork(key));
       keys.add(key);
       return keys.size !== size || Number.isNaN(key);
@@ -83,7 +82,6 @@ function keyIndex(work?: WorkMeter) {
     if (!bucket) {
       if (action === "delete") return false;
       work?.charge(WORK_UNITS.record);
-      work?.memory?.charge("record", 1);
       long.set(hash, [key]);
       return true;
     }
@@ -102,7 +100,6 @@ function keyIndex(work?: WorkMeter) {
     }
     if (action === "delete") return false;
     work?.charge(WORK_UNITS.listElement);
-    work?.memory?.charge("slot", 1);
     bucket.push(key);
     return true;
   }
@@ -154,7 +151,6 @@ export function unique(
   const list = subject as Values;
   const kind = indexKind(list);
   const { update } = keyIndex(context.clock.work);
-  context.clock.work?.memory?.charge("list", 0);
   const kept: FilterValue[] = [];
   let indexed = kind !== undefined;
   for (const value of list) {
@@ -165,7 +161,6 @@ export function unique(
       if (kept.some((other) => equals(other, value, context))) continue;
     }
     context.clock.work?.charge(WORK_UNITS.listElement);
-    context.clock.work?.memory?.charge("slot", 1);
     kept.push(value);
   }
   return kept;

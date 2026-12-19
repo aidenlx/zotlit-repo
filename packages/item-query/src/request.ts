@@ -24,7 +24,6 @@ import type {
 } from "./formulas.ts";
 import { formulaOrderFault, planFormulas } from "./formulas.ts";
 import { mergeHits } from "./match-condition.ts";
-import type { MemoryBudget } from "./memory-budget.ts";
 import type { NameDictionary } from "./name-dictionary.ts";
 import type { PlannedPath } from "./projection.ts";
 import {
@@ -44,7 +43,6 @@ import type {
 import { readSearch, resolveSearch } from "./search-conditions.ts";
 import { isSearchColumn } from "./search-matches.ts";
 import type { QuerySearch, SearchKind } from "./search.ts";
-import type { WorkMeter } from "./work-budget.ts";
 
 export interface TargetLibrary {
   readonly libraryID: number;
@@ -190,10 +188,7 @@ export interface PlannedGroup<
   Item = QueryItem,
   Needs = FieldNeeds,
 > extends PlannedPath<Item, Needs> {
-  readonly values: (
-    item: Item,
-    work: WorkMeter & { memory: MemoryBudget },
-  ) => readonly GroupValue[];
+  readonly values: (item: Item) => readonly GroupValue[];
 }
 
 const decodeGroupValueJson = Schema.decodeUnknownResult(
@@ -205,25 +200,17 @@ const decodeGroupValueJson = Schema.decodeUnknownResult(
 function groupValues<Item, Needs>(
   path: PlannedPath<Item, Needs>,
 ): PlannedGroup<Item, Needs>["values"] {
-  return (item, work) => {
-    const { memory } = work;
-    const wire = (value: ProjectionValue): GroupValue => {
-      if (typeof value === "string") return value;
-      return Result.getOrThrow(decodeGroupValueJson(JSON.stringify(value)));
-    };
-    const elements = readPath(path, item, work);
-    if (path.each === 0) {
-      memory.charge("list", 1);
-      return [wire(elements)];
-    }
-    memory.charge("entry", isProjectionList(elements) ? elements.length : 0);
+  const wire = (value: ProjectionValue): GroupValue =>
+    Result.getOrThrow(decodeGroupValueJson(JSON.stringify(value)));
+  if (path.each === 0) return (item) => [wire(readPath(path, item))];
+  return (item) => {
+    const elements = readPath(path, item);
     const values = new Set<GroupValue>();
     if (isProjectionList(elements))
       for (const element of elements) {
         const value = wire(element);
         if (value !== null) values.add(value);
       }
-    memory.charge("list", Math.max(1, values.size));
     return values.size === 0 ? [null] : [...values];
   };
 }

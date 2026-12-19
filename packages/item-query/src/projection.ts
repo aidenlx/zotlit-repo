@@ -9,7 +9,6 @@ import { fieldDefinition } from "./fields.ts";
 import type { PathSegment } from "./projection-path.ts";
 import { parseProjectionPath } from "./projection-path.ts";
 import type { ProjectionValue } from "./request.ts";
-import type { WorkMeter } from "./work-budget.ts";
 
 export interface PlannedPath<Item = QueryItem, Needs = FieldNeeds> {
   readonly text: string;
@@ -134,14 +133,10 @@ function step(shape: ValueShape, segment: PathSegment): ValueShape | null {
 export function readPath<Item>(
   path: PlannedPath<Item, unknown>,
   item: Item,
-  work?: WorkMeter,
 ): ProjectionValue {
-  const mark = work?.memory?.scratch ?? 0;
-  const value = path.field.project
-    ? path.field.project(item, path.rest, work)
-    : readSegments(path.field.read(item, work), path.rest, work);
-  work?.memory?.finishStep(mark, value);
-  return value;
+  return path.field.project
+    ? path.field.project(item, path.rest)
+    : readSegments(path.field.read(item), path.rest);
 }
 
 export function isProjectionList(
@@ -153,16 +148,15 @@ export function isProjectionList(
 export function readSegments(
   source: ProjectionValue,
   segments: readonly PathSegment[],
-  work?: WorkMeter,
 ): ProjectionValue {
   let value = source;
   for (const [index, segment] of segments.entries()) {
     if (value === null || typeof value !== "object") return null;
     if (typeof segment === "object") {
       const rest = segments.slice(index + 1);
-      if (!isProjectionList(value)) return null;
-      work?.memory?.charge("list", value.length);
-      return value.map((element) => readSegments(element, rest, work));
+      return isProjectionList(value)
+        ? value.map((element) => readSegments(element, rest))
+        : null;
     }
     if (isProjectionList(value)) {
       if (segment === "length") return value.length;

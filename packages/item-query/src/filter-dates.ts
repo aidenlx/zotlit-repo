@@ -386,7 +386,6 @@ export function datePart(
 }
 
 export function timeOfDay(date: DateValue, clock: QueryClock): string {
-  clock.work?.memory?.charge("text", 8);
   clock.work?.charge(WORK_UNITS.date);
   return startOf(date, clock)
     .toPlainTime()
@@ -406,8 +405,6 @@ export function formatDate(
     return String(value).padStart(width, "0");
   };
   clock.work?.charge(pattern.length);
-  clock.work?.memory?.charge("text", 2 * pattern.length);
-  clock.work?.memory?.charge("entry", Math.ceil(pattern.length / 2));
   return pattern.replaceAll(FORMAT_TOKENS, (token) => {
     switch (token) {
       case "YYYY":
@@ -436,7 +433,6 @@ const INSTANT_UNITS = [
 ] as const;
 
 export function relativeDate(date: DateValue, clock: QueryClock): string {
-  clock.work?.memory?.charge("text", 64);
   if (date.precision !== "instant") {
     clock.work?.charge(WORK_UNITS.date);
     const days = today(clock).first.until(date.first, {

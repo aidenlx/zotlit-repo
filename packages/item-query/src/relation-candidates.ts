@@ -161,22 +161,16 @@ export const readDatasetCandidates = Effect.fnUntraced(function* (
     libraryID,
     cap,
     libraryRows,
-    maxItemID,
     sparseRatio,
   }: {
     libraryID: number;
     cap: number;
     libraryRows: number;
-    maxItemID?: number;
     sparseRatio: number;
   },
 ) {
   const sweep = hasSweep(plan)
-    ? {
-        maxItemID: maxItemID ?? (yield* readMaxItemID),
-        libraryRows,
-        sparseRatio,
-      }
+    ? { maxItemID: yield* readMaxItemID, libraryRows, sparseRatio }
     : undefined;
   return yield* readCandidatePlan(plan, {
     libraryID,

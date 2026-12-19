@@ -326,7 +326,7 @@ function consumeDatasetQuery<A, E, R>(
   return Effect.gen(function* () {
     const sources = yield* openQuerySources;
     const plan = yield* planRequest(dataset, request, sources);
-    const { query, sorts, group } = plan;
+    const { query, sorts } = plan;
     const memory = new MemoryBudget((yield* ItemQueryTuning).memoryBytes);
     const clock = {
       ...(yield* readQueryClock),
@@ -350,7 +350,7 @@ function consumeDatasetQuery<A, E, R>(
     return yield* consumeDataset(
       {
         ...run,
-        memory,
+        releaseOutput: () => memory.releaseScratch(),
         releaseRow: (item) => {
           releaseFormulas(item, clock.work);
           memory.releaseRow();
@@ -403,8 +403,7 @@ function consumeDatasetQuery<A, E, R>(
           sorts.map((sort) =>
             sort.kind === "relevance" ? rank(item) : sort.key(item, clock),
           ),
-        groupByList: group?.each === 1,
-        groupValues: group && ((item) => group.values(item, clock.work)),
+        groupValues: plan.group && plan.group.values,
       },
       (summary) => Effect.flatMap(markWithoutRows(summary, vocabulary), begin),
     );

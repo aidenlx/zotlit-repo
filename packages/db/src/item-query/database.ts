@@ -63,19 +63,14 @@ export const itemQueryClient = Effect.gen(function* () {
   return client as ZoteroDatabase;
 });
 
-const sortChanges = new WeakMap<object, number>();
-
-export function recordSortChanges(client: object, rows: number) {
-  sortChanges.set(client, (sortChanges.get(client) ?? 0) + rows);
-}
-
 const clientNumbers = new WeakMap<object, number>();
 let clientsSeen = 0;
 
 /**
  * The state of the database that a read sees. It changes with a new client,
- * with each library write on this connection (`total_changes()` minus temporary
- * sort rows), and with each commit of another connection (`data_version`).
+ * with each write of this connection (`total_changes()`), and with each commit
+ * of another connection (`data_version`), so two reads that answer the same
+ * state read the same rows.
  */
 export const readDatabaseState: Effect.Effect<
   string,
@@ -96,10 +91,7 @@ export const readDatabaseState: Effect.Effect<
         sql.raw(query),
       );
       if (!row) throw new Error("SQLite returned no state of the database");
-      return {
-        version: row.version,
-        changes: Number(row.changes) - (sortChanges.get(client) ?? 0),
-      };
+      return row;
     },
     catch: (cause) => ItemQueryDatabaseError.make({ query, params: [], cause }),
   });

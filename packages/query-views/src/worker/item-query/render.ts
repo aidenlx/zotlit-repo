@@ -54,8 +54,7 @@ function label(data: Quoted) {
 }
 
 export const LIMIT_HINTS = {
-  memory:
-    "Shorten the lists or text in the query, or request fewer fields or groups.",
+  memory: "Shorten the lists or text in the query, or simplify the formula.",
   time: "Narrow the query with a more specific condition, one Library or fewer rows.",
 };
 export const INLINE_MAX_BYTES = 1024 * 1024;

@@ -93,14 +93,13 @@ export interface FieldDefinition<Item = QueryItem, Needs = FieldNeeds> {
   readonly project?: (
     item: Item,
     rest: readonly PathSegment[],
-    work?: WorkMeter,
   ) => ProjectionValue;
   readonly filterNeeds?: Needs;
   readonly navigation?: FilterNavigation<Needs>;
   readonly shape: ValueShape;
   readonly valueForms?: readonly string[];
   readonly needs: (rest: readonly PathSegment[]) => Needs;
-  readonly read: (item: Item, work?: WorkMeter) => ProjectionValue;
+  readonly read: (item: Item) => ProjectionValue;
   readonly sortKey?: (item: Item, clock: QueryClock) => SortKey;
   readonly valueSortKey?: (value: ProjectionJson) => SortKey;
   readonly filter?: FilterValueDefinition<Item>;
@@ -185,7 +184,6 @@ function zoteroField(name: string): FieldDefinition {
       read: (item, work) => {
         const raw = read(item);
         if (!raw) return null;
-        work?.memory?.charge("temporal", 1);
         work?.charge(WORK_UNITS.parseTemporal + raw.length);
         return fromItemDate(parseItemDate(raw), work);
       },
@@ -282,17 +280,13 @@ const CREATOR_SHAPE: ValueShape = {
   },
 };
 
-function readOnce(
-  field: "creators" | "tags" | "collections",
-  read: (item: QueryItem, work?: WorkMeter) => readonly string[],
-): FilterValueDefinition["read"] {
-  const lists = new WeakMap<QueryItem, readonly string[]>();
+function readOnce<T>(
+  read: (item: QueryItem, work?: WorkMeter) => readonly T[],
+): (item: QueryItem, work?: WorkMeter) => readonly T[] {
+  const lists = new WeakMap<QueryItem, readonly T[]>();
   return (item, work) => {
-    const source = item.hydrated[field];
-    if (source && work?.memory)
-      return work.memory.stored(source, () => read(item, work));
     let list = lists.get(item);
-    if (!list) {
+    if (list === undefined) {
       list = read(item, work);
       lists.set(item, list);
     }
@@ -303,17 +297,12 @@ function readOnce(
 const creatorsField: FieldDefinition = {
   shape: { kind: "list", element: CREATOR_SHAPE },
   needs: () => ({ relations: ["creators"] }),
-  read: (item, work) => {
-    const creators = item.hydrated.creators ?? [];
-    work?.memory?.charge("list", creators.length);
-    return creators.map((creator) => templateCreator(creator, work));
-  },
+  read: (item) => (item.hydrated.creators ?? []).map(templateCreator),
   filter: {
     type: "list",
-    read: readOnce("creators", (item, work) => {
+    read: readOnce((item, work) => {
       const creators = item.hydrated.creators ?? [];
       work?.charge(creators.length * WORK_UNITS.listElement);
-      work?.memory?.charge("list", creators.length);
       return creators.map((creator) => {
         chargeName(creator, work);
         return fullName(creator);
@@ -323,10 +312,6 @@ const creatorsField: FieldDefinition = {
 };
 
 function chargeName(creator: HydratedCreator, work?: WorkMeter) {
-  work?.memory?.charge(
-    "text",
-    creator.firstName.length + creator.lastName.length + 1,
-  );
   work?.charge(
     WORK_UNITS.call + creator.firstName.length + creator.lastName.length,
   );
@@ -344,12 +329,7 @@ export function fullName(
     : `${creator.firstName} ${creator.lastName}`.trim();
 }
 
-function templateCreator(
-  creator: HydratedCreator,
-  work?: WorkMeter,
-): ProjectionValue {
-  work?.memory?.charge("record", 1);
-  chargeName(creator, work);
+function templateCreator(creator: HydratedCreator): ProjectionValue {
   if (isOneFieldName(creator)) {
     return {
       family: "",
@@ -404,25 +384,17 @@ const creatorLineField: FieldDefinition = {
     },
   },
   needs: CREATOR_NEEDS,
-  read: (item, work) => {
+  read: (item) => {
     const creators = item.hydrated.creators ?? [];
     const role = creators[0]?.creatorType;
     if (role === undefined) return null;
-    work?.memory?.charge("record", 1);
-    work?.memory?.charge("list", CREATOR_LINE_SIZE);
-    const shortNames: string[] = [];
-    work?.memory?.charge("list", CREATOR_LINE_SIZE);
-    const fullNames: string[] = [];
-    let count = 0;
-    for (const creator of creators) {
-      if (creator.creatorType !== role) continue;
-      count++;
-      if (count > CREATOR_LINE_SIZE) continue;
-      chargeName(creator, work);
-      shortNames.push(creator.lastName);
-      fullNames.push(fullName(creator));
-    }
-    return { shortNames, fullNames, count };
+    const line = creators.filter((creator) => creator.creatorType === role);
+    const shown = line.slice(0, CREATOR_LINE_SIZE);
+    return {
+      shortNames: shown.map((creator) => creator.lastName),
+      fullNames: shown.map(fullName),
+      count: line.length,
+    };
   },
 };
 
@@ -453,14 +425,14 @@ export function creatorLineOf(value: unknown): CreatorLine | null {
 const firstAuthorField: FieldDefinition = {
   shape: CREATOR_SHAPE,
   needs: CREATOR_NEEDS,
-  read: (item, work) => {
+  read: (item) => {
     const creator = firstAuthor(item);
-    return creator ? templateCreator(creator, work) : null;
+    return creator ? templateCreator(creator) : null;
   },
-  sortKey: (item, clock) => {
+  sortKey: (item) => {
     const creator = firstAuthor(item);
     return creator
-      ? creatorSortKey(templateCreator(creator, clock.work) as ProjectionJson)
+      ? creatorSortKey(templateCreator(creator) as ProjectionJson)
       : null;
   },
   valueSortKey: creatorSortKey,
@@ -473,18 +445,13 @@ const firstAuthorField: FieldDefinition = {
       );
       const creator = firstAuthor(item);
       if (!creator) return null;
-      const read = (): FilterValue => {
-        const value = templateCreator(creator, work) as Record<
-          string,
-          string | null
-        >;
-        return {
-          type: "record",
-          identity: creator,
-          read: (name) => value[name] ?? null,
-        };
+      chargeName(creator, work);
+      const value = templateCreator(creator) as Record<string, string | null>;
+      return {
+        type: "record",
+        identity: creator,
+        read: (name) => value[name] ?? null,
       };
-      return work?.memory ? work.memory.stored(creator, read) : read();
     },
   },
   navigation: {
@@ -511,20 +478,15 @@ const TAG_SHAPE: ValueShape = {
 const tagsField: FieldDefinition = {
   shape: { kind: "list", element: TAG_SHAPE },
   needs: () => ({ relations: ["tags"] }),
-  read: (item, work) => {
-    const tags = item.hydrated.tags ?? [];
-    work?.memory?.charge("list", tags.length * 2);
-    work?.memory?.charge("record", tags.length);
-    return tags
+  read: (item) =>
+    (item.hydrated.tags ?? [])
       .toSorted((a, b) => compareStrings(a.name, b.name))
-      .map((tag) => ({ name: tag.name, type: tagTypeToName(tag.type) }));
-  },
+      .map((tag) => ({ name: tag.name, type: tagTypeToName(tag.type) })),
   filter: {
     type: "list",
-    read: readOnce("tags", (item, work) => {
+    read: readOnce((item, work) => {
       const tags = item.hydrated.tags ?? [];
       work?.charge(tags.length * WORK_UNITS.listElement);
-      work?.memory?.charge("list", tags.length);
       return sortedField(
         tags.map((tag) => tag.name),
         work,
@@ -536,13 +498,11 @@ const tagsField: FieldDefinition = {
 function collectionPaths(item: QueryItem, work?: WorkMeter): string[] {
   const collections = item.hydrated.collections ?? [];
   work?.charge(collections.length * WORK_UNITS.listElement);
-  work?.memory?.charge("list", collections.length);
   const paths = collections.map((path) => {
     if (work) {
       work.charge(path.length * WORK_UNITS.listElement);
       let length = 0;
       for (const part of path) length += part.length + 1;
-      work.memory?.charge("text", length);
       work.charge(length);
     }
     return path.join("/");
@@ -554,7 +514,7 @@ const collectionsField: FieldDefinition = {
   shape: { kind: "list", element: STRING },
   needs: () => ({ relations: ["collections"] }),
   read: collectionPaths,
-  filter: { type: "list", read: readOnce("collections", collectionPaths) },
+  filter: { type: "list", read: readOnce(collectionPaths) },
 };
 
 const attachmentsField: FieldDefinition = recordField({

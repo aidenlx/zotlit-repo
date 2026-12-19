@@ -5,7 +5,6 @@ import { TEXT_RATES, WORK_UNITS } from "./work-budget.ts";
 
 export function scanDate(value: number | null, work?: WorkMeter) {
   if (value === null) return null;
-  work?.memory?.charge("temporal", 1);
   work?.charge(WORK_UNITS.date);
   return timestamp(Temporal.Instant.fromEpochMilliseconds(value));
 }
@@ -15,7 +14,6 @@ export function sortedField(
   work?: WorkMeter,
 ): string[] {
   if (!work) return values.toSorted(compareStrings);
-  work.memory?.charge("list", 2 * values.length);
   work.charge(values.length * WORK_UNITS.listElement);
   const rate = TEXT_RATES.get("list.sort")!;
   return values.toSorted((a, b) => {

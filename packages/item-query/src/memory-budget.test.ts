@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 
 import { workItem } from "./__fixtures__/work-cases.ts";
-import { fieldDefinition } from "./fields.ts";
 import { evaluate } from "./filter-evaluate.ts";
 import {
   GLOBAL_FUNCTIONS,
@@ -22,43 +21,18 @@ const clock = (bytes: number) => ({
   timeZone: "UTC",
   work: { charge: () => {}, memory: new MemoryBudget(bytes) },
 });
-const date = { type: "date", precision: "instant", instant: now } as const;
 const list = ["a", "b"];
 const cases: readonly [string, FilterValue, readonly FilterValue[]][] = [
   ["function.list", null, ["x"]],
-  ["function.now", null, []],
-  ["function.today", null, []],
-  ["function.date", null, ["2024"]],
-  ["function.duration", null, ["7d"]],
-  ["number.toFixed", 1, [3]],
   ["string.repeat", "a", [3]],
   ["string.lower", "A", []],
   ["string.fold", "Ł", []],
   ["string.title", "a b", []],
-  ["string.trim", " b ", []],
-  ["string.reverse", "ab", []],
-  ["string.slice", "ab", [1]],
   ["string.split", "abc", [""]],
   ["string.replace", "a", ["a", "b"]],
-  ["string.containsAny", "abc", ["a", "b"]],
-  ["string.containsAll", "abc", ["a", "b"]],
-  ["string.icontains", "abc", ["a"]],
-  ["list.icontains", list, ["a"]],
-  ["list.within", list, ["a"]],
-  ["list.named", list, ["a b"]],
-  ["list.containsAny", list, [list]],
-  ["list.containsAll", list, [list]],
   ["list.flat", [list, list], []],
   ["list.join", list, ["-"]],
-  ["list.reverse", list, []],
-  ["list.slice", list, [1]],
-  ["list.sort", list, []],
-  ["list.unique", list, []],
   ["any.toString", list, []],
-  ["date.date", date, []],
-  ["date.time", date, []],
-  ["date.relative", date, []],
-  ["date.format", date, ["YYYY"]],
 ];
 
 const definitions = [
@@ -66,20 +40,27 @@ const definitions = [
   ...METHOD_ENTRIES.map(([, , definition]) => definition),
 ];
 
-it("covers every value builder in the registry", () => {
-  const covered = new Set([
-    ...cases.map(([key]) => key),
-    "list.map",
+it("classifies each list and text builder in the registry", () => {
+  const bounded = [
+    "number.toFixed",
+    "string.trim",
+    "string.reverse",
+    "string.slice",
+    "list.reverse",
+    "list.slice",
+    "list.sort",
+    "list.unique",
     "list.filter",
-  ]);
-  const builders = definitions.filter(
-    ({ returns }) =>
-      returns === "list" ||
-      returns === "string" ||
-      returns === "date" ||
-      returns === "duration",
+    "date.time",
+    "date.relative",
+    "date.format",
+  ];
+  const builders = definitions
+    .filter(({ returns }) => returns === "list" || returns === "string")
+    .map(({ rateKey }) => rateKey);
+  expect(new Set(builders)).toEqual(
+    new Set([...bounded, "list.map", ...cases.map(([key]) => key)]),
   );
-  expect(builders.filter(({ rateKey }) => !covered.has(rateKey))).toEqual([]);
 });
 
 it.each(cases)("%s reserves memory at the primitive", (key, subject, args) => {
@@ -115,11 +96,8 @@ it.each([
   ["key + key", 0],
   ["[key] + [key]", 160],
   ["key[title]", 0],
-  ["[key].map(index)", 144],
-  ["[key].filter(true)", 144],
-  ['[key].reduce(acc + value, "")', 160],
-  ['today() + duration("7d")', 656],
-  ['today() - duration("7d")', 656],
+  ["[key].map(index)", 80],
+  ['[key].reduce(acc + value, "")', 80],
 ] as const)(
   "reserves the result of %s after its operands",
   (filter, operandBytes) => {
@@ -131,27 +109,19 @@ it.each([
   },
 );
 
-it.each(["creators", "firstAuthor", "creatorLine", "tags"])(
-  "%s reserves projected records before building them",
-  (field) => {
-    const item = workItem({ creators: ["Ada Lovelace"], tags: ["math"] });
-    expect(() => fieldDefinition(field)!.read(item, clock(191).work)).toThrow(
-      ItemQueryMemoryLimit,
-    );
-  },
-);
-
-it("reuses stored values until the row ends", () => {
-  const { work } = clock(1024);
-  const item = workItem({ creators: ["Ada Lovelace"] });
-  for (const name of ["creators", "firstAuthor"]) {
-    const field = fieldDefinition(name)!.filter!;
-    const value = field.read(item, work);
-    expect(field.read(item, work)).toBe(value);
-    work.memory.releaseRow();
-    expect(field.read(item, work)).not.toBe(value);
-    work.memory.releaseRow();
-  }
+it.each([
+  'creators.named("Ada")',
+  'creators.icontains("Ada Lovelace")',
+  "tags.filter(true).unique().sort().reverse().slice(1)",
+  "key.trim().slice(1).reverse()",
+  'date("2024").date()',
+  'today() + duration("7d")',
+  "/./.matches(key)",
+])("does not charge bounded operations in %s", (filter) => {
+  const plan = planFilter(filter);
+  if ("kind" in plan) throw Error(plan.kind);
+  const item = workItem({ creators: ["Ada Lovelace"], tags: ["a", "b"] });
+  expect(() => evaluate(plan.root, item, clock(0))).not.toThrow();
 });
 
 it.each([
@@ -201,22 +171,18 @@ it("charges the exact flattened count and the UTF-16 units of nested joins", () 
   expect(() => join("😀".repeat(100))).toThrow(ItemQueryMemoryLimit);
 });
 
-it("counts each projected occurrence of shared text and inner lists", () => {
-  const nested = ["x".repeat(1000)];
-  expect(() => formulaValue([nested, nested], clock(8000).work)).toThrow(
+it("reserves each copy of a shared child list during nested conversion", () => {
+  const nested = Array<number>(1000).fill(0);
+  expect(() => formulaValue([nested, nested], clock(32000).work)).toThrow(
     ItemQueryMemoryLimit,
   );
 });
 
-it("keeps retained groups charged across rows", () => {
-  const memory = new MemoryBudget(1024);
-  memory.retainGroup("a");
-  memory.charge("list", 10);
-  memory.releaseScratch();
-  memory.retainMatch(["x"]);
-  memory.dropMatch(["x"]);
-  memory.retainMatch(["y"]);
-  expect(() => memory.retainGroup("b")).toThrow(ItemQueryMemoryLimit);
+it("counts repeated text in a nested list before export", () => {
+  const nested = ["x".repeat(1000)];
+  expect(() => formulaValue([nested, nested], clock(8000).work)).toThrow(
+    ItemQueryMemoryLimit,
+  );
 });
 
 it("refuses nested join slots before reading a child", () => {
@@ -226,13 +192,9 @@ it("refuses nested join slots before reading a child", () => {
   ).toThrow(ItemQueryMemoryLimit);
 });
 
-it("admits a small slice and a sparse split of a long field", () => {
+it("admits a sparse split of a long field", () => {
   const subject = "x".repeat(200_000);
-  const slice = methodOf("string", "slice")!;
   const split = methodOf("string", "split")!;
-  expect(
-    invoke(slice, { subject, name: "slice", args: [-5, -2] }, clock(64)),
-  ).toBe("xxx");
   expect(
     invoke(split, { subject, name: "split", args: [","] }, clock(1_000_000)),
   ).toEqual([subject]);

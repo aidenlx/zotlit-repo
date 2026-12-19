@@ -7,12 +7,10 @@ export type { SortedRuns as Matches } from "@zotlit/shared/sorted-runs";
 export function firstMatches<T>(
   capacity: number,
   compare: (a: T, b: T) => number,
-  discard: (row: T) => void,
 ): Matches<T> {
   const kept: T[] = [];
   const add = (row: T) => {
-    if (kept.length >= capacity && compare(row, kept.at(-1)!) >= 0)
-      return discard(row);
+    if (kept.length >= capacity && compare(row, kept.at(-1)!) >= 0) return;
     let low = 0;
     let high = kept.length;
     while (low < high) {
@@ -21,7 +19,7 @@ export function firstMatches<T>(
       else high = middle;
     }
     kept.splice(low, 0, row);
-    if (kept.length > capacity) discard(kept.pop()!);
+    if (kept.length > capacity) kept.pop();
   };
   return {
     add: (rows) => rows.forEach(add),

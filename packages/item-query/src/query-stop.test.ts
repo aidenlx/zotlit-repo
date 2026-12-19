@@ -177,18 +177,3 @@ it.each([undefined, 32768])(
     expect(failure(exit)).toBeInstanceOf(ItemQueryMemoryLimit);
   },
 );
-
-it("charges distinct groups even with one result per group", async () => {
-  using scenario = openScenarioDatabase(connectClient);
-  const { exit } = await runEffect(
-    collectQuery(ITEMS, {
-      libraries: [SCENARIO_LIBRARIES.personal],
-      fields: ["key"],
-      group: "title",
-      sort: [{ field: "key", direction: "asc" }],
-      limit: 1,
-    }),
-    { client: scenario.db, tuning: { memoryBytes: 1800, hydrateChunkSize: 1 } },
-  );
-  expect(failure(exit)).toBeInstanceOf(ItemQueryMemoryLimit);
-});

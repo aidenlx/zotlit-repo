@@ -476,7 +476,6 @@ export class LinearRegExp extends RegExp {
   #result(input: string, found: Found): RegExpExecArray {
     const { bounds } = found;
     chargeEngineSteps(bounds.length);
-    searchMemory?.charge("entry", bounds.length);
     const captures = capturesOf(input, bounds);
     const indices: ([number, number] | undefined)[] = [];
     for (let k = 0; k < bounds.length; k += 2) {

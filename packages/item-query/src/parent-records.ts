@@ -57,14 +57,14 @@ export function liftParentRecord<Item, Needs, Row, ParentNeeds>(options: {
       filterNeeds: wrap(parent.filterNeeds ?? parent.needs([])),
       navigation: mapNavigation(parent.navigation, wrap),
       project: parent.project
-        ? (item, rest, work) => {
+        ? (item, rest) => {
             const row = read(item);
-            return row === undefined ? null : parent.project!(row, rest, work);
+            return row === undefined ? null : parent.project!(row, rest);
           }
         : undefined,
-      read: (item, work) => {
+      read: (item) => {
         const row = read(item);
-        return row === undefined ? null : parent.read(row, work);
+        return row === undefined ? null : parent.read(row);
       },
       sortKey:
         parent.sortKey && sortable.includes(key!)

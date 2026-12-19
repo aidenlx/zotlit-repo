@@ -4,11 +4,7 @@ import { Effect } from "effect";
 
 import { onlineReadLimits } from "@zotlit/shared/worker-memory";
 
-import {
-  itemQueryClient,
-  recordSortChanges,
-  sortOperation,
-} from "./database.ts";
+import { itemQueryClient, sortOperation } from "./database.ts";
 
 export class ItemQuerySortRecordTooLarge extends RangeError {
   constructor() {
@@ -50,15 +46,10 @@ export function createSortedQueryPages<T, G>(
     db.run(
       sql`create temp table if not exists query_groups(job integer not null,idx integer not null,data text not null,n integer not null,primary key(job,idx)) without rowid`,
     );
-  let storedPages = 0;
-  let storedGroups = 0;
-  const write = (run: number, page: number, encoded: string[]) => {
+  const write = (run: number, page: number, encoded: string[]) =>
     db.run(
       sql`insert into temp.query_rows(job,run,page,data) values(${job},${run},${page},${`[${encoded.join(",")}]`})`,
     );
-    storedPages++;
-    recordSortChanges(db, 1);
-  };
   function* pages(run: number): Generator<T[]> {
     for (let page = 0; ; page++) {
       const found = db.get<{ data: string }>(
@@ -75,8 +66,6 @@ export function createSortedQueryPages<T, G>(
       db.run(
         sql`delete from temp.query_rows where job=${job} and run=${run} and page=${pageNumber++}`,
       );
-      storedPages--;
-      recordSortChanges(db, 1);
     }
   }
   let current: T[] = [],
@@ -300,8 +289,6 @@ export function createSortedQueryPages<T, G>(
       db.run(
         sql`insert into temp.query_groups(job,idx,data,n) values(${job},${idx},${JSON.stringify(value)},${count})`,
       );
-      storedGroups++;
-      recordSortChanges(db, 1);
     },
     groups: {
       at: groupAt,
@@ -317,14 +304,9 @@ export function createSortedQueryPages<T, G>(
       current = [];
       try {
         db.run(sql`delete from temp.query_rows where job=${job}`);
-        recordSortChanges(db, storedPages);
-        storedPages = 0;
       } finally {
-        if (options.grouped) {
+        if (options.grouped)
           db.run(sql`delete from temp.query_groups where job=${job}`);
-          recordSortChanges(db, storedGroups);
-          storedGroups = 0;
-        }
       }
     },
   };

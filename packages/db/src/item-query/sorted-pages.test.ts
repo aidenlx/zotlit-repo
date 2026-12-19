@@ -1,10 +1,7 @@
-import { it } from "@effect/vitest";
-import { Effect } from "effect";
-import { expect } from "vitest";
+import { expect, it } from "vitest";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 
-import { ItemQueryDatabase, readDatabaseState } from "./database.ts";
 import { createSortedQueryPages } from "./sorted-pages.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
@@ -126,31 +123,4 @@ it.each(["add", "sort"] as const)(
       spool.close();
     }
   },
-);
-
-it.effect("ignores temporary sort writes when checking for library edits", () =>
-  Effect.gen(function* () {
-    using scenario = openScenarioDatabase(connectClient);
-    const state = readDatabaseState.pipe(
-      Effect.provideService(ItemQueryDatabase, { client: scenario.db }),
-    );
-    const before = yield* state;
-    const spool = createSortedQueryPages<number, string>(scenario.db, {
-      budgetBytes: 2048,
-      grouped: true,
-      compare: (a, b) => a - b,
-      mergeStepSize: 7,
-    });
-    for (let i = 0; i < 100; i++) Array.from(spool.add(i));
-    Array.from(spool.sort());
-    spool.putGroup(0, "all", 100);
-    const sorted = yield* state;
-    expect(sorted).toBe(before);
-    scenario.sqlite.exec("update items set version = version + 1");
-    const edited = yield* state;
-    expect(edited).not.toBe(before);
-    spool.close();
-    const closed = yield* state;
-    expect(closed).toBe(edited);
-  }),
 );

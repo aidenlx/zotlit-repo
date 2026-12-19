@@ -18,7 +18,6 @@ export function containsTexts(
   { clock: { work }, chargeRescan }: CallContext,
 ): boolean {
   work?.charge(WORK_UNITS.record);
-  work?.memory?.charge("trieNode", 1);
   const root: AhoCorasickNode = { children: new Map(), seen: true };
   let remaining = 0;
 
@@ -42,7 +41,6 @@ export function containsTexts(
       let child = node.children.get(unit);
       if (!child) {
         work?.charge(WORK_UNITS.record);
-        work?.memory?.charge("trieNode", 1);
         child = { children: new Map() };
         work?.charge(WORK_UNITS.listElement);
         node.children.set(unit, child);
