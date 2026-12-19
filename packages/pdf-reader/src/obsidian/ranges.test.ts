@@ -95,7 +95,7 @@ describe("servesRanges", () => {
     expect(await servesRanges(URL_OF_FILE)).toBe(false);
   });
 
-  it("rejects a response that continues past the range and cancels the rest", async () => {
+  it("finds ranges when the server sends the rest of the file after the range, as on Android, reads only the bytes it asks for, and cancels the rest", async () => {
     const bodies: { given: number; cancelled: number }[] = [];
     serve(([start, end]) => {
       const { body, counted } = pulled(FILE.slice(start));
@@ -108,8 +108,11 @@ describe("servesRanges", () => {
       });
     });
 
-    expect(await servesRanges(URL_OF_FILE)).toBe(false);
-    expect(bodies).toEqual([{ given: 3072, cancelled: 1 }]);
+    expect(await servesRanges(URL_OF_FILE)).toBe(true);
+    expect(bodies).toEqual([
+      { given: 2048, cancelled: 1 },
+      { given: 1024, cancelled: 1 },
+    ]);
   });
 
   it("finds none when the server answers with the whole file, and reads no more of it", async () => {

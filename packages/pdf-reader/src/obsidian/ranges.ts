@@ -46,6 +46,12 @@ export function fetchRange(
   );
 }
 
+/**
+ * The first `length` bytes of a response body, or null when the body ends
+ * first. The local server of Capacitor on Android answers a range with 206 and
+ * its `Content-Range`, but sends the file from the start of the range on to
+ * its end, so the read stops at `length` and cancels the rest.
+ */
 export async function bodyBytes(
   response: Response,
   length: number,
@@ -63,11 +69,11 @@ export async function bodyBytes(
     while (filled < length) {
       const { value, done } = await unlessStalled(() => reader.read());
       if (done) return null;
-      if (filled + value.length > length) return null;
-      bytes.set(value, filled);
-      filled += value.length;
+      const take = Math.min(value.length, length - filled);
+      bytes.set(value.subarray(0, take), filled);
+      filled += take;
     }
-    return (await unlessStalled(() => reader.read())).done ? bytes : null;
+    return bytes;
   } finally {
     await reader.cancel().catch(() => undefined);
   }
