@@ -21,6 +21,7 @@ import {
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { fileFor } from "@zotlit/plugin-services/__fixtures__/attachment-file.ts";
 import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
@@ -29,7 +30,7 @@ import { layerAttachmentSpace } from "@zotlit/plugin-services/obsidian/attachmen
 import { layerWebDavAccount } from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
-import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import type { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -51,23 +52,13 @@ export const ITEM_ID = 7;
 export const bytesOf = (size: number, seed: number) =>
   Uint8Array.from({ length: size }, (_, i) => (i * seed + 1) & 255);
 
+const pdfBytes = (bytes: Uint8Array) => ({ bytes, md5: fileFor(bytes).md5 });
+
 export const FILES: Record<string, { bytes: Uint8Array; md5: Md5 }> = {
-  [FIRST]: {
-    bytes: bytesOf(40, 3),
-    md5: Schema.decodeSync(Md5)("a".repeat(32)),
-  },
-  [LATER]: {
-    bytes: bytesOf(24, 7),
-    md5: Schema.decodeSync(Md5)("b".repeat(32)),
-  },
-  [THIRD]: {
-    bytes: bytesOf(56, 11),
-    md5: Schema.decodeSync(Md5)("d".repeat(32)),
-  },
-  [NEW_FIRST]: {
-    bytes: bytesOf(48, 13),
-    md5: Schema.decodeSync(Md5)("e".repeat(32)),
-  },
+  [FIRST]: pdfBytes(bytesOf(40, 3)),
+  [LATER]: pdfBytes(bytesOf(24, 7)),
+  [THIRD]: pdfBytes(bytesOf(56, 11)),
+  [NEW_FIRST]: pdfBytes(bytesOf(48, 13)),
 };
 
 export const fileOf = (key: string): SourceFile => ({
@@ -128,7 +119,7 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
   const library: KeepLibrary = {
     items: new Map([[ITEM, ITEM_ID]]),
     attachments: new Map<number, Attachment[]>([[ITEM_ID, [pdf(FIRST)]]]),
-    files: new Map(),
+    files: new Map(Object.entries(FILES).map(([key, {md5}]) => [key, {md5, mtime: 1, size: null}])),
     fileReads: 0,
   };
   const account = {

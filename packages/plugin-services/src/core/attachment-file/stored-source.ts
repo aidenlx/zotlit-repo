@@ -26,12 +26,6 @@ import {
 } from "#worker/attachment-file/store.ts";
 
 /**
- * The file that a store-backed source reads: the store answers the ranges it
- * holds, and `network` answers the rest.
- *
- * - Presence is the byte ranges of the store's `PresenceMap`, as written.
- *   pdf.js asks for whole 64 KiB chunks and merges the chunks that touch, so
- *   the ranges stay on that grid with no widening of a fetch.
  * - A read asks the network for the parts that are neither present nor in
  *   flight. A part that another read is fetching waits for that one request.
  * - Fetched bytes reach the read before the store, so a page read never waits
@@ -195,6 +189,14 @@ export const storeBackedSource = Effect.fnUntraced(function* (
   const fromNetwork = (range: ByteRange) =>
     network.pipe(
       Effect.flatMap((source) => source.read(range.start, lengthOf(range))),
+      Effect.filterOrFail(
+        (bytes) => bytes.byteLength === lengthOf(range),
+        () =>
+          SourceReadFailed.make({
+            reason: "failed",
+            message: "The source returned a different number of bytes.",
+          }),
+      ),
       Effect.tapError((error) =>
         error.reason === "changed" ? forget : Effect.void,
       ),

@@ -11,6 +11,7 @@ import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-captur
 
 import { storeBackedSource } from "./stored-source.ts";
 
+import { fileFor } from "#__fixtures__/attachment-file.ts";
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { makeFileStore } from "#worker/attachment-file/file-store.ts";
 import { Md5, SourceReadFailed } from "#worker/attachment-file/source.ts";
@@ -19,13 +20,10 @@ import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
 type Store = AttachmentStore["Service"];
 
 const SIZE = 256;
-const file: FileIdentity = {
-  md5: Schema.decodeSync(Md5)("a".repeat(32)),
-  size: SIZE,
-};
 const owner = { attachmentKey: "ABCD2345", itemKey: "WXYZ6789", name: "A.pdf" };
 const OTHER_MD5 = Schema.decodeSync(Md5)("b".repeat(32));
 const BYTES = Uint8Array.from({ length: SIZE }, (_, i) => (i * 7 + 3) & 255);
+const file = fileFor(BYTES);
 
 interface Network {
   readonly reads: (readonly [number, number])[];
@@ -84,7 +82,49 @@ const reasonOf = <A>(read: Effect.Effect<A, SourceReadFailed>) =>
 
 describe("a source that reads through the attachment store", () => {
   it.effect(
-    "asks the network for the parts the store lacks only, keeps them, and asks for nothing on the next read",
+    "rejects a wrong byte count before returning or storing a range",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        for (const length of [7, 9]) {
+          const source = yield* storeBackedSource({
+            store,
+            file,
+            presence: presenceOf([]),
+            network: Effect.succeed({
+              ...file,
+              kind: "ranged",
+              read: () => Effect.succeed(BYTES.slice(0, length)),
+            }),
+          });
+          const failure = yield* reasonOf(source.read(0, 8));
+          expect(failure).toBe("failed");
+          yield* source.idle;
+          const usage = yield* store.usage;
+          expect(usage).toEqual({ kept: 0, notKept: 0 });
+        }
+      }),
+  );
+
+  it.effect(
+    "never reuses a partial file or a complete file with the wrong digest",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        yield* store.open(file, owner);
+        yield* store.write(file, 0, new Uint8Array(32));
+        const partial = yield* store.read(file, 0, 32);
+        expect(partial).toEqual(Option.none());
+        yield* Effect.ignore(store.write(file, 32, new Uint8Array(SIZE - 32)));
+        const presence = yield* store.open(file, owner);
+        expect(presence).toEqual([]);
+        const whole = yield* store.read(file, 0, SIZE);
+        expect(whole).toEqual(Option.none());
+      }),
+  );
+
+  it.effect(
+    "fetches ranges over unverified bytes and publishes the complete file",
     () =>
       Effect.gen(function* () {
         const store = yield* storeIn(memoryStoreFolder());
@@ -107,10 +147,7 @@ describe("a source that reads through the attachment store", () => {
           stored: Option.isSome(whole),
         }).toEqual({
           first: BYTES.slice(32, 224),
-          asked: [
-            [64, 128],
-            [192, 224],
-          ],
+          asked: [[32, 224]],
           again: BYTES,
           after: 3,
           stored: true,
@@ -194,6 +231,7 @@ describe("a source that reads through the attachment store", () => {
     () =>
       Effect.gen(function* () {
         const store = yield* storeIn(memoryStoreFolder());
+        yield* write(store, 64, SIZE);
         const gate = yield* Deferred.make<void>();
         const held: Store = {
           ...store,
@@ -285,6 +323,7 @@ describe("a source that reads through the attachment store", () => {
           reads: [
             [0, 64],
             [64, 128],
+            [64, 128],
           ],
         });
       }),
@@ -296,7 +335,7 @@ describe("a source that reads through the attachment store", () => {
       Effect.gen(function* () {
         using logs = captureLogRecords();
         const store = yield* storeIn(memoryStoreFolder());
-        yield* write(store, 0, 64);
+        yield* write(store, 0, SIZE);
         const source = yield* sourceOver(store, network());
         yield* source.read(0, 128);
         yield* source.read(0, 64);
@@ -331,14 +370,14 @@ describe("a source that reads through the attachment store", () => {
             0,
             128,
             1,
-            1,
+            0,
             "number",
           ],
           [
             "debug",
             "fromStore gave its first range from the store",
             0,
-            64,
+            128,
             null,
             null,
             "number",
@@ -411,7 +450,7 @@ describe("a source that reads through the attachment store", () => {
   );
 
   it.effect(
-    "fails a read of a missing range with the reason of the network, and still reads what the store holds",
+    "fails offline even for ranges that have already reached the store",
     () =>
       Effect.gen(function* () {
         const store = yield* storeIn(memoryStoreFolder());
@@ -422,7 +461,7 @@ describe("a source that reads through the attachment store", () => {
 
         const missing = yield* reasonOf(source.read(64, 64));
         const spanning = yield* reasonOf(source.read(0, 128));
-        const present = yield* source.read(0, 64);
+        const present = yield* reasonOf(source.read(0, 64));
         net.failWith = null;
         const online = yield* source.read(64, 64);
 
@@ -434,7 +473,7 @@ describe("a source that reads through the attachment store", () => {
         }).toEqual({
           missing: "offline",
           spanning: "offline",
-          present: BYTES.slice(0, 64),
+          present: "offline",
           online: BYTES.slice(64, 128),
         });
       }),
@@ -486,7 +525,7 @@ describe("a source that reads through the attachment store", () => {
             failed,
             found: Option.isSome(found),
             stored: Option.isSome(stored),
-          }).toEqual({ failed: reason, found: true, stored: true });
+          }).toEqual({ failed: reason, found: true, stored: false });
         }
       }),
   );

@@ -11,18 +11,11 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * The attachment file store of a vault is one folder of the origin private
  * file system, `zotlit/<vault ID path>/files/`, beside the replica's pool.
  *
- * - `<md5>`: the file's bytes at their own offsets. A range that was never
- *   written is a hole, so the file is only as long as its last written byte.
  * - `<md5>.ranges`: the presence log, one 16-byte record (start, end as
  *   little-endian float64) appended after each write of a range.
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
  *   opened (ms since the epoch), rewritten at each open and at no page read.
  *   Eviction removes the files opened longest ago first.
- * - `<part>.part`: the bytes of one whole download while it runs, at their
- *   offsets, under a name that the store makes for it. No read of a file
- *   sees them: the commit of the download moves the entry to `<md5>` once
- *   its md5 is checked, and every other end of the download removes it, as
- *   the next start of the store removes one that a crash left.
  *
  * A half-written state reads as less, never as wrong bytes. A write lands its
  * bytes before its range record, so a lost or torn record leaves the range
@@ -46,6 +39,7 @@ export const PartId = Schema.String.check(Schema.isPattern(/^\d+-\d+$/u)).pipe(
 export type PartId = typeof PartId.Type;
 
 export type StoreEntry =
+  | { readonly kind: "verified"; readonly md5: Md5 }
   | { readonly kind: "data"; readonly md5: Md5 }
   | { readonly kind: "ranges"; readonly md5: Md5 }
   | { readonly kind: "head"; readonly md5: Md5 }
@@ -117,10 +111,16 @@ export function storeFolderPath(vaultId: string): readonly string[] {
   return ["zotlit", ...parts, FILES_FOLDER];
 }
 
-const SUFFIX = { data: "", ranges: ".ranges", head: ".head" } as const;
+const SUFFIX = {
+  verified: ".verified",
+  data: "",
+  ranges: ".ranges",
+  head: ".head",
+} as const;
 
 export function entryName(entry: StoreEntry): string {
   switch (entry.kind) {
+    case "verified":
     case "data":
     case "ranges":
     case "head":
@@ -148,6 +148,7 @@ export function parseEntryName(name: string): StoreEntry | null {
   const stem = dot === -1 ? name : name.slice(0, dot);
   const suffix = dot === -1 ? "" : name.slice(dot);
   if (isMd5(stem)) {
+    if (suffix === SUFFIX.verified) return { kind: "verified", md5: stem };
     if (suffix === SUFFIX.data) return { kind: "data", md5: stem };
     if (suffix === SUFFIX.ranges) return { kind: "ranges", md5: stem };
     if (suffix === SUFFIX.head) return { kind: "head", md5: stem };
