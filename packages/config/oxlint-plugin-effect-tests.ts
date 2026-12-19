@@ -1,6 +1,12 @@
 import { sep } from "node:path";
 
-import type { AstNode, Context, Definition, Rule } from "./oxlint-ast.ts";
+import type {
+  AstNode,
+  Context,
+  Definition,
+  OxcNode,
+  Rule,
+} from "./oxlint-ast.ts";
 import {
   constOf,
   declaredName,
@@ -403,17 +409,74 @@ function isPoll(context: Context, callee: AstNode | undefined): boolean {
   );
 }
 
+function countedYields(context: Context, node: AstNode): boolean {
+  if (memberName(context, node.callee, "Effect") !== "repeat") return false;
+  const args = node.arguments ?? [];
+  const options: Expression | undefined = args.at(-1);
+  const keys = options?.properties?.map((property) => keyName(property.key));
+  if (
+    !keys?.includes("times") ||
+    keys.includes("until") ||
+    keys.includes("while")
+  )
+    return false;
+  if (args.length === 2)
+    return memberName(context, args[0], "Effect") === "yieldNow";
+  const pipe = node.parent;
+  if (pipe?.type !== "CallExpression") return false;
+  const { callee } = pipe;
+  if (callee?.type === "MemberExpression" && memberKey(callee) === "pipe")
+    return (
+      pipe.arguments?.[0] === node &&
+      memberName(context, callee.object, "Effect") === "yieldNow"
+    );
+  return (
+    declaredName(context, callee) === "pipe" &&
+    pipe.arguments?.[1] === node &&
+    memberName(context, pipe.arguments[0], "Effect") === "yieldNow"
+  );
+}
+
+const turns = (count: number) =>
+  `for (let turn = 0; turn < ${count}; turn++) yield* Effect.yieldNow;`;
+
+const existingWaits: readonly [string, string[]][] = [
+  ["/apps/obsidian/src/obsidian/mobile/open-attachment.test.ts", [turns(20)]],
+  [
+    "/packages/account/src/core/account-failures.test.ts",
+    ["Effect.repeat(Effect.yieldNow, { times: 20 })"],
+  ],
+  [
+    "/packages/plugin-services/src/__fixtures__/library-source.ts",
+    [turns(20), turns(20)],
+  ],
+  [
+    "/packages/plugin-services/src/obsidian/library-source/focus.test.ts",
+    [turns(10)],
+  ],
+  [
+    "/packages/plugin-services/src/obsidian/library-source/library-stream.test.ts",
+    [turns(10)],
+  ],
+  [
+    "/packages/plugin-services/src/obsidian/library-source/schedule.test.ts",
+    [turns(10)],
+  ],
+];
+
 export const noRealTimerInEffectTest: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Require the TestClock for time and a signal for completion inside an it.effect case: no real timer, no vi.waitFor, vi.waitUntil or expect.poll, and no zero TestClock.adjust, zero fake-timer advance or empty vi.waitFor in a test file.",
+        "Require the TestClock for time and a signal for completion inside an it.effect case: no real timer, no vi.waitFor, vi.waitUntil or expect.poll, and no zero TestClock.adjust, zero fake-timer advance, empty vi.waitFor or counted Effect.yieldNow waits in a test file.",
     },
     messages: {
       timer:
         "An it.effect case runs on the TestClock: sleep with Effect.sleep and advance with TestClock.adjust, or await a Queue or Deferred the code signals. A step that waits on a real server, file or process sleeps with TestClock.withLive(Effect.sleep(…)).",
       poll: "An it.effect case waits on a signal: take a Deferred, Queue, Latch or SubscriptionRef that the fake offers, then assert. A step that polls a real server, file or process repeats an Effect in TestClock.withLive(step).",
+      yields:
+        "Await a completion signal such as a Deferred or Queue instead of counting Effect.yieldNow turns (policies/test-timing.md).",
       timerFlush:
         "A zero timer advance or an empty vi.waitFor flushes the scheduler instead of waiting for completion: await the promise or event the operation signals, or advance the fake timers past the deadline the code armed.",
       flush:
@@ -422,8 +485,43 @@ export const noRealTimerInEffectTest: Rule = {
     schema: [],
   },
   create(context) {
+    const filename = context.filename.split(sep).join("/");
+    const remaining = existingWaits
+      .find(([path]) => filename.endsWith(path))?.[1]
+      .slice();
+    const checkWait = (node: OxcNode) => {
+      const index = remaining?.indexOf(context.sourceCode.getText(node)) ?? -1;
+      if (index < 0) context.report({ node, messageId: "yields" });
+      else remaining?.splice(index, 1);
+    };
     return {
+      ForStatement(node) {
+        if (
+          node.test?.type !== "BinaryExpression" ||
+          node.update?.type !== "UpdateExpression" ||
+          node.test.left.type !== "Identifier" ||
+          node.update.argument.type !== "Identifier" ||
+          node.test.left.name !== node.update.argument.name ||
+          node.test.right.type !== "Literal"
+        )
+          return;
+        const body =
+          node.body.type === "BlockStatement" && node.body.body.length === 1
+            ? node.body.body[0]
+            : node.body;
+        if (
+          body?.type === "ExpressionStatement" &&
+          body.expression.type === "YieldExpression" &&
+          memberName(
+            context,
+            body.expression.argument ?? undefined,
+            "Effect",
+          ) === "yieldNow"
+        )
+          checkWait(node);
+      },
       CallExpression(node) {
+        if (countedYields(context, node)) return checkWait(node);
         if (isZeroAdjust(context, node))
           return context.report({ node, messageId: "flush" });
         if (isFakeTimerFlush(context, node))

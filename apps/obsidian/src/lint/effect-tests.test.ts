@@ -220,6 +220,11 @@ const appTest = join(import.meta.dirname, "probe.test.ts");
 
 tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
   valid: [
+    "const start = Effect.yieldNow;",
+    "Effect.repeat(Effect.yieldNow, { times: 50, until: done });",
+    "Effect.repeat(read, { times: 50 });",
+    "function* poll() { for (let i = 0; i < 50 && !ready(); i++) yield* Effect.yieldNow; }",
+    "function* work() { for (let i = 0; i < 50; i++) { yield* read; yield* Effect.yieldNow; } }",
     'it.effect("waits", () => Effect.gen(function* () { yield* Effect.sleep("1 second"); yield* TestClock.adjust("1 second"); }))',
     'it("waits", async () => { await delay(50); })',
     'it.effect("waits", () => TestClock.withLive(Effect.sleep("10 millis")))',
@@ -235,6 +240,35 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
     `const spec = it;\nspec("waits", async () => { await delay(50); })`,
   ],
   invalid: [
+    {
+      filename: join(
+        import.meta.dirname,
+        "../../../../packages/account/src/core/account-failures.test.ts",
+      ),
+      code: `${effect}Effect.repeat(Effect.yieldNow, { times: 20 });
+Effect.repeat(Effect.yieldNow, { times: 20 });
+Effect.repeat(Effect.yieldNow, { times: 50 });`,
+      errors: [
+        { messageId: "yields", line: 3 },
+        { messageId: "yields", line: 4 },
+      ],
+    },
+    {
+      code: `${effect}const settle = Effect.repeat(Effect.yieldNow, { times: 50 });`,
+      errors: [{ messageId: "yields" }],
+    },
+    {
+      code: 'import { Effect as E } from "effect"; E.yieldNow.pipe(E.repeat({ times: turns }));',
+      errors: [{ messageId: "yields" }],
+    },
+    {
+      code: "pipe(Effect.yieldNow, Effect.repeat({ times: 10 }));",
+      errors: [{ messageId: "yields" }],
+    },
+    {
+      code: "function* settle() { for (let i = 0; i < 50; i++) { yield* Effect.yieldNow; } }",
+      errors: [{ messageId: "yields" }],
+    },
     {
       code: 'it.effect("waits", () => Effect.promise(() => delay(50)))',
       errors: timer,
