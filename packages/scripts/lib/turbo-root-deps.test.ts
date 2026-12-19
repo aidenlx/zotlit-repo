@@ -11,6 +11,7 @@ import { join, posix } from "node:path";
 import { parseSync } from "vite";
 import { describe, expect, it } from "vitest";
 
+import { realClockBaseline } from "@zotlit/config/oxlint-test-rules";
 import { regex } from "@zotlit/config/regex";
 
 import { getWorkspaceRoot } from "./package-roots.ts";
@@ -296,6 +297,7 @@ describe("the order of the generators", { timeout: 120_000 }, () => {
 
 const SCRIPTS = "packages/scripts";
 const TRANSIT = "@zotlit/scripts#transit";
+const CLOCK_BASELINE = "packages/config/oxlint-test-rules.ts";
 
 function git(
   args: readonly string[],
@@ -357,7 +359,6 @@ function consumerSurface(): Set<string> {
   };
   const outside = git([
     "grep",
-    "-h",
     "-o",
     "-E",
     "packages/scripts/(lib|scripts)/[A-Za-z0-9_./-]+",
@@ -369,7 +370,15 @@ function consumerSurface(): Set<string> {
     ":!*.md",
     ":!*.mdx",
   ]);
-  for (const [, path] of outside.matchAll(PATH_REFERENCE)) add(path!);
+  for (const line of outside.split("\n")) {
+    const at = line.indexOf(":");
+    for (const [reference, path] of line.slice(at + 1).matchAll(PATH_REFERENCE))
+      if (
+        line.slice(0, at) !== CLOCK_BASELINE ||
+        !Object.hasOwn(realClockBaseline, reference)
+      )
+        add(path!);
+  }
   for (const target of Object.values(manifest.exports)) add(target);
   while (pending.length > 0) {
     const file = pending.pop()!;
