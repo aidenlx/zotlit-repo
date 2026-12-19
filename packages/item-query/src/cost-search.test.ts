@@ -88,18 +88,31 @@ it("flags the same outlier when all operations slow down", () => {
   }
 });
 
-it("confirms a spike twice and keeps the faster result at each size", () => {
+it("scales the minimum increase for sustained growth with the typical rate", () => {
+  for (const scale of [1, 10]) {
+    const limits = relativeLimits([sample(1.4 * scale, 1)]);
+    const series = (rates: number[]) =>
+      rates.map((rate, i) => sample(rate * scale, i + 1));
+    expect(violations(series([0.4, 0.8, 1.2]), limits)).toHaveLength(1);
+    expect(violations(series([0.3, 0.6, 0.9]), limits)).toHaveLength(0);
+  }
+});
+
+it("uses the relative peak for both confirmations and keeps the faster result at each size", () => {
   const measured: number[] = [];
-  const rates = [4, 5, 52, 52, 4, 6];
-  const rows = confirmCost({
-    screen: [sample(4, 1), sample(52, 4)],
-    confirm(size) {
-      measured.push(size);
-      return sample(rates.shift()!, size);
+  const rates = [4, 5, 8, 8, 4, 5];
+  const rows = confirmCost(
+    {
+      screen: [sample(4, 1), sample(8, 4)],
+      confirm(size) {
+        measured.push(size);
+        return sample(rates.shift()!, size);
+      },
     },
-  });
+    relativeLimits([sample(1.4, 1)]),
+  );
   expect(measured).toEqual([1, 2, 4, 1, 2, 4]);
-  expect(rows).toEqual([sample(4, 1), sample(4, 2), sample(6, 4)]);
+  expect(rows).toEqual([sample(4, 1), sample(4, 2), sample(5, 4)]);
 });
 
 it("reports a sustained peak after two confirmations", () => {
