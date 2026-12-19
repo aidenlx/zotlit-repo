@@ -1,4 +1,4 @@
-import type { FunctionParameter } from "#filter-functions.ts";
+import type { FunctionDefinition, FunctionParameter } from "#filter-functions.ts";
 import type { FilterValueType } from "#filter-values.ts";
 import type { QueryClock } from "#query-clock.ts";
 import type { WorkPerCodeUnit } from "#work-budget.ts";
@@ -36,7 +36,7 @@ type SlotType = FunctionParameter["type"] | FilterValueType | "any";
 interface Slot {
   readonly type: SlotType;
   readonly parameter?: FunctionParameter;
-  readonly element?: true;
+  readonly deferred?: boolean;
 }
 
 interface SweptMember {
@@ -46,16 +46,20 @@ interface SweptMember {
   readonly write: (operands: readonly string[]) => string;
 }
 
-const parametersOf = (definition: {
-  readonly parameters: readonly FunctionParameter[];
-  readonly rest?: FunctionParameter;
-  readonly scope?: readonly string[];
-}): Slot[] =>
+const parametersOf = (
+  definition: Pick<
+    FunctionDefinition,
+    "parameters" | "rest" | "scope" | "membership" | "incremental"
+  >,
+): Slot[] =>
   [...definition.parameters, ...(definition.rest ? [definition.rest] : [])].map(
     (parameter, index) => ({
       type: parameter.type,
       parameter,
-      ...(definition.scope !== undefined && index === 0 && { element: true }),
+      deferred:
+        definition.incremental ||
+        definition.membership !== undefined ||
+        (definition.scope !== undefined && index === 0),
     }),
   );
 
@@ -72,7 +76,10 @@ export const SWEPT_MEMBERS: readonly SweptMember[] = [
   }),
   ...METHOD_ENTRIES.map(([type, name, definition]) => ({
     member: `${type}.${name}`,
-    slots: [{ type }, ...parametersOf(definition)],
+    slots: [
+      { type, deferred: definition.membership !== undefined || name === "unique" },
+      ...parametersOf(definition),
+    ],
     optional: definition.optional,
     write: ([subject, ...args]: readonly string[]) =>
       `(${subject}).${name}(${args.join(", ")})`,
@@ -205,7 +212,7 @@ export function sweepCases(members = SWEPT_MEMBERS): readonly SweepCase[] {
         filter: write(picked.map(({ expression }) => expression)),
         longs: picked.flatMap(({ long }) => (long ? [long] : [])),
         read: picked.flatMap(({ long }, index) =>
-          long && !slots[index]!.element ? [long] : [],
+          long && !slots[index]!.deferred ? [long] : [],
         ),
         ...(second && { second }),
       });

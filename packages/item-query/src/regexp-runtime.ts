@@ -1,12 +1,14 @@
 import type { RE2JS } from "re2js";
 import { chargeEngineSteps, meterEngineSteps } from "re2js";
 
+import { replacementTemplate } from "./replacement.ts";
 import type { WorkMeter } from "./work-budget.ts";
-import { WORK_UNITS } from "./work-budget.ts";
+import { comparisonWork, WORK_UNITS } from "./work-budget.ts";
 
 export const LEGACY_SURROGATE_SHIFT = 0x800;
 const RE2_UNANCHORED = 0;
 const MAX_DIRECT_CAPTURE_INPUT_LENGTH = 1000;
+const BOUNDARY_CONTEXT_UNITS = 2;
 const SEARCH_OVERHEAD_UNITS = 160;
 const SURROGATE_UNIT = /[\uD800-\uDFFF]/;
 const OTHER_LINE_END = /[\r\u2028\u2029]/g;
@@ -19,6 +21,8 @@ export interface Program {
   readonly lineEnds: boolean;
   readonly lookbehind: boolean;
   readonly captures: number;
+  readonly empty: ReadonlySet<number>;
+  readonly maxWidth: number;
   readonly names: ReadonlyMap<string, readonly number[]>;
 }
 
@@ -71,48 +75,80 @@ export function textCompares(): number {
 }
 
 function matchesWithoutCaptures(
-  program: Program,
+  engine: RE2JS,
   text: string,
   from: number,
 ): boolean {
   chargeEngineSteps(SEARCH_OVERHEAD_UNITS);
-  const found: unknown = program.engine
+  const found: unknown = engine
     .re2()
     .matchWithGroup(text, from, text.length, RE2_UNANCHORED, 0)[0];
   return found === true;
 }
 
-function search(program: Program, view: View, from: number): Found | null {
+function search(
+  program: Program,
+  view: View,
+  { from, captures }: { from: number; captures: number },
+): Found | null {
   const { text, matcher } = view;
   if (matcher !== undefined) {
     chargeEngineSteps(SEARCH_OVERHEAD_UNITS);
     if (!matcher.find(from)) return null;
     const bounds: number[] = [];
-    for (let group = 0; group <= program.captures; group++) {
+    for (let group = 0; group <= captures; group++) {
       chargeEngineSteps(2 * WORK_UNITS.listElement);
       bounds.push(matcher.start(group), matcher.end(group));
     }
     return { start: bounds[0] ?? 0, bounds };
   }
-  if (
-    text.length > MAX_DIRECT_CAPTURE_INPUT_LENGTH &&
-    !matchesWithoutCaptures(program, text, from)
-  )
-    return null;
-  chargeEngineSteps(SEARCH_OVERHEAD_UNITS + 2 * (program.captures + 1));
-  const result: unknown[] = program.engine
-    .re2()
-    .matchWithGroup(
-      text,
-      from,
-      text.length,
-      RE2_UNANCHORED,
-      program.captures + 1,
-    );
-  const [found, bounds] = result;
-  if (found !== true || !Array.isArray(bounds)) return null;
-  const groups = bounds as number[];
-  return { start: groups[0] ?? 0, bounds: groups };
+  function find(input: string, offset: number): Found | null {
+    chargeEngineSteps(SEARCH_OVERHEAD_UNITS + 2 * (captures + 1));
+    const result: unknown[] = program.engine
+      .re2()
+      .matchWithGroup(
+        input,
+        from - offset,
+        input.length,
+        RE2_UNANCHORED,
+        captures + 1,
+      );
+    const [found, bounds] = result;
+    if (found !== true || !Array.isArray(bounds)) return null;
+    const groups = bounds as number[];
+    if (offset > 0) {
+      for (let i = 0; i < groups.length; i++) {
+        if (groups[i]! >= 0) groups[i] = groups[i]! + offset;
+      }
+    }
+    return { start: groups[0] ?? 0, bounds: groups };
+  }
+  if (text.length > MAX_DIRECT_CAPTURE_INPUT_LENGTH) {
+    if (
+      program.captures > 0 &&
+      program.maxWidth + 2 * BOUNDARY_CONTEXT_UNITS <=
+        MAX_DIRECT_CAPTURE_INPUT_LENGTH
+    ) {
+      const offset = Math.max(0, from - BOUNDARY_CONTEXT_UNITS);
+      const end = Math.min(
+        text.length,
+        from + 2 * program.maxWidth + BOUNDARY_CONTEXT_UNITS,
+        offset + MAX_DIRECT_CAPTURE_INPUT_LENGTH,
+      );
+      chargeEngineSteps(
+        WORK_UNITS.listElement + Math.ceil((end - offset) / 16),
+      );
+      const local = find(text.slice(offset, end), offset);
+      if (
+        end >= text.length ||
+        (local &&
+          local.start + program.maxWidth + BOUNDARY_CONTEXT_UNITS <= end)
+      )
+        return local;
+    }
+    if (!matchesWithoutCaptures(program.engine, text, from)) return null;
+  }
+  return find(text, 0);
 }
 
 function toLength(value: unknown): number {
@@ -180,71 +216,7 @@ function portion(input: string, start: number, end = input.length) {
   return input.slice(start, end);
 }
 
-function isDigit(code: number): boolean {
-  return code >= 0x30 && code <= 0x39;
-}
-
-interface Matched {
-  readonly input: string;
-  readonly bounds: readonly number[];
-  readonly names: Program["names"];
-}
-
-function getSubstitution(
-  template: string,
-  { input, bounds, names }: Matched,
-): string {
-  const start = bounds[0] ?? 0;
-  const end = bounds[1] ?? start;
-  const groups = bounds.length / 2 - 1;
-  chargeEngineSteps(WORK_UNITS.templateUnit * template.length);
-  let out = "";
-  let at = 0;
-  let named = names.size > 0;
-  while (at < template.length) {
-    const dollar = template.indexOf("$", at);
-    if (dollar < 0 || dollar === template.length - 1) {
-      out += portion(template, at);
-      break;
-    }
-    out += portion(template, at, dollar);
-    const next = template.charCodeAt(dollar + 1);
-    at = dollar + 2;
-    if (next === 0x24) out += "$";
-    else if (next === 0x26) out += portion(input, start, end);
-    else if (next === 0x60) out += portion(input, 0, start);
-    else if (next === 0x27) out += portion(input, Math.min(end, input.length));
-    else if (isDigit(next)) {
-      let group = next - 0x30;
-      const second = template.charCodeAt(dollar + 2);
-      if (isDigit(second) && group * 10 + second - 0x30 <= groups) {
-        group = group * 10 + second - 0x30;
-        at += 1;
-      }
-      out +=
-        group >= 1 && group <= groups
-          ? capture(input, bounds, group)
-          : portion(template, dollar, at);
-    } else if (next === 0x3c) {
-      const close = named ? template.indexOf(">", at) : -1;
-      if (close < 0) {
-        named = false;
-        out += "$<";
-      } else {
-        const name = portion(template, at, close);
-        const indexes = names.get(name) ?? [];
-        if (indexes.length > 1) chargeEngineSteps(indexes.length);
-        const group = indexes.find((index) => (bounds[2 * index] ?? -1) >= 0);
-        out += group === undefined ? "" : capture(input, bounds, group);
-        at = close + 1;
-      }
-    } else {
-      out += "$";
-      at = dollar + 1;
-    }
-  }
-  return out;
-}
+type Replacement = string | ((substring: string, ...args: unknown[]) => string);
 
 export class LinearRegExp extends RegExp {
   readonly #program: Program;
@@ -265,21 +237,13 @@ export class LinearRegExp extends RegExp {
     }
   }
 
-  get captureCount() {
-    return this.#program.captures;
-  }
-
-  get hasNamedCaptures() {
-    return this.#program.names.size > 0;
-  }
-
   override test(string: string): boolean {
     if (this.global || this.sticky || this.#program.lookbehind)
       return super.test(string);
     chargeEngineSteps(WORK_UNITS.call);
     const view = this.#viewOf(String(string));
     if (view.last?.from === 0) return view.last.found !== null;
-    return matchesWithoutCaptures(this.#program, view.text, 0);
+    return matchesWithoutCaptures(this.#program.engine, view.text, 0);
   }
 
   override exec(string: string): RegExpExecArray | null {
@@ -292,40 +256,70 @@ export class LinearRegExp extends RegExp {
     return this.#result(view.newestInput, found);
   }
 
-  override [Symbol.replace](
+  override [Symbol.replace](string: string, replaceValue: Replacement): string {
+    chargeEngineSteps(WORK_UNITS.call);
+    return this.replaceWithin(string, replaceValue, Infinity)!;
+  }
+
+  replaceWithin(
     string: string,
-    replaceValue: string | ((substring: string, ...args: unknown[]) => string),
-  ): string {
+    replaceValue: Replacement,
+    limit: number,
+  ): string | undefined {
     chargeEngineSteps(WORK_UNITS.call);
     const view = this.#viewOf(String(string));
     const { newestInput: input } = view;
     const replacer =
       typeof replaceValue === "function" ? replaceValue : undefined;
     const template = replacer === undefined ? String(replaceValue) : "";
-    const substitute = template.includes("$");
+    let substitute: ReturnType<typeof replacementTemplate>;
+    let length = input.length;
+    let captures = this.#program.captures;
     const matches: Found[] = [];
     if (this.global) this.lastIndex = 0;
+    if (!replacer) {
+      const start = this.lastIndex;
+      chargeEngineSteps(WORK_UNITS.node);
+      const first = this.#execWithLastIndex(view, 0);
+      if (!first) return input.length > limit ? undefined : input;
+      this.lastIndex = start;
+      substitute = replacementTemplate(template, this.#program);
+      captures = substitute?.captures ?? 0;
+    }
     for (;;) {
       chargeEngineSteps(WORK_UNITS.node);
-      const found = this.#execWithLastIndex(view);
+      const found = this.#execWithLastIndex(view, captures);
       if (found === null) break;
+      if (limit !== Infinity) {
+        const { bounds, start } = found;
+        const end = bounds[1]!;
+        chargeEngineSteps(bounds.length);
+        length +=
+          (substitute?.bound(input.length, bounds) ?? template.length) -
+          (end - start);
+        if (length - (input.length - end) > limit) {
+          if (this.global) this.lastIndex = 0;
+          return undefined;
+        }
+      }
       chargeEngineSteps(WORK_UNITS.listElement);
       matches.push(found);
       if (!this.global) break;
       if (found.bounds[1] === found.start)
         this.lastIndex = advance(input, toLength(this.lastIndex), this.unicode);
     }
+    if (length > limit) return undefined;
+    if (limit !== Infinity) chargeEngineSteps(length);
     const { names } = this.#program;
     let out = "";
     let next = 0;
     for (const { start, bounds } of matches) {
       const end = bounds[1] ?? start;
       let replacement: string;
-      if (replacer === undefined)
-        replacement = substitute
-          ? getSubstitution(template, { input, bounds, names })
-          : template;
-      else {
+      if (replacer === undefined) {
+        chargeEngineSteps(WORK_UNITS.node);
+        replacement = substitute?.expand(input, bounds) ?? template;
+      } else {
         chargeEngineSteps(bounds.length);
         const captures = capturesOf(input, bounds);
         const named =
@@ -347,7 +341,10 @@ export class LinearRegExp extends RegExp {
     return out + portion(input, next);
   }
 
-  #execWithLastIndex(view: View): Found | null {
+  #execWithLastIndex(
+    view: View,
+    captures = this.#program.captures,
+  ): Found | null {
     const { newestInput: input } = view;
     const advancing = this.global || this.sticky;
     let from = advancing ? toLength(this.lastIndex) : 0;
@@ -357,7 +354,7 @@ export class LinearRegExp extends RegExp {
     }
     if (this.#program.unicode && from > 0 && splitsPair(input, from)) from -= 1;
     chargeEngineSteps(WORK_UNITS.node);
-    const found = this.#find(view, from);
+    const found = this.#find(view, from, captures);
     if (found === null || (this.sticky && found.start !== from)) {
       if (advancing) this.lastIndex = 0;
       return null;
@@ -414,15 +411,21 @@ export class LinearRegExp extends RegExp {
     return parts as string[];
   }
 
-  #find(view: View, from: number): Found | null {
+  #find(
+    view: View,
+    from: number,
+    captures = this.#program.captures,
+  ): Found | null {
     const { last } = view;
     if (
       last !== undefined &&
       last.from <= from &&
-      (last.found === null || from <= last.found.start)
+      (last.found === null ||
+        (from <= last.found.start &&
+          last.found.bounds.length >= 2 * (captures + 1)))
     )
       return last.found;
-    const found = search(this.#program, view, from);
+    const found = search(this.#program, view, { from, captures });
     view.last = { from, found };
     return found;
   }
@@ -431,6 +434,7 @@ export class LinearRegExp extends RegExp {
     const held = this.#view;
     if (held !== undefined) {
       heldTextCompares += 1;
+      chargeEngineSteps(comparisonWork(held.newestInput, input));
       if (held.newestInput === input) {
         held.newestInput = input;
         return held;
@@ -443,7 +447,12 @@ export class LinearRegExp extends RegExp {
     const matcher = this.#program.lookbehind
       ? this.#program.engine.matcher(text)
       : undefined;
-    this.#view = { newestInput: input, text, matcher, last: undefined };
+    this.#view = {
+      newestInput: input,
+      text,
+      matcher,
+      last: undefined,
+    };
     return this.#view;
   }
 

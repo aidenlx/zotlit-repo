@@ -29,7 +29,6 @@ import {
   GLOBAL_FUNCTION_NAMES,
   GLOBAL_FUNCTIONS,
   IF_FUNCTION,
-  membershipCandidates,
   methodOf,
   parameterAt,
   parameterTypes,
@@ -44,6 +43,7 @@ import type {
 import { isQueryRecord } from "./filter-values.ts";
 import { FORMULA_SEGMENT } from "./formulas.ts";
 import { linearRegExp, regexpProblem } from "./linear-regexp.ts";
+import { testMembership } from "./list-membership.ts";
 import { literalProblem } from "./literal-limit.ts";
 import type { MatchUse } from "./match-condition.ts";
 import {
@@ -55,13 +55,14 @@ import {
   mergeHits,
 } from "./match-condition.ts";
 import type { FilterNavigation } from "./record-field.ts";
+import { LinearRegExp } from "./regexp-runtime.ts";
 import type { QueryContext } from "./request.ts";
 import type { HitCondition } from "./search.ts";
 import type { LongForms, ShortForm } from "./short-forms.ts";
 import { isShortForm } from "./short-forms.ts";
 import { MAX_SEARCH_TEXT_LENGTH, searchTextLength } from "./text-limit.ts";
 import type { WorkMeter } from "./work-budget.ts";
-import { WORK_UNITS } from "./work-budget.ts";
+import { keyWork, WORK_UNITS } from "./work-budget.ts";
 
 export type StaticType = FilterValueType | "unknown";
 
@@ -547,6 +548,7 @@ class Validator<Item, Needs> {
   readonly #needs: Needs[];
   readonly #customFields: FilterCustomFieldUse[];
   readonly #warnings: Extract<Fault, { kind: "constant" }>[];
+  readonly #patterns = new Map<string, LinearRegExp>();
   readonly #scopes: (readonly string[])[] = [];
   readonly #elements: (FilterNavigation<Needs> | undefined)[] = [];
   readonly #navigation = new WeakMap<
@@ -935,6 +937,8 @@ class Validator<Item, Needs> {
   #regexp(ast: Extract<ExpressionNode, { type: "regexp" }>): RegExp {
     const at = { from: ast.from, to: ast.to };
     const literal = `/${ast.source}/${ast.flags}`;
+    const compiled = this.#patterns.get(literal);
+    if (compiled) return new LinearRegExp(compiled, ast.flags);
     try {
       dynamicRegExp(
         "a pattern that the user wrote in the filter",
@@ -950,7 +954,10 @@ class Validator<Item, Needs> {
       });
     }
     const linear = linearRegExp(ast.source, ast.flags);
-    if (linear instanceof RegExp) return linear;
+    if (linear instanceof RegExp) {
+      this.#patterns.set(literal, linear);
+      return linear;
+    }
     return fail({
       kind: "plain",
       code: "unsupported-regexp",
@@ -1488,42 +1495,30 @@ function literal(
   return { ...span, kind: "literal", value };
 }
 
-type Member = null | boolean | number | string;
-
-const isMember = (value: FilterValue): value is Member =>
-  value === null ||
-  typeof value === "boolean" ||
-  typeof value === "string" ||
-  (typeof value === "number" && !Number.isNaN(value));
-
-const MEMBERSHIP: Readonly<
-  Record<
-    string,
-    (
-      args: readonly FilterValue[],
-      has: (value: FilterValue) => boolean,
-    ) => boolean
-  >
-> = {
-  contains: ([value = null], has) => has(value),
-  containsAny: (args, has) => membershipCandidates(args).some(has),
-  containsAll: (args, has) => membershipCandidates(args).every(has),
-};
-
 function literalMembership(
   name: string,
   elements: readonly FilterValue[],
 ): FunctionDefinition | undefined {
-  const test = Object.hasOwn(MEMBERSHIP, name) ? MEMBERSHIP[name] : undefined;
   const method = methodOf("list", name);
-  if (!test || !method || !elements.every(isMember)) return undefined;
+  const mode = method?.membership;
+  if (!method || !mode) return undefined;
+  if (!elements.every((value) => value === null || typeof value !== "object"))
+    return undefined;
   const members = new Set<FilterValue>(elements);
+  let longest = 0;
+  for (const element of members)
+    if (typeof element === "string")
+      longest = Math.max(longest, element.length);
   return {
     ...method,
     call: (_subject, args, { clock }) =>
-      test(args, (value) => {
-        clock.work?.charge(WORK_UNITS.comparison);
-        return members.has(value);
+      testMembership(mode, args, (value) => {
+        if (typeof value === "string" && value.length > longest) {
+          clock.work?.charge(WORK_UNITS.comparison);
+          return false;
+        }
+        clock.work?.charge(keyWork(value));
+        return !Number.isNaN(value) && members.has(value);
       }),
   };
 }

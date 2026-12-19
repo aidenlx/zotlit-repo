@@ -4,6 +4,8 @@ import { testDefaults } from "@zotlit/config/vitest";
 
 import { instrumentOperations } from "./scripts/instrument-work.ts";
 
+const instrumented = ["src/rate-fuzz.test.ts", "src/operation-cost.test.ts"];
+
 export default defineConfig({
   test: {
     ...testDefaults,
@@ -14,7 +16,7 @@ export default defineConfig({
         test: {
           name: "highest",
           include: ["src/**/*.test.ts"],
-          exclude: [...testDefaults.exclude, "src/rate-fuzz.test.ts"],
+          exclude: [...testDefaults.exclude, ...instrumented],
         },
       },
       {
@@ -28,7 +30,7 @@ export default defineConfig({
         ],
         test: {
           name: "work",
-          include: ["src/rate-fuzz.test.ts"],
+          include: instrumented,
           server: { deps: { inline: ["re2js"] } },
         },
       },

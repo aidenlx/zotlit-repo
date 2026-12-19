@@ -1,5 +1,4 @@
 import { regex } from "@zotlit/config/regex";
-import type { FoldedText } from "@zotlit/shared/search-fold";
 import { searchFold } from "@zotlit/shared/search-fold";
 
 import { compareStrings } from "./collation.ts";
@@ -17,14 +16,13 @@ import {
   today,
 } from "./filter-dates.ts";
 import type { ErrorValue } from "./filter-error.ts";
-import { errorValue, firstError, quotedText } from "./filter-error.ts";
+import { errorValue, isError, quotedText } from "./filter-error.ts";
 import type {
   FilterValue,
   FilterValueType,
   RegexpValue,
 } from "./filter-values.ts";
 import {
-  equals,
   isDate,
   isList,
   isRegexp,
@@ -33,20 +31,24 @@ import {
   truthy,
   typeOf,
 } from "./filter-values.ts";
+import type { Membership } from "./list-membership.ts";
+import { membership, unique } from "./list-membership.ts";
 import type { QueryClock } from "./query-clock.ts";
 import { meteredSearches } from "./regexp-runtime.ts";
 import type { SearchText } from "./text-limit.ts";
 import {
   MAX_SEARCH_TEXT_LENGTH,
   MAX_TEXT_LENGTH,
-  replacedRegExpLengthBound,
+  replaceRegExp,
   searchTextTooLong,
   textReplacement,
   textTooLong,
 } from "./text-limit.ts";
-import type { CallContext } from "./work-budget.ts";
+import { containsTexts } from "./text-membership.ts";
+import type { CallContext, WorkMeter } from "./work-budget.ts";
 import {
   chargedCall,
+  keyWork,
   comparisonWork,
   orderWork,
   literalSearchWork,
@@ -70,6 +72,8 @@ export interface FunctionParameter {
 }
 
 export interface FunctionDefinition {
+  readonly membership?: Membership;
+  readonly incremental?: true;
   readonly rateKey: string;
   readonly description: string;
   readonly diagnosticCorrection?: "membership" | "conversion";
@@ -85,7 +89,10 @@ export interface FunctionDefinition {
   ) => FilterValue;
 }
 
-type FunctionEntry = Omit<FunctionDefinition, "rateKey">;
+type FunctionEntry = Omit<FunctionDefinition, "rateKey" | "membership">;
+type MembershipEntry = Omit<FunctionEntry, "call"> & {
+  readonly membership: Membership;
+};
 
 export interface PropertyDefinition {
   readonly rateKey: string;
@@ -98,11 +105,17 @@ type Registry<T> = ReadonlyMap<string, T>;
 
 const functions =
   (owner: string) =>
-  (entries: Record<string, FunctionEntry>): Registry<FunctionDefinition> =>
+  (
+    entries: Record<string, FunctionEntry | MembershipEntry>,
+  ): Registry<FunctionDefinition> =>
     new Map(
       Object.entries(entries).map(([name, entry]) => [
         name,
-        { ...entry, rateKey: `${owner}.${name}` },
+        {
+          ...entry,
+          call: "call" in entry ? entry.call : membership(entry.membership),
+          rateKey: `${owner}.${name}`,
+        },
       ]),
     );
 
@@ -200,27 +213,144 @@ function nameQuery(typed: string, clock?: QueryClock) {
   };
 }
 
-function indexName(folded: FoldedText, clock?: QueryClock) {
+function joinedForms(folded: string, clock?: QueryClock) {
   clock?.work?.charge((folded.length + 1) * WORK_UNITS.namePart);
-  const words = folded.split(NAME_PARTS);
-  clock?.work?.charge(words.length * WORK_UNITS.listElement);
-  const parts = new Set(words);
-  let joined: readonly string[] | undefined;
-  return ({ words, joined: value }: ReturnType<typeof nameQuery>) => {
-    if (words.every((word) => parts.has(word))) return true;
-    if (value === undefined) return false;
-    if (joined === undefined) {
-      clock?.work?.charge((folded.length + 1) * WORK_UNITS.namePart);
-      const spaced = folded.split(" ");
-      clock?.work?.charge(2 * folded.length + spaced.length);
-      joined = [spaced.join(""), spaced.toReversed().join("")];
+  const spaced = folded.split(" ");
+  clock?.work?.charge(2 * folded.length + spaced.length);
+  return [spaced.join(""), spaced.toReversed().join("")];
+}
+
+function wordSetKey(words: string[], length: number, work?: WorkMeter) {
+  work?.charge(words.length);
+  words.sort((a, b) => {
+    work?.charge(WORK_UNITS.comparison + Math.min(a.length, b.length));
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  work?.charge(length + words.length);
+  return words.join(" ");
+}
+
+function named(
+  list: readonly FilterValue[],
+  names: readonly string[],
+  context?: CallContext,
+): boolean {
+  if (names.length === 0 || list.length === 0) return false;
+  const clock = context?.clock;
+  const work = clock?.work;
+  type SparseNameBits = Map<number, number>;
+  work?.charge(WORK_UNITS.record);
+  const byWord = new Map<string, { bit: number; blocks: SparseNameBits }>();
+  work?.charge(WORK_UNITS.record);
+  const singles = new Set<string>();
+  work?.charge(WORK_UNITS.record);
+  const joined = new Set<string>();
+  const requests: SparseNameBits[][] = [];
+  work?.charge(WORK_UNITS.record);
+  const seen = new Set<string>();
+  for (const name of names) {
+    const { words, joined: form } = nameQuery(name, clock);
+    if (form !== undefined) {
+      work?.charge(keyWork(form));
+      joined.add(form);
     }
-    return joined.includes(value);
-  };
+    if (words.length === 1) {
+      work?.charge(keyWork(words[0]));
+      singles.add(words[0]!);
+      continue;
+    }
+    work?.charge(WORK_UNITS.record + words.length * WORK_UNITS.key);
+    const distinct = [...new Set(words)];
+    const key = wordSetKey(distinct, name.length, work);
+    work?.charge(keyWork(key));
+    if (seen.has(key)) continue;
+    work?.charge(WORK_UNITS.listElement);
+    seen.add(key);
+    const request: SparseNameBits[] = [];
+    for (const word of distinct) {
+      work?.charge(keyWork(word));
+      let entry = byWord.get(word);
+      if (!entry) {
+        work?.charge(2 * WORK_UNITS.record);
+        entry = { bit: 1 << byWord.size, blocks: new Map() };
+        work?.charge(WORK_UNITS.listElement);
+        byWord.set(word, entry);
+      }
+      work?.charge(WORK_UNITS.listElement);
+      request.push(entry.blocks);
+    }
+    work?.charge(WORK_UNITS.listElement);
+    requests.push(request);
+  }
+  work?.charge(WORK_UNITS.record);
+  const indexed = new Set<string | number>();
+  for (const element of list) {
+    work?.charge(WORK_UNITS.listElement);
+    if (typeof element !== "string") continue;
+    work?.charge(WORK_UNITS.listElement);
+    context?.chargeRescan(element);
+    const folded = searchFold(element);
+    if (joined.size > 0 && !ASCII.test(folded)) {
+      for (const form of joinedForms(folded, clock)) {
+        work?.charge(keyWork(form));
+        if (joined.has(form)) return true;
+      }
+    }
+    work?.charge(WORK_UNITS.record);
+    const parts = new Set<string>();
+    let requestedWordMask = 0;
+    work?.charge((folded.length + 1) * WORK_UNITS.namePart);
+    const words = folded.split(NAME_PARTS);
+    for (const part of words) {
+      work?.charge(keyWork(part));
+      if (singles.has(part)) return true;
+      const entry = byWord.get(part);
+      if (entry) {
+        requestedWordMask |= entry.bit;
+        work?.charge(WORK_UNITS.listElement);
+        parts.add(part);
+      }
+    }
+    if (parts.size === 0) continue;
+    let key: number | string = requestedWordMask;
+    if (byWord.size > 32) {
+      work?.charge(parts.size);
+      key = wordSetKey([...parts], folded.length, work);
+    }
+    const position = indexed.size;
+    work?.charge(keyWork(key));
+    indexed.add(key);
+    if (indexed.size === position) continue;
+    const block = position >>> 5;
+    for (const part of parts) {
+      work?.charge(keyWork(part));
+      const { blocks } = byWord.get(part)!;
+      work?.charge(WORK_UNITS.comparison);
+      blocks.set(block, (blocks.get(block) ?? 0) | (1 << (position & 31)));
+    }
+  }
+  if (indexed.size === 0) return false;
+  for (const request of requests) {
+    let shortest = request[0]!;
+    for (const blocks of request) {
+      work?.charge(WORK_UNITS.listElement);
+      if (blocks.size < shortest.size) shortest = blocks;
+    }
+    for (const [block, mask] of shortest) {
+      let matches = mask;
+      for (const blocks of request) {
+        work?.charge(WORK_UNITS.comparison);
+        matches &= blocks.get(block) ?? 0;
+        if (matches === 0) break;
+      }
+      if (matches !== 0) return true;
+    }
+  }
+  return false;
 }
 
 export function isNamed(name: string, typed: string): boolean {
-  return indexName(searchFold(name))(nameQuery(typed));
+  return named([name], [typed]);
 }
 
 export function asciiNameWords(typed: string): readonly string[] | null {
@@ -385,17 +515,6 @@ const rounding = (
   call: (subject) => round(subject as number),
 });
 
-const includes = (
-  list: readonly FilterValue[],
-  value: FilterValue,
-  context: CallContext,
-): boolean => list.some((element) => equals(element, value, context));
-
-export const membershipCandidates = (
-  args: readonly FilterValue[],
-): readonly FilterValue[] =>
-  args.length === 1 && isList(args[0]!) ? args[0] : args;
-
 const SORT_GROUPS: Readonly<Record<FilterValueType, number>> = {
   boolean: 0,
   number: 1,
@@ -549,26 +668,30 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           searchFold(subject as string).includes(searchFold(text as string)),
       },
       containsAny: {
+        incremental: true,
         description: "Whether the text contains at least one of `texts`.",
         parameters: NONE,
         rest: searched("texts"),
         returns: "boolean",
-        call: (subject, texts, { clock, chargeRescan }) =>
-          texts.some((text) => {
-            chargeRescan(subject);
-            return containsText(subject as string, text as string, clock);
-          }),
+        call: (subject, texts, context) =>
+          containsTexts(
+            subject as string,
+            { needles: texts as readonly string[], all: false },
+            context,
+          ),
       },
       containsAll: {
+        incremental: true,
         description: "Whether the text contains every one of `texts`.",
         parameters: NONE,
         rest: searched("texts"),
         returns: "boolean",
-        call: (subject, texts, { clock, chargeRescan }) =>
-          texts.every((text) => {
-            chargeRescan(subject);
-            return containsText(subject as string, text as string, clock);
-          }),
+        call: (subject, texts, context) =>
+          containsTexts(
+            subject as string,
+            { needles: texts as readonly string[], all: true },
+            context,
+          ),
       },
       trim: {
         description: "The text without its leading and trailing whitespace.",
@@ -635,6 +758,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         },
       },
       replace: {
+        incremental: true,
         description:
           "The text with every occurrence of a text pattern replaced, or with the matches of a regexp pattern replaced as JavaScript does.",
         parameters: [
@@ -642,38 +766,38 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           string("replacement"),
         ],
         returns: "string",
-        call: (subject, [pattern = null, replacement], { clock }) => {
+        call: (
+          subject,
+          [pattern = null, replacement],
+          { clock, chargeRescan, setTextRateFromSources },
+        ) => {
           const text = subject as string;
+          chargeRescan(text);
           if (isRegexp(pattern)) {
-            const { regexp } = pattern;
-            clock.work?.charge(
-              (replacement as string).length * WORK_UNITS.templateUnit,
+            const template = replacement as string;
+            const output = meteredSearches(clock.work, () =>
+              replaceRegExp(text, pattern.regexp, template),
             );
-            return meteredSearches(clock.work, () => {
-              const length = replacedRegExpLengthBound(
-                text,
-                regexp,
-                replacement as string,
-              );
-              if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
-              regexp.lastIndex = 0;
-              clock.work?.charge(length);
-              return text.replace(regexp, replacement as string);
-            });
+            if (
+              typeof output === "string" &&
+              output.length > text.length + template.length
+            )
+              setTextRateFromSources?.(text, template);
+            return output;
           }
           clock.work?.charge(2 * literalSearchWork(text, pattern as string));
-          const { matches, length } = textReplacement(
+          const length = textReplacement(
             text,
-            pattern as string,
-            replacement as string,
+            { pattern: pattern as string, replacement: replacement as string },
+            clock.work,
           );
-          clock.work?.charge(matches * WORK_UNITS.replacedText);
           if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
+          let emitted = 0;
           clock.work?.charge(length);
-          return text.replaceAll(
-            pattern as string,
-            () => replacement as string,
-          );
+          return text.replaceAll(pattern as string, () => {
+            if (++emitted % 128 === 0) clock.work?.charge(0);
+            return replacement as string;
+          });
         },
       },
       split: {
@@ -722,8 +846,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         diagnosticCorrection: "membership",
         parameters: [any("value")],
         returns: "boolean",
-        call: (subject, [value = null], context) =>
-          includes(subject as readonly FilterValue[], value, context),
+        membership: "one",
       },
       icontains: {
         description:
@@ -745,10 +868,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: any("values"),
         returns: "boolean",
-        call: (subject, args, context) =>
-          membershipCandidates(args).some((value) =>
-            includes(subject as readonly FilterValue[], value, context),
-          ),
+        membership: "some",
       },
       containsAll: {
         description:
@@ -756,10 +876,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         rest: any("values"),
         returns: "boolean",
-        call: (subject, args, context) =>
-          membershipCandidates(args).every((value) =>
-            includes(subject as readonly FilterValue[], value, context),
-          ),
+        membership: "every",
       },
       flat: {
         description:
@@ -827,19 +944,12 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         },
       },
       unique: {
+        incremental: true,
         description:
           "The list with only the first of each group of equal elements.",
         parameters: NONE,
         returns: "list",
-        call: (subject, _args, context) => {
-          const kept: FilterValue[] = [];
-          for (const element of subject as readonly FilterValue[]) {
-            if (includes(kept, element, context)) continue;
-            context.clock.work?.charge(WORK_UNITS.listElement);
-            kept.push(element);
-          }
-          return kept;
-        },
+        call: unique,
       },
       filter: elementMethod({
         description:
@@ -861,25 +971,18 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         after: any("initial"),
       }),
       named: {
+        incremental: true,
         description:
           'Whether the list has a name with each word of one of `names`, in any order and with no letter case and no accents as the search compares words, such as `creators.named("Posner")`; a value in Chinese, Japanese or Korean script also finds the name with no space, family part first or given part first.',
         parameters: NONE,
         rest: searched("names", "folded"),
         returns: "boolean",
-        call: (subject, names, { clock, chargeRescan }) => {
-          clock.work?.charge(names.length * WORK_UNITS.listElement);
-          const queries = names.map((name) => nameQuery(name as string, clock));
-          return (subject as readonly FilterValue[]).some((element) => {
-            if (typeof element !== "string") return false;
-            const matches = indexName(searchFold(element), clock);
-            return queries.some((name, index) => {
-              clock.work?.charge(WORK_UNITS.namedName);
-              if (index === 0) chargeRescan(element);
-              chargeRescan(names[index]!);
-              return matches(name);
-            });
-          });
-        },
+        call: (subject, names, context) =>
+          named(
+            subject as readonly FilterValue[],
+            names as readonly string[],
+            context,
+          ),
       },
       within: {
         description:
@@ -1107,15 +1210,21 @@ export function invoke(
   },
   clock: QueryClock,
 ): FilterValue {
-  const failed = firstError(args);
-  if (failed !== undefined) return failed;
-  const reads = [subject];
+  const incremental =
+    definition.incremental || definition.membership !== undefined;
+  const reads: FilterValue[] = incremental ? [] : [subject];
   const searched: FilterValue[] = [];
   for (let index = 0; index < args.length; index++) {
-    const target =
-      parameterAt(definition, index)?.search === undefined ? reads : searched;
+    const arg = args[index]!;
+    if (isError(arg)) return arg;
+    const parameter = parameterAt(definition, index);
+    if (incremental && !parameter?.search) {
+      clock.work?.charge(WORK_UNITS.listElement);
+      continue;
+    }
+    const target = parameter?.search ? searched : reads;
     clock.work?.charge(WORK_UNITS.listElement);
-    target.push(args[index]!);
+    target.push(arg);
   }
   const result = chargedCall(
     clock,
@@ -1142,6 +1251,7 @@ function checkedCall(
 ): FilterValue {
   for (let index = 0; index < args.length; index++) {
     const value = args[index]!;
+    if (index > 0 && index % 8 === 0) context.clock.work?.charge(0);
     const parameter = parameterAt(definition, index);
     if (!parameter) return null;
     if (value === null) {

@@ -31,6 +31,8 @@ import { WORK_CASES, workItem } from "./__fixtures__/work-cases.ts";
 import { evaluate } from "./filter-evaluate.ts";
 import {
   GLOBAL_FUNCTION_NAMES,
+  invoke,
+  methodOf,
   METHOD_ENTRIES,
   PROPERTY_ENTRIES,
 } from "./filter-functions.ts";
@@ -42,7 +44,9 @@ import {
   ItemQueryTimeLimit,
   ITEMS,
 } from "./index.ts";
+import { linearRegExp, regexpRule } from "./linear-regexp.ts";
 import type { QueryClock } from "./query-clock.ts";
+import { meteredSearches } from "./regexp-runtime.ts";
 import {
   TEXT_RATES,
   WORK_UNITS,
@@ -305,14 +309,21 @@ it.each(['"a"[title]', "key.isType(title)"])(
 
 it("reserves the dictionary of named captures per match", () => {
   const pattern = Array.from({ length: 20 }, (_, i) => `(?<g${i}>a)`).join("|");
-  const result = charges(
+  const regexp = linearRegExp(pattern, "g");
+  if (!(regexp instanceof RegExp)) throw Error(regexpRule(regexp));
+  const costs: number[] = [];
+  meteredSearches({ charge: (cost) => costs.push(cost) }, () =>
+    "aa".replace(regexp, () => ""),
+  );
+  expect(
+    costs.filter((units) => units === 20 * WORK_UNITS.namedCapture),
+  ).toHaveLength(2);
+  const query = charges(
     `title.replace(/${pattern}/g,"$<g0>")`,
     workItem({ title: "aa" }),
     Infinity,
   );
-  expect(
-    result.charges.filter((units) => units === 20 * WORK_UNITS.namedCapture),
-  ).toHaveLength(2);
+  expect(query.charges).not.toContain(20 * WORK_UNITS.namedCapture);
 });
 
 it("stops partway through flattening before charging a complete result", () => {
@@ -483,4 +494,151 @@ describe("the text rate of each member of the language", () => {
       }
     },
   );
+});
+
+const captures = 48;
+const references = Array.from({ length: captures }, (_, i) => `$${i + 1}`).join(
+  "",
+);
+const repeatedNeedles = Array.from({ length: 65 }, () => '"z"').join(",");
+const requestedNames = Array.from({ length: 64 }, (_, i) =>
+  JSON.stringify(`${i} b c d e f g h i j k l m n o p q r s t u v w`),
+).join(",");
+const withinCloudBudget = [
+  [
+    "different tuple prefixes",
+    '![[1,key.repeat(550).split("").map(duration("1d"))]].containsAny(1,2,[2,0])',
+  ],
+  [
+    "different prefixes in unique",
+    '[0,1,2,3,4,5,6,7,[1,key.repeat(500).split("").map(duration("1d"))],[2,0]].unique().length == 10',
+  ],
+  [
+    "alternating references",
+    '"a".replace(/(a)/g,"$1$&".repeat(key.length*625).repeat(24)).length == 240000',
+  ],
+  [
+    "repeated missing needles",
+    `!"a".repeat(key.length*1250).repeat(60).containsAny(${repeatedNeedles},"aab")`,
+  ],
+  [
+    "repeated matching needles",
+    `("a".repeat(key.length*1250).repeat(60)+"z").containsAll(${repeatedNeedles},"aaz")`,
+  ],
+  [
+    "three short names",
+    `"a".repeat(13).split("").map(["a","a","a"].named(${requestedNames})).length == 13`,
+  ],
+
+  [
+    "nested durations",
+    '![key.repeat(650).split("").map(duration("1d"))].containsAny(1,2,3)',
+  ],
+  [
+    "nested lists",
+    '![key.repeat(7000).split("").map([index])].containsAny(1,2,3)',
+  ],
+  [
+    "unique tree",
+    '[0,1,2,3,4,5,6,7,key.repeat(7000).split("").map([index])].unique().length == 9',
+  ],
+  [
+    "first candidate",
+    'key.repeat(10000).repeat(5).split("").containsAny(key[0],key[1])',
+  ],
+  [
+    "equal lists",
+    '"aaaaa".repeat(key.length*1250).split("").map([value]).unique().length == 1',
+  ],
+  ["first receiver", 'key.repeat(10000).repeat(4).split("").named(key[0])'],
+  [
+    "unused template",
+    'key.replace(/!/g,"$a".repeat(key.length*1250).repeat(32)) == key',
+  ],
+  [
+    "first needle",
+    '"a".repeat(key.length*1250).repeat(90).containsAny("a","b","c","d","e")',
+  ],
+  [
+    "later hit",
+    'key.split("").containsAny(key[1],key.repeat(10000).repeat(2).split(""))',
+  ],
+  [
+    "nested candidate",
+    'key.split("").containsAny(key[1],key.repeat(10000).split("").map([value]))',
+  ],
+  ["first miss", '!key.repeat(10000).repeat(4).split("").containsAll("!","?")'],
+  [
+    "text miss",
+    '!"a".repeat(key.length*1250).repeat(90).containsAny("aaaaaaab","b","c","d","e")',
+  ],
+  [
+    "text first miss",
+    '!"a".repeat(key.length*1250).repeat(90).containsAll("aaaaaaab","b","c","d","e")',
+  ],
+  [
+    "duplicate instants",
+    'key.repeat(697).split("").map(date("2021-01-01T00:00:00Z")).unique().length == 1',
+  ],
+  [
+    "duplicate patterns",
+    `key.repeat(5000).split("").map(/${"a".repeat(128)}/).unique().length == 1`,
+  ],
+  [
+    "literal dollars",
+    'key.replace(/./,"$a".repeat(key.length*1250).repeat(48)).length > 0',
+  ],
+  [
+    "escaped dollars",
+    'key.replace(/./,"$$".repeat(key.length*1250).repeat(44)).length > 0',
+  ],
+  [
+    "first name",
+    `[key].named(key,${Array.from({ length: 166 }, () => "key.repeat(32)").join(",")})`,
+  ],
+  [
+    "active captures",
+    `key.repeat(6).replace(/${"(.)".repeat(captures)}/,"$1".repeat(key.length*1250).repeat(16)+"${references}").length > 0`,
+  ],
+] as const;
+
+it.each(withinCloudBudget)(
+  "matches within one Cloud work allowance for %s",
+  (_, filter) => {
+    const { root } = planned(filter);
+    expect(
+      evaluate(root, workItem({}), {
+        ...QUERY_CLOCK,
+        work: counting(5_400_000)(),
+      }),
+    ).toBe(true);
+  },
+);
+
+it("stops mixed lists with long equal prefixes inside one Cloud allowance", () => {
+  const size = 768;
+  const prefix = "é".repeat(size);
+  const keys = (start: number) =>
+    Array.from(
+      { length: size },
+      (_, i) => `${prefix}${String(start + i).padStart(4, "0")}`,
+    );
+  const zeros = Array.from({ length: size * size }, () => 0);
+  for (const call of [
+    {
+      subject: [0, ...keys(0), ...zeros.slice(0, zeros.length / 2)],
+      name: "unique",
+      args: [],
+    },
+    {
+      subject: keys(0),
+      name: "containsAny",
+      args: [[...keys(size), ...zeros]],
+    },
+  ]) {
+    const method = methodOf("list", call.name)!;
+    expect(() =>
+      invoke(method, call, { ...QUERY_CLOCK, work: counting(5_400_000)() }),
+    ).toThrow(ItemQueryStopped);
+  }
 });

@@ -24,7 +24,7 @@ export const WORK_UNITS = {
   templateUnit: 1,
   splitPart: 2,
   formatToken: 12,
-  namedName: 64,
+  key: 6,
   namedCapture: 16,
   namePart: 4,
   listElementText: 3,
@@ -37,9 +37,18 @@ export function literalSearchWork(text: string, needle: string): number {
   return needle.length < 7 ? text.length * 2 : Math.ceil(text.length / 4);
 }
 
+export function keyWork(key: unknown): number {
+  return (
+    WORK_UNITS.key + (typeof key === "string" ? Math.ceil(key.length / 4) : 0)
+  );
+}
+
 export function comparisonWork(a: unknown, b: unknown): number {
   return (
     WORK_UNITS.comparison +
+    (typeof a === "string" && typeof b === "string" && a.length === b.length
+      ? Math.ceil(a.length / 16)
+      : 0) +
     (isTemporal(a) || isTemporal(b) ? WORK_UNITS.date : 0)
   );
 }
@@ -74,6 +83,7 @@ const COSTLIEST_RATE: WorkPerCodeUnit = [...TEXT_RATES.values()].reduce(
 export interface CallContext {
   readonly clock: QueryClock;
   readonly chargeRescan: TextCharge;
+  readonly setTextRateFromSources?: (...text: string[]) => void;
 }
 type TextCharge = (...values: readonly FilterValue[]) => void;
 
@@ -100,13 +110,17 @@ export function chargedCall<Value extends FilterValue>(
     rate.search === 0 ? 0 : textLength(searched, work);
   if (searchArgumentLength > 0)
     work.charge(Math.ceil(searchArgumentLength * rate.search));
-  const ascii =
+  const asciiValues = (values: readonly FilterValue[]) =>
     (rate.ascii === rate.mixed && rate.other === 0) ||
-    reads.every((value) => isAsciiValue(value, work));
-  const baseRate = ascii ? rate.ascii : rate.mixed;
-  const extraPerNonAsciiUnit = ascii ? 0 : rate.other;
-
+    values.every((value, index) => {
+      pollScanDeadline(index, work);
+      return isAsciiValue(value, work);
+    });
+  let inputAscii = reads.length > 0 ? asciiValues(reads) : undefined;
   const chargeText = (values: readonly FilterValue[]) => {
+    const ascii = inputAscii ?? asciiValues(values);
+    const baseRate = ascii ? rate.ascii : rate.mixed;
+    const extraPerNonAsciiUnit = ascii ? 0 : rate.other;
     const length = textLength(values, work);
     if (length > 0) work.charge(Math.ceil(length * baseRate));
     const nonAscii =
@@ -117,6 +131,9 @@ export function chargedCall<Value extends FilterValue>(
   const result = run({
     clock,
     chargeRescan: (...values) => chargeText(values),
+    setTextRateFromSources(...text) {
+      inputAscii = asciiValues(text);
+    },
   });
   if (
     isError(result) &&
@@ -129,14 +146,21 @@ export function chargedCall<Value extends FilterValue>(
   return result;
 }
 
+function pollScanDeadline(index: number, work: WorkMeter) {
+  if (index > 0 && index % 8 === 0) work.charge(0);
+}
+
 function textLength(values: readonly FilterValue[], work: WorkMeter): number {
   let length = 0;
-  for (const value of values)
+  for (let i = 0; i < values.length; i++) {
+    pollScanDeadline(i, work);
+    const value = values[i]!;
     if (typeof value === "string") length += value.length;
     else if (Array.isArray(value)) {
-      work.charge(WORK_UNITS.listElement);
+      work.charge(WORK_UNITS.listElement + value.length);
       length += textLength(value, work);
     }
+  }
   return length;
 }
 
@@ -145,16 +169,22 @@ function nonAsciiLength(
   work: WorkMeter,
 ): number {
   let length = 0;
-  for (const value of values)
+  let scanned = 0;
+  for (let i = 0; i < values.length; i++) {
+    pollScanDeadline(i, work);
+    const value = values[i]!;
     if (typeof value === "string") {
       const scan = value.length >>> ASCII_SCAN_SHIFT;
       if (scan >= VALUE_BATCH_UNITS) work.charge(scan);
-      for (let at = 0; at < value.length; at++)
+      for (let at = 0; at < value.length; at++) {
+        if (++scanned % 256 === 0) work.charge(0);
         if (value.charCodeAt(at) > 0x7f) length++;
+      }
     } else if (Array.isArray(value)) {
       work.charge(WORK_UNITS.listElement);
       length += nonAsciiLength(value, work);
     }
+  }
   return length;
 }
 
@@ -164,6 +194,14 @@ const ASCII = /^\p{ASCII}*$/u;
 
 function isAsciiValue(value: FilterValue, work: WorkMeter): boolean {
   if (typeof value === "string") {
+    if (value.length > 4096) {
+      for (let i = 0; i < value.length; i += 4096) {
+        work.charge(WORK_UNITS.comparison);
+        const chunk = value.slice(i, i + 4096);
+        if (!ASCII.test(chunk)) return false;
+      }
+      return true;
+    }
     if (value.length > 32) return ASCII.test(value);
     for (let at = 0; at < value.length; at++)
       if (value.charCodeAt(at) > 0x7f) return false;
@@ -172,7 +210,9 @@ function isAsciiValue(value: FilterValue, work: WorkMeter): boolean {
   if (!Array.isArray(value)) return true;
   work.charge(WORK_UNITS.listElement);
   const elements: readonly FilterValue[] = value;
-  for (const element of elements) {
+  for (let i = 0; i < elements.length; i++) {
+    pollScanDeadline(i, work);
+    const element = elements[i]!;
     if (typeof element === "string") {
       const scan = element.length >>> ASCII_SCAN_SHIFT;
       if (scan >= VALUE_BATCH_UNITS) work.charge(scan);

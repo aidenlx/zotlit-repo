@@ -15,6 +15,18 @@ interface Shape {
   readonly item: (size: number) => ReturnType<typeof workItem>;
 }
 
+export function equivalentNameRequests(size: number) {
+  const ids = Array.from({ length: size }, (_, i) => String(10_000 + i));
+  const punctuation = "!.,:;?-/()";
+  return {
+    names: ids.map((id, i) => `${i % 2 === 0 ? "a" : "b"} ${id}`),
+    requests: ids.flatMap(id => [
+      `a b${id.replaceAll(/\d/g, digit => punctuation[Number(digit)]!)}`,
+      `${id} z`,
+    ]),
+  };
+}
+
 function* shapes(): Generator<Shape> {
   for (const test of sweepCases()) {
     for (const units of test.longs.length > 0 ? ["a", "a é ", "$<x>"] : ["a"]) {
@@ -26,6 +38,104 @@ function* shapes(): Generator<Shape> {
         item: (size) => classItems({ name: units, units: [units] }, size)(test),
       };
     }
+  }
+  const numbers = 'title.split("").map(index)';
+  for (const [member, filter] of [
+    ["list.unique", `${numbers}.unique()`],
+    ["list.containsAny", `${numbers}.containsAny(${numbers}.map(-index-1))`],
+    ["list.containsAll", `${numbers}.containsAll(${numbers}.reverse())`],
+    ["list.named", 'title.split(",").named("Ada z","Li z","Müller z","王明","Ann z")'],
+    ["string.replace", "title.replace(/(?<absent>b)?a/g,extra)"],
+    ["string.containsAny", 'title.containsAny("b","c","d","e","f")'],
+    ["string.containsAll", 'title.containsAll("a","aa","aaa","aaaa","aaaaa")'],
+  ] as const) {
+    yield {
+      kind: "registry",
+      member,
+      name: `indexed ${member}`,
+      filter,
+      item: size => workItem({
+        title: member === "list.named" ? "Ada Li,".repeat(Math.ceil(size/7)) : "a".repeat(size),
+        extra: "$<absent>".repeat(Math.ceil(size/9)),
+      }),
+    };
+  }
+  for (const length of [16_383, 16_384]) {
+    const keys = `title.split("").map(abstractNote.slice(index,index + ${length}))`;
+    for (const [member, filter] of [
+      ["list.unique", `${keys}.unique()`],
+      ["list.containsAny", `["z"].containsAny(${keys})`],
+      ["list.containsAny", `key.split("").containsAny(${keys})`],
+    ] as const)
+      yield {
+        kind: "registry",
+        member,
+        name: `primitive ${filter} / ${length} common prefix`,
+        filter,
+        item(size) {
+          const title = "x".repeat(size / 200);
+          return workItem({ title, abstractNote: `${"x".repeat(length - 1)}y${title}` });
+        },
+      };
+  }
+  for (const [label, pattern, divisor] of [
+    ["bounded repeat", "(a)(b{0,90})", 26],
+    ["Unicode properties", `(a)(${"\\p{L}?".repeat(47)})`, 25_000],
+  ] as const)
+    yield {
+      kind: "registry",
+      member: "string.replace",
+      name: `primitive alternating captures / ${label}`,
+      filter: `title.split("").map("a".replace(/${pattern}/gu,if(value == "a","$1","$2")))`,
+      item: size => workItem({ title: "ab".repeat(Math.ceil(size / divisor)) }),
+    };
+  yield {
+    kind: "registry",
+    member: "list.named",
+    name: "primitive equivalent word sets",
+    filter(size) {
+      const { requests } = equivalentNameRequests(size / 50);
+      return `creators.named(${requests.map(request => `${JSON.stringify(request)}.repeat(key.length - 7)`).join(",")})`;
+    },
+    item: size => workItem({ creators: equivalentNameRequests(size / 50).names }),
+  };
+  const references = Array.from({ length: 49 }, (_, i) => `$${i + 1}`).join("");
+  for (const [member, filter, length] of [
+    ["list.unique", "creators.unique()"],
+    ["list.contains", "creators.contains(extra)"],
+    ["list.containsAny", "creators.containsAny(tags)"],
+    ["list.containsAll", "creators.containsAll(creators)"],
+    ["list.unique", "creators.map([value]).unique()"],
+    ["list.unique", "creators.map(index % 2 == 0).unique()"],
+    ["list.unique", "creators.map(firstAuthor).unique()"],
+    ["list.unique", "creators.map(duration(\"P1D\")).unique()"],
+    ["list.unique", "creators.map(date(\"2021-01-01\")).unique()"],
+    ["list.unique", "creators.map(/a/i).unique()"],
+    ["list.unique", 'abstractNote.split(",").unique()'],
+    ["list.named", 'creators.named("a b","a c","a d")'],
+    ["string.containsAny", 'title.containsAny("aaaab","aaac","aad","abc")'],
+    ["string.replace", 'title.replace("a","")'],
+    ["string.replace", 'title.replace(/a(b)?/g,"$1")'],
+    ["string.replace", 'title.replace(/a(?:.*!)?/g,"")', Math.sqrt],
+    ["string.replace", `title.replace(/a${"(b)?".repeat(49)}/g,"${references}")`, (size: number) => size / 20],
+  ] as const) {
+    yield {
+      kind: "registry",
+      member,
+      name: `primitive ${filter}`,
+      filter,
+      item(size) {
+        const prefix = "x".repeat(size / 100);
+        const keys = Array.from({ length: 100 }, (_, i) => `${prefix}${String(i).padStart(3, "0")}`);
+        return workItem({
+          title: "a".repeat(length ? length(size) : size),
+          abstractNote: keys.join(","),
+          creators: keys,
+          tags: keys.map(key => `${key}!`),
+          extra: `${prefix}999`,
+        });
+      },
+    };
   }
   for (const token of ["$<", "$1", "$<group>", "$$", "$&", "$01", "$<a$1>"]) {
     for (const matches of ["miss", "one", "many"]) {
@@ -190,12 +300,8 @@ export interface Cost {
 
 const now = Temporal.Instant.from("2024-07-15T12:00:00Z");
 
-function measureCost(
-  shape: Shape,
-  size: number,
-  timing: { clock: () => number; batchNs: number },
-): Cost {
-  const { member, name } = shape;
+export function prepareCost(shape: Shape, size: number) {
+  const { name } = shape;
   const filter =
     typeof shape.filter === "string" ? shape.filter : shape.filter(size);
   const plan = planFilter(filter);
@@ -212,18 +318,28 @@ function measureCost(
       },
     },
   };
-  const run = () => {
+  return () => {
     units = 0;
     evaluate(plan.root, item, clock);
+    return units;
   };
-  run();
+}
+
+function measureCost(
+  shape: Shape,
+  size: number,
+  timing: { clock: () => number; batchNs: number },
+): Cost {
+  const { member, name } = shape;
+  const run = prepareCost(shape, size);
+  let units = run();
   let ns = Infinity;
   for (let round = 0; round < 3; round++) {
     const start = timing.clock();
     let reps = 0;
     let elapsed = 0;
     do {
-      for (let i = 0; i < Math.max(1, reps); i++) run();
+      for (let i = 0; i < Math.max(1, reps); i++) units = run();
       reps += Math.max(1, reps);
       elapsed = timing.clock() - start;
     } while (elapsed < timing.batchNs);

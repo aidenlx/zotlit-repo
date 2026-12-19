@@ -212,6 +212,7 @@ interface Translation {
   readonly lineEnds: boolean;
   propertyRangesLeft: number;
   captures: number;
+  readonly empty: Set<number>;
   readonly names: Map<string, number[]>;
   lookbehinds: number;
   insideLookbehind: boolean;
@@ -271,6 +272,28 @@ function usesLineEnds(
       }
     default:
       return false;
+  }
+}
+
+function maxWidth(node: AST.Pattern | AST.Alternative | AST.Element): number {
+  switch (node.type) {
+    case "Pattern":
+    case "Group":
+    case "CapturingGroup":
+      return node.alternatives.reduce(
+        (n, alt) => Math.max(n, maxWidth(alt)),
+        0,
+      );
+    case "Alternative":
+      return node.elements.reduce((n, element) => n + maxWidth(element), 0);
+    case "Quantifier":
+      return node.max === Infinity
+        ? Infinity
+        : node.max * maxWidth(node.element);
+    case "Assertion":
+      return 0;
+    default:
+      return 2;
   }
 }
 
@@ -546,6 +569,7 @@ function translate(
       if (translation.insideLookbehind)
         return unsupported(translation, ["lookbehind-capture", node.raw]);
       translation.captures += 1;
+      if (maxWidth(node) === 0) translation.empty.add(translation.captures);
       if (node.name !== null) {
         const indexes = translation.names.get(node.name) ?? [];
         indexes.push(translation.captures);
@@ -604,18 +628,19 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
     ),
     propertyRangesLeft: PROPERTY_RANGE_LIMIT,
     captures: 0,
+    empty: new Set(),
     names: new Map(),
     lookbehinds: 0,
     insideLookbehind: false,
     caseTurnedOff: false,
     unsupported: undefined,
   };
-  const re2Source = alternatives(pattern.alternatives, mode, translation);
+  const translated = alternatives(pattern.alternatives, mode, translation);
   if (translation.unsupported !== undefined)
     return { unsupported: translation.unsupported };
   let engine: RE2JS;
   try {
-    engine = RE2JS.compile(re2Source, RE2JS.LOOKBEHINDS);
+    engine = RE2JS.compile(translated, RE2JS.LOOKBEHINDS);
   } catch {
     return { unsupported: ["compile"] };
   }
@@ -632,6 +657,8 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
     lineEnds: translation.lineEnds,
     lookbehind: translation.lookbehinds > 0,
     captures: translation.captures,
+    empty: translation.empty,
+    maxWidth: maxWidth(pattern),
     names: translation.names,
   };
 }
@@ -645,7 +672,7 @@ function compile(source: string, flags: string): Program | UnsupportedRegExp {
 export function linearRegExp(
   source: string,
   flags: string,
-): RegExp | UnsupportedRegExp {
+): LinearRegExp | UnsupportedRegExp {
   const program = compile(source, flags);
   return "unsupported" in program ? program : new LinearRegExp(program, flags);
 }
