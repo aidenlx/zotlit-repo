@@ -190,16 +190,9 @@ describe("ordinary patterns", () => {
   });
 });
 
-/**
- * V8 takes minutes on 40 characters of an attack text. The second text has
- * two times the length of the first. RE2 runs its backtracker only on a text
- * of at most 262,144 characters divided by the instructions of the program,
- * and each program has at least 2, so both texts go to the DFA or the NFA.
- */
+const RE2_LONGEST_BACKTRACKED_TEXT = 262_144 / 2;
 const ATTACK_LENGTHS = [250_000, 500_000];
-
-/** The meter stops a call above this many steps for each character, so a call that is not linear fails and does not hang. The attack calls take at most 17. */
-const STEPS_PER_CHARACTER = 64;
+const STEP_LIMIT_PER_CHARACTER = 64;
 
 function attack(unit: string, last: string, length: number): string {
   return unit.repeat(Math.floor((length - last.length) / unit.length)) + last;
@@ -207,10 +200,9 @@ function attack(unit: string, last: string, length: number): string {
 
 type Call = (linear: RegExp, text: string) => unknown;
 
-/** The engine steps that the work meter of a query receives during the call. */
 function steps(regexp: RegExp, text: string, call: Call): number {
   const linear = accepted(regexp);
-  const limit = STEPS_PER_CHARACTER * text.length;
+  const limit = STEP_LIMIT_PER_CHARACTER * text.length;
   let total = 0;
   meteredSearches(
     {
@@ -233,18 +225,14 @@ const CALLS: Record<string, Call> = {
   split: (linear, text) => text.split(linear),
 };
 
-/**
- * A call whose steps are a fixed cost plus a cost for each character takes at
- * most two times the steps on a text of two times the length. A call whose
- * steps grow faster than the text takes more.
- */
 function expectLinear(regexp: RegExp, texts: readonly string[], call: Call) {
+  expect(texts[0]!.length).toBeGreaterThan(RE2_LONGEST_BACKTRACKED_TEXT);
   const counts = texts.map((text) => steps(regexp, text, call));
   for (let i = 1; i < texts.length; i++) {
     const growth = texts[i]!.length / texts[i - 1]!.length;
     expect(
       counts[i],
-      `${String(regexp)}: ${counts[i - 1]} steps on ${texts[i - 1]!.length} characters`,
+      `${String(regexp)} grows faster than the text: ${counts[i - 1]} steps on ${texts[i - 1]!.length} characters`,
     ).toBeLessThanOrEqual(growth * counts[i - 1]!);
   }
   return counts;
