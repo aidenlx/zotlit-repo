@@ -5,6 +5,12 @@ import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import {
+  QUERY_COMMAND,
+  QUERY_GUIDE_COMMAND,
+  QUERY_SCHEMA_COMMAND,
+  QUERY_VALUES_COMMAND,
+} from "@zotlit/query-views/worker/item-query/contract.ts";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
@@ -20,6 +26,13 @@ import { objectQueryStop } from "#query-stop.ts";
 import { buildFacts } from "#scripts/bundle.ts";
 import type { ReplicaWorker } from "./miniflare.ts";
 import { searchStatement } from "./search.ts";
+
+export const guideMethods = new Map<string, "query" | "values" | "schema" | "guide">([
+  [QUERY_COMMAND, "query"],
+  [QUERY_VALUES_COMMAND, "values"],
+  [QUERY_SCHEMA_COMMAND, "schema"],
+  [QUERY_GUIDE_COMMAND, "guide"],
+]);
 
 export interface ServedCase extends SyncRequest {
   readonly baseUrl: string;

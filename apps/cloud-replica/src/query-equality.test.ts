@@ -8,6 +8,7 @@ import {
   unsupportedFeature,
 } from "@zotlit/query-views/__fixtures__/item-query/guide-commands.ts";
 import { verifyCloudCorrections } from "@zotlit/query-views/__fixtures__/item-query/recovery-matrix.ts";
+import { supportsArgument } from "@zotlit/query-views/worker/item-query/advice.ts";
 import {
   guideTopicNames,
   guideFor,
@@ -18,6 +19,7 @@ import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 
 import {
   advanceCase,
+  guideMethods,
   nodeCopy,
   serveCase,
   syncToEnd,
@@ -93,6 +95,34 @@ test("the cloud recommends only inline results", async () => {
   };
   expect(diagnostic.code).toBe("result-too-large");
   expect(diagnostic.report.join(" ")).not.toMatch(/output|export/iu);
+});
+
+test("the cloud can run the non-search examples as printed in the guide", async () => {
+  const full = await worker.call<string>("library", "guide", {});
+  for (const command of full.matchAll(/\bzotlit:[\w-]+/gu))
+    expect(guideMethods.has(command[0]), command[0]).toBe(true);
+
+  const search = await worker.call<string>("library", "guide", {
+    topic: "search",
+  });
+  const ran = new Set<string>();
+  for (const { line, command, args } of guideCommands(full)) {
+    if (args.search !== undefined || search.includes(line)) continue;
+    for (const key of Object.keys(args))
+      expect(supportsArgument("none", key), line).toBe(true);
+    const method = guideMethods.get(command);
+    if (!method) throw new Error(line);
+    const text = await worker.call<string>("library", method, args);
+    if (method === "guide") {
+      if (!full.includes(text)) throw new Error(line);
+      continue;
+    }
+    const reply = JSON.parse(text) as { ok: boolean; warnings?: unknown[] };
+    expect(reply.ok, line).toBe(true);
+    expect(reply.warnings ?? [], line).toEqual([]);
+    ran.add(method);
+  }
+  expect(ran).toEqual(new Set(["query", "values", "schema"]));
 });
 
 test("the full guide and each topic teach only searches that the cloud query can run", async () => {
