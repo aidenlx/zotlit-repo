@@ -121,7 +121,7 @@ interface Part {
 interface InUse {
   uses: number;
   data: StoreFile | null;
-  check: FileCheck;
+  inspected: boolean;
 }
 
 type Owners = Map<ZoteroKeyType, OwnerRecord>;
@@ -181,7 +181,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const inUse = new Map<Md5, InUse>();
   const parts = new Map<PartIdType, Part>();
   const invalidations = new Set<Invalidation>();
-  const checks = storedChecks(invalidations);
   const upgrades = new Map<Md5, Set<ZoteroKeyType>>();
   let openHandles = 0;
   const shut = (file: StoreFile) => {
@@ -289,6 +288,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const pendingInventory = { kind: "pendingInventory" } as const;
   const buffer = { kind: "buffer" } as const;
   const empty: Inventory = {
+    statuses: new Map(),
     owners: new Map(),
     kept: new Set(),
     removing: null,
@@ -323,6 +323,13 @@ export const makeFileStore = Effect.fnUntraced(function* (
     loaded =
       growing || (yield* Effect.result(restoreBuffer))._tag === "Success";
   }, Effect.uninterruptible);
+
+  const checks = storedChecks(
+    invalidations,
+    () => committed.statuses,
+    (statuses) => commitInventory({ ...committed, statuses }),
+  );
+  const unknown = (md5: Md5) => checks.invalidate({ md5, size: null }, UNKNOWN);
 
   const initialize = Effect.gen(function* () {
     const names = yield* folder.names;
@@ -384,7 +391,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const closeData = (held: InUse) => {
     const { data } = held;
     held.data = null;
-    held.check = UNKNOWN;
+    held.inspected = false;
     return data ? attempt(() => shut(data)) : Effect.void;
   };
 
@@ -468,12 +475,19 @@ export const makeFileStore = Effect.fnUntraced(function* (
     read?: { at: number; bytes: Uint8Array },
   ) => {
     const held = inUse.get(file.md5);
+    const known = committed.statuses.get(file.md5);
     const consume = (check: FileCheck) => {
-      if (held) held.check = check;
+      if (held) held.inspected = check._tag === "Verified";
       return checks.record(file, check);
     };
     return withData(file.md5, (data) =>
-      inspect(file, data, read && held?.check).pipe(
+      inspect(
+        file,
+        data,
+        read && held?.inspected && known?.size === file.size
+          ? known.check
+          : undefined,
+      ).pipe(
         Effect.tap((check) =>
           read && check._tag === "Verified"
             ? attempt(() => data.read(read.bytes, { at: read.at }))
@@ -481,34 +495,41 @@ export const makeFileStore = Effect.fnUntraced(function* (
         ),
       ),
     ).pipe(
-      Effect.map((found) => consume(Option.getOrElse(found, () => UNKNOWN))),
-      Effect.tapError(() => Effect.sync(() => consume(UNKNOWN))),
+      Effect.tapError(() => consume(UNKNOWN)),
+      Effect.flatMap((found) =>
+        consume(Option.getOrElse(found, () => UNKNOWN)),
+      ),
     );
   };
 
   const readHead = (md5: Md5) =>
     decoded({ kind: "head", md5 }, decodeHead).pipe(
-      Effect.tap((head) =>
-        head === null ? Effect.sync(() => checks.unknown(md5)) : Effect.void,
-      ),
-      Effect.tapError(() => Effect.sync(() => checks.unknown(md5))),
+      Effect.tapError(() => unknown(md5)),
+      Effect.tap((head) => (head === null ? unknown(md5) : Effect.void)),
     );
 
   const checkStored = Effect.fnUntraced(function* (md5: Md5) {
     const head = yield* readHead(md5);
-    return head === null ? UNKNOWN : yield* checkFile({ md5, size: head.size });
+    if (!head) return null;
+    const file = { md5, size: head.size };
+    return { ...file, check: yield* checkFile(file) };
   });
+
+  const verified = (md5: Md5) =>
+    Effect.map(checkStored(md5), (status) => status?.check._tag === "Verified");
 
   const requireComplete = (file: FileIdentity, check: FileCheck) => {
     if (check._tag === "Verified") return Effect.void;
-    checks.record(file, check);
-    return Effect.fail(
-      StoreFailed.make({
-        message:
-          check._tag === "Rejected" && check.reason === "digest"
-            ? "The staged file does not match its MD5."
-            : "Incomplete attachment file",
-      }),
+    return Effect.andThen(
+      checks.record(file, check),
+      Effect.fail(
+        StoreFailed.make({
+          message:
+            check._tag === "Rejected" && check.reason === "digest"
+              ? "The staged file does not match its MD5."
+              : "Incomplete attachment file",
+        }),
+      ),
     );
   };
 
@@ -635,10 +656,16 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const writeOwner = Effect.fnUntraced(function* (
     attachmentKey: ZoteroKeyType,
     record: OwnerRecord,
+    statuses: Inventory["statuses"] = committed.statuses,
   ) {
-    if (Equal.equals(committed.owners.get(attachmentKey), record)) return;
+    if (
+      statuses === committed.statuses &&
+      Equal.equals(committed.owners.get(attachmentKey), record)
+    )
+      return;
     yield* commitInventory({
       ...committed,
+      statuses,
       owners: new Map(committed.owners).set(attachmentKey, record),
     });
   });
@@ -647,7 +674,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     yield* touch(md5);
     yield* remove({ kind: "data", md5 });
     yield* remove({ kind: "head", md5 });
-    checks.forget(md5);
+    yield* checks.forget(md5);
     index.delete(md5);
     upgrades.delete(md5);
   });
@@ -693,10 +720,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const others = [current.md5, current.newerInPart].filter(
       (other): other is Md5 => other !== null && other !== md5,
     );
-    if (
-      (yield* checkStored(current.md5))._tag === "Verified" &&
-      (yield* checkStored(md5))._tag !== "Verified"
-    )
+    if ((yield* verified(current.md5)) && !(yield* verified(md5)))
       return {
         md5: current.md5,
         newer: md5,
@@ -747,7 +771,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       entryName({ kind: "part", id }),
       entryName({ kind: "data", md5 }),
     );
-    checks.record(file, check);
+    yield* checks.record(file, check);
     yield* settle(file);
   });
 
@@ -755,13 +779,16 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   return {
     invalidations,
+    invalidate: Effect.fn("AttachmentStore.invalidate")(
+      (file, check) => Effect.suspend(() => checks.invalidate(file, check)),
+      serial,
+    ),
     find: Effect.fn("AttachmentStore.find")(function* (attachmentKey: string) {
       const key = yield* parseKey(attachmentKey);
       const owner = committed.owners.get(key);
       if (!owner) return Option.none<StoredAttachment>();
       const md5 =
-        owner.newerInPart !== null &&
-        (yield* checkStored(owner.newerInPart))._tag === "Verified"
+        owner.newerInPart !== null && (yield* verified(owner.newerInPart))
           ? yield* promote(key, owner, owner.newerInPart)
           : owner.md5;
       const head = yield* readHead(md5);
@@ -784,20 +811,22 @@ export const makeFileStore = Effect.fnUntraced(function* (
       yield* touch(file.md5);
       yield* writeEntry({ kind: "head", md5: file.md5 }, (head) =>
         head.write(encodeHead({ size: file.size, openedAt }), { at: 0 }),
-      ).pipe(
-        Effect.tapError(() => Effect.sync(() => checks.unknown(file.md5))),
-      );
+      ).pipe(Effect.tapError(() => unknown(file.md5)));
       const previous = committed.owners.get(attachmentKey);
       const { md5, newer, retired } = yield* versionsAfter(
         previous ?? null,
         file.md5,
       );
-      yield* writeOwner(attachmentKey, {
-        md5,
-        itemKey,
-        name: owner.name,
-        newerInPart: newer,
-      });
+      yield* writeOwner(
+        attachmentKey,
+        {
+          md5,
+          itemKey,
+          name: owner.name,
+          newerInPart: newer,
+        },
+        checks.open(file),
+      );
       for (const old of retired) yield* retire(old);
       if (newer !== null)
         upgrades.set(
@@ -807,7 +836,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const held = inUse.get(file.md5) ?? {
         uses: 0,
         data: null,
-        check: UNKNOWN,
+        inspected: false,
       };
       held.uses += 1;
       inUse.set(file.md5, held);
@@ -903,11 +932,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
       file: FileIdentity,
       reason?: "corrupt",
     ) {
-      if (
-        reason !== "corrupt" &&
-        (yield* checkStored(file.md5))._tag === "Verified"
-      )
-        return;
+      const status = committed.statuses.get(file.md5);
+      if (status && status.size !== file.size) return;
+      if (reason !== "corrupt" && (yield* verified(file.md5))) return;
       yield* finishRemoval;
       yield* removeFile(file.md5);
     }, serial),
@@ -936,11 +963,11 @@ export const makeFileStore = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const held: Holding[] = [];
         for (const [md5, owners] of ownersByFile()) {
-          const check = yield* checkStored(md5).pipe(
-            Effect.orElseSucceed(() => UNKNOWN),
+          const status = yield* checkStored(md5).pipe(
+            Effect.orElseSucceed(() => null),
           );
-          if (check._tag === "Unknown") continue;
-          for (const owner of owners) held.push({ ...owner, check });
+          if (!status || status.check._tag === "Unknown") continue;
+          for (const owner of owners) held.push({ ...owner, ...status });
         }
         return held;
       }),

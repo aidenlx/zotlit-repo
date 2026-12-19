@@ -13,12 +13,12 @@ import { storeFailed } from "#worker/attachment-file/file-store.ts";
 import {
   AttachmentStoreInit,
   AttachmentStoreRpc,
+  FileIdentitySchema,
   invalidationChannel,
 } from "#worker/attachment-file/rpc.ts";
 import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
 import {
-  Md5,
-  FileCheck,
+  InvalidCheck,
   reportCheck,
 } from "#worker/attachment-file/verification.ts";
 
@@ -51,6 +51,9 @@ export function storeOverClient(
     );
   return {
     invalidations: new Set(),
+    invalidate: Effect.fn("AttachmentStore.invalidate")((file, check) =>
+      call((rpc) => rpc.Invalidate({ file, check })),
+    ),
     find: Effect.fn("AttachmentStore.find")(function* (attachmentKey: string) {
       const found = yield* call((rpc) => rpc.Find({ attachmentKey }));
       return Option.fromNullishOr(found);
@@ -184,10 +187,12 @@ export const connectAttachmentStore = Effect.fnUntraced(function* (
   ).pipe(Effect.option);
   if (Option.isNone(opened)) return store;
   const channel = opened.value;
-  const broadcast: Invalidation = ({ md5 }, check) =>
-    channel.postMessage({ md5, check });
+  const broadcast: Invalidation = ({ md5, size }, check) =>
+    channel.postMessage({ md5, size, check });
   store.invalidations.add(broadcast);
-  const isFile = Schema.is(Schema.Struct({ md5: Md5, check: FileCheck }));
+  const isFile = Schema.is(
+    Schema.Struct({ ...FileIdentitySchema.fields, check: InvalidCheck }),
+  );
   channel.onmessage = ({ data }: MessageEvent<unknown>) => {
     if (!isFile(data)) return;
     const listeners = new Set(store.invalidations);

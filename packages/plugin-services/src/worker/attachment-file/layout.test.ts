@@ -92,6 +92,7 @@ it("rejects an inventory with a changed key even when the key is valid", () => {
   ]);
   const inventory = {
     owners,
+    statuses: new Map(),
     removing: null,
     kept: new Set([itemKey, `${itemKey}g118`]),
   };
@@ -115,6 +116,7 @@ it("keeps names separate from pending versions and rejects every truncated inven
       ]);
       const inventory = {
         owners,
+        statuses: new Map(),
         removing: null,
         kept: new Set([itemKey, `${itemKey}g118`]),
       };

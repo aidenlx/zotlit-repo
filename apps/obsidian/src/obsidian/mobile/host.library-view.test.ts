@@ -602,8 +602,7 @@ it.effect.each([
       }).toEqual({
         present: intact,
         whole: intact,
-        closed:
-          intact && result !== "failed inventory" ? [] : ["first", "second"],
+        closed: current ? [] : ["first", "second"],
         mark: current ? mark : undefined,
         download: !current,
         checked: command === "keep",
@@ -725,5 +724,68 @@ it.effect(
         after: null,
         wakes: { [ITEM]: 3, [OTHER]: 0 },
       });
+    }),
+);
+
+it.effect.each(["download", "keep"] as const)(
+  "withdraws the mark and refuses reuse on %s when only the declared size changes",
+  (command) =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWith({ current: [FIRST] });
+      const files = yield* filesOn(t.keep);
+      yield* keepToEnd(t, ITEM, "download");
+      const leave = files.subscribe(ITEM, () => {});
+      expect(files.get(ITEM)?.kind).toBe("downloaded");
+      const found = yield* t.store.find(FIRST);
+      const { file } = Option.getOrThrow(found);
+      const next = { ...currentFile(FIRST), size: file.size + 1 };
+      const closed: string[] = [];
+      watchFile(t.store, file)(() => closed.push("first"));
+      watchFile(t.store, file)(() => closed.push("second"));
+      watchFile(t.store, next)(() => closed.push("replacement"));
+      t.library.files.set(FIRST, next);
+      yield* keepToEnd(t, ITEM, command);
+      const status = yield* someKeep(t.keep).watch(ITEM);
+      expect(status).toMatchObject({
+        kind: "stopped",
+        reason: "file-changed",
+      });
+      expect(closed).toEqual(["first", "second"]);
+      expect(files.get(ITEM)?.kind).not.toBe("downloaded");
+      expect(
+        itemMenuOn(t.workspace, ITEM).items.some(
+          (item) => item.title === m.keep_menu_download(),
+        ),
+      ).toBe(true);
+      leave();
+    }),
+);
+
+it.effect(
+  "keeps both fresh previews through a transient failure and retry",
+  () =>
+    Effect.gen(function* () {
+      const t = yield* keepWith({ current: [FIRST] });
+      const { md5, bytes } = fileOf(FIRST);
+      let calls = 0;
+      const source = directPreview(t.store, {
+        md5,
+        size: bytes.length,
+        kind: "ranged",
+        read: () =>
+          ++calls === 1
+            ? Effect.fail(
+                SourceReadFailed.make({ reason: "failed", message: "503" }),
+              )
+            : Effect.succeed(bytes.slice(0, 8)),
+      });
+      let closed = 0;
+      source.onInvalidated(() => closed++);
+      source.onInvalidated(() => closed++);
+      yield* Effect.flip(source.read(0, 8));
+      const retried = yield* source.read(0, 8);
+      expect(retried).toEqual(bytes.slice(0, 8));
+      expect(closed).toBe(0);
     }),
 );

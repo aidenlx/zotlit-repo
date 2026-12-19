@@ -5,6 +5,7 @@ import { Transferable } from "effect/workers";
 import { PartId } from "./layout.ts";
 import { FileCheck, Md5 } from "./source.ts";
 import { StoreFailed } from "./store.ts";
+import { InvalidCheck } from "./verification.ts";
 
 export const invalidationChannel = (name: string) =>
   new BroadcastChannel(`${name}:invalidated`);
@@ -26,7 +27,7 @@ const StoreUsageSchema = Schema.Struct({ kept: Offset, notKept: Offset });
 const HoldingSchema = Schema.Struct({
   attachmentKey: Schema.String,
   itemKey: Schema.String,
-  md5: Md5,
+  ...FileIdentitySchema.fields,
   check: FileCheck,
 });
 
@@ -36,6 +37,13 @@ export const AttachmentStoreInit = Schema.Struct({
 export type AttachmentStoreInit = typeof AttachmentStoreInit.Type;
 
 export class AttachmentStoreRpc extends RpcGroup.make(
+  Rpc.make("Invalidate", {
+    payload: {
+      file: Schema.Struct({ md5: Md5, size: Schema.NullOr(Offset) }),
+      check: InvalidCheck,
+    },
+    error: StoreFailed,
+  }),
   Rpc.make("Find", {
     payload: { attachmentKey: Schema.String },
     success: Schema.NullOr(

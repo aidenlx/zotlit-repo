@@ -2,7 +2,8 @@ import type { Brand, Effect, Option } from "effect";
 import { Context, Schema } from "effect";
 
 import type { PartId } from "./layout.ts";
-import type { FileCheck, FileIdentity, Md5 } from "./source.ts";
+import type { FileIdentity } from "./source.ts";
+import type { FileStatus, InvalidCheck, NamedFile } from "./verification.ts";
 
 export interface ByteRange {
   readonly start: number;
@@ -67,11 +68,9 @@ export interface FileOwner {
   readonly name: string;
 }
 
-export interface Holding {
+export interface Holding extends FileIdentity, FileStatus {
   readonly attachmentKey: string;
   readonly itemKey: string;
-  readonly md5: Md5;
-  readonly check: FileCheck;
 }
 
 export interface StoredAttachment {
@@ -124,15 +123,16 @@ export class StoreFailed extends Schema.TaggedError<
 export const isOutOfSpace = (error: unknown) =>
   Schema.is(StoreFailed)(error) && error.errorName === "QuotaExceededError";
 
-export type Invalidation = (
-  file: Pick<FileIdentity, "md5">,
-  check: Exclude<FileCheck, { _tag: "Verified" }>,
-) => void;
+export type Invalidation = (file: FileIdentity, check: InvalidCheck) => void;
 
 export class AttachmentStore extends Context.Service<
   AttachmentStore,
   {
     readonly invalidations: Set<Invalidation>;
+    invalidate(
+      file: NamedFile,
+      check: InvalidCheck,
+    ): Effect.Effect<void, StoreFailed>;
     /**
      * The attachment's file: its whole file while a newer version is not
      * whole yet.

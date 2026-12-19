@@ -1,5 +1,5 @@
 import { md5 } from "@noble/hashes/legacy.js";
-import { Effect, Schema } from "effect";
+import { Effect, Equal, Schema } from "effect";
 import { Hex } from "effect/encoding";
 
 import {
@@ -36,11 +36,12 @@ const Rejected = Schema.TaggedStruct("Rejected", {
 const Verified = Schema.TaggedStruct("Verified", {}).pipe(
   Schema.brand("VerifiedFile"),
 );
-export const FileCheck = Schema.Union([
-  Verified,
+export const InvalidCheck = Schema.Union([
   Rejected,
   Schema.TaggedStruct("Unknown", {}),
 ]);
+export type InvalidCheck = typeof InvalidCheck.Type;
+export const FileCheck = Schema.Union([Verified, InvalidCheck]);
 export type FileCheck = typeof FileCheck.Type;
 const VERIFIED = Verified.make({ _tag: "Verified" });
 export const UNKNOWN = { _tag: "Unknown" } as const;
@@ -48,20 +49,17 @@ const rejected = (
   reason: typeof Rejected.Type.reason,
 ): typeof Rejected.Type => ({ _tag: "Rejected", reason });
 
-interface NamedFile {
+export interface NamedFile {
   readonly md5: Md5;
   readonly size: number | null;
 }
 
-export const checkDigest = (digest: Md5, named: Md5 | null) =>
-  named === null ? UNKNOWN : digest === named ? VERIFIED : rejected("md5");
-
-export const checkIdentity = (file: FileIdentity, expected: NamedFile) =>
-  file.md5 !== expected.md5
-    ? rejected("md5")
-    : expected.size === null
-      ? VERIFIED
-      : checkSize(expected.size, file.size);
+export function checkIdentity(file: FileIdentity, expected: NamedFile) {
+  if (file.md5 !== expected.md5) return rejected("md5");
+  return expected.size === null
+    ? VERIFIED
+    : checkSize(expected.size, file.size);
+}
 
 export const checkSize = (expected: number, actual: number) =>
   actual > 0 && actual === expected ? VERIFIED : rejected("size");
@@ -146,39 +144,66 @@ export function verifyBytes(file: FileIdentity, bytes: Uint8Array) {
   return Effect.as(requireVerified(digest.finish()), bytes as VerifiedBytes);
 }
 
+export const FileStatus = Schema.Struct({
+  size: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  check: FileCheck,
+});
+export type FileStatus = typeof FileStatus.Type;
+type Statuses = ReadonlyMap<Md5, FileStatus>;
+
 export function reportCheck(
   listeners: ReadonlySet<Invalidation>,
-  file: Pick<FileIdentity, "md5">,
-  check: FileCheck,
+  file: FileIdentity,
+  check: InvalidCheck,
 ) {
-  if (check._tag !== "Verified")
-    for (const notify of listeners) notify(file, check);
+  for (const notify of listeners) notify(file, check);
 }
 
-export function unknownInventory(
-  store: Reporter,
-  checks: ReadonlyMap<Md5, FileCheck>,
+export function storedChecks(
+  listeners: ReadonlySet<Invalidation>,
+  current: () => Statuses,
+  save: (statuses: Statuses) => Effect.Effect<void, StoreFailed>,
 ) {
-  for (const [md5, check] of checks)
-    if (check._tag === "Verified")
-      reportCheck(store.invalidations, { md5 }, UNKNOWN);
-}
-
-export function storedChecks(listeners: ReadonlySet<Invalidation>) {
-  const previouslyVerified = new Set<Md5>();
-  const record = (file: FileIdentity, check: FileCheck) => {
-    if (check._tag === "Verified") previouslyVerified.add(file.md5);
-    else if (previouslyVerified.delete(file.md5) || check._tag === "Rejected")
+  const record = Effect.fnUntraced(function* (
+    file: FileIdentity,
+    check: FileCheck,
+  ) {
+    const statuses = current();
+    const previous = statuses.get(file.md5);
+    const same = previous?.size === file.size;
+    if (check._tag !== "Verified") {
+      if (
+        check._tag === "Unknown" &&
+        (!same || previous.check._tag !== "Verified")
+      )
+        return check;
       reportCheck(listeners, file, check);
+      if (!same) return check;
+    }
+    if (!same || !Equal.equals(previous.check, check))
+      yield* save(new Map(statuses).set(file.md5, { size: file.size, check }));
     return check;
-  };
+  });
   return {
     record,
-    unknown(md5: Md5) {
-      if (previouslyVerified.delete(md5))
-        reportCheck(listeners, { md5 }, UNKNOWN);
+    open({ md5, size }: FileIdentity): Statuses {
+      const statuses = current();
+      const previous = statuses.get(md5);
+      if (previous?.size === size) return statuses;
+      if (previous?.check._tag === "Verified")
+        reportCheck(listeners, { md5, size: previous.size }, rejected("size"));
+      return new Map(statuses).set(md5, { size, check: UNKNOWN });
     },
-    forget: (md5: Md5) => previouslyVerified.delete(md5),
+    invalidate(file: NamedFile, check: InvalidCheck) {
+      const size = file.size ?? current().get(file.md5)?.size;
+      return size === undefined
+        ? Effect.void
+        : Effect.asVoid(record({ md5: file.md5, size }, check));
+    },
+    forget(md5: Md5) {
+      const statuses = new Map(current());
+      return statuses.delete(md5) ? save(statuses) : Effect.void;
+    },
   };
 }
 
@@ -231,16 +256,46 @@ export function fileRange(
   };
 }
 
-type Reporter = Pick<AttachmentStore["Service"], "invalidations" | "drop">;
+type Reporter = Pick<
+  AttachmentStore["Service"],
+  "invalidations" | "invalidate" | "drop"
+>;
+
+export const invalidateFile = (
+  store: Reporter,
+  file: NamedFile,
+  check: InvalidCheck,
+) =>
+  store.invalidate(file, check).pipe(
+    Effect.catch(() =>
+      Effect.sync(() => {
+        if (file.size !== null && check._tag === "Rejected")
+          reportCheck(
+            store.invalidations,
+            { md5: file.md5, size: file.size },
+            check,
+          );
+      }),
+    ),
+  );
+
+export const compareStored = (
+  store: Reporter,
+  file: FileIdentity,
+  named: NamedFile | null,
+) => {
+  const check = named ? checkIdentity(file, named) : UNKNOWN;
+  return check._tag === "Verified"
+    ? Effect.succeed(true)
+    : Effect.as(invalidateFile(store, file, check), false);
+};
 
 export const reportFailure =
   (store: Reporter, file: FileIdentity) =>
   (error: SourceReadFailed | StoreFailed) => {
     const rejection =
       error._tag === "SourceReadFailed" ? error.rejection : undefined;
-    const report = Effect.sync(() => {
-      reportCheck(store.invalidations, file, rejection ?? UNKNOWN);
-    });
+    const report = invalidateFile(store, file, rejection ?? UNKNOWN);
     if (
       error._tag !== "SourceReadFailed" ||
       (!rejection && error.reason !== "changed")
@@ -271,8 +326,8 @@ export const locateFile = Effect.fnUntraced(function* <
   if (result._tag === "Failure") {
     const error = result.failure;
     if (named)
-      reportCheck(
-        store.invalidations,
+      yield* invalidateFile(
+        store,
         named,
         Schema.is(SourceReadFailed)(error)
           ? (error.rejection ?? UNKNOWN)
@@ -283,8 +338,8 @@ export const locateFile = Effect.fnUntraced(function* <
   const answer = result.success;
   if (answer.kind === "unavailable") {
     if (named)
-      reportCheck(
-        store.invalidations,
+      yield* invalidateFile(
+        store,
         named,
         answer.reason.kind === "file-changed"
           ? rejected(answer.mismatch ?? "md5")
@@ -294,7 +349,7 @@ export const locateFile = Effect.fnUntraced(function* <
   }
   const check = named ? checkIdentity(answer.source, named) : UNKNOWN;
   if (check._tag === "Rejected") {
-    reportCheck(store.invalidations, answer.source, check);
+    yield* invalidateFile(store, answer.source, check);
     return { kind: "unavailable", reason: { kind: "file-changed" } } as const;
   }
   return { ...answer, check };

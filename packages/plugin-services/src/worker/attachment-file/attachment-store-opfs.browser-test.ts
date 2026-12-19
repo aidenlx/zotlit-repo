@@ -281,12 +281,32 @@ export async function run(): Promise<unknown> {
           }),
         ),
       );
+      const closedViews = Promise.withResolvers<void>();
+      let views = 0;
+      const close = () => {
+        if (++views === 2) closedViews.resolve();
+      };
+      watchFile(second, leftover)(close);
+      watchFile(second, leftover)(close);
+      yield* second.keptItems;
+      yield* Effect.promise(async () => {
+        const folder = await directoryOfStore();
+        await folder.removeEntry(
+          entryName({ kind: "head", md5: leftover.md5 }),
+        );
+      });
+      yield* second.find(owner.attachmentKey);
+      yield* second.holdings;
+      yield* Effect.promise(() => closedViews.promise).pipe(
+        Effect.timeoutOption("3 seconds"),
+      );
       const after = yield* second.evict({ kind: "clear" }, { open: [] });
       const read = yield* second.read(leftover, 0, RANGE);
       yield* second.close(leftover);
       const closed = yield* second.evict({ kind: "clear" }, { open: [] });
       return {
         during,
+        views,
         freed: after.freed,
         read: read._tag,
         closed: closed.freed,

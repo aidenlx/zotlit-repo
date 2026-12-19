@@ -153,7 +153,7 @@ export const watchFile =
   (store: PublicationStore, file: FileIdentity, reset?: () => void) =>
   (onFileRejected: () => void) => {
     const invalidate: Invalidation = (other) => {
-      if (other.md5 !== file.md5) return;
+      if (checkIdentity(other, file)._tag !== "Verified") return;
       store.invalidations.delete(invalidate);
       reset?.();
       onFileRejected();

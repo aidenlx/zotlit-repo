@@ -93,7 +93,7 @@ import {
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import {
-  checkIdentity,
+  compareStored,
   locateFile,
 } from "@zotlit/plugin-services/worker/attachment-file/verification.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -352,6 +352,10 @@ export function refusalNotice(
 
 type Preview = PreviewSource | ReturnType<typeof wholePreview>;
 
+interface PreviewState extends FileIdentity {
+  invalidated: boolean;
+}
+
 type ServeRange = (
   offset: number,
   length: number,
@@ -365,7 +369,7 @@ const documentSource = (
     name,
     source,
   }: {
-    legacyFiles: Map<string, FileIdentity> | undefined;
+    legacyFiles: Map<string, PreviewState> | undefined;
     key: string;
     name: string;
     source: Preview;
@@ -373,13 +377,26 @@ const documentSource = (
   run: <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal) => Promise<A>,
   serve: ServeRange,
 ): DocumentSource => {
-  legacyFiles?.set(key, { md5: source.md5, size: source.size });
+  const state = { md5: source.md5, size: source.size, invalidated: false };
+  legacyFiles?.set(key, state);
+  const current = Effect.suspend(() =>
+    state.invalidated ? Effect.fail(replacedInStore) : Effect.void,
+  );
+  const read = (
+    bytes: Effect.Effect<Uint8Array, SourceReadFailed>,
+    signal: AbortSignal,
+  ) =>
+    run(Effect.andThen(current, bytes).pipe(Effect.tap(() => current)), signal);
   const named = {
     key,
     name,
     owner: SOURCE_OWNER,
     ownerName: SOURCE_OWNER_NAME,
-    onInvalidated: source.onInvalidated,
+    onInvalidated: (close: () => void) =>
+      source.onInvalidated(() => {
+        state.invalidated = true;
+        close();
+      }),
   };
   return source.kind === "ranged"
     ? {
@@ -387,12 +404,12 @@ const documentSource = (
         ...named,
         size: source.size,
         read: (offset, length, signal) =>
-          run(serve(offset, length, source.read(offset, length)), signal),
+          read(serve(offset, length, source.read(offset, length)), signal),
       }
     : {
         kind: "whole",
         ...named,
-        read: (signal) => run(source.read, signal),
+        read: (signal) => read(source.read, signal),
       };
 };
 
@@ -645,7 +662,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         withLogCategory("attachment-open"),
       );
 
-    let legacyFiles: Map<string, FileIdentity> | undefined;
+    let legacyFiles: Map<string, PreviewState> | undefined;
     const servedTo = (entry: OpenEntry, track: Track): ServeRange => {
       let asked = 0;
       const failedOnce = new Set<string>();
@@ -1335,8 +1352,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const named = expected?.md5 ?? null;
       const current =
         Option.isSome(stored) &&
-        expected != null &&
-        checkIdentity(stored.value.file, expected)._tag === "Verified";
+        (yield* compareStored(store, stored.value.file, expected ?? null));
       if (Option.isSome(stored))
         yield* track.compared(
           stored.value.file.md5,
@@ -1785,7 +1801,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
         if (!view || source.owner !== SOURCE_OWNER) return;
         const file = legacyFiles?.get(source.key);
         if (!file) return;
-        const close = () => bridge.runSync(leave(view.leaf, null));
+        const close = () => {
+          file.invalidated = true;
+          bridge.runSync(leave(view.leaf, null));
+        };
         return { [Symbol.dispose]: watchFile(store, file)(close) };
       },
     };

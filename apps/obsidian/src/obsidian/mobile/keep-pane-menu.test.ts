@@ -25,6 +25,7 @@ import {
   keepWith,
   until,
   someKeep,
+  stateWhen,
   keepToEnd,
   rowsOf,
 } from "./__fixtures__/keep-stand.ts";
@@ -202,5 +203,32 @@ it.effect(
       yield* until(() => expect(paneOf(t, tab.view)).toEqual(CLOUD_ENTRIES));
 
       expect(unnamed).toEqual([]);
+    }),
+);
+
+it.effect(
+  "offers Download in every menu after the library changes only the declared size",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWith({ current: [FIRST] });
+      const tab = (yield* paneMenuWith(t)).open(FIRST);
+      yield* until(() => expect(paneOf(t, tab.view)).toEqual(CLOUD_ENTRIES));
+      yield* keepToEnd(t, ITEM, "download");
+      const downloaded = yield* entriesIn(t, tab.view);
+      for (const menu of Object.values(downloaded))
+        expect(menu).not.toContainEqual(CLOUD_ENTRIES[0]);
+
+      const { md5, bytes } = fileOf(FIRST);
+      const before = t.library.fileReads;
+      t.library.files.set(FIRST, { md5, size: bytes.length + 1, mtime: 1 });
+      yield* PubSub.publish(t.events, { _tag: "changed" });
+      yield* stateWhen(
+        someKeep(t.keep),
+        (state) => t.library.fileReads > before && state.kind === "cloud",
+      );
+      const refreshed = yield* entriesIn(t, tab.view);
+      for (const menu of Object.values(refreshed))
+        expect(menu).toContainEqual(CLOUD_ENTRIES[0]);
     }),
 );

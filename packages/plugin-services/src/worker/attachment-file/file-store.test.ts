@@ -774,12 +774,14 @@ describe("the file store", () => {
               attachmentKey: ownerA.attachmentKey,
               itemKey: ownerA.itemKey,
               md5: fileA.md5,
+              size: SIZE,
               check: { _tag: "Verified" },
             },
             {
               attachmentKey: ownerB.attachmentKey,
               itemKey: ownerB.itemKey,
               md5: fileB.md5,
+              size: SIZE,
               check: { _tag: "Verified" },
             },
           ],
@@ -789,6 +791,7 @@ describe("the file store", () => {
               attachmentKey: ownerA.attachmentKey,
               itemKey: ownerA.itemKey,
               md5: fileA.md5,
+              size: SIZE,
               check: { _tag: "Verified" },
             },
           ],
@@ -1920,3 +1923,46 @@ describe("the count of the file store", () => {
       }),
   );
 });
+
+it.effect(
+  "consumes verified history only for the matching size, once across restarts",
+  () =>
+    Effect.gen(function* () {
+      const folder = memoryStoreFolder();
+      yield* inStore(folder, (store) =>
+        Effect.gen(function* () {
+          yield* store.open(fileA, ownerA);
+          yield* writeWhole(store, fileA);
+        }),
+      );
+      const events: number[] = [];
+      const different = { ...fileA, size: fileA.size + 1 };
+      for (let restart = 0; restart < 2; restart++)
+        yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            store.invalidations.add(({ size }) => events.push(size));
+            yield* store.invalidate(different, { _tag: "Unknown" });
+            yield* store.drop(different, "corrupt");
+            yield* store.invalidate(fileA, { _tag: "Unknown" });
+          }),
+        );
+      expect(events).toEqual([fileA.size]);
+      expect(folder.contents(dataName(fileA))).toEqual(bytesOf(fileA));
+    }),
+);
+
+it.effect(
+  "routes a locator rejection to a preview before the first verified download",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* makeFileStore(memoryStoreFolder());
+      yield* store.open(fileA, ownerA);
+      const events: FileIdentity[] = [];
+      store.invalidations.add((file) => events.push(file));
+      const named = { md5: fileA.md5, size: null };
+      yield* store.invalidate(named, { _tag: "Unknown" });
+      expect(events).toEqual([]);
+      yield* store.invalidate(named, { _tag: "Rejected", reason: "md5" });
+      expect(events).toEqual([fileA]);
+    }),
+);

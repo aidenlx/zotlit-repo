@@ -1925,6 +1925,8 @@ it.effect.each(["Keep", "complete read", "last range"] as const)(
           expect(result).toEqual(["changed"]);
         }
         off?.();
+        const after = yield* readsOf(source, { reads: [[0, 4]] });
+        expect(after).toEqual(["changed"]);
         const left = yield* storedPresence(store, FILE, STORED_OWNER);
         expect({ closed, left }).toEqual({ closed: 1, left: [] });
       }).pipe(Effect.provide(t.layer));
@@ -5511,5 +5513,27 @@ it.effect(
       });
       expect(ranges).toEqual([`bytes=0-${PDF.byteLength - 1}`]);
       expect(opened.reads).toEqual([PDF]);
+    }),
+);
+
+it.effect.each(["available", "offline", "unnamed"] as const)(
+  "closes both previews of the previous file before replacement lookup (%s)",
+  (replacement) =>
+    Effect.gen(function* () {
+      const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
+      const store = yield* makeFileStore(folder);
+      const closed: string[] = [];
+      watchFile(store, OLD_FILE)(() => closed.push("first"));
+      watchFile(store, OLD_FILE)(() => closed.push("second"));
+      watchFile(store, FILE)(() => closed.push("replacement"));
+      const source = sourceStand("zotlit-cloud", replacement === "available");
+      const opened = yield* openWith(ANNOTATION, {
+        ...source.stand,
+        store,
+        ...(replacement === "unnamed" ? { replicaFile: null } : {}),
+        reads: [[0, PDF.byteLength]],
+      });
+      expect(closed).toEqual(["first", "second"]);
+      expect(opened.reads).toEqual(replacement === "available" ? [PDF] : []);
     }),
 );

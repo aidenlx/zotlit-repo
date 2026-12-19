@@ -6,6 +6,7 @@ import { INDEXED_KEY_RE } from "@zotlit/zotero-types/keys";
 
 import { Md5 } from "./source.ts";
 import type { StoreFailed } from "./store.ts";
+import { FileStatus } from "./verification.ts";
 
 export const FILES_FOLDER = "files";
 
@@ -170,6 +171,9 @@ const reservedRemovalMd5 = "--------------------------------";
 const decodeOwners = Schema.decodeOption(
   Schema.fromJsonString(
     Schema.Struct({
+      statuses: Schema.optionalKey(
+        Schema.Array(Schema.Tuple([Md5, FileStatus])),
+      ),
       verifiedFiles: Schema.optionalKey(Schema.Literal(true)),
       removing: Schema.Union([Md5, Schema.Literal(reservedRemovalMd5)]),
       owners: Schema.Array(Schema.Tuple([ZoteroKey, Owner])),
@@ -181,10 +185,17 @@ const decodeOwners = Schema.decodeOption(
 const RECORD_VERSION = 1;
 
 const HEADER_BYTES = 5;
+const STATUS_BYTES = 128;
 
-function encodeFramedJson(value: unknown, minimum: number): Uint8Array {
+function encodeFramedJson(
+  value: unknown,
+  minimum: number,
+  reserve: number,
+): Uint8Array {
   const body = encoder.encode(JSON.stringify(value));
-  const bytes = new Uint8Array(Math.max(minimum, HEADER_BYTES + body.length));
+  const bytes = new Uint8Array(
+    Math.max(minimum, HEADER_BYTES + body.length + reserve),
+  );
   bytes[0] = RECORD_VERSION;
   new DataView(bytes.buffer).setUint32(1, bytes.length - HEADER_BYTES);
   bytes.fill(0x20, HEADER_BYTES + body.length);
@@ -205,23 +216,33 @@ function decodeFramedJsonText(bytes: Uint8Array): string | null {
 }
 
 export interface Inventory {
+  readonly statuses: ReadonlyMap<Md5, FileStatus>;
   readonly removing: Md5 | null;
   readonly owners: ReadonlyMap<ZoteroKey, OwnerRecord>;
   readonly kept: ReadonlySet<string>;
 }
 
 export function encodeInventory(
-  { owners, kept, removing }: Inventory,
+  { owners, kept, removing, statuses }: Inventory,
   capacity = 0,
 ) {
+  // Reserve a status for each version before downloading. Committing the
+  // bytes or recording a rejection must also work at quota.
+  const rows = [...statuses];
+  const reserve = Math.max(
+    0,
+    rows.length * STATUS_BYTES - JSON.stringify(rows).length,
+  );
   const records = encodeFramedJson(
     {
       verifiedFiles: true,
+      statuses: rows,
       owners: [...owners],
       kept: [...kept],
       removing: removing ?? reservedRemovalMd5,
     },
     capacity - sha256.outputLen,
+    reserve,
   );
   const bytes = new Uint8Array(sha256.outputLen + records.length);
   bytes.set(sha256(records));
@@ -245,6 +266,7 @@ export function decodeInventory(
   if (records[0] !== RECORD_VERSION || !rows.verifiedFiles) return { kept };
   return {
     owners,
+    statuses: new Map(rows.statuses),
     kept,
     removing: rows.removing === reservedRemovalMd5 ? null : rows.removing,
   };

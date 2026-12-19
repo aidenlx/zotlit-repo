@@ -14,6 +14,7 @@ export const layerAttachmentStoreHandlers = (
     Effect.map(makeFileStore(folder, openElsewhere), (store) => {
       if (invalidate) store.invalidations.add(invalidate);
       return AttachmentStoreRpc.of({
+        Invalidate: ({ file, check }) => store.invalidate(file, check),
         Find: ({ attachmentKey }) =>
           Effect.map(store.find(attachmentKey), (found) =>
             Option.getOrNull(found),

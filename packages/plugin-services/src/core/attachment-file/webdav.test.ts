@@ -469,7 +469,7 @@ describe("makeWebDav", () => {
     ["replacement", "digest"],
     ["unreadable", null],
   ] as const)(
-    "reports a %s WebDAV entry before publishing it",
+    "refuses a %s WebDAV entry and only invalidates previews on a mismatch",
     ([fault, reason]) =>
       Effect.gen(function* () {
         const pdf = PDF.slice(0, 4096);
@@ -523,10 +523,8 @@ describe("makeWebDav", () => {
         watchFile(store, source)(() => closed++);
         watchFile(store, source)(() => closed++);
         yield* Effect.flip(writeWholeFile({ store, source, owner }));
-        expect(checks).toEqual([
-          reason ? { _tag: "Rejected", reason } : { _tag: "Unknown" },
-        ]);
-        expect(closed).toBe(2);
+        expect(checks).toEqual(reason ? [{ _tag: "Rejected", reason }] : []);
+        expect(closed).toBe(reason ? 2 : 0);
         const holdings = yield* store.holdings;
         expect(holdings).toEqual([]);
       }),

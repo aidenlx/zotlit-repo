@@ -58,6 +58,7 @@ it.skipIf(!testElectron)(
       },
       removed: { found: "None", presence: [], read: "None" },
       held: {
+        views: 2,
         during: { usage: { kept: 0, notKept: 65536 }, freed: 0, read: "Some" },
         freed: 0,
         read: "Some",

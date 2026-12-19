@@ -56,10 +56,11 @@ import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-fil
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import type {
   FileCheck,
-  Md5,
+  FileIdentity,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
+  Holding,
   Invalidation,
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
@@ -70,8 +71,10 @@ import {
   presentBytes,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import {
-  unknownInventory,
-  checkDigest,
+  invalidateFile,
+  UNKNOWN,
+  compareStored,
+  checkIdentity,
   locateFile,
 } from "@zotlit/plugin-services/worker/attachment-file/verification.ts";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
@@ -270,7 +273,9 @@ const fillTriggers = (reads: ZoteroReads["Service"], quiet: Duration.Input) =>
     { concurrency: "unbounded" },
   ).pipe(Stream.debounce(quiet));
 
-type ItemPdf = AttachmentRef & { readonly md5: Md5 | null };
+type ItemPdf = AttachmentRef & { readonly named: AttachmentFile | null };
+
+const identityKey = ({ md5, size }: FileIdentity) => `${md5}:${size}`;
 
 export interface KeepOnDeviceOptions extends KeepOptions {
   readonly quiet: Duration.Input;
@@ -324,9 +329,8 @@ export const layerKeepOnDevice = (
         restoreForFill,
         Effect.logWarning("Still waiting for the kept items"),
       );
-      const checks = new Map<Md5, FileCheck>();
-      const owners = new Map<string, { attachmentKey: string; md5: Md5 }[]>();
-      let pendingChecks: Map<Md5, FileCheck> | undefined;
+      let owners = new Map<string, Holding[]>();
+      let pendingChecks: Map<string, FileCheck> | undefined;
       let pdfLists = new Map<string, readonly ItemPdf[]>();
       const learning = new Set<string>();
 
@@ -347,12 +351,13 @@ export const layerKeepOnDevice = (
         const pdfs = pdfLists.get(itemKey);
         return pdfs !== undefined &&
           pdfs.length > 0 &&
-          pdfs.every(({ key, md5 }) =>
+          pdfs.every(({ key, named }) =>
             rows.some(
               (row) =>
                 row.attachmentKey === key &&
-                checks.get(row.md5)?._tag === "Verified" &&
-                checkDigest(row.md5, md5)._tag === "Verified",
+                row.check._tag === "Verified" &&
+                named !== null &&
+                checkIdentity(row, named)._tag === "Verified",
             ),
           )
           ? "whole"
@@ -414,7 +419,7 @@ export const layerKeepOnDevice = (
             Effect.map(namedFile({ key, groupID }), (file) => ({
               key,
               groupID,
-              md5: file?.md5 ?? null,
+              named: file,
             })),
           { concurrency: 1 },
         );
@@ -435,16 +440,30 @@ export const layerKeepOnDevice = (
           const pdfs = yield* pdfsOf(itemKey).pipe(
             Effect.orElseSucceed(() => []),
           );
-          if (!lists.has(itemKey)) lists.set(itemKey, pdfs);
+          if (lists !== pdfLists || lists.has(itemKey)) return;
+          lists.set(itemKey, pdfs);
+          const parsed = parseIndexedKey(itemKey);
+          if (parsed) {
+            for (const row of owners.get(parsed.key) ?? []) {
+              const pdf = pdfs.find(({ key }) => key === row.attachmentKey);
+              if (pdf && row.check._tag === "Verified")
+                yield* compareStored(store, row, pdf.named);
+            }
+          }
           yield* notify;
         });
 
       const refreshHeld = reading.withPermits(1)(
         Effect.gen(function* () {
-          const invalidated = (pendingChecks ??= new Map<Md5, FileCheck>());
+          const invalidated = (pendingChecks ??= new Map<string, FileCheck>());
           const rows = yield* store.holdings.pipe(
             Effect.tapError(() =>
-              Effect.sync(() => unknownInventory(store, checks)),
+              Effect.gen(function* () {
+                for (const files of owners.values())
+                  for (const row of files)
+                    if (row.check._tag === "Verified")
+                      yield* invalidateFile(store, row, UNKNOWN);
+              }),
             ),
             Effect.catch((error) =>
               Effect.as(
@@ -456,24 +475,31 @@ export const layerKeepOnDevice = (
             ),
           );
           pendingChecks = undefined;
-          checks.clear();
-          owners.clear();
-          for (const { itemKey, attachmentKey, md5, check } of rows) {
-            checks.set(md5, invalidated.get(md5) ?? check);
-            const files = owners.get(itemKey) ?? [];
-            files.push({ attachmentKey, md5 });
-            owners.set(itemKey, files);
-          }
+          owners = Map.groupBy(
+            rows.map((row) => ({
+              ...row,
+              check: invalidated.get(identityKey(row)) ?? row.check,
+            })),
+            (row) => row.itemKey,
+          );
           yield* notify;
         }),
       );
 
-      const invalidate: Invalidation = ({ md5 }, check) => {
-        pendingChecks?.set(md5, check);
-        if (checks.get(md5)?._tag !== "Verified") return;
-        checks.set(md5, check);
-        if (pendingChecks) return;
-        pendingChecks = new Map([[md5, check]]);
+      const invalidate: Invalidation = (file, check) => {
+        const key = identityKey(file);
+        pendingChecks?.set(key, check);
+        let changed = false;
+        for (const files of owners.values()) {
+          for (const [index, row] of files.entries()) {
+            if (row.check._tag !== "Verified" || identityKey(row) !== key)
+              continue;
+            files[index] = { ...row, check };
+            changed = true;
+          }
+        }
+        if (!changed || pendingChecks) return;
+        pendingChecks = new Map([[key, check]]);
         bridge.runAndForget(Effect.andThen(notify, refreshHeld));
       };
       store.invalidations.add(invalidate);
@@ -497,6 +523,7 @@ export const layerKeepOnDevice = (
           if (
             named !== null &&
             failed?.md5 === named.md5 &&
+            failed.size === named.size &&
             failed.mtime === named.mtime
           )
             return yield* stopWith("file-changed");
@@ -582,7 +609,7 @@ export const layerKeepOnDevice = (
 
       const downloadOf = Effect.fnUntraced(
         function* (
-          { md5: named, ...attachment }: ItemPdf,
+          { named, ...attachment }: ItemPdf,
           itemKey: string,
           report: (event: DownloadEvent) => Effect.Effect<void>,
         ): Effect.fn.Return<
@@ -599,7 +626,7 @@ export const layerKeepOnDevice = (
             itemKey,
           });
           const reusable =
-            checkDigest(file.md5, named)._tag === "Verified" &&
+            (yield* compareStored(store, file, named)) &&
             rangesToKeep(presence, file.size).length === 0;
           yield* Effect.logInfo(
             "A keep compared the stored file with the file that the online library names",
@@ -608,7 +635,7 @@ export const layerKeepOnDevice = (
               itemKey,
               attachmentKey,
               storedMd5: file.md5,
-              replicaMd5: named,
+              replicaMd5: named?.md5 ?? null,
               path: reusable ? "stored" : "locate",
             }),
           );
