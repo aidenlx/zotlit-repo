@@ -46,16 +46,15 @@ export function fetchRange(
   );
 }
 
-/**
- * The first `length` bytes of a response body, or null when the body ends
- * first. The local server of Capacitor on Android answers a range with 206 and
- * its `Content-Range`, but sends the file from the start of the range on to
- * its end, so the read stops at `length` and cancels the rest.
- */
 export async function bodyBytes(
   response: Response,
   length: number,
 ): Promise<Uint8Array | null> {
+  const count = response.headers.get("Content-Length");
+  if (count !== null && count !== String(length)) {
+    await response.body?.cancel();
+    return null;
+  }
   const reader = response.body?.getReader();
   if (!reader) return null;
   const bytes = new Uint8Array(length);
@@ -64,30 +63,35 @@ export async function bodyBytes(
     while (filled < length) {
       const { value, done } = await unlessStalled(() => reader.read());
       if (done) return null;
-      const take = Math.min(value.length, length - filled);
-      bytes.set(value.subarray(0, take), filled);
-      filled += take;
+      if (filled + value.length > length) return null;
+      bytes.set(value, filled);
+      filled += value.length;
     }
-    return bytes;
+    return (await unlessStalled(() => reader.read())).done ? bytes : null;
   } finally {
     await reader.cancel().catch(() => undefined);
   }
 }
 
-async function range(
-  url: string,
-  start: number,
-  end: number,
-): Promise<Uint8Array | null> {
+async function range(url: string, start: number, size?: number) {
+  const end = PROBE_BYTES;
   const response = await fetchRange(url, {
     offset: start,
     length: end - start,
   });
-  if (response.status !== 206) {
+  const header = response.headers.get("Content-Range")?.trim();
+  const total = size ?? Number(header?.split("/").at(-1));
+  if (
+    response.status !== 206 ||
+    !Number.isSafeInteger(total) ||
+    total < end ||
+    header !== `bytes ${start}-${end - 1}/${total}`
+  ) {
     await response.body?.cancel();
     return null;
   }
-  return bodyBytes(response, end - start);
+  const bytes = await bodyBytes(response, end - start);
+  return bytes && { bytes, total };
 }
 
 /**
@@ -98,11 +102,12 @@ async function range(
  * so it reads no more of the file. The file must hold at least 2 KiB.
  */
 export async function servesRanges(url: string): Promise<boolean> {
-  const head = await range(url, 0, PROBE_BYTES);
+  const head = await range(url, 0);
   if (!head) return false;
   const half = PROBE_BYTES / 2;
-  const tail = await range(url, half, PROBE_BYTES);
+  const tail = await range(url, half, head.total);
   return (
-    tail !== null && tail.every((byte, index) => byte === head[half + index])
+    tail !== null &&
+    tail.bytes.every((byte, index) => byte === head.bytes[half + index])
   );
 }

@@ -773,18 +773,14 @@ describe("vaultSource on Obsidian Mobile", () => {
     await expect(picked.read(signal)).rejects.toBe(stop);
   });
 
-  it("reads only the bytes it asks for when the server sends the rest of the file after the range, as on Android, and cancels the rest", async () => {
+  it("rejects extra bytes in a range response and cancels the rest", async () => {
     const server = localServer(400 * MiB, "rest");
     const { app, file } = await mobileVault(400 * MiB);
     const picked = await rangedOf(vaultSource(app, file, async () => true));
 
-    const bytes = await picked.read(1_000_000, 4096, signal);
-    expect(bytes).toEqual(
-      Uint8Array.from(
-        { length: 4096 },
-        (_, index) => (1_000_000 + index) % 251,
-      ),
-    );
+    await expect(picked.read(1_000_000, 4096, signal)).rejects.toMatchObject({
+      reason: "failed",
+    });
     expect(server.given).toBe(65_536);
     expect(server.cancelled).toBe(1);
   });
@@ -1057,7 +1053,7 @@ describe("vaultSource on Obsidian Mobile, a range read that gets no bytes", () =
       );
       await vi.runAllTimersAsync();
       expect(outcomes[4]).toEqual(bytesOf(4 * 1024, 1024));
-      expect(server.ended).toBe(5);
+      expect(server.ended).toBe(4);
       expect(changes).toBe(0);
     },
   );
@@ -1068,7 +1064,7 @@ describe("vaultSource on Obsidian Mobile, a range read that gets no bytes", () =
     const picked = await rangedOf(vaultSource(app, file, async () => true));
 
     const outcomes = outcomesOf([picked.read(1_000_000, 4096, signal)]);
-    await vi.advanceTimersByTimeAsync(5 * 20_000);
+    await vi.advanceTimersByTimeAsync(6 * 20_000);
     expect(outcomes).toEqual([bytesOf(1_000_000, 4096)]);
   });
 

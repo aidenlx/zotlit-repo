@@ -1748,6 +1748,15 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
           });
         const answers = {
           whole: new Response(PDF.slice(), { status: 200 }),
+          extra: partial(PDF.slice(10, 111), "bytes 10-109/4096"),
+          otherEnd: partial(PDF.slice(10, 110), "bytes 10-108/4096"),
+          wrongLength: new Response(PDF.slice(10, 110), {
+            status: 206,
+            headers: {
+              "content-range": "bytes 10-109/4096",
+              "content-length": "101",
+            },
+          }),
           short: partial(PDF.slice(10, 109), "bytes 10-109/4096"),
           otherRange: partial(PDF.slice(0, 100), "bytes 0-99/4096"),
           otherTotal: partial(PDF.slice(10, 110), "bytes 10-109/99999"),
@@ -2212,7 +2221,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   );
 
   it.effect(
-    "gives a range once every byte of it arrived, whether its answer then breaks, stalls or runs on, and keeps nothing of an answer that runs past its range",
+    "requires a clean end after the requested byte count and discards a failed response",
     () =>
       Effect.gen(function* () {
         const setup = yield* sourceOf;
@@ -2255,9 +2264,9 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
           { outcomes, told: range.held.at(-1), asked: range.asked(), bytes },
           {
             outcomes: {
-              breaks: "read",
-              stalls: "read",
-              "runs on": "read",
+              breaks: "failed",
+              stalls: "stalled",
+              "runs on": "failed",
               "runs past": "failed",
             },
             told: 100,
@@ -2496,7 +2505,7 @@ describe("a source that reads a file of ZotLit Cloud through the attachment stor
   });
 
   it.effect(
-    "asks R2 for the missing parts of a read only, one request each, and for nothing when the read comes again",
+    "fetches the full requested range over unverified bytes, sharing one in-flight request",
     () =>
       Effect.gen(function* () {
         const { store, file, network, ranges, locates } = yield* storeAndCloud;
@@ -2532,8 +2541,8 @@ describe("a source that reads a file of ZotLit Cloud through the attachment stor
           {
             spanning: PDF.slice(512, 3584),
             again: PDF.slice(512, 3584),
-            asked: ["bytes=1024-2047", "bytes=3072-3583"],
-            after: 2,
+            asked: ["bytes=512-3583"],
+            after: 1,
             locates: 1,
           },
         );

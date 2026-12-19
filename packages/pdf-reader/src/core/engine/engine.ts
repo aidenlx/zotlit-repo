@@ -195,7 +195,15 @@ class SourceTransport extends PDFDataRangeTransport {
         ),
       );
     if (first) line(Effect.logDebug("Asked the source for its first range"));
-    const read = this.#source.read(begin, end - begin, this.#signal);
+    const read = this.#source
+      .read(begin, end - begin, this.#signal)
+      .then((bytes) => {
+        if (bytes.byteLength !== end - begin)
+          throw new Error(
+            "The PDF source returned a different number of bytes",
+          );
+        return bytes;
+      });
     read.then(
       () => {
         if (first) line(Effect.logDebug("The source gave its first range"));

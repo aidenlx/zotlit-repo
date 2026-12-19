@@ -142,7 +142,10 @@ type RangedDocumentSource = Extract<
 
 const PDF = new TextEncoder().encode("%PDF-1.7 a small file");
 const MD5 = Schema.decodeSync(Md5)(createHash("md5").update(PDF).digest("hex"));
-const OLD_MD5 = Schema.decodeSync(Md5)("fedcba9876543210fedcba9876543210");
+const OLD_PDF = new TextEncoder().encode("%PDF-1.7 an old file!");
+const OLD_MD5 = Schema.decodeSync(Md5)(
+  createHash("md5").update(OLD_PDF).digest("hex"),
+);
 const WEB = "https://www.zotero.org/sandbox_reader/items/ABCD2345";
 
 const ANNOTATION: OpenTarget = {
@@ -1595,7 +1598,7 @@ it.effect(
 );
 
 it.effect(
-  "opens a file that is partly in the store with no request, shows what it holds, and fails a read of a missing range as offline when ZotLit Cloud cannot be reached",
+  "fails every read of a partial file when ZotLit Cloud is offline",
   () =>
     Effect.gen(function* () {
       const ranges = servePdf();
@@ -1621,8 +1624,8 @@ it.effect(
       }).toEqual({
         outcome: { kind: "reader" },
         titles: [],
-        locates: 1,
-        reads: [PDF.slice(0, 8), "offline"],
+        locates: 2,
+        reads: ["offline", "offline"],
         ranges: [],
       });
       expect(
@@ -1642,21 +1645,14 @@ it.effect(
           0,
           8,
         ],
-        ["debug", "fromStore gave its first range from the store", 0, 8],
-        [
-          "debug",
-          "readRange of a store-backed source ended its first read",
-          0,
-          8,
-        ],
-        ["info", "The Reader got its first range", 0, 8],
+        ["warning", "A range that the Reader asked for failed", 0, 8],
         ["warning", "A range that the Reader asked for failed", 8, 8],
       ]);
     }),
 );
 
 it.effect(
-  "reads a partly stored file through the store, asking ZotLit Cloud and R2 nothing for the stored ranges and R2 for the missing range only",
+  "downloads the requested range again when only part of the file is stored",
   () =>
     Effect.gen(function* () {
       const ranges = servePdf();
@@ -1668,7 +1664,11 @@ it.effect(
         locates: stored.locates.length,
         reads: stored.reads,
         ranges: [...ranges],
-      }).toEqual({ locates: 0, reads: [PDF.slice(0, 8)], ranges: [] });
+      }).toEqual({
+        locates: 1,
+        reads: [PDF.slice(0, 8)],
+        ranges: ["bytes=0-7"],
+      });
       const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
 
       const { outcome, locates, reads } = yield* openWith(ANNOTATION, {
@@ -1687,7 +1687,7 @@ it.effect(
         outcome: { kind: "reader" },
         locates: 1,
         reads: [PDF],
-        ranges: [`bytes=8-${PDF.byteLength - 1}`],
+        ranges: ["bytes=0-7", `bytes=0-${PDF.byteLength - 1}`],
         after: {
           found: Option.some({ file: FILE, owner: STORED_OWNER }),
           old: false,
@@ -1801,7 +1801,7 @@ it.effect(
           afterDrawn: null,
           later: PDF.slice(8, 16),
           locates: 1,
-          ranges: ["bytes=8-15"],
+          ranges: ["bytes=0-7", "bytes=8-15"],
         });
       }).pipe(Effect.provide(t.layer));
     }),
@@ -1820,7 +1820,7 @@ it.effect(
           Effect.map(read(offset, length), (bytes) => {
             steps.push([name, t.locates.length, bytes]);
           });
-        yield* step("stored", 0, 8);
+        yield* step("unverified", 0, 8);
         yield* step("first gap", 8, 4);
         yield* TestClock.adjust("9 minutes");
         yield* step("second gap", 12, 4);
@@ -1829,13 +1829,19 @@ it.effect(
         yield* step("gap after renewal", 20, 1);
         expect({ steps, ranges }).toEqual({
           steps: [
-            ["stored", 0, PDF.slice(0, 8)],
+            ["unverified", 1, PDF.slice(0, 8)],
             ["first gap", 1, PDF.slice(8, 12)],
             ["second gap", 1, PDF.slice(12, 16)],
             ["gap after expiry", 2, PDF.slice(16, 20)],
             ["gap after renewal", 2, PDF.slice(20, 21)],
           ],
-          ranges: ["bytes=8-11", "bytes=12-15", "bytes=16-19", "bytes=20-20"],
+          ranges: [
+            "bytes=0-7",
+            "bytes=8-11",
+            "bytes=12-15",
+            "bytes=16-19",
+            "bytes=20-20",
+          ],
         });
       }).pipe(Effect.provide(t.layer));
     }),
@@ -1875,7 +1881,7 @@ it.effect(
 );
 
 it.effect(
-  "opens a partly stored file with no address while no account read has told the plan yet, online and offline",
+  "asks for a fresh address for a partial file even while the plan is unknown",
   () =>
     Effect.gen(function* () {
       const ranges = servePdf();
@@ -1910,10 +1916,10 @@ it.effect(
           network,
           outcome: { kind: "reader" },
           titles: [],
-          locates: 0,
-          reads: [PDF.slice(0, 8)],
+          locates: 1,
+          reads: [network === "online" ? PDF.slice(0, 8) : "offline"],
         })),
-        ranges: [],
+        ranges: ["bytes=0-7"],
       });
     }),
 );
@@ -2030,28 +2036,28 @@ it.effect(
       const kept = {
         found: Option.some({ file: FILE, owner: STORED_OWNER }),
         old: false,
-        current: true,
+        current: false,
       };
       expect(cases).toEqual([
         {
           outcome: { kind: "reader" },
           titles: [],
-          reads: [PDF.slice(0, 8), "gone"],
-          locates: 1,
+          reads: ["gone", "gone"],
+          locates: 2,
           after: kept,
         },
         {
           outcome: { kind: "reader" },
           titles: [],
-          reads: [PDF.slice(0, 8), "refused"],
-          locates: 1,
+          reads: ["refused", "refused"],
+          locates: 2,
           after: kept,
         },
         {
-          outcome: { kind: "reader" },
+          outcome: { kind: "failed" },
           titles: [m.notice_open_mobile_plan_required()],
-          reads: [PDF.slice(0, 8), "refused"],
-          locates: 2,
+          reads: [],
+          locates: 1,
           after: kept,
         },
       ]);
@@ -2157,7 +2163,7 @@ it.effect(
           current: true,
         },
       });
-      expect(restoreRanges).toEqual([`bytes=8-${PDF.byteLength - 1}`]);
+      expect(restoreRanges).toEqual([`bytes=0-${PDF.byteLength - 1}`]);
     }),
 );
 
@@ -2794,7 +2800,6 @@ it.effect(
     }),
 );
 
-const OLD_PDF = new TextEncoder().encode("%PDF-1.7 an old file!");
 const OLD_FILE: FileIdentity = { md5: OLD_MD5, size: OLD_PDF.byteLength };
 
 const storedWhole = (file: FileIdentity, bytes: Uint8Array) =>
@@ -2911,50 +2916,30 @@ const openStored = (
   });
 
 const SHOWN = new TextDecoder().decode(PDF);
-const OLD_SHOWN = new TextDecoder().decode(OLD_PDF);
 
 it.effect.each(SOURCE_KINDS)(
-  "opens a whole stored file of %s with no request while the online library names its md5 or names none",
+  "reuses a verified file of %s only with the current digest",
   (kind) =>
     Effect.gen(function* () {
       const same = yield* openStored(kind, [FILE, PDF]);
-      const unnamed = yield* openStored(kind, [OLD_FILE, OLD_PDF], {
+      const unnamed = yield* openStored(kind, [FILE, PDF], {
         replicaFile: null,
+        online: false,
       });
-      expect({
-        same: [same.sent, same.seen],
-        unnamed: [unnamed.sent, unnamed.seen],
-      }).toEqual({
-        same: [
-          0,
-          {
-            outcome: { kind: "reader" },
-            shown: [SHOWN],
-            located: 0,
-            notices: [],
-            held: {
-              old: false,
-              current: true,
-              usage: { kept: 0, notKept: PDF.byteLength },
-            },
-            compared: [MD5, MD5, "stored"],
-          },
-        ],
-        unnamed: [
-          0,
-          {
-            outcome: { kind: "reader" },
-            shown: [OLD_SHOWN],
-            located: 0,
-            notices: [],
-            held: {
-              old: true,
-              current: false,
-              usage: { kept: 0, notKept: OLD_PDF.byteLength },
-            },
-            compared: [OLD_MD5, null, "stored"],
-          },
-        ],
+      expect(unnamed.seen.shown).toEqual([]);
+      expect(unnamed.seen.outcome).toEqual({ kind: "failed" });
+      expect(same.sent).toBe(0);
+      expect(same.seen).toEqual({
+        outcome: { kind: "reader" },
+        shown: [SHOWN],
+        located: 0,
+        notices: [],
+        held: {
+          old: false,
+          current: true,
+          usage: { kept: 0, notKept: PDF.byteLength },
+        },
+        compared: [MD5, MD5, "stored"],
       });
     }),
 );
@@ -2981,19 +2966,17 @@ it.effect.each(SOURCE_KINDS)(
 );
 
 it.effect.each(SOURCE_KINDS)(
-  "opens the whole stored file when %s cannot be reached for the newer one that the online library names, and says it is the copy on this device",
+  "refuses the older file when %s cannot be reached",
   (kind) =>
     Effect.gen(function* () {
       const { seen, offline } = yield* openStored(kind, [OLD_FILE, OLD_PDF], {
         online: false,
       });
       expect(seen).toEqual({
-        outcome: { kind: "reader" },
-        shown: [OLD_SHOWN],
+        outcome: { kind: "failed" },
+        shown: [],
         located: 1,
-        notices: [
-          { title: m.notice_open_mobile_older_copy(), lines: [offline] },
-        ],
+        notices: [{ title: offline, lines: undefined }],
         held: {
           old: true,
           current: false,
@@ -3095,14 +3078,13 @@ const storeOf = (folder: MemoryStoreFolder) =>
   );
 
 const HALF = Math.floor(PDF.byteLength / 2);
-const OLD_PIECES = [OLD_SHOWN.slice(0, HALF), OLD_SHOWN.slice(HALF)];
 
 it.effect.each(
   SOURCE_KINDS.flatMap((kind) =>
     SOURCE_FAILURES.map((failure) => [kind, failure] as const),
   ),
 )(
-  "keeps the whole stored file when the newer one from %s fails as %s, and opens it offline with the older-copy notice",
+  "does not fall back to an older file when the newer one from %s fails as %s",
   ([kind, failure]) =>
     Effect.gen(function* () {
       const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
@@ -3110,21 +3092,16 @@ it.effect.each(
       const afterFirst = yield* storeOf(folder);
       const offline = yield* openThrough(kind, "unreachable", { folder });
       const ranged = kind === "zotlit-cloud";
-      const olderCopy = (line: string | null) => ({
-        outcome: { kind: "reader" },
-        shown: OLD_PIECES,
-        notices: [
-          {
-            title: m.notice_open_mobile_older_copy(),
-            lines: line === null ? undefined : [line],
-          },
-        ],
+      const refused = (title: string | null) => ({
+        outcome: { kind: "failed" },
+        shown: [],
+        notices: title === null ? [] : [{ title, lines: undefined }],
       });
       const seenFirst = (): Option.Option<unknown> => {
         if (failure === "waits-until-stopped") return Option.none();
         if (!ranged)
           return Option.some(
-            olderCopy(failure === "refused" ? null : OFFLINE_NOTICE[kind]()),
+            refused(failure === "refused" ? null : OFFLINE_NOTICE[kind]()),
           );
         return Option.some({
           outcome: { kind: "reader" },
@@ -3148,7 +3125,7 @@ it.effect.each(
               (ranged && failure === "offline-at-half" ? HALF : 0),
           },
         },
-        offline: Option.some(olderCopy(OFFLINE_NOTICE[kind]())),
+        offline: Option.some(refused(OFFLINE_NOTICE[kind]())),
       });
       const afterOffline = yield* storeOf(folder);
       expect(afterOffline).toEqual(afterFirst);
@@ -3194,7 +3171,7 @@ it.effect.each(SOURCE_KINDS)(
 );
 
 it.effect(
-  "keeps the whole stored file while ZotLit Cloud is read by ranges for the newer one, and opens it with the older-copy notice when the phone goes offline after the first page",
+  "refuses the older file when the phone goes offline after reading the first page of a newer one",
   () =>
     Effect.gen(function* () {
       const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
@@ -3233,14 +3210,11 @@ it.effect(
         asked: ["bytes=0-7"],
         afterFirst: both,
         second: {
-          outcome: { kind: "reader" },
+          outcome: { kind: "failed" },
           notices: [
-            {
-              title: m.notice_open_mobile_older_copy(),
-              lines: [m.notice_open_mobile_offline()],
-            },
+            { title: m.notice_open_mobile_offline(), lines: undefined },
           ],
-          shown: ["%PDF-1.7", " an old file!"],
+          shown: [],
         },
         afterSecond: both,
       });
@@ -3281,7 +3255,7 @@ it.effect.each(SOURCE_KINDS)(
 );
 
 it.effect(
-  "opens the whole stored file with the older-copy notice while the WebDAV server still names its md5 and the online library a newer one, and asks for a sync",
+  "refuses an older WebDAV file and asks the library to sync again",
   () =>
     Effect.gen(function* () {
       const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
@@ -3299,14 +3273,11 @@ it.effect(
         syncs: opened.syncs,
         held: yield* holdingsOf(folder),
       }).toEqual({
-        outcome: { kind: "reader" },
+        outcome: { kind: "failed" },
         notices: [
-          {
-            title: m.notice_open_mobile_older_copy(),
-            lines: [m.notice_open_mobile_file_changed()],
-          },
+          { title: m.notice_open_mobile_file_changed(), lines: undefined },
         ],
-        shown: [OLD_SHOWN],
+        shown: [],
         syncs: 1,
         held: {
           old: true,
@@ -3362,7 +3333,7 @@ it.effect.each([
     [m.notice_open_mobile_rate_limited()],
   ],
 ] as const)(
-  "opens the whole stored file with the older-copy notice when the newer one needs %s",
+  "refuses the older file when the newer one needs %s",
   ([, stand, lines]) =>
     Effect.gen(function* () {
       const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
@@ -3376,9 +3347,14 @@ it.effect.each([
         notices: opened.notices.map(({ title, lines }) => ({ title, lines })),
         shown: decoded(opened.reads),
       }).toEqual({
-        outcome: { kind: "reader" },
-        notices: [{ title: m.notice_open_mobile_older_copy(), lines }],
-        shown: [OLD_SHOWN],
+        outcome: { kind: "failed" },
+        notices: [
+          {
+            title: lines[0],
+            lines: lines.length > 1 ? lines.slice(1) : undefined,
+          },
+        ],
+        shown: [],
       });
     }),
 );
@@ -4143,9 +4119,13 @@ it.effect(
       return yield* Effect.gen(function* () {
         const reported: unknown[] = [];
         const source = yield* openedTab(t, gate, reported);
-        yield* readOf(source, 0, 8);
-        const read = yield* Effect.forkChild(readOf(source, 8, 13));
+        const first = yield* Effect.forkChild(readOf(source, 0, 8));
         yield* until(() => r2.asked.length === 1);
+        r2.send(PDF.slice(0, 8));
+        r2.end();
+        yield* Fiber.join(first);
+        const read = yield* Effect.forkChild(readOf(source, 8, 13));
+        yield* until(() => r2.asked.length === 2);
         r2.send(PDF.slice(8, 10));
         yield* stallArmed;
         yield* TestClock.adjust("100 millis");
@@ -4156,9 +4136,9 @@ it.effect(
         yield* TestClock.adjust("100 millis");
 
         expect({ midway, end: reported.at(-1), asked: r2.asked }).toEqual({
-          midway: { from: "ZotLit Cloud", received: 2, held: 10 },
-          end: { from: "ZotLit Cloud", received: 13, held: 21 },
-          asked: ["bytes=8-20"],
+          midway: { from: "ZotLit Cloud", received: 10, held: 10 },
+          end: { from: "ZotLit Cloud", received: 21, held: 21 },
+          asked: ["bytes=0-7", "bytes=8-20"],
         });
       }).pipe(Effect.provide(t.layer));
     }),
@@ -4400,7 +4380,7 @@ const resolveOnce = (t: ReturnType<typeof standOf>, reported: unknown[] = []) =>
   );
 
 it.effect(
-  "names no network source to the Reader for a partly stored file, whose first reads are on the device, also after ZotLit Cloud was asked",
+  "never reports a partial file as a device read after asking ZotLit Cloud",
   () =>
     Effect.gen(function* () {
       servePdf();
@@ -4430,10 +4410,7 @@ it.effect(
         }).pipe(Effect.provide(t.layer));
         reports.push(reported);
       }
-      expect(reports).toEqual([
-        [],
-        [{ from: "ZotLit Cloud", received: 0 }, { received: 0 }],
-      ]);
+      expect(reports).toEqual([[], [{ from: "ZotLit Cloud", received: 0 }]]);
     }),
 );
 

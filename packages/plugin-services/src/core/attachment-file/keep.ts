@@ -170,13 +170,17 @@ export const writeWholeFile = Effect.fnUntraced(function* (
   options: {
     readonly store: AttachmentStore["Service"];
     readonly source: WholeSource;
+    readonly reuse: boolean;
     readonly owner: FileOwner;
   },
   onWritten: (offset: number) => Effect.Effect<void> = () => Effect.void,
 ): Effect.fn.Return<PresenceMap, StoreFailed | SourceReadFailed> {
   const { store, source, owner } = options;
   const before = yield* storedPresence(store, source, owner);
-  if (missingRanges(before, { start: 0, end: source.size }).length === 0)
+  if (
+    options.reuse &&
+    missingRanges(before, { start: 0, end: source.size }).length === 0
+  )
     return before;
   yield* Effect.acquireUseRelease(
     store.begin(source, owner),
@@ -224,13 +228,8 @@ export const KEEP_OPTIONS: KeepOptions = {
 };
 
 /**
- * Makes `file` whole in the store and reports each step. It reads the ranges
- * the store lacks through the store-backed source that a page read uses, so
- * the store stays the one record of what is present and the one writer of it.
- * It resumes from what the store holds. Before it ends, each range it read has
- * reached the store, also when a read failed; a cancel leaves the ranges in
- * flight. It fails with `StoreFailed` when the store still lacks a byte after
- * the last read.
+ * Downloads the file unless the store already has a verified copy.
+ * Waits for all writes before reporting completion.
  */
 export const fillFile = Effect.fnUntraced(function* (
   options: StoreBackedSourceOptions & { readonly owner: FileOwner },

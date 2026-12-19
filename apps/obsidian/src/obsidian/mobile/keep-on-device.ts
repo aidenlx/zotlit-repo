@@ -55,6 +55,7 @@ import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import type { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import { matchesLibrary } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
   Holding,
   StoreFailed,
@@ -63,6 +64,7 @@ import {
   AttachmentStore,
   isOutOfSpace,
   presentBytes,
+  presenceOf,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import {
@@ -484,7 +486,10 @@ export const layerKeepOnDevice = (
             return yield* stopWith(keepStopOf(source.id, answer.reason));
           const file = answer.source;
           const owner = { attachmentKey, itemKey, name: answer.name };
-          const presence = yield* storedPresence(store, file, owner);
+          const stored = yield* storedPresence(store, file, owner);
+          const named = yield* namedFile(attachment);
+          const current = matchesLibrary(file, named);
+          const presence = current ? stored : presenceOf([]);
           yield* report({
             kind: "start",
             done: presentBytes(presence),
@@ -493,7 +498,7 @@ export const layerKeepOnDevice = (
           if (file.kind === "whole") {
             const download = Effect.gen(function* () {
               const whole = yield* writeWholeFile(
-                { store, source: file, owner },
+                { store, source: file, owner, reuse: current },
                 (written) => report({ kind: "progress", done: written }),
               ).pipe(
                 Effect.catchTag("SourceReadFailed", (error) =>
@@ -547,7 +552,7 @@ export const layerKeepOnDevice = (
             itemKey,
           });
           const whole = rangesToKeep(presence, file.size).length === 0;
-          const current = named === null || named.md5 === file.md5;
+          const current = matchesLibrary(file, named);
           yield* Effect.logInfo(
             "A keep compared the stored file with the file that the online library names",
           ).pipe(
@@ -564,33 +569,7 @@ export const layerKeepOnDevice = (
             report({ kind: "finish" }),
           );
           if (whole && current) return yield* Effect.as(onDevice, null);
-          if (!whole) return yield* fetchFile(attachment, itemKey, report);
-          const keepsStored = (stop: KeepStopped) =>
-            Effect.logInfo(
-              "A keep kept the stored file while the newer one is not on this device",
-            ).pipe(
-              Effect.annotateLogs({
-                itemKey,
-                attachmentKey,
-                reason: stop.reason,
-              }),
-              Effect.andThen(onDevice),
-            );
-          const next = yield* fetchFile(attachment, itemKey, report).pipe(
-            Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
-            Effect.catchTag("KeepStopped", (stop) =>
-              Effect.as(keepsStored(stop), null),
-            ),
-          );
-          return next === null
-            ? null
-            : {
-                download: Effect.catchTag(
-                  next.download,
-                  "KeepStopped",
-                  (stop) => keepsStored(stop),
-                ),
-              };
+          return yield* fetchFile(attachment, itemKey, report);
         },
         Effect.catchTag("StoreFailed", (failure) => storeStop(failure)),
       );

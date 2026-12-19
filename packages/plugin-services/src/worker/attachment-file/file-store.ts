@@ -1,5 +1,7 @@
+import { md5 as digest } from "@noble/hashes/legacy.js";
 import type { Scope } from "effect";
 import { Clock, Effect, Equal, Option, Schema, Semaphore } from "effect";
+import { Hex } from "effect/encoding";
 
 import { isIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -72,7 +74,8 @@ const checkRange = (file: FileIdentity, offset: number, length: number) =>
   Number.isSafeInteger(offset) &&
   Number.isSafeInteger(length) &&
   offset >= 0 &&
-  length >= 0 &&
+  length > 0 &&
+  Number.isSafeInteger(file.size) &&
   offset + length <= file.size
     ? Effect.void
     : Effect.fail(
@@ -112,6 +115,20 @@ const readAll = (file: StoreFile) => {
   file.read(bytes, { at: 0 });
   return bytes;
 };
+
+function matchesDigest(data: StoreFile, file: FileIdentity) {
+  if (data.getSize() !== file.size || file.size <= 0) return false;
+  const hash = digest.create();
+  const buffer = new Uint8Array(Math.min(file.size, 1024 * 1024));
+  for (let at = 0; at < file.size; at += buffer.length) {
+    const chunk = buffer.subarray(0, file.size - at);
+    data.read(chunk, { at });
+    hash.update(chunk);
+  }
+  return Hex.encode(hash.digest()) === file.md5;
+}
+
+const wholeFile = (size: number) => presenceOf([{ start: 0, end: size }]);
 
 interface FileRecord {
   readonly bytes: number;
@@ -460,7 +477,15 @@ export const makeFileStore = Effect.fnUntraced(function* (
       superseded: false,
     }));
 
+  const verifiedSize = (md5: Md5) =>
+    withEntry({ kind: "verified", md5 }, "existing", (data) =>
+      attempt(() => data.getSize()),
+    );
+
   const stored = Effect.fnUntraced(function* (md5: Md5) {
+    const verified = yield* verifiedSize(md5);
+    if (Option.isSome(verified))
+      return { present: wholeFile(verified.value), length: verified.value };
     const length = yield* withData(md5, "existing", (data) =>
       attempt(() => data.getSize()),
     );
@@ -469,14 +494,9 @@ export const makeFileStore = Effect.fnUntraced(function* (
     return { present: presentIn(log, length.value), length: length.value };
   });
 
-  const presence = (md5: Md5) =>
-    Effect.map(stored(md5), ({ present }) => present);
-
   const holdsWhole = (file: FileIdentity) =>
-    Effect.map(
-      presence(file.md5),
-      (present) =>
-        missingRanges(present, { start: 0, end: file.size }).length === 0,
+    Effect.map(verifiedSize(file.md5), (size) =>
+      Option.contains(size, file.size),
     );
 
   const isWhole = Effect.fnUntraced(function* (md5: Md5) {
@@ -499,7 +519,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const files = new Map<Md5, FileRecord | null>();
     const entriesOf = new Map<
       Md5,
-      Partial<Record<"data" | "ranges" | "head", ListedEntry>>
+      Partial<Record<"data" | "verified" | "ranges" | "head", ListedEntry>>
     >();
     const reads: Effect.Effect<void>[] = [];
     for (const listed of yield* folder.entries) {
@@ -511,16 +531,17 @@ export const makeFileStore = Effect.fnUntraced(function* (
         [entry.kind]: listed,
       });
     }
-    for (const [md5, { data, ranges, head }] of entriesOf)
+    for (const [md5, { data, verified, ranges, head }] of entriesOf) {
+      const bytes = verified ?? data;
       reads.push(
         Effect.ignore(
           Effect.map(
             Effect.all(
               {
-                length: data
-                  ? Effect.map(data.file, (file) => file.size)
+                length: bytes
+                  ? Effect.map(bytes.file, (file) => file.size)
                   : Effect.succeed(0),
-                log: readBytes(ranges),
+                log: readBytes(verified ? undefined : ranges),
                 opened: readBytes(head),
               },
               { concurrency: 1 },
@@ -528,12 +549,17 @@ export const makeFileStore = Effect.fnUntraced(function* (
             ({ length, log, opened }) => {
               files.set(
                 md5,
-                fileRecord(presentIn(log, length), length, decodeHead(opened)),
+                fileRecord(
+                  verified ? wholeFile(length) : presentIn(log, length),
+                  length,
+                  decodeHead(opened),
+                ),
               );
             },
           ),
         ),
       );
+    }
     yield* Effect.all(reads, { concurrency: COUNT_READS, discard: true });
     return { files, generation };
   });
@@ -618,6 +644,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     yield* touch(md5);
     yield* remove({ kind: "ranges", md5 });
     yield* remove({ kind: "data", md5 });
+    yield* remove({ kind: "verified", md5 });
     yield* remove({ kind: "head", md5 });
     index.delete(md5);
     upgrades.delete(md5);
@@ -748,7 +775,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const held = inUse.get(file.md5) ?? { uses: 0, data: null };
       held.uses += 1;
       inUse.set(file.md5, held);
-      return yield* presence(file.md5).pipe(
+      return yield* holdsWhole(file).pipe(
+        Effect.map((whole) => (whole ? wholeFile(file.size) : presenceOf([]))),
         Effect.onError(() => Effect.ignore(endUse(file.md5))),
       );
     }, serial),
@@ -762,22 +790,24 @@ export const makeFileStore = Effect.fnUntraced(function* (
       length: number,
     ) {
       yield* checkRange(file, offset, length);
-      const present = yield* presence(file.md5);
-      if (
-        missingRanges(present, { start: offset, end: offset + length }).length >
-        0
-      )
-        return Option.none();
-      const bytes = new Uint8Array(length);
-      const read = yield* withData(file.md5, "existing", (data) =>
-        attempt(() => data.read(bytes, { at: offset })),
+      const read = yield* withEntry(
+        { kind: "verified", md5: file.md5 },
+        "existing",
+        (data) =>
+          attempt(() => {
+            if (data.getSize() !== file.size) return Option.none();
+            const bytes = new Uint8Array(length);
+            data.read(bytes, { at: offset });
+            return Option.some(bytes);
+          }),
       );
-      return Option.map(read, () => bytes);
+      return Option.flatten(read);
     }, locked),
     write: Effect.fn("AttachmentStore.write")(
       function* (file: FileIdentity, offset: number, bytes: Uint8Array) {
         yield* checkRange(file, offset, bytes.byteLength);
         if (committed.removing === file.md5) yield* finishRemoval;
+        if (yield* holdsWhole(file)) return;
         yield* touch(file.md5);
         yield* Effect.flatMap(
           withData(file.md5, "create", (data) =>
@@ -795,6 +825,28 @@ export const makeFileStore = Effect.fnUntraced(function* (
             { at: size - (size % RANGE_RECORD_BYTES) },
           );
         });
+        const log = yield* contents({ kind: "ranges", md5: file.md5 });
+        if (
+          missingRanges(presentIn(log, file.size), { start: 0, end: file.size })
+            .length > 0
+        )
+          return;
+        const valid = yield* withData(file.md5, "existing", (data) =>
+          attempt(() => matchesDigest(data, file)),
+        );
+        if (!Option.contains(valid, true)) {
+          yield* remove({ kind: "ranges", md5: file.md5 });
+          yield* remove({ kind: "data", md5: file.md5 });
+          return yield* StoreFailed.make({
+            message: "The assembled file failed its digest check",
+          });
+        }
+        const held = inUse.get(file.md5);
+        if (held) yield* closeData(held);
+        yield* folder.move(
+          file.md5,
+          entryName({ kind: "verified", md5: file.md5 }),
+        );
         yield* settle(file);
       },
       Effect.uninterruptible,
@@ -925,20 +977,20 @@ export const makeFileStore = Effect.fnUntraced(function* (
           });
         const entry: StoreEntry = { kind: "part", id };
         if (committed.removing === md5) yield* finishRemoval;
-        const present = yield* presence(md5);
-        if (missingRanges(present, whole).length > 0) {
+        if (!(yield* holdsWhole(part.file))) {
+          const data = yield* partHandle(id, part);
+          yield* attempt(() => data.flush());
+          if (!(yield* attempt(() => matchesDigest(data, part.file))))
+            return yield* StoreFailed.make({
+              message: "The downloaded file failed its digest check",
+            });
+          yield* closePart(part);
           yield* touch(md5);
           yield* remove({ kind: "ranges", md5 });
           yield* remove({ kind: "data", md5 });
-          const data = yield* partHandle(id, part);
-          yield* attempt(() => data.flush());
-          yield* closePart(part);
           yield* folder.move(
             entryName(entry),
-            entryName({ kind: "data", md5 }),
-          );
-          yield* writeEntry({ kind: "ranges", md5 }, (log) =>
-            log.write(encodeRange(whole), { at: 0 }),
+            entryName({ kind: "verified", md5 }),
           );
         }
         parts.delete(id);

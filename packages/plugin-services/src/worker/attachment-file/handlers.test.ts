@@ -1,23 +1,24 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { RpcClient, RpcServer } from "effect/rpc";
 
 import { makeInMemoryRpcProtocols } from "@zotlit/plugin-kernel/worker/effect-rpc-in-process.ts";
 
 import { layerAttachmentStoreHandlers } from "./handlers.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
-import { Md5 } from "./source.ts";
 
+import { fileFor } from "#__fixtures__/attachment-file.ts";
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { storeOverClient } from "#core/attachment-file/worker-host.ts";
 
-const file = { md5: Schema.decodeSync(Md5)("e".repeat(32)), size: 32 };
 const owner = {
   attachmentKey: "ABCD2345",
   itemKey: "WXYZ6789",
   name: "Paper.pdf",
 };
 const bytes = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+
+const file = fileFor(bytes);
 
 const inProcessStore = Effect.gen(function* () {
   const protocols = yield* makeInMemoryRpcProtocols;
