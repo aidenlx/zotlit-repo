@@ -1,6 +1,6 @@
 # UI testing
 
-Build **humble views**: keep components thin and move presentation decisions, conditional branches, and state transitions into pure functions and Effect view-atom stores. Test those decisions in Node (`@effect/vitest`, zero DOM).
+Build **humble views**: keep components thin and move presentation decisions, conditional branches, and state transitions into pure functions and Effect view-atom stores. Test those decisions in Node (`@effect/vitest`, zero DOM), and prove real UI behavior in the running app.
 
 - **Decision matrices in Node:** Test what entries exist, what labels or badges appear, what state applies, and why a control is disabled or blocked by calling the pure presentation function or store transition directly. Keep the input matrix at the owning function, store, or service; repeat zero lower-level matrices in UI tests.
 - **Running-app proof:** Prove view wiring, user gestures, real focus, Tab order, Obsidian `Menu` and popovers, `Scope`/keymap routing, pop-out windows, CodeMirror/Reading/Live Preview rendering, layout, and CSS in Obsidian:
