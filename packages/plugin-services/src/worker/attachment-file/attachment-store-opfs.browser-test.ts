@@ -262,13 +262,12 @@ export async function run(): Promise<unknown> {
     }),
   );
   await removeFolder();
-  // Listen before the owner does so it stops after the peer forwards Open but before the reply.
-  const stopOnOpen = `
+  const stopOwnerBeforeOpenReply = `
     new BroadcastChannel(${JSON.stringify(`zotlit:${FOLDER.join("/")}`)}).onmessage = ({ data }) => {
       if (data.kind === "call" && data.request.tag === "Open") self.close();
     };
   `;
-  const stopped = await withStore(stopOnOpen + source, (first) =>
+  const stopped = await withStore(stopOwnerBeforeOpenReply + source, (first) =>
     Effect.gen(function* () {
       yield* first.open(leftover, owner);
       yield* first.write(leftover, 0, bytes.slice(0, RANGE));
