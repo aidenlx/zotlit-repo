@@ -9,7 +9,7 @@ import {
   loadOxlintConfig,
   oxlintConfigFiles,
 } from "@zotlit/config/oxlint-configs";
-import { testRules } from "@zotlit/config/oxlint-test-rules";
+import { realClockBaseline, testRules } from "@zotlit/config/oxlint-test-rules";
 import { regex } from "@zotlit/config/regex";
 import { layersOf } from "@zotlit/config/restrict-imports";
 
@@ -99,10 +99,10 @@ export function testRuleEntries(root: string): Map<string, OxlintOverride[]> {
     ),
   ]);
   return new Map([
-    [".", [...testRules.base, ...testRules.journeys]],
+    [".", [...testRules.base, ...testRules.repo, ...testRules.journeys]],
     ...plugins.map((folder): [string, OxlintOverride[]] => [
       folder,
-      [...testRules.base, ...testRules.pluginCode],
+      [...testRules.base, ...testRules.repo, ...testRules.pluginCode],
     ]),
   ]);
 }
@@ -110,7 +110,7 @@ export function testRuleEntries(root: string): Map<string, OxlintOverride[]> {
 /** Reports each entry for a test rule that is not an entry of testRules, and each entry of `required` that the config does not have. */
 export function testRuleConfigErrors(
   config: OxlintConfig,
-  required: readonly OxlintOverride[] = testRules.base,
+  required: readonly OxlintOverride[] = [...testRules.base, ...testRules.repo],
 ): string[] {
   const layers = layersOf(config);
   const entries = new Set<unknown>(Object.values(testRules).flat());
@@ -203,6 +203,11 @@ export async function checkTestPolicy(
       }
     }
   }
+  for (const file of Object.keys(realClockBaseline))
+    if (!tracked.has(file))
+      errors.push(
+        `packages/config/oxlint-test-rules.ts: realClockBaseline has an entry for ${file}, which Git does not track. Remove the entry, so that the baseline only goes down.`,
+      );
   const entries = testRuleEntries(root);
   const configs = new Set([
     ...oxlintConfigFiles,
