@@ -30,7 +30,6 @@ import type { ClockBaseline } from "./oxlint-plugin-tests.ts";
 const TESTS = ["**/*.test.{ts,tsx}"];
 const FIXTURES = ["**/__fixtures__/**", "**/__fixtures__.ts"];
 
-/** The test files of ZotLit Repo that read a real clock, with the count of their reads. A count may only go down: no-real-clock fails a file with more reads and a file with fewer. */
 export const realClockBaseline: ClockBaseline = {
   "apps/cloud-replica/src/__fixtures__/library.ts": 2,
   "apps/cloud-replica/src/__fixtures__/worker.ts": 1,
@@ -139,7 +138,6 @@ export const testRules = {
       ["zotlit-effect-tests/typed-fake", { stubService: true }],
     ),
   ],
-  /** In each config of ZotLit Repo, through oxlint.repo.ts: the baseline holds only its files. */
   repo: [
     on(
       [

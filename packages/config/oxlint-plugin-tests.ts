@@ -1842,7 +1842,6 @@ export const noMountedViewTest: Rule = {
   },
 };
 
-/** The repository-relative path of each test file that read a real clock before no-real-clock came, with the count of its reads. */
 export type ClockBaseline = Readonly<Record<string, number>>;
 
 const CLOCK_OBJECTS = new Set(["Date", "performance", "process", "Temporal"]);
@@ -1852,7 +1851,6 @@ const PROCESS_CLOCKS = new Set([
   "threadCpuUsage",
   "resourceUsage",
 ]);
-/** The clocks that vi.useFakeTimers replaces with its own. */
 const FAKE_TIMER_CLOCKS = new Set([
   "Date.now",
   "new Date()",
@@ -1920,7 +1918,6 @@ export const noRealClock: Rule = {
     let fakeTimers = false;
     const spied = new Set<string>();
     const reads: { node: AnyNode; what: string }[] = [];
-    /** The clock object that the node names: a global, a member of a window object, or an import of its Node module. A local binding is a fake. */
     function clockObject(node: AnyNode): string | undefined {
       if (node.type === "MemberExpression")
         return [...CLOCK_OBJECTS].find(
@@ -1944,7 +1941,6 @@ export const noRealClock: Rule = {
         ? node.name
         : undefined;
     }
-    /** The clock that the member names, as `process.hrtime` or `Temporal.Now.instant`. */
     function clockOf(node: AnyNode): string | undefined {
       if (node.type !== "MemberExpression") return undefined;
       const name = staticName(node);
