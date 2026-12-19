@@ -25,7 +25,7 @@ import { pack, withCommit } from "./pack.ts";
 import type { CheckedBuild } from "./store.ts";
 import { checkBuild, PLACEHOLDER_COMMIT } from "./store.ts";
 
-import { serveCase, syncToEnd } from "#__fixtures__/library.ts";
+import { guideMethods, serveCase, syncToEnd } from "#__fixtures__/library.ts";
 
 const CALLER = `export default {
   async fetch(request, env) {
@@ -239,14 +239,14 @@ describe("the packed Cloud Replica Worker", () => {
     expect.soft(full).toContain("once per selected Library");
     const authors = new Set<string>();
     const tags = new Set<string>();
-    const methods = new Map<string, "query" | "values" | "schema">([
-      ["zotlit:query", "query"],
-      ["zotlit:query-values", "values"],
-      ["zotlit:query-schema", "schema"],
-    ] as const);
     for (const { command, args, line } of cloudExamples(full)) {
-      const method = methods.get(command);
+      const method = guideMethods.get(command);
       if (!method) throw new Error(line);
+      if (method === "guide") {
+        const section = await worker.call<string>("library", method, args);
+        if (!full.includes(section)) throw new Error(line);
+        continue;
+      }
       const datasets =
         method === "values" || args.from ? [args.from] : QUERY_DATASETS;
       for (const from of datasets) {

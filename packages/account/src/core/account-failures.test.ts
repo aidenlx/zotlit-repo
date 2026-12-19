@@ -281,6 +281,33 @@ describe("an api call with no usable token", () => {
   );
 
   it.effect(
+    "shares one refresh between overlapping account reads after expiry",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        yield* accessExpires;
+        const before = cloud.tokenRequests().length;
+        const refresh = yield* gate();
+        cloud.script.token = Effect.andThen(refresh.held, granted);
+
+        const first = yield* Effect.forkChild(service.api.me);
+        yield* refresh.reached;
+        const second = yield* Effect.forkChild(service.api.me, {
+          startImmediately: true,
+        });
+        yield* Deferred.succeed(refresh.release, undefined);
+
+        const reads = yield* Fiber.joinAll([first, second]);
+        assert.deepStrictEqual(
+          reads.map((me) => me.email),
+          [ME.email, ME.email],
+        );
+        assert.lengthOf(cloud.tokenRequests(), before + 1);
+      }),
+  );
+
+  it.effect(
     "fails the call whose refresh answer is lost, and the call that waits behind it sends the same refresh token again and succeeds",
     () =>
       Effect.gen(function* () {

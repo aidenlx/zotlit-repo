@@ -81,6 +81,90 @@ it("serves the value to Node", () => {
   },
 );
 
+it(
+  "requires the retained case itself to catch a change from decimal to binary units",
+  { timeout: 30_000 },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "zotlit-retained-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    await symlink(
+      join(import.meta.dirname, "../node_modules"),
+      join(dir, "node_modules"),
+      "junction",
+    );
+    await writeFile(
+      join(dir, "package.json"),
+      '{"type":"module","scripts":{"test":"vitest run"}}',
+    );
+    await writeFile(join(dir, "pnpm-workspace.yaml"), "packages: []\n");
+    const file = join(dir, "size.ts");
+    await writeFile(
+      file,
+      "export const size = (bytes: number) => bytes / 1e9;",
+    );
+    const test = join(dir, "size.test.ts");
+    await writeFile(
+      test,
+      `import { it, expect } from "vitest";
+import { size } from "./size.ts";
+const limit = () => size(2e9);
+it("displays the limit", () => expect(limit()).toBe(size(2e9)));
+it("uses decimal units", () => expect(size(2e9)).toBe(2));
+it("waits for the limit", { timeout: 100 }, async () => {
+  if (limit() !== 2) await new Promise(() => {});
+});`,
+    );
+    const run = (line: number, wrong = "bytes / 2 ** 30") =>
+      exec(process.execPath, [
+        cli,
+        file,
+        "--retained",
+        `${test}:${line}`,
+        "--replace",
+        "bytes / 1e9",
+        wrong,
+      ]);
+    const survived = run(4);
+    await expect(survived).rejects.toHaveProperty("code", 1);
+    await expect(survived).rejects.toHaveProperty(
+      "stdout",
+      expect.stringContaining("survived"),
+    );
+    expect((await run(5)).stdout).toContain("failed after");
+    await expect(run(5, "bytes /")).rejects.toHaveProperty("code", 2);
+    const timedOut = run(6);
+    await expect(timedOut).rejects.toHaveProperty("code", 2);
+    await expect(timedOut).rejects.toHaveProperty(
+      "stderr",
+      expect.stringContaining("timed out"),
+    );
+  },
+);
+
+it.each(["size.test.ts", "missing.test.ts:6"])(
+  "reports a usage error for --retained %s",
+  async (location) => {
+    const run = exec(process.execPath, [
+      cli,
+      import.meta.filename,
+      "--retained",
+      location,
+      "--replace",
+      "before",
+      "after",
+    ]);
+    await expect(run).rejects.toHaveProperty("code", 2);
+    await expect(run).rejects.toHaveProperty(
+      "stderr",
+      expect.stringContaining(location),
+    );
+    await expect(run).rejects.toHaveProperty(
+      "stderr",
+      expect.stringContaining("--retained file.test.ts:line"),
+    );
+  },
+);
+
 it("refuses to mutate dependencies shared with the workspace copy", async () => {
   const root = await mkdtemp(join(tmpdir(), "zotlit-mutate-copy-"));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
