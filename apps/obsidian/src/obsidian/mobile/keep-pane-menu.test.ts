@@ -156,7 +156,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       serveR2(fileOf);
-      const t = yield* keepWith();
+      const t = yield* keepWith({ current: [FIRST] });
       const c = yield* paneMenuWith(t);
       const tab = c.open(FIRST);
       const other = c.open(FIRST, "other-plugin");

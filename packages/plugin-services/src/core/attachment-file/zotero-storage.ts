@@ -19,9 +19,9 @@ import type { SourceReason } from "./file-sync.ts";
 
 import {
   downloadOfBytes,
-  verifyBytes,
   SourceReadFailed,
 } from "#worker/attachment-file/source.ts";
+import { verifyBytes } from "#worker/attachment-file/verification.ts";
 
 /**
  * The largest file that a whole source downloads (decision 5 of the
@@ -327,7 +327,11 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         if (sizeNow === null)
           return yield* failed("failed", "The file host gave no size");
         if (sizeNow !== size)
-          return yield* failed("changed", "The file changed in Zotero storage");
+          return yield* SourceReadFailed.make({
+            reason: "changed",
+            mismatch: "size",
+            message: "The file changed in Zotero storage",
+          });
         return yield* get(again.url);
       });
 

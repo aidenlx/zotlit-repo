@@ -39,6 +39,7 @@ import {
   rangesToKeep,
   storedPresence,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { watchFile } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import type { WebDavRoot } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import {
   makeWebDav,
@@ -2219,9 +2220,9 @@ it.effect(
     }),
 );
 
-it.effect(
-  "does not mark a stale PDF kept when the server repeats its digest",
-  () =>
+it.effect.each(["download", "keep"] as const)(
+  "refuses the stale locator and closes both previews on %s",
+  (command) =>
     Effect.gen(function* () {
       const t = yield* keptOldWith({
         device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotlit-cloud"]]),
@@ -2238,9 +2239,13 @@ it.effect(
         mtime: 1_700_000_000_000,
         size: null,
       });
-      yield* keepToEnd(t);
+      let closed = 0;
+      watchFile(t.store, KEPT_OLD_FILE)(() => closed++);
+      watchFile(t.store, KEPT_OLD_FILE)(() => closed++);
+      yield* keepToEnd(t, ITEM, command);
       const status = yield* someKeep(t.keep).watch(ITEM);
       expect(status).toMatchObject({ kind: "stopped", reason: "file-changed" });
+      expect(closed).toBe(2);
     }),
 );
 

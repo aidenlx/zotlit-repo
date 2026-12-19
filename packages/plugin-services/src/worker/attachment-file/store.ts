@@ -125,19 +125,9 @@ export const isOutOfSpace = (error: unknown) =>
   Schema.is(StoreFailed)(error) && error.errorName === "QuotaExceededError";
 
 export type Invalidation = (
-  file: FileIdentity,
+  file: Pick<FileIdentity, "md5">,
   check: Exclude<FileCheck, { _tag: "Verified" }>,
 ) => void;
-
-export function reportCheck(
-  listeners: ReadonlySet<Invalidation>,
-  file: FileIdentity,
-  check: FileCheck,
-) {
-  if (check._tag !== "Verified")
-    for (const notify of listeners) notify(file, check);
-  return check;
-}
 
 export class AttachmentStore extends Context.Service<
   AttachmentStore,

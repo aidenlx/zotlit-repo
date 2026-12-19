@@ -51,8 +51,10 @@ import type {
   SourceReason,
 } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { writeWholeFile } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import type { PreviewSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import {
-  purgeFile,
+  directPreview,
+  wholePreview,
   storeBackedSource,
   watchFile,
 } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
@@ -73,9 +75,7 @@ import type {
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
   BytesHeld,
-  collectWhole,
   downloadOfBytes,
-  checkDigest,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
@@ -92,6 +92,10 @@ import {
   presentBytes,
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import {
+  checkIdentity,
+  locateFile,
+} from "@zotlit/plugin-services/worker/attachment-file/verification.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -346,6 +350,8 @@ export function refusalNotice(
   }
 }
 
+type Preview = PreviewSource | ReturnType<typeof wholePreview>;
+
 type ServeRange = (
   offset: number,
   length: number,
@@ -354,17 +360,15 @@ type ServeRange = (
 
 const documentSource = (
   {
-    store,
     legacyFiles,
     key,
     name,
     source,
   }: {
-    store: AttachmentStore["Service"];
     legacyFiles: Map<string, FileIdentity> | undefined;
     key: string;
     name: string;
-    source: AttachmentSource;
+    source: Preview;
   },
   run: <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal) => Promise<A>,
   serve: ServeRange,
@@ -375,27 +379,20 @@ const documentSource = (
     name,
     owner: SOURCE_OWNER,
     ownerName: SOURCE_OWNER_NAME,
+    onInvalidated: source.onInvalidated,
   };
   return source.kind === "ranged"
     ? {
         kind: "ranged",
         ...named,
         size: source.size,
-        onInvalidated: source.onInvalidated ?? watchFile(store, source),
         read: (offset, length, signal) =>
           run(serve(offset, length, source.read(offset, length)), signal),
       }
     : {
         kind: "whole",
         ...named,
-        onInvalidated: watchFile(store, source),
-        read: (signal) =>
-          run(
-            collectWhole(source).pipe(
-              Effect.tapError(purgeMismatch(store, source)),
-            ),
-            signal,
-          ),
+        read: (signal) => run(source.read, signal),
       };
 };
 
@@ -414,21 +411,16 @@ type Choice =
   | {
       readonly kind: "chosen";
       readonly name: string;
-      readonly source: AttachmentSource;
+      readonly source: Preview;
     };
 
 const refuse = (refusal: OpenRefusal): Choice => ({ kind: "refused", refusal });
 
-const chosen = (name: string, source: AttachmentSource): Choice => ({
+const chosen = (name: string, source: Preview): Choice => ({
   kind: "chosen",
   name,
   source,
 });
-
-const purgeMismatch =
-  (store: AttachmentStore["Service"], file: FileIdentity) =>
-  (error: SourceReadFailed) =>
-    error.rejection ? purgeFile(store, file, error.rejection) : Effect.void;
 
 const direct = (
   store: AttachmentStore["Service"],
@@ -436,20 +428,14 @@ const direct = (
   source: AttachmentSource,
 ): Choice => {
   if (source.kind === "ranged")
-    return chosen(name, {
-      ...source,
-      read: (offset, length) =>
-        source
-          .read(offset, length)
-          .pipe(Effect.tapError(purgeMismatch(store, source))),
-    });
+    return chosen(name, directPreview(store, source));
   return source.size > WHOLE_FILE_LIMIT
     ? refuse({
         kind: "over-size-limit",
         size: source.size,
         limit: WHOLE_FILE_LIMIT,
       })
-    : chosen(name, source);
+    : chosen(name, wholePreview(store, source));
 };
 
 const READ_ONCE: ReadonlySet<SourceReadFailed["reason"]> = new Set([
@@ -1175,7 +1161,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         track,
       }: TrackedOpen & Pick<Watch, "track">,
       name: string,
-      source: AttachmentSource,
+      source: Preview,
     ) {
       const state = yield* connection.current;
       if (state.status !== "connected")
@@ -1184,7 +1170,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const reader = yield* tabOf(entry, target.attachmentKey, () =>
         state.api.openSource(
           documentSource(
-            { store, legacyFiles, key: target.attachmentKey, name, source },
+            { legacyFiles, key: target.attachmentKey, name, source },
             run,
             servedTo(entry, track),
           ),
@@ -1260,10 +1246,13 @@ export const layerMobileTargetOpener = Layer.effectContext(
       };
       const fromMemory = () =>
         held !== null && heldBytes === located.size
-          ? chosen(owner.name, {
-              ...located,
-              download: downloadOfBytes(Effect.succeed(held)),
-            })
+          ? chosen(
+              owner.name,
+              wholePreview(store, {
+                ...located,
+                download: downloadOfBytes(Effect.succeed(held)),
+              }),
+            )
           : null;
       yield* track.downloading(from, located.size);
       const written = yield* Effect.result(
@@ -1334,19 +1323,20 @@ export const layerMobileTargetOpener = Layer.effectContext(
           presence.length > 0 ? track.readsFrom("device") : Effect.void,
           throughStore(file, presence, network),
         );
-      const [{ usable, stored }, named] = yield* Effect.all(
+      const [{ usable, stored }, expected] = yield* Effect.all(
         [
           storedOf(attachment.key, onStoreFailed),
-          library.reads.AttachmentFile({ attachmentKey: indexedKey }).pipe(
-            Effect.map((file) => file?.md5 ?? null),
-            Effect.orElseSucceed(() => null),
-          ),
+          library.reads
+            .AttachmentFile({ attachmentKey: indexedKey })
+            .pipe(Effect.orElseSucceed(() => null)),
         ],
         { concurrency: 2 },
       );
+      const named = expected?.md5 ?? null;
       const current =
         Option.isSome(stored) &&
-        checkDigest(stored.value.file.md5, named)._tag === "Verified";
+        expected != null &&
+        checkIdentity(stored.value.file, expected)._tag === "Verified";
       if (Option.isSome(stored))
         yield* track.compared(
           stored.value.file.md5,
@@ -1376,7 +1366,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const asked = yield* Clock.currentTimeMillis;
       const answer =
         need === null
-          ? yield* from.locate(attachment)
+          ? yield* locateFile(
+              store,
+              from.locate(attachment),
+              Effect.succeed(expected ?? null),
+            )
           : ({ kind: "unavailable", reason: need } as const);
       if (need === null)
         yield* track.addressed(
@@ -1390,8 +1384,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
           : refuse(refusal);
       }
       const located = answer.source;
-      const locatedCheck = checkDigest(located.md5, named);
-      if (locatedCheck._tag === "Rejected") return yield* changedFile;
       const same = Option.filter(stored, ({ file }) => sameFile(file, located));
       const unstored = countedSource(track, from.id, located);
       if (current && unstored.kind === "ranged" && Option.isSome(same)) {
@@ -1421,7 +1413,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           );
       if (Option.isNone(presence)) return direct(store, answer.name, unstored);
       const reusable =
-        locatedCheck._tag === "Verified" ? presence.value : presenceOf([]);
+        answer.check._tag === "Verified" ? presence.value : presenceOf([]);
       if (unstored.kind === "ranged") {
         const source = yield* fromStore(
           located,
@@ -1721,7 +1713,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
           yield* evictLater;
           return documentSource(
             {
-              store,
               legacyFiles,
               key,
               name: choice.name,

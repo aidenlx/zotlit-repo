@@ -21,11 +21,14 @@ import { WHOLE_FILE_LIMIT } from "./zotero-storage.ts";
 
 import {
   Md5,
-  requireVerified,
-  fileDigest,
   SourceReadFailed,
   WHOLE_PIECE_BYTES,
 } from "#worker/attachment-file/source.ts";
+import {
+  fileRange,
+  requireVerified,
+  fileDigest,
+} from "#worker/attachment-file/verification.ts";
 
 /**
  * The most bytes that one request for a part of a ZIP asks for. Obsidian's
@@ -93,7 +96,11 @@ export type WebDavAnswer =
       readonly source: WholeSource;
       readonly name: string;
     }
-  | { readonly kind: "unavailable"; readonly reason: WebDavReason };
+  | {
+      readonly kind: "unavailable";
+      readonly reason: WebDavReason;
+      readonly mismatch?: "md5" | "size";
+    };
 
 export interface WebDav {
   /**
@@ -178,8 +185,11 @@ export function propOf(text: string): PropFile | null {
   };
 }
 
-const failed = (reason: SourceReadFailed["reason"], message: string) =>
-  SourceReadFailed.make({ reason, message });
+const failed = (
+  reason: SourceReadFailed["reason"],
+  message: string,
+  mismatch?: SourceReadFailed["mismatch"],
+) => SourceReadFailed.make({ reason, message, ...(mismatch && { mismatch }) });
 
 const basicOf = ({ user, password }: WebDavAccess) =>
   Redacted.make(
@@ -267,6 +277,7 @@ function outputOf<E>(
         return yield* failed(
           "unreadable",
           "The entry holds more bytes than its directory states",
+          "size",
         );
       total += chunk.byteLength;
       hash.update(chunk);
@@ -293,6 +304,7 @@ function outputOf<E>(
         return yield* failed(
           "unreadable",
           "The entry holds fewer bytes than its directory states",
+          "size",
         );
       yield* requireVerified(hash.finish());
       if (filled > 0) yield* write(piece);
@@ -387,11 +399,7 @@ export function makeWebDav(
     range: ByteRange | null,
   ): Effect.fn.Return<Got, SourceReadFailed> {
     const { url, auth, size } = zip;
-    const request = rangeRequest(
-      "webdav",
-      range ?? { start: 0, end: size },
-      size,
-    );
+    const request = fileRange("webdav", range, size);
     const sent = yield* Effect.result(
       send(
         ask("GET", url, {
@@ -409,18 +417,15 @@ export function makeWebDav(
     const response = sent.success;
     switch (response.status) {
       case 200:
+      case 416:
       case 206: {
-        const answer = request.check(rangeHeaders(response));
-        if (typeof answer === "string" || (range === null && !answer.whole))
-          return yield* failed(
-            typeof answer === "string" ? answer : "failed",
-            "The WebDAV server answered another range than the one asked for",
-          );
+        const answer = yield* request.check(response);
         const bytes = yield* bodyOf(response);
         if (!answer.accepts(bytes.byteLength))
           return yield* failed(
             answer.whole ? "changed" : "failed",
             "The WebDAV server sent another length than its range",
+            answer.whole ? "size" : "range-end",
           );
         return { kind: "bytes", bytes, whole: answer.whole };
       }
@@ -429,11 +434,6 @@ export function makeWebDav(
         return { kind: "reason", reason: refusedBy(response) };
       case 404:
         return { kind: "reason", reason: { kind: "not-in-source" } };
-      case 416:
-        return yield* failed(
-          "changed",
-          "The ZIP on the WebDAV server is shorter than its size",
-        );
       default:
         return yield* failed(
           "failed",
@@ -579,7 +579,10 @@ export function makeWebDav(
       const said = propOf(new TextDecoder().decode(propBytes));
       if (said === null) return unavailable({ kind: "unreadable-zip" });
       if (said.md5 !== null && said.md5 !== file.md5)
-        return unavailable({ kind: "file-changed" });
+        return {
+          ...unavailable({ kind: "file-changed" }),
+          mismatch: "md5" as const,
+        };
 
       const headAnswer = yield* answered(head, "the size request of the ZIP");
       if (!("status" in headAnswer)) return unavailable(headAnswer);
@@ -630,7 +633,10 @@ export function makeWebDav(
           return unavailable({ kind: "unreadable-zip" });
       }
       if (file.size !== null && file.size !== plan.entry.size)
-        return unavailable({ kind: "file-changed" });
+        return {
+          ...unavailable({ kind: "file-changed" }),
+          mismatch: "size" as const,
+        };
       const source: WholeSource = {
         kind: "whole",
         md5: file.md5,

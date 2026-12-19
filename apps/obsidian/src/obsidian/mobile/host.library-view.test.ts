@@ -25,6 +25,8 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { storedPresence } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import {
+  directPreview,
+  wholePreview,
   storeBackedSource,
   watchFile,
 } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
@@ -34,6 +36,10 @@ import {
   presenceOf,
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import {
+  SourceReadFailed,
+  locateFile,
+} from "@zotlit/plugin-services/worker/attachment-file/verification.ts";
 import { featureServices } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 import {
@@ -338,6 +344,150 @@ it.effect(
     }),
 );
 
+const failures = ["size", "digest", "md5", "range-end", "unreadable"] as const;
+const sources = ["ranged preview", "whole preview", "locator"] as const;
+
+it.effect.each(
+  sources.flatMap((source) =>
+    failures.map((failure) => [source, failure] as const),
+  ),
+)(
+  "withdraws a positive mark and two open views on a %s failure (%s)",
+  ([path, fault]) =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const scans = yield* Queue.unbounded<void>();
+      let observe = false;
+      const t = yield* keepWith({
+        current: [FIRST],
+        store: (store) => ({
+          ...store,
+          holdings: store.holdings.pipe(
+            Effect.tap(() =>
+              observe ? Queue.offer(scans, undefined) : Effect.void,
+            ),
+          ),
+        }),
+      });
+      const keep = someKeep(t.keep);
+      const files = yield* filesOn(t.keep);
+      yield* keepToEnd(t, ITEM, "download");
+      const leave = files.subscribe(ITEM, () => {});
+      expect(files.get(ITEM)?.kind).toBe("downloaded");
+      const found = yield* t.store.find(FIRST);
+      const { file } = Option.getOrThrow(found);
+      const failure = Effect.fail(
+        SourceReadFailed.make({
+          reason: "failed",
+          message: "Source read failed",
+          ...(fault === "unreadable" ? {} : { mismatch: fault }),
+        }),
+      );
+      let closed = 0;
+      watchFile(t.store, file)(() => closed++);
+      watchFile(t.store, file)(() => closed++);
+      const checks: unknown[] = [];
+      t.store.invalidations.add((_, check) => checks.push(check));
+      observe = true;
+      switch (path) {
+        case "locator":
+          yield* Effect.flip(
+            locateFile(t.store, failure, Effect.succeed(file)),
+          );
+          break;
+        case "whole preview": {
+          const source = wholePreview(t.store, {
+            ...file,
+            kind: "whole",
+            download: () => failure,
+          });
+          yield* Effect.flip(source.read);
+          break;
+        }
+        case "ranged preview": {
+          const source = directPreview(t.store, {
+            ...file,
+            kind: "ranged",
+            read: () => failure,
+          });
+          yield* Effect.flip(source.read(0, 8));
+          break;
+        }
+      }
+      yield* Queue.take(scans);
+      yield* Effect.yieldNow;
+      const status = yield* keep.watch(ITEM);
+      expect(status.kind).toBe("cloud");
+      expect(checks).toEqual([
+        fault === "unreadable"
+          ? { _tag: "Unknown" }
+          : { _tag: "Rejected", reason: fault },
+      ]);
+      expect(closed).toBe(2);
+      expect(files.get(ITEM)).toBeNull();
+      const menu = itemMenuOn(t.workspace, ITEM);
+      expect(
+        menu.items.some((item) => item.title === m.keep_menu_download()),
+      ).toBe(true);
+      leave();
+    }),
+);
+
+it.effect.each(["missing", "torn", "locked", "data locked"] as const)(
+  "withdraws the offline mark and both previews after a %s header or data read",
+  (fault) =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      for (const command of ["keep", "download"] as const) {
+        const t = yield* keepWith({ current: [FIRST] });
+        const keep = someKeep(t.keep);
+        const files = yield* filesOn(t.keep);
+        yield* keepToEnd(t, ITEM, command);
+        const leave = files.subscribe(ITEM, () => {});
+        expect(files.get(ITEM)?.kind).toBe(
+          command === "keep" ? "kept" : "downloaded",
+        );
+        const found = yield* t.store.find(FIRST);
+        const { file } = Option.getOrThrow(found);
+        let closed = 0;
+        watchFile(t.store, file)(() => closed++);
+        watchFile(t.store, file)(() => closed++);
+        const name = entryName({
+          kind: fault === "data locked" ? "data" : "head",
+          md5: file.md5,
+        });
+        let unlock = () => {};
+        if (fault === "missing") yield* t.folder.remove(name);
+        else if (fault === "torn") t.folder.tear(name, 1);
+        else {
+          const opened = yield* t.folder.open(name, "existing");
+          const lock = Option.getOrThrow(opened);
+          unlock = () => lock.close();
+        }
+        if (fault !== "data locked") {
+          yield* Effect.result(t.store.find(FIRST));
+          expect(closed).toBe(2);
+        }
+        const held = yield* t.store.holdings;
+        expect(held).toEqual([]);
+        expect(closed).toBe(2);
+        yield* PubSub.publish(t.events, { _tag: "changed" });
+        yield* stateWhen(
+          keep,
+          (state) => state.kind === "cloud" && state.held === "none",
+        );
+        expect(files.get(ITEM)).toBeNull();
+        const menu = itemMenuOn(t.workspace, ITEM);
+        expect(
+          menu.items.some((item) => item.title === m.keep_menu_download()),
+        ).toBe(true);
+        expect(keepRowOf(menu)?.checked).toBe(command === "keep");
+        unlock();
+        leave();
+      }
+    }),
+);
+
 it.effect.each([
   "verified",
   "missing",
@@ -452,7 +602,8 @@ it.effect.each([
       }).toEqual({
         present: intact,
         whole: intact,
-        closed: intact || result === "missing" ? [] : ["first", "second"],
+        closed:
+          intact && result !== "failed inventory" ? [] : ["first", "second"],
         mark: current ? mark : undefined,
         download: !current,
         checked: command === "keep",

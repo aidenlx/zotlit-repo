@@ -54,7 +54,6 @@ import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolve
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
-import { checkDigest } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
   FileCheck,
   Md5,
@@ -70,6 +69,11 @@ import {
   presenceOf,
   presentBytes,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import {
+  unknownInventory,
+  checkDigest,
+  locateFile,
+} from "@zotlit/plugin-services/worker/attachment-file/verification.ts";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import {
   readsReadable,
@@ -322,7 +326,7 @@ export const layerKeepOnDevice = (
       );
       const checks = new Map<Md5, FileCheck>();
       const owners = new Map<string, { attachmentKey: string; md5: Md5 }[]>();
-      let invalidatedDuringRead: Map<Md5, FileCheck> | undefined;
+      let pendingChecks: Map<Md5, FileCheck> | undefined;
       let pdfLists = new Map<string, readonly ItemPdf[]>();
       const learning = new Set<string>();
 
@@ -437,9 +441,11 @@ export const layerKeepOnDevice = (
 
       const refreshHeld = reading.withPermits(1)(
         Effect.gen(function* () {
-          const invalidated = new Map<Md5, FileCheck>();
-          invalidatedDuringRead = invalidated;
+          const invalidated = (pendingChecks ??= new Map<Md5, FileCheck>());
           const rows = yield* store.holdings.pipe(
+            Effect.tapError(() =>
+              Effect.sync(() => unknownInventory(store, checks)),
+            ),
             Effect.catch((error) =>
               Effect.as(
                 Effect.logWarning(
@@ -449,7 +455,7 @@ export const layerKeepOnDevice = (
               ),
             ),
           );
-          invalidatedDuringRead = undefined;
+          pendingChecks = undefined;
           checks.clear();
           owners.clear();
           for (const { itemKey, attachmentKey, md5, check } of rows) {
@@ -463,9 +469,11 @@ export const layerKeepOnDevice = (
       );
 
       const invalidate: Invalidation = ({ md5 }, check) => {
-        invalidatedDuringRead?.set(md5, check);
+        pendingChecks?.set(md5, check);
         if (checks.get(md5)?._tag !== "Verified") return;
         checks.set(md5, check);
+        if (pendingChecks) return;
+        pendingChecks = new Map([[md5, check]]);
         bridge.runAndForget(Effect.andThen(notify, refreshHeld));
       };
       store.invalidations.add(invalidate);
@@ -518,22 +526,18 @@ export const layerKeepOnDevice = (
         const need = yield* source.need;
         if (need !== null) return yield* stopWith(keepStopOf(source.id, need));
         const located = Effect.gen(function* () {
-          const answer = yield* source
-            .locate(attachment)
-            .pipe(
-              Effect.mapError(() => KeepStopped.make({ reason: "failed" })),
-            );
+          const answer = yield* locateFile(
+            store,
+            source.locate(attachment),
+            namedFile(attachment),
+          ).pipe(Effect.mapError(() => KeepStopped.make({ reason: "failed" })));
           if (answer.kind === "unavailable")
             return yield* stopWith(keepStopOf(source.id, answer.reason));
           const file = answer.source;
-          const named = yield* namedFile(attachment);
-          const current = checkDigest(file.md5, named?.md5 ?? null);
-          if (current._tag === "Rejected")
-            return yield* stopWith("file-changed");
           const owner = { attachmentKey, itemKey, name: answer.name };
           const stored = yield* storedPresence(store, file, owner);
           const presence =
-            current._tag === "Verified" ? stored : presenceOf([]);
+            answer.check._tag === "Verified" ? stored : presenceOf([]);
           yield* report({
             kind: "start",
             done: presentBytes(presence),

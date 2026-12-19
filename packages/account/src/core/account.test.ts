@@ -38,10 +38,15 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { fillFile } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
-import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
+import {
+  directPreview,
+  storeBackedSource,
+  watchFile,
+} from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { BytesHeld } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import { presenceOf } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 
 import { Account, layerAccount } from "./account.ts";
 import { authCallbackAction, signedOutAction } from "./callback-action.ts";
@@ -1812,6 +1817,48 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         assert.strictEqual(reason, "changed");
         const retry = yield* source.read(0, PDF.length);
         assert.deepStrictEqual(retry, PDF);
+      }),
+  );
+
+  it.effect.each([
+    ["wrong end", "bytes 10-108/4096", 99, "range-end"],
+    ["short", "bytes 10-109/4096", 99, "range-end"],
+    ["surplus", "bytes 10-109/4096", 101, "range-end"],
+    ["wrong total", "bytes 10-109/4097", 100, "size"],
+    ["unreadable", null, 0, null],
+  ] as const)(
+    "reports a %s Cloud range to both previews and the store",
+    ([, header, length, reason]) =>
+      Effect.gen(function* () {
+        const { source, forged } = yield* sourceOf;
+        const store = yield* makeFileStore(memoryStoreFolder());
+        const backed = yield* storeBackedSource({
+          file: source,
+          store,
+          presence: presenceOf([]),
+          network: Effect.succeed(source),
+        });
+        const checks: unknown[] = [];
+        store.invalidations.add((_, check) => checks.push(check));
+        for (const view of [directPreview(store, source), backed]) {
+          yield* view.read(0, 10);
+          let closed = 0;
+          watchFile(store, source)(() => closed++);
+          watchFile(store, source)(() => closed++);
+          forged.push(
+            header === null
+              ? new Response(null, { status: 503 })
+              : new Response(PDF.slice(10, 10 + length), {
+                  status: 206,
+                  headers: { "content-range": header, etag: ETAG },
+                }),
+          );
+          yield* Effect.flip(view.read(10, 100));
+          assert.strictEqual(closed, 2);
+          assert.deepStrictEqual(checks.splice(0), [
+            reason ? { _tag: "Rejected", reason } : { _tag: "Unknown" },
+          ]);
+        }
       }),
   );
 

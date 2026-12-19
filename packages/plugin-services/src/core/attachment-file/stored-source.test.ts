@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import { fillFile, storedPresence } from "./keep.ts";
-import { purgeFile, storeBackedSource, watchFile } from "./stored-source.ts";
+import { storeBackedSource, watchFile } from "./stored-source.ts";
 import { connectAttachmentStore } from "./worker-host.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
@@ -19,6 +19,7 @@ import { makeFileStore } from "#worker/attachment-file/file-store.ts";
 import { entryName } from "#worker/attachment-file/layout.ts";
 import { Md5, SourceReadFailed } from "#worker/attachment-file/source.ts";
 import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
+import { reportFailure } from "#worker/attachment-file/verification.ts";
 
 type Store = AttachmentStore["Service"];
 
@@ -114,7 +115,16 @@ describe("a source that reads through the attachment store", () => {
           closed.push("remote");
           received.resolve();
         });
-        yield* purgeFile(first, file, { _tag: "Rejected", reason: "digest" });
+        yield* reportFailure(
+          first,
+          file,
+        )(
+          SourceReadFailed.make({
+            reason: "changed",
+            mismatch: "digest",
+            message: "wrong digest",
+          }),
+        );
         yield* Effect.promise(() => received.promise);
         expect(closed).toEqual(["local", "remote"]);
       }),

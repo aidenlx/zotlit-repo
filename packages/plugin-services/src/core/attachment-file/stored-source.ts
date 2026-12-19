@@ -2,7 +2,8 @@ import type { PartId } from "#worker/attachment-file/layout.ts";
 import type {
   FileIdentity,
   RangedSource,
-  VerifiedBytes,
+  WholeSource,
+  SourceReadFailed,
 } from "#worker/attachment-file/source.ts";
 import type {
   AttachmentStore,
@@ -11,23 +12,23 @@ import type {
   PresenceMap,
   StoreFailed,
 } from "#worker/attachment-file/store.ts";
+import type {
+  VerifiedBytes,
+  VerifiedRange,
+} from "#worker/attachment-file/verification.ts";
 import type { Scope } from "effect";
 import { Clock, Deferred, Effect, Latch, Option, Semaphore } from "effect";
 
-import { exactRange } from "@zotlit/plugin-kernel/worker/byte-range.ts";
-
 import { viewDigest } from "./view-digest.ts";
 
+import { missingRanges, presenceOf } from "#worker/attachment-file/store.ts";
 import {
-  rejected,
+  checkIdentity,
+  collectWhole,
+  reportFailure,
+  verifyRange,
   requireVerified,
-  SourceReadFailed,
-} from "#worker/attachment-file/source.ts";
-import {
-  missingRanges,
-  presenceOf,
-  reportCheck,
-} from "#worker/attachment-file/store.ts";
+} from "#worker/attachment-file/verification.ts";
 
 export interface PublicationStore extends Omit<
   AttachmentStore["Service"],
@@ -113,10 +114,18 @@ interface Fetch {
 
 type Planned = Exclude<ReadSegment<Fetch>, { readonly from: "network" }>;
 
-export interface StoreBackedSource extends RangedSource {
+export interface PreviewSource extends RangedSource {
+  readonly onInvalidated: (onFileRejected: () => void) => () => void;
+  read(
+    offset: number,
+    length: number,
+  ): Effect.Effect<VerifiedRange | VerifiedBytes, SourceReadFailed>;
+}
+
+export interface StoreBackedSource extends PreviewSource {
   readonly readPart: (
     range: ByteRange,
-  ) => Effect.Effect<Uint8Array, SourceReadFailed>;
+  ) => Effect.Effect<VerifiedRange, SourceReadFailed>;
   readonly idle: Effect.Effect<void>;
 }
 
@@ -143,8 +152,8 @@ const logRange =
 export const watchFile =
   (store: PublicationStore, file: FileIdentity, reset?: () => void) =>
   (onFileRejected: () => void) => {
-    const invalidate: Invalidation = (other, check) => {
-      if (check._tag !== "Rejected" || other.md5 !== file.md5) return;
+    const invalidate: Invalidation = (other) => {
+      if (other.md5 !== file.md5) return;
       store.invalidations.delete(invalidate);
       reset?.();
       onFileRejected();
@@ -153,24 +162,69 @@ export const watchFile =
     return () => store.invalidations.delete(invalidate);
   };
 
-export const purgeFile = (
+export const wholePreview = (store: PublicationStore, source: WholeSource) => ({
+  kind: "whole" as const,
+  md5: source.md5,
+  size: source.size,
+  onInvalidated: watchFile(store, source),
+  read: collectWhole(source).pipe(
+    Effect.tapError(reportFailure(store, source)),
+  ),
+});
+
+function preview(
   store: PublicationStore,
   file: FileIdentity,
-  rejection: SourceReadFailed["rejection"],
-) =>
-  store.drop(file, rejection ? "corrupt" : undefined).pipe(
-    Effect.catch((error) =>
-      Effect.logWarning(
-        "The attachment store could not finish removing a changed file",
-      ).pipe(Effect.annotateLogs({ error })),
-    ),
-    Effect.tap(() =>
-      Effect.sync(() => {
-        if (rejection) reportCheck(store.invalidations, file, rejection);
-      }),
-    ),
-    Effect.uninterruptible,
-  );
+  {
+    read,
+    cache,
+    reset,
+  }: {
+    read: (range: ByteRange) => Effect.Effect<VerifiedRange, SourceReadFailed>;
+    cache?: (bytes: VerifiedBytes) => Effect.Effect<void>;
+    reset?: () => void;
+  },
+): PreviewSource {
+  const digest = viewDigest(file);
+  const clear = () => {
+    digest.reset();
+    reset?.();
+  };
+  return {
+    kind: "ranged",
+    md5: file.md5,
+    size: file.size,
+    onInvalidated: watchFile(store, file, clear),
+    read: (offset, length) => {
+      const range = { start: offset, end: offset + length };
+      const checked = read(range);
+      const result: Effect.Effect<
+        VerifiedRange | VerifiedBytes,
+        SourceReadFailed
+      > =
+        offset === 0 && length === file.size
+          ? checked.pipe(
+              Effect.flatMap((bytes) => digest.whole(bytes)),
+              Effect.tap((bytes) => cache?.(bytes) ?? Effect.void),
+            )
+          : checked.pipe(Effect.flatMap((bytes) => digest.part(offset, bytes)));
+      return result.pipe(
+        Effect.tapError((error) => {
+          clear();
+          return reportFailure(store, file)(error);
+        }),
+      );
+    },
+  };
+}
+
+export const directPreview = (store: PublicationStore, source: RangedSource) =>
+  preview(store, source, {
+    read: (range) =>
+      source
+        .read(range.start, lengthOf(range), "assembly")
+        .pipe(Effect.flatMap((bytes) => verifyRange(source, range, bytes))),
+  });
 
 export const storeBackedSource = Effect.fnUntraced(function* (
   options: StoreBackedSourceOptions,
@@ -182,7 +236,6 @@ export const storeBackedSource = Effect.fnUntraced(function* (
   let inFlight: readonly Fetch[] = [];
   const idle = yield* Latch.make(true);
   let connected: RangedSource | undefined;
-  const digest = viewDigest(file);
   let reads = 0;
   let storeHits = 0;
 
@@ -191,14 +244,9 @@ export const storeBackedSource = Effect.fnUntraced(function* (
       connected
         ? Effect.succeed(connected)
         : Effect.flatMap(options.network, (source) =>
-            source.md5 === file.md5 && source.size === file.size
-              ? Effect.sync(() => (connected = source))
-              : Effect.fail(
-                  SourceReadFailed.make({
-                    reason: "changed",
-                    message: "The network holds another file now.",
-                  }),
-                ),
+            requireVerified(checkIdentity(source, file)).pipe(
+              Effect.map(() => (connected = source)),
+            ),
           ),
     ),
   );
@@ -207,25 +255,14 @@ export const storeBackedSource = Effect.fnUntraced(function* (
     inFlight = [];
     presence = presenceOf([]);
     connected = undefined;
-    digest.reset();
   };
-  const forget = (error: SourceReadFailed) => {
-    if (error.reason !== "changed") return Effect.void;
-    reset();
-    return purgeFile(store, file, error.rejection);
-  };
-
-  const checked = (range: ByteRange, bytes: Uint8Array) =>
-    exactRange(range, file.size, bytes.byteLength)
-      ? Effect.succeed(bytes)
-      : Effect.as(requireVerified(rejected("range-end")), bytes);
 
   const fromNetwork = (range: ByteRange) =>
     network.pipe(
       Effect.flatMap((source) =>
         source.read(range.start, lengthOf(range), "assembly"),
       ),
-      Effect.flatMap((bytes) => checked(range, bytes)),
+      Effect.flatMap((bytes) => verifyRange(file, range, bytes)),
     );
 
   const settle = (entry: Fetch) =>
@@ -269,7 +306,7 @@ export const storeBackedSource = Effect.fnUntraced(function* (
 
   const readRange = (
     range: ByteRange,
-  ): Effect.Effect<Uint8Array, SourceReadFailed> =>
+  ): Effect.Effect<VerifiedRange, SourceReadFailed> =>
     Effect.gen(function* () {
       const first = reads++ === 0;
       const started = yield* Clock.currentTimeMillis;
@@ -297,7 +334,7 @@ export const storeBackedSource = Effect.fnUntraced(function* (
           Effect.logDebug,
           "readRange of a store-backed source ended its first read",
         );
-      return bytes;
+      return yield* verifyRange(file, range, bytes);
     });
 
   const fromStore = (range: ByteRange) =>
@@ -319,7 +356,7 @@ export const storeBackedSource = Effect.fnUntraced(function* (
                       "fromStore gave its first range from the store",
                     )
                   : Effect.void
-                ).pipe(Effect.andThen(checked(range, bytes))),
+                ).pipe(Effect.andThen(verifyRange(file, range, bytes))),
               onNone: () =>
                 logRange(range, started)(
                   Effect.logDebug,
@@ -363,28 +400,9 @@ export const storeBackedSource = Effect.fnUntraced(function* (
       ),
     );
   };
-  const readWhole = readRange(whole).pipe(
-    Effect.flatMap((bytes) => digest.whole(bytes)),
-    Effect.tap(cache),
-    Effect.tapError((error) => forget(error)),
-  );
-
   return {
-    kind: "ranged",
-    md5: file.md5,
-    size: file.size,
-    read: (offset, length) =>
-      offset === 0 && length === file.size
-        ? readWhole
-        : readRange({ start: offset, end: offset + length }).pipe(
-            Effect.flatMap((bytes) => digest.part(offset, bytes)),
-            Effect.tapError((error) => forget(error)),
-          ),
-    onInvalidated: watchFile(store, file, reset),
-    readPart: (range) =>
-      range.start === 0 && range.end === file.size
-        ? readRange(range).pipe(Effect.flatMap((bytes) => digest.whole(bytes)))
-        : readRange(range),
+    ...preview(store, file, { read: readRange, cache, reset }),
+    readPart: readRange,
     idle: idle.await,
   };
 });

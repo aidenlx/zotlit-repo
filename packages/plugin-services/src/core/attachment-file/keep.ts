@@ -15,14 +15,18 @@ import type {
   StoreBackedSource,
   StoreBackedSourceOptions,
 } from "./stored-source.ts";
-import { planRead, storeBackedSource, purgeFile } from "./stored-source.ts";
+import { planRead, storeBackedSource } from "./stored-source.ts";
 
-import { BytesHeld, stageDownload } from "#worker/attachment-file/source.ts";
+import { BytesHeld } from "#worker/attachment-file/source.ts";
 import {
   missingRanges,
   presentBytes,
   StoreFailed,
 } from "#worker/attachment-file/store.ts";
+import {
+  reportFailure,
+  stageDownload,
+} from "#worker/attachment-file/verification.ts";
 
 export type KeepStop =
   | "signed-out"
@@ -191,11 +195,7 @@ export const writeWholeFile = Effect.fnUntraced(function* (
         ),
       ).pipe(
         Effect.flatMap((verified) => store.commit(verified)),
-        Effect.tapError((error) =>
-          error._tag === "SourceReadFailed" && error.reason === "changed"
-            ? purgeFile(store, source, error.rejection)
-            : Effect.void,
-        ),
+        Effect.tapError(reportFailure(store, source)),
       ),
     (part, exit) =>
       Exit.isSuccess(exit) ? Effect.void : Effect.ignore(store.discard(part)),

@@ -17,6 +17,7 @@ import { davStand, propXml } from "./__fixtures__/webdav-stand.ts";
 import type { ZipEntryInput } from "./__fixtures__/zip.ts";
 import { zipOf } from "./__fixtures__/zip.ts";
 import { writeWholeFile } from "./keep.ts";
+import { watchFile } from "./stored-source.ts";
 import type { WebDavAccess, WebDavAttachment, WebDavRoot } from "./webdav.ts";
 import {
   INFLATE_STEP_BYTES,
@@ -456,6 +457,79 @@ describe("makeWebDav", () => {
         expect(Exit.isSuccess(result), answer.header).toBe(answer.valid);
       }
     }),
+  );
+
+  it.effect.each([
+    ["shifted", "range-end"],
+    ["short", "range-end"],
+    ["surplus", "range-end"],
+    ["wrong total", "size"],
+    ["inflated short", "size"],
+    ["inflated long", "size"],
+    ["replacement", "digest"],
+    ["unreadable", null],
+  ] as const)(
+    "reports a %s WebDAV entry before publishing it",
+    ([fault, reason]) =>
+      Effect.gen(function* () {
+        const pdf = PDF.slice(0, 4096);
+        const bytes =
+          fault === "inflated short"
+            ? pdf.slice(1)
+            : fault === "inflated long"
+              ? PDF.slice(0, 4097)
+              : pdf.slice();
+        if (fault === "replacement") bytes[0] = 0;
+        const size = pdf.length;
+        const stand = standWith(
+          [
+            {
+              bytes,
+              method: fault.startsWith("inflated") ? 8 : 0,
+              centralSizes: { size },
+              localSizes: { size },
+            },
+          ],
+          {
+            prop: propXml(md5Of(pdf)),
+            partial: ({ file, start, end, path }) => {
+              if (!path.endsWith(".zip") || start !== 512) return null;
+              if (fault === "unreadable") throw new Error("Disconnected");
+              const from = fault === "shifted" ? start - 1 : start;
+              const total = file.length + Number(fault === "wrong total");
+              const stop =
+                end +
+                1 +
+                Number(fault === "surplus") -
+                Number(fault === "short");
+              return {
+                contentRange: `bytes ${from}-${end}/${total}`,
+                body: file.slice(start, stop),
+              };
+            },
+          },
+          512,
+        );
+        const source = yield* located(stand, attachment(pdf));
+        const store = yield* makeFileStore(memoryStoreFolder());
+        const owner = {
+          attachmentKey: KEY,
+          itemKey: "WXYZ6789",
+          name: "paper.pdf",
+        };
+        const checks: unknown[] = [];
+        store.invalidations.add((_, check) => checks.push(check));
+        let closed = 0;
+        watchFile(store, source)(() => closed++);
+        watchFile(store, source)(() => closed++);
+        yield* Effect.flip(writeWholeFile({ store, source, owner }));
+        expect(checks).toEqual([
+          reason ? { _tag: "Rejected", reason } : { _tag: "Unknown" },
+        ]);
+        expect(closed).toBe(2);
+        const holdings = yield* store.holdings;
+        expect(holdings).toEqual([]);
+      }),
   );
 
   it.effect(

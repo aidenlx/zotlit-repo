@@ -84,6 +84,7 @@ import {
   fillFile,
   storedPresence,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { watchFile } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import {
@@ -5481,14 +5482,19 @@ it.effect.each([true, false])(
 it.effect("refuses a cached PDF when Cloud repeats an obsolete digest", () =>
   Effect.gen(function* () {
     const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
+    const store = yield* makeFileStore(folder);
+    let closed = 0;
+    watchFile(store, OLD_FILE)(() => closed++);
+    watchFile(store, OLD_FILE)(() => closed++);
     const opened = yield* openWith(ANNOTATION, {
-      folder,
+      store,
       locate: () =>
         Effect.succeed({ ...located, file: { ...located.file, md5: OLD_MD5 } }),
       reads: [[0, 4]],
     });
     expect(opened.reads).toEqual([]);
     expect(opened.titles).toEqual([m.notice_open_mobile_file_changed()]);
+    expect(closed).toBe(2);
   }),
 );
 

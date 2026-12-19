@@ -13,15 +13,14 @@ import { storeFailed } from "#worker/attachment-file/file-store.ts";
 import {
   AttachmentStoreInit,
   AttachmentStoreRpc,
-  FileIdentitySchema,
   invalidationChannel,
 } from "#worker/attachment-file/rpc.ts";
-import { FileCheck } from "#worker/attachment-file/source.ts";
+import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
 import {
-  presenceOf,
+  Md5,
+  FileCheck,
   reportCheck,
-  StoreFailed,
-} from "#worker/attachment-file/store.ts";
+} from "#worker/attachment-file/verification.ts";
 
 export type AttachmentStoreClient = RpcClient.FromGroup<
   typeof AttachmentStoreRpc,
@@ -185,12 +184,10 @@ export const connectAttachmentStore = Effect.fnUntraced(function* (
   ).pipe(Effect.option);
   if (Option.isNone(opened)) return store;
   const channel = opened.value;
-  const broadcast: Invalidation = ({ md5, size }, check) =>
-    channel.postMessage({ md5, size, check });
+  const broadcast: Invalidation = ({ md5 }, check) =>
+    channel.postMessage({ md5, check });
   store.invalidations.add(broadcast);
-  const isFile = Schema.is(
-    Schema.Struct({ ...FileIdentitySchema.fields, check: FileCheck }),
-  );
+  const isFile = Schema.is(Schema.Struct({ md5: Md5, check: FileCheck }));
   channel.onmessage = ({ data }: MessageEvent<unknown>) => {
     if (!isFile(data)) return;
     const listeners = new Set(store.invalidations);

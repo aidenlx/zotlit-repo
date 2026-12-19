@@ -2,15 +2,15 @@ import type { FileIdentity } from "#worker/attachment-file/source.ts";
 import { Effect } from "effect";
 
 import {
-  requireVerified,
-  fileDigest,
-  verifyBytes,
-} from "#worker/attachment-file/source.ts";
-import {
   missingRanges,
   presenceOf,
   withRange,
 } from "#worker/attachment-file/store.ts";
+import {
+  requireVerified,
+  fileDigest,
+  verifyBytes,
+} from "#worker/attachment-file/verification.ts";
 
 export function viewDigest(file: FileIdentity) {
   let digest = fileDigest(file);
@@ -27,7 +27,7 @@ export function viewDigest(file: FileIdentity) {
     reset();
     return verifyBytes(file, bytes);
   };
-  const part = (offset: number, bytes: Uint8Array) => {
+  const part = <T extends Uint8Array>(offset: number, bytes: T) => {
     const range = { start: offset, end: offset + bytes.byteLength };
     for (const { start, end } of missingRanges(seen, range)) {
       const piece = bytes.subarray(start - offset, end - offset);

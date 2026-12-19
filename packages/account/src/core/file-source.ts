@@ -19,10 +19,6 @@ import {
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { RangeBody } from "@zotlit/plugin-kernel/worker/byte-range.ts";
-import {
-  rangeHeaders,
-  rangeRequest,
-} from "@zotlit/plugin-kernel/worker/byte-range.ts";
 import { viewDigest } from "@zotlit/plugin-services/core/attachment-file/view-digest.ts";
 import type {
   AttachmentFileAnswer,
@@ -32,6 +28,11 @@ import {
   BytesHeld,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  checkIdentity,
+  requireVerified,
+  fileRange,
+} from "@zotlit/plugin-services/worker/attachment-file/verification.ts";
 
 import type { AccountFiles, CloudFileReason, LocatedFile } from "./files.ts";
 
@@ -79,7 +80,13 @@ const changedObject = failed(
   "changed",
   "R2 answered a range from another object.",
 );
-const otherLength = failed("failed", "R2 answered another number of bytes.");
+const otherLength = Effect.fail(
+  SourceReadFailed.make({
+    reason: "failed",
+    message: "R2 answered another number of bytes.",
+    mismatch: "range-end",
+  }),
+);
 
 const readFailure = ({ reason }: HttpClientError.HttpClientError) =>
   SourceReadFailed.make({
@@ -152,7 +159,10 @@ const bodyInto = Effect.fnUntraced(function* (
   while (true) {
     const { done, value } = yield* nextChunk(next);
     if (done) {
-      if (!answer.accepts(part.filled - initial)) return yield* otherLength;
+      if (!answer.accepts(part.filled - initial)) {
+        part.filled = 0;
+        return yield* otherLength;
+      }
       return;
     }
     const take = answer.take(part.filled - initial, value.byteLength);
@@ -201,8 +211,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
             RENEWAL_REFUSED[next.reason.kind],
             `ZotLit Cloud gave no new address: ${next.reason.kind}`,
           );
-        if (next.file.md5 !== md5 || next.file.size !== size)
-          return yield* failed("changed", "The file changed in ZotLit Cloud.");
+        yield* requireVerified(checkIdentity(next.file, location.file));
         current = next.file;
         yield* Effect.logDebug("Renewed the address of a ZotLit Cloud file");
         return current;
@@ -234,7 +243,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
   > {
     const { offset, length } = part;
     const from = offset + part.filled;
-    const request = rangeRequest(
+    const request = fileRange(
       "cloud",
       { start: from, end: offset + length },
       size,
@@ -253,12 +262,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
         }),
       );
     if (response.status === 403 || response.status === 404) return RENEW;
-    const answer = request.check(rangeHeaders(response));
-    if (typeof answer === "string")
-      return yield* failed(
-        "failed",
-        `R2 answered ${response.status} with no matching range for ${request.header}.`,
-      );
+    const answer = yield* request.check(response);
     const etag = response.headers["etag"] ?? null;
     const otherVersion = () => version !== undefined && etag !== version;
     if (otherVersion()) {
@@ -270,7 +274,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
     const body = Option.getOrUndefined(
       HttpClientResponse.toWeb(response),
     )?.body;
-    if (!body) return yield* failed("failed", "R2 answered no body.");
+    if (!body) return yield* otherLength;
     yield* bodyInto(body, part, answer);
     if (otherVersion()) return yield* changedObject;
     version = etag;
@@ -316,11 +320,10 @@ export const openCloudFile = Effect.fnUntraced(function* (
           if (again !== RENEW) return again;
           return yield* failed("refused", "R2 refused a new address.");
         }).pipe(
-          Effect.flatMap((bytes) => {
-            if (offset === 0 && bytes.byteLength === size)
-              return digest.whole(bytes);
-            return digestOwner === "assembly"
-              ? Effect.succeed(bytes)
+          Effect.tap((bytes) => {
+            if (digestOwner === "assembly") return Effect.void;
+            return offset === 0 && bytes.byteLength === size
+              ? digest.whole(bytes)
               : digest.part(offset, bytes);
           }),
           Effect.tapError((error) =>
