@@ -19,7 +19,6 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { TestClock } from "effect/testing";
 import { chmod, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { CliData } from "obsidian";
@@ -142,8 +141,15 @@ const reach = (count: SubscriptionRef.SubscriptionRef<number>, n: number) =>
 
 const harness = Effect.fnUntraced(function* (
   scenario: ScenarioDatabase<NodeDatabaseClient>,
-  opener: ConnectionOpener = sharedClientOpener(scenario.db),
-  queryJobs: QueryJobRunner = queryJobRunner,
+  {
+    opener = sharedClientOpener(scenario.db),
+    queryJobs = queryJobRunner,
+    commit = Effect.void,
+  }: {
+    readonly opener?: ConnectionOpener;
+    readonly queryJobs?: QueryJobRunner;
+    readonly commit?: Effect.Effect<void>;
+  } = {},
 ) {
   const { state, leased, entered, wrap } = counter();
   const opened = Deferred.makeUnsafe<void>();
@@ -198,6 +204,7 @@ const harness = Effect.fnUntraced(function* (
             Effect.tap(fs.open(path, options), () =>
               Deferred.done(opened, Exit.void),
             ),
+          link: (from, to) => Effect.andThen(commit, fs.link(from, to)),
         }),
     }),
     serviceScope,
@@ -255,7 +262,32 @@ const files = (directory: string) => Effect.promise(() => readdir(directory));
 const temporary = (names: readonly string[]) =>
   names.filter((name) => name.endsWith(".zotlit-partial"));
 const readText = (path: string) => Effect.promise(() => readFile(path, "utf8"));
-const nextTurn = TestClock.withLive(Effect.sleep("1 millis"));
+const gate = () => {
+  const reached = Deferred.makeUnsafe<void>();
+  const opened = Deferred.makeUnsafe<void>();
+  return {
+    pass: Effect.andThen(
+      Deferred.done(reached, Exit.void),
+      Deferred.await(opened),
+    ),
+    reached: Deferred.await(reached),
+    open: Deferred.done(opened, Exit.void),
+  };
+};
+
+const answerHeldAt = (
+  at: "head" | "end",
+  held: Effect.Effect<void>,
+): QueryJobRunner => ({
+  ...queryJobRunner,
+  answer: (job, read) => {
+    const hold = Stream.fromEffectDrain(held);
+    const answer = queryJobRunner.answer(job, read);
+    return at === "head"
+      ? Stream.concat(hold, answer)
+      : Stream.concat(answer, hold);
+  },
+});
 
 const bulk = {
   library: `group:${BULK_LIBRARY.groupID}`,
@@ -570,8 +602,10 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
           ok: false,
           diagnostic: { code: "unknown-field" },
         });
-        const unavailable = yield* harness(scenario, () => {
-          throw new Error("The source is closed. Try again.");
+        const unavailable = yield* harness(scenario, {
+          opener: () => {
+            throw new Error("The source is closed. Try again.");
+          },
         });
         for (const [answered, answer] of [
           [
@@ -896,7 +930,7 @@ describe("Item Query worker jobs", () => {
             ),
         };
         const { service, leases, answerOptions, borrowsReleased, borrowed } =
-          yield* harness(scenario, sharedClientOpener(scenario.db), counted);
+          yield* harness(scenario, { queryJobs: counted });
         const jsonResult = yield* json(
           service.query(cliInput({ from: "items", ...bulk })),
         );
@@ -1009,11 +1043,9 @@ describe("Item Query worker jobs", () => {
               ),
             ),
         };
-        const { service, leases, leased, borrowed } = yield* harness(
-          scenario,
-          sharedClientOpener(scenario.db),
-          held,
-        );
+        const { service, leases, leased, borrowed } = yield* harness(scenario, {
+          queryJobs: held,
+        });
         const directory = dirname(scenario.path);
         const exportTo = (id: string) =>
           started(
@@ -1246,55 +1278,61 @@ describe("Item Query worker jobs", () => {
       }),
   );
 
-  it.effect(
-    "settles each race of completion and cancel with one outcome and a free ID",
-    () =>
+  it.effect.each([
+    { phase: "the wait for the Head", hold: "head", outcome: "cancelled" },
+    { phase: "the read of the chunks", hold: "end", outcome: "cancelled" },
+    { phase: "the commit of the file", hold: "commit", outcome: "answered" },
+  ] as const)(
+    "settles a cancel in $phase as $outcome, with one outcome and a free ID",
+    ({ hold, outcome }) =>
       Effect.gen(function* () {
         const scenario = yield* scenarioOf({ storage: "temp-directory" });
-        const { service, leases } = yield* harness(scenario);
-        const outcomes = new Set<string>();
-        for (const turns of [0, 1, 2, 4, 8, 16, 32, 64, 128, 256]) {
-          if (outcomes.has("answered")) break;
-          const output = join(dirname(scenario.path), `race-${turns}.json`);
-          const running = yield* started(
-            service.query(
-              cliInput({ from: "items", id: "race", limit: "all", output }),
-            ),
-          );
-          for (let turn = 0; turn < turns; turn++) yield* nextTurn;
-          const requested = yield* service.cancel("race");
-          const settled = yield* Fiber.await(running);
-          const cancelResult = yield* service.cancel("race");
-          expect(cancelResult).toBe(false);
-          const runningJobs = yield* service.runningJobs;
-          expect(runningJobs).toBe(0);
-          expect(leases()).toBe(0);
-          const names = yield* files(dirname(output));
-          expect(temporary(names)).toEqual([]);
-          const published = names.includes(`race-${turns}.json`);
-          if (Exit.isSuccess(settled)) {
-            expect({
-              ok: (JSON.parse(settled.value) as { ok: boolean }).ok,
-              published,
-            }).toEqual({ ok: true, published: true });
-            outcomes.add("answered");
-          } else {
-            expect({
-              requested,
-              error: Cause.squash(settled.cause),
-              published,
-            }).toMatchObject({
-              requested: true,
-              error: {
-                _tag: "QueryCancelled",
-                message: queryCancelledText("race"),
-              },
-              published: false,
-            });
-            outcomes.add("cancelled");
-          }
-        }
-        expect([...outcomes].toSorted()).toEqual(["answered", "cancelled"]);
+        const held = gate();
+        const { service, leases, exportOpened } = yield* harness(
+          scenario,
+          hold === "commit"
+            ? { commit: held.pass }
+            : { queryJobs: answerHeldAt(hold, held.pass) },
+        );
+        const output = join(dirname(scenario.path), "race.json");
+        const running = yield* started(
+          service.query(
+            cliInput({ from: "items", id: "race", limit: "all", output }),
+          ),
+        );
+        yield* held.reached;
+        if (hold === "end") yield* exportOpened;
+        const requested = yield* service.cancel("race");
+        yield* held.open;
+        const settled = yield* Fiber.await(running);
+        const cancelResult = yield* service.cancel("race");
+        const runningJobs = yield* service.runningJobs;
+        const names = yield* files(dirname(output));
+        expect({
+          requested,
+          exit: Exit.isSuccess(settled)
+            ? { ok: (JSON.parse(settled.value) as { ok: boolean }).ok }
+            : Cause.squash(settled.cause),
+          cancelResult,
+          runningJobs,
+          leases: leases(),
+          temporary: temporary(names),
+          published: names.includes("race.json"),
+        }).toMatchObject({
+          requested: true,
+          exit:
+            outcome === "answered"
+              ? { ok: true }
+              : {
+                  _tag: "QueryCancelled",
+                  message: queryCancelledText("race"),
+                },
+          cancelResult: false,
+          runningJobs: 0,
+          leases: 0,
+          temporary: [],
+          published: outcome === "answered",
+        });
       }),
   );
 
@@ -1810,8 +1848,10 @@ describe("typed Query View call", () => {
       ).toMatchObject(facts);
       expect(leases()).toBe(0);
 
-      const unavailable = yield* harness(scenario, () => {
-        throw new Error("source closed");
+      const unavailable = yield* harness(scenario, {
+        opener: () => {
+          throw new Error("source closed");
+        },
       });
       const unavailableOutcome = yield* unavailable.service.run({
         from: "items",
@@ -2103,15 +2143,13 @@ for (const [titleLength, code, hint] of [
           .run("a".repeat(titleLength));
         for (const mib of [32, 64, 128]) {
           const budgetBytes = mib * 1024 ** 2;
-          const { service } = yield* harness(
-            scenario,
-            sharedClientOpener(scenario.db),
-            {
+          const { service } = yield* harness(scenario, {
+            queryJobs: {
               ...queryJobRunner,
               run: (job, read) =>
                 queryJobRunner.run(job, { ...read, budgetBytes }),
             },
-          );
+          });
           const result = yield* service.run({
             from: "items",
             libraries: bulkLibraries,
