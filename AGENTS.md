@@ -57,7 +57,7 @@ The `site` check compares a product PR with the site in `zotlit-site`. A `zotlit
 
 `zotlit-site` also copies some files of this repository byte for byte; the `provenance.json` at the root of `zotlit-site` `next` lists them. A PR here that changes a copied file lands alone: `zotlit-site` refreshes its copy when it needs the change.
 
-A deploy is an action that reaches users: a merge into `stable`, the approval of a plugin release in the environment `release`, or a cloud production deploy. Each is the maintainer's own action. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy. Agents run no deploy command.
+A deploy is an action that reaches users: a merge into `stable`, the approval of a plugin release in the environment `release`, or a cloud production deploy. Each is the maintainer's own action. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy.
 
 ## Effect
 
