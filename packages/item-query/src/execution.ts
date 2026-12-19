@@ -79,7 +79,7 @@ export interface DatasetRun<I extends { scan: ScanRow }> {
 export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly dataset: CandidateDataset;
   readonly memory: MemoryBudget;
-  readonly releaseFormulas: (item: I) => void;
+  readonly releaseRow: (item: I) => void;
   readonly betweenRows: QueryStop["betweenRows"];
   readonly sources: QuerySources;
   readonly filter: FilterNode<never> | undefined;
@@ -102,9 +102,8 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
     itemIDs: readonly number[];
   }) => Read<readonly I["scan"][]>;
   readonly keys: (item: I) => readonly SortKey[];
-  readonly groupValues:
-    | ((item: I, memory: MemoryBudget) => readonly GroupValue[])
-    | null;
+  readonly groupByList: boolean;
+  readonly groupValues: ((item: I) => readonly GroupValue[]) | null;
 }
 
 export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
@@ -116,7 +115,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
   ItemQueryDatabase | R
 > {
   type Spool = SortedQueryPages<Match<I["scan"]>, GroupValue>;
-  const consume = (disk?: Spool) =>
+  const consume = (disk?: Spool, maximumID?: number) =>
     Effect.gen(function* () {
       const { libraries, query } = run;
       const { limit } = query;
@@ -165,7 +164,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           const pause = run.betweenRows?.();
           if (pause) yield pause;
           const matched = run.matches(item);
-          run.releaseFormulas(item);
+          run.releaseRow(item);
           run.memory.releaseScratch();
           if (!matched) continue;
           if (search) passed.add(item.scan.itemID);
@@ -174,14 +173,14 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           totalCount++;
           if (disk) {
             if (run.groupValues) {
-              for (const group of run.groupValues(item, run.memory))
+              for (const group of run.groupValues(item))
                 yield* disk.add({ scan: item.scan, keys, library, group });
             } else yield* disk.add({ scan: item.scan, keys, library });
             run.memory.releaseScratch();
             continue;
           }
           if (run.groupValues) {
-            for (const value of run.groupValues(item, run.memory)) {
+            for (const value of run.groupValues(item)) {
               let group = groups.get(value);
               if (!group) {
                 run.memory.retainGroup(value);
@@ -292,10 +291,10 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
                 search: searches?.[index] ?? null,
               }),
             );
-            run.releaseFormulas(item);
+            run.releaseRow(item);
           }
           yield* consumer.write(rows, groupIndex);
-          run.memory.releaseScratch();
+          if (!consumer.retainsRows) run.memory.releaseScratch();
         });
       if (
         !disk &&
@@ -339,6 +338,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         const candidates = yield* runCandidatePass({
           dataset: run.dataset,
           filter: run.filter,
+          maxItemID: maximumID,
           sources: run.sources,
           library,
           tuning,
@@ -346,7 +346,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         if (candidates) {
           yield* takeRows(index, candidates);
         } else {
-          const maxItemID = yield* readMaxItemID;
+          const maxItemID = maximumID ?? (yield* readMaxItemID);
           let afterItemID: number | null = 0;
           do afterItemID = yield* takeScanPage(index, afterItemID, maxItemID);
           while (afterItemID !== null);
@@ -384,6 +384,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           group: GroupValue | undefined,
           count = 0,
           returnedCount = totalCount;
+        let truncated = false;
         if (run.groupValues) {
           returnedCount = 0;
           const pages = disk.read();
@@ -400,7 +401,8 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
                   count = 0;
                 }
                 count++;
-                returnedCount++;
+                if (limit === null || count <= limit) returnedCount++;
+                else truncated = true;
               }
             });
           }
@@ -413,12 +415,13 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           ...metadata(),
           matchedCount: totalCount,
           returnedCount,
-          truncated: false,
+          truncated,
           ...(run.groupValues && { totalCount, groups: disk.groups }),
         });
         const pages = disk.read();
         group = undefined;
         groupIndex = -1;
+        count = 0;
         let pending: Match<I["scan"]>[] = [];
         const flush = () =>
           deliver(
@@ -437,8 +440,10 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
             if (row.group !== group) {
               group = row.group;
               groupIndex++;
+              count = 0;
             }
-            pending.push(row);
+            count++;
+            if (limit === null || count <= limit) pending.push(row);
           }
         }
         if (pending.length > 0) yield* flush();
@@ -512,15 +517,21 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       }
       return yield* consumer.end;
     });
-  if (run.query.limit !== null) return consume();
+  if (run.query.limit !== null && !run.groupByList) return consume();
   return Effect.gen(function* () {
     const { budgetBytes } = yield* ItemQueryDatabase;
-    if (budgetBytes === undefined) return yield* consume();
+    const maximumID =
+      budgetBytes === undefined ? yield* readMaxItemID : undefined;
+    if (
+      maximumID !== undefined &&
+      run.memory.fitsMatches(maximumID, run.sort.length, !!run.groupValues)
+    )
+      return yield* consume(undefined, maximumID);
     const tuning = yield* ItemQueryTuning;
     const compare = byKeysThenKey<I["scan"]>(run.sort, run.libraries);
     return yield* Effect.acquireUseRelease(
       sortedQueryPages<Match<I["scan"]>, GroupValue>({
-        budgetBytes,
+        budgetBytes: budgetBytes ?? tuning.memoryBytes,
         mergeStepSize: sizeWithin(tuning.mergeStepSize, Infinity),
         grouped: run.query.group !== undefined,
         compare: (a, b) =>
@@ -528,7 +539,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
             ? compareGroups(a.group!, b.group!)
             : compare(a, b),
       }),
-      consume,
+      (spool) => consume(spool, maximumID),
       (spool) => Effect.sync(() => spool.close()),
     );
   });

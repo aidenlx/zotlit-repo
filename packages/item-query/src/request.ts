@@ -44,6 +44,7 @@ import type {
 import { readSearch, resolveSearch } from "./search-conditions.ts";
 import { isSearchColumn } from "./search-matches.ts";
 import type { QuerySearch, SearchKind } from "./search.ts";
+import type { WorkMeter } from "./work-budget.ts";
 
 export interface TargetLibrary {
   readonly libraryID: number;
@@ -189,7 +190,10 @@ export interface PlannedGroup<
   Item = QueryItem,
   Needs = FieldNeeds,
 > extends PlannedPath<Item, Needs> {
-  readonly values: (item: Item, memory: MemoryBudget) => readonly GroupValue[];
+  readonly values: (
+    item: Item,
+    work: WorkMeter & { memory: MemoryBudget },
+  ) => readonly GroupValue[];
 }
 
 const decodeGroupValueJson = Schema.decodeUnknownResult(
@@ -201,12 +205,13 @@ const decodeGroupValueJson = Schema.decodeUnknownResult(
 function groupValues<Item, Needs>(
   path: PlannedPath<Item, Needs>,
 ): PlannedGroup<Item, Needs>["values"] {
-  return (item, memory) => {
+  return (item, work) => {
+    const { memory } = work;
     const wire = (value: ProjectionValue): GroupValue => {
       if (typeof value === "string") return value;
       return Result.getOrThrow(decodeGroupValueJson(JSON.stringify(value)));
     };
-    const elements = readPath(path, item);
+    const elements = readPath(path, item, work);
     if (path.each === 0) {
       memory.charge("list", 1);
       return [wire(elements)];

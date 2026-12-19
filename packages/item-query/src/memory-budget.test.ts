@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
 import { workItem } from "./__fixtures__/work-cases.ts";
+import { fieldDefinition } from "./fields.ts";
 import { evaluate } from "./filter-evaluate.ts";
 import {
   GLOBAL_FUNCTIONS,
@@ -129,6 +130,39 @@ it.each([
     ).toThrow(ItemQueryMemoryLimit);
   },
 );
+
+it.each(["creators", "firstAuthor", "creatorLine", "tags"])(
+  "%s reserves projected records before building them",
+  (field) => {
+    const item = workItem({ creators: ["Ada Lovelace"], tags: ["math"] });
+    expect(() => fieldDefinition(field)!.read(item, clock(191).work)).toThrow(
+      ItemQueryMemoryLimit,
+    );
+  },
+);
+
+it("reuses stored values until the row ends", () => {
+  const { work } = clock(1024);
+  const item = workItem({ creators: ["Ada Lovelace"] });
+  for (const name of ["creators", "firstAuthor"]) {
+    const field = fieldDefinition(name)!.filter!;
+    const value = field.read(item, work);
+    expect(field.read(item, work)).toBe(value);
+    work.memory.releaseRow();
+    expect(field.read(item, work)).not.toBe(value);
+    work.memory.releaseRow();
+  }
+});
+
+it.each([
+  'key.repeat(20).split("").map(value.repeat(1000).length).length',
+  'key.repeat(20).split("").reduce(acc + [value], []).length',
+  'key.repeat(20).split("").reduce(acc + value, "").length',
+])("drops the previous step's intermediates in %s", (filter) => {
+  const plan = planFilter(filter);
+  if ("kind" in plan) throw Error(plan.kind);
+  expect(evaluate(plan.root, workItem({}), clock(16384))).toBe(160);
+});
 
 function unreadChild() {
   const child: FilterValue[] = [];

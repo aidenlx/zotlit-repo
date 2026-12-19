@@ -89,6 +89,7 @@ const expressionWarnings = Effect.fnUntraced(function* (
 });
 
 export interface QueryConsumer<A, E = never, R = never> {
+  readonly retainsRows?: boolean;
   take?(count: number): readonly [from: number, to: number];
   write(
     rows: readonly QueryRow[],
@@ -118,7 +119,8 @@ export function admitCollectedQuery<
 ) {
   return Effect.gen(function* () {
     const { budgetBytes } = yield* ItemQueryDatabase;
-    if (budgetBytes === undefined) return collect(summary);
+    if (budgetBytes === undefined)
+      return { ...collect(summary), retainsRows: true };
     let remaining = onlineReadLimits.completeViewBytes;
     if (from === undefined && summary.returnedCount * 96 > remaining)
       return yield* ItemQueryResultTooLarge.make({ reason: "result" });
@@ -150,6 +152,7 @@ export function admitCollectedQuery<
     let kept = 0;
     let overflowed = false;
     return {
+      retainsRows: true,
       take: (count: number) => {
         if (overflowed) return [count, count] as const;
         const from = Math.min(skip, count);
@@ -323,7 +326,7 @@ function consumeDatasetQuery<A, E, R>(
   return Effect.gen(function* () {
     const sources = yield* openQuerySources;
     const plan = yield* planRequest(dataset, request, sources);
-    const { query, sorts } = plan;
+    const { query, sorts, group } = plan;
     const memory = new MemoryBudget((yield* ItemQueryTuning).memoryBytes);
     const clock = {
       ...(yield* readQueryClock),
@@ -348,7 +351,10 @@ function consumeDatasetQuery<A, E, R>(
       {
         ...run,
         memory,
-        releaseFormulas: (item) => releaseFormulas(item, clock.work),
+        releaseRow: (item) => {
+          releaseFormulas(item, clock.work);
+          memory.releaseRow();
+        },
         betweenRows: work?.betweenRows,
         dataset: engine,
         search,
@@ -397,7 +403,8 @@ function consumeDatasetQuery<A, E, R>(
           sorts.map((sort) =>
             sort.kind === "relevance" ? rank(item) : sort.key(item, clock),
           ),
-        groupValues: plan.group && plan.group.values,
+        groupByList: group?.each === 1,
+        groupValues: group && ((item) => group.values(item, clock.work)),
       },
       (summary) => Effect.flatMap(markWithoutRows(summary, vocabulary), begin),
     );

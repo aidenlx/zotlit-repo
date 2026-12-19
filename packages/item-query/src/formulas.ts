@@ -512,7 +512,7 @@ export function projectColumns<Item>(
   for (const column of columns) {
     switch (column.kind) {
       case "path":
-        values[column.path.text] = readPath(column.path, item);
+        values[column.path.text] = readPath(column.path, item, clock.work);
         break;
       case "formula":
         values[`${FORMULA_SEGMENT}.${column.formula.name}`] = formulaValue(

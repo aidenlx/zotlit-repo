@@ -79,9 +79,12 @@ export function evaluateFormula<Item>(
   }
   const known = values.get(root);
   if (known?.clock === clock) return known.value;
+  const memory = clock.work?.memory;
+  const mark = memory?.scratch ?? 0;
   const value = evaluate(root, item, clock);
+  memory?.charge("entry", 1);
+  memory?.keepForRow(mark);
   clock.work?.charge(WORK_UNITS.binding);
-  clock.work?.memory?.charge("entry", 1);
   values.set(root, { clock, value });
   return value;
 }
@@ -95,10 +98,14 @@ export function releaseFormulas(item: object, work: QueryClock["work"]) {
 function valueOf<Item>(
   node: FilterNode<Item>,
   context: Context<Item>,
+  scope?: number | "predicate",
 ): FilterValue {
-  const value = computed(node, context);
   const { work } = context.clock;
+  const memory = work?.memory;
+  const mark = typeof scope === "number" ? scope : (memory?.scratch ?? 0);
+  const value = computed(node, context);
   work?.charge(WORK_UNITS.node + workForValueOccurrence(value, work));
+  memory?.finishStep(mark, scope === "predicate" ? null : value);
   return value;
 }
 
@@ -254,6 +261,12 @@ function element<Item>(
   const args = valuesOf(node.args, context);
   const failed = firstError(args);
   if (failed !== undefined) return failed;
+  const scope =
+    node.name === "reduce"
+      ? context.clock.work?.memory?.scratch
+      : node.name === "filter"
+        ? "predicate"
+        : undefined;
   const at = (index: number, acc?: FilterValue): FilterValue => {
     context.clock.work?.charge(
       WORK_UNITS.binding * (context.bindings.size + 2),
@@ -265,11 +278,15 @@ function element<Item>(
       context.clock.work?.charge(WORK_UNITS.binding);
       bindings.set("acc", acc);
     }
-    return valueOf(node.expression, {
-      item: context.item,
-      clock: context.clock,
-      bindings,
-    });
+    return valueOf(
+      node.expression,
+      {
+        item: context.item,
+        clock: context.clock,
+        bindings,
+      },
+      scope,
+    );
   };
   return chargedCall(
     context.clock,

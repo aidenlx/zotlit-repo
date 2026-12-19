@@ -17,12 +17,14 @@ import type { Tuning } from "./tuning.ts";
 export const runCandidatePass = Effect.fnUntraced(function* ({
   dataset,
   filter,
+  maxItemID,
   sources,
   library,
   tuning,
 }: {
   dataset: CandidateDataset;
   filter: FilterNode<never> | undefined;
+  maxItemID?: number;
   sources: Pick<QuerySources, "candidateContext">;
   library: TargetLibrary;
   tuning: Tuning;
@@ -54,6 +56,7 @@ export const runCandidatePass = Effect.fnUntraced(function* ({
         libraryID: library.libraryID,
         cap: cap!,
         libraryRows,
+        maxItemID,
         sparseRatio: tuning.textSweepSparseRatio,
       })
     : null;

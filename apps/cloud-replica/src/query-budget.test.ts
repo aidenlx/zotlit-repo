@@ -69,8 +69,6 @@ async function timed(args: CliArguments) {
 }
 
 const MEMORY_CASES: readonly [string, string][] = [
-  ["H4", 'title.repeat(100).split("").reduce(acc + value, "").length < 0'],
-  ["H8", 'title.repeat(1000).split("").reduce(acc + value, "").length < 0'],
   ["unique", 'title.repeat(1000).split("").map(index).unique().length < 0'],
   [
     "list concatenation",
@@ -80,6 +78,8 @@ const MEMORY_CASES: readonly [string, string][] = [
 ];
 
 const STOPPED: readonly [name: string, filter: string][] = [
+  ["H4", 'title.repeat(100).split("").reduce(acc + value, "").length < 0'],
+  ["H8", 'title.repeat(1000).split("").reduce(acc + value, "").length < 0'],
   ["map", 'title.repeat(1000).split("").map(value + "x").length < 0'],
   ["sort", 'title.repeat(1000).split("").sort().length < 0'],
   ["regexp", '("ab".repeat(5000) + key).replace(/(a)|b.*c/g, "").length < 0'],
