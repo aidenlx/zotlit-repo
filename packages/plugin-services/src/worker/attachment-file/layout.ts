@@ -226,10 +226,8 @@ export function encodeInventory(
   { owners, kept, removing, statuses }: Inventory,
   capacity = 0,
 ) {
-  // Reserve a status for each version before downloading. Committing the
-  // bytes or recording a rejection must also work at quota.
   const rows = [...statuses];
-  const reserve = Math.max(
+  const statusUpdateReserve = Math.max(
     0,
     rows.length * STATUS_BYTES - JSON.stringify(rows).length,
   );
@@ -242,7 +240,7 @@ export function encodeInventory(
       removing: removing ?? reservedRemovalMd5,
     },
     capacity - sha256.outputLen,
-    reserve,
+    statusUpdateReserve,
   );
   const bytes = new Uint8Array(sha256.outputLen + records.length);
   bytes.set(sha256(records));
