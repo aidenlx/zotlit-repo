@@ -37,6 +37,7 @@ import type { QueryClock } from "./query-clock.ts";
 import { meteredSearches } from "./regexp-runtime.ts";
 import type { SearchText } from "./text-limit.ts";
 import {
+  linearPattern,
   MAX_SEARCH_TEXT_LENGTH,
   MAX_TEXT_LENGTH,
   replaceRegExp,
@@ -474,7 +475,11 @@ export const GLOBAL_FUNCTIONS: Registry<FunctionDefinition> = functions(
     returns: "list",
     call: (_subject, [value = null], { clock }) => {
       if (isList(value)) return value;
-      clock.work?.memory?.charge("list", value === null ? 0 : 1);
+      const checkSize = clock.work?.valueLimits?.checkSize;
+      checkSize?.(
+        value === null ? 0 : 1,
+        typeof value === "string" ? value.length : 0,
+      );
       return value === null ? [] : [value];
     },
   },
@@ -630,8 +635,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         returns: "string",
         call: (subject, _args, { clock }) => {
           const text = subject as string;
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          checkSize?.(0, ASCII.test(text) ? text.length : 3 * text.length);
           clock.work?.charge(3 * text.length);
-          clock.work?.memory?.charge("text", 3 * text.length);
           return text.toLowerCase();
         },
       },
@@ -641,7 +647,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         parameters: NONE,
         returns: "string",
         call: (subject, _args, { clock }) => {
-          clock.work?.memory?.charge("fold", subject as string);
+          const checkFold = clock.work?.valueLimits?.checkFold;
+          checkFold?.(subject as string);
           return searchFold(subject as string);
         },
       },
@@ -717,9 +724,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         returns: "string",
         call: (subject, _args, { clock }) => {
           const text = subject as string;
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          checkSize?.(0, ASCII.test(text) ? text.length : 3 * text.length);
           clock.work?.charge(3 * text.length);
-          clock.work?.memory?.charge("entry", Math.ceil(text.length / 2));
-          clock.work?.memory?.charge("text", 3 * text.length);
           return text.replaceAll(
             regex("(^|\\s)(\\S)", "gu"),
             (_match, before: string, first: string) => {
@@ -740,8 +747,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
             text.length * count > MAX_TEXT_LENGTH
           )
             return outOfRange("repeat", 0, count);
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          checkSize?.(0, text.length * count);
           clock.work?.charge(text.length * count);
-          clock.work?.memory?.charge("text", text.length * count);
           return text.repeat(count);
         },
       },
@@ -786,7 +794,10 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           if (isRegexp(pattern)) {
             const template = replacement as string;
             const output = meteredSearches(clock.work, () =>
-              replaceRegExp(text, pattern.regexp, template),
+              replaceRegExp(text, linearPattern(pattern.regexp), {
+                template,
+                limits: clock.work?.valueLimits,
+              }),
             );
             if (
               typeof output === "string" &&
@@ -803,8 +814,9 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           );
           if (length > MAX_TEXT_LENGTH) return textTooLong("replace", 1);
           let emitted = 0;
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          checkSize?.(0, length);
           clock.work?.charge(length);
-          clock.work?.memory?.charge("text", length);
           return text.replaceAll(pattern as string, () => {
             if (++emitted % 128 === 0) clock.work?.charge(0);
             return replacement as string;
@@ -829,10 +841,13 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
           if (isRegexp(separator)) {
             const parts = meteredSearches(clock.work, () => {
               clock.work?.charge(WORK_UNITS.call);
-              return separator.regexp[Symbol.split](text, limit);
+              return linearPattern(separator.regexp)[Symbol.split](
+                text,
+                limit,
+                clock.work?.valueLimits?.checkSize,
+              );
             });
             clock.work?.charge(parts.length * WORK_UNITS.listElement);
-            clock.work?.memory?.charge("list", parts.length);
             return parts.map((part) => part ?? null);
           }
           const delimiter = separator as string;
@@ -840,27 +855,27 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
             delimiter === ""
               ? text.length
               : Math.floor(text.length / delimiter.length) + 1;
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          if (checkSize) {
+            let count = Math.min(bound, limit);
+            let units = count;
+            if (delimiter !== "" && count > 0) {
+              count = 1;
+              let at = text.indexOf(delimiter);
+              while (at >= 0 && count < limit) {
+                if (++count % 128 === 0) clock.work?.charge(128);
+                checkSize(count);
+                at = text.indexOf(delimiter, at + delimiter.length);
+              }
+              units =
+                (at < 0 ? text.length : at) - (count - 1) * delimiter.length;
+            }
+            checkSize(count, units);
+          }
           clock.work?.charge(
             Math.min(bound, limit) * WORK_UNITS.splitPart +
               literalSearchWork(text, delimiter),
           );
-          let count = Math.min(bound, limit);
-          let units = count;
-          if (delimiter !== "" && count > 0 && clock.work?.memory) {
-            count = 1;
-            let start = 0;
-            let at = text.indexOf(delimiter);
-            while (at >= 0 && count < limit) {
-              if (++count % 128 === 0) clock.work.charge(128);
-              start = at + delimiter.length;
-              at = text.indexOf(delimiter, start);
-            }
-            units =
-              (at < 0 ? text.length : at) - (count - 1) * delimiter.length;
-            clock.work.memory.charge("fragment", count);
-          }
-          clock.work?.memory?.charge("list", count);
-          clock.work?.memory?.charge("text", units);
           return text.split(delimiter, limit);
         },
       },
@@ -920,7 +935,8 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
             clock.work?.charge(size * WORK_UNITS.listElement);
             count += size;
           }
-          clock.work?.memory?.charge("list", count);
+          const checkSize = clock.work?.valueLimits?.checkSize;
+          checkSize?.(count);
           const result: FilterValue[] = [];
           result.length = count;
           let index = 0;
@@ -1079,10 +1095,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         call: (subject, [text], { clock }) => {
           const { regexp } = subject as RegexpValue;
           regexp.lastIndex = 0;
-          return meteredSearches(
-            clock.work && { charge: clock.work.charge },
-            () => regexp.test(text as string),
-          );
+          return meteredSearches(clock.work, () => regexp.test(text as string));
         },
       },
     }),

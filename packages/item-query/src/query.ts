@@ -22,13 +22,11 @@ import type { WarningSource } from "./diagnose.ts";
 import { diagnoseUnusedFormula, diagnoseWarning } from "./diagnose.ts";
 import type { ItemQueryError } from "./error.ts";
 import { consumeDataset } from "./execution.ts";
-import { releaseFormulas } from "./filter-evaluate.ts";
 import type { FilterPlan } from "./filter-plan.ts";
 import {
   indexedKeyWarnings,
   keyLibrarySelector,
 } from "./indexed-key-selection.ts";
-import { ItemQueryMemoryLimit, MemoryBudget } from "./memory-budget.ts";
 import { readQueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
 import { openQuerySources } from "./query-sources.ts";
@@ -46,6 +44,7 @@ import { planRequest } from "./request.ts";
 import { markWithoutRows, searchAnswer } from "./search-conditions.ts";
 import { readSearchSet } from "./search-set.ts";
 import { ItemQueryTuning } from "./tuning.ts";
+import { ItemQueryMemoryLimit } from "./value-limits.ts";
 
 export interface QuerySummary extends QueryMetadata {
   readonly groups?: Iterable<Omit<QueryGroup, "rows">> & {
@@ -89,7 +88,6 @@ const expressionWarnings = Effect.fnUntraced(function* (
 });
 
 export interface QueryConsumer<A, E = never, R = never> {
-  readonly retainsRows?: boolean;
   take?(count: number): readonly [from: number, to: number];
   write(
     rows: readonly QueryRow[],
@@ -119,8 +117,7 @@ export function admitCollectedQuery<
 ) {
   return Effect.gen(function* () {
     const { budgetBytes } = yield* ItemQueryDatabase;
-    if (budgetBytes === undefined)
-      return { ...collect(summary), retainsRows: true };
+    if (budgetBytes === undefined) return collect(summary);
     let remaining = onlineReadLimits.completeViewBytes;
     if (from === undefined && summary.returnedCount * 96 > remaining)
       return yield* ItemQueryResultTooLarge.make({ reason: "result" });
@@ -152,7 +149,6 @@ export function admitCollectedQuery<
     let kept = 0;
     let overflowed = false;
     return {
-      retainsRows: true,
       take: (count: number) => {
         if (overflowed) return [count, count] as const;
         const from = Math.min(skip, count);
@@ -327,10 +323,10 @@ function consumeDatasetQuery<A, E, R>(
     const sources = yield* openQuerySources;
     const plan = yield* planRequest(dataset, request, sources);
     const { query, sorts } = plan;
-    const memory = new MemoryBudget((yield* ItemQueryTuning).memoryBytes);
+    const { valueLimits } = yield* ItemQueryTuning;
     const clock = {
       ...(yield* readQueryClock),
-      work: { charge: work?.charge ?? (() => {}), memory },
+      work: { charge: work?.charge ?? (() => {}), valueLimits },
     };
     const engine = datasetEngine(dataset);
     const words =
@@ -350,11 +346,6 @@ function consumeDatasetQuery<A, E, R>(
     return yield* consumeDataset(
       {
         ...run,
-        releaseOutput: () => memory.releaseScratch(),
-        releaseRow: (item) => {
-          releaseFormulas(item, clock.work);
-          memory.releaseRow();
-        },
         betweenRows: work?.betweenRows,
         dataset: engine,
         search,

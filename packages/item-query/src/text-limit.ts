@@ -64,23 +64,28 @@ export function textReplacement(
   work?.charge(
     (pattern === "" ? matches : matches % 128) * WORK_UNITS.replacedText,
   );
-  work?.memory?.charge("part", matches);
+  const checkSize = work?.valueLimits?.checkSize;
+  checkSize?.(matches);
   return text.length + matches * (replacement.length - pattern.length);
+}
+
+export function linearPattern(regexp: RegExp): LinearRegExp {
+  if (regexp instanceof LinearRegExp) return regexp;
+  chargeEngineSteps(WORK_UNITS.call);
+  throw new TypeError("Expected a linear regular expression.");
 }
 
 export function replaceRegExp(
   text: string,
-  regexp: RegExp,
-  replacement: string,
+  regexp: LinearRegExp,
+  { template, limits }: { template: string; limits: WorkMeter["valueLimits"] },
 ): string | ErrorValue {
-  if (!(regexp instanceof LinearRegExp)) {
-    chargeEngineSteps(WORK_UNITS.call);
-    throw new TypeError("Expected a linear regular expression.");
-  }
   regexp.lastIndex = 0;
   chargeEngineSteps(WORK_UNITS.call);
   return (
-    regexp.replaceWithin(text, replacement, MAX_TEXT_LENGTH) ??
-    textTooLong("replace", 1)
+    regexp.replaceWithin(text, template, {
+      limit: MAX_TEXT_LENGTH,
+      checkSize: limits?.checkSize,
+    }) ?? textTooLong("replace", 1)
   );
 }

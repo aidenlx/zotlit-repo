@@ -263,8 +263,8 @@ REGULAR EXPRESSIONS
   the text with contains, startsWith, or endsWith.
 
 MEMORY LIMIT
-  A query stops with query-memory-limit when its lists and text would
-  exceed the memory budget. Shorten long lists before mapping, flattening
+  A query stops with query-memory-limit when one list or text value
+  exceeds the memory limit. Shorten long lists before mapping, flattening
   or joining them, or split a shorter piece of text.
 
 TIME LIMIT

@@ -88,10 +88,16 @@ const MEMORY_CASES: readonly [string, string, string?][] = [
 
 const STOPPED: readonly [name: string, filter: string][] = [
   ["H4", 'title.repeat(100).split("").reduce(acc + value, "").length < 0'],
-  ["H8", 'title.repeat(1000).split("").reduce(acc + value, "").length < 0'],
-  ["map", 'title.repeat(1000).split("").map(value + "x").length < 0'],
-  ["unique", 'title.repeat(1000).split("").map(index).unique().length < 0'],
-  ["sort", 'title.repeat(1000).split("").sort().length < 0'],
+  [
+    "H8",
+    'title.repeat(1000).split("", 60000).reduce(acc + value, "").length < 0',
+  ],
+  ["map", 'title.repeat(1000).split("", 60000).map(value + "x").length < 0'],
+  [
+    "unique",
+    'title.repeat(1000).split("", 60000).map(index).unique().length < 0',
+  ],
+  ["sort", 'title.repeat(1000).split("", 60000).sort().length < 0'],
   ["regexp", '("ab".repeat(5000) + key).replace(/(a)|b.*c/g, "").length < 0'],
 ];
 
@@ -115,7 +121,7 @@ describe("a query with no cancel that does more work than the work limit", () =>
 });
 
 test.each(MEMORY_CASES)(
-  "%s stops at the memory budget and keeps serving the library",
+  "%s stops at the memory limit and keeps serving the library",
   async (_name, filter, formulas) => {
     const { answer, status, ms } = await timed({
       filter,
@@ -123,7 +129,7 @@ test.each(MEMORY_CASES)(
     });
     expect(ms).toBeLessThan(BOUND_MS);
     expect(answer.diagnostic?.code).toBe("query-memory-limit");
-    expect(answer.diagnostic?.message).toContain("memory budget");
+    expect(answer.diagnostic?.message).toContain("memory limit");
     expect(answer.diagnostic?.hint).toContain("Shorten");
     expect(status.state).toBe("ready");
     expect((await query({ filter: 'title.contains("a")' })).ok).toBe(true);

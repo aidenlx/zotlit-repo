@@ -19,6 +19,7 @@ import {
   ItemQueryTimeLimit,
   ITEMS,
 } from "./index.ts";
+import { valueLimits } from "./value-limits.ts";
 
 async function query(
   filter: string | undefined,
@@ -172,7 +173,7 @@ it.each([undefined, 32768])(
   async (budgetBytes) => {
     const exit = await query("key.repeat(1000).length > 0", undefined, {
       budgetBytes,
-      tuning: { memoryBytes: 1024 },
+      tuning: { valueLimits: valueLimits(1000, 1024) },
     });
     expect(failure(exit)).toBeInstanceOf(ItemQueryMemoryLimit);
   },

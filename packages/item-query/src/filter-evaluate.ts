@@ -39,9 +39,7 @@ export function matches<Item>(
   item: Item,
   clock: QueryClock,
 ): boolean {
-  return truthy(
-    valueOf(root, { item, clock, bindings: EMPTY_BINDINGS }, "predicate"),
-  );
+  return truthy(evaluate(root, item, clock));
 }
 
 export function evaluate<Item>(
@@ -81,47 +79,34 @@ export function evaluateFormula<Item>(
   }
   const known = values.get(root);
   if (known?.clock === clock) return known.value;
-  const value = valueOf(
-    root,
-    { item, clock, bindings: EMPTY_BINDINGS },
-    "formula",
-  );
+  const value = evaluate(root, item, clock);
   clock.work?.charge(WORK_UNITS.binding);
   values.set(root, { clock, value });
   return value;
 }
 
-export function releaseFormulas(item: object, work: QueryClock["work"]) {
-  if (!formulaValues.has(item)) return;
-  work?.charge(WORK_UNITS.binding);
-  formulaValues.delete(item);
-}
-
 function valueOf<Item>(
   node: FilterNode<Item>,
   context: Context<Item>,
-  scope?: number | "predicate" | "formula",
 ): FilterValue {
-  const { work } = context.clock;
-  const memory = work?.memory;
-  const mark = typeof scope === "number" ? scope : (memory?.scratch ?? 0);
   const value = computed(node, context);
+  const { work } = context.clock;
   work?.charge(WORK_UNITS.node + workForValueOccurrence(value, work));
-  memory?.finishStep(
-    mark,
-    scope === "predicate" ? null : value,
-    scope === "formula",
-  );
   return value;
 }
 
 function valuesOf<Item>(
   nodes: readonly FilterNode<Item>[],
   context: Context<Item>,
+  include?: (value: FilterValue) => void,
 ): readonly FilterValue[] {
   if (nodes.length === 0) return [];
   context.clock.work?.charge(nodes.length * WORK_UNITS.listElement);
-  return nodes.map((node) => valueOf(node, context));
+  return nodes.map((node) => {
+    const value = valueOf(node, context);
+    include?.(value);
+    return value;
+  });
 }
 
 function computed<Item>(
@@ -133,9 +118,14 @@ function computed<Item>(
   switch (node.kind) {
     case "literal":
       return node.value;
-    case "list":
-      clock.work?.memory?.charge("list", node.elements.length);
-      return valuesOf(node.elements, context);
+    case "list": {
+      const countList = clock.work?.valueLimits?.countList;
+      return valuesOf(
+        node.elements,
+        context,
+        countList?.(node.elements.length),
+      );
+    }
     case "field":
     case "custom-field":
       clock.work?.charge(WORK_UNITS.field);
@@ -266,12 +256,6 @@ function element<Item>(
   const args = valuesOf(node.args, context);
   const failed = firstError(args);
   if (failed !== undefined) return failed;
-  const scope =
-    node.name === "reduce"
-      ? context.clock.work?.memory?.scratch
-      : node.name === "filter"
-        ? "predicate"
-        : undefined;
   const at = (index: number, acc?: FilterValue): FilterValue => {
     context.clock.work?.charge(
       WORK_UNITS.binding * (context.bindings.size + 2),
@@ -283,15 +267,11 @@ function element<Item>(
       context.clock.work?.charge(WORK_UNITS.binding);
       bindings.set("acc", acc);
     }
-    return valueOf(
-      node.expression,
-      {
-        item: context.item,
-        clock: context.clock,
-        bindings,
-      },
-      scope,
-    );
+    return valueOf(node.expression, {
+      item: context.item,
+      clock: context.clock,
+      bindings,
+    });
   };
   return chargedCall(
     context.clock,
@@ -304,10 +284,16 @@ function element<Item>(
         case "filter":
           context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
           return subject.filter((_element, index) => truthy(at(index)));
-        case "map":
-          context.clock.work?.memory?.charge("list", subject.length);
+        case "map": {
+          const countList = context.clock.work?.valueLimits?.countList;
+          const include = countList?.(subject.length);
           context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
-          return subject.map((_element, index) => at(index));
+          return subject.map((_element, index) => {
+            const value = at(index);
+            include?.(value);
+            return value;
+          });
+        }
         case "reduce":
           context.clock.work?.charge(subject.length * WORK_UNITS.listElement);
           return subject.reduce<FilterValue>(
@@ -386,15 +372,21 @@ function operate(
         if (isError(after)) return after;
         const length = before.length + after.length;
         if (length > MAX_TEXT_LENGTH) return textTooLong(operator, 1);
+        const checkSize = clock.work?.valueLimits?.checkSize;
+        checkSize?.(0, length);
         clock.work?.charge(length >>> 6);
-        clock.work?.memory?.charge("text", length);
         return before + after;
       }
       if (isList(left) && isList(right)) {
+        const countList = clock.work?.valueLimits?.countList;
+        const include = countList?.(left.length + right.length);
+        if (include) {
+          for (const value of left) include(value);
+          for (const value of right) include(value);
+        }
         clock.work?.charge(
           (left.length + right.length) * WORK_UNITS.listElement,
         );
-        clock.work?.memory?.charge("list", left.length + right.length);
         return left.concat(right);
       }
       if (isDate(left) && isDuration(right)) {

@@ -162,9 +162,7 @@ function scalarText(
   value: Exclude<FilterValue, readonly FilterValue[]>,
   work: WorkMeter | undefined,
 ): string {
-  if (typeof value === "string") return value;
   if (value === null) return "null";
-  work?.memory?.charge("text", 64);
   if (isError(value))
     return errorValueText(renderEvaluationFault(value.fault, work));
   if (isDate(value)) return dateText(value, work);
@@ -174,7 +172,8 @@ function scalarText(
   }
   if (isRegexp(value)) {
     const { source, flags } = value.regexp;
-    work?.memory?.charge("text", source.length + flags.length + 2);
+    const checkSize = work?.valueLimits?.checkSize;
+    checkSize?.(0, source.length + flags.length + 2);
     work?.charge(source.length + flags.length + 2);
     return `/${source}/${flags}`;
   }
@@ -203,9 +202,10 @@ export function joinText(
   }: { readonly separator: string; readonly callee: "join" | "toString" | "+" },
   work: WorkMeter | undefined,
 ): string | ErrorValue {
-  work?.memory?.charge("list", 0);
   const parts: string[] = [];
   let length = 0;
+  let slots = 0;
+  const checkSize = work?.valueLimits?.checkSize;
   function append(
     values: readonly FilterValue[],
     between: string,
@@ -213,12 +213,15 @@ export function joinText(
   ): boolean {
     length += between.length * Math.max(0, values.length - 1);
     if (length > MAX_TEXT_LENGTH) return false;
-    work?.memory?.charge("slot", values.length * (between === "" ? 1 : 2));
+    slots +=
+      values.length + (between === "" ? 0 : Math.max(0, values.length - 1));
+    checkSize?.(slots, length);
     work?.charge(values.length * WORK_UNITS.listElementText);
     for (let index = 0; index < values.length; index++) {
       const value = values[index]!;
       if (index > 0 && between !== "") parts[parts.length] = between;
       if (isList(value)) {
+        slots--;
         if (!append(value, ", ", false)) return false;
       } else if (value !== null || !emptyNull) {
         const text = scalarText(value, work);
@@ -231,7 +234,7 @@ export function joinText(
   }
   if (!append(list, separator, callee !== "toString"))
     return textTooLong(callee, callee === "+" ? 1 : 0);
+  checkSize?.(0, length);
   work?.charge(length);
-  work?.memory?.charge("text", length);
   return parts.join("");
 }

@@ -2,11 +2,11 @@ import type { RE2JS } from "re2js";
 import { chargeEngineSteps, meterEngineSteps } from "re2js";
 
 import { replacementTemplate } from "./replacement.ts";
+import type { ValueLimits } from "./value-limits.ts";
 import type { WorkMeter } from "./work-budget.ts";
 import { comparisonWork, WORK_UNITS } from "./work-budget.ts";
 
 export const LEGACY_SURROGATE_SHIFT = 0x800;
-let searchMemory: WorkMeter["memory"];
 const RE2_UNANCHORED = 0;
 const MAX_DIRECT_CAPTURE_INPUT_LENGTH = 1000;
 const BOUNDARY_CONTEXT_UNITS = 2;
@@ -38,7 +38,6 @@ function indexPreservingText(input: string, program: Program): string {
   let text = input;
   if (!program.unicode && SURROGATE_UNIT.test(input)) {
     chargeEngineSteps(input.length * WORK_UNITS.surrogate);
-    searchMemory?.charge("surrogate", input.length);
     text = input.replaceAll(/[\uD800-\uDFFF]/g, (unit) => {
       chargeEngineSteps(1);
       return String.fromCharCode(unit.charCodeAt(0) + LEGACY_SURROGATE_SHIFT);
@@ -46,7 +45,6 @@ function indexPreservingText(input: string, program: Program): string {
   }
   if (program.lineEnds && /[\r\u2028\u2029]/.test(input)) {
     chargeEngineSteps(input.length * WORK_UNITS.lineEnd);
-    searchMemory?.charge("text", text.length);
     text = text.replaceAll(OTHER_LINE_END, "\n");
   }
   return text;
@@ -98,7 +96,6 @@ function search(
   if (matcher !== undefined) {
     chargeEngineSteps(SEARCH_OVERHEAD_UNITS);
     if (!matcher.find(from)) return null;
-    searchMemory?.charge("list", 2 * (captures + 1));
     const bounds: number[] = [];
     for (let group = 0; group <= captures; group++) {
       chargeEngineSteps(2 * WORK_UNITS.listElement);
@@ -108,7 +105,6 @@ function search(
   }
   function find(input: string, offset: number): Found | null {
     chargeEngineSteps(SEARCH_OVERHEAD_UNITS + 2 * (captures + 1));
-    searchMemory?.charge("list", 2 * (captures + 1));
     const result: unknown[] = program.engine
       .re2()
       .matchWithGroup(
@@ -180,7 +176,6 @@ function groupsOf<T>(
   value: (group: number) => T | undefined,
 ): Record<string, T | undefined> {
   chargeEngineSteps(names.size * WORK_UNITS.namedCapture);
-  searchMemory?.charge("entry", names.size);
   const groups = Object.create(null) as Record<string, T | undefined>;
   for (const [name, indexes] of names) {
     let member: T | undefined;
@@ -264,13 +259,16 @@ export class LinearRegExp extends RegExp {
 
   override [Symbol.replace](string: string, replaceValue: Replacement): string {
     chargeEngineSteps(WORK_UNITS.call);
-    return this.replaceWithin(string, replaceValue, Infinity)!;
+    return this.replaceWithin(string, replaceValue, { limit: Infinity })!;
   }
 
   replaceWithin(
     string: string,
     replaceValue: Replacement,
-    limit: number,
+    {
+      limit,
+      checkSize,
+    }: { limit: number; checkSize?: ValueLimits["checkSize"] },
   ): string | undefined {
     chargeEngineSteps(WORK_UNITS.call);
     const view = this.#viewOf(String(string));
@@ -289,7 +287,7 @@ export class LinearRegExp extends RegExp {
       const first = this.#execWithLastIndex(view, 0);
       if (!first) return input.length > limit ? undefined : input;
       this.lastIndex = start;
-      substitute = replacementTemplate(template, this.#program, searchMemory);
+      substitute = replacementTemplate(template, this.#program, checkSize);
       captures = substitute?.captures ?? 0;
     }
     for (;;) {
@@ -308,8 +306,8 @@ export class LinearRegExp extends RegExp {
           return undefined;
         }
       }
+      checkSize?.((matches.length + 1) * (captures + 1));
       chargeEngineSteps(WORK_UNITS.listElement);
-      searchMemory?.charge("match", 1);
       matches.push(found);
       if (!this.global) break;
       if (found.bounds[1] === found.start)
@@ -317,8 +315,8 @@ export class LinearRegExp extends RegExp {
     }
     if (length > limit) return undefined;
     if (limit !== Infinity) {
+      checkSize?.(0, length);
       chargeEngineSteps(length);
-      searchMemory?.charge("text", length);
     }
     const { names } = this.#program;
     let out = "";
@@ -378,12 +376,20 @@ export class LinearRegExp extends RegExp {
    * exec at each index up to the next match, this moves to the start of that match, since no
    * index between can match. V8's own loop costs about 0.1 s for each 1,000,000 indexes.
    */
-  override [Symbol.split](string: string, limit?: number): string[] {
+  override [Symbol.split](
+    string: string,
+    limit?: number,
+    checkSize?: ValueLimits["checkSize"],
+  ): string[] {
     chargeEngineSteps(WORK_UNITS.call);
     const view = this.#viewOf(String(string));
     const { newestInput: input } = view;
-    searchMemory?.charge("list", 0);
     const parts: (string | undefined)[] = [];
+    let units = 0;
+    const checkPart = (length: number) => {
+      units += length;
+      checkSize?.(parts.length + 1, units);
+    };
     const most = limit === undefined ? 2 ** 32 - 1 : limit >>> 0;
     if (most === 0) return [];
     if (input.length === 0) {
@@ -405,25 +411,22 @@ export class LinearRegExp extends RegExp {
         at = advance(input, at, this.#program.unicode);
         continue;
       }
+      checkPart(at - end);
       chargeEngineSteps(WORK_UNITS.splitPart + at - end);
-      searchMemory?.charge("slot", 1);
-      searchMemory?.charge("text", at - end);
       parts.push(input.slice(end, at));
       if (parts.length === most) return parts as string[];
       end = matchEnd;
       for (let k = 2; k < found.bounds.length; k += 2) {
         const start = found.bounds[k] ?? -1;
+        checkPart(start < 0 ? 0 : found.bounds[k + 1]! - start);
         chargeEngineSteps(WORK_UNITS.splitPart);
-        searchMemory?.charge("slot", 1);
-        searchMemory?.charge("text", found.bounds[k + 1]! - start);
         parts.push(start < 0 ? undefined : capture(input, found.bounds, k / 2));
         if (parts.length === most) return parts as string[];
       }
       at = end;
     }
+    checkPart(input.length - end);
     chargeEngineSteps(WORK_UNITS.splitPart + input.length - end);
-    searchMemory?.charge("slot", 1);
-    searchMemory?.charge("text", input.length - end);
     parts.push(input.slice(end));
     return parts as string[];
   }
@@ -510,14 +513,12 @@ export function meteredSearches<T>(
   call: () => T,
 ): T {
   if (meter === undefined) return call();
-  searchMemory = meter.memory;
   meterEngineSteps(meter.charge);
   try {
     const result = call();
     chargeEngineSteps();
     return result;
   } finally {
-    searchMemory = undefined;
     meterEngineSteps(null);
   }
 }

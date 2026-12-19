@@ -77,8 +77,6 @@ export interface DatasetRun<I extends { scan: ScanRow }> {
 
 export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly dataset: CandidateDataset;
-  readonly releaseRow: (item: I) => void;
-  readonly releaseOutput: () => void;
   readonly betweenRows: QueryStop["betweenRows"];
   readonly sources: QuerySources;
   readonly filter: FilterNode<never> | undefined;
@@ -159,9 +157,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           if (search && !search.rows.has(item.scan.itemID)) continue;
           const pause = run.betweenRows?.();
           if (pause) yield pause;
-          const matched = run.matches(item);
-          run.releaseRow(item);
-          if (!matched) continue;
+          if (!run.matches(item)) continue;
           if (search) passed.add(item.scan.itemID);
           const keys = run.keys(item);
           totalCount++;
@@ -278,10 +274,8 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
                 search: searches?.[index] ?? null,
               }),
             );
-            run.releaseRow(item);
           }
           yield* consumer.write(rows, groupIndex);
-          if (!consumer.retainsRows) run.releaseOutput();
         });
       if (
         !disk &&

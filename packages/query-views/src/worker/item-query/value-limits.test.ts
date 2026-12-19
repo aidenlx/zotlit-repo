@@ -10,7 +10,7 @@ import {
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
-import { ItemQueryTuning, nameDictionary } from "@zotlit/item-query";
+import { nameDictionary } from "@zotlit/item-query";
 import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
 import { answerView } from "./answer.ts";
@@ -20,10 +20,10 @@ import { answerText } from "#__fixtures__/item-query/answer-text.ts";
 const scenario = openScenarioDatabase(connectClient);
 beforeAll(() => {
   const { sqlite } = scenario;
-  seedBulkLibrary(sqlite, 250);
+  seedBulkLibrary(sqlite, 1000);
   sqlite
     .prepare("insert into itemDataValues(value) values (?)")
-    .run(`${"word ".repeat(400)}end`);
+    .run(`${"word ".repeat(600)}end`);
   sqlite.exec(`
     insert into itemData select itemID, fieldID, (select max(valueID) from itemDataValues)
     from items, fieldsCombined where libraryID = 3 and fieldName = 'abstractNote' and custom = 0;
@@ -37,9 +37,9 @@ beforeAll(() => {
     select 'Researcher', 'Author ' || i, 0 from n;
     insert into creators(firstName, lastName, fieldMode) values ('U. L.', 'Ali', 0);
     insert into itemCreators select itemID, creatorID, 1, creatorID from items, creators
-    where libraryID = 3 and firstName in ('Researcher','U. L.')
+    where itemID in (select itemID from items where libraryID = 3 order by itemID limit 250) and firstName in ('Researcher','U. L.')
       and (itemID = (select min(itemID) from items where libraryID = 3)
-        or creatorID in (select creatorID from creators where firstName = 'Researcher' order by creatorID limit 100));
+        or creatorID in (select creatorID from creators where firstName = 'Researcher' order by creatorID limit 350));
   `);
   seedBulkAnnotations(sqlite, 200);
   return () => scenario.close();
@@ -54,9 +54,29 @@ const job = {
   },
 } as const;
 
-const cases = [
-  ["all keys", {}, 250],
-  ["one paper per tag", { group: "tags[].name", limit: 1 }, 252],
+const abstracts = {
+  fields: ["key", "formula.n"],
+  filter: "abstractNote != null",
+  limit: 1000,
+};
+const teams = {
+  fields: ["key", "formula.n"],
+  filter: "creators.length >= 100",
+  limit: 250,
+};
+const formulas = nameDictionary([
+  ["original", "if(abstractNote, abstractNote, title)"],
+  ["words", 'formula.original.split(" ")'],
+  ["count", "formula.words.length"],
+]);
+const cases: readonly (readonly [
+  string,
+  Partial<Omit<DecodedQuery, "libraries">>,
+  number,
+  boolean?,
+])[] = [
+  ["all keys", {}, 1000],
+  ["one paper per tag", { group: "tags[].name", limit: 1 }, 1002],
   [
     "abstract word counts",
     {
@@ -83,33 +103,96 @@ const cases = [
     { fields: ["creators"], filter: "creators.length >= 100", limit: 250 },
     250,
   ],
-  ["one paper per author", { group: "creators[].fullName", limit: 1 }, 5000],
-  ["title order", { sort: [{ field: "title", direction: "asc" }] }, 250],
-  ["one paper per title", { group: "title", limit: 1 }, 250],
+  ["one paper per author", { group: "creators[].fullName", limit: 1 }, 5001],
+  ["title order", { sort: [{ field: "title", direction: "asc" }] }, 1000],
+  ["one paper per title", { group: "title", limit: 1 }, 1000],
   ["absent author", { filter: 'creators.named("Lovelace")', limit: 1 }, 0],
   ["last author", { filter: 'creators.named("U. L. Ali")', limit: 1 }, 1],
   [
     "stored fields",
     { fields: ["date", "custom", "annotations[].position"] },
-    250,
+    1000,
   ],
-] as const satisfies readonly [string, Partial<DecodedQuery>, number][];
+  ...['abstractNote.replace(/\\s+/g, " ")', "abstractNote.split(/\\s+/)"].map(
+    (n) =>
+      [
+        n,
+        { ...abstracts, formulas: nameDictionary([["n", n]]) },
+        1000,
+        true,
+      ] as const,
+  ),
+  ...[
+    "creators.map(value.lower())",
+    "creators.sort()",
+    "creators.unique()",
+  ].map(
+    (n) =>
+      [
+        n,
+        { ...teams, formulas: nameDictionary([["n", n]]) },
+        250,
+        true,
+      ] as const,
+  ),
+  [
+    "count first",
+    {
+      fields: ["key", "formula.count", "formula.original"],
+      formulas,
+      limit: 1000,
+    },
+    1000,
+  ],
+  [
+    "original first",
+    {
+      fields: ["key", "formula.original", "formula.count"],
+      formulas,
+      limit: 1000,
+    },
+    1000,
+  ],
+];
 
-it.effect.each(cases)("returns the view and CSV for %s", ([, request, count]) =>
-  Effect.gen(function* () {
-    const tuning = yield* ItemQueryTuning;
-    const view = {
-      from: "items",
-      fields: ["key"],
-      limit: null,
-      ...request,
-    } as const;
-    const check = Effect.gen(function* () {
+it.effect.each(cases)(
+  "returns the view and CSV for %s",
+  ([, request, count, online]) =>
+    Effect.gen(function* () {
+      const view = {
+        from: "items",
+        fields: ["key"],
+        limit: null,
+        ...request,
+      } as const;
       const reply = yield* answerView({ ...job, view }, {});
       expect(reply.view).toMatchObject({
         kind: "result",
         result: { returnedCount: count },
       });
+      if (online && reply.view.kind === "result") {
+        let rowsFrom = 0;
+        while (rowsFrom < count) {
+          const page = yield* answerView(
+            { ...job, view: { ...view, rowsFrom } },
+            {},
+          ).pipe(
+            Effect.provideService(ItemQueryDatabase, {
+              client: scenario.db,
+              budgetBytes: 32 * 1024 ** 2,
+            }),
+          );
+          if (page.view.kind !== "result")
+            return expect.fail(JSON.stringify(page.view));
+          const { rows, returnedCount } = page.view.result;
+          expect(returnedCount).toBeGreaterThan(0);
+          expect(rows).toEqual(
+            reply.view.result.rows?.slice(rowsFrom, rowsFrom + returnedCount),
+          );
+          rowsFrom += returnedCount;
+        }
+        expect(rowsFrom).toBe(count);
+      }
       const csv = yield* answerText(
         {
           ...job,
@@ -128,18 +211,5 @@ it.effect.each(cases)("returns the view and CSV for %s", ([, request, count]) =>
         },
       );
       expect(csv.trimEnd().split("\n")).toHaveLength(count + 1);
-      return { view: reply.view, csv };
-    }).pipe(Effect.provideService(ItemQueryDatabase, { client: scenario.db }));
-    const expected = yield* check.pipe(
-      Effect.provideService(ItemQueryTuning, {
-        ...tuning,
-        memoryBytes: Infinity,
-      }),
-    );
-    const memoryBytes = "formulas" in request ? 128 * 1024 : 0;
-    const actual = yield* check.pipe(
-      Effect.provideService(ItemQueryTuning, { ...tuning, memoryBytes }),
-    );
-    expect(actual).toEqual(expected);
-  }),
+    }).pipe(Effect.provideService(ItemQueryDatabase, { client: scenario.db })),
 );

@@ -74,7 +74,7 @@ export interface FailureFacts {
 
 export const DESCRIPTIONS = {
   "query-memory-limit":
-    "The query stopped because its lists and text exceeded the memory budget.",
+    "The query stopped because a list or text value exceeded the memory limit.",
   "query-time-limit": ({ limitMs }) =>
     limitMs === undefined
       ? "The query exceeded the time limit."

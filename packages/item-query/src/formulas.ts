@@ -532,16 +532,16 @@ export function formulaValue(
   value: FilterValue,
   work?: QueryClock["work"],
 ): ProjectionValue {
-  if (typeof value === "string") work?.memory?.keepFormulaText(value.length);
+  if (isList(value)) work?.valueLimits?.countList(0)(value);
+  return projectValue(value, work);
+}
+
+function projectValue(
+  value: FilterValue,
+  work: QueryClock["work"],
+): ProjectionValue {
   if (value === null || typeof value !== "object") return value;
-  if (isList(value)) {
-    work?.memory?.charge("list", value.length);
-    return value.map((entry) => {
-      if (typeof entry !== "string") return formulaValue(entry, work);
-      work?.memory?.charge("text", entry.length);
-      return entry;
-    });
-  }
+  if (isList(value)) return value.map((child) => projectValue(child, work));
   if (isDate(value)) return dateObject(value);
   if (isError(value)) {
     return {

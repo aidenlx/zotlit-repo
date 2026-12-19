@@ -1,7 +1,7 @@
 import { chargeEngineSteps } from "re2js";
 
-import type { MemoryBudget } from "./memory-budget.ts";
 import type { Program } from "./regexp-runtime.ts";
+import type { ValueLimits } from "./value-limits.ts";
 import { WORK_UNITS } from "./work-budget.ts";
 
 const BEFORE = -2;
@@ -47,7 +47,7 @@ function mergePositions(left: number[], right: number[]) {
 export function replacementTemplate(
   template: string,
   program: Program,
-  memory?: MemoryBudget,
+  checkSize?: ValueLimits["checkSize"],
 ) {
   const first = template.indexOf("$", 0);
   if (first < 0) {
@@ -55,7 +55,6 @@ export function replacementTemplate(
     return undefined;
   }
   chargeEngineSteps(WORK_UNITS.record);
-  memory?.charge("text", template.length);
   const parts: Part[] = [];
   chargeEngineSteps(WORK_UNITS.record);
   const references = new Map<number, Reference>();
@@ -68,13 +67,12 @@ export function replacementTemplate(
       if (program.empty.has(index)) return;
       captures = Math.max(captures, index);
       chargeEngineSteps(WORK_UNITS.record);
-      memory?.charge("reference", 1);
       ref = { positions: [], slot: index, count: 0, value: "" };
       chargeEngineSteps(WORK_UNITS.listElement);
       references.set(index, ref);
     }
+    checkSize?.(parts.length + 1);
     chargeEngineSteps(WORK_UNITS.listElement);
-    memory?.charge("entry", 1);
     ref.positions.push(parts.length);
     ref.count += count;
     parts[parts.length] = count === 1 ? ref : { ref, count };
@@ -87,8 +85,8 @@ export function replacementTemplate(
     text += template.slice(start, end);
     if (text !== "") {
       literal += text.length;
+      checkSize?.(parts.length + 1);
       chargeEngineSteps(WORK_UNITS.listElement);
-      memory?.charge("entry", 1);
       literals.push(parts.length);
       chargeEngineSteps(WORK_UNITS.listElement);
       parts.push(text);
@@ -205,7 +203,6 @@ export function replacementTemplate(
     }
     if (!changed) return previous!;
     if (present === 0) return (previous = "");
-    memory?.charge("part", present);
     let out = "";
     if (present === parts.length) {
       for (let i = 0; i < parts.length; i++) {
@@ -216,11 +213,7 @@ export function replacementTemplate(
       let active = literals;
       chargeEngineSteps(WORK_UNITS.listElement);
       for (const [, ref] of references) {
-        if (ref.value) {
-          if (active.length > 0)
-            memory?.charge("list", active.length + ref.positions.length);
-          active = mergePositions(active, ref.positions);
-        }
+        if (ref.value) active = mergePositions(active, ref.positions);
       }
       for (const i of active) {
         chargeEngineSteps(WORK_UNITS.listElement);
