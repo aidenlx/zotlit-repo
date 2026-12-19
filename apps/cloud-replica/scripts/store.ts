@@ -453,6 +453,19 @@ if (import.meta.main) {
       );
     const { folder, revision, sha256 } = await fetchBuild(digest, values.out, {
       signal: stop.signal,
+    }).catch((cause: unknown) => {
+      if (!(cause instanceof Error) || !("syscall" in cause)) throw cause;
+      if (cause.syscall === "rename")
+        throw new Error(
+          `Could not replace --out ${values.out}. Choose a writable folder for --out and run the command again.`,
+          { cause },
+        );
+      if (cause.syscall === "rm")
+        throw new Error(
+          `Could not remove temporary files for --out ${values.out}. Check the build and the permissions on the temporary folder named below before retrying.`,
+          { cause },
+        );
+      throw cause;
     });
     console.log(
       `${folder}: the build of ${digest} from ${REPOSITORY} at ${revision}; SHA-256 of the asset ${sha256}`,
