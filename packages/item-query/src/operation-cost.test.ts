@@ -1280,15 +1280,22 @@ it("bounds cold and alternating capture work even for expanded Unicode propertie
 });
 
 it("compares the full text when long keys have the same hash", () => {
-  // These suffixes collide under FNV-1a after the common prefix.
   const prefix = "x".repeat(16_378);
-  const a = `${prefix}009pf8`;
-  const b = `${prefix}00arj6`;
-  expect(measure([a, b, a], "unique", []).result).toEqual([a, b]);
-  const collision = measure([a], "containsAny", [b]);
-  const miss = measure([a], "containsAny", [`${prefix}000000`]);
+  const key = `${prefix}009pf8`;
+  const fnv1aCollision = `${prefix}00arj6`;
+  expect(measure([key, fnv1aCollision, key], "unique", []).result).toEqual([
+    key,
+    fnv1aCollision,
+  ]);
+  const collision = measure([key], "containsAny", [fnv1aCollision]);
+  const miss = measure([key], "containsAny", [`${prefix}000000`]);
   expect(collision.result).toBe(false);
-  expect(collision.units - miss.units).toBeGreaterThanOrEqual(a.length / 16);
-  expect(measure([a], "containsAll", [[a, b]]).result).toBe(false);
-  expect(measure([b, a], "containsAll", [[a, b]]).result).toBe(true);
+  expect(collision.units - miss.units).toBeGreaterThanOrEqual(key.length / 16);
+  expect(measure([key], "containsAll", [[key, fnv1aCollision]]).result).toBe(
+    false,
+  );
+  expect(
+    measure([fnv1aCollision, key], "containsAll", [[key, fnv1aCollision]])
+      .result,
+  ).toBe(true);
 });
