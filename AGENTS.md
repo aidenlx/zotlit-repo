@@ -21,7 +21,7 @@ To refresh a vendored Zotero schema or pdf.js type definition, use `node package
 
 Run commands from the repository root.
 
-- **Iterate.** Make **focused runs**: the test files of the changed code, each with the Vitest config of its package, and `pnpm lint:files <paths>` for types and lint. Use `pnpm exec turbo run <task> --filter=<package>` for package builds so prerequisite generators run. Before the push, run `pnpm verify --local`, the checks with no tests.
+- **Iterate.** Run tests with the Vitest config of their package. Use `pnpm lint:files <paths>` for types and lint. Use `pnpm exec turbo run <task> --filter=<package>` for package builds so prerequisite generators run. Before the push, run `pnpm verify --local`, the checks with no tests.
 - **Verify.** CI gives each head its full run: `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and bundle budgets. Run it yourself when the user asks for it. Edit a bundle size line in `packages/scripts/lib/shell/plugins.ts` only when `pnpm check:bundle` fails on it, and then set it to the measured size plus 5 percent, rounded up to a multiple of 10,000 B. `pnpm quality:fix` applies lint and formatting fixes.
 - **Release.** `pnpm verify --release` adds the release checks and the full local End-to-end Run; `mise run startup` measures host start-up. `pnpm release` commits the versions and opens the Release PR to `next` (`--base stable` for a stable hotfix). The release ESLint config and root TypeScript alias belong to the Obsidian scanner. See [ADR 0020](docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md).
 
@@ -57,7 +57,7 @@ The `site` check compares a product PR with the site in `zotlit-site`. A `zotlit
 
 `zotlit-site` also copies some files of this repository byte for byte; the `provenance.json` at the root of `zotlit-site` `next` lists them. A PR here that changes a copied file lands alone: `zotlit-site` refreshes its copy when it needs the change.
 
-A deploy is an action that reaches users: a merge into `stable`, the approval of a plugin release in the environment `release`, or a cloud production deploy. Each is the maintainer's own action. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy. Agents run no deploy command.
+A deploy is an action that reaches users: a merge into `stable`, the approval of a plugin release in the environment `release`, or a cloud production deploy. Each is the maintainer's own action. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy.
 
 ## Effect
 
