@@ -190,26 +190,64 @@ describe("ordinary patterns", () => {
   });
 });
 
-const ATTACK_LENGTH = 1_000_000;
+/**
+ * V8 takes minutes on 40 characters of an attack text. The second text has
+ * two times the length of the first. RE2 runs its backtracker only on a text
+ * of at most 262,144 characters divided by the instructions of the program,
+ * and each program has at least 2, so both texts go to the DFA or the NFA.
+ */
+const ATTACK_LENGTHS = [250_000, 500_000];
 
-/** V8 takes minutes on 40 characters of the attack text; re2js took up to 230 ms on 1,000,000 characters at a load average of 34 on 12 cores. */
-const CALL_BOUND_MS = 1000;
+/** The meter stops a call above this many steps for each character, so a call that is not linear fails and does not hang. The attack calls take at most 17. */
+const STEPS_PER_CHARACTER = 64;
 
-function attack(unit: string, last: string): string {
-  return (
-    unit.repeat(Math.floor((ATTACK_LENGTH - last.length) / unit.length)) + last
-  );
+function attack(unit: string, last: string, length: number): string {
+  return unit.repeat(Math.floor((length - last.length) / unit.length)) + last;
 }
 
-function fastest(regexp: RegExp, call: (linear: RegExp) => unknown): number {
-  let least = Number.POSITIVE_INFINITY;
-  for (let run = 0; run < 3; run++) {
-    const linear = accepted(regexp);
-    const started = performance.now();
-    call(linear);
-    least = Math.min(least, performance.now() - started);
+type Call = (linear: RegExp, text: string) => unknown;
+
+/** The engine steps that the work meter of a query receives during the call. */
+function steps(regexp: RegExp, text: string, call: Call): number {
+  const linear = accepted(regexp);
+  const limit = STEPS_PER_CHARACTER * text.length;
+  let total = 0;
+  meteredSearches(
+    {
+      charge: (units) => {
+        total += units;
+        if (total > limit)
+          throw new Error(
+            `${String(regexp)} took more than ${limit} steps on ${text.length} characters`,
+          );
+      },
+    },
+    () => call(linear, text),
+  );
+  return total;
+}
+
+const CALLS: Record<string, Call> = {
+  test: (linear, text) => linear.test(text),
+  replace: (linear, text) => text.replace(linear, "x"),
+  split: (linear, text) => text.split(linear),
+};
+
+/**
+ * A call whose steps are a fixed cost plus a cost for each character takes at
+ * most two times the steps on a text of two times the length. A call whose
+ * steps grow faster than the text takes more.
+ */
+function expectLinear(regexp: RegExp, texts: readonly string[], call: Call) {
+  const counts = texts.map((text) => steps(regexp, text, call));
+  for (let i = 1; i < texts.length; i++) {
+    const growth = texts[i]!.length / texts[i - 1]!.length;
+    expect(
+      counts[i],
+      `${String(regexp)}: ${counts[i - 1]} steps on ${texts[i - 1]!.length} characters`,
+    ).toBeLessThanOrEqual(growth * counts[i - 1]!);
   }
-  return least;
+  return counts;
 }
 
 describe("patterns that backtrack without end in V8", () => {
@@ -226,23 +264,17 @@ describe("patterns that backtrack without end in V8", () => {
     ["^(a|A)+$", "i", "a", "!"],
     ["(a|b)*a(a|b){20}$", "", "ab", "c"],
   ])(
-    "/%s/%s runs each call on the attack text within the bound",
+    "/%s/%s runs each call on the attack text in steps linear in its length",
     async ([source, flags, unit, last], { annotate }) => {
       const regexp = v8(source, flags);
-      const text = attack(unit, last);
-      const times = {
-        test: fastest(regexp, (linear) => linear.test(text)),
-        replace: fastest(regexp, (linear) => text.replace(linear, "x")),
-        split: fastest(regexp, (linear) => text.split(linear)),
-      };
-      await annotate(
-        JSON.stringify(times, (_key, value: unknown) =>
-          typeof value === "number" ? Math.round(value) : value,
-        ),
+      const texts = ATTACK_LENGTHS.map((length) => attack(unit, last, length));
+      const counts = Object.fromEntries(
+        Object.entries(CALLS).map(([name, call]) => [
+          name,
+          expectLinear(regexp, texts, call),
+        ]),
       );
-      expect(times.test).toBeLessThan(CALL_BOUND_MS);
-      expect(times.replace).toBeLessThan(CALL_BOUND_MS);
-      expect(times.split).toBeLessThan(CALL_BOUND_MS);
+      await annotate(JSON.stringify(counts));
     },
   );
 
@@ -485,10 +517,11 @@ describe("the calls of the host that run exec", () => {
     }
   });
 
-  test("split stays linear on a text of 1,000,000 characters with matches far apart", () => {
-    const text = `${"a".repeat(ATTACK_LENGTH / 2)},${"a".repeat(ATTACK_LENGTH / 2)}`;
-    const ms = fastest(/,/, (linear) => text.split(linear));
-    expect(ms).toBeLessThan(CALL_BOUND_MS);
+  test("split stays linear on a text with matches far apart", () => {
+    const texts = ATTACK_LENGTHS.map(
+      (length) => `${"a".repeat(length / 2)},${"a".repeat(length / 2)}`,
+    );
+    expectLinear(/,/, texts, CALLS.split!);
   });
 });
 
