@@ -38,7 +38,12 @@ const reportFields = {
     Schema.Struct({
       name: Schema.String,
       message: Schema.String,
-      assertionResults: Schema.Array(Schema.Struct({ status: Schema.String })),
+      assertionResults: Schema.Array(
+        Schema.Struct({
+          status: Schema.String,
+          fullName: Schema.optionalKey(Schema.String),
+        }),
+      ),
     }),
   ),
   numFailedTests: Schema.Finite,
@@ -120,6 +125,11 @@ async function runTests(
     : undefined;
   return {
     ms,
+    assertions: counts?.testResults.flatMap((suite) =>
+      suite.assertionResults.filter(
+        ({ status }) => status === "passed" || status === "failed",
+      ),
+    ),
     failedSuites:
       counts?.testResults
         .filter(
@@ -156,19 +166,75 @@ function projectAt(dir: string) {
   return { args };
 }
 
+interface RetainedCase {
+  test: string;
+  line: string;
+  before: string;
+  after: string;
+}
+
+async function checkRetained(
+  project: Parameters<typeof runTests>[0],
+  file: string,
+  { test, line, before, after }: RetainedCase,
+) {
+  const original = readFileSync(file, "utf8");
+  if (!before || before === after || original.split(before).length !== 2)
+    throw new Error(
+      "Give one unique source fragment and a different replacement.",
+    );
+  const location = `${relative(getPackageRoot(test), test)}:${line}`;
+  const selection = ["run", location];
+  const baseline = await runTests(project, selection, 600_000);
+  if (
+    baseline.outcome !== "survived" ||
+    baseline.assertions?.length !== 1 ||
+    baseline.assertions[0]?.status !== "passed"
+  )
+    throw new Error(
+      `Select one passing test with --retained file.test.ts:line (${location}).`,
+    );
+  writeFileSync(
+    file,
+    original.replace(before, () => after),
+  );
+  const result = await runTests(project, selection, baseline.ms * 4 + 10_000);
+  if (result.outcome === "survived") {
+    console.log(`${location}: the mutation survived the retained test.`);
+    return 1;
+  }
+  if (
+    result.outcome !== "killed" ||
+    result.assertions?.length !== 1 ||
+    result.assertions[0]?.status !== "failed" ||
+    result.assertions[0].fullName !== baseline.assertions[0].fullName
+  )
+    throw new Error(
+      `${location}: the mutation did not produce a test failure. Check the replacement and runner.`,
+    );
+  console.log(`${location}: passed before the mutation and failed after it.`);
+  return 0;
+}
+
 async function mutateFile(
   name: string,
   {
     reports,
     signal,
     listOnly,
-  }: { reports: string; signal: AbortSignal; listOnly: boolean },
+    retained,
+  }: {
+    reports: string;
+    signal: AbortSignal;
+    listOnly: boolean;
+    retained?: RetainedCase | undefined;
+  },
 ) {
   const input = realpathSync(
     resolve(process.env.INIT_CWD ?? process.cwd(), name),
   );
   const shown = relative(root, input);
-  const owner = getPackageRoot(input);
+  const owner = getPackageRoot(retained?.test ?? input);
   const runner = projectAt(owner);
   const workspace = await getWorkspaceRoot(owner);
   const copy = join(reports, "workspace");
@@ -179,6 +245,7 @@ async function mutateFile(
     report: join(reports, "report.json"),
     signal,
   };
+  if (retained) return checkRetained(project, file, retained);
   const original = readFileSync(file, "utf8");
   const mutants = mutantsOf(file, original);
   const suite = ["run"];
@@ -232,7 +299,11 @@ async function mutateFile(
   return counts.survived > 0 && !listOnly ? 1 : 0;
 }
 
-async function mutateFiles(files: string[], listOnly: boolean) {
+async function mutateFiles(
+  files: string[],
+  listOnly: boolean,
+  retained?: RetainedCase,
+) {
   const scratch = join(root, ".scratch");
   mkdirSync(scratch, { recursive: true });
   const reports = mkdtempSync(join(scratch, "mutate-"));
@@ -254,6 +325,7 @@ async function mutateFiles(files: string[], listOnly: boolean) {
           reports,
           signal: controller.signal,
           listOnly,
+          retained,
         }),
       );
     process.exitCode = code;
@@ -274,6 +346,20 @@ await yargs(hideBin(process.argv))
     default: false,
     description: "Report survivors and accept them.",
   })
+  .option("retained", {
+    type: "string",
+    description:
+      "Run only this retained Vitest case (file.test.ts:line) against one replacement.",
+    implies: "replace",
+  })
+  .option("replace", {
+    type: "string",
+    nargs: 2,
+    array: true,
+    description:
+      "Replace a unique source fragment with the wrong result for --retained.",
+    implies: "retained",
+  })
   .command(
     "$0 <files..>",
     "Run mutations in a copy of a Vitest workspace.",
@@ -283,7 +369,34 @@ await yargs(hideBin(process.argv))
         array: true,
         demandOption: true,
       }),
-    (args) => mutateFiles(args.files, args.listOnly),
+    (args) => {
+      if (args.retained === undefined)
+        return mutateFiles(args.files, args.listOnly);
+      const colon = args.retained.lastIndexOf(":");
+      const line = args.retained.slice(colon + 1);
+      if (
+        args.listOnly ||
+        colon < 1 ||
+        !/^\d+$/u.test(line) ||
+        args.files.length !== 1 ||
+        args.replace?.length !== 2
+      )
+        throw new Error(
+          "Give one source file, --retained file.test.ts:line and --replace <before> <after>.",
+        );
+      const [before, after] = args.replace;
+      return mutateFiles(args.files, false, {
+        test: realpathSync(
+          resolve(
+            process.env.INIT_CWD ?? process.cwd(),
+            args.retained.slice(0, colon),
+          ),
+        ),
+        line,
+        before: before!,
+        after: after!,
+      });
+    },
   )
   .epilogue(
     "Exit codes: 0 = passed or survivors accepted with --list-only, 1 = survivors, 2 = usage, baseline or runner error, or timeout, 130 = interrupted.",
