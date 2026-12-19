@@ -210,7 +210,7 @@ function preview(
           : checked.pipe(Effect.flatMap((bytes) => digest.part(offset, bytes)));
       return result.pipe(
         Effect.tapError((error) => {
-          clear();
+          reset?.();
           return reportFailure(store, file)(error);
         }),
       );

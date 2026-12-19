@@ -7,7 +7,12 @@ import { createHash } from "node:crypto";
 
 import { makeFileStore, storeFailed } from "./file-store.ts";
 import type { StoreFile, StoreFolder } from "./layout.ts";
-import { decodeInventory, entryName, parseEntryName } from "./layout.ts";
+import {
+  decodeInventory,
+  encodeHead,
+  entryName,
+  parseEntryName,
+} from "./layout.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
 import type { FileIdentity } from "./source.ts";
 import type { AttachmentStore, EvictionGuard, StoreFailed } from "./store.ts";
@@ -1964,5 +1969,48 @@ it.effect(
       expect(events).toEqual([]);
       yield* store.invalidate(named, { _tag: "Rejected", reason: "md5" });
       expect(events).toEqual([fileA]);
+    }),
+);
+
+it.effect.each(["find", "holdings"] as const)(
+  "rejects a readable wrong-size header against the persisted identity on %s after worker takeover",
+  (operation) =>
+    Effect.gen(function* () {
+      const folder = memoryStoreFolder();
+      yield* inStore(folder, (store) =>
+        Effect.gen(function* () {
+          yield* store.open(fileA, ownerA);
+          yield* writeWhole(store, fileA);
+        }),
+      );
+      const name = entryName({ kind: "head", md5: fileA.md5 });
+      const opened = yield* folder.open(name, "existing");
+      const head = Option.getOrThrow(opened);
+      head.write(encodeHead({ size: fileA.size + 1, openedAt: 1 }), { at: 0 });
+      head.flush();
+      head.close();
+      yield* inStore(folder, (store) =>
+        Effect.gen(function* () {
+          const rejected = { _tag: "Rejected", reason: "size" };
+          const events: unknown[] = [];
+          store.invalidations.add((file, check) =>
+            events.push({ file, check }),
+          );
+          if (operation === "find") {
+            const found = yield* store.find(ownerA.attachmentKey);
+            expect(found).toEqual(Option.none());
+          } else {
+            const held = yield* store.holdings;
+            expect(held).toMatchObject([{ ...fileA, check: rejected }]);
+          }
+          expect(events).toEqual([{ file: fileA, check: rejected }]);
+          const inventory = decodeInventory(folder.contents("owners")!);
+          expect(
+            inventory &&
+              "statuses" in inventory &&
+              inventory.statuses.get(fileA.md5),
+          ).toEqual({ size: fileA.size, check: rejected });
+        }),
+      );
     }),
 );

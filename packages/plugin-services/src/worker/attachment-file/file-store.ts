@@ -42,6 +42,7 @@ import {
   checkSize,
   fileDigest,
   UNKNOWN,
+  SUPERSEDED,
   storedChecks,
 } from "./verification.ts";
 
@@ -508,11 +509,23 @@ export const makeFileStore = Effect.fnUntraced(function* (
       Effect.tap((head) => (head === null ? unknown(md5) : Effect.void)),
     );
 
-  const checkStored = Effect.fnUntraced(function* (md5: Md5) {
+  const storedIdentity = Effect.fnUntraced(function* (md5: Md5) {
     const head = yield* readHead(md5);
     if (!head) return null;
-    const file = { md5, size: head.size };
-    return { ...file, check: yield* checkFile(file) };
+    const file = { md5, size: committed.statuses.get(md5)?.size ?? head.size };
+    const check = checkSize(file.size, head.size);
+    if (check._tag === "Rejected") yield* checks.record(file, check);
+    return { file, check };
+  });
+
+  const checkStored = Effect.fnUntraced(function* (md5: Md5) {
+    const stored = yield* storedIdentity(md5);
+    if (!stored) return null;
+    const { file, check } = stored;
+    return {
+      ...file,
+      check: check._tag === "Rejected" ? check : yield* checkFile(file),
+    };
   });
 
   const verified = (md5: Md5) =>
@@ -791,10 +804,10 @@ export const makeFileStore = Effect.fnUntraced(function* (
         owner.newerInPart !== null && (yield* verified(owner.newerInPart))
           ? yield* promote(key, owner, owner.newerInPart)
           : owner.md5;
-      const head = yield* readHead(md5);
-      return head
+      const stored = yield* storedIdentity(md5);
+      return stored?.check._tag === "Verified"
         ? Option.some({
-            file: { md5, size: head.size },
+            file: stored.file,
             owner: {
               attachmentKey: key,
               itemKey: owner.itemKey,
@@ -827,6 +840,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
         },
         checks.open(file),
       );
+      if (previous && previous.md5 !== file.md5)
+        yield* checks.invalidate({ md5: previous.md5, size: null }, SUPERSEDED);
       for (const old of retired) yield* retire(old);
       if (newer !== null)
         upgrades.set(

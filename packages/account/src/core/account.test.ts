@@ -1825,7 +1825,6 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
     ["short", "bytes 10-109/4096", 99, "range-end"],
     ["surplus", "bytes 10-109/4096", 101, "range-end"],
     ["wrong total", "bytes 10-109/4097", 100, "size"],
-    ["unreadable", null, 0, null],
   ] as const)(
     "reports a %s Cloud range to both previews and the store",
     ([, header, length, reason]) =>
@@ -1846,19 +1845,47 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
           watchFile(store, source)(() => closed++);
           watchFile(store, source)(() => closed++);
           forged.push(
-            header === null
-              ? new Response(null, { status: 503 })
-              : new Response(PDF.slice(10, 10 + length), {
-                  status: 206,
-                  headers: { "content-range": header, etag: ETAG },
-                }),
+            new Response(PDF.slice(10, 10 + length), {
+              status: 206,
+              headers: { "content-range": header, etag: ETAG },
+            }),
           );
           yield* Effect.flip(view.read(10, 100));
           assert.strictEqual(closed, 2);
           assert.deepStrictEqual(checks.splice(0), [
-            reason ? { _tag: "Rejected", reason } : { _tag: "Unknown" },
+            { _tag: "Rejected", reason },
           ]);
         }
+      }),
+  );
+
+  it.effect.each(["direct", "stored"] as const)(
+    "keeps both fresh previews open across a 503 and retries the failed Cloud range (%s)",
+    (mode) =>
+      Effect.gen(function* () {
+        const { source, forged } = yield* sourceOf;
+        const store = yield* makeFileStore(memoryStoreFolder());
+        const view =
+          mode === "direct"
+            ? directPreview(store, source)
+            : yield* storeBackedSource({
+                file: source,
+                store,
+                presence: presenceOf([]),
+                network: Effect.succeed(source),
+              });
+        const checks: unknown[] = [];
+        store.invalidations.add((_, check) => checks.push(check));
+        let closed = 0;
+        view.onInvalidated(() => closed++);
+        watchFile(store, source)(() => closed++);
+        yield* view.read(0, 10);
+        forged.push(new Response(null, { status: 503 }));
+        yield* Effect.flip(view.read(10, PDF.length - 10));
+        const retry = yield* view.read(10, PDF.length - 10);
+        assert.deepStrictEqual(Array.from(retry), Array.from(PDF.slice(10)));
+        assert.strictEqual(closed, 0);
+        assert.deepStrictEqual(checks, []);
       }),
   );
 

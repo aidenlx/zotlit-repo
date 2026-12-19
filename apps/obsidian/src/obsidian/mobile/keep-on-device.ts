@@ -73,6 +73,7 @@ import {
 import {
   invalidateFile,
   UNKNOWN,
+  SUPERSEDED,
   compareStored,
   checkIdentity,
   locateFile,
@@ -434,6 +435,29 @@ export const layerKeepOnDevice = (
 
       const notify = SubscriptionRef.update(items, (current) => current);
 
+      const reconcilePdfs = Effect.fnUntraced(function* (
+        itemKey: string,
+        pdfs: readonly ItemPdf[],
+      ) {
+        const parsed = parseIndexedKey(itemKey);
+        if (!parsed) return;
+        const listed = new Map(pdfs.map((pdf) => [pdf.key, pdf]));
+        for (const row of owners.get(parsed.key) ?? []) {
+          if (row.check._tag !== "Verified") continue;
+          const pdf = listed.get(row.attachmentKey);
+          if (pdf) {
+            yield* compareStored(store, row, pdf.named);
+            continue;
+          }
+          const current = yield* namedFile({
+            key: row.attachmentKey,
+            groupID: parsed.groupID,
+          });
+          if (current) yield* compareStored(store, row, current);
+          else yield* invalidateFile(store, row, SUPERSEDED);
+        }
+      });
+
       const learnHeld = (itemKey: string) =>
         Effect.gen(function* () {
           const lists = pdfLists;
@@ -442,14 +466,7 @@ export const layerKeepOnDevice = (
           );
           if (lists !== pdfLists || lists.has(itemKey)) return;
           lists.set(itemKey, pdfs);
-          const parsed = parseIndexedKey(itemKey);
-          if (parsed) {
-            for (const row of owners.get(parsed.key) ?? []) {
-              const pdf = pdfs.find(({ key }) => key === row.attachmentKey);
-              if (pdf && row.check._tag === "Verified")
-                yield* compareStored(store, row, pdf.named);
-            }
-          }
+          yield* reconcilePdfs(itemKey, pdfs);
           yield* notify;
         });
 
@@ -474,6 +491,14 @@ export const layerKeepOnDevice = (
               ),
             ),
           );
+          const present = new Set(rows.map(identityKey));
+          for (const files of owners.values())
+            for (const row of files)
+              if (
+                row.check._tag === "Verified" &&
+                !present.has(identityKey(row))
+              )
+                yield* invalidateFile(store, row, SUPERSEDED);
           pendingChecks = undefined;
           owners = Map.groupBy(
             rows.map((row) => ({
@@ -667,6 +692,7 @@ export const layerKeepOnDevice = (
             ),
           );
           lists.set(itemKey, pdfs ?? []);
+          if (pdfs && lists === pdfLists) yield* reconcilePdfs(itemKey, pdfs);
           const stepped = (event: ItemEvent) =>
             step(itemKey, event).pipe(
               Effect.flatMap(([before, after]) => {
@@ -888,9 +914,23 @@ export const layerKeepOnDevice = (
               onSome: ({ changes }) => changes,
             }),
             changed(reads).pipe(
-              Stream.tap(() =>
-                Effect.sync(() => {
-                  pdfLists = new Map();
+              Stream.mapEffect(() =>
+                Effect.gen(function* () {
+                  const known = Array.from(pdfLists.keys());
+                  const lists = (pdfLists = new Map());
+                  yield* Effect.forEach(
+                    known,
+                    (itemKey) =>
+                      Effect.gen(function* () {
+                        const pdfs = yield* pdfsOf(itemKey).pipe(
+                          Effect.orElseSucceed(() => []),
+                        );
+                        if (lists !== pdfLists || lists.has(itemKey)) return;
+                        lists.set(itemKey, pdfs);
+                        yield* reconcilePdfs(itemKey, pdfs);
+                      }),
+                    { concurrency: 1, discard: true },
+                  );
                 }),
               ),
             ),

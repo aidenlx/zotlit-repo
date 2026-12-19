@@ -12,6 +12,7 @@ import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { watchFile } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import type { FileMenuContext } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
@@ -21,6 +22,9 @@ import { serveR2, attachmentSources } from "./__fixtures__/file-sources.ts";
 import {
   ITEM,
   FIRST,
+  LATER,
+  ITEM_ID,
+  pdf,
   fileOf,
   keepWith,
   until,
@@ -206,29 +210,74 @@ it.effect(
     }),
 );
 
-it.effect(
-  "offers Download in every menu after the library changes only the declared size",
-  () =>
-    Effect.gen(function* () {
-      serveR2(fileOf);
-      const t = yield* keepWith({ current: [FIRST] });
-      const tab = (yield* paneMenuWith(t)).open(FIRST);
-      yield* until(() => expect(paneOf(t, tab.view)).toEqual(CLOUD_ENTRIES));
-      yield* keepToEnd(t, ITEM, "download");
-      const downloaded = yield* entriesIn(t, tab.view);
-      for (const menu of Object.values(downloaded))
-        expect(menu).not.toContainEqual(CLOUD_ENTRIES[0]);
+it.effect.each([
+  "size change",
+  "key replacement",
+  "row removal",
+  "additional PDF",
+  "inventory removal",
+] as const)("updates both previews and every menu after %s", (change) =>
+  Effect.gen(function* () {
+    serveR2(fileOf);
+    let removed = false;
+    let scans = 0;
+    const t = yield* keepWith({
+      current: [FIRST, LATER],
+      store: (store) => ({
+        ...store,
+        holdings: store.holdings.pipe(
+          Effect.map((rows) => {
+            scans++;
+            return removed ? [] : rows;
+          }),
+        ),
+      }),
+    });
+    const tab = (yield* paneMenuWith(t)).open(FIRST);
+    yield* until(() => expect(paneOf(t, tab.view)).toEqual(CLOUD_ENTRIES));
+    yield* keepToEnd(t, ITEM, "download");
+    const downloaded = yield* entriesIn(t, tab.view);
+    for (const menu of Object.values(downloaded))
+      expect(menu).not.toContainEqual(CLOUD_ENTRIES[0]);
 
-      const { md5, bytes } = fileOf(FIRST);
-      const before = t.library.fileReads;
+    const { md5, bytes } = fileOf(FIRST);
+    const file = { md5, size: bytes.length };
+    const other = fileOf(LATER);
+    const closed: string[] = [];
+    watchFile(t.store, file)(() => closed.push("first"));
+    watchFile(t.store, file)(() => closed.push("second"));
+    watchFile(t.store, { md5: other.md5, size: other.bytes.length })(() =>
+      closed.push("other"),
+    );
+    const before = t.library.fileReads;
+    const previous = scans;
+    if (change === "size change")
       t.library.files.set(FIRST, { md5, size: bytes.length + 1, mtime: 1 });
-      yield* PubSub.publish(t.events, { _tag: "changed" });
-      yield* stateWhen(
-        someKeep(t.keep),
-        (state) => t.library.fileReads > before && state.kind === "cloud",
+    else if (change === "inventory removal") removed = true;
+    else if (change === "additional PDF")
+      t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER)]);
+    else {
+      t.library.files.delete(FIRST);
+      t.library.attachments.set(
+        ITEM_ID,
+        change === "row removal" ? [] : [pdf(LATER)],
       );
-      const refreshed = yield* entriesIn(t, tab.view);
-      for (const menu of Object.values(refreshed))
-        expect(menu).toContainEqual(CLOUD_ENTRIES[0]);
-    }),
+    }
+    yield* PubSub.publish(t.events, { _tag: "changed" });
+    yield* until(() => expect(scans).toBeGreaterThan(previous));
+    yield* stateWhen(
+      someKeep(t.keep),
+      (state) =>
+        (removed || change === "row removal" || t.library.fileReads > before) &&
+        state.kind === "cloud",
+    );
+    const refreshed = yield* entriesIn(t, tab.view);
+    for (const menu of Object.values(refreshed))
+      expect(menu).toContainEqual(CLOUD_ENTRIES[0]);
+    yield* until(() =>
+      expect(closed).toEqual(
+        change === "additional PDF" ? [] : ["first", "second"],
+      ),
+    );
+  }),
 );

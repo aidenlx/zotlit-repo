@@ -593,6 +593,46 @@ describe("a source that reads through the attachment store", () => {
       }),
   );
 
+  it.effect.each([
+    "correct",
+    "substituted prefix",
+    "substituted tail",
+  ] as const)(
+    "checks all delivered bytes after reconnecting for one range (%s)",
+    (reply) =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        const net = network();
+        const source = yield* sourceOver(store, net);
+        let closed = 0;
+        source.onInvalidated(() => closed++);
+        watchFile(store, file)(() => closed++);
+        if (reply === "substituted prefix") net.bytes = BYTES.slice().fill(177);
+        yield* source.read(0, 64);
+        net.failWith = "offline";
+        yield* Effect.flip(source.read(192, 64));
+        expect(closed).toBe(0);
+        net.failWith = null;
+        net.bytes =
+          reply === "substituted tail" ? BYTES.slice().fill(177) : BYTES;
+        yield* source.read(192, 64);
+        expect(net.connects).toBe(2);
+        net.bytes = BYTES;
+        const last = source.read(64, 128);
+        if (reply === "correct") {
+          const bytes = yield* last;
+          expect(bytes).toEqual(BYTES.slice(64, 192));
+          expect(closed).toBe(0);
+        } else {
+          const failure = yield* Effect.flip(last);
+          expect(failure.mismatch).toBe("digest");
+          expect(closed).toBe(2);
+        }
+        const stored = yield* store.read(file, 0, SIZE);
+        expect(stored).toEqual(Option.none());
+      }),
+  );
+
   it.effect(
     "fails a read of a missing range with the reason of the network, including a prefix that was never verified",
     () =>

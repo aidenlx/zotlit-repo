@@ -39,11 +39,13 @@ const Verified = Schema.TaggedStruct("Verified", {}).pipe(
 export const InvalidCheck = Schema.Union([
   Rejected,
   Schema.TaggedStruct("Unknown", {}),
+  Schema.TaggedStruct("Superseded", {}),
 ]);
 export type InvalidCheck = typeof InvalidCheck.Type;
 export const FileCheck = Schema.Union([Verified, InvalidCheck]);
 export type FileCheck = typeof FileCheck.Type;
 const VERIFIED = Verified.make({ _tag: "Verified" });
+export const SUPERSEDED = { _tag: "Superseded" } as const;
 export const UNKNOWN = { _tag: "Unknown" } as const;
 const rejected = (
   reason: typeof Rejected.Type.reason,
@@ -99,7 +101,7 @@ export class SourceReadFailed extends Schema.TaggedError<
 }
 
 export const requireVerified = (
-  check: Exclude<FileCheck, typeof UNKNOWN>,
+  check: typeof VERIFIED | typeof Rejected.Type,
 ): Effect.Effect<void, SourceReadFailed> =>
   check._tag === "Verified"
     ? Effect.void
@@ -190,8 +192,8 @@ export function storedChecks(
       const statuses = current();
       const previous = statuses.get(md5);
       if (previous?.size === size) return statuses;
-      if (previous?.check._tag === "Verified")
-        reportCheck(listeners, { md5, size: previous.size }, rejected("size"));
+      if (previous)
+        reportCheck(listeners, { md5, size: previous.size }, SUPERSEDED);
       return new Map(statuses).set(md5, { size, check: UNKNOWN });
     },
     invalidate(file: NamedFile, check: InvalidCheck) {
@@ -269,7 +271,7 @@ export const invalidateFile = (
   store.invalidate(file, check).pipe(
     Effect.catch(() =>
       Effect.sync(() => {
-        if (file.size !== null && check._tag === "Rejected")
+        if (file.size !== null && check._tag !== "Unknown")
           reportCheck(
             store.invalidations,
             { md5: file.md5, size: file.size },
@@ -287,7 +289,10 @@ export const compareStored = (
   const check = named ? checkIdentity(file, named) : UNKNOWN;
   return check._tag === "Verified"
     ? Effect.succeed(true)
-    : Effect.as(invalidateFile(store, file, check), false);
+    : Effect.as(
+        invalidateFile(store, file, named ? SUPERSEDED : UNKNOWN),
+        false,
+      );
 };
 
 export const reportFailure =
