@@ -151,7 +151,7 @@ interface Part {
 
 interface InUse {
   uses: number;
-  data: StoreFile | null;
+  unverified: StoreFile | null;
 }
 
 type Owners = Map<ZoteroKeyType, OwnerRecord>;
@@ -233,7 +233,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
   };
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
-      for (const { data } of inUse.values()) if (data) shut(data);
+      for (const { unverified } of inUse.values())
+        if (unverified) shut(unverified);
       for (const { handle } of parts.values()) if (handle) shut(handle);
       inUse.clear();
       parts.clear();
@@ -295,7 +296,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
         Option.isSome(file) ? attempt(() => shut(file.value)) : Effect.void,
     );
 
-  const withData = <A, E>(
+  const withUnverifiedFile = <A, E>(
     md5: Md5,
     mode: "existing" | "create",
     use: (file: StoreFile) => Effect.Effect<A, E>,
@@ -304,12 +305,12 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const held = inUse.get(md5);
     if (held === undefined) return withEntry(entry, mode, use);
     return Effect.gen(function* () {
-      if (held.data === null) {
+      if (held.unverified === null) {
         const opened = yield* openEntry(entry, mode);
         if (Option.isNone(opened)) return Option.none<A>();
-        held.data = opened.value;
+        held.unverified = opened.value;
       }
-      const value = yield* use(held.data);
+      const value = yield* use(held.unverified);
       return Option.some(value);
     });
   };
@@ -380,7 +381,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     index.clear();
     changedBeforeCount = new Set();
     if (!saved) {
-      for (const held of inUse.values()) yield* closeData(held);
+      for (const held of inUse.values()) yield* closeUnverifiedFile(held);
       upgrades.clear();
     }
     let reset = false;
@@ -420,10 +421,10 @@ export const makeFileStore = Effect.fnUntraced(function* (
       ),
     );
 
-  const closeData = (held: InUse) => {
-    const { data } = held;
-    held.data = null;
-    return data ? attempt(() => shut(data)) : Effect.void;
+  const closeUnverifiedFile = (held: InUse) => {
+    const { unverified } = held;
+    held.unverified = null;
+    return unverified ? attempt(() => shut(unverified)) : Effect.void;
   };
 
   const endUse = (md5: Md5) => {
@@ -432,12 +433,12 @@ export const makeFileStore = Effect.fnUntraced(function* (
     held.uses -= 1;
     if (held.uses > 0) return Effect.void;
     inUse.delete(md5);
-    return closeData(held);
+    return closeUnverifiedFile(held);
   };
 
   const remove = Effect.fnUntraced(function* (entry: StoreEntry) {
     const held = entry.kind === "data" ? inUse.get(entry.md5) : undefined;
-    if (held) yield* closeData(held);
+    if (held) yield* closeUnverifiedFile(held);
     yield* folder.remove(entryName(entry));
   });
 
@@ -486,7 +487,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
     const verified = yield* verifiedSize(md5);
     if (Option.isSome(verified))
       return { present: wholeFile(verified.value), length: verified.value };
-    const length = yield* withData(md5, "existing", (data) =>
+    const length = yield* withUnverifiedFile(md5, "existing", (data) =>
       attempt(() => data.getSize()),
     );
     if (Option.isNone(length)) return { present: presenceOf([]), length: 0 };
@@ -772,7 +773,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
           newer,
           (upgrades.get(newer) ?? new Set()).add(attachmentKey),
         );
-      const held = inUse.get(file.md5) ?? { uses: 0, data: null };
+      const held = inUse.get(file.md5) ?? { uses: 0, unverified: null };
       held.uses += 1;
       inUse.set(file.md5, held);
       return yield* holdsWhole(file).pipe(
@@ -810,7 +811,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
         if (yield* holdsWhole(file)) return;
         yield* touch(file.md5);
         yield* Effect.flatMap(
-          withData(file.md5, "create", (data) =>
+          withUnverifiedFile(file.md5, "create", (data) =>
             attempt(() => {
               data.write(bytes, { at: offset });
               data.flush();
@@ -831,7 +832,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
             .length > 0
         )
           return;
-        const valid = yield* withData(file.md5, "existing", (data) =>
+        const valid = yield* withUnverifiedFile(file.md5, "existing", (data) =>
           attempt(() => matchesDigest(data, file)),
         );
         if (!Option.contains(valid, true)) {
@@ -842,7 +843,7 @@ export const makeFileStore = Effect.fnUntraced(function* (
           });
         }
         const held = inUse.get(file.md5);
-        if (held) yield* closeData(held);
+        if (held) yield* closeUnverifiedFile(held);
         yield* folder.move(
           file.md5,
           entryName({ kind: "verified", md5: file.md5 }),

@@ -227,10 +227,6 @@ export const KEEP_OPTIONS: KeepOptions = {
   concurrentRanges: KEEP_CONCURRENT_RANGES,
 };
 
-/**
- * Downloads the file unless the store already has a verified copy.
- * Waits for all writes before reporting completion.
- */
 export const fillFile = Effect.fnUntraced(function* (
   options: StoreBackedSourceOptions & { readonly owner: FileOwner },
   report: (event: DownloadEvent) => Effect.Effect<void>,

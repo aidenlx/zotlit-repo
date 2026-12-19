@@ -11,20 +11,11 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * The attachment file store of a vault is one folder of the origin private
  * file system, `zotlit/<vault ID path>/files/`, beside the replica's pool.
  *
- * - `<md5>.verified`: immutable bytes. Moving a checked download or
- *   assembled file to this name publishes its digest and bytes atomically.
- * - `<md5>`: unverified bytes at their own offsets. A range that was never
- *   written is a hole, so the file is only as long as its last written byte.
  * - `<md5>.ranges`: the presence log, one 16-byte record (start, end as
  *   little-endian float64) appended after each write of a range.
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
  *   opened (ms since the epoch), rewritten at each open and at no page read.
  *   Eviction removes the files opened longest ago first.
- * - `<part>.part`: the bytes of one whole download while it runs, at their
- *   offsets, under a name that the store makes for it. No read of a file
- *   sees them: the commit of the download moves the entry to `<md5>.verified` once
- *   its md5 is checked, and every other end of the download removes it, as
- *   the next start of the store removes one that a crash left.
  *
  * A half-written state reads as less, never as wrong bytes. A write lands its
  * bytes before its range record, so a lost or torn record leaves the range

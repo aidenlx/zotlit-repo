@@ -26,9 +26,6 @@ import {
 } from "#worker/attachment-file/store.ts";
 
 /**
- * Only verified files are readable. For a new file, presence tracks
- * successful writes. A store miss sends the read back to the network.
- *
  * - A read asks the network for the parts that are neither present nor in
  *   flight. A part that another read is fetching waits for that one request.
  * - Fetched bytes reach the read before the store, so a page read never waits
