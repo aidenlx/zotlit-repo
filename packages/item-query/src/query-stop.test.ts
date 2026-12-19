@@ -47,6 +47,11 @@ function failure(exit: Exit.Exit<unknown, unknown>): unknown {
   return error.value;
 }
 
+function threadCpuMs(): number {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1000;
+}
+
 function ticking(): () => number {
   let now = 0;
   return () => now++;
@@ -91,7 +96,7 @@ it("stops a query at the first statement past its deadline when the evaluator ha
 it("compares texts with long runs of marks before its deadline", async () => {
   const marks = `key.replace(/.+/, "\u{300}\u{316}").repeat(10000).repeat(2)`;
   const ended = await query(`("A" + ${marks}) > ("a" + ${marks})`, () =>
-    deadlineStop(2_000),
+    deadlineStop(2_000, threadCpuMs),
   );
   const rows = (exit: typeof ended) =>
     Exit.isSuccess(exit) ? exit.value.rows : String(exit);
@@ -124,7 +129,7 @@ const LONG_RUNS: readonly [kind: string, filter: string][] = [
 it.each(LONG_RUNS)(
   "ends a query with %s before its deadline",
   async (_kind, filter) => {
-    const ended = await query(filter, () => deadlineStop(2_000));
+    const ended = await query(filter, () => deadlineStop(2_000, threadCpuMs));
     const all = await query(undefined, undefined);
     expect(Exit.isSuccess(ended), String(ended)).toBe(true);
     expect(Exit.isSuccess(ended) && ended.value.rows).toEqual(
