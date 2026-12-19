@@ -124,6 +124,51 @@ it("reports a non-list Projection Path before reading rows", async () => {
   expect(error.value.diagnostic.message).toContain("is not a list");
 });
 
+it.each([
+  ["/[z-a]/", "reversed-range", "has a character range in reverse order"],
+  [
+    "/a{4,2}/",
+    "reversed-bounds",
+    "has a minimum repetition count greater than its maximum",
+  ],
+  [
+    "/(?<year>19)(?<year>99)/",
+    "duplicate-name",
+    "uses the same capture group name twice",
+  ],
+  ["/(?<first-name>.+)/", "invalid-name", "has an invalid capture group name"],
+  [
+    "/(?<word>.+)\\k<words>/",
+    "unknown-reference",
+    "refers to a capture group name that does not exist",
+  ],
+  ["/\\k/u", "invalid-reference", "has an invalid named capture reference"],
+  ["/\\p{Letters}/u", "invalid-property", "has an invalid Unicode property"],
+  ["/\\q/u", "invalid-escape", "has an invalid escape sequence"],
+  [
+    "/\\u123/u",
+    "invalid-unicode-escape",
+    "has an invalid Unicode escape sequence",
+  ],
+] as const)("explains why %s is invalid", async (literal, cause, message) => {
+  const { exit } = await runEffect(
+    collectQuery(ITEMS, {
+      libraries: [{ libraryID: 1, groupID: null }],
+      fields: ["title"],
+      filter: `${literal}.matches(title)`,
+    }),
+    { client: shared.db },
+  );
+  const { diagnostics, fault } = goldenOutcome(exit, ITEMS);
+  expect(diagnostics[0]?.message).toBe(
+    `The regular expression ${literal} ${message}.`,
+  );
+  expect(fault).toMatchObject({
+    kind: "plain",
+    reason: ["invalid-regexp", literal, [cause]],
+  });
+});
+
 it("reports an unknown global from the function registry", () => {
   const diagnostic = diagnose(
     {

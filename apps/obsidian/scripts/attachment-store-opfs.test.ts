@@ -10,7 +10,7 @@ import { attachmentStoreRoot } from "./web-worker.ts";
 const SIZE = 8 * 1024 * 1024;
 
 it.skipIf(!testElectron)(
-  "reads ranges written out of order to OPFS back as the file after the store closes, evicts bytes that have no head and no owner, keeps open files and shared files after a stale Drop, reads a removed folder as empty, keeps a second Worker's open file through takeover, and answers a page read while it counts 500 files",
+  "reads ranges written out of order to OPFS back as the file after the store closes, evicts bytes that have no head and no owner, keeps open files and shared files after a stale Drop, reads a removed folder as empty, keeps a second Worker's open file through takeover, releases a failed Open when the owner stops, and answers a page read while it counts 500 files",
   async () => {
     const source = exported(
       await builtModule({
@@ -61,6 +61,11 @@ it.skipIf(!testElectron)(
         freed: 0,
         read: "Some",
         closed: 65536,
+      },
+      stopped: {
+        tag: "StoreFailed",
+        message: "The attachment store worker stopped during the request",
+        freed: 65536,
       },
       dead: "StoreFailed",
       readRoundTripMs: anyNumber,

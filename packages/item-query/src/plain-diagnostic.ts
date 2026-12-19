@@ -162,6 +162,24 @@ function regexpCause(problem: RegExpProblem) {
       return "has an unmatched closing parenthesis";
     case "nothing-to-repeat":
       return "has a quantifier with nothing to repeat";
+    case "reversed-range":
+      return "has a character range in reverse order";
+    case "reversed-bounds":
+      return "has a minimum repetition count greater than its maximum";
+    case "duplicate-name":
+      return "uses the same capture group name twice";
+    case "invalid-name":
+      return "has an invalid capture group name";
+    case "unknown-reference":
+      return "refers to a capture group name that does not exist";
+    case "invalid-reference":
+      return "has an invalid named capture reference";
+    case "invalid-property":
+      return "has an invalid Unicode property";
+    case "invalid-escape":
+      return "has an invalid escape sequence";
+    case "invalid-unicode-escape":
+      return "has an invalid Unicode escape sequence";
     case "syntax":
       return `has a syntax error at character ${problem[1] + 1}`;
     case "host":

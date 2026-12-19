@@ -17,6 +17,15 @@ export type RegExpProblem =
   | ["unterminated-class"]
   | ["unmatched-close"]
   | ["nothing-to-repeat"]
+  | ["reversed-range"]
+  | ["reversed-bounds"]
+  | ["duplicate-name"]
+  | ["invalid-name"]
+  | ["unknown-reference"]
+  | ["invalid-reference"]
+  | ["invalid-property"]
+  | ["invalid-escape"]
+  | ["invalid-unicode-escape"]
   | ["syntax", number]
   | ["host"];
 
@@ -44,6 +53,24 @@ export function regexpProblem(literal: string): RegExpProblem {
         return ["unmatched-close"];
       case "Nothing to repeat":
         return ["nothing-to-repeat"];
+      case "Range out of order in character class":
+        return ["reversed-range"];
+      case "numbers out of order in {} quantifier":
+        return ["reversed-bounds"];
+      case "Duplicate capture group name":
+        return ["duplicate-name"];
+      case "Invalid capture group name":
+        return ["invalid-name"];
+      case "Invalid named capture referenced":
+        return ["unknown-reference"];
+      case "Invalid named reference":
+        return ["invalid-reference"];
+      case "Invalid property name":
+        return ["invalid-property"];
+      case "Invalid escape":
+        return ["invalid-escape"];
+      case "Invalid unicode escape":
+        return ["invalid-unicode-escape"];
       default:
         return ["syntax", error.index];
     }
