@@ -25,6 +25,8 @@ import { getPackageRoot, getWorkspaceRoot } from "#package-roots";
 import { killGroup } from "#process-group";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
+const cwd = process.env.INIT_CWD ?? process.cwd();
+
 function stopTests(child: ReturnType<typeof spawn>) {
   if (child.pid === undefined) return;
   if (process.platform === "win32")
@@ -42,6 +44,9 @@ const reportFields = {
         Schema.Struct({
           status: Schema.String,
           fullName: Schema.optionalKey(Schema.String),
+          failureMessages: Schema.optionalKey(
+            Schema.NullOr(Schema.Array(Schema.String)),
+          ),
         }),
       ),
     }),
@@ -183,8 +188,8 @@ async function checkRetained(
     throw new Error(
       "Give one unique source fragment and a different replacement.",
     );
-  const location = `${relative(getPackageRoot(test), test)}:${line}`;
-  const selection = ["run", location];
+  const location = `${relative(cwd, test)}:${line}`;
+  const selection = ["run", `${relative(getPackageRoot(test), test)}:${line}`];
   const baseline = await runTests(project, selection, 600_000);
   if (
     baseline.outcome !== "survived" ||
@@ -203,11 +208,19 @@ async function checkRetained(
     console.log(`${location}: the mutation survived the retained test.`);
     return 1;
   }
+  const assertion = result.assertions?.[0];
+  if (
+    result.outcome === "timeout" ||
+    assertion?.failureMessages?.some((message) =>
+      /^(?:Test|Hook)TimeoutError:/u.test(message),
+    )
+  )
+    throw new Error(`${location}: the retained test timed out after mutation.`);
   if (
     result.outcome !== "killed" ||
     result.assertions?.length !== 1 ||
-    result.assertions[0]?.status !== "failed" ||
-    result.assertions[0].fullName !== baseline.assertions[0].fullName
+    assertion?.status !== "failed" ||
+    assertion.fullName !== baseline.assertions[0].fullName
   )
     throw new Error(
       `${location}: the mutation did not produce a test failure. Check the replacement and runner.`,
@@ -230,9 +243,7 @@ async function mutateFile(
     retained?: RetainedCase | undefined;
   },
 ) {
-  const input = realpathSync(
-    resolve(process.env.INIT_CWD ?? process.cwd(), name),
-  );
+  const input = realpathSync(resolve(cwd, name));
   const shown = relative(root, input);
   const owner = getPackageRoot(retained?.test ?? input);
   const runner = projectAt(owner);
@@ -339,6 +350,11 @@ async function mutateFiles(
   }
 }
 
+function usageError(message: string): never {
+  console.error(message);
+  process.exit(2);
+}
+
 await yargs(hideBin(process.argv))
   .scriptName("pnpm mutate")
   .option("list-only", {
@@ -374,6 +390,7 @@ await yargs(hideBin(process.argv))
         return mutateFiles(args.files, args.listOnly);
       const colon = args.retained.lastIndexOf(":");
       const line = args.retained.slice(colon + 1);
+      const usage = `Invalid --retained "${args.retained}". Give one source file, --retained file.test.ts:line and --replace <before> <after>.`;
       if (
         args.listOnly ||
         colon < 1 ||
@@ -381,17 +398,16 @@ await yargs(hideBin(process.argv))
         args.files.length !== 1 ||
         args.replace?.length !== 2
       )
-        throw new Error(
-          "Give one source file, --retained file.test.ts:line and --replace <before> <after>.",
-        );
+        usageError(usage);
+      let test: string;
+      try {
+        test = realpathSync(resolve(cwd, args.retained.slice(0, colon)));
+      } catch {
+        usageError(`Cannot resolve the test file. ${usage}`);
+      }
       const [before, after] = args.replace;
       return mutateFiles(args.files, false, {
-        test: realpathSync(
-          resolve(
-            process.env.INIT_CWD ?? process.cwd(),
-            args.retained.slice(0, colon),
-          ),
-        ),
+        test,
         line,
         before: before!,
         after: after!,
@@ -405,8 +421,5 @@ await yargs(hideBin(process.argv))
   .strict()
   .version(false)
   .wrap(null)
-  .fail((message) => {
-    console.error(message);
-    process.exit(2);
-  })
+  .fail(usageError)
   .parseAsync();

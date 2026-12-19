@@ -109,7 +109,10 @@ it(
 import { size } from "./size.ts";
 const limit = () => size(2e9);
 it("displays the limit", () => expect(limit()).toBe(size(2e9)));
-it("uses decimal units", () => expect(size(2e9)).toBe(2));`,
+it("uses decimal units", () => expect(size(2e9)).toBe(2));
+it("waits for the limit", { timeout: 100 }, async () => {
+  if (limit() !== 2) await new Promise(() => {});
+});`,
     );
     const run = (line: number, wrong = "bytes / 2 ** 30") =>
       exec(process.execPath, [
@@ -129,6 +132,36 @@ it("uses decimal units", () => expect(size(2e9)).toBe(2));`,
     );
     expect((await run(5)).stdout).toContain("failed after");
     await expect(run(5, "bytes /")).rejects.toHaveProperty("code", 2);
+    const timedOut = run(6);
+    await expect(timedOut).rejects.toHaveProperty("code", 2);
+    await expect(timedOut).rejects.toHaveProperty(
+      "stderr",
+      expect.stringContaining("timed out"),
+    );
+  },
+);
+
+it.each(["size.test.ts", "missing.test.ts:6"])(
+  "reports a usage error for --retained %s",
+  async (location) => {
+    const run = exec(process.execPath, [
+      cli,
+      import.meta.filename,
+      "--retained",
+      location,
+      "--replace",
+      "before",
+      "after",
+    ]);
+    await expect(run).rejects.toHaveProperty("code", 2);
+    await expect(run).rejects.toHaveProperty(
+      "stderr",
+      expect.stringContaining(location),
+    );
+    await expect(run).rejects.toHaveProperty(
+      "stderr",
+      expect.stringContaining("--retained file.test.ts:line"),
+    );
   },
 );
 
