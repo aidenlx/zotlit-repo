@@ -178,7 +178,7 @@ it("keeps retained groups charged across rows", () => {
   const memory = new MemoryBudget(1024);
   memory.retainGroup("a");
   memory.charge("list", 10);
-  memory.endRow();
+  memory.releaseScratch();
   memory.retainMatch(["x"]);
   memory.dropMatch(["x"]);
   memory.retainMatch(["y"]);

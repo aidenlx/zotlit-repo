@@ -13,8 +13,7 @@ export class ItemQueryMemoryLimit extends Schema.TaggedError<
 }
 
 // Same-run heap deltas in workerd and a Chrome Web Worker at 50k–200k
-// entries: 4 B/slot, 2 B/wide unit, 13–19 B/index entry. Allow for
-// uncompressed pointers, growing buffers, and a copy when flattening text.
+// entries: 4 B/slot, 2 B/wide unit, 13–19 B/index entry.
 const bytesPerUnit = {
   surrogate: 64,
   slot: 16,
@@ -63,13 +62,12 @@ export class MemoryBudget {
       this.charge("text", text.length);
       return;
     }
-    // NFKD can expand one character into 18. Measure in bounded pieces
-    // without splitting a surrogate pair before normalizing the full text.
-    const step = 64;
-    this.charge("text", Math.min(step + 1, text.length) * 18);
+    // NFKD can expand one character into 18.
+    const chunkSize = 64;
+    this.charge("text", Math.min(chunkSize + 1, text.length) * 18);
     let units = 0;
     for (let start = 0; start < text.length;) {
-      let end = Math.min(start + step, text.length);
+      let end = Math.min(start + chunkSize, text.length);
       if (
         end < text.length &&
         text.charCodeAt(end - 1) >= 0xd800 &&
@@ -101,8 +99,7 @@ export class MemoryBudget {
     this.#available -= bytes;
   }
 
-  // Scan expressions expire after each row. Projected rows live until the consumer takes their chunk.
-  endRow() {
+  releaseScratch() {
     this.#available += this.#scratch;
     this.#scratch = 0;
   }

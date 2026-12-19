@@ -322,7 +322,7 @@ export function prepareCost(shape: Shape, size: number) {
   };
   return () => {
     units = 0;
-    clock.work.memory.endRow();
+    clock.work.memory.releaseScratch();
     evaluate(plan.root, item, clock);
     return units;
   };

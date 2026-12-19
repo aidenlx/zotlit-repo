@@ -166,7 +166,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           if (pause) yield pause;
           const matched = run.matches(item);
           run.releaseFormulas(item);
-          run.memory.endRow();
+          run.memory.releaseScratch();
           if (!matched) continue;
           if (search) passed.add(item.scan.itemID);
           run.memory.charge("list", run.sort.length);
@@ -177,7 +177,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
               for (const group of run.groupValues(item, run.memory))
                 yield* disk.add({ scan: item.scan, keys, library, group });
             } else yield* disk.add({ scan: item.scan, keys, library });
-            run.memory.endRow();
+            run.memory.releaseScratch();
             continue;
           }
           if (run.groupValues) {
@@ -205,7 +205,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
             run.memory.retainMatch(keys);
             matching.push({ scan: item.scan, keys, library });
           }
-          run.memory.endRow();
+          run.memory.releaseScratch();
         }
         if (query.group === undefined) matches.add(matching);
         else
@@ -295,7 +295,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
             run.releaseFormulas(item);
           }
           yield* consumer.write(rows, groupIndex);
-          run.memory.endRow();
+          run.memory.releaseScratch();
         });
       if (
         !disk &&
