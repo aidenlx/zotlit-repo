@@ -1032,6 +1032,10 @@ tester.run("no-ui-surface-assertion", noUiSurfaceAssertion, {
     'expect(await locator.getAttribute("href")).toBe("/files");',
     'await expect(locator).toHaveAttribute("aria-disabled", "true");',
     'const textContent = () => "x"; expect(other()).toBe(1);',
+    // The paragraph style of an exported .docx file and a CSL style id are data, not CSS.
+    'expect(paragraphs.find((p) => p.style === "BlockText")).toBeDefined();',
+    'expect(dialog.style.getValue()).toBe("apa");',
+    'expect(settings.citation.style).toBe("chicago");',
     'const drag = () => obRun(async ({ page }) => { const list = page.el; if (wide) Object.assign(list.style, { width: "1px" }); return 1; }); it("drags", async () => { expect(await drag()).toBe(1); });',
     'it("waits", async () => { await until(() => card.offsetHeight === height); expect(state).toBe("done"); });',
   ],
@@ -1073,6 +1077,14 @@ expect(html).toMatch(/underline/);`,
     },
     {
       code: 'expect(el.className).toContain("is-active");',
+      errors: surface,
+    },
+    {
+      code: 'expect(el.style.display).toBe("none");',
+      errors: surface,
+    },
+    {
+      code: 'expect(el.style.getPropertyValue("--gap")).toBe("4px");',
       errors: surface,
     },
     {

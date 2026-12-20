@@ -2159,7 +2159,7 @@ export const noUiSurfaceAssertion: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects, in a test file, a test fixture or a journey, an assertion on what the declarative UI already states: its text (a call of m from a message module, textContent, innerText, innerHTML, outerHTML, the Playwright text reads, getByText, an HTML string of react-dom/server or preact-render-to-string, and the matchers toHaveText, toContainText and toHaveTextContent), its style (className, classList, style, getComputedStyle, the class or style attribute, and the matchers toHaveClass, toHaveCSS and toHaveStyle) and its layout (getBoundingClientRect, getClientRects, boundingBox, the offset and client sizes, and the matchers toHaveScreenshot and toMatchAriaSnapshot). A value reaches an assertion when it is inside an expect call or in the initializer of a const that an assertion reads. A value in the arguments of a call that finds an element (getByRole, getByLabel, getByPlaceholder, getByAltText, getByTitle, getByTestId, locator, querySelector, querySelectorAll or closest) locates and passes. A file may keep the count that its entry in test-baselines.json at the workspace root (or the baseline option) allows; a file with fewer than its entry fails until the entry goes down.",
+        "Rejects, in a test file, a test fixture or a journey, an assertion on what the declarative UI already states: its text (a call of m from a message module, textContent, innerText, innerHTML, outerHTML, the Playwright text reads, getByText, an HTML string of react-dom/server or preact-render-to-string, and the matchers toHaveText, toContainText and toHaveTextContent), its style (className, classList, a CSS property or getPropertyValue of style, getComputedStyle, the class or style attribute, and the matchers toHaveClass, toHaveCSS and toHaveStyle) and its layout (getBoundingClientRect, getClientRects, boundingBox, the offset and client sizes, and the matchers toHaveScreenshot and toMatchAriaSnapshot). A value reaches an assertion when it is inside an expect call or in the initializer of a const that an assertion reads. A value in the arguments of a call that finds an element (getByRole, getByLabel, getByPlaceholder, getByAltText, getByTitle, getByTestId, locator, querySelector, querySelectorAll or closest) locates and passes. A file may keep the count that its entry in test-baselines.json at the workspace root (or the baseline option) allows; a file with fewer than its entry fails until the entry goes down.",
     },
     messages: {
       surface:
@@ -2253,6 +2253,16 @@ export const noUiSurfaceAssertion: Rule = {
       }
       return false;
     }
+    function readsDeclaredStyle(node: AnyNode): boolean {
+      const outer = node.parent;
+      if (outer?.type !== "MemberExpression" || outer.object !== node)
+        return false;
+      const property = staticName(outer);
+      const call = outer.parent;
+      return call?.type === "CallExpression" && call.callee === outer
+        ? property === "getPropertyValue"
+        : property !== undefined;
+    }
     function check(node: AnyNode, surface: Surface): void {
       if (found.has(node)) return;
       let result = reaches.get(node);
@@ -2272,7 +2282,8 @@ export const noUiSurfaceAssertion: Rule = {
         if (
           surface === undefined ||
           (parent.type === "CallExpression" && parent.callee === node) ||
-          (parent.type === "AssignmentExpression" && parent.left === node)
+          (parent.type === "AssignmentExpression" && parent.left === node) ||
+          (name === "style" && !readsDeclaredStyle(node))
         )
           return;
         check(node, surface);
