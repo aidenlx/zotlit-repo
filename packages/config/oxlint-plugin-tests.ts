@@ -69,7 +69,6 @@ function inClassListContains(node: Node): boolean {
 const RULE_TESTER_MODULE = "oxlint/plugins-dev";
 const RULE_TESTER = "RuleTester";
 
-/** The option of a rule that keeps the findings of test-baselines.json; a test passes its own baseline. */
 const BASELINE_SCHEMA: NonNullable<Rule["meta"]>["schema"] = [
   {
     type: "object",
