@@ -866,8 +866,7 @@ const stopTest = inRepo("packages/item-query/src/query-stop.test.ts");
 const itemQueryImport =
   'import { deadlineStop, ItemQueryStop } from "./index.ts";\n';
 const read = [{ messageId: "read" }];
-// The cases at real paths of this repository take an empty baseline, not the entries of test-baselines.json.
-const noBaseline = [{ baseline: {} }];
+const ignoreRepoBaselines = [{ baseline: {} }];
 
 tester.run("no-real-clock", noRealClock, {
   valid: [
@@ -881,12 +880,12 @@ tester.run("no-real-clock", noRealClock, {
     {
       code: `${itemQueryImport}const stop = deadlineStop(1_000, () => now++);`,
       filename: stopTest,
-      options: noBaseline,
+      options: ignoreRepoBaselines,
     },
     {
       code: "const deadlineStop = (ms) => ms; const stop = deadlineStop(2_000);",
       filename: stopTest,
-      options: noBaseline,
+      options: ignoreRepoBaselines,
     },
     {
       code: "// real-clock: measures the speed of the PDF worker, until 2999-12-31, approved by Aiden\nconst at = performance.now();",
@@ -917,7 +916,7 @@ tester.run("no-real-clock", noRealClock, {
   );
 });`,
       filename: stopTest,
-      options: noBaseline,
+      options: ignoreRepoBaselines,
       errors: read,
     },
     {
@@ -926,7 +925,7 @@ tester.run("no-real-clock", noRealClock, {
   return (user + system) * 1000;
 };`,
       filename: inRepo("packages/item-query/src/cost-search.test.ts"),
-      options: noBaseline,
+      options: ignoreRepoBaselines,
       errors: read,
     },
     { code: "const at = performance.now();", errors: read },
@@ -1025,7 +1024,7 @@ tester.run("no-ui-surface-assertion", noUiSurfaceAssertion, {
     'expect(res.status).toBe(200); expect(res.headers.get("location")).toBe("/account");',
     `${messages}await page.getByRole("button", { name: m.consent_allow() }).click();`,
     `${messages}await expect(page.getByRole("button", { name: m.consent_allow() })).toBeVisible();`,
-    `${messages}const item = items.find((each) => each.textContent === m.menu_delete()); expect(item).toBeDefined();`,
+    `${messages}const button = items.find((each) => each.textContent === m.menu_delete()); button.click(); expect(deleted).toBe(true);`,
     `${messages}const label = m.menu_delete(); menu.click(label);`,
     'import * as m from "./math.ts"; expect(m.add(1, 2)).toBe(3);',
     'el.textContent = "x"; expect(onChange).toHaveBeenCalledWith("x");',
@@ -1043,7 +1042,7 @@ tester.run("no-ui-surface-assertion", noUiSurfaceAssertion, {
 expect(html.includes(m.open_obsidian_hint_next())).toBe(true);`,
       errors: [...surface, ...surface],
     },
-    // A card machine test checked the text of a refusal, in place of its kind.
+    // An account page machine test checked the text of a refusal, in place of its kind.
     {
       code: `${paraglide}expect(text(down)).toBe(m.refusal_unavailable_at({ at }));`,
       errors: surface,
@@ -1053,7 +1052,7 @@ expect(html.includes(m.open_obsidian_hint_next())).toBe(true);`,
       code: `${messages}expect(titles.at(-1)).toBe(m.annot_view_menu_delete());`,
       errors: surface,
     },
-    // The notes batch shell.test.ts checked the label of a rendered button.
+    // notes batch/modal/shell.test.ts checked the label of a rendered button.
     {
       code: `${messages}expect(liveButton.textContent).toBe(m.profile_switch_recovery());`,
       errors: [...surface, ...surface],
@@ -1127,6 +1126,10 @@ expect(html).toMatch(/underline/);`,
     },
     {
       code: "const width = el.offsetWidth; expect(width).toBe(10);",
+      errors: surface,
+    },
+    {
+      code: 'expect(rows.some((row) => row.textContent === "Delete")).toBe(true);',
       errors: surface,
     },
     {

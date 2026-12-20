@@ -1179,7 +1179,6 @@ export const noFixedWait: Rule = {
       )
         return "timer";
       if (isWindowMember(callee, "sleep")) return "timer";
-      // The fixed wait of Playwright, on a page or a frame.
       if (
         callee.type === "MemberExpression" &&
         staticName(callee) === "waitForTimeout"
@@ -1880,7 +1879,6 @@ function workspacePath(filename: string): string {
   return relative(root, filename).split(sep).join("/");
 }
 
-/** The baseline of the rule for this file's workspace: the option of the rule, else its entry in test-baselines.json at the workspace root. */
 function baselineFor(
   context: Context,
   rule: string,
@@ -2125,8 +2123,7 @@ const SURFACE_ATTRIBUTES = new Map<string, Surface>([
   ["class", "style"],
   ["style", "style"],
 ]);
-/** Calls that find an element. A value in their arguments locates and asserts nothing. */
-const LOCATING_CALLS = new Set([
+const ELEMENT_LOCATORS = new Set([
   "getByRole",
   "getByLabel",
   "getByPlaceholder",
@@ -2137,12 +2134,6 @@ const LOCATING_CALLS = new Set([
   "querySelector",
   "querySelectorAll",
   "closest",
-  "filter",
-  "find",
-  "findIndex",
-  "findLast",
-  "some",
-  "every",
 ]);
 
 interface Ratchet<T> {
@@ -2151,10 +2142,6 @@ interface Ratchet<T> {
   readonly baseline: Readonly<Record<string, number>>;
 }
 
-/**
- * Reports each finding when the count in this file is over its entry in the baseline, or the file
- * with the message stale when the count is under its entry, so that a baseline only goes down.
- */
 function ratchet<T extends { readonly node: AnyNode }>(
   context: Context,
   { program, found, baseline }: Ratchet<T>,
@@ -2172,7 +2159,7 @@ export const noUiSurfaceAssertion: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects, in a test file, a test fixture or a journey, an assertion on what the declarative UI already states: its text (a call of m from a message module, textContent, innerText, innerHTML, outerHTML, the Playwright text reads, getByText, an HTML string of react-dom/server or preact-render-to-string, and the matchers toHaveText, toContainText and toHaveTextContent), its style (className, classList, style, getComputedStyle, the class or style attribute, and the matchers toHaveClass, toHaveCSS and toHaveStyle) and its layout (getBoundingClientRect, getClientRects, boundingBox, the offset and client sizes, and the matchers toHaveScreenshot and toMatchAriaSnapshot). A value reaches an assertion when it is inside an expect call or in the initializer of a const that an assertion reads. A value in the arguments of a call that finds an element (getByRole, getByLabel, locator, querySelector, find, filter and the like) locates and passes. A file may keep the count that its entry in test-baselines.json at the workspace root (or the baseline option) allows; a file with fewer than its entry fails until the entry goes down.",
+        "Rejects, in a test file, a test fixture or a journey, an assertion on what the declarative UI already states: its text (a call of m from a message module, textContent, innerText, innerHTML, outerHTML, the Playwright text reads, getByText, an HTML string of react-dom/server or preact-render-to-string, and the matchers toHaveText, toContainText and toHaveTextContent), its style (className, classList, style, getComputedStyle, the class or style attribute, and the matchers toHaveClass, toHaveCSS and toHaveStyle) and its layout (getBoundingClientRect, getClientRects, boundingBox, the offset and client sizes, and the matchers toHaveScreenshot and toMatchAriaSnapshot). A value reaches an assertion when it is inside an expect call or in the initializer of a const that an assertion reads. A value in the arguments of a call that finds an element (getByRole, getByLabel, getByPlaceholder, getByAltText, getByTitle, getByTestId, locator, querySelector, querySelectorAll or closest) locates and passes. A file may keep the count that its entry in test-baselines.json at the workspace root (or the baseline option) allows; a file with fewer than its entry fails until the entry goes down.",
     },
     messages: {
       surface:
@@ -2210,7 +2197,7 @@ export const noUiSurfaceAssertion: Rule = {
       const imported = importOf(definitionOf(context, node));
       return imported !== undefined && RENDER_MODULES.has(imported.source);
     }
-    function locates(call: AnyNode, argument: AnyNode): boolean {
+    function locatesElement(call: AnyNode, argument: AnyNode): boolean {
       if (call.type !== "CallExpression" || call.callee === argument)
         return false;
       const { callee } = call;
@@ -2220,7 +2207,7 @@ export const noUiSurfaceAssertion: Rule = {
           : callee.type === "Identifier"
             ? callee.name
             : undefined;
-      return name !== undefined && LOCATING_CALLS.has(name);
+      return name !== undefined && ELEMENT_LOCATORS.has(name);
     }
     function isFunction(node: AnyNode): boolean {
       return (
@@ -2229,8 +2216,7 @@ export const noUiSurfaceAssertion: Rule = {
         node.type === "FunctionDeclaration"
       );
     }
-    /** Whether the value of the node flows into an expect call. */
-    function asserted(node: AnyNode, seen: Set<AnyNode>): boolean {
+    function flowsIntoExpect(node: AnyNode, seen: Set<AnyNode>): boolean {
       for (
         let from: AnyNode = node, at = node.parent;
         at;
@@ -2238,7 +2224,7 @@ export const noUiSurfaceAssertion: Rule = {
       ) {
         if (at.type === "CallExpression") {
           if (isExpectChain(context, at.callee)) return true;
-          if (locates(at, from)) return false;
+          if (locatesElement(at, from)) return false;
         } else if (at.type === "VariableDeclarator" && at.init === from) {
           if (seen.has(at)) return false;
           seen.add(at);
@@ -2247,17 +2233,16 @@ export const noUiSurfaceAssertion: Rule = {
             .some((variable) =>
               variable.references.some(
                 (reference) =>
-                  !reference.init && asserted(reference.identifier, seen),
+                  !reference.init &&
+                  flowsIntoExpect(reference.identifier, seen),
               ),
             );
         } else if (at.type === "ReturnStatement") {
-          // A returned value becomes the value of the call of its function.
           let fn = at.parent as AnyNode | null;
           while (fn && !isFunction(fn)) fn = fn.parent;
           if (!fn) return false;
           at = fn;
         } else if (isFunction(at)) {
-          // A value that the function uses and does not return asserts nothing.
           if (
             at.type !== "ArrowFunctionExpression" ||
             at.body !== from ||
@@ -2272,7 +2257,7 @@ export const noUiSurfaceAssertion: Rule = {
       if (found.has(node)) return;
       let result = reaches.get(node);
       if (result === undefined) {
-        result = asserted(node, new Set());
+        result = flowsIntoExpect(node, new Set());
         reaches.set(node, result);
       }
       if (result) found.set(node, surface);

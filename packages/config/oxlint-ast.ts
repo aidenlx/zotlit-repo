@@ -24,16 +24,17 @@ export function findWorkspaceRoot(from: string = process.cwd()): string {
   }
 }
 
-/** The file at the root of a workspace that holds the baselines of the test rules: for each rule, the count of findings that each file may keep. */
 export const TEST_BASELINES_FILE = "test-baselines.json";
 
+type RuleId = string;
+type WorkspacePath = string;
+type AllowedFindings = number;
 export type TestBaselines = Readonly<
-  Record<string, Readonly<Record<string, number>>>
+  Record<RuleId, Readonly<Record<WorkspacePath, AllowedFindings>>>
 >;
 
 const baselinesOfRoot = new Map<string, TestBaselines>();
 
-/** The baselines of the workspace at root, or none when the file is not there. */
 export function readTestBaselines(root: string): TestBaselines {
   let baselines = baselinesOfRoot.get(root);
   if (baselines === undefined) {
