@@ -1174,3 +1174,59 @@ tester.run("no-ui-surface-assertion baseline", noUiSurfaceAssertion, {
     },
   ],
 });
+
+const journey = inRepo("packages/e2e/journeys/chip.spec.ts");
+const journeyBaseline = [
+  { baseline: { "packages/e2e/journeys/chip.spec.ts": 1 } },
+];
+
+tester.run("no-fixed-wait baseline", noFixedWait, {
+  valid: [
+    {
+      code: 'test("shows", async ({ page }) => { await page.waitForTimeout(300); })',
+      filename: journey,
+      options: journeyBaseline,
+    },
+  ],
+  invalid: [
+    {
+      code: 'test("shows", async ({ page }) => { await page.waitForTimeout(300); await page.waitForTimeout(300); })',
+      filename: journey,
+      options: journeyBaseline,
+      errors: [{ messageId: "wait" }, { messageId: "wait" }],
+    },
+    {
+      code: 'test("shows", async ({ page }) => { await chip.waitFor(); })',
+      filename: journey,
+      options: journeyBaseline,
+      errors: [{ messageId: "stale" }],
+    },
+  ],
+});
+
+const viewTest = inRepo("packages/notes/src/view.test.ts");
+const viewBaseline = [{ baseline: { "packages/notes/src/view.test.ts": 1 } }];
+
+tester.run("no-mounted-view-test baseline", noMountedViewTest, {
+  valid: [
+    {
+      code: 'import { renderToString } from "react-dom/server";',
+      filename: viewTest,
+      options: viewBaseline,
+    },
+  ],
+  invalid: [
+    {
+      code: 'import { renderToString } from "react-dom/server"; import { render } from "@testing-library/react";',
+      filename: viewTest,
+      options: viewBaseline,
+      errors: [{ messageId: "mountedView" }, { messageId: "mountedView" }],
+    },
+    {
+      code: 'import { describe } from "vitest";',
+      filename: viewTest,
+      options: viewBaseline,
+      errors: [{ messageId: "stale" }],
+    },
+  ],
+});

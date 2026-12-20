@@ -115,6 +115,7 @@ const repoLayer = defineConfig({
     "zotlit-db/account-user-id": "error",
     "zotlit-obsidian/no-obsidian-global-at-load": "error",
     "zotlit-obsidian/no-obsidian-sleep": "error",
+    "zotlit-types/no-raw-retry-header": "error",
   },
   overrides: [
     ...(envDeclared === undefined ? [] : [envDeclared]),
