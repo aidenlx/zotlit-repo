@@ -10,7 +10,7 @@ import { connectClient } from "@zotlit/db/client/node";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
 import { collectQuery, ITEMS } from "./index.ts";
 
-const SHORT_TEXT = 1000;
+const SHORT_TEXT = 100;
 const LONG_JOINING_RUN = /[[\p{M}\u{ff9e}\u{ff9f}\u{16d67}]--[\u{34f}]]{31}/v;
 
 async function rows(filter: string | undefined) {
@@ -28,15 +28,16 @@ async function rows(filter: string | undefined) {
   return Exit.isSuccess(exit) ? exit.value.rows : String(exit);
 }
 
-function guardUnicodeInputs(): { long: number } {
-  const seen = { long: 0 };
+function guardUnicodeInputs(): { long: number; longRuns: number } {
+  const seen = { long: 0, longRuns: 0 };
   const check = (text: string) => {
     if (text.length <= SHORT_TEXT) return;
     seen.long++;
-    if (LONG_JOINING_RUN.test(text))
-      throw new Error(
-        "A text with a run of more than 30 joining code points reached Unicode normalization or collation.",
-      );
+    if (!LONG_JOINING_RUN.test(text)) return;
+    seen.longRuns++;
+    throw new Error(
+      "A text with a run of more than 30 joining code points reached Unicode normalization or collation.",
+    );
   };
   const normalize: (this: string, form?: string) => string = Reflect.get(
     String.prototype,
@@ -100,11 +101,13 @@ const LONG_RUNS: readonly [kind: string, filter: string][] = [
 ];
 
 it.each(LONG_RUNS)(
-  "gives the rows of %s, and gives each long text that reaches Unicode normalization or collation no run of more than 30 joining code points",
+  "gives the rows of %s, and gives each text longer than 100 code units that reaches Unicode normalization or collation no run of more than 30 joining code points",
   async (_kind, filter) => {
     const all = await rows(undefined);
     const seen = guardUnicodeInputs();
-    expect(await rows(filter)).toEqual(all);
+    const found = await rows(filter);
+    expect(seen.longRuns).toBe(0);
+    expect(found).toEqual(all);
     expect(seen.long).toBeGreaterThan(0);
   },
 );
