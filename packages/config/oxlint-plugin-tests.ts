@@ -69,6 +69,19 @@ function inClassListContains(node: Node): boolean {
 const RULE_TESTER_MODULE = "oxlint/plugins-dev";
 const RULE_TESTER = "RuleTester";
 
+const BASELINE_SCHEMA: NonNullable<Rule["meta"]>["schema"] = [
+  {
+    type: "object",
+    properties: {
+      baseline: {
+        type: "object",
+        additionalProperties: { type: "integer", minimum: 1 },
+      },
+    },
+    additionalProperties: false,
+  },
+];
+
 export const noClassAssertion: Rule = {
   meta: {
     type: "suggestion",
@@ -1074,12 +1087,14 @@ export const noFixedWait: Rule = {
       description:
         "Rejects, in a test case, a hook, a helper of the file or a page callback of obRun, obRunUntil or readQueryViewUntil, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises), of page.waitForTimeout of Playwright, of a sleep that a module of the repository exports (delay of @zotlit/shared/async, sleep of zx, pause of the pdf-reader test helpers), of the global sleep of Obsidian (sleep with no binding, or sleep on window, activeWindow, globalThis or self) or of a helper of the file that returns one, and a counted microtask flush or frame: an await of Promise.resolve() or of one requestAnimationFrame beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it, and one frame passes, since the next frame is a browser event; a frame requested inside a frame counts frames. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers. A page callback that tests a delay of the product or watches a window in which nothing may happen calls page.observeFor.",
     },
-    schema: [],
     messages: {
-      wait: "Await the signal of the operation (its promise, an event, a Deferred or a callback of the fake), or poll the asserted value with vi.waitFor, expect.poll, obRunUntil or page.until; a fixed sleep, a counted microtask flush or counted frames pass or fail by timing (policies/test-timing.md).",
+      wait: "Await the signal of the operation (its promise, an event, a Deferred or a callback of the fake), or poll the asserted value with vi.waitFor, expect.poll, obRunUntil or page.until; a fixed sleep, a counted microtask flush or counted frames pass or fail by timing (policies/test-timing.md). Fixed waits in this file: {{count}}; the baseline allows {{allowed}}.",
+      stale: `Fixed waits in this file: {{count}}. Its entry for zotlit-tests/no-fixed-wait in ${TEST_BASELINES_FILE} at the workspace root allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.`,
     },
+    schema: BASELINE_SCHEMA,
   },
   create(context) {
+    const baseline = baselineFor(context, "zotlit-tests/no-fixed-wait");
     const timerImports = new Set<string>();
     let fakeTimers = false;
     const waits: AnyNode[] = [];
@@ -1314,7 +1329,8 @@ export const noFixedWait: Rule = {
       AwaitExpression(node) {
         waits.push(node);
       },
-      "Program:exit"() {
+      "Program:exit"(program) {
+        const found: { node: AnyNode }[] = [];
         for (const node of waits) {
           if (node.type !== "AwaitExpression") continue;
           const kind = waitKind(node.argument);
@@ -1324,8 +1340,11 @@ export const noFixedWait: Rule = {
             kind === "timer"
               ? !fakeTimers && holder !== "poll"
               : holder === "counted" || afterFlush(node);
-          if (fixed) context.report({ node, messageId: "wait" });
+          if (fixed) found.push({ node });
         }
+        ratchet(context, { program, found, baseline }, ({ node }, data) =>
+          context.report({ node, messageId: "wait", data }),
+        );
       },
     };
   },
@@ -1823,19 +1842,22 @@ export const noMountedViewTest: Rule = {
     },
     messages: {
       mountedView:
-        "A unit test does not render a view: what a view shows is in its declaration. Test the choice that the view shows through the typed value of the function or store below it, prove a user task in a journey, or delete the test. Rendered component tests belong only in packages/ui and packages/obsidian-kit.",
+        "A unit test does not render a view: what a view shows is in its declaration. Test the choice that the view shows through the typed value of the function or store below it, prove a user task in a journey, or delete the test. Rendered component tests belong only in packages/ui and packages/obsidian-kit. Imports that render in this file: {{count}}; the baseline allows {{allowed}}.",
+      stale: `Imports that render in this file: {{count}}. Its entry for zotlit-tests/no-mounted-view-test in ${TEST_BASELINES_FILE} at the workspace root allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.`,
     },
-    schema: [],
+    schema: BASELINE_SCHEMA,
   },
   create(context) {
     if (primitiveWorkspace.test(context.filename)) return {};
+    const baseline = baselineFor(context, "zotlit-tests/no-mounted-view-test");
+    const found: { node: AnyNode }[] = [];
     return {
       ImportDeclaration(node) {
         if (
           typeof node.source.value === "string" &&
           importsMountingApi(node.source.value)
         )
-          context.report({ node, messageId: "mountedView" });
+          found.push({ node });
       },
       ImportExpression(node) {
         if (
@@ -1843,7 +1865,12 @@ export const noMountedViewTest: Rule = {
           typeof node.source.value === "string" &&
           importsMountingApi(node.source.value)
         )
-          context.report({ node, messageId: "mountedView" });
+          found.push({ node });
+      },
+      "Program:exit"(program) {
+        ratchet(context, { program, found, baseline }, ({ node }, data) =>
+          context.report({ node, messageId: "mountedView", data }),
+        );
       },
     };
   },
@@ -1915,18 +1942,7 @@ export const noRealClock: Rule = {
       expired:
         "This real-clock exception ended on {{until}}. Remove the clock read, or get a new date approved by Aiden.",
     },
-    schema: [
-      {
-        type: "object",
-        properties: {
-          baseline: {
-            type: "object",
-            additionalProperties: { type: "integer", minimum: 1 },
-          },
-        },
-        additionalProperties: false,
-      },
-    ],
+    schema: BASELINE_SCHEMA,
   },
   create(context) {
     const baseline = baselineFor(context, "zotlit-tests/no-real-clock");
@@ -2166,18 +2182,7 @@ export const noUiSurfaceAssertion: Rule = {
         "This assertion checks the {{surface}} of the UI, which the view already declares, so the test only repeats the view and must change with each edit of it (assertions on the UI surface in this file: {{count}}; the baseline allows {{allowed}}). Assert the outcome of the task: the data that it writes, the state that it reaches, the navigation, the action that it sends or the error that it reports. Test a choice of the view (which message, which control) through the typed value of the function or store below the view. If the test checks nothing else, delete it.",
       stale: `Assertions on the UI surface in this file: {{count}}. Its entry for zotlit-tests/no-ui-surface-assertion in ${TEST_BASELINES_FILE} at the workspace root allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.`,
     },
-    schema: [
-      {
-        type: "object",
-        properties: {
-          baseline: {
-            type: "object",
-            additionalProperties: { type: "integer", minimum: 1 },
-          },
-        },
-        additionalProperties: false,
-      },
-    ],
+    schema: BASELINE_SCHEMA,
   },
   create(context) {
     const baseline = baselineFor(
