@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import type { DummyRuleMap, OxlintOverride } from "oxlint";
 
+export { readTestBaselines, TEST_BASELINES_FILE } from "./oxlint-ast.ts";
+
 const jsPlugins = [
   "oxlint-plugin-effect-tests.ts",
   "oxlint-plugin-tests.ts",
@@ -55,8 +57,18 @@ export const testRules = {
       "zotlit-tests/no-fixed-wait",
     ),
     on(
-      ["**/*.e2e.ts", "**/*.browser-test.{ts,tsx}"],
+      ["**/*.spec.{ts,tsx}", "**/*.e2e.ts", "**/*.browser-test.{ts,tsx}"],
       "zotlit-tests/no-fixed-wait",
+    ),
+    on(
+      [
+        "**/*.{test,spec}.{ts,tsx,mts,mjs,js}",
+        "**/*.e2e.ts",
+        "**/*.browser-test.{ts,tsx}",
+        ...FIXTURES,
+      ],
+      "zotlit-tests/no-real-clock",
+      "zotlit-tests/no-ui-surface-assertion",
     ),
     on(
       FIXTURES,
