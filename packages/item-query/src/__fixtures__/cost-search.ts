@@ -352,7 +352,7 @@ function measureCost(
 }
 
 export const RATE_LIMIT = WORK_UNIT_NS * RATE_TARGET;
-function sizesFor(shape: Shape, quick: boolean) {
+export function sizesFor(shape: Shape, quick: boolean) {
   if (shape.kind === "literal")
     return [LITERAL_BYTES / 4, LITERAL_BYTES / 2, LITERAL_BYTES];
   if (shape.kind === "registry") return [10_000, 100_000];

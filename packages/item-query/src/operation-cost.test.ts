@@ -7,6 +7,7 @@ import {
   COST_SHAPES,
   equivalentNameRequests,
   prepareCost,
+  sizesFor,
 } from "./__fixtures__/cost-search.ts";
 import { observed } from "./__fixtures__/observed-work.ts";
 import { parseDate, parseDuration } from "./filter-dates.ts";
@@ -1342,3 +1343,27 @@ it.each(["$1", "$&"])(
     expect(run.gap).toBeLessThan(8192);
   },
 );
+
+it("bounds steps per charged unit for each query primitive at each size", () => {
+  for (const shape of COST_SHAPES) {
+    const { name } = shape;
+    if (
+      !name.endsWith(" | text | a") &&
+      !name.startsWith("primitive ") &&
+      !name.startsWith("indexed ") &&
+      !name.startsWith("template ") &&
+      !name.startsWith("name end")
+    )
+      continue;
+    const ratios = sizesFor(shape, true).map((size) => {
+      const run = prepareCost(shape, size);
+      observed.reset();
+      const units = run();
+      const steps = observed.total();
+      expect(units, name).toBeGreaterThan(0);
+      expect(steps, `${name} at ${size}`).toBeLessThanOrEqual(8 * units);
+      return steps / units;
+    });
+    expect(ratios.at(-1)!, name).toBeLessThanOrEqual(2 * ratios[0]!);
+  }
+});
