@@ -20,6 +20,8 @@ import {
   noRawMenuItem,
   noRawWindowFocus,
   noTestOutput,
+  noRealClock,
+  noUiSurfaceAssertion,
 } from "./oxlint-plugin-tests.ts";
 
 RuleTester.describe = (name, fn) => {
@@ -665,6 +667,8 @@ tester.run("no-fixed-wait", noFixedWait, {
     "obRun(id, async () => { await view.render(async () => { await new Promise((r) => setTimeout(r, 50)); }); })",
   ],
   invalid: [
+    // A docs site journey waited a fixed 300 ms for a chip.
+    'test("shows", async ({ page }) => { await page.waitForTimeout(300); })',
     'it("sleeps", async () => { await new Promise((resolve) => setTimeout(resolve, 20)); })',
     'it("sleeps", async () => { await new Promise((resolve) => { activeWindow.setTimeout(resolve, 20); }); })',
     'test("flushes", async () => { await Promise.resolve(); await Promise.resolve(); })',
@@ -804,10 +808,6 @@ tester.run("no-mutation-observer", noMutationObserver, {
 tester.run("no-mounted-view-test", noMountedViewTest, {
   valid: [
     {
-      code: 'import { renderToStaticMarkup } from "react-dom/server";',
-      filename: "packages/notes/src/render.test.ts",
-    },
-    {
       code: 'import { createRoot } from "react-dom/client";',
       filename: "packages/ui/src/button.test.tsx",
     },
@@ -824,6 +824,17 @@ tester.run("no-mounted-view-test", noMountedViewTest, {
     {
       code: 'import { createRoot } from "react-dom/client";',
       filename: "packages/annotations/src/desktop/annot-view/AnnotView.test.ts",
+      errors: [{ messageId: "mountedView" }],
+    },
+    // An account page test rendered its pages to an HTML string and matched their text.
+    {
+      code: 'import { renderToStaticMarkup } from "react-dom/server";',
+      filename: "apps/account/test/recovery-render.test.ts",
+      errors: [{ messageId: "mountedView" }],
+    },
+    {
+      code: 'import { render } from "preact-render-to-string";',
+      filename: "packages/notes/src/render.test.ts",
       errors: [{ messageId: "mountedView" }],
     },
     {
@@ -846,6 +857,320 @@ tester.run("no-mounted-view-test", noMountedViewTest, {
       code: 'const dom = await import("react-dom/client");',
       filename: "apps/obsidian/src/services/citations/__fixtures__/view.ts",
       errors: [{ messageId: "mountedView" }],
+    },
+  ],
+});
+
+const inRepo = (path: string) => join(import.meta.dirname, "../..", path);
+const stopTest = inRepo("packages/item-query/src/query-stop.test.ts");
+const itemQueryImport =
+  'import { deadlineStop, ItemQueryStop } from "./index.ts";\n';
+const read = [{ messageId: "read" }];
+const ignoreRepoBaselines = [{ baseline: {} }];
+
+tester.run("no-real-clock", noRealClock, {
+  valid: [
+    'const performance = { now: () => 5 }; it("reads", () => { expect(performance.now()).toBe(5); });',
+    'it("counts", () => { const clock = { now: () => tick++ }; expect(run(clock)).toBe(3); });',
+    'import { Effect, TestClock } from "effect"; it.effect("waits", () => Effect.gen(function* () { yield* TestClock.adjust("1 second"); }));',
+    'vi.useFakeTimers(); it("times", () => { const at = performance.now(); vi.advanceTimersByTime(10); expect(performance.now() - at).toBe(10); });',
+    'vi.spyOn(Temporal.Now, "instant").mockReturnValue(at); it("stamps", () => { expect(stamp(Temporal.Now.instant())).toBe(1); });',
+    "const zone = Temporal.Now.timeZoneId();",
+    'const at = new Date("2026-12-19");',
+    {
+      code: `${itemQueryImport}const stop = deadlineStop(1_000, () => now++);`,
+      filename: stopTest,
+      options: ignoreRepoBaselines,
+    },
+    {
+      code: "const deadlineStop = (ms) => ms; const stop = deadlineStop(2_000);",
+      filename: stopTest,
+      options: ignoreRepoBaselines,
+    },
+    {
+      code: "// real-clock: measures the speed of the PDF worker, until 2999-12-31, approved by Aiden\nconst at = performance.now();",
+    },
+    {
+      code: "const at = performance.now(); // real-clock: reads the start of the run, until 2999-12-31, approved by Aiden",
+    },
+    {
+      code: "const started = performance.now();\nconst ms = performance.now() - started;",
+      filename: inRepo(
+        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
+      ),
+      options: [
+        {
+          baseline: {
+            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
+          },
+        },
+      ],
+    },
+  ],
+  invalid: [
+    {
+      code: `${itemQueryImport}it("compares texts with long runs of marks before its deadline", async () => {
+  const marks = \`key.replace(/.+/, "\\u{300}\\u{316}").repeat(10000).repeat(2)\`;
+  const ended = await query(\`("A" + \${marks}) > ("a" + \${marks})\`, () =>
+    deadlineStop(2_000),
+  );
+});`,
+      filename: stopTest,
+      options: ignoreRepoBaselines,
+      errors: read,
+    },
+    {
+      code: `const clock = () => {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) * 1000;
+};`,
+      filename: inRepo("packages/item-query/src/cost-search.test.ts"),
+      options: ignoreRepoBaselines,
+      errors: read,
+    },
+    { code: "const at = performance.now();", errors: read },
+    { code: "const at = globalThis.performance.now();", errors: read },
+    {
+      code: 'import { performance } from "node:perf_hooks"; const at = performance.now();',
+      errors: read,
+    },
+    {
+      code: 'import process from "node:process"; const at = process.hrtime.bigint();',
+      errors: read,
+    },
+    { code: "const used = process.cpuUsage();", errors: read },
+    { code: "const at = Temporal.Now.instant();", errors: read },
+    { code: "const at = Date.now();", errors: read },
+    { code: "const at = new Date();", errors: read },
+    {
+      code: "const clock = { now: () => performance.now() };",
+      errors: read,
+    },
+    {
+      code: 'vi.spyOn(performance, "now"); const at = Temporal.Now.instant();',
+      errors: read,
+    },
+    {
+      code: `import { deadlineStop } from "@zotlit/item-query";\nconst stop = deadlineStop(30_000);`,
+      errors: read,
+    },
+    {
+      code: "const started = performance.now();\nconst ms = performance.now() - started;\nconst again = performance.now();",
+      filename: inRepo(
+        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
+      ),
+      options: [
+        {
+          baseline: {
+            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
+          },
+        },
+      ],
+      errors: [read[0]!, read[0]!, read[0]!],
+    },
+    {
+      code: "const started = performance.now();",
+      filename: inRepo(
+        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
+      ),
+      options: [
+        {
+          baseline: {
+            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
+          },
+        },
+      ],
+      errors: [{ messageId: "stale" }],
+    },
+    {
+      code: "const at = 1;",
+      filename: inRepo(
+        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
+      ),
+      options: [
+        {
+          baseline: {
+            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
+          },
+        },
+      ],
+      errors: [{ messageId: "stale" }],
+    },
+    {
+      code: "// real-clock: measures the speed of the PDF worker, until 2026-01-31, approved by Aiden\nconst at = performance.now();",
+      errors: [{ messageId: "expired" }],
+    },
+    {
+      code: "// real-clock: measures the speed of the PDF worker, until 2999-12-31\nconst at = performance.now();",
+      errors: [{ messageId: "exception" }],
+    },
+    {
+      code: "// real-clock: until 2999-02-30, approved by Aiden\nconst at = performance.now();",
+      errors: [{ messageId: "exception" }],
+    },
+  ],
+});
+
+const surface = [{ messageId: "surface" }];
+const messages = 'import * as m from "@zotlit/plugin-messages/messages.ts";\n';
+const paraglide = 'import { m } from "#paraglide/messages.js";\n';
+const server = 'import { renderToStaticMarkup } from "react-dom/server";\n';
+
+tester.run("no-ui-surface-assertion", noUiSurfaceAssertion, {
+  valid: [
+    'expect(state._tag).toBe("Open");',
+    "expect(note.frontmatter.title).toBe(item.title);",
+    'expect(await readFile(notePath, "utf8")).toContain("# Title");',
+    'expect(res.status).toBe(200); expect(res.headers.get("location")).toBe("/account");',
+    `${messages}await page.getByRole("button", { name: m.consent_allow() }).click();`,
+    `${messages}await expect(page.getByRole("button", { name: m.consent_allow() })).toBeVisible();`,
+    `${messages}const button = items.find((each) => each.textContent === m.menu_delete()); button.click(); expect(deleted).toBe(true);`,
+    `${messages}const label = m.menu_delete(); menu.click(label);`,
+    'import * as m from "./math.ts"; expect(m.add(1, 2)).toBe(3);',
+    'el.textContent = "x"; expect(onChange).toHaveBeenCalledWith("x");',
+    'await page.getByText("Sign in").click(); await expect(page).toHaveURL(/account/);',
+    'expect(await locator.getAttribute("href")).toBe("/files");',
+    'await expect(locator).toHaveAttribute("aria-disabled", "true");',
+    'const textContent = () => "x"; expect(other()).toBe(1);',
+    // The paragraph style of an exported .docx file and a CSL style id are data, not CSS.
+    'expect(paragraphs.find((p) => p.style === "BlockText")).toBeDefined();',
+    'expect(dialog.style.getValue()).toBe("apa");',
+    'expect(settings.citation.style).toBe("chicago");',
+    'const drag = () => obRun(async ({ page }) => { const list = page.el; if (wide) Object.assign(list.style, { width: "1px" }); return 1; }); it("drags", async () => { expect(await drag()).toBe(1); });',
+    'it("waits", async () => { await until(() => card.offsetHeight === height); expect(state).toBe("done"); });',
+  ],
+  invalid: [
+    // An account page test matched each rendered warning against the message catalog.
+    {
+      code: `${paraglide}${server}const html = renderToStaticMarkup(view);
+expect(html.includes(m.open_obsidian_hint_next())).toBe(true);`,
+      errors: [...surface, ...surface],
+    },
+    // An account page machine test checked the text of a refusal, in place of its kind.
+    {
+      code: `${paraglide}expect(text(down)).toBe(m.refusal_unavailable_at({ at }));`,
+      errors: surface,
+    },
+    // annot-view/actions.test.ts checked the title of the last menu entry.
+    {
+      code: `${messages}expect(titles.at(-1)).toBe(m.annot_view_menu_delete());`,
+      errors: surface,
+    },
+    // notes batch/modal/shell.test.ts checked the label of a rendered button.
+    {
+      code: `${messages}expect(liveButton.textContent).toBe(m.profile_switch_recovery());`,
+      errors: [...surface, ...surface],
+    },
+    {
+      code: 'const text = el.innerText; expect(text).toBe("Enter a profile name");',
+      errors: surface,
+    },
+    {
+      code: 'const labels = rows.map((row) => row.textContent); expect(labels).toEqual(["A", "B"]);',
+      errors: surface,
+    },
+    // A docs site test checked the classes of a rendered link.
+    {
+      code: `${server}const html = renderToStaticMarkup(h(Link, { href }));
+expect(html).toMatch(/underline/);`,
+      errors: surface,
+    },
+    {
+      code: 'expect(el.className).toContain("is-active");',
+      errors: surface,
+    },
+    {
+      code: 'expect(el.style.display).toBe("none");',
+      errors: surface,
+    },
+    {
+      code: 'expect(el.style.getPropertyValue("--gap")).toBe("4px");',
+      errors: surface,
+    },
+    {
+      code: 'expect(getComputedStyle(el).display).toBe("none");',
+      errors: surface,
+    },
+    {
+      code: 'await expect(page.getByText("Saved")).toBeVisible();',
+      errors: surface,
+    },
+    {
+      code: 'await expect(page.locator("h1")).toHaveText("Payment not found");',
+      errors: surface,
+    },
+    {
+      code: 'await expect(page.locator(".row")).toContainText("Zotero");',
+      errors: surface,
+    },
+    {
+      code: "await expect(button).toHaveClass(/primary/);",
+      errors: surface,
+    },
+    {
+      code: 'await expect(button).toHaveCSS("color", "red");',
+      errors: surface,
+    },
+    {
+      code: 'await expect(button).toHaveAttribute("class", "a b");',
+      errors: surface,
+    },
+    {
+      code: 'expect(await button.getAttribute("style")).toBe("");',
+      errors: surface,
+    },
+    // A docs site journey checked the place of the caret on the screen.
+    {
+      code: "const box = await caret.boundingBox(); expect(box.y).toBeLessThan(400);",
+      errors: surface,
+    },
+    {
+      code: "expect(el.getBoundingClientRect().top).toBe(0);",
+      errors: surface,
+    },
+    {
+      code: "await expect(page).toHaveScreenshot();",
+      errors: surface,
+    },
+    {
+      code: 'expect(await page.locator("p").allTextContents()).toEqual(["x"]);',
+      errors: surface,
+    },
+    {
+      code: "const width = el.offsetWidth; expect(width).toBe(10);",
+      errors: surface,
+    },
+    {
+      code: 'expect(rows.some((row) => row.textContent === "Delete")).toBe(true);',
+      errors: surface,
+    },
+    {
+      code: 'const read = () => obRun(({ page }) => { const row = page.row; return { shown: getComputedStyle(row).display !== "none" }; }); it("reads", async () => { expect(await read()).toEqual({ shown: true }); });',
+      errors: surface,
+    },
+  ],
+});
+
+tester.run("no-ui-surface-assertion baseline", noUiSurfaceAssertion, {
+  valid: [
+    {
+      code: 'expect(el.textContent).toBe("x");',
+      filename: inRepo("packages/notes/src/view.test.ts"),
+      options: [{ baseline: { "packages/notes/src/view.test.ts": 1 } }],
+    },
+  ],
+  invalid: [
+    {
+      code: 'expect(el.textContent).toBe("x"); expect(el.innerText).toBe("y");',
+      filename: inRepo("packages/notes/src/view.test.ts"),
+      options: [{ baseline: { "packages/notes/src/view.test.ts": 1 } }],
+      errors: [...surface, ...surface],
+    },
+    {
+      code: "expect(state).toBe(1);",
+      filename: inRepo("packages/notes/src/view.test.ts"),
+      options: [{ baseline: { "packages/notes/src/view.test.ts": 1 } }],
+      errors: [{ messageId: "stale" }],
     },
   ],
 });
