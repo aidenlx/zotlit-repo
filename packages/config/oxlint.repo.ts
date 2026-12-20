@@ -4,7 +4,6 @@ import { parseSync, Visitor } from "oxc-parser";
 import { defineConfig } from "oxlint";
 
 import { resolveSource } from "./oxlint-ast.ts";
-import { testRules } from "./oxlint-test-rules.ts";
 import baseConfig, {
   envDeclaredOverride,
   jsPlugin,
@@ -119,7 +118,6 @@ const repoLayer = defineConfig({
   },
   overrides: [
     ...(envDeclared === undefined ? [] : [envDeclared]),
-    ...testRules.repo,
     {
       // vendored and generated sources stay byte-identical to their upstream or generator output
       files: ["packages/pdf-structure/src/vendor/**", "**/src/generated/**"],

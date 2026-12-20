@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, matchesGlob, resolve, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
@@ -22,6 +22,28 @@ export function findWorkspaceRoot(from: string = process.cwd()): string {
     if (existsSync(join(dir, "pnpm-workspace.yaml"))) return dir;
     if (dirname(dir) === dir) return resolve(from);
   }
+}
+
+/** The file at the root of a workspace that holds the baselines of the test rules: for each rule, the count of findings that each file may keep. */
+export const TEST_BASELINES_FILE = "test-baselines.json";
+
+export type TestBaselines = Readonly<
+  Record<string, Readonly<Record<string, number>>>
+>;
+
+const baselinesOfRoot = new Map<string, TestBaselines>();
+
+/** The baselines of the workspace at root, or none when the file is not there. */
+export function readTestBaselines(root: string): TestBaselines {
+  let baselines = baselinesOfRoot.get(root);
+  if (baselines === undefined) {
+    const file = join(root, TEST_BASELINES_FILE);
+    baselines = existsSync(file)
+      ? (JSON.parse(readFileSync(file, "utf8")) as TestBaselines)
+      : {};
+    baselinesOfRoot.set(root, baselines);
+  }
+  return baselines;
 }
 
 const workspaceRoot = `${findWorkspaceRoot().split(sep).join("/")}/`;
