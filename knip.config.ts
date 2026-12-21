@@ -17,7 +17,7 @@ const config: KnipConfig = {
     },
   },
   ignoreExportsUsedInFile: true,
-  ignoreWorkspaces: ["packages/pdfjs-dist", "packages/pdfjs"],
+  ignoreWorkspaces: ["packages/pdfjs"],
   ignore: ["packages/pdf-structure/src/vendor/**"],
   ignoreIssues: {
     "packages/plugin-kernel/src/effect-vitest.ts": ["exports"],

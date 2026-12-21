@@ -18,7 +18,8 @@ function readerAttachment(
     logger.debug("reader has no itemID");
     return null;
   }
-  return Zotero.Items.get(reader.itemID);
+  const attachment = Zotero.Items.get(reader.itemID);
+  return attachment === false ? null : attachment;
 }
 
 export async function registerReaderPageMenu(

@@ -29,12 +29,6 @@ export const SOURCES: Readonly<Record<string, VendoredSource>> = {
     },
     next: "Finish the update with pnpm --filter @zotlit/zotero-compat update-client <commit>: it regenerates the client data, lists the ports to compare and runs the tests.",
   },
-  "pdfjs-dist": {
-    repository: "zotero-plugin-dev/zotero-pdfjs-types",
-    dest: "packages/pdfjs-dist",
-    paths: ["types"],
-    next: "Check the Companion types: pnpm lint:files apps/zotero.",
-  },
   "cloud-contract": {
     repository: "aidenlx/zotlit-cloud",
     checkout: "zotlit-cloud",
