@@ -29,7 +29,7 @@ declare namespace Zotero {
   const DataDirectory: { dir: string };
   const File: {
     pathToFileURI(path: string): string;
-    putContentsAsync(path: string, content: string): Promise<void>;
+    putContentsAsync(path: string, content: string): Promise<number>;
     removeIfExists(path: string): Promise<boolean>;
   };
   const Utilities: { Internal: { copyTextToClipboard(text: string): void } };

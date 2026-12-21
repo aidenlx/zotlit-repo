@@ -21,7 +21,9 @@ declare namespace _ZoteroTypes {
       T extends "createViewContextMenu" | "createAnnotationContextMenu",
     > = {
       reader: ReaderInstance;
-      params: { currentID: string };
+      params: T extends "createAnnotationContextMenu"
+        ? { currentID: string }
+        : unknown;
       append(this: void, menu: { label: string; onCommand(): void }): void;
     };
   }
