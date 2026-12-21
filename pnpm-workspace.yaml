@@ -19,6 +19,7 @@ allowBuilds:
   workerd: true
 
 catalog:
+  "@zotlit/cloud-contract": 0.1.0
   "@stryker-mutator/core": 10.2.0
   "@stryker-mutator/vitest-runner": 10.2.0
   "@noble/hashes": ^2.4.0
@@ -125,5 +126,6 @@ minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: true
 minimumReleaseAgeExclude:
+  - "@zotlit/*"
   - hono
   - eslint-plugin-obsidianmd

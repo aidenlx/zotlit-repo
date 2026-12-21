@@ -193,17 +193,6 @@ provenance.json records the upstream commit.
 
 =========================================================================
 
-This project contains an unmodified copy of the ZotLit Cloud api contract.
-packages/cloud-contract/zotlit-cloud/provenance.json records the source
-commit.
-
-  packages/cloud-contract/zotlit-cloud/packages/contract/
-    Copyright (c) 2026 aidenlx
-    Licensed under the MIT License. A copy of the License is in
-    packages/cloud-contract/zotlit-cloud/packages/contract/LICENSE.
-
-=========================================================================
-
 The following files of this project are also available under the MIT
 License (https://spdx.org/licenses/MIT.html). ZotLit Cloud keeps copies of
 them for its api contract and its machine module, which are licensed under

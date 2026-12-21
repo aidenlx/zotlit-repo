@@ -29,7 +29,6 @@ export const REPO_IGNORE_PATTERNS = [
 /** The files that a package's oxlint config skips, from the package folder. */
 export const PACKAGE_IGNORE_PATTERNS = {
   // The ZotLit Cloud contract, copied as written (provenance.json).
-  "packages/cloud-contract": ["zotlit-cloud/**"],
   // lezer-generator writes this code.
   "packages/filter-expression": ["src/generated/**"],
   // Generated from messages/*.json.

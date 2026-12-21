@@ -104,11 +104,7 @@ export const cloudContractClient = owned({
     "Report ZotlitApi of the ZotLit Cloud contract, or one of its groups, outside the client module of @zotlit/account.",
   message:
     "Call an endpoint of ZotlitApi (the account, files and WebDAV credentials groups of ZotLit Cloud) in packages/account/src/core/api.ts: its client adds the access token and reads each refusal of ZotLit Cloud. The OAuth endpoints (OAuthApi) have their own client in core/oauth.ts.",
-  owners: [
-    "packages/cloud-contract/",
-    "packages/cloud-testing/",
-    "packages/account/src/core/api.ts",
-  ],
+  owners: ["packages/cloud-testing/", "packages/account/src/core/api.ts"],
   names: ["ZotlitApi", "AccountGroup", "FilesGroup", "WebdavCredentialsGroup"],
 });
 
