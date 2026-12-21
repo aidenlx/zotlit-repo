@@ -23,8 +23,8 @@ declare namespace Zotero {
   const locale: string;
   function debug(message: string, level?: number): void;
   function launchURL(url: string): void;
-  function alert(window: Window, title: string, message: string): void;
-  function getMainWindow(): _ZoteroTypes.MainWindow;
+  function alert(window: Window | null, title: string, message: string): void;
+  function getMainWindow(): _ZoteroTypes.MainWindow | null;
   function getMainWindows(): _ZoteroTypes.MainWindow[];
   const DataDirectory: { dir: string };
   const File: {
@@ -51,7 +51,7 @@ declare namespace Zotero {
     }): Promise<string>;
   };
   class ProgressWindow {
-    constructor(options: { window: Window; closeOnClick?: boolean });
+    constructor(options: { window: Window | null; closeOnClick?: boolean });
     changeHeadline(text: string): void;
     addDescription(text: string): void;
     show(): boolean;

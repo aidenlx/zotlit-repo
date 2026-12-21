@@ -22,7 +22,7 @@ declare namespace Zotero {
     isLibrary(): boolean;
   }
   const Items: {
-    get(id: number): Item;
+    get(id: number): Item | false;
     get(ids: number[]): Item[];
     getIDFromLibraryAndKey(libraryID: number, key: string): number | false;
   };
