@@ -17,8 +17,9 @@ import type { JsonTestResults } from "vitest/node";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
+import { runStryker } from "@zotlit/scripts/mutation";
+
 import { copyWorkspace } from "./mutate-workspace.ts";
-import { runStryker } from "./stryker.ts";
 
 import { outcomeOf } from "#mutate";
 import { getPackageRoot, getWorkspaceRoot } from "#package-roots";
