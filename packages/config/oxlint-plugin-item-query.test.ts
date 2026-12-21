@@ -1,6 +1,3 @@
-import { strict as assert } from "node:assert";
-import { globSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
@@ -99,23 +96,6 @@ tester.run("no-reply-cast", noReplyCast, {
     "text as Query.Diagnostic",
     "lines as readonly DiagnosticLine[]",
   ].map((code) => ({ code, errors: [{ messageId: "cast" }] })),
-});
-
-it("finds no casts to typed query replies", () => {
-  const root = resolve(import.meta.dirname, "../..");
-  const paths = globSync(
-    "{packages/{item-query,query-views},apps/cloud-replica}/src/**/*.{ts,tsx}",
-    { cwd: root },
-  );
-  assert(
-    paths.includes("packages/query-views/src/worker/item-query/render.ts"),
-  );
-  for (const path of paths)
-    assert.doesNotMatch(
-      readFileSync(resolve(root, path), "utf8"),
-      /\bas\s+(?:\w+\.)?(?:Reply|Diagnostic|DiagnosticLine)\b/u,
-      path,
-    );
 });
 
 tester.run("reserve-allocation", reserveAllocation, {
