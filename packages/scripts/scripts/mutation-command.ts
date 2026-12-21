@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect";
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const state = dirname(process.argv[1]!);
@@ -60,9 +60,13 @@ try {
     child.status === 0 &&
     counts.numPassedTests > 0 &&
     counts.numFailedTests === 0
-  )
-    process.exitCode = 0;
-  else if (
+  ) {
+    const baseline = join(state, "passed");
+    const passed = String(counts.numPassedTests);
+    if (!existsSync(baseline)) writeFileSync(baseline, passed);
+    else if (readFileSync(baseline, "utf8") !== passed)
+      throw new Error("Vitest test count changed after mutation.");
+  } else if (
     child.status === 1 &&
     failed.length > 0 &&
     failed.length === counts.numFailedTests

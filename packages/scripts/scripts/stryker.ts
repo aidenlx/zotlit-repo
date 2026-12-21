@@ -1,5 +1,5 @@
 import { Stryker } from "@stryker-mutator/core";
-import { existsSync, mkdtempSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative, sep } from "node:path";
 
@@ -54,13 +54,17 @@ export async function runStryker(
       mutate: [`./${source.replaceAll(/[[*?{(]/gu, "[$&]")}`],
       reporters: ["clear-text"],
     }).runMutationTest();
+    const failure = join(state, "failed");
+    if (existsSync(failure))
+      throw new Error(
+        `Incomplete mutation run for ${source}. ${readFileSync(failure, "utf8")}`,
+      );
     const count = (status: string) =>
       results.filter((result) => result.status === status).length;
     console.log(
       `${source}: ${count("Killed")} killed, ${count("Survived")} survived, ${count("NoCoverage")} uncovered`,
     );
     if (
-      existsSync(join(state, "failed")) ||
       results.some(
         ({ status, statusReason }) =>
           (status === "Killed" &&

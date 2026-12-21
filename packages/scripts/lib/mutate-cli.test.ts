@@ -76,6 +76,16 @@ it("serves the value to Node", () => {
     ]);
     expect(await readFile(file, "utf8")).toBe(source);
 
+    await writeFile(
+      consumer,
+      `import { it, expect } from "vitest";
+import { value } from "./code.ts";
+it.runIf(value)("checks the enabled path", () => expect(value).toBe(true));`,
+    );
+    const incomplete = run();
+    await expect(incomplete).rejects.toHaveProperty("code", 2);
+    await expect(incomplete).rejects.toThrow("Vitest test count changed");
+
     await rm(consumer);
     expect((await exec(process.execPath, [cli, file])).stdout).toContain(
       "1 survived",
