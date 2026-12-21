@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { readFile, readdir, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { API, formatDiagnostics } from "typescript/sync";
+import { API, formatDiagnostics } from "tsrs/sync";
 import { createServer } from "vite";
 import { describe, expect, test, vi } from "vitest";
 

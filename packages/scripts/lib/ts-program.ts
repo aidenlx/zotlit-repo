@@ -4,11 +4,11 @@ import type {
   PathKey,
   SourceFile,
   StringLiteralLikeNode,
-} from "typescript/ast";
-import { SyntaxKind } from "typescript/ast";
-import { createFileSystemLayer } from "typescript/fs";
-import type { AnyAPIRequestGenerator, Checker, Program } from "typescript/sync";
-import { API, DiagnosticCategory } from "typescript/sync";
+} from "tsrs/ast";
+import { SyntaxKind } from "tsrs/ast";
+import { createFileSystemLayer } from "tsrs/fs";
+import type { AnyAPIRequestGenerator, Checker, Program } from "tsrs/sync";
+import { API, DiagnosticCategory } from "tsrs/sync";
 
 import { regex } from "@zotlit/config/regex";
 

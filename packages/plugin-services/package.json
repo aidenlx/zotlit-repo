@@ -56,7 +56,7 @@
     "obsidian": "catalog:",
     "oxlint": "catalog:",
     "preact": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

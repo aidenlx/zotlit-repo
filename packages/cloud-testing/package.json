@@ -24,7 +24,7 @@
     "better-auth": "catalog:",
     "effect": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   },
   "zotlit": {

@@ -48,7 +48,7 @@
     "obsidian": "catalog:",
     "oxlint": "catalog:",
     "tailwindcss": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   },

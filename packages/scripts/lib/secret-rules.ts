@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
-import type { Node, SourceFile } from "typescript/ast";
-import { NodeFlags, SyntaxKind } from "typescript/ast";
-import type { Type, Symbol as TsSymbol } from "typescript/sync";
-import { SymbolFlags } from "typescript/sync";
+import type { Node, SourceFile } from "tsrs/ast";
+import { NodeFlags, SyntaxKind } from "tsrs/ast";
+import type { Type, Symbol as TsSymbol } from "tsrs/sync";
+import { SymbolFlags } from "tsrs/sync";
 
 import type { TsProgram } from "./ts-program.ts";
 

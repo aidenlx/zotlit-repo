@@ -11,10 +11,9 @@ emitters generate the JSON Schema (per-item-type branches from
 Workbench CLI serves. A CI check verifies regeneration is clean, so the copies
 cannot drift.
 
-The extractor reads the types with the repo's own TypeScript, through the
-TypeScript 7.1 API (`typescript/sync`). TypeScript 7.1 ships a stable API, so
-the extractor needs no second compiler. It opens `packages/db/tsconfig.lib.json`
-as a project, so it reads the same program that `tsc` checks. The first
+The extractor uses the TypeScript 7.1 API from `tsrs/sync`. It opens
+`packages/db/tsconfig.lib.json` as a project, so it reads the same program
+that `tsrs` checks. The first
 extractor used ts-morph and the TypeScript 6.0 that ts-morph vendors, because
 TypeScript 7.0 had no API. ts-morph and that copy of TypeScript 6.0 are gone.
 
