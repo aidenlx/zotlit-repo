@@ -23,14 +23,13 @@
         ]
       }
     ],
-    "types": ["node-24"]
+    "types": [
+      "node-24",
+      "@zotlit/obsidian-kit/ambient",
+      "@zotlit/plugin-services/ambient"
+    ]
   },
-  "include": [
-    "./src/**/*.ts",
-    "./src/**/*.tsx",
-    "../obsidian-kit/src/typings/index.d.ts",
-    "../plugin-services/src/typings/*.d.ts"
-  ],
+  "include": ["./src/**/*.ts", "./src/**/*.tsx"],
   "exclude": [
     "./node_modules",
     "./src/**/*.test.ts",

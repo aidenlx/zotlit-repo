@@ -18,14 +18,7 @@ for (const { app } of Object.values(PUBLISHED_PLUGINS)) {
   try {
     execFileSync(
       "pnpm",
-      [
-        "exec",
-        "eslint",
-        "--quiet",
-        "--stdin",
-        "--stdin-filename",
-        "manifest.json",
-      ],
+      ["run", "review:plugin", "--stdin", "--stdin-filename", "manifest.json"],
       {
         cwd: workspaceRoot,
         input: manifest,

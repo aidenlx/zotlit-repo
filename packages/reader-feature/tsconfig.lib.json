@@ -12,13 +12,12 @@
         "effectFn": ["inferred-span"]
       }
     ],
-    "types": []
+    "types": [
+      "@zotlit/obsidian-kit/ambient",
+      "@zotlit/plugin-services/ambient",
+      "@zotlit/obsidian-kit/view-types"
+    ]
   },
-  "include": [
-    "./src/**/*.ts",
-    "../obsidian-kit/src/typings/index.d.ts",
-    "../plugin-services/src/typings/*.d.ts",
-    "../obsidian-kit/src/view-atoms.ts"
-  ],
+  "include": ["./src/**/*.ts"],
   "exclude": ["./node_modules"]
 }

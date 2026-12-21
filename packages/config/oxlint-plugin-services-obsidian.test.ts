@@ -1,6 +1,6 @@
 import { join } from "node:path";
+import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 
 import {
   atomRegistryMake,
@@ -28,13 +28,18 @@ import {
   temporalInEffect,
   timerInEffect,
   workerRpc,
-} from "../../../../packages/config/oxlint-plugin-services.ts";
+} from "./oxlint-plugin-services.ts";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
+RuleTester.describe = (name, fn) => {
+  void describe(name, fn);
+};
+RuleTester.it = (name, fn) => {
+  void it(name, fn);
+};
 
+const packages = join(import.meta.dirname, "__fixtures__/workspace/packages");
 const tester = new RuleTester({
-  cwd: import.meta.dirname,
+  cwd: join(packages, "plugin-kernel/src"),
   languageOptions: { parserOptions: { lang: "ts" } },
 });
 
@@ -280,10 +285,7 @@ tester.run("obsidian-capabilities", obsidianCapabilities, {
   invalid: [
     {
       code: 'import { subscribe } from "./effect-stream.ts";\nconst file = app.vault.getFileByPath(path);',
-      filename: join(
-        import.meta.dirname,
-        "../../../../packages/plugin-kernel/src/probe.ts",
-      ),
+      filename: join(packages, "plugin-kernel/src/probe.ts"),
       errors: [{ messageId: "capability" }],
     },
     {
@@ -307,6 +309,7 @@ tester.run("obsidian-capabilities", obsidianCapabilities, {
       errors: [{ messageId: "capability" }],
     },
     {
+      filename: join(packages, "obsidian-kit/src/probe.ts"),
       code: 'import type { ClosableModal } from "@zotlit/obsidian-kit/effect-modal.ts";\nctx.app.vault.create(path, data);',
       errors: [{ messageId: "capability" }],
     },
@@ -397,7 +400,7 @@ tester.run("scoped-runner", scopedRunner, {
 });
 
 const services = "/repo/apps/obsidian/src/services/example/layer.ts";
-const library = "/repo/packages/plugin-kernel/src/example.ts";
+const library = join(packages, "plugin-kernel/src/example.ts");
 const effectImport = 'import { Effect } from "effect";\n';
 const instantOption = { messageId: "option" };
 
@@ -671,7 +674,7 @@ tester.run("no-plain-service-adapters", noPlainServiceAdapters, {
       code: 'import { plain } from "#core/x/plain.ts";',
       filename: join(
         import.meta.dirname,
-        "../../../../packages/config/__fixtures__/services/annotations/src/core/x/user.ts",
+        "./__fixtures__/services/annotations/src/core/x/user.ts",
       ),
       errors: [{ messageId: "adapter" }],
     },
@@ -816,10 +819,7 @@ tester.run("family-key", familyKey, {
     `${atomImport}import type { Brand } from "effect";\nAtom.family((path: Brand.Branded<string, "Path">) => Atom.make(path));`,
     {
       // An alias in another file.
-      filename: join(
-        import.meta.dirname,
-        "../../../../packages/citations/src/core/pandoc/formats.ts",
-      ),
+      filename: join(packages, "citations/src/core/pandoc/formats.ts"),
       code: `${atomImport}import type { Format } from "./ast.ts";\nAtom.family((format: Format) => Atom.make(format));`,
     },
   ],
@@ -1036,8 +1036,8 @@ tester.run("layer-name", layerName, {
     {
       // A layer in another file than its tag.
       filename: join(
-        import.meta.dirname,
-        "../../../../packages/plugin-services/src/obsidian/use-ledger/memory.ts",
+        packages,
+        "plugin-services/src/obsidian/use-ledger/memory.ts",
       ),
       code: 'import { Layer } from "effect";\nimport { UseLedger } from "./service.ts";\nexport const UseLedgerMemory = Layer.succeed(UseLedger, memoryLedger);',
       errors: [{ messageId: "name" }],

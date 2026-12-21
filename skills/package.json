@@ -1,0 +1,17 @@
+{
+  "name": "@zotlit/skills",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@zotlit/config": "workspace:*",
+    "@zotlit/db": "workspace:*",
+    "@zotlit/item-query": "workspace:*",
+    "@zotlit/scripts": "workspace:*",
+    "@zotlit/zotero-reads": "workspace:*",
+    "@zotlit/zotero-types": "workspace:*",
+    "ajv": "catalog:",
+    "effect": "catalog:"
+  }
+}

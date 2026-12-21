@@ -2,14 +2,13 @@
   "$schema": "https://www.schemastore.org/tsconfig",
   "extends": "./tsconfig.app.json",
   "compilerOptions": {
-    "types": []
+    "types": ["@zotlit/obsidian-kit/ambient", "@zotlit/account/ambient"]
   },
   "include": [
     "./src/obsidian/mobile/body.ts",
     "./src/obsidian/below-floor.ts",
     "./src/obsidian/mobile/host.check.ts",
-    "./src/env.d.ts",
-    "../../packages/obsidian-kit/src/typings/index.d.ts"
+    "./src/env.d.ts"
   ],
   "exclude": ["./node_modules"]
 }

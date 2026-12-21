@@ -6,7 +6,7 @@ and runs a broader community-directory scanner on submission. The type-free
 `packages/config/oxlint-plugin-obsidian.ts`, because oxlint + oxfmt are the
 routine toolchain. The six type-aware `obsidianmd/*` rules — including checks
 like "this API needs a newer `minAppVersion`" — stay in ESLint because oxlint
-gives a JS plugin no type information, and `eslint.config.js` mirrors the
+gives a JS plugin no type information, and `packages/scripts/lib/review-eslint.config.js` mirrors the
 community directory scanner's full config so `pnpm review` reports every
 error-level finding the scanner would raise. ESLint runs at release rather than
 on every edit.
@@ -21,7 +21,7 @@ after merge and before anything publishes
 ([ADR 0126](0126-checks-split-between-pull-request-ci-local-verify-and-the-release-gate.md)).
 
 Because the community directory scanner reports more than the `obsidianmd/*`
-rules alone, `eslint.config.js` mirrors its inherited rule blocks and severity
+rules alone, `packages/scripts/lib/review-eslint.config.js` mirrors its inherited rule blocks and severity
 translation (lowering non-`obsidianmd` scanner errors to advisory warnings while
 keeping `eslint-comments/*` severities; see [Scanner config
 synchronization](#scanner-config-synchronization)) rather than enabling the

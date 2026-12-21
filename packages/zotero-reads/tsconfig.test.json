@@ -2,14 +2,9 @@
   "$schema": "https://www.schemastore.org/tsconfig",
   "extends": "./tsconfig.lib.json",
   "compilerOptions": {
-    "types": ["node-24", "vite/client"],
+    "types": ["node-24", "vite/client", "@zotlit/obsidian-kit/ambient"],
     "allowImportingTsExtensions": true
   },
-  "include": [
-    "./src/**/*.ts",
-    "./src/**/*.tsx",
-    "./scripts/**/*.ts",
-    "../obsidian-kit/src/typings/index.d.ts"
-  ],
+  "include": ["./src/**/*.ts", "./src/**/*.tsx", "./scripts/**/*.ts"],
   "exclude": ["./node_modules"]
 }

@@ -9,7 +9,13 @@
   },
   "exports": {
     "./*": "./src/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./ambient": {
+      "types": "./src/typings/assets.d.ts"
+    },
+    "./settings-types": {
+      "types": "./src/typings/settings-types.d.ts"
+    }
   },
   "scripts": {
     "lint": "oxlint",

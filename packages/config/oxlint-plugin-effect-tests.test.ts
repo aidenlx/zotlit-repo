@@ -1,6 +1,6 @@
 import { join } from "node:path";
+import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 
 import {
   noEffectRunInTest,
@@ -10,19 +10,23 @@ import {
   noRealTimerInEffectTest,
   serviceStub,
   typedFake,
-} from "../../../../packages/config/oxlint-plugin-effect-tests.ts";
+} from "./oxlint-plugin-effect-tests.ts";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
+RuleTester.describe = (name, fn) => {
+  void describe(name, fn);
+};
+RuleTester.it = (name, fn) => {
+  void it(name, fn);
+};
 
+const packages = join(import.meta.dirname, "__fixtures__/workspace/packages");
 const tester = new RuleTester({
-  cwd: import.meta.dirname,
+  cwd: join(packages, "obsidian-kit/src"),
   languageOptions: { parserOptions: { lang: "ts" } },
 });
 
 const effect = 'import { Effect } from "effect";\n';
-const kernelTest = (name: string) =>
-  join(import.meta.dirname, "../../../../packages/plugin-kernel/src", name);
+const kernelTest = (name: string) => join(packages, "plugin-kernel/src", name);
 const run = [{ messageId: "run" }];
 
 tester.run("no-effect-run-in-test", noEffectRunInTest, {
@@ -216,7 +220,7 @@ tester.run("no-live-test", noLiveTest, {
 const timer = [{ messageId: "timer" }];
 const poll = [{ messageId: "poll" }];
 const flush = [{ messageId: "flush" }];
-const appTest = join(import.meta.dirname, "probe.test.ts");
+const appTest = join("/repo/apps/obsidian/src/lint", "probe.test.ts");
 
 tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
   valid: [
@@ -241,10 +245,7 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
   ],
   invalid: [
     {
-      filename: join(
-        import.meta.dirname,
-        "../../../../packages/account/src/core/account-failures.test.ts",
-      ),
+      filename: join(packages, "account/src/core/account-failures.test.ts"),
       code: `${effect}Effect.repeat(Effect.yieldNow, { times: 20 });
 Effect.repeat(Effect.yieldNow, { times: 20 });
 Effect.repeat(Effect.yieldNow, { times: 50 });`,
@@ -539,10 +540,7 @@ tester.run("typed-fake", typedFake, {
     },
     {
       code: 'import type { ObsidianEnv } from "./obsidian-env.ts";\nconst env = { app } as unknown as ObsidianEnv;',
-      filename: join(
-        import.meta.dirname,
-        "../../../../packages/obsidian-kit/src/probe.test.ts",
-      ),
+      filename: join(packages, "obsidian-kit/src/probe.test.ts"),
       options: withStub,
       errors: hostFake,
     },

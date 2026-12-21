@@ -1,8 +1,5 @@
 {
-  "extends": [
-    "../packages/config/tsconfig.base.json",
-    "../packages/config/tsconfig.node26.json"
-  ],
+  "extends": ["@zotlit/config/tsconfig", "@zotlit/config/tsconfig.node26"],
   "compilerOptions": {
     "isolatedDeclarations": false,
     "noEmit": true,

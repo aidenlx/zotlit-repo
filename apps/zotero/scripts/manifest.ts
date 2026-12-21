@@ -29,7 +29,7 @@ export const ZoteroManifestSchema = Schema.Struct({
 export type ZoteroManifest = typeof ZoteroManifestSchema.Type;
 
 const IconSourceSchema = Schema.String.annotate({
-  message: "`zotero.icon` must be a package-relative path to the icon file",
+  message: "`zotero.icon` must be the package specifier of the icon file",
 }).check(Schema.isNonEmpty());
 
 export function iconEntryPath(iconSource: string): string {

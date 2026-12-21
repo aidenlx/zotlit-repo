@@ -132,7 +132,7 @@ async function checkShell(name: PublishedPluginName): Promise<boolean> {
     nothrow: true,
     input: manifest,
     stdio: ["pipe", "inherit", "inherit"],
-  })`pnpm exec eslint --quiet --stdin --stdin-filename manifest.json`;
+  })`pnpm run review:plugin --stdin --stdin-filename manifest.json`;
   if (manifestCheck.exitCode === 0) console.log("manifest.json passes.");
 
   if (

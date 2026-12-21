@@ -10,7 +10,13 @@
   "exports": {
     "./vitest": "./vitest.preset.ts",
     "./*": "./src/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./ambient": {
+      "types": "./src/typings/index.d.ts"
+    },
+    "./view-types": {
+      "types": "./src/typings/view-types.d.ts"
+    }
   },
   "scripts": {
     "lint": "oxlint",

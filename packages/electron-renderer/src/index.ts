@@ -12,13 +12,11 @@ import {
   getWorkspaceRoot,
 } from "@zotlit/scripts/package-roots";
 
-/** The binary that `node node_modules/electron/install.js` put in apps/obsidian. It reads electron's path.txt: require("electron") downloads a missing binary, and the test workers would race on that download. */
+/** The binary that `node node_modules/electron/install.js` put in this package. It reads electron's path.txt: require("electron") downloads a missing binary, and the test workers would race on that download. */
 function installedElectron(): string | undefined {
   try {
     const electron = dirname(
-      createRequire(
-        resolve(import.meta.dirname, "../../../apps/obsidian/package.json"),
-      ).resolve("electron/package.json"),
+      createRequire(import.meta.url).resolve("electron/package.json"),
     );
     const binary = join(
       electron,
