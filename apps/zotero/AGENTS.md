@@ -10,8 +10,4 @@ Author Companion copy under the `zotero` object in `messages/{locale}.json`. For
 
 ## Host types
 
-For a host API addition or Zotero upgrade, read `packages/zotero-types/src/typings/README.md` for implementation sources and version credits.
-
-| Rule                                 | Enforcement                                                                                                                            |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Use the owned host capability subset | `packages/scripts/lib/host-types-policy.test.ts` in the standard test run rejects the former sandbox and PDF.js declaration workaround |
+Maintain the host APIs that the Companion uses in `@zotlit/zotero-types/host`. For a host API addition or Zotero upgrade, check the implementation sources and record version credits as described in `packages/zotero-types/src/typings/README.md`.
