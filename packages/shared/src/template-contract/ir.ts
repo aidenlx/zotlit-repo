@@ -1,4 +1,4 @@
-import type { ContractRoot, TemplateSlot } from "#contract/roots.ts";
+import type { ContractRoot, TemplateSlot } from "./roots.ts";
 
 export interface ContractIR {
   $comment: string;

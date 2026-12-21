@@ -1,10 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Data, Deferred, Effect, Fiber, Option, Stream } from "effect";
+import { Logger, References } from "effect";
 
 import type { Machine } from "./machine.ts";
 import { Refused, run } from "./machine.ts";
-
-import { captureLogRecords } from "#__fixtures__/log-capture.ts";
 
 type Lamp = Data.TaggedEnum<{
   Off: object;
@@ -59,32 +58,35 @@ describe("the machine runner", () => {
     () =>
       Effect.gen(function* () {
         const runner = yield* run(lamp);
-        using logs = captureLogRecords();
-        const answer = yield* Effect.flip(runner.send(Switch.YouUnplug()));
+        const records: unknown[] = [];
+        const logger = Logger.make(({ message, fiber, logLevel }) => {
+          records.push({
+            level: logLevel.toLowerCase(),
+            text: String(message),
+            properties: fiber.getRef(References.CurrentLogAnnotations),
+          });
+        });
+        const answer = yield* Effect.flip(runner.send(Switch.YouUnplug())).pipe(
+          Effect.provide(Logger.layer([logger])),
+          Effect.provideService(References.MinimumLogLevel, "Debug"),
+        );
         const state = yield* runner.state;
         assert.deepStrictEqual(
           answer,
           Refused.make({ state: Lamp.Off(), event: Switch.YouUnplug() }),
         );
         assert.deepStrictEqual(state, Lamp.Off());
-        assert.deepStrictEqual(
-          logs.records.map(({ level, text, properties }) => ({
-            level,
-            text,
-            properties,
-          })),
-          [
-            {
-              level: "debug",
-              text: "Refused an event",
-              properties: {
-                machine: "Lamp.light",
-                state: "Off",
-                event: "YouUnplug",
-              },
+        assert.deepStrictEqual(records, [
+          {
+            level: "debug",
+            text: "Refused an event",
+            properties: {
+              machine: "Lamp.light",
+              state: "Off",
+              event: "YouUnplug",
             },
-          ],
-        );
+          },
+        ]);
       }),
   );
 

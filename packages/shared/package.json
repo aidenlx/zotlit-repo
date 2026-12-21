@@ -1,7 +1,22 @@
 {
   "name": "@zotlit/shared",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aidenlx/zotlit-repo.git",
+    "directory": "packages/shared"
+  },
+  "files": [
+    "LICENSE",
+    "dist/**/*.js",
+    "src/machine/machine.ts",
+    "src/machine/replay.ts",
+    "src/template-contract.ts",
+    "src/query-signature.ts",
+    "src/template-contract/ir.ts",
+    "src/template-contract/roots.ts"
+  ],
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -22,22 +37,51 @@
     "./worker-memory": "./src/worker-memory.ts",
     "./sorted-runs": "./src/sorted-runs.ts",
     "./storage-usage": "./src/storage-usage.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./machine": "./src/machine/machine.ts",
+    "./machine/replay": "./src/machine/replay.ts",
+    "./template-contract": "./src/template-contract.ts",
+    "./query-signature": "./src/query-signature.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      "./machine": {
+        "types": "./src/machine/machine.ts",
+        "default": "./dist/src/machine/machine.js"
+      },
+      "./machine/replay": {
+        "types": "./src/machine/replay.ts",
+        "default": "./dist/src/machine/replay.js"
+      },
+      "./template-contract": {
+        "types": "./src/template-contract.ts",
+        "default": "./dist/src/template-contract.js"
+      },
+      "./query-signature": {
+        "types": "./src/query-signature.ts",
+        "default": "./dist/src/query-signature.js"
+      },
+      "./package.json": "./package.json"
+    },
+    "access": "public"
   },
   "scripts": {
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@zotlit/search-tokenizer": "workspace:*",
-    "effect": "catalog:"
+    "test": "vitest run",
+    "prepack": "tsrs -p tsconfig.build.json",
+    "build:package": "tsrs -p tsconfig.build.json"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
+    "@zotlit/search-tokenizer": "workspace:*",
+    "effect": "catalog:",
     "oxlint": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0"
   },
   "zotlit": {
     "layer": "worker"

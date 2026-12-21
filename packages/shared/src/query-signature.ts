@@ -1,10 +1,9 @@
-import type { FunctionParameter } from "./filter-functions.ts";
-import type { FilterValueType } from "./filter-values.ts";
-
-type Parameter = Pick<
-  FunctionParameter,
-  "name" | "type" | "nullable" | "values"
->;
+export interface Parameter {
+  readonly name: string;
+  readonly type: string | readonly string[];
+  readonly nullable?: true;
+  readonly values?: readonly string[];
+}
 
 export interface SignatureShape {
   readonly parameters: readonly Parameter[];
@@ -46,14 +45,13 @@ export function parameterTexts<P extends Parameter>(definition: {
   ];
 }
 
-export const resultText = (
-  returns: FilterValueType | null | undefined,
-): string => returns ?? "any";
+export const resultText = (returns: string | null | undefined): string =>
+  returns ?? "any";
 
 export function signatureText(
   name: string,
   definition: SignatureShape & {
-    readonly returns?: FilterValueType | null | undefined;
+    readonly returns?: string | null | undefined;
   },
 ): string {
   const parameters = parameterTexts(definition).map(({ text }) => text);

@@ -1,14 +1,8 @@
 import { Effect, Option, Redacted } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type {
-  TraceNames,
-  TraceStep,
-} from "@zotlit/plugin-kernel/worker/machine/replay.ts";
-import {
-  fromTrace,
-  replay,
-} from "@zotlit/plugin-kernel/worker/machine/replay.ts";
+import type { TraceNames, TraceStep } from "@zotlit/shared/machine/replay";
+import { fromTrace, replay } from "@zotlit/shared/machine/replay";
 
 import { sessionText, storedSession } from "./session-record.ts";
 import type { SheetEvent as PageEvent } from "./sheet.ts";

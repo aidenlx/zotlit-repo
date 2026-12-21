@@ -1,11 +1,8 @@
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { TraceNames } from "@zotlit/plugin-kernel/worker/machine/replay.ts";
-import {
-  fromTrace,
-  replay,
-} from "@zotlit/plugin-kernel/worker/machine/replay.ts";
+import type { TraceNames } from "@zotlit/shared/machine/replay";
+import { fromTrace, replay } from "@zotlit/shared/machine/replay";
 
 import type { EndedEvent as Event } from "./ended.ts";
 import {
