@@ -68,7 +68,7 @@ export const formatVersions: readonly FormatVersion[] = [
   },
   {
     name: "Template data contract",
-    file: "packages/db/src/contract/roots.ts",
+    file: "packages/shared/src/template-contract/roots.ts",
     constant: "CONTRACT_VERSION",
   },
   {

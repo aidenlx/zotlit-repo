@@ -7,8 +7,8 @@ on:
         description: Publish only @zotlit/scripts when @zotlit/config is already published
         type: boolean
         default: false
-      paraglide-only:
-        description: Publish only @zotlit/paraglide-vite
+      shared-only:
+        description: Publish only @zotlit/shared
         type: boolean
         default: false
       dry-run:
@@ -35,14 +35,14 @@ jobs:
       - name: Pack and publish selected packages
         env:
           SCRIPTS_ONLY: ${{ inputs.scripts-only }}
-          PARAGLIDE_ONLY: ${{ inputs.paraglide-only }}
+          SHARED_ONLY: ${{ inputs.shared-only }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
-          if [[ "$PARAGLIDE_ONLY" == true && "$SCRIPTS_ONLY" == true ]]; then
+          if [[ "$SHARED_ONLY" == true && "$SCRIPTS_ONLY" == true ]]; then
             echo "::error::Choose only one package filter"
             exit 1
-          elif [[ "$PARAGLIDE_ONLY" == true ]]; then
-            packages=(paraglide-vite)
+          elif [[ "$SHARED_ONLY" == true ]]; then
+            packages=(shared)
           elif [[ "$SCRIPTS_ONLY" == true ]]; then
             packages=(scripts)
           else

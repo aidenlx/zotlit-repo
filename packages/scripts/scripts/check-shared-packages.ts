@@ -12,12 +12,11 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { getWorkspaceRoot } from "#package-roots";
 
-const PACKAGES = ["config", "scripts", "paraglide-vite"] as const;
+const PACKAGES = ["config", "scripts", "shared"] as const;
 type PackageName = (typeof PACKAGES)[number];
 const DIST_GLOB = "dist/**/*.js";
 const REPOSITORY_URL = "git+https://github.com/aidenlx/zotlit-repo.git";
@@ -152,7 +151,8 @@ function validatePackage(
   function bad(message: string): never {
     return fail(`${folder}: ${message}`);
   }
-  if (manifest.license !== "MIT") bad("license must be MIT");
+  const license = folder === "packages/shared" ? "AGPL-3.0-or-later" : "MIT";
+  if (manifest.license !== license) bad(`license must be ${license}`);
   if (manifest.private !== undefined) bad("remove private");
   if (manifest.repository?.url !== REPOSITORY_URL)
     bad(
@@ -161,8 +161,14 @@ function validatePackage(
   if (manifest.repository.directory !== folder)
     bad(`repository.directory must be ${folder}`);
   if (!isFile(join(pkgDir, "LICENSE"))) bad("LICENSE file is missing");
-  if (!readFileSync(join(pkgDir, "LICENSE"), "utf8").startsWith("MIT License"))
-    bad("LICENSE is not MIT");
+  if (
+    !readFileSync(join(pkgDir, "LICENSE"), "utf8")
+      .trimStart()
+      .startsWith(
+        license === "MIT" ? "MIT License" : "GNU AFFERO GENERAL PUBLIC LICENSE",
+      )
+  )
+    bad(`LICENSE does not match ${license}`);
   const files = manifest.files;
   if (files === undefined) bad("package.json has no files list");
   if (new Set(files).size !== files.length) bad("files has a duplicate entry");
@@ -322,7 +328,8 @@ function inspectTarball({
   if (packedManifest.name !== manifest.name) bad("packed name differs");
   if (packedManifest.version !== manifest.version)
     bad("packed version differs");
-  if (packedManifest.license !== "MIT") bad("packed license differs");
+  if (packedManifest.license !== manifest.license)
+    bad("packed license differs");
   if (packedManifest.private !== undefined) bad("packed manifest has private");
   for (const section of ["exports", "imports", "bin"] as const)
     assert.deepEqual(
@@ -372,9 +379,9 @@ function inspectTarball({
 }
 
 function installedVersion(root: string, from: string, name: string): string {
-  const require = createRequire(join(root, from, "package.json"));
-  return readJson<{ version: string }>(require.resolve(`${name}/package.json`))
-    .version;
+  return readJson<{ version: string }>(
+    join(root, from, "node_modules", name, "package.json"),
+  ).version;
 }
 
 const IMPORT_ALL = `import { existsSync, readFileSync } from "node:fs";
@@ -438,8 +445,7 @@ function writeConsumer(
       (name) =>
         [name, installedVersion(root, "packages/config", name)] as const,
     ),
-    ["vite", installedVersion(root, "packages/paraglide-vite", "vite")],
-    ...["tsrs", "vitest"].map(
+    ...["tsrs", "vitest", "vite", "@inlang/paraglide-js"].map(
       (name) =>
         [name, installedVersion(root, "packages/scripts", name)] as const,
     ),
@@ -457,7 +463,7 @@ function writeConsumer(
         dependencies: {
           "@zotlit/config": configSpec,
           "@zotlit/scripts": spec(tarballs.scripts),
-          "@zotlit/paraglide-vite": spec(tarballs["paraglide-vite"]),
+          "@zotlit/shared": spec(tarballs.shared),
         },
         devDependencies: versions,
       },

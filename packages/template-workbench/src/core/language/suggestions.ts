@@ -2,7 +2,10 @@ import { Effect } from "effect";
 
 import { regex } from "@zotlit/config/regex";
 import type { ContractRoot } from "@zotlit/db";
-import type { ContractMember, ContractType } from "@zotlit/db/contract/ir";
+import type {
+  ContractMember,
+  ContractType,
+} from "@zotlit/shared/template-contract";
 import { ANNOTATION_HEADER } from "@zotlit/templates/constants";
 import type { TemplateLanguage } from "@zotlit/templates/constants";
 import {

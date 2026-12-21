@@ -1,6 +1,6 @@
 import { Data, Option } from "effect";
 
-import type { Machine } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
+import type { Machine } from "@zotlit/shared/machine";
 
 import type { Mark } from "./tokens.ts";
 

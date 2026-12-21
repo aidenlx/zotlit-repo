@@ -1,9 +1,4 @@
 import type { ContractRoot } from "@zotlit/db";
-import type {
-  ContractIR,
-  ContractMember,
-  ContractType,
-} from "@zotlit/db/contract/ir";
 import irJson from "@zotlit/db/contract/ir.json" with { type: "json" };
 import {
   formatAccessorPath,
@@ -12,6 +7,11 @@ import {
 } from "@zotlit/db/template-data";
 import type { TemplatePathSegment } from "@zotlit/db/template-data";
 import { searchFold } from "@zotlit/shared/search-fold";
+import type {
+  ContractIR,
+  ContractMember,
+  ContractType,
+} from "@zotlit/shared/template-contract";
 
 const ir = irJson as ContractIR;
 export const DISCOVERY_LIMIT = 8;

@@ -1,15 +1,4 @@
 import type {
-  ContractAdditionalMembers,
-  ContractExample,
-  ContractLiteral,
-  ContractMember,
-  ContractNamedType,
-  ContractObject,
-  ContractRef,
-  ContractStringified,
-  ContractType,
-} from "#contract/ir.ts";
-import type {
   InterfaceDeclaration,
   JSDoc,
   JSDocTag,
@@ -53,6 +42,17 @@ import {
 } from "tsrs/sync";
 
 import { regex } from "@zotlit/config/regex";
+import type {
+  ContractAdditionalMembers,
+  ContractExample,
+  ContractLiteral,
+  ContractMember,
+  ContractNamedType,
+  ContractObject,
+  ContractRef,
+  ContractStringified,
+  ContractType,
+} from "@zotlit/shared/template-contract";
 
 const TEMPORAL_LIB = "lib.esnext.temporal.d.ts";
 

@@ -2,9 +2,9 @@ import type {
   ContractIR,
   ContractReference,
   ContractRootIR,
-} from "#contract/ir.ts";
+} from "@zotlit/shared/template-contract";
+import type { ContractRoot } from "@zotlit/shared/template-contract";
 
-import type { ContractRoot } from "../../src/contract/roots.ts";
 import { reachableTypes } from "./json-schema.ts";
 
 export function validateReferences(ir: ContractIR): void {
