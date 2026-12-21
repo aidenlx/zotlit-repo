@@ -21,6 +21,6 @@ The existing subset was read against Obsidian 1.13.7–1.14.4, with navigation a
 
 Do not copy the host implementation or declare unused parts of its API. Add a used signature to its functional file, inspect its implementation, record the version/source/credit here, and retain runtime guards wherever a private surface can be absent. A declaration does not guarantee availability across host versions. The mock remains a separate implementation.
 
-ZotLit-owned workspace events describe our protocol, not host internals. Their `Workspace.on` overloads live beside the owning feature. `menu-events.ts` owns the generic menu-event overload and its extensible `ZotLitMenuEvents` map. The host declaration files contain the native `quick-preview` overload only.
+ZotLit-owned workspace events describe our protocol, not host internals. Their `Workspace.on` overloads live beside the owning feature. `menu-events.ts` owns the generic menu-event overload and its extensible `ZotLitMenuEvents` map. The host `Workspace` declaration retains only the native `quick-preview` overload.
 
 `zotlit-private/host-type-owner` rejects host module augmentations elsewhere, including an accidental `.ts` file in this directory. The same rule runs in `pnpm lint:repo`, `pnpm verify --local`, and CI's `pnpm verify`. Its regression cases use the historical MetadataCache declaration from commit `e3abe0dd3` and the existing WorkspaceLeaf/App declarations, while accepting the real ZotLit recovery and menu events.

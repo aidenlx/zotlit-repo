@@ -51,7 +51,14 @@ tester.run("host-type-owner", hostTypeOwner, {
     },
   ],
   invalid: [
-    ...hostExamples.map((code) => ({ code, filename, errors })),
+    ...hostExamples.map((code, index) => ({
+      code,
+      filename:
+        index === 0
+          ? join(repo, "apps/obsidian/src/typings/obsidian-ex.d.ts")
+          : filename,
+      errors,
+    })),
     {
       code: 'declare module "obsidian" { interface Workspace { on(name: "quick-preview", callback: () => void): EventRef; } }',
       filename,
