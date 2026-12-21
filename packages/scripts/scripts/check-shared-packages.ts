@@ -17,7 +17,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 
 import { getWorkspaceRoot } from "#package-roots";
 
-const PACKAGES = ["config", "scripts"] as const;
+const PACKAGES = ["config", "scripts", "paraglide-vite"] as const;
 type PackageName = (typeof PACKAGES)[number];
 const DIST_GLOB = "dist/**/*.js";
 const REPOSITORY_URL = "git+https://github.com/aidenlx/zotlit-repo.git";
@@ -382,7 +382,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 const require = createRequire(import.meta.url);
-for (const name of ["@zotlit/config", "@zotlit/scripts"]) {
+for (const name of ${JSON.stringify(PACKAGES.map((name) => `@zotlit/${name}`))}) {
   const manifestPath = require.resolve(\`\${name}/package.json\`);
   const dir = dirname(manifestPath);
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
@@ -395,7 +395,7 @@ for (const name of ["@zotlit/config", "@zotlit/scripts"]) {
     for (const [condition, path] of Object.entries(target ?? {}))
       if (typeof path !== "string" || !existsSync(join(dir, path)))
         throw new Error(\`\${name} \${key}: bad \${condition}\`);
-    await import(\`\${name}/\${key.slice(2)}\`);
+    await import(key === "." ? name : \`\${name}/\${key.slice(2)}\`);
   }
   for (const [key, target] of Object.entries(manifest.imports ?? {}))
     for (const [condition, path] of Object.entries(
@@ -438,6 +438,7 @@ function writeConsumer(
       (name) =>
         [name, installedVersion(root, "packages/config", name)] as const,
     ),
+    ["vite", installedVersion(root, "packages/paraglide-vite", "vite")],
     ...["tsrs", "vitest"].map(
       (name) =>
         [name, installedVersion(root, "packages/scripts", name)] as const,
@@ -456,6 +457,7 @@ function writeConsumer(
         dependencies: {
           "@zotlit/config": configSpec,
           "@zotlit/scripts": spec(tarballs.scripts),
+          "@zotlit/paraglide-vite": spec(tarballs["paraglide-vite"]),
         },
         devDependencies: versions,
       },
@@ -640,16 +642,14 @@ async function main(): Promise<void> {
       args: ["import-all.mjs"],
       cwd: consumer,
     });
-    if (
-      !imported.stdout.includes("@zotlit/config:") ||
-      !imported.stdout.includes("@zotlit/scripts:")
-    )
-      fail(`import-all printed: ${imported.stdout}`);
+    for (const name of PACKAGES)
+      if (!imported.stdout.includes(`@zotlit/${name}:`))
+        fail(`import-all printed: ${imported.stdout}`);
     step = "run every bin";
     runBins(consumer, scratch);
     rmSync(scratch, { recursive: true, force: true });
     console.log(
-      `shared-packages: @zotlit/config ${versions.config} and @zotlit/scripts ${versions.scripts} pack, install, import every export and run every bin.`,
+      `shared-packages: ${PACKAGES.map((name) => `@zotlit/${name} ${versions[name]}`).join(", ")} pack, install, import every export and run every bin.`,
     );
   } catch (error) {
     console.error(
