@@ -1,4 +1,4 @@
-// Zotero 9.0.3: chrome/content/zotero/xpcom/{data/item,items,libraries,groups,collectionTreeRow}.js.
+// Zotero 9.0.3: chrome/content/zotero/xpcom/data/{item,items,libraries,groups}.js and xpcom/collectionTreeRow.js.
 // Derived from Zotero sources; Copyright Corporation for Digital Scholarship, AGPL-3.0-or-later.
 declare namespace Zotero {
   interface Item {

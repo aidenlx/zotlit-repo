@@ -1,6 +1,6 @@
 // Zotero host extensions derived from Zotero 9.0.3 and Zotero 10 sources.
 // Sources: xpcom/sync/syncRunner.js, xpcom/storage/{storageLocal,webdav}.js,
-// preferences/preferences_sync.js, xpcom/reader.js, xpcom/pluginAPI/menuManager.js.
+// preferences/preferences_sync.jsx, xpcom/reader.js, xpcom/pluginAPI/menuManager.js.
 // Zotero 10 OSKeyStore: xpcom/osKeyStore.js at 7371c34cab8819b44df8d2ca8aaa1c914ea95b1e.
 // Credit: Corporation for Digital Scholarship, AGPL-3.0-or-later.
 declare global {
