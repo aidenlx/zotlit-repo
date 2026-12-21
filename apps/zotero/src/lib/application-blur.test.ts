@@ -18,8 +18,8 @@ class FakeWindow extends EventTarget {
 function appWindowOf(window: FakeWindow): nsIAppWindow {
   const docShell = {
     domWindow: window as mozIDOMWindowProxy,
-  } satisfies Partial<nsIDocShell> as nsIDocShell;
-  return { docShell } satisfies Partial<nsIAppWindow> as nsIAppWindow;
+  } satisfies Partial<nsIDocShell>;
+  return { docShell } satisfies Partial<nsIAppWindow>;
 }
 
 let activeWindow: EventTarget | null;

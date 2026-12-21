@@ -91,7 +91,7 @@ export function registerActiveReaderNotify(send: Send): Disposable {
   };
 
   for (const win of Services.wm.getEnumerator("zotero:reader")) {
-    attachReaderWindow(win as ReaderWindow);
+    attachReaderWindow(win);
   }
   for (const win of Zotero.getMainWindows()) {
     attachMainWindow(win);

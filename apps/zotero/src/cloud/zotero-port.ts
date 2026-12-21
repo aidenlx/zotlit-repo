@@ -22,13 +22,13 @@ const PATCH_KEYS = [
   "verified",
 ] as const;
 
-const sync = (): ZoteroSync => Zotero.Sync as ZoteroSync;
+const sync = (): ZoteroSync => Zotero.Sync;
 
 async function realmLogins(realm: string): Promise<nsILoginInfo[]> {
-  return (await Services.logins.searchLoginsAsync({
+  return await Services.logins.searchLoginsAsync({
     origin: LOGIN_ORIGIN,
     httpRealm: realm,
-  })) as nsILoginInfo[];
+  });
 }
 
 async function removeLogin(username: string): Promise<void> {

@@ -7,3 +7,11 @@ Debug live runtime state (notifiers, `Zotero.*` returns, pref reads, HTTP notify
 ## UI text (Derived Fluent Files)
 
 Author Companion copy under the `zotero` object in `messages/{locale}.json`. Format in TS through `formatValue` / `requireMessage` / `l10nArgs` from `#lib/l10n.ts`; reference XUL through `data-l10n-id`.
+
+## Host types
+
+For a host API addition or Zotero upgrade, read `packages/zotero-types/src/typings/README.md` for implementation sources and version credits.
+
+| Rule                                 | Enforcement                                                                                                                            |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Use the owned host capability subset | `packages/scripts/lib/host-types-policy.test.ts` in the standard test run rejects the former sandbox and PDF.js declaration workaround |

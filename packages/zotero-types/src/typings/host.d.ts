@@ -1,0 +1,60 @@
+// Zotero 9.0.3: chrome/content/zotero/xpcom/{zotero,prefs,file,http,progressWindow,utilities_internal}.js.
+// Derived from Zotero sources; Copyright Corporation for Digital Scholarship, AGPL-3.0-or-later.
+declare namespace _ZoteroTypes {
+  interface HTTP {
+    request(
+      method: string,
+      url: string | nsIURI,
+      options?: {
+        body?: unknown;
+        headers?: Record<string, string | undefined>;
+        responseType?: string;
+        errorDelayIntervals?: number[];
+        errorDelayMax?: number;
+        anon?: boolean;
+        requestObserver?(this: void, xhr: XMLHttpRequest): void;
+      },
+    ): Promise<XMLHttpRequest>;
+  }
+}
+declare namespace Zotero {
+  const Sync: ZoteroSync;
+  const HTTP: _ZoteroTypes.HTTP;
+  const locale: string;
+  function debug(message: string, level?: number): void;
+  function launchURL(url: string): void;
+  function alert(window: Window, title: string, message: string): void;
+  function getMainWindow(): _ZoteroTypes.MainWindow;
+  function getMainWindows(): _ZoteroTypes.MainWindow[];
+  const DataDirectory: { dir: string };
+  const File: {
+    pathToFileURI(path: string): string;
+    putContentsAsync(path: string, content: string): Promise<void>;
+    removeIfExists(path: string): Promise<boolean>;
+  };
+  const Utilities: { Internal: { copyTextToClipboard(text: string): void } };
+  const Prefs: {
+    get(key: string, global?: boolean): unknown;
+    set(key: string, value: string | number | boolean, global?: boolean): void;
+    registerObserver(
+      key: string,
+      callback: () => void,
+      global?: boolean,
+    ): symbol;
+    unregisterObserver(id: symbol): void;
+  };
+  const PreferencePanes: {
+    register(options: {
+      pluginID: string;
+      src: string;
+      label?: string;
+    }): Promise<string>;
+  };
+  class ProgressWindow {
+    constructor(options: { window: Window; closeOnClick?: boolean });
+    changeHeadline(text: string): void;
+    addDescription(text: string): void;
+    show(): boolean;
+    startCloseTimer(ms: number): void;
+  }
+}
