@@ -10,12 +10,12 @@
   "files": [
     "LICENSE",
     "dist/**/*.js",
-    "src/machine/machine.ts",
-    "src/machine/replay.ts",
-    "src/template-contract.ts",
-    "src/query-signature.ts",
-    "src/template-contract/ir.ts",
-    "src/template-contract/roots.ts"
+    "dist/src/machine/machine.d.ts",
+    "dist/src/machine/replay.d.ts",
+    "dist/src/query-signature.d.ts",
+    "dist/src/template-contract.d.ts",
+    "dist/src/template-contract/ir.d.ts",
+    "dist/src/template-contract/roots.d.ts"
   ],
   "type": "module",
   "sideEffects": false,
@@ -46,19 +46,19 @@
   "publishConfig": {
     "exports": {
       "./machine": {
-        "types": "./src/machine/machine.ts",
+        "types": "./dist/src/machine/machine.d.ts",
         "default": "./dist/src/machine/machine.js"
       },
       "./machine/replay": {
-        "types": "./src/machine/replay.ts",
+        "types": "./dist/src/machine/replay.d.ts",
         "default": "./dist/src/machine/replay.js"
       },
       "./template-contract": {
-        "types": "./src/template-contract.ts",
+        "types": "./dist/src/template-contract.d.ts",
         "default": "./dist/src/template-contract.js"
       },
       "./query-signature": {
-        "types": "./src/query-signature.ts",
+        "types": "./dist/src/query-signature.d.ts",
         "default": "./dist/src/query-signature.js"
       },
       "./package.json": "./package.json"
