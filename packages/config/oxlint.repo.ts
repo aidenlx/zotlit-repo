@@ -71,7 +71,7 @@ const guardedPrivateMemberModules = [
   "**/packages/query-views/src/obsidian/query-view/block-write.ts",
   "**/packages/pdf-reader/src/obsidian/takeover.ts",
   // They declare the members, name them for the rule, or stand in for them in a test.
-  "**/packages/obsidian-kit/src/typings/obsidian-ex.d.ts",
+  "**/packages/obsidian-kit/src/typings/*.d.ts",
   "**/packages/config/oxlint-plugin-private-api.ts",
   "**/packages/pdf-reader/test/**",
 ];
@@ -108,8 +108,10 @@ const repoLayer = defineConfig({
     jsPlugin("oxlint-plugin-build.ts"),
     jsPlugin("oxlint-plugin-db.ts"),
     jsPlugin("oxlint-plugin-popout-windows.ts"),
+    jsPlugin("oxlint-plugin-private-api.ts"),
   ],
   rules: {
+    "zotlit-private/host-type-owner": "error",
     "zotlit-build/no-undeclared-env": "error",
     "zotlit-build/no-app-path": "error",
     "zotlit-db/account-user-id": "error",
@@ -197,7 +199,6 @@ const repoLayer = defineConfig({
       // An Obsidian update can change or remove these private members, so the guarded modules alone read them and a fix knows where to look. A test or its host stands in for them.
       files: ["**/*.{ts,tsx,mts}"],
       excludeFiles: testSupportFiles,
-      jsPlugins: [jsPlugin("oxlint-plugin-private-api.ts")],
       rules: {
         "zotlit-private/guarded-member": [
           "error",
