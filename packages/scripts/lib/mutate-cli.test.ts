@@ -63,13 +63,16 @@ it("serves the value to Node", () => {
   expect(value).toBe("1");
 });`,
     );
-    const run = () => exec(process.execPath, [cli, "--list-only", file]);
+    const run = () => exec(process.execPath, [cli, file]);
     const { stdout } = await run();
     expect(stdout).toContain(
       "1 failed a test, 0 timed out, 0 runner errors, 0 survived",
     );
     expect(JSON.parse(await readFile(observed, "utf8"))).toEqual(["0", source]);
     expect(await readFile(file, "utf8")).toBe(source);
+
+    await rm(consumer);
+    expect((await run()).stdout).toContain("1 survived");
 
     await writeFile(
       consumer,

@@ -234,12 +234,10 @@ async function mutateFile(
   {
     reports,
     signal,
-    listOnly,
     retained,
   }: {
     reports: string;
     signal: AbortSignal;
-    listOnly: boolean;
     retained?: RetainedCase | undefined;
   },
 ) {
@@ -306,15 +304,10 @@ async function mutateFile(
     `${shown}: ${mutants.length} mutants in ${Math.round((performance.now() - started) / 1000)} s: ${counts.killed} failed a test, ${counts.timeout} timed out, ${counts.error} runner errors, ${counts.survived} survived.`,
   );
   rmSync(copy, { recursive: true, force: true });
-  if (counts.error + counts.timeout > 0) return 2;
-  return counts.survived > 0 && !listOnly ? 1 : 0;
+  return counts.error + counts.timeout > 0 ? 2 : 0;
 }
 
-async function mutateFiles(
-  files: string[],
-  listOnly: boolean,
-  retained?: RetainedCase,
-) {
+async function mutateFiles(files: string[], retained?: RetainedCase) {
   const scratch = join(root, ".scratch");
   mkdirSync(scratch, { recursive: true });
   const reports = mkdtempSync(join(scratch, "mutate-"));
@@ -335,7 +328,6 @@ async function mutateFiles(
         await mutateFile(file, {
           reports,
           signal: controller.signal,
-          listOnly,
           retained,
         }),
       );
@@ -360,7 +352,8 @@ await yargs(hideBin(process.argv))
   .option("list-only", {
     type: "boolean",
     default: false,
-    description: "Report survivors and accept them.",
+    description:
+      "Accepted for compatibility. Exploratory runs always report survivors.",
   })
   .option("retained", {
     type: "string",
@@ -386,8 +379,7 @@ await yargs(hideBin(process.argv))
         demandOption: true,
       }),
     (args) => {
-      if (args.retained === undefined)
-        return mutateFiles(args.files, args.listOnly);
+      if (args.retained === undefined) return mutateFiles(args.files);
       const colon = args.retained.lastIndexOf(":");
       const line = args.retained.slice(colon + 1);
       const usage = `Invalid --retained "${args.retained}". Give one source file, --retained file.test.ts:line and --replace <before> <after>.`;
@@ -406,7 +398,7 @@ await yargs(hideBin(process.argv))
         usageError(`Cannot resolve the test file. ${usage}`);
       }
       const [before, after] = args.replace;
-      return mutateFiles(args.files, false, {
+      return mutateFiles(args.files, {
         test,
         line,
         before: before!,
@@ -415,7 +407,7 @@ await yargs(hideBin(process.argv))
     },
   )
   .epilogue(
-    "Exit codes: 0 = passed or survivors accepted with --list-only, 1 = survivors, 2 = usage, baseline or runner error, or timeout, 130 = interrupted.",
+    "Exit codes: 0 = completed report or verified retained case, 1 = retained case missed the specified fault, 2 = usage, baseline or runner error, or timeout, 130 = interrupted.",
   )
   .help()
   .strict()
