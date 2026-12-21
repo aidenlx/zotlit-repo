@@ -1,4 +1,3 @@
-import { Stryker } from "@stryker-mutator/core";
 import { existsSync, mkdtempSync, readFileSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname, join, relative, sep } from "node:path";
@@ -14,6 +13,7 @@ export async function runStryker(
   const source = relative(dir, file).split(sep).join("/");
   if (source.startsWith("../") || !existsSync(file))
     throw new Error(`Missing mutation target in the workspace copy: ${source}`);
+  const { Stryker } = await import("@stryker-mutator/core");
   const previous = process.cwd();
   process.chdir(dir);
   try {

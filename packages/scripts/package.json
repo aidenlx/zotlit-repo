@@ -31,6 +31,7 @@
     "scripts/ai-attribution.ts",
     "scripts/commit-tree.ts",
     "scripts/design-warnings.ts",
+    "scripts/mutation-command.ts",
     "scripts/prepare.ts",
     "scripts/vendor-upstream.ts",
     "scripts/zotlit-check.ts",
