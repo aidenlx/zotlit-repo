@@ -11,12 +11,12 @@ import {
   ServiceUnavailable,
   ZotlitApi,
 } from "@zotlit/cloud-contract";
-import { layerFake } from "@zotlit/cloud-contract/fake";
+import { layerFake } from "@zotlit/cloud-testing/fake";
 import type {
   FakeAccount,
   FakeFile,
   FakeZoteroConnection,
-} from "@zotlit/cloud-contract/fake";
+} from "@zotlit/cloud-testing/fake";
 
 import type { KeySetFetch } from "./auth.ts";
 import type { CorsRule } from "./cors.ts";

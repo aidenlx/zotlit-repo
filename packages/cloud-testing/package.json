@@ -2,12 +2,13 @@
   "name": "@zotlit/cloud-testing",
   "version": "0.0.0",
   "private": true,
-  "description": "A local stand-in of ZotLit Cloud for tests: the real Better Auth on the memory adapter and the contract fake, on loopback ports",
+  "description": "Loopback test servers for ZotLit Cloud using in-memory Better Auth and a local implementation of the published Effect API",
   "type": "module",
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./fake": "./src/fake.ts"
   },
   "scripts": {
     "lint": "oxlint",
@@ -19,8 +20,9 @@
     "@effect/vitest": "catalog:",
     "@hono/node-server": "catalog:",
     "@types/node": "catalog:",
-    "@zotlit/cloud-contract": "workspace:*",
+    "@zotlit/cloud-contract": "catalog:",
     "@zotlit/config": "workspace:*",
+    "@zotlit/shared": "workspace:*",
     "better-auth": "catalog:",
     "effect": "catalog:",
     "oxlint": "catalog:",

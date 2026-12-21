@@ -4,8 +4,8 @@ import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
 import { onTestFinished, vi } from "vitest";
 
-import type { FakeZoteroConnection } from "@zotlit/cloud-contract/fake";
 import { completeSignIn, startCloud } from "@zotlit/cloud-testing";
+import type { FakeZoteroConnection } from "@zotlit/cloud-testing/fake";
 import type { AccountZoteroState } from "@zotlit/obsidian-kit/account-zotero.ts";
 import {
   enableStartupLogging,

@@ -10,7 +10,7 @@ import {
   lineOrigins,
   ZotlitApi,
 } from "@zotlit/cloud-contract";
-import { layerFake } from "@zotlit/cloud-contract/fake";
+import { layerFake } from "@zotlit/cloud-testing/fake";
 
 const PLAN_ENDS_AT = DateTime.makeUnsafe("2099-01-01T00:00:00Z");
 
