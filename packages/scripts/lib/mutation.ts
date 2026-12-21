@@ -24,7 +24,7 @@ export async function runStryker(
       symlinkSync(
         join(
           import.meta.dirname,
-          `../scripts/mutation-command${  extname(import.meta.filename)}`,
+          `../scripts/mutation-command${extname(import.meta.filename)}`,
         ),
         join(state, "run.ts"),
         "file",
