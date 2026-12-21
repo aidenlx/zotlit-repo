@@ -5,8 +5,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { $ } from "zx";
 
+import { affectedBase, DEFAULT_AFFECTED_REF } from "#affected-base";
 import { checkAgentDocs } from "#agent-docs";
-import { checkGlossaryMap, checkNoNewAdrs } from "#agent-guide-policy";
+import { checkGlossaryMap } from "#agent-guide-policy";
 import { checkSkill, coversSkill, SKILL_CEILINGS } from "#agent-guide-size";
 import { checkFixturePages } from "#fixture/vault-pages";
 import { getWorkspaceRoot } from "#package-roots";
@@ -105,10 +106,28 @@ const result = checkAgentDocs(root, {
 for (const notice of result.notices) console.error(notice);
 failures.push(...result.failures);
 
+const adrPaths = ":(glob)**/docs/adr/**";
+const git = $({ cwd: root, quiet: true });
+const base = await affectedBase(root);
+if (!base) {
+  const message = `No merge base with ${DEFAULT_AFFECTED_REF}. Fetch the base branch to check committed ADRs.`;
+  if (process.env.GITHUB_ACTIONS === "true") failures.push(message);
+  else console.warn(message);
+}
+const added =
+  await git`git diff --cached ${base ?? "HEAD"} --no-renames --diff-filter=A --name-only -z -- ${adrPaths}`;
+const untracked =
+  await git`git ls-files --others --exclude-standard -z -- ${adrPaths}`;
+for (const path of (added.stdout + untracked.stdout)
+  .split("\0")
+  .filter(Boolean))
+  failures.push(
+    `${path} is a new ADR. Put the reason in the pull request and enforce the decision in code. Cross-repository decisions belong in ZotLit Home.`,
+  );
+
 const readText = (path: string) => readFileSync(join(root, path), "utf8");
 failures.push(
   ...checkGlossaryMap(readText("GLOSSARY-MAP.md"), result.files),
-  ...checkNoNewAdrs(result.files),
   ...checkFixturePages(result.files, readText),
 );
 
