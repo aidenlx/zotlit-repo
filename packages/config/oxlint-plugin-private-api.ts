@@ -9,11 +9,11 @@ export const noUnknownCast: Rule = {
     type: "problem",
     docs: {
       description:
-        "Declare a private Obsidian API in obsidian-ex.d.ts rather than cast to it.",
+        "Declare a private Obsidian API in obsidian-kit/src/typings rather than cast to it.",
     },
     messages: {
       unknownCast:
-        "Declare this surface as optional in src/typings/obsidian-ex.d.ts and keep the runtime guard, instead of casting through unknown.",
+        "Declare this surface as optional in packages/obsidian-kit/src/typings and keep the runtime guard, instead of casting through unknown.",
     },
     schema: [],
   },
@@ -32,6 +32,86 @@ export const noUnknownCast: Rule = {
 };
 
 const GUARDED_MEMBERS = new Set(["embedRegistry", "replaceCode"]);
+
+export const hostTypeOwner: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Keep Obsidian host augmentations in obsidian-kit/src/typings; feature modules may declare only ZotLit-owned workspace events.",
+    },
+    messages: {
+      hostTypeOwner:
+        "Move this Obsidian host declaration to packages/obsidian-kit/src/typings, derive the used subset from the host source, and record its version and credit. Feature modules may augment Workspace.on only for zotlit:* events.",
+    },
+    schema: [],
+  },
+  create(context) {
+    if (
+      matchesWorkspaceGlob(context.filename, [
+        "**/packages/obsidian-kit/src/typings/*.d.ts",
+      ])
+    )
+      return {};
+    return {
+      TSModuleDeclaration(node) {
+        if (node.id.type !== "Literal" || node.id.value !== "obsidian") return;
+        if (node.body?.type !== "TSModuleBlock") return;
+        for (const declaration of node.body.body) {
+          if (
+            declaration.type !== "TSInterfaceDeclaration" ||
+            declaration.id.name !== "Workspace" ||
+            declaration.extends.length > 0
+          ) {
+            context.report({ node: declaration, messageId: "hostTypeOwner" });
+            continue;
+          }
+          for (const member of declaration.body.body) {
+            const parameter =
+              member.type === "TSMethodSignature"
+                ? member.params[0]
+                : undefined;
+            const event =
+              parameter?.type === "Identifier"
+                ? parameter.typeAnnotation?.typeAnnotation
+                : undefined;
+            const zotlitEvent =
+              event?.type === "TSLiteralType" &&
+              event.literal.type === "Literal" &&
+              typeof event.literal.value === "string" &&
+              event.literal.value.startsWith("zotlit:");
+            const eventTypeName =
+              event?.type === "TSTypeReference" &&
+              event.typeName.type === "Identifier"
+                ? event.typeName.name
+                : undefined;
+            const menuEvent =
+              matchesWorkspaceGlob(context.filename, [
+                "**/packages/obsidian-kit/src/menu-events.ts",
+              ]) &&
+              eventTypeName !== undefined &&
+              member.type === "TSMethodSignature" &&
+              member.typeParameters?.params.some(
+                (type) =>
+                  type.name.name === eventTypeName &&
+                  type.constraint?.type === "TSTypeReference" &&
+                  type.constraint.typeName.type === "Identifier" &&
+                  type.constraint.typeName.name === "ZotLitMenuEvent",
+              );
+            if (
+              member.type !== "TSMethodSignature" ||
+              member.computed ||
+              member.key.type !== "Identifier" ||
+              member.key.name !== "on" ||
+              (!zotlitEvent && !menuEvent)
+            )
+              context.report({ node: member, messageId: "hostTypeOwner" });
+          }
+        }
+      },
+    };
+  },
+};
 
 export const guardedMember: Rule = {
   meta: {
@@ -83,6 +163,7 @@ export const guardedMember: Rule = {
 export default {
   meta: { name: "zotlit-private" },
   rules: {
+    "host-type-owner": hostTypeOwner,
     "guarded-member": guardedMember,
     "no-unknown-cast": noUnknownCast,
   },

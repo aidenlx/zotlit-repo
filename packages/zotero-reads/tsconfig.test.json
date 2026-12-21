@@ -9,7 +9,7 @@
     "./src/**/*.ts",
     "./src/**/*.tsx",
     "./scripts/**/*.ts",
-    "../obsidian-kit/src/typings/*.d.ts"
+    "../obsidian-kit/src/typings/index.d.ts"
   ],
   "exclude": ["./node_modules"]
 }

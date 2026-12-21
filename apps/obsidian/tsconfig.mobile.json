@@ -9,7 +9,7 @@
     "./src/obsidian/below-floor.ts",
     "./src/obsidian/mobile/host.check.ts",
     "./src/env.d.ts",
-    "../../packages/obsidian-kit/src/typings/*.d.ts"
+    "../../packages/obsidian-kit/src/typings/index.d.ts"
   ],
   "exclude": ["./node_modules"]
 }

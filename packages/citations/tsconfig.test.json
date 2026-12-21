@@ -8,7 +8,7 @@
   "include": [
     "./src/**/*.ts",
     "./src/**/*.tsx",
-    "../obsidian-kit/src/typings/*.d.ts",
+    "../obsidian-kit/src/typings/index.d.ts",
     "../plugin-services/src/typings/*.d.ts",
     "../annotations/src/obsidian/pdf-annotation-editor/settings.ts"
   ],
