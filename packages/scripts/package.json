@@ -1,6 +1,6 @@
 {
   "name": "@zotlit/scripts",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -14,6 +14,7 @@
     "lib/ai-attribution.ts",
     "lib/check-directives.ts",
     "lib/commit-tree.ts",
+    "lib/mutation.ts",
     "lib/package-exports.ts",
     "lib/package-roots.ts",
     "lib/pr-artifact.ts",
@@ -157,7 +158,8 @@
     "./shell/host-build": "./lib/shell/host-build.ts",
     "./shell/plugins": "./lib/shell/plugins.ts",
     "./shell/worker-loads": "./lib/shell/worker-loads.ts",
-    "./zotlit-check": "./lib/zotlit-check.ts"
+    "./zotlit-check": "./lib/zotlit-check.ts",
+    "./mutation": "./lib/mutation.ts"
   },
   "publishConfig": {
     "bin": {
@@ -248,7 +250,11 @@
         "types": "./lib/zotlit-check.ts",
         "default": "./dist/lib/zotlit-check.js"
       },
-      "./package.json": "./package.json"
+      "./package.json": "./package.json",
+      "./mutation": {
+        "types": "./lib/mutation.ts",
+        "default": "./dist/lib/mutation.js"
+      }
     }
   },
   "scripts": {
@@ -302,10 +308,22 @@
     "yargs": "catalog:"
   },
   "peerDependencies": {
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.2.0",
+    "effect": "^4.2.0",
     "tsrs": "^7.1.0"
   },
   "peerDependenciesMeta": {
     "tsrs": {
+      "optional": true
+    },
+    "@stryker-mutator/core": {
+      "optional": true
+    },
+    "@stryker-mutator/vitest-runner": {
+      "optional": true
+    },
+    "effect": {
       "optional": true
     }
   }
