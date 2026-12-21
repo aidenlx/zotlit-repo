@@ -271,6 +271,8 @@
     "@effect/vitest": "catalog:",
     "@hono/node-server": "catalog:",
     "@sqlite.org/sqlite-wasm": "catalog:",
+    "@stryker-mutator/core": "catalog:",
+    "@stryker-mutator/vitest-runner": "catalog:",
     "@tailwindcss/node": "catalog:",
     "@tailwindcss/oxide": "4.3.0",
     "@types/node": "catalog:",

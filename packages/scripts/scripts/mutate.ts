@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import type { Outcome } from "#mutate";
 import { Schema } from "effect";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -19,8 +18,9 @@ import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
 import { copyWorkspace } from "./mutate-workspace.ts";
+import { runStryker } from "./stryker.ts";
 
-import { applyMutant, mutantsOf, outcomeOf } from "#mutate";
+import { outcomeOf } from "#mutate";
 import { getPackageRoot, getWorkspaceRoot } from "#package-roots";
 import { killGroup } from "#process-group";
 
@@ -135,15 +135,6 @@ async function runTests(
         ({ status }) => status === "passed" || status === "failed",
       ),
     ),
-    failedSuites:
-      counts?.testResults
-        .filter(
-          (result) =>
-            result.message.length > 0 ||
-            result.assertionResults.some((test) => test.status === "failed"),
-        )
-        .map((result) => relative(project.dir, result.name)) ?? [],
-    tests: counts?.testResults.map((result) => result.name) ?? [],
     outcome: outcomeOf({
       exitCode: child.exitCode,
       timedOut,
@@ -233,16 +224,17 @@ async function mutateFile(
   name: string,
   {
     reports,
+    subprocess,
     signal,
     retained,
   }: {
     reports: string;
+    subprocess: boolean;
     signal: AbortSignal;
     retained?: RetainedCase | undefined;
   },
 ) {
   const input = realpathSync(resolve(cwd, name));
-  const shown = relative(root, input);
   const owner = getPackageRoot(retained?.test ?? input);
   const runner = projectAt(owner);
   const workspace = await getWorkspaceRoot(owner);
@@ -255,59 +247,20 @@ async function mutateFile(
     signal,
   };
   if (retained) return checkRetained(project, file, retained);
-  const original = readFileSync(file, "utf8");
-  const mutants = mutantsOf(file, original);
-  const suite = ["run"];
-  const baseline = await runTests(project, suite, 600_000);
-  if (baseline.outcome !== "survived" || baseline.tests.length === 0)
-    throw new Error(
-      `The full Vitest suite for ${shown} must pass before mutation (${[baseline.outcome, ...baseline.failedSuites].join(", ")}). Run pnpm --dir "${relative(root, owner)}" test.`,
-    );
-  const related = await runTests(
-    project,
-    ["related", "--run", "--passWithNoTests", file],
-    600_000,
-  );
-  if (related.outcome !== "survived")
-    throw new Error(
-      `Vitest could not run the related tests for ${shown} (${related.outcome}).`,
-    );
-  const focused =
-    related.tests.length > 0 && related.tests.length < baseline.tests.length;
-  const counts: Record<Outcome, number> = {
-    killed: 0,
-    error: 0,
-    timeout: 0,
-    survived: 0,
-  };
-  const started = performance.now();
-  for (const mutant of mutants) {
-    writeFileSync(file, applyMutant(original, mutant));
-    let outcome: Outcome = "survived";
-    if (focused) {
-      ({ outcome } = await runTests(
-        project,
-        ["run", ...related.tests],
-        related.ms * 4 + 10_000,
-      ));
-    }
-    if (outcome === "survived") {
-      ({ outcome } = await runTests(project, suite, baseline.ms * 4 + 10_000));
-    }
-    counts[outcome]++;
-    if (outcome !== "killed")
-      console.log(
-        `${shown}:${mutant.line}:${mutant.column} ${mutant.operator} ${outcome}`,
-      );
-  }
-  console.log(
-    `${shown}: ${mutants.length} mutants in ${Math.round((performance.now() - started) / 1000)} s: ${counts.killed} failed a test, ${counts.timeout} timed out, ${counts.error} runner errors, ${counts.survived} survived.`,
-  );
+  const config = runner.args.indexOf("--config");
+  await runStryker(project.dir, file, {
+    subprocess,
+    configFile: config < 0 ? undefined : runner.args[config + 1],
+  });
   rmSync(copy, { recursive: true, force: true });
-  return counts.error + counts.timeout > 0 ? 2 : 0;
+  return 0;
 }
 
-async function mutateFiles(files: string[], retained?: RetainedCase) {
+async function mutateFiles(
+  files: string[],
+  subprocess: boolean,
+  retained?: RetainedCase,
+) {
   const scratch = join(root, ".scratch");
   mkdirSync(scratch, { recursive: true });
   const reports = mkdtempSync(join(scratch, "mutate-"));
@@ -319,7 +272,7 @@ async function mutateFiles(files: string[], retained?: RetainedCase) {
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   const cleanUp = () => rmSync(reports, { recursive: true, force: true });
   process.once("exit", cleanUp);
-  for (const signal of signals) process.once(signal, interrupt);
+  if (retained) for (const signal of signals) process.once(signal, interrupt);
   try {
     let code = 0;
     for (const file of files)
@@ -327,6 +280,7 @@ async function mutateFiles(files: string[], retained?: RetainedCase) {
         code,
         await mutateFile(file, {
           reports,
+          subprocess,
           signal: controller.signal,
           retained,
         }),
@@ -349,6 +303,11 @@ function usageError(message: string): never {
 
 await yargs(hideBin(process.argv))
   .scriptName("pnpm mutate")
+  .option("subprocess", {
+    type: "boolean",
+    default: false,
+    description: "Use the Stryker command runner for child Node processes.",
+  })
   .option("list-only", {
     type: "boolean",
     default: false,
@@ -379,12 +338,14 @@ await yargs(hideBin(process.argv))
         demandOption: true,
       }),
     (args) => {
-      if (args.retained === undefined) return mutateFiles(args.files);
+      if (args.retained === undefined)
+        return mutateFiles(args.files, args.subprocess);
       const colon = args.retained.lastIndexOf(":");
       const line = args.retained.slice(colon + 1);
       const usage = `Invalid --retained "${args.retained}". Give one source file, --retained file.test.ts:line and --replace <before> <after>.`;
       if (
         args.listOnly ||
+        args.subprocess ||
         colon < 1 ||
         !/^\d+$/u.test(line) ||
         args.files.length !== 1 ||
@@ -398,7 +359,7 @@ await yargs(hideBin(process.argv))
         usageError(`Cannot resolve the test file. ${usage}`);
       }
       const [before, after] = args.replace;
-      return mutateFiles(args.files, {
+      return mutateFiles(args.files, false, {
         test,
         line,
         before: before!,

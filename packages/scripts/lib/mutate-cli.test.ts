@@ -24,7 +24,7 @@ it(
     const dir = join(root, "fixture");
     const file = join(dir, "code.ts");
     const observed = join(root, "observed.json");
-    const source = "export const value = 1;\n";
+    const source = "export const value = true;\n";
     await mkdir(dir);
     await symlink(
       join(import.meta.dirname, "../node_modules"),
@@ -36,20 +36,24 @@ it(
       JSON.stringify({
         name: "fixture",
         type: "module",
-        scripts: { test: "vitest run" },
+        scripts: { test: "vitest run --config vitest.unit.config.ts" },
       }),
     );
     await writeFile(join(dir, "pnpm-workspace.yaml"), "packages: []\n");
     await writeFile(
-      join(dir, "vitest.config.mts"),
+      join(dir, "vitest.unit.config.ts"),
       "export default {test:{include:['*.test.ts']}};",
+    );
+    await writeFile(
+      join(dir, "vitest.config.ts"),
+      'throw new Error("Expected the unit config");',
     );
     await writeFile(file, source);
     await writeFile(
       join(dir, "direct.test.ts"),
       `import { it, expect } from "vitest";
 import { value } from "./code.ts";
-it("exports a number", () => expect(typeof value).toBe("number"));`,
+it("exports a boolean", () => expect(typeof value).toBe("boolean"));`,
     );
     const consumer = join(dir, "consumer.test.ts");
     await writeFile(
@@ -60,19 +64,22 @@ import { readFileSync, writeFileSync } from "node:fs";
 it("serves the value to Node", () => {
   const value = execFileSync(process.execPath, ["--input-type=module", "-e", "import {value} from './code.ts'; console.log(value)"], {encoding:"utf8"}).trim();
   writeFileSync(${JSON.stringify(observed)}, JSON.stringify([value,readFileSync(${JSON.stringify(file)}, "utf8")]));
-  expect(value).toBe("1");
+  expect(value).toBe("true");
 });`,
     );
-    const run = () => exec(process.execPath, [cli, file]);
+    const run = () => exec(process.execPath, [cli, "--subprocess", file]);
     const { stdout } = await run();
-    expect(stdout).toContain(
-      "1 failed a test, 0 timed out, 0 runner errors, 0 survived",
-    );
-    expect(JSON.parse(await readFile(observed, "utf8"))).toEqual(["0", source]);
+    expect(stdout).toContain("1 killed, 0 survived, 0 uncovered");
+    expect(JSON.parse(await readFile(observed, "utf8"))).toEqual([
+      "false",
+      source,
+    ]);
     expect(await readFile(file, "utf8")).toBe(source);
 
     await rm(consumer);
-    expect((await run()).stdout).toContain("1 survived");
+    expect((await exec(process.execPath, [cli, file])).stdout).toContain(
+      "1 survived",
+    );
 
     await writeFile(
       consumer,
@@ -80,7 +87,19 @@ it("serves the value to Node", () => {
     );
     const failed = run();
     await expect(failed).rejects.toHaveProperty("code", 2);
-    await expect(failed).rejects.toThrow("full Vitest suite");
+    await writeFile(
+      consumer,
+      `import { it } from "vitest";
+import { value } from "./code.ts";
+it("must finish", { timeout: 100 }, async () => {
+  if (!value) await new Promise(() => {});
+});`,
+    );
+    for (const args of [[], ["--subprocess"]]) {
+      const timedOut = exec(process.execPath, [cli, ...args, file]);
+      await expect(timedOut).rejects.toHaveProperty("code", 2);
+      await expect(timedOut).rejects.toThrow("Incomplete mutation run");
+    }
   },
 );
 
@@ -184,7 +203,7 @@ it("refuses to mutate dependencies shared with the workspace copy", async () => 
     "junction",
   );
   const shared = join(dependency, "code.ts");
-  const source = "export const value = 1;";
+  const source = "export const value = true;";
   await writeFile(shared, source);
   const run = exec(process.execPath, [cli, shared]);
   await expect(run).rejects.toHaveProperty("code", 2);
@@ -197,47 +216,34 @@ it.skipIf(process.platform === "win32")(
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "zotlit-mutate-signal-"));
     onTestFinished(() => rm(dir, { recursive: true, force: true }));
-    const bin = join(dir, "node_modules", ".bin");
+    const bin = join(dir, "node_modules", "vitest");
     await mkdir(bin, { recursive: true });
-    await symlink(
-      join(import.meta.dirname, "../node_modules/vitest"),
-      join(dir, "node_modules", "vitest"),
-    );
+    await writeFile(join(bin, "package.json"), '{"type":"module"}');
     await writeFile(
       join(dir, "package.json"),
       '{"type":"module","scripts":{"test":"vitest run"}}',
     );
     await writeFile(join(dir, "pnpm-workspace.yaml"), "packages: []\n");
     const file = join(dir, "code.ts");
-    await writeFile(file, "export const value=1;");
+    await writeFile(file, "export const value = true;");
     await writeFile(
-      join(bin, "vitest"),
-      `#!/usr/bin/env node
-import { readFileSync, writeFileSync } from "node:fs";
-const mutant = readFileSync("code.ts", "utf8").includes("=0");
-const failed = mutant && process.env.FAIL_REPORT === "1";
-if (!mutant || failed) {
+      join(bin, "vitest.mjs"),
+      `import { writeFileSync } from "node:fs";
+const mutant = process.env.__STRYKER_ACTIVE_MUTANT__ !== undefined;
+if (!mutant || process.env.FAIL_REPORT === "1") {
   writeFileSync(process.argv.at(-1), JSON.stringify({
-    testResults: [{ name: process.cwd() + "/code.test.ts", message: "", assertionResults: [{ status: failed ? "failed" : "passed" }] }],
-    numFailedTests: Number(failed),
-    numFailedTestSuites: Number(failed),
+    numPassedTests: Number(!mutant), numFailedTests: Number(mutant),
+    testResults: [{ assertionResults: [{ status: mutant ? "failed" : "passed", failureMessages: [] }] }],
   }));
 }
-if (mutant) process.kill(process.pid, "SIGTERM");
-`,
-      { mode: 0o755 },
+if (mutant) process.kill(process.pid, "SIGTERM");`,
     );
     for (const report of ["0", "1"]) {
-      const run = exec(process.execPath, [cli, "--list-only", file], {
+      const run = exec(process.execPath, [cli, "--subprocess", file], {
         env: { ...process.env, FAIL_REPORT: report },
       });
       await expect(run).rejects.toHaveProperty("code", 2);
-      await expect(run).rejects.toHaveProperty(
-        "stdout",
-        expect.stringContaining(
-          "0 failed a test, 0 timed out, 1 runner errors, 0 survived",
-        ),
-      );
+      await expect(run).rejects.toThrow("Incomplete mutation run");
     }
   },
 );
