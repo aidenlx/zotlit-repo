@@ -117,4 +117,4 @@ cleared. The hover or drag node controls edge highlight. Its highlight
 colour takes precedence over focused and group colors. A focused node uses
 the focus colour when there is one. Group colours include an alpha and
 packed RGB. The declarations cover renderer behavior checked in Obsidian
-1.13.7 through 1.14.1. [Graph declarations](../../../../packages/obsidian-kit/src/typings/obsidian-ex.d.ts)
+1.13.7 through 1.14.1. [Graph declarations](../../../../packages/obsidian-kit/src/typings/index.d.ts)

@@ -9,7 +9,7 @@
     "./src/**/*.ts",
     "./src/**/*.tsx",
     "./__mocks__/**/*.ts",
-    "../obsidian-kit/src/typings/*.d.ts",
+    "../obsidian-kit/src/typings/index.d.ts",
     "../plugin-services/src/typings/*.d.ts",
     "../notes/src/typings/*.d.ts",
     "../citations/src/typings/build-env.d.ts",
