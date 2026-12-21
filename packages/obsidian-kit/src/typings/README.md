@@ -23,4 +23,4 @@ Do not copy the host implementation or declare unused parts of its API. Add a us
 
 ZotLit-owned workspace events describe our protocol, not host internals. Their `Workspace.on` overloads live beside the owning feature. `menu-events.ts` owns the generic menu-event overload and its extensible `ZotLitMenuEvents` map. The host `Workspace` declaration retains only the native `quick-preview` overload.
 
-`zotlit-private/host-type-owner` rejects host module augmentations elsewhere, including an accidental `.ts` file in this directory. The same rule runs in `pnpm lint:repo`, `pnpm verify --local`, and CI's `pnpm verify`. Its regression cases use the historical MetadataCache declaration from commit `e3abe0dd3` and the existing WorkspaceLeaf/App declarations, while accepting the real ZotLit recovery and menu events.
+`zotlit-private/host-type-owner` rejects host module augmentations elsewhere, including an accidental `.ts` file in this directory. The same rule runs in `pnpm lint:repo`, `pnpm verify --local`, and CI's `pnpm verify`.

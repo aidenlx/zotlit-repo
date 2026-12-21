@@ -33,7 +33,7 @@ export const noUnknownCast: Rule = {
 
 const GUARDED_MEMBERS = new Set(["embedRegistry", "replaceCode"]);
 
-export const hostTypeOwner: Rule = {
+const hostTypeOwner: Rule = {
   meta: {
     type: "problem",
     docs: {
