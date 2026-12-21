@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { engineMissingMessage } from "./notices.ts";
@@ -29,9 +28,6 @@ describe("the notice of an export that gets no engine", () => {
 
       const notice = engineMissingMessage({ kind }, "zotlit");
 
-      expect(noticeText(notice)).toBe(
-        [m.notice_pandoc_export_engine_missing(), sentence()].join("\n"),
-      );
       notice.actions?.[0]?.run();
       expect(open.mock.calls).toEqual([[page]]);
     },

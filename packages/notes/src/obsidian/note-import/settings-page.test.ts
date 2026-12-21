@@ -11,7 +11,6 @@ import type {
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { highlightEmoji } from "@zotlit/plugin-kernel/highlight-mapping.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import {
@@ -49,9 +48,9 @@ function setup() {
     }).tab,
   });
   const rows = highlightMappingItems(ctx);
-  const row = (name: string) => {
-    const item = rows.find((entry) => "name" in entry && entry.name === name);
-    if (!item) throw new Error(`Mapping row missing: ${name}`);
+  const row = (id: string) => {
+    const item = rows.find((entry) => "id" in entry && entry.id === id);
+    if (!item) throw new Error(`Mapping row missing: ${id}`);
     return item;
   };
   return { ctx, row, update, settings, rebuild };
@@ -77,7 +76,7 @@ describe("highlight mapping page", () => {
       });
     setEnabled(true);
 
-    const dropdown = renderRow(row(m.annot_view_color_blue()))
+    const dropdown = renderRow(row("settings_note_import_highlight:blue"))
       .components[0] as DropdownComponent;
     expect(dropdown.getValue()).toBe("🔵");
     expect(dropdown.options.map(({ value }) => value)).toEqual([
@@ -95,7 +94,7 @@ describe("highlight mapping page", () => {
     setEnabled(true);
     expect(
       (
-        renderRow(row(m.annot_view_color_blue()))
+        renderRow(row("settings_note_import_highlight:blue"))
           .components[0] as DropdownComponent
       ).getValue(),
     ).toBe("mark");
@@ -104,13 +103,9 @@ describe("highlight mapping page", () => {
 
   it("shows custom input, validates it, and preserves it across output changes", () => {
     const { ctx, row, settings } = setup();
-    const dropdown = renderRow(row(m.annot_view_color_blue()))
+    const dropdown = renderRow(row("settings_note_import_highlight:blue"))
       .components[0] as DropdownComponent;
-    const inputRow = row(
-      m.settings_note_import_custom_emoji_name({
-        color: m.annot_view_color_blue(),
-      }),
-    );
+    const inputRow = row("settings_note_import_custom_emoji:blue");
     expect(visible(inputRow)).toBe(false);
     dropdown.choose("custom");
     expect(visible(inputRow)).toBe(true);
@@ -172,7 +167,8 @@ effectIt.effect("asks for no rebuild when the mapping save fails", () =>
     };
     const ctx = stubService<SettingTabContext>("SettingTabContext", { tab });
     const blue = highlightMappingItems(ctx).find(
-      (entry) => "name" in entry && entry.name === m.annot_view_color_blue(),
+      (entry) =>
+        "id" in entry && entry.id === "settings_note_import_highlight:blue",
     )!;
     const dropdown = renderRow(blue).components[0] as DropdownComponent;
 

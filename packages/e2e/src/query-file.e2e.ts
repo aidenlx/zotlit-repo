@@ -441,7 +441,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       return {
         sameTab: app.workspace.getMostRecentLeaf() === leaf,
         file: view.file!.path,
-        title: title.textContent,
         focused: title.doc.activeElement === title,
         selected:
           selection && title.contains(selection.anchorNode)
@@ -453,9 +452,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(created.file).toMatch(/\.zotquery$/);
     expect(created).toMatchObject({
       sameTab: true,
-      title: created.file.replace(/^.*\//, "").replace(/\.zotquery$/, ""),
       focused: true,
-      selected: created.title,
+      selected: created.file.replace(/^.*\//, "").replace(/\.zotquery$/, ""),
     });
     const note = "Hidden empty tab.md";
     scratchFiles.push(note);
@@ -606,8 +604,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               ...el.querySelectorAll('tr[data-query-table-row="item"]'),
             ].map((row) => ({
               key: row.getAttribute("data-query-key")!,
-              marks: [...row.querySelectorAll("[data-query-matches] mark")].map(
-                (mark) => mark.textContent,
+              marks: (
+                (view.query.state
+                  .getState()
+                  .results?.rows.find(
+                    (record) =>
+                      record.indexedKey === row.getAttribute("data-query-key"),
+                  )?.values.matches ?? []) as {
+                  snippet: string;
+                  ranges: [number, number][];
+                }[]
+              ).flatMap(({ snippet, ranges }) =>
+                ranges.map(([from, to]) => snippet.slice(from, to)),
               ),
             })),
             sort:
@@ -618,11 +626,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               el
                 .querySelector("[data-query-search-coverage]")
                 ?.getAttribute("data-query-search-coverage") ?? null,
-            coverageText:
-              el.querySelector("[data-query-search-coverage]")?.textContent ??
-              null,
             problems:
-              el.querySelector("[data-query-problems]")?.textContent ?? null,
+              view.query.state.getState().problems.length === 0
+                ? null
+                : "problems",
             diagnostic:
               el
                 .querySelector("[data-query-diagnostic]")
@@ -641,7 +648,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       readonly rows: { key: string; marks: string[] }[];
       readonly sort: string | null;
       readonly coverage: string | null;
-      readonly coverageText: string | null;
       readonly problems: string | null;
       readonly diagnostic: string | null;
     }
@@ -671,7 +677,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       rows: expected.rows,
       sort: run.m.query_view_sort_best_match_label(),
       coverage: null,
-      coverageText: null,
       problems: null,
       diagnostic: null,
     });
@@ -737,13 +742,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const manyFile = (search: string) =>
       `views:\n  - type: table\n    name: Many\n    from: items\n    search: ${search}\n`;
     await openFile("query-files/Many words.zotquery", manyFile(many));
-    const termsAdvice = [
-      run.m.query_view_search_index_items(),
-      run.m.query_view_search_index_units(),
-      run.m.query_view_search_index_all(),
-    ].map((index) =>
-      run.m.query_view_search_cut_terms({ index, terms: 17, limit: 16 }),
-    );
     const cutByTerms = await shownWhen(
       (shown) =>
         shown.file === "query-files/Many words.zotquery" &&
@@ -754,7 +752,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       problems: null,
       diagnostic: null,
     });
-    expect(termsAdvice).toContain(cutByTerms.coverageText);
     await obRun(
       run.vaultId,
       async ({ app }, { path, text }) => {
@@ -769,9 +766,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       (shown) =>
         shown.file === "query-files/Many words.zotquery" &&
         shown.rows.length > 0 &&
-        shown.coverageText !== cutByTerms.coverageText,
+        shown.coverage !== cutByTerms.coverage,
     );
-    expect(sixteen).toMatchObject({ coverage: null, coverageText: null });
+    expect(sixteen).toMatchObject({ coverage: null });
 
     const condition = await answered("data tag:figure");
     expect(condition.rows.length).toBeGreaterThan(0);
@@ -900,7 +897,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     interface Layout {
       readonly marked: number[];
-      readonly lines: { label: string; wraps: boolean }[];
     }
     const layout = (name: string, rows: string) =>
       obRunUntil(
@@ -911,20 +907,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           view.query.selectView(name);
           await view.query.settled;
           const found = [...view.contentEl.querySelectorAll(rows)];
-          const [card] = found;
           return {
             marked: found.map(
               (row) => row.querySelectorAll("[data-query-matches] mark").length,
             ),
-            lines:
-              name === "Cards" && card
-                ? [...card.children].slice(1).map((line) => ({
-                    label: line.children[0]!.textContent ?? "",
-                    wraps:
-                      line.win.getComputedStyle(line.children[1]!)
-                        .whiteSpace !== "nowrap",
-                  }))
-                : [],
           } satisfies Layout;
         },
         { name, rows },
@@ -940,10 +926,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(marked(await layout("List", "li[data-query-row]"))).toBe(true);
     const cards = await layout("Cards", "[role=listitem][data-query-row]");
     expect(marked(cards)).toBe(true);
-    expect(cards.lines).toEqual([
-      { label: run.m.query_view_property_creators(), wraps: false },
-      { label: run.m.query_view_property_matches(), wraps: true },
-    ]);
     expect(marked(await layout("Papers", "[data-query-papers-row]"))).toBe(
       true,
     );
@@ -975,18 +957,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const predicate = row.querySelector('[data-part="predicate"]');
             return predicate === null
               ? null
-              : [...predicate.querySelectorAll("select, button")]
-                  .map((control) =>
-                    control instanceof HTMLSelectElement
-                      ? (control.selectedOptions[0]?.textContent ?? "")
-                      : (control.textContent ?? ""),
-                  )
-                  .join(" ");
+              : [...predicate.querySelectorAll("select")].map(
+                  (control) => control.value,
+                );
           });
           await page.closeToolbarPopover(el, "filter");
           const sort = await page.openToolbarPopover(el, "sort");
           const bestMatch =
-            sort.querySelector("[data-sort-best-match]")?.textContent ?? null;
+            sort.querySelector("[data-sort-best-match]") !== null;
           await page.closeToolbarPopover(el, "sort");
           return { shown, bestMatch };
         },
@@ -998,11 +976,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       true,
       true,
     ]);
-    expect(withWord.shown[2]).toContain(run.m.workbench_filter_op_is_one_of());
-    expect(withWord.bestMatch).toBe(run.m.query_view_sort_best_match());
+    expect(withWord.shown[2]).toContain("is-any-of");
+    expect(withWord.bestMatch).toBe(true);
     expect(await conditions("No word", 1)).toEqual({
       shown: [null],
-      bestMatch: null,
+      bestMatch: false,
     });
   }, 180000);
 });

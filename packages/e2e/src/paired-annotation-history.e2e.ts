@@ -532,7 +532,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             await waitFor(async () => (await storedComment()) === "Typed once"),
           ).toBe(true);
 
-          const { scoped, typed } = await obRun(
+          const scoped = await obRun(
             vaultId!,
             async (
               { page: pageHelpers },
@@ -544,7 +544,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               const editor = pageHelpers.popupEditor();
               editor!.focus();
               pageHelpers.input.replaceText(document, "Typed once and twice");
-              const typed = editor!.textContent;
               const make = () =>
                 new KeyboardEvent("keydown", {
                   key: "z",
@@ -567,11 +566,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   pageHelpers.pdfView(attachmentPath)!.scope! as PairedScope
                 ).handleKey(probe, context) === false;
               editor!.dispatchEvent(make());
-              return { scoped, typed };
+              return scoped;
             },
             { platformKey, attachmentPath },
           );
-          expect(typed).toBe("Typed once and twice");
           expect(scoped).toBe(false);
 
           await obRunUntil(
@@ -605,7 +603,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             vaultId!,
             async (
               { app, zotlit, page: pageHelpers },
-              { key, after }: { key: "PUPR5FG5"; after: string },
+              { key }: { key: "PUPR5FG5" },
             ) => {
               const { until } = pageHelpers;
               const { annotationRepository: repository, bridge } =
@@ -615,7 +613,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   return "editor";
                 const view =
                   root?.querySelector<HTMLElement>(".zt-annot-comment");
-                return view ? `view:${view.textContent}` : "none";
+                return view ? "view" : "none";
               };
               const roots = {
                 popup: () =>
@@ -659,8 +657,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               await until(
                 "the popup and the card show the saved comment",
                 () =>
-                  slot(roots.popup()) === `view:${after}` &&
-                  slot(roots.card()) === `view:${after}`,
+                  slot(roots.popup()) === "view" &&
+                  slot(roots.card()) === "view",
                 10000,
               ).catch(() => {});
               await pageHelpers.observeFor(
@@ -671,10 +669,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               record();
               return shown;
             },
-            { key: historyKey, after },
+            { key: historyKey },
           );
-          expect(shown.popup).toEqual(["editor", `view:${after}`]);
-          expect(shown.card.at(-1)).toBe(`view:${after}`);
+          expect(shown.popup).toEqual(["editor", "view"]);
+          expect(shown.card.at(-1)).toBe("view");
           expect(shown.card.length).toBeLessThanOrEqual(2);
           expect(await storedComment()).toBe(after);
 

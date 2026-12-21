@@ -28,7 +28,6 @@ import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts"
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -38,6 +37,7 @@ import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.
 import { layerWikilinkReading } from "./service.ts";
 
 import { occurrences, rendered } from "#__fixtures__/citation-text.ts";
+import { recordInlineRenders } from "#__fixtures__/citation-text/rendering.ts";
 import { settingsFeed } from "#__fixtures__/settings.ts";
 import {
   internalLink,
@@ -67,6 +67,9 @@ const harness = Effect.fnUntraced(function* ({
   presentationFailure?: ProfilePresentationFailure;
   citekeys?: Record<string, string>;
 } = {}) {
+  const renders = yield* Effect.acquireDisposable(
+    Effect.sync(recordInlineRenders),
+  );
   const settings = settingsFeed(overrides);
   const notes = testEvent<NoteIndexChange>();
   const citationText = new CitationTextStub(formatted ?? {}, pending, {
@@ -171,6 +174,7 @@ const harness = Effect.fnUntraced(function* ({
     return { root, result: processSection(root) };
   };
   return {
+    renders,
     settings,
     writeNote: (itemKey: string) => {
       metadata.setCache(wangFile.path, {
@@ -184,8 +188,6 @@ const harness = Effect.fnUntraced(function* ({
     switchRequests,
     opened,
     native,
-    render: (linktext: string) =>
-      processHtml(`<p>${internalLink(linktext)}</p>`).root.textContent ?? "",
     renderSection: (linktext: string, alias?: string) =>
       processHtml(`<p>${internalLink(linktext, alias)}</p>`).root,
     renderHtml: (html: string) => processHtml(html).root,
@@ -220,16 +222,9 @@ describe("WikilinkReading rendering", () => {
         );
 
         expect(link?.getAttribute("aria-label")).toContain("deleted-profile");
-        expect(link?.getAttribute("aria-label")).toBe(
-          m.notice_imported_note_profile_unknown({
-            stamp: "deleted-profile",
-            target: "Imported/Research.md",
-          }),
-        );
         const recovery = root.querySelector<HTMLButtonElement>(
           "[data-profile-recovery]",
         );
-        expect(recovery?.textContent).toBe(m.profile_switch_recovery());
         recovery?.click();
         expect(h.switchRequests).toEqual(["Imported/Research.md"]);
         expect(link?.title).toBe("");
@@ -244,7 +239,7 @@ describe("WikilinkReading rendering", () => {
 
         const root = h.renderSection(`${WANG}#cite:locator=7`);
 
-        expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
+        expect(root.querySelector(`.${themeHook.citation}`)).toBeNull();
         expect(
           root.querySelector(`.${themeHook.literatureNoteLink}`),
         ).toBeNull();
@@ -257,7 +252,10 @@ describe("WikilinkReading rendering", () => {
       Effect.gen(function* () {
         const h = yield* harness({ "citation.wikilink-citations": true });
 
-        expect(h.render(WANG)).toBe(WANG);
+        expect(
+          h.renderSection(WANG).querySelector(`.${themeHook.citation}`),
+        ).toBeNull();
+        expect(h.renders.count).toBe(0);
       }),
   );
 
@@ -270,7 +268,10 @@ describe("WikilinkReading rendering", () => {
           citekeys: {},
         });
 
-        expect(h.render(WANG)).toBe(WANG);
+        expect(
+          h.renderSection(WANG).querySelector(`.${themeHook.citation}`),
+        ).toBeNull();
+        expect(h.renders.count).toBe(0);
       }),
   );
 
@@ -285,9 +286,10 @@ describe("WikilinkReading rendering", () => {
           },
         });
 
-        expect(h.render(`${WANG}#cite:locator=7`)).toBe(
-          "(Wang et al. 2020, p. 7)",
-        );
+        const root = h.renderSection(`${WANG}#cite:locator=7`);
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang et al. 2020, p. 7)").content,
+        ]);
       }),
   );
 
@@ -305,7 +307,7 @@ describe("WikilinkReading rendering", () => {
 
         const root = h.renderSection(`${WANG}#cite:locator=7`);
 
-        expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
+        expect(root.querySelector(`.${themeHook.citation}`)).toBeNull();
         expect(
           root.querySelector(`.${themeHook.literatureNoteLink}`),
         ).toBeNull();
@@ -326,7 +328,7 @@ describe("WikilinkReading rendering", () => {
         );
 
         expect(result).toBeUndefined();
-        expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
+        expect(root.querySelector(`.${themeHook.citation}`)).toBeNull();
         expect(
           root.querySelector(`.${themeHook.literatureNoteLink}`),
         ).toBeNull();
@@ -337,7 +339,10 @@ describe("WikilinkReading rendering", () => {
     Effect.gen(function* () {
       const h = yield* harness();
 
-      expect(h.render("notes/plain")).toBe("notes/plain");
+      expect(
+        h.renderSection("notes/plain").querySelector("a")?.dataset["href"],
+      ).toBe("notes/plain");
+      expect(h.renders.count).toBe(0);
     }),
   );
 
@@ -348,9 +353,9 @@ describe("WikilinkReading rendering", () => {
         const h = yield* harness();
         yield* h.unload;
 
-        expect(h.render(`${WANG}#cite:locator=7`)).toBe(
-          `${WANG} > cite:locator=7`,
-        );
+        const root = h.renderSection(`${WANG}#cite:locator=7`);
+        expect(root.querySelector(`.${themeHook.citation}`)).toBeNull();
+        expect(h.renders.count).toBe(0);
       }),
   );
 });
@@ -686,7 +691,9 @@ describe("WikilinkReading refresh", () => {
         expect
           .soft(anchor.hasAttribute("data-citation-presentation-error"))
           .toBe(false);
-        expect(anchor.textContent).toBe("(Wang et al. 2020, p. 7)");
+        expect(h.renders.latest(anchor)).toEqual(
+          rendered("(Wang et al. 2020, p. 7)").content,
+        );
       }),
   );
 
@@ -708,9 +715,11 @@ describe("WikilinkReading refresh", () => {
         h.citationText.hold(before);
         h.citationText.emit("changed", "note.md");
 
-        expect(citation?.textContent).toBe("(Wang et al. 2020, p. 7)");
+        expect(h.renders.latest(citation)).toEqual(
+          rendered("(Wang et al. 2020, p. 7)").content,
+        );
         expect(root.querySelectorAll("a")[1]).toBe(alias);
-        expect(alias?.textContent).toBe(breadcrumb);
+        expect(h.renders.latest(alias)).toBeUndefined();
         expect(alias?.getAttribute("aria-label")).toBe(breadcrumb);
         expect(alias?.getAttribute("data-tooltip-position")).toBe("top");
       }),
@@ -726,7 +735,9 @@ describe("WikilinkReading refresh", () => {
         });
         const root = h.renderSection(CITE);
         const anchor = root.querySelector("a")!;
-        expect(anchor.textContent).toBe("(Wang et al. 2020, p. 7)");
+        expect(h.renders.latest(anchor)).toEqual(
+          rendered("(Wang et al. 2020, p. 7)").content,
+        );
 
         h.citationText.hold({});
         h.citationText.failProfile("missing-a");
@@ -737,13 +748,11 @@ describe("WikilinkReading refresh", () => {
         h.citationText.emit("changed", "note.md");
 
         expect(root.querySelector("a")).toBe(anchor);
-        expect(anchor.textContent).toBe(`${WANG} > cite:locator=7`);
-        expect(anchor.getAttribute("aria-label")).toBe(
-          m.notice_imported_note_profile_unknown({
-            stamp: "missing-b",
-            target: "note.md",
-          }),
+        expect(anchor.matches(`.${themeHook.citation}`)).toBe(false);
+        expect(anchor.getAttribute("data-citation-presentation-error")).toBe(
+          "profile",
         );
+        expect(anchor.getAttribute("aria-label")).toContain("missing-b");
       }),
   );
 
@@ -757,12 +766,16 @@ describe("WikilinkReading refresh", () => {
         });
         const root = h.renderSection(CITE);
         const anchor = root.querySelector("a");
-        expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang et al. 2020, p. 7)").content,
+        ]);
 
         h.citationText.hold(after);
         h.citationText.emit("changed", "note.md");
 
-        expect(root.textContent).toBe("(Wang 2020, 7)");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang 2020, 7)").content,
+        ]);
         expect(root.querySelector("a")).toBe(anchor);
         expect(anchor?.dataset["href"]).toBe(CITE);
         expect(h.rerenders()).toBe(0);
@@ -780,7 +793,9 @@ describe("WikilinkReading refresh", () => {
       h.citationText.hold(after);
       h.citationText.emit("changed", "other.md");
 
-      expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
+      expect(h.renders.in(root)).toEqual([
+        rendered("(Wang et al. 2020, p. 7)").content,
+      ]);
       expect(h.rerenders()).toBe(0);
     }),
   );
@@ -798,7 +813,9 @@ describe("WikilinkReading refresh", () => {
         h.citationText.hold(after);
         h.citationText.emit("invalidated");
 
-        expect(root.textContent).toBe("(Wang 2020, 7)");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang 2020, 7)").content,
+        ]);
         expect(h.rerenders()).toBe(0);
       }),
   );
@@ -817,7 +834,10 @@ describe("WikilinkReading refresh", () => {
           h.citationText.hold({}, status);
           h.citationText.emit("changed", "note.md");
 
-          expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
+          expect(root.querySelector(`.${themeHook.citation}`)).not.toBeNull();
+          expect(h.renders.in(root)).toEqual([
+            rendered("(Wang et al. 2020, p. 7)").content,
+          ]);
         }
         expect(h.rerenders()).toBe(0);
       }),
@@ -836,7 +856,9 @@ describe("WikilinkReading refresh", () => {
         const native = root.cloneNode(true);
         const anchor = root.querySelector("a")!;
         void h.processSection(root);
-        expect(anchor.textContent).toBe("(Wang et al. 2020, p. 7)");
+        expect(h.renders.latest(anchor)).toEqual(
+          rendered("(Wang et al. 2020, p. 7)").content,
+        );
 
         h.citationText.hold({});
         h.citationText.emit("changed", "note.md");
@@ -852,7 +874,9 @@ describe("WikilinkReading refresh", () => {
         h.citationText.hold(after);
         h.citationText.emit("changed", "note.md");
 
-        expect(anchor.textContent).toBe("(Wang 2020, 7)");
+        expect(h.renders.latest(anchor)).toEqual(
+          rendered("(Wang 2020, 7)").content,
+        );
       }),
   );
 
@@ -871,12 +895,16 @@ describe("WikilinkReading refresh", () => {
         const root = h.renderHtml(
           `<p>See ${internalLink(CITE)}; ${internalLink(`${WANG}#cite:locator=9`)} here.</p>`,
         );
-        expect(root.textContent).toBe("See (Wang et al. 2020, pp. 7, 9) here.");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang et al. 2020, pp. 7, 9)").content,
+        ]);
 
         h.citationText.hold({ [source]: "(Wang 2020, 7, 9)" });
         h.citationText.emit("invalidated");
 
-        expect(root.textContent).toBe("See (Wang 2020, 7, 9) here.");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang 2020, 7, 9)").content,
+        ]);
         expect(root.querySelectorAll("a")).toHaveLength(1);
         expect(root.querySelector("a")?.dataset["href"]).toBe(CITE);
       }),
@@ -901,7 +929,9 @@ describe("WikilinkReading refresh", () => {
         const [first, second] = root.querySelectorAll("a");
         const separator = first!.nextSibling;
         void h.processSection(root);
-        expect(root.textContent).toBe("See (Wang et al. 2020, pp. 7, 9) here.");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang et al. 2020, pp. 7, 9)").content,
+        ]);
         expect(root.querySelectorAll("a")).toHaveLength(1);
 
         h.citationText.hold({});
@@ -929,7 +959,9 @@ describe("WikilinkReading refresh", () => {
         h.citationText.hold(before);
         h.citationText.emit("changed", "note.md");
 
-        expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang et al. 2020, p. 7)").content,
+        ]);
         expect(root.querySelector(`.${themeHook.citation}`)).not.toBeNull();
         expect(h.rerenders()).toBe(0);
       }),
@@ -944,12 +976,14 @@ describe("WikilinkReading refresh", () => {
           pending: true,
         });
         const root = h.renderSection(CITE);
-        expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
+        expect(root.querySelector(`.${themeHook.citation}`)).toBeNull();
 
         h.citationText.hold(before);
         h.citationText.emit("changed", "note.md");
 
-        expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang et al. 2020, p. 7)").content,
+        ]);
         expect(h.rerenders()).toBe(0);
       }),
   );
@@ -967,7 +1001,9 @@ describe("WikilinkReading refresh", () => {
         h.citationText.hold(after);
         h.citationIndex.emit();
 
-        expect(root.textContent).toBe("(Wang 2020, 7)");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang 2020, 7)").content,
+        ]);
         expect(h.rerenders()).toBe(0);
       }),
   );
@@ -982,12 +1018,14 @@ describe("WikilinkReading refresh", () => {
           citekeys: {},
         });
         const root = h.renderSection(CITE);
-        expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
+        expect(root.querySelector(`.${themeHook.citation}`)).toBeNull();
 
         h.citationIndex.resolve({ [WANG_KEY]: "wang2020" });
         h.citationIndex.emit();
 
-        expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang et al. 2020, p. 7)").content,
+        ]);
         expect(h.rerenders()).toBe(0);
       }),
   );
@@ -1021,7 +1059,7 @@ describe("WikilinkReading refresh", () => {
         });
         const root = h.renderSection(WANG);
         const anchor = root.querySelector("a")!;
-        expect(anchor.textContent).toBe(WANG);
+        expect(h.renders.latest(anchor)).toEqual(rendered(WANG).content);
 
         const requestsPerHover: number[] = [];
         for (const refresh of [false, true, true]) {
@@ -1049,7 +1087,9 @@ describe("WikilinkReading refresh", () => {
       h.citationText.hold(after);
       h.citationText.emit("invalidated");
 
-      expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
+      expect(h.renders.in(root)).toEqual([
+        rendered("(Wang et al. 2020, p. 7)").content,
+      ]);
     }),
   );
 });

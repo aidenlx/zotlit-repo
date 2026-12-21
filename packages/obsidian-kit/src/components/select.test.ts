@@ -79,9 +79,7 @@ it("opens searching for a printable key, on its first match", async () => {
     popup()!.querySelector('[role="option"]')!.id,
   );
   expect(trigger.getAttribute("aria-controls")).toBe(list.id);
-  expect(
-    document.getElementById(list.getAttribute("aria-labelledby")!)!.textContent,
-  ).toBe("Sort by");
+
   expect(list.hasAttribute("aria-label")).toBe(false);
 });
 

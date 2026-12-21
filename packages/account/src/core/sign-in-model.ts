@@ -95,25 +95,25 @@ export const revealsAccountRow = (
 export const startEndNotice = (
   before: AccountState,
   after: AccountState,
-): string | undefined =>
+): (() => string) | undefined =>
   after !== before && after._tag === "SignedOut" && after.notice === "failed"
-    ? m.notice_account_sign_in_failed()
+    ? m.notice_account_sign_in_failed
     : undefined;
 
-function browserEndNotice(after: AccountState): string | undefined {
+function browserEndNotice(after: AccountState): (() => string) | undefined {
   return after._tag === "SignedOut" && after.notice === "cancelled"
-    ? m.notice_account_sign_in_cancelled()
+    ? m.notice_account_sign_in_cancelled
     : undefined;
 }
 
-function codeEndNotice(after: AccountState): string | undefined {
-  if (after._tag === "SignedIn") return m.notice_account_signed_in();
+function codeEndNotice(after: AccountState): (() => string) | undefined {
+  if (after._tag === "SignedIn") return m.notice_account_signed_in;
   if (after._tag !== "SignedOut") return undefined;
   switch (after.notice) {
     case "codeExpired":
-      return m.settings_account_code_expired();
+      return m.settings_account_code_expired;
     case "failed":
-      return m.notice_account_sign_in_failed();
+      return m.notice_account_sign_in_failed;
     case "none":
     case "cancelled":
     case "endedByServer":
@@ -125,7 +125,7 @@ function codeEndNotice(after: AccountState): string | undefined {
 export function attemptEndNotice(
   before: AccountState,
   after: AccountState,
-): string | undefined {
+): (() => string) | undefined {
   if (before._tag !== "SigningIn") return undefined;
   switch (before.attempt.via._tag) {
     case "Browser":
@@ -141,27 +141,27 @@ export function attemptEndNotice(
 export function callbackNotice(
   outcome: CallbackOutcome,
   state: AccountState,
-): string | undefined {
+): (() => string) | undefined {
   const signedIn = state._tag === "SignedIn";
   switch (outcome._tag) {
     case "SignedIn":
-      return signedIn ? m.notice_account_signed_in() : undefined;
+      return signedIn ? m.notice_account_signed_in : undefined;
     case "Withdrawn":
-      return m.notice_account_sign_in_withdrawn();
+      return m.notice_account_sign_in_withdrawn;
     case "Failed":
       switch (outcome.reason) {
         case "other-vault":
           return undefined;
         case "unknown-state":
-          return signedIn ? undefined : m.notice_account_sign_in_link_unknown();
+          return signedIn ? undefined : m.notice_account_sign_in_link_unknown;
         case "expired":
-          return m.notice_account_sign_in_link_expired();
+          return m.notice_account_sign_in_link_expired;
         case "used":
-          return m.notice_account_sign_in_link_used();
+          return m.notice_account_sign_in_link_used;
         case "issuer":
         case "refused":
         case "exchange":
-          return m.notice_account_sign_in_failed();
+          return m.notice_account_sign_in_failed;
       }
   }
 }

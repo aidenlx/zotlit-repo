@@ -1,8 +1,6 @@
 import { join } from "node:path";
 import type { DummyRuleMap, OxlintOverride } from "oxlint";
 
-export { readTestBaselines, TEST_BASELINES_FILE } from "./oxlint-ast.ts";
-
 const jsPlugins = [
   "oxlint-plugin-effect-tests.ts",
   "oxlint-plugin-tests.ts",

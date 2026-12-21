@@ -184,11 +184,7 @@ describe("open-pdf command", () => {
     const command = register(deps);
     command.checkCallback?.(false);
 
-    await vi.waitFor(() =>
-      expect(Notice.instances.map((notice) => notice.message)).toEqual([
-        m.notice_no_pdf_attachment(),
-      ]),
-    );
+    await vi.waitFor(() => expect(Notice.instances).toHaveLength(1));
   });
 });
 

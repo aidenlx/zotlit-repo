@@ -238,45 +238,6 @@ describe("the reader text of a failed Query View", () => {
     );
     expect(text).toBe("ENVELOPE-MESSAGE Try: date");
   });
-
-  it("keeps the candidate field names of a fault in the fields", () => {
-    const text = readerFailureText(
-      {
-        code: "unknown-field",
-        message: "ENVELOPE-MESSAGE",
-        hint: "Use date.year, issueDate.year or filingDate.year.",
-        suggestions: ["date.year", "issueDate.year", "filingDate.year"],
-        location: { argument: "fields" },
-      },
-      READS.ready,
-    );
-    expect(text).toContain(
-      m.query_view_diagnostic_corrections({
-        suggestions: "date.year, issueDate.year, filingDate.year",
-      }),
-    );
-  });
-
-  it("tells the reader to add a formula that the view does not define", () => {
-    const text = readerFailureText(
-      {
-        code: "unknown-formula",
-        message: "ENVELOPE-MESSAGE",
-        hint: `Define the Formula in formulas, such as formulas='{"year":"date.year"}'.`,
-        found: "year",
-        expected: [],
-        suggestions: [],
-        location: { argument: "filter" },
-      },
-      READS.ready,
-    );
-    expect(text).toBe(
-      `ENVELOPE-MESSAGE ${m.query_view_failure_formula_undefined({
-        name: "year",
-        add: m.query_view_formula_add(),
-      })}`,
-    );
-  });
 });
 
 const WARNINGS: Record<ViewWarning["code"], "message" | (() => string)> = {

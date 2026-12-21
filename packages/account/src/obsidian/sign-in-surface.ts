@@ -74,7 +74,7 @@ export const layerSignInSurface: Layer.Layer<
         yield* effect;
         const after = yield* account.state;
         const notice = startEndNotice(before, after);
-        if (notice !== undefined) yield* notifier.show(notice);
+        if (notice !== undefined) yield* notifier.show(notice());
       });
     const close = () => shown?.dialog.close();
     const actions = {
@@ -124,7 +124,7 @@ export const layerSignInSurface: Layer.Layer<
         if (closes) close();
         else shown?.dialog.draw(signInView(state));
         if (reveal) revealSetting(app, manifest.id, ACCOUNT_ROW_ID);
-        if (notice !== undefined) yield* notifier.show(notice);
+        if (notice !== undefined) yield* notifier.show(notice());
       }),
     ).pipe(Effect.forkScoped);
     yield* Effect.addFinalizer(() => Effect.sync(close));

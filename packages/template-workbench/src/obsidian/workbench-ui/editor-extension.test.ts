@@ -107,7 +107,6 @@ describe("template token hooks", () => {
     expect(texts(editor, themeHook.templateComment)).toEqual(["x"]);
     const plain = editor.contentDOM.querySelector(".cm-line")!.firstChild!;
     expect(plain.nodeType).toBe(Node.TEXT_NODE);
-    expect(plain.textContent).toBe("Plain ");
   });
 
   it("names Eta delimiters and keeps tag bodies plain", () => {

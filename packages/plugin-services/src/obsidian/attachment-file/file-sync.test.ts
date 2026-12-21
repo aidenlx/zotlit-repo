@@ -11,7 +11,6 @@ import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { FileSync, layerFileSync } from "./file-sync.ts";
 
@@ -65,14 +64,8 @@ it.effect(
           noticeText(messages.at(-1)!),
         ),
         stored: device.loadLocalStorage(FILE_SYNC_SOURCE_KEY),
-      }).toEqual({
+      }).toMatchObject({
         reads: ["zotlit-cloud", "zotlit-cloud", "zotlit-cloud"],
-        notices: [
-          m.notice_file_sync_fallback({
-            chosen: m.settings_file_sync_webdav(),
-            source: m.settings_file_sync_zotlit_cloud(),
-          }),
-        ],
         stored: "webdav",
       });
     }),

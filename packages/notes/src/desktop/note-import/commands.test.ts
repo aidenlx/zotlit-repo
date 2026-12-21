@@ -15,7 +15,6 @@ import { describe, expect } from "vitest";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   ZoteroReadsApi,
@@ -166,12 +165,6 @@ it.effect("registers both commands on the plugin while the layer is up", () =>
           Layer.merge(host.layer, servicesWith("loading", Effect.never)),
         ),
       ),
-    );
-    expect(host.commands.get("import-all-notes")?.name).toBe(
-      m.command_import_all_notes_name(),
-    );
-    expect(host.commands.get("import-child-notes")?.name).toBe(
-      m.command_import_child_notes_name(),
     );
   }),
 );

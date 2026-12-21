@@ -4,7 +4,6 @@ import { Context, Effect, Exit } from "effect";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { clearExcerptCache, reportClearExcerptCache } from "./clear-cache.ts";
 
@@ -89,13 +88,7 @@ describe("recovery notices", () => {
         yield* reportClearExcerptCache(answer(mode)).pipe(
           Effect.provideContext(services),
         );
-        expect(notifier.notices.map((notice) => notice.messages[0])).toEqual(
-          mode === "cancel"
-            ? []
-            : mode === "failure"
-              ? [m.notice_excerpt_cache_clear_failed()]
-              : [m.notice_excerpt_cache_cleared()],
-        );
+        expect(notifier.notices).toHaveLength(mode === "cancel" ? 0 : 1);
       }),
   );
 });

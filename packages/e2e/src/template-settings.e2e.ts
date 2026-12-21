@@ -35,26 +35,25 @@ describe.skipIf(!reachable)("Template settings", () => {
       ),
     );
     await openProfilesSettings(run.vaultId, "settings_page_citations");
-    const path = await obRunUntil(
+    await obRunUntil(
       run.vaultId,
-      ({ app, page }, { row, reset }) => {
+      ({ app, page }, { row, reset, fixturePath }) => {
         const item = [
           ...app.setting.containerEl.querySelectorAll(".setting-item"),
         ].find(
           (item) =>
             item.querySelector(".setting-item-name")?.textContent === row,
         );
-        const path = item?.querySelector("code")?.textContent;
+
         const button = [...(item?.querySelectorAll("button") ?? [])].find(
           (b) => b.getAttribute("aria-label") === reset,
         );
-        if (!path || !button || !app.vault.getFileByPath(path)) return "";
+        if (!button || !app.vault.getFileByPath(fixturePath)) return false;
         page.press(button, reset);
-        return path;
+        return true;
       },
-      { row, reset },
+      { row, reset, fixturePath },
       {
-        ready: (path) => path.length > 0,
         what: "Reset beside the saved Citation text document path",
       },
     );
@@ -63,7 +62,7 @@ describe.skipIf(!reachable)("Template settings", () => {
       await obRunUntil(
         run.vaultId,
         ({ app }, { path }) => app.vault.getFileByPath(path) === null,
-        { path },
+        { path: fixturePath },
         { what: "the reset to remove the customized template" },
       ),
     ).toBe(true);
@@ -132,13 +131,14 @@ describe.skipIf(!reachable)("Template settings", () => {
         if (!wasEnabled) await enable();
         const button = await page.until("Turn off", () => find(off));
         button.focus();
+        const focused = app.setting.containerEl.ownerDocument.activeElement;
         page.press(button, off);
-        const retained = button.ownerDocument.activeElement === button;
+        const retained = app.setting.containerEl.ownerDocument.activeElement;
         await page.until("the setting to reflect that JavaScript is off", () =>
           find(on),
         );
         if (wasEnabled) await enable();
-        return retained;
+        return focused !== null && retained === focused;
       },
       {
         on: run.m.settings_template_js_turn_on(),

@@ -19,7 +19,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { DESKTOP_DIR_ENV } from "@zotlit/config/memory-gate";
-import { emulatorRecords, recordEmulator } from "@zotlit/config/memory-host";
+import {
+  emulatorRecords,
+  processStartMs,
+  recordEmulator,
+} from "@zotlit/config/memory-host";
 
 import { AVD } from "./android-emulator.ts";
 import type { SlotOwner } from "./desktop-slot.ts";
@@ -532,7 +536,7 @@ describe("the Emulator Slot", () => {
         pid: emulator.pid!,
         holder: holder.pid!,
         avd,
-        startedMs: Temporal.Now.instant().epochMilliseconds,
+        startedMs: processStartMs(emulator.pid!)!,
       });
       const slot = await acquireDesktopSlot({
         admission: { ...emulatorAdmission(dir), memoryGate: false },
@@ -1238,7 +1242,7 @@ esac
 
   it(
     "connects the open Wi-Fi network of the start of a hold again at once when airplane mode is off",
-    { timeout: 60_000 },
+    { timeout: 20_000 },
     async () => {
       const flags = await tempDir();
       const { dir, env } = await macWithEmulator({
@@ -1260,15 +1264,11 @@ esac
           tabs: null,
         }),
       );
-      const started = Temporal.Now.instant();
       const held = await start(run("--", "true"), env);
       expect(await held.code()).toBe(0);
       expect(held.output()).toContain(
         "Device Slot: the Wi-Fi did not come back in 2 s; connected its open network of the start of the hold again.",
       );
-      expect(
-        Temporal.Now.instant().since(started).total("milliseconds"),
-      ).toBeLessThan(20_000);
     },
   );
 

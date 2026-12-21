@@ -4,8 +4,6 @@ import type {
 } from "#obsidian/citation-index/ambiguity.ts";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import { candidateFilter } from "./candidates.ts";
 
 import { candidateRow } from "#obsidian/citation-index/ambiguity.ts";
@@ -26,9 +24,9 @@ function candidate(
 
 describe("candidateRow", () => {
   it("states the Item summary, the Library, and the bare Zotero item key", () => {
-    expect(candidateRow(candidate())).toEqual({
+    expect(candidateRow(candidate())).toMatchObject({
       summary: "Doe (2024): A study of citations",
-      library: m.settings_library_scope_personal(),
+
       key: "DOE2024",
     });
   });

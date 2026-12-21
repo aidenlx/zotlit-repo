@@ -3,7 +3,6 @@ import { afterEach, expect, test } from "vitest";
 import { LANGUAGE_PACK_LIMITS } from "@zotlit/obsidian-i18n";
 import { catalog } from "@zotlit/plugin-messages/catalog.ts";
 import basePack from "@zotlit/plugin-messages/en.json";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import zhPack from "@zotlit/plugin-messages/zh-CN.json";
 
@@ -33,27 +32,45 @@ test("the plugin pack contains its shared labels and fits the runtime cap", () =
   });
 });
 
-test("the generated facade renders bundled lifecycle copy and base-locale fallback", () => {
-  expect(m.hello()).toBe("world");
-  expect(m.settings_language_pack_name()).toBe("Language pack");
+test("the runtime renders bundled lifecycle copy and base-locale fallback", () => {
+  expect(runtime.translate("hello")).toBe("world");
+  expect(runtime.translateTarget("settings_language_pack_name")).toBe(
+    "Language pack",
+  );
   runtime.setTargetLocale("zh-CN");
-  expect(m.settings_language_pack_name()).toBe("语言包");
+  expect(runtime.translateTarget("settings_language_pack_name")).toBe("语言包");
   expect(
-    m.settings_language_pack_desc({ plugin: "ZotLit", language: "简体中文" }),
+    runtime.translateTarget("settings_language_pack_desc", {
+      plugin: "ZotLit",
+      language: "简体中文",
+    }),
   ).toBe("以 简体中文 显示 ZotLit 界面。安装时将下载语言包。");
-  expect(m.hello()).toBe("world");
-  expect(m.workbench_tab_match()).toBe("Match");
-  expect(m.creator_summary({ count: 3, first: "Ada" })).toBe("Ada et al.");
+  expect(runtime.translate("hello")).toBe("world");
+  expect(runtime.translate("workbench_tab_match")).toBe("Match");
+  expect(runtime.translate("creator_summary", { count: 3, first: "Ada" })).toBe(
+    "Ada et al.",
+  );
 });
 
 const languagePackTexts = (plugin: string) => [
-  m.notice_language_pack_install({ plugin, language: "简体中文" }),
-  m.notice_language_pack_downloading({ plugin }),
-  m.notice_language_pack_download_failed({ plugin, message: "Offline." }),
-  m.notice_language_pack_restart({ plugin }),
-  m.notice_language_pack_update_needed({ plugin }),
-  m.settings_language_pack_desc({ plugin, language: "简体中文" }),
-  m.settings_language_pack_reset_confirm_body({ plugin }),
+  runtime.translateTarget("notice_language_pack_install", {
+    plugin,
+    language: "简体中文",
+  }),
+  runtime.translateTarget("notice_language_pack_downloading", { plugin }),
+  runtime.translateTarget("notice_language_pack_download_failed", {
+    plugin,
+    message: "Offline.",
+  }),
+  runtime.translateTarget("notice_language_pack_restart", { plugin }),
+  runtime.translateTarget("notice_language_pack_update_needed", { plugin }),
+  runtime.translateTarget("settings_language_pack_desc", {
+    plugin,
+    language: "简体中文",
+  }),
+  runtime.translateTarget("settings_language_pack_reset_confirm_body", {
+    plugin,
+  }),
 ];
 
 test.each([

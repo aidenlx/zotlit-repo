@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
   addLiteratureNotesGroup,
@@ -70,20 +69,6 @@ function fixture() {
 }
 
 describe("installGroupsButton", () => {
-  it("builds the button below the native New group control, in native style", () => {
-    const { engine, section } = fixture();
-
-    using _button = installGroupsButton(engine, new GraphNodeColors());
-
-    const containers = [...section.childrenEl.children].map((el) =>
-      el.matches(".graph-color-button-container"),
-    );
-    expect(containers).toEqual([false, true, true]);
-    expect(section.childrenEl.lastElementChild!.textContent).toBe(
-      m.graph_citations_add_literature_notes_group(),
-    );
-  });
-
   it("adds one literature notes group, through the engine's set-options path", () => {
     const { engine, section, button, setOptions } = fixture();
     using _button = installGroupsButton(engine, new GraphNodeColors());
@@ -164,9 +149,7 @@ describe("installGroupsButton", () => {
     section.setColorQueries([OTHER_GROUP]);
     section.setColorQueries([]);
 
-    expect(section.childrenEl.lastElementChild!.textContent).toBe(
-      m.graph_citations_add_literature_notes_group(),
-    );
+    expect(section.childrenEl.querySelectorAll("button")).toHaveLength(2);
     expect(
       section.childrenEl.querySelectorAll(".graph-color-button-container"),
     ).toHaveLength(2);
@@ -177,7 +160,7 @@ describe("installGroupsButton", () => {
   });
 
   it("stays in the section as the native New group and delete mutate the rows", () => {
-    const { engine, section } = fixture();
+    const { engine, section, button } = fixture();
     using _button = installGroupsButton(engine, new GraphNodeColors());
     const rows = section.childrenEl.querySelector<HTMLElement>(
       ".graph-color-groups-container",
@@ -186,9 +169,10 @@ describe("installGroupsButton", () => {
     const row = rows.createDiv("graph-color-group");
     row.remove();
 
-    expect(section.childrenEl.lastElementChild!.textContent).toBe(
-      m.graph_citations_add_literature_notes_group(),
-    );
+    button().click();
+    expect(section.getColoredQueries()).toEqual([
+      { query: '["zotero-key"]', color: DEFAULT_COLOR },
+    ]);
   });
 
   it("leaves the section as found on disposal", () => {

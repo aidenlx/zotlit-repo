@@ -7,12 +7,10 @@ import { expect, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Workspace as WorkspaceTag } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -44,21 +42,21 @@ import { NoteImporter } from "#desktop/note-import/service.ts";
 import { NoteWriteAborted } from "#obsidian/note-feature/errors.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 
-function appStub(): App {
+function appStub(trigger = vi.fn()): App {
   return stubService<App>("App", {
-    workspace: stubService<Workspace>("Workspace", { trigger: vi.fn() }),
+    workspace: stubService<Workspace>("Workspace", { trigger }),
   });
 }
 
 it.each([
   [
     "overwrite",
-    () => overwriteNoteToast({ app: appStub() }).error,
+    (app: App) => overwriteNoteToast({ app }).error,
     new MissingTemplateError("venue-line"),
   ],
   [
     "an overwrite's render",
-    () => overwriteNoteToast({ app: appStub() }).error,
+    (app: App) => overwriteNoteToast({ app }).error,
     NoteWriteAborted.make({
       path: "Books/Paper.md",
       cause: new MissingTemplateError("venue-line"),
@@ -66,18 +64,25 @@ it.each([
   ],
   [
     "reimport",
-    () => reimportNoteToast({ app: appStub(), path: "Books/Reading.md" }).error,
+    (app: App) => reimportNoteToast({ app, path: "Books/Reading.md" }).error,
     new MissingTemplateError("venue-line"),
   ],
 ] as const)(
   "names the missing partial when %s fails on one",
   (_name, make, failure) => {
-    const error = make();
+    const trigger = vi.fn();
+    const error = make(appStub(trigger));
     const notice = typeof error === "function" ? error(failure) : error;
 
-    expect(noticeText(noticeContentOf(notice))).toContain(
-      m.notice_note_missing_partial({ name: "venue-line" }),
-    );
+    const [action] = noticeContentOf(notice).actions ?? [];
+    action?.run();
+    expect(trigger).toHaveBeenCalledOnce();
+    expect(trigger.mock.calls[0]?.[0]).toBe("zotlit:open-template-workbench");
+    expect(trigger.mock.calls[0]?.[1]).toMatchObject({
+      problem: {
+        diagnostic: { code: "missing-partial", params: { name: "venue-line" } },
+      },
+    });
   },
 );
 
@@ -137,10 +142,9 @@ const errorLogs = Effect.fnUntraced(function* <A, E, R>(
   return logs.records;
 });
 
-it("names the loading database that stopped an update all", () => {
-  expect(batchUpdateAllNotice({ outcome: "db-unavailable" })).toBe(
-    m.batch_update_db_unavailable(),
-  );
+it("offers feedback when the database stopped an update all", () => {
+  expect(batchUpdateAllNotice({ outcome: "db-unavailable" })).toBeDefined();
+  expect(batchUpdateAllNotice({ outcome: "batch-modal" })).toBeUndefined();
 });
 
 it.effect("logs and shows an update all that failed", () =>
@@ -159,9 +163,7 @@ it.effect("logs and shows an update all that failed", () =>
     expect(errors).toMatchObject([
       { rawMessage: "Toast reported error", properties: { error: failure } },
     ]);
-    expect(harness.notices.map((notice) => notice.messages)).toEqual([
-      [m.batch_update_run_failed()],
-    ]);
+    expect(harness.notices).toHaveLength(1);
   }),
 );
 

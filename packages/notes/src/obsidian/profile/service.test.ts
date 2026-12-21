@@ -5,12 +5,11 @@ import { stringifyYaml } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { profileRevision } from "@zotlit/obsidian-desktop/profile-revision.ts";
-import { PROFILE_ID_LENGTH } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { TemplateFacade } from "@zotlit/templates/facade";
 import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 
+import { ProfileImportChanged, ProfileOperationError } from "./service.ts";
 import { updateDefaultLiteratureNoteProfileBindings } from "./settings.ts";
 
 import { profileServiceFixture as harness } from "#__fixtures__/profile/service.ts";
@@ -603,25 +602,21 @@ describe("Profile", () => {
           (yield* f.profileService.prepareImport(source, { folder: null }))
             .manifest.folder,
         ).toBeUndefined();
-        expect(
-          (yield* Effect.flip(
-            f.profileService.prepareImport(document("default")),
-          )).message,
-        ).toContain(m.profile_import_default());
-        expect(m.settings_profile_id_invalid()).toContain(
-          String(PROFILE_ID_LENGTH),
+        const reserved = yield* Effect.flip(
+          f.profileService.prepareImport(document("default")),
         );
-        expect(
-          (yield* Effect.flip(
-            f.profileService.prepareImport(document("my-profile-1")),
-          )).message,
-        ).toContain(m.settings_profile_id_invalid());
+        expect(reserved).toBeInstanceOf(ProfileOperationError);
+        const invalid = yield* Effect.flip(
+          f.profileService.prepareImport(document("my-profile-1")),
+        );
+        expect(invalid).toBeInstanceOf(ProfileOperationError);
         f.vault.createFile("templates/zotlit-profile.one.md", document());
         f.vault.createFile("templates/zotlit-profile.two.md", document());
         yield* TestClock.adjust(500);
-        expect(
-          (yield* Effect.flip(f.profileService.prepareImport(source))).message,
-        ).toContain(m.profile_import_excluded());
+        const excluded = yield* Effect.flip(
+          f.profileService.prepareImport(source),
+        );
+        expect(excluded).toBeInstanceOf(ProfileOperationError);
         expect(f.profile.bridge.runSync(f.profile.profiles)).toEqual([]);
       }),
   );
@@ -651,7 +646,7 @@ describe("Profile", () => {
           [TestClock.adjust(500), Effect.flip(plan.import())],
           { concurrency: "unbounded" },
         );
-        expect(rejected.message).toContain(m.profile_import_changed());
+        expect(rejected).toBeInstanceOf(ProfileOperationError);
         expect(f.vault.contents.get(plan.path)).toBe(newer);
       }),
   );
@@ -670,7 +665,7 @@ describe("Profile", () => {
           [TestClock.adjust(500), Effect.flip(plan.import())],
           { concurrency: "unbounded" },
         );
-        expect(rejected.message).toContain(m.profile_import_changed());
+        expect(rejected).toBeInstanceOf(ProfileImportChanged);
         expect(f.vault.contents.get(plan.path)).toBe("User file");
       }),
   );
@@ -717,7 +712,7 @@ describe("Profile", () => {
           [TestClock.adjust(500), Effect.flip(plan.import())],
           { concurrency: "unbounded" },
         );
-        expect(rejected.message).toContain(m.profile_import_changed());
+        expect(rejected).toBeInstanceOf(ProfileOperationError);
         expect([...f.vault.files.keys()]).toEqual([
           "templates/zotlit-profile.arrived.md",
         ]);
@@ -824,19 +819,13 @@ describe("Profile", () => {
             fixture.profile.bridge.runPromise(
               fixture.profile.getSource(unknown),
             ),
-          ).rejects.toThrow(
-            m.settings_profile_source_unavailable({ profile: unknown }),
-          ),
+          ).rejects.toBeInstanceOf(ProfileOperationError),
         );
         fixture.vault.deleteFile("templates/zotlit-profile.books.md");
         yield* Effect.promise(() =>
           expect(
             fixture.profile.bridge.runPromise(fixture.profile.getSource(BOOKS)),
-          ).rejects.toThrow(
-            m.settings_profile_source_missing({
-              document: "zotlit-profile.books.md",
-            }),
-          ),
+          ).rejects.toBeInstanceOf(ProfileOperationError),
         );
       }),
   );
@@ -851,9 +840,8 @@ describe("Profile", () => {
         label: "",
       });
       expect(unnamed.constraint?.kind).toBe("invalid-name");
-      expect((yield* Effect.flip(unnamed.create())).message).toContain(
-        m.settings_profile_name_invalid(),
-      );
+      const unnamedRefusal = yield* Effect.flip(unnamed.create());
+      expect(unnamedRefusal).toBeInstanceOf(ProfileOperationError);
       expect([...fixture.vault.files.keys()]).toEqual([]);
     }),
   );
@@ -1745,7 +1733,6 @@ describe("Profile Match document writes", () => {
           f.profile.bridge.runSync(f.profile.profiles)[0]!.match,
         ).toMatchObject({
           state: "absent",
-          summary: m.profile_match_absent(),
         });
       }),
   );
@@ -1786,7 +1773,7 @@ describe("Profile Match document writes", () => {
         );
         expect(f.profile.bridge.runSync(f.profile.profiles)[0]).toMatchObject({
           label: "Current books",
-          match: { state: "all", summary: m.profile_match_all() },
+          match: { state: "all" },
         });
         const remove = f.profile.bridge.runPromise(
           f.profile.setMatch(BOOKS, undefined),

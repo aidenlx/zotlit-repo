@@ -2,7 +2,6 @@ import { Context, Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -49,7 +48,7 @@ describe("hover settings", () => {
       (item) =>
         "type" in item &&
         item.type === "group" &&
-        item.heading === m.settings_citation_hover_heading(),
+        item.id === "settings_citation_hover",
     );
     if (!group || !("items" in group) || !group.items)
       throw new Error("hover group missing");
@@ -76,7 +75,7 @@ describe("citation source settings", () => {
       (item) =>
         "type" in item &&
         item.type === "group" &&
-        item.heading === m.settings_citation_sources_heading(),
+        item.id === "settings_citation_sources",
     );
     if (!sourceGroup || !("items" in sourceGroup) || !sourceGroup.items)
       throw new Error("citation source group missing");

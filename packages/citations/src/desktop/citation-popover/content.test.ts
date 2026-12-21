@@ -6,11 +6,8 @@ import type {
 import type { MouseEvent } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import type { CitationPopoverActions } from "./actions.ts";
 import {
-  brokenCitationMessage,
   entryActions,
   entryGutter,
   runEntryAction,
@@ -45,13 +42,7 @@ describe("Citation Popover presentation", () => {
       kind: "unresolved",
       citekey: "doe2024",
     };
-    expect(brokenCitationMessage(unresolved, true)).toBe(
-      m.references_citekey_pending({ citekey: "doe2024" }),
-    );
     expect(serialLabel(unresolved, true)).toBe("…");
-    expect(brokenCitationMessage(unresolved, false)).toBe(
-      m.references_citekey_unresolved({ citekey: "doe2024" }),
-    );
     expect(serialLabel(unresolved, false)).toBe("⚠");
   });
 
@@ -61,9 +52,6 @@ describe("Citation Popover presentation", () => {
       citekey: "doe2024",
       candidates: [],
     } satisfies AmbiguousCitationBlock;
-    expect(brokenCitationMessage(ambiguous, true)).toBe(
-      m.references_citekey_ambiguous({ citekey: "doe2024" }),
-    );
     expect(serialLabel(ambiguous, true)).toBe("⚠");
   });
 

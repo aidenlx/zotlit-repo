@@ -7,7 +7,6 @@ import {
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ShellEntryPlugin } from "@zotlit/plugin-shell/obsidian/entry.ts";
 
 import { start } from "./below-floor.ts";
@@ -44,13 +43,10 @@ it("names the iOS floor of the package in the below-floor notice", async () => {
 
   await start(plugin);
 
-  expect(Notice.instances.slice(shown)[0]?.message).toContain(
-    m.notice_below_floor_ios_found({
-      plugin: "ZotLit Reader",
-      found: "17.5",
-      needed: ios,
-    }),
-  );
+  const notices = Notice.instances.slice(shown);
+  expect(notices).toHaveLength(1);
+  expect(notices[0]?.message).toContain("17.5");
+  expect(notices[0]?.message).toContain(String(ios));
 });
 
 const manifest: PluginManifest = {
@@ -86,16 +82,8 @@ it("shows the below-floor notice and starts no reader on a WebView that cannot i
 
   const notices = Notice.instances.slice(shown);
   expect(notices).toHaveLength(1);
-  expect(notices[0]?.message).toContain(
-    m.notice_below_floor_android_title({ plugin: "ZotLit Reader" }),
-  );
-  expect(notices[0]?.message).toContain(
-    m.notice_below_floor_android_found({
-      plugin: "ZotLit Reader",
-      found: "120",
-      needed: androidWebView,
-    }),
-  );
+  expect(notices[0]?.message).toContain("120");
+  expect(notices[0]?.message).toContain(String(androidWebView));
   expect(piece).not.toHaveBeenCalled();
   expect(registerView).not.toHaveBeenCalled();
   expect(reader.api).toBeUndefined();

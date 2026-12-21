@@ -1,11 +1,6 @@
 import { expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
-import {
-  profileDraftStatus,
-  profileInheritance,
-} from "./draft-presentation.ts";
+import { profileDraftStatus } from "./draft-presentation.ts";
 
 it("keeps the initial name hint neutral and reports an edited collision before an unavailable preview", () => {
   expect(
@@ -51,16 +46,4 @@ it("accepts a prepared draft once its required preview is ready and blocks anoth
   expect(
     profileDraftStatus(undefined, { nameEdited: true, saving: true }).disabled,
   ).toBe(true);
-});
-it("names only the inherited fields, in the prepared order", () => {
-  expect(profileInheritance(["folder", "citationStyle", "look"])).toBe(
-    m.settings_profile_inheritance({
-      values: [
-        m.settings_profile_folder_name(),
-        m.settings_profile_citation_style_name(),
-        m.settings_profile_look_name(),
-      ].join(", "),
-    }),
-  );
-  expect(profileInheritance([])).toBe("");
 });

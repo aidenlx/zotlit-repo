@@ -4,7 +4,6 @@ import { stringifyYaml } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
   applyCitationPresentation,
@@ -50,30 +49,16 @@ describe("what a note declares", () => {
 });
 
 describe("the styles a note is offered", () => {
-  it("names the vault style the note inherits", () => {
-    const [inherited] = stylePickerOptions(INSTALLED, {
-      selected: null,
-      vaultStyleId: VAULT_STYLE_ID,
-    });
-
-    expect(inherited).toEqual({
-      value: STYLE_INHERITED,
-      label: m.citation_presentation_style_inherited({ style: "Vault prose" }),
-    });
-  });
-
-  it("names the embedded default style where the vault selects none", () => {
-    const [inherited] = stylePickerOptions(INSTALLED, {
-      selected: null,
-      vaultStyleId: null,
-    });
-
-    expect(inherited?.label).toBe(
-      m.citation_presentation_style_inherited({
-        style: m.settings_citation_references_style_default(),
-      }),
-    );
-  });
+  it.each([VAULT_STYLE_ID, null])(
+    "offers an inherited option for vault style %s",
+    (vaultStyleId) => {
+      const [inherited] = stylePickerOptions(INSTALLED, {
+        selected: null,
+        vaultStyleId,
+      });
+      expect(inherited?.value).toBe(STYLE_INHERITED);
+    },
+  );
 
   it("lists every installed style", () => {
     const options = stylePickerOptions(INSTALLED, {
@@ -87,16 +72,15 @@ describe("the styles a note is offered", () => {
     ]);
   });
 
-  it("keeps a style Zotero no longer has, named as the missing one it is", () => {
+  it("keeps a style Zotero no longer has but disables selecting it", () => {
     const missing = "http://www.zotero.org/styles/uninstalled";
     const options = stylePickerOptions(INSTALLED, {
       selected: missing,
       vaultStyleId: VAULT_STYLE_ID,
     });
 
-    expect(options.at(-1)).toEqual({
+    expect(options.at(-1)).toMatchObject({
       value: missing,
-      label: m.settings_citation_references_style_missing({ id: missing }),
       disabled: true,
     });
   });

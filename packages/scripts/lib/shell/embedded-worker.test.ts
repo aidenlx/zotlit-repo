@@ -178,13 +178,13 @@ describe("embeddedWorker", () => {
         scriptUrlGlobal: "pieceUrl",
       },
     });
-    const instant = vi.fn();
+    const fromEpochMilliseconds = vi.fn();
     const scope = createContext({});
     runInContext("delete globalThis.Temporal", scope);
     runInContext(source, scope);
-    scope.Temporal = { Now: { instant } };
+    scope.Temporal = { Instant: { fromEpochMilliseconds } };
     await (scope.loadRest as () => Promise<unknown>)();
-    expect(instant).toHaveBeenCalledOnce();
+    expect(fromEpochMilliseconds).toHaveBeenCalledWith(0);
   });
 
   it("stops the build of a root that bundles a package with no licence file", async () => {

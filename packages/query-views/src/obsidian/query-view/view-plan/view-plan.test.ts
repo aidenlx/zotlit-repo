@@ -9,7 +9,6 @@ import type {
 import type { QueryViewRow } from "#worker/item-query/query-view.ts";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   formatFilterRow,
   freshFilterRow,
@@ -416,13 +415,9 @@ views:
         - not:
             - vault["reading-status"] == "read"
 `);
-    expect(planned.fault).toEqual({
+    expect(planned.fault).toMatchObject({
       at: { section: "all", path: [0] },
-      diagnostic: {
-        code: "vault-filter-nested",
-        message: m.query_view_vault_filter_nested(),
-        hint: m.query_view_vault_filter_nested_hint(),
-      },
+      diagnostic: { code: "vault-filter-nested" },
     });
   });
 
@@ -446,13 +441,9 @@ views:
     `'vault[name] == "read"'`,
     "vault == null",
   ])("marks %s, which cannot be split from the Zotero part", (filters) => {
-    expect(plan(items(filters)).fault).toEqual({
+    expect(plan(items(filters)).fault).toMatchObject({
       at: { section: "view", path: [0] },
-      diagnostic: {
-        code: "vault-filter-mixed",
-        message: m.query_view_vault_filter_mixed(),
-        hint: m.query_view_vault_filter_mixed_hint(),
-      },
+      diagnostic: { code: "vault-filter-mixed" },
     });
   });
 

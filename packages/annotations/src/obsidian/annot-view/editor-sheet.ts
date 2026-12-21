@@ -283,6 +283,7 @@ function buttons(
   box: HTMLElement,
   cls: string,
   list: readonly {
+    kind: HeldDraftAction["kind"] | ConflictVerb;
     label: string;
     primary: boolean;
     enabled: boolean;
@@ -290,10 +291,10 @@ function buttons(
   }[],
 ): void {
   const row = box.createDiv({ cls: cn("zt:flex zt:flex-wrap zt:gap-2", cls) });
-  for (const { label, primary, enabled, run } of list) {
+  for (const { kind, label, primary, enabled, run } of list) {
     const button = row.createEl("button", {
       text: label,
-      attr: { type: "button" },
+      attr: { type: "button", "data-draft-action": kind },
       ...(primary && { cls: "mod-cta" }),
     });
     button.disabled = !enabled;
@@ -448,6 +449,7 @@ export function renderConflictPanel(
     box,
     cn("zt:mt-2"),
     conflict.actions.map(({ kind, label }) => ({
+      kind,
       label,
       primary: false,
       enabled: kind === "discard" || live,

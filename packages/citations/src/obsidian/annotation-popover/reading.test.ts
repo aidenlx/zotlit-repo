@@ -28,7 +28,8 @@ import {
 import type { AnnotationHoverRequest } from "./service.ts";
 import { AnnotationPopover } from "./service.ts";
 
-import { presented } from "#__fixtures__/citation-text.ts";
+import { presented, rendered } from "#__fixtures__/citation-text.ts";
+import { recordInlineRenders } from "#__fixtures__/citation-text/rendering.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
@@ -54,6 +55,7 @@ async function harness(
     section?: MarkdownSectionInformation | null;
   } = {},
 ) {
+  const renders = stack.use(recordInlineRenders());
   const hovers: AnnotationHoverRequest[] = [];
   let sectionInfo = initialSection;
   let process: MarkdownPostProcessor | undefined;
@@ -99,6 +101,7 @@ async function harness(
   );
   const anchor = el.querySelector("a")!;
   return {
+    renders,
     anchor,
     el,
     service,
@@ -261,7 +264,9 @@ describe("Annotation Citations in reading view", () => {
       show: (request) => shown.push(request),
     });
 
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
+    expect(run.renders.latest(run.anchor)).toEqual(
+      rendered("(Rougier 2014, 1)").content,
+    );
 
     enter(run.anchor);
     expect(shown[0]?.link.annotationKey).toBe("PUPR5FG5");
@@ -275,7 +280,8 @@ describe("Annotation Citations in reading view", () => {
       show: (request) => shown.push(request),
     });
 
-    expect(run.anchor.textContent).toBe("p. 1");
+    expect(run.anchor.querySelector("strong")).not.toBeNull();
+    expect(run.renders.count).toBe(0);
   });
 
   it("matches each link to the citation its section holds", async () => {
@@ -298,7 +304,7 @@ describe("Annotation Citations in reading view", () => {
       },
     });
 
-    expect(run.anchor.textContent).toBe(second);
+    expect(run.renders.latest(run.anchor)).toEqual(rendered(second).content);
   });
 
   it("rewrites the citation in place when its note's citations change", async () => {
@@ -313,7 +319,9 @@ describe("Annotation Citations in reading view", () => {
     citations = citationsOf([0]);
     run.service.refresh("drafts/chapter.md");
 
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
+    expect(run.renders.latest(run.anchor)).toEqual(
+      rendered("(Rougier 2014, 1)").content,
+    );
   });
 
   it("restores the native annotation link when formatting disappears", async () => {
@@ -326,7 +334,9 @@ describe("Annotation Citations in reading view", () => {
     const native = run.anchor.cloneNode(true);
     citations = citationsOf([0]);
     run.service.refresh("drafts/chapter.md");
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
+    expect(run.renders.latest(run.anchor)).toEqual(
+      rendered("(Rougier 2014, 1)").content,
+    );
 
     citations = { ...citations, formatted: new Map() };
     run.service.refresh("drafts/chapter.md");
@@ -340,7 +350,9 @@ describe("Annotation Citations in reading view", () => {
 
     citations = citationsOf([0]);
     run.service.refresh("drafts/chapter.md");
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
+    expect(run.renders.latest(run.anchor)).toEqual(
+      rendered("(Rougier 2014, 1)").content,
+    );
   });
 
   it("keeps the formatted annotation citation while its replacement read is pending", async () => {
@@ -358,7 +370,9 @@ describe("Annotation Citations in reading view", () => {
           queries.peek<DocumentCitations>(["citations", sourcePath]),
         ),
     });
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
+    expect(run.renders.latest(run.anchor)).toEqual(
+      rendered("(Rougier 2014, 1)").content,
+    );
 
     queries.bridge.runSync(queries.invalidate(key));
     const gate = Promise.withResolvers<DocumentCitations>();
@@ -370,7 +384,10 @@ describe("Annotation Citations in reading view", () => {
         "revalidating",
       );
       run.service.refresh(path);
-      expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
+      expect(run.anchor.hasChildNodes()).toBe(true);
+      expect(run.renders.latest(run.anchor)).toEqual(
+        rendered("(Rougier 2014, 1)").content,
+      );
     } finally {
       gate.resolve(replacement);
       await reading;
@@ -392,7 +409,9 @@ describe("Annotation Citations in reading view", () => {
         ),
       section: { text: CITATION, lineStart: 0, lineEnd: 0 },
     });
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
+    expect(run.renders.latest(run.anchor)).toEqual(
+      rendered("(Rougier 2014, 1)").content,
+    );
 
     queries.bridge.runSync(queries.invalidate(key));
     const gate = Promise.withResolvers<DocumentCitations>();
@@ -406,12 +425,18 @@ describe("Annotation Citations in reading view", () => {
         lineEnd: 1,
       });
       run.service.refresh(path);
-      expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
+      expect(run.anchor.hasChildNodes()).toBe(true);
+      expect(run.renders.latest(run.anchor)).toEqual(
+        rendered("(Rougier 2014, 1)").content,
+      );
     } finally {
       gate.resolve(citationsOf(["Added line\n".length]));
       await reading;
     }
     run.service.refresh(path);
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
+    expect(run.anchor.hasChildNodes()).toBe(true);
+    expect(run.renders.latest(run.anchor)).toEqual(
+      rendered("(Rougier 2014, 1)").content,
+    );
   });
 });

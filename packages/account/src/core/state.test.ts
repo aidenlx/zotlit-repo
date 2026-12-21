@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
-import * as m from "@zotlit/plugin-messages/messages.ts";
+import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import type { TraceNames, TraceStep } from "@zotlit/shared/machine/replay";
 import { fromTrace, replay } from "@zotlit/shared/machine/replay";
 
@@ -512,13 +512,10 @@ const tokens: TraceNames<Event> = {
   },
 };
 
-const TEXTS: Readonly<Record<string, string>> = {
-  settings_account_signed_in_as: identityText(ADA),
-  settings_account_sign_in_desc: m.settings_account_sign_in_desc(),
-  settings_account_loading_desc: m.settings_account_loading_desc(),
-  settings_account_signed_out_by_server:
-    m.settings_account_signed_out_by_server(),
-};
+const traceText = (key: string) =>
+  key === "settings_account_signed_in_as"
+    ? identityText(ADA)
+    : runtime.translate(key, { time: RETRY_AT });
 
 const viewOf = (state: RowState) => accountStateOf(state, SignOutState.None());
 
@@ -541,7 +538,7 @@ const replayed = (
   return {
     expected: steps.map(({ state, message }) => ({
       state,
-      text: Option.map(message, (key) => TEXTS[key]),
+      text: Option.map(message, (key) => traceText(key)),
     })),
     shown: states.map((state, index) => ({
       state: shown(state),
@@ -773,19 +770,6 @@ const UNAVAILABLE_ROW =
 const UPDATE_ROW =
   "Signed in + 'Update ZotLit to use your account.' [Check again off]";
 
-const ROW_TEXTS: Readonly<Record<string, string>> = {
-  ...TEXTS,
-  settings_account_too_many_requests: m.settings_account_too_many_requests({
-    time: RETRY_AT,
-  }),
-  settings_account_unavailable: m.settings_account_unavailable({
-    time: RETRY_AT,
-  }),
-  settings_account_update_required: m.settings_account_update_required(),
-  settings_account_load_failed_connection:
-    m.settings_account_load_failed_connection(),
-};
-
 const WARNINGS: Readonly<Record<string, (wait: "running") => Warning>> = {
   tooMany,
   unavailable,
@@ -903,7 +887,7 @@ const replayedRows = (trace: readonly TraceStep[], from: RowState) => {
   return {
     expected: steps.map(({ state, message }, index) => ({
       state,
-      text: Option.map(message, (key) => ROW_TEXTS[key]),
+      text: Option.map(message, (key) => traceText(key)),
       buttons: modelButtons(trace[index]?.values ?? {}).toSorted((a, b) =>
         a.localeCompare(b),
       ),

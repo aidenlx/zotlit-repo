@@ -4,8 +4,6 @@ import type {
 } from "#core/filter-fields/fields.ts";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import { filterVocabulary, operatorLabel } from "./match.fields.tsx";
 
 import {
@@ -60,87 +58,83 @@ describe("the operator menu of each row kind", () => {
       }).map((offered) => [offered, operatorLabel(of, offered)]),
     );
 
-  it("names each operator with the message of its row kind", () => {
-    expect(menu(field("items", ({ kind }) => kind === "collection"))).toEqual({
-      within: m.workbench_filter_op_within(),
-      "within-any-of": m.workbench_filter_op_within_one_of(),
-      "not-within": m.workbench_filter_op_not_within(),
-      contains: m.workbench_filter_op_in(),
-      "does-not-contain": m.workbench_filter_op_not_in(),
-      "contains-any": m.workbench_filter_op_in_one_of(),
-      "contains-all": m.workbench_filter_op_in_all_of(),
-      "is-empty": m.workbench_filter_op_is_empty(),
-      "is-not-empty": m.workbench_filter_op_is_not_empty(),
-    });
-    expect(menu(field("items", ({ kind }) => kind === "year"))).toEqual({
-      is: m.workbench_filter_op_is(),
-      "is-any-of": m.workbench_filter_op_is_one_of(),
-      "is-not": m.workbench_filter_op_is_not(),
-      before: m.workbench_filter_op_before(),
-      after: m.workbench_filter_op_after(),
-      "on-or-before": m.workbench_filter_op_on_or_before(),
-      "on-or-after": m.workbench_filter_op_on_or_after(),
-      between: m.workbench_filter_op_between(),
-      "not-between": m.workbench_filter_op_year_not_between(),
-      "not-on-or-after": m.workbench_filter_op_year_not_on_or_after(),
-      "not-on-or-before": m.workbench_filter_op_year_not_on_or_before(),
-    });
+  it("offers each row kind its own supported operators", () => {
+    const offered = (dataset: "items" | "annotations", kind: string) =>
+      Object.keys(menu(field(dataset, (value) => value.kind === kind)));
+    expect(offered("items", "collection")).toEqual([
+      "within",
+      "within-any-of",
+      "not-within",
+      "contains",
+      "does-not-contain",
+      "contains-any",
+      "contains-all",
+      "is-empty",
+      "is-not-empty",
+    ]);
+    expect(offered("items", "year")).toEqual([
+      "is",
+      "is-any-of",
+      "is-not",
+      "before",
+      "after",
+      "on-or-before",
+      "on-or-after",
+      "between",
+      "not-between",
+      "not-on-or-after",
+      "not-on-or-before",
+    ]);
     expect(
-      menu(
-        field("items", ({ kind }) => kind === "year"),
-        "not-is",
+      Object.keys(
+        menu(
+          field("items", ({ kind }) => kind === "year"),
+          "not-is",
+        ),
       ),
-    ).toMatchObject({ "not-is": m.workbench_filter_op_is_not() });
-    expect(menu(field("items", ({ path }) => path === "date.month"))).toEqual(
-      expect.objectContaining({
-        "not-between": m.workbench_filter_op_not_between(),
-        "not-on-or-after": m.workbench_filter_op_not_on_or_after(),
-        "not-on-or-before": m.workbench_filter_op_not_on_or_before(),
-      }),
-    );
-    expect(menu(field("items", ({ kind }) => kind === "item-type"))).toEqual({
-      is: m.workbench_filter_op_is(),
-      "is-any-of": m.workbench_filter_op_is_one_of(),
-      "is-not": m.workbench_filter_op_is_not(),
-    });
-    expect(menu(field("items", ({ kind }) => kind === "match-color"))).toEqual({
-      is: m.workbench_filter_op_is(),
-      "is-any-of": m.workbench_filter_op_is_one_of(),
-      "is-not": m.workbench_filter_op_is_not(),
-    });
-    expect(menu(field("annotations", ({ kind }) => kind === "color"))).toEqual({
-      is: m.workbench_filter_op_is(),
-      "is-any-of": m.workbench_filter_op_is_one_of(),
-      "is-not": m.workbench_filter_op_is_not(),
-    });
-    expect(menu(field("items", ({ kind }) => kind === "item-title"))).toEqual({
-      contains: m.workbench_filter_op_contains(),
-      "does-not-contain": m.workbench_filter_op_does_not_contain(),
-      "contains-match-case": m.workbench_filter_op_contains_match_case(),
-      "does-not-contain-match-case":
-        m.workbench_filter_op_does_not_contain_match_case(),
-      is: m.workbench_filter_op_is(),
-      "is-not": m.workbench_filter_op_is_not(),
-      "is-empty": m.workbench_filter_op_is_empty(),
-      "is-not-empty": m.workbench_filter_op_is_not_empty(),
-    });
+    ).toContain("not-is");
     expect(
-      menu({ kind: "custom:done", path: "vault.done", type: "boolean" }),
-    ).toEqual({
-      "is-true": m.workbench_filter_op_is_true(),
-      "is-false": m.workbench_filter_op_is_false(),
-    });
-    expect(menu(field("items", ({ kind }) => kind === "author"))).toEqual({
-      contains: m.workbench_filter_op_has_name(),
-      "does-not-contain": m.workbench_filter_op_does_not_have_name(),
-      "contains-any": m.workbench_filter_op_has_any_name(),
-    });
-    expect(menu(field("items", ({ kind }) => kind === "tag-line"))).toEqual({
-      contains: m.workbench_filter_op_has(),
-      "does-not-contain": m.workbench_filter_op_does_not_have(),
-      "contains-any": m.workbench_filter_op_has_any(),
-      "does-not-contain-any": m.workbench_filter_op_has_none(),
-    });
+      Object.keys(menu(field("items", ({ path }) => path === "date.month"))),
+    ).toEqual(
+      expect.arrayContaining([
+        "not-between",
+        "not-on-or-after",
+        "not-on-or-before",
+      ]),
+    );
+    for (const [dataset, kind] of [
+      ["items", "item-type"],
+      ["items", "match-color"],
+      ["annotations", "color"],
+    ] as const) {
+      expect(offered(dataset, kind)).toEqual(["is", "is-any-of", "is-not"]);
+    }
+    expect(offered("items", "item-title")).toEqual([
+      "contains",
+      "does-not-contain",
+      "contains-match-case",
+      "does-not-contain-match-case",
+      "is",
+      "is-not",
+      "is-empty",
+      "is-not-empty",
+    ]);
+    expect(
+      Object.keys(
+        menu({ kind: "custom:done", path: "vault.done", type: "boolean" }),
+      ),
+    ).toEqual(["is-true", "is-false"]);
+    expect(offered("items", "author")).toEqual([
+      "contains",
+      "does-not-contain",
+      "contains-any",
+    ]);
+    expect(offered("items", "tag-line")).toEqual([
+      "contains",
+      "does-not-contain",
+      "contains-any",
+      "does-not-contain-any",
+    ]);
   });
 
   it("gives the operators of one row labels that differ, so a researcher can tell them apart", () => {

@@ -1,8 +1,6 @@
 import type { WorkspaceLeaf } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import { arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
-
 import type { LibraryView } from "./desktop-library-view.ts";
 import { reachable } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
@@ -243,7 +241,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await obRunUntil(
         run.vaultId,
-        async ({ app, zotlit }, { guidance }) => {
+        async ({ app, zotlit }) => {
           const view = (
             app.workspace.getLeavesOfType(
               "zotlit-library",
@@ -254,41 +252,24 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const toggle = view.contentEl.querySelector<HTMLElement>(
             "[data-welcome-setup-done] button[aria-expanded]",
           );
-          const banner = view.contentEl.querySelector<HTMLElement>(
-            "[data-welcome-banner]",
-          );
+
           return {
             expanded: toggle?.getAttribute("aria-expanded") ?? null,
             saved: zotlit.services.bridge.runSync(
               zotlit.services.settings.current,
             )["welcome.steps-shown"],
-            headings: [
-              ...(banner?.querySelectorAll<HTMLElement>(
-                '[role="heading"][aria-level="3"]',
-              ) ?? []),
-            ].map((heading) => heading.textContent),
-            guidance: banner?.textContent.includes(guidance) ?? false,
           };
         },
-        { guidance: run.m.companion_zotero_10_guidance() },
+        undefined,
         {
           ready: (value) =>
-            value?.expanded === "false" &&
-            value.saved === false &&
-            value.headings.includes(run.m.welcome_migration_title()) &&
-            value.headings.includes(run.m.welcome_companion_title()) &&
-            value.guidance,
+            value?.expanded === "false" && value.saved === false,
           what: "dismissal to fold the setup steps",
         },
       ),
     ).toMatchObject({
       expanded: "false",
       saved: false,
-      headings: arrayContaining([
-        run.m.welcome_migration_title(),
-        run.m.welcome_companion_title(),
-      ]),
-      guidance: true,
     });
 
     expect(

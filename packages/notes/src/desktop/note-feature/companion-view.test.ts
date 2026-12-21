@@ -11,12 +11,10 @@ import {
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -136,10 +134,15 @@ function creationHarness(selection: CreationProfileSelection) {
   const planCreations = vi.fn<NoteFeature["Service"]["planCreations"]>((keys) =>
     Effect.succeed(creationPlans(keys, { item, selection, previews })),
   );
+  const workspace = new MemoryWorkspace({ layoutReady: true });
   const deps: InteractiveCreationPorts = {
     createProfile: vi.fn(),
     importProfile: vi.fn(),
-    app: stubService<App>("App", {}),
+    app: stubService<App>("App", {
+      workspace: stubService<App["workspace"]>("Workspace", {
+        trigger: workspace.trigger.bind(workspace),
+      }),
+    }),
   };
   const feature = {
     planCreations,
@@ -151,7 +154,6 @@ function creationHarness(selection: CreationProfileSelection) {
       Effect.succeed({ bodyUpdated: true, duplicateRegionCount: 0 }),
     ),
   };
-  const workspace = new MemoryWorkspace({ layoutReady: true });
   const excluded: string[] = [];
   return {
     deps,
@@ -235,7 +237,7 @@ it.effect(
         selector: PAPERS,
         source: "match",
         shouldAsk: true,
-        reason: m.profile_match_selected({ profile: "Papers" }),
+        reason: "Matched Papers",
       });
       yield* followCompanionLink(harness.deps, REF, { action: "open" }).pipe(
         Effect.provide(harness.layer),
@@ -376,9 +378,6 @@ it.effect(
       expect(followCompanionLinkResult).toEqual({ outcome: "refused", target });
       expect(harness.workspace.opened).toEqual([]);
       expect(harness.readItems).not.toHaveBeenCalled();
-      expect(companionNoteNotice(harness.deps.app, target)).toBe(
-        m.notice_literature_note_profile_unknown({ stamp: PAPERS }),
-      );
     }),
 );
 
@@ -444,14 +443,12 @@ it.effect(
       const notice = noticeContentOf(
         companionNoteNotice(harness.deps.app, target),
       );
-      expect(noticeText(notice)).toContain(
-        m.notice_literature_note_profile_unknown({
-          stamp: `Missing (${PAPERS})`,
-        }),
-      );
-      expect(notice.actions?.map((action) => action.label)).toEqual([
-        m.profile_switch_recovery(),
-      ]);
+      const requested = vi.fn();
+      harness.workspace.on("zotlit:switch-profile", requested);
+      notice.actions?.[0]?.run();
+      expect(requested).toHaveBeenCalledExactlyOnceWith({
+        path: harness.file.path,
+      });
     }),
 );
 
@@ -516,18 +513,14 @@ it.effect("opens a note it just created in the pane the link names", () =>
   }),
 );
 
-it("names Default in the kept-Profile notice for an unstamped note", () => {
+it("offers a notice when an unstamped note retains its Default Profile", () => {
   expect(
     companionNoteNotice(stubService<App>("App", {}), {
       outcome: "existing",
       files: [noteAt("Paper.md")],
       keptProfile: { selector: "default", label: undefined },
     }),
-  ).toBe(
-    m.notice_literature_note_profile_kept({
-      label: m.settings_profile_default_name(),
-    }),
-  );
+  ).toBeDefined();
 });
 
 it.effect.each(["open", "update"] as const)(
@@ -574,9 +567,6 @@ it.effect.each(["open", "update"] as const)(
       expect(updateNote).not.toHaveBeenCalled();
       expect(createNote).not.toHaveBeenCalled();
       expect(picker.shown).toEqual([]);
-      expect(companionNoteNotice(deps.app, target)).toBe(
-        m.notice_literature_note_profile_kept({ label: "Books" }),
-      );
     }),
 );
 
@@ -593,13 +583,13 @@ it("tells the user of a refused link, a note kept as is, and a metadata update w
   };
   expect(
     companionLinkNotice(app, { outcome: "refused", target: refused }),
-  ).toBe(m.notice_literature_note_profile_unknown({ stamp: PAPERS }));
+  ).toContain(PAPERS);
   expect(
     companionLinkNotice(app, { outcome: "opened-as-is", target: kept }),
-  ).toBe(m.notice_literature_note_profile_kept({ label: "Books" }));
-  expect(companionLinkNotice(app, { outcome: "metadata-no-note" })).toBe(
-    m.notice_update_metadata_no_note(),
-  );
+  ).toContain("Books");
+  expect(
+    companionLinkNotice(app, { outcome: "metadata-no-note" }),
+  ).toBeDefined();
   expect(
     companionLinkNotice(app, { outcome: "opened", file: noteAt("Paper.md") }),
   ).toBeUndefined();

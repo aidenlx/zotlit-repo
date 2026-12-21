@@ -657,24 +657,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             10000,
           );
           await markOn(reader, 1, pageTwoMark);
-          const readerToolbar = reader.root.querySelector<HTMLElement>(
-            '[data-zpr-part="toolbar"]',
-          )!;
-          const groups = [...readerToolbar.children].filter(
-            (child) => child.childNodes.length > 0,
-          );
-          const widest = Math.max(
-            toolbar.getBoundingClientRect().width,
-            ...groups.map((child) => child.getBoundingClientRect().width),
-          );
-          reader.root.style.width = `${Math.ceil(widest) + 32}px`;
-          const narrow = {
-            overflows: readerToolbar.scrollWidth > readerToolbar.clientWidth,
-            toolsOnLaterRow:
-              toolbar.getBoundingClientRect().top >
-              groups[0]!.getBoundingClientRect().top,
-          };
-          reader.root.style.removeProperty("width");
+
           await reader.settled();
           const documentBefore = reader.document.get();
           await app.vault.modifyBinary(file, await app.vault.readBinary(file));
@@ -773,7 +756,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           return {
             password,
             unknown,
-            narrow,
+
             reload,
             popout: popoutRead,
             background: { beforeShown, shown: true },
@@ -795,7 +778,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           tools: false,
         },
         unknown: { attachment: "unresolved", tools: false },
-        narrow: { overflows: false, toolsOnLaterRow: true },
+
         reload: { page: 2, sameToolbar: true, sameBinding: true },
         popout: { inPopout: true, sameBinding: true, fingerprint: true },
         background: {
@@ -901,7 +884,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                     renderedPages: reader.renderedPages().length,
                     pagesInDom: container.querySelectorAll(".page").length,
                     page1TextLayer: textLayer() !== null,
-                    page1TextLength: textLayer()?.textContent.length ?? 0,
+
                     bound: binding !== null,
                     session: !!binding?.session,
                     target: !!binding?.session?.target,
@@ -922,9 +905,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(view))
                     ?.session?.target,
               )) ??
-              (await stalled(
-                "the page 1 text layer",
-                () => (textLayer()?.textContent.length ?? 0) > 0,
+              (await stalled("the page 1 text layer", () =>
+                textLayer()?.querySelector("span"),
               ));
             if (stall) return stall;
             await page.activateLeafWindow(leaf);

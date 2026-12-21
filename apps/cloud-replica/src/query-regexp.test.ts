@@ -7,6 +7,7 @@ import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workloa
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
 import {
+  answered,
   advanceCase,
   copyDigest,
   nodeCopy,
@@ -48,21 +49,13 @@ interface Answer {
   readonly rows?: readonly { readonly values: Record<string, unknown> }[];
 }
 
-async function timed(args: CliArguments) {
-  const started = performance.now();
-  const answer = await worker.call<string>(OBJECT, "query", args);
-  return {
-    answer: JSON.parse(answer) as Answer,
-    ms: performance.now() - started,
-  };
-}
-
-function expectBounded({ answer, ms }: Awaited<ReturnType<typeof timed>>) {
-  expect(ms).toBeLessThan(BOUND_MS);
-  expect(
-    answer.ok || answer.diagnostic?.code === "unsupported-regexp",
-    answer.diagnostic?.message,
-  ).toBe(true);
+async function boundedQuery(args: CliArguments): Promise<Answer> {
+  const result = await answered(
+    "query",
+    worker.call<string>(OBJECT, "query", args),
+    BOUND_MS,
+  );
+  return JSON.parse(result) as Answer;
 }
 
 const BAD: readonly [name: string, pattern: string, text: string][] = [
@@ -81,13 +74,13 @@ const BAD: readonly [name: string, pattern: string, text: string][] = [
 
 describe("a pattern that backtracks without end in V8 answers within the bound", () => {
   test.each(BAD)("%s %s on %s on each row", async (_name, pattern, text) => {
-    const outcome = await timed({
+    const outcome = await boundedQuery({
       filter: `${pattern}.matches(${text} + key)`,
       fields: '["key"]',
       limit: "1",
     });
-    expectBounded(outcome);
-    expect(outcome.answer.ok).toBe(true);
+
+    expect(outcome.ok).toBe(true);
   });
 
   test.each([
@@ -96,48 +89,46 @@ describe("a pattern that backtracks without end in V8 answers within the bound",
   ])(
     "%s %s answers unsupported-regexp with its rule",
     async (_name, pattern, rule) => {
-      const outcome = await timed({
+      const outcome = await boundedQuery({
         filter: `${pattern}.matches("a".repeat(10000) + "!" + key)`,
         fields: '["key"]',
         limit: "1",
       });
-      expectBounded(outcome);
-      expect(outcome.answer).toMatchObject({
+
+      expect(outcome).toMatchObject({
         ok: false,
         diagnostic: { code: "unsupported-regexp" },
       });
-      expect(outcome.answer.diagnostic?.message).toContain(rule);
+      expect(outcome.diagnostic?.message).toContain(rule);
     },
   );
 
-  test("R1, and status() 300 ms after it", async () => {
-    const sent = performance.now();
-    const query = timed({
+  test("R1 and a concurrent status request both finish", async () => {
+    const query = boundedQuery({
       filter: '/(a+)+$/.matches("aaaaaaaaaaaaaaaaaaaaaa!" + key)',
       fields: '["key"]',
       limit: "1",
     });
-    while (performance.now() - sent < 300)
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    const started = performance.now();
-    const status = await worker.call<{ state: string }>(OBJECT, "status");
-    expect(performance.now() - started).toBeLessThan(BOUND_MS);
+    const status = await answered(
+      "status",
+      worker.call<{ state: string }>(OBJECT, "status"),
+      BOUND_MS,
+    );
     expect(status.state).toBe("ready");
-    expectBounded(await query);
+    expect((await query).ok).toBe(true);
   });
 
   test("R2, the repro with replace", async () => {
-    expectBounded(
-      await timed({
-        filter: '("a".repeat(26) + "!").replace(/(a+)+$/, "x") == "never"',
-        fields: '["key"]',
-      }),
-    );
+    const answer = await boundedQuery({
+      filter: '("a".repeat(26) + "!").replace(/(a+)+$/, "x") == "never"',
+      fields: '["key"]',
+    });
+    expect(answer.ok, answer.diagnostic?.message).toBe(true);
   });
 
   test("no generated pattern holds the object past the bound", async () => {
     const random = seeded(0x5eed_e3);
-    const [first] = (await timed({ fields: '["key"]', limit: "1" })).answer
+    const [first] = (await boundedQuery({ fields: '["key"]', limit: "1" }))
       .rows!;
     const key = String(first!.values["key"]);
     for (let index = 0; index < 500; index++) {
@@ -150,17 +141,14 @@ describe("a pattern that backtracks without end in V8 answers within the bound",
         `(${text}).replace(${literal}, "$&x").length < 0`,
         `(${text}).split(${literal}).length < 0`,
       ]);
-      const { answer, ms } = await timed({
+      const answer = await boundedQuery({
         filter: `key == "${key}" && ${filter}`,
         fields: '["key"]',
       });
       expect(
-        {
-          ms: ms < BOUND_MS,
-          ends: answer.ok || answer.diagnostic?.code === "unsupported-regexp",
-        },
-        `${filter} took ${Math.round(ms)} ms: ${answer.diagnostic?.message}`,
-      ).toEqual({ ms: true, ends: true });
+        answer.ok || answer.diagnostic?.code === "unsupported-regexp",
+        `${filter}: ${answer.diagnostic?.message}`,
+      ).toBe(true);
     }
   });
 

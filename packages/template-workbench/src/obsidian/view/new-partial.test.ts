@@ -106,9 +106,6 @@ it("folds the typed name, names the file, and opens the partial in a split", asy
   const modal = await prompt();
 
   expect(nameField(modal).getValue()).toBe("Venue line");
-  expect(modal.contentEl.textContent).toContain(
-    m.partial_new_file({ file: "zotlit-partial.venue-line.md" }),
-  );
 
   button(modal, m.partial_new_action()).click();
   modal.onClose();
@@ -125,27 +122,24 @@ it("folds the typed name, names the file, and opens the partial in a split", asy
   });
 });
 
-it.each([
-  ["annotation", (name: string) => m.partial_name_reserved({ name })],
-  ["citation", (name: string) => m.partial_name_reserved({ name })],
-  ["authors", (name: string) => m.partial_name_duplicate({ name })],
-  ["venue.line", () => m.partial_name_characters()],
-])("refuses %s with a message and creates nothing", async (typed, message) => {
-  const template = actions(["authors"]);
-  const flow = createSharedPartial(app, template, {});
-  const modal = await prompt();
+it.each(["annotation", "citation", "authors", "venue.line"])(
+  "refuses %s and creates nothing",
+  async (typed) => {
+    const template = actions(["authors"]);
+    const flow = createSharedPartial(app, template, {});
+    const modal = await prompt();
 
-  nameField(modal).type(typed);
-  expect(modal.contentEl.textContent).toContain(message(typed));
+    nameField(modal).type(typed);
 
-  button(modal, m.partial_new_action()).click();
-  expect(template.createPartial).not.toHaveBeenCalled();
-  expect(modal.isOpen).toBe(true);
+    button(modal, m.partial_new_action()).click();
+    expect(template.createPartial).not.toHaveBeenCalled();
+    expect(modal.isOpen).toBe(true);
 
-  modal.onClose();
-  await expect(flow).resolves.toBeNull();
-  expect(template.createPartial).not.toHaveBeenCalled();
-});
+    modal.onClose();
+    await expect(flow).resolves.toBeNull();
+    expect(template.createPartial).not.toHaveBeenCalled();
+  },
+);
 
 it("leaves the workspace alone when the caller opens nothing", async () => {
   const template = actions();

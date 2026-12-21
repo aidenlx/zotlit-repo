@@ -327,8 +327,11 @@ export function noteContent(nodes: Inlines): Inlines {
   return flow;
 }
 
-export function inlineText(nodes: Inlines): string {
-  return plainText(nodes, contextOf({ nodes }));
+export function inlineText(
+  nodes: Inlines,
+  options: Pick<InlineContentProps, "serials" | "links"> = {},
+): string {
+  return plainText(nodes, contextOf({ nodes, ...options }));
 }
 
 function plainText(inlines: Inlines, context: Context): string {

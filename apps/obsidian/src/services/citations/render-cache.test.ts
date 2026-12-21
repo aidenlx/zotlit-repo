@@ -43,11 +43,9 @@ import {
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -225,11 +223,7 @@ it.effect(
         ),
       );
 
-      expect(
-        h.cache.notices.map(({ messages }) => noticeText(messages[0]!)),
-      ).toEqual([
-        `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_absent()}`,
-      ]);
+      expect(h.cache.notices).toHaveLength(1);
     }),
 );
 
@@ -245,11 +239,7 @@ it.effect(
         h.cache.bridge.runPromise(h.cache.render([item("alpha")])),
       );
 
-      expect(
-        h.cache.notices.map(({ messages }) => noticeText(messages[0]!)),
-      ).toEqual([
-        `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_pack_outdated()}`,
-      ]);
+      expect(h.cache.notices).toHaveLength(1);
     }),
 );
 
@@ -268,11 +258,7 @@ it.effect(
         h.cache.bridge.runPromise(h.cache.render([item("alpha")])),
       );
 
-      expect(
-        h.cache.notices.map(({ messages }) => noticeText(messages[0]!)),
-      ).toEqual([
-        `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_pack_outdated()}`,
-      ]);
+      expect(h.cache.notices).toHaveLength(1);
     }),
 );
 

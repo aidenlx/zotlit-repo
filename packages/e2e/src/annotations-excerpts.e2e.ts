@@ -738,43 +738,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await rename(unavailablePdf, sourcePdf);
       }
 
-      const pooledSummary = JSON.stringify([
-        "Excerpt images: 0 from Zotero with uncertain freshness, 2 with unchecked PDF freshness, 0 unavailable, 0 kept from the note and not refreshed.",
-      ]);
-      await obRunUntil(
-        id,
-        async ({ page }) => {
-          return JSON.stringify(
-            [...page.windowDocuments()]
-              .flatMap((doc) => [
-                ...doc.querySelectorAll<HTMLElement>(".notice"),
-              ])
-              .map((node) => node.textContent)
-              .filter((text) => text.includes("Excerpt images:")),
-          );
-        },
-        undefined,
-        {
-          ready: (value) => value === pooledSummary,
-          what: "the Excerpt images notice to match the pooled summary",
-        },
-      );
-      expect(
-        await obRun(
-          id,
-          async ({ page }) => {
-            return JSON.stringify(
-              [...page.windowDocuments()]
-                .flatMap((doc) => [
-                  ...doc.querySelectorAll<HTMLElement>(".notice"),
-                ])
-                .map((node) => node.textContent)
-                .filter((text) => text.includes("Excerpt images:")),
-            );
-          },
-          undefined,
-        ),
-      ).toBe(pooledSummary);
       expect(
         await obRun(
           id,

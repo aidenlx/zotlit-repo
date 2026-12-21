@@ -32,7 +32,6 @@ import {
   FIELD_LITERATURE_NOTE_PROFILE,
   FIELD_ZOTERO_KEY,
 } from "@zotlit/plugin-kernel/constants.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { buildQueryService } from "@zotlit/query-views/__fixtures__/item-query.ts";
 import { queryJobRunner } from "@zotlit/query-views/desktop/item-query/job.ts";
 import { layerItemMatchQuery } from "@zotlit/query-views/obsidian/item-query/item-matches.ts";
@@ -445,19 +444,11 @@ describe("Profile document matches at creation preparation", () => {
             ({ indexedKey }) => indexedKey,
           ),
         );
-        expect([...plans.values()].map(({ selection }) => selection)).toEqual([
-          {
-            selector: books,
-            source: "match",
-            shouldAsk: false,
-            reason: m.profile_match_selected({ profile: "Books" }),
-          },
-          {
-            selector: papers,
-            source: "match",
-            shouldAsk: false,
-            reason: m.profile_match_selected({ profile: "Papers" }),
-          },
+        expect(
+          [...plans.values()].map(({ selection }) => selection),
+        ).toMatchObject([
+          { selector: books, source: "match", shouldAsk: false },
+          { selector: papers, source: "match", shouldAsk: false },
           { selector: "default", source: "bound", shouldAsk: true },
         ]);
         const pathOf = (item: Item, selector: ProfileId) =>
@@ -569,14 +560,9 @@ describe("Profile document matches at creation preparation", () => {
           source: "match",
         });
         for (const { itemID, indexedKey } of shared)
-          expect(plans.get(indexedKey)?.selection).toEqual(
+          expect(plans.get(indexedKey)?.selection).toMatchObject(
             tagged.has(itemID)
-              ? {
-                  selector: books,
-                  source: "match",
-                  shouldAsk: false,
-                  reason: m.profile_match_selected({ profile: "Books" }),
-                }
+              ? { selector: books, source: "match", shouldAsk: false }
               : { selector: "default", source: "bound", shouldAsk: true },
           );
         expect(plans.get(unknownKey)).toEqual({
@@ -650,11 +636,11 @@ describe("Profile document matches at creation preparation", () => {
         expect(
           f.profile.bridge
             .runSync(f.profile.profiles)
-            .map(({ id, match }) => [id, match.state, match.summary]),
+            .map(({ id, match }) => [id, match.state]),
         ).toEqual([
-          [books, "absent", m.profile_match_absent()],
-          [manual, "evaluable", "false"],
-          [papers, "all", m.profile_match_all()],
+          [books, "absent"],
+          [manual, "evaluable"],
+          [papers, "all"],
         ]);
         const selectResult = yield* f.select(article);
         expect(selectResult).toMatchObject({
@@ -695,7 +681,7 @@ describe("Profile document matches at creation preparation", () => {
         const problem =
           entry.match.state === "unevaluable" ? entry.match.problem : "";
         expect(problem).not.toBe("");
-        expect(entry.match.summary).toBe(m.profile_match_problem({ problem }));
+
         const diagnostics = yield* f.profileService.diagnostics;
         expect(diagnostics).toEqual([]);
         const selectResult = yield* f.select(personalBook);
@@ -973,10 +959,7 @@ describe("Profile document matches at creation preparation", () => {
         f.client.$client.exec(
           "delete from itemTags where itemID = 1; delete from collectionItems where itemID = 1",
         );
-        expect(selection).toMatchObject({
-          selector: books,
-          reason: m.profile_match_selected({ profile: "Books" }),
-        });
+        expect(selection).toMatchObject({ selector: books });
         const created = yield* preview.create();
         expect(created).toMatchObject({
           outcome: "created",

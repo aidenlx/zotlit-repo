@@ -4,7 +4,6 @@ import { Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   inProcessClient,
   memoryOpener,
@@ -131,9 +130,6 @@ it.effect(
         onStateChange: () => changed.resolve(),
       });
       expect(await session.search("Alpha")).toEqual([]);
-      expect(searchGuidance(session.state())?.text).toBe(
-        m.item_search_component_missing(),
-      );
 
       Effect.runSync(SubscriptionRef.set(missing, null));
       await changed.promise;

@@ -78,7 +78,7 @@ export const authCallbackLink = protocolHandler(authCallbackAction, (data) =>
     });
     const current = yield* account.state;
     const notice = callbackNotice(outcome, current);
-    if (notice !== undefined) yield* notifier.show(notice);
+    if (notice !== undefined) yield* notifier.show(notice());
     return outcome;
   }),
 );

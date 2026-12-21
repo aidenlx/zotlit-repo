@@ -85,9 +85,9 @@ it.effect("creates missing notes when the user asks for it", () =>
 it.effect("offers only all notes when no literature note is active", () =>
   Effect.gen(function* () {
     const dialog = yield* openDialog();
-    expect(dialog.labels).toEqual([m.modal_update_notes_all()]);
-    dialog.close();
-    yield* Fiber.join(dialog.fiber);
+    dialog.press(m.modal_update_notes_all());
+    const result = yield* Fiber.join(dialog.fiber);
+    expect(result).toEqual({ target: "all", create: false });
   }),
 );
 

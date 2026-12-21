@@ -38,7 +38,7 @@ const BOOKS: LiteratureNoteProfile = {
   document: "zotlit-profile.books.md",
   path: "templates/zotlit-profile.books.md",
   bindings: {},
-  match: { state: "absent", summary: m.profile_match_absent() },
+  match: { state: "absent", summary: "No match" },
 };
 
 const spy = <A extends Disposable>(acquire: () => A) =>

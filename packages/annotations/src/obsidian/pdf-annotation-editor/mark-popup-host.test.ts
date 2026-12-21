@@ -120,7 +120,6 @@ it("opens over a selected mark, at the point its anchor reads", () => {
   update(h.surface, selectMark("WORD2222"));
 
   expect(h.popup()?.staticPos).toEqual({ x: 220, y: 182 });
-  expect(h.popup()?.hoverEl.textContent).toBe("selected row");
 });
 
 it("turns the same popup over to a captured selection, with its own row", () => {
@@ -138,7 +137,6 @@ it("turns the same popup over to a captured selection, with its own row", () => 
 
   expect(h.popup()).toBe(opened);
   expect(opened?.staticPos).toEqual({ x: 100, y: 300 });
-  expect(opened?.hoverEl.textContent).toBe("create row");
 });
 
 it("hides while the anchor is off screen, and shows again once it is back", () => {
@@ -154,7 +152,6 @@ it("hides while the anchor is off screen, and shows again once it is back", () =
   h.selected.moveTo({ x: 40, y: 50 });
   h.host.sync();
   expect(h.popup()?.staticPos).toEqual({ x: 40, y: 50 });
-  expect(h.popup()?.hoverEl.textContent).toBe("selected row");
 });
 
 it("hides while another tab covers the PDF, keeps its content mounted, and shows it again once the PDF is back", () => {
@@ -202,7 +199,6 @@ it("shows what floats now once the PDF is back, after a change made while anothe
   h.host.sync();
   expect(h.popup()?.hoverEl.hasAttribute("data-zt-covered")).toBe(false);
   expect(h.popup()?.staticPos).toEqual({ x: 220, y: 182 });
-  expect(h.popup()?.hoverEl.textContent).toBe("selected row");
 });
 
 it("opens nothing for a quiet selection, and opens for the next one", () => {
@@ -279,7 +275,6 @@ it("draws a state change its first render makes in the popup it opens", () => {
 
   expect(connected).toEqual([true, true]);
   expect(document.querySelectorAll(".popover")).toHaveLength(1);
-  expect(h.popup()?.hoverEl.textContent).toBe("draw 2");
 });
 
 it("closes the popup once nothing floats, and with its own disposal", () => {

@@ -505,7 +505,6 @@ describe("Profile source selection", () => {
           {
             selector: books,
             path: undefined,
-            unavailable: m.notice_empty_filename(),
           },
         ]);
       }),
@@ -1132,7 +1131,6 @@ describe("createNote", () => {
         );
       expect(r.current).toContain("User introduction");
       expect(r.current).toContain("User conclusion");
-      expect(r.current).toContain(m.excerpt_image_unavailable());
       expect(r.current).toContain(
         "[Zotero](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=1)",
       );

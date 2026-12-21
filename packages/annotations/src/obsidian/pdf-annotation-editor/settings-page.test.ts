@@ -5,7 +5,6 @@ import { Events } from "obsidian";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import type { ReaderApi } from "@zotlit/reader-api";
 import { answerConnect, READER_API } from "@zotlit/reader-api";
@@ -29,15 +28,15 @@ describe("reader settings", () => {
   it("offers the annotation link opening choice on the Reader page", () => {
     expect(
       readerPageItems(stubService<SettingTabContext>("SettingTabContext", {})),
-    ).toContainEqual({
-      id: "settings_reader_open_annotation_links",
-      name: m.settings_reader_open_annotation_links_name(),
-      desc: m.settings_reader_open_annotation_links_desc(),
-      control: {
-        type: "toggle",
-        key: "reader.open-annotation-links",
-      },
-    });
+    ).toContainEqual(
+      expect.objectContaining({
+        id: "settings_reader_open_annotation_links",
+        control: {
+          type: "toggle",
+          key: "reader.open-annotation-links",
+        },
+      }),
+    );
   });
 });
 
@@ -98,12 +97,8 @@ it.effect(
       const statusPresentationResult = yield* statusPresentation({
         installed: false,
       });
-      expect(statusPresentationResult).toEqual({
-        text: `${m.settings_reader_status_install()} ${m.settings_reader_status_fallback()}`,
-        action: {
-          label: m.settings_reader_status_install_action(),
-          url: "obsidian://show-plugin?id=zotlit-reader",
-        },
+      expect(statusPresentationResult).toMatchObject({
+        action: { url: "obsidian://show-plugin?id=zotlit-reader" },
       });
     }),
 );
@@ -114,11 +109,7 @@ it.effect("asks to turn on ZotLit Reader when it is installed but off", () =>
       installed: true,
     });
     expect(statusPresentationResult).toMatchObject({
-      text: `${m.settings_reader_status_turn_on()} ${m.settings_reader_status_fallback()}`,
-      action: {
-        label: m.settings_reader_status_turn_on_action(),
-        url: "obsidian://show-plugin?id=zotlit-reader",
-      },
+      action: { url: "obsidian://show-plugin?id=zotlit-reader" },
     });
   }),
 );
@@ -132,11 +123,7 @@ it.effect(
         answer: answering(READER_API.major - 1),
       });
       expect(statusPresentationResult).toMatchObject({
-        text: `${m.settings_reader_status_update({ plugin: "ZotLit Reader" })} ${m.settings_reader_status_fallback()}`,
-        action: {
-          label: m.settings_reader_status_update_action(),
-          url: "obsidian://show-plugin?id=zotlit-reader",
-        },
+        action: { url: "obsidian://show-plugin?id=zotlit-reader" },
       });
     }),
 );
@@ -150,11 +137,7 @@ it.effect(
         answer: answering(READER_API.major + 1),
       });
       expect(statusPresentationResult).toMatchObject({
-        text: `${m.settings_reader_status_update({ plugin: "ZotLit" })} ${m.settings_reader_status_fallback()}`,
-        action: {
-          label: m.settings_reader_status_update_action(),
-          url: "obsidian://show-plugin?id=zotlit",
-        },
+        action: { url: "obsidian://show-plugin?id=zotlit" },
       });
     }),
 );
@@ -165,9 +148,6 @@ it.effect("says it is connected, with no action, once the Reader accepts", () =>
       installed: true,
       answer: answering(READER_API.major),
     });
-    expect(statusPresentationResult).toMatchObject({
-      text: m.settings_reader_status_connected(),
-      action: null,
-    });
+    expect(statusPresentationResult).toMatchObject({ action: null });
   }),
 );

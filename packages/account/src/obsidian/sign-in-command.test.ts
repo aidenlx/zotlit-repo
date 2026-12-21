@@ -5,7 +5,6 @@ import { describe } from "vitest";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { layerSignInCommand } from "./sign-in-command.ts";
 import { SignInSurface } from "./sign-in-surface.ts";
@@ -70,7 +69,6 @@ describe("the Sign in command", () => {
         const { command, started } = yield* harness(state);
         expect(command).toMatchObject({
           id: "sign-in",
-          name: m.command_account_sign_in_name(),
         });
 
         expect(command.checkCallback!(true)).toBe(true);

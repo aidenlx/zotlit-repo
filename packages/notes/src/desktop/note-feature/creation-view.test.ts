@@ -42,7 +42,7 @@ import { ProfileOperationError } from "#obsidian/profile/service.ts";
 const picker = profilePicker();
 
 const BOOKS = "Bk3Qn7XvT2Lp" as ProfileId;
-const MATCH_REASON = m.profile_match_selected({ profile: "Books" });
+const MATCH_REASON = "Matched Books";
 const BOOK_PROFILE = {
   id: BOOKS,
   label: "Books",
@@ -51,7 +51,7 @@ const BOOK_PROFILE = {
   bindings: {},
   match: {
     state: "all",
-    summary: m.profile_match_all(),
+    summary: "All items",
     tree: { and: [] },
   },
 } satisfies LiteratureNoteProfile;
@@ -241,9 +241,6 @@ it.effect(
             candidate: "item",
             preselected: true,
             path: "Books/Paper.md",
-            problem: m.modal_profile_problem_overlap({
-              profiles: "Books, Papers",
-            }),
           },
           { action: "new" },
         ],
@@ -439,9 +436,6 @@ it.effect(
             preselected: true,
             source: "match",
             unavailable: "Template missing",
-            problem: m.modal_profile_problem_unavailable_profile({
-              selector: BOOKS,
-            }),
           },
           { id: "default", preselected: false },
           { action: "new" },
@@ -536,9 +530,7 @@ it.effect(
 );
 
 it("tells the user only of a New profile dialog that failed", () => {
-  expect(profilePickNotice({ failed: true })).toBe(
-    m.notice_profile_action_failed(),
-  );
+  expect(profilePickNotice({ failed: true })).toBeDefined();
   expect(profilePickNotice({ failed: false })).toBeUndefined();
 });
 

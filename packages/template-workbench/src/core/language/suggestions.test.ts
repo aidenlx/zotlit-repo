@@ -3,7 +3,6 @@ import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
 import { restoreTemplateData } from "@zotlit/notes/core/template-preview/restore-template-data.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { SuggestionConfig } from "./suggestions.ts";
 import {
@@ -634,26 +633,18 @@ describe("hoverHint", () => {
 it("describes every registered filter and shows the description on hover", () => {
   const config: SuggestionConfig = {
     ...note,
-    filterDescription: (name) => m.workbench_filter_description({ name }),
+    filterDescription: (name) => `description for ${name}`,
   };
   const source = "{{ zt.title | ";
   const result = suggestions(source, source.length, config)!;
   expect(result.options.length).toBeGreaterThan(0);
   for (const option of result.options) {
-    expect(option.detail).not.toBe(`Applies the ${option.label} filter.`);
-    expect(option.detail).not.toBe("");
+    expect(option.detail).toBe(`description for ${option.label}`);
   }
-  for (const [name, detail] of [
-    ["upcase", "Converts a string to all uppercase characters."],
-    ["arr_prefix", "Adds the given prefix to every item in an array."],
-    [
-      "normalize_whitespace",
-      "Replaces each sequence of whitespace with a single space.",
-    ],
-  ]) {
+  for (const name of ["upcase", "arr_prefix", "normalize_whitespace"]) {
     const text = `${source}${name} }}`;
     expect(hoverHint(text, source.length + 2, config)?.options[0]?.detail).toBe(
-      detail,
+      `description for ${name}`,
     );
   }
 });

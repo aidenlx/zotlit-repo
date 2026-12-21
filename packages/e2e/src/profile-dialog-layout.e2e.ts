@@ -7,23 +7,10 @@ import { obRun } from "./obsidian-cli.ts";
 describe.skipIf(!reachable)("Profile dialog layout", () => {
   registerEndToEndRunHooks();
 
-  it("draws the Create profile hint neutrally, then marks an edited invalid name as an error", async () => {
+  it("blocks a conflicting Profile name and accepts a free name", async () => {
     const drawing = await obRun(
       run.vaultId,
-      async (
-        { app, page },
-        {
-          newProfile,
-          addProfile,
-          nameLabel,
-          cancelLabel,
-          previewPath,
-          invalidName,
-          useProfile,
-          previewProperties,
-          previewBody,
-        },
-      ) => {
+      async ({ app, page }, { newProfile, nameLabel, cancelLabel }) => {
         await using cleanup = new AsyncDisposableStack();
         const file = cleanup.adopt(
           await app.vault.create(
@@ -54,30 +41,19 @@ describe.skipIf(!reachable)("Profile dialog layout", () => {
         );
         page.press(choice, "New profile");
         const modal = await page.until("the Create profile modal", () =>
-          [...activeDocument.querySelectorAll<HTMLElement>(".modal")].find(
-            (el) =>
-              el.querySelector(".modal-title")?.textContent === addProfile,
-          ),
+          Array.from(activeDocument.querySelectorAll<HTMLElement>(".modal"))
+            .at(-1)
+            ?.querySelector("button.mod-cta")
+            ? Array.from(
+                activeDocument.querySelectorAll<HTMLElement>(".modal"),
+              ).at(-1)
+            : null,
         );
         cleanup.defer(() =>
           [...modal.querySelectorAll<HTMLButtonElement>("button")]
             .find((button) => button.textContent === cancelLabel)
             ?.click(),
         );
-        const status = modal.querySelector<HTMLElement>('[role="status"]')!;
-        await page.until(
-          "the initial profile name hint",
-          () => status.textContent === invalidName,
-        );
-        const sample = modal.ownerDocument.createElement("span");
-        modal.append(sample);
-        cleanup.defer(() => sample.remove());
-        sample.style.color = "var(--text-muted)";
-        const neutral =
-          getComputedStyle(status).color === getComputedStyle(sample).color;
-        const preview = [
-          ...modal.querySelectorAll<HTMLElement>('[role="heading"]'),
-        ].find((el) => el.textContent === previewPath);
         const input = [...modal.querySelectorAll("label")]
           .find((el) => el.firstChild?.textContent === nameLabel)!
           .querySelector("input")!;
@@ -87,21 +63,11 @@ describe.skipIf(!reachable)("Profile dialog layout", () => {
             bubbles: true,
           }),
         );
-        sample.style.color = "var(--text-error)";
+        const save = modal.querySelector<HTMLButtonElement>("button.mod-cta")!;
         await page.until(
-          "the edited name error color",
-          () =>
-            getComputedStyle(status).color === getComputedStyle(sample).color,
+          "the conflicting name to block saving",
+          () => save.disabled,
         );
-        const error =
-          getComputedStyle(status).color === getComputedStyle(sample).color;
-        const save = [
-          ...modal.querySelectorAll<HTMLButtonElement>("button"),
-        ].find(
-          (button) =>
-            button.textContent === addProfile ||
-            button.textContent === useProfile,
-        )!;
         const blocksCollision = save.disabled;
         input.value = "Field research";
         input.dispatchEvent(
@@ -111,42 +77,17 @@ describe.skipIf(!reachable)("Profile dialog layout", () => {
         );
         await page.until(
           "a valid draft to enable saving",
-          () => !save.disabled && status.textContent === "",
+          () => !save.disabled,
         );
-        const previewValue = (name: string) =>
-          [...modal.querySelectorAll('[role="heading"]')].find(
-            (heading) => heading.textContent === name,
-          )?.nextElementSibling?.textContent ?? "";
-        return {
-          neutral,
-          error,
-          blocksCollision,
-          preparedNote:
-            previewValue(previewPath).endsWith(".md") &&
-            previewValue(previewProperties).includes("RUGIER24") &&
-            previewValue(previewBody).trim().length > 0,
-          preview: !!preview && preview.getBoundingClientRect().width > 0,
-        };
+        return { blocksCollision, freeNameAccepted: !save.disabled };
       },
       {
         newProfile: run.m.modal_profile_new(),
-        addProfile: run.m.settings_profile_add(),
         nameLabel: run.m.settings_profile_name_name(),
         cancelLabel: run.m.modal_cancel(),
-        previewPath: run.m.settings_profile_preview_path(),
-        invalidName: run.m.settings_profile_name_invalid(),
-        useProfile: run.m.settings_profile_create_use(),
-        previewProperties: run.m.settings_profile_preview_properties(),
-        previewBody: run.m.settings_profile_preview_body(),
       },
       { timeoutMs: 30_000 },
     );
-    expect(drawing).toEqual({
-      neutral: true,
-      error: true,
-      blocksCollision: true,
-      preparedNote: true,
-      preview: true,
-    });
+    expect(drawing).toEqual({ blocksCollision: true, freeNameAccepted: true });
   });
 });

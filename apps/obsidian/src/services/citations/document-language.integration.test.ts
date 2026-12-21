@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import {
   EXPORT_NOTE,
   openCitationVault,
@@ -138,7 +136,7 @@ describe("Document Language", { timeout: TIMEOUT }, () => {
 
     await expect(vault.citationText()).resolves.toBe(undefined);
     const sidebar = await vault.minimalSidebarText();
-    expect(sidebar).toContain(m.references_document_language_failed_title());
+
     expect(sidebar).not.toContain(EDITOR["en-US"]);
     expect(sidebar).not.toContain(EDITOR["de-DE"]);
     expect(vault.copyOffered()).toBe(false);

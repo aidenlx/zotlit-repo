@@ -11,7 +11,6 @@ import {
 import { modalAnswer } from "@zotlit/obsidian-kit/modal-answer.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type {
   LiteratureNoteProfileChoice,
@@ -66,7 +65,7 @@ it("keeps the preselected choice when Obsidian closes before choosing it", async
   expect(rows).toMatchObject([
     { id: books.id },
     { id: "default" },
-    { action: "new", label: m.modal_profile_new() },
+    { action: "new" },
   ]);
   modal.onClose();
   modal.onChooseSuggestion(rows[0]!, {} as KeyboardEvent);
@@ -82,7 +81,7 @@ it("keeps Default first without preselection and resolves dismissal without a ch
   expect(rows).toMatchObject([
     { id: "default" },
     { id: books.id },
-    { action: "new", label: m.modal_profile_new() },
+    { action: "new" },
   ]);
   modal.onClose();
   await expect(choice).resolves.toBeUndefined();
@@ -111,10 +110,7 @@ it("finds a Profile by its name without accents", async () => {
     .instances[0] as SuggestModal<LiteratureNoteProfileChoice>;
   const rows = await modal.getSuggestions("etudes lodz");
   modal.onClose();
-  expect(rows).toMatchObject([
-    { id: books.id },
-    { action: "new", label: m.modal_profile_new() },
-  ]);
+  expect(rows).toMatchObject([{ id: books.id }, { action: "new" }]);
 });
 
 it("answers Import from the secondary action without choosing a Profile or New profile", async () => {

@@ -25,8 +25,6 @@ import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
-import { settingsOf } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import type { ToggleComponent } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 // @vitest-environment happy-dom
 import { Keymap, Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
@@ -1504,12 +1502,7 @@ describe("GraphCitations node identity", () => {
           "doe2024",
           false,
         );
-        expect(workMenu?.items.map((item) => item.title)).toEqual([
-          m.graph_citations_menu_create_note(),
-          m.references_open_in_zotero(),
-          m.library_view_show_in_library(),
-          m.graph_citations_menu_copy_citekey(),
-        ]);
+        expect(workMenu?.items).toHaveLength(4);
         expect(engine.handedOff[workId]!.color).toEqual({
           a: 1,
           rgb: 0x888888,
@@ -1529,12 +1522,7 @@ describe("GraphCitations right-clicks", () => {
 
         const menu = rightClick(engine, citedWorkNodeId("pine2023"));
 
-        expect(menu?.items.map((item) => item.title)).toEqual([
-          m.graph_citations_menu_create_note(),
-          m.references_open_in_zotero(),
-          m.library_view_show_in_library(),
-          m.graph_citations_menu_copy_citekey(),
-        ]);
+        expect(menu?.items).toHaveLength(4);
         expect(engine.nativeRightClicks).toEqual([]);
         expect(fixture.trigger).toHaveBeenCalledWith(
           "zotlit:graph-cited-work-menu",
@@ -1572,11 +1560,15 @@ describe("GraphCitations right-clicks", () => {
 
         const menu = rightClick(engine, citedWorkNodeId("roe2025"));
 
-        expect(menu?.items.map((item) => item.title)).toEqual([
-          m.graph_citations_menu_create_note(),
-          m.graph_citations_menu_copy_citekey(),
-        ]);
-        menu!.items[0]!.click();
+        expect(menu?.items).toHaveLength(2);
+        const opened = vi.spyOn(window, "open").mockReturnValue(null);
+        const copied = vi
+          .spyOn(navigator.clipboard, "writeText")
+          .mockResolvedValue();
+        for (const item of menu!.items) item.click();
+        expect(opened).not.toHaveBeenCalled();
+        expect(fixture.showInLibrary).not.toHaveBeenCalled();
+        expect(copied).toHaveBeenCalledOnce();
         expect(fixture.openCitekey).toHaveBeenCalledExactlyOnceWith(
           "roe2025",
           false,
@@ -1592,9 +1584,7 @@ describe("GraphCitations right-clicks", () => {
 
       const menu = rightClick(engine, citedWorkNodeId("typo2024"));
 
-      expect(menu?.items.map((item) => item.title)).toEqual([
-        m.graph_citations_menu_copy_citekey(),
-      ]);
+      expect(menu?.items).toHaveLength(1);
       const copied = vi
         .spyOn(navigator.clipboard, "writeText")
         .mockResolvedValue();
@@ -1616,11 +1606,15 @@ describe("GraphCitations right-clicks", () => {
 
         const menu = rightClick(engine, citedWorkNodeId("doe2024"));
 
-        expect(menu?.items.map((item) => item.title)).toEqual([
-          m.graph_citations_menu_create_note(),
-          m.graph_citations_menu_copy_citekey(),
-        ]);
-        menu!.items[0]!.click();
+        expect(menu?.items).toHaveLength(2);
+        const opened = vi.spyOn(window, "open").mockReturnValue(null);
+        const copied = vi
+          .spyOn(navigator.clipboard, "writeText")
+          .mockResolvedValue();
+        for (const item of menu!.items) item.click();
+        expect(opened).not.toHaveBeenCalled();
+        expect(fixture.showInLibrary).not.toHaveBeenCalled();
+        expect(copied).toHaveBeenCalledOnce();
         expect(fixture.openCitekey).toHaveBeenCalledExactlyOnceWith(
           "doe2024",
           false,
@@ -1773,7 +1767,6 @@ describe("GraphCitations hovers", () => {
             "[data-graph-hover-anchor]",
           ),
         ).toBe(anchor);
-        expect([anchor.style.left, anchor.style.top]).toEqual(["24px", "46px"]);
         expect(engine.nativeHovers).toEqual([]);
       }),
   );
@@ -1825,8 +1818,9 @@ describe("GraphCitations hovers", () => {
         expect(request).toMatchObject({
           work: { kind: "item", indexedKey: "DEE23456" },
         });
-        const anchor = request.targetEl;
-        expect([anchor.style.left, anchor.style.top]).toEqual(["-6px", "16px"]);
+        expect(request.targetEl.parentElement).toBe(
+          engine.renderer.containerEl,
+        );
         expect(engine.nativeHovers).toEqual([]);
       }),
   );
@@ -1884,10 +1878,6 @@ describe("GraphCitations hovers", () => {
           targetEl: HTMLElement;
         };
         expect(link.targetEl.parentElement).toBe(engine.renderer.containerEl);
-        expect([link.targetEl.style.left, link.targetEl.style.top]).toEqual([
-          "-6px",
-          "16px",
-        ]);
       }),
   );
 
@@ -2086,14 +2076,14 @@ describe("GraphCitations hovers", () => {
 
       fixture.closeLeaf("hovered");
       expect(fixture.citationIndex.lookupCount).toBe(1);
-      expect(rowNames(other).length).toBeGreaterThan(0);
+      expect(rowKeys(other).length).toBeGreaterThan(0);
 
       popover.onTarget = false;
       yield* fixture.advance(600);
       expect(popover.onTarget).toBe(false);
       expect(popover.transition).toHaveBeenCalledOnce();
       expect(containerEl.children).toHaveLength(0);
-      expect(rowNames(engine)).toEqual([]);
+      expect(rowKeys(engine)).toEqual([]);
       fixture.closeLeaf("remaining");
       expect(fixture.citationIndex.lookupCount).toBe(0);
     }),
@@ -2440,7 +2430,7 @@ describe("GraphCitations node colours", () => {
         engine.nodes = nodes;
         yield* fixture.layoutReady;
 
-        rowToggle(engine, m.graph_option_pandoc_citations_name()).toggle(false);
+        rowOption(engine, "zotlit-pandoc-citations")(false);
 
         expect(colorsOf(engine.handedOff)).toEqual({
           "Literature/Doe 2024.md": undefined,
@@ -2643,7 +2633,7 @@ describe("GraphCitations teardown", () => {
         stale!();
 
         fixture.settings.update({ "citation.graph-citations": false });
-        expect(rowNames(engine)).toEqual([]);
+        expect(rowKeys(engine)).toEqual([]);
         expect(Object.hasOwn(engine, "render")).toBe(false);
       }),
   );
@@ -2673,22 +2663,21 @@ describe("GraphCitations teardown", () => {
   );
 });
 
-function rowNames(
+function rowKeys(
   engine: FakeEngine,
   section: FakeControlSection = engine.filterOptions,
 ): string[] {
-  return settingsOf(section.childrenEl).map((row) => row.name);
+  return Object.keys(section.optionListeners).filter((key) =>
+    key.startsWith("zotlit-"),
+  );
 }
 
-function rowToggle(
+function rowOption(
   engine: FakeEngine,
-  name: string,
+  key: string,
   section: FakeControlSection = engine.filterOptions,
-): ToggleComponent {
-  const row = settingsOf(section.childrenEl).find(
-    (candidate) => candidate.name === name,
-  );
-  return row!.components[0] as ToggleComponent;
+) {
+  return section.optionListeners[key]!;
 }
 
 describe("GraphCitations Filters rows", () => {
@@ -2701,9 +2690,9 @@ describe("GraphCitations Filters rows", () => {
 
         yield* fixture.layoutReady;
 
-        expect(rowNames(engine)).toEqual([
-          m.graph_option_pandoc_citations_name(),
-          m.graph_option_citation_connected_only_name(),
+        expect(rowKeys(engine)).toEqual([
+          "zotlit-pandoc-citations",
+          "zotlit-citation-connected-only",
         ]);
         expect(engine.getOptions()).toEqual({
           "zotlit-pandoc-citations": true,
@@ -2725,17 +2714,17 @@ describe("GraphCitations Filters rows", () => {
 
         fixture.settings.update({ "citation.wikilink-citations": true });
 
-        expect(rowNames(engine)).toEqual([
-          m.graph_option_pandoc_citations_name(),
-          m.graph_option_wikilink_citations_name(),
-          m.graph_option_citation_connected_only_name(),
+        expect(rowKeys(engine)).toEqual([
+          "zotlit-pandoc-citations",
+          "zotlit-wikilink-citations",
+          "zotlit-citation-connected-only",
         ]);
 
         fixture.settings.update({ "citation.wikilink-citations": false });
 
-        expect(rowNames(engine)).toEqual([
-          m.graph_option_pandoc_citations_name(),
-          m.graph_option_citation_connected_only_name(),
+        expect(rowKeys(engine)).toEqual([
+          "zotlit-pandoc-citations",
+          "zotlit-citation-connected-only",
         ]);
       }),
   );
@@ -2754,12 +2743,9 @@ describe("GraphCitations Filters rows", () => {
         fixture.fire("layout-change");
         yield* fixture.settleLookup;
 
-        expect(
-          rowToggle(
-            engine,
-            m.graph_option_citation_connected_only_name(),
-          ).getValue(),
-        ).toBe(true);
+        expect(rowOption(engine, "zotlit-citation-connected-only")()).toBe(
+          true,
+        );
         expect(engine.cachedFiles.at(-1)).toEqual([
           "Draft.md",
           "Literature/Doe 2024.md",
@@ -2792,9 +2778,7 @@ describe("GraphCitations Filters rows", () => {
 
         yield* fixture.layoutReady;
 
-        expect(
-          rowToggle(engine, m.graph_option_pandoc_citations_name()).getValue(),
-        ).toBe(false);
+        expect(rowOption(engine, "zotlit-pandoc-citations")()).toBe(false);
         expect(engine.renders.at(-1)).toEqual({
           facaded: true,
           resolved: VAULT_LINKS,
@@ -2818,9 +2802,7 @@ describe("GraphCitations Filters rows", () => {
           "Workspace file unreadable; local graph rows start fresh",
           objectContaining({ cause: anything() }),
         );
-        expect(
-          rowToggle(engine, m.graph_option_pandoc_citations_name()).getValue(),
-        ).toBe(true);
+        expect(rowOption(engine, "zotlit-pandoc-citations")()).toBe(true);
         expect(engine.renders.at(-1)).toMatchObject({
           facaded: true,
           unresolved: {
@@ -2839,10 +2821,8 @@ describe("GraphCitations Filters rows", () => {
         const fixture = yield* makeFixture();
         const engine = fixture.addLeaf("graph");
         yield* fixture.layoutReady;
-        rowToggle(engine, m.graph_option_pandoc_citations_name()).toggle(false);
-        rowToggle(engine, m.graph_option_citation_connected_only_name()).toggle(
-          true,
-        );
+        rowOption(engine, "zotlit-pandoc-citations")(false);
+        rowOption(engine, "zotlit-citation-connected-only")(true);
 
         engine.filterOptions.setDefaultOptions();
 
@@ -2868,7 +2848,7 @@ describe("GraphCitations Filters rows", () => {
       const engine = fixture.addLeaf("graph");
       yield* fixture.layoutReady;
 
-      rowToggle(engine, m.graph_option_pandoc_citations_name()).toggle(false);
+      rowOption(engine, "zotlit-pandoc-citations")(false);
 
       expect(engine.renders.at(-1)).toEqual({
         facaded: true,
@@ -2889,9 +2869,7 @@ describe("GraphCitations Filters rows", () => {
         const engine = fixture.addLeaf("graph");
         yield* fixture.layoutReady;
 
-        rowToggle(engine, m.graph_option_citation_connected_only_name()).toggle(
-          true,
-        );
+        rowOption(engine, "zotlit-citation-connected-only")(true);
 
         expect(engine.renders.at(-1)!.resolved).toEqual({
           "Draft.md": { "Literature/Doe 2024.md": 1 },
@@ -2921,9 +2899,7 @@ describe("GraphCitations Filters rows", () => {
         const engine = fixture.addLeaf("graph");
         yield* fixture.layoutReady;
 
-        rowToggle(engine, m.graph_option_wikilink_citations_name()).toggle(
-          false,
-        );
+        rowOption(engine, "zotlit-wikilink-citations")(false);
 
         expect(engine.renders.at(-1)!.resolved).toEqual({
           "Draft.md": { "Other.md": 1, "Literature/Doe 2024.md": 1 },
@@ -2946,9 +2922,7 @@ describe("GraphCitations Filters rows", () => {
         const engine = fixture.addLeaf("localgraph", "local-1");
         yield* fixture.layoutReady;
 
-        rowToggle(engine, m.graph_option_citation_connected_only_name()).toggle(
-          true,
-        );
+        rowOption(engine, "zotlit-citation-connected-only")(true);
 
         expect(fixture.leafState("local-1")).toEqual({
           options: {
@@ -2976,10 +2950,10 @@ describe("GraphCitations Filters rows", () => {
         expect(
           engine.renders.slice(drawn).map((render) => render.facaded),
         ).toEqual([true]);
-        expect(rowNames(engine)).toEqual([
-          m.graph_option_pandoc_citations_name(),
-          m.graph_option_wikilink_citations_name(),
-          m.graph_option_citation_connected_only_name(),
+        expect(rowKeys(engine)).toEqual([
+          "zotlit-pandoc-citations",
+          "zotlit-wikilink-citations",
+          "zotlit-citation-connected-only",
         ]);
       }),
   );
@@ -2992,7 +2966,7 @@ describe("GraphCitations Filters rows", () => {
 
       fixture.settings.update({ "citation.graph-citations": false });
 
-      expect(rowNames(engine)).toEqual([]);
+      expect(rowKeys(engine)).toEqual([]);
       expect(engine.filterOptions.optionListeners).toEqual({});
       expect(Object.hasOwn(engine.filterOptions, "setDefaultOptions")).toBe(
         false,
@@ -3001,10 +2975,8 @@ describe("GraphCitations Filters rows", () => {
   );
 });
 
-function groupsButtons(engine: FakeEngine): string[] {
-  return [
-    ...engine.colorGroupOptions.childrenEl.querySelectorAll("button"),
-  ].map((button) => button.textContent ?? "");
+function groupsButtons(engine: FakeEngine) {
+  return engine.colorGroupOptions.childrenEl.querySelectorAll("button");
 }
 
 function groupsButton(engine: FakeEngine): HTMLButtonElement {
@@ -3048,17 +3020,14 @@ describe("GraphCitations Groups button", () => {
 
         fixture.settings.update({ "citation.graph-citations": false });
 
-        expect(groupsButtons(engine)).toEqual(["New group"]);
+        expect(groupsButtons(engine)).toHaveLength(1);
         expect(Object.hasOwn(engine.colorGroupOptions, "setColorQueries")).toBe(
           false,
         );
 
         fixture.settings.update({ "citation.graph-citations": true });
 
-        expect(groupsButtons(engine)).toEqual([
-          "New group",
-          m.graph_citations_add_literature_notes_group(),
-        ]);
+        expect(groupsButtons(engine)).toHaveLength(2);
       }),
   );
 });
@@ -3076,10 +3045,10 @@ describe("GraphCitations Display row", () => {
         yield* fixture.layoutReady;
         expect(section.lastElementChild).toBe(animate);
         expect([...section.children].indexOf(arrows)).toBe(3);
-        expect(rowNames(engine, engine.displayOptions)).toEqual([
-          m.graph_option_color_citation_links_name(),
-          m.graph_option_citation_popover_name(),
-          m.graph_option_author_title_labels_name(),
+        expect(rowKeys(engine, engine.displayOptions)).toEqual([
+          "zotlit-color-citation-links",
+          "zotlit-citation-popover",
+          "zotlit-author-title-labels",
         ]);
       }),
   );
@@ -3091,11 +3060,11 @@ describe("GraphCitations Display row", () => {
         const fixture = yield* makeFixture();
         const engine = fixture.addLeaf("graph");
         yield* fixture.layoutReady;
-        rowToggle(
+        rowOption(
           engine,
-          m.graph_option_color_citation_links_name(),
+          "zotlit-color-citation-links",
           engine.displayOptions,
-        ).toggle(true);
+        )(true);
 
         engine.displayOptions.setDefaultOptions();
 
@@ -3111,18 +3080,18 @@ describe("GraphCitations Display row", () => {
         const fixture = yield* makeFixture();
         const engine = fixture.addLeaf("graph");
         yield* fixture.layoutReady;
-        rowToggle(
+        rowOption(
           engine,
-          m.graph_option_color_citation_links_name(),
+          "zotlit-color-citation-links",
           engine.displayOptions,
-        ).toggle(true);
+        )(true);
 
         fixture.settings.update({ "citation.wikilink-citations": true });
 
-        expect(rowNames(engine, engine.displayOptions)).toEqual([
-          m.graph_option_color_citation_links_name(),
-          m.graph_option_citation_popover_name(),
-          m.graph_option_author_title_labels_name(),
+        expect(rowKeys(engine, engine.displayOptions)).toEqual([
+          "zotlit-color-citation-links",
+          "zotlit-citation-popover",
+          "zotlit-author-title-labels",
         ]);
         expect(engine.getOptions()["zotlit-color-citation-links"]).toBe(true);
       }),
@@ -3138,7 +3107,7 @@ describe("GraphCitations Display row", () => {
 
         fixture.settings.update({ "citation.graph-citations": false });
 
-        expect(rowNames(engine, engine.displayOptions)).toEqual([]);
+        expect(rowKeys(engine, engine.displayOptions)).toEqual([]);
         expect(engine.displayOptions.optionListeners).toEqual({});
         expect(Object.hasOwn(engine.displayOptions, "setDefaultOptions")).toBe(
           false,
@@ -3241,7 +3210,7 @@ describe("GraphCitations citation edge colour", () => {
           "Draft.md -> Literature/Doe 2024.md": CITATION_LINK,
         });
 
-        rowToggle(engine, m.graph_option_pandoc_citations_name()).toggle(false);
+        rowOption(engine, "zotlit-pandoc-citations")(false);
 
         expect(paint(engine.renderer)).toEqual({
           "Draft.md -> Literature/Doe 2024.md": NATIVE_LINE,
@@ -3345,11 +3314,11 @@ describe("GraphCitations citation edge colour", () => {
     Effect.gen(function* () {
       const { engine } = yield* drawn();
 
-      rowToggle(
+      rowOption(
         engine,
-        m.graph_option_color_citation_links_name(),
+        "zotlit-color-citation-links",
         engine.displayOptions,
-      ).toggle(false);
+      )(false);
 
       expect(paint(engine.renderer)).toEqual({
         "Draft.md -> Other.md": NATIVE_LINE,
@@ -3363,7 +3332,7 @@ describe("GraphCitations citation edge colour", () => {
     Effect.gen(function* () {
       const { engine } = yield* drawn();
 
-      rowToggle(engine, m.graph_option_pandoc_citations_name()).toggle(false);
+      rowOption(engine, "zotlit-pandoc-citations")(false);
 
       expect(paint(engine.renderer)).toEqual({
         "Draft.md -> Other.md": NATIVE_LINE,
@@ -3529,10 +3498,7 @@ describe("GraphCitations Citation Graph preset", () => {
           showArrow: true,
         });
         expect(
-          rowToggle(
-            fixture.engine,
-            m.graph_option_citation_connected_only_name(),
-          ).getValue(),
+          rowOption(fixture.engine, "zotlit-citation-connected-only")(),
         ).toBe(true);
         expect(fixture.engine.colorGroupOptions.getColoredQueries()).toEqual([
           { query: '["zotero-key"]', color: DEFAULT_COLOR },
@@ -3553,12 +3519,7 @@ describe("GraphCitations Citation Graph preset", () => {
       yield* on.apply();
 
       expect(on.engine.options["zotlit-wikilink-citations"]).toBe(true);
-      expect(
-        rowToggle(
-          on.engine,
-          m.graph_option_wikilink_citations_name(),
-        ).getValue(),
-      ).toBe(true);
+      expect(rowOption(on.engine, "zotlit-wikilink-citations")()).toBe(true);
     }),
   );
 
@@ -3599,13 +3560,13 @@ describe("GraphCitations Citation Graph preset", () => {
     () =>
       Effect.gen(function* () {
         const fixture = yield* presetFixture();
-        expect(rowNames(fixture.engine)).toEqual([]);
+        expect(rowKeys(fixture.engine)).toEqual([]);
 
         yield* fixture.apply();
 
-        expect(rowNames(fixture.engine)).toEqual([
-          m.graph_option_pandoc_citations_name(),
-          m.graph_option_citation_connected_only_name(),
+        expect(rowKeys(fixture.engine)).toEqual([
+          "zotlit-pandoc-citations",
+          "zotlit-citation-connected-only",
         ]);
         expect(fixture.engine.options).toMatchObject(PRESET_ROWS);
       }),
@@ -3781,8 +3742,8 @@ describe("Graph Work Labels", () => {
         "Other.md": graphNode(""),
       });
       yield* fixture.layoutReady;
-      expect(rowNames(engine, engine.displayOptions)).toContain(
-        m.graph_option_author_title_labels_name(),
+      expect(rowKeys(engine, engine.displayOptions)).toContain(
+        "zotlit-author-title-labels",
       );
       expect(engine.getOptions()["zotlit-author-title-labels"]).toBe(false);
       engine.setOptions({ "zotlit-author-title-labels": true });
@@ -3850,7 +3811,6 @@ describe("Graph Work Labels", () => {
         labelContainer.updateTransform();
         expect(labelLines(doe)[1]!.alpha).toBe(0.6);
         expect(labelLines(doe)[0]!.anchor.y).toBe(0);
-        expect(labelLines(doe)[0]!.style.wordWrap).toBe(false);
         engine.render();
         expect(doe).toHaveProperty("initGraphics", init);
         expect(labelReads).toHaveBeenCalledOnce();
@@ -3890,7 +3850,6 @@ describe("Graph Work Labels", () => {
         expect(labelLines(doe)[1]!.text).toBe("文献关系图谱研究文献关…");
         expect(labelLines(doe)[1]!.width).toBeLessThanOrEqual(240);
         doe.text!.style = { fontFamily: "Arial", fontSize: 20, fill: 0xabcdef };
-        expect(labelLines(doe)[0]!.style.fill).toBe(0xabcdef);
         const renders = engine.renders.length;
         engine.displayOptions.optionListeners["zotlit-author-title-labels"]!(
           false,

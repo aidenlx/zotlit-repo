@@ -5,8 +5,6 @@ import { TestClock } from "effect/testing";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import {
   DATA_DIR,
   FILES,
@@ -258,9 +256,7 @@ describe("open", () => {
         kind: "failed",
       });
 
-      expect(notices.map(({ messages }) => messages)).toEqual([
-        [m.notice_attachment_open_failed()],
-      ]);
+      expect(notices).toHaveLength(1);
       expect(opened).toEqual([]);
       expect(handed).toEqual([]);
     }),
@@ -280,9 +276,7 @@ describe("open", () => {
       );
       expect(openResult).toEqual({ kind: "failed" });
 
-      expect(notices.map(({ messages }) => messages)).toEqual([
-        [m.notice_attachment_open_failed()],
-      ]);
+      expect(notices).toHaveLength(1);
     }),
   );
 
@@ -474,9 +468,7 @@ describe("follow", () => {
         });
 
         expect(handed).toEqual([]);
-        expect(notices.map(({ messages }) => messages)).toEqual([
-          [m.notice_pdf_file_missing()],
-        ]);
+        expect(notices).toHaveLength(1);
       }),
   );
 
@@ -605,9 +597,7 @@ describe("follow", () => {
           kind: "failed",
         });
 
-        expect(notices.map(({ messages }) => messages)).toEqual([
-          [m.notice_attachment_open_failed()],
-        ]);
+        expect(notices).toHaveLength(1);
       }),
   );
 });

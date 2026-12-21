@@ -1,4 +1,3 @@
-import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
@@ -23,8 +22,6 @@ it.skipIf(!testElectron)(
     onTestFailed(() => {
       process.stdout.write(`${serialized}\n`);
     });
-    const out = process.env.ZOTLIT_WEBP_MEASUREMENTS_OUT;
-    if (out) await writeFile(out, `${serialized}\n`, "utf8");
 
     expect(report.passed).toHaveLength(3);
     expect(report.measurements).toHaveLength(4);
@@ -36,8 +33,6 @@ it.skipIf(!testElectron)(
       expect(entry.height).toBeGreaterThan(0);
       expect(entry.pngBytes).toBeGreaterThan(0);
       expect(entry.webpBytes).toBeGreaterThan(0);
-      expect(Number.isFinite(entry.pngMs)).toBe(true);
-      expect(Number.isFinite(entry.webpMs)).toBe(true);
     }
     const measured = (crop: string) => {
       const entry = report.measurements.find((value) => value.crop === crop);

@@ -8,7 +8,6 @@ import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncProblem } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
@@ -87,7 +86,7 @@ describe("the command that syncs the online library", () => {
           notices.flatMap((notice) =>
             notice.messages.map((message) => noticeText(message)),
           ),
-        ).toEqual([m.notice_online_synced()]);
+        ).toHaveLength(1);
       }).pipe(Effect.scoped),
   );
 

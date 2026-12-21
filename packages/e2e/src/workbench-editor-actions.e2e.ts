@@ -1,20 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-
 import { reachable } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { obRun } from "./obsidian-cli.ts";
+import type { CodeMirrorElement } from "./page-notes-types.ts";
 
 describe.skipIf(!reachable)("Workbench editor actions", () => {
   registerEndToEndRunHooks();
 
   it.each(["eta", "liquid"])(
-    "highlights %s across the editor tabs and synchronizes header actions with history",
+    "opens the %s document slices and synchronizes header actions with history",
     async (engine) => {
       const result = await obRun(
         run.vaultId,
-        async ({ app, page }, { engine, hooks }) => {
+        async ({ app, page }, { engine }) => {
           await using cleanup = new AsyncDisposableStack();
           const expression =
             engine === "liquid" ? "{{ zt.title }}" : "<%= zt.title %>";
@@ -57,32 +56,24 @@ describe.skipIf(!reachable)("Workbench editor actions", () => {
               '[data-workbench-mode="source"]:not([hidden])',
             ) ??
             view.contentEl.querySelector('[role="tabpanel"]:not([hidden])');
-          const tokens = (cls: string) =>
-            Array.from(
-              shown()?.querySelectorAll(`.${cls}`) ?? [],
-              (el) => el.textContent,
-            );
-          const delimiters = () => tokens(hooks.templateDelimiter);
-          await page.until(
-            "body property tokens",
-            () =>
-              tokens(hooks.templateProperty).length === 3 ||
-              (engine === "eta" && delimiters().length === 6),
-          );
-          const body = {
-            marker: tokens(hooks.templateMarkdownMarker),
-            list: tokens(hooks.templateMarkdownListMarker),
-            properties: tokens(hooks.templateProperty),
-          };
-          const tabs = [];
+          const editorText = () =>
+            shown()
+              ?.querySelector<CodeMirrorElement>(".cm-content")
+              ?.cmTile?.root.view.state.doc.toString();
+          const body = await page.until("the note editor", () => {
+            const text = editorText();
+            return text?.includes(`# Heading ${expression}`) ? text : null;
+          });
+          const tabs: string[] = [];
           for (const tab of ["annotation", "name"] as const) {
             view.change.setTab(tab);
             tabs.push(
-              await page.until(`editor tokens for ${tab}`, () => {
+              await page.until(`the ${tab} editor`, () => {
+                const text = editorText();
                 const panel = shown();
-                const parsed = delimiters();
-                return panel?.id.endsWith(`panel-${tab}`) && parsed.length === 2
-                  ? parsed
+                return panel?.id.endsWith(`panel-${tab}`) &&
+                  text?.includes(expression)
+                  ? text.trim()
                   : null;
               }),
             );
@@ -94,66 +85,59 @@ describe.skipIf(!reachable)("Workbench editor actions", () => {
           const undo = header("Undo"),
             redo = header("Redo"),
             advanced = header("Source");
-          const disabled = () => undo.getAttribute("aria-disabled") === "true";
+          const disabled = () => !view.controller.canUndo;
           const initial = disabled();
           view.controller.setManifestKey("name", "Edited");
           await page.until("Undo enabled", () => !disabled());
           undo.click();
-          await page.until(
-            "Redo enabled",
-            () => redo.getAttribute("aria-disabled") === "false",
-          );
+          await page.until("Redo enabled", () => view.controller.canRedo);
           const undone = view.getViewData() === source;
           redo.click();
           const redone = view.getViewData().includes("name: Edited");
           advanced.click();
-          await page.until(
-            "advanced tokens",
-            () =>
-              tokens(hooks.templateFrontmatter).includes("id: ed1T0rAc7i0n") &&
-              delimiters().length >= 10,
-          );
-          const full = {
-            delimiters: delimiters(),
-            markers: tokens(hooks.templateMarkdownMarker),
-            pressed: advanced.getAttribute("aria-pressed"),
-          };
+          const full = await page.until("the source editor", () => {
+            const text = editorText();
+            return view.registry.get(view.model.view).advanced &&
+              text === view.getViewData()
+              ? text
+              : null;
+          });
           view.setViewData(source, true);
           await page.until("reset history", disabled);
           view.controller.setManifestKey("name", "Second");
           await page.until("replacement history", () => !disabled());
           undo.click();
           return {
-            body,
+            body: body.trim(),
             tabs,
             initial,
             undone,
             redone,
-            full,
+            full:
+              full === source.replace("name: Editor actions", "name: Edited"),
             replacement: view.getViewData() === source,
           };
         },
-        { engine, hooks: themeHook },
+        { engine },
         { timeoutMs: 30000 },
       );
-      const pair = engine === "liquid" ? ["{{", "}}"] : ["<%=", "%>"];
-      expect(result).toMatchObject({
-        body: {
-          marker: ["#", ">", "-"],
-          list: ["-"],
-          ...(engine === "liquid"
-            ? { properties: ["title", "title", "title"] }
-            : {}),
-        },
-        tabs: [pair, pair],
+      const expression =
+        engine === "liquid" ? "{{ zt.title }}" : "<%= zt.title %>";
+      expect(result).toEqual({
+        body: [
+          `# Heading ${expression}`,
+          "> Quote",
+          "- List",
+          `\`${expression}\``,
+          "```",
+          expression,
+          "```",
+        ].join("\n"),
+        tabs: [`# ${expression}`, expression],
         initial: true,
         undone: true,
         redone: true,
-        full: {
-          delimiters: Array.from({ length: 5 }, () => pair).flat(),
-          markers: ["#", ">", "-", "#"],
-          pressed: "true",
-        },
+        full: true,
         replacement: true,
       });
     },

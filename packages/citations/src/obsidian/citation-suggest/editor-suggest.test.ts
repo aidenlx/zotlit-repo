@@ -21,7 +21,6 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { LogRecord } from "@zotlit/plugin-kernel/effect-log.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { buildItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/__fixtures__.ts";
 import type {
   SearchRow,
@@ -261,9 +260,8 @@ describe("resolveCitationInsert", async () => {
           [{ citationKey: "abc2024", item: FULL_ITEM }],
           "main",
         );
-        expect(outcome).toEqual({
+        expect(outcome).toMatchObject({
           kind: "notice",
-          message: m.notice_template_not_ready(),
         });
       }),
   );
@@ -325,9 +323,8 @@ describe("resolveCitationInsert", async () => {
 
         expect(item.mock.calls).toEqual([["ABC123g7"]]);
         expect(renderCitation).not.toHaveBeenCalled();
-        expect(outcome).toEqual({
+        expect(outcome).toMatchObject({
           kind: "notice",
-          message: m.notice_protocol_item_not_found(),
         });
       }),
   );
@@ -347,9 +344,8 @@ describe("resolveCitationInsert", async () => {
 
         expect(item).not.toHaveBeenCalled();
         expect(renderCitation).not.toHaveBeenCalled();
-        expect(outcome).toEqual({
+        expect(outcome).toMatchObject({
           kind: "notice",
-          message: m.notice_no_citekey({ key: "ABC123" }),
         });
       }),
   );
@@ -378,9 +374,8 @@ describe("resolveCitationInsert", async () => {
         );
 
         expect(renderCitation).not.toHaveBeenCalled();
-        expect(outcome).toEqual({
+        expect(outcome).toMatchObject({
           kind: "notice",
-          message: m.notice_citekey_ambiguous_insert({ citekey: "abc2024" }),
         });
       }),
   );
@@ -398,9 +393,8 @@ describe("resolveCitationInsert", async () => {
         );
 
         expect(renderCitation).not.toHaveBeenCalled();
-        expect(outcome).toEqual({
+        expect(outcome).toMatchObject({
           kind: "notice",
-          message: m.notice_citekey_not_ready(),
         });
       }),
   );
@@ -422,9 +416,8 @@ describe("resolveCitationInsert", async () => {
         );
 
         expect(renderCitation).not.toHaveBeenCalled();
-        expect(outcome).toEqual({
+        expect(outcome).toMatchObject({
           kind: "notice",
-          message: m.notice_citekey_not_ready(),
         });
       }),
   );

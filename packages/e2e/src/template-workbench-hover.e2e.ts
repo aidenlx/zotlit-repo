@@ -100,11 +100,9 @@ Annotation.
         const editor = content.cmTile!.root.view;
         const win = property.win;
         let pointer: HTMLElement | null = null;
-        const title = () =>
-          view.hoverPopover?.hoverEl.isConnected
-            ? (view.hoverPopover.hoverEl.querySelector("strong")?.textContent ??
-              null)
-            : null;
+        const isOpenOn = (token: HTMLElement) =>
+          view.hoverPopover?.hoverEl.isConnected === true &&
+          view.hoverPopover.targetEl === token;
         const move = (target: HTMLElement, position?: number) => {
           const box =
             position === undefined
@@ -136,9 +134,9 @@ Annotation.
           );
         };
         const away = () => move(line, editor.state.doc.length);
-        const opened = (expected: string) =>
-          page.until(`the ${expected} Template Hover`, () =>
-            title() === expected ? view.hoverPopover : null,
+        const opened = (token: HTMLElement) =>
+          page.until("the Template Hover to open on a token", () =>
+            isOpenOn(token) ? view.hoverPopover : null,
           );
         const closed = () =>
           page.until(
@@ -164,17 +162,25 @@ Annotation.
           "zt.title waits its own open delay after the cancelled visit",
         );
         const freshDelay = view.hoverPopover === null;
-        const first = await opened("zt.title");
+        const first = await opened(property);
         for (let swap = 0; swap < 2; swap++) {
           move(variable);
-          await opened("zt");
+          await opened(variable);
+          await page.observeFor(
+            350,
+            "the hover stays open through the variable swap",
+          );
           move(property);
-          await opened("zt.title");
+          await opened(property);
+          await page.observeFor(
+            350,
+            "the hover stays open through the property swap",
+          );
         }
         const oneCardThroughSwaps = view.hoverPopover === first;
 
         move(variable);
-        await opened("zt");
+        await opened(variable);
         const beforeDot = view.hoverPopover;
         move(operator);
         await page.observeFor(
@@ -182,10 +188,10 @@ Annotation.
           "the zt hover holds while the pointer crosses the dot",
         );
         const heldAcrossDot =
-          view.hoverPopover === beforeDot && title() === "zt";
+          view.hoverPopover === beforeDot && isOpenOn(variable);
 
         move(property);
-        await opened("zt.title");
+        await opened(property);
         const beforeWhitespace = view.hoverPopover;
         away();
         await page.observeFor(
@@ -198,13 +204,13 @@ Annotation.
           "past the 300 ms swap delay, the hover keeps zt.title after the return",
         );
         const returnedAcrossWhitespace =
-          view.hoverPopover === beforeWhitespace && title() === "zt.title";
+          view.hoverPopover === beforeWhitespace && isOpenOn(property);
 
         away();
         await closed();
         const whitespaceClosed = view.hoverPopover === null;
         move(property);
-        await opened("zt.title");
+        await opened(property);
 
         move(delimiter);
         await closed();
@@ -216,7 +222,7 @@ Annotation.
         const delimiterOpensNothing = view.hoverPopover === null;
 
         move(property);
-        await opened("zt.title");
+        await opened(property);
         content.dispatchEvent(
           new MouseEvent("mouseleave", { relatedTarget: win.document.body }),
         );
@@ -227,7 +233,7 @@ Annotation.
           "after the pointer leaves the editor, zt.title waits a full open delay",
         );
         const freshAfterLeave = view.hoverPopover === null;
-        await opened("zt.title");
+        await opened(property);
 
         const closeEvents: Record<string, boolean> = {};
         for (const event of ["mousedown", "keydown", "scroll"] as const) {
@@ -235,13 +241,14 @@ Annotation.
           await closed();
           closeEvents[event] = true;
           move(property);
-          await opened("zt.title");
+          await opened(property);
         }
 
         content.dispatchEvent(new Event("keydown", { bubbles: true }));
         await closed();
         move(variable);
-        await opened("zt");
+        await opened(variable);
+        const beforeRestartedSwap = view.hoverPopover;
         move(property);
         await page.observeFor(
           100,
@@ -257,24 +264,28 @@ Annotation.
           100,
           "the swap delay starts again on the return, so the zt card stays",
         );
-        const oldCardDuringRestartedSwap = title() === "zt";
-        await opened("zt.title");
+        const oldCardDuringRestartedSwap =
+          view.hoverPopover === beforeRestartedSwap &&
+          view.hoverPopover?.hoverEl.isConnected === true;
+        await opened(property);
 
         content.dispatchEvent(new Event("keydown", { bubbles: true }));
         await closed();
         move(variable);
-        await opened("zt");
+        await opened(variable);
+        const beforeDelimiterClose = view.hoverPopover;
         move(property);
         await page.observeFor(
           100,
           "the pointer rests on zt.title for less than the 300 ms swap delay",
         );
         move(delimiter);
-        const oldCardBeforeDelimiterClose = title() === "zt";
+        const oldCardBeforeDelimiterClose =
+          view.hoverPopover === beforeDelimiterClose;
         await closed();
 
         move(property);
-        await opened("zt.title");
+        await opened(property);
         editor.dispatch({ changes: { from: 0, insert: "Edited " } });
         await closed();
         const editClosed = view.hoverPopover === null;
@@ -323,7 +334,7 @@ Annotation.
         { what: "the Eta Hover Profile editor" },
       ),
     );
-    const etaTitle = await obRun(
+    const etaOpened = await obRun(
       run.vaultId,
       async ({ page }, { etaPath }) => {
         const view = page.workbench({ path: etaPath })!;
@@ -341,10 +352,9 @@ Annotation.
             clientY: Math.round((box.top + box.bottom) / 2),
           }),
         );
-        return await page.until("the Eta Template Hover facts", () =>
-          view.hoverPopover?.hoverEl.isConnected
-            ? view.hoverPopover.hoverEl.querySelector("strong")?.textContent
-            : null,
+        return await page.until(
+          "the Eta Template Hover opens",
+          () => view.hoverPopover?.hoverEl.isConnected === true,
         );
       },
       { etaPath },
@@ -364,6 +374,6 @@ Annotation.
       returnedAcrossWhitespace: true,
       whitespaceClosed: true,
     });
-    expect(etaTitle).toBe("zt.title");
+    expect(etaOpened).toBe(true);
   });
 });

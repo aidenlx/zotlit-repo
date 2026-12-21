@@ -6,13 +6,11 @@ export interface TestClock {
 }
 
 export function testClock(): TestClock {
-  let offset = Temporal.Duration.from({ milliseconds: 0 });
+  let current = Temporal.Instant.from("2026-11-01T00:00:00Z");
   return {
-    now: () => Temporal.Now.instant().add(offset),
+    now: () => current,
     passCooldown: () => {
-      offset = offset
-        .add({ milliseconds: FAILURE_COOLDOWN_MILLIS })
-        .add({ milliseconds: 1 });
+      current = current.add({ milliseconds: FAILURE_COOLDOWN_MILLIS + 1 });
     },
   };
 }

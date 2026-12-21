@@ -273,8 +273,10 @@ describe("startEmulator", () => {
   it("removes an AVD of the Emulator Slot that no run used for 14 days when it makes a new AVD", async () => {
     const { started, startWith, avdHome } = await start();
     await (await started).stop();
+    const now = Temporal.Instant.from("2026-12-21T00:00:00Z");
+    using _clock = vi.spyOn(Temporal.Now, "instant").mockReturnValue(now);
     const days = (count: number) =>
-      Temporal.Now.instant().epochMilliseconds / 1000 - count * 24 * 60 * 60;
+      now.epochMilliseconds / 1000 - count * 24 * 60 * 60;
     for (const [name, age] of [
       [AVD, 15],
       [`${AVD}-0123456789ab`, 13],

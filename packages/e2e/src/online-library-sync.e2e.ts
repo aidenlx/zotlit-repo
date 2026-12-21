@@ -153,7 +153,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         async ({ page, zotlit }, { withReads, searchDuringApply }) => {
           const services = zotlit.services;
           await page.scratch.syncProbe?.stop();
-          const now = () => performance.timeOrigin + performance.now();
           const samples: SyncSample[] = [];
           const reads: ReadSample[] = [];
           const pending = new Set<Promise<unknown>>();
@@ -166,7 +165,10 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             if (inApply && !sentInApply) sentInApply = true;
             else if (searching > 0) return;
             searching++;
-            const start = now();
+            const start =
+              performance.timeOrigin +
+              performance.mark("sync-search-start").startTime;
+            performance.clearMarks("sync-search-start");
             const done = services.bridge
               .runPromise(
                 services.zoteroReads.reads.SearchItems({
@@ -178,7 +180,9 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
               .then((hits) => {
                 searches.push({
                   start,
-                  end: now(),
+                  end:
+                    performance.timeOrigin +
+                    performance.mark("sync-search-answer").startTime,
                   hits: hits.map((hit) => ({
                     key: hit.item.key,
                     title:
@@ -186,6 +190,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
                     matches: JSON.stringify(hit.matches),
                   })),
                 });
+                performance.clearMarks("sync-search-answer");
               })
               .finally(() => {
                 searching--;
@@ -195,14 +200,19 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           };
           const polling = (async () => {
             while (!stopped) {
-              const start = now();
+              const start =
+                performance.timeOrigin +
+                performance.mark("sync-status-request").startTime;
+              performance.clearMarks("sync-status-request");
               try {
                 const status = await services.bridge.runPromise(
                   services.librarySource.syncStatus,
                 );
                 samples.push({
                   start,
-                  end: now(),
+                  end:
+                    performance.timeOrigin +
+                    performance.mark("sync-status-answer").startTime,
                   ok: true,
                   syncing: status.syncing,
                   lastApply: status.lastApply ?? null,
@@ -212,24 +222,47 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
               } catch {
                 samples.push({
                   start,
-                  end: now(),
+                  end:
+                    performance.timeOrigin +
+                    performance.mark("sync-status-answer").startTime,
                   ok: false,
                   syncing: null,
                   lastApply: null,
                 });
               }
+              performance.clearMarks("sync-status-answer");
               await new Promise((resolve) => setTimeout(resolve, 5));
             }
           })();
           const read = () => {
-            const start = now();
+            const start =
+              performance.timeOrigin +
+              performance.mark("sync-library-read-request").startTime;
+            performance.clearMarks("sync-library-read-request");
             const done = services.bridge
               .runPromise(services.zoteroReads.reads.Libraries({}))
               .then(
-                () => reads.push({ start, end: now(), ok: true }),
-                () => reads.push({ start, end: now(), ok: false }),
+                () =>
+                  reads.push({
+                    start,
+                    end:
+                      performance.timeOrigin +
+                      performance.mark("sync-library-read-answer").startTime,
+                    ok: true,
+                  }),
+                () =>
+                  reads.push({
+                    start,
+                    end:
+                      performance.timeOrigin +
+                      performance.mark("sync-library-read-answer").startTime,
+                    ok: false,
+                  }),
               )
-              .finally(() => pending.delete(done));
+              .finally(() => {
+                performance.clearMarks("sync-library-read-answer");
+                pending.delete(done);
+              });
             pending.add(done);
           };
           const cadence = withReads ? setInterval(read, 10) : undefined;
@@ -267,9 +300,12 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             services.librarySource.syncStatus,
           );
           probe.trigger = {
-            at: performance.timeOrigin + performance.now(),
+            at:
+              performance.timeOrigin +
+              performance.mark("sync-trigger").startTime,
             sequence: status.lastApply?.sequence ?? 0,
           };
+          performance.clearMarks("sync-trigger");
           void services.bridge.runPromise(services.librarySource.syncNow).then(
             () => {
               probe.settled = true;
@@ -623,7 +659,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       const syncState = async (
         what: string,
         ready: (state: { syncing: boolean }) => boolean,
-        { tries, until = Infinity }: { tries: number; until?: number },
+        { tries, deadline }: { tries: number; deadline?: AbortSignal },
       ) => {
         let last: unknown = null;
         for (let attempt = 0; attempt < tries; attempt++) {
@@ -640,7 +676,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           });
           if (ready(state)) return state;
           last = state;
-          if (Temporal.Now.instant().epochMilliseconds >= until)
+          if (deadline?.aborted)
             throw new Error(
               `The deadline passed before ${what}: ${JSON.stringify(last)}`,
             );
@@ -675,13 +711,13 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         await using held = new AsyncDisposableStack();
         held.defer(api.hold(() => true));
         await workers.restartUnwatched();
-        const restartedAt = Temporal.Now.instant().epochMilliseconds;
+        const deadline = AbortSignal.timeout(60_000);
         expect(await revisions()).toEqual(before);
         expect(
           await syncState(
             "the start-up sync of the restarted Worker to begin",
             (state) => state.syncing,
-            { tries: Number.MAX_SAFE_INTEGER, until: restartedAt + 60_000 },
+            { tries: 240, deadline },
           ),
         ).toMatchObject({
           syncing: true,

@@ -1,27 +1,25 @@
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
-import { batchProfileSummary } from "./batch-profile-summary.ts";
+import { batchProfileSummaryData } from "./batch-profile-summary.ts";
 
 describe("batch Profile summary", () => {
   it.each([
-    { cancelled: false, aborted: false, message: m.batch_profile_summary },
+    { cancelled: false, aborted: false, phase: "completed" },
     {
       cancelled: true,
       aborted: false,
-      message: m.batch_profile_summary_cancelled,
+      phase: "cancelled",
     },
     {
       cancelled: true,
       aborted: true,
-      message: m.batch_profile_summary_aborted,
+      phase: "aborted",
     },
   ])(
     "reports an empty run with cancelled=$cancelled and aborted=$aborted",
-    ({ cancelled, aborted, message }) => {
+    ({ cancelled, aborted, phase }) => {
       expect(
-        batchProfileSummary(
+        batchProfileSummaryData(
           { created: 0, updated: 0, failed: 0, skipped: 0, cancelled },
           {
             profiles: [],
@@ -29,22 +27,21 @@ describe("batch Profile summary", () => {
             aborted,
           },
         ),
-      ).toBe(
-        message({
-          created: m.batch_profile_created_none(),
-          updated: m.batch_profile_updated_none(),
-          failed: 0,
-          skipped: 0,
-          kept: 0,
-          notFound: 0,
-        }),
-      );
+      ).toEqual({
+        phase,
+        created: [],
+        updated: [],
+        failed: 0,
+        skipped: 0,
+        kept: 0,
+        notFound: 0,
+      });
     },
   );
 
   it("names successful Profile groups and keeps failure, skip, kept, and missing counts separate", () => {
     expect(
-      batchProfileSummary(
+      batchProfileSummaryData(
         { created: 3, updated: 5, failed: 2, skipped: 1, cancelled: false },
         {
           profiles: [
@@ -58,15 +55,17 @@ describe("batch Profile summary", () => {
           aborted: false,
         },
       ),
-    ).toBe(
-      m.batch_profile_summary({
-        created: m.batch_profile_created({ count: 3, label: "Articles" }),
-        updated: `${m.batch_profile_updated({ count: 4, label: "Articles" })}, ${m.batch_profile_updated({ count: 1, label: "Default" })}`,
-        failed: 2,
-        skipped: 1,
-        kept: 6,
-        notFound: 7,
-      }),
-    );
+    ).toEqual({
+      phase: "completed",
+      created: [{ count: 3, label: "Articles" }],
+      updated: [
+        { count: 4, label: "Articles" },
+        { count: 1, label: "Default" },
+      ],
+      failed: 2,
+      skipped: 1,
+      kept: 6,
+      notFound: 7,
+    });
   });
 });

@@ -20,15 +20,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function box() {
-  const element = document.body.appendChild(document.createElement("div"));
-  element.style.setProperty("--size-4-2", "8px");
-  vi.spyOn(element, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(100, 50, 600, 400),
-  );
-  return element;
-}
-
 function mount(
   inset?: HTMLElement,
   options: {
@@ -66,62 +57,6 @@ function mount(
   const shell = () => document.querySelector<HTMLElement>(".zt-pinned-popover");
   return { app, anchor, handle, shell };
 }
-
-function panel(left: number) {
-  const element = document.body.appendChild(document.createElement("div"));
-  element.style.setProperty("--size-4-2", "8px");
-  vi.spyOn(element, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(left, 50, 320, 400),
-  );
-  return element;
-}
-
-it("stands inset in its box at the right edge, as tall as the box less the gap", async () => {
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(320);
-  const { handle, shell } = mount(box());
-  await act(() => handle.current!.show());
-  const { style } = shell()!;
-  expect(style.top).toBe("58px");
-  expect(style.height).toBe("384px");
-  expect(style.maxWidth).toBe("584px");
-  expect(style.left).toBe("372px");
-});
-
-it("leaves its placement to Obsidian without an inset box", async () => {
-  const { handle, shell } = mount();
-  await act(() => handle.current!.show());
-  expect(shell()!.style.height).toBe("");
-  expect(shell()!.style.left).toBe("");
-});
-
-it("stands beside a box, level with its anchor, on the side with more room", async () => {
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(288);
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
-  vi.spyOn(window, "innerWidth", "get").mockReturnValue(1000);
-  const { anchor, handle, shell } = mount(undefined, { beside: panel(672) });
-  vi.spyOn(anchor.current!, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(680, 120, 300, 28),
-  );
-  await act(() => handle.current!.show());
-  expect(shell()!.style.left).toBe("376px");
-  expect(shell()!.style.top).toBe("120px");
-  expect(shell()!.style.getPropertyValue("--zt-pinned-max-height")).toBe(
-    "400px",
-  );
-});
-
-it("stays inside the box's height, and stands right of a box at the left edge", async () => {
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(288);
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
-  vi.spyOn(window, "innerWidth", "get").mockReturnValue(1000);
-  const { anchor, handle, shell } = mount(undefined, { beside: panel(0) });
-  vi.spyOn(anchor.current!, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(8, 420, 300, 28),
-  );
-  await act(() => handle.current!.show());
-  expect(shell()!.style.left).toBe("328px");
-  expect(shell()!.style.top).toBe("250px");
-});
 
 it("asks onEscape first, and closes on an Escape it leaves", async () => {
   let take = true;

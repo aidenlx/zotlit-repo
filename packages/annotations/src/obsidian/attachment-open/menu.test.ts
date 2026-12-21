@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Menu, Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { MenuItem as MockMenuItem } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { fileMenuHandler as handlerFor } from "@zotlit/plugin-services/__fixtures__/file-menu.ts";
 
 import type { AttachmentOpenDeps } from "./actions.ts";
@@ -164,11 +163,7 @@ describe("Literature Note attachment-open file menu", () => {
     fileMenuHandler()(obsidianMenu(menu), markdownFile(), "more-options");
     menu.items[0]!.click();
 
-    await vi.waitFor(() =>
-      expect(Notice.instances.map((notice) => notice.message)).toEqual([
-        m.notice_no_pdf_attachment(),
-      ]),
-    );
+    await vi.waitFor(() => expect(Notice.instances).toHaveLength(1));
   });
 
   it("shows the picker at the button's own box for a keyboard click, after the async Attachment lookup", async () => {

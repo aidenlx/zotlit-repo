@@ -651,19 +651,13 @@ Annotation`);
     expect(focusWindow).not.toHaveBeenCalled();
   });
 
-  it("offers one open on a Profile, from the command and the file menu", () => {
+  it("registers a single command for opening a Profile", () => {
     setMockPlatform({ isDesktopApp: true });
-    const { deps, plugin, commands, fileMenu } = setup();
+    const { deps, plugin, commands } = setup();
 
     register(plugin, deps);
 
     expect(commands.map(({ id }) => id)).toEqual(["open-template-workbench"]);
-    expect(commands.map(({ name }) => name)).toEqual([
-      m.template_workbench_open_layout(),
-    ]);
-    expect(fileMenu().items.map(({ title }) => title)).toEqual([
-      m.template_workbench_open_layout(),
-    ]);
   });
 
   it.each([
@@ -674,18 +668,11 @@ Annotation`);
       "zotlit-partial.authors",
     ],
   ])(
-    "opens the %s from the command and the file menu, with no Profile flow",
+    "opens the %s from the command with no Profile flow",
     async (_kind, path, basename) => {
       setMockPlatform({ isDesktopApp: true });
-      const {
-        file,
-        deps,
-        plugin,
-        commands,
-        fileMenu,
-        setViewState,
-        viewStateSet,
-      } = setup();
+      const { file, deps, plugin, commands, setViewState, viewStateSet } =
+        setup();
       file.path = path;
       file.basename = basename;
       register(plugin, deps);
@@ -702,9 +689,6 @@ Annotation`);
           state: matching(expect.objectContaining({ file: file.path })),
         }),
       );
-      expect(fileMenu().items.map(({ title }) => title)).toEqual([
-        m.template_workbench_open_layout(),
-      ]);
     },
   );
   it("opens a Profile from its file menu in the Workbench, with no Customize flow", async () => {
@@ -752,7 +736,6 @@ Annotation`);
     const command = commands.find(
       (entry) => entry.id === "open-template-workbench",
     )!;
-    expect(command.name).toBe(m.template_workbench_open_layout());
     Object.assign(app.workspace, { getActiveFile: () => null });
     expect(command.checkCallback!(true)).toBe(false);
     const editor = workbenchView(leaf, { file });

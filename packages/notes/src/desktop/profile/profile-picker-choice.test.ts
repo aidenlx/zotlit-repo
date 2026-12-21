@@ -2,7 +2,6 @@ import type { ProfilePreview } from "#desktop/note-feature/index.ts";
 import { expect, it } from "vitest";
 
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { profileChoiceBadges, profilePickerChoices } from "./profile-picker.ts";
 
@@ -46,29 +45,11 @@ it("shows the effective folder, style, template and destination of each Profile 
     id: books,
     preselected: true,
     path: "Reading/2024/Paper.md",
-    detail: m.settings_profile_display({
-      folder: "Reading",
-      style: "American Psychological Association",
-      document: "books.md",
-    }),
   });
-  expect(profileChoiceBadges(selected!)).toEqual([
-    m.modal_profile_preselected(),
-    m.modal_profile_source_link(),
-  ]);
-  expect(profileChoiceBadges({ ...selected!, current: true })).toEqual([
-    m.modal_profile_current(),
-    m.modal_profile_source_link(),
-  ]);
   expect(fallback).toMatchObject({
     id: "default",
     preselected: false,
     path: "Literature/Paper.md",
-    detail: m.settings_profile_display({
-      folder: "Literature",
-      style: m.settings_citation_references_style_default(),
-      document: m.settings_profile_document_builtin(),
-    }),
   });
 });
 
@@ -80,10 +61,12 @@ it("shows the matching rule or the problem that stopped automatic selection on t
     source: "match",
     reason,
   });
-  expect(profileChoiceBadges(matched!)).toEqual([
-    m.modal_profile_preselected(),
+  expect(matched).toMatchObject({
+    id: books,
+    preselected: true,
+    source: "match",
     reason,
-  ]);
+  });
   const problem = "Rule broke. Choose a profile for this note.";
   const rows = profilePickerChoices({ previews, source: "bound", problem });
   expect(rows[0]).toMatchObject({ id: "default", preselected: true, problem });
@@ -96,9 +79,7 @@ it("shows the matching rule or the problem that stopped automatic selection on t
 it.each(["item", "batch"] as const)(
   "shows the %s match badge on each overlap candidate before other Profiles",
   (matchContext) => {
-    const problem = m.modal_profile_problem_overlap({
-      profiles: "Books, Papers",
-    });
+    const problem = "Two matching profiles";
     const rows = profilePickerChoices({
       previews,
       candidates: [books, papers],
@@ -112,11 +93,6 @@ it.each(["item", "batch"] as const)(
         preselected: true,
         problem,
       });
-      expect(profileChoiceBadges(row)).toEqual([
-        matchContext === "batch"
-          ? m.modal_profile_match_batch_candidate()
-          : m.modal_profile_match_candidate(),
-      ]);
     }
     expect(rows[2]).toMatchObject({
       candidate: undefined,

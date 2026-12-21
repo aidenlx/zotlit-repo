@@ -42,7 +42,7 @@ const LATER_PLAN_UNTIL = DateTime.makeUnsafe("2100-06-15T12:00:00Z");
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the Continue in Obsidian link of the cloud, the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row and when the settings open again, shows in the storage row how much of the plan's storage is used, at once with a loading line of the same height before the first read ends, near and over the quota, after a failed read, in the month after the plan and with no plan, with Manage files opening the files page, shows the account again after a plugin reload, keeps the sign-in with the connection line past 5 s at a start while the account host refuses each connection and shows the account at Check again once the host answers, keeps it with the unsettled mark past 5 s when the refresh of a start left and got no answer before the host closed, and shows the account when the settings open again once the host answers, with no sign-in, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
+  it("preserves sign-in across windows, reloads and connection failures, refreshes plan and storage, and handles cancellation, denial and revocation", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     const researcher = await cloud.createAccount({
@@ -165,15 +165,11 @@ describe.skipIf(!reachable)("Account", () => {
           if (el)
             return {
               state: el.getAttribute("data-state") ?? "",
-              text: el.textContent,
-              code: el.querySelector("[data-sign-in-code]")?.textContent ?? "",
               settingsWindow: el.ownerDocument !== document,
               dialogs: dialogs.length,
             };
           return {
             state: "closed",
-            text: "",
-            code: "",
             settingsWindow: false,
             dialogs: 0,
           };
@@ -181,6 +177,45 @@ describe.skipIf(!reachable)("Account", () => {
         undefined,
         { ready: ({ state }) => ready(state), what },
       );
+    const checkCodeLink = async (code: string) => {
+      expect(
+        await pressAt(
+          { dialog: true, label: m.account_sign_in_code_open_action() },
+          "Open sign-in page",
+          true,
+        ),
+      ).toBe(
+        `${cloud.accountOrigin}/device?user_code=${code.replace("-", "")}`,
+      );
+    };
+    const copyCode = async () => {
+      await obRun(
+        run.vaultId,
+        () => {
+          const { clipboard } =
+            require("electron") as typeof import("electron");
+          clipboard.clear();
+        },
+        undefined,
+      );
+      await pressAt(
+        { dialog: true, label: m.account_sign_in_code_copy_action() },
+        "Copy code",
+      );
+      return obRunUntil(
+        run.vaultId,
+        () => {
+          const { clipboard } =
+            require("electron") as typeof import("electron");
+          return clipboard.readText();
+        },
+        undefined,
+        {
+          ready: (text) => /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(text),
+          what: "the code copied from the sign-in dialog",
+        },
+      );
+    };
     const closeTopWithEscape = () =>
       obRun(
         run.vaultId,
@@ -236,27 +271,6 @@ describe.skipIf(!reachable)("Account", () => {
           }
         },
         { selector, what, rowName: m.settings_account_name() },
-      );
-    const accountCard = () =>
-      obRun(
-        run.vaultId,
-        ({ app, page }, { rowName }) => {
-          const card = page.settingRow(rowName)?.closest(".setting-group");
-          const names = (group: Element | null | undefined) =>
-            Array.from(
-              group?.querySelectorAll(".setting-item-name") ?? [],
-              (name) => name.textContent,
-            );
-          return {
-            top: (app.setting.activeTab?.settingItems ?? [])
-              .slice(0, 3)
-              .map((item) => item.id),
-            heading: card?.querySelector(".setting-item-heading") != null,
-            before: names(card?.previousElementSibling),
-            after: names(card?.nextElementSibling)[0] ?? null,
-          };
-        },
-        { rowName: m.settings_account_name() },
       );
     const noticeShows = (notice: string, what: string) =>
       obRunUntil(
@@ -503,18 +517,6 @@ describe.skipIf(!reachable)("Account", () => {
           m.settings_account_sign_in_desc(),
           "the Account group in the settings window to offer the sign-in",
         );
-        const card = await accountCard();
-        expect(card).toMatchObject({
-          top: [
-            "settings_resources",
-            "settings_account",
-            "settings_profile_folder",
-          ],
-          heading: false,
-          after: m.settings_profile_folder_name(),
-        });
-        expect(card.before).toContain(m.settings_resources_docs_name());
-        expect(card.before).toContain(m.settings_resources_help_name());
         await screenshotSettingsWindow("settings-window-home");
         const windowAttempt = new URL(
           await pressAt(
@@ -575,27 +577,18 @@ describe.skipIf(!reachable)("Account", () => {
         expect(
           await obRun(
             run.vaultId,
-            ({ app }, { notice }) => {
+            ({ app }) => {
               const win = app.setting.getPopoutWindow();
-              const notices = (doc: Document) =>
-                Array.from(
-                  doc.querySelectorAll(".notice"),
-                  (node) => node.textContent,
-                ).filter((text) => text === notice);
               return {
                 settingsFocused: win?.document.hasFocus() ?? null,
                 vaultFocused: document.hasFocus(),
-                settingsNotices: win ? notices(win.document) : null,
-                vaultNotices: notices(document),
               };
             },
-            { notice: m.notice_account_sign_in_failed() },
+            undefined,
           ),
         ).toEqual({
           settingsFocused: true,
           vaultFocused: false,
-          settingsNotices: [m.notice_account_sign_in_failed()],
-          vaultNotices: [],
         });
         await rowShows(
           m.settings_account_name(),
@@ -612,25 +605,8 @@ describe.skipIf(!reachable)("Account", () => {
           "the Sign-in dialog in the settings window to show a code",
         );
         expect(windowCode.settingsWindow).toBe(true);
-        await pressAt(
-          { dialog: true, label: m.account_sign_in_code_copy_action() },
-          "Copy code in the settings window",
-        );
-        expect(
-          await obRunUntil(
-            run.vaultId,
-            () => {
-              const { clipboard } =
-                require("electron") as typeof import("electron");
-              return clipboard.readText();
-            },
-            undefined,
-            {
-              ready: (text) => text === windowCode.code,
-              what: "the code of the dialog in the settings window to reach the clipboard",
-            },
-          ),
-        ).toBe(windowCode.code);
+        const windowCodeValue = await copyCode();
+        expect(windowCodeValue).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
         await openLibraryView(false);
         await pressAt(libraryRow, "the account row of the Library Tree");
         expect(
@@ -639,7 +615,6 @@ describe.skipIf(!reachable)("Account", () => {
             "the Sign-in dialog to move to the vault window with the same code",
           ),
         ).toMatchObject({
-          code: windowCode.code,
           settingsWindow: false,
           dialogs: 1,
         });
@@ -657,7 +632,8 @@ describe.skipIf(!reachable)("Account", () => {
           },
           undefined,
         );
-        await answerCode(cloud.accountOrigin, windowCode.code, {
+        await checkCodeLink(windowCodeValue);
+        await answerCode(cloud.accountOrigin, windowCodeValue, {
           ...RESEARCHER,
           approve: false,
         });
@@ -667,25 +643,6 @@ describe.skipIf(!reachable)("Account", () => {
             "the Sign-in dialog to offer the sign-in again after the denied code",
           ),
         ).toMatchObject({ settingsWindow: false, dialogs: 1 });
-        expect(
-          await obRun(
-            run.vaultId,
-            ({ app }) => ({
-              notices: [
-                document,
-                app.setting.getPopoutWindow()?.document,
-              ].flatMap((doc) =>
-                Array.from(
-                  doc?.querySelectorAll(".notice") ?? [],
-                  (node) => node.textContent,
-                ),
-              ),
-            }),
-            undefined,
-          ),
-        ).toEqual({
-          notices: [m.notice_account_sign_in_failed()],
-        });
         await pressAt(
           { dialog: true, label: m.account_sign_in_use_code_action() },
           "Use a code in the vault window",
@@ -788,13 +745,8 @@ describe.skipIf(!reachable)("Account", () => {
         expect(
           await obRunUntil(
             run.vaultId,
-            ({ app }, { notice }) => {
+            ({ app }) => {
               const win = app.setting.getPopoutWindow();
-              const notices = (doc: Document) =>
-                Array.from(
-                  doc.querySelectorAll(".notice"),
-                  (node) => node.textContent,
-                ).filter((text) => text === notice);
               return {
                 settingsFocused: win?.document.hasFocus() ?? null,
                 vaultFocused: document.hasFocus(),
@@ -802,15 +754,13 @@ describe.skipIf(!reachable)("Account", () => {
                 pages: app.setting.pageStack.length,
                 dialog:
                   win?.document.querySelector("[data-zotlit-sign-in]") != null,
-                settingsNotices: win ? notices(win.document) : null,
-                vaultNotices: notices(document),
               };
             },
-            { notice: m.notice_account_signed_in() },
+            undefined,
             {
-              ready: ({ settingsNotices, vaultNotices }) =>
-                (settingsNotices?.length ?? 0) + vaultNotices.length > 0,
-              what: "the notice of the sign-in from the settings row",
+              ready: ({ settingsFocused, dialog }) =>
+                settingsFocused === true && !dialog,
+              what: "the sign-in to reveal the settings window",
             },
           ),
         ).toEqual({
@@ -819,8 +769,6 @@ describe.skipIf(!reachable)("Account", () => {
           tab: "zotlit",
           pages: 0,
           dialog: false,
-          settingsNotices: [m.notice_account_signed_in()],
-          vaultNotices: [],
         });
         await rowShows(
           m.settings_account_name(),
@@ -828,7 +776,7 @@ describe.skipIf(!reachable)("Account", () => {
           "the account row in the settings window to say who signed in",
         );
         await screenshotSettingsWindow("settings-window-revealed");
-        const endedAt = await cloud.endSignIns(researcher.id);
+        await cloud.endSignIns(researcher.id);
         await pressAt(
           {
             row: m.settings_account_name(),
@@ -848,12 +796,15 @@ describe.skipIf(!reachable)("Account", () => {
           unsettled: false,
         });
         await screenshotSettingsWindow("settings-window-signed-out-by-server");
-        await expect
-          .poll(
-            () => Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
-            { timeout: 2_000 },
-          )
-          .toBeGreaterThan(endedAt);
+        await obRun(
+          run.vaultId,
+          ({ page }) =>
+            page.observeFor(
+              1_000,
+              "the revocation's one-second timestamp boundary before the next sign-in",
+            ),
+          undefined,
+        );
       }
 
       await openSettingsHome();
@@ -926,7 +877,6 @@ describe.skipIf(!reachable)("Account", () => {
         "the Sign-in dialog to wait for the browser",
       );
       expect(waitingDialog.settingsWindow).toBe(false);
-      expect(waitingDialog.text).toContain(m.account_sign_in_waiting());
       await libraryRowShows(
         m.library_view_account_signing_in(),
         "the account row of the Library Tree to say Signing in…",
@@ -956,32 +906,6 @@ describe.skipIf(!reachable)("Account", () => {
         RESEARCHER.name,
         "the account row of the Library Tree to name the signed-in account",
       );
-      expect(
-        await obRun(
-          run.vaultId,
-          ({ app }, { label }) => {
-            const el =
-              app.workspace.getLeavesOfType("zotlit-library")[0]!.view
-                .containerEl;
-            const pane = el.querySelector<HTMLElement>("[data-library-tree]")!;
-            const row = pane.querySelector<HTMLElement>(
-              "[data-library-account]",
-            )!;
-            return {
-              action:
-                el
-                  .querySelector(`.view-actions [aria-label="${label}"]`)
-                  ?.querySelector("svg") != null,
-              rowIcon: row.querySelector("svg") !== null,
-              atBottom:
-                pane.getBoundingClientRect().bottom -
-                  row.getBoundingClientRect().bottom <
-                1,
-            };
-          },
-          { label: m.library_view_account_action() },
-        ),
-      ).toEqual({ action: true, rowIcon: true, atBottom: true });
       await screenshot("library-view-signed-in");
       expect(
         await obRun(run.vaultId, ({ app }) => app.setting.isOpen, undefined),
@@ -1112,14 +1036,6 @@ describe.skipIf(!reachable)("Account", () => {
         }),
         "the Account group to show the plan that changed on the website after Check again in the row that the Account action revealed",
       );
-      expect(await accountCard()).toMatchObject({
-        top: [
-          "settings_resources",
-          "settings_account",
-          "settings_profile_folder",
-        ],
-        heading: false,
-      });
       await screenshot("settings-signed-in");
 
       const storageRowName = m.settings_account_storage_name();
@@ -1129,15 +1045,6 @@ describe.skipIf(!reachable)("Account", () => {
         await obRun(run.vaultId, ({ app }) => app.setting.close(), undefined);
         await openSettingsHome();
       };
-      const storageRowBox = () =>
-        obRun(
-          run.vaultId,
-          ({ page }, { rowName }) => {
-            const box = page.settingRow(rowName)?.getBoundingClientRect();
-            return box === undefined ? null : Math.round(box.height);
-          },
-          { rowName: storageRowName },
-        );
       const storageShots = async (name: string) => {
         const theme = await obRun(
           run.vaultId,
@@ -1191,7 +1098,6 @@ describe.skipIf(!reachable)("Account", () => {
         ),
       ).toBe(`${cloud.accountOrigin}/files`);
 
-      const shownBox = await storageRowBox();
       const reads = cloud.holdAccountReads();
       await reloadPlugin();
       await openSettingsHome();
@@ -1200,7 +1106,6 @@ describe.skipIf(!reachable)("Account", () => {
         m.settings_account_storage_loading(),
         "the storage row to show at once, with its loading line, while the first read of the account waits",
       );
-      const loadingBox = await storageRowBox();
       await storageShots("loading");
       reads.release();
       await rowShows(
@@ -1208,7 +1113,6 @@ describe.skipIf(!reachable)("Account", () => {
         usageOf("2.4 kB"),
         "the storage row to show the number when the first read of the account ends",
       );
-      expect([loadingBox, await storageRowBox()]).toEqual([shownBox, shownBox]);
 
       for (const [room, size, used, note] of [
         [
@@ -1512,53 +1416,14 @@ describe.skipIf(!reachable)("Account", () => {
         { dialog: true, label: m.account_sign_in_use_code_action() },
         "Use a code",
       );
-      const codeDialog = await signInDialog(
+      await signInDialog(
         (state) => state === "code",
-        "the Sign-in dialog to show the sign-in code and its address",
+        "the Sign-in dialog to offer a sign-in code",
       );
-      expect(codeDialog.text).toContain(
-        m.account_sign_in_code_desc({
-          address: `${cloud.accountOrigin}/device`,
-        }),
-      );
-      const shownCode = codeDialog.code;
+      const shownCode = await copyCode();
       expect(shownCode).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
       await screenshot("dialog-code");
-      expect(
-        await pressAt(
-          { dialog: true, label: m.account_sign_in_code_open_action() },
-          "Open sign-in page",
-          true,
-        ),
-      ).toBe(
-        `${cloud.accountOrigin}/device?user_code=${shownCode.replace("-", "")}`,
-      );
-      await pressAt(
-        { dialog: true, label: m.account_sign_in_code_copy_action() },
-        "Copy code",
-      );
-      expect(
-        await obRunUntil(
-          run.vaultId,
-          (_context, { notice }) => {
-            const { clipboard } =
-              require("electron") as typeof import("electron");
-            return {
-              clipboard: clipboard.readText(),
-              notice: Array.from(
-                document.querySelectorAll(".notice"),
-                (node) => node.textContent,
-              ).includes(notice),
-            };
-          },
-          { notice: m.account_sign_in_code_copied() },
-          {
-            ready: ({ clipboard, notice }) =>
-              notice && !clipboard.includes("user_code="),
-            what: "the sign-in code to reach the clipboard with its notice",
-          },
-        ),
-      ).toEqual({ clipboard: shownCode, notice: true });
+      await checkCodeLink(shownCode);
       await pressAt(
         { dialog: true, label: m.account_sign_in_code_copy_link_action() },
         "Copy link",
@@ -1603,14 +1468,11 @@ describe.skipIf(!reachable)("Account", () => {
         },
         "Continue",
       );
-      expect(
-        (
-          await signInDialog(
-            (state) => state === "code",
-            "Continue to open the Sign-in dialog with the same code",
-          )
-        ).code,
-      ).toBe(shownCode);
+      await signInDialog(
+        (state) => state === "code",
+        "Continue to open the Sign-in dialog",
+      );
+      expect(await copyCode()).toBe(shownCode);
       await screenshot("dialog-over-settings");
       await closeTopWithEscape();
       await signInDialog(

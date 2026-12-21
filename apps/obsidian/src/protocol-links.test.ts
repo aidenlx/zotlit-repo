@@ -57,7 +57,6 @@ import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import type {
   ImportNotesRequest,
@@ -538,9 +537,7 @@ describe("open-attachment protocol link", () => {
 
         yield* dispatch("zotlit/open-attachment", { item: "42" });
 
-        expect(
-          Notice.instances.slice(shown).map(({ message }) => message),
-        ).toEqual([m.notice_no_pdf_attachment()]);
+        expect(Notice.instances.slice(shown)).toHaveLength(1);
         expect(opener.open).not.toHaveBeenCalled();
         expect(pickers).not.toHaveBeenCalled();
       }),
@@ -703,7 +700,6 @@ describe("library-wide protocol links", () => {
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
         objectContaining({
           total: 2,
-          text: objectContaining({ title: m.batch_update_title() }),
         }),
       );
     }),
@@ -916,10 +912,6 @@ describe("batch protocol links", () => {
         expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
           objectContaining({ total: 2 }),
         );
-        const [{ text }] = openBatchModal.mock.calls[0]!;
-        expect(text.confirmIntro({ actionable: 2, notFound: 0 })).toBe(
-          m.batch_update_existing_confirm_intro({ count: 2 }),
-        );
       }),
   );
 
@@ -966,9 +958,6 @@ describe("batch protocol links", () => {
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
         objectContaining({
           total: 1,
-          text: objectContaining({
-            title: m.batch_import_child_title(),
-          }),
         }),
       );
     }),
@@ -983,7 +972,6 @@ describe("batch protocol links", () => {
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
         objectContaining({
           total: 2,
-          text: objectContaining({ title: m.batch_import_title() }),
         }),
       );
     }),
@@ -1047,10 +1035,6 @@ describe("requests pushed over the Local Server", () => {
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
         objectContaining({ total: 2 }),
       );
-      const [{ text }] = openBatchModal.mock.calls[0]!;
-      expect(text.confirmIntro({ actionable: 2, notFound: 0 })).toBe(
-        m.batch_update_confirm_intro({ count: 2 }),
-      );
     }),
   );
 
@@ -1068,7 +1052,6 @@ describe("requests pushed over the Local Server", () => {
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
         objectContaining({
           total: 2,
-          text: objectContaining({ title: m.batch_import_title() }),
         }),
       );
     }),

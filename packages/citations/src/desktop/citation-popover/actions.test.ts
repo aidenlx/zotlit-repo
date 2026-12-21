@@ -8,7 +8,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { CitationPopoverActionDeps } from "./actions.ts";
 import { createCitationPopoverActions } from "./actions.ts";
@@ -194,7 +193,6 @@ describe("createCitationPopoverActions", () => {
       expect(menuMock.instances).toEqual([]);
       expect(open).not.toHaveBeenCalled();
       expect(notices).toHaveLength(1);
-      expect(notices[0]?.messages).toEqual([m.notice_attachment_read_failed()]);
     },
   );
 

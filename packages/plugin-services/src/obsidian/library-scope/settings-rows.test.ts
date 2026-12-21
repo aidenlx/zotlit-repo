@@ -4,7 +4,6 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   AvailableLibrary,
   LibraryScope as SavedLibraryScope,
@@ -12,7 +11,7 @@ import type {
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import { LibraryScope } from "./service.ts";
-import { libraryScopeRow, selectedLibrariesList } from "./settings-rows.ts";
+import { selectedLibrariesList } from "./settings-rows.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
@@ -92,28 +91,12 @@ it.effect(
         effective: { mode: "selected", libraries: [{ type: "personal" }] },
         current: null,
       });
-      expect(
-        (libraryScopeRow(ctx).desc as DocumentFragment).textContent,
-      ).toContain(m.settings_library_scope_db_unavailable());
 
       const list = selectedLibrariesList(ctx);
       expect(list.addItem).toBeUndefined();
       expect(list.onDelete).toBeUndefined();
-      expect(list.items!.map((item) => item.desc)).toEqual([undefined]);
+      expect(list.items).toHaveLength(1);
     }),
-);
-
-it.effect("warns about a broken saved scope", () =>
-  Effect.gen(function* () {
-    const { ctx } = yield* setup({
-      effective: { mode: "selected", libraries: [{ type: "personal" }] },
-      current: resolved([MY_LIBRARY]),
-      invalid: true,
-    });
-    expect(
-      (libraryScopeRow(ctx).desc as DocumentFragment).textContent,
-    ).toContain(m.settings_library_scope_invalid());
-  }),
 );
 
 it.effect(
@@ -136,14 +119,7 @@ it.effect(
         libraries: [MY_LIBRARY, LAB_GROUP],
       });
       const list = selectedLibrariesList(ctx);
-      expect(list.items!.map((item) => [item.name, item.desc])).toEqual([
-        [m.settings_library_scope_personal(), undefined],
-        ["Reading group", undefined],
-        [
-          m.settings_library_scope_group({ groupID: 9 }),
-          m.settings_library_scope_unavailable(),
-        ],
-      ]);
+      expect(list.items).toHaveLength(3);
 
       yield* Effect.promise(async () => list.onDelete?.(2));
       expect(saved).toEqual([

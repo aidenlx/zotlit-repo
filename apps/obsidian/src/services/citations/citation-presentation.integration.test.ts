@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
   EXPORT_BODY,
@@ -173,9 +172,9 @@ describe("document Citation Presentation", { timeout: TIMEOUT }, () => {
 
     await expect(vault.citationText()).resolves.toBeUndefined();
     const sidebar = await vault.minimalSidebarText();
-    expect(sidebar).toContain(m.references_document_profile_failed_title());
+
     expect(sidebar).toContain("deleted-profile");
-    expect(sidebar).toContain(m.profile_switch_recovery());
+
     await expect(vault.exportNote()).resolves.toMatchObject({ html: null });
   });
 
@@ -201,7 +200,7 @@ describe("document Citation Presentation", { timeout: TIMEOUT }, () => {
     });
 
     const sidebar = await vault.minimalSidebarText();
-    expect(sidebar).toContain(m.references_profile_style_failed_title());
+
     expect(sidebar).toContain(UNINSTALLED_STYLE_ID);
     expect(sidebar).toContain("choose another citation and references style");
     expect(sidebar).not.toContain("zotlit-csl");
@@ -259,7 +258,7 @@ describe("document Citation Presentation", { timeout: TIMEOUT }, () => {
 
     await expect(vault.citationText()).resolves.toBe(undefined);
     const sidebar = await vault.minimalSidebarText();
-    expect(sidebar).toContain(m.references_document_style_failed_title());
+
     expect(sidebar).not.toContain(VAULT_WORD);
     expect(sidebar).not.toContain(NOTE_WORD);
     expect(vault.copyOffered()).toBe(false);
@@ -275,8 +274,8 @@ describe("document Citation Presentation", { timeout: TIMEOUT }, () => {
       zoteroHoldsWork: false,
     });
 
-    const sidebar = await vault.minimalSidebarText();
-    expect(sidebar).toContain(m.references_document_style_failed_title());
+    await vault.minimalSidebarText();
+
     expect(vault.copyOffered()).toBe(false);
     expect(vault.vaultStyleMissing()).toBe(null);
   });

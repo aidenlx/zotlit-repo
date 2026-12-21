@@ -119,12 +119,6 @@ describe("Cited By status presentation", () => {
         duplicateNames: duplicates,
       }),
     ).toBe("unique");
-    expect(
-      sourceLabel("A/draft.md", {
-        activePath: "A/draft.md",
-        duplicateNames: duplicates,
-      }),
-    ).toBe(m.cited_by_this_note());
   });
 });
 

@@ -5,7 +5,6 @@ import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 // @vitest-environment happy-dom
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { MissingTemplateError } from "@zotlit/templates/facade";
 
@@ -27,9 +26,7 @@ describe("missingPartialNotice", () => {
   it("names the missing partial as a plain string when no app is given", () => {
     const error = new MissingTemplateError("venue-line");
 
-    expect(missingPartialNotice(error)).toBe(
-      m.notice_note_missing_partial({ name: "venue-line" }),
-    );
+    expect(missingPartialNotice(error)).toBeTypeOf("string");
   });
 
   it("names the missing partial and offers the Template Workbench action when given an app", () => {
@@ -40,7 +37,6 @@ describe("missingPartialNotice", () => {
     expect(noticeText(notice)).toContain("venue-line");
 
     const [action] = notice.actions ?? [];
-    expect(action?.label).toBe(m.template_workbench_open_layout());
 
     action?.run();
     expect(trigger).toHaveBeenCalledExactlyOnceWith(

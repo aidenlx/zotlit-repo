@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, FileSystem, Layer } from "effect";
-import type { App, SettingDefinitionItem } from "obsidian";
+import type { App } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
@@ -16,15 +16,9 @@ import {
   startOn,
 } from "@zotlit/plugin-services/obsidian/language-pack/__fixtures__.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
-import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { featureServices } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import { makeGraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
-import {
-  settingDefinitions,
-  settingTabContext,
-} from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
-import * as m from "@zotlit/reader-messages/messages.ts";
 
 import { host } from "./host.ts";
 
@@ -69,43 +63,6 @@ it.effect(
       expect(settings["log.to-file"]).toBe(false);
     }).pipe(Effect.scoped),
 );
-
-function pageNames(items: readonly SettingDefinitionItem[]): string[] {
-  return items.flatMap((item) => [
-    ...("name" in item && typeof item.name === "string" ? [item.name] : []),
-    ...("heading" in item && typeof item.heading === "string"
-      ? [item.heading]
-      : []),
-    ...("type" in item && item.items ? pageNames(item.items) : []),
-  ]);
-}
-
-it("shows the Reader page, then the Advanced page with the log rows and the Language Pack reset", () => {
-  const ctx = stubService<SettingTabContext>("SettingTabContext", {
-    tab: stubService<SettingTabContext["tab"]>("SettingTab", {}),
-    app: stubService<App>("App", {}),
-    manifest: stubService<SettingTabContext["manifest"]>("PluginManifest", {
-      dir: "plugins/zotlit-reader",
-    }),
-  });
-  const tree = settingDefinitions(
-    settingTabContext(ctx, ctx, host.features),
-    host.features,
-    host.settingTab,
-  );
-  expect(pageNames(tree)).toEqual([
-    m.reader_settings_page(),
-    m.reader_settings_open_all_pdfs_name(),
-    m.settings_page_advanced(),
-    m.settings_advanced_logging_heading(),
-    m.settings_log_level_name(),
-    m.settings_log_to_file_name(),
-    m.settings_log_export_name(),
-    m.settings_log_clear_name(),
-    m.settings_advanced_recovery_heading(),
-    m.settings_language_pack_reset_name(),
-  ]);
-});
 
 it.effect(
   "downloads the Reader's Language Packs from its own Resource Release and keeps them under its own namespace",

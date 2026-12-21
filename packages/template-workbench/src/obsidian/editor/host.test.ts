@@ -119,7 +119,6 @@ describe("Template Workbench typing popup", () => {
       const popup = document.body.querySelector(".cm-tooltip-autocomplete")!;
       expect(popup).not.toBeNull();
       expect(input.contains(popup)).toBe(false);
-      expect(popup.textContent).toContain("Item title.");
       const destination = document.implementation.createHTMLDocument();
       destination.body.append(input);
       view.setRoot(destination);

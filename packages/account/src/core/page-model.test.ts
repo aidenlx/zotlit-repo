@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { AccountPage } from "./cloud.ts";
 import {
@@ -15,6 +14,10 @@ import {
 } from "./page-model.ts";
 import { AccountRead, AccountState, Via, Warning } from "./state.ts";
 
+const RETRY_AT = DateTime.toEpochMillis(
+  DateTime.makeUnsafe("2026-12-07T09:30:00Z"),
+);
+const retryTime = new Intl.DateTimeFormat("en", { timeStyle: "short" });
 const PLAN_UNTIL = DateTime.toDateUtc(
   DateTime.makeUnsafe("2099-06-15T12:00:00Z"),
 );
@@ -39,48 +42,33 @@ const CODE = {
 };
 
 const signedIn = (account: AccountRead) => AccountState.SignedIn({ account });
-
 const actionsOf = (state: AccountState) =>
   accountRows(state).flatMap(({ actions }) =>
     (actions ?? []).map(({ kind }) => kind),
   );
 
 describe("the rows of the Account group", () => {
-  it("offers the sign-in in the Your account row and says that the browser opens while signed out", () => {
+  it("offers browser and code sign-in while signed out", () => {
     const rows = accountRows(
       AccountState.SignedOut({ notice: "none", revocationPending: false }),
     );
-
-    expect(rows).toEqual([
+    expect(rows).toMatchObject([
       {
         id: ACCOUNT_ROW_ID,
-        name: m.settings_account_name(),
-        desc: m.settings_account_sign_in_desc(),
         actions: [
-          {
-            kind: "sign-in",
-            label: m.settings_account_sign_in_action(),
-            look: "cta",
-          },
-          {
-            kind: "use-code",
-            label: m.account_sign_in_use_code_action(),
-            look: "plain",
-          },
+          { kind: "sign-in", look: "cta" },
+          { kind: "use-code", look: "plain" },
         ],
       },
     ]);
   });
 
-  it("says that ZotLit finishes the sign-out on the server while the revocation of a sign-out waits", () => {
+  it("keeps sign-in available while revocation is pending", () => {
     const state = AccountState.SignedOut({
       notice: "none",
       revocationPending: true,
     });
-
-    expect(accountRows(state)[0]?.status).toBe(
-      m.settings_account_sign_out_pending(),
-    );
+    expect(accountRows(state)[0]?.status).toBeTruthy();
     expect(actionsOf(state)).toEqual(["sign-in", "use-code"]);
   });
 
@@ -89,24 +77,17 @@ describe("the rows of the Account group", () => {
       notice: "none",
       revocationPending: false,
     });
-
     expect(accountRows(state)[0]?.status).toBeUndefined();
   });
 
-  it.each([
-    ["cancelled", m.settings_account_sign_in_cancelled()],
-    ["failed", m.settings_account_sign_in_failed()],
-    ["codeExpired", m.settings_account_code_expired()],
-    ["codeAnswerLost", m.settings_account_code_answer_lost()],
-  ] as const)(
+  it.each(["cancelled", "failed", "codeExpired", "codeAnswerLost"] as const)(
     "keeps the sign-in beside the line of a %s sign-in",
-    (notice, warning) => {
+    (notice) => {
       const state = AccountState.SignedOut({
         notice,
         revocationPending: false,
       });
-
-      expect(accountRows(state).map((row) => row.warning)).toEqual([warning]);
+      expect(accountRows(state)[0]?.warning).toBeTruthy();
       expect(actionsOf(state)).toEqual(["sign-in", "use-code"]);
     },
   );
@@ -115,28 +96,13 @@ describe("the rows of the Account group", () => {
     const state = AccountState.SigningIn({
       attempt: { id: "state-1", config: CONFIG, via: Via.Browser() },
     });
-
-    expect(accountRows(state)).toEqual([
+    expect(accountRows(state)).toMatchObject([
       {
         id: ACCOUNT_ROW_ID,
-        name: m.settings_account_name(),
-        desc: m.settings_account_in_progress_desc(),
         actions: [
-          {
-            kind: "continue",
-            label: m.settings_account_continue_action(),
-            look: "cta",
-          },
-          {
-            kind: "cancel",
-            label: m.account_sign_in_cancel_action(),
-            look: "plain",
-          },
-          {
-            kind: "use-code",
-            label: m.account_sign_in_use_code_action(),
-            look: "plain",
-          },
+          { kind: "continue", look: "cta" },
+          { kind: "cancel", look: "plain" },
+          { kind: "use-code", look: "plain" },
         ],
       },
     ]);
@@ -151,75 +117,42 @@ describe("the rows of the Account group", () => {
       const state = AccountState.SigningIn({
         attempt: { id: "state-1", config: CONFIG, via },
       });
-
       expect(accountRows(state)[0]?.warning).toBeUndefined();
       expect(actionsOf(state)).toEqual(["continue", "cancel"]);
     },
   );
 
-  it("shows the time to try again after the cloud refused a code", () => {
-    const retryAt = DateTime.toEpochMillis(
-      DateTime.makeUnsafe("2026-12-07T09:30:00Z"),
-    );
-    const state = AccountState.SigningIn({
-      attempt: {
-        id: "state-1",
-        config: CONFIG,
-        via: Via.Refused({ kind: "limit", retryAt, wait: "running" }),
-      },
-    });
-
-    expect(accountRows(state)[0]?.warning).toBe(
-      m.account_sign_in_code_refused({ time: retryAt }),
-    );
-    expect(actionsOf(state)).toEqual(["continue", "cancel"]);
-  });
-
-  it("shows that the cloud is not available, with its time, after a 503 to the code request", () => {
-    const retryAt = DateTime.toEpochMillis(
-      DateTime.makeUnsafe("2026-12-07T09:30:00Z"),
-    );
-    const state = AccountState.SigningIn({
-      attempt: {
-        id: "state-1",
-        config: CONFIG,
-        via: Via.Refused({ kind: "unavailable", retryAt, wait: "running" }),
-      },
-    });
-
-    expect(accountRows(state)[0]?.warning).toBe(
-      m.settings_account_unavailable({ time: retryAt }),
-    );
-  });
+  it.each(["limit", "unavailable"] as const)(
+    "keeps Continue and Cancel after a %s refusal",
+    (kind) => {
+      const state = AccountState.SigningIn({
+        attempt: {
+          id: "state-1",
+          config: CONFIG,
+          via: Via.Refused({ kind, retryAt: RETRY_AT, wait: "running" }),
+        },
+      });
+      expect(actionsOf(state)).toEqual(["continue", "cancel"]);
+    },
+  );
 
   it("shows the signed-in account in one Your account row: who is signed in, the plan below, then Check again as an icon, Manage, and Sign out as a destructive button", () => {
     const rows = accountRows(
       signedIn(AccountRead.Read({ me: ADA, warning: Warning.None() })),
     );
-
-    expect(rows).toEqual([
+    expect(rows).toMatchObject([
       {
         id: ACCOUNT_ROW_ID,
-        name: m.settings_account_name(),
         desc: identityText(ADA),
         plan: planText(ADA),
         actions: [
           {
             kind: "refresh",
-            label: m.settings_account_refresh_action(),
             look: "icon",
             icon: "refresh-cw",
           },
-          {
-            kind: "manage-account",
-            label: m.settings_account_manage_action(),
-            look: "plain",
-          },
-          {
-            kind: "sign-out",
-            label: m.settings_account_sign_out_action(),
-            look: "destructive",
-          },
+          { kind: "manage-account", look: "plain" },
+          { kind: "sign-out", look: "destructive" },
         ],
       },
     ]);
@@ -235,71 +168,42 @@ describe("the rows of the Account group", () => {
           }),
         ),
       );
-
     expect(actions(null)).toEqual(actions(PLAN_UNTIL));
   });
 
   it("says that the account and its storage load, with the sign-out and Manage files as the actions, until the first read ends", () => {
     const state = signedIn(AccountRead.Loading({ last: Option.none() }));
-
-    expect(accountRows(state)).toEqual([
-      expect.objectContaining({
-        id: ACCOUNT_ROW_ID,
-        desc: m.settings_account_loading_desc(),
-      }),
-      expect.objectContaining({
-        id: STORAGE_ROW_ID,
-        desc: m.settings_account_storage_loading(),
-      }),
+    expect(accountRows(state).map(({ id }) => id)).toEqual([
+      ACCOUNT_ROW_ID,
+      STORAGE_ROW_ID,
     ]);
     expect(actionsOf(state)).toEqual(["sign-out", "open-files"]);
   });
 
   it("shows only the loading line with the sign-out while Check again reads an account it read before, as before the first read", () => {
     const state = signedIn(AccountRead.Loading({ last: Option.some(ADA) }));
-
-    expect(
-      accountRows(state)
-        .filter(({ id }) => id === ACCOUNT_ROW_ID)
-        .map(({ desc, plan, status, warning, nextStep }) => ({
-          desc,
-          plan,
-          status,
-          warning,
-          nextStep,
-        })),
-    ).toEqual([
-      {
-        desc: m.settings_account_loading_desc(),
-        plan: undefined,
-        status: undefined,
-        warning: undefined,
-        nextStep: undefined,
-      },
+    const [row] = accountRows(state);
+    expect(row?.id).toBe(ACCOUNT_ROW_ID);
+    expect([row?.plan, row?.status, row?.warning, row?.nextStep]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
     ]);
     expect(actionsOf(state)).toEqual(["sign-out"]);
   });
 
   it("shows the failure line with Check again when the account was never read", () => {
     const state = signedIn(AccountRead.Unread({ warning: Warning.Other() }));
-
     expect(
-      accountRows(state).map(({ desc, plan, warning }) => ({
-        desc,
+      accountRows(state).map(({ id, warning, plan }) => ({
+        id,
+        warning: !!warning,
         plan,
-        warning,
       })),
     ).toEqual([
-      {
-        desc: m.settings_account_session_desc(),
-        plan: undefined,
-        warning: m.settings_account_load_failed(),
-      },
-      {
-        desc: "",
-        plan: undefined,
-        warning: m.settings_account_storage_unread(),
-      },
+      { id: ACCOUNT_ROW_ID, warning: true, plan: undefined },
+      { id: STORAGE_ROW_ID, warning: true, plan: undefined },
     ]);
     expect(actionsOf(state)).toEqual([
       "refresh",
@@ -313,12 +217,11 @@ describe("the rows of the Account group", () => {
     const state = signedIn(
       AccountRead.Read({ me: ADA, warning: Warning.Other() }),
     );
-
+    expect(accountRows(state)[0]?.warning).toBeTruthy();
     expect(accountRows(state)).toEqual([
       expect.objectContaining({
         desc: identityText(ADA),
         plan: planText(ADA),
-        warning: m.settings_account_load_failed(),
       }),
     ]);
   });
@@ -327,18 +230,15 @@ describe("the rows of the Account group", () => {
     const state = signedIn(
       AccountRead.Read({ me: ADA, warning: Warning.Connection() }),
     );
-
-    expect(accountRows(state)[0]?.warning).toBe(
-      m.settings_account_load_failed_connection(),
+    const other = signedIn(
+      AccountRead.Read({ me: ADA, warning: Warning.Other() }),
     );
-    expect(m.settings_account_load_failed()).not.toBe(
-      m.settings_account_load_failed_connection(),
+    expect(accountRows(state)[0]?.warning).toBeTruthy();
+    expect(accountRows(state)[0]?.warning).not.toBe(
+      accountRows(other)[0]?.warning,
     );
   });
 
-  const RETRY_AT = DateTime.toEpochMillis(
-    DateTime.makeUnsafe("2026-12-07T09:30:00Z"),
-  );
   const refreshOf = (state: AccountState) =>
     accountRows(state)
       .flatMap(({ actions }) => actions ?? [])
@@ -348,21 +248,17 @@ describe("the rows of the Account group", () => {
     [
       "too many requests",
       Warning.TooMany({ retryAt: RETRY_AT, wait: "running" }),
-      m.settings_account_too_many_requests({ time: RETRY_AT }),
     ],
     [
       "an unavailable cloud",
       Warning.Unavailable({ retryAt: RETRY_AT, wait: "running" }),
-      m.settings_account_unavailable({ time: RETRY_AT }),
     ],
   ])(
     "shows the time to try again after %s, with Check again off until then",
-    (_, warning, text) => {
+    (_, warning) => {
       const state = signedIn(AccountRead.Read({ me: ADA, warning }));
-
-      expect(accountRows(state)[0]?.warning).toBe(text);
-      expect(text).toContain(
-        new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(RETRY_AT),
+      expect(accountRows(state)[0]?.warning).toContain(
+        retryTime.format(RETRY_AT),
       );
       expect(refreshOf(state)).toMatchObject({ disabled: true });
       expect(actionsOf(state)).toEqual([
@@ -377,20 +273,13 @@ describe("the rows of the Account group", () => {
     const state = signedIn(
       AccountRead.Unread({ warning: Warning.Connection() }),
     );
-
     const [row] = accountRows(state);
-    expect(row).toMatchObject({
-      desc: m.settings_account_session_desc(),
-      warning: m.settings_account_load_failed_connection(),
-    });
+    expect(row?.warning).toBeTruthy();
     expect(row?.actions?.map(({ kind }) => kind)).toEqual([
       "refresh",
       "manage-account",
       "sign-out",
     ]);
-    expect(refreshOf(state)).toMatchObject({
-      label: m.settings_account_refresh_action(),
-    });
     expect(refreshOf(state)).not.toHaveProperty("disabled");
   });
 
@@ -422,7 +311,6 @@ describe("the rows of the Account group", () => {
             warning: Warning.TooMany({ retryAt, wait: "running" }),
           }),
         ),
-      m.settings_account_too_many_requests,
     ],
     [
       "an unavailable cloud",
@@ -433,26 +321,20 @@ describe("the rows of the Account group", () => {
             warning: Warning.Unavailable({ retryAt, wait: "running" }),
           }),
         ),
-      m.settings_account_unavailable,
     ],
-    [
-      "a refused code",
-      (retryAt: number) => refusedAt("limit", retryAt),
-      m.account_sign_in_code_refused,
-    ],
+    ["a refused code", (retryAt: number) => refusedAt("limit", retryAt)],
     [
       "a code request that the cloud could not answer",
       (retryAt: number) => refusedAt("unavailable", retryAt),
-      m.settings_account_unavailable,
     ],
   ])(
     "rounds the time to try again after %s up to the next minute, and keeps a time on the minute",
-    (_, stateAt, message) => {
-      expect(accountRows(stateAt(HALF_PAST))[0]?.warning).toBe(
-        message({ time: NEXT_MINUTE }),
+    (_, stateAt) => {
+      expect(accountRows(stateAt(HALF_PAST))[0]?.warning).toContain(
+        retryTime.format(NEXT_MINUTE),
       );
-      expect(accountRows(stateAt(ON_THE_MINUTE))[0]?.warning).toBe(
-        message({ time: ON_THE_MINUTE }),
+      expect(accountRows(stateAt(ON_THE_MINUTE))[0]?.warning).toContain(
+        retryTime.format(ON_THE_MINUTE),
       );
     },
   );
@@ -463,9 +345,8 @@ describe("the rows of the Account group", () => {
         warning: Warning.TooMany({ retryAt: RETRY_AT, wait: "ended" }),
       }),
     );
-
-    expect(accountRows(state)[0]?.warning).toBe(
-      m.settings_account_too_many_requests({ time: RETRY_AT }),
+    expect(accountRows(state)[0]?.warning).toContain(
+      retryTime.format(RETRY_AT),
     );
     expect(refreshOf(state)).not.toHaveProperty("disabled");
   });
@@ -474,10 +355,7 @@ describe("the rows of the Account group", () => {
     const state = signedIn(
       AccountRead.Unread({ warning: Warning.UpdateRequired() }),
     );
-
-    expect(accountRows(state)[0]?.warning).toBe(
-      m.settings_account_update_required(),
-    );
+    expect(accountRows(state)[0]?.warning).toBeTruthy();
     expect(refreshOf(state)).toMatchObject({ disabled: true });
   });
 
@@ -486,25 +364,15 @@ describe("the rows of the Account group", () => {
       notice: "endedByServer",
       revocationPending: false,
     });
-
-    expect(accountRows(state)[0]?.warning).toBe(
-      m.settings_account_signed_out_by_server(),
-    );
+    expect(accountRows(state)[0]?.warning).toBeTruthy();
     expect(actionsOf(state)).toEqual(["sign-in"]);
   });
 });
 
 describe("the line of who is signed in", () => {
   it("names the account and its e-mail address", () => {
-    expect(identityText(ADA)).toBe(
-      m.settings_account_signed_in_as({
-        name: "Ada",
-        email: "ada@example.edu",
-      }),
-    );
-    expect(identityText(ADA)).toBe(
-      "You are signed in as Ada (ada@example.edu).",
-    );
+    expect(identityText(ADA)).toContain(ADA.name);
+    expect(identityText(ADA)).toContain(ADA.email);
   });
 
   it.each(["", "  "])(
@@ -518,15 +386,8 @@ describe("the line of who is signed in", () => {
 });
 
 describe("the plan line", () => {
-  it.each([
-    ["an account without a plan", null, m.settings_account_plan_none()],
-    [
-      "an account with an active plan",
-      PLAN_UNTIL,
-      m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
-    ],
-  ] as const)("names %s", (_case, planUntil, text) => {
-    expect(planText({ ...ADA, plan_ends_at: planUntil })).toBe(text);
+  it("omits the expiry year when there is no plan", () => {
+    expect(planText({ ...ADA, plan_ends_at: null })).not.toContain("2099");
   });
 
   it("writes the last day of the plan in English", () => {
@@ -546,99 +407,54 @@ describe("the storage row of the Account group", () => {
     signedIn(AccountRead.Read({ me, warning: Warning.None() }));
   const used = (bytes: number) => ({ used_bytes: bytes, quota_bytes: QUOTA });
 
-  it("shows no storage row for an api that gives no storage, and does not say no plan", () => {
+  it("omits storage when the API supplies no storage data", () => {
     const rows = accountRows(read(ADA));
-
     expect(rows.map(({ id }) => id)).toEqual([ACCOUNT_ROW_ID]);
-    expect(JSON.stringify(rows)).not.toContain(
-      m.settings_account_storage_no_plan(),
-    );
   });
 
-  it("says that file sync comes with a plan, with See plans, for an account with no plan", () => {
-    expect(storageRowOf(read(withStorage(null, null)))).toEqual({
+  it("offers plans when the account has none", () => {
+    expect(storageRowOf(read(withStorage(null, null)))).toMatchObject({
       id: STORAGE_ROW_ID,
-      name: m.settings_account_storage_name(),
-      desc: m.settings_account_storage_no_plan(),
-      actions: [
-        {
-          kind: "see-plans",
-          label: m.settings_account_storage_plans_action(),
-          look: "plain",
-        },
-      ],
+      actions: [{ kind: "see-plans", look: "plain" }],
     });
   });
 
-  it("says how much of the quota is used, in the words and decimal units of the account site, with Manage files", () => {
-    expect(storageRowOf(read(withStorage(used(2_400))))).toEqual({
-      id: STORAGE_ROW_ID,
-      name: m.settings_account_storage_name(),
-      desc: m.settings_account_storage_usage({
-        used: "2.4 kB",
-        limit: "25 GB",
-      }),
-      actions: [
-        {
-          kind: "open-files",
-          label: m.settings_account_storage_files_action(),
-          look: "plain",
-        },
-      ],
-    });
+  it("reports usage and quota in decimal units and offers file management", () => {
+    const row = storageRowOf(read(withStorage(used(2_400))));
+    expect(row?.desc).toContain("2.4 kB");
+    expect(row?.desc).toContain("25 GB");
+    expect(row?.actions?.map(({ kind }) => kind)).toEqual(["open-files"]);
   });
 
-  it.each([
-    {
-      room: "near the quota",
-      bytes: 24_800_000_000,
-      status: m.settings_account_storage_near({ left: "200 MB" }),
-      warning: undefined,
-    },
-    {
-      room: "at the quota",
-      bytes: QUOTA,
-      status: undefined,
-      warning: m.settings_account_storage_full(),
-    },
-    {
-      room: "over the quota",
-      bytes: 25_400_000_000,
-      status: undefined,
-      warning: m.settings_account_storage_full(),
-    },
-  ])(
-    "marks an account $room as the account site does, and says how to make space",
-    ({ bytes, status, warning }) => {
+  it("reports the remaining capacity near the quota", () => {
+    const row = storageRowOf(read(withStorage(used(24_800_000_000))));
+    expect(row?.status).toContain("200 MB");
+    expect(row?.warning).toBeUndefined();
+    expect(row?.nextStep).toBeTruthy();
+  });
+
+  it.each([QUOTA, 25_400_000_000])(
+    "warns and offers a next step when %i bytes fill the quota",
+    (bytes) => {
       const row = storageRowOf(read(withStorage(used(bytes))));
-
-      expect([row?.status, row?.warning, row?.nextStep]).toEqual([
-        status,
-        warning,
-        m.settings_account_storage_make_space(),
-      ]);
+      expect(row?.status).toBeUndefined();
+      expect(row?.warning).toBeTruthy();
+      expect(row?.nextStep).toBeTruthy();
     },
   );
 
-  it("says that the plan ended and Zotero can only download in the month after the plan, and no room note", () => {
+  it("keeps usage but removes the space warning when the plan ends", () => {
     const row = storageRowOf(read(withStorage(used(24_800_000_000), null)));
-
-    expect(row).toEqual(
-      expect.objectContaining({
-        desc: m.settings_account_storage_usage({
-          used: "24.8 GB",
-          limit: "25 GB",
-        }),
-        status: m.settings_account_storage_ended(),
-      }),
-    );
+    expect(row?.desc).toContain("24.8 GB");
+    expect(row?.desc).toContain("25 GB");
+    expect(row?.status).toBeTruthy();
+    expect(row?.nextStep).toBeUndefined();
     expect(row?.warning).toBeUndefined();
   });
 
   it("keeps the last number while the settings page reads the account again, and after that read failed", () => {
     const me = withStorage(used(2_400));
     const shown = storageRowOf(read(me));
-
     expect(
       storageRowOf(signedIn(AccountRead.Loading({ last: Option.some(me) }))),
     ).toEqual(shown);

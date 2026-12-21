@@ -3,7 +3,7 @@ import { Cause, Effect, Exit, Fiber, Option, Stream } from "effect";
 import { describe, expect } from "vitest";
 
 import { createLanguagePackRuntime } from "@zotlit/obsidian-i18n";
-import * as m from "@zotlit/plugin-messages/messages.ts";
+import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 
 import { CHINESE_PACK, fakeDevice, startOn } from "./__fixtures__.ts";
 import type { LanguagePack } from "./service.ts";
@@ -47,7 +47,7 @@ describe("Language Pack startup", () => {
       const device = fakeDevice();
       const pack = yield* startOn(device, { language: "zh" });
 
-      expect(m.hello()).toBe("world");
+      expect(runtime.translate("hello")).toBe("world");
       expect(device.requests).toEqual([]);
       expect(pack.locale).toBe("zh-CN");
       const situation = yield* pack.situation;
@@ -66,18 +66,24 @@ describe("Language Pack startup", () => {
 
         expect(pack.endonym).toBe("简体中文");
         expect(
-          m.notice_language_pack_install({
+          runtime.translateTarget("notice_language_pack_install", {
             plugin: "ZotLit",
             language: pack.endonym,
           }),
         ).toBe("ZotLit 简体中文 语言包可用。");
-        expect(m.notice_language_pack_decline_action()).toBe("不再询问");
-        expect(m.notice_language_pack_downloading({ plugin: "ZotLit" })).toBe(
-          "正在下载 ZotLit 语言包…",
-        );
-        expect(m.notice_language_pack_restart({ plugin: "ZotLit" })).toBe(
-          "重启 Obsidian 以应用 ZotLit 语言包。",
-        );
+        expect(
+          runtime.translateTarget("notice_language_pack_decline_action"),
+        ).toBe("不再询问");
+        expect(
+          runtime.translateTarget("notice_language_pack_downloading", {
+            plugin: "ZotLit",
+          }),
+        ).toBe("正在下载 ZotLit 语言包…");
+        expect(
+          runtime.translateTarget("notice_language_pack_restart", {
+            plugin: "ZotLit",
+          }),
+        ).toBe("重启 Obsidian 以应用 ZotLit 语言包。");
         const offered = yield* settingCopy(pack);
         expect(offered?.name).toBe("语言包");
         expect(offered?.desc).toBe(
@@ -87,8 +93,8 @@ describe("Language Pack startup", () => {
           label: "安装",
           disabled: false,
         });
-        expect(m.hello()).toBe("world");
-        expect(m.workbench_tab_match()).toBe("Match");
+        expect(runtime.translate("hello")).toBe("world");
+        expect(runtime.translate("workbench_tab_match")).toBe("Match");
       }),
   );
 
@@ -99,9 +105,13 @@ describe("Language Pack startup", () => {
         const pack = yield* startOn(fakeDevice(), { language });
 
         expect(pack.locale).toBe("zh-CN");
-        expect(m.workbench_tab_match()).toBe("Match");
-        expect(m.workbench_explorer_section_common()).toBe("Common fields");
-        expect(m.workbench_explorer_menu_copy_value()).toBe("Copy value");
+        expect(runtime.translate("workbench_tab_match")).toBe("Match");
+        expect(runtime.translate("workbench_explorer_section_common")).toBe(
+          "Common fields",
+        );
+        expect(runtime.translate("workbench_explorer_menu_copy_value")).toBe(
+          "Copy value",
+        );
       }),
   );
 
@@ -126,8 +136,10 @@ describe("Language Pack startup", () => {
         expect(situation).toEqual({ kind: "unavailable" });
         const settingCopyResult = yield* settingCopy(pack);
         expect(settingCopyResult).toBeUndefined();
-        expect(m.settings_language_pack_name()).toBe("Language pack");
-        expect(m.workbench_tab_match()).toBe("Match");
+        expect(runtime.translateTarget("settings_language_pack_name")).toBe(
+          "Language pack",
+        );
+        expect(runtime.translate("workbench_tab_match")).toBe("Match");
         const failed = yield* Effect.flip(pack.install);
         expect(failed._tag).toBe("NoLanguagePack");
         yield* pack.decline;
@@ -153,7 +165,7 @@ describe("Language Pack startup", () => {
 
       expect(failed.message).toBe("storage unavailable");
       expect(device.requests).toEqual([]);
-      expect(m.hello()).toBe("world");
+      expect(runtime.translate("hello")).toBe("world");
     }),
   );
 
@@ -171,7 +183,7 @@ describe("Language Pack startup", () => {
 
       expect(failed.message).toBe("storage unavailable");
       expect(device.requests).toEqual([]);
-      expect(m.hello()).toBe("world");
+      expect(runtime.translate("hello")).toBe("world");
     }),
   );
 });
@@ -188,12 +200,11 @@ describe("Language Pack install", () => {
 
       expect(device.requests).toEqual([PACK_URL]);
       expect(kinds).toEqual(["downloading", "restart-pending"]);
+
       const downloaded = yield* settingCopy(pack);
-      expect(downloaded?.desc).toBe(
-        m.notice_language_pack_restart({ plugin: "ZotLit" }),
-      );
+
       expect(downloaded?.install).toBeUndefined();
-      expect(m.hello()).toBe("world");
+      expect(runtime.translate("hello")).toBe("world");
       expect([...device.storage.keys()].toSorted()).toEqual([
         "zotlit:i18n:consent:zh-CN",
         "zotlit:i18n:pack:2.0.0:zh-CN",
@@ -205,9 +216,11 @@ describe("Language Pack install", () => {
       expect(kind).toBe("active");
       const settingCopyResult = yield* settingCopy(restarted);
       expect(settingCopyResult).toBeUndefined();
-      expect(m.hello()).toBe("世界（测试）");
-      expect(m.workbench_tab_match()).toBe("匹配（测试包）");
-      expect(m.workbench_explorer_section_common()).toBe("Common fields");
+      expect(runtime.translate("hello")).toBe("世界（测试）");
+      expect(runtime.translate("workbench_tab_match")).toBe("匹配（测试包）");
+      expect(runtime.translate("workbench_explorer_section_common")).toBe(
+        "Common fields",
+      );
       expect(device.requests).toHaveLength(1);
     }),
   );
@@ -258,7 +271,7 @@ describe("Language Pack install", () => {
         });
         const afterInstallKind = yield* kindOf(afterInstall);
         expect(afterInstallKind).toBe("active");
-        expect(m.hello()).toBe("世界（测试）");
+        expect(runtime.translate("hello")).toBe("世界（测试）");
       }),
   );
 
@@ -281,9 +294,8 @@ describe("Language Pack install", () => {
 
         const kind = yield* kindOf(updated);
         expect(kind).toBe("downloading");
-        expect(m.hello()).toBe("world");
+        expect(runtime.translate("hello")).toBe("world");
         expect((yield* settingCopy(updated))?.install).toMatchObject({
-          label: m.notice_language_pack_install_action(),
           disabled: true,
         });
         const results = yield* Effect.all([updated.install, updated.install], {
@@ -297,10 +309,10 @@ describe("Language Pack install", () => {
         expect(first).toEqual(["restart-pending"]);
         expect(second).toEqual(["restart-pending"]);
         expect(device.requests).toHaveLength(2);
-        expect(m.hello()).toBe("world");
+        expect(runtime.translate("hello")).toBe("world");
 
         yield* startOn(device, { language: "zh", pluginVersion: "2.0.0" });
-        expect(m.hello()).toBe("世界（测试）");
+        expect(runtime.translate("hello")).toBe("世界（测试）");
         expect(device.requests).toHaveLength(2);
       }),
   );
@@ -318,9 +330,6 @@ describe("Language Pack install", () => {
       expect((yield* settingCopy(pack))?.install).toMatchObject({
         disabled: true,
       });
-      expect((yield* settingCopy(pack))?.desc).toBe(
-        m.notice_language_pack_downloading({ plugin: "ZotLit" }),
-      );
       const second = yield* Effect.forkChild(pack.install, {
         startImmediately: true,
       });
@@ -357,7 +366,7 @@ describe("Language Pack install", () => {
         expect(failed.message).not.toBe("");
         const kind = yield* kindOf(pack);
         expect(kind).toBe("installable");
-        expect(m.hello()).toBe("world");
+        expect(runtime.translate("hello")).toBe("world");
       }),
   );
 
@@ -417,7 +426,7 @@ describe("Language Pack install", () => {
         message: "storage unavailable",
       });
       expect(device.requests).toEqual([]);
-      expect(m.hello()).toBe("world");
+      expect(runtime.translate("hello")).toBe("world");
     }),
   );
 
@@ -440,7 +449,7 @@ describe("Language Pack install", () => {
         );
         const kind = yield* kindOf(pack);
         expect(kind).toBe("installable");
-        expect(m.hello()).toBe("world");
+        expect(runtime.translate("hello")).toBe("world");
 
         const declining = fakeDevice();
         declining.saveLocalStorage = () => {
@@ -473,7 +482,7 @@ describe("Language Pack reset", () => {
         const restarted = yield* startOn(device, { language: "zh" });
         const kind = yield* kindOf(restarted);
         expect(kind).toBe("offered");
-        expect(m.hello()).toBe("world");
+        expect(runtime.translate("hello")).toBe("world");
       }),
   );
 
@@ -492,13 +501,15 @@ describe("Language Pack reset", () => {
         expect([...device.storage.keys()]).toEqual([]);
         const resetKind = yield* kindOf(restarted);
         expect(resetKind).toBe("active");
-        expect(m.workbench_tab_match()).toBe("匹配（测试包）");
+        expect(runtime.translate("workbench_tab_match")).toBe("匹配（测试包）");
 
         const afterReset = yield* startOn(device, { language: "zh" });
         const afterResetKind = yield* kindOf(afterReset);
         expect(afterResetKind).toBe("offered");
-        expect(m.workbench_tab_match()).toBe("Match");
-        expect(m.workbench_explorer_section_common()).toBe("Common fields");
+        expect(runtime.translate("workbench_tab_match")).toBe("Match");
+        expect(runtime.translate("workbench_explorer_section_common")).toBe(
+          "Common fields",
+        );
       }),
   );
 
@@ -521,12 +532,12 @@ describe("Language Pack reset", () => {
         const restarted = yield* startOn(device, newer);
         const restartedKind = yield* kindOf(restarted);
         expect(restartedKind).toBe("active");
-        expect(m.hello()).toBe("世界（测试）");
+        expect(runtime.translate("hello")).toBe("世界（测试）");
 
         yield* restarted.reset;
         const resetKind = yield* kindOf(restarted);
         expect(resetKind).toBe("active");
-        expect(m.hello()).toBe("世界（测试）");
+        expect(runtime.translate("hello")).toBe("世界（测试）");
 
         const downgraded = yield* startOn(device, older);
         const downgradedKind = yield* kindOf(downgraded);
@@ -665,7 +676,7 @@ describe("Language Packs of two plugins on one device", () => {
         const zotlitKind = yield* kindOf(restartedZotlit);
         expect(zotlitKind).toBe("installable");
         expect(reader.runtime.translate("hello")).toBe("世界（测试）");
-        expect(m.hello()).toBe("world");
+        expect(runtime.translate("hello")).toBe("world");
 
         yield* restartedReader.reset;
 

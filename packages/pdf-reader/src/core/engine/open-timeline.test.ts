@@ -1,10 +1,10 @@
+import type { Run } from "#test/open-timeline.bench.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
-import type { Run } from "./open-timeline.browser-test.ts";
 import type { RoundTrips } from "./round-trips.browser-test.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
@@ -57,7 +57,10 @@ it.skipIf(!testElectron || !bench)(
   "times a ranged open over a throttled link to page 1 and pages 2 to 11 drawn (bench: ZPR_OPEN_BENCH=<label> writes packages/pdf-reader/.scratch/open-timeline-<label>.txt)",
   async () => {
     const report = (await runInElectron({
-      entry: resolve(import.meta.dirname, "open-timeline.browser-test.ts"),
+      entry: resolve(
+        import.meta.dirname,
+        "../../../test/open-timeline.bench.ts",
+      ),
       name: "pdfReaderOpenTimeline",
       marker: "PDF_READER_OPEN_TIMELINE",
       plugins: [binaryAssets],

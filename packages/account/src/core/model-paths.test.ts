@@ -115,14 +115,16 @@ const AUTHORIZE_ROWS: Readonly<Record<string, AccountState["_tag"]>> = {
   in: "SignedIn",
 };
 
-const AUTHORIZE_NOTICES: Readonly<Record<string, string | undefined>> = {
+const AUTHORIZE_NOTICES: Readonly<
+  Record<string, ReturnType<typeof attemptEndNotice>>
+> = {
   none: undefined,
-  cancelled: m.notice_account_sign_in_cancelled(),
-  signedIn: m.notice_account_signed_in(),
-  failed: m.notice_account_sign_in_failed(),
-  withdrawn: m.notice_account_sign_in_withdrawn(),
-  used: m.notice_account_sign_in_link_used(),
-  unknown: m.notice_account_sign_in_link_unknown(),
+  cancelled: m.notice_account_sign_in_cancelled,
+  signedIn: m.notice_account_signed_in,
+  failed: m.notice_account_sign_in_failed,
+  withdrawn: m.notice_account_sign_in_withdrawn,
+  used: m.notice_account_sign_in_link_used,
+  unknown: m.notice_account_sign_in_link_unknown,
 };
 
 const AUTHORIZE_BROWSER_STEPS = [
@@ -138,8 +140,8 @@ const AUTHORIZE_BROWSER_STEPS = [
 
 interface AuthorizeView {
   readonly row: string;
-  readonly notice: string | undefined;
-  readonly noticeB: string | undefined;
+  readonly notice: ReturnType<typeof attemptEndNotice>;
+  readonly noticeB: ReturnType<typeof attemptEndNotice>;
 }
 
 const authorizeExpected = (trace: readonly Step[]): AuthorizeView[] => {
@@ -176,8 +178,8 @@ const authorizeShown = Effect.fnUntraced(function* (trace: readonly Step[]) {
   const shown: AuthorizeView[] = [];
   for (const { action, values } of trace) {
     const before = yield* a.service.state;
-    let notice: string | undefined;
-    let noticeB: string | undefined;
+    let notice: ReturnType<typeof attemptEndNotice>;
+    let noticeB: ReturnType<typeof attemptEndNotice>;
     switch (action) {
       case "YouSelectSignIn": {
         yield* a.service.signIn;
@@ -462,7 +464,7 @@ describe("the sign-in through the browser replays its paths on the plugin", () =
         assert.notDeepEqual(shown, authorizeExpected(control));
         assert.strictEqual(
           shown.at(-1)?.notice,
-          m.notice_account_sign_in_withdrawn(),
+          m.notice_account_sign_in_withdrawn,
         );
       }),
   );
@@ -482,7 +484,7 @@ describe("the sign-in through the browser replays its paths on the plugin", () =
         assert.notDeepEqual(shown, authorizeExpected(control));
         assert.deepStrictEqual(shown.at(-1), {
           row: "SigningIn",
-          notice: m.notice_account_sign_in_failed(),
+          notice: m.notice_account_sign_in_failed,
           noticeB: undefined,
         });
       }),
@@ -518,10 +520,12 @@ const codeRefused: Scripted = Effect.succeed({
   headers: { "retry-after": "600" },
 });
 
-const DIALOG_NOTICES: Readonly<Record<string, string | undefined>> = {
-  expired: m.settings_account_code_expired(),
-  signedIn: m.notice_account_signed_in(),
-  deniedHere: m.notice_account_sign_in_failed(),
+const DIALOG_NOTICES: Readonly<
+  Record<string, ReturnType<typeof attemptEndNotice>>
+> = {
+  expired: m.settings_account_code_expired,
+  signedIn: m.notice_account_signed_in,
+  deniedHere: m.notice_account_sign_in_failed,
 };
 
 const SERVER_TOKEN_ANSWERS: Readonly<Record<string, Scripted>> = {
@@ -562,7 +566,7 @@ const dialogOf = (state: AccountState) => {
 
 interface DialogView {
   readonly dlg: string;
-  readonly notice: string | undefined;
+  readonly notice: ReturnType<typeof attemptEndNotice>;
 }
 
 const dialogExpected = (trace: readonly Step[]): DialogView[] => {
@@ -706,8 +710,6 @@ describe("the Sign-in dialog of a code replays its paths on the plugin", () => {
   );
 });
 
-const PENDING_LINE = m.settings_account_sign_out_pending();
-
 interface SignOutView {
   readonly row: string;
   readonly pendingLine: boolean;
@@ -789,7 +791,7 @@ const signOutShown = Effect.fnUntraced(function* (trace: readonly Step[]) {
     shown.push({
       row: state._tag,
       pendingLine: accountRows(state).some(
-        ({ status }) => status === PENDING_LINE,
+        ({ status }) => status !== undefined,
       ),
     });
   }

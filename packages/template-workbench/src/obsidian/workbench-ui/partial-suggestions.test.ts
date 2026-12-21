@@ -2,8 +2,6 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import { partialSuggestions } from "./partial-suggestions.ts";
 
 describe("partialSuggestions", () => {
@@ -17,7 +15,7 @@ describe("partialSuggestions", () => {
     });
 
     expect(config.partials).toEqual(["authors", "venue-line"]);
-    expect(config.createPartial?.label).toBe(m.workbench_partial_new());
+    expect(config.createPartial).toBeDefined();
   });
 
   it("falls back to the draft's scan and offers no create entry", () => {

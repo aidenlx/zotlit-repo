@@ -479,7 +479,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             pageIndex,
             pageLabel,
             noticeKey,
-            noticeText,
           },
         ) => {
           await using cleanup = new AsyncDisposableStack();
@@ -488,9 +487,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const savedNotices = app.loadLocalStorage(noticeKey);
           cleanup.defer(() => app.saveLocalStorage(noticeKey, savedNotices));
           app.saveLocalStorage(noticeKey, null);
+          const beforeNotices = new Set(document.querySelectorAll(".notice"));
           const notices = () =>
             [...document.querySelectorAll<HTMLElement>(".notice")].filter(
-              (notice) => notice.textContent.includes(noticeText),
+              (el) => !beforeNotices.has(el),
             );
           cleanup.defer(() => {
             for (const notice of notices()) notice.click();
@@ -604,7 +604,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           pageIndex: SECOND_PAGE_INDEX,
           pageLabel: SECOND_PAGE.pageLabel,
           noticeKey: FALLBACK_NOTICE_KEY,
-          noticeText: run.m.notice_reader_fallback(),
         },
         { timeoutMs: 120_000 },
       );
@@ -1085,7 +1084,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         run.vaultId,
         async (
           { app, zotlit, page },
-          { target, expectedPage, path, noticeKey, noticeText },
+          { target, expectedPage, path, noticeKey },
         ) => {
           await using cleanup = new AsyncDisposableStack();
           const services = () => zotlit.services;
@@ -1093,9 +1092,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const savedNotices = app.loadLocalStorage(noticeKey);
           cleanup.defer(() => app.saveLocalStorage(noticeKey, savedNotices));
           app.saveLocalStorage(noticeKey, null);
+          const beforeNotices = new Set(document.querySelectorAll(".notice"));
           const notices = () =>
             [...document.querySelectorAll<HTMLElement>(".notice")].filter(
-              (notice) => notice.textContent.includes(noticeText),
+              (el) => !beforeNotices.has(el),
             );
           cleanup.defer(() => {
             for (const notice of notices()) notice.click();
@@ -1187,7 +1187,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           expectedPage,
           path: annotationAttachment.path!,
           noticeKey: FALLBACK_NOTICE_KEY,
-          noticeText: run.m.notice_reader_fallback(),
         },
         { timeoutMs: 120_000 },
       );

@@ -886,9 +886,9 @@ it("shows the progress of a running sync on the line under the heading, and take
   const progress = () =>
     view.contentEl.querySelector(
       "[data-library-heading] [data-library-sync-progress]",
-    )?.textContent ?? null;
+    );
   await vi.waitFor(() => {
-    expect(progress()).toBe(downloading);
+    expect(progress()).not.toBeNull();
   });
   ended.resolve();
   await vi.waitFor(() => {

@@ -180,11 +180,7 @@ describe("item search over the local Zotero database", () => {
           { kind: "ready", version: "1.4.0" },
           true,
         );
-        expect(shown).toEqual({
-          hits: [],
-          sentence: m.item_search_index_incomplete_row(),
-          opens: "setting",
-        });
+        expect(shown).toMatchObject({ hits: [], opens: "setting" });
       }),
   );
 

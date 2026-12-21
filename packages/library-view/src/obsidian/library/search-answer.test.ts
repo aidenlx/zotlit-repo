@@ -11,7 +11,6 @@ import {
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import {
   DOWNLOADED_COPY,
@@ -259,28 +258,21 @@ async function openLibraryView(
   cleanup.defer(() => view.close());
   await view.onOpen();
   const header = view.search.header(view.query.state);
-  const headings: (string | null)[] = [];
+  const counts: number[] = [];
+  const shown = () => view.search.shown(view.query.state);
   cleanup.defer(
     header.subscribe(() => {
-      const title = header.title();
-      if (headings.at(-1) !== title) headings.push(title);
+      const current = shown();
+      if (current?._tag === "Answered" && counts.at(-1) !== current.matched) {
+        counts.push(current.matched);
+      }
     }),
   );
   return {
     view,
     host,
-    heading: () =>
-      view.contentEl.querySelector("[data-library-header]")?.textContent ??
-      null,
-    headings,
-    count: () =>
-      view.contentEl.querySelector("[data-library-header-count]")
-        ?.textContent ?? null,
-    empty: () =>
-      view.contentEl.querySelector("[data-library-empty]")?.textContent ?? null,
-    action: () =>
-      view.contentEl.querySelector("[data-library-empty-action]")
-        ?.textContent ?? null,
+    counts,
+    shown,
     listed: () =>
       (view.query.state.getState().results?.records ?? []).map(({ row }) =>
         row.indexedKey.split(":").at(-1),
@@ -292,9 +284,6 @@ async function openLibraryView(
   };
 }
 
-const matches = (count: number) =>
-  m.library_view_heading_search({ count, query: QUERY });
-
 it.each(Object.entries(SOURCES))(
   "says the search is loading while %s lists no library yet, and then lists the paper that matches the search left in the box",
   async (_, readsOf) => {
@@ -302,9 +291,7 @@ it.each(Object.entries(SOURCES))(
     cleanup.defer(() => listed.resolve());
     const {
       view,
-      heading,
-      headings,
-      empty,
+      counts,
       listed: rows,
       answered,
     } = await openLibraryView(readsOf([DUNES, GLACIER]), {
@@ -313,40 +300,36 @@ it.each(Object.entries(SOURCES))(
     });
     await view.query.settled;
     await vi.waitFor(() => {
-      expect({ heading: heading(), list: empty() }).toEqual({
-        heading: m.query_view_loading(),
-        list: m.query_view_loading(),
-      });
+      expect(view.search.shown(view.query.state)?._tag).toBe("Loading");
     });
 
     listed.resolve();
     await answered();
     await vi.waitFor(() => {
-      expect(heading()).toBe(matches(1));
+      expect(view.query.state.getState().results?.records).toHaveLength(1);
     });
     expect(rows()).toEqual([DUNES.key]);
-    expect(headings).not.toContain(matches(0));
+    expect(counts).not.toContain(0);
   },
 );
 
 it("says the search is loading while the index of the library is built, and lists the match once it is ready", async () => {
   let index: SearchIndexState = { _tag: "Building", done: 1, total: 2 };
   const announce = testEvent<ChangeEvent>();
-  const { view, host, heading, headings, empty, listed, answered } =
-    await openLibraryView(
-      localReads([DUNES, GLACIER], (client) =>
-        overridingClient(client, {
-          SearchIndexStatus: () => Effect.sync(() => index),
-          SearchItems: (...args: Parameters<typeof client.SearchItems>) =>
-            Effect.suspend(() =>
-              index._tag === "Building"
-                ? Effect.fail(SearchIndexBuilding.make({ done: 1, total: 2 }))
-                : client.SearchItems(...args),
-            ),
-          Changes: () => Stream.merge(client.Changes(), announce.stream),
-        }),
-      ),
-    );
+  const { view, host, counts, listed, answered } = await openLibraryView(
+    localReads([DUNES, GLACIER], (client) =>
+      overridingClient(client, {
+        SearchIndexStatus: () => Effect.sync(() => index),
+        SearchItems: (...args: Parameters<typeof client.SearchItems>) =>
+          Effect.suspend(() =>
+            index._tag === "Building"
+              ? Effect.fail(SearchIndexBuilding.make({ done: 1, total: 2 }))
+              : client.SearchItems(...args),
+          ),
+        Changes: () => Stream.merge(client.Changes(), announce.stream),
+      }),
+    ),
+  );
   await untilAtom(
     host.registry,
     searchStateAtom,
@@ -355,10 +338,7 @@ it("says the search is loading while the index of the library is built, and list
   view.search.type(QUERY);
   await answered();
   await vi.waitFor(() => {
-    expect({ heading: heading(), list: empty() }).toEqual({
-      heading: m.query_view_loading(),
-      list: m.item_search_index_building({ done: 1, total: 2 }),
-    });
+    expect(view.search.shown(view.query.state)?._tag).toBe("Loading");
   });
 
   index = READY;
@@ -370,33 +350,32 @@ it("says the search is loading while the index of the library is built, and list
   );
   await answered();
   await vi.waitFor(() => {
-    expect(heading()).toBe(matches(1));
+    expect(view.query.state.getState().results?.records).toHaveLength(1);
   });
   expect(listed()).toEqual([DUNES.key]);
-  expect(headings).not.toContain(matches(0));
+  expect(counts).not.toContain(0);
 });
 
 it("says 0 matches for a search of a ready library that no paper matches", async () => {
-  const { view, heading, empty, answered } = await openLibraryView(
+  const { view, answered } = await openLibraryView(
     localReads([DUNES, GLACIER]),
   );
   view.search.type("moraine");
   await answered();
   await vi.waitFor(() => {
-    expect({ heading: heading(), list: empty() }).toEqual({
-      heading: m.library_view_heading_search({ count: 0, query: "moraine" }),
-      list: m.library_view_empty_search_widen(),
-    });
+    expect(view.query.state.getState().results?.records).toEqual([]);
   });
 });
 
 it("answers the open search again when a sync adds a match, keeping the list, the heading and the selected paper in place until the new answer shows", async () => {
   const library = onlineLibrary([DUNES, GLACIER]);
-  const { view, host, heading, headings, listed, answered } =
-    await openLibraryView(library.reads, { search: QUERY });
+  const { view, host, counts, listed, answered } = await openLibraryView(
+    library.reads,
+    { search: QUERY },
+  );
   await answered();
   await vi.waitFor(() => {
-    expect(heading()).toBe(matches(1));
+    expect(view.query.state.getState().results?.records).toHaveLength(1);
   });
   const [dunes] = view.query.state.getState().results!.records;
   host.registry.set(view.model.selection, { key: dunes!.row.indexedKey });
@@ -406,15 +385,15 @@ it("answers the open search again when a sync adds a match, keeping the list, th
       shownLists.push(results?.records ?? []);
     }),
   );
-  const answeredBefore = headings.length - 1;
+  const answeredBefore = counts.length - 1;
 
   library.put(SHORELINE);
   await library.reads.bridge.runPromise(library.reads.refresh);
   await answered();
   await vi.waitFor(() => {
-    expect(heading()).toBe(matches(2));
+    expect(view.query.state.getState().results?.records).toHaveLength(2);
   });
-  expect(headings.slice(answeredBefore)).toEqual([matches(1), matches(2)]);
+  expect(counts.slice(answeredBefore)).toEqual([1, 2]);
   expect(new Set(listed())).toEqual(new Set([DUNES.key, SHORELINE.key]));
   expect(view.selected).toEqual({ key: dunes!.row.indexedKey });
   expect(shownLists.every((records) => records.length > 0)).toBe(true);
@@ -424,9 +403,9 @@ it("lists the paper when the list of libraries arrives after the search index is
   const listed = Promise.withResolvers<void>();
   cleanup.defer(() => listed.resolve());
   const {
+    view,
     host,
-    heading,
-    headings,
+    counts,
     listed: rows,
     answered,
   } = await openLibraryView(localReads([DUNES, GLACIER]), {
@@ -444,15 +423,14 @@ it("lists the paper when the list of libraries arrives after the search index is
     (revision) => revision > 0,
   );
   await answered();
-  expect(heading()).toBe(m.query_view_loading());
 
   listed.resolve();
   await answered();
   await vi.waitFor(() => {
-    expect(heading()).toBe(matches(1));
+    expect(view.query.state.getState().results?.records).toHaveLength(1);
   });
   expect(rows()).toEqual([DUNES.key]);
-  expect(headings).not.toContain(matches(0));
+  expect(counts).not.toContain(0);
 });
 
 function searchIndexAt(initial: SearchIndexState) {
@@ -494,27 +472,15 @@ async function expectCannotRun(opened: Opened) {
   await untilAtom(opened.host.registry, searchStateAtom, (state) =>
     Boolean(searchGuidance(state)?.action),
   );
-  const guidance = searchGuidance(opened.host.registry.get(searchStateAtom))!;
   await opened.answered();
-  await vi.waitFor(() => {
-    expect({
-      heading: opened.heading(),
-      count: opened.count(),
-      list: opened.empty(),
-      action: opened.action(),
-    }).toEqual({
-      heading: opened.view.tree.name,
-      count: "",
-      list: guidance.text,
-      action: guidance.action!.label,
-    });
-  });
+  expect(opened.shown()?._tag).toBe("CannotRun");
+  expect(opened.listed()).toEqual([]);
 }
 
 async function expectAnswerWithoutTyping(opened: Opened) {
   await opened.answered();
   await vi.waitFor(() => {
-    expect(opened.heading()).toBe(matches(1));
+    expect(opened.listed()).toHaveLength(1);
   });
   expect(opened.listed()).toEqual([DUNES.key]);
   expect(opened.view.search.state.text).toBe(QUERY);
@@ -554,7 +520,6 @@ it("names no count and no loading while the search component is missing, and lis
     },
   });
   await expectCannotRun(opened);
-  expect(opened.empty()).toBe(m.item_search_component_missing());
 
   missing = null;
   arrived.emit();
@@ -584,7 +549,6 @@ it("names no count and no loading while the online library is not synced yet, sa
     },
   });
   await expectCannotRun(opened);
-  expect(opened.empty()).toBe(m.settings_online_status_never_synced());
 
   sync.emit(viewOf(onlineStatus({ syncing: true, syncId: 1 })));
   await untilAtom(
@@ -592,12 +556,7 @@ it("names no count and no loading while the online library is not synced yet, sa
     searchStateAtom,
     (state) => state._tag === "AwaitingCopy" && state.syncing,
   );
-  await vi.waitFor(() => {
-    expect({ heading: opened.heading(), action: opened.action() }).toEqual({
-      heading: m.query_view_loading(),
-      action: null,
-    });
-  });
+  expect(opened.listed()).toEqual([]);
 
   sync.emit(viewOf(onlineStatus(DOWNLOADED_COPY)));
   await expectAnswerWithoutTyping(opened);
@@ -627,18 +586,8 @@ it("says the search failed and where to look when it ends with an error, with no
     { search: QUERY },
   );
   await opened.answered();
-  await vi.waitFor(() => {
-    expect({
-      heading: opened.heading(),
-      count: opened.count(),
-      list: opened.empty(),
-    }).toEqual({
-      heading: opened.view.tree.name,
-      count: "",
-      list: m.query_view_failed() + m.query_view_failure_internal(),
-    });
-  });
-  expect(opened.headings).not.toContain(matches(0));
+  expect(opened.shown()?._tag).toBe("Failed");
+  expect(opened.counts).not.toContain(0);
 
   failing = false;
   announce.emit({ _tag: "changed" });

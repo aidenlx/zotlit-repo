@@ -74,15 +74,12 @@ function fixture() {
 it.each([false, true])(
   "keeps the prepared note handoff and confirms a settings creation without a next-note action (context=%s)",
   async (useForNote) => {
-    using label = vi.spyOn(ButtonComponent.prototype, "setButtonText");
+    using primary = vi.spyOn(ButtonComponent.prototype, "setCta");
     using disabled = vi.spyOn(ButtonComponent.prototype, "setDisabled");
-    const saveLabel = useForNote
-      ? m.settings_profile_create_use()
-      : m.settings_profile_add();
     const saveDisabled = () =>
       disabled.mock.calls.findLast((_, index) => {
         const button = disabled.mock.instances[index];
-        return button instanceof ButtonComponent && button.text === saveLabel;
+        return button === primary.mock.instances.at(-1);
       })?.[0];
     const f = fixture();
     const modal = new CreateProfileModal(f.deps, { styles: [], useForNote });
@@ -91,38 +88,27 @@ it.each([false, true])(
     expect(f.prepareCreate).toHaveBeenCalledTimes(1);
     await f.prepareCreate.mock.results.at(-1)!.value;
     await vi.waitFor(() => expect(saveDisabled()).toBe(false));
-    label.mock.instances
-      .filter((button) => button instanceof ButtonComponent)
-      .find((button) => button.text === saveLabel)!
-      .click();
+    const button = primary.mock.instances.at(-1);
+    if (!(button instanceof ButtonComponent))
+      throw new Error("Missing primary action");
+    button.click();
     await expect(modal.result).resolves.toMatchObject({
       profile: { id },
       preview: f.preview,
     });
     expect(f.create).toHaveBeenCalledOnce();
     expect(f.writes.count).toBe(0);
-    expect(
-      label.mock.instances
-        .filter(
-          (button): button is ButtonComponent =>
-            button instanceof ButtonComponent && button.text !== saveLabel,
-        )
-        .map((button) => button.text),
-    ).toEqual([m.modal_cancel()]);
   },
 );
 
 it("says nothing when the dialog's Scope stops the save", async () => {
-  using label = vi.spyOn(ButtonComponent.prototype, "setButtonText");
+  using primary = vi.spyOn(ButtonComponent.prototype, "setCta");
   using disabled = vi.spyOn(ButtonComponent.prototype, "setDisabled");
   using logs = captureLogRecords();
   const saveDisabled = () =>
     disabled.mock.calls.findLast((_, index) => {
       const button = disabled.mock.instances[index];
-      return (
-        button instanceof ButtonComponent &&
-        button.text === m.settings_profile_add()
-      );
+      return button === primary.mock.instances.at(-1);
     })?.[0];
   const f = fixture();
   f.create.mockRejectedValueOnce(new AbortError());
@@ -132,10 +118,10 @@ it("says nothing when the dialog's Scope stops the save", async () => {
   expect(f.prepareCreate).toHaveBeenCalledTimes(1);
   await f.prepareCreate.mock.results.at(-1)!.value;
   await vi.waitFor(() => expect(saveDisabled()).toBe(false));
-  label.mock.instances
-    .filter((button) => button instanceof ButtonComponent)
-    .find((button) => button.text === m.settings_profile_add())!
-    .click();
+  const button = primary.mock.instances.at(-1);
+  if (!(button instanceof ButtonComponent))
+    throw new Error("Missing primary action");
+  button.click();
   expect(f.create).toHaveBeenCalledOnce();
   await returned(f.create.mock.results[0]).catch(() => {});
   expect(
@@ -145,7 +131,6 @@ it("says nothing when the dialog's Scope stops the save", async () => {
         record.category.join(".") === "zotlit.obsidian.setting-tab.profiles",
     ),
   ).toEqual([]);
-  expect(modal.contentEl.querySelector('[role="status"]')!.textContent).toBe(
-    "",
-  );
+  modal.onClose();
+  await expect(modal.result).resolves.toBeUndefined();
 });

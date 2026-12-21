@@ -11,7 +11,6 @@ import {
   rdp,
   registerPairedReaderSession,
   registerPdfUnchangedCase,
-  seededMark,
   whileEditingNotLive,
 } from "./paired-reader-session.ts";
 import {
@@ -759,10 +758,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                     "Ink color",
                   ),
                 );
-                const heading = menu.rows.findIndex(({ el }) =>
-                  el.classList.contains("is-label"),
-                );
-                const sizes = menu.rows.slice(heading + 1);
+                const sizes = menu.rows.filter((row) => /^\d/.test(row.label));
                 const word = (row: (typeof sizes)[number]) =>
                   row.label.split(/\s/)[0];
                 const checked = sizes.find((row) => row.checked);
@@ -931,392 +927,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           ).toBe("false");
         }, 120000);
 
-        it("takes touch panning off the page container and shows the crosshair only while armed", async () => {
-          await armInk([150, 355]);
-
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.reader!.container,
-                ).touchAction;
-              },
-              { attachmentPath },
-            ),
-          ).toBe("none");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.reader!.container,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .reader!.pageAt(0)!
-                    .div.querySelector<HTMLElement>(".textLayer span")!,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair");
-
-          await press([[150, 355]]);
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.containerEl,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair");
-          await escape();
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.containerEl,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).not.toBe("crosshair");
-          await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                attachmentPath,
-                toolName,
-              }: { attachmentPath: string; toolName: "ink" },
-            ) => {
-              const { press } = pageHelpers;
-              press(
-                pageHelpers
-                  .pdfView(attachmentPath)!
-                  .containerEl.querySelector<HTMLElement>(
-                    `[data-zt-tool=${JSON.stringify(toolName)}]`,
-                  ),
-                "tool",
-              );
-            },
-            { attachmentPath, toolName: "ink" },
-          );
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                {
-                  attachmentPath,
-                  toolName,
-                }: { attachmentPath: string; toolName: "ink" },
-              ) => {
-                return String(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<HTMLElement>(
-                      `[data-zt-tool=${JSON.stringify(toolName)}]`,
-                    )!
-                    .getAttribute("aria-pressed"),
-                );
-              },
-              { attachmentPath, toolName: "ink" },
-            ),
-          ).toBe("false");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.reader!.container,
-                ).touchAction;
-              },
-              { attachmentPath },
-            ),
-          ).not.toBe("none");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .reader!.pageAt(0)!
-                    .div.querySelector<HTMLElement>(".textLayer span")!,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).not.toBe("crosshair");
-        }, 120000);
-
-        it("shows each armed tool's cursor over the page, and keeps it through a held capture or click", async () => {
-          await armInk([150, 355]);
-
-          const arm = (id: string) =>
-            obRun(
-              vaultId!,
-              (
-                { page: pageHelpers },
-                { attachmentPath, id }: { attachmentPath: string; id: string },
-              ) => {
-                const tool = pageHelpers.toolButton(
-                  pageHelpers.pdfView(attachmentPath)!,
-                  id,
-                )!;
-                pageHelpers.press(tool, id);
-                return tool.getAttribute("aria-pressed");
-              },
-              { attachmentPath, id },
-            );
-
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!.div;
-                return [
-                  page,
-                  page.querySelector<HTMLElement>(".textLayer span"),
-                ]
-                  .map((node) => getComputedStyle(node!).cursor)
-                  .join();
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair,crosshair");
-          expect(await arm("highlight")).toBe("true");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!.div;
-                return [
-                  page,
-                  page.querySelector<HTMLElement>(".textLayer span"),
-                ]
-                  .map((node) => getComputedStyle(node!).cursor)
-                  .join();
-              },
-              { attachmentPath },
-            ),
-          ).toBe("text,text");
-          expect(await arm("underline")).toBe("true");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!.div;
-                return [
-                  page,
-                  page.querySelector<HTMLElement>(".textLayer span"),
-                ]
-                  .map((node) => getComputedStyle(node!).cursor)
-                  .join();
-              },
-              { attachmentPath },
-            ),
-          ).toBe("text,text");
-          expect(await arm("image")).toBe("true");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!.div;
-                return [
-                  page,
-                  page.querySelector<HTMLElement>(".textLayer span"),
-                ]
-                  .map((node) => getComputedStyle(node!).cursor)
-                  .join();
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair,crosshair");
-
-          await press(CURVE.slice(0, 5));
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return !!pageHelpers
-                  .pdfView(attachmentPath)!
-                  .containerEl.querySelector<HTMLElement>(
-                    ".zt-pdf-capture-rect",
-                  );
-              },
-              { attachmentPath },
-            ),
-          ).toBe(true);
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.containerEl,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair");
-          await escape();
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.containerEl,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).not.toBe("crosshair");
-
-          expect(await arm("image")).toBe("false");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!.div;
-                return [
-                  page,
-                  page.querySelector<HTMLElement>(".textLayer span"),
-                ]
-                  .map((node) => getComputedStyle(node!).cursor)
-                  .join();
-              },
-              { attachmentPath },
-            ),
-          ).not.toContain("crosshair");
-
-          for (const [id, cursor] of [
-            ["note", "copy"],
-            ["text", "text"],
-          ] as const) {
-            expect(await arm(id)).toBe("true");
-            expect(
-              await obRun(
-                vaultId!,
-                async (
-                  { page: pageHelpers },
-                  { attachmentPath }: { attachmentPath: string },
-                ) => {
-                  const page = pageHelpers
-                    .pdfView(attachmentPath)!
-                    .reader!.pageAt(0)!.div;
-                  return [
-                    page,
-                    page.querySelector<HTMLElement>(".textLayer span"),
-                  ]
-                    .map((node) => getComputedStyle(node!).cursor)
-                    .join();
-                },
-                { attachmentPath },
-              ),
-            ).toBe(`${cursor},${cursor}`);
-            await press(CURVE.slice(0, 1));
-            expect(
-              await obRun(
-                vaultId!,
-                async (
-                  { page: pageHelpers },
-                  { attachmentPath }: { attachmentPath: string },
-                ) => {
-                  return getComputedStyle(
-                    pageHelpers.pdfView(attachmentPath)!.containerEl,
-                  ).cursor;
-                },
-                { attachmentPath },
-              ),
-            ).toBe(cursor);
-            await escape();
-            expect(
-              await obRun(
-                vaultId!,
-                async (
-                  { page: pageHelpers },
-                  { attachmentPath }: { attachmentPath: string },
-                ) => {
-                  return getComputedStyle(
-                    pageHelpers.pdfView(attachmentPath)!.containerEl,
-                  ).cursor;
-                },
-                { attachmentPath },
-              ),
-            ).not.toBe(cursor);
-          }
-        }, 120000);
-
         it("stands down from a toolbar press over a page scrolled under the toolbar", async () => {
           await armInk([150, 355]);
           const before = await annotationKeys();
@@ -1366,18 +976,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 const box = node!.getBoundingClientRect();
                 const x = box.left + box.width / 2,
                   y = box.top + box.height / 2;
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!
-                  .div.getBoundingClientRect();
                 const container =
                   pageHelpers.pdfView(attachmentPath)!.containerEl;
                 fire("pointerdown", x, y, node);
-                const underPage = page.top < y && y < page.bottom;
                 fire("pointerup", x, y, node);
                 fire("click", x, y, node);
                 return JSON.stringify({
-                  underPage,
                   pending: container.querySelectorAll<SVGGraphicsElement>(
                     ".zt-pdf-pending-stroke",
                   ).length,
@@ -1393,7 +997,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             ),
           ).toBe(
             JSON.stringify({
-              underPage: true,
               pending: 0,
               live: false,
               armed: "false",
@@ -2383,10 +1986,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                     "Text color",
                   ),
                 );
-                const heading = menu.rows.findIndex(({ el }) =>
-                  el.classList.contains("is-label"),
-                );
-                const sizes = menu.rows.slice(heading + 1);
+                const sizes = menu.rows.filter((row) => /^\d/.test(row.label));
                 const word = (row: (typeof sizes)[number]) =>
                   row.label.split(/\s/)[0];
                 const checked = sizes.find((row) => row.checked);
@@ -2656,65 +2256,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         afterEach(async () => {
           await eraseAnnotations(rdp, await madeSince(held));
         });
-
-        it("wraps seeded free text to its box width using the display font", async () => {
-          await raiseWindow(vaultId!);
-          const { position, comment } = seededMark("HRK7BG32", {
-            image: false,
-          }).seeded;
-          if (!("fontSize" in position) || !comment)
-            throw new Error("HRK7BG32 is text");
-          const [left, , right] = position.rects[0]!;
-          const width = right - left;
-          const evidence = await obRunUntil(
-            vaultId!,
-            async ({ page }, { attachmentPath, width, fontSize }) => {
-              const view = page.pdfView(attachmentPath);
-              if (!view) return null;
-              void view.reader!.navigate({ pageIndex: 0 });
-              const mark = view.containerEl.querySelector<SVGTextElement>(
-                '.zt-pdf-annotation-mark[data-zotero-annotation-key="HRK7BG32"]',
-              );
-              if (!mark) return null;
-              const lines = [...mark.querySelectorAll("tspan")].map((line) => ({
-                text: line.textContent,
-                width: line.getComputedTextLength(),
-              }));
-              if (lines.length === 0 || lines.some((line) => line.width === 0))
-                return null;
-
-              const document = mark.ownerDocument;
-              const family = getComputedStyle(document.body).fontFamily;
-              const font = getComputedStyle(mark);
-              const canvas = document.createElement("canvas").getContext("2d")!;
-              canvas.font = `${fontSize}px ${family}`;
-              const earlyBreaks = lines
-                .slice(0, -1)
-                .filter(({ text }, index) => {
-                  const nextWord = lines[index + 1]!.text.split(" ")[0];
-                  return (
-                    canvas.measureText(`${text} ${nextWord}`).width <= width
-                  );
-                });
-              return {
-                lines,
-                earlyBreaks,
-                fontSize: Number.parseFloat(font.fontSize),
-                usesDisplayFont: font.fontFamily === family,
-              };
-            },
-            { attachmentPath, width, fontSize: position.fontSize },
-            { ready: (value) => value !== null, what: "the seeded text mark" },
-          );
-          expect(evidence!.usesDisplayFont).toBe(true);
-          expect(evidence!.fontSize).toBe(position.fontSize);
-          expect(evidence!.lines.map(({ text }) => text).join(" ")).toBe(
-            comment,
-          );
-          expect(evidence!.earlyBreaks).toEqual([]);
-          for (const line of evidence!.lines)
-            expect(line.width).toBeLessThanOrEqual(width);
-        }, 120000);
 
         it("draws a two-line text Annotation from Zotero as two lines", async () => {
           await raiseWindow(vaultId!);

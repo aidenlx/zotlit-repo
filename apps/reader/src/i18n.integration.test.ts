@@ -13,11 +13,11 @@ test("shared code in the Reader reads the Reader's own facade", () => {
   expect(shared).toBe(m);
 });
 
-test("the facade gives the English text of a pdf_reader_ Message and of the start-up notice", () => {
-  expect(m.pdf_reader_zoom_in()).toBe("Zoom in");
-  expect(m.notice_startup_failed({ plugin: "ZotLit Reader" })).toBe(
-    "ZotLit Reader could not start",
-  );
+test("the English pack gives the text of a pdf_reader_ Message and of the start-up notice", () => {
+  expect(runtime.translate("pdf_reader_zoom_in")).toBe("Zoom in");
+  expect(
+    runtime.translate("notice_startup_failed", { plugin: "ZotLit Reader" }),
+  ).toBe("ZotLit Reader could not start");
 });
 
 test("the base pack holds the Reader's subset only and the catalog lists zh-CN", () => {
@@ -30,15 +30,24 @@ test("the base pack holds the Reader's subset only and the catalog lists zh-CN",
 });
 
 const renderedByTheReader = (plugin: string) => [
-  m.notice_language_pack_install({ plugin, language: "简体中文" }),
-  m.notice_language_pack_downloading({ plugin }),
-  m.notice_language_pack_download_failed({ plugin, message: "Offline." }),
-  m.notice_language_pack_restart({ plugin }),
-  m.notice_language_pack_update_needed({ plugin }),
-  m.settings_language_pack_desc({ plugin, language: "简体中文" }),
-  m.settings_language_pack_reset_confirm_body({ plugin }),
-  m.reader_view_name(),
-  m.reader_takeover_unavailable(),
+  runtime.translate("notice_language_pack_install", {
+    plugin,
+    language: "简体中文",
+  }),
+  runtime.translate("notice_language_pack_downloading", { plugin }),
+  runtime.translate("notice_language_pack_download_failed", {
+    plugin,
+    message: "Offline.",
+  }),
+  runtime.translate("notice_language_pack_restart", { plugin }),
+  runtime.translate("notice_language_pack_update_needed", { plugin }),
+  runtime.translate("settings_language_pack_desc", {
+    plugin,
+    language: "简体中文",
+  }),
+  runtime.translate("settings_language_pack_reset_confirm_body", { plugin }),
+  runtime.translate("reader_view_name"),
+  runtime.translate("reader_takeover_unavailable"),
 ];
 
 test.each([

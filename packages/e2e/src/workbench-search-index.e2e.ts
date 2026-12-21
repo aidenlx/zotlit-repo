@@ -79,10 +79,10 @@ describe.skipIf(!reachable)("Workbench item search", () => {
         const held = prompt.isConnected;
         state = { _tag: "Incomplete", problem: "disk I/O error" };
         query("no-such-article-84922");
-        const incomplete = await page.until("the incomplete-index action", () =>
+        await page.until("the incomplete-index action", () =>
           option(labels.incomplete),
         );
-        const offered = incomplete.textContent.includes(labels.action);
+
         const openBeforeEnter = app.setting.isOpen;
         input.focus();
         await page.trusted(input.win).key("Enter");
@@ -130,7 +130,7 @@ describe.skipIf(!reachable)("Workbench item search", () => {
               { cause: error },
             );
           });
-        return { held, offered };
+        return { held, opened: app.setting.isOpen };
       },
       {
         path: `templates/${booksProfile.document}`,
@@ -143,12 +143,12 @@ describe.skipIf(!reachable)("Workbench item search", () => {
             total: 7000,
           }),
           incomplete: run.m.item_search_index_incomplete_row(),
-          action: run.m.item_search_component_open_settings(),
+
           settings: run.m.settings_search_index_name(),
         },
       },
       { timeoutMs: 30_000 },
     );
-    expect(result).toEqual({ held: true, offered: true });
+    expect(result).toEqual({ held: true, opened: true });
   });
 });

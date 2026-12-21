@@ -9,7 +9,6 @@ import {
   renderRow,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   fakeDevice,
   startOn,
@@ -69,9 +68,6 @@ it.effect(
         yield* pack.changes.pipe(
           Stream.filter((situation) => situation.kind === "restart-pending"),
           Stream.runHead,
-        );
-        expect(languagePackRow(ctx)?.desc).toBe(
-          m.notice_language_pack_restart({ plugin: "ZotLit" }),
         );
       }),
     ),

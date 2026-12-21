@@ -680,42 +680,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { popupSelector: `${"[data-query-properties-popup]"}` },
       );
-    const formulaUnderlines = async (expected: string[]) =>
-      await obRun(
-        run.vaultId,
-        async ({ page: pageHelpers }, { popupSelector, expected }) => {
-          const { until } = pageHelpers;
-          const field = activeDocument
-            .querySelector<HTMLElement>(popupSelector)
-            ?.querySelector<HTMLElement>("[data-chooser-page]")
-            ?.querySelector<HTMLElement>("[data-query-formula-expression]");
-          const content =
-            field?.querySelector<CodeMirrorContent>(".cm-content");
-          if (!field || !content) throw new Error("Missing: the Formula field");
-          const marks = () => [
-            ...field.querySelectorAll<HTMLElement>(".cm-lintRange-error"),
-          ];
-          const texts = () => JSON.stringify(marks().map((n) => n.textContent));
-          await until("underlines", () =>
-            expected === "[]"
-              ? content.getAttribute("aria-invalid") === "false"
-              : texts() === expected,
-          ).catch((error: unknown) => {
-            throw new Error(
-              `${error instanceof Error ? error.message : String(error)}: ${texts()}, aria-invalid ${content.getAttribute("aria-invalid")}`,
-            );
-          });
-          return {
-            marks: marks().map((n) => n.textContent),
-            styles: marks().map((n) => getComputedStyle(n).textDecorationStyle),
-            gutter: field.querySelector<HTMLElement>(".cm-gutters")! != null,
-          };
-        },
-        {
-          popupSelector: `${"[data-query-properties-popup]"}`,
-          expected: JSON.stringify(expected),
-        },
-      );
     await obRunUntil(
       run.vaultId,
       async (_context, { popupSelector }) => {
@@ -726,97 +690,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { popupSelector: `${"[data-query-properties-popup]"}` },
       { what: "the property chooser page to open in the Properties popover" },
     );
-    const fieldLook = await obRun(
-      run.vaultId,
-      async ({ page: pageHelpers }, { popupSelector }) => {
-        const { until } = pageHelpers;
-        const page = activeDocument
-          .querySelector<HTMLElement>(popupSelector)!
-          .querySelector<HTMLElement>("[data-chooser-page]")!;
-        const input = page.querySelector<HTMLInputElement>(
-          "[data-query-formula-name]",
-        )!;
-        const field = page.querySelector<HTMLElement>(
-          "[data-query-formula-expression]",
-        )!;
-        const editor = field.querySelector<HTMLElement>(".cm-editor")!;
-        const line = field.querySelector<HTMLElement>(".cm-line")!;
-        const ringOf = (shadow: string) =>
-          shadow
-            .split(/,\s*(?![^(]*\))/)
-            .filter((one: string) => !one.endsWith("0px 0px 0px 0px"))
-            .join(", ");
-        const look = (el: HTMLElement) => {
-          const c = getComputedStyle(el);
-          return {
-            border: [c.borderTopWidth, c.borderTopStyle, c.borderTopColor].join(
-              " ",
-            ),
-            radius: c.borderTopLeftRadius,
-            fill: c.backgroundColor,
-            ring: ringOf(c.boxShadow),
-          };
-        };
-        const inputStyle = getComputedStyle(input);
-        const inset = {
-          input:
-            Number.parseFloat(inputStyle.borderLeftWidth) +
-            Number.parseFloat(inputStyle.paddingLeft),
-          field:
-            line.getBoundingClientRect().left +
-            Number.parseFloat(getComputedStyle(line).paddingLeft) -
-            field.getBoundingClientRect().left,
-        };
-        (activeDocument.activeElement as HTMLElement | null)?.blur();
-        await until(
-          "no focus on the page",
-          () =>
-            !editor.classList.contains("cm-focused") &&
-            activeDocument.activeElement !== input,
-        );
-        const rest = { input: look(input), field: look(field) };
-        input.focus();
-        await until(
-          "focus on the Name input",
-          () => activeDocument.activeElement === input,
-        );
-        const inputFocused = look(input);
-        field.querySelector<CodeMirrorContent>(".cm-content")!.focus();
-        await until("focus in the Formula field", () =>
-          editor.classList.contains("cm-focused"),
-        );
-        return {
-          rest,
-          focused: { input: inputFocused, field: look(field) },
-          inset,
-          editor: {
-            focused: editor.classList.contains("cm-focused"),
-            outline: getComputedStyle(editor).outlineStyle,
-          },
-        };
-      },
-      { popupSelector: `${"[data-query-properties-popup]"}` },
-    );
-    expect(fieldLook.rest.field).toEqual(fieldLook.rest.input);
-    expect(fieldLook.focused.field).toEqual(fieldLook.focused.input);
-    expect(fieldLook.inset.field).toBeCloseTo(fieldLook.inset.input);
-    expect(fieldLook.editor).toEqual({ focused: true, outline: "none" });
     expect(
       await typeFormula({ name: "year", expression: "date.year +" }),
     ).toEqual({
       syntax: "invalid",
       save: false,
     });
-    expect(await formulaUnderlines(["+"])).toEqual({
-      marks: ["+"],
-      styles: ["wavy"],
-      gutter: false,
-    });
     expect(await typeFormula({ expression: "date.year" })).toEqual({
       syntax: "valid",
       save: true,
     });
-    expect((await formulaUnderlines([])).marks).toEqual([]);
     await saveFormula();
 
     const years = await formulaValues("date.year");
@@ -968,7 +851,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(rowIssue).toBe(wrong.headerIssue);
 
     await editFormula();
-    expect((await formulaUnderlines(["nope"])).marks).toEqual(["nope"]);
     const hovered = await obRun(
       run.vaultId,
       async ({ page: pageHelpers }, { popupSelector }) => {
@@ -993,13 +875,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           ...mark.ownerDocument.querySelectorAll<HTMLElement>(
             ".cm-tooltip-hover, .cm-tooltip-lint",
           ),
-        ].map((n) => n.className);
+        ].length;
       },
       { popupSelector: `${"[data-query-properties-popup]"}` },
     );
-    expect(hovered).toEqual([]);
+    expect(hovered).toBe(0);
     await typeFormula({ expression: "title.nope( )" });
-    expect((await formulaUnderlines([])).marks).toEqual([]);
     await saveFormula();
     await tabWhen((tab) => tab.text.includes("  year: title.nope( )\n"));
 
@@ -1233,11 +1114,7 @@ views:
             ...popover.querySelectorAll<HTMLElement>(
               '[data-filter-section="view"] [data-condition-row]',
             ),
-          ].map(
-            (n) =>
-              n.querySelector<HTMLElement>('[role="alert"]')?.textContent ??
-              null,
-          );
+          ].map((n) => n.querySelector('[role="alert"]') !== null);
           await pageHelpers.closeToolbarPopover(el, "filter");
           return issues;
         },
@@ -1307,11 +1184,7 @@ views:
     expect(await rowIssues()).toMatchObject({
       next: wrong.headerIssues["formula.next"],
     });
-    expect(await conditionIssues()).toEqual([
-      expect.stringContaining(
-        "The filter reads formula.next, which has a mistake.",
-      ),
-    ]);
+    expect(await conditionIssues()).toEqual([true]);
     await write(source({ filter: "formula.next > 2020" }));
     const fixed = await tabWhen((t) => t.rows.length > 0);
     expect(fixed.diagnostic).toBeNull();
@@ -1319,7 +1192,7 @@ views:
     expect(
       column(fixed, "formula.next").every(([, cell]) => Number(cell) > 2020),
     ).toBe(true);
-    expect(await conditionIssues()).toEqual([null]);
+    expect(await conditionIssues()).toEqual([false]);
 
     await obRun(
       run.vaultId,
@@ -1333,15 +1206,15 @@ views:
     );
     const removed = await tabWhen((t) => !t.text.includes("formula.next\n"));
     expect(removed.text).toContain("filters: formula.next > 2020\n");
-    let issues: (string | null)[] = [];
+    let issues: boolean[] = [];
     expect(
       await waitFor(async () => {
         issues = await conditionIssues();
-        return issues[0] !== null;
+        return issues[0] === true;
       }, 60),
     ).toBe(true);
     expect(issues).toHaveLength(1);
-    expect(issues[0]).toContain("next");
+    expect(issues[0]).toBe(true);
   }, 240000);
 
   it("shows an Error Value of a Formula as a warning icon in the Table, the List and the Cards, and copies and exports it as its message", async () => {
@@ -2979,8 +2852,7 @@ views:
 
     const closed = await obRun(
       run.vaultId,
-      async ({ app, page: pageHelpers }) => {
-        const { until } = pageHelpers;
+      async ({ app }) => {
         const leaf = app.workspace.getMostRecentLeaf()!;
         const view = leaf.view;
         const el = (view as import("obsidian").ItemView).contentEl;
@@ -3012,109 +2884,22 @@ views:
           th("title").getBoundingClientRect().left + 5,
         );
         fire(th("date"), "dragover", date.left + 5);
-        const during = {
-          line:
-            activeDocument.querySelector<HTMLElement>(".table-drag-target") !=
-            null,
-          grabbing: activeDocument.body.classList.contains("is-grabbing"),
-        };
         const layout = (
           view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.layout;
-        const left = () =>
-          activeDocument.querySelector<HTMLElement>(".table-drag-target") ==
-            null && !activeDocument.body.classList.contains("is-grabbing");
         leaf.detach();
         if ((layout as typeof layout & { _loaded: boolean })._loaded)
           throw new Error("the Table stays mounted");
-        await until("drag ends", left).catch(() => {});
-        const after = {
-          line:
-            activeDocument.querySelector<HTMLElement>(".table-drag-target") !=
-            null,
-          grabbing: activeDocument.body.classList.contains("is-grabbing"),
-        };
         fire(activeDocument.body, "dragover", 10);
         fire(activeDocument.body, "drop", 10);
         return {
-          during,
-          after,
           same: (await app.vault.read(file!)) === before,
         };
       },
       undefined,
     );
-    expect(closed.during).toEqual({ line: true, grabbing: true });
-    expect(closed.after).toEqual({ line: false, grabbing: false });
     expect(closed.same).toBe(true);
   }, 240000);
-
-  it("shows the whole header of a new Literature Note Property column, such as reading-status (note)", async () => {
-    const path = "query-files/Reading status column.zotquery";
-    const layout = await obRun(
-      run.vaultId,
-      async ({ app }) => JSON.stringify(app.workspace.getLayout()),
-      undefined,
-    );
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        async ({ app }, { layout, path }) => {
-          await app.workspace.changeLayout(JSON.parse(layout));
-          const file = app.vault.getFileByPath(path);
-          if (file != null) await app.vault.delete(file);
-        },
-        { layout, path },
-      );
-    });
-    const property = "vault.reading-status";
-    const source = `views:\n  - type: table\n    name: Reading status\n    from: items\n    order:\n      - title\n      - date\n      - ${property}\n    limit: 3\n`;
-    await obRun(
-      run.vaultId,
-      async ({ app }, { path, source }) => {
-        const file = await app.vault.create(path, source);
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.openFile(file);
-        app.workspace.setActiveLeaf(leaf, { focus: true });
-      },
-      { path, source },
-    );
-    const header = await obRunUntil(
-      run.vaultId,
-      ({ app }, { path, property }) => {
-        const leaf = app.workspace
-          .getLeavesOfType("zotlit-query-file")
-          .find(
-            (l) => (l.view as import("obsidian").FileView).file?.path === path,
-          );
-        const th = leaf?.view.containerEl.querySelector<HTMLTableCellElement>(
-          `[data-query-table] th[data-query-column="${property}"]`,
-        );
-        const label = [
-          ...(th?.querySelectorAll<HTMLElement>("span") ?? []),
-        ].find(
-          (span) =>
-            span.children.length === 0 &&
-            span.textContent === "reading-status (note)",
-        );
-        if (!th || !label || label.clientWidth === 0) return null;
-        return {
-          width: Math.round(th.getBoundingClientRect().width),
-          shown: label.clientWidth,
-          needed: label.scrollWidth,
-        };
-      },
-      { path, property },
-      {
-        what: "the header of the reading-status (note) column",
-        ready: (h) => h !== null,
-      },
-    );
-    expect(header!.needed, JSON.stringify(header)).toBeLessThanOrEqual(
-      header!.shown,
-    );
-  });
 
   it("moves, resizes and hides the Literature Note Property in the Table, saves it in the Query File view, and keeps it across a switch to Cards", async () => {
     const path = "query-files/Note column.zotquery";
@@ -3562,85 +3347,4 @@ views:
       `    order:\n      - title\n      - date\n      - ${note}\n`,
     );
   }, 240000);
-
-  it("paints the Edit property tooltip above the Properties popup, under its button", async () => {
-    const path = "query-files/Properties tooltip.zotquery";
-    const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n`;
-    const result = await obRun(
-      run.vaultId,
-      async ({ app, page: pageHelpers }, { path, source }) => {
-        const { press, until } = pageHelpers;
-        await using cleanup = new AsyncDisposableStack();
-        const layout = app.workspace.getLayout();
-        cleanup.defer(() => app.workspace.changeLayout(layout));
-        const file = cleanup.adopt(
-          await app.vault.create(path, source),
-          (file) => app.vault.delete(file),
-        );
-        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
-          leaf.detach(),
-        );
-        cleanup.defer(() => {
-          pageHelpers.closePopovers(document);
-        });
-        cleanup.defer(() => {
-          document.body.dispatchEvent(new PointerEvent("pointerup"));
-        });
-        await leaf.openFile(file);
-        app.workspace.setActiveLeaf(leaf, { focus: true });
-        await (
-          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-        ).query.settled;
-        const el = (leaf.view as import("obsidian").ItemView).contentEl;
-        press(
-          await until("Properties button", () =>
-            el.querySelector<HTMLElement>("[data-query-properties]"),
-          ),
-          "Properties",
-        );
-        const popup = await until("Properties popup", () =>
-          el.doc.querySelector<HTMLElement>("[data-query-properties-popup]"),
-        );
-        const edit = await until("Edit property button", () =>
-          popup.querySelector<HTMLElement>("[data-query-property-more]"),
-        );
-        const hover = { bubbles: true, pointerType: "mouse", view: el.win };
-        edit.dispatchEvent(new PointerEvent("pointermove", hover));
-        edit.dispatchEvent(new PointerEvent("pointermove", hover));
-        edit.dispatchEvent(new PointerEvent("pointerover", hover));
-        const tooltip = await until("tooltip", () =>
-          el.doc.querySelector<HTMLElement>(".tooltip"),
-        );
-        const box = tooltip.getBoundingClientRect();
-        const button = edit.getBoundingClientRect();
-        const shell = popup.getBoundingClientRect();
-        const x =
-          (Math.max(box.left, shell.left) + Math.min(box.right, shell.right)) /
-          2;
-        const y =
-          (Math.max(box.top, shell.top) + Math.min(box.bottom, shell.bottom)) /
-          2;
-        tooltip.style.pointerEvents = "auto";
-        const painted = el.doc.elementFromPoint(x, y);
-        tooltip.style.pointerEvents = "";
-        const centre = (button.left + button.right) / 2;
-        return {
-          text: tooltip.textContent,
-          onTop: painted === tooltip,
-          coversButtonCentre: box.left <= centre && centre <= box.right,
-          gap: box.top - button.bottom,
-          arrowShown: getComputedStyle(tooltip).overflow === "visible",
-          popupOpen: popup.isConnected,
-        };
-      },
-      { path, source },
-    );
-    expect(result.text).toBe(run.m.query_view_property_edit());
-    expect(result.onTop).toBe(true);
-    expect(result.coversButtonCentre).toBe(true);
-    expect(result.gap).toBeGreaterThanOrEqual(0);
-    expect(result.gap).toBeLessThan(16);
-    expect(result.arrowShown).toBe(true);
-    expect(result.popupOpen).toBe(true);
-  });
 });

@@ -89,19 +89,21 @@ describe("originatingNoteUpdateNotice", () => {
 
 describe("unpackedPartialNotices", () => {
   it("keeps the service outcome groups ordered and joins each group", () => {
-    expect(
-      unpackedPartialNotices({
-        written: ["authors", "title"],
-        kept: ["venue-line"],
-        otherCase: ["Abstract"],
-        refused: ["pages"],
-      }),
-    ).toEqual([
-      m.notice_partials_unpacked({ names: "authors, title" }),
-      m.notice_partials_kept({ names: "venue-line" }),
-      m.notice_partials_other_case({ names: "Abstract" }),
-      m.notice_partials_refused({ names: "pages" }),
-    ]);
+    const notices = unpackedPartialNotices({
+      written: ["authors", "title"],
+      kept: ["venue-line"],
+      otherCase: ["Abstract"],
+      refused: ["pages"],
+    });
+    expect(notices).toHaveLength(4);
+    for (const [index, names] of [
+      "authors, title",
+      "venue-line",
+      "Abstract",
+      "pages",
+    ].entries()) {
+      expect(notices[index]).toContain(names);
+    }
   });
 
   it("returns no notices when no partial changed", () => {

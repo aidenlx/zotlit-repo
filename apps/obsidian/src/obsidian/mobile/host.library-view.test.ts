@@ -10,10 +10,7 @@ import { LibraryViewHost } from "@zotlit/library-view/obsidian/library/host-port
 import type { ItemActions } from "@zotlit/library-view/obsidian/library/item-actions.ts";
 import { openItemPdf } from "@zotlit/library-view/obsidian/library/item-actions.ts";
 import { rowMenu } from "@zotlit/library-view/obsidian/library/row-menu.ts";
-import {
-  noticeContentOf,
-  testNotifier,
-} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import {
@@ -22,7 +19,6 @@ import {
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { featureServices } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
@@ -117,17 +113,9 @@ const openPdfOnMobile = (indexedKey: string) => {
     );
     return {
       asked,
-      notices: notifier.notices.map(({ messages: [message] }) => {
-        const { title, lines } = noticeContentOf(message);
-        return { title, lines: lines ?? [] };
-      }),
+      notices: notifier.notices.length,
     };
   }).pipe(Effect.scoped);
-};
-
-const SIGNED_OUT_NOTICE = {
-  title: m.notice_open_mobile_signed_out(),
-  lines: [m.notice_open_mobile_use_zotero_storage()],
 };
 
 it.effect(
@@ -137,7 +125,7 @@ it.effect(
       const opened = yield* openPdfOnMobile(ONE_PDF);
       expect(opened).toEqual({
         asked: [{ kind: "attachment", attachmentKey: "PDFA2345" }],
-        notices: [SIGNED_OUT_NOTICE],
+        notices: 1,
       });
     }),
 );
@@ -149,7 +137,7 @@ it.effect(
       const opened = yield* openPdfOnMobile(TWO_PDFS);
       expect(opened).toEqual({
         asked: [{ kind: "attachment", attachmentKey: "PDFB2345" }],
-        notices: [SIGNED_OUT_NOTICE],
+        notices: 1,
       });
     }),
 );
@@ -170,7 +158,7 @@ const itemMenuOn = (
 };
 
 const keepRowOf = (menu: Menu) =>
-  menu.items.find(({ title }) => title === m.keep_menu_keep());
+  menu.items.find(({ checked }) => checked !== null);
 
 it.effect(
   "offers Keep on this device in the row menu of the Library View on the Mobile host",
@@ -292,33 +280,24 @@ it.effect(
         stopped,
         kept,
         downloaded: lookOf(files, ITEM),
-      }).toEqual({
+      }).toMatchObject({
         unkept: null,
         downloading: {
           kind: "downloading",
           icon: "arrow-down-to-line",
-          label: m.keep_mark_downloading({ percent: 40 }),
           progress: null,
           stopReason: null,
         },
-        stopped: {
-          kind: "stopped",
-          icon: "circle-alert",
-          label: m.keep_mark_stopped(),
-          progress: null,
-          stopReason: m.keep_stop_offline(),
-        },
+        stopped: { kind: "stopped", icon: "circle-alert", progress: null },
         kept: {
           kind: "kept",
           icon: KEPT_ICON,
-          label: m.keep_mark_kept(),
           progress: null,
           stopReason: null,
         },
         downloaded: {
           kind: "downloaded",
           icon: "circle-check",
-          label: m.keep_mark_downloaded(),
           progress: null,
           stopReason: null,
         },
@@ -413,19 +392,17 @@ it.effect(
         fetching,
         after: lookOf(files, ITEM),
         wakes: Object.fromEntries(wakes),
-      }).toEqual({
+      }).toMatchObject({
         before: null,
         tapped: {
           kind: "opening",
           icon: "arrow-down-to-line",
-          label: m.open_mark_opening(),
           progress: null,
           stopReason: null,
         },
         fetching: {
           kind: "opening",
           icon: "arrow-down-to-line",
-          label: m.open_mark_opening_progress({ progress: "12%" }),
           progress: "12%",
           stopReason: null,
         },

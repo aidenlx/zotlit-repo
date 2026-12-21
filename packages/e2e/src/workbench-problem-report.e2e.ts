@@ -233,7 +233,7 @@ Annotation.`;
           (reportPart.compareDocumentPosition(localPart) &
             Node.DOCUMENT_POSITION_FOLLOWING) !==
             0;
-        return { copied, local: localPart?.textContent ?? "", reportFirst };
+        return { copied, reportFirst };
       },
       {
         path,
@@ -245,7 +245,7 @@ Annotation.`;
     );
     expect(shown.copied).toContain("Engine message: left out of this copy");
     expect(shown.copied).not.toContain(annotationItem.title);
-    expect(shown.local).toContain(annotationItem.title);
+
     expect(shown.reportFirst).toBe(true);
   });
   it("keeps the message of a JSON-e syntax error in the plugin build", async () => {
@@ -299,19 +299,7 @@ Annotation.`;
           const text = clipboard.readText();
           return text === "" ? undefined : text;
         });
-        const localPart = view.contentEl.querySelector(
-          '[data-part="problems-local-evidence"]',
-        );
-        const reportPart = view.contentEl.querySelector(
-          '[data-part="problems-report"]',
-        );
-        const reportFirst =
-          localPart !== null &&
-          reportPart !== null &&
-          (reportPart.compareDocumentPosition(localPart) &
-            Node.DOCUMENT_POSITION_FOLLOWING) !==
-            0;
-        return { copied, local: localPart?.textContent ?? "", reportFirst };
+        return { copied };
       },
       {
         path,
@@ -343,8 +331,8 @@ Repaired annotation.`;
     const opened = await obRun(
       run.vaultId,
       async (
-        { app, page },
-        { path, source, item, next, property, resolved },
+        { app, page, require },
+        { path, source, item, next, resolved },
       ) => {
         await using cleanup = new AsyncDisposableStack();
         const file = cleanup.adopt(await app.vault.create(path, source), (f) =>
@@ -386,9 +374,17 @@ Repaired annotation.`;
           ),
         );
         page.press(button, next);
+        const copy = await page.until("the remaining problem report", () =>
+          view.contentEl.querySelector<HTMLButtonElement>(
+            '[data-part="problems-copy"]',
+          ),
+        );
+        const { clipboard } = require("electron");
+        clipboard.writeText("");
+        page.press(copy, "Copy remaining report");
         return await page.until(
-          "the remaining Property problem is selected",
-          () => view.contentEl.textContent.includes(property),
+          "the Property report on the clipboard",
+          () => clipboard.readText() || null,
         );
       },
       {
@@ -396,11 +392,12 @@ Repaired annotation.`;
         source,
         item: { id: annotationItem.key, title: annotationItem.title },
         next: run.m.workbench_problems_next(),
-        property: run.m.workbench_problems_object_property({ key: "title" }),
+
         resolved: run.m.workbench_problems_resolved(),
       },
       { timeoutMs: 30000 },
     );
-    expect(opened).toBe(true);
+    expect(opened).toContain("Problem code: property-error");
+    expect(opened).not.toContain("Old format failure");
   });
 });

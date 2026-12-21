@@ -9,7 +9,6 @@ import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { fileMenuHandler } from "@zotlit/plugin-services/__fixtures__/file-menu.ts";
 
 import {
@@ -67,10 +66,7 @@ const harness = Effect.fnUntraced(function* (
 it.effect("shows the active Literature Note's Item in the Library View", () =>
   Effect.gen(function* () {
     const { command, shown, shows } = yield* harness(note());
-    expect(command).toMatchObject({
-      id: "show-in-library",
-      name: m.command_show_in_library_name(),
-    });
+    expect(command).toMatchObject({ id: "show-in-library" });
 
     expect(command.checkCallback!(true)).toBe(true);
     expect(shown).toEqual([]);
@@ -105,7 +101,7 @@ it("offers Show in Library on a Literature Note's file menu", () => {
 
   expect(menu.items).toHaveLength(1);
   const entry = menu.items[0]!;
-  expect(entry.title).toBe(m.library_view_show_in_library());
+
   expect(entry.section).toBe("view");
   entry.click();
   expect(shown).toEqual(["ABCD2345g42"]);

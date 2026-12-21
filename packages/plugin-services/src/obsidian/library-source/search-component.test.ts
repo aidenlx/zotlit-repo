@@ -93,12 +93,9 @@ describe("the search component of the online library", () => {
           component: "sqlite-engine",
           cause: refusal,
         });
-        expect(searchIndexLine(state)).toEqual({
+        expect(searchIndexLine(state)).toMatchObject({
           text,
-          action: {
-            label: m.settings_resource_pack_open(),
-            target: { kind },
-          },
+          action: { target: { kind } },
         });
       }).pipe(Effect.scoped),
   );

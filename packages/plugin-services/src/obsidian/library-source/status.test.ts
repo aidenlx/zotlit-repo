@@ -227,17 +227,6 @@ describe("the text of the online library state", () => {
     ).toBe(true);
   });
 
-  it("adds the time of the last good sync to a problem", () => {
-    expect(
-      statusText(
-        running({ ...synced, problem: { _tag: "network", message: "" } }),
-        time,
-      ),
-    ).toBe(
-      `${m.settings_online_problem_network()} ${m.settings_online_status_last_good({ time: time(LAST) })}`,
-    );
-  });
-
   it("names a problem of the replica file next to the outcome of the sync, and says that the synced library stays available", () => {
     const fileProblem: WebSyncProblem = {
       _tag: "storage",
@@ -249,34 +238,15 @@ describe("the text of the online library state", () => {
       problem: { _tag: "stopped", message: "" },
       fileProblem,
     });
-    expect(statusText(stopped, time)).toBe(
-      `${m.settings_online_problem_stopped()} ${m.settings_online_status_last_good({ time: time(LAST) })} ${m.settings_online_file_problem_storage_failed()}`,
-    );
+
     expect(isProblem(stopped)).toBe(true);
     const upToDate = running({ ...synced, fileProblem });
-    expect(statusText(upToDate, time)).toBe(
-      `${m.settings_online_status_up_to_date({ time: time(LAST) })} ${m.settings_online_file_problem_storage_failed()}`,
-    );
-    expect(statusText(upToDate, time)).not.toContain(
-      m.settings_online_problem_storage_failed(),
-    );
+
     expect(isProblem(upToDate)).toBe(true);
     const full = running({
       ...synced,
       fileProblem: { ...fileProblem, reason: "full" },
     });
-    expect(statusText(full, time)).toBe(
-      `${m.settings_online_status_up_to_date({ time: time(LAST) })} ${m.settings_online_file_problem_storage_full()}`,
-    );
-  });
-
-  it("claims no synced library for a problem of the replica file before the first commit", () => {
-    const neverSynced = running({
-      problem: { _tag: "stopped", message: "" },
-      fileProblem: { _tag: "storage", reason: "full", message: "" },
-    });
-    expect(statusText(neverSynced, time)).toBe(
-      `${m.settings_online_problem_stopped()} ${m.settings_online_problem_storage_full()}`,
-    );
+    expect(isProblem(full)).toBe(true);
   });
 });

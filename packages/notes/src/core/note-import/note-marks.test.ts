@@ -77,7 +77,7 @@ describe("parseNoteSchema", () => {
     expect(schema.supported).toBe(true);
     expect(schema).toMatchObject({ version: 9 });
     if (!schema.supported) throw new Error("schema is unsupported");
-    expect(schema.container.innerHTML).toBe("<p>x</p>");
+    expect(schema.container).toBe(root.querySelector("[data-schema-version]"));
   });
 
   it("accepts the unwrapped container returned by the API", () => {

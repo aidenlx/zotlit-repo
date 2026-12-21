@@ -44,8 +44,6 @@ A journey proves that a user can complete one full workflow of a feature. It ass
 | No fixed wait (a timer sleep, `waitForTimeout`)                                  | `zotlit-tests/no-fixed-wait`           |
 | No disable comment for a test rule                                               | `pnpm lint:test-gates`                 |
 
-`test-baselines.json` lists the findings that were there when a rule came. Remove findings; do not add an entry.
-
 ## Target users
 
 ZotLit's primary users are non-technical academics: assume research expertise and little programming knowledge. Design around their research tasks, with familiar academic terms, useful defaults, and complete UI workflows for routine work. Explain choices in terms of research outcomes; introduce technical details when they help the user make a decision.

@@ -90,7 +90,7 @@ it("stops a query at the first statement past its deadline when the evaluator ha
 
 it("gives the rows of a query that ends before its deadline", async () => {
   const filter = 'title.contains("a") || tags.contains("to-read")';
-  const ended = await query(filter, () => deadlineStop(60_000));
+  const ended = await query(filter, () => deadlineStop(60_000, () => 0));
   expect(Exit.isSuccess(ended), String(ended)).toBe(true);
   expect(ended).toEqual(await query(filter, undefined));
 });
@@ -117,7 +117,7 @@ it("stops a short query before flat copies 1,100,000 elements", async () => {
   const stopped = failure(
     await query(
       'key.slice(0,1).repeat(110).split("").map(value.repeat(10000).split("")).flat().length > 0',
-      () => deadlineStop(30_000),
+      () => deadlineStop(30_000, () => 0),
     ),
   );
   expect(stopped).toBeInstanceOf(ItemQueryMemoryLimit);

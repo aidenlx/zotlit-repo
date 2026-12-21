@@ -327,10 +327,10 @@ async function namedAction(engine: PdfEngine): Promise<readonly Change[]> {
   const { reader } = mounted;
   await within("named ready", reader.whenReady());
   await within("named settled", reader.settled());
-  const deadline = performance.now() + 10_000;
+  const deadline = AbortSignal.timeout(10_000);
   let link: HTMLAnchorElement | null = null;
   while (!link) {
-    if (performance.now() > deadline) throw new Error("No named-action link");
+    if (deadline.aborted) throw new Error("No named-action link");
     link = reader.pageAt(0)!.div.querySelector(".linkAnnotation a");
     await pause(50);
   }

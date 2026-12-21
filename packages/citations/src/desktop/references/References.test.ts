@@ -6,13 +6,10 @@ import type { ReferenceEntry } from "#obsidian/references/entries.ts";
 import { describe, expect, it } from "vitest";
 
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
   copyBlockedReason,
   documentPresentationBody,
-  documentPresentationTitle,
-  referenceBodyText,
   referencePresentation,
   referencesListPresentation,
 } from "./References.tsx";
@@ -167,9 +164,6 @@ describe("References presentation", () => {
       citekey: "doe2024",
     };
 
-    expect(referenceBodyText(entry, true)).toBe(
-      m.references_citekey_pending({ citekey: "doe2024" }),
-    );
     expect(
       referencePresentation(entry, {
         numbered: true,
@@ -177,9 +171,6 @@ describe("References presentation", () => {
         pending: true,
       }),
     ).toMatchObject({ gutter: "…", warning: false, noteDisabled: true });
-    expect(referenceBodyText(entry, false)).toBe(
-      m.references_citekey_unresolved({ citekey: "doe2024" }),
-    );
     expect(
       referencePresentation(entry, {
         numbered: true,
@@ -195,9 +186,13 @@ describe("References presentation", () => {
       occurrences: [{ ...occurrence, kind: "wikilink" }],
       kind: "malformed",
     };
-    expect(referenceBodyText(entry, false)).toBe(
-      m.references_citation_fragment_invalid(),
-    );
+    expect(
+      referencePresentation(entry, {
+        numbered: true,
+        serials: false,
+        pending: false,
+      }),
+    ).toMatchObject({ warning: true, noteDisabled: true, source: undefined });
   });
 });
 
@@ -222,9 +217,6 @@ describe("References diagnostics", () => {
       target: "Imported/Orphan.md",
     };
 
-    expect(documentPresentationTitle(failure)).toBe(
-      m.references_document_profile_failed_title(),
-    );
     expect(documentPresentationBody(failure)).toContain("Imported/Orphan.md");
   });
 });

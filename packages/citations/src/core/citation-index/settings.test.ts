@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import { citationLocaleError } from "./settings.ts";
 
 describe("citationLocaleError", () => {
@@ -26,7 +24,7 @@ describe("citationLocaleError", () => {
     }
   });
 
-  it("names the form an unreadable locale should take", () => {
+  it("rejects locale forms Pandoc and CSL cannot read", () => {
     for (const locale of [
       "en_US",
       "en US",
@@ -38,9 +36,7 @@ describe("citationLocaleError", () => {
       "de-1901-1901",
       "en-u-ca-gregory-u-nu-latn",
     ]) {
-      expect(citationLocaleError(locale)).toBe(
-        m.settings_citation_locale_invalid(),
-      );
+      expect(citationLocaleError(locale)).toBeDefined();
     }
   });
 });

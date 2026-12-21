@@ -6,13 +6,18 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
-import { nodeCopy, serveCase, syncToEnd } from "#__fixtures__/library.ts";
+import {
+  answered,
+  nodeCopy,
+  serveCase,
+  syncToEnd,
+} from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 import { QUERY_TIME_LIMIT_MS, QUERY_PAUSE_STATEMENTS } from "#limits.ts";
 
 const CASE = "small@2#1/scattered-edits";
 const OBJECT = "library";
-const BOUND_MS = 30_000;
+
 const H3_FILTER =
   'title.lower().contains("zzq") || abstractNote.lower().contains("zzq") || publicationTitle.lower().contains("zzq") || creators.contains("zzq") || tags.contains("zzq") || collections.contains("zzq") || DOI.contains("zzq") || extra.contains("zzq")';
 
@@ -30,7 +35,7 @@ beforeAll(async () => {
   await worker.call(
     OBJECT,
     "stopClock",
-    Temporal.Now.instant().epochMilliseconds,
+    Temporal.Instant.from("2099-01-01T00:00:00Z").epochMilliseconds,
   );
 });
 
@@ -59,13 +64,16 @@ const query = (args: CliArguments, id?: string) =>
     )
     .then((text) => JSON.parse(text) as Answer);
 
-async function timed(args: CliArguments) {
-  const started = performance.now();
-  const answer = query(args);
-  const status = worker.call<{ state: string }>(OBJECT, "status");
-  const answered = await answer;
-  const ms = performance.now() - started;
-  return { answer: answered, status: await status, ms };
+async function queryWithStatus(args: CliArguments) {
+  const [answer, status] = await answered(
+    "query and status",
+    Promise.all([
+      query(args),
+      worker.call<{ state: string }>(OBJECT, "status"),
+    ]),
+    30_000,
+  );
+  return { answer, status };
 }
 
 const MEMORY_CASES: readonly [string, string, string?][] = [
@@ -112,8 +120,8 @@ describe("a query with no cancel that does more work than the work limit", () =>
   test.each(STOPPED)(
     "%s answers query-time-limit within the bound, and status() answers",
     async (_name, filter) => {
-      const { answer, status, ms } = await timed({ filter });
-      expect(ms).toBeLessThan(BOUND_MS);
+      const { answer, status } = await queryWithStatus({ filter });
+
       expect(status.state).toBe("ready");
       expectTimeLimit(answer, QUERY_TIME_LIMIT_MS);
     },
@@ -123,11 +131,11 @@ describe("a query with no cancel that does more work than the work limit", () =>
 test.each(MEMORY_CASES)(
   "%s stops at the memory limit and keeps serving the library",
   async (_name, filter, formulas) => {
-    const { answer, status, ms } = await timed({
+    const { answer, status } = await queryWithStatus({
       filter,
       ...(formulas && { formulas }),
     });
-    expect(ms).toBeLessThan(BOUND_MS);
+
     expect(answer.diagnostic?.code).toBe("query-memory-limit");
     expect(answer.diagnostic?.message).toContain("memory limit");
     expect(answer.diagnostic?.hint).toContain("Shorten");
@@ -256,8 +264,7 @@ const BOUNDED: readonly [name: string, args: CliArguments][] = [
 ];
 
 test.each(BOUNDED)("%s answers within the bound", async (_name, args) => {
-  const { answer, ms } = await timed(args);
-  expect(ms).toBeLessThan(BOUND_MS);
+  const { answer } = await queryWithStatus(args);
   expect(
     answer.ok || answer.diagnostic?.code === "query-time-limit",
     answer.diagnostic?.message,
@@ -282,7 +289,10 @@ const ORDINARY: readonly [name: string, args: CliArguments][] = [
 test.each(ORDINARY)(
   "%s answers with the rows of the copy in Node",
   async (_name, args) => {
-    const { answer } = await timed({ ...args, limit: args.limit ?? "all" });
+    const { answer } = await queryWithStatus({
+      ...args,
+      limit: args.limit ?? "all",
+    });
     expect(answer.ok, answer.diagnostic?.message).toBe(true);
     expect(answer).toEqual(
       JSON.parse(

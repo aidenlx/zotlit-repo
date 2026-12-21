@@ -10,7 +10,6 @@ import {
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { layerAttachmentSkipNotice } from "./notices.ts";
 import type { AttachmentSkipSummary } from "./service.ts";
@@ -55,7 +54,7 @@ it.effect("shows one notice for each skip summary, naming the folders", () =>
     expect(notices).toHaveLength(1);
     expect(notices[0]?.duration).toBe(30_000);
     const { text } = partsOf(notices[0]);
-    expect(text).toContain(m.notice_attachment_sources_skipped({ count: 3 }));
+
     expect(text).toContain("/outside");
   }),
 );

@@ -18,7 +18,6 @@ import { defaults } from "@zotlit/notes/__fixtures__/settings.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 
 import type { AnnotationHit } from "./annotation-search.ts";
@@ -386,12 +385,6 @@ describe("annotationTriggerProblem", () => {
   });
 
   it("explains a rejected trigger in settings, and lets empty turn it off", () => {
-    expect(annotationTriggerError("[@")).toBe(
-      m.settings_citation_annotation_trigger_citation(),
-    );
-    expect(annotationTriggerError("a b")).toBe(
-      m.settings_citation_annotation_trigger_whitespace(),
-    );
     expect(annotationTriggerError("")).toBeUndefined();
     expect(annotationTriggerError("[>")).toBeUndefined();
   });

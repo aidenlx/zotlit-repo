@@ -70,7 +70,6 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
     await backup(source, path);
   }
   cleanup.defer(async () => {
-    const started = performance.now();
     // Write the saved bytes into the same file. A copy over the file makes a
     // new file for the search index, and the index then builds again from
     // zero, which can take longer than the test limit on a slow runner.
@@ -89,9 +88,6 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
       undefined,
       { timeoutMs: 120000 },
     );
-    console.info("Refresh after the restore of the fixture database", {
-      ms: Math.round(performance.now() - started),
-    });
     // Each change of the answer goes to the log, because the test limit can
     // end the run before this wait ends.
     let last: RestoreAnswer | null = null;
@@ -116,7 +112,6 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
       );
       if (JSON.stringify(answer) !== JSON.stringify(last))
         console.info("Search after the restore of the fixture database", {
-          ms: Math.round(performance.now() - started),
           ...answer,
         });
       last = answer;
@@ -257,7 +252,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                 using _disposeProjection = projection;
                 projection.set(request);
                 await first.promise;
-                let previous = performance.now(),
+                let previous = performance.mark("citation-refresh-frame"),
                   heldThroughout = true;
                 using cleanup = new DisposableStack();
                 const changed = Promise.withResolvers<void>();
@@ -267,9 +262,14 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                   }),
                 );
                 const sample = () => {
-                  const now = performance.now();
-                  gaps.push(now - previous);
-                  previous = now;
+                  gaps.push(
+                    performance.measure("citation-refresh-frame-gap", {
+                      start: previous.startTime,
+                    }).duration,
+                  );
+                  performance.clearMarks("citation-refresh-frame");
+                  performance.clearMeasures("citation-refresh-frame-gap");
+                  previous = performance.mark("citation-refresh-frame");
                   heldThroughout &&=
                     projection.current?.value.citekeyOf(key) === expected;
                 };
@@ -286,11 +286,24 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                 });
                 const reads = (async () => {
                   do {
-                    const started = performance.now();
+                    const started = performance.mark(
+                      "citation-refresh-interactive-search",
+                    );
                     const hits = await s.itemLookup.search(itemTitle, {
                       limit: 1,
                     });
-                    readMs.push(performance.now() - started);
+                    readMs.push(
+                      performance.measure(
+                        "citation-refresh-interactive-search-duration",
+                        { start: started.startTime },
+                      ).duration,
+                    );
+                    performance.clearMarks(
+                      "citation-refresh-interactive-search",
+                    );
+                    performance.clearMeasures(
+                      "citation-refresh-interactive-search-duration",
+                    );
                     readsCorrect &&=
                       hits.length === 1 &&
                       hits[0]!.item.itemID === expectedItemId &&
@@ -302,9 +315,17 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                 })();
                 const citationReads = (async () => {
                   do {
-                    const started = performance.now();
+                    const started = performance.mark("citation-refresh-lookup");
                     await s.bridge.runPromise(lookup.read(request));
-                    citationReadMs.push(performance.now() - started);
+                    citationReadMs.push(
+                      performance.measure("citation-refresh-lookup-duration", {
+                        start: started.startTime,
+                      }).duration,
+                    );
+                    performance.clearMarks("citation-refresh-lookup");
+                    performance.clearMeasures(
+                      "citation-refresh-lookup-duration",
+                    );
                     await new Promise((resolve) => setTimeout(resolve, 0));
                   } while (refreshing);
                 })();
@@ -467,13 +488,20 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                   refreshed = true;
                 });
                 s.bridge.runAndForget(s.zoteroReads.refresh);
-                const deadline = performance.now() + 60000;
+                const deadline = AbortSignal.timeout(60_000);
                 do {
-                  const start = performance.now();
+                  const start = performance.mark("changed-item-search");
                   const hits = await s.itemLookup.search(itemKey, {
                     limit: 1,
                   });
-                  maximum = Math.max(maximum, performance.now() - start);
+                  maximum = Math.max(
+                    maximum,
+                    performance.measure("changed-item-search-duration", {
+                      start: start.startTime,
+                    }).duration,
+                  );
+                  performance.clearMarks("changed-item-search");
+                  performance.clearMeasures("changed-item-search-duration");
                   samples++;
                   correct &&=
                     hits.length === 1 &&
@@ -485,10 +513,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                         : undefined
                       : undefined) === expectedTitle;
                   await new Promise((resolve) => setTimeout(resolve, 50));
-                } while (
-                  (!refreshed || !fresh) &&
-                  performance.now() < deadline
-                );
+                } while ((!refreshed || !fresh) && !deadline.aborted);
                 await settled;
                 return { maximum, samples, correct, fresh };
               },
@@ -559,10 +584,15 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
           const rounds = [];
           for (let round = 0; round < 3; round++) {
             let done = false;
-            const start = performance.now();
+            const start = performance.mark("batch-connection-readout");
             const summary = s.bridge
               .runPromise(s.zoteroReads.reads.ConnectionReadout({}))
-              .then((result) => ({ ...result, ms: performance.now() - start }));
+              .then((result) => ({
+                ...result,
+                ms: performance.measure("batch-connection-readout-duration", {
+                  start: start.startTime,
+                }).duration,
+              }));
             const selection = Promise.all(
               expected.map(async (library) => {
                 const ids = await s.bridge.runPromise(
@@ -586,9 +616,16 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
               samples = 0,
               correct = true;
             do {
-              const start = performance.now();
+              const start = performance.mark("batch-item-search");
               const hits = await s.itemLookup.search(itemKey, { limit: 1 });
-              maximum = Math.max(maximum, performance.now() - start);
+              maximum = Math.max(
+                maximum,
+                performance.measure("batch-item-search-duration", {
+                  start: start.startTime,
+                }).duration,
+              );
+              performance.clearMarks("batch-item-search");
+              performance.clearMeasures("batch-item-search-duration");
               samples++;
               correct &&=
                 hits.length === 1 && hits[0]!.item.itemID === expectedItemID;

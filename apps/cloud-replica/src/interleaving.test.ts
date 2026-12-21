@@ -375,8 +375,8 @@ async function stoppedSince(
   object: string,
   incarnation: unknown,
 ): Promise<boolean> {
-  const deadline = performance.now() + END_LIMIT_MS;
-  while (performance.now() < deadline) {
+  const deadline = AbortSignal.timeout(END_LIMIT_MS);
+  while (!deadline.aborted) {
     const now = await worker
       .call(object, "incarnation")
       .catch(() => incarnation);
@@ -387,10 +387,10 @@ async function stoppedSince(
 }
 
 async function settledProbe(object: string): Promise<LifecycleProbe> {
-  const deadline = performance.now() + ANSWER_LIMIT_MS;
+  const deadline = AbortSignal.timeout(ANSWER_LIMIT_MS);
   for (;;) {
     const probe = await worker.call<LifecycleProbe>(object, "lifecycleProbe");
-    if (probe.alarmRuns === 0 || performance.now() > deadline) return probe;
+    if (probe.alarmRuns === 0 || deadline.aborted) return probe;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }

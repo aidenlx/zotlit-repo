@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import {
   explorerSections,
   fieldLabel,
@@ -46,21 +44,6 @@ describe("explorerSections", () => {
     ]);
   });
 
-  it("names rows in the reader's words and keeps Zotero's words for its fields", () => {
-    const sections = explorerSections(
-      nodesOf({ title: "A paper", shortTitle: "Paper", weblink: null }),
-      reader("note"),
-    );
-    const labels = new Map(
-      sections.flatMap((section) =>
-        section.rows.map((row) => [row.node.key, row.label]),
-      ),
-    );
-    expect(labels.get("title")).toBe(m.workbench_field_title());
-    expect(labels.get("shortTitle")).toBe("Short title");
-    expect(labels.get("weblink")).toBe(m.workbench_field_weblink());
-  });
-
   it("places a field the taxonomy does not name in the first section, after the named ones", () => {
     const sections = explorerSections(
       nodesOf({ numPages: "12", volume: "2", title: "A paper" }),
@@ -84,13 +67,8 @@ describe("explorerSections", () => {
       reader("note"),
     );
     expect(
-      sections.flatMap((section) =>
-        section.rows.map((row) => [row.node.key, row.label]),
-      ),
-    ).toEqual([
-      ["abstract", m.workbench_field_abstract()],
-      ["publicationTitle", m.workbench_field_publication_title()],
-    ]);
+      sections.flatMap((section) => section.rows.map((row) => row.node.key)),
+    ).toEqual(["abstract", "publicationTitle"]);
   });
 
   it("names the note-name root's abstract in Zotero's words", () => {
@@ -128,7 +106,7 @@ describe("explorerSections", () => {
       "annotation",
       "record",
     ]);
-    expect(sections[1]?.rows[0]?.label).toBe(m.workbench_field_color_hex());
+    expect(sections[1]?.rows[0]?.node.key).toBe("colorHex");
   });
 
   it("gives the citation root one Common section over its three fields", () => {

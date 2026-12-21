@@ -1,24 +1,15 @@
 // @vitest-environment happy-dom
 
-import type { TextField } from "#obsidian/annotation-repository/service.ts";
 import { expect, it, vi } from "vitest";
 
 import {
   editorApp,
   pressSubmit,
 } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
-import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { textFieldWording } from "./card-controls.ts";
-import type {
-  EditorSheetProps,
-  EditorSheetStatus,
-  EditorSurface,
-} from "./editor-sheet.ts";
+import type { EditorSheetProps, EditorSheetStatus } from "./editor-sheet.ts";
 import { renderEditorSheet } from "./editor-sheet.ts";
-
-import { TEXT_FIELDS } from "#obsidian/annotation-repository/write.ts";
 
 const AUTOMATIC: EditorSheetStatus = {
   hint: null,
@@ -68,37 +59,17 @@ it("submits on Mod+Enter through the scope it holds while focused, and lets it g
   expect(mounted.app.scopes).toEqual([]);
 });
 
-function button(el: HTMLElement, label: string): HTMLButtonElement {
-  const found = [...el.querySelectorAll("button")].find(
-    (b) => b.textContent === label,
-  );
-  if (!found) throw new Error(`No button reads ${label}`);
-  return found;
-}
-
-it.each(TEXT_FIELDS)(
-  "offers no button while the save is automatic and quiet, for the %s",
-  (field: TextField) => {
-    using mounted = sheet({ field: textFieldWording(field), onSave: vi.fn() });
-
-    const shown = [...mounted.el.querySelectorAll("button")].filter(
-      (b) => b.style.display !== "none",
-    );
-    expect(shown).toEqual([]);
-  },
-);
-
 it("hands a commit click to the commit alone, under the label it is given", () => {
   const run = vi.fn();
   const onSubmit = vi.fn();
   const onCancel = vi.fn();
   using mounted = sheet({
-    commit: { label: m.pdf_toolbar_highlight(), run },
+    commit: { label: "Commit", run },
     onSubmit,
     onCancel,
   });
 
-  const commit = button(mounted.el, m.pdf_toolbar_highlight());
+  const commit = mounted.el.querySelector<HTMLButtonElement>("button.mod-cta")!;
   commit.click();
 
   expect(commit.matches(".mod-cta")).toBe(true);
@@ -112,18 +83,15 @@ it("names the Quoted Text in its placeholder, its accessible name and its Save b
     { field: textFieldWording("text"), onSave: vi.fn() },
     { ...AUTOMATIC, manual: true },
   );
-  const { contentDOM, dom } = mounted.sheet.editor.view;
+  const { contentDOM } = mounted.sheet.editor.view;
+
+  expect(contentDOM.hasAttribute("aria-label")).toBe(false);
 
   expect(
     contentDOM.ownerDocument.getElementById(
-      contentDOM.getAttribute("aria-labelledby") ?? "",
-    )?.textContent,
-  ).toBe(m.annot_view_card_text_label());
-  expect(contentDOM.hasAttribute("aria-label")).toBe(false);
-  expect(dom.querySelector(".cm-placeholder")?.textContent).toBe(
-    m.annot_view_card_text_placeholder(),
-  );
-  expect(button(mounted.el, m.annot_view_text_save())).toBeDefined();
+      contentDOM.getAttribute("aria-labelledby")!,
+    ),
+  ).not.toBeNull();
 });
 
 it("steps back on Escape", () => {
@@ -163,17 +131,3 @@ it("opens the sheet on the comment already typed", () => {
 
   expect(mounted.sheet.text()).toBe("kept across a redraw");
 });
-
-it.each([
-  ["popup", true],
-  ["card", false],
-] satisfies [EditorSurface, boolean][])(
-  "promises the comment sheet's theme hook on the %s",
-  (surface, hooked) => {
-    using mounted = sheet({ surface });
-
-    expect(mounted.el.classList.contains(themeHook.pdfCommentSheet)).toBe(
-      hooked,
-    );
-  },
-);

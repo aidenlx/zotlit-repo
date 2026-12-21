@@ -17,7 +17,7 @@ export interface WorkbenchOpen {
   readonly state: unknown;
 }
 
-export function workbenchOpens() {
+export function workbenchOpens(onOpen?: (open: WorkbenchOpen) => void) {
   const opened: WorkbenchOpen[] = [];
   const container = stubService<WorkspaceContainer>("WorkspaceContainer", {
     focus: () => {},
@@ -25,7 +25,9 @@ export function workbenchOpens() {
   const leaf = (place: WorkbenchOpen["place"], from: WorkspaceLeaf | null) =>
     stubService<WorkspaceLeaf>("WorkspaceLeaf", {
       setViewState: async (state: ViewState) => {
-        opened.push({ place, from, type: state.type, state: state.state });
+        const open = { place, from, type: state.type, state: state.state };
+        opened.push(open);
+        onOpen?.(open);
       },
       getContainer: () => container,
       view: stubService<View>("View", {}),

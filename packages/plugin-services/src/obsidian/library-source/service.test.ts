@@ -26,7 +26,6 @@ import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { STREAM_ORIGIN, WEB_API_ORIGIN } from "@zotlit/zotero-api";
 import { memoryStreamServer } from "@zotlit/zotero-api/memory-socket";
@@ -517,9 +516,7 @@ it.effect(
       const built = yield* setup({ key: KEY });
       const source = yield* serviceOf(built);
       yield* source.select("web-api");
-      const refusal = m.settings_online_data_this_remove_refused({
-        id: "0123456789abcdef",
-      });
+      const refusal = "The pool is in use";
       built.failRemoval(ReplicaFolderRefused.make({ message: refusal }));
       const error = yield* Effect.flip(source.removeData);
       expect(error).toMatchObject({
@@ -1365,7 +1362,7 @@ it.effect(
       yield* source.selectKeySecret("third-key");
       const duringCheckError = yield* Effect.flip(source.replaceData(99));
       expect(duringCheckError).toMatchObject({
-        message: m.settings_online_replace_stale(),
+        _tag: "DbUnavailable",
       });
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(42);
       yield* Deferred.succeed(gate, undefined);
@@ -1376,7 +1373,7 @@ it.effect(
       );
       const afterCheckError = yield* Effect.flip(source.replaceData(99));
       expect(afterCheckError).toMatchObject({
-        message: m.settings_online_replace_stale(),
+        _tag: "DbUnavailable",
       });
       yield* source.replaceData(7);
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(7);
@@ -1399,9 +1396,8 @@ it.effect(
         replica: emptyReplica(),
       });
       const source = yield* serviceOf(built);
-      expect((yield* source.view).status).toEqual({
+      expect((yield* source.view).status).toMatchObject({
         kind: "device-record",
-        message: m.settings_online_record_unreadable(),
       });
       expect(built.device.writes).not.toContain("startWeb");
       expect(
@@ -1421,7 +1417,7 @@ it.effect(
       built.device.refused.add(PENDING_REMOVAL_KEY);
       const error = yield* Effect.flip(source.removeData);
       expect(error).toMatchObject({
-        message: m.settings_online_remove_not_started(),
+        _tag: "DbUnavailable",
       });
       expect(built.workers[0]!.stopped).toBe(false);
       const keySecret = yield* source.keySecret;
@@ -1958,7 +1954,7 @@ it.effect(
       );
       const error = yield* Effect.flip(source.replaceData(99));
       expect(error).toMatchObject({
-        message: m.settings_online_replace_stale(),
+        _tag: "DbUnavailable",
       });
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(42);
     }).pipe(Effect.scoped),

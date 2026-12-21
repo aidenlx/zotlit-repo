@@ -93,12 +93,12 @@ export async function run(): Promise<StylesReport> {
   await within("ready", reader.whenReady());
   await within("settled", reader.settled());
   reader.set({ sidebar: { open: true, panel: "thumbnails" } });
-  const deadline = performance.now() + 10_000;
+  const deadline = AbortSignal.timeout(10_000);
   while (
     !reader.pageAt(0)?.div.querySelector(TARGETS.linkAnnotation) ||
     !reader.root.querySelector(TARGETS.thumbnail)
   ) {
-    if (performance.now() > deadline) throw new Error("No link annotation");
+    if (deadline.aborted) throw new Error("No link annotation");
     await frame();
   }
   await frame();

@@ -34,7 +34,6 @@ import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.t
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import type { FileManagerSource } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
@@ -689,9 +688,7 @@ it.effect.each(["card", "suggester"] as const)(
       });
       expect(f.render).toHaveBeenCalledTimes(1);
       expect(inserted).toContain(`Page [3](${DURABLE_LINK})`);
-      expect(inserted).toContain(
-        `${m.excerpt_image_unavailable()} [Zotero](${DURABLE_LINK})`,
-      );
+      expect(inserted).toContain(`[Zotero](${DURABLE_LINK})`);
       expect(inserted).not.toContain("![[");
       expect(f.resolver.resolve).not.toHaveBeenCalled();
       const readdirResult = yield* read(() => readdir(f.root));

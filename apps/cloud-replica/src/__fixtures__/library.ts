@@ -93,11 +93,11 @@ export async function waitForEnd(
   object: string,
   limitMs = SYNC_LIMIT_MS,
 ): Promise<ReplicaStatus> {
-  const deadline = performance.now() + limitMs;
+  const deadline = AbortSignal.timeout(limitMs);
   for (;;) {
     const status = await worker.call<ReplicaStatus>(object, "status");
     if (status.state !== "syncing") return status;
-    if (performance.now() > deadline)
+    if (deadline.aborted)
       throw new Error(
         `The sync of ${object} did not end in ${limitMs} ms. The last status: ${JSON.stringify(status)}`,
       );

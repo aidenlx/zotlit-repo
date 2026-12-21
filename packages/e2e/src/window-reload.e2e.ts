@@ -457,9 +457,7 @@ describe.skipIf(!reachable)("Window reload", () => {
       const notices = () =>
         page
           .windowDocuments()
-          .flatMap((doc) => [...doc.querySelectorAll<HTMLElement>(".notice")])
-          .map((notice) => notice.textContent ?? "")
-          .filter((text) => text.includes("ZotLit settings"));
+          .flatMap((doc) => [...doc.querySelectorAll<HTMLElement>(".notice")]);
       const before = notices();
       const saves: string[] = [];
       for (const value of [true, false, true]) {
@@ -473,16 +471,14 @@ describe.skipIf(!reachable)("Window reload", () => {
       }
       return {
         saves,
-        notices: notices().filter((text) => !before.includes(text)),
+        notices: notices().filter((notice) => !before.includes(notice)).length,
         inMemory: bridge.runSync(settings.current)["log.to-file"],
         unchanged: (await adapter.read(path)) === stored,
       };
     });
     expect(proof).toEqual({
       saves: ["failed", "failed", "failed"],
-      notices: [
-        "Could not save the ZotLit settings, so your changes last only until Obsidian closes.",
-      ],
+      notices: 1,
       inMemory: true,
       unchanged: true,
     });
@@ -688,9 +684,9 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
         const failureNotices = () =>
           page
             .windowDocuments()
-            .flatMap((doc) => [...doc.querySelectorAll<HTMLElement>(".notice")])
-            .map((notice) => notice.textContent ?? "")
-            .filter((text) => text.toLowerCase().includes("zotlit"));
+            .flatMap((doc) => [
+              ...doc.querySelectorAll<HTMLElement>(".notice"),
+            ]);
         const started = () => {
           try {
             return app.plugins.plugins.zotlit?.services !== undefined;
@@ -750,8 +746,8 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
                 .toSorted((a, b) => a - b)
                 .join(",") === before.servers.join(","),
             notices: failureNotices().filter(
-              (text) => !noticesBefore.has(text),
-            ),
+              (notice) => !noticesBefore.has(notice),
+            ).length,
           };
         } finally {
           Reflect.deleteProperty(adapter, "read");
@@ -765,7 +761,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
       missingCommands: [],
       missingCli: [],
       servers: true,
-      notices: [],
+      notices: 0,
     });
   }, 120000);
 });

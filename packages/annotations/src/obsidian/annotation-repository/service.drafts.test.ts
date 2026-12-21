@@ -4,7 +4,6 @@ import { expect, vi } from "vitest";
 
 import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   annotationItem,
   annotationPage,
@@ -742,8 +741,8 @@ it.effect(
       const capabilityBlockResult = capabilityBlock(capability, NOW);
       const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
       expect(
-        fieldEditorControls(capabilityBlockResult, textDraft, NOW).hint,
-      ).toBe(m.annot_view_card_saving());
+        fieldEditorControls(capabilityBlockResult, textDraft, NOW),
+      ).toMatchObject({ saveDisabled: true });
       const savingResult = yield* Fiber.join(saving);
       expect(savingResult).toEqual({ kind: "idle" });
       expect(

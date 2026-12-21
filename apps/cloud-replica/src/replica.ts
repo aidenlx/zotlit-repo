@@ -230,7 +230,7 @@ export interface ReplicaHooks {
   readonly stopSync: (stop: () => Promise<boolean>) => Promise<boolean>;
   readonly confirm: (confirm: () => Promise<void>) => Promise<void>;
   readonly confirmLimitMs: () => number;
-  readonly clock: () => number;
+  readonly clock?: () => number | undefined;
   readonly perform: (
     effect: LifecycleEffect<Waiter>,
     perform: () => Promise<void>,
@@ -253,7 +253,6 @@ const NO_HOOKS: ReplicaHooks = {
   stopSync: (stop) => stop(),
   confirm: (confirm) => confirm(),
   confirmLimitMs: () => OUTPUT_GATE_TIMEOUT_MS,
-  clock: () => Temporal.Now.instant().epochMilliseconds,
   perform: (_effect, perform) => perform(),
 };
 
@@ -369,8 +368,12 @@ export class Replica
     }
   }
 
+  #now(): number {
+    return this.#hooks.clock?.() ?? Temporal.Now.instant().epochMilliseconds;
+  }
+
   #setAlarm(): Promise<void> {
-    this.#alarmAt = Math.max(this.#hooks.clock(), this.#alarmAt) + 1;
+    this.#alarmAt = Math.max(this.#now(), this.#alarmAt) + 1;
     return this.ctx.storage.setAlarm(this.#alarmAt);
   }
 
@@ -473,7 +476,7 @@ export class Replica
   async #restoreAlarm(wakeup: Wakeup): Promise<void> {
     const at = await this.ctx.storage.getAlarm();
     if (this.#life.phase !== "waiting" || this.#life.wakeup !== wakeup) return;
-    if (at === null || at < this.#hooks.clock() - ALARM_LOST_AFTER_MS)
+    if (at === null || at < this.#now() - ALARM_LOST_AFTER_MS)
       await this.#setAlarm();
   }
 

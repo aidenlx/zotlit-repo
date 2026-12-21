@@ -18,11 +18,16 @@ export interface ChromiumQueueReport {
     peakRenders: number;
     peakAdmitted: number;
     awaitingAtBurst: number;
-    totalMs: number;
+    totalMs?: number;
   };
-  cacheHitWhileBlocked: { hitMs: number; answeredWhileBlocked: boolean };
+  cacheHitWhileBlocked: { answeredWhileBlocked: boolean; hitMs?: number };
   teardown: { order: string[] };
-  throttledTimers: { timerMs: number; deadlineMs: number };
+  throttledTimers: {
+    timerFired: boolean;
+    deadlineFired: boolean;
+    timerMs?: number;
+    deadlineMs?: number;
+  };
 }
 
 const CROP_WIDTH = 600;
@@ -49,7 +54,10 @@ async function crop(seed: number, signal: AbortSignal): Promise<Uint8Array> {
   return image.bytes;
 }
 
-async function cold(queue: QueueFixture): Promise<{
+async function cold(
+  queue: QueueFixture,
+  now?: () => number,
+): Promise<{
   counts: ChromiumQueueReport["cold"];
   stored: Uint8Array;
 }> {
@@ -61,7 +69,7 @@ async function cold(queue: QueueFixture): Promise<{
   let peakRenders = 0;
   let peakAdmitted = 0;
   let stored: Uint8Array | undefined;
-  const started = performance.now();
+  const started = now?.();
   const producers = Array.from({ length: excerpts }, async (_, index) => {
     const admission = await queue.reserve(controller.signal);
     peakAdmitted = Math.max(peakAdmitted, queue.diagnostics.admitted);
@@ -99,7 +107,7 @@ async function cold(queue: QueueFixture): Promise<{
       peakRenders,
       peakAdmitted,
       awaitingAtBurst,
-      totalMs: performance.now() - started,
+      ...(now && started !== undefined && { totalMs: now() - started }),
     },
     stored: stored!,
   };
@@ -108,6 +116,7 @@ async function cold(queue: QueueFixture): Promise<{
 async function cacheHitWhileBlocked(
   queue: QueueFixture,
   stored: Uint8Array,
+  now?: () => number,
 ): Promise<ChromiumQueueReport["cacheHitWhileBlocked"]> {
   const controller = new AbortController();
   const release = Promise.withResolvers<void>();
@@ -130,14 +139,15 @@ async function cacheHitWhileBlocked(
     },
   );
   await started.promise;
-  const hit = performance.now();
+  const hitStarted = now?.();
   const answered = await queue.preflight(async () => stored, controller.signal);
-  const hitMs = performance.now() - hit;
+  const hitMs =
+    now && hitStarted !== undefined ? now() - hitStarted : undefined;
   const answeredWhileBlocked = answered.byteLength > 0 && !finished;
   release.resolve();
   await rendering;
   admission.release();
-  return { hitMs, answeredWhileBlocked };
+  return { answeredWhileBlocked, ...(hitMs !== undefined && { hitMs }) };
 }
 
 async function teardown(
@@ -171,25 +181,53 @@ async function teardown(
   return { order };
 }
 
-async function throttledTimers(): Promise<
-  ChromiumQueueReport["throttledTimers"]
-> {
-  const timerStart = performance.now();
-  const timer = new Promise<number>((resolve) => {
-    setTimeout(() => resolve(performance.now() - timerStart), 200);
+async function throttledTimers(
+  now?: () => number,
+): Promise<ChromiumQueueReport["throttledTimers"]> {
+  const timerStart = now?.();
+  const timer = new Promise<{ fired: boolean; ms?: number }>((resolve) => {
+    setTimeout(
+      () =>
+        resolve({
+          fired: true,
+          ...(now && timerStart !== undefined && { ms: now() - timerStart }),
+        }),
+      200,
+    );
   });
-  const deadlineStart = performance.now();
+  const deadlineStart = now?.();
   const deadline = Effect.runPromise(
     Effect.never.pipe(
       Effect.timeout(200),
-      Effect.orElseSucceed(() => performance.now() - deadlineStart),
+      Effect.orElseSucceed(() => ({
+        fired: true,
+        ...(now &&
+          deadlineStart !== undefined && { ms: now() - deadlineStart }),
+      })),
     ),
   );
-  const [timerMs, deadlineMs] = await Promise.all([timer, deadline]);
-  return { timerMs, deadlineMs };
+  const limit = AbortSignal.timeout(10_000);
+  const timedOut = new Promise<never>((_, reject) => {
+    limit.addEventListener(
+      "abort",
+      () =>
+        reject(new Error("Background timers did not finish within 10 seconds")),
+      { once: true },
+    );
+  });
+  const [scheduled, expired] = await Promise.race([
+    Promise.all([timer, deadline]),
+    timedOut,
+  ]);
+  return {
+    timerFired: scheduled.fired,
+    deadlineFired: expired.fired,
+    ...(scheduled.ms !== undefined && { timerMs: scheduled.ms }),
+    ...(expired.ms !== undefined && { deadlineMs: expired.ms }),
+  };
 }
 
-export function run(): Promise<ChromiumQueueReport> {
+export function run(now?: () => number): Promise<ChromiumQueueReport> {
   return Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
@@ -197,7 +235,7 @@ export function run(): Promise<ChromiumQueueReport> {
         return yield* Effect.promise(async () => {
           const passed: string[] = [];
           const { userAgent } = navigator;
-          const coldBatch = await cold(queue);
+          const coldBatch = await cold(queue, now);
           const counts = coldBatch.counts;
           check(
             counts.renders === counts.excerpts,
@@ -220,7 +258,11 @@ export function run(): Promise<ChromiumQueueReport> {
           check(!queue.busy, "the batch left nothing in flight");
           passed.push("cold batch of canvas crops");
 
-          const cacheHit = await cacheHitWhileBlocked(queue, coldBatch.stored);
+          const cacheHit = await cacheHitWhileBlocked(
+            queue,
+            coldBatch.stored,
+            now,
+          );
           check(
             cacheHit.answeredWhileBlocked,
             "the cache hit answered while the render was still blocked",
@@ -234,14 +276,13 @@ export function run(): Promise<ChromiumQueueReport> {
           );
           passed.push("teardown before idle");
 
-          const throttled = await throttledTimers();
+          const throttled = await throttledTimers(now);
           check(
-            Number.isFinite(throttled.timerMs) && throttled.timerMs < 10_000,
+            throttled.timerFired,
             "a scheduled timer still fires while the window is hidden",
           );
           check(
-            Number.isFinite(throttled.deadlineMs) &&
-              throttled.deadlineMs < 10_000,
+            throttled.deadlineFired,
             "Effect.timeout still fires while the window is hidden",
           );
           passed.push("timers under background throttling");

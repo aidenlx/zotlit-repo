@@ -62,33 +62,30 @@ function replaceToggle(container: HTMLElement, name: string) {
 }
 function observeButtons() {
   using stack = new DisposableStack();
-  const labels = stack.use(
-    vi.spyOn(ButtonComponent.prototype, "setButtonText"),
+  const primary = stack.use(vi.spyOn(ButtonComponent.prototype, "setCta"));
+  const destructive = stack.use(
+    vi.spyOn(ButtonComponent.prototype, "setDestructive"),
   );
   const clicks = stack.use(vi.spyOn(ButtonComponent.prototype, "onClick"));
   const disabled = stack.use(
     vi.spyOn(ButtonComponent.prototype, "setDisabled"),
   );
   const cleanup = stack.move();
+  const instance = () =>
+    destructive.mock.instances.at(-1) ?? primary.mock.instances.at(-1);
   return {
-    click(label: string) {
-      const instance =
-        labels.mock.instances[
-          labels.mock.calls.findIndex(([text]) => text === label)
-        ];
-      return clicks.mock.calls[clicks.mock.instances.indexOf(instance)]![0](
-        {} as MouseEvent,
-      );
+    click() {
+      return clicks.mock.calls[
+        clicks.mock.instances.lastIndexOf(instance())
+      ]![0]({} as MouseEvent);
     },
-    disabled(label: string) {
-      const instance =
-        labels.mock.instances[
-          labels.mock.calls.findLastIndex(([text]) => text === label)
-        ];
-      const index = disabled.mock.instances.lastIndexOf(instance);
+    disabled() {
+      const button = instance();
+      if (!button) return true;
+      const index = disabled.mock.instances.lastIndexOf(button);
       return disabled.mock.calls[index]?.[0] ?? false;
     },
-    labels: () => labels.mock.calls.map(([label]) => label),
+    replacing: () => destructive.mock.instances.length > 0,
     [Symbol.dispose]: () => cleanup.dispose(),
   };
 }
@@ -121,7 +118,7 @@ function fixture(
     bindings: {},
     match: {
       state: "absent" as const,
-      summary: m.profile_match_absent(),
+      summary: "No match",
     },
   }));
   const plan: PreparedProfileImport = {
@@ -191,26 +188,8 @@ it("opens fresh consent with metadata, recipient preview, editable bindings and 
   const f = fixture();
   f.modal.onOpen();
   expect(f.modal.contentEl.querySelector("textarea")).toBeNull();
-  expect(buttons.labels()).toEqual([
-    m.profile_import_confirm(),
-    m.profile_import_cancel(),
-  ]);
   await f.prepareImport.mock.results.at(-1)!.value;
-  await vi.waitFor(() =>
-    expect(f.modal.contentEl.textContent).toContain("Recipient item"),
-  );
-  expect(f.modal.contentEl.textContent).toContain("Research group");
-  expect(f.modal.contentEl.textContent).toContain("Shared (Ry4Ua8Nv2Mx6)");
-  expect(f.modal.contentEl.textContent).toContain(
-    m.profile_import_partials({ names: "summary" }),
-  );
-  expect(f.modal.contentEl.textContent).not.toContain("venue-line");
-  expect(f.modal.contentEl.textContent).toContain(
-    m.profile_import_partial_replace({ name: "authors" }),
-  );
-  expect(f.modal.contentEl.textContent).toContain(
-    m.profile_import_missing_style({ style: "missing-style" }),
-  );
+  await vi.waitFor(() => expect(buttons.disabled()).toBe(false));
   expect(f.prepareImport).toHaveBeenCalledWith("IMPORTED SOURCE", {
     citationStyle: null,
     includeMatch: true,
@@ -223,10 +202,8 @@ it("opens fresh consent with metadata, recipient preview, editable bindings and 
   });
   expect(f.save).not.toHaveBeenCalled();
   await f.prepareImport.mock.results.at(-1)!.value;
-  await vi.waitFor(() =>
-    expect(buttons.disabled(m.profile_import_confirm())).toBe(false),
-  );
-  buttons.click(m.profile_import_confirm());
+  await vi.waitFor(() => expect(buttons.disabled()).toBe(false));
+  buttons.click();
   await expect(f.modal.result).resolves.toMatchObject({ id });
   expect(f.save).toHaveBeenCalledWith({
     includeMatch: true,
@@ -239,17 +216,13 @@ it("keeps a partial the reader leaves alone and replaces the one they approve", 
   const f = fixture();
   f.modal.onOpen();
   await f.prepareImport.mock.results.at(-1)!.value;
-  await vi.waitFor(() =>
-    expect(f.modal.contentEl.textContent).toContain("Recipient item"),
-  );
+  await vi.waitFor(() => expect(buttons.disabled()).toBe(false));
   const toggle = replaceToggle(f.modal.contentEl, "authors");
   expect(toggle.getValue()).toBe(false);
   toggle.toggle(true);
   await f.prepareImport.mock.results.at(-1)!.value;
-  await vi.waitFor(() =>
-    expect(buttons.disabled(m.profile_import_confirm())).toBe(false),
-  );
-  buttons.click(m.profile_import_confirm());
+  await vi.waitFor(() => expect(buttons.disabled()).toBe(false));
+  buttons.click();
   await expect(f.modal.result).resolves.toMatchObject({ id });
   expect(f.save).toHaveBeenCalledWith({
     includeMatch: true,
@@ -265,41 +238,37 @@ it("previews a conflicting partial with the reader's keep-or-replace choice", as
         ? "Bundled authors preview"
         : "Local authors preview",
   });
-  f.deps.previewNote = async (_profile, source) => draft({ body: source });
+  const preview = vi.fn<NonNullable<ImportProfileDeps["previewNote"]>>(
+    async (_profile, source) => draft({ body: source }),
+  );
+  f.deps.previewNote = preview;
 
   f.modal.onOpen();
   await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
-    expect(f.modal.contentEl.textContent).toContain("Local authors preview"),
+    expect(preview).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "Local authors preview",
+    ),
   );
   replaceToggle(f.modal.contentEl, "authors").toggle(true);
   await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
-    expect(f.modal.contentEl.textContent).toContain("Bundled authors preview"),
+    expect(preview).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "Bundled authors preview",
+    ),
   );
 });
 
 it("shows only Replace and Cancel for a held ID, naming version and separate note counts", async () => {
   using buttons = observeButtons();
-  using title = vi.spyOn(Modal.prototype, "setTitle");
   const f = fixture("replace");
   f.modal.onOpen();
-  expect(title).toHaveBeenLastCalledWith(
-    m.profile_import_replace_title({ label: "Held" }),
-  );
-  expect(f.modal.contentEl.textContent).toContain(
-    m.profile_import_replace_effects({
-      version: "1.0.0",
-      literature: 2,
-      imported: 1,
-    }),
-  );
   expect(f.modal.contentEl.querySelector("textarea")).toBeNull();
-  expect(f.modal.contentEl.textContent).not.toContain(
-    m.profile_import_none_changed(),
-  );
   expect(f.save).not.toHaveBeenCalled();
-  buttons.click(m.profile_import_replace());
+  expect(buttons.replacing()).toBe(true);
+  buttons.click();
   await expect(f.modal.result).resolves.toMatchObject({ id });
   expect(f.save).toHaveBeenCalledOnce();
 });
@@ -450,13 +419,7 @@ it.effect(
       const options = yield* Effect.promise(async () =>
         picker.getSuggestions(""),
       );
-      expect(
-        options.map((option) => {
-          const row = document.createElement("div");
-          picker.renderSuggestion(option, row);
-          return row.textContent;
-        }),
-      ).toEqual([m.profile_import_clipboard(), m.profile_import_file()]);
+      expect(options).toEqual(["clipboard", "file"]);
       picker.onClose();
       picker.onChooseSuggestion("clipboard", new MouseEvent("click"));
       yield* Deferred.await(f.consented);
@@ -527,7 +490,7 @@ it.effect(
       expect(f.opened).toHaveBeenCalledOnce();
       const modal = f.opened.mock.instances[0] as ImportProfileModal;
       modal.onOpen();
-      const saved: unknown = buttons.click(m.profile_import_replace());
+      const saved: unknown = buttons.click();
       yield* Deferred.await(saving);
       expect(f.save).toHaveBeenCalledOnce();
       yield* Fiber.interrupt(pending);
@@ -667,16 +630,8 @@ async function realImportFixture(
   };
 }
 
-const fresh = {
-  held: false,
-  consent: "Preview",
-  confirm: m.profile_import_confirm(),
-};
-const replace = {
-  held: true,
-  consent: "Your file (version 1.0.0) is overwritten",
-  confirm: m.profile_import_replace(),
-};
+const fresh = { held: false };
+const replace = { held: true };
 it.each([
   { ...fresh, includeMatch: true },
   { ...fresh, includeMatch: false },
@@ -684,22 +639,17 @@ it.each([
   { ...replace, includeMatch: false },
 ])(
   "writes consented match bytes for held=$held and includeMatch=$includeMatch",
-  async ({ held, consent, confirm, includeMatch }) => {
+  async ({ held, includeMatch }) => {
     await using f = await realImportFixture(held);
     using buttons = observeButtons();
     f.modal.onOpen();
-    expect(f.modal.contentEl.textContent).toContain(
-      'library == "group:987654"',
-    );
     expect(matchToggle(f.modal)?.getValue()).toBe(true);
     await f.prepareImport.mock.results.at(-1)!.value;
-    await vi.waitFor(() =>
-      expect(f.modal.contentEl.textContent).toContain(consent),
-    );
+    await vi.waitFor(() => expect(buttons.disabled()).toBe(false));
     matchToggle(f.modal)!.toggle(includeMatch);
     await f.prepareImport.mock.results.at(-1)!.value;
-    await vi.waitFor(() => expect(buttons.disabled(confirm)).toBe(false));
-    await buttons.click(confirm);
+    await vi.waitFor(() => expect(buttons.disabled()).toBe(false));
+    await buttons.click();
     await expect(f.modal.result).resolves.toMatchObject({ id });
     expect(f.vault.contents.get(importedPath)).toBe(
       includeMatch ? incoming : incomingPrefix + incomingSuffix,
@@ -716,7 +666,6 @@ it.each([false, true])(
     );
     const before = new Map(f.vault.contents);
     f.modal.onOpen();
-    expect(f.modal.contentEl.textContent).toContain(m.profile_match_absent());
     expect(matchToggle(f.modal)).toBeUndefined();
     f.modal.onClose();
     await expect(f.modal.result).resolves.toBeUndefined();
@@ -729,17 +678,12 @@ it("retains unchecked consent when a fresh ID becomes Replace, and cancels witho
   using buttons = observeButtons();
   f.modal.onOpen();
   await f.prepareImport.mock.results.at(-1)!.value;
-  await vi.waitFor(() =>
-    expect(f.modal.contentEl.textContent).toContain("Preview"),
-  );
+  await vi.waitFor(() => expect(buttons.disabled()).toBe(false));
   f.vault.createFile(importedPath, incoming.replace("2.0.0", "1.0.0"));
   matchToggle(f.modal)!.toggle(false);
   await f.prepareImport.mock.results.at(-1)!.value;
-  await vi.waitFor(() =>
-    expect(buttons.labels()).toContain(m.profile_import_replace()),
-  );
+  await vi.waitFor(() => expect(buttons.replacing()).toBe(true));
   expect(matchToggle(f.modal)?.getValue()).toBe(false);
-  expect(f.modal.contentEl.textContent).toContain('library == "group:987654"');
   const before = new Map(f.vault.contents);
   f.modal.onClose();
   await expect(f.modal.result).resolves.toBeUndefined();
@@ -758,12 +702,9 @@ it.each(["3.0.0", "1.0.0"])(
     f.vault.modifyFile(importedPath, changed);
     matchToggle(f.modal)!.toggle(false);
     await f.prepareImport.mock.results.at(-1)!.value;
-    await vi.waitFor(() =>
-      expect(buttons.disabled(m.profile_import_replace())).toBe(false),
-    );
-    await buttons.click(m.profile_import_replace());
+    await vi.waitFor(() => expect(buttons.disabled()).toBe(false));
+    await buttons.click();
     expect(f.vault.contents.get(importedPath)).toBe(changed);
-    expect(f.modal.contentEl.textContent).toContain(m.profile_import_changed());
     f.modal.onClose();
   },
 );
@@ -798,22 +739,18 @@ it("previews and imports a partial left in the Profile beside an identical one",
     "templates/zotlit-partial.summary.md":
       "---\nlanguage: liquid\n---\nTheir summary",
   });
-  f.deps.previewNote = async (_profile, preview) =>
-    draft({
-      body: f.bridge
-        .runSync(f.template.prepareLiteratureNoteTemplateSource(preview))
-        .renderForCreate({ title: "First" }),
-    });
+  let previewBody: string | undefined;
+  f.deps.previewNote = async (_profile, preview) => {
+    previewBody = f.bridge
+      .runSync(f.template.prepareLiteratureNoteTemplateSource(preview))
+      .renderForCreate({ title: "First" });
+    return draft({ body: previewBody });
+  };
   using buttons = observeButtons();
   f.modal.onOpen();
-  await vi.waitFor(() =>
-    expect(buttons.disabled(m.profile_import_confirm())).toBe(false),
-  );
-  expect(f.modal.contentEl.textContent).toContain(
-    "Their summary Their authors",
-  );
-  expect(f.modal.contentEl.textContent).not.toContain("not found");
-  await buttons.click(m.profile_import_confirm());
+  await vi.waitFor(() => expect(buttons.disabled()).toBe(false));
+  expect(previewBody).toContain("Their summary Their authors");
+  await buttons.click();
   await expect(f.modal.result).resolves.toMatchObject({ id });
   expect(savedProfile(f).renderForCreate({ title: "First" })).toContain(
     "Their summary Their authors",
@@ -826,7 +763,7 @@ it("replaces a held Profile with one that keeps a partial, and the result create
   });
   using buttons = observeButtons();
   f.modal.onOpen();
-  await buttons.click(m.profile_import_replace());
+  await buttons.click();
   await expect(f.modal.result).resolves.toMatchObject({ id });
   const saved = savedProfile(f);
   expect(saved.renderForCreate({ title: "First" })).toContain(

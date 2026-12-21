@@ -9,8 +9,8 @@ interface CropMeasurement {
   height: number;
   pngBytes: number;
   webpBytes: number;
-  pngMs: number;
-  webpMs: number;
+  pngMs?: number;
+  webpMs?: number;
 }
 
 export interface EncodeReport {
@@ -147,6 +147,7 @@ function crop(kind: "text" | "equation" | "ink" | "image"): HTMLCanvasElement {
 
 async function measure(
   kind: "text" | "equation" | "ink" | "image",
+  now?: () => number,
 ): Promise<CropMeasurement> {
   const element = crop(kind);
   const signal = new AbortController().signal;
@@ -154,15 +155,18 @@ async function measure(
   let webpBytes = 0;
   let pngMs = Number.POSITIVE_INFINITY;
   let webpMs = Number.POSITIVE_INFINITY;
-  for (let run = 0; run < 5; run++) {
-    let started = performance.now();
+  const runs = now ? 5 : 1;
+  for (let run = 0; run < runs; run++) {
+    const beganPng = now?.();
     const png = await toBlob(element, "image/png");
-    pngMs = Math.min(pngMs, performance.now() - started);
     pngBytes = png.size;
-    started = performance.now();
+    if (beganPng !== undefined && now)
+      pngMs = Math.min(pngMs, now() - beganPng);
+    const beganWebp = now?.();
     const webp = await encodeExcerptImage(element, signal);
-    webpMs = Math.min(webpMs, performance.now() - started);
     webpBytes = webp.bytes.byteLength;
+    if (beganWebp !== undefined && now)
+      webpMs = Math.min(webpMs, now() - beganWebp);
     check(
       webp.format.format === "webp" && usableExcerptWebp(webp.bytes),
       `Lossless WebP encoding failed for the ${kind} crop`,
@@ -174,8 +178,10 @@ async function measure(
     height: element.height,
     pngBytes,
     webpBytes,
-    pngMs: Math.round(pngMs * 100) / 100,
-    webpMs: Math.round(webpMs * 100) / 100,
+    ...(now && {
+      pngMs: Math.round(pngMs * 100) / 100,
+      webpMs: Math.round(webpMs * 100) / 100,
+    }),
   };
 }
 
@@ -393,7 +399,7 @@ async function assertDisplays(image: { bytes: Uint8Array; mimeType: string }) {
   }
 }
 
-export async function run(): Promise<EncodeReport> {
+export async function run(now?: () => number): Promise<EncodeReport> {
   const passed: string[] = [];
   const { userAgent } = navigator;
   const signal = new AbortController().signal;
@@ -435,7 +441,7 @@ export async function run(): Promise<EncodeReport> {
 
   const measurements: CropMeasurement[] = [];
   for (const kind of ["text", "equation", "ink", "image"] as const)
-    measurements.push(await measure(kind));
+    measurements.push(await measure(kind, now));
   passed.push("text, equation, ink, and image crop measurements");
 
   return {

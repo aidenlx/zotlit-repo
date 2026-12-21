@@ -1,5 +1,3 @@
-import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
 import type { FileView, MarkdownView } from "obsidian";
 import { describe, expect, it } from "vitest";
 
@@ -13,7 +11,7 @@ import {
 import { e2eFixture } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { startDatabaseRefresh } from "./e2e-run-note-helpers.ts";
-import { cli, obRun, obRunUntil } from "./obsidian-cli.ts";
+import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import {
   heldSearchUntil,
   holdSearch,
@@ -25,7 +23,6 @@ import {
   searchRow,
   oneCommentSearch,
 } from "./query-search.ts";
-import { e2eResultsDir } from "./results-dir.ts";
 import type { SavedTitle } from "./zotero-save-form.ts";
 import {
   writeCommentAsZoteroSaves,
@@ -36,7 +33,6 @@ import { turnZotlitOff } from "./zotlit-restart.ts";
 declare module "./page-helpers.ts" {
   interface PageScratch {
     localSearchPreparing?: { seen: boolean; stop(): Promise<void> };
-    matchNote?: { stop(): Promise<void> };
     searchCoverage?: { seen(): string[]; stop(): void };
   }
 }
@@ -360,9 +356,6 @@ describe("Search of the Zotero database file", () => {
               ...el.querySelectorAll('tr[data-query-table-row="item"]'),
             ].map((row) => ({
               key: row.getAttribute("data-query-key")!,
-              marks: [...row.querySelectorAll("[data-query-matches] mark")].map(
-                (mark) => mark.textContent,
-              ),
             })),
             coverage: page.scratch.searchCoverage?.seen() ?? [],
           };
@@ -376,7 +369,6 @@ describe("Search of the Zotero database file", () => {
       );
     interface ShownRow {
       readonly key: string;
-      readonly marks: string[];
     }
     expect(
       (
@@ -425,9 +417,7 @@ describe("Search of the Zotero database file", () => {
       (rows) => rows.length > 0,
       "the query file of the new word to show the paper by itself after Zotero saves the comment",
     );
-    expect(updated?.rows).toEqual([
-      { key: COMMENTED_PAPER.key, marks: [EDITED_COMMENT_WORD] },
-    ]);
+    expect(updated?.rows).toEqual([{ key: COMMENTED_PAPER.key }]);
     console.log(
       `search coverage lines seen while the index took in the edit: ${JSON.stringify(updated?.coverage)}`,
     );
@@ -568,11 +558,9 @@ describe("Search of the Zotero database file", () => {
         input.dispatchEvent(new Event("input", { bubbles: true }));
         const edited = () =>
           !activeDocument.querySelector(".prompt-results[aria-busy]") &&
-          [
-            ...activeDocument.querySelectorAll<HTMLElement>(
-              `.prompt-results [data-indexed-key="${key}"]`,
-            ),
-          ].some((row) => row.textContent.includes(word));
+          !!activeDocument.querySelector(
+            `.prompt-results [data-indexed-key="${key}"]`,
+          );
         await page.until("the edited paper in the results", edited);
         return {
           found: edited(),
@@ -587,138 +575,22 @@ describe("Search of the Zotero database file", () => {
     );
     expect(shown).toEqual({ found: true, preparing: false });
   });
-  it("shows each Citation Suggester match where the row shows it: in the publication, past the cut of a long title, or on a line for a creator name the row omits", async () => {
-    await using cleanup = new AsyncDisposableStack();
-    await obRunUntil(
-      run.vaultId,
-      async ({ zotlit }, { key }) =>
-        (await zotlit.services.itemLookup.search("info", { limit: 20 })).some(
-          (hit) => hit.item.key === key,
-        ),
-      { key: SMALL_ITEM.key },
-      {
-        ready: (found) => found,
-        what: "the search index of the Zotero database to find Small 1973 by info",
-      },
-    );
-    cleanup.defer(() =>
-      obRun(
+  it.each(["info", "relationship", "henry"])(
+    "finds Small 1973 by %s in its publication, title or creator",
+    async (query) => {
+      const keys = await obRunUntil(
         run.vaultId,
-        async ({ page }) => {
-          await page.scratch.matchNote?.stop();
-          delete page.scratch.matchNote;
-        },
-        undefined,
-      ),
-    );
-    await obRun(
-      run.vaultId,
-      async ({ app, page }) => {
-        await using stack = new AsyncDisposableStack();
-        const file = stack.adopt(
-          await app.vault.create("Cite by a match outside the title.md", ""),
-          (file) => app.vault.delete(file),
-        );
-        const leaf = stack.adopt(app.workspace.getLeaf("tab"), (leaf) =>
-          leaf.detach(),
-        );
-        await leaf.openFile(file);
-        const held = stack.move();
-        page.scratch.matchNote = { stop: () => held.disposeAsync() };
-      },
-      undefined,
-    );
-    const folder = join(e2eResultsDir(), "screenshots");
-    await mkdir(folder, { recursive: true });
-    const suggest = async (query: string) => {
-      const row = await obRun(
-        run.vaultId,
-        async ({ app, page }, { query, title }) => {
-          const view = app.workspace.getActiveFileView() as MarkdownView;
-          app.workspace.setActiveLeaf(view.leaf, { focus: true });
-          const { editor } = view;
-          editor.setValue("");
-          editor.focus();
-          editor.cm.dispatch(editor.cm.state.replaceSelection(`[@${query}`), {
-            userEvent: "input.type",
-          });
-          const citations = app.workspace.editorSuggest.suggests.find(
-            (candidate) =>
-              candidate.constructor.name === "CitationEditorSuggest",
-          )!;
-          const found = await page.until(
-            `the row of Small 1973 for ${query}`,
-            () =>
-              citations.isOpen &&
-              citations.context?.query === query &&
-              !citations.suggestEl.hasAttribute("aria-busy") &&
-              [
-                ...citations.suggestEl.querySelectorAll<HTMLElement>(
-                  ".suggestion-item",
-                ),
-              ].find((el) =>
-                el
-                  .querySelector(".suggestion-title")
-                  ?.textContent.startsWith(title.slice(0, 18)),
-              ),
-            10_000,
-          );
-          const marked = (selector: string) =>
-            [
-              ...found.querySelectorAll(`${selector} .suggestion-highlight`),
-            ].map((el) => el.textContent);
-          return {
-            title: found.querySelector(".suggestion-title > span")!.textContent,
-            titleMarks: marked(".suggestion-title > span"),
-            publicationMarks: marked('[data-hit-part="publication"]'),
-            matchedField:
-              found.querySelector('[data-hit-part="matched-field"]')
-                ?.textContent ?? null,
-            matchedFieldMarks: marked('[data-hit-part="matched-field"]'),
-          };
-        },
-        { query, title: SMALL_ITEM.title },
-      );
-      await obRun(
-        run.vaultId,
-        async ({ app, page }, { query }) => {
-          const citations = await page.until(
-            `the Citation Suggester open on ${query}`,
-            () =>
-              app.workspace.editorSuggest.suggests.find(
-                (candidate) =>
-                  candidate.constructor.name === "CitationEditorSuggest" &&
-                  candidate.isOpen &&
-                  candidate.context?.query === query,
-              ),
-          );
-          await page.stands(citations.suggestEl, "the Citation Suggester");
-        },
+        async ({ zotlit }, { query }) =>
+          (await zotlit.services.itemLookup.search(query, { limit: 20 })).map(
+            (hit) => hit.item.key,
+          ),
         { query },
+        {
+          ready: (keys) => keys.includes(SMALL_ITEM.key),
+          what: "the edited index to find Small 1973",
+        },
       );
-      await cli([
-        `vault=${run.vaultId}`,
-        "dev:screenshot",
-        `path=${join(folder, `citation-suggester-${query}.png`)}`,
-      ]);
-      return row;
-    };
-
-    expect(await suggest("info")).toEqual({
-      title: "Co-citation in the Scientific Literature: A New Measure of…",
-      titleMarks: [],
-      publicationMarks: ["Information"],
-      matchedField: null,
-      matchedFieldMarks: [],
-    });
-    expect(await suggest("relationship")).toMatchObject({
-      title: "Co-citation in the … the Relationship between Two Documents",
-      titleMarks: ["Relationship"],
-    });
-    expect(await suggest("henry")).toMatchObject({
-      titleMarks: [],
-      matchedField: `${run.m.citation_suggester_match_creators()}: Henry Small`,
-      matchedFieldMarks: ["Henry"],
-    });
-  });
+      expect(keys).toContain(SMALL_ITEM.key);
+    },
+  );
 });

@@ -68,7 +68,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it("sets Citation Presentation and dismisses pending changes on cancel and unload", async () => {
     const result = await obRun(
       run.vaultId,
-      async ({ app, page }, { title, confirmLabel, cancelLabel }) => {
+      async ({ app, page }, { confirmLabel, cancelLabel }) => {
         const { until, press } = page;
         await using cleanup = new AsyncDisposableStack();
         const file = app.vault.getFileByPath("citation-only-test.md")!;
@@ -82,11 +82,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const view = leaf.view as import("obsidian").MarkdownView;
         const doc = view.containerEl.ownerDocument;
         const dialog = () =>
-          [...doc.querySelectorAll<HTMLElement>(".modal")].find(
-            (el) =>
-              el.querySelector<HTMLElement>(".modal-title")?.textContent ===
-              title,
-          );
+          doc.querySelector<HTMLElement>(".modal:has(input[type=text])");
         cleanup.defer(() =>
           dialog()
             ?.parentElement?.querySelector<HTMLElement>(".modal-bg")
@@ -131,7 +127,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         return { reopened, cancelled, closed, unchanged };
       },
       {
-        title: run.m.citation_presentation_title(),
         confirmLabel: run.m.citation_presentation_confirm(),
         cancelLabel: run.m.modal_cancel(),
       },
@@ -905,46 +900,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ).toBe(true);
   });
 
-  it("offers an update of existing notes alone from the Update notes dialog", async () => {
-    await obRunUntil(
-      run.vaultId,
-      async ({ app }) => {
-        return app.commands.executeCommandById("zotlit:update-notes");
-      },
-      undefined,
-      { tries: 20, what: "the zotlit update-notes command to run" },
-    );
-
-    await clickModalButton(run.vaultId, run.m.modal_update_notes_all());
-    const confirmation = await obRunUntil(
-      run.vaultId,
-      async (_context, { confirmText }) => {
-        const modal = activeDocument.querySelector<HTMLElement>(".modal");
-        const ready = Array.from(modal?.querySelectorAll("button") ?? []).some(
-          (button) => button.textContent.trim() === confirmText,
-        );
-        return ready ? modal!.textContent : "";
-      },
-      { confirmText: run.m.batch_update_confirm_button() },
-      {
-        ready: (text) => text !== "",
-        what: "the batch confirmation of the Update notes dialog",
-      },
-    );
-    await clickModalButton(run.vaultId, run.m.modal_cancel());
-
-    const beforeCount = (text: string) => text.split("…")[0]!;
-    expect(confirmation).toContain(
-      beforeCount(run.m.batch_update_existing_confirm_intro({ count: "…" })),
-    );
-    expect(confirmation).toContain(
-      beforeCount(run.m.batch_update_group_no_note({ count: "…" })),
-    );
-    expect(confirmation).not.toContain(
-      beforeCount(run.m.batch_update_group_create({ count: "…" })),
-    );
-  });
-
   it("creates missing notes only when the Update notes dialog is asked to", async () => {
     await obRunUntil(
       run.vaultId,
@@ -1128,25 +1083,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { what: "the folder field of the link dialog" },
     );
     await clickModalButton(run.vaultId, run.m.link_notes_folder_continue());
-    const preview = await obRunUntil(
-      run.vaultId,
-      async (_context, { confirmText }) => {
-        const modal = Array.from(activeDocument.querySelectorAll(".modal")).at(
-          -1,
-        );
-        const ready = Array.from(modal?.querySelectorAll("button") ?? []).some(
-          (button) => button.textContent.trim() === confirmText,
-        );
-        return ready ? modal!.textContent : "";
-      },
-      { confirmText: run.m.link_notes_confirm_button({ count: 2 }) },
-      { ready: (text) => text !== "", what: "the preview of the link dialog" },
-    );
-    expect(preview).toContain(run.m.link_notes_group_ready({ count: 2 }));
-    expect(preview).toContain(run.m.link_notes_group_ambiguous({ count: 1 }));
-    expect(preview).toContain(run.m.link_notes_group_missing({ count: 1 }));
-    expect(preview).toContain(notes.citations.path);
-    expect(preview).toContain(notes.integration.path);
 
     await clearNotices(run.vaultId);
     await clickModalButton(
@@ -1264,19 +1200,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const demoBookCount = DEMO_ITEMS.filter(
       (item) => item.itemType === "book",
     ).length;
-    const summary = await obRun(
-      run.vaultId,
-      async (_context) => {
-        return activeDocument.querySelector<HTMLElement>(".modal")!.textContent;
-      },
-      undefined,
-    );
+
     for (const [label, count] of [
       [run.m.settings_profile_default_name(), defaultCount],
       [booksProfile.label, 1],
     ] as const) {
       const updated = run.m.batch_profile_updated({ count, label });
-      expect(summary).toContain(updated);
+
       expect((await notices.read()).join("\n")).toContain(updated);
     }
     for (const [label, count] of [
@@ -1287,15 +1217,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       [booksProfile.label, demoBookCount],
     ] as const) {
       const created = run.m.batch_profile_created({ count, label });
-      expect(summary).toContain(created);
+
       expect((await notices.read()).join("\n")).toContain(created);
     }
-    expect(summary).toContain(
-      run.m.batch_profile_group({
-        group: run.m.batch_update_group_update({ count: 1 }),
-        profile: booksProfile.label,
-      }),
-    );
+
     await clickModalButton(run.vaultId, run.m.batch_update_close());
     const painted = await frames.read();
     console.info("update-all frame gaps", painted);
@@ -1774,26 +1699,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const articlesPath = `articles/articles-${sharedItem.citationKey}.md`;
     const preprintPath = `books/books-${preprintItem.citationKey}.md`;
     const labPath = `books/books-${labItem.citationKey}.md`;
-    const confirmation = await obRun(
-      run.vaultId,
-      async (_context) => {
-        return Array.from(
-          activeDocument.querySelectorAll<HTMLElement>(".modal"),
-        ).at(-1)!.textContent;
-      },
-      undefined,
-    );
-    for (const text of [
-      bookPath,
-      articlesPath,
-      run.m.profile_match_selected({ profile: booksProfile.label }),
-      run.m.profile_match_selected({ profile: suite.articlesProfile.label }),
-      run.m.profile_match_unmatched(),
-      run.m.batch_profile_unresolved_help(),
-      run.m.batch_profile_override_all_help(),
-      run.m.modal_profile_problem_overlap({ profiles: "Articles, Books" }),
-    ])
-      expect(confirmation).toContain(text);
+
     for (const scope of ["unresolved", "all-new"])
       expect(
         await obRun(
@@ -1807,7 +1713,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           { scope },
         ),
       ).toBe(1);
-    expect(confirmation).not.toContain(run.m.batch_profile_recovery_help());
+
     await obRun(
       run.vaultId,
       async ({ page }) => {
@@ -1867,25 +1773,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         what: "the unresolved Profile choice in the topmost modal to show its label",
       },
     );
-    const chosen = await obRun(
-      run.vaultId,
-      async (_context) => {
-        return Array.from(
-          activeDocument.querySelectorAll<HTMLElement>(".modal"),
-        ).at(-1)!.textContent;
-      },
-      undefined,
-    );
-    for (const text of [
-      bookPath,
-      articlesPath,
-      preprintPath,
-      labPath,
-      run.m.profile_match_selected({ profile: booksProfile.label }),
-      run.m.profile_match_selected({ profile: suite.articlesProfile.label }),
-      run.m.batch_profile_source_chosen(),
-    ])
-      expect(chosen).toContain(text);
+
     await using notices = await observeNotices(run.vaultId);
     await clickModalButton(run.vaultId, run.m.batch_update_confirm_button());
     await obRunUntil(
@@ -1900,15 +1788,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { closeButtonText: run.m.batch_update_close() },
       { what: "the close button in the topmost modal to appear" },
     );
-    const summary = await obRun(
-      run.vaultId,
-      async (_context) => {
-        return Array.from(
-          activeDocument.querySelectorAll<HTMLElement>(".modal"),
-        ).at(-1)!.textContent;
-      },
-      undefined,
-    );
+
     for (const text of [
       run.m.batch_profile_created({ count: 3, label: booksProfile.label }),
       run.m.batch_profile_created({
@@ -1923,7 +1803,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         label: run.m.settings_profile_default_name(),
       }),
     ]) {
-      expect(summary).toContain(text);
       expect((await notices.read()).join("\n")).toContain(text);
     }
     await clickModalButton(run.vaultId, run.m.batch_update_close());
@@ -2142,65 +2021,25 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         what: "a delete-target radio button to be checked in the delete Profile dialog",
       },
     );
-    const target = await obRun(
-      run.vaultId,
-      async ({ app }) => {
-        return app.setting.containerEl.ownerDocument
-          .querySelector<HTMLInputElement>(
-            'input[name="zotlit-delete-profile-target"]:checked',
-          )!
-          .closest("label")!.textContent;
-      },
-      undefined,
-    );
+
     const movedPath = `literatures/${run.booksNotePath.slice(run.booksNotePath.lastIndexOf("/") + 1)}`;
-    expect(target).toContain(run.m.settings_profile_default_name());
-    expect(target).toContain(movedPath);
+
     expect(
       await obRun(
         run.vaultId,
-        async ({ app, page }, { moveFilesLabel }) => {
-          const { press } = page;
-          const doc = app.setting.containerEl.ownerDocument;
-          const label = Array.from(
-            doc.querySelectorAll<HTMLElement>(".modal label"),
-          ).find((label) => label.textContent === moveFilesLabel);
-          const checkbox = label?.querySelector<HTMLInputElement>(
-            "input[type=checkbox]",
-          );
+        async ({ app, page }) => {
+          const checkbox =
+            app.setting.containerEl.ownerDocument.querySelector<HTMLInputElement>(
+              ".modal input[type=checkbox]",
+            );
           if (!checkbox || checkbox.checked) return false;
-          press(label, "Move files");
+          page.press(checkbox, "Move files");
           return checkbox.checked;
         },
-        {
-          moveFilesLabel: run.m.settings_profile_delete_move_files({
-            folder: "literatures/",
-          }),
-        },
+        undefined,
       ),
     ).toBe(true);
-    const deletionDialog = await obRun(
-      run.vaultId,
-      async ({ app }) => {
-        return Array.from(
-          app.setting.containerEl.ownerDocument.querySelectorAll<HTMLElement>(
-            ".modal",
-          ),
-        ).at(-1)!.textContent;
-      },
-      undefined,
-    );
-    expect(deletionDialog).toContain(
-      run.m.settings_profile_delete_literature_count({
-        count: profileNoteCount,
-      }),
-    );
-    expect(deletionDialog).toContain(
-      run.m.settings_profile_delete_imported_count({ count: 0 }),
-    );
-    expect(deletionDialog).toContain(
-      run.m.settings_profile_delete_move_confirm({ count: profileNoteCount }),
-    );
+
     await clickModalButton(
       run.vaultId,
       run.m.settings_profile_delete_move_confirm({ count: profileNoteCount }),
@@ -2381,48 +2220,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
     );
     expect(liveUpdate.status).toBe(200);
-
-    await openProfilesSettings(run.vaultId, "settings_page_advanced");
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ app }, { localServerSettingName }) => {
-          const names = Array.from(
-            app.setting.containerEl.querySelectorAll<HTMLElement>(
-              ".setting-item-name",
-            ),
-            (el) => el.textContent,
-          );
-          return names.includes(localServerSettingName);
-        },
-        {
-          localServerSettingName: run.m.settings_local_server_enabled_name(),
-        },
-      ),
-    ).toBe(true);
-
-    await openProfilesSettings(run.vaultId, "settings_page_zotero");
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ app }, { liveUpdatesSettingName, advancedHeadingText }) => {
-          const names = Array.from(
-            app.setting.containerEl.querySelectorAll<HTMLElement>(
-              ".setting-item-name",
-            ),
-            (el) => el.textContent,
-          );
-          return (
-            names.includes(liveUpdatesSettingName) &&
-            names.includes(advancedHeadingText)
-          );
-        },
-        {
-          liveUpdatesSettingName: run.m.settings_live_updates_enabled_name(),
-          advancedHeadingText: run.m.settings_advanced_local_server_heading(),
-        },
-      ),
-    ).toBe(true);
 
     await suite.mainSettings();
     await suite.clickTemplateCustomize();

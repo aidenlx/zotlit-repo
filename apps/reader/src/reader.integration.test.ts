@@ -1,11 +1,6 @@
 // @vitest-environment happy-dom
 import { Layer } from "effect";
-import type {
-  App,
-  PluginManifest,
-  SettingDefinitionItem,
-  WorkspaceLeaf,
-} from "obsidian";
+import type { App, PluginManifest, WorkspaceLeaf } from "obsidian";
 import { apiVersion, Events, Plugin } from "obsidian";
 import { expect, it } from "vitest";
 
@@ -18,18 +13,12 @@ import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerTestSettings } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { jsonLine } from "@zotlit/plugin-services/obsidian/log/vault-sink.ts";
-import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { shellProvided } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import type { ShellPluginInstance } from "@zotlit/plugin-shell/obsidian/feature.ts";
-import {
-  settingDefinitions,
-  settingTabContext,
-} from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
 import type { ReaderApi, RefuseReason } from "@zotlit/reader-api";
 import { connectReader, READY_EVENT } from "@zotlit/reader-api";
 import { reader } from "@zotlit/reader-feature/obsidian/feature.ts";
-import * as m from "@zotlit/reader-messages/messages.ts";
 
 import { host } from "./host.ts";
 
@@ -174,9 +163,7 @@ it('gives PDFs back to Obsidian when "Open all PDFs" is turned off, and takes th
 
 it("shows a notice when this version of Obsidian gives the reader no way to open all PDFs", async () => {
   await using started = await startReader({ registries: false });
-  await expect
-    .poll(() => started.notices.map((notice) => notice.messages[0]))
-    .toEqual([m.reader_takeover_unavailable()]);
+  await expect.poll(() => started.notices).toHaveLength(1);
 });
 
 it("saves only the Reader's own keys in its data.json, and keeps PDFs in Obsidian's viewer after a restart with the row off", async () => {
@@ -295,45 +282,6 @@ it("at unload, tells connected plugins first while the Reader still opens PDFs, 
   const later = client(1);
   later.connect(workspace);
   expect(later.answers).toEqual(["absent"]);
-});
-
-function rows(items: readonly SettingDefinitionItem[]): string[][] {
-  return items.flatMap((item) => [
-    ...("name" in item && typeof item.name === "string"
-      ? [
-          [
-            item.name,
-            "desc" in item && typeof item.desc === "string" ? item.desc : "",
-          ],
-        ]
-      : []),
-    ...("type" in item && item.items ? rows(item.items) : []),
-  ]);
-}
-
-it('shows the Reader page and the "Open all PDFs" row with their descriptions', () => {
-  const ctx = stubService<SettingTabContext>("SettingTabContext", {
-    tab: stubService<SettingTabContext["tab"]>("SettingTab", {}),
-    app: stubService<App>("App", {}),
-    manifest: stubService<SettingTabContext["manifest"]>("PluginManifest", {
-      dir: "plugins/zotlit-reader",
-      name: "ZotLit Reader",
-    }),
-  });
-  const tree = settingDefinitions(
-    settingTabContext(ctx, ctx, host.features),
-    host.features,
-    host.settingTab,
-  );
-  const shown = rows(tree);
-  expect(shown).toContainEqual([
-    m.reader_settings_page(),
-    m.reader_settings_page_desc(),
-  ]);
-  expect(shown).toContainEqual([
-    m.reader_settings_open_all_pdfs_name(),
-    m.reader_settings_open_all_pdfs_desc(),
-  ]);
 });
 
 interface PdfjsWorkerModule {

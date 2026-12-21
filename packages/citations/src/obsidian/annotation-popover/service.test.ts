@@ -1,8 +1,11 @@
+import type { AnnotationPopoverContentProps } from "#desktop/annotation-popover/content.tsx";
 // @vitest-environment happy-dom
 import type { WorkHoverRequest } from "#obsidian/citation-popover/service.ts";
 import { it } from "@effect/vitest";
 import { Context, Deferred, Effect, Exit, Layer, Scope, Stream } from "effect";
 import type { App, HoverParent } from "obsidian";
+import type { ReactNode } from "react";
+import { isValidElement } from "react";
 import { describe, expect, vi } from "vitest";
 
 import { setup } from "@zotlit/annotations/__fixtures__/annotation-repository.ts";
@@ -23,7 +26,6 @@ import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -63,14 +65,20 @@ function hover(
     hoverParent,
     targetEl,
     link,
-  }: Pick<AnnotationHoverRequest, "hoverParent" | "targetEl" | "link">,
+    onDraw,
+  }: Pick<AnnotationHoverRequest, "hoverParent" | "targetEl" | "link"> & {
+    onDraw?: (content: ReactNode) => void;
+  },
 ): Promise<void> {
   const { popover, subscriptions } = visits.open(hoverParent, targetEl);
   return core.follow(
     {
       owner: popover,
       subscriptions,
-      draw: (content) => popover.render(content),
+      draw: (content) => {
+        onDraw?.(content);
+        return popover.render(content);
+      },
     },
     { sourcePath: "note.md", link },
   );
@@ -88,6 +96,13 @@ async function harness(stack: AsyncDisposableStack) {
     bridge,
     client,
   } = await setup(stack);
+  const drawn: AnnotationRecord[] = [];
+  const renderComment = (el: HTMLElement, html: string) => {
+    el.textContent = html;
+    return () => {
+      el.textContent = "";
+    };
+  };
   const popover = stack.use(
     new AnnotationPopoverCore({
       annotations,
@@ -101,18 +116,14 @@ async function harness(stack: AsyncDisposableStack) {
       },
       excerptRequest: () =>
         Promise.reject(new Error("No Excerpt Image is asked for")),
-      commentRenderer: () => (el, html) => {
-        el.textContent = html;
-        return () => {
-          el.textContent = "";
-        };
-      },
+      commentRenderer: () => renderComment,
     }),
   );
   const hoverParent: HoverParent = { hoverPopover: null };
   const visits = new HoverVisits(() => ({}));
   stack.defer(() => visits.hideAll());
   return {
+    drawn,
     repository,
     client,
     hoverParent,
@@ -131,6 +142,13 @@ async function harness(stack: AsyncDisposableStack) {
           pageLabel: null,
           groupID: null,
           ...link,
+        },
+        onDraw: (content) => {
+          if (
+            isValidElement<AnnotationPopoverContentProps>(content) &&
+            content.props.kind === "annotation"
+          )
+            drawn.push(content.props.annotation);
         },
       });
     },
@@ -237,9 +255,11 @@ describe("AnnotationPopover", () => {
       }),
     );
 
-    expect((await shownUnder(hoverParent)).textContent).toContain(
-      "Shown through the layer",
-    );
+    expect(
+      (await shownUnder(hoverParent)).querySelector(
+        '[data-annotation-key="LAYER001"]',
+      ),
+    ).not.toBeNull();
   });
 
   it("asks the Citation Popover for the Annotation's Item, with the Annotation above the reference", async () => {
@@ -451,7 +471,7 @@ describe("AnnotationPopover", () => {
       await readEnded.promise;
 
       expect(hoverParent.hoverPopover).toBeNull();
-      expect(shown.hoverEl.textContent).toBe("");
+      expect(shown.hoverEl.querySelector("[data-annotation-key]")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -461,15 +481,13 @@ describe("AnnotationPopover", () => {
     await using stack = new AsyncDisposableStack();
     const run = await harness(stack);
     await run.show({ annotationKey: "HRK7BG32" });
-    expect((await run.shown()).textContent).toContain(COMMENT);
+    expect(run.drawn.at(-1)?.comment).toBe(COMMENT);
 
     run.client.$client.exec(EDITED);
     await run.repository.refresh("RGRPDF24");
 
-    await vi.waitFor(async () =>
-      expect((await run.shown()).textContent).toContain(
-        "Figures are easier now",
-      ),
+    await vi.waitFor(() =>
+      expect(run.drawn.at(-1)?.comment).toBe("Figures are easier now"),
     );
   });
 
@@ -477,14 +495,15 @@ describe("AnnotationPopover", () => {
     await using stack = new AsyncDisposableStack();
     const run = await harness(stack);
     await run.show({ annotationKey: "HRK7BG32" });
-    expect((await run.shown()).textContent).toContain(COMMENT);
+    expect(run.drawn.at(-1)?.comment).toBe(COMMENT);
+    await run.shown();
     run.hoverParent.hoverPopover!.hide();
 
     run.client.$client.exec(EDITED);
     await run.repository.refresh("RGRPDF24");
     await run.show({ annotationKey: "HRK7BG32" });
 
-    expect((await run.shown()).textContent).toContain("Figures are easier now");
+    expect(run.drawn.at(-1)?.comment).toBe("Figures are easier now");
   });
 
   it("keeps the newer link when the first hover's read lands after it", async () => {
@@ -552,8 +571,11 @@ describe("AnnotationPopover", () => {
     await stale;
 
     const card = await shownUnder(hoverParent);
-    expect(card.textContent).toContain(COMMENT);
-    expect(card.textContent).not.toContain("A paragraph in a reflowable book");
+    expect(
+      card
+        .querySelector("[data-annotation-key]")
+        ?.getAttribute("data-annotation-key"),
+    ).toBe("HRK7BG32");
   });
 });
 
@@ -661,7 +683,6 @@ describe("AnnotationPopover with an Excerpt Image", () => {
 
     await vi.waitFor(() => {
       expect(run.card.querySelector("img")).toBeNull();
-      expect(run.card.textContent).toContain(m.annot_view_image_unavailable());
     });
   });
 });

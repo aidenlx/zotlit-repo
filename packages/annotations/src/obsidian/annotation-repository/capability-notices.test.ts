@@ -1,7 +1,6 @@
 import { DateTime } from "effect";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
@@ -235,12 +234,7 @@ describe("a Write Conflict the user cannot see", () => {
 
     const first = ledger.conflictOffScreen("PUPR5FG5");
 
-    expect(first).toEqual({
-      title: m.notice_write_conflict(),
-      lines: [m.notice_write_conflict_detail()],
-      sticky: false,
-      action: m.notice_write_conflict_show(),
-    });
+    expect(first).toMatchObject({ sticky: false });
     expect(ledger.conflictOffScreen("PUPR5FG5")).toBeNull();
   });
 

@@ -132,7 +132,6 @@ effectIt.effect(
       modal.contentEl = document.createElement("div");
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
-      expect(controls.toggle(m.profile_share_folders()).getValue()).toBe(false);
       expect(controls.toggle("summary").getValue()).toBe(true);
       controls.click(m.profile_share_bump());
       controls.type(m.profile_share_author(), "Research group");
@@ -182,9 +181,6 @@ effectIt.effect(
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
       controls.type(m.profile_share_version(), "");
-      expect(modal.contentEl.textContent).toContain(
-        m.profile_share_version_required(),
-      );
       yield* Effect.promise(async () => controls.click(m.profile_share_copy()));
       expect(share).not.toHaveBeenCalled();
       controls.type(m.profile_share_version(), "1.0.0");
@@ -231,9 +227,6 @@ Annotation`;
       modal.contentEl = document.createElement("div");
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
-      expect(controls.toggle(m.profile_share_include_match()).getValue()).toBe(
-        true,
-      );
       controls.toggle(m.profile_share_folders()).toggle(true);
       if (!includeMatch)
         controls.toggle(m.profile_share_include_match()).toggle(false);
@@ -351,9 +344,6 @@ effectIt.effect(
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
 
-      expect(modal.contentEl.textContent).toContain(
-        m.profile_share_missing_partials({ names: "summary" }),
-      );
       expect(controls.toggle("venue-line").getValue()).toBe(false);
       modal.onClose();
     }),

@@ -31,7 +31,7 @@ import {
   MEMORY_CONFIG_DEFAULTS,
   MEMORY_CONFIG_ENV,
   parseMacosMemory,
-  readProcessTable,
+  readProcessTableTimed,
 } from "@zotlit/config/memory-host";
 import { regex } from "@zotlit/config/regex";
 
@@ -47,7 +47,6 @@ const children: ReturnType<typeof spawn>[] = [];
 let config: string;
 let dir: string;
 let journal: string;
-let lastStart: string;
 let pressure: string;
 let probes: string;
 beforeEach(async () => {
@@ -56,7 +55,6 @@ beforeEach(async () => {
   await mkdir(dir);
   journal = join(root, "journal");
   config = join(root, "memory.json");
-  lastStart = join(dir, "last-start");
   pressure = join(root, "pressure");
   probes = join(root, "probes");
   await writeFile(pressure, "1");
@@ -123,12 +121,9 @@ async function ran(): Promise<string> {
   return await readFile(journal, "utf8").catch(() => "");
 }
 
-const now = () => Temporal.Now.instant().toString();
-
 const anotherRunIsRunning = () => recordAdmittedRun(dir, process.pid);
 
 it("starts consecutive runs while pressure is normal, even after a recent start", async () => {
-  await writeFile(lastStart, now());
   const first = gated({ [DESKTOP_WAIT_ENV]: "1s" });
   expect(await first.exit).toBe(0);
   const second = gated({ [DESKTOP_WAIT_ENV]: "1s" });
@@ -396,9 +391,9 @@ it("removes a killed waiter so the next run can start", async () => {
 });
 
 it("with the gate off, starts at once without reading memory, records the run, and keeps the command's exit code", async () => {
+  expect(await gated({}, "process.exit(0)").exit).toBe(0);
   anotherRunIsRunning();
   await writeFile(pressure, "4");
-  await writeFile(lastStart, now());
   const marker = join(dir, "memory-running");
   const ungated = gated(
     { [MEMORY_GATE_ENV]: "off" },
@@ -415,7 +410,8 @@ it("with the gate off, starts at once without reading memory, records the run, a
 });
 
 it("is skipped under a run it already admitted", async () => {
-  await writeFile(lastStart, now());
+  expect(await gated({}, "process.exit(0)").exit).toBe(0);
+  await writeFile(pressure, "4");
   const nested = gated({ [MEMORY_GATE_ADMITTED_ENV]: "1" });
   expect(await nested.exit).toBe(0);
   expect(await ran()).toBe("ran\n");
@@ -580,9 +576,9 @@ it("an admitted process prints the reason of the Memory Guard on SIGTERM and exi
     return { child, exit };
   };
   const ended = await admittedRun();
-  const nowMs = Temporal.Now.instant().epochMilliseconds;
+  const { table, nowMs } = readProcessTableTimed();
   endRun(
-    { dir, table: readProcessTable(nowMs), nowMs },
+    { dir, table, nowMs },
     { pid: ended.child.pid!, markedMs: nowMs },
     "macOS memory pressure is critical",
   );

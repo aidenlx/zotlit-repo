@@ -129,14 +129,12 @@ it("reads a page's text again after a failed read and keeps the text that succee
     },
   );
   const { document } = manageDocument(proxy, "key", async () => null);
-
-  await expect(document.textContent(0)).rejects.toBe(failure);
-  const [first, second] = await Promise.all([
-    document.textContent(0),
-    document.textContent(0),
-  ]);
+  const { textContent } = document;
+  const failedRead = textContent(0);
+  await expect(failedRead).rejects.toBe(failure);
+  const [first, second] = await Promise.all([textContent(0), textContent(0)]);
   expect(first).toBe(text);
   expect(second).toBe(text);
-  expect(await document.textContent(0)).toBe(text);
+  expect(await textContent(0)).toBe(text);
   expect(getTextContent).toHaveBeenCalledTimes(2);
 });

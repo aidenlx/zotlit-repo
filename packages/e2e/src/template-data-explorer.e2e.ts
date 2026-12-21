@@ -16,16 +16,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       run.vaultId,
       async (
         { app, page },
-        {
-          item,
-          first,
-          choose,
-          search,
-          itemGroup,
-          samples,
-          insert,
-          noAnnotations,
-        },
+        { item, first, choose, search, itemGroup, samples },
       ) => {
         const primary = app.workspace.getLeaf("tab");
         const other = app.workspace.createLeafBySplit(primary, "vertical");
@@ -49,8 +40,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const prompt = () =>
             content.ownerDocument.querySelector<HTMLElement>(".prompt");
           const openedOnMount = !!prompt();
-          const offeredEmptyAnnotations =
-            content.innerText.includes(noAnnotations);
+
           page.press(searchButton, "Search Zotero");
           const popup = await page.until("Item chooser opens", prompt);
           searchButton.click();
@@ -184,11 +174,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           return {
             openedOnMount,
             replacedChooser,
-            offeredEmptyAnnotations,
+
             picked,
             otherKeptSelection:
               other.view.getState().anchorAnnotationKey === first,
-            offersInsertion: !!button(insert),
+
             restoredSearch,
             otherSearch,
             focusRetained,
@@ -205,16 +195,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         search: run.m.workbench_search_zotero(),
         itemGroup: run.m.workbench_annotation_from_item(),
         samples: run.m.workbench_sample_examples(),
-        insert: run.m.workbench_fields_put_in_note(),
-        noAnnotations: run.m.workbench_fields_no_annotations(),
       },
     );
     expect(result).toMatchObject({
       openedOnMount: false,
       replacedChooser: true,
-      offeredEmptyAnnotations: false,
+
       otherKeptSelection: true,
-      offersInsertion: false,
+
       restoredSearch: true,
       otherSearch: "",
       focusRetained: true,

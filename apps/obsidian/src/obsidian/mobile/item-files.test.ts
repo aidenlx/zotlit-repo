@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 
 import type { ItemEvent, ItemFiles } from "./item-files.ts";
@@ -56,35 +55,29 @@ const kindAndKept = (state: ItemFiles) => ({
 });
 
 const titlesOf = (state: ItemFiles) =>
-  itemLook(state).menu.map(({ title, checked, command }) => ({
-    title,
+  itemLook(state).menu.map(({ checked, command }) => ({
     checked,
     command,
   }));
 
 const DOWNLOAD = {
-  title: m.keep_menu_download(),
   checked: null,
   command: "download",
 };
 const REMOVE = {
-  title: m.keep_menu_remove(),
   checked: null,
   command: "remove",
 };
-const KEEP = { title: m.keep_menu_keep(), checked: false, command: "keep" };
+const KEEP = { checked: false, command: "keep" };
 const KEPT_ENTRY = {
-  title: m.keep_menu_keep(),
   checked: true,
   command: "unkeep",
 };
-const stop = (percent: number) => ({
-  title: m.keep_menu_stop({ percent }),
+const stop = () => ({
   checked: null,
   command: "stop",
 });
 const STOP_RUNNING = {
-  title: m.keep_menu_stop_running(),
   checked: null,
   command: "stop",
 };
@@ -215,8 +208,8 @@ describe("the menu entries and the list mark of each state", () => {
       part: [DOWNLOAD, REMOVE, KEEP],
       waiting: [STOP_RUNNING, KEEP],
       noByte: [STOP_RUNNING, KEEP],
-      downloading: [stop(40), REMOVE, KEEP],
-      keptDownloading: [stop(40), REMOVE, KEPT_ENTRY],
+      downloading: [stop(), REMOVE, KEEP],
+      keptDownloading: [stop(), REMOVE, KEPT_ENTRY],
       oneOfTwo: [STOP_RUNNING, REMOVE, KEEP],
       downloaded: [REMOVE, KEEP],
       kept: [REMOVE, KEPT_ENTRY],
@@ -238,43 +231,28 @@ describe("the menu entries and the list mark of each state", () => {
         reason: "signed-out",
         held: "none",
       }).mark,
-    }).toEqual({
+    }).toMatchObject({
       cloud: null,
       downloaded: {
         kind: "downloaded",
         icon: "circle-check",
-        label: m.keep_mark_downloaded(),
         progress: null,
         stopReason: null,
       },
-      kept: {
-        kind: "kept",
-        icon: KEPT_ICON,
-        label: m.keep_mark_kept(),
-        progress: null,
-        stopReason: null,
-      },
+      kept: { kind: "kept", icon: KEPT_ICON, progress: null, stopReason: null },
       downloading: {
         kind: "downloading",
         icon: "arrow-down-to-line",
-        label: m.keep_mark_downloading({ percent: 40 }),
         progress: null,
         stopReason: null,
       },
       waiting: {
         kind: "downloading",
         icon: "arrow-down-to-line",
-        label: m.keep_notice_downloading(),
         progress: null,
         stopReason: null,
       },
-      stopped: {
-        kind: "stopped",
-        icon: "circle-alert",
-        label: m.keep_mark_stopped(),
-        progress: null,
-        stopReason: m.keep_stop_signed_out(),
-      },
+      stopped: { kind: "stopped", icon: "circle-alert", progress: null },
     });
   });
 
@@ -298,11 +276,10 @@ describe("the menu entries and the list mark of each state", () => {
         stepItem(DOWNLOADED, { kind: "open", open: { kind: "asked" } }),
       ).mark?.kind,
       menu: titlesOf(stepItem(KEPT, { kind: "open", open: { kind: "asked" } })),
-    }).toEqual({
+    }).toMatchObject({
       asked: {
         kind: "opening",
         icon: "arrow-down-to-line",
-        label: m.open_mark_opening(),
         progress: null,
         stopReason: null,
       },

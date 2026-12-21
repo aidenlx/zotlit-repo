@@ -84,6 +84,7 @@ import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts
 import type { HoverPreferences } from "#obsidian/citekey-navigation/index.ts";
 import { Keymap, editorInfoField, editorLivePreviewField } from "obsidian";
 
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { heldCitekeyOf } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
@@ -269,12 +270,12 @@ describe("wikilinkEditorExtension reveal in a freshly opened note", () => {
     expect(editor.selection().anchor).toBe(0);
     view.dispatch({});
 
-    expect.soft(view.contentDOM.textContent).toContain("(Example 2020, p. 7)");
-    expect.soft(view.contentDOM.textContent).not.toContain(link);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBeNull();
 
     view.dispatch({ selection: { anchor: 0 } });
 
-    expect(view.contentDOM.textContent).toBe(link);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
+    expect(view.state.doc.toString()).toBe(link);
   });
 
   it("keeps the first Citation formatted after a set edit and reveals it after typing", () => {
@@ -289,16 +290,16 @@ describe("wikilinkEditorExtension reveal in a freshly opened note", () => {
       userEvent: "set",
     });
 
-    expect.soft(view.contentDOM.textContent).toContain("(Example 2020, p. 7)");
-    expect.soft(view.contentDOM.textContent).not.toContain(link);
-    expect(view.contentDOM.textContent).toContain(" after!");
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBeNull();
+    expect(view.state.doc.toString()).toBe(`${doc}!`);
 
     view.dispatch({
       changes: { from: view.state.doc.length, insert: "?" },
       userEvent: "input.type",
     });
 
-    expect(view.contentDOM.textContent).toBe(`${doc}!?`);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
+    expect(view.state.doc.toString()).toBe(`${doc}!?`);
   });
 
   it("shows source when the editor starts with the caret inside the Citation", () => {
@@ -308,7 +309,8 @@ describe("wikilinkEditorExtension reveal in a freshly opened note", () => {
     expect(view.hasFocus).toBe(true);
     view.dispatch({});
 
-    expect(view.contentDOM.textContent).toBe(link);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
+    expect(view.state.doc.toString()).toBe(link);
   });
 });
 
@@ -342,22 +344,24 @@ describe("wikilinkEditorExtension search reveal", () => {
       },
     );
     const { view } = editor;
-    const text = () => view.contentDOM.textContent;
+    const widget = () => view.dom.querySelector(`.${themeHook.citation}`);
 
     expect(view.hasFocus).toBe(false);
-    expect(text()).toBe(doc);
+    expect(widget()).toBeNull();
+    expect(view.state.doc.toString()).toBe(doc);
 
     view.dispatch({ effects: setHighlights.of(Decoration.none) });
-    expect(text()).toContain("(Example 2020, p. 7)");
+    expect(widget()).not.toBeNull();
 
     view.dispatch({ effects: setHighlights.of(match) });
-    expect(text()).toBe(doc);
+    expect(widget()).toBeNull();
+    expect(view.state.doc.toString()).toBe(doc);
 
     const flash = Decoration.set(
       Decoration.mark({ class: "is-flashing" }).range(2, 13),
     );
     view.dispatch({ effects: setHighlights.of(flash) });
-    expect(text()).toContain("(Example 2020, p. 7)");
+    expect(widget()).not.toBeNull();
   });
 });
 

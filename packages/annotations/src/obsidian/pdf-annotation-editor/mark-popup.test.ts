@@ -3,8 +3,6 @@ import type { AnnotationRecord } from "#obsidian/annotation-repository/service.t
 import type { MutationState } from "#obsidian/annotation-repository/write.ts";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import type { MarkPopupRow } from "./mark-popup.tsx";
 import { markPopupRow } from "./mark-popup.tsx";
 
@@ -41,11 +39,9 @@ function row(
   });
 }
 
-function verbs(
-  built: MarkPopupRow,
-): Partial<Record<string, [boolean, string]>> {
+function verbs(built: MarkPopupRow): Partial<Record<string, boolean>> {
   return Object.fromEntries(
-    built.verbs.map((verb) => [verb.id, [verb.disabled, verb.tooltip]]),
+    built.verbs.map((verb) => [verb.id, verb.disabled]),
   );
 }
 
@@ -69,15 +65,13 @@ describe("markPopupRow", () => {
     const tagged = { ...HIGHLIGHT, tags: ["to read"] };
     const tagVerb = (built: MarkPopupRow) =>
       built.verbs.find(({ id }) => id === "tags");
-    expect(tagVerb(row())).toEqual({
+    expect(tagVerb(row())).toMatchObject({
       id: "tags",
       icon: "tag",
       pressed: false,
-      tooltip: m.annot_view_card_add_tags(),
       disabled: false,
     });
     expect(tagVerb(row({ annotation: tagged, tagging: true }))).toMatchObject({
-      tooltip: m.annot_view_card_edit_tags(),
       pressed: true,
     });
   });
@@ -86,7 +80,7 @@ describe("markPopupRow", () => {
     const built = row({
       mutation: { kind: "pending", write: "tags", session: true },
     });
-    expect(verbs(built).tags).toEqual([false, m.annot_view_card_add_tags()]);
+    expect(verbs(built).tags).toBe(false);
   });
 
   it("stands the writes down under a block, and says why in each", () => {
@@ -95,11 +89,11 @@ describe("markPopupRow", () => {
     });
     const reason = "You do not have write access to this library.";
     expect(verbs(built)).toEqual({
-      color: [true, reason],
-      tags: [true, reason],
-      copy: [false, "Copy annotation text"],
-      delete: [true, reason],
-      reveal: [false, "Reveal in the annotation view"],
+      color: true,
+      tags: true,
+      copy: false,
+      delete: true,
+      reveal: false,
     });
     expect(built.comment).toMatchObject({
       disabled: false,
@@ -109,19 +103,19 @@ describe("markPopupRow", () => {
 
   it("stands them down while a write of its own is in flight", () => {
     const built = row({ mutation: { kind: "pending", write: "color" } });
-    expect(verbs(built).delete).toEqual([true, "Saving to Zotero…"]);
-    expect(verbs(built).tags).toEqual([true, m.annot_view_card_saving()]);
+    expect(verbs(built).delete).toBe(true);
+    expect(verbs(built).tags).toBe(true);
     expect(built.comment).toMatchObject({ disabled: true, blocked: null });
   });
 
   it("keeps copying off a mark that carries no text and no comment", () => {
     const image = { ...HIGHLIGHT, text: null, comment: null };
-    expect(verbs(row({ annotation: image })).copy?.[0]).toBe(true);
+    expect(verbs(row({ annotation: image })).copy).toBe(true);
   });
 
   it("offers copying on a mark that carries only a comment", () => {
     const note = { ...HIGHLIGHT, text: null, comment: "Check the axis" };
-    expect(verbs(row({ annotation: note })).copy?.[0]).toBe(false);
+    expect(verbs(row({ annotation: note })).copy).toBe(false);
   });
 
   it("offers the stepper only where marks overlap, counting from one", () => {

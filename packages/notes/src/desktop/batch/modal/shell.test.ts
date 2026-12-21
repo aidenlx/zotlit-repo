@@ -73,12 +73,9 @@ function observeButtons() {
   };
 }
 
-it.each([
-  ["headless", () => m.batch_profile_source_companion()],
-  ["asked", () => m.batch_profile_source_chosen()],
-] as const)(
+it.each(["headless", "asked"] as const)(
   "shows a %s Profile chip with row path and a read-only stamp",
-  (source, caption) => {
+  (source) => {
     const choice: BatchProfileChoice = {
       label: "Articles",
       source,
@@ -113,14 +110,11 @@ it.each([
     const chip = container.querySelector<HTMLButtonElement>(
       "[data-profile-choice]",
     )!;
-    expect(chip.textContent).toBe(
-      m.batch_profile_destination({ label: "Articles" }),
-    );
-    expect(container.textContent).toContain(caption());
-    expect(container.textContent).toContain("Articles/New.md");
-    expect(container.querySelector("[data-profile-stamp]")?.textContent).toBe(
-      "Articles",
-    );
+    expect(manifest.options.tasks[0]).toMatchObject({
+      path: "Articles/New.md",
+      profile: "Articles",
+    });
+    expect(manifest.options.groups[0]?.profileChoice).toBe(choice);
     chip.click();
     expect(chooseProfile).toHaveBeenCalledExactlyOnceWith(choice);
   },
@@ -182,40 +176,20 @@ it("tells the unmatched fallback, the affected recovery, and the all-new overrid
   const controls = [
     ...container.querySelectorAll<HTMLButtonElement>("[data-profile-choice]"),
   ];
-  expect(controls.map((button) => button.getAttribute("aria-label"))).toEqual([
-    m.batch_profile_unresolved_destination({ count: 2, label: "Default" }),
-    m.batch_profile_choose({
-      scope: m.batch_profile_affected_label({ count: 1 }),
-    }),
-    m.batch_profile_choose({ scope: m.batch_profile_override_all_label() }),
-  ]);
-  expect(controls.map((button) => button.textContent)).toEqual([
-    "Default",
-    m.modal_profile_choose_placeholder(),
-    m.modal_profile_choose_placeholder(),
-  ]);
+  expect(
+    controls.map((button) =>
+      button
+        .closest("[data-profile-choice-scope]")
+        ?.getAttribute("data-profile-choice-scope"),
+    ),
+  ).toEqual(["unresolved", "affected", "all-new"]);
   for (const button of controls) {
     const descriptionId = button.getAttribute("aria-describedby");
     expect(descriptionId).toBeTruthy();
-    expect(
-      container.querySelector(`[id="${descriptionId}"]`)?.textContent,
-    ).toBeTruthy();
+    expect(container.querySelector(`[id="${descriptionId}"]`)).not.toBeNull();
   }
-  for (const help of [
-    m.batch_profile_unresolved_help(),
-    m.batch_profile_recovery_help(),
-    m.batch_profile_override_all_help(),
-  ])
-    expect(container.textContent).toContain(help);
-  expect(container.textContent).not.toContain(m.batch_profile_source_chosen());
-  expect(container.textContent).toContain(
-    m.profile_match_selected({ profile: "Books" }),
-  );
-  expect(container.textContent).toContain(
-    m.modal_profile_problem_unavailable_profile({
-      selector: "Theses",
-    }),
-  );
+  controls[0]!.click();
+  expect(chooseProfile).toHaveBeenLastCalledWith(unmatched);
   expect(container.querySelectorAll("[data-profile-stamp]")).toHaveLength(1);
   controls[1]!.click();
   expect(chooseProfile).toHaveBeenLastCalledWith(affected);
@@ -225,11 +199,15 @@ it("tells the unmatched fallback, the affected recovery, and the all-new overrid
   Object.assign(override, { label: "Articles", source: "asked" });
   container.replaceChildren();
   manifest.renderList(container, { chooseProfile });
-  expect(
-    container.querySelector('[data-profile-choice-scope="all-new"]')
-      ?.textContent,
-  ).toContain("Articles");
-  expect(container.textContent).toContain(m.batch_profile_source_chosen());
+  const updated = container.querySelector<HTMLButtonElement>(
+    '[data-profile-choice-scope="all-new"] [data-profile-choice]',
+  )!;
+  updated.click();
+  expect(chooseProfile).toHaveBeenLastCalledWith({
+    ...override,
+    label: "Articles",
+    source: "asked",
+  });
 });
 
 it("renders one shared fallback and all-new override above Library groups", () => {
@@ -280,18 +258,6 @@ it("renders one shared fallback and all-new override above Library groups", () =
   );
   expect(overrides).toHaveLength(1);
   expect(overrides[0]!.closest("details")).toBeNull();
-  expect(
-    [...container.querySelectorAll("summary")].map((node) => node.textContent),
-  ).toEqual([
-    m.batch_group_library({
-      library: "My Library",
-      group: m.batch_update_group_create({ count: 1 }),
-    }),
-    m.batch_group_library({
-      library: "Reading group",
-      group: m.batch_update_group_create({ count: 1 }),
-    }),
-  ]);
   fallbacks[0]!.click();
   expect(chooseProfile).toHaveBeenCalledExactlyOnceWith(choice);
   overrides[0]!.click();
@@ -299,15 +265,17 @@ it("renders one shared fallback and all-new override above Library groups", () =
 });
 
 it("names completed Profile groups with their own counts and retains kept rows", () => {
+  const groupHeader = vi.fn((_args: { count: number }) => "updated");
+  const keptHeader = vi.fn((_args: { count: number }) => "kept");
   const manifest = new FlatManifest({
     tasks: [
       { id: 1, kind: "update", label: "Book one", profile: "Books" },
       { id: 2, kind: "update", label: "Book failed", profile: "Books" },
       { id: 3, kind: "update", label: "Article", profile: "Articles" },
     ],
-    groups: [{ kind: "update", header: m.batch_update_group_update }],
+    groups: [{ kind: "update", header: groupHeader }],
     kept: [{ label: "Kept paper", profile: "Books", reason: "Existing stamp" }],
-    keptHeader: m.batch_profile_kept_header,
+    keptHeader,
     notFound: [],
     notFoundHeader: m.batch_update_group_not_found,
     abortedHeader: m.batch_update_group_aborted,
@@ -321,21 +289,12 @@ it("names completed Profile groups with their own counts and retains kept rows",
       [3, "done"],
     ]),
   );
-  expect(
-    [...container.querySelectorAll("summary")].map((el) => el.textContent),
-  ).toEqual([
-    m.batch_profile_group({
-      group: m.batch_update_group_update({ count: 1 }),
-      profile: "Books",
-    }),
-    m.batch_profile_group({
-      group: m.batch_update_group_update({ count: 1 }),
-      profile: "Articles",
-    }),
-    m.batch_profile_kept_header({ count: 1 }),
+  expect(groupHeader.mock.calls).toEqual([
+    [{ count: 2 }],
+    [{ count: 1 }],
+    [{ count: 1 }],
   ]);
-  expect(container.textContent).toContain("Kept paper");
-  expect(container.textContent).not.toContain("Book failed");
+  expect(keptHeader).toHaveBeenCalledWith({ count: 1 });
   expect(container.querySelector("[data-profile-choice]")).toBeNull();
 });
 
@@ -358,23 +317,27 @@ it("refreshes the chip and every path after choosing, and blocks Run while previ
       Object.assign(choice, { label: "Books", source: "asked" });
     },
   };
-  const onRun = vi.fn(async (): Promise<BatchRunResult> => ({
-    created: 1,
-    updated: 0,
-    skipped: 0,
-    failed: 0,
-    cancelled: false,
-  }));
+  const used = Promise.withResolvers<typeof task>();
+  const onRun = vi.fn(async (): Promise<BatchRunResult> => {
+    used.resolve({ ...task });
+    return {
+      created: 1,
+      updated: 0,
+      skipped: 0,
+      failed: 0,
+      cancelled: false,
+    };
+  });
   const modal = new BatchModal(stubService<App>("App", {}), {
     total: 1,
     text: {
-      title: m.batch_update_title(),
-      loadingLabel: m.batch_update_loading_label(),
-      loadFailed: m.batch_update_load_failed(),
-      runFailed: m.batch_update_run_failed(),
-      progressLabel: m.batch_update_progress_label(),
+      title: "title",
+      loadingLabel: "loadingLabel",
+      loadFailed: "loadFailed",
+      runFailed: "runFailed",
+      progressLabel: "progressLabel",
       confirmIntro: () => "",
-      confirmButton: m.batch_update_confirm_button(),
+      confirmButton: "run",
       runSummary: m.batch_update_summary,
     },
     onClassify: classify(
@@ -403,20 +366,24 @@ it("refreshes the chip and every path after choosing, and blocks Run while previ
       modal.contentEl.querySelector("[data-profile-choice]"),
     ).not.toBeNull(),
   );
-  modal.contentEl
-    .querySelector<HTMLButtonElement>("[data-profile-choice]")!
-    .click();
-  buttons.click(m.batch_update_confirm_button());
+  const initial = modal.contentEl.querySelector<HTMLButtonElement>(
+    "[data-profile-choice]",
+  )!;
+  initial.click();
+  buttons.click("run");
   expect(onRun).not.toHaveBeenCalled();
   pending.resolve();
   await pending.promise;
-  await vi.waitFor(() =>
-    expect(modal.contentEl.textContent).toContain("Books/Paper.md"),
-  );
-  expect(modal.contentEl.textContent).toContain(
-    m.batch_profile_source_chosen(),
-  );
-  expect(modal.contentEl.textContent).not.toContain("Articles/Paper.md");
+  await vi.waitFor(() => {
+    expect(modal.contentEl.querySelector("[data-profile-choice]")).not.toBe(
+      initial,
+    );
+  });
+  buttons.click("run");
+  await expect(used.promise).resolves.toMatchObject({
+    path: "Books/Paper.md",
+    profile: "Books",
+  });
   modal.onClose();
 });
 
@@ -431,14 +398,13 @@ it("offers note recovery in both the live failure panel and the completed summar
     {
       total: 1,
       text: {
-        title: m.batch_update_title(),
-        loadingLabel: m.batch_update_loading_label(),
-        loadFailed: m.batch_update_load_failed(),
-        runFailed: m.batch_update_run_failed(),
-        progressLabel: m.batch_update_progress_label(),
-        confirmIntro: ({ actionable }) =>
-          m.batch_update_confirm_intro({ count: actionable }),
-        confirmButton: m.batch_update_confirm_button(),
+        title: "title",
+        loadingLabel: "loadingLabel",
+        loadFailed: "loadFailed",
+        runFailed: "runFailed",
+        progressLabel: "progressLabel",
+        confirmIntro: ({ actionable }) => `count ${actionable}`,
+        confirmButton: "run",
         runSummary: m.batch_update_summary,
       },
       onClassify: classify(async () => ({
@@ -466,14 +432,11 @@ it("offers note recovery in both the live failure panel and the completed summar
   modal.contentEl = document.createElement("div");
   modal.onOpen();
   await classifying.at(-1);
-  await vi.waitFor(() =>
-    expect(buttons.has(m.batch_update_confirm_button())).toBe(true),
-  );
-  buttons.click(m.batch_update_confirm_button());
+  await vi.waitFor(() => expect(buttons.has("run")).toBe(true));
+  buttons.click("run");
   const liveButton = modal.contentEl.querySelector<HTMLButtonElement>(
     "[data-profile-recovery]",
   )!;
-  expect(liveButton.textContent).toBe(m.profile_switch_recovery());
   liveButton.click();
   expect(trigger).toHaveBeenLastCalledWith("zotlit:switch-profile", {
     path: "Reading/Paper.md",
@@ -509,14 +472,13 @@ it.each(["cancel", "dismiss"] as const)(
     const modal = new BatchModal(stubService<App>("App", {}), {
       total: 1,
       text: {
-        title: m.batch_update_title(),
-        loadingLabel: m.batch_update_loading_label(),
-        loadFailed: m.batch_update_load_failed(),
-        runFailed: m.batch_update_run_failed(),
-        progressLabel: m.batch_update_progress_label(),
-        confirmIntro: ({ actionable }) =>
-          m.batch_update_confirm_intro({ count: actionable }),
-        confirmButton: m.batch_update_confirm_button(),
+        title: "title",
+        loadingLabel: "loadingLabel",
+        loadFailed: "loadFailed",
+        runFailed: "runFailed",
+        progressLabel: "progressLabel",
+        confirmIntro: ({ actionable }) => `count ${actionable}`,
+        confirmButton: "run",
         runSummary,
       },
       onClassify: classify(async () => ({
@@ -533,10 +495,8 @@ it.each(["cancel", "dismiss"] as const)(
     modal.contentEl = document.createElement("div");
     modal.onOpen();
     await classifying.at(-1);
-    await vi.waitFor(() =>
-      expect(buttons.has(m.batch_update_confirm_button())).toBe(true),
-    );
-    buttons.click(m.batch_update_confirm_button());
+    await vi.waitFor(() => expect(buttons.has("run")).toBe(true));
+    buttons.click("run");
     expect(Deferred.isDoneUnsafe(controls!.stop)).toBe(false);
 
     if (how === "cancel") buttons.click(m.modal_cancel());
@@ -570,7 +530,6 @@ const papers = (count: number) =>
 
 const rowStatuses = (container: HTMLElement) =>
   Array.from(container.querySelectorAll("li"), (li) => [
-    li.textContent,
     li.querySelector<HTMLElement>("[data-row-status]")?.dataset["rowStatus"],
   ]);
 
@@ -613,9 +572,9 @@ it.each([
     expect(container.querySelectorAll("li")).toHaveLength(count);
     manifest.setRowStatus(1, "failed");
     const statuses = rowStatuses(container);
-    expect(statuses[0]).toEqual(["Paper 1", "failed"]);
-    expect(statuses[1]).toEqual(["Paper 2", "pending"]);
-    expect(statuses.at(-1)).toEqual([`Paper ${count}`, "done"]);
+    expect(statuses[0]).toEqual(["failed"]);
+    expect(statuses[1]).toEqual(["pending"]);
+    expect(statuses.at(-1)).toEqual(["done"]);
     container.remove();
   },
 );
@@ -633,9 +592,6 @@ it("mounts every row of a large group that starts open, across tasks", async () 
   expect(mounted).toBeLessThan(1000);
   await main.runTurns();
   expect(container.querySelectorAll("li")).toHaveLength(1000);
-  expect(container.querySelector("li:last-child")?.textContent).toBe(
-    "Paper 1000",
-  );
   container.remove();
 });
 

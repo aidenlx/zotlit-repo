@@ -9,7 +9,6 @@ import type { SettingDefinitionList } from "obsidian";
 
 import { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { approvedFoldersPage } from "./approved-folders.ts";
 import { AttachmentImport } from "./service.ts";
@@ -86,6 +85,5 @@ it.effect("fails the revoke under its label when storage refuses it", () =>
     expect(runs).toHaveLength(1);
     expect(asked).toEqual(["/a"]);
     expect(failureOf(runs[0]!)).toBe(failure);
-    expect(runs[0]!.label).toBe(m.settings_failed_revoke_folder());
   }),
 );

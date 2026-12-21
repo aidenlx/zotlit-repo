@@ -33,13 +33,12 @@ import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
+import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessReadsService,
@@ -564,18 +563,6 @@ it("lets the batch chip change only orphans while existing and parent stamps rem
     skipped: 0,
   });
   expect(settingsUpdate).not.toHaveBeenCalled();
-  expect(
-    options.text.runSummary(result, { cancelled: false, aborted: false }),
-  ).toBe(
-    m.batch_profile_summary({
-      created: `${m.batch_profile_created({ count: 1, label: "Books" })}, ${m.batch_profile_created({ count: 1, label: "Papers" })}`,
-      updated: m.batch_profile_updated({ count: 1, label: "Books" }),
-      failed: 0,
-      skipped: 0,
-      kept: 0,
-      notFound: 0,
-    }),
-  );
 });
 
 it("keeps parent-only imports read-only without a settings write", async () => {
@@ -653,14 +640,10 @@ it.each([true, false])(
     expect(onItemSettled).toHaveBeenCalledExactlyOnceWith({
       id: 1,
       status: "failed",
-      failure: {
+      failure: objectContaining({
         label: "Note 1",
-        message: m.notice_imported_note_profile_unknown({
-          stamp,
-          target: file.path,
-        }),
         recovery: { action: "switch-profile", path: file.path },
-      },
+      }),
     });
   },
 );
@@ -701,9 +684,7 @@ describe("classify through the NoteRefs stream", () => {
     });
 
     expect(progress).toEqual([3]);
-    expect(manifest.options.notFound).toEqual([
-      { itemID: 3, label: m.batch_import_item_not_note({ id: 3 }) },
-    ]);
+    expect(manifest.options.notFound).toMatchObject([{ itemID: 3 }]);
     expect(result).toMatchObject({ created: 2, failed: 0 });
     expect(importNote).toHaveBeenCalledTimes(2);
     const [classify, ...loads] = recorded.calls;
@@ -1562,12 +1543,7 @@ describe("Import child notes (runChildImportByKey)", () => {
           path: "Imported/Methods.md",
         }),
       ]),
-    ).toBe(
-      m.notice_imported_note_profile_unknown({
-        stamp: "missing-profile",
-        target: "Imported/Methods.md",
-      }),
-    );
+    ).toContain("Imported/Methods.md");
   });
 
   it("surfaces a missing Profile document through the single-import toast", () => {

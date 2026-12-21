@@ -282,8 +282,7 @@ export class TestReplica extends Replica {
           this.ctx.abort("The test stops the object after a confirm");
       },
       confirmLimitMs: () => this.#confirmLimitMs,
-      clock: () =>
-        this.#stoppedClock ?? Temporal.Now.instant().epochMilliseconds,
+      clock: () => this.#stoppedClock,
       perform: async (effect, perform) => {
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;

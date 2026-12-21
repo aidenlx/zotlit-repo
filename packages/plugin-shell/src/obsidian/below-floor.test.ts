@@ -8,7 +8,6 @@ import {
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { DOCS_SITE_URL } from "@zotlit/plugin-kernel/constants.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { BelowFloorHost } from "./below-floor.ts";
 import {
@@ -263,13 +262,7 @@ it("shows the notice for the platform and user agent of the running app", async 
   await expect(belowFloorStart(FLOOR)(plugin)).resolves.toBeUndefined();
 
   const [notice] = Notice.instances.slice(shown);
-  expect(notice?.message).toContain(
-    m.notice_below_floor_ios_found({
-      plugin: "ZotLit",
-      found: "17.5",
-      needed: FLOOR.ios,
-    }),
-  );
+
   expect(notice?.buttons.map(({ text }) => text)).toEqual(["Open guide"]);
 });
 

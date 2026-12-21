@@ -126,7 +126,7 @@ export function runClose(
         sql`select libraryType as type, remoteID as id from replicaSyncLibraries`,
       )
       .map(({ type, id }) => ({ type, id: Number(id) })),
-    now = Temporal.Now.instant(),
+    now = Temporal.Instant.from("2026-01-01T00:00:00Z"),
     commits = Infinity,
   }: {
     readonly built?: readonly BuiltLibrary[];
@@ -170,7 +170,7 @@ export function runClose(
 export function applyDownloaded(
   db: ZoteroWriteDatabase,
   {
-    now = Temporal.Now.instant(),
+    now = Temporal.Instant.from("2026-01-01T00:00:00Z"),
     locale,
   }: {
     readonly now?: Temporal.Instant;

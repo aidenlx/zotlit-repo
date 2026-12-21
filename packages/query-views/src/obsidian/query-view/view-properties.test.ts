@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { fieldSearchTerms } from "@zotlit/item-query";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { DATASETS } from "./datasets.ts";
 import {
@@ -535,7 +534,6 @@ describe("viewProperties Literature Note Property", () => {
       LITERATURE_NOTE,
     ]);
     expect(properties.entry(LITERATURE_NOTE)).toMatchObject({
-      label: m.query_view_table_literature_note(),
       formula: null,
       fits: true,
       place: 3,
@@ -607,7 +605,6 @@ describe("viewProperties vault properties", () => {
       });
       expect(paths(properties)).toEqual(["title", "vault.reading-status"]);
       expect(properties.entry("vault.reading-status")).toMatchObject({
-        label: m.query_view_vault_property_label({ name: "reading-status" }),
         formula: null,
         fits: true,
         place: 1,

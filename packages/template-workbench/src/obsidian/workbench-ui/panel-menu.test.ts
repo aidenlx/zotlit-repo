@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import type { WorkbenchPanels } from "./panel-layout.ts";
 import { INITIAL_PANELS } from "./panel-layout.ts";
 import { panelSizeMenus } from "./panel-menu.ts";
@@ -18,31 +16,23 @@ const at = (width: number) => ({
 
 const read = (menus: ReturnType<typeof panelSizeMenus>) =>
   menus.map((menu) => [
-    menu.label,
+    menu.handle,
     menu.axis,
-    menu.items.map((item) => (item.disabled ? `(${item.label})` : item.label)),
+    menu.items.map(({ resize, disabled }) => ({ resize, disabled })),
   ]);
 
 describe("the panel size menus", () => {
-  it("names each handle the view draws, with entries for its direction", () => {
-    const widths = [
-      m.workbench_panel_wider(),
-      m.workbench_panel_narrower(),
-      `(${m.workbench_panel_reset_width()})`,
+  it("offers the three sizing actions for the available axis", () => {
+    const actions = [
+      { resize: "grow", disabled: false },
+      { resize: "shrink", disabled: false },
+      { resize: "reset", disabled: true },
     ];
     expect(read(panelSizeMenus(BOTH, at(1200)))).toEqual([
-      [m.workbench_preview_resize(), "horizontal", widths],
+      ["preview", "horizontal", actions],
     ]);
     expect(read(panelSizeMenus(BOTH, at(560)))).toEqual([
-      [
-        m.workbench_preview_resize(),
-        "vertical",
-        [
-          m.workbench_panel_taller(),
-          m.workbench_panel_shorter(),
-          `(${m.workbench_panel_reset_height()})`,
-        ],
-      ],
+      ["split", "vertical", actions],
     ]);
   });
 

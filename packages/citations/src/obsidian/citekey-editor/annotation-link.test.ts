@@ -1,7 +1,11 @@
-// @vitest-environment happy-dom
 import { EditorState, Prec } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
+
+// @vitest-environment happy-dom
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+
+import { recordInlineRenders } from "#__fixtures__/citation-text/rendering.ts";
 
 const { tokenClassNodeProp, editorMode } = vi.hoisted(() => ({
   tokenClassNodeProp: {},
@@ -293,7 +297,7 @@ describe("annotationLinkHoverExtension", () => {
     expect(shown).toHaveLength(1);
     const anchor = shown[0]!.targetEl;
     expect(anchor.contains(linkText) && anchor.contains(url)).toBe(true);
-    expect(anchor.textContent).toBe(LINK);
+    expect(view.state.doc.toString()).toContain(LINK);
   });
 
   it("shows the second of two touching links when its text is hovered", () => {
@@ -329,7 +333,7 @@ describe("annotationLinkHoverExtension", () => {
     secondText.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 
     expect(shown.map(({ link }) => link.annotationKey)).toEqual(["Q8ZR4TDH"]);
-    expect(shown[0]!.targetEl.textContent).toBe(second);
+    expect(shown[0]!.targetEl.contains(secondText)).toBe(true);
   });
 });
 
@@ -384,14 +388,9 @@ function livePreviewEditor(
   return view;
 }
 
-function shownAs(view: EditorView, text: string): HTMLElement | undefined {
-  return [...view.contentDOM.querySelectorAll<HTMLElement>("span")].find(
-    (element) => element.textContent === text,
-  );
-}
-
 describe("Annotation Citations in Live Preview", () => {
   it("shows the formatted citation in place of the link", () => {
+    using renders = recordInlineRenders();
     const shown: AnnotationHoverRequest[] = [];
     const view = livePreviewEditor(
       `See ${CITATION} here.`,
@@ -402,14 +401,15 @@ describe("Annotation Citations in Live Preview", () => {
     );
     using _ = { [Symbol.dispose]: () => view.destroy() };
 
-    expect(view.contentDOM.textContent).toBe("See (Doe 2024, 2) here.");
+    expect(renders.in(view.dom)).toEqual([[{ t: "Str", c: "(Doe 2024, 2)" }]]);
   });
 
   it("keeps the link while the setting is off", () => {
     const view = livePreviewEditor(`See ${CITATION} here.`, linkHandlers([]));
     using _ = { [Symbol.dispose]: () => view.destroy() };
 
-    expect(view.contentDOM.textContent).toBe(`See ${CITATION} here.`);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
+    expect(view.state.doc.toString()).toBe(`See ${CITATION} here.`);
   });
 
   it("keeps the link in Source mode", () => {
@@ -423,7 +423,8 @@ describe("Annotation Citations in Live Preview", () => {
     );
     using _ = { [Symbol.dispose]: () => view.destroy() };
 
-    expect(view.contentDOM.textContent).toBe(`See ${CITATION} here.`);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
+    expect(view.state.doc.toString()).toBe(`See ${CITATION} here.`);
   });
 
   it("keeps a link with text, and one the citations leave out, as links", () => {
@@ -437,7 +438,8 @@ describe("Annotation Citations in Live Preview", () => {
     );
     using _ = { [Symbol.dispose]: () => view.destroy() };
 
-    expect(view.contentDOM.textContent).toBe(
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
+    expect(view.state.doc.toString()).toBe(
       `See ${labelled} and ${CITATION} here.`,
     );
   });
@@ -455,9 +457,9 @@ describe("Annotation Citations in Live Preview", () => {
     );
     using _ = { [Symbol.dispose]: () => view.destroy() };
 
-    shownAs(view, "(Doe 2024, 2)")!.dispatchEvent(
-      new MouseEvent("mouseover", { bubbles: true }),
-    );
+    view.dom
+      .querySelector<HTMLElement>(`.${themeHook.citation}`)!
+      .dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 
     expect(shown).toHaveLength(1);
     expect(shown[0]!.link.annotationKey).toBe("FDRFQ7C2");
@@ -477,9 +479,9 @@ describe("Annotation Citations in Live Preview", () => {
     );
     using _ = { [Symbol.dispose]: () => view.destroy() };
 
-    shownAs(view, "(Doe 2024, 2)")!.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, button: 0 }),
-    );
+    view.dom
+      .querySelector<HTMLElement>(`.${themeHook.citation}`)!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
 
     expect(open).toHaveBeenCalledWith(CITATION_URL, undefined);
   });

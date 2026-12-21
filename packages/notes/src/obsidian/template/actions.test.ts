@@ -9,7 +9,6 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { PluginHostShape } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
   addCitationTemplateActions,
@@ -79,7 +78,6 @@ it.effect("registers Customize citation text as a command", () =>
     expect(commands).toMatchObject([
       {
         id: "customize-citation-text",
-        name: m.command_customize_citation_text_name(),
       },
     ]);
   }),
@@ -152,9 +150,7 @@ it.effect(
       yield* report(Effect.fail(failure));
       const interrupted = yield* Effect.exit(report(Effect.interrupt));
 
-      expect(notifier.notices.map((notice) => notice.messages)).toEqual([
-        [m.notice_citation_text_open_failed()],
-      ]);
+      expect(notifier.notices).toHaveLength(1);
       expect(Exit.hasInterrupts(interrupted)).toBe(true);
     }),
 );

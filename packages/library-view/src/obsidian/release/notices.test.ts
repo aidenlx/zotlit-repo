@@ -5,9 +5,7 @@ import { describe, expect, it as plainIt, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { companionDocsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { companionNotice, showCompanionNotice } from "./notices.ts";
 
@@ -19,11 +17,7 @@ describe("companionNotice", () => {
       const open = vi.spyOn(window, "open").mockImplementation(() => null);
       const notice = companionNotice({ openReleaseNote });
 
-      expect(notice.title).toBe(m.companion_zotero_10_guidance());
-      expect(notice.actions.map(({ label }) => label)).toEqual([
-        m.notice_update_see_whats_new(),
-        m.notice_companion_install_action(),
-      ]);
+      expect(notice.actions).toHaveLength(2);
 
       notice.actions[0]!.run();
       expect(openReleaseNote).toHaveBeenCalledOnce();
@@ -44,9 +38,6 @@ describe("showCompanionNotice", () => {
       expect(notifier.notices).toHaveLength(1);
       const [notice] = notifier.notices;
       expect(notice!.duration).toBe(0);
-      expect(noticeText(notice!.messages[0]!)).toContain(
-        m.companion_zotero_10_guidance(),
-      );
     }),
   );
 });

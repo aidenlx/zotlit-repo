@@ -6,7 +6,6 @@ import { expect } from "vitest";
 import { planItemFilter, queryItemFrom } from "@zotlit/item-query";
 import type { LanguagePack } from "@zotlit/obsidian-i18n";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import chinesePack from "@zotlit/plugin-messages/zh-CN.json";
 
@@ -229,9 +228,10 @@ it.effect(
         description: "",
         includeFolders: true,
       };
-      expect((yield* Effect.flip(plan.render(options))).message).toContain(
-        m.profile_match_metadata_changed(),
-      );
+      const refusal = yield* Effect.flip(plan.render(options));
+      expect(refusal).toMatchObject({
+        cause: { cause: { code: "match-changed" } },
+      });
       const renderResult = yield* plan.render({
         ...options,
         includeMatch: false,
@@ -275,7 +275,7 @@ it.effect.each([true, false])(
 );
 
 it.effect(
-  "uses the active language for Share and Import match-alias errors",
+  "refuses Share and Import match-alias edits under an alternate active locale",
   () =>
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
@@ -292,28 +292,27 @@ it.effect(
       );
       const plan = yield* f.profileService.prepareShare(id);
       expect(runtime.getLocale()).toBe("zh-CN");
-      expect(m.profile_match_metadata_changed()).toBe(
-        chinesePack.messages.profile_match_metadata_changed,
+      const shareRefusal = yield* Effect.flip(
+        plan.render({
+          version: "1.0.0",
+          author: "Another author",
+          description: "",
+          includeFolders: true,
+        }),
       );
-      expect(
-        (yield* Effect.flip(
-          plan.render({
-            version: "1.0.0",
-            author: "Another author",
-            description: "",
-            includeFolders: true,
-          }),
-        )).message,
-      ).toContain(m.profile_match_metadata_changed());
+      expect(shareRefusal).toMatchObject({
+        cause: { cause: { code: "match-changed" } },
+      });
       const incoming = `${beforeMatch.replace(
         "folder: Books",
         `folder: &condition 'tags.contains("Reading")'`,
       )}match: *condition\r\n${afterMatch}`;
-      expect(
-        (yield* Effect.flip(
-          f.profileService.prepareImport(incoming, { folder: "Recipient" }),
-        )).message,
-      ).toContain(m.profile_match_metadata_changed());
+      const importRefusal = yield* Effect.flip(
+        f.profileService.prepareImport(incoming, { folder: "Recipient" }),
+      );
+      expect(importRefusal).toMatchObject({
+        cause: { cause: { code: "match-changed" } },
+      });
     }),
 );
 

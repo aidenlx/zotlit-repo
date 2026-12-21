@@ -167,10 +167,12 @@ describe("toCopiedBibliography rich HTML", () => {
     const rendered = paragraphs(html);
 
     expect(rendered.map((p) => p.tagName)).toEqual(["P", "P"]);
-    expect(rendered.map((p) => p.textContent)).toEqual([
-      "Rivers, A. (2020). Field notes. Harbour Press.",
-      "Stone, B. (2018). Tidal margins. Harbour Press.",
-    ]);
+    expect(html).toContain(
+      "<p>Rivers, A. (2020). <em>Field notes</em>. Harbour Press.</p>",
+    );
+    expect(html).toContain(
+      "<p>Stone, B. (2018). <em>Tidal margins</em>. Harbour Press.</p>",
+    );
   });
 
   it("keeps the Entry Markers and the bibliography order of a numeric style", () => {
@@ -185,10 +187,9 @@ describe("toCopiedBibliography rich HTML", () => {
       ),
     ]);
 
-    expect(paragraphs(html).map((p) => p.textContent)).toEqual([
-      "[1] Stone, B. Tidal margins. Harbour Press, 2018.",
-      "[2] Rivers, A. Field notes. Harbour Press, 2020.",
-    ]);
+    expect(html).toBe(
+      "<p>[1] Stone, B. Tidal margins. Harbour Press, 2018.</p>\n<p>[2] Rivers, A. Field notes. Harbour Press, 2020.</p>",
+    );
   });
 
   it("keeps the inline CSL semantics a style rendered", () => {
@@ -208,12 +209,10 @@ describe("toCopiedBibliography rich HTML", () => {
     ]);
     const [rendered] = paragraphs(html);
 
-    expect(rendered!.querySelector("em")?.textContent).toBe("H");
-    expect(rendered!.querySelector("sub")?.textContent).toBe("2");
-    expect(rendered!.querySelector("sup")?.textContent).toBe("3");
-    expect(
-      rendered!.querySelector("span")?.style.getPropertyValue("font-variant"),
-    ).toBe("small-caps");
+    expect(html).toContain("<em>H</em>");
+    expect(html).toContain("<sub>2</sub>");
+    expect(html).toContain("<sup>3</sup>");
+    expect(html).toContain("font-variant: small-caps");
     expect(rendered!.querySelector("a")?.getAttribute("href")).toBe(
       "https://doi.org/10.1000/182",
     );
@@ -226,10 +225,8 @@ describe("toCopiedBibliography rich HTML", () => {
         ...words(". Rivers, A. (2020)."),
       ]),
     ]);
-    const [rendered] = paragraphs(html);
-
-    expect(rendered!.querySelector("del")?.textContent).toBe("Retracted");
-    expect(rendered!.textContent).toBe("Retracted. Rivers, A. (2020).");
+    expect(html).toContain("<del>Retracted</del>");
+    expect(html).toBe("<p><del>Retracted</del>. Rivers, A. (2020).</p>");
   });
 
   it("carries the styling of a CSL semantic and no markup of its own", () => {
@@ -243,8 +240,8 @@ describe("toCopiedBibliography rich HTML", () => {
     const semantic = rendered!.querySelector("span")!;
 
     expect(semantic.getAttributeNames()).toEqual(["style"]);
-    expect(semantic.style.getPropertyValue("font-variant")).toBe("small-caps");
-    expect(rendered!.textContent).toBe("ii Field notes.");
+    expect(html).toContain("font-variant: small-caps");
+    expect(html).toContain("</span> Field notes.</p>");
   });
 
   it("keeps a link's text and drops a target no destination should follow", () => {
@@ -262,9 +259,7 @@ describe("toCopiedBibliography rich HTML", () => {
     expect(
       [...rendered!.querySelectorAll("a")].map((a) => a.getAttribute("href")),
     ).toEqual(["mailto:rivers@example.org"]);
-    expect(rendered!.textContent).toBe(
-      "Field notes, Tidal margins, Rivers, A.",
-    );
+    expect(html).toContain("Field notes, Tidal margins, <a");
   });
 
   it("keeps the punctuation and non-ASCII text of an entry", () => {
@@ -277,10 +272,9 @@ describe("toCopiedBibliography rich HTML", () => {
       ]),
     ]);
 
-    expect(paragraphs(html).map((p) => p.textContent)).toEqual([
-      "李四. 《潮汐边缘》. 港口出版社, 2018.",
-      "Rivers, A. — Field & notes.",
-    ]);
+    expect(html).toBe(
+      "<p>李四. 《潮汐边缘》. 港口出版社, 2018.</p>\n<p>Rivers, A. — <em>Field &amp; notes</em>.</p>",
+    );
   });
 
   it("writes an entry's text as text, whatever a style put in it", () => {
@@ -289,8 +283,8 @@ describe("toCopiedBibliography rich HTML", () => {
     ]);
 
     expect(html).not.toContain("<script>");
-    expect(paragraphs(html)[0]!.textContent).toBe(
-      "Rivers, A. <script>alert(1)</script> & Co.",
+    expect(html).toBe(
+      "<p>Rivers, A. &lt;script&gt;alert(1)&lt;/script&gt; &amp; Co.</p>",
     );
   });
 
@@ -299,9 +293,7 @@ describe("toCopiedBibliography rich HTML", () => {
       entry([...words("Rivers, A. (2020). Field notes."), note("Ibid., 12.")]),
     ]);
 
-    expect(paragraphs(html)[0]!.textContent).toBe(
-      "Rivers, A. (2020). Field notes.",
-    );
+    expect(html).toBe("<p>Rivers, A. (2020). Field notes.</p>");
   });
 
   it("returns nothing for an empty bibliography", () => {

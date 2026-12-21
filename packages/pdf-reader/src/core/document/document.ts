@@ -16,7 +16,7 @@ export interface ReaderDocument {
   current(): boolean;
   bytes(): Promise<Uint8Array | null>;
   page(pageIndex: number): Promise<PDFPageProxy | null>;
-  textContent(pageIndex: number): Promise<TextContent | null>;
+  textContent(this: void, pageIndex: number): Promise<TextContent | null>;
 }
 
 export interface HeadlessDocument extends ReaderDocument, AsyncDisposable {

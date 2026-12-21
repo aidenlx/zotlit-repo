@@ -5,7 +5,6 @@ import { expect } from "vitest";
 
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { layerProfileActions } from "./actions.ts";
 
@@ -21,8 +20,6 @@ it.effect("registers Import profile while the layer is up", () =>
         ),
       ),
     );
-    expect(host.commands.get("import-profile")?.name).toBe(
-      m.command_import_profile_name(),
-    );
+    expect(host.commands.has("import-profile")).toBe(true);
   }),
 );

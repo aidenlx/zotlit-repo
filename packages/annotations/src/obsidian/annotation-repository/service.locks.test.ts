@@ -3,7 +3,6 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { assert, expect } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   annotationItem,
   annotationPage,
@@ -61,7 +60,6 @@ const LOCKED = {
 const LOCKED_STEP = { kind: "locked", reason: "external" } as const;
 
 const EXTERNAL_BLOCK = {
-  reason: m.annot_view_lock_external(),
   action: null,
   source: "lock",
 } as const;
@@ -284,24 +282,17 @@ it.effect(
       expect(comment?.text).toBe("typed before the import");
       expect(fieldEditorControls(blocks.comment, comment, NOW)).toMatchObject({
         readOnly: true,
-        hint: m.annot_view_lock_external(),
       });
       const textDraft = yield* service.textDraftFor("text", "PUPR5FG5");
       const held = heldTextDraft("text", textDraft, {
         block: blocks.text,
         now: NOW,
       });
-      expect(held).toMatchObject({
-        text: "Identify your message",
-        reason: m.annot_view_lock_external(),
-      });
+      expect(held).toMatchObject({ text: "Identify your message" });
       expect(held?.actions.map(({ kind }) => kind)).toEqual(["discard"]);
       const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
       const tags = heldTagDraft(blocks.tags, tagDraft, NOW);
-      expect(tags).toMatchObject({
-        names: ["review"],
-        reason: m.annot_view_lock_external(),
-      });
+      expect(tags).toMatchObject({ names: ["review"] });
       expect(tags?.actions.map(({ kind }) => kind)).toEqual(["discard"]);
     }),
 );
@@ -624,7 +615,6 @@ const ANOTHER_USER_LOCKED = {
 } as const;
 
 const ANOTHER_USER_BLOCK = {
-  reason: m.annot_view_lock_another_user(),
   action: null,
   source: "lock",
 } as const;

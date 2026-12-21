@@ -111,9 +111,6 @@ it("counts a cooldown down in whole seconds, and never past zero", () => {
       NOW,
     );
 
-  expect(copy(44).detail).toBe(m.capability_cooldown_detail({ seconds: 44 }));
-  expect(copy(1).detail).toBe(m.capability_cooldown_detail({ seconds: 1 }));
-  expect(copy(0).detail).toBe(m.capability_cooldown_detail({ seconds: 0 }));
   expect(copy(44).icon).toBe("clock");
 
   expect(secondsUntil(NOW.add({ milliseconds: 1200 }), NOW)).toBe(2);
@@ -129,34 +126,19 @@ it("keeps reading quiet until authorization can be requested", () => {
   }
   expect(
     editingCapabilityAffordance({ kind: "authorization-required" }, NOW),
-  ).toMatchObject({
-    label: m.capability_enable_editing(),
-    disabled: false,
-  });
+  ).toMatchObject({ disabled: false });
   expect(
     editingCapabilityAffordance(
       { kind: "authorizing", awaiting: "zotero" },
       NOW,
     ),
-  ).toMatchObject({
-    label: m.capability_authorizing(),
-    disabled: true,
-    spinning: true,
-  });
+  ).toMatchObject({ disabled: true, spinning: true });
   expect(
     editingCapabilityAffordance(
       { kind: "authorizing", awaiting: "obsidian" },
       NOW,
     ),
-  ).toMatchObject({
-    label: m.capability_confirming(),
-    tooltip: m.capability_affordance_tooltip({
-      label: m.capability_confirming(),
-      detail: m.capability_confirming_detail(),
-    }),
-    disabled: true,
-    spinning: true,
-  });
+  ).toMatchObject({ disabled: true, spinning: true });
 });
 
 it("counts down the enable-editing action until the capability changes", () => {

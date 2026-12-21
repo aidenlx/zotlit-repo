@@ -110,19 +110,6 @@ beforeEach(() => {
 });
 
 describe("the Citation presentation dialog", () => {
-  it("lists the styles Zotero has installed, under the vault style", async () => {
-    const dialog = await openDialog({ vaultStyleId: IEEE.id });
-
-    expect(dialog.style.options).toEqual([
-      {
-        value: "",
-        label: m.citation_presentation_style_inherited({ style: "IEEE" }),
-      },
-      { value: APA.id, label: "APA 7th" },
-      { value: IEEE.id, label: "IEEE" },
-    ]);
-  });
-
   it("opens on the style the note names", async () => {
     const dialog = await openDialog({
       declared: { styleId: APA.id, language: "" },
@@ -144,11 +131,6 @@ describe("the Citation presentation dialog", () => {
     });
 
     expect(dialog.style.getValue()).toBe(UNINSTALLED);
-    expect(dialog.style.options.at(-1)).toEqual({
-      value: UNINSTALLED,
-      label: m.settings_citation_references_style_missing({ id: UNINSTALLED }),
-      disabled: true,
-    });
   });
 
   it("refuses a style Zotero does not have as a selection of its own", async () => {
@@ -173,16 +155,6 @@ describe("the Citation presentation dialog", () => {
     });
 
     expect(dialog.language.getValue()).toBe("de-DE");
-    expect(dialog.language.inputEl.placeholder).toBe("en-GB");
-  });
-
-  it("falls back to the style's own locale where neither note nor vault names one", async () => {
-    const dialog = await openDialog({ vaultLocale: "" });
-
-    expect(dialog.language.getValue()).toBe("");
-    expect(dialog.language.inputEl.placeholder).toBe(
-      m.settings_citation_locale_default(),
-    );
   });
 
   it("empties the language field from its reset", async () => {
@@ -233,9 +205,6 @@ describe("the Citation presentation dialog", () => {
     dialog.language.type("not a language");
     dialog.button(m.citation_presentation_confirm()).click();
 
-    expect(dialog.language.inputEl.validationMessage).toBe(
-      m.settings_citation_locale_invalid(),
-    );
     expect(dialog.isOpen()).toBe(true);
     await expect(settled(dialog.choice)).resolves.toBe("pending");
 

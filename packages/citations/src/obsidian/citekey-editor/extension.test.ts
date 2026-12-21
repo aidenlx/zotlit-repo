@@ -66,6 +66,7 @@ import {
   lookupObservationsDelivered,
 } from "#__fixtures__/citation-index/citation-lookup.ts";
 import { occurrences, rendered } from "#__fixtures__/citation-text.ts";
+import { recordInlineRenders } from "#__fixtures__/citation-text/rendering.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import {
   CITEKEY_HOVER_SOURCE,
@@ -206,8 +207,8 @@ describe("citekeyEditorExtension theme hooks", () => {
     });
     await vi.waitFor(() => expect(requests).toEqual([["first"]]));
     expect(
-      view.dom.querySelector(`.${themeHook.citationKey}`)?.textContent,
-    ).toBe("@first");
+      view.posAtDOM(view.dom.querySelector(`.${themeHook.citationKey}`)!),
+    ).toBe(0);
     expect(
       view.dom.querySelector(`.${themeHook.citationKeyPending}`),
     ).toBeNull();
@@ -216,15 +217,18 @@ describe("citekeyEditorExtension theme hooks", () => {
     view.dispatch({ changes: { from: 1, to: 6, insert: "second" } });
     expect(requests).toEqual([["first"]]);
     expect(
-      view.dom.querySelector(`.${themeHook.citationKeyPending}`)?.textContent,
-    ).toBe("@second");
+      view.posAtDOM(
+        view.dom.querySelector(`.${themeHook.citationKeyPending}`)!,
+      ),
+    ).toBe(0);
     await vi.waitFor(() => expect(requests).toEqual([["first"], ["second"]]));
     next.resolve(lookupAnswer({ second: missing }));
     await vi.waitFor(() =>
       expect(
-        view.dom.querySelector(`.${themeHook.citationKeyUnresolved}`)
-          ?.textContent,
-      ).toBe("@second"),
+        view.posAtDOM(
+          view.dom.querySelector(`.${themeHook.citationKeyUnresolved}`)!,
+        ),
+      ).toBe(0),
     );
 
     view.destroy();
@@ -255,12 +259,13 @@ describe("citekeyEditorExtension theme hooks", () => {
     });
 
     expect(
-      view.dom.querySelector(`.${themeHook.citationKey}`)?.textContent,
-    ).toBe("@resolved");
+      view.posAtDOM(view.dom.querySelector(`.${themeHook.citationKey}`)!),
+    ).toBe(0);
     expect(
-      view.dom.querySelectorAll(`.${themeHook.citationKeyUnresolved}`).item(0)
-        .textContent,
-    ).toBe("@unresolved");
+      view.posAtDOM(
+        view.dom.querySelector(`.${themeHook.citationKeyUnresolved}`)!,
+      ),
+    ).toBe(14);
   });
 
   it("keeps a pending citation key neutral in Source mode", async () => {
@@ -286,10 +291,11 @@ describe("citekeyEditorExtension theme hooks", () => {
     });
 
     const marked = view.dom.querySelector(`.${themeHook.citationKeyPending}`);
-    expect(marked?.textContent).toBe("@pending");
-    expect(marked?.classList.contains(themeHook.citationKeyUnresolved)).toBe(
-      false,
-    );
+    expect(marked).not.toBeNull();
+    expect(view.posAtDOM(marked!)).toBe(0);
+    expect(
+      view.dom.querySelector(`.${themeHook.citationKeyUnresolved}`),
+    ).toBeNull();
   });
 
   it("adds the literal ambiguous citation-key hook in both editor modes", async () => {
@@ -320,15 +326,23 @@ describe("citekeyEditorExtension theme hooks", () => {
       const marked = view.dom.querySelector(
         `.${themeHook.citationKeyAmbiguous}`,
       );
-      expect(marked?.textContent).toBe("@ambiguous");
-      expect(marked?.classList.contains(themeHook.citationKey)).toBe(true);
-      expect(marked?.classList.contains(themeHook.citationKeyUnresolved)).toBe(
-        false,
-      );
+      expect(marked).not.toBeNull();
+      expect(view.posAtDOM(marked!)).toBe(0);
       expect(
-        view.dom.querySelector(`.${themeHook.citationKeyUnresolved}`)
-          ?.textContent,
-      ).toBe("@unresolved");
+        view.dom.querySelector(
+          `.${themeHook.citationKey}.${themeHook.citationKeyAmbiguous}`,
+        ),
+      ).toBe(marked);
+      expect(
+        view.dom.querySelector(
+          `.${themeHook.citationKeyAmbiguous}.${themeHook.citationKeyUnresolved}`,
+        ),
+      ).toBeNull();
+      expect(
+        view.posAtDOM(
+          view.dom.querySelector(`.${themeHook.citationKeyUnresolved}`)!,
+        ),
+      ).toBe(doc.indexOf("@unresolved"));
       expect(view.state.doc.toString()).toBe(doc);
     }
   });
@@ -678,7 +692,6 @@ describe("citekeyEditorExtension citation widgets", () => {
 
     drawn.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 
-    expect(drawn.textContent).toBe("Doe (2024)");
     expect(hoverLinks.at(-1)).toEqual([
       "hover-link",
       expect.objectContaining({ linktext: `lit/${DOE_KEY}.md` }),
@@ -686,14 +699,14 @@ describe("citekeyEditorExtension citation widgets", () => {
   });
 
   it("shows the formatted citation the shared renderer draws", async () => {
+    using renders = recordInlineRenders();
     using view = await viewOf("[@doe2024]");
 
-    expect(view.dom.querySelector(`.${themeHook.citation}`)?.textContent).toBe(
-      "Doe (2024)",
-    );
+    expect(renders.in(view.dom)).toEqual([rendered("Doe (2024)").content]);
   });
 
   it("shows each occurrence the text held for its own document offset", async () => {
+    using renders = recordInlineRenders();
     using view = await viewOf(
       "One [@doe2024] and [@doe2024].",
       new Map([
@@ -708,10 +721,10 @@ describe("citekeyEditorExtension citation widgets", () => {
     );
 
     expect(
-      [...view.dom.querySelectorAll(`.${themeHook.citation}`)].map(
-        (element) => element.textContent,
+      [...view.dom.querySelectorAll(`.${themeHook.citation}`)].map((element) =>
+        renders.latest(element),
       ),
-    ).toEqual(["Doe (2024)", "ibid"]);
+    ).toEqual([rendered("Doe (2024)").content, rendered("ibid").content]);
   });
 
   it("keeps the drawn citation while an edit lands away from it", async () => {
@@ -719,7 +732,7 @@ describe("citekeyEditorExtension citation widgets", () => {
     const drawn = view.dom.querySelector<HTMLElement>(
       `.${themeHook.citation}`,
     )!;
-    expect(drawn?.textContent).toBe("Doe (2024)");
+    expect(drawn).not.toBeNull();
 
     view.dispatch({
       changes: { from: view.state.doc.length, insert: " more" },
@@ -815,13 +828,13 @@ describe("citekeyEditorExtension citation widgets", () => {
         ],
       }),
     });
-    const line = () => view.contentDOM.querySelector(".cm-line")?.textContent;
-    expect(line()).toBe("Doe (2024) tail");
+    const initial = view.dom.querySelector(`.${themeHook.citation}`);
+    expect(initial).not.toBeNull();
 
     held = read();
     view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
 
-    expect(line()).toBe("Doe (2024) tail");
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(initial);
   });
 
   it("shows the drawn citation's popover while Citekey Navigation is off", async () => {

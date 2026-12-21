@@ -55,19 +55,18 @@ describe.skipIf(!reachable)("Workbench editor restoration", () => {
               original.contentEl.querySelectorAll<HTMLElement>(
                 "[data-workbench-scroll]",
               ),
-            ).find(
-              (el) =>
-                el.clientHeight > 0 &&
-                el.scrollHeight - el.clientHeight > 50 &&
-                !el.closest("[hidden]"),
-            )?.dataset.workbenchScroll,
+            ).find((el) => {
+              if (el.closest("[hidden]")) return false;
+              el.scrollTop = 43;
+              return el.scrollTop === 43;
+            })?.dataset.workbenchScroll,
         );
         const region = (el: HTMLElement) =>
           el.querySelector<HTMLElement>(
             `[data-workbench-scroll="${scrollKey}"]`,
           )!;
         const scroller = region(original.contentEl);
-        scroller.scrollTop = 43;
+
         scroller.dispatchEvent(new Event("scroll"));
         const saved = original.getState();
         const ephemeral = await page.until("original Source position", () => {

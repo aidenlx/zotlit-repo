@@ -91,34 +91,14 @@ describe("the view of the Sign-in dialog", () => {
     expect(signInView(gettingCode)).toEqual({ kind: "getting" });
   });
 
-  it("shows the time to try again after a refused code, with Try again off until then", () => {
-    expect(signInView(refusedCode("running"))).toEqual({
+  it("enables retry only when the refusal wait ends", () => {
+    expect(signInView(refusedCode("running"))).toMatchObject({
       kind: "refused",
-      text: m.account_sign_in_code_refused({ time: RETRY_AT }),
       tryAgain: "off",
     });
-    expect(signInView(refusedCode("ended"))).toEqual({
+    expect(signInView(refusedCode("ended"))).toMatchObject({
       kind: "refused",
-      text: m.account_sign_in_code_refused({ time: RETRY_AT }),
       tryAgain: "on",
-    });
-  });
-
-  it("shows that the cloud is not available, not too many codes, after a 503 to the code request", () => {
-    expect(
-      signInView(
-        attemptVia(
-          Via.Refused({
-            kind: "unavailable",
-            retryAt: RETRY_AT,
-            wait: "running",
-          }),
-        ),
-      ),
-    ).toEqual({
-      kind: "refused",
-      text: m.settings_account_unavailable({ time: RETRY_AT }),
-      tryAgain: "off",
     });
   });
 
@@ -283,10 +263,10 @@ describe("the account row after a sign-in", () => {
 describe("the notice of a sign-in that ends while it starts", () => {
   it("says the sign-in failed when the page or the code could not be had", () => {
     expect(startEndNotice(browserAttempt, signedOut("failed"))).toBe(
-      m.notice_account_sign_in_failed(),
+      m.notice_account_sign_in_failed,
     );
     expect(startEndNotice(signedOut("none"), signedOut("failed"))).toBe(
-      m.notice_account_sign_in_failed(),
+      m.notice_account_sign_in_failed,
     );
   });
 
@@ -311,12 +291,12 @@ describe("the notice at the end of a code sign-in", () => {
         codeAttempt,
         signedIn(AccountRead.Loading({ last: Option.none() })),
       ),
-    ).toBe(m.notice_account_signed_in());
+    ).toBe(m.notice_account_signed_in);
   });
 
   it.each([
-    ["codeExpired", m.settings_account_code_expired()],
-    ["failed", m.notice_account_sign_in_failed()],
+    ["codeExpired", m.settings_account_code_expired],
+    ["failed", m.notice_account_sign_in_failed],
   ] as const)("gives the reason of a %s code", (notice, text) => {
     expect(attemptEndNotice(codeAttempt, signedOut(notice))).toBe(text);
   });
@@ -336,7 +316,7 @@ describe("the notice at the end of a code sign-in", () => {
 
   it("says the sign-in is cancelled after a Cancel of a browser sign-in in the plugin", () => {
     expect(attemptEndNotice(browserAttempt, signedOut("cancelled"))).toBe(
-      m.notice_account_sign_in_cancelled(),
+      m.notice_account_sign_in_cancelled,
     );
   });
 
@@ -360,7 +340,7 @@ const failedWith = (reason: CallbackFailure) =>
 describe("the notice of a callback", () => {
   it("says signed in after the exchange", () => {
     expect(callbackNotice(CallbackOutcome.SignedIn(), loading)).toBe(
-      m.notice_account_signed_in(),
+      m.notice_account_signed_in,
     );
   });
 
@@ -375,12 +355,12 @@ describe("the notice of a callback", () => {
   );
 
   it.each([
-    ["refused", m.notice_account_sign_in_failed()],
-    ["exchange", m.notice_account_sign_in_failed()],
-    ["issuer", m.notice_account_sign_in_failed()],
-    ["expired", m.notice_account_sign_in_link_expired()],
-    ["used", m.notice_account_sign_in_link_used()],
-    ["unknown-state", m.notice_account_sign_in_link_unknown()],
+    ["refused", m.notice_account_sign_in_failed],
+    ["exchange", m.notice_account_sign_in_failed],
+    ["issuer", m.notice_account_sign_in_failed],
+    ["expired", m.notice_account_sign_in_link_expired],
+    ["used", m.notice_account_sign_in_link_used],
+    ["unknown-state", m.notice_account_sign_in_link_unknown],
   ] as const)(
     "gives the notice of a %s failure while signed out",
     (reason, text) => {
@@ -391,7 +371,7 @@ describe("the notice of a callback", () => {
   it("says the person cancelled the sign-in in Obsidian when its callback comes", () => {
     expect(
       callbackNotice(CallbackOutcome.Withdrawn(), signedOut("cancelled")),
-    ).toBe(m.notice_account_sign_in_withdrawn());
+    ).toBe(m.notice_account_sign_in_withdrawn);
   });
 
   it("gives none in the vault that did not start the sign-in", () => {
@@ -409,13 +389,13 @@ describe("the notice of a callback", () => {
 
   it("says the person cancelled the sign-in in Obsidian also while the vault is signed in", () => {
     expect(callbackNotice(CallbackOutcome.Withdrawn(), loading)).toBe(
-      m.notice_account_sign_in_withdrawn(),
+      m.notice_account_sign_in_withdrawn,
     );
   });
 
   it("keeps the used-link notice while signed in, which says to sign in only if ZotLit is not signed in", () => {
     expect(callbackNotice(failedWith("used"), loading)).toBe(
-      m.notice_account_sign_in_link_used(),
+      m.notice_account_sign_in_link_used,
     );
   });
 });

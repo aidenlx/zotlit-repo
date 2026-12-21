@@ -471,7 +471,6 @@ export function changedSince(
 export interface ServedWorkload {
   readonly case: string;
   readonly library: LibraryCounts;
-  readonly generateMs: number | null;
 }
 
 export interface WorkloadController {
@@ -511,17 +510,14 @@ export function workloadController(
       const workload = parseCaseName(name);
       const id = baseOf(workload);
       let base = bases.get(id);
-      let generateMs: number | null = null;
       if (base) base.snapshot.restore();
       else {
         empty.restore();
-        const began = performance.now();
         const account = generateAccount(
           api,
           PROFILES[workload.profile].account(workload.scale),
           workload.seed,
         );
-        generateMs = performance.now() - began;
         base = {
           account,
           snapshot: snapshotApi(api),
@@ -533,7 +529,7 @@ export function workloadController(
       api.clearRules();
       served = workload;
       advanced = false;
-      return { case: name, library: base.library, generateMs };
+      return { case: name, library: base.library };
     },
     advance: (name) => {
       const workload = parseCaseName(name);

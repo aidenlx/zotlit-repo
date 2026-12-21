@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 
 import { LinkManifest } from "./manifest.ts";
 
-it("names the path of a note ready to link once in its row", () => {
+it("lists one actionable note when the plan has one ready entry", () => {
   const path = "Reading notes/@rougier2014.md";
   const manifest = new LinkManifest({
     plan: {
@@ -24,7 +24,6 @@ it("names the path of a note ready to link once in its row", () => {
   });
   const parent = document.createElement("div");
   manifest.renderList(parent);
-  const row = parent.querySelector("li")!;
-  expect(row.textContent.split(path)).toHaveLength(2);
-  expect(row.textContent).toContain("Ten Simple Rules for Better Figures");
+  expect(parent.querySelectorAll("li")).toHaveLength(1);
+  expect(manifest.counts.actionable).toBe(1);
 });

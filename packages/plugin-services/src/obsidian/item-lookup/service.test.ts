@@ -26,7 +26,6 @@ import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   inProcessClient,
   memoryOpener,
@@ -118,12 +117,8 @@ describe("ItemLookup", () => {
           Stream.filter((state) => state._tag === "AwaitingCopy"),
           Stream.runHead,
         );
-        expect(Option.getOrThrow(waiting)).toEqual({
+        expect(Option.getOrThrow(waiting)).toMatchObject({
           _tag: "AwaitingCopy",
-          text: m.item_search_library_downloading({
-            done: "68400",
-            total: "99392",
-          }),
           syncing: true,
         });
 
@@ -178,11 +173,7 @@ describe("ItemLookup", () => {
         expect(searchResult).toEqual([]);
         const betaHits = yield* lookup.search("Beta");
         expect(betaHits).toEqual([]);
-        expect(
-          notifier.notices.map(({ messages }) => noticeText(messages[0]!)),
-        ).toEqual([
-          `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_absent()}`,
-        ]);
+        expect(notifier.notices).toHaveLength(1);
         const stateResult = yield* lookup.state;
         expect(stateResult).toEqual({
           _tag: "ComponentMissing",

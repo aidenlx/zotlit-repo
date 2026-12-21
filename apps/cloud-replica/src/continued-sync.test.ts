@@ -24,6 +24,9 @@ import { noProgress, STOPPED } from "#lifecycle.ts";
 import { ALARM_LOST_AFTER_MS } from "#limits.ts";
 
 const CASE = "small@2#1/scattered-edits";
+const FROZEN_ALARM_MS = Temporal.Instant.from(
+  "2099-01-01T00:00:00Z",
+).epochMilliseconds;
 const SLICE = {
   requests: 2,
   rows: Number.MAX_SAFE_INTEGER,
@@ -57,13 +60,10 @@ const probe = (object: string) =>
   worker.call<LifecycleProbe>(object, "lifecycleProbe");
 
 async function settled(object: string): Promise<LifecycleProbe> {
-  const deadline = performance.now() + 30_000;
+  const deadline = AbortSignal.timeout(30_000);
   for (;;) {
     const now = await probe(object);
-    if (
-      (now.alarmAt === null && now.alarmRuns === 0) ||
-      performance.now() > deadline
-    )
+    if ((now.alarmAt === null && now.alarmRuns === 0) || deadline.aborted)
       return now;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -139,7 +139,7 @@ test.each(PLANS)(
 
 test("each alarm of a sync is after the clock and after the alarm before it, also when the clock does not move: workerd drops an alarm that a handler sets to the time of that handler, and some alarms that it sets to the current time", async () => {
   const object = "sliced with a clock that does not move";
-  const stopped = Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds;
+  const stopped = FROZEN_ALARM_MS;
   await worker.call(object, "sliceAt", SLICE);
   await worker.call(object, "stopClock", stopped);
   await worker.call(object, "sync", served);
@@ -167,11 +167,7 @@ test.each(["first", "after erase"])(
       const object = `${method} repairs ${start}`;
       const before = server.requests();
       await worker.call(object, "sliceAt", SLICE);
-      await worker.call(
-        object,
-        "stopClock",
-        Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds,
-      );
+      await worker.call(object, "stopClock", FROZEN_ALARM_MS);
       if (start === "first") await worker.call(object, "sync", served);
       else
         await worker.call(object, "inOneTurn", {
@@ -242,11 +238,7 @@ const START_POINTS = [
 
 async function syncingAfter(object: string, slices: number): Promise<number> {
   await worker.call(object, "sliceAt", SLICE);
-  await worker.call(
-    object,
-    "stopClock",
-    Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds,
-  );
+  await worker.call(object, "stopClock", FROZEN_ALARM_MS);
   await worker.call(object, "sync", served);
   for (let slice = 0; slice < slices; slice++)
     await worker.call(object, "runAlarm");
@@ -272,11 +264,7 @@ test("a query restores a lost alarm before it waits for an apply to finish", asy
   expect((await syncToEnd(replica, object, request)).state).toBe("ready");
   await advanceCase(api, CASE);
   await replica.call(object, "sliceAt", { ...SLICE, rows: 10 });
-  await replica.call(
-    object,
-    "stopClock",
-    Temporal.Now.instant().add({ hours: 1 }).epochMilliseconds,
-  );
+  await replica.call(object, "stopClock", FROZEN_ALARM_MS);
   await replica.call(object, "sync", request);
   const reads: Promise<string>[] = [];
   const stored = () => replica.call<number | null>(object, "storedAlarm");

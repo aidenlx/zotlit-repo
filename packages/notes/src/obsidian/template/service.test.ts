@@ -13,7 +13,6 @@ import {
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import {
   objectContaining,
@@ -693,11 +692,7 @@ partials:
           service.bridge.runSync(
             service.getLiteratureNoteTemplate("zotlit-profile.shared.md"),
           ),
-        ).toThrow(
-          m.settings_template_inert_eta({
-            path: "templates/zotlit-profile.shared.md",
-          }),
-        );
+        ).toThrow(InertTemplateError);
         yield* service.templateService.setJavascriptTemplatesEnabled(true);
         expect(
           service.bridge
@@ -1009,11 +1004,7 @@ partials:
         const failure = yield* Effect.flip(service.render("note", data));
 
         expect(failure).toBeInstanceOf(InertTemplateError);
-        expect((failure as InertTemplateError).message).toBe(
-          m.settings_template_inert_eta({
-            path: "templates/zotlit-citation.md",
-          }),
-        );
+        expect((failure as InertTemplateError).templateName).toBe("citation");
       }),
   );
 
@@ -1880,11 +1871,7 @@ partials:
           service.bridge.runSync(
             service.renderCitation([{ citationKey: "smith2024" }], "main"),
           ),
-        ).toThrow(
-          m.settings_template_inert_eta({
-            path: "templates/zotlit-citation.md",
-          }),
-        );
+        ).toThrow(InertTemplateError);
         const citationTemplateStatus =
           yield* service.templateService.getCitationTemplateStatus;
         expect(citationTemplateStatus).toMatchObject({
@@ -2861,7 +2848,7 @@ describe("Template Document kinds", () => {
           service.bridge.runSync(
             service.render("authors", { authors: "Ada Lovelace" }),
           ),
-        ).toThrow(m.settings_template_inert_eta({ path }));
+        ).toThrow(InertTemplateError);
 
         yield* service.templateService.setJavascriptTemplatesEnabled(true);
 
@@ -2978,7 +2965,7 @@ describe("Template Document kinds", () => {
               service.getLiteratureNoteTemplate("zotlit-profile.books.md"),
             )!
             .renderForCreate({ title: "Paper", authors: "Ada Lovelace" }),
-        ).toThrow(m.settings_template_inert_eta({ path }));
+        ).toThrow(InertTemplateError);
       }),
   );
 

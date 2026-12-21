@@ -2319,7 +2319,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await startDatabaseRefresh(run.vaultId);
     const rebuild = (await obRun(
       run.vaultId,
-      async ({ zotlit }, { lastTitleQuery, lastItemID, annotationItemId }) => {
+      async (
+        { zotlit, page },
+        { lastTitleQuery, lastItemID, annotationItemId },
+      ) => {
         const lookup = zotlit.services.itemLookup;
         const has = function (
           hits: Awaited<ReturnType<typeof lookup.search>>,
@@ -2329,29 +2332,42 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             return hit.item.itemID === id;
           });
         };
-        const start = performance.now();
-        const waits = [];
+        const start = performance.mark("search-index-rebuild");
+        const waits: number[] = [];
         let staleMisses = 0;
-        while (performance.now() - start < 60000) {
-          if (has(await lookup.search(lastTitleQuery), lastItemID))
-            return {
-              builtMs: Math.round(performance.now() - start),
-              polls: waits.length,
-              staleMisses: staleMisses,
-              waitMedianMs: waits.sort(function (a, b) {
-                return a - b;
-              })[waits.length >> 1],
-              waitMaxMs: waits.at(-1),
-            };
-          const t0 = performance.now();
-          if (!has(await lookup.search("simple rules"), annotationItemId))
-            staleMisses++;
-          waits.push(Math.round((performance.now() - t0) * 10) / 10);
-          await new Promise(function (resolve) {
-            setTimeout(resolve, 10);
-          });
-        }
-        return { builtMs: null };
+        return await page.until(
+          "the new items to enter the search index",
+          async () => {
+            if (has(await lookup.search(lastTitleQuery), lastItemID))
+              return {
+                builtMs: Math.round(
+                  performance.measure("search-index-rebuild-duration", {
+                    start: start.startTime,
+                  }).duration,
+                ),
+                polls: waits.length,
+                staleMisses: staleMisses,
+                waitMedianMs: waits.sort(function (a, b) {
+                  return a - b;
+                })[waits.length >> 1],
+                waitMaxMs: waits.at(-1),
+              };
+            const t0 = performance.mark("search-index-held-read");
+            if (!has(await lookup.search("simple rules"), annotationItemId))
+              staleMisses++;
+            waits.push(
+              Math.round(
+                performance.measure("search-index-held-read-duration", {
+                  start: t0.startTime,
+                }).duration * 10,
+              ) / 10,
+            );
+            performance.clearMarks("search-index-held-read");
+            performance.clearMeasures("search-index-held-read-duration");
+            return false;
+          },
+          60000,
+        );
       },
       { lastTitleQuery, lastItemID, annotationItemId: annotationItem.itemID },
       { timeoutMs: 90000 },
@@ -2398,9 +2414,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const times = [];
           let hits = 0;
           for (let i = 0; i < 21; i++) {
-            const t0 = performance.now();
+            const t0 = performance.mark("search-index-sample");
             hits = (await lookup.search(query)).length;
-            times.push(performance.now() - t0);
+            times.push(
+              performance.measure("search-index-sample-duration", {
+                start: t0.startTime,
+              }).duration,
+            );
+            performance.clearMarks("search-index-sample");
+            performance.clearMeasures("search-index-sample-duration");
           }
           times.sort(function (a, b) {
             return a - b;
@@ -2737,20 +2759,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     };
     const wordInsideHits = (expected: boolean, what: string) =>
       searchShows("流域", { found: expected, notice: null }, what);
-    const noticeOf = (sentence: string) =>
-      sentence + run.m.settings_resource_pack_open();
-    const packNotices = async (count: number, what: string) =>
-      await obRunUntil(
+    const packNotices = (count: number, what: string) =>
+      obRunUntil(
         run.vaultId,
-        async (_, { title }) => {
-          return [...document.querySelectorAll<HTMLElement>(".notice")]
-            .map((notice) => notice.textContent)
-            .filter((text) => text.includes(title))
-            .map((text) =>
-              text.slice(text.indexOf(title) + title.length).trimStart(),
-            );
-        },
-        { title: run.m.notice_resource_pack() },
+        ({ app }, { key }) =>
+          (app.loadLocalStorage(key) as string[] | null) ?? [],
+        { key: PACK_NOTICE_KEY },
         { ready: (value) => value.length === count, what },
       );
     const installPack = async (change: "none" | "compat" | "tokenizer") => {
@@ -2846,9 +2860,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(
       await packNotices(1, "one notice for the pack that is too new"),
-    ).toEqual([
-      noticeOf(run.m.settings_resource_pack_status_plugin_outdated()),
-    ]);
+    ).toEqual(["plugin-outdated"]);
 
     await obRun(
       run.vaultId,
@@ -2879,10 +2891,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(
       await packNotices(2, "a second notice, for the missing pack"),
-    ).toEqual([
-      noticeOf(run.m.settings_resource_pack_status_plugin_outdated()),
-      noticeOf(run.m.settings_resource_pack_status_absent()),
-    ]);
+    ).toEqual(["plugin-outdated", "pack-absent"]);
 
     await installPack("tokenizer");
     await rowShows(
@@ -2999,7 +3008,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               ),
             15_000,
           );
-          const text = row.textContent;
           const native = window.open;
           const opened: string[] = [];
           window.open = (url) => {
@@ -3011,12 +3019,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           } finally {
             window.open = native;
           }
-          return { text, opened };
+          return { opened };
         },
         { path: searchNote, query },
       ),
     ).toEqual({
-      text: `${guidanceText}${run.m.settings_resource_pack_open()}`,
       opened: [`obsidian://show-plugin?id=${RESOURCE_PACK_ID}`],
     });
     await obRunUntil(
@@ -3030,11 +3037,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     const libraryShows = (
       what: string,
-      ready: (shown: {
-        prompt: string | null;
-        text: string | null;
-        rows: string[];
-      }) => boolean,
+      ready: (shown: { prompt: string | null; rows: string[] }) => boolean,
     ) =>
       obRunUntil(
         run.vaultId,
@@ -3047,7 +3050,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           return {
             prompt: prompt?.getAttribute("data-search-component") ?? null,
-            text: prompt?.textContent ?? null,
             rows: [
               ...(el?.querySelectorAll<HTMLElement>("[data-query-item-row]") ??
                 []),
@@ -3089,7 +3091,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         "the Library View to show the missing search component where the results would be",
         (shown) => shown.prompt !== null,
       ),
-    ).toEqual({ prompt: "pack-absent", text: guidanceText, rows: [] });
+    ).toEqual({ prompt: "pack-absent", rows: [] });
     expect(
       await obRun(
         run.vaultId,
@@ -3208,7 +3210,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         "the Library View to list the paper that the search found with no keystroke",
         (shown) => shown.rows.includes(paperRow),
       ),
-    ).toMatchObject({ prompt: null, text: null });
+    ).toMatchObject({ prompt: null, rows: arrayContaining([paperRow]) });
   }, 420_000);
 
   it("removes the downloaded Managed Binaries and the dismissed install offers on the first start after the update, one time, and leaves the researcher with the Resource Pack to install", async () => {
@@ -3431,9 +3433,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   }, 180_000);
 
   it("removes every ZotLit vault and metadata cache handler as ZotLit is disabled, while its database worker still closes", async () => {
-    const survivors = await obRun(
+    const released = await obRun(
       run.vaultId,
-      async ({ app }) => {
+      async ({ app, page }) => {
         const listed = () =>
           [app.vault, app.metadataCache].flatMap((e) =>
             Object.entries(
@@ -3451,23 +3453,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const before = new Set(listed().map(([, entry]) => entry));
           await app.plugins.enablePlugin("zotlit");
           const added = listed().filter(([, entry]) => !before.has(entry));
-          if (added.length === 0) throw new Error("ZotLit added no handler");
           await app.plugins.disablePlugin("zotlit");
-          const end = Temporal.Now.instant().epochMilliseconds + 1000;
-          let left = added;
-          while (true) {
-            const now = new Set(listed().map(([, entry]) => entry));
-            left = added.filter(([, entry]) => now.has(entry));
-            if (
-              left.length === 0 ||
-              Temporal.Now.instant().epochMilliseconds > end
-            )
-              break;
-            await new Promise((r) => setTimeout(r, 20));
-          }
-          return left.map(
-            ([name, entry]) => `${name}: ${String(entry.fn).slice(0, 120)}`,
+          await page.until(
+            "the disabled plugin to release its vault and metadata listeners",
+            () => {
+              const after = new Set(listed().map(([, entry]) => entry));
+              return added.every(([, entry]) => !after.has(entry));
+            },
+            1000,
           );
+          return added.length;
         } finally {
           if (!app.plugins.plugins.zotlit)
             await app.plugins.enablePlugin("zotlit");
@@ -3475,6 +3470,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       undefined,
     );
-    expect(survivors).toEqual([]);
+    expect(released).toBeGreaterThan(0);
   }, 120_000);
 });

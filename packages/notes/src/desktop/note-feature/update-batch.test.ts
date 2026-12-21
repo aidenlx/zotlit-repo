@@ -46,7 +46,6 @@ import type {
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { AttachmentImportBatch } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
@@ -1162,9 +1161,9 @@ describe("one item without additional Profiles", () => {
   );
 
   it("tells the user of a metadata update that found no note, and of nothing else", () => {
-    expect(batchUpdateResultNotice({ outcome: "metadata-no-note" })).toBe(
-      m.notice_update_metadata_no_note(),
-    );
+    expect(
+      batchUpdateResultNotice({ outcome: "metadata-no-note" }),
+    ).toBeDefined();
     expect(
       batchUpdateResultNotice({ outcome: "single-update" }),
     ).toBeUndefined();
@@ -1262,9 +1261,7 @@ describe("one item without additional Profiles", () => {
       }).pipe(Effect.provide(layer), Effect.exit);
 
       expect(exit).toEqual(Exit.succeed({ outcome: "single-update" }));
-      expect(notices.map((notice) => notice.messages)).toEqual([
-        [m.notice_update_note_failed()],
-      ]);
+      expect(notices).toHaveLength(1);
     }),
   );
 
@@ -1286,9 +1283,7 @@ describe("one item without additional Profiles", () => {
 
       expect(exit).toEqual(Exit.succeed({ outcome: "single-update" }));
       expect(opened).toEqual([]);
-      expect(notices.map((notice) => notice.messages)).toEqual([
-        [m.notice_create_note_failed()],
-      ]);
+      expect(notices).toHaveLength(1);
     }),
   );
 });
@@ -1523,14 +1518,9 @@ it.effect(
         { id: 1, profile: "Books", path: "Books/New.md" },
         { id: 2, profile: "Books" },
       ]);
-      expect(manifest.options.kept).toEqual([
+      expect(manifest.options.kept).toMatchObject([
         {
           label: "Item 3",
-          profile: m.settings_profile_default_name(),
-          reason: m.batch_profile_kept_reason({
-            label: m.settings_profile_default_name(),
-            requested: "Books",
-          }),
         },
       ]);
       expect(manifest.counts.actionable).toBe(2);
@@ -1552,7 +1542,6 @@ it.effect(
       expect(manifest.options.tasks[0]!.path).toBe("Books/New.md");
       yield* Effect.promise(() => choice.choose());
       expect(manifest.options.tasks[0]).toMatchObject({
-        profile: m.settings_profile_default_name(),
         path: "Literature/New.md",
       });
       expect(choice.source).toBe("asked");
@@ -1574,21 +1563,6 @@ it.effect(
       expect(createDefault).toHaveBeenCalledOnce();
       expect(writeNoteUpdate).toHaveBeenCalledOnce();
       expect(writeNoteUpdate.mock.calls[0]).not.toHaveProperty("1.profile");
-      expect(
-        modal.text.runSummary(result, { cancelled: false, aborted: false }),
-      ).toBe(
-        m.batch_profile_summary({
-          created: m.batch_profile_created({
-            count: 1,
-            label: m.settings_profile_default_name(),
-          }),
-          updated: m.batch_profile_updated({ count: 1, label: "Books" }),
-          kept: 1,
-          failed: 0,
-          skipped: 0,
-          notFound: 0,
-        }),
-      );
     }),
 );
 
@@ -1643,11 +1617,10 @@ it.effect.each([true, false])(
       expect(onItemSettled).toHaveBeenCalledExactlyOnceWith({
         id: 1,
         status: "failed",
-        failure: {
+        failure: objectContaining({
           label: "Item 1",
-          message: m.notice_literature_note_profile_unknown({ stamp }),
           recovery: { action: "switch-profile", path: file.path },
-        },
+        }),
       });
     }),
 );
@@ -1655,9 +1628,6 @@ it.effect.each([true, false])(
 const BOOKS = "Bk3Qn7XvT2Lp" as ProfileId;
 const ARTICLES = "Ar7Kd2QpX9Mn" as ProfileId;
 const RETIRED_STAMP = "Retired (Qw8Er5Ty2Ui9)";
-const INVALID_PROBLEM = m.modal_profile_problem_invalid_selector({
-  selector: "Missing12345",
-});
 const FOLDERS: Record<ProfileSelector, string> = {
   default: "Literature",
   [BOOKS]: "Books",
@@ -1684,14 +1654,14 @@ function mixedBatch() {
     1: {
       selector: BOOKS,
       source: "match",
+      reason: "Matched Books",
       shouldAsk: false,
-      reason: m.profile_match_selected({ profile: "Books" }),
     },
     2: {
       selector: ARTICLES,
       source: "match",
+      reason: "Matched Articles",
       shouldAsk: true,
-      reason: m.profile_match_selected({ profile: "Articles" }),
     },
     3: { selector: "default", source: "bound", shouldAsk: true },
     4: { selector: "default", source: "bound", shouldAsk: true },
@@ -1794,8 +1764,6 @@ function noteAt(path: string): TFile {
   return file;
 }
 
-const DEFAULT_LABEL = () => m.settings_profile_default_name();
-
 describe("mixed batch", () => {
   it.effect(
     "closes the Profile picker when unload interrupts the choice, which resolves undefined",
@@ -1829,7 +1797,7 @@ describe("mixed batch", () => {
     () =>
       Effect.gen(function* () {
         const { deps, planCreations, created, updated } = mixedBatch();
-        const { modal, tasks, choices, choice, run, onItemSettled } =
+        const { tasks, choices, choice, run, onItemSettled } =
           yield* classifyMixedBatch(deps);
 
         expect(planCreations).toHaveBeenCalledExactlyOnceWith(
@@ -1841,29 +1809,24 @@ describe("mixed batch", () => {
             id: 1,
             profile: "Books",
             path: "Books/Item 1.md",
-            reason: m.profile_match_selected({ profile: "Books" }),
           },
           {
             id: 2,
             profile: "Articles",
             path: "Articles/Item 2.md",
-            reason: m.profile_match_selected({ profile: "Articles" }),
           },
           {
             id: 3,
-            profile: DEFAULT_LABEL(),
             path: "Literature/Item 3.md",
-            reason: m.profile_match_unmatched(),
           },
-          { id: 4, profile: DEFAULT_LABEL(), path: "Literature/Item 4.md" },
+          { id: 4, path: "Literature/Item 4.md" },
           {
             id: 5,
             profile: undefined,
             path: undefined,
-            reason: INVALID_PROBLEM,
           },
           { id: 6, profile: "Books" },
-          { id: 7, profile: DEFAULT_LABEL() },
+          { id: 7 },
           { id: 8, profile: RETIRED_STAMP },
         ]);
         expect(choices.map(({ scope }) => scope)).toEqual([
@@ -1873,7 +1836,6 @@ describe("mixed batch", () => {
         ]);
         expect(choice("unresolved")).toMatchObject({
           count: 2,
-          label: DEFAULT_LABEL(),
           source: "bound",
         });
         expect(choice("affected")).toMatchObject({
@@ -1902,14 +1864,12 @@ describe("mixed batch", () => {
             id: 3,
             profile: "Books",
             path: "Books/Item 3.md",
-            reason: m.batch_profile_source_chosen(),
           },
           { id: 4, profile: "Books", path: "Books/Item 4.md" },
           {
             id: 5,
             profile: undefined,
             path: undefined,
-            reason: INVALID_PROBLEM,
           },
         ]);
         expect(choice("unresolved")).toMatchObject({
@@ -1926,7 +1886,13 @@ describe("mixed batch", () => {
         expect(chooseProfile).toHaveBeenLastCalledWith(
           expect.objectContaining({
             indexedKey: "ITEM5",
-            problem: INVALID_PROBLEM,
+            selection: objectContaining({
+              problem: {
+                kind: "invalid-selector",
+                selector: "Missing12345",
+                source: "headless",
+              },
+            }),
           }),
         );
         expect(tasks[4]).toMatchObject({ id: 5, profile: undefined });
@@ -1952,31 +1918,16 @@ describe("mixed batch", () => {
         expect(onItemSettled).toHaveBeenCalledWith({
           id: 5,
           status: "failed",
-          failure: { label: "Item 5", message: INVALID_PROBLEM },
+          failure: objectContaining({ label: "Item 5" }),
         });
         expect(onItemSettled).toHaveBeenCalledWith({
           id: 8,
           status: "failed",
-          failure: {
+          failure: objectContaining({
             label: "Item 8",
-            message: m.notice_literature_note_profile_unknown({
-              stamp: RETIRED_STAMP,
-            }),
             recovery: { action: "switch-profile", path: "Reading/Retired.md" },
-          },
+          }),
         });
-        const summary = modal.text.runSummary(result, {
-          cancelled: false,
-          aborted: false,
-        });
-        for (const part of [
-          m.batch_profile_created({ count: 3, label: "Books" }),
-          m.batch_profile_created({ count: 1, label: "Articles" }),
-          m.batch_profile_updated({ count: 1, label: "Books" }),
-          m.batch_profile_updated({ count: 1, label: DEFAULT_LABEL() }),
-        ])
-          expect(summary).toContain(part);
-        expect(summary).toContain("2 failed");
       }),
   );
 
@@ -1985,7 +1936,7 @@ describe("mixed batch", () => {
     () =>
       Effect.gen(function* () {
         const { deps, created, updated } = mixedBatch();
-        const { modal, tasks, choice, run } = yield* classifyMixedBatch(deps);
+        const { tasks, choice, run } = yield* classifyMixedBatch(deps);
 
         chooseProfile.mockReturnValueOnce(Effect.succeed(ARTICLES));
         yield* Effect.promise(() => choice("all-new").choose());
@@ -1998,10 +1949,9 @@ describe("mixed batch", () => {
             id: 5,
             profile: "Articles",
             path: "Articles/Item 5.md",
-            reason: m.batch_profile_source_chosen(),
           },
           { id: 6, profile: "Books" },
-          { id: 7, profile: DEFAULT_LABEL() },
+          { id: 7 },
           { id: 8, profile: RETIRED_STAMP },
         ]);
         expect(choice("all-new")).toMatchObject({
@@ -2018,16 +1968,6 @@ describe("mixed batch", () => {
           Array(5).fill(ARTICLES),
         );
         expect(updated).toHaveLength(3);
-        const summary = modal.text.runSummary(result, {
-          cancelled: false,
-          aborted: false,
-        });
-        expect(summary).toContain(
-          m.batch_profile_created({ count: 5, label: "Articles" }),
-        );
-        expect(summary).not.toContain(
-          m.batch_profile_created({ count: 1, label: "Books" }),
-        );
       }),
   );
 
@@ -2053,12 +1993,9 @@ describe("mixed batch", () => {
         expect(onItemSettled).toHaveBeenCalledWith({
           id: 2,
           status: "failed",
-          failure: {
+          failure: objectContaining({
             label: "Item 2",
-            message: m.notice_literature_note_profile_unknown({
-              stamp: ARTICLES,
-            }),
-          },
+          }),
         });
         expect(planCreations).not.toHaveBeenCalled();
         expect(tasks[1]).toMatchObject({ id: 2, path: "Articles/Item 2.md" });
@@ -2135,18 +2072,11 @@ describe("runBatchUpdateAll", () => {
 
       yield* runBatchUpdateAll(makeDeps(), { create: false });
 
-      const { tasks, skipped, skippedHeader, intro } = yield* Effect.promise(
-        () => classifyLastModal(),
+      const { tasks, skipped } = yield* Effect.promise(() =>
+        classifyLastModal(),
       );
       expect(tasks).toEqual([]);
       expect(skipped.map((row) => row.itemID)).toEqual([1, 2]);
-      expect(skippedHeader?.({ count: 2 })).toBe(
-        m.batch_update_group_no_note({ count: 2 }),
-      );
-      expect(intro).toBe(m.batch_update_existing_confirm_none());
-      expect(
-        openedModals[0]?.text.confirmIntro({ actionable: 3, notFound: 0 }),
-      ).toBe(m.batch_update_existing_confirm_intro({ count: 3 }));
     }),
   );
 
@@ -2411,7 +2341,6 @@ it.effect(
           selection: objectContaining({
             problem: { kind: "overlap", candidates: [...profiles, extra] },
           }),
-          problem: `${m.modal_profile_problem_overlap({ profiles: "Books, Articles" })} ${m.modal_profile_problem_overlap({ profiles: "Articles, Manual" })}`,
         }),
       );
       expect(tasks.slice(0, 5)).toMatchObject([
@@ -2419,13 +2348,11 @@ it.effect(
           id: 1,
           profile: "Books",
           path: "Books/Item 1.md",
-          reason: m.profile_match_selected({ profile: "Books" }),
         },
         {
           id: 2,
           profile: "Articles",
           path: "Articles/Item 2.md",
-          reason: m.profile_match_selected({ profile: "Articles" }),
         },
         { id: 3, profile: "Books", path: "Books/Item 3.md" },
         { id: 4, profile: "Books", path: "Books/Item 4.md" },

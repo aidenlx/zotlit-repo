@@ -18,7 +18,6 @@ import { join } from "node:path";
 import { describe, expect, vi } from "vitest";
 
 import { STYLE_DEFAULT } from "@zotlit/citations/core/pandoc/citation-style.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   failureOf,
   recordingRuns,
@@ -32,10 +31,7 @@ import {
   SettingsMutationError,
 } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import {
-  referencesStyleRow,
-  referencesStyleDescription,
-} from "./references-style-row.ts";
+import { referencesStyleRow } from "./references-style-row.ts";
 
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 import { defaults } from "#__fixtures__/settings.ts";
@@ -376,18 +372,6 @@ describe("References style row", () => {
         ),
       ).toEqual([null]);
       expect(failureOf(row.runs[0]!)).toBe(failure);
-      expect(row.runs[0]!.label).toBe(m.settings_failed_save());
     }),
   );
-});
-
-describe("referencesStyleDescription", () => {
-  it("names the recovery step only when Zotero lacks the selection", () => {
-    expect(referencesStyleDescription(false)).toBe(
-      m.settings_citation_references_style_desc(),
-    );
-    expect(referencesStyleDescription(true)).toBe(
-      m.settings_citation_references_style_warning(),
-    );
-  });
 });

@@ -97,9 +97,9 @@ function frame(): Promise<void> {
 }
 
 async function until(label: string, check: () => boolean): Promise<void> {
-  const deadline = performance.now() + 10_000;
+  const deadline = AbortSignal.timeout(10_000);
   while (!check()) {
-    if (performance.now() > deadline) throw new Error(`${label} timed out`);
+    if (deadline.aborted) throw new Error(`${label} timed out`);
     await frame();
   }
 }
@@ -338,7 +338,7 @@ async function popupAfterReload(
   const shown = popup();
   reader.command("escape");
   const document = reader.document.get()!;
-  const textContent = document.textContent.bind(document);
+  const { textContent } = document;
   const closed = nextEvent(reader, "document", (event) => !event.document);
   document.textContent = (pageIndex) => {
     queueMicrotask(() => source.change());
