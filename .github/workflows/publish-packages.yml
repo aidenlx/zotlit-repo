@@ -3,6 +3,10 @@ name: Publish packages
 on:
   workflow_dispatch:
     inputs:
+      scripts-only:
+        description: Publish only @zotlit/scripts when @zotlit/config is already published
+        type: boolean
+        default: false
       dry-run:
         description: Pack and check both packages without publishing them
         type: boolean
@@ -31,6 +35,7 @@ jobs:
           pnpm --filter @zotlit/scripts pack --pack-destination "$PWD/packages-tarballs"
 
       - name: Publish @zotlit/config
+        if: ${{ !inputs.scripts-only }}
         env:
           DRY_RUN: ${{ inputs.dry-run }}
         run: |

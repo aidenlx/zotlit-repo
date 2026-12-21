@@ -15,6 +15,7 @@
     "./lib/agent-guide-size.ts",
     "./lib/ai-attribution.ts",
     "./lib/commit-tree.ts",
+    "./lib/mutation.ts",
     "./lib/package-exports.ts",
     "./lib/package-roots.ts",
     "./lib/pr-artifact.ts",
@@ -31,6 +32,7 @@
     "./scripts/ai-attribution.ts",
     "./scripts/commit-tree.ts",
     "./scripts/design-warnings.ts",
+    "./scripts/mutation-command.ts",
     "./scripts/prepare.ts",
     "./scripts/vendor-upstream.ts",
     "./scripts/zotlit-check.ts"
