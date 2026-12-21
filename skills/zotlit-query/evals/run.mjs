@@ -2,11 +2,12 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+
+import { obsidianCliSocketPath } from "@zotlit/scripts/obsidian-cli";
 
 import { caseFamily, validate } from "./check.mjs";
 import { startCliWrapper } from "./cli-wrapper.mjs";
@@ -14,22 +15,19 @@ import { measureEvents, parseEvents } from "./events.mjs";
 export { measureEvents } from "./events.mjs";
 
 const repo = resolve(fileURLToPath(new URL("../../../", import.meta.url)));
-const requireScripts = createRequire(
-  join(repo, "packages/scripts/package.json"),
-);
-const { obsidianCliSocketPath } = await import(
-  pathToFileURL(requireScripts.resolve("@zotlit/scripts/obsidian-cli")).href
-);
 const cases = JSON.parse(
   await readFile(new URL("./cases.json", import.meta.url), "utf8"),
 );
-const fixtureTool = join(repo, "packages/scripts/scripts/obsidian-vault.ts");
-const cliTool = join(repo, "packages/scripts/scripts/obsidian-cli.ts");
+const fixtureTool = fileURLToPath(
+  import.meta.resolve("@zotlit/scripts/bin/obsidian-vault"),
+);
+const cliTool = fileURLToPath(
+  import.meta.resolve("@zotlit/scripts/bin/obsidian-cli"),
+);
 const prepareTool = fileURLToPath(new URL("./prepare.mjs", import.meta.url));
-const skillFile = join(repo, "skills/zotlit-query/SKILL.md");
-const catalogFile = join(
-  repo,
-  "packages/item-query/generated/query.schema.json",
+const skillFile = fileURLToPath(new URL("../SKILL.md", import.meta.url));
+const catalogFile = fileURLToPath(
+  import.meta.resolve("@zotlit/item-query/query.schema.json"),
 );
 
 function fail(message) {

@@ -10,7 +10,10 @@
   "exports": {
     "./vite": "./scripts/effect-entry.ts",
     "./*": "./src/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./ambient": {
+      "types": "./src/typings/ambient.d.ts"
+    }
   },
   "scripts": {
     "lint": "oxlint",

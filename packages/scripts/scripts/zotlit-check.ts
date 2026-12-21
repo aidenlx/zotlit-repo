@@ -16,6 +16,7 @@ function options() {
       options: {
         config: { type: "string", default: "zotlit-check.config.ts" },
         workers: { type: "string" },
+        root: { type: "string" },
       },
     }).values;
   } catch (error) {
@@ -36,7 +37,7 @@ try {
     );
   const config = await loadConfig(configPath);
   const start = performance.now();
-  const root = dirname(configPath);
+  const root = values.root ? resolve(values.root) : dirname(configPath);
   const result = await runCheck(root, config, {
     workers,
     configFile: configPath,

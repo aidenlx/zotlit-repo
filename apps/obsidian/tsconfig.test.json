@@ -6,6 +6,7 @@
     "moduleResolution": "bundler",
     "noEmit": true,
     "allowImportingTsExtensions": true,
+    "allowJs": true,
     "isolatedDeclarations": false,
     "plugins": [
       {
@@ -25,7 +26,11 @@
         ]
       }
     ],
-    "types": ["node-24"],
+    "types": [
+      "node-24",
+      "@zotlit/obsidian-kit/ambient",
+      "@zotlit/account/ambient"
+    ],
     "jsx": "react-jsx"
   },
   "include": [
@@ -38,8 +43,7 @@
     "./scripts/__fixtures__/scan-benchmark-root.ts",
     "./scripts/__fixtures__/search-pass/**/*.ts",
     "./scripts/phone-search/**/*.ts",
-    "./scripts/search-parity.test.ts",
-    "../../packages/obsidian-kit/src/typings/index.d.ts"
+    "./scripts/search-parity.test.ts"
   ],
   "exclude": [
     "./node_modules",

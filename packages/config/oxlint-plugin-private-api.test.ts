@@ -1,13 +1,14 @@
+import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 
-import {
-  guardedMember,
-  noUnknownCast,
-} from "../../../../packages/config/oxlint-plugin-private-api.ts";
+import { guardedMember, noUnknownCast } from "./oxlint-plugin-private-api.ts";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
+RuleTester.describe = (name, fn) => {
+  void describe(name, fn);
+};
+RuleTester.it = (name, fn) => {
+  void it(name, fn);
+};
 
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },

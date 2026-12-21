@@ -1,5 +1,5 @@
+import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 
 import {
   classInCn,
@@ -10,10 +10,14 @@ import {
   noSettingInReact,
   styleProperty,
   uiRoot,
-} from "../../../../packages/config/oxlint-plugin-obsidian-css.ts";
+} from "./oxlint-plugin-obsidian-css.ts";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
+RuleTester.describe = (name, fn) => {
+  void describe(name, fn);
+};
+RuleTester.it = (name, fn) => {
+  void it(name, fn);
+};
 
 const tester = new RuleTester({
   languageOptions: {

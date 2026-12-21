@@ -14,6 +14,7 @@
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/scripts": "workspace:*",
+    "electron": "catalog:",
     "oxlint": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:"
