@@ -71,7 +71,10 @@ export function instrumentOperations(code: string, id: string) {
       )
         return;
       const name = callee.property.name;
-      if (scans.has(name) || (name === "indexOf" && args.length === 1))
+      if (
+        scans.has(name) ||
+        ((name === "indexOf" || name === "lastIndexOf") && args.length === 1)
+      )
         wrap(callee.object, "scan");
       if (name === "repeat" || name === "join" || name === "toReversed")
         wrap(node, "output");
