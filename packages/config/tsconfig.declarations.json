@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "declaration": true,
+    "emitDeclarationOnly": true
+  },
+  "files": [
+    "./env-schema.ts",
+    "./memory-gate.ts",
+    "./memory-guard.ts",
+    "./memory-host.ts",
+    "./oxfmt.base.ts",
+    "./oxlint-ast.ts",
+    "./oxlint-configs.ts",
+    "./oxlint-test-rules.ts",
+    "./oxlint.base.ts",
+    "./restrict-imports.ts",
+    "./runtime-zones.ts",
+    "./src/worker/regex.ts",
+    "./src/worker/repositories.ts",
+    "./vitest-memory-gate.ts",
+    "./vitest.base.ts"
+  ]
+}
