@@ -21,7 +21,7 @@ allowBuilds:
   workerd: true
 
 catalog:
-  "@zotlit/cloud-contract": 0.1.0
+  "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/5fe6e6feade725def1e2ef0a875007db688f82fa.tgz"
   "@stryker-mutator/core": 10.2.0
   "@stryker-mutator/vitest-runner": 10.2.0
   "@noble/hashes": ^2.4.0
