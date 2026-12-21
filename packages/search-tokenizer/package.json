@@ -32,7 +32,7 @@
     "@zotlit/resource-pack": "workspace:*",
     "jsonc-parser": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:",
     "yargs": "catalog:"
   }

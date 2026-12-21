@@ -6,11 +6,11 @@ import type {
 } from "#contract/ir.ts";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { version as typescriptVersion } from "typescript";
-import type { InterfaceDeclaration } from "typescript/ast";
-import { isInterfaceDeclaration } from "typescript/ast";
-import type { Program } from "typescript/sync";
-import { API } from "typescript/sync";
+import { typescriptVersion } from "tsrs";
+import type { InterfaceDeclaration } from "tsrs/ast";
+import { isInterfaceDeclaration } from "tsrs/ast";
+import type { Program } from "tsrs/sync";
+import { API } from "tsrs/sync";
 
 import { FIELD_ALIASES } from "@zotlit/zotero-types";
 import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };

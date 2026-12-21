@@ -438,7 +438,7 @@ function writeConsumer(
       (name) =>
         [name, installedVersion(root, "packages/config", name)] as const,
     ),
-    ...["typescript", "vitest"].map(
+    ...["tsrs", "vitest"].map(
       (name) =>
         [name, installedVersion(root, "packages/scripts", name)] as const,
     ),

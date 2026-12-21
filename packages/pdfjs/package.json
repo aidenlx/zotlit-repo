@@ -30,7 +30,7 @@
     "@types/node": "catalog:",
     "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "yargs": "catalog:"
   },
   "zotlit": {

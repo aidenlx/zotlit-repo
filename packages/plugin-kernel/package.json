@@ -37,8 +37,8 @@
     "@zotlit/brand": "workspace:*",
     "@zotlit/config": "workspace:*",
     "oxlint": "catalog:",
+    "tsrs": "catalog:",
     "turndown": "catalog:",
-    "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   },

@@ -52,7 +52,7 @@
     "obsidian": "catalog:",
     "oxlint": "catalog:",
     "shadcn": "^4.20.1",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
     "yaml": "catalog:"
