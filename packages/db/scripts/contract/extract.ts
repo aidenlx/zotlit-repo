@@ -15,7 +15,7 @@ import type {
   JSDocTag,
   Node,
   TypeNode,
-} from "typescript/ast";
+} from "tsrs/ast";
 import {
   getTextOfJSDocComment,
   isArrayTypeNode,
@@ -34,8 +34,8 @@ import {
   isTypeOperatorNode,
   isTypeReferenceNode,
   isUnionTypeNode,
-} from "typescript/ast";
-import { SyntaxKind } from "typescript/ast";
+} from "tsrs/ast";
+import { SyntaxKind } from "tsrs/ast";
 import type {
   Checker,
   NodeHandle,
@@ -43,14 +43,14 @@ import type {
   Signature,
   Type,
   Symbol as TypeSymbol,
-} from "typescript/sync";
+} from "tsrs/sync";
 import {
   IndexKind,
   SignatureKind,
   SymbolFlags,
   TypeFlags,
   TypeFormatFlags,
-} from "typescript/sync";
+} from "tsrs/sync";
 
 import { regex } from "@zotlit/config/regex";
 

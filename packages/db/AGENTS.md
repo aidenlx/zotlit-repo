@@ -14,7 +14,7 @@ Use `FIELD_ALIASES` from `@zotlit/zotero-types` for type-specific → base-field
 
 ## Template data (`zt` variables)
 
-The contract extractor (`scripts/generate-contract.ts`) reads the types through the TypeScript 7.1 API (`typescript/sync`) of the repo's own TypeScript. See [ADR 0015](../../docs/adr/0015-template-contract-artifacts-generate-from-ts-types.md).
+The contract extractor (`scripts/generate-contract.ts`) reads the types with the TypeScript 7.1 API from `tsrs/sync`. See [ADR 0015](../../docs/adr/0015-template-contract-artifacts-generate-from-ts-types.md).
 
 ## Item Query readers
 

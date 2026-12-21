@@ -1,9 +1,6 @@
 import { resolve } from "node:path";
-import type { Node, SourceFile } from "typescript/ast";
-import {
-  getLeadingCommentRanges,
-  getTrailingCommentRanges,
-} from "typescript/ast";
+import type { Node, SourceFile } from "tsrs/ast";
+import { getLeadingCommentRanges, getTrailingCommentRanges } from "tsrs/ast";
 
 import { regex } from "@zotlit/config/regex";
 

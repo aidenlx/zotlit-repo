@@ -1,6 +1,6 @@
 {
   "name": "@zotlit/scripts",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -294,16 +294,16 @@
     "lightningcss": "catalog:",
     "oxc-parser": "catalog:",
     "semver": "^7.8.0",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
     "yargs": "catalog:"
   },
   "peerDependencies": {
-    "typescript": "^7.1.1-rc"
+    "tsrs": "^7.1.0"
   },
   "peerDependenciesMeta": {
-    "typescript": {
+    "tsrs": {
       "optional": true
     }
   }

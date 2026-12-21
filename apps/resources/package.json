@@ -21,7 +21,7 @@
     "@zotlit/search-tokenizer": "workspace:*",
     "oxlint": "catalog:",
     "pandoc-wasm": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:",
     "yargs": "catalog:"
   },
