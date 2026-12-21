@@ -2,6 +2,8 @@ packages:
   - apps/*
   - packages/*
   - assets/logo
+  - skills
+  - .agents/skills/obsidian-debug-mobile
 
 patchedDependencies:
   "@better-auth/oauth-provider@1.7.29": patches/@better-auth__oauth-provider@1.7.29.patch

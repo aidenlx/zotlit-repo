@@ -24,13 +24,13 @@
         ]
       }
     ],
-    "types": ["node-24"]
+    "types": [
+      "node-24",
+      "@zotlit/obsidian-kit/ambient",
+      "@zotlit/account/ambient"
+    ]
   },
-  "include": [
-    "./src/**/*.ts",
-    "./src/**/*.tsx",
-    "../../packages/obsidian-kit/src/typings/index.d.ts"
-  ],
+  "include": ["./src/**/*.ts", "./src/**/*.tsx"],
   "exclude": [
     "./src/obsidian/mobile/host.check.ts",
     "./node_modules",

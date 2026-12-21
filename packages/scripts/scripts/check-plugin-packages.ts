@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 import type { PublishedPluginName } from "#shell/plugins";
-import { globSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
-import { parse } from "yaml";
+import { globSync } from "node:fs";
+import { join, normalize, relative, sep } from "node:path";
 
 import { packageEdgeErrors, readWorkspacePackages } from "#package-edges";
 import { packageExportFailures } from "#package-exports";
 import { getWorkspaceRoot } from "#package-roots";
-import { configIncludes, stylesheetSources } from "#plugin-package-lists";
+import { stylesheetSources } from "#plugin-package-lists";
 import { pluginPackages, reviewedPluginPackages } from "#plugin-packages";
 import { readConfig } from "#read-config";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
@@ -26,10 +25,8 @@ const root = await getWorkspaceRoot(import.meta.dirname);
 const turbo = readConfig(join(root, "turbo.json")) as {
   tasks: Record<string, { inputs?: string[] }>;
 };
-const errors = [
-  ...packageExportFailures(root),
-  ...packageEdgeErrors(readWorkspacePackages(root)),
-];
+const packages = readWorkspacePackages(root);
+const errors = [...packageExportFailures(root), ...packageEdgeErrors(packages)];
 
 for (const name of Object.keys(HOSTS) as HostName[]) {
   const host = join(root, PUBLISHED_PLUGINS[name].app);
@@ -72,12 +69,6 @@ for (const name of Object.keys(HOSTS) as HostName[]) {
     if (!inputs.includes(tsconfig))
       errors.push(`turbo.json ${reviewTask} inputs miss ${tsconfig}`);
   }
-
-  const reviewTsconfig = join(host, "tsconfig.review.json");
-  const reviewIncludes = configIncludes(reviewTsconfig)
-    .map((path) => relative(root, path))
-    .filter((path) => path.startsWith("packages/"));
-  compare(relative(root, reviewTsconfig), reviewed, reviewIncludes);
 }
 
 // The Library View is a leaf: a feature package that imported it would close a cycle through the Query Views (ADR 0093).
@@ -89,25 +80,25 @@ const libraryViewImporters = new Set([
   // The journeys drive the Library View in a host.
   "packages/e2e",
 ]);
-const { packages: workspaces } = parse(
-  readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"),
-) as { packages: readonly string[] };
-for (const manifest of workspaces.flatMap((pattern) =>
-  globSync(`${pattern}/package.json`, { cwd: root }),
-)) {
-  const workspace = dirname(manifest);
-  const pkg = JSON.parse(readFileSync(join(root, manifest), "utf8")) as Partial<
-    Record<string, Partial<Record<string, string>>>
-  >;
-  const lists = [
-    "dependencies",
-    "devDependencies",
-    "peerDependencies",
-    "optionalDependencies",
-  ].some((field) => pkg[field]?.[LIBRARY_VIEW] !== undefined);
-  if (lists && !libraryViewImporters.has(workspace))
+for (const { dir: workspace, dependencies } of packages) {
+  for (const config of globSync(`${workspace}/tsconfig*.json`, { cwd: root })) {
+    const { include = [], files = [] } = readConfig(join(root, config)) as {
+      include?: string[];
+      files?: string[];
+    };
+    for (const path of [...include, ...files]) {
+      if (normalize(path) === ".." || normalize(path).startsWith(`..${sep}`))
+        errors.push(
+          `${config} reaches outside its package via ${path}. Expose declarations through package exports and use compilerOptions.types.`,
+        );
+    }
+  }
+  if (
+    dependencies.includes(LIBRARY_VIEW) &&
+    !libraryViewImporters.has(workspace)
+  )
     errors.push(
-      `${manifest} lists ${LIBRARY_VIEW}. Only a host composes the Library View; move the code that this package needs into the package that owns it, such as @zotlit/query-views or @zotlit/plugin-services.`,
+      `${workspace}/package.json lists ${LIBRARY_VIEW}. Only a host composes the Library View; move the code that this package needs into the package that owns it, such as @zotlit/query-views or @zotlit/plugin-services.`,
     );
 }
 

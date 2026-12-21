@@ -3,17 +3,17 @@ import obsidianmd from "eslint-plugin-obsidianmd";
 import { globalIgnores } from "eslint/config";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import ts from "typescript";
 import tseslint from "typescript-eslint";
 
-import { reviewedPluginPackages } from "./packages/scripts/lib/plugin-packages.ts";
-import {
-  reviewedPlugin,
-  SCANNER_IGNORES,
-} from "./packages/scripts/lib/scanner-eslint.ts";
+import { getWorkspaceRoot } from "./package-roots.ts";
+import { reviewedPluginPackages } from "./plugin-packages.ts";
+import { reviewedPlugin, SCANNER_IGNORES } from "./scanner-eslint.ts";
 
+const workspace = await getWorkspaceRoot(import.meta.dirname);
 const plugin = reviewedPlugin();
 const pkg = JSON.parse(
-  readFileSync(join(import.meta.dirname, plugin.app, "package.json"), "utf8"),
+  readFileSync(join(workspace, plugin.app, "package.json"), "utf8"),
 );
 
 function toWarns(config) {
@@ -37,10 +37,36 @@ const CLIPBOARD_HTML_SOURCES = [
 
 const PLUGIN_SOURCES = [
   `${plugin.app}/src`,
-  ...reviewedPluginPackages(join(import.meta.dirname, plugin.app)).map(
-    ({ root }) => `${relative(import.meta.dirname, root)}/src`,
+  ...reviewedPluginPackages(join(workspace, plugin.app)).map(
+    ({ root }) => `${relative(workspace, root)}/src`,
   ),
 ];
+
+const app = join(workspace, plugin.app);
+const include = PLUGIN_SOURCES.map((source) =>
+  relative(app, join(workspace, source)),
+);
+const project = ts.parseJsonConfigFileContent(
+  {
+    extends: "./tsconfig.app.json",
+    include,
+    exclude: include.flatMap((dir) => [
+      `${dir}/**/*.test.ts`,
+      `${dir}/**/*.test.tsx`,
+    ]),
+  },
+  ts.sys,
+  app,
+);
+if (project.errors.length > 0) {
+  throw new Error(
+    ts.formatDiagnostics(project.errors, {
+      getCanonicalFileName: (file) => file,
+      getCurrentDirectory: () => app,
+      getNewLine: () => ts.sys.newLine,
+    }),
+  );
+}
 
 export default [
   {
@@ -62,8 +88,8 @@ export default [
     files: PLUGIN_SOURCES.map((source) => `${source}/**/*.{ts,tsx}`),
     languageOptions: {
       parserOptions: {
-        project: `./${plugin.app}/tsconfig.review.json`,
-        tsconfigRootDir: import.meta.dirname,
+        programs: [ts.createProgram(project.fileNames, project.options)],
+        tsconfigRootDir: workspace,
       },
     },
   },

@@ -1,10 +1,14 @@
+import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 
-import { noTacit } from "../../../../packages/config/oxlint-plugin-effect-style.ts";
+import { noTacit } from "./oxlint-plugin-effect-style.ts";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
+RuleTester.describe = (name, fn) => {
+  void describe(name, fn);
+};
+RuleTester.it = (name, fn) => {
+  void it(name, fn);
+};
 
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },

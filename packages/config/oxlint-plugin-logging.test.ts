@@ -1,11 +1,15 @@
 import { join } from "node:path";
+import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
 
-import { effectLoggingOnly } from "../../../../packages/config/oxlint-plugin-logging.ts";
+import { effectLoggingOnly } from "./oxlint-plugin-logging.ts";
 
-RuleTester.describe = describe;
-RuleTester.it = it;
+RuleTester.describe = (name, fn) => {
+  void describe(name, fn);
+};
+RuleTester.it = (name, fn) => {
+  void it(name, fn);
+};
 
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },

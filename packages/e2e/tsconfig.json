@@ -9,17 +9,14 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "noEmit": true,
-    "types": ["node"],
+    "types": [
+      "node",
+      "@zotlit/obsidian/ambient",
+      "@zotlit/obsidian-kit/ambient"
+    ],
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx"
   },
-  "include": [
-    "./src/**/*.ts",
-    "./fixtures/**/*.ts",
-    "../../apps/obsidian/src/typings/**/*.d.ts",
-    "../../packages/obsidian-kit/src/typings/index.d.ts",
-    "../../apps/obsidian/src/env.d.ts",
-    "../../apps/obsidian/src/env.desktop.d.ts"
-  ],
+  "include": ["./src/**/*.ts", "./fixtures/**/*.ts"],
   "exclude": ["./node_modules"]
 }

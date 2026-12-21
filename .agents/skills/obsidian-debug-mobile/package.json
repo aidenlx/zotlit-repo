@@ -1,0 +1,7 @@
+{
+  "name": "@zotlit/obsidian-debug-mobile",
+  "private": true,
+  "dependencies": {
+    "@zotlit/scripts": "workspace:*"
+  }
+}

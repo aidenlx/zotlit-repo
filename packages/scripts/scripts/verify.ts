@@ -286,8 +286,7 @@ async function releaseRuns(): Promise<void> {
 
 function electronEnv(): { ZOTLIT_TEST_ELECTRON_PATH?: string } {
   if (ci && !pr && !tests) return {};
-  const binary =
-    process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron(root);
+  const binary = process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron();
   if (binary) return { ZOTLIT_TEST_ELECTRON_PATH: binary };
   if (ci)
     throw new Error(

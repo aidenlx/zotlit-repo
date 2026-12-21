@@ -2,26 +2,15 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, rm, stat } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
+
+import { buildFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
+import { isItemKey } from "@zotlit/zotero-types/keys";
 
 const repo = resolve(import.meta.dirname, "../../..");
-const requireScripts = createRequire(
-  join(repo, "packages/scripts/package.json"),
-);
-const { buildFixture, getFixtureLayout } = await import(
-  pathToFileURL(requireScripts.resolve("@zotlit/scripts/fixture")).href
-);
-const requireKeys = createRequire(
-  join(repo, "packages/zotero-types/package.json"),
-);
-const { isItemKey } = await import(
-  pathToFileURL(requireKeys.resolve("@zotlit/zotero-types/keys")).href
-);
 const prepare = join(import.meta.dirname, "prepare.mjs");
 const oracle = JSON.parse(
   await readFile(new URL("./oracle.json", import.meta.url), "utf8"),

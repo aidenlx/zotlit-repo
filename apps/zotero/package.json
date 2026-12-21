@@ -32,6 +32,7 @@
     "@types/adm-zip": "^0.5.7",
     "@types/node": "catalog:",
     "@types/semver": "^7.7.1",
+    "@zotlit/brand": "workspace:*",
     "@zotlit/config": "workspace:*",
     "@zotlit/obsidian-i18n": "workspace:*",
     "@zotlit/scripts": "workspace:*",
@@ -49,6 +50,6 @@
     "id": "zotlit@aidenlx.site",
     "strict_min_version": "9.0",
     "strict_max_version": "10.*",
-    "icon": "../../assets/logo/zotlit-mark-auto.svg"
+    "icon": "@zotlit/brand/zotlit-mark-auto.svg"
   }
 }

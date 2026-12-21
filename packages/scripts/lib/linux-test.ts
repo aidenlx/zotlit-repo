@@ -128,7 +128,7 @@ if [[ -n "$prerequisites" ]]; then
   pnpm exec turbo run $prerequisites --output-logs=errors-only
 fi
 if [[ "$ZOTLIT_LINUX_TEST_ELECTRON" == 1 ]]; then
-  ZOTLIT_TEST_ELECTRON_PATH=$(cd apps/obsidian && node -e 'require("electron")' >&2 && node -p 'require("electron")')
+  ZOTLIT_TEST_ELECTRON_PATH=$(cd packages/scripts && node -e 'require("electron")' >&2 && node -p 'require("electron")')
   export ZOTLIT_TEST_ELECTRON_PATH ELECTRON_DISABLE_SANDBOX=1
   mkdir -m 700 -p "$XDG_RUNTIME_DIR"
   Xvfb "$DISPLAY" -screen 0 1920x1080x24 -noreset >/tmp/display.log 2>&1 &
