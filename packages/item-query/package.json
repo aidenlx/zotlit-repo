@@ -41,7 +41,7 @@
     "@zotlit/db-testing": "workspace:*",
     "oxc-parser": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   },
   "zotlit": {

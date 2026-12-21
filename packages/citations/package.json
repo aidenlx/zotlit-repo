@@ -63,7 +63,7 @@
     "obsidian": "catalog:",
     "oxlint": "catalog:",
     "pandoc-wasm": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

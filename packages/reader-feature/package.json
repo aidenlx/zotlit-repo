@@ -28,6 +28,6 @@
     "@zotlit/config": "workspace:*",
     "obsidian": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:"
+    "tsrs": "catalog:"
   }
 }

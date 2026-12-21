@@ -29,7 +29,7 @@
     "drizzle-orm": "catalog:",
     "miniflare": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

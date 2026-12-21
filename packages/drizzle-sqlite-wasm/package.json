@@ -28,7 +28,7 @@
     "@zotlit/db-testing": "workspace:*",
     "miniflare": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   },

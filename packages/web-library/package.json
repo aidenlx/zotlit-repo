@@ -44,7 +44,7 @@
     "@zotlit/drizzle-sqlite-wasm": "workspace:*",
     "drizzle-orm": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:",
     "yargs": "catalog:"
   },

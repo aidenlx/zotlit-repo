@@ -15,7 +15,7 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:"
   }
 }
