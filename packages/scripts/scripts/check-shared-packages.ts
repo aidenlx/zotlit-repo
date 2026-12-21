@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,6 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { parseArgs } from "node:util";
 
 import { getWorkspaceRoot } from "#package-roots";
 
@@ -88,6 +90,8 @@ function mustRun(name: string, command: string, options: Options = {}): Result {
 const normalize = (path: string) => path.replace(/^\.\//u, "");
 const distPathOf = (source: string) =>
   `dist/${source.replace(/\.ts$/u, ".js")}`;
+const declarationOf = (source: string) =>
+  distPathOf(source).replace(/\.js$/u, ".d.ts");
 const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
 const readJson = <T>(path: string) =>
   JSON.parse(readFileSync(path, "utf8")) as T;
@@ -131,15 +135,16 @@ function validateEntries(
     const { types, default: defaults } = record;
     if (typeof types !== "string") fail(`${where} has no types`);
     if (typeof defaults !== "string") fail(`${where} has no default`);
-    const source = normalize(types);
-    if (!shipped.has(source))
-      fail(`${where} types ${types} is not a shipped file`);
-    if (!source.endsWith(".ts"))
-      fail(`${where} types ${types} is not TypeScript`);
+    if (!defaults.startsWith("./dist/") || !defaults.endsWith(".js"))
+      fail(`${where} default must name built JavaScript in dist`);
+    const source = defaults.slice("./dist/".length).replace(/\.js$/u, ".ts");
     if (!buildFiles.has(source))
-      fail(`${where} types ${types} is not in tsconfig.build.json`);
-    if (defaults !== `./${distPathOf(source)}`)
-      fail(`${where} default ${defaults} is not ./${distPathOf(source)}`);
+      fail(`${where} default ${defaults} has no build input`);
+    if (
+      types !== `./${declarationOf(source)}` ||
+      !shipped.has(normalize(types))
+    )
+      fail(`${where} must ship ./${declarationOf(source)} for ${defaults}`);
   }
 }
 
@@ -178,10 +183,13 @@ function validatePackage(
   for (const file of shipped) {
     if (file.includes("*")) bad(`files holds glob ${file}`);
     if (file.includes("..")) bad(`files escapes the package: ${file}`);
+    if (file.startsWith("dist/") && file.endsWith(".d.ts")) continue;
     if (!isFile(join(pkgDir, file))) bad(`shipped file ${file} is missing`);
     if (file === "LICENSE") continue;
-    if (!file.endsWith(".ts") && !ASSET.test(file))
-      bad(`shipped file ${file} is not source, config or WebAssembly`);
+    if (!ASSET.test(file))
+      bad(
+        `shipped file ${file} must be a declaration in dist, config or WebAssembly`,
+      );
     if (/(?:__fixtures__|\.test\.|\.spec\.)/u.test(file))
       bad(`files holds a test or fixture: ${file}`);
   }
@@ -209,7 +217,10 @@ function validatePackage(
       )
       .map(normalize),
   );
-  const expected = new Set([...buildFiles, ...assetSources, "LICENSE"]);
+  const declarations = buildFiles
+    .map(declarationOf)
+    .filter((file) => shipped.has(file));
+  const expected = new Set([...declarations, ...assetSources, "LICENSE"]);
   const missing = [...expected].filter((file) => !shipped.has(file));
   const extra = [...shipped].filter((file) => !expected.has(file));
   if (missing.length > 0) bad(`files lacks ${missing.join(", ")}`);
@@ -226,15 +237,20 @@ function validatePackage(
   for (const [key, target] of Object.entries(manifest.exports ?? {})) {
     if (typeof target !== "string") continue;
     const source = normalize(target);
-    if (!source.endsWith(".ts") || !shipped.has(source)) continue;
+    if (!source.endsWith(".ts") || !buildSet.has(source)) continue;
     const entry = publishExports[key];
     if (entry === undefined)
       bad(`publishConfig.exports lacks shipped export ${key}`);
     if (typeof entry !== "object" || entry === null)
       bad(`publishConfig.exports["${key}"] is not a types/default entry`);
     const record = entry as Record<string, unknown>;
-    if (typeof record.types !== "string" || normalize(record.types) !== source)
-      bad(`publishConfig.exports["${key}"] does not map types to ${target}`);
+    if (
+      typeof record.types !== "string" ||
+      normalize(record.types) !== declarationOf(source)
+    )
+      bad(
+        `publishConfig.exports["${key}"] does not map types to ${declarationOf(source)}`,
+      );
     if (record.default !== `./${distPathOf(source)}`)
       bad(
         `publishConfig.exports["${key}"] does not map default to ./${distPathOf(source)}`,
@@ -471,10 +487,7 @@ function writeConsumer(
       2,
     )}\n`,
   );
-  writeFileSync(
-    join(consumer, "pnpm-workspace.yaml"),
-    `packages: []\noverrides:\n  "@zotlit/config": ${JSON.stringify(configSpec)}\n`,
-  );
+  writeFileSync(join(consumer, "pnpm-workspace.yaml"), "packages: []\n");
   writeFileSync(join(consumer, ".gitignore"), "node_modules\n");
   mkdirSync(join(consumer, "packages/scripts"), { recursive: true });
   mkdirSync(join(consumer, "src"), { recursive: true });
@@ -653,6 +666,14 @@ async function main(): Promise<void> {
         fail(`import-all printed: ${imported.stdout}`);
     step = "run every bin";
     runBins(consumer, scratch);
+    const {
+      values: { output },
+    } = parseArgs({ options: { output: { type: "string" } } });
+    if (output) {
+      mkdirSync(output, { recursive: true });
+      for (const name of PACKAGES)
+        copyFileSync(tarballs[name], join(output, `${name}.tgz`));
+    }
     rmSync(scratch, { recursive: true, force: true });
     console.log(
       `shared-packages: ${PACKAGES.map((name) => `@zotlit/${name} ${versions[name]}`).join(", ")} pack, install, import every export and run every bin.`,

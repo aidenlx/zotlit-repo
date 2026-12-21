@@ -21,13 +21,15 @@ export function coversSkill(
   return !entry || !entry.computedHash;
 }
 
-export const BLOCK_START = regex(
-  "^<!--\\s*(?:BEGIN:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):start)\\s*-->$",
-);
+const BLOCK_START_PATTERN =
+  "^<!--\\s*(?:BEGIN:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):start)\\s*-->$";
+export const BLOCK_START: ReturnType<typeof regex<typeof BLOCK_START_PATTERN>> =
+  regex(BLOCK_START_PATTERN);
 const WHITESPACE = regex("\\s+");
-export const BLOCK_END = regex(
-  "^<!--\\s*(?:END:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):end)\\s*-->$",
-);
+const BLOCK_END_PATTERN =
+  "^<!--\\s*(?:END:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):end)\\s*-->$";
+export const BLOCK_END: ReturnType<typeof regex<typeof BLOCK_END_PATTERN>> =
+  regex(BLOCK_END_PATTERN);
 
 export function countGuide(text: string): GuideCount {
   let open:
