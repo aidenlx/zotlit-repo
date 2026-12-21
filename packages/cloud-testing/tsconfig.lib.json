@@ -10,7 +10,9 @@
         "allowedUnstableApis": [
           "@effect/vitest",
           "effect/http",
-          "effect/http-api"
+          "effect/http-api",
+          "effect/SemVer",
+          "effect/crypto/SecureRandom"
         ]
       }
     ]
