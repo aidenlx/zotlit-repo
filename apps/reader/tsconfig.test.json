@@ -15,7 +15,7 @@
   "include": [
     "./src/**/*.ts",
     "./__mocks__/**/*.ts",
-    "../../packages/obsidian-kit/src/typings/*.d.ts",
+    "../../packages/obsidian-kit/src/typings/index.d.ts",
     "../../packages/plugin-services/src/typings/*.d.ts",
     "../../packages/plugin-kernel/src/typings/*.d.ts"
   ],

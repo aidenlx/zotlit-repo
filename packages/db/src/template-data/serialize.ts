@@ -2,8 +2,8 @@ import type {
   ContractHelper,
   ContractType,
   RuntimeContractIR,
-} from "#contract/ir.ts";
-import type { ContractRoot } from "#contract/roots.ts";
+} from "@zotlit/shared/template-contract";
+import type { ContractRoot } from "@zotlit/shared/template-contract";
 
 import type { TemplatePathSegment } from "./accessor-path.ts";
 import { formatAccessorPath } from "./accessor-path.ts";

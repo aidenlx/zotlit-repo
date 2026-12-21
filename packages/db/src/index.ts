@@ -260,4 +260,4 @@ export {
   templateSlotsForRoot,
   type ContractRoot,
   type TemplateSlot,
-} from "./contract/roots.ts";
+} from "@zotlit/shared/template-contract";

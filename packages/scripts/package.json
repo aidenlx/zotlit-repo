@@ -1,6 +1,6 @@
 {
   "name": "@zotlit/scripts",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -15,6 +15,7 @@
     "lib/check-directives.ts",
     "lib/commit-tree.ts",
     "lib/mutation.ts",
+    "lib/paraglide-vite.ts",
     "lib/package-exports.ts",
     "lib/package-roots.ts",
     "lib/pr-artifact.ts",
@@ -160,7 +161,8 @@
     "./shell/plugins": "./lib/shell/plugins.ts",
     "./shell/worker-loads": "./lib/shell/worker-loads.ts",
     "./zotlit-check": "./lib/zotlit-check.ts",
-    "./mutation": "./lib/mutation.ts"
+    "./mutation": "./lib/mutation.ts",
+    "./paraglide-vite": "./lib/paraglide-vite.ts"
   },
   "publishConfig": {
     "bin": {
@@ -255,6 +257,10 @@
       "./mutation": {
         "types": "./lib/mutation.ts",
         "default": "./dist/lib/mutation.js"
+      },
+      "./paraglide-vite": {
+        "types": "./lib/paraglide-vite.ts",
+        "default": "./dist/lib/paraglide-vite.js"
       }
     }
   },
@@ -277,6 +283,8 @@
     "@clack/prompts": "^0.11.0",
     "@effect/vitest": "catalog:",
     "@hono/node-server": "catalog:",
+    "@inlang/paraglide-js": "^2.24.1",
+    "@inlang/plugin-message-format": "catalog:",
     "@sqlite.org/sqlite-wasm": "catalog:",
     "@stryker-mutator/core": "catalog:",
     "@stryker-mutator/vitest-runner": "catalog:",
@@ -309,10 +317,12 @@
     "yargs": "catalog:"
   },
   "peerDependencies": {
+    "@inlang/paraglide-js": "^2.24.1",
     "@stryker-mutator/core": "^10.2.0",
     "@stryker-mutator/vitest-runner": "^10.2.0",
     "effect": "^4.2.0",
-    "tsrs": "^7.1.0"
+    "tsrs": "^7.1.0",
+    "vite": ">=8.0.0"
   },
   "peerDependenciesMeta": {
     "tsrs": {
@@ -325,6 +335,12 @@
       "optional": true
     },
     "effect": {
+      "optional": true
+    },
+    "@inlang/paraglide-js": {
+      "optional": true
+    },
+    "vite": {
       "optional": true
     }
   }

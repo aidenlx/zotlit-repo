@@ -22,7 +22,6 @@ export const REPO_IGNORE_PATTERNS = [
   // Lint test input that breaks the Effect rules on purpose.
   "packages/config/__fixtures__/effect-lint/**",
   // Upstream pdf.js types and the build of the pdf.js fork (provenance.json).
-  "packages/pdfjs-dist/**",
   "packages/pdfjs/dist/**",
 ];
 

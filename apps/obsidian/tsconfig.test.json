@@ -39,7 +39,7 @@
     "./scripts/__fixtures__/search-pass/**/*.ts",
     "./scripts/phone-search/**/*.ts",
     "./scripts/search-parity.test.ts",
-    "../../packages/obsidian-kit/src/typings/*.d.ts"
+    "../../packages/obsidian-kit/src/typings/index.d.ts"
   ],
   "exclude": [
     "./node_modules",

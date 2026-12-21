@@ -1,8 +1,11 @@
-import type { ContractMember, ContractType } from "@zotlit/db/contract/ir";
-import type { ContractIR } from "@zotlit/db/contract/ir";
 import contractJson from "@zotlit/db/contract/ir.json";
 import type { TemplatePathSegment } from "@zotlit/db/template-data";
 import { formatAccessorPath } from "@zotlit/db/template-data";
+import type {
+  ContractMember,
+  ContractType,
+} from "@zotlit/shared/template-contract";
+import type { ContractIR } from "@zotlit/shared/template-contract";
 export const contract = contractJson as ContractIR;
 
 export function resolve(type: ContractType): ContractType {

@@ -12,19 +12,19 @@ function contextRow(
     const rows = context.collectionTreeRows;
     return rows?.length === 1 ? rows[0] : undefined;
   }
-  return context.collectionTreeRow as Zotero.CollectionTreeRow | undefined;
+  return context.collectionTreeRow;
 }
 
 export function contextScope(context: LibraryMenuContext): RowScope | null {
   const row = contextRow(context);
   if (row?.isCollection()) {
     return {
-      groupID: groupIDFromLibrary(row.ref.libraryID as number),
+      groupID: groupIDFromLibrary(row.ref.libraryID),
       collectionKey: row.ref.key as string,
     };
   }
   if (row?.isGroup()) {
-    return { groupID: groupIDFromLibrary(row.ref.libraryID as number) };
+    return { groupID: groupIDFromLibrary(row.ref.libraryID) };
   }
   return row?.isLibrary() ? { groupID: 0 } : null;
 }

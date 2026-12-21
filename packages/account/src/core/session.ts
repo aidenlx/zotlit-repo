@@ -1,7 +1,7 @@
 import { Clock, Context, Effect, Option, Result, Semaphore } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
+import { run } from "@zotlit/shared/machine";
 
 import type { AccountApiError } from "./api.ts";
 import type { CloudConfig } from "./cloud.ts";

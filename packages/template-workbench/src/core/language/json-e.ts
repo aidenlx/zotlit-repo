@@ -2,7 +2,7 @@ import type { Node } from "jsonc-parser";
 import { findNodeAtOffset, getLocation, parseTree } from "jsonc-parser";
 
 import { regex } from "@zotlit/config/regex";
-import type { ContractType } from "@zotlit/db/contract/ir";
+import type { ContractType } from "@zotlit/shared/template-contract";
 
 import {
   contract,

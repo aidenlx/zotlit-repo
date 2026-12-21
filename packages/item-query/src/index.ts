@@ -18,7 +18,7 @@ export {
   signatureText,
   type ParameterText,
   type SignatureShape,
-} from "./signature-text.ts";
+} from "@zotlit/shared/query-signature";
 export {
   GLOBAL_FUNCTIONS,
   IF_FUNCTION,

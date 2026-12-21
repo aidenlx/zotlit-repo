@@ -15,7 +15,7 @@ ZotLit integrates Obsidian and Zotero. Start in the workspace that owns the beha
 
 Run `mise run init` after cloning. Use Mise’s Node and pnpm, and `pnpm exec` for workspace binaries. Shared dependency versions and install settings belong in `pnpm-workspace.yaml`.
 
-To refresh a vendored Zotero schema or pdf.js type definition, use `node packages/scripts/scripts/vendor-upstream.ts <source> [ref]` so its provenance changes with the files. For CDP browser automation, read the [agent-browser guide](docs/agents/agent-browser.md) and run `agent-browser skills get core` for the installed version.
+To refresh a vendored Zotero schema, use `node packages/scripts/scripts/vendor-upstream.ts <source> [ref]` so its provenance changes with the files. For CDP browser automation, read the [agent-browser guide](docs/agents/agent-browser.md) and run `agent-browser skills get core` for the installed version.
 
 ## Commands
 
@@ -27,10 +27,10 @@ Run commands from the repository root.
 
 ### Testing
 
-| Mutation testing rule                                                              | Enforcement                                                                                                                                     |
-| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Select a high-risk decision on demand. Use browser or host journeys for UI events. | Review the [risk and expected behavior](policies/tautological-tests.md) before choosing the test.                                               |
-| Report survivors without a score threshold. Fail an incomplete run.                | `pnpm mutate` and `packages/scripts/lib/mutate-cli.test.ts`. The `--retained` check still requires the named test to catch the specified fault. |
+| Mutation testing rule                                                              | Enforcement                                                                                       |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Select a high-risk decision on demand. Use browser or host journeys for UI events. | Review the [risk and expected behavior](policies/tautological-tests.md) before choosing the test. |
+| Report survivors without a score threshold. Fail an incomplete run.                | `pnpm mutate`. The `--retained` check still requires the named test to catch the specified fault. |
 
 Prove behavior below the UI in the package that owns it. A test does not repeat what the declarative UI already states: its text, style or layout. Test a choice of a view (which message, which control) through the typed value of the function or store below the view ([UI testing](policies/ui-testing.md)). `pnpm test:linux` runs on this Mac the Linux tests that CI runs. Use it to reproduce a Linux-only CI failure.
 

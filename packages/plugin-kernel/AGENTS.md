@@ -8,7 +8,7 @@ Take a host capability as a value or a service tag.
 
 ## Machines
 
-`src/worker/machine/` is the machine module. Each modelled flow of the plugin is one machine on it: `Data.TaggedEnum` states and events with the model's names, run by the Effect service of the flow. ZotLit Cloud keeps the same `machine.ts` and `replay.ts`, so a change to them goes to both repositories.
+`@zotlit/shared/machine` is the machine module. Each modelled flow of the plugin is one machine on it: `Data.TaggedEnum` states and events with the model's names, run by the Effect service of the flow. ZotLit Cloud consumes the same published package.
 
 ## Effect entry
 
