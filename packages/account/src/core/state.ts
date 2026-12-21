@@ -2,7 +2,7 @@ import type { Redacted } from "effect";
 import { Data, Option, Schema } from "effect";
 
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
-import type { Machine } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
+import type { Machine } from "@zotlit/shared/machine";
 
 import type { AccountPage, CloudConfig } from "./cloud.ts";
 import type { RefusalKind } from "./refusal.ts";

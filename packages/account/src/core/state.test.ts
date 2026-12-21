@@ -3,15 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
-import type {
-  TraceNames,
-  TraceStep,
-} from "@zotlit/plugin-kernel/worker/machine/replay.ts";
-import {
-  fromTrace,
-  replay,
-} from "@zotlit/plugin-kernel/worker/machine/replay.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { TraceNames, TraceStep } from "@zotlit/shared/machine/replay";
+import { fromTrace, replay } from "@zotlit/shared/machine/replay";
 
 import type { AccountPage } from "./cloud.ts";
 import { accountRows, identityText } from "./page-model.ts";

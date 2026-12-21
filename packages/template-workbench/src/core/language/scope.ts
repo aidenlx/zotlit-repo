@@ -1,5 +1,5 @@
 import { regex } from "@zotlit/config/regex";
-import type { ContractType } from "@zotlit/db/contract/ir";
+import type { ContractType } from "@zotlit/shared/template-contract";
 import { ANNOTATION_HEADER } from "@zotlit/templates/constants";
 
 import { child, resolve } from "./contract.ts";

@@ -2,6 +2,10 @@ import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, it } from "vitest";
 
 import { anyOf, stringMatching } from "@zotlit/shared/__fixtures__/matchers";
+import {
+  CONTRACT_VERSION,
+  templateSlotsForRoot,
+} from "@zotlit/shared/template-contract";
 
 import annotationSchema from "./generated/annotation.schema.json";
 import citationSchema from "./generated/citation.schema.json";
@@ -9,7 +13,6 @@ import filenameSchema from "./generated/filename.schema.json";
 import ir from "./generated/ir.json";
 import runtimeIr from "./generated/ir.runtime.json";
 import noteSchema from "./generated/note.schema.json";
-import { CONTRACT_VERSION, templateSlotsForRoot } from "./roots.ts";
 
 const schemas = {
   note: noteSchema,

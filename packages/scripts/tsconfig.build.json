@@ -35,6 +35,7 @@
     "./scripts/mutation-command.ts",
     "./scripts/prepare.ts",
     "./scripts/vendor-upstream.ts",
-    "./scripts/zotlit-check.ts"
+    "./scripts/zotlit-check.ts",
+    "./lib/paraglide-vite.ts"
   ]
 }

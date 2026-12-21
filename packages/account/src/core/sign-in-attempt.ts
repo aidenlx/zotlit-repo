@@ -11,8 +11,8 @@ import {
 } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import type { Runner } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
-import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
+import type { Runner } from "@zotlit/shared/machine";
+import { run } from "@zotlit/shared/machine";
 
 import type { AccountPage, CloudConfig } from "./cloud.ts";
 import { accountPage } from "./cloud.ts";

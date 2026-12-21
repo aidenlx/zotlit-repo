@@ -691,7 +691,6 @@ const baseConfig = defineConfig({
           "search-tokenizer",
           "electron-renderer",
           "zotero-compat",
-          "paraglide-vite",
           "obsidian-i18n",
           "ui",
           "resource-pack",

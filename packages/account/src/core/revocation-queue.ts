@@ -8,7 +8,7 @@ import {
 } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
+import { run } from "@zotlit/shared/machine";
 
 import type { CloudConfig } from "./cloud.ts";
 import type { OAuthClient, TokenRequestFailed } from "./oauth.ts";
