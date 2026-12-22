@@ -8,8 +8,11 @@ import {
 import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryStopped } from "@zotlit/db/item-query";
 
+import type { RateTable } from "./__fixtures__/rate-sweep.ts";
+import { chargedUnits, RATE_TARGET } from "./__fixtures__/rate-sweep.ts";
 import type { RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect, TEST_NOW } from "./__fixtures__/test-helpers.ts";
+import measured from "./__fixtures__/text-measurements.json" with { type: "json" };
 import { workItem } from "./__fixtures__/work-cases.ts";
 import { evaluate } from "./filter-evaluate.ts";
 import { planFilter } from "./filter-plan.ts";
@@ -23,7 +26,12 @@ import {
 import { linearRegExp, regexpRule } from "./linear-regexp.ts";
 import type { QueryClock } from "./query-clock.ts";
 import { meteredSearches } from "./regexp-runtime.ts";
-import { WORK_UNITS, workForValueOccurrence } from "./work-budget.ts";
+import {
+  TEXT_RATES,
+  WORK_UNITS,
+  WORK_UNIT_NS,
+  workForValueOccurrence,
+} from "./work-budget.ts";
 
 const LIMIT = 5_000;
 
@@ -440,6 +448,19 @@ it.each([
     expect(charges(filter, workItem(item), units).stopped).toBe(true);
   },
 );
+
+it("charges the slowest call of the sweep of each member at least its time", () => {
+  const { worst }: Pick<RateTable, "worst"> = measured;
+  const slow = Object.entries(worst).flatMap(([member, kinds]) =>
+    Object.values(kinds).flatMap((row) => {
+      const units = chargedUnits(row, TEXT_RATES.get(member));
+      return row.ns > WORK_UNIT_NS * RATE_TARGET * units
+        ? [`${row.host} | ${row.row}: ${(row.ns / units).toFixed(1)} ns`]
+        : [];
+    }),
+  );
+  expect(slow).toEqual([]);
+});
 
 const requestedNames = Array.from({ length: 64 }, (_, i) =>
   JSON.stringify(`${i} b c d e f g h i j k l m n o p q r s t u v w`),
