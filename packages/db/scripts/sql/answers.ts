@@ -1,42 +1,14 @@
-/** Oxlint starts one mapper for each tsconfig, so the answers stay on disk between processes. */
-import { createHash } from "node:crypto";
-import {
-  globSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
 
-const root = join(import.meta.dirname, "../..");
-// Outside this package: Turborepo also hashes its files through the link in skills/node_modules.
-const cache = join(root, "../../node_modules/.cache/zotlit-sql.json");
+import { cacheFile, writeCacheFile } from "./cache.ts";
 
-const inputsHash = createHash("sha256").update(process.version);
-for (const input of [
-  ...globSync("scripts/sql/*.ts", { cwd: root }).toSorted(),
-  "src/replica/schema.ts",
-  "src/replica/sync-tables.ts",
-  "src/search/ddl.ts",
-  "src/search/unit-limits.ts",
-  "../config/sql-module.ts",
-  "../db-testing/src/scenario/index.ts",
-  "../scripts/lib/fixture/pristine-zotero.sqlite.gz",
-  "node_modules/reylo/package.json",
-])
-  inputsHash.update(readFileSync(join(root, input)));
-const key = inputsHash.digest("hex");
+const FILE = "answers.json";
 
-interface Cache {
-  readonly key: string;
-  readonly answers: Record<string, { source: string; answer: unknown }>;
-}
+type Answers = Record<string, { source: string; answer: unknown }>;
 
-function read(): Cache["answers"] {
+function read(): Answers {
   try {
-    const saved = JSON.parse(readFileSync(cache, "utf8")) as Cache;
-    return saved.key === key ? saved.answers : {};
+    return JSON.parse(readFileSync(cacheFile(FILE), "utf8")) as Answers;
   } catch {
     return {};
   }
@@ -51,10 +23,9 @@ export function save(): void {
   timer = undefined;
   // Mappers write at the same time. An answer that one of them loses is one more miss.
   Object.assign(answers, { ...read(), ...answers });
-  mkdirSync(dirname(cache), { recursive: true });
-  const draft = `${cache}.${process.pid}`;
-  writeFileSync(draft, JSON.stringify({ key, answers } satisfies Cache));
-  renameSync(draft, cache);
+  writeCacheFile(FILE, (draft) =>
+    writeFileSync(draft, JSON.stringify(answers)),
+  );
 }
 
 export async function answerFor(

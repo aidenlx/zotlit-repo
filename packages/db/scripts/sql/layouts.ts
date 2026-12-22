@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import { openLayoutDatabase } from "@zotlit/db-testing/scenario";
@@ -20,6 +18,7 @@ import {
   TABLE_DDL,
   UNIT_DDL,
 } from "../../src/search/ddl.ts";
+import { cacheFile, writeCacheFile } from "./cache.ts";
 
 const SEARCH = [
   ...TABLE_DDL,
@@ -56,7 +55,6 @@ export interface Layout {
 /** The last layout gives the types: it has the columns that an older one lacks. */
 const EVERY_LAYOUT = ["zotero-9", "replica", "zotero-10"] as const;
 
-let directory: string | undefined;
 const built = new Map<LayoutName, Layout>();
 
 export function layoutsOf(file: string): Layout[] {
@@ -67,15 +65,13 @@ export function layoutsOf(file: string): Layout[] {
 }
 
 function build(name: LayoutName): Layout {
-  if (directory === undefined) {
-    const made = mkdtempSync(join(tmpdir(), "zotlit-layouts-"));
-    directory = made;
-    process.on("exit", () => rmSync(made, { recursive: true }));
-  }
+  const layout = { name, file: cacheFile(`${name}.sqlite`) };
+  if (existsSync(layout.file)) return layout;
   const { sqlite, ddl } = LAYOUTS[name]();
   using database = sqlite;
   for (const statement of ddl) database.exec(statement);
-  const file = join(directory, `${name}.sqlite`);
-  database.prepare("vacuum into ?").run(file);
-  return { name, file };
+  writeCacheFile(`${name}.sqlite`, (draft) =>
+    database.prepare("vacuum into ?").run(draft),
+  );
+  return layout;
 }
