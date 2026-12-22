@@ -170,6 +170,40 @@ describe("facadeApp under the Filters rows", () => {
 
     expect(facade.metadataCache.getCache("Draft.md")).toBeNull();
   });
+
+  it("reads a file's metadata through while Citation-connected only is off", () => {
+    const cache = cacheWith({ resolved: {}, unresolved: {} });
+    const app = stubService<App>("App", { metadataCache: cache });
+
+    const facade = facadeApp(app, additionsOf({}));
+
+    expect(facade.metadataCache.getCache("Draft.md")).toEqual(TAGGED);
+  });
+
+  it("takes the narrowed-away targets out of both link maps, and leaves the citations", () => {
+    const cache = cacheWith({
+      resolved: { "Draft.md": { "Other.md": 1 } },
+      unresolved: { "Draft.md": { todo: 1 } },
+    });
+    const app = stubService<App>("App", { metadataCache: cache });
+
+    const facade = facadeApp(
+      app,
+      additionsOf({
+        resolvedLinks: { "Draft.md": { "Literature/Doe 2024.md": 1 } },
+        unresolvedLinks: { "Draft.md": { [citedWorkNodeId("typo2024")]: 1 } },
+        citedWorkNodes: new Map([[citedWorkNodeId("typo2024"), "typo2024"]]),
+        survivingPaths: new Set(["Draft.md", "Literature/Doe 2024.md"]),
+      }),
+    );
+
+    expect(facade.metadataCache.resolvedLinks).toEqual({
+      "Draft.md": { "Literature/Doe 2024.md": 1 },
+    });
+    expect(facade.metadataCache.unresolvedLinks).toEqual({
+      "Draft.md": { [citedWorkNodeId("typo2024")]: 1 },
+    });
+  });
 });
 
 describe("withoutLinks", () => {

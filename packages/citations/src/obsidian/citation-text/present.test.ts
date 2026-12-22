@@ -285,4 +285,14 @@ describe("sectionCoordinates", () => {
         ]);
       }),
   );
+
+  it.effect(
+    "names no coordinate at all for a section Obsidian places nowhere",
+    () =>
+      Effect.sync(() => {
+        expect(sectionCoordinates([citation("[@a]")], null)).toEqual([
+          undefined,
+        ]);
+      }),
+  );
 });

@@ -534,6 +534,23 @@ describe("exportCitedDocument", () => {
         });
       }),
   );
+
+  it.effect("names the notes Better BibTeX holds no citation key for", () =>
+    Effect.gen(function* () {
+      const running = yield* run({
+        ...CITED,
+        bibliographyFailure: {
+          code: "citation-key-missing",
+          indexedKeys: ["ZETA1234"],
+        },
+      });
+
+      expect(failure(running.result)).toEqual({
+        kind: "citation-keys-missing",
+        sources: ["Zeta 2020"],
+      });
+    }),
+  );
 });
 
 const WASM_PATH = join(

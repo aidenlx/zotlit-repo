@@ -415,6 +415,30 @@ describe("CitekeyReading", () => {
     }),
   );
 
+  const IBID = (source: string, index: number): string =>
+    index === 0 ? `«${source}»` : "ibid";
+
+  it.effect(
+    "shows each occurrence the text rendered for its own place in the document",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({
+          body: "One [@alpha].\n\nTwo [@alpha].",
+          renderText: IBID,
+        });
+        const first = section("<p>One [@alpha].</p>");
+        const second = section("<p>Two [@alpha].</p>");
+
+        h.process(first, h.sectionCtx({ from: 0, to: 0 }));
+        h.process(second, h.sectionCtx({ from: 2, to: 2 }));
+
+        expect(h.renders.in(first)).toEqual([
+          rendered(`«[@${ALPHA_KEY}]»`).content,
+        ]);
+        expect(h.renders.in(second)).toEqual([rendered("ibid").content]);
+      }),
+  );
+
   it.effect(
     "names an unavailable Imported Note Profile on its raw citation",
     () =>

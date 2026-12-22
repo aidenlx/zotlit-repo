@@ -90,6 +90,11 @@ describe("isFootnoteTokenClass", () => {
     expect(isFootnoteTokenClass("footref inline-footnote")).toBe(true);
     expect(isFootnoteTokenClass("footref hmd-barelink link")).toBe(true);
   });
+
+  it("leaves ordinary text alone", () => {
+    expect(isFootnoteTokenClass("")).toBe(false);
+    expect(isFootnoteTokenClass("em strong")).toBe(false);
+  });
 });
 
 describe("citationRanges", () => {

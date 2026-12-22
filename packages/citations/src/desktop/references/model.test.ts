@@ -178,6 +178,57 @@ it.effect(
 );
 
 it.effect(
+  "shows the no-note message, not the empty state, when no note is open",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow(null);
+      const session = yield* open(host);
+      yield* Effect.promise(() =>
+        settled(
+          host,
+          session.model.state,
+          (state) => state.content !== "loading",
+        ),
+      );
+      expect(session.state().content).toBe("no-note");
+    }),
+);
+
+it.effect(
+  "shows the database message, not the empty state, when the Zotero database is unavailable",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          makeReferencesHost({
+            zoteroState: {
+              state: "degraded",
+              error: null,
+              moved: false,
+              dbFileMissing: false,
+              activeReadMode: null,
+            },
+          }),
+        ),
+        (host) => Effect.promise(() => host.close()),
+      );
+      host.follow("draft.md");
+      const session = yield* open(host);
+      yield* until(host.changed, () => expect(host.scans).toHaveLength(1));
+      host.scans[0]!.resolve({ ...set, citations: [], database: "unreadable" });
+      yield* Effect.promise(() =>
+        settled(
+          host,
+          session.model.state,
+          (state) => state.content !== "loading",
+        ),
+      );
+      expect(session.state().content).toBe("db-unavailable");
+    }),
+);
+
+it.effect(
   "reads the active note from the workspace while Obsidian defers its file-open event",
   () =>
     Effect.gen(function* () {

@@ -39,6 +39,8 @@ const ADAMS: CslItemData = {
   issued: { "date-parts": [[2018]] },
 };
 
+const ZOTERO_URI_ID = "http://zotero.org/users/12345/items/ZETA1234";
+
 const NUMERIC_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
   <info>
@@ -232,6 +234,15 @@ describe("createCitationEngine", { timeout: TIMEOUT }, () => {
 
     expect(entries.map((entry) => entry.id)).toEqual([ADAMS.id, ZETA.id]);
     expect(plainText(entries.at(1)?.content ?? [])).toContain("Zeta, Ann");
+  });
+
+  it("keys entries by a Zotero URI id", async () => {
+    const entries = await engine.renderBibliography({
+      items: [{ ...ZETA, id: ZOTERO_URI_ID }],
+      styleXml: NUMERIC_STYLE,
+    });
+
+    expect(entries.map((entry) => entry.id)).toEqual([ZOTERO_URI_ID]);
   });
 
   it("splits the entry marker off as inlines, without the separator space", async () => {

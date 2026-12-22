@@ -147,11 +147,8 @@ describe("toCopiedBibliography rich HTML", () => {
     const rendered = paragraphs(html);
 
     expect(rendered.map((p) => p.tagName)).toEqual(["P", "P"]);
-    expect(html).toContain(
-      "<p>Rivers, A. (2020). <em>Field notes</em>. Harbour Press.</p>",
-    );
-    expect(html).toContain(
-      "<p>Stone, B. (2018). <em>Tidal margins</em>. Harbour Press.</p>",
+    expect(html).toBe(
+      "<p>Rivers, A. (2020). <em>Field notes</em>. Harbour Press.</p>\n<p>Stone, B. (2018). <em>Tidal margins</em>. Harbour Press.</p>",
     );
   });
 
@@ -189,10 +186,9 @@ describe("toCopiedBibliography rich HTML", () => {
     ]);
     const [rendered] = paragraphs(html);
 
-    expect(html).toContain("<em>H</em>");
-    expect(html).toContain("<sub>2</sub>");
-    expect(html).toContain("<sup>3</sup>");
-    expect(html).toContain("font-variant: small-caps");
+    expect(html).toBe(
+      '<p>Rivers, A. <em>H</em><sub>2</sub>O at 10<sup>3</sup> m, <span style="font-variant: small-caps;">ii</span>. <a href="https://doi.org/10.1000/182">https://doi.org/10.1000/182</a></p>',
+    );
     expect(rendered!.querySelector("a")?.getAttribute("href")).toBe(
       "https://doi.org/10.1000/182",
     );
@@ -209,8 +205,9 @@ describe("toCopiedBibliography rich HTML", () => {
     const semantic = rendered!.querySelector("span")!;
 
     expect(semantic.getAttributeNames()).toEqual(["style"]);
-    expect(html).toContain("font-variant: small-caps");
-    expect(html).toContain("</span> Field notes.</p>");
+    expect(html).toBe(
+      '<p><span style="font-variant: small-caps;">ii</span> Field notes.</p>',
+    );
   });
 
   it("keeps a link's text and drops a target no destination should follow", () => {
@@ -228,7 +225,9 @@ describe("toCopiedBibliography rich HTML", () => {
     expect(
       [...rendered!.querySelectorAll("a")].map((a) => a.getAttribute("href")),
     ).toEqual(["mailto:rivers@example.org"]);
-    expect(html).toContain("Field notes, Tidal margins, <a");
+    expect(html).toBe(
+      '<p>Field notes, Tidal margins, <a href="mailto:rivers@example.org">Rivers, A.</a></p>',
+    );
   });
 
   it("writes an entry's text as text, whatever a style put in it", () => {

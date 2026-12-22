@@ -813,6 +813,61 @@ describe("CitationText staleness", () => {
       }),
   );
 
+  it.effect(
+    "keeps every document's text when a Literature Note moves, and says so",
+    () =>
+      Effect.promise(async () => {
+        const { service, resolutionChanged, dispose } = await makeHarness({
+          body: "Blah [@alpha].",
+        });
+        await readText(service);
+        let invalidated = 0;
+        subscribe(
+          service.runtime,
+          service.events.pipe(
+            Stream.filter((event) => event.type === "invalidated"),
+            Stream.map(() => undefined),
+          ),
+          () => (invalidated += 1),
+        );
+
+        resolutionChanged();
+
+        expect(service.bridge.runSync(service.peek(NOTE.path))).not.toBeNull();
+        expect(invalidated).toBe(1);
+        await dispose();
+      }),
+  );
+
+  it.effect("invalidates held text on lookup changes until disposed", () =>
+    Effect.promise(async () => {
+      await using cleanup = new AsyncDisposableStack();
+      const { service, citekeyResolutionChanged, dispose } = await makeHarness({
+        body: "Blah [@alpha].",
+      });
+      cleanup.defer(dispose);
+      await readText(service);
+      let invalidated = 0;
+      subscribe(
+        service.runtime,
+        service.events.pipe(
+          Stream.filter((event) => event.type === "invalidated"),
+          Stream.map(() => undefined),
+        ),
+        () => (invalidated += 1),
+      );
+
+      citekeyResolutionChanged();
+
+      expect(service.bridge.runSync(service.peek(NOTE.path))).not.toBeNull();
+      expect(invalidated).toBe(1);
+      await service[Symbol.asyncDispose]();
+
+      citekeyResolutionChanged();
+      expect(invalidated).toBe(1);
+    }),
+  );
+
   it.effect("serves the stale text until the fresh read lands", () =>
     Effect.promise(async () => {
       let generation = 0;
@@ -1099,6 +1154,42 @@ describe("CitationText staleness", () => {
       expect(held(h)).toBeUndefined();
       await h.dispose();
     });
+
+    it("lets the text expire once the last leaf showing it closes", async () => {
+      const h = await retained((docs) => {
+        docs.open(NOTE.path);
+        docs.open(NOTE.path);
+      });
+
+      h.openDocuments.close(NOTE.path);
+      vi.advanceTimersByTime(GC_MS);
+      expect(held(h)).toBeDefined();
+
+      h.openDocuments.close(NOTE.path);
+      vi.advanceTimersByTime(GC_MS - 1);
+      expect(held(h)).toBeDefined();
+      vi.advanceTimersByTime(1);
+      expect(held(h)).toBeUndefined();
+      await h.dispose();
+    });
+
+    it.effect("releases every pin on unload", () =>
+      Effect.promise(async () => {
+        const openDocuments = new OpenDocumentsStub();
+        openDocuments.open(NOTE.path);
+        const h = await makeHarness({ body: "Blah [@alpha].", openDocuments });
+        await readText(h.service);
+        const query = h.queryClient.client
+          .getQueryCache()
+          .find({ queryKey: ["citation-text", NOTE.path], exact: true });
+        expect(query?.getObserversCount()).toBe(1);
+
+        await h.service[Symbol.asyncDispose]();
+
+        expect(query?.getObserversCount()).toBe(0);
+        await h.dispose();
+      }),
+    );
   });
 });
 

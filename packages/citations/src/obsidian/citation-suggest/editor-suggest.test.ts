@@ -319,6 +319,47 @@ describe("resolveCitationInsert", async () => {
         expect(outcome?.kind).toBe("notice");
       }),
   );
+
+  effectIt.effect(
+    "resolves to a not-ready notice when the template isn't loaded yet",
+    () =>
+      Effect.promise(async () => {
+        const renderCitation = vi.fn().mockReturnValue(null);
+
+        const outcome = await resolveCitationInsert(
+          insertDeps(renderCitation),
+          makeHit("abc2024"),
+          "main",
+        );
+
+        expect(renderCitation).toHaveBeenCalledWith(
+          [{ citationKey: "abc2024", item: FULL_ITEM }],
+          "main",
+        );
+        expect(outcome?.kind).toBe("notice");
+      }),
+  );
+
+  effectIt.effect(
+    "resolves an inert-template error to a notice carrying its own message",
+    () =>
+      Effect.promise(async () => {
+        const renderCitation = vi.fn(() => ({
+          inert: "The citation text is inert",
+        }));
+
+        const outcome = await resolveCitationInsert(
+          insertDeps(renderCitation),
+          makeHit("abc2024"),
+          "main",
+        );
+
+        expect(outcome).toEqual({
+          kind: "notice",
+          message: "The citation text is inert",
+        });
+      }),
+  );
 });
 
 describe("resolveCitationTrigger", () => {
@@ -387,6 +428,7 @@ describe("resolveCitationTrigger", () => {
 
   it.each([
     ["line start", "@foo", 0],
+    ["a preceding space", " @foo", 1],
     ["a preceding `(`", "(@foo", 1],
     ["a preceding `「`", "「@foo", 1],
   ])("fires the At Trigger at %s", (_label, line, start) => {

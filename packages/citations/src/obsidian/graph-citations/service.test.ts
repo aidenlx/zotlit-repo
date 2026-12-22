@@ -1255,6 +1255,71 @@ describe("GraphCitations hovers", () => {
         expect(popover.transition).toHaveBeenCalledOnce();
       }),
   );
+
+  it.effect("lets go of a hold when the hovered graph closes", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makePresentationFixture();
+      const engine = fixture.addLeaf("graph", "hovered");
+      const other = fixture.addLeaf("localgraph", "remaining");
+      const { containerEl } = engine.renderer;
+      yield* fixture.layoutReady;
+      engine.renderer.onNodeHover(
+        new MouseEvent("mouseover"),
+        citedWorkNodeId("typo2024"),
+        "unresolved",
+      );
+      const popover = fakePopover(containerEl.children[0] as HTMLElement);
+      engine.hoverPopover = popover;
+      yield* fixture.advance(200);
+      expect(popover.transition).toHaveBeenCalledOnce();
+
+      fixture.closeLeaf("hovered");
+      expect(fixture.citationIndex.lookupCount).toBe(1);
+      expect(rowNames(other).length).toBeGreaterThan(0);
+
+      popover.onTarget = false;
+      yield* fixture.advance(600);
+      expect(popover.onTarget).toBe(false);
+      expect(popover.transition).toHaveBeenCalledOnce();
+      expect(containerEl.children).toHaveLength(0);
+      expect(rowNames(engine)).toEqual([]);
+      fixture.closeLeaf("remaining");
+      expect(fixture.citationIndex.lookupCount).toBe(0);
+    }),
+  );
+
+  it.effect(
+    "lets go of a hold on the window that armed it, after the graph moved to a pop-out",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makePresentationFixture();
+        const engine = fixture.addLeaf("graph", "hovered");
+        const { containerEl } = engine.renderer;
+        yield* fixture.layoutReady;
+        engine.renderer.onNodeHover(
+          new MouseEvent("mouseover"),
+          citedWorkNodeId("typo2024"),
+          "unresolved",
+        );
+        const popover = fakePopover(containerEl.children[0] as HTMLElement);
+        engine.hoverPopover = popover;
+        yield* fixture.advance(200);
+        expect(popover.transition).toHaveBeenCalledOnce();
+
+        const popout = { clearInterval: vi.fn() };
+        Object.defineProperty(containerEl, "win", {
+          configurable: true,
+          value: popout,
+        });
+        fixture.closeLeaf("hovered");
+
+        popover.onTarget = false;
+        yield* fixture.advance(600);
+        expect(popover.onTarget).toBe(false);
+        expect(popover.transition).toHaveBeenCalledOnce();
+        expect(popout.clearInterval).not.toHaveBeenCalled();
+      }),
+  );
 });
 
 function fakePopover(targetEl: HTMLElement): HoverPopover & {
@@ -1382,6 +1447,13 @@ describe("GraphCitations teardown", () => {
       }),
   );
 });
+
+function rowNames(
+  engine: FakeEngine,
+  section: FakeControlSection = engine.filterOptions,
+): string[] {
+  return settingsOf(section.childrenEl).map((row) => row.name);
+}
 
 function rowToggle(
   engine: FakeEngine,
@@ -1515,6 +1587,50 @@ describe("GraphCitations citation edge colour", () => {
           "Draft.md -> Other.md": NATIVE_LINE,
           "Draft.md -> Literature/Doe 2024.md": CITATION_LINK,
           [CITED_WORK_EDGE]: CITATION_LINK,
+        });
+      }),
+  );
+
+  it.effect(
+    "draws the one line a reciprocal pair shows in the citation colour",
+    () =>
+      Effect.gen(function* () {
+        themeStates(
+          "rgb(120, 82, 238)",
+          "rgb(136, 136, 136)",
+          "rgb(0, 0, 255)",
+        );
+        const fixture = yield* makePresentationFixture();
+        const engine = fixture.addLeaf("graph");
+        engine.renderer.drawEdges([
+          ["Draft.md", "Literature/Doe 2024.md"],
+          ["Literature/Doe 2024.md", "Draft.md"],
+        ]);
+        yield* fixture.layoutReady;
+
+        expect(paint(engine.renderer)).toEqual({
+          "Draft.md -> Literature/Doe 2024.md": CITATION_LINK,
+          "Literature/Doe 2024.md -> Draft.md": CITATION_LINK,
+        });
+      }),
+  );
+
+  it.effect(
+    "draws an ordinary edge natively while the citation the other way is out of the render",
+    () =>
+      Effect.gen(function* () {
+        themeStates(
+          "rgb(120, 82, 238)",
+          "rgb(136, 136, 136)",
+          "rgb(0, 0, 255)",
+        );
+        const fixture = yield* makePresentationFixture();
+        const engine = fixture.addLeaf("localgraph");
+        engine.renderer.drawEdges([["Literature/Doe 2024.md", "Draft.md"]]);
+        yield* fixture.layoutReady;
+
+        expect(paint(engine.renderer)).toEqual({
+          "Literature/Doe 2024.md -> Draft.md": NATIVE_LINE,
         });
       }),
   );
