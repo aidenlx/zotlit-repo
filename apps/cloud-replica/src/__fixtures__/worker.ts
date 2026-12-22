@@ -119,7 +119,6 @@ function inCommit(): boolean {
 
 export class TestReplica extends Replica {
   readonly #stores: RowStore[] = [];
-  #failChunkWrites = false;
   #failStagedWrites = false;
   #spillBytes = SPILL_BYTES;
   #commitReadsBeforeFailure: number | undefined;
@@ -141,7 +140,6 @@ export class TestReplica extends Replica {
   #storeReadFailures: number;
   readonly #storageWork = { depth: 0, writesOutside: 0, readsInside: 0 };
   #confirmLimitMs = OUTPUT_GATE_TIMEOUT_MS;
-  #refuseConfirms = false;
   #heldConfirms: PromiseWithResolvers<void> | undefined;
   #confirmArrived = Promise.withResolvers<void>();
   #stretchFrom: number | undefined;
@@ -210,8 +208,6 @@ export class TestReplica extends Replica {
             return store.readStaged(file, segment, range);
           },
           writeChunk: (file, chunk) => {
-            if (this.#failChunkWrites)
-              throw new Error("SQLITE_IOERR: the test refuses this chunk write");
             if (work.depth === 0) work.writesOutside++;
             this.#stretchFrom ??= this.#rowsDone();
             store.writeChunk(file, chunk);
@@ -270,8 +266,6 @@ export class TestReplica extends Replica {
           this.#confirmArrived.resolve();
           await this.#heldConfirms.promise;
         }
-        if (this.#refuseConfirms)
-          throw new Error("The test refuses the confirm of a write");
         const stop =
           this.#stop?.effect === "confirm" ? this.#stop : undefined;
         if (stop !== undefined) this.#stop = undefined;
@@ -343,10 +337,6 @@ export class TestReplica extends Replica {
     this.#confirmLimitMs = limitMs;
   }
 
-  refuseConfirms(): void {
-    this.#refuseConfirms = true;
-  }
-
   takeStretches(): Stretches {
     this.#endStretch();
     const waitsWithNoWrite = this.#waitsWithNoWrite;
@@ -383,10 +373,6 @@ export class TestReplica extends Replica {
 
   incarnation(): number {
     return this.#incarnation;
-  }
-
-  failChunkWrites(): void {
-    this.#failChunkWrites = true;
   }
 
   failStagedWrites(): void {

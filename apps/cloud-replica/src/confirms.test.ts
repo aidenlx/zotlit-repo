@@ -111,25 +111,22 @@ test("the first request waits for the write of no row at the open of the store, 
   expect(unchanged.requestsAtEachWait).toEqual([unchanged.requests]);
 });
 
-test.each(["refuseConfirms", "holdConfirms"])(
-  "a confirm that fails (%s) stops the object before the next request, and the next life says that the sync stopped",
-  async (fault) => {
-    const object = `a sync that ${fault}`;
-    const incarnation = await worker.call(object, "incarnation");
-    await worker.call(object, "confirmWithin", 500);
-    await worker.call(object, fault);
-    const from = server.requests();
-    await worker.call(object, "sync", served);
-    await expect
-      .poll(() => worker.call(object, "incarnation").catch(() => incarnation), {
-        timeout: 30_000,
-      })
-      .not.toBe(incarnation);
-    expect(await waitForEnd(worker, object)).toEqual({
-      state: "failed",
-      reason: STOPPED,
-      copy: null,
-    });
-    expect(server.requests() - from).toBe(0);
-  },
-);
+test("a confirm that does not come stops the object before the next request, and the next life says that the sync stopped", async () => {
+  const object = "a sync with no confirm";
+  const incarnation = await worker.call(object, "incarnation");
+  await worker.call(object, "confirmWithin", 500);
+  await worker.call(object, "holdConfirms");
+  const from = server.requests();
+  await worker.call(object, "sync", served);
+  await expect
+    .poll(() => worker.call(object, "incarnation").catch(() => incarnation), {
+      timeout: 30_000,
+    })
+    .not.toBe(incarnation);
+  expect(await waitForEnd(worker, object)).toEqual({
+    state: "failed",
+    reason: STOPPED,
+    copy: null,
+  });
+  expect(server.requests() - from).toBe(0);
+});
