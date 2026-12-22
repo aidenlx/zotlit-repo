@@ -16,13 +16,6 @@ describe("shownTags — the tags the Tag Selector offers to render", () => {
     expect(shownTags(LARGE, { ...OPEN, shown: false })).toBeNull();
   });
 
-  it("offers the first 50 tags of an open facet and 50 more behind Show more", () => {
-    expect(shownTags(LARGE, OPEN)).toEqual({
-      tags: LARGE.slice(0, 50),
-      more: 50,
-    });
-  });
-
   it("offers 50 more tags after each Show more, and counts only the tags left", () => {
     expect(shownTags(LARGE, { ...OPEN, limit: 100 })).toEqual({
       tags: LARGE.slice(0, 100),

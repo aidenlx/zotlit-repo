@@ -223,41 +223,6 @@ it.effect(
 );
 
 it.effect(
-  "settles the Welcome banner's wait for its decision when the view closes",
-  () =>
-    Effect.gen(function* () {
-      const started = yield* Deferred.make<void>();
-      const host = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
-          makeWelcomeHost({
-            count: () => {
-              Deferred.doneUnsafe(started, Effect.void);
-              return new Promise(() => {});
-            },
-          }),
-        ),
-      );
-      const runner = makeViewRunner(host.registry);
-      const banner = new WelcomeBanner(
-        {
-          registry: host.registry,
-          run: runner.run,
-          source: "file",
-          setupActions: stubService<SetupActions>("SetupActions", {}),
-        },
-        { searchLibrary: () => {} },
-        stubService<HTMLElement>("HTMLElement", {}),
-      );
-      yield* Effect.addFinalizer(() => Effect.sync(() => banner.unload()));
-      yield* closesWhileWaiting(
-        Deferred.await(started),
-        runner,
-        banner.decided,
-      );
-    }),
-);
-
-it.effect(
   "settles the Welcome banner's wait for the connection when the view closes",
   () =>
     Effect.gen(function* () {

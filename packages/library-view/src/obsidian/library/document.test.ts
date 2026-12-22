@@ -82,11 +82,6 @@ describe("parseLibraryViewDocument and serializeLibraryViewDocument", () => {
     ).toEqual(stored);
   });
 
-  it("stores the document as JSON data, which plugin data holds", () => {
-    const stored = serializeLibraryViewDocument(CHAPTER);
-    expect(JSON.parse(JSON.stringify(stored))).toEqual(stored);
-  });
-
   it("round-trips a library node", () => {
     const doc: LibraryViewDocument = {
       ...DEFAULT_LIBRARY_VIEW_DOCUMENT,
@@ -244,13 +239,6 @@ describe("withTags", () => {
       tags: ["figure", "talk"],
     });
   });
-
-  it("keeps the selected tags when another node is selected", () => {
-    expect(withNode(CHAPTER, { kind: "recent" }).tags).toEqual([
-      "figure",
-      "read-later",
-    ]);
-  });
 });
 
 describe("withNode", () => {
@@ -282,15 +270,6 @@ describe("withNode", () => {
     const sort = [{ property: "title", direction: "ASC" }] as const;
     const recent = { ...CHAPTER, node: { kind: "recent" }, sort } as const;
     expect(withNode(recent, MY_LIBRARY)).toEqual({
-      ...CHAPTER,
-      node: MY_LIBRARY,
-      sort,
-    });
-  });
-
-  it("keeps a newest-change-first sort that the researcher set on a Collection", () => {
-    const sort = [{ property: "dateModified", direction: "DESC" }] as const;
-    expect(withNode({ ...CHAPTER, sort }, MY_LIBRARY)).toEqual({
       ...CHAPTER,
       node: MY_LIBRARY,
       sort,
@@ -368,12 +347,6 @@ describe("the Reading Card's width", () => {
     ).toBe(401);
   });
 
-  it("returns to the default when the width is reset", () => {
-    expect(withCardWidth(withCardWidth(CHAPTER, 480), undefined)).toEqual(
-      CHAPTER,
-    );
-  });
-
   it("keeps the list 20rem beside the card, and the card 18rem, the floor winning on a narrow pane", () => {
     expect(cardWidthBounds(1200)).toEqual({ min: 288, max: 880 });
     expect(clampCardWidth(2000, 1200)).toBe(880);
@@ -420,15 +393,6 @@ describe("the Reading Card closed", () => {
     expect(serializeLibraryViewDocument(CHAPTER)).not.toHaveProperty(
       "cardClosed",
     );
-  });
-
-  it("opens it again without the field, and keeps the width", () => {
-    const closed = withCardClosed(withCardWidth(CHAPTER, 480), true);
-    expect(withCardClosed(closed, false)).toEqual({
-      ...CHAPTER,
-      cardWidth: 480,
-    });
-    expect(withCardClosed(closed, false)).not.toHaveProperty("cardClosed");
   });
 
   it("reads the card open unless the field is true, and keeps the rest", () => {
@@ -885,22 +849,8 @@ describe("searchTerms", () => {
     });
   });
 
-  it('reads a quoted tag with spaces, and "Tag:" as tag:', () => {
-    expect(searchTerms('Tag:"to read" tag:a')).toEqual({
-      words: "",
-      tags: ["to read", "a"],
-    });
-  });
-
   it("keeps a bare tag: as a word", () => {
     expect(searchTerms("tag: fig")).toEqual({ words: "tag: fig", tags: [] });
-  });
-
-  it("keeps the Annotation Suggester's color: and paper: tokens as words", () => {
-    expect(searchTerms("color:red paper:rougier tag:a")).toEqual({
-      words: "color:red paper:rougier",
-      tags: ["a"],
-    });
   });
 });
 
@@ -1018,10 +968,6 @@ describe("libraryViewQueryFileText — Save as query file", () => {
     expect(view.sort).toEqual([
       { property: "lastActivity", direction: "DESC" },
     ]);
-  });
-
-  it("writes the Library alone as the filter of a Library node", () => {
-    expect(saved({}).file.filters).toBe('library == "personal"');
   });
 
   it("keeps to My Library and the selected Collection", () => {

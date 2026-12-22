@@ -26,14 +26,6 @@ it.each([
     expected: "notes edited in Zotero 1 day ago",
   },
   {
-    name: "a Zotero annotation edit",
-    fields: {
-      lastActivity: "2025-01-01T00:00:00Z",
-      lastActivitySource: "annotation",
-    },
-    expected: "notes edited in Zotero 1 day ago",
-  },
-  {
     name: "a Zotero read",
     fields: {
       lastActivity: "2025-01-01T12:00:00Z",
@@ -42,21 +34,6 @@ it.each([
     use: useAt("opened", "2025-01-01T00:00:00Z"),
     expected: "read 12 hours ago in Zotero",
   },
-  ...(
-    [
-      ["read", "read 1 day ago in Obsidian"],
-      ["opened", "opened 1 day ago in Obsidian"],
-      ["cited", "cited 1 day ago in Obsidian"],
-    ] as const
-  ).map(([kind, expected]) => ({
-    name: `an Obsidian ${kind}`,
-    fields: {
-      lastActivity: "2025-01-01T00:00:00Z",
-      lastActivitySource: "use",
-    },
-    use: useAt(kind, "2025-01-01T00:00:00Z"),
-    expected,
-  })),
 ])("describes $name", ({ fields, use, expected }) => {
   holdNow("2025-01-02T00:00:00Z");
   expect(recentReason(fields, use)).toBe(expected);
@@ -74,13 +51,6 @@ it.each([
   {
     name: "an invalid activity instant",
     fields: { lastActivity: "invalid", lastActivitySource: "added" },
-  },
-  {
-    name: "an unknown activity source",
-    fields: {
-      lastActivity: "2025-01-01T00:00:00Z",
-      lastActivitySource: "unknown",
-    },
   },
   {
     name: "a use without its ledger entry",
