@@ -1,6 +1,6 @@
 # The Citation Index reads in the ZoteroReads worker
 
-The Citation Index shares the ZoteroReads worker ([ADR 0068](0068-the-zotero-database-runs-in-a-web-worker-behind-zoteroreads.md)) with item search ([ADR 0124](0124-item-search-runs-in-the-zoteroreads-worker-through-search-items.md)). Complete citation maps stay in the worker, the renderer holds requested answers, views own query-core observations, and Document Citation Text retains its captured answer while its document is open in a workspace leaf ([ADR 0125](0125-citation-index-maps-stay-in-the-worker-and-publish-requested-answers.md)).
+The Citation Index shares the ZoteroReads worker with item search. Complete citation maps stay in the worker, the renderer holds requested answers, views own query-core observations, and Document Citation Text retains its captured answer while its document is open in a workspace leaf ([ADR 0125](0125-citation-index-maps-stay-in-the-worker-and-publish-requested-answers.md)).
 
 ## Why
 

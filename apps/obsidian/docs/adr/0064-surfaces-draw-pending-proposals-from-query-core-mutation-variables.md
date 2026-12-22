@@ -1,6 +1,6 @@
 # Surfaces draw Pending Proposals from query-core mutation variables
 
-When a comment saved on blur, the Mark Popup showed the old comment for one frame after the editor closed, because surfaces drew only the confirmed record while a write was pending, and each surface had its own workaround for that gap. Now each Annotation write that changes a field runs as a `@tanstack/query-core` mutation scoped to its Annotation, and its variables are the write's **Pending Proposal**. The list that surfaces draw is the confirmed list with the pending proposals over it, and everything that decides a write (versions, Write Conflicts, the tag merge, History Steps) reads the confirmed list alone. This is TanStack's "optimistic updates via the UI" pattern, on [root ADR 0060](../../../../docs/adr/0060-held-reads-are-realized-on-tanstack-query-core.md).
+When a comment saved on blur, the Mark Popup showed the old comment for one frame after the editor closed, because surfaces drew only the confirmed record while a write was pending, and each surface had its own workaround for that gap. Now each Annotation write that changes a field runs as a `@tanstack/query-core` mutation scoped to its Annotation, and its variables are the write's **Pending Proposal**. The list that surfaces draw is the confirmed list with the pending proposals over it, and everything that decides a write (versions, Write Conflicts, the tag merge, History Steps) reads the confirmed list alone. This is TanStack's "optimistic updates via the UI" pattern.
 
 ## Considered Options
 
