@@ -101,18 +101,8 @@ export {
   getAnnotViewAttachments,
   type AnnotViewAttachment,
 } from "./queries/annot-view.ts";
-export {
-  type ItemTag,
-  type TagType,
-  type TemplateTag,
-  tagTypeToName,
-} from "./lib/zt-tag.ts";
-export {
-  type Attachment,
-  type AttachmentFile,
-  linkModeToName,
-} from "./lib/zt-attach.ts";
-export { creatorFieldModeToName } from "./lib/zt-creator.ts";
+export type { ItemTag, TagType, TemplateTag } from "./lib/zt-tag.ts";
+export type { Attachment, AttachmentFile } from "./lib/zt-attach.ts";
 export {
   getCollectionIDByKey,
   getIndexedItemIDsByCollection,
@@ -125,15 +115,10 @@ export {
   getItemIDBounds,
   type IndexedItemScanRow,
 } from "./queries/index-items.ts";
-export {
-  parseItemDate,
-  parseOriginalDate,
-  type ItemDate,
-} from "./lib/zt-date.ts";
+export type { ItemDate } from "./lib/zt-date.ts";
 export { isPageNumber } from "./lib/zt-page-label.ts";
 export { itemWebUrl } from "./lib/zt-uri.ts";
 export {
-  annotationHasCacheImage,
   annotationTypeToName,
   type Annotation,
   type ResolvedAnnotationTypeName,
@@ -152,7 +137,6 @@ export {
   type TemplateAnnotation,
 } from "./lib/context/zt-template-annot.ts";
 export {
-  creatorTypePriority,
   type FallibleTemplateLink,
   type TemplateFilenameItemData,
   type TemplateLink,
@@ -174,7 +158,6 @@ export {
 export { attachmentToTemplateData } from "./lib/context/zt-template-attach.ts";
 export {
   annotationColorToName,
-  annotationColorsForName,
   type AnnotationColorName,
   highlightColorToName,
   textColorToName,

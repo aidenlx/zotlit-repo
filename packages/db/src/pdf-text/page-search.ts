@@ -4,13 +4,11 @@ import type { UnitQuery, UnitRange } from "#search/unit-search.ts";
 import { pageBody, withNextPage } from "./page-text.ts";
 import type { PdfTextPage } from "./record.ts";
 import { decodePages, partOfPage } from "./record.ts";
-import {
-  filesWithPages,
-  pageRanks,
-  pageRanksIn,
-  pagesAt,
-  partsAt,
-} from "./sql/queries.gen.ts";
+import { filesWithPages } from "./sql/filesWithPages.sql";
+import { pageRanks } from "./sql/pageRanks.sql";
+import { pageRanksIn } from "./sql/pageRanksIn.sql";
+import { pagesAt } from "./sql/pagesAt.sql";
+import { partsAt } from "./sql/partsAt.sql";
 import type { PdfAttachment } from "./store.ts";
 
 import { textMarks } from "#search/unit-marks.ts";

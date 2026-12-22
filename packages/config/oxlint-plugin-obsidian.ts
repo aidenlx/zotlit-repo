@@ -209,10 +209,48 @@ const noSaveData: AstRule = {
   },
 };
 
+const vaultName = /^(?:v|\w*V)ault$/;
+
+/** The upstream rule needs type information, which oxlint does not give to a JS plugin. */
+const preferTrashFile: AstRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Delete a file with FileManager.trashFile, not with Vault.delete or Vault.trash, so the user's setting for deleted files applies.",
+    },
+    schema: [],
+    messages: {
+      trashFile:
+        'Delete the file with FileManager.trashFile (@zotlit/obsidian-kit/obsidian-file-manager.ts). It follows the user\'s "Deleted files" setting, and Vault.{{method}} does not.',
+    },
+  },
+  create: (context) => ({
+    MemberExpression(node) {
+      const method = ["delete", "trash"].find((name) =>
+        isNamed(node.property, node.computed, name),
+      );
+      if (method === undefined) return;
+      const owner = unwrapped(node.object);
+      const name = owner.type === "MemberExpression" ? owner.property : owner;
+      if (
+        (name.type === "Identifier" || name.type === "PrivateIdentifier") &&
+        vaultName.test(name.name)
+      )
+        context.report({
+          node: node.property,
+          messageId: "trashFile",
+          data: { method },
+        });
+    },
+  }),
+};
+
 const pluginRules: Record<string, Rule | AstRule> = {
   ...rules,
   "no-restricted-globals": noRestrictedGlobals,
   "no-save-data": noSaveData,
+  "prefer-file-manager-trash-file": preferTrashFile,
 };
 
 export default { meta: { name: "obsidianmd" }, rules: pluginRules };

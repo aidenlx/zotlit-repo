@@ -14,7 +14,7 @@ type Row = { file: string; files?: { name: string }[] } & Partial<
   Record<IssueType, Finding[]>
 >;
 
-const SOURCE_STYLESHEETS = "{apps,packages}/*/src/**/*.css";
+const COMPILED_SOURCES = "{apps,packages}/*/src/**/*.{css,sql}";
 
 const PACKAGES_WHERE_TESTS_ARE_NO_READERS = [
   "packages/db",
@@ -80,7 +80,7 @@ report(
   [
     ...rows
       .flatMap((row) => row.files ?? [])
-      .filter((entry) => matchesGlob(entry.name, SOURCE_STYLESHEETS))
+      .filter((entry) => matchesGlob(entry.name, COMPILED_SOURCES))
       .map((entry) => `file  ${entry.name}`),
     ...noReader.map(({ text }) => text),
   ],

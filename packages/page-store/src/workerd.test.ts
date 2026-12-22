@@ -7,6 +7,8 @@ import type { Rolldown } from "vite";
 import { build } from "vite";
 import { afterAll, describe, expect, it } from "vitest";
 
+import { sqlPlugin } from "@zotlit/config/sql-module";
+
 import type {
   BuildOutcome,
   CaseOutcome,
@@ -24,6 +26,7 @@ async function bundleWorker(): Promise<Rolldown.OutputChunk> {
   const { output } = (await build({
     configFile: false,
     logLevel: "warn",
+    plugins: [sqlPlugin()],
     resolve: {
       alias: [
         { find: /^vitest$/, replacement: join(fixtures, "vitest.ts") },

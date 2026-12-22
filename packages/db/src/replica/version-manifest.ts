@@ -4,7 +4,7 @@ import { sql } from "@zotlit/sqlite";
 
 import { localLibraryID } from "./libraries.ts";
 import type { ReplicaObjectType } from "./normalize.ts";
-import { libraryKeys } from "./sql/queries.gen.ts";
+import { libraryKeys } from "./sql/libraryKeys.sql";
 import type { RemoteLibrary } from "./sync-store.ts";
 import { json } from "./writer.ts";
 

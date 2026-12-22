@@ -137,7 +137,7 @@ export function releasePrBody(options: {
     ...commits.flatMap(commitList),
     "## Evidence",
     "",
-    "- The Release Check workflow of this pull request runs the release-only checks: the Obsidian guideline review, the Publish shell check and the Search Tokenizer in the Resource Pack. CI runs the tests.",
+    "- The Release Check workflow of this pull request runs the release-only checks: the Publish shell check and the Search Tokenizer in the Resource Pack. CI runs the tests.",
     ...evidence,
     "- The release gate leaves out the start-up measurement; `mise run startup` measures it on a desktop host.",
   ];

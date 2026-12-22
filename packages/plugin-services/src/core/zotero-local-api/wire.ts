@@ -1,12 +1,12 @@
 import { Duration, Redacted, Schema, SchemaIssue } from "effect";
 import type { HttpClientError } from "effect/http";
 
-import { parseAnnotationPosition } from "@zotlit/db";
 import type {
   AnnotationPosition,
   AnnotationPositionRaw,
   ResolvedAnnotationTypeName,
 } from "@zotlit/db";
+import { parseAnnotationPosition } from "@zotlit/db/domain";
 import {
   isTransportAbort,
   parseJson,

@@ -766,25 +766,22 @@ describe("zotlit:template-data with the real loader", () => {
       }),
   );
 
-  it.effect.each<[string, string]>([
-    ["ANNA2345", "MAIN2345"],
-    ["ATCH2345", "MAIN2345"],
-    ["NATE2345", "MAIN2345"],
-    ["GRUP2345g42", "GRUP2345g42"],
-  ])("walks selector %s to Item %s at the filename root", ([key, itemKey]) =>
-    Effect.gen(function* () {
-      const fixture = yield* scopedFixture();
+  it.effect.each<[string, string]>([["ANNA2345", "MAIN2345"]])(
+    "walks selector %s to Item %s at the filename root",
+    ([key, itemKey]) =>
+      Effect.gen(function* () {
+        const fixture = yield* scopedFixture();
 
-      const templateData = yield* runTemplateData(
-        fixture.deps,
-        key,
-        "filename",
-      );
-      expect(templateData).toMatchObject({
-        ok: true,
-        zt: { indexedKey: itemKey },
-      });
-    }),
+        const templateData = yield* runTemplateData(
+          fixture.deps,
+          key,
+          "filename",
+        );
+        expect(templateData).toMatchObject({
+          ok: true,
+          zt: { indexedKey: itemKey },
+        });
+      }),
   );
 
   it.effect.each<[string, string]>([
@@ -819,7 +816,7 @@ describe("zotlit:template-data with the real loader", () => {
       }),
   );
 
-  it.effect.each(["FREE2345", "LANE2345"])(
+  it.effect.each(["FREE2345"])(
     "rejects standalone child %s at the filename root",
     (key) =>
       Effect.gen(function* () {

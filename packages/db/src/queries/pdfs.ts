@@ -4,11 +4,9 @@ import type { HitCondition } from "#search/hit-condition.ts";
 import { sql } from "@zotlit/sqlite";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import {
-  pagesOfPapers,
-  pdfAttachments,
-  pdfsOfPapers,
-} from "./sql/queries.gen.ts";
+import { pagesOfPapers } from "./sql/pagesOfPapers.sql";
+import { pdfAttachments } from "./sql/pdfAttachments.sql";
+import { pdfsOfPapers } from "./sql/pdfsOfPapers.sql";
 
 import { hitHolds } from "#search/hit-condition.ts";
 

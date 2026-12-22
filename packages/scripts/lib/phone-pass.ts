@@ -18,6 +18,7 @@ import type { ZoneName } from "@zotlit/config/runtime-zones";
 import { TEST_SUPPORT } from "@zotlit/config/runtime-zones";
 import { SOURCE_FILES } from "@zotlit/search-tokenizer/source-digest.ts";
 
+import { CONTENT_MAPPERS } from "#runtime-boundaries";
 import { moduleFiles } from "#runtime-check";
 import { BUILT_ROOTS } from "#shell/plugins";
 
@@ -294,11 +295,11 @@ export async function repositoryInputs(
   tag: string | undefined,
 ): Promise<PassInputs> {
   const graph = async (zone: ZoneName, files: readonly string[]) =>
-    moduleFiles(
-      root,
+    moduleFiles(root, {
       zone,
-      files.map((file) => join(root, file)),
-    );
+      roots: files.map((file) => join(root, file)),
+      contentMappers: CONTENT_MAPPERS,
+    });
   const search = new Set(await graph("worker", [PASS_WORKER]));
   const mobile = new Set([
     ...(await graph(

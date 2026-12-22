@@ -11,30 +11,28 @@ import {
   withNextPage,
 } from "./page-text.ts";
 import { decodePages, PDF_TEXT_VERSION } from "./record.ts";
-import {
-  clearPageIndex,
-  clearPages,
-  clearParts,
-  expireRules,
-  expireUnusedText,
-  filesOf,
-  forgetFiles,
-  forgetText,
-  indexPage,
-  keepRules,
-  partsOf,
-  pdfTextMeta,
-  rulesOf,
-  storeTables,
-  textByHash,
-  textWithOldRules,
-  unusedTexts,
-  writeFile,
-  writePage,
-  writePart,
-  writePdfTextMeta,
-  writeText,
-} from "./sql/queries.gen.ts";
+import { clearPageIndex } from "./sql/clearPageIndex.sql";
+import { clearPages } from "./sql/clearPages.sql";
+import { clearParts } from "./sql/clearParts.sql";
+import { expireRules } from "./sql/expireRules.sql";
+import { expireUnusedText } from "./sql/expireUnusedText.sql";
+import { filesOf } from "./sql/filesOf.sql";
+import { forgetFiles } from "./sql/forgetFiles.sql";
+import { forgetText } from "./sql/forgetText.sql";
+import { indexPage } from "./sql/indexPage.sql";
+import { keepRules } from "./sql/keepRules.sql";
+import { partsOf } from "./sql/partsOf.sql";
+import { pdfTextMeta } from "./sql/pdfTextMeta.sql";
+import { rulesOf } from "./sql/rulesOf.sql";
+import { storeTables } from "./sql/storeTables.sql";
+import { textByHash } from "./sql/textByHash.sql";
+import { textWithOldRules } from "./sql/textWithOldRules.sql";
+import { unusedTexts } from "./sql/unusedTexts.sql";
+import { writeFile } from "./sql/writeFile.sql";
+import { writePage } from "./sql/writePage.sql";
+import { writePart } from "./sql/writePart.sql";
+import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
+import { writeText } from "./sql/writeText.sql";
 
 /** A PDF attachment of the Zotero database at the path `source`. */
 export interface PdfAttachment {

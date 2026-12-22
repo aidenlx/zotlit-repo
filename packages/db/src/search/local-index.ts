@@ -24,17 +24,15 @@ import {
   writePendingSearchRecords,
   writeSearchRecords,
 } from "./records.ts";
-import type { LocalSearchRecordsRow } from "./sql/queries.gen.ts";
-import {
-  clearSourceUnfinished,
-  indexSource,
-  localSearchRecords,
-  markSourceChanges,
-  markSourceUnfinished,
-  queueEveryItem,
-  requeueEveryItem,
-  writeIndexSource,
-} from "./sql/queries.gen.ts";
+import { clearSourceUnfinished } from "./sql/clearSourceUnfinished.sql";
+import { indexSource } from "./sql/indexSource.sql";
+import type { LocalSearchRecordsRow } from "./sql/localSearchRecords.sql";
+import { localSearchRecords } from "./sql/localSearchRecords.sql";
+import { markSourceChanges } from "./sql/markSourceChanges.sql";
+import { markSourceUnfinished } from "./sql/markSourceUnfinished.sql";
+import { queueEveryItem } from "./sql/queueEveryItem.sql";
+import { requeueEveryItem } from "./sql/requeueEveryItem.sql";
+import { writeIndexSource } from "./sql/writeIndexSource.sql";
 import {
   createUnitIndex,
   isUnitIndexCurrent,

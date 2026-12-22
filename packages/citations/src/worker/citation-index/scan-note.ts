@@ -137,7 +137,6 @@ const markdown = parser.configure({
         const indentedContainer = cx.parentType().name !== "Blockquote";
         const hasContent = line.text.slice(at).trim().length > 0;
         const lines = [line.text.slice(opener)];
-        let to = cx.lineStart + line.text.length;
         for (;;) {
           const close = displayMathClose(line.text, at);
           if (close >= 0) {
@@ -147,7 +146,7 @@ const markdown = parser.configure({
             cx.nextLine();
             return true;
           }
-          to = cx.lineStart + line.text.length;
+          const to = cx.lineStart + line.text.length;
           if (
             !cx.nextLine() ||
             (inContainer &&

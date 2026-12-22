@@ -9,7 +9,7 @@ import { Effect, Layer, Schema } from "effect";
 import { fileURLToPath } from "node:url";
 import type { PaneType } from "obsidian";
 
-import { formatAnnotationSubpath } from "@zotlit/db";
+import { formatAnnotationSubpath } from "@zotlit/db/domain";
 import { Notifier, withOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";

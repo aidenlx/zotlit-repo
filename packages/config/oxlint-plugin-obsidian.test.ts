@@ -116,8 +116,35 @@ tester.run("no-save-data", rule("no-save-data"), {
   })),
 });
 
+tester.run(
+  "prefer-file-manager-trash-file",
+  rule("prefer-file-manager-trash-file"),
+  {
+    valid: [
+      "app.fileManager.trashFile(file);",
+      "vaults.delete(id);",
+      "defaults.delete(key);",
+      "class A { #files; f() { this.#files.delete(path); } }",
+      "vault.adapter.trashLocal(path);",
+      "vault.getFiles();",
+    ],
+    invalid: [
+      "app.vault.delete(file);",
+      "this.app.vault.trash(file, true);",
+      "vault.delete(file, true);",
+      "app?.vault?.trash(file, false);",
+      "app.vault!['delete'](file);",
+      "class A { #vault; f() { this.#vault.trash(file, system); } }",
+      "(this.app as App).vault.delete(file);",
+      "(app.vault as Vault).trash(file, true);",
+      "obsidianVault.trash(file, false);",
+      "const remove = vault.delete.bind(vault);",
+    ].map((code) => ({ code, errors: [{ messageId: "trashFile" }] })),
+  },
+);
+
 describe("oxlint-plugin-obsidian", () => {
-  it("leaves the type-aware rules to ESLint", () => {
+  it("leaves out the upstream rules that need types", () => {
     assert.equal(plugin.rules["prefer-create-el"], undefined);
     assert.equal(plugin.rules["no-unsupported-api"], undefined);
   });

@@ -3,7 +3,7 @@ import {
   annotationColorsForName,
   annotationHasCacheImage,
   annotationTypeToName,
-} from "@zotlit/db";
+} from "@zotlit/db/domain";
 import type {
   AnnotationScanRow,
   HydratedAnnotation,

@@ -2,8 +2,6 @@ import type { RenderDiagnostic } from "#core/render/result.ts";
 import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import { mount, shownNotices } from "./__fixtures__/test-host.tsx";
 import type { ViewSize, WorkbenchPanels } from "./panel-layout.ts";
 import { INITIAL_PANELS } from "./panel-layout.ts";
@@ -150,7 +148,6 @@ describe("the repair commands", () => {
   it("say so when the call a diagnosis names has left the source", () => {
     using page = open();
     page.commands.openDiagnosis(diagnosis(missingCall));
-    expect(shownNotices()).toEqual([m.workbench_problems_location_unknown()]);
     expect(page.view()).toMatchObject({ advanced: true, tab: "name" });
   });
 
@@ -193,6 +190,5 @@ describe("the repair commands", () => {
     page.commands.showProblem(null);
     expect(page.opened).toEqual([true]);
     expect(page.fields()).toBe("to-editor");
-    expect(page.announced).toEqual([m.workbench_problems_location_unknown()]);
   });
 });

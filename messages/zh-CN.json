@@ -1479,6 +1479,7 @@
   "notice_open_mobile_no_file_access": "您的 Zotero API 密钥无法读取此群组文库的文件。请在 zotero.org 上为该密钥授予此群组的访问权限；只有群组成员可以读取其文件。",
   "notice_open_mobile_key_settings_action": "打开密钥设置",
   "notice_open_mobile_rate_limited": "Zotero 要求 ZotLit 稍候。请稍后重试。",
+  "notice_open_mobile_new_version": "此 PDF 已在 Zotero 中替换，正在获取新版本…",
   "notice_open_mobile_file_changed": "此文件已在 Zotero 中更改。请在在线文库同步后重试。",
   "notice_open_mobile_webdav_setup": "请在“设置 → ZotLit → Zotero”中填写 WebDAV 服务器的地址、用户名和密码，才能从中打开文件。",
   "notice_open_mobile_webdav_refused": "你的 WebDAV 服务器拒绝了此用户名和密码。请在“设置 → ZotLit → Zotero”中检查，它们应与 Zotero 使用的相同。",

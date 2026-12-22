@@ -8,13 +8,11 @@ import {
   REPLICA_TABLE_DDL,
   REPLICA_TABLE_INDEX_DDL,
 } from "./schema.ts";
-import {
-  createUserLibrary,
-  writeAccount,
-  writeCharsets,
-  writeLocalUserKey,
-  writeSchemaVersions,
-} from "./sql/queries.gen.ts";
+import { createUserLibrary } from "./sql/createUserLibrary.sql";
+import { writeAccount } from "./sql/writeAccount.sql";
+import { writeCharsets } from "./sql/writeCharsets.sql";
+import { writeLocalUserKey } from "./sql/writeLocalUserKey.sql";
+import { writeSchemaVersions } from "./sql/writeSchemaVersions.sql";
 import { BUILD_DDL, SYNC_DDL } from "./sync-tables.ts";
 import { writeVocabulary } from "./vocabulary.ts";
 

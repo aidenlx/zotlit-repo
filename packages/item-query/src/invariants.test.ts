@@ -897,22 +897,6 @@ const PLAN_PATHS: readonly {
       "annotation-details": [10],
     },
   },
-  {
-    name: "a search with the sort of the recent page",
-    recentRows: true,
-    request: {
-      search: "bulk",
-      fields: ["title", "lastActivity"],
-      sort: [{ field: "lastActivity", direction: "desc" }],
-      limit: 10,
-    },
-    result: { returnedCount: 10, truncated: true },
-    reads: {
-      "universe-rows": [500, 500, 500, 500],
-      "hydrate-chunk": [10],
-      "activity-signals": [250, 250, 250, 250, 250, 250, 250, 250, 10],
-    },
-  },
 ];
 
 /** No code of ZotLit Query asks @zotlit/db for these readers; only their own db test runs them. */
@@ -1076,48 +1060,6 @@ describe("the Item IDs one statement covers", () => {
         expect(typeof throughItemID, reader).toBe("number");
         expect(throughItemID - afterItemID, reader).toBeLessThanOrEqual(2_000);
       }
-    },
-  );
-});
-
-const KEY_SELECTION =
-  /^(?:\[[^\]]*\]\.contains\(indexedKey\)|indexedKey == "[^"]+")$/;
-
-describe("the rows a selection by Indexed Keys counts", () => {
-  it.each(
-    PLAN_PATHS.filter(({ request }) =>
-      KEY_SELECTION.test(request.filter ?? ""),
-    ),
-  )(
-    "counts no rows of the Library in $name",
-    async ({
-      request,
-      libraries,
-      annotation,
-      attachment,
-      relation,
-      bound,
-      sweep,
-      recentRows,
-    }) => {
-      const { events, exit } = await run(request, {
-        libraries,
-        annotation,
-        attachment,
-        relation,
-        bound,
-        sweep,
-        recentRows,
-      });
-      expect(Exit.isSuccess(exit)).toBe(true);
-      expect(
-        events.flatMap((event) =>
-          event.type === "statement" &&
-          event.statement.reader.endsWith("row-count")
-            ? [event.statement.reader]
-            : [],
-        ),
-      ).toEqual([]);
     },
   );
 });

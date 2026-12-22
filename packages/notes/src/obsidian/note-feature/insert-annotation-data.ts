@@ -1,11 +1,11 @@
 import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import { annotationColorToName } from "@zotlit/db";
 import type {
   AnnotationParent,
   AnnotationResolvers,
   FallibleTemplateLink,
   TemplateLink,
 } from "@zotlit/db";
+import { annotationColorToName } from "@zotlit/db/domain";
 import { TemplateError } from "@zotlit/templates/facade";
 
 export function annotationInsertData(options: {

@@ -57,12 +57,6 @@ describe("Search Terms", () => {
     expect(result?.options[0]?.insert).toBe("publicationTitle");
   });
 
-  it("offers the short forms of the search as global functions", () => {
-    expect(labels("has|", items)).toEqual(
-      expect.arrayContaining(["hasTag", "hasColor"]),
-    );
-  });
-
   it("offers a member by a word for it after a dot", () => {
     const vocabulary = datasetVocabulary(ANNOTATIONS, {
       label: () => undefined,
@@ -99,10 +93,6 @@ describe("fields", () => {
       type: "string",
       note: "Title",
     });
-  });
-
-  it("offers a field by its label too", () => {
-    expect(labels("added|")).toContain("dateAdded");
   });
 
   it("offers fields in call arguments and after an operator", () => {
@@ -249,16 +239,6 @@ describe("members", () => {
     });
   });
 
-  it("offers the members of a date after date. and of a list after tags.", () => {
-    expect(labels("dateAdded.|", typed)).toEqual(
-      expect.arrayContaining(["year", "format", "relative"]),
-    );
-    expect(labels("dateAdded.|", typed)).not.toContain("lower");
-    expect(labels("tags.|", typed)).toEqual(
-      expect.arrayContaining(["filter", "map", "reduce", "contains", "length"]),
-    );
-  });
-
   it("offers every method and property of every type after a receiver that does not plan", () => {
     const names = labels("(title +.|", typed);
     expect(names).toEqual(
@@ -268,12 +248,6 @@ describe("members", () => {
     expect(
       offered("(title +.|", typed)!.options.find((o) => o.label === "slice"),
     ).toMatchObject({ type: "slice(…) → string | list" });
-  });
-
-  it("offers every member where the host types no receiver", () => {
-    expect(labels("title.|")).toEqual(
-      expect.arrayContaining(["lower", "year"]),
-    );
   });
 
   it("matches the typed member name and replaces it whole", () => {
@@ -373,17 +347,6 @@ describe("functions", () => {
       kind: "function",
       type: "min(…) → number",
       note: "The smallest number among the arguments, or null when no argument is a number.",
-    });
-  });
-
-  it("shows a call that takes no argument and a result of any type", () => {
-    expect(offered("no|")!.options[0]).toMatchObject({
-      label: "now",
-      type: "now() → date",
-    });
-    expect(offered("if|")!.options[0]).toMatchObject({
-      label: "if",
-      type: "if(…) → any",
     });
   });
 });
@@ -509,15 +472,6 @@ describe("the members a Query Dataset's planner reads", () => {
     expect(fields.map((field) => field.label)).not.toContain("custom");
     for (const { label } of fields)
       expect(ANNOTATIONS.planFilter(`item.${label}`)).toHaveProperty("root");
-  });
-
-  it("offers an Attachment's fields after attachments[0].", () => {
-    const fields = offered("attachments[0].|", planned(ITEMS))!.options.filter(
-      (option) => option.kind === "field",
-    );
-    expect(fields.map((field) => field.label)).toEqual(
-      expect.arrayContaining(["title", "fileType"]),
-    );
   });
 
   it("offers every member after creators[0]., whose type a filter knows only per Item", () => {

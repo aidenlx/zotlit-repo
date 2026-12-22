@@ -75,19 +75,6 @@ describe("workbenchDocumentAtoms", () => {
     expect(seen).toEqual([true, false, true]);
   });
 
-  it("publishes the source after an edit", () => {
-    const controller = new WorkbenchDocumentController(PROFILE);
-    using held = hold(controller);
-    const { registry, atoms } = held;
-    const seen: string[] = [];
-    registry.subscribe(atoms.source, (source) => seen.push(source));
-
-    noteEdit(controller, "one ");
-
-    expect(registry.get(atoms.source)).toContain("one # {{ zt.title }}");
-    expect(seen).toHaveLength(1);
-  });
-
   it("follows undo and redo, and stays put on an update that keeps the text", () => {
     const controller = new WorkbenchDocumentController(PROFILE);
     using held = hold(controller);

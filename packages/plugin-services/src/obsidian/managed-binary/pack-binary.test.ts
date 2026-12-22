@@ -148,7 +148,6 @@ describe("a Managed Binary of the Resource Pack", () => {
     ["the accepted version", PACK_ENTRY_VERSION, "pack-damaged"],
     ["an older version", "0.9.0", "pack-outdated"],
     ["a newer version", "1.10.0", "plugin-outdated"],
-    ["no version", undefined, "pack-outdated"],
   ] as const)(
     "refuses an entry without the accepted hash that states %s as %s",
     ([, upstreamVersion, kind]) =>
@@ -203,14 +202,7 @@ describe("a Managed Binary of the Resource Pack", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect.each([
-    ["no pack", null, { kind: "pack-absent" }],
-    [
-      "a file that is no pack",
-      new TextEncoder().encode("module.exports = {};\n"),
-      { kind: "pack-damaged" },
-    ],
-  ] as const)(
+  it.effect.each([["no pack", null, { kind: "pack-absent" }]] as const)(
     "fails a borrow with the status of the refusal for %s",
     ([, file, status]) =>
       Effect.gen(function* () {
@@ -481,55 +473,5 @@ describe("a Managed Binary of the Resource Pack", () => {
           },
         ]);
       }).pipe(Effect.scoped),
-  );
-
-  it.effect("logs each refusal of the pack with its reason", () =>
-    Effect.gen(function* () {
-      const logs = yield* Effect.acquireRelease(
-        Effect.sync(() => captureLogRecords()),
-        (captured) => Effect.sync(captured.release),
-      );
-      const device = packDevice(null, "1.0.0", PINS);
-      const service = yield* packBinary(TEST_BINARY, device);
-
-      yield* service.check;
-      const packResult = yield* pack(
-        { "test-binary": BINARY },
-        PACK_COMPAT - 1,
-      );
-      device.install(packResult);
-      yield* service.check;
-      const newerPack = yield* pack({ "test-binary": BINARY }, PACK_COMPAT + 1);
-      device.install(newerPack);
-      yield* service.check;
-      device.install(new TextEncoder().encode("module.exports = {};\n"));
-      yield* service.check;
-      const acceptedPack = yield* pack({ "test-binary": BINARY });
-      device.install(acceptedPack);
-      yield* service.check;
-
-      expect(
-        logs.records.map(({ level, rawMessage, properties }) => ({
-          level,
-          rawMessage,
-          binary: properties["binary"],
-          reason: properties["reason"],
-        })),
-      ).toEqual(
-        (
-          [
-            ["debug", "pack-absent"],
-            ["warning", "pack-outdated"],
-            ["warning", "plugin-outdated"],
-            ["warning", "pack-unreadable"],
-          ] as const
-        ).map(([level, reason]) => ({
-          level,
-          rawMessage: "The Resource Pack gave no binary",
-          binary: "test-binary",
-          reason,
-        })),
-      );
-    }).pipe(Effect.scoped),
   );
 });

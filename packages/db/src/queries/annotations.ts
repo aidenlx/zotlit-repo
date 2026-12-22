@@ -5,13 +5,11 @@ import { parseJson } from "@zotlit/sqlite";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { jsonList, readByKeys } from "./_shared.ts";
-import type { AnnotationsRow } from "./sql/queries.gen.ts";
-import {
-  annotationLockFacts,
-  annotationParents,
-  annotations,
-  readerTarget,
-} from "./sql/queries.gen.ts";
+import { annotationLockFacts } from "./sql/annotationLockFacts.sql";
+import { annotationParents } from "./sql/annotationParents.sql";
+import type { AnnotationsRow } from "./sql/annotations.sql";
+import { annotations } from "./sql/annotations.sql";
+import { readerTarget } from "./sql/readerTarget.sql";
 
 import { readRawPosition } from "#lib/zt-annot-pos.ts";
 import { readTimestamp } from "#lib/zt-timestamp.ts";

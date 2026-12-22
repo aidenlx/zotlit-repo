@@ -11,7 +11,6 @@ export interface PluginPackage {
 
 interface Manifest {
   readonly dependencies?: Readonly<Record<string, string>>;
-  readonly pluginSources?: readonly string[];
 }
 
 function readManifest(root: string): Manifest {
@@ -60,20 +59,4 @@ export function pluginPackages(hostRoot: string): PluginPackage[] {
     .filter(([name]) => buildsOnKernel(name))
     .map(([name, { root }]) => ({ name, root }))
     .sort((a, b) => a.name.localeCompare(b.name));
-}
-
-export function reviewedPluginPackages(hostRoot: string): PluginPackage[] {
-  const packages = workspaceGraph(hostRoot);
-  const named = (readManifest(hostRoot).pluginSources ?? []).map((name) => {
-    const found = packages.get(name);
-    if (!found) {
-      throw new Error(
-        `${hostRoot}/package.json names ${name} in pluginSources, which it does not depend on.`,
-      );
-    }
-    return { name, root: found.root };
-  });
-  return [...pluginPackages(hostRoot), ...named].sort((a, b) =>
-    a.name.localeCompare(b.name),
-  );
 }

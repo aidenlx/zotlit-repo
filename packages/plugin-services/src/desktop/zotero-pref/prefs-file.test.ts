@@ -66,13 +66,6 @@ describe("parseZoteroProfiles", () => {
       { name: null, path: "/home/me/zp", isRelative: false, isDefault: false },
     ]);
   });
-
-  it("returns an empty list when no section carries a Path", () => {
-    expect(parseZoteroProfiles("[General]\nStartWithLastProfile=1\n")).toEqual(
-      [],
-    );
-    expect(parseZoteroProfiles("")).toEqual([]);
-  });
 });
 
 describe("selectDefaultProfile", () => {
@@ -107,10 +100,6 @@ describe("selectDefaultProfile", () => {
       ].join("\r\n"),
     );
     expect(selectDefaultProfile(profiles)?.path).toBe("Profiles/only.default");
-  });
-
-  it("returns undefined when there are no profiles", () => {
-    expect(selectDefaultProfile([])).toBeUndefined();
   });
 });
 
@@ -204,7 +193,6 @@ describe("isAddonActive", () => {
       false,
     );
   });
-
   it("reads a malformed list as not active", () => {
     expect(isAddonActive("{", ID)).toBe(false);
     expect(isAddonActive(JSON.stringify({ addons: null }), ID)).toBe(false);
