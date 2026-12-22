@@ -18,11 +18,20 @@ export type FileManagerSource = Pick<
 >;
 
 export interface FileManagerShape {
-  /** Writes the Properties from disk: a caller that may find an open editor uses `live-text.ts`. */
+  /**
+   * Writes the Properties from disk: a caller that may find an open editor uses
+   * `live-text.ts`. Obsidian skips a file that is not `.md` without an error, and
+   * gives `fn` an empty object for a block that holds no map, which it then
+   * overwrites.
+   */
   processFrontMatter(
     file: TFile,
     fn: (frontmatter: Record<string, unknown>) => void,
   ): Effect.Effect<void, VaultError>;
+  /**
+   * While another rename updates links, Obsidian queues this one and resolves at
+   * once: the file has not moved yet, and a failure rejects the other call.
+   */
   renameFile(
     file: TFile,
     newPath: string,
@@ -32,7 +41,11 @@ export interface FileManagerShape {
     sourcePath: string,
     options?: { readonly subpath?: string; readonly alias?: string },
   ): Effect.Effect<string>;
-  /** Obsidian chooses the system trash, the vault trash or a permanent delete from the user's settings. */
+  /**
+   * Obsidian chooses the system trash, the vault trash or a permanent delete from
+   * the user's settings. When the system trash refuses the file, Obsidian shows its
+   * own notice and keeps the file, and this call still succeeds.
+   */
   trashFile(file: TAbstractFile): Effect.Effect<void, VaultError>;
 }
 

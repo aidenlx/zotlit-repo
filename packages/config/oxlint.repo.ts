@@ -107,8 +107,8 @@ const shippedCode = {
   files: ["**/src/**/*.{ts,tsx,js}"],
   excludeFiles: [
     ...testSupportFiles,
-    "**/packages/{cloud-testing,config,db-testing,e2e,electron-renderer}/**",
-    "**/packages/pdf-structure/src/vendor/**",
+    "**/packages/{config,e2e}/**",
+    "**/src/vendor/**",
     "**/src/generated/**",
   ],
 };
