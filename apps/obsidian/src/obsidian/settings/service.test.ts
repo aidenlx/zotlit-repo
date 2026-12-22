@@ -510,6 +510,14 @@ describe("PluginSettings default Profile", () => {
 });
 
 describe("PluginSettings hydrationOrigin", () => {
+  it.effect("reports 'absent' for missing data", () =>
+    Effect.gen(function* () {
+      const { service } = yield* makeService({ plugin: new PluginStub(null) });
+      yield* Effect.promise(() => service.loaded);
+      expect(service.hydrationOrigin).toBe("absent");
+    }),
+  );
+
   it.effect("reports 'malformed' for non-plain data", () =>
     Effect.gen(function* () {
       const { service } = yield* makeService({
