@@ -3,6 +3,7 @@ import {
   Cause,
   Clock,
   Context,
+  Deferred,
   Effect,
   Exit,
   Fiber,
@@ -459,6 +460,11 @@ interface OpenRequest {
 
 interface TrackedOpen extends OpenRequest {
   readonly entry: OpenEntry;
+}
+
+interface ShownFile {
+  readonly md5: string | null;
+  readonly closed: Deferred.Deferred<never>;
 }
 
 interface ShownTab {
@@ -1525,34 +1531,35 @@ export const layerMobileTargetOpener = Layer.effectContext(
       return { kind: "reader" } satisfies OpenOutcome;
     });
 
-    const shownMd5 = new WeakMap<View, string | null>();
+    const shownFiles = new WeakMap<View, ShownFile>();
 
     const showNewFile = Effect.fnUntraced(function* (
       { entry, target, attachment }: TrackedOpen,
       shown: ShownTab,
-      api: ReaderApi,
+      file: ShownFile,
     ) {
-      const { tab, reader } = shown;
+      const { tab } = shown;
+      entry.stop = () => {};
       yield* Effect.ignore(workspace.revealLeaf(tab));
       const notice = yield* notifier.progress;
       yield* notice
         .setMessage(loadingNotice(m.notice_open_mobile_new_version()))
         .pipe(Effect.delay("200 millis"), Effect.forkScoped);
-      const choice = yield* choose(attachment, target.attachmentKey, {
-        onStoreFailed: withoutStore,
-        track: trackOf(entry, null),
-      });
-      if (api.readerOf(tab.view) !== reader) return yield* Effect.interrupt;
+      const choice = yield* Effect.raceFirst(
+        choose(attachment, target.attachmentKey, {
+          onStoreFailed: withoutStore,
+          track: trackOf(entry, null),
+        }),
+        Deferred.await(file.closed),
+      );
       if (choice.kind === "refused") yield* notify(choice.refusal, attachment);
-      if (
-        choice.kind === "refused" ||
-        choice.source.md5 === shownMd5.get(tab.view)
-      )
+      if (choice.kind === "refused" || choice.source.md5 === file.md5)
         return yield* showTab(entry, target, shown);
       const { type, state } = tab.getViewState();
       const subpath = subpathOf(target);
       const place: unknown = subpath ? { subpath } : tab.getEphemeralState();
       entry.tab = tab;
+      entry.stop = null;
       yield* Effect.promise(async () => {
         await tab.setViewState({ type: "empty" });
         await tab.setViewState({ type, state }, place);
@@ -1583,9 +1590,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
               const reader = state.api.readerOf(tab.view);
               if (reader === null) continue;
               const named = yield* namedFile(target.attachmentKey);
-              const md5 = shownMd5.get(tab.view);
-              return named && md5 && named.md5 !== md5
-                ? yield* showNewFile(open, { tab, reader }, state.api)
+              const file = shownFiles.get(tab.view);
+              return named && file?.md5 && named.md5 !== file.md5
+                ? yield* showNewFile(open, { tab, reader }, file)
                 : yield* showTab(entry, target, { tab, reader });
             }
           }
@@ -1779,7 +1786,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
             ({ tab, md5 }) => md5 !== null && (tab === null || leaf === null),
           );
         if (entry === undefined) return;
-        if (host.view !== null) shownMd5.set(host.view, entry.md5);
+        const closed = Deferred.makeUnsafe<never>();
+        if (host.view !== null)
+          shownFiles.set(host.view, { md5: entry.md5, closed });
         if (
           host.view !== null &&
           (entry.trace.via === "restore" || entry.trace.via === "retry")
@@ -1799,6 +1808,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
         return {
           [Symbol.dispose]: () => {
             for (const stop of stops) stop();
+            if (host.view !== null) shownFiles.delete(host.view);
+            Deferred.doneUnsafe(closed, Effect.interrupt);
             bridge.runSync(end(entry, { kind: "stop" }));
           },
         };

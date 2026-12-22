@@ -575,7 +575,7 @@ function attachAtOnce(
     readonly view?: View | null;
   },
 ) {
-  for (const extension of extensions) {
+  const disposes = extensions.map((extension) => {
     const listeners: (() => void)[] = [];
     const attached = extension.attachSource?.({
       reader: stubService<AttachedReader>("PdfReader", {
@@ -612,11 +612,14 @@ function attachAtOnce(
       }),
       subpath: null,
     });
+    const dispose = () => attached?.[Symbol.dispose]();
     queueMicrotask(() => {
       for (const listener of listeners) listener();
-      if (outcome === "released") attached?.[Symbol.dispose]();
+      if (outcome === "released") dispose();
     });
-  }
+    return dispose;
+  });
+  return () => disposes.forEach((dispose) => dispose());
 }
 
 const webDavAccountOf = (secrets: ReadonlyMap<string, string> = new Map()) =>
@@ -671,6 +674,7 @@ function standOf(stand: Stand) {
   const answers: (string | null)[] = [];
   const given: DocumentSource[] = [];
   const readers = new Map<View, PdfReader>();
+  const unmounts = new Map<View, () => void>();
   const shownReader = () =>
     stubService<PdfReader>("PdfReader", { navigate: async () => "shown" });
   const tabShowing = (shown: Shown) => {
@@ -697,6 +701,7 @@ function standOf(stand: Stand) {
     };
     const show = (next: Shown) => {
       now.asking.abort();
+      unmounts.get(now.view)?.();
       now = {
         ...next,
         view: viewOfTab(),
@@ -737,6 +742,7 @@ function standOf(stand: Stand) {
       detach: () => {
         if (!tabs.leaves.includes(leaf)) return;
         now.asking.abort();
+        unmounts.get(now.view)?.();
         readers.delete(now.view);
         tabs.detached++;
         const at = tabs.leaves.indexOf(leaf);
@@ -795,7 +801,7 @@ function standOf(stand: Stand) {
           if (signal.aborted) return;
           given.push(source);
           if (!stand.readerReleases) readers.set(view, shownReader());
-          attachAtOnce(extensions, key, {
+          const unmount = attachAtOnce(extensions, key, {
             view,
             outcome: stand.readerReleases
               ? "released"
@@ -805,6 +811,7 @@ function standOf(stand: Stand) {
                   ? "waiting"
                   : "drawn",
           });
+          unmounts.set(view, unmount);
         },
         (error: { readonly reason?: unknown }) => {
           answers.push(typeof error.reason === "string" ? error.reason : null);
@@ -4746,17 +4753,15 @@ const locatedAs = ({ md5, size }: FileIdentity): Effect.Effect<FileLocation> =>
       : located,
   );
 
-interface OldPdfInTab {
-  readonly t: ReturnType<typeof standOf>;
-  readonly pdf: ReplacedPdf;
-  readonly leaf: WorkspaceLeaf;
-  readonly mobile: MobileOpensShape;
-  readonly tapAgain: Effect.Effect<void>;
-  readonly observed: () => unknown;
-}
-
 const withOldPdfInTab = <A, E>(
-  then: (scene: OldPdfInTab) => Effect.Effect<A, E, TargetOpener>,
+  then: (scene: {
+    readonly t: ReturnType<typeof standOf>;
+    readonly pdf: ReplacedPdf;
+    readonly leaf: WorkspaceLeaf;
+    readonly mobile: MobileOpensShape;
+    readonly tapAgain: Effect.Effect<void>;
+    readonly observed: () => unknown;
+  }) => Effect.Effect<A, E, TargetOpener>,
 ) =>
   Effect.gen(function* () {
     servePdf();
@@ -4856,37 +4861,29 @@ it.effect.each([
     ),
 );
 
-const tapPaper = ({ mobile }: OldPdfInTab) =>
-  Effect.sync(() => mobile.openItem(ITEM_KEY, false));
-
-const tapLinkThenPaper = (scene: OldPdfInTab) =>
-  Effect.gen(function* () {
-    const opener = yield* TargetOpener;
-    yield* Effect.forkChild(
-      opener.open({ kind: "attachment", attachmentKey: ATTACHMENT_KEY }, false),
-    );
-    yield* until(
-      () => scene.mobile.opens.ofAttachment(ATTACHMENT_KEY) !== undefined,
-    );
-    yield* tapPaper(scene);
-  });
-
 it.effect.each([
-  ["opens no tab again", "closes the tab", tapPaper, "closed"],
-  ["keeps the old PDF", "stops the load", tapPaper, "kept"],
-  ["keeps the old PDF", "stops the load of a link", tapLinkThenPaper, "kept"],
+  ["goes on in another tab only", "closes the tab", "paper"],
+  ["keeps the old PDF", "stops the load", "paper"],
+  ["keeps the old PDF", "stops the load of a link", "link"],
 ] as const)(
   "tells that ZotLit gets the new file of a replaced PDF while it asks for it, and %s when the person %s",
-  ([, , start, end]) =>
-    withOldPdfInTab((scene) =>
+  ([, act, from]) =>
+    withOldPdfInTab(({ t, pdf, leaf, mobile }) =>
       Effect.gen(function* () {
-        const { t, pdf, leaf, mobile } = scene;
-        const gate = yield* Deferred.make<void>();
         pdf.named = FILE;
-        pdf.answer = Effect.andThen(Deferred.await(gate), locatedAs(FILE));
+        pdf.answer = Effect.never;
         const { view } = leaf;
         const asked = t.locates.length;
-        yield* start(scene);
+        if (from === "link") {
+          const opener = yield* TargetOpener;
+          const target = {
+            kind: "attachment",
+            attachmentKey: ATTACHMENT_KEY,
+          } as const;
+          yield* Effect.forkChild(opener.open(target, false));
+          yield* until(() => t.locates.length > asked);
+        }
+        mobile.openItem(ITEM_KEY, false);
         yield* until(
           () =>
             t.locates.length > asked &&
@@ -4897,21 +4894,24 @@ it.effect.each([
           paper: mobile.opens.itemState(ITEM_KEY),
           told: t.notifier.notices.some(({ hidden }) => !hidden),
         };
-        if (end === "closed") leaf.detach();
-        else mobile.stop(ITEM_KEY);
-        yield* Deferred.succeed(gate, undefined);
+        const others: WorkspaceLeaf[] = [];
+        if (act === "closes the tab") {
+          others.push(restoredTab(t).leaf);
+          leaf.detach();
+        } else mobile.stop(ITEM_KEY);
+        const loads = () => mobile.opens.allOfAttachment(ATTACHMENT_KEY).length;
         yield* until(
-          () =>
-            mobile.opens.itemState(ITEM_KEY) === null &&
-            t.notifier.notices.every(({ hidden }) => hidden),
+          () => loads() < 2 && t.notifier.notices.every(({ hidden }) => hidden),
         );
         expect({
           asking,
           tabs: pdfTabsOf(t),
+          loads: loads(),
           loadsAgain: leaf.view !== view,
         }).toEqual({
           asking: { paper: ASKING_CLOUD, told: true },
-          tabs: end === "closed" ? [] : [leaf],
+          tabs: act === "closes the tab" ? others : [leaf],
+          loads: others.length,
           loadsAgain: false,
         });
       }),
