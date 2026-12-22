@@ -54,6 +54,22 @@ export interface SearchIndexCoverage {
 
 export type SearchIndex = SearchIndexCoverage["index"];
 
+const COUNTED_COVERAGE: ReadonlySet<string> = new Set([
+  "index",
+  "state",
+  "cut",
+]);
+
+/**
+ * How a count of the matches that a search read from an index with this coverage reads: exact (false), or the true number is the count or more (true), or neither (null). Only a Ready index that does not update gives a count, and a cut of its window alone makes it a lower bound. It is an allow-list: a coverage with a key that it does not name, such as longPhrase or droppedTerms, or with another state gives null. The counts of `found` and each count that a view shows of an answer take their reading from it.
+ */
+export function countAtLeast(coverage: SearchIndexCoverage): boolean | null {
+  if (Object.keys(coverage).some((key) => !COUNTED_COVERAGE.has(key)))
+    return null;
+  const { state, cut } = coverage;
+  return state._tag === "Ready" && !state.updating ? cut : null;
+}
+
 const INDEX_OF_KIND: Readonly<Record<SearchKind, SearchIndex>> = {
   item: "items",
   annotation: "units",

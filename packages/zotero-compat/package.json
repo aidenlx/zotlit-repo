@@ -20,10 +20,12 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "oxlint": "catalog:",
     "tsrs": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yargs": "catalog:"
   },
   "zotlit": {
     "layer": "worker"

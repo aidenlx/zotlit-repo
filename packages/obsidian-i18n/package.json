@@ -18,10 +18,12 @@
   },
   "dependencies": {
     "@inlang/plugin-message-format": "catalog:",
-    "@inlang/sdk": "2.9.3"
+    "@inlang/sdk": "2.9.3",
+    "yargs": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "oxlint": "catalog:",
     "tsrs": "catalog:",

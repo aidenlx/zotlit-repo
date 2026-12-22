@@ -39,8 +39,6 @@ export type ExtraLine = (
  *
  * `toString` is non-enumerable, so a spread, `JSON.stringify`, or
  * `Object.keys` sees the three data properties alone.
- *
- * @see docs/adr/0007-item-extra-is-plain-data-not-urlsearchparams.md
  */
 export interface ItemExtra {
   /** Original field text verbatim, for a full round-trip. */

@@ -191,6 +191,22 @@ const repoLayer = defineConfig({
       rules: { "zotlit-build/strict-execution-order": "error" },
     },
     {
+      files: ["**/*.{ts,tsx,mts,js,mjs,cjs}"],
+      excludeFiles: [
+        ...testSupportFiles,
+        // They run where no package is installed: a sparse checkout, a workflow with no install step, an installed skill, or before the install.
+        "**/scripts/store.ts",
+        "**/scripts/models.ts",
+        "**/skills/**",
+        "**/packages/config/memory-guard.ts",
+        // They read the command line as a whole: one passes it on, one records it.
+        "**/scripts/mutation-command.ts",
+        "**/lib/desktop-slot.ts",
+      ],
+      jsPlugins: [jsPlugin("oxlint-plugin-arguments.ts")],
+      rules: { "zotlit-arguments/yargs": "error" },
+    },
+    {
       // Each API that one module owns: the rule names its owners.
       files: ["**/*.{ts,tsx,mts}"],
       excludeFiles: testSupportFiles,

@@ -482,6 +482,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
+      '@types/yargs':
+        specifier: 'catalog:'
+        version: 17.0.35
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../../packages/scripts
@@ -500,6 +503,9 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
 
   apps/obsidian:
     dependencies:
@@ -896,6 +902,9 @@ importers:
       '@types/semver':
         specifier: ^7.7.1
         version: 7.7.1
+      '@types/yargs':
+        specifier: 'catalog:'
+        version: 17.0.35
       '@zotlit/brand':
         specifier: workspace:*
         version: link:../../assets/logo
@@ -935,6 +944,9 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.0))
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
 
   assets/logo: {}
 
@@ -2017,10 +2029,16 @@ importers:
       '@inlang/sdk':
         specifier: 2.9.3
         version: 2.9.3
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
+      '@types/yargs':
+        specifier: 'catalog:'
+        version: 17.0.35
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
@@ -2219,6 +2237,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
+      '@types/yargs':
+        specifier: 'catalog:'
+        version: 17.0.35
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
@@ -2261,6 +2282,9 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
 
   packages/pdf-structure:
     dependencies:
@@ -2286,6 +2310,9 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.0))
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
 
   packages/pdfjs:
     devDependencies:
@@ -2691,6 +2718,12 @@ importers:
         specifier: 'catalog:'
         version: 2.9.1
     devDependencies:
+      '@codemirror/commands':
+        specifier: 'catalog:'
+        version: 6.11.0
+      '@codemirror/state':
+        specifier: 6.7.6
+        version: 6.7.6
       '@codemirror/view':
         specifier: 6.43.13
         version: 6.43.13
@@ -2861,6 +2894,9 @@ importers:
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
       zx:
         specifier: 'catalog:'
         version: 8.8.5
@@ -2988,9 +3024,6 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
-      yargs:
-        specifier: 'catalog:'
-        version: 18.1.0
 
   packages/search-tokenizer:
     devDependencies:
@@ -3394,6 +3427,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
+      '@types/yargs':
+        specifier: 'catalog:'
+        version: 17.0.35
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
@@ -3406,6 +3442,9 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
 
   packages/zotero-reads:
     dependencies:
