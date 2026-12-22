@@ -347,7 +347,7 @@ export const styleProperty: Rule = {
     },
     messages: {
       property:
-        '"{{name}}" is not a ZotLit property. Pass a runtime value as a --zt-* custom property and read it back with a utility, such as zt:border-s-(--zt-annot-color) (apps/obsidian/policies/tailwind-first.md).',
+        '"{{name}}" is not a ZotLit property. Pass a runtime value as a --zt-* custom property and read it back with a utility, such as zt:border-s-(--zt-annot-color).',
     },
     schema: [],
   },
