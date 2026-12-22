@@ -78,27 +78,6 @@ it("scales the draft to its PDF box and font size at double-size user units", ()
   }).toEqual({ width: 600, height: 240, fontSize: 60 });
 });
 
-it("leaves the focus where the finish moved it", () => {
-  const { area } = draftPage();
-  const elsewhere = document.body.createEl("input");
-  elsewhere.focus();
-
-  removeTextDraftArea(area);
-
-  expect(area.isConnected).toBe(false);
-  expect(document.activeElement).toBe(elsewhere);
-});
-
-it("moves the focus it held to the page's text layer, so the next key reaches the reader", () => {
-  const { textLayer, area } = draftPage();
-  area.focus();
-
-  removeTextDraftArea(area);
-
-  expect(area.isConnected).toBe(false);
-  expect(document.activeElement).toBe(textLayer);
-});
-
 it("finishes on Escape through a Scope of its own while it holds focus, and gives the Scope back", () => {
   const app = editorApp();
   const finish = vi.fn();

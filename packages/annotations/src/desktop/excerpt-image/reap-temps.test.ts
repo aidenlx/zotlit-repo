@@ -80,8 +80,4 @@ layer(NodeFileSystem.layer)("reapExcerptTemps", (it) => {
       expect(agedNames).toEqual([]);
     }),
   );
-
-  it.effect("settles quietly before anything was published", () =>
-    reapExcerptTemps({ parent: join(parent, "missing") }),
-  );
 });

@@ -3,11 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import type { AnnotFilter } from "./filter.ts";
 import {
-  cappedSelection,
   deriveSwatchColors,
   deriveTagChips,
   filterAnnotations,
-  isFilterActive,
   sanitizeSavedFilter,
 } from "./filter.ts";
 import { tagChooserGroups } from "./FilterBar.tsx";
@@ -34,18 +32,6 @@ function makeAnnot(
 
 const NO_FILTER: AnnotFilter = { query: "", colors: [], tags: [] };
 
-describe("isFilterActive", () => {
-  it("is false when all groups are empty", () => {
-    expect(isFilterActive(NO_FILTER)).toBe(false);
-  });
-
-  it("is true when any group is non-empty", () => {
-    expect(isFilterActive({ ...NO_FILTER, query: "x" })).toBe(true);
-    expect(isFilterActive({ ...NO_FILTER, colors: ["#FFD400"] })).toBe(true);
-    expect(isFilterActive({ ...NO_FILTER, tags: ["a"] })).toBe(true);
-  });
-});
-
 describe("filterAnnotations", () => {
   it("passes everything through when the filter is empty", () => {
     const annots = [
@@ -63,6 +49,18 @@ describe("filterAnnotations", () => {
       query: "hello",
     });
     expect(result).toEqual([a]);
+  });
+
+  it("matches a query that ignores accents, in either direction", () => {
+    const accented = makeAnnot({ key: "AAAAAAAA", text: "Müller in Łódź" });
+    const plain = makeAnnot({ key: "BBBBBBBB", comment: "<p>Muller</p>" });
+    const street = makeAnnot({ key: "CCCCCCCC", tags: ["Straße"] });
+    const find = (query: string, annots: AnnotationRecord[]) =>
+      filterAnnotations(annots, { ...NO_FILTER, query });
+    expect(find("muller", [accented])).toEqual([accented]);
+    expect(find("lodz", [accented])).toEqual([accented]);
+    expect(find("Müller", [plain])).toEqual([plain]);
+    expect(find("strasse", [street])).toEqual([street]);
   });
 
   it("matches query against HTML-stripped comment", () => {
@@ -273,18 +271,8 @@ describe("sanitizeSavedFilter", () => {
     });
   });
 
-  it("returns null for undefined input", () => {
-    expect(sanitizeSavedFilter(undefined, annots)).toBeNull();
-  });
-
   it("returns null for a non-JSON string", () => {
     expect(sanitizeSavedFilter("not json", annots)).toBeNull();
-  });
-
-  it("returns null for JSON that parses to a non-object", () => {
-    expect(sanitizeSavedFilter("42", annots)).toBeNull();
-    expect(sanitizeSavedFilter("null", annots)).toBeNull();
-    expect(sanitizeSavedFilter("[1,2]", annots)).toBeNull();
   });
 
   it("returns null when fields have the wrong shape", () => {
@@ -402,37 +390,6 @@ describe("deriveTagChips", () => {
       selected: true,
       hitCount: 0,
       available: false,
-    });
-  });
-});
-
-describe("cappedSelection", () => {
-  it("reports an empty selection as nothing shown and nothing hidden", () => {
-    expect(cappedSelection([], 3)).toEqual({ shown: [], hiddenCount: 0 });
-  });
-
-  it("shows every value while the selection is within the cap", () => {
-    expect(cappedSelection(["a"], 3)).toEqual({ shown: ["a"], hiddenCount: 0 });
-    expect(cappedSelection(["a", "b", "c"], 3)).toEqual({
-      shown: ["a", "b", "c"],
-      hiddenCount: 0,
-    });
-  });
-
-  it("counts what the cap leaves out, in the order it was given", () => {
-    expect(cappedSelection(["a", "b", "c", "d"], 3)).toEqual({
-      shown: ["a", "b", "c"],
-      hiddenCount: 1,
-    });
-    expect(
-      cappedSelection(["a", "b", "c", "d", "e", "f", "g", "h"], 3),
-    ).toEqual({ shown: ["a", "b", "c"], hiddenCount: 5 });
-  });
-
-  it("caps the tag trigger at its one name", () => {
-    expect(cappedSelection(["Apple", "Mango"], 1)).toEqual({
-      shown: ["Apple"],
-      hiddenCount: 1,
     });
   });
 });

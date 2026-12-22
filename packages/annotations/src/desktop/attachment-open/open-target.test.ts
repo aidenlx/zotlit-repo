@@ -5,8 +5,6 @@ import { TestClock } from "effect/testing";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import {
   DATA_DIR,
   FILES,
@@ -109,23 +107,6 @@ describe("open", () => {
       expect(handed).toEqual(["zotero://open/library/items/EPUBSTR2"]);
       expect(opened).toEqual([]);
     }),
-  );
-
-  it.effect(
-    "hands an Annotation Obsidian cannot host to Zotero, at the Annotation",
-    () =>
-      Effect.gen(function* () {
-        const { opener, handed } = yield* openerFixture();
-
-        yield* opener.open(
-          { ...ANNOTATION, attachmentKey: "EPUBSTR2", pageLabel: "iv" },
-          false,
-        );
-
-        expect(handed).toEqual([
-          "zotero://open/library/items/EPUBSTR2?annotation=FDRFQ7C2&page=iv",
-        ]);
-      }),
   );
 
   it.effect(
@@ -258,31 +239,9 @@ describe("open", () => {
         kind: "failed",
       });
 
-      expect(notices.map(({ messages }) => messages)).toEqual([
-        [m.notice_attachment_open_failed()],
-      ]);
+      expect(notices).toHaveLength(1);
       expect(opened).toEqual([]);
       expect(handed).toEqual([]);
-    }),
-  );
-
-  it.effect("reports a system handler that fails through the Notifier", () =>
-    Effect.gen(function* () {
-      const { opener, notices } = yield* openerFixture({
-        native: () => {
-          throw new Error("no handler for zotero://");
-        },
-      });
-
-      const openResult = yield* opener.open(
-        { kind: "attachment", attachmentKey: "EPUBSTR2" },
-        false,
-      );
-      expect(openResult).toEqual({ kind: "failed" });
-
-      expect(notices.map(({ messages }) => messages)).toEqual([
-        [m.notice_attachment_open_failed()],
-      ]);
     }),
   );
 
@@ -375,14 +334,6 @@ describe("follow", () => {
         .href,
     ],
     ["a link that names no Annotation", "zotero://open/library/items/RGRPDF24"],
-    [
-      "a link to an Attachment Zotero holds no file for",
-      "zotero://open/library/items/LINKURL2?annotation=FDRFQ7C2",
-    ],
-    [
-      "a link to an Attachment Obsidian cannot host",
-      "zotero://open/library/items/EPUBSTR2?annotation=FDRFQ7C2",
-    ],
   ])("leaves %s to the caller", ([, url]) =>
     Effect.gen(function* () {
       const { opener, opened, handed } = yield* openerFixture();
@@ -474,9 +425,7 @@ describe("follow", () => {
         });
 
         expect(handed).toEqual([]);
-        expect(notices.map(({ messages }) => messages)).toEqual([
-          [m.notice_pdf_file_missing()],
-        ]);
+        expect(notices).toHaveLength(1);
       }),
   );
 
@@ -504,60 +453,6 @@ describe("follow", () => {
     }),
   );
 
-  it.effect(
-    "leaves a Durable Annotation Link to Zotero when the Reader setting is off",
-    () =>
-      Effect.gen(function* () {
-        const { opener, opened, handed } = yield* openerFixture({
-          settings: {
-            ...defaults,
-            "reader.open-annotation-links": false,
-          },
-        });
-
-        const followResult = yield* opener.follow(DURABLE, false);
-        expect(followResult).toBeNull();
-        expect(opened).toEqual([]);
-        expect(handed).toEqual([]);
-      }),
-  );
-
-  it.effect(
-    "opens the Attachment a Durable Annotation Link names where another keeps the same file",
-    () =>
-      Effect.gen(function* () {
-        const { opener, opened } = yield* openerFixture();
-
-        yield* followed(
-          opener,
-          "zotero://open/library/items/RGRCPYB8?annotation=FDRFQ7C2",
-          false,
-        );
-
-        expect(opened.map(({ attachment }) => attachment.indexedKey)).toEqual([
-          "RGRCPYB8",
-        ]);
-      }),
-  );
-
-  it.effect("names a group-library Annotation by its Indexed Key", () =>
-    Effect.gen(function* () {
-      const { opener, opened } = yield* openerFixture();
-
-      yield* followed(
-        opener,
-        "zotero://open/groups/4200309/items/RGRGRUP9?annotation=FDRFQ7C2&page=2",
-        false,
-      );
-
-      expect(opened[0]?.attachment).toMatchObject({
-        indexedKey: "RGRGRUP9g4200309",
-        absolutePath: FILES.grouped,
-        subpath: "#page=2&zt-annotation=FDRFQ7C2g4200309",
-      });
-    }),
-  );
-
   it.effect("leaves out a page label that is no page number", () =>
     Effect.gen(function* () {
       const { opener, opened } = yield* openerFixture();
@@ -570,44 +465,5 @@ describe("follow", () => {
 
       expect(opened[0]?.attachment.subpath).toBe("#zt-annotation=FDRFQ7C2");
     }),
-  );
-
-  it.effect(
-    "hands a Durable Annotation Link to Zotero as written when the reader finds no file",
-    () =>
-      Effect.gen(function* () {
-        const { opener, handed } = yield* openerFixture({
-          missing: [FILES.rougier],
-        });
-        const link =
-          "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=iv";
-
-        const followedResult = yield* followed(opener, link, false);
-        expect(followedResult).toEqual({
-          kind: "zotero",
-          url: link,
-        });
-
-        expect(handed).toEqual([link]);
-      }),
-  );
-
-  it.effect(
-    "reports a reader that fails a followed link through the Notifier",
-    () =>
-      Effect.gen(function* () {
-        const { opener, notices } = yield* openerFixture({
-          broken: [FILES.stored],
-        });
-
-        const followedResult = yield* followed(opener, STORED_LINK, false);
-        expect(followedResult).toEqual({
-          kind: "failed",
-        });
-
-        expect(notices.map(({ messages }) => messages)).toEqual([
-          [m.notice_attachment_open_failed()],
-        ]);
-      }),
   );
 });

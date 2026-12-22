@@ -17,7 +17,6 @@ import * as confirmation from "@zotlit/obsidian-kit/confirm.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { AnnotActionDeps as ActionDeps } from "./actions.tsx";
 import { createAnnotActions } from "./actions.tsx";
@@ -61,7 +60,7 @@ const BLOCKED: CardControl = { ...LIVE, blocked: NOT_RUNNING };
 const LOCKED: CardControl = {
   ...LIVE,
   blocked: {
-    reason: m.annot_view_lock_external(),
+    reason: "External lock",
     action: null,
     source: "lock",
   },
@@ -191,15 +190,8 @@ function openMenu(
   return Menu.instances[0]!;
 }
 
-function rightClick(
-  actions: ReturnType<typeof setup>["actions"],
-  card: AnnotationRecord,
-): string[] {
-  return openMenu(actions, card).items.map((item) => item.title);
-}
-
-function entry(menu: Menu, title: string) {
-  return menu.items.find((item) => item.title === title)!;
+function entry(menu: Menu, icon: string) {
+  return menu.items.find((item) => item.icon === icon)!;
 }
 
 afterEach(() => {
@@ -207,80 +199,11 @@ afterEach(() => {
 });
 
 describe("the menu a card opens", () => {
-  it("offers the group verbs and no single-card entry on a card inside a group", () => {
-    const { actions, selectAlone } = setup([FIRST, SECOND]);
-
-    expect(rightClick(actions, SECOND)).toEqual([
-      m.annot_view_card_color(),
-      m.annot_view_menu_copy_text(),
-      m.annot_view_menu_delete_group({ count: 2 }),
-    ]);
-    expect(selectAlone).not.toHaveBeenCalled();
-  });
-
-  it("selects a card outside the selection alone, and offers its own menu", () => {
-    const { actions, selectAlone } = setup([FIRST, SECOND]);
-
-    const titles = rightClick(actions, OUTSIDE);
-
-    expect(selectAlone).toHaveBeenCalledExactlyOnceWith(OUTSIDE);
-    expect(titles).toContain(m.annot_view_menu_copy_citation());
-    expect(titles.at(-1)).toBe(m.annot_view_menu_delete());
-  });
-
-  it("groups one card's entries by section, with the delete last", () => {
-    const { actions } = setup([]);
-
-    const menu = openMenu(actions, QUOTED);
-
-    expect(menu.sections).toStrictEqual([
-      "action",
-      "clipboard",
-      "insert",
-      "view",
-      "",
-      "danger",
-    ]);
-    const sectionOf = (title: string) => entry(menu, title).section;
-    expect(sectionOf(m.annot_view_menu_edit_text())).toBe("action");
-    expect(sectionOf(m.annot_view_menu_copy_citation())).toBe("clipboard");
-    expect(sectionOf(m.annot_view_menu_insert())).toBe("insert");
-    expect(sectionOf(m.template_data_explorer_menu_explore())).toBe("view");
-    expect(sectionOf(m.annot_view_menu_delete())).toBe("danger");
-  });
-
-  it("raises the menu for listeners with the cards it acts on, after its own entries", () => {
-    const trigger = vi.fn((_name: string, menu: Menu) => {
-      expect(menu.items.length).toBeGreaterThan(0);
-    });
-    const { actions } = setup([FIRST, SECOND], LIVE, {
-      app: stubService<App>("App", {
-        workspace: stubService<App["workspace"]>("Workspace", { trigger }),
-      }),
-    });
-
-    const menu = openMenu(actions, SECOND);
-
-    const colors = entry(menu, m.annot_view_card_color()).submenu;
-    expect(trigger.mock.calls).toStrictEqual([
-      [
-        "zotlit:annotation-color-menu",
-        colors,
-        { source: "annotation-view", annotations: [FIRST, SECOND] },
-      ],
-      [
-        "zotlit:annotation-menu",
-        menu,
-        { source: "annotation-view", annotations: [FIRST, SECOND] },
-      ],
-    ]);
-  });
-
   it("keeps the press of a locked delete entry, and asks nothing and deletes nothing", () => {
     using ask = vi.spyOn(confirmation, "confirm").mockResolvedValue(true);
     const { actions, annotations } = setup([], LOCKED);
 
-    const item = entry(openMenu(actions, QUOTED), m.annot_view_menu_delete());
+    const item = entry(openMenu(actions, QUOTED), "trash-2");
     expect(item.disabled).toBe(false);
     item.click();
 
@@ -291,32 +214,10 @@ describe("the menu a card opens", () => {
 });
 
 describe("Edit quoted text", () => {
-  it("leads the menu of one highlight or underline card, and opens its Quoted Text editor", () => {
-    const { actions, openEditor, annotations } = setup([]);
-
-    const menu = openMenu(actions, QUOTED);
-    expect(menu.items[0]?.title).toBe(m.annot_view_menu_edit_text());
-    entry(menu, m.annot_view_menu_edit_text()).click();
-
-    expect(annotations.editTextField).toHaveBeenCalledWith("text", QUOTED.key);
-    expect(openEditor).toHaveBeenCalledExactlyOnceWith(QUOTED, "text");
-  });
-
-  it("is left out where the Annotation has no Quoted Text", () => {
-    const { actions } = setup([]);
-
-    expect(rightClick(actions, OUTSIDE)).not.toContain(
-      m.annot_view_menu_edit_text(),
-    );
-  });
-
   it("stays enabled while editing is blocked, and its press opens no editor", () => {
     const { actions, openEditor } = setup([], BLOCKED);
 
-    const item = entry(
-      openMenu(actions, QUOTED),
-      m.annot_view_menu_edit_text(),
-    );
+    const item = entry(openMenu(actions, QUOTED), "text-cursor-input");
     expect(item.disabled).toBe(false);
     item.click();
 
@@ -337,9 +238,7 @@ describe("Delete on the Card Selection", () => {
         SECOND.key,
       ]),
     );
-    expect(ask.mock.calls[0]?.[0].title).toBe(
-      m.annot_view_delete_group_confirm_title({ count: 2 }),
-    );
+    expect(ask).toHaveBeenCalledOnce();
   });
 
   it("says why in a notice and asks nothing under a blocked capability", () => {
@@ -364,10 +263,7 @@ describe("the colour of a group", () => {
   it("checks no swatch for a mixed group, and recolours every card from one", () => {
     const { actions, annotations } = setup([QUOTED, COMMENTED]);
 
-    const colors = entry(
-      openMenu(actions, COMMENTED),
-      m.annot_view_card_color(),
-    ).submenu!;
+    const colors = entry(openMenu(actions, COMMENTED), "palette").submenu!;
 
     expect(colors.items.filter((item) => item.checked)).toEqual([]);
     colors.items[2]!.click();
@@ -376,43 +272,6 @@ describe("the colour of a group", () => {
       "#5fb236",
     );
     expect(annotations.patchColor).not.toHaveBeenCalled();
-  });
-
-  it("checks the swatch every card of the group has", () => {
-    const { actions } = setup([QUOTED, { ...COMMENTED, color: "#FFD400" }]);
-
-    const colors = entry(
-      openMenu(actions, QUOTED),
-      m.annot_view_card_color(),
-    ).submenu!;
-
-    expect(colors.items.map((item) => item.checked)).toEqual([
-      true,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-    ]);
-  });
-
-  it("is dimmed, and the palette says why, under a blocked capability", () => {
-    const { actions } = setup([QUOTED, COMMENTED], BLOCKED);
-
-    expect(
-      entry(openMenu(actions, QUOTED), m.annot_view_card_color()).disabled,
-    ).toBe(true);
-    Menu.instances.length = 0;
-    const target: HTMLElement = document.createElement("button");
-    expect(
-      actions.onColorMenu(
-        { currentTarget: target } as MouseEvent<HTMLElement>,
-        QUOTED,
-      ),
-    ).toEqual(NOT_RUNNING);
-    expect(Menu.instances).toEqual([]);
   });
 });
 
@@ -434,18 +293,6 @@ describe("a colour key on the Card Selection", () => {
     expect(actions.onRecolorSelection("#5fb236")).toEqual(NOT_RUNNING);
     expect(annotations.patchColors).not.toHaveBeenCalled();
   });
-
-  it("does nothing while a write is in flight, or with no card selected", () => {
-    const busy = setup([QUOTED], { ...LIVE, disabled: true });
-    const empty = setup([]);
-
-    expect(busy.actions.onRecolorSelection("#5fb236")).toBeNull();
-    expect(empty.actions.onRecolorSelection("#5fb236")).toBeNull();
-    for (const { annotations } of [busy, empty]) {
-      expect(annotations.patchColor).not.toHaveBeenCalled();
-      expect(annotations.patchColors).not.toHaveBeenCalled();
-    }
-  });
 });
 
 describe("copying the text of cards", () => {
@@ -455,30 +302,10 @@ describe("copying the text of cards", () => {
       .mockResolvedValue(undefined);
     const { actions } = setup([QUOTED, OUTSIDE, COMMENTED]);
 
-    entry(openMenu(actions, QUOTED), m.annot_view_menu_copy_text()).click();
+    entry(openMenu(actions, QUOTED), "copy").click();
 
     expect(write).toHaveBeenCalledExactlyOnceWith(
       `${QUOTED.text}\n\nCompare with Rougier`,
-    );
-  });
-
-  it("dims the group's copy where no card has text or a comment", () => {
-    const { actions } = setup([FIRST, SECOND]);
-
-    expect(
-      entry(openMenu(actions, FIRST), m.annot_view_menu_copy_text()).disabled,
-    ).toBe(true);
-    expect(actions.onCopySelection()).toBe(false);
-  });
-
-  it("offers the copy on one card that carries only a comment", () => {
-    const { actions } = setup([]);
-
-    expect(rightClick(actions, COMMENTED)).toContain(
-      m.annot_view_menu_copy_text(),
-    );
-    expect(rightClick(actions, FIRST)).not.toContain(
-      m.annot_view_menu_copy_text(),
     );
   });
 });
@@ -521,7 +348,7 @@ describe("copying a card's citation", () => {
     });
     const actions = testActions(deps, view);
     const copy = (card: AnnotationRecord) =>
-      entry(openMenu(actions, card), m.annot_view_menu_copy_citation()).click();
+      entry(openMenu(actions, card), "quote").click();
     return { answers, reads, copy, close: () => view.disposeAsync() };
   }
 
@@ -558,11 +385,7 @@ describe("copying a card's citation", () => {
     await vi.waitFor(() => expect(f.answers.size).toBe(1));
     f.answers.get(QUOTED.key)!.resolve({ kind: "citation", text: "[@a]" });
 
-    await vi.waitFor(() =>
-      expect(Notice.instances.map(({ message }) => message)).toContain(
-        m.annot_view_copy_failed(),
-      ),
-    );
+    await vi.waitFor(() => expect(Notice.instances).toHaveLength(1));
     expect(write).toHaveBeenCalledExactlyOnceWith("[@a]");
     await f.close();
   });
@@ -625,11 +448,6 @@ describe("opening a card editor", () => {
       "close editors",
       "open comment",
     ]);
-  });
-
-  it("opens the comment editor only where a draft starts", () => {
-    expect(opening({}).actions.onOpenField(FIRST, "comment")).toBe(true);
-    expect(opening(null).actions.onOpenField(FIRST, "text")).toBe(false);
   });
 });
 

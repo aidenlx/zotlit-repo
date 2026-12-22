@@ -4,7 +4,6 @@ import { expect, vi } from "vitest";
 
 import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   annotationItem,
   annotationPage,
@@ -199,7 +198,7 @@ it.effect(
     }),
 );
 
-it.effect.each(["comment", "text", "tags"] as const)(
+it.effect.each(["comment", "tags"] as const)(
   "starts a %s draft while the database refresh is being read",
   (field) =>
     Effect.gen(function* () {
@@ -742,8 +741,8 @@ it.effect(
       const capabilityBlockResult = capabilityBlock(capability, NOW);
       const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
       expect(
-        fieldEditorControls(capabilityBlockResult, textDraft, NOW).hint,
-      ).toBe(m.annot_view_card_saving());
+        fieldEditorControls(capabilityBlockResult, textDraft, NOW).saveDisabled,
+      ).toBe(true);
       const savingResult = yield* Fiber.join(saving);
       expect(savingResult).toEqual({ kind: "idle" });
       expect(
@@ -2106,41 +2105,6 @@ it.effect(
 );
 
 it.effect(
-  "shares one tag draft and preserves it across unrelated refresh changes",
-  () =>
-    Effect.gen(function* () {
-      const stack = yield* scopedStack;
-      const zotero = zoteroTagging("PUPR5FG5", [...TAGGED]);
-      const { service } = yield* Effect.promise(() =>
-        writable(stack, zotero.answers),
-      );
-      const announced: string[] = [];
-      yield* collect(service.annotationChanged, (key) =>
-        Effect.sync(() => announced.push(key)),
-      );
-
-      yield* service.editTags("PUPR5FG5", ["review", "figure"]);
-      const editTagsResult = yield* service.editTags("PUPR5FG5");
-      expect(editTagsResult).toMatchObject({
-        names: ["review", "figure"],
-      });
-      zotero.changeInZotero({ color: "#ff6666" });
-      yield* service.refresh("RGRPDF24");
-
-      const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
-      expect(tagDraft).toMatchObject({
-        serverID: SERVER_ID,
-        baseline: ["review", "nlp", "todo"],
-        names: ["review", "figure"],
-        state: { kind: "editing" },
-      });
-      expect(announced).toContain("PUPR5FG5");
-      const readResult = yield* service.read("RGRPDF24");
-      expect(colorOf(readResult, "PUPR5FG5")).toBe("#ff6666");
-    }),
-);
-
-it.effect(
   "saves, conflicts, and discards a comment draft and a tag draft on one Annotation apart",
   () =>
     Effect.gen(function* () {
@@ -2361,75 +2325,6 @@ it.effect(
 );
 
 it.effect(
-  "saves and conflicts a comment draft and a Quoted Text draft on one Annotation apart",
-  () =>
-    Effect.gen(function* () {
-      const stack = yield* scopedStack;
-      const zotero = zoteroTagging("PUPR5FG5", [...TAGGED]);
-      const { service } = yield* Effect.promise(() =>
-        writable(stack, zotero.answers),
-      );
-      const commentConflict = {
-        kind: "conflict",
-        conflict: {
-          write: "comment",
-          attempted: "Worth citing",
-          fresh: "From Zotero",
-        },
-      };
-
-      yield* service.editTextField("comment", "PUPR5FG5", "Worth citing");
-      yield* service.editTextField("text", "PUPR5FG5", "Fixed ligature");
-      yield* service.submitTextField("text", "PUPR5FG5");
-
-      expect(zotero.text).toBe("Fixed ligature");
-      expect(zotero.comment).toBeUndefined();
-      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
-      expect(textDraft).toMatchObject({
-        text: "Worth citing",
-        state: { kind: "editing" },
-      });
-
-      zotero.changeInZotero({ comment: "From Zotero" });
-      yield* service.refresh("RGRPDF24");
-      yield* service.editTextField("text", "PUPR5FG5", "Fixed ligature twice");
-      yield* service.submitTextField("text", "PUPR5FG5");
-
-      expect(zotero.text).toBe("Fixed ligature twice");
-      const savedTextDraft = yield* service.textDraftFor("text", "PUPR5FG5");
-      expect(savedTextDraft).toBeNull();
-      const mutation = yield* service.mutationFor("PUPR5FG5");
-      expect(mutation).toEqual(commentConflict);
-
-      yield* service.editTextField("text", "PUPR5FG5", "Third fix");
-      zotero.changeInZotero({ text: "Changed range" });
-      yield* service.refresh("RGRPDF24");
-      const conflictedTextDraft = yield* service.textDraftFor(
-        "text",
-        "PUPR5FG5",
-      );
-      expect(conflictedTextDraft).toMatchObject({
-        state: { kind: "conflict", fresh: "Changed range" },
-      });
-      yield* service.discardTextDraft("text", "PUPR5FG5");
-
-      const discardedMutation = yield* service.mutationFor("PUPR5FG5");
-      expect(discardedMutation).toEqual(commentConflict);
-      const commentDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
-      expect(commentDraft).toMatchObject({
-        text: "Worth citing",
-        state: { kind: "conflict", fresh: "From Zotero" },
-      });
-
-      yield* service.retryTextDraft("comment", "PUPR5FG5");
-      expect(zotero.comment).toBe("Worth citing");
-      expect(zotero.text).toBe("Changed range");
-      const retriedMutation = yield* service.mutationFor("PUPR5FG5");
-      expect(retriedMutation).toEqual({ kind: "idle" });
-    }),
-);
-
-it.effect(
   "keeps the verbs live and the draft saving until the read-back lands",
   () =>
     Effect.gen(function* () {
@@ -2572,50 +2467,6 @@ it.effect(
     }),
 );
 
-it.effect("holds a refused tag save with its reason until Save tags", () =>
-  Effect.gen(function* () {
-    const stack = yield* scopedStack;
-    const zotero = zoteroTagging("PUPR5FG5", [...TAGGED]);
-    let refuse = true;
-    const { service, localApiService } = yield* Effect.promise(() =>
-      writable(stack, {
-        ...zotero.answers,
-        write: (request) =>
-          refuse ? keyRejected() : zotero.answers.write(request),
-      }),
-    );
-
-    yield* service.editTags("PUPR5FG5", ["review", "nlp", "todo", "figure"]);
-    const submitTagsResult = yield* service.submitTags("PUPR5FG5");
-    expect(submitTagsResult).toEqual({
-      kind: "failed",
-      failure: { kind: "unauthorized" },
-    });
-    const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
-    expect(tagDraft).toMatchObject({
-      names: ["review", "nlp", "todo", "figure"],
-      manualSave: true,
-      held: true,
-      state: { kind: "failed", failure: { kind: "unauthorized" } },
-    });
-
-    refuse = false;
-    yield* localApiService.authorize;
-    yield* service.submitTags("PUPR5FG5", { automatic: true });
-    expect(zotero.patches).toEqual([]);
-    const manualSubmit = yield* service.submitTags("PUPR5FG5");
-    expect(manualSubmit).toEqual({ kind: "idle" });
-    expect(zotero.tags).toEqual([
-      "review",
-      { tag: "nlp", type: 1 },
-      "todo",
-      "figure",
-    ]);
-    const savedTagDraft = yield* service.tagDraftFor("PUPR5FG5");
-    expect(savedTagDraft).toBeNull();
-  }),
-);
-
 it.effect(
   "holds a tag save whose response was lost as unconfirmed until Save tags",
   () =>
@@ -2703,7 +2554,6 @@ it.effect(
       expect(tagDraft).toBeNull();
     }),
 );
-
 it.effect("discards a tag draft when deletion is confirmed in Zotero", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;

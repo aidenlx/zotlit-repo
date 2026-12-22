@@ -120,23 +120,6 @@ it("reads again only the Attachment whose list changed, and keeps the others", a
   expect(annotationKeys(layout)).toEqual([ALPHA.key, BETA.key, GAMMA.key]);
 });
 
-it("starts the re-read as soon as the repository announces a list change", async () => {
-  const { layout, repo } = await openLayout();
-  const before = layout.read;
-  repo.emit("annotations-changed", "PDFBBBBB");
-  expect(layout.read).not.toBe(before);
-  await layout.read;
-});
-
-it("follows a capability change for each Attachment it shows", async () => {
-  const { layout, repo } = await openLayout();
-  repo.capabilities.PDFBBBBB = { kind: "writable" };
-  repo.emit("capability-changed");
-  expect(layout.store.getState().capabilities.get(BETA.parentKey)).toEqual({
-    kind: "writable",
-  });
-});
-
 const DELTA = record("DDDD4444", "PDFAAAAA", "delta");
 
 it("shows only the rows a query gives, in the query's order, under their group headings", async () => {

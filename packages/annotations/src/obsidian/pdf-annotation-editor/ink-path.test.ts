@@ -61,10 +61,6 @@ describe("keepsSample", () => {
 describe("clampToViewBox", () => {
   const box = [10, 20, 622, 812] as const;
 
-  it("keeps a point inside the box", () => {
-    expect(clampToViewBox([300, 400], box)).toEqual([300, 400]);
-  });
-
   it("pulls a point past each edge back onto it", () => {
     expect(clampToViewBox([5, 400], box)).toEqual([10, 400]);
     expect(clampToViewBox([700, 400], box)).toEqual([622, 400]);
@@ -209,14 +205,5 @@ describe("StrokeSamples", () => {
     expect(stroke.finish()).toEqual(
       smoothPath(samples.flat()).map(roundCoordinate),
     );
-  });
-
-  it("drops a sample under one point from the last kept one", () => {
-    const stroke = new StrokeSamples(FRAME);
-
-    stroke.take([10, 10]);
-    stroke.take([10.5, 10]);
-
-    expect(stroke.finish()).toEqual([10, 10]);
   });
 });

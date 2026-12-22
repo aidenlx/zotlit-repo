@@ -703,6 +703,12 @@ describe("buildFilteredDisplayTree — key name matching", () => {
 });
 
 describe("buildFilteredDisplayTree — value matching", () => {
+  it("finds a value with accents by its plain letters", () => {
+    const root = { firstName: "Jane", lastName: "Müller" };
+    const { nodes } = buildFilteredDisplayTree(root, "muller");
+    expect(nodes.map((node) => node.label)).toEqual(["lastName"]);
+  });
+
   it("finds a node by stringified primitive value", () => {
     const root = { firstName: "Smith", lastName: "Jones" };
     const { nodes, matchedKeys } = buildFilteredDisplayTree(root, "Smith");

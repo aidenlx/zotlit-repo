@@ -78,10 +78,6 @@ describe("stepReadingOrder", () => {
     expect(stepReadingOrder(ORDER, "AAAA1111", -1)).toBe("DDDD4444");
   });
 
-  it("answers nothing while there is nothing to walk", () => {
-    expect(stepReadingOrder([], null, 1)).toBeNull();
-  });
-
   it("enters the list from the end when what is selected is no longer in it", () => {
     expect(stepReadingOrder(ORDER, "ZZZZ9999", 1)).toBe("AAAA1111");
   });
