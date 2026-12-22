@@ -2554,6 +2554,37 @@ it.effect(
       expect(tagDraft).toBeNull();
     }),
 );
+it.effect("discards a tag draft when deletion is confirmed in Zotero", () =>
+  Effect.gen(function* () {
+    const stack = yield* scopedStack;
+    let records = ROUGIER_ANNOTATIONS;
+    const { service } = yield* Effect.promise(() =>
+      writable(stack, {
+        children: () => annotationPage(records),
+      }),
+    );
+    yield* service.editTags("PUPR5FG5", ["figure"]);
+    const deleted: string[] = [];
+    yield* collect(service.annotationChanged, (key) =>
+      service
+        .annotationState(key)
+        .pipe(Effect.map(({ gone }) => gone && deleted.push(key))),
+    );
+    records = records.filter(({ key }) => key !== "PUPR5FG5");
+
+    yield* service.refresh("RGRPDF24");
+
+    expect(new Set(deleted)).toEqual(new Set(["PUPR5FG5"]));
+    const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+    expect(tagDraft).toBeNull();
+    const submitTagsResult = yield* service.submitTags("PUPR5FG5", {
+      automatic: true,
+    });
+    expect(submitTagsResult).toEqual({
+      kind: "idle",
+    });
+  }),
+);
 
 it.effect(
   "discards the tag draft with the comment draft when the Annotation is deleted",

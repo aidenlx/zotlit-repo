@@ -19,11 +19,18 @@ import type {
 import type { EditingCapability } from "./capability.ts";
 import { CapabilityNotices, layerCapabilityNotices } from "./notices.ts";
 import { AnnotationRepository } from "./service.ts";
-import type { MutationState } from "./write.ts";
+import type { MutationState, WriteConflict } from "./write.ts";
 import { IDLE } from "./write.ts";
+
+const ATTACHMENT = "ABCD2345";
+const ANNOTATION = "EFGH2345";
 const CLOSED: EditingCapability = {
   kind: "read-only",
   reason: "zotero-unavailable",
+};
+const CONFLICT: MutationState = {
+  kind: "conflict",
+  conflict: {} as WriteConflict,
 };
 
 function actionOf(notice: RecordedNotice): NoticeAction | null {
@@ -164,4 +171,40 @@ it.effect(
       expect(notifier.notices[0]!.hidden).toBe(true);
       expect(asked.count).toBe(2);
     }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "says a write conflict once while it stands on a card no view shows, and reveals the card",
+  () =>
+    Effect.gen(function* () {
+      const built = yield* seam();
+      const conflict = { annotationKey: ANNOTATION, attachmentKey: ATTACHMENT };
+
+      built.events.writeConflicts.emit(conflict);
+      built.setMutation(CONFLICT);
+      built.events.annotationChanged.emit(ANNOTATION);
+      built.events.writeConflicts.emit(conflict);
+      expect(built.notifier.notices).toHaveLength(1);
+
+      press(built.notifier.notices[0]!);
+      expect(built.ran).toEqual([`reveal ${ANNOTATION}`]);
+
+      built.setMutation(IDLE);
+      built.events.annotationChanged.emit(ANNOTATION);
+      built.events.writeConflicts.emit(conflict);
+      expect(built.notifier.notices).toHaveLength(2);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("leaves a write conflict to the view that shows its card", () =>
+  Effect.gen(function* () {
+    const built = yield* seam({ cardShown: true });
+
+    built.events.writeConflicts.emit({
+      annotationKey: ANNOTATION,
+      attachmentKey: ATTACHMENT,
+    });
+
+    expect(built.notifier.notices).toEqual([]);
+  }).pipe(Effect.scoped),
 );

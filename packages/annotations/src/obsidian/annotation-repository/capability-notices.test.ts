@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
-import { CapabilityNoticeLedger } from "./capability-notices.ts";
+import {
+  allowEditingNotice,
+  CapabilityNoticeLedger,
+} from "./capability-notices.ts";
 import type { EditingCapability } from "./capability.ts";
 
 import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capability.ts";
@@ -51,6 +54,13 @@ function everyAttachmentIs(
     ledger.openEpisodes().map((attachmentKey) => [attachmentKey, capability]),
   );
 }
+
+it("gives a remembered grant a brief success notice", () => {
+  const notice = allowEditingNotice({ value: undefined });
+
+  expect(notice).toMatchObject({ sticky: false, action: null });
+  expect(notice?.durationMs).toBe(3000);
+});
 
 describe("a blocked keyboard gesture", () => {
   it("says why once per reason per Attachment per capability episode", () => {

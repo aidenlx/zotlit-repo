@@ -8,7 +8,11 @@ import type { SelectedText } from "@zotlit/pdf-structure";
 import type { Point } from "./hit-test.ts";
 import { MarkPopupHost } from "./mark-popup-host.ts";
 import { update } from "./reader-surface-model.ts";
-import { captureSelection, ingestRecords } from "./reader-surface-state.ts";
+import {
+  captureSelection,
+  ingestRecords,
+  selectMark,
+} from "./reader-surface-state.ts";
 
 import {
   annotation,
@@ -99,6 +103,26 @@ it("reads no layout on a scroll while nothing floats", () => {
   h.host.sync();
 
   expect(h.reads.shown).toBe(before);
+});
+
+it("shows what floats now once the PDF is back, after a change made while another tab covered it", () => {
+  using h = host();
+  update(
+    h.surface,
+    captureSelection({
+      captured: CAPTURED,
+      anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
+    }),
+  );
+
+  h.cover(true);
+  h.host.sync();
+  update(h.surface, selectMark("WORD2222"));
+
+  h.cover(false);
+  h.host.sync();
+  expect(h.selected.renders).toHaveLength(1);
+  expect(h.popup()?.staticPos).toEqual({ x: 220, y: 182 });
 });
 
 it("tells the create variant its anchor left the screen, so it can drop its selection", () => {

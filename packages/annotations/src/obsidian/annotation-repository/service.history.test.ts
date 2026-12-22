@@ -1083,6 +1083,61 @@ it.effect(
       expect(canUndo).toBe(false);
     }),
 );
+it.effect(
+  "redoes only the colour change that landed before a write failure",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroLibrary();
+      let deny = false;
+      const { service, requests } = yield* Effect.promise(() =>
+        writable(stack, {
+          ...zotero.answers,
+          write: (request) =>
+            deny &&
+            request.method === "PATCH" &&
+            request.url.pathname.endsWith("/C94NJNYG")
+              ? badRequest()
+              : zotero.answers.write(request),
+        }),
+      );
+      yield* service.openHistory("RGRPDF24");
+      yield* service.patchColors(["PUPR5FG5", "C94NJNYG"], "#5fb236");
+
+      deny = true;
+      const undone = yield* service.undo("RGRPDF24");
+      expect(zotero.at("PUPR5FG5")?.color).toBe("#2ea8e5");
+      expect(zotero.at("C94NJNYG")?.color).toBe("#5fb236");
+      expect(undone).toEqual({
+        kind: "failed",
+        failure: { kind: "invalid-response", issue: "400 Bad request" },
+        partial: {
+          direction: "undo",
+          annotationKeys: ["PUPR5FG5"],
+          total: 2,
+        },
+      });
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
+      const canRedo = yield* service.canRedo("RGRPDF24");
+      expect(canRedo).toBe(true);
+
+      const sent = requests.length;
+      const redoResult = yield* service.redo("RGRPDF24");
+      expect(redoResult).toEqual({
+        kind: "stepped",
+        annotationKey: "PUPR5FG5",
+      });
+      expect(
+        requests
+          .slice(sent)
+          .filter(({ method }) => method === "PATCH")
+          .map(({ url }) => url.pathname.split("/").at(-1)),
+      ).toEqual(["PUPR5FG5"]);
+      expect(zotero.at("PUPR5FG5")?.color).toBe("#5fb236");
+      expect(zotero.at("C94NJNYG")?.color).toBe("#5fb236");
+    }),
+);
 
 it.effect(
   "drops the step where Zotero already erased the Annotation a create made",
@@ -1700,6 +1755,39 @@ it.effect("does nothing while an autosave on the Attachment is still due", () =>
     expect(canUndo).toBe(true);
   }),
 );
+it.effect(
+  "discards the redo steps when a comment session moves its own step",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroHolding("PUPR5FG5");
+      const { service, adjustLayerClock } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
+      );
+      yield* service.openHistory("RGRPDF24");
+
+      yield* service.editTextField("comment", "PUPR5FG5", "Worth citing");
+      yield* adjustLayerClock("1 second");
+      yield* settledDraft(service, "comment");
+      yield* service.discardTextDraft("comment", "PUPR5FG5");
+      yield* service.patchColor("HRK7BG32", "#ff6666");
+      yield* service.undo("RGRPDF24");
+      const seededColor = zotero.heldOf("HRK7BG32")!.color;
+      const canRedo = yield* service.canRedo("RGRPDF24");
+      expect(canRedo).toBe(true);
+
+      yield* service.editTextField("comment", "PUPR5FG5", "Worth citing twice");
+      yield* adjustLayerClock("1 second");
+      yield* settledDraft(service, "comment");
+      yield* service.discardTextDraft("comment", "PUPR5FG5");
+
+      const canRedoAfterSession = yield* service.canRedo("RGRPDF24");
+      expect(canRedoAfterSession).toBe(false);
+      const redoResult = yield* service.redo("RGRPDF24");
+      expect(redoResult).toEqual({ kind: "idle" });
+      expect(zotero.heldOf("HRK7BG32")?.color).toBe(seededColor);
+    }),
+);
 
 it.effect(
   "records a colour pick after a comment session as a step of its own",
@@ -1966,6 +2054,33 @@ it.effect(
       expect(undoneResult).toMatchObject({ kind: "stepped" });
       const mutationResult = yield* service.mutationFor("PUPR5FG5");
       expect(mutationResult).toEqual({ kind: "idle" });
+    }),
+);
+
+it.effect(
+  "takes a tag step with no write where Zotero already holds what the undo would write",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroTagging("PUPR5FG5", [...TAGGED]);
+      const { service } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
+      );
+      yield* service.openHistory("RGRPDF24");
+      yield* saveTags(service, ["review", "nlp", "figure"]);
+      const sent = zotero.patches.length;
+
+      zotero.changeInZotero({ tags: [...TAGGED] });
+      yield* service.refresh("RGRPDF24");
+
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
+        kind: "stepped",
+        annotationKey: "PUPR5FG5",
+      });
+      expect(zotero.patches).toHaveLength(sent);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
