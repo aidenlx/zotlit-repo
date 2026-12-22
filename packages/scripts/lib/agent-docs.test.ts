@@ -409,8 +409,8 @@ describe("checkNoSubmodules", () => {
         { mode: "160000", path: "packages/pdfjs-dist" },
       ]),
     ).toEqual([
-      ".gitmodules: the repository has no submodules (ADR 0082). Vendor upstream files with the vendor-upstream script of @zotlit/scripts.",
-      "packages/pdfjs-dist is a submodule (ADR 0082): vendor its files with the vendor-upstream script of @zotlit/scripts instead.",
+      ".gitmodules: the repository has no submodules. Vendor upstream files with the vendor-upstream script of @zotlit/scripts.",
+      "packages/pdfjs-dist is a submodule: vendor its files with the vendor-upstream script of @zotlit/scripts instead.",
     ]);
   });
 });
@@ -775,7 +775,7 @@ describe("checkAgentDocs", () => {
       checkAgentDocs(root, { ...options, structure: { noSubmodules: true } })
         .failures,
     ).toEqual([
-      ".gitmodules: the repository has no submodules (ADR 0082). Vendor upstream files with the vendor-upstream script of @zotlit/scripts.",
+      ".gitmodules: the repository has no submodules. Vendor upstream files with the vendor-upstream script of @zotlit/scripts.",
     ]);
   });
 

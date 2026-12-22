@@ -2,7 +2,7 @@
 
 ## Context
 
-The plugin base (ADR 0087), ZoteroReads (ADR 0088) and the platform services (ADR 0089) are packages. The first feature to follow is reading and annotating, because ZotLit Reader was to be built from it and the desktop plugin keeps it. Its code lived in `apps/obsidian`: the PDF reader surfaces, the Annotation Repository, Excerpt Images, Reader Sessions, the Annotation Popover, Open Targets and the Annotation View. It imported other features: the menu events named every feature's menus, the cards and the Mark Popup read the notes feature (`AnnotationNoteActions`) and the template errors, the Annotation View hosted the Query View, the image command read Item Query's diagnostics, and an Open Target read the citation index's Zotero-Openable Attachment.
+The plugin base, ZoteroReads (ADR 0088) and the platform services (ADR 0089) are packages. The first feature to follow is reading and annotating, because ZotLit Reader was to be built from it and the desktop plugin keeps it. Its code lived in `apps/obsidian`: the PDF reader surfaces, the Annotation Repository, Excerpt Images, Reader Sessions, the Annotation Popover, Open Targets and the Annotation View. It imported other features: the menu events named every feature's menus, the cards and the Mark Popup read the notes feature (`AnnotationNoteActions`) and the template errors, the Annotation View hosted the Query View, the image command read Item Query's diagnostics, and an Open Target read the citation index's Zotero-Openable Attachment.
 
 ## Decision
 
