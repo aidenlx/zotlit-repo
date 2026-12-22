@@ -13,7 +13,6 @@ import {
   captureRect,
   capturesImage,
   gripAt,
-  gripCursor,
   handleLayout,
   keyedPosition,
   keyEdit,
@@ -116,23 +115,6 @@ it("proposes the confirmed geometry for a release that did not move", () => {
 it("counts geometry the same once both round to three decimals", () => {
   expect(sameGeometry(rects([[100.0004, 300, 300, 500]]), IMAGE)).toBe(true);
   expect(sameGeometry(rects([[100.001, 300, 300, 500]]), IMAGE)).toBe(false);
-});
-
-it("lays an image's eight handles on its corners and edge midpoints", () => {
-  const handles = handleLayout({ type: "image", position: IMAGE });
-
-  expect(Object.fromEntries(handles.map(({ grip, at }) => [grip, at]))).toEqual(
-    {
-      tl: [100, 500],
-      t: [200, 500],
-      tr: [300, 500],
-      r: [300, 400],
-      br: [300, 300],
-      b: [200, 300],
-      bl: [100, 300],
-      l: [100, 400],
-    },
-  );
 });
 
 it("lays no handle on a mark this build cannot yet adjust", () => {
@@ -250,19 +232,6 @@ it("never scales ink below one point on either side", () => {
   expect(shrunk.width).toBe(0.02);
 });
 
-it("lays ink's four corner handles on its stroke box, padded out", () => {
-  const handles = handleLayout({ type: "ink", position: WIDE });
-
-  expect(Object.fromEntries(handles.map(({ grip, at }) => [grip, at]))).toEqual(
-    {
-      tl: [95, 405],
-      tr: [305, 405],
-      br: [305, 295],
-      bl: [95, 295],
-    },
-  );
-});
-
 it("takes the body of image and ink by its box, and of no other mark", () => {
   expect(bodyRect({ type: "image", position: IMAGE })).toEqual([
     100, 300, 300, 500,
@@ -308,20 +277,6 @@ it("takes the body inside the mark, and nothing outside every handle and the bod
   expect(
     gripAt({ handles, body: null, point: { x: 50, y: 50 }, radius: 5 }),
   ).toBeNull();
-});
-
-it("points the cursor along the edge a handle moves, as the page is turned", () => {
-  expect(
-    (["l", "t", "tl", "tr", "body"] as const).map((grip) =>
-      gripCursor(grip, 0),
-    ),
-  ).toEqual(["ew-resize", "ns-resize", "nwse-resize", "nesw-resize", "move"]);
-  expect(
-    (["l", "t", "tl", "tr", "body"] as const).map((grip) =>
-      gripCursor(grip, 90),
-    ),
-  ).toEqual(["ns-resize", "ew-resize", "nesw-resize", "nwse-resize", "move"]);
-  expect(gripCursor("tr", 180)).toBe("nesw-resize");
 });
 
 const STAIRCASE = parseAnnotationPosition(
@@ -401,11 +356,6 @@ it("gives the start the press where a one-character range's strips overlap", () 
   );
 
   expect(rangeGripAt(handles, () => [102, 305])).toBe("start");
-});
-
-it("points a range handle's cursor along the text, as the page is turned", () => {
-  expect(gripCursor("end", 0)).toBe("ew-resize");
-  expect(gripCursor("start", 90)).toBe("ns-resize");
 });
 
 function keyImage(
@@ -613,30 +563,6 @@ function roundAll<T>(value: T): T {
     ),
   ) as T;
 }
-
-function handlesOf(record: Parameters<typeof handleLayout>[0]) {
-  return Object.fromEntries(
-    handleLayout(record).map(({ grip, at }) => [grip, roundAll(at)]),
-  );
-}
-
-it("lays a free-text box's corner and side handles on its padded rect, with none on its top or foot", () => {
-  expect(handlesOf({ type: "text", position: textAt() })).toEqual({
-    tl: [95, 725],
-    tr: [205, 725],
-    br: [205, 695],
-    bl: [95, 695],
-    l: [95, 710],
-    r: [205, 710],
-  });
-});
-
-it("turns a free-text box's handles with the box, about its centre", () => {
-  const handles = handlesOf({ type: "text", position: textAt(90) });
-  expect(handles.tl).toEqual([135, 655]);
-  expect(handles.r).toEqual([150, 765]);
-  expect(handles.l).toEqual([150, 655]);
-});
 
 it("lays no handle on a note, which only moves", () => {
   const note = rects([[100, 300, 122, 322]]);

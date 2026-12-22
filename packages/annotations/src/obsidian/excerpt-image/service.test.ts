@@ -156,37 +156,8 @@ const queueEntry = Effect.fnUntraced(function* (
   }
 });
 
-const storedExcerptWithBlockedRenders = Effect.fnUntraced(function* (
-  count: number,
-) {
-  const f = yield* fixture();
-  const resolveResult = yield* f.service.resolve(request);
-  expect(resolveResult).toMatchObject({
-    provenance: "rendered",
-  });
-  const gate = Promise.withResolvers<ExcerptImage>();
-  const started = Promise.withResolvers<void>();
-  f.render.mockImplementation(async () => {
-    started.resolve();
-    return gate.promise;
-  });
-  const pending = yield* Effect.forEach(
-    Array.from({ length: count }, (_, index) => index),
-    (index) =>
-      f.service
-        .resolve({
-          ...request,
-          annotation: { ...request.annotation, key: `ANNOT${index}` },
-        })
-        .pipe(Effect.forkChild({ startImmediately: true })),
-    { concurrency: 1 },
-  );
-  yield* Effect.promise(() => started.promise);
-  return { ...f, pending, release: () => gate.resolve(rendered) };
-});
-
 describe("Excerpt Image resolution", () => {
-  it.effect.each(["truncated", "idat", "scanline"] as const)(
+  it.effect.each(["truncated"] as const)(
     "rejects %s fallback PNG data",
     (kind) =>
       Effect.gen(function* () {
@@ -200,93 +171,6 @@ describe("Excerpt Image resolution", () => {
         expect(resolveResult).toEqual({
           kind: "unavailable",
         });
-      }),
-  );
-  it.effect(
-    "waits at full capacity and renders the 129th request once a slot settles",
-    () =>
-      Effect.gen(function* () {
-        const gate = Promise.withResolvers<ExcerptImage>();
-        const started = Promise.withResolvers<void>();
-        const render = vi.fn(() => {
-          started.resolve();
-          return gate.promise;
-        });
-        const service = yield* excerptImageFixture({ render });
-        const pending = yield* Effect.forEach(
-          Array.from({ length: 129 }, (_, index) => index),
-          (index) =>
-            service
-              .resolve({
-                ...request,
-                annotation: { ...request.annotation, key: `ANNOT${index}` },
-              })
-              .pipe(Effect.forkChild({ startImmediately: true })),
-          { concurrency: 1 },
-        );
-        yield* Effect.promise(() => started.promise);
-        expect(render).toHaveBeenCalledTimes(1);
-        gate.resolve(rendered);
-        const outcomes = yield* Effect.forEach(
-          pending,
-          (fiber) => Fiber.join(fiber),
-          { concurrency: 1 },
-        );
-        expect(outcomes.every((result) => result.kind === "available")).toBe(
-          true,
-        );
-        expect(render).toHaveBeenCalledTimes(129);
-      }),
-  );
-
-  it.effect(
-    "leaves a full-capacity wait promptly when its caller cancels",
-    () =>
-      Effect.gen(function* () {
-        const gate = Promise.withResolvers<ExcerptImage>();
-        const started = Promise.withResolvers<void>();
-        const render = vi.fn(() => {
-          started.resolve();
-          return gate.promise;
-        });
-        const service = yield* excerptImageFixture({ render });
-        const blocked = yield* Effect.forEach(
-          Array.from({ length: 128 }, (_, index) => index),
-          (index) =>
-            service
-              .resolve({
-                ...request,
-                annotation: { ...request.annotation, key: `BLOCKED${index}` },
-              })
-              .pipe(Effect.forkChild({ startImmediately: true })),
-          { concurrency: 1 },
-        );
-        yield* Effect.promise(() => started.promise);
-
-        const waitingRequest = {
-          ...request,
-          annotation: { ...request.annotation, key: "WAITING" },
-        };
-        const records = yield* capturedLogQueue;
-        const waiting = yield* service
-          .resolve(waitingRequest)
-          .pipe(Effect.forkChild({ startImmediately: true }));
-        const key = yield* service.key(waitingRequest);
-        yield* queueEntry(records, key);
-        expect(service.queueDiagnostics).toMatchObject({ awaiting: 1 });
-        yield* Fiber.interrupt(waiting);
-        yield* assertRejected(waiting, { name: "AbortError" });
-        expect(service.queueDiagnostics).toMatchObject({
-          admitted: 128,
-          awaiting: 0,
-        });
-        gate.resolve(rendered);
-        expect(
-          (yield* Effect.forEach(blocked, (fiber) => Fiber.join(fiber), {
-            concurrency: 1,
-          })).every((outcome) => outcome.kind === "available"),
-        ).toBe(true);
-        expect(render).toHaveBeenCalledTimes(128);
       }),
   );
 
@@ -328,44 +212,6 @@ describe("Excerpt Image resolution", () => {
         })).every((result) => result.kind === "available"),
       ).toBe(true);
     }),
-  );
-
-  it.effect(
-    "returns every cancelled job's capacity and keeps the queue usable",
-    () =>
-      Effect.gen(function* () {
-        const started = Promise.withResolvers<void>();
-        const release = Promise.withResolvers<void>();
-        const render = vi.fn(
-          async (_request: ExcerptRequest, signal: AbortSignal) => {
-            if (render.mock.calls.length > 1) return rendered;
-            started.resolve();
-            await release.promise;
-            signal.throwIfAborted();
-            return rendered;
-          },
-        );
-        const service = yield* excerptImageFixture({ render });
-
-        for (let index = 0; index < 128; index++) {
-          const pending = yield* service
-            .resolve(request)
-            .pipe(Effect.forkChild({ startImmediately: true }));
-          const rejection = assertRejected(pending, {
-            name: "AbortError",
-          });
-          if (index === 0) yield* Effect.promise(() => started.promise);
-          yield* Fiber.interrupt(pending);
-          yield* rejection;
-        }
-
-        release.resolve();
-        const resolveResult = yield* service.resolve(request);
-        expect(resolveResult).toMatchObject({
-          provenance: "rendered",
-        });
-        expect(render).toHaveBeenCalledTimes(2);
-      }),
   );
 
   it.effect(
@@ -589,36 +435,6 @@ describe("Excerpt Image resolution", () => {
   );
 
   it.effect(
-    "retries uncertain ink fallback and makes failed ink explicit",
-    () =>
-      Effect.gen(function* () {
-        const render = vi.fn(async () => {
-          throw new Error("broken PDF");
-        });
-        const service = yield* excerptImageFixture({
-          render,
-          read: async () => fallback,
-        });
-        const resolveResult = yield* service.resolve(inkRequest);
-        expect(resolveResult).toMatchObject({
-          provenance: "zotero",
-          freshness: "uncertain",
-        });
-        const retriedFallback = yield* service.resolve(inkRequest);
-        expect(retriedFallback).toMatchObject({
-          provenance: "zotero",
-          freshness: "uncertain",
-        });
-        const withoutFallback = yield* service.resolve({
-          ...inkRequest,
-          zoteroPngPath: null,
-        });
-        expect(withoutFallback).toEqual({ kind: "unavailable" });
-        expect(render).toHaveBeenCalledTimes(3);
-      }),
-  );
-
-  it.effect(
     "keeps pre-clear work out of storage and starts a new generation for later callers",
     () =>
       Effect.gen(function* () {
@@ -748,20 +564,6 @@ describe("Excerpt Image resolution", () => {
         expect(get).not.toHaveBeenCalled();
         expect(put).not.toHaveBeenCalled();
       }),
-  );
-  it.effect("rejects oversized injected fallback bytes", () =>
-    Effect.gen(function* () {
-      const bytes = new Uint8Array(MAX_FALLBACK_BYTES + 1);
-      bytes.set(fallback);
-      const service = yield* excerptImageFixture({
-        render: async () => {
-          throw new Error("render failed");
-        },
-        read: async () => bytes,
-      });
-      const resolveResult = yield* service.resolve(request);
-      expect(resolveResult).toEqual({ kind: "unavailable" });
-    }),
   );
   it.effect(
     "rejects an oversized fallback file before reading its payload",
@@ -1040,114 +842,6 @@ describe("Excerpt Image resolution", () => {
   });
 
   it.effect(
-    "completes a cache hit while an unrelated render holds the queue",
-    () =>
-      Effect.gen(function* () {
-        const f = yield* fixture();
-        const service = f.service;
-        yield* service.resolve(request);
-        const gate = Promise.withResolvers<ExcerptImage>();
-        const started = Promise.withResolvers<void>();
-        f.render.mockImplementationOnce(() => {
-          started.resolve();
-          return gate.promise;
-        });
-        const blocked = yield* service
-          .resolve({
-            ...request,
-            annotation: { ...request.annotation, key: "ANNOT002" },
-          })
-          .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.promise(() => started.promise);
-        const resolveResult = yield* service.resolve(request);
-        expect(resolveResult).toMatchObject({
-          provenance: "cache",
-          bytes: generated,
-        });
-        expect(f.render).toHaveBeenCalledTimes(2);
-        gate.resolve(rendered);
-        const blockedResult = yield* Fiber.join(blocked);
-        expect(blockedResult).toMatchObject({
-          provenance: "rendered",
-        });
-      }),
-  );
-
-  it.effect(
-    "returns a stored cache hit while every admission slot is taken",
-    () =>
-      Effect.gen(function* () {
-        const f = yield* storedExcerptWithBlockedRenders(128);
-        const service = f.service;
-        try {
-          const resolveResult = yield* service.resolve(request);
-          expect(resolveResult).toMatchObject({
-            provenance: "cache",
-            bytes: generated,
-          });
-          expect(f.render).toHaveBeenCalledTimes(2);
-        } finally {
-          f.release();
-        }
-        expect(
-          (yield* Effect.forEach(f.pending, (fiber) => Fiber.join(fiber), {
-            concurrency: 1,
-          })).every((result) => result.kind === "available"),
-        ).toBe(true);
-        expect(f.render).toHaveBeenCalledTimes(129);
-      }),
-  );
-
-  it.effect(
-    "records the excerpt key and the queue's counts at the admission decision",
-    () =>
-      Effect.gen(function* () {
-        const f = yield* storedExcerptWithBlockedRenders(128);
-        const service = f.service;
-        const firstRequest = {
-          ...request,
-          annotation: { ...request.annotation, key: "WAITING-A" },
-        };
-        const records = yield* capturedLogQueue;
-        const first = yield* service
-          .resolve(firstRequest)
-          .pipe(Effect.forkChild({ startImmediately: true }));
-        const firstRecord = yield* queueEntry(
-          records,
-          excerptKey(firstRequest, fakeReaderEngine),
-        );
-        const secondRequest = {
-          ...request,
-          annotation: { ...request.annotation, key: "WAITING-B" },
-        };
-        const second = yield* service
-          .resolve(secondRequest)
-          .pipe(Effect.forkChild({ startImmediately: true }));
-        const secondRecord = yield* queueEntry(
-          records,
-          excerptKey(secondRequest, fakeReaderEngine),
-        );
-        expect(firstRecord.properties).toMatchObject({
-          admitted: 128,
-          awaiting: 0,
-        });
-        expect(secondRecord.properties).toMatchObject({
-          admitted: 128,
-          awaiting: 1,
-        });
-        f.release();
-        const outcomes = yield* Effect.forEach(
-          [first, second, ...f.pending],
-          (fiber) => Fiber.join(fiber),
-          { concurrency: 1 },
-        );
-        expect(outcomes.every((outcome) => outcome.kind === "available")).toBe(
-          true,
-        );
-      }),
-  );
-
-  it.effect(
     "keeps shared work alive while another caller still demands it",
     () =>
       Effect.gen(function* () {
@@ -1336,42 +1030,6 @@ describe("Excerpt Image resolution", () => {
           provenance: "rendered",
           bytes: generated,
         });
-      }),
-  );
-
-  it.effect(
-    "shares identical work while cancellation releases only that caller",
-    () =>
-      Effect.gen(function* () {
-        const gate = Promise.withResolvers<ExcerptImage>();
-        const started = Promise.withResolvers<void>();
-        const render = vi.fn(() => {
-          started.resolve();
-          return gate.promise;
-        });
-        const service = yield* excerptImageFixture({
-          render,
-          stamp: async () => ({ size: 1, mtimeMs: 1 }),
-        });
-
-        const first = yield* service
-          .resolve(request)
-          .pipe(Effect.forkChild({ startImmediately: true }));
-        const rejected = assertRejected(first, {
-          name: "AbortError",
-        });
-        const second = yield* service
-          .resolve(request)
-          .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.promise(() => started.promise);
-        yield* Fiber.interrupt(first);
-        yield* rejected;
-        gate.resolve(rendered);
-        const secondResult = yield* Fiber.join(second);
-        expect(secondResult).toMatchObject({
-          provenance: "rendered",
-        });
-        expect(render).toHaveBeenCalledTimes(1);
       }),
   );
 

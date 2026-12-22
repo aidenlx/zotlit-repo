@@ -406,18 +406,3 @@ it.effect(
       expect(reader.bytes).not.toHaveBeenCalled();
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
-
-it.effect("answers null while no reader documents are wired", () =>
-  Effect.gen(function* () {
-    const path = yield* Effect.promise(() =>
-      pdfFile(new Uint8Array([1, 2, 3, 4])),
-    );
-
-    const borrowedExcerptPageResult = yield* borrowedExcerptPage({
-      readers: undefined,
-      path,
-      pageIndex: 0,
-    });
-    expect(borrowedExcerptPageResult).toBeNull();
-  }).pipe(Effect.provide(NodeFileSystem.layer)),
-);

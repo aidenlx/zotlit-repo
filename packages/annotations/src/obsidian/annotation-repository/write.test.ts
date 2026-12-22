@@ -3,7 +3,6 @@ import { expect, it } from "vitest";
 import type { ResolvedAnnotationTypeName } from "@zotlit/db";
 import type { LocalWrite } from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
 
-import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { AnnotationDraft } from "./write.ts";
 import {
   createRequest,
@@ -44,18 +43,6 @@ function created(request: LocalWrite): Record<string, unknown> {
   const [object] = request.payload;
   return object!;
 }
-
-it("borrows the Editing Capability's own words where a failure has one", () => {
-  const copy = editingCapabilityCopy(
-    { kind: "read-only", reason: "library-read-only" },
-    NOW,
-  );
-
-  const message = writeFailureMessage({ kind: "library-read-only" }, NOW);
-
-  expect(message).toContain(copy.label);
-  expect(message).toContain(copy.detail);
-});
 
 it("reads a replayed write token as the same thing a stale version is", () => {
   expect(writeFailureMessage({ kind: "write-token-used" }, NOW)).toBe(

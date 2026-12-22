@@ -25,12 +25,3 @@ export function editorApp(
     }),
   });
 }
-
-export function pressSubmit(app: { scopes: Scope[] }): void {
-  app.scopes
-    .at(-1)
-    ?.handlers?.find(
-      ({ modifiers, key }) => modifiers?.join() === "Mod" && key === "Enter",
-    )
-    ?.func(new KeyboardEvent("keydown"));
-}

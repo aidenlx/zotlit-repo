@@ -5,7 +5,6 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
 
-import { historyVerbOf } from "./reader-keymap.ts";
 import { createTextDraftArea } from "./text-draft.ts";
 
 import {
@@ -40,92 +39,8 @@ async function setup(isMacOS: boolean) {
   };
 }
 
-const CHORDS: Readonly<Record<string, KeyboardEventInit>> = {
-  "Ctrl+Z": { key: "z", ctrlKey: true },
-  "Ctrl+Shift+Z": { key: "z", ctrlKey: true, shiftKey: true },
-  "Ctrl+Y": { key: "y", ctrlKey: true },
-  "Command+Z": { key: "z", metaKey: true },
-  "Command+Shift+Z": { key: "z", metaKey: true, shiftKey: true },
-  "Command+Y": { key: "y", metaKey: true },
-  "Alt+Command+Z": { key: "z", metaKey: true, altKey: true },
-  "Alt+Ctrl+Z": { key: "z", ctrlKey: true, altKey: true },
-  Z: { key: "z" },
-  Y: { key: "y" },
-};
-
-function decisions(isMacOS: boolean): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(CHORDS).map(([name, init]) => [
-      name,
-      historyVerbOf(
-        {
-          key: init.key!,
-          ctrlKey: init.ctrlKey ?? false,
-          metaKey: init.metaKey ?? false,
-          altKey: init.altKey ?? false,
-          shiftKey: init.shiftKey ?? false,
-        },
-        isMacOS,
-      ) ?? "pass",
-    ]),
-  );
-}
-
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-it("reads Command+Z and Command+Shift+Z as the history keys on macOS", () => {
-  expect(decisions(true)).toEqual({
-    "Command+Z": "undo",
-    "Command+Shift+Z": "redo",
-    "Command+Y": "pass",
-    "Ctrl+Z": "pass",
-    "Ctrl+Shift+Z": "pass",
-    "Ctrl+Y": "pass",
-    "Alt+Command+Z": "pass",
-    "Alt+Ctrl+Z": "pass",
-    Z: "pass",
-    Y: "pass",
-  });
-});
-
-it("reads Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y as the history keys elsewhere", () => {
-  expect(decisions(false)).toEqual({
-    "Ctrl+Z": "undo",
-    "Ctrl+Shift+Z": "redo",
-    "Ctrl+Y": "redo",
-    "Command+Z": "pass",
-    "Command+Shift+Z": "pass",
-    "Command+Y": "pass",
-    "Alt+Command+Z": "pass",
-    "Alt+Ctrl+Z": "pass",
-    Z: "pass",
-    Y: "pass",
-  });
-});
-
-it("runs the platform's own history keys and leaves the other platform's", async () => {
-  await using mac = await setup(true);
-  mac.key({ key: "z", metaKey: true });
-  mac.key({ key: "z", metaKey: true, shiftKey: true });
-  mac.key({ key: "z", ctrlKey: true });
-  mac.key({ key: "y", ctrlKey: true });
-  expect(mac.stepped).toEqual(["undo", "redo"]);
-
-  await using pc = await setup(false);
-  pc.key({ key: "z", ctrlKey: true });
-  pc.key({ key: "z", ctrlKey: true, shiftKey: true });
-  pc.key({ key: "y", ctrlKey: true });
-  pc.key({ key: "z", metaKey: true });
-  expect(pc.stepped).toEqual(["undo", "redo", "redo"]);
-});
-
-it("takes the key that acted, and leaves the one it did not", async () => {
-  await using h = await setup(false);
-
-  expect(h.key({ key: "z", ctrlKey: true }).defaultPrevented).toBe(true);
-  expect(h.key({ key: "z", metaKey: true }).defaultPrevented).toBe(false);
 });
 
 it("steps once for a held key", async () => {

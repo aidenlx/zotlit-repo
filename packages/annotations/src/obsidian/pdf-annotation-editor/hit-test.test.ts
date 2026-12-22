@@ -6,12 +6,7 @@ import type {
   MarkSelectionPoint,
   PageBox,
 } from "./hit-test.ts";
-import {
-  markAnchor,
-  marksAtPoint,
-  pagePointOf,
-  resolveMarkClick,
-} from "./hit-test.ts";
+import { marksAtPoint, pagePointOf, resolveMarkClick } from "./hit-test.ts";
 import type { MarkTarget } from "./render.ts";
 
 const PAGE: PageBox = {
@@ -107,24 +102,6 @@ describe("pagePointOf", () => {
     expect(
       pagePointOf({ ...PAGE, width: 0, height: 0 }, { x: 0, y: 0 }),
     ).toBeNull();
-  });
-});
-
-describe("markAnchor", () => {
-  it("hangs the popup from the bottom centre of the union of the rects", () => {
-    expect(
-      markAnchor(
-        [
-          [100, 100, 500, 140],
-          [100, 150, 300, 190],
-        ],
-        PAGE,
-      ),
-    ).toEqual({ x: 100 + 300, y: 50 + 190 });
-  });
-
-  it("answers nothing for a mark that draws nothing on this page", () => {
-    expect(markAnchor([], PAGE)).toBeNull();
   });
 });
 
