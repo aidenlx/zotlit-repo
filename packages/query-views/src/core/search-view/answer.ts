@@ -124,6 +124,7 @@ export function papersRequest(
     ...(words && { searchKinds: readKinds(ask.kinds, readsPdfs) }),
     ...(spec.length > 0 && { sort: spec }),
     limit: PAPERS_PAGE * (page + pages),
+    countMode: "at-least",
     ...(page > 0 && { rowsFrom: PAPERS_PAGE * page }),
   };
 }
@@ -370,6 +371,7 @@ export function readAnswer(
     ),
     search: papers.search ?? null,
     matched: papers.matchedCount,
+    matchedAtLeast: papers.matchedAtLeast === true,
     more: papers.truncated,
   };
 }

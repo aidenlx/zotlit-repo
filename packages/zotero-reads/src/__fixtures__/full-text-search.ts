@@ -23,7 +23,8 @@ import {
   markUnits,
   marksFailed,
   namedPapers,
-  namesFailed,
+  unreadAsNull,
+  newestPapers,
 } from "#worker/unit-search.ts";
 
 const TOKENIZER_VERSION = 1;
@@ -112,7 +113,13 @@ export const layerFixtureItemSearch: Layer.Layer<
           namedPapers(readWith, request, {
             items: { _tag: "Ready", updating: false },
           }),
-        ).pipe(Effect.catch((error) => namesFailed(error))),
+        ).pipe(Effect.catch((error) => unreadAsNull(error))),
+      newestPapers: (limit) =>
+        onUnits((readWith) =>
+          newestPapers(readWith, limit, {
+            items: { _tag: "Ready", updating: false },
+          }),
+        ).pipe(Effect.catch((error) => unreadAsNull(error))),
       marks: (request) =>
         onUnits((readWith) => markUnits(readWith, request)).pipe(
           Effect.catch(marksFailed(request)),

@@ -259,6 +259,7 @@ function runQuery<A, E, R>(
       formulas: decoded.formulas,
       sort: decoded.sort,
       limit: decoded.limit,
+      countMode: "at-least",
       context: decoded.context,
       libraries: available.map(({ libraryID, selector }) => ({
         libraryID,
@@ -336,6 +337,7 @@ export function answerView(
       sort: view.sort,
       limit: view.limit ?? null,
       matchesShown: view.matchesShown,
+      countMode: view.countMode,
       context: view.context,
       libraries: available.map(({ libraryID, selector }) => ({
         libraryID,

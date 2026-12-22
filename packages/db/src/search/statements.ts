@@ -6,6 +6,7 @@ import type { HitCondition } from "./hit-condition.ts";
 import { hitHolds } from "./hit-condition.ts";
 import { itemRanksBelow } from "./sql/itemRanksBelow.sql";
 import { itemRanksIn } from "./sql/itemRanksIn.sql";
+import { itemsByModified } from "./sql/itemsByModified.sql";
 import { itemsByZoteroKey } from "./sql/itemsByZoteroKey.sql";
 import { itemsMatching } from "./sql/itemsMatching.sql";
 import { libraryGroups } from "./sql/libraryGroups.sql";
@@ -174,6 +175,9 @@ export function papersWithCreators(
     ? null
     : rows.flatMap((row) => (row.libraryID === libraryID ? [row.itemID] : []));
 }
+
+export const newestPapers = (db: ZoteroDatabase, limit: number) =>
+  db.all(itemsByModified({ limit }));
 
 export function itemWindowRows(
   db: ZoteroDatabase,

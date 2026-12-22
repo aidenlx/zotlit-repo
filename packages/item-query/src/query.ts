@@ -54,6 +54,7 @@ export interface QuerySummary extends QueryMetadata {
   };
   readonly totalCount?: number;
   readonly matchedCount: number;
+  readonly matchedAtLeast?: true;
 }
 
 const expressionWarnings = Effect.fnUntraced(function* (
@@ -226,13 +227,15 @@ export function collectQuery(
   | ItemQueryResultTooLarge,
   ItemQueryDatabase
 > {
-  return consumeQuery(dataset, request, (summary) =>
+  const counted: ItemQueryRequest = { ...request, countMode: "at-least" };
+  return consumeQuery(dataset, counted, (summary) =>
     admitCollectedQuery(summary, (summary) => {
       const rows: QueryRow[] = [];
       const {
         groups: summaries,
         totalCount,
         matchedCount: _matched,
+        matchedAtLeast: _atLeast,
         ...metadata
       } = summary;
       const groups =
@@ -400,6 +403,7 @@ function consumeDatasetQuery<A, E, R>(
         formulaDiagnostics: plan.formulaDiagnostics ?? undefined,
         libraries: request.libraries,
         uses: request.uses,
+        needsExactCount: request.countMode !== "at-least",
         sort: plan.order,
         readScanPage: engine.readScanPage,
         readUniverseRows: engine.readUniverseRows,

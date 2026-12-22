@@ -22,6 +22,7 @@ import type {
   CandidateDataset,
 } from "./dataset.ts";
 import type { FilterNode } from "./filter-plan.ts";
+import { creatorNames, namedLeaf } from "./paper-set.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type { TargetLibrary } from "./request.ts";
 import type { SweepScope } from "./text-sweep.ts";
@@ -44,15 +45,18 @@ export function planDatasetCandidates(
     dataset,
     library,
     relationPageBudget,
+    readsNames,
   }: {
     readonly dataset: CandidateDataset;
     readonly library: TargetLibrary;
     readonly relationPageBudget: number;
+    readonly readsNames: boolean;
   },
 ) {
   return planRelatedCandidates(node, sources.candidateContext(library), {
     dataset,
     relationPageBudget,
+    readsNames,
     root: true,
   });
 }
@@ -65,8 +69,10 @@ function planRelatedCandidates(
     parents = [],
     root = false,
     relationPageBudget,
+    readsNames = false,
   }: {
     readonly root?: boolean;
+    readonly readsNames?: boolean;
     readonly relationPageBudget: number;
     readonly dataset: CandidateDataset;
     readonly parents?: readonly CandidateRelation["readParents"][];
@@ -122,6 +128,8 @@ function planRelatedCandidates(
           };
         }
       }
+      const names = readsNames ? creatorNames(node) : null;
+      if (names) return { kind: "leaf", leaf: namedLeaf(names) };
       const sweep = root ? dataset.lowerSweep?.(node, sources) : null;
       if (sweep)
         return {

@@ -63,6 +63,7 @@ export interface Shown {
   readonly papers: readonly Paper[];
   readonly search: QuerySearch | null;
   readonly matched: number;
+  readonly matchedAtLeast: boolean;
   readonly more: boolean;
 }
 

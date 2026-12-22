@@ -84,6 +84,8 @@ export interface ItemQueryRequest {
   readonly limit?: number | null | undefined;
   /** The most matches in the field matches of a row. The default is {@link MATCHES_SHOWN}. */
   readonly matchesShown?: number | undefined;
+  /** With at-least, the engine can stop at the limit; the summary then sets matchedAtLeast. The default is exact. */
+  readonly countMode?: "exact" | "at-least" | undefined;
   readonly context?: QueryContext | undefined;
   readonly formulas?: Readonly<Record<string, string>> | undefined;
   readonly onFormulaFault?: FormulaFaultPolicy | undefined;

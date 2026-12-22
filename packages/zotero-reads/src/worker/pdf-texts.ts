@@ -90,6 +90,7 @@ export function searchWithPages(
       search.findNext(withoutPages(request), cursor),
     ),
     namedPapers: search.namedPapers,
+    newestPapers: search.newestPapers,
     marks: Effect.fn("PdfTexts.search.marks")(function* ({ terms, units }) {
       const { pages: pageUnits = [], own = [] } = Object.groupBy(
         units,

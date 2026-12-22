@@ -13,6 +13,7 @@ import {
   itemSetRanks,
   itemWindowRanks,
   itemWindowRows,
+  newestPapers as readNewestPapers,
   papersWithCreators,
   readUnitIndexMeta,
   unitBuildProgress,
@@ -157,7 +158,7 @@ export const marksFailed =
   (error: unknown): Effect.Effect<readonly UnitMarks[]> =>
     Effect.as(warnUnread(error), noMarks(request));
 
-export const namesFailed = (error: unknown): Effect.Effect<null> =>
+export const unreadAsNull = (error: unknown): Effect.Effect<null> =>
   Effect.as(warnUnread(error), null);
 
 const failedFor =
@@ -405,8 +406,19 @@ export const namedPapers = <E>(
     return yield* turn((db) =>
       papersWithCreators(db, { names: tokens, libraryID, limit: UNIT_WINDOW }),
     );
-  }).pipe(Effect.catch((error) => namesFailed(error)));
+  }).pipe(Effect.catch((error) => unreadAsNull(error)));
 };
+
+export const newestPapers = <E>(
+  readWith: ReadWith<E>,
+  limit: number,
+  { items }: Pick<FindOptions, "items">,
+) =>
+  items._tag !== "Ready" || items.updating
+    ? Effect.succeed(null)
+    : turnOf(readWith)((db) => readNewestPapers(db, limit)).pipe(
+        Effect.catch((error) => unreadAsNull(error)),
+      );
 
 export const markUnits = <E>(
   readWith: ReadWith<E>,

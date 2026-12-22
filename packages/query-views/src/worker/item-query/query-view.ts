@@ -27,6 +27,7 @@ export interface QueryViewRequest {
   readonly group?: string;
   readonly limit?: number | null;
   readonly matchesShown?: number;
+  readonly countMode?: "exact" | "at-least";
   readonly rowsFrom?: number;
   readonly libraries?: LibraryScope;
   readonly context?: QueryContext;
@@ -58,6 +59,7 @@ export type QueryViewResult = {
   readonly query: ItemQuery;
   readonly returnedCount: number;
   readonly matchedCount: number;
+  readonly matchedAtLeast?: true;
   readonly truncated: boolean;
   readonly overflowed?: true;
   readonly libraryState?: { readonly from: string; readonly to: string };
