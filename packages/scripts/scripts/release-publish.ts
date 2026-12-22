@@ -176,6 +176,14 @@ async function checkSource(): Promise<
         nothrow: true,
       })`git merge-base --is-ancestor ${ancestor} HEAD`
     ).exitCode === 0;
+  const shallow = await git`git rev-parse --is-shallow-repository`;
+  if (shallow.stdout.trim() === "true") {
+    return {
+      ok: false,
+      reason:
+        "This clone has only a part of the Git history, so the release branch and the earlier tags cannot be checked. Run `git fetch --unshallow`, or check out with `fetch-depth: 0`.",
+    };
+  }
   for (const base of RELEASE_BASES) {
     const ref = `refs/remotes/origin/${base}`;
     await git`git fetch -q origin ${`+refs/heads/${base}:${ref}`}`;
