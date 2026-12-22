@@ -53,7 +53,6 @@ describe("each read answers a JSON envelope", () => {
       },
       null,
     ],
-    ["null", null, "invalid-argument"],
   ])("query of %s", async (_name, input, code) => {
     const envelope = await answer("query", input);
     expect(envelope.command).toBe("zotlit:query");
@@ -77,6 +76,10 @@ describe("each read answers a JSON envelope", () => {
       });
       expectDescription(envelope.diagnostic);
       expect(JSON.stringify(envelope)).not.toContain("SECRET-VALUE");
+      expect(await answer(method, null)).toMatchObject({
+        ok: false,
+        diagnostic: { code: "invalid-argument" },
+      });
     },
   );
 
