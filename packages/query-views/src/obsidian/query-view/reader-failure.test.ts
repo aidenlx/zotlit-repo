@@ -42,6 +42,13 @@ describe("the reader text of a failed Query View", () => {
     },
   );
 
+  it.each(["query-memory-limit", "query-time-limit"] as const)(
+    "gives %s the text of the query",
+    (code) => {
+      expect(readerFailure(code, READS.ready)).toEqual({ kind: "query-text" });
+    },
+  );
+
   it("hides the envelope of an internal failure and shows the envelope of a query fault", () => {
     expect(readerFailure("query-failed", READS.ready)).toEqual({
       kind: "message",

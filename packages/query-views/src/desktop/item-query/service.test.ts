@@ -2049,6 +2049,7 @@ it.effect("tells a Query View of a Use recorded after it subscribes", () =>
 
 for (const [reason, code, hint] of [
   ["queue", "online-read-busy", "in progress"],
+  ["record", "online-record-too-large", "A record exceeds"],
   ["request", "online-request-too-large", "The request exceeds"],
 ] as const) {
   it.effect(

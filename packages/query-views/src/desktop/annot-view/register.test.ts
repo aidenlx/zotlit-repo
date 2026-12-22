@@ -112,4 +112,13 @@ describe("the five Follow Mode commands", () => {
     release();
     registry.dispose();
   });
+
+  it("keeps the item picker offered in every mode", () => {
+    for (const mode of ["active-tab", "zotero-reader", "pinned"] as const) {
+      const target = view({ followMode: mode });
+      const { byId } = register(target);
+      byId("annot-view-pin-item").run();
+      expect(target.gestures.onPinItem).toHaveBeenCalledTimes(1);
+    }
+  });
 });
