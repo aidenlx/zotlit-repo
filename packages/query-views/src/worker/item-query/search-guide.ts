@@ -178,7 +178,8 @@ THE ANSWER
   typed, excluded, and unknown when the value does not exist), filter (the
   Filter Expression of the conditions), annotations (with no word on Items
   and Attachments, the filter for from=annotations of the annotations that
-  meet the conditions, when one of them is a color or a tag that is not
+  meet the conditions, at least one color or tag on the annotation itself
+  and not only on its paper; absent with no color or tag that is not
   excluded), rest (the words), hints, and
   indexes (the state and cut of each index that the search read,
   longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase,

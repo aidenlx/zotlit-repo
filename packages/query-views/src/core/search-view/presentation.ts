@@ -251,7 +251,7 @@ type LiveStatus =
       readonly matches: Count | null;
     };
 
-/** The status of a state: silent while the field is empty or its text failed, which the line under the field says; null while the first read of a search runs, so the last answer stays. */
+/** Silent: the field is empty, or the line under it already says the failure. Null: the last status stays spoken. */
 export function liveStatus(state: SearchViewState): LiveStatus | null {
   if (state._tag === "Empty" || failed(state)) return { _tag: "Silent" };
   if (state.shown?.ask !== state.ask) return null;
@@ -371,7 +371,6 @@ export function listShown(state: SearchViewState): ListShown {
 export const offersAllKinds = ({ ask }: Shown) =>
   ask.kinds.length > 0 && searchHasWords(ask.text);
 
-/** The kinds are the places where a word can match, so an answer to conditions only has none. */
 export const showsKinds = (state: SearchViewState) =>
   state._tag !== "Empty" && searchHasWords((state.shown ?? state).ask.text);
 

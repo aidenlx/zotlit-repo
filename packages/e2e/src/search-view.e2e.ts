@@ -18,8 +18,7 @@ const OPENED_WORD = "hard";
 const PDF = ATTACHMENTS.find(({ itemID }) => itemID === OPENED.parentItemID)!;
 const PAPER = ITEMS.find(({ itemID }) => itemID === PDF.parentItemID)!;
 
-/** An image with no text and no comment, so that no word finds it. */
-const CONDITIONED = ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!;
+const WORDLESS_IMAGE = ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!;
 
 const VIEW = '.workspace-leaf-content[data-type="zotlit-search"]';
 const PAPER_ROW = `${VIEW} [data-search-paper="${PAPER.key}"]`;
@@ -70,7 +69,7 @@ async function newReader(cleanup: AsyncDisposableStack): Promise<void> {
   );
 }
 
-/** Waits for that reader to land at the page, and gives its attachment, its page and its selected annotations. */
+/** Waits for that reader, and gives its attachment, its page and its selected annotations. */
 const landedAt = (annotationKey: string | null, pageNumber = 1) =>
   obRun(
     run.vaultId,
@@ -152,9 +151,9 @@ describe("Search View", () => {
       sel: '[data-search-hit="annotation"]',
       within: PAPER_ROW,
     });
-    expect(await landedAt(CONDITIONED.key, 2)).toEqual({
+    expect(await landedAt(WORDLESS_IMAGE.key, 2)).toEqual({
       page: 2,
-      selected: [CONDITIONED.key],
+      selected: [WORDLESS_IMAGE.key],
       attachment: PDF.key,
     });
   }, 180_000);

@@ -100,7 +100,7 @@ function planRelatedCandidates(
           return {
             kind: "leaf",
             ...(parents.length === 0 &&
-              leaf.kind === "keys" && { bound: budget }),
+              leaf.kind === "keys" && { maxCandidates: budget }),
             leaf: Effect.fnUntraced(function* ({ libraryID, limit }) {
               const result = yield* relation.readChildren({
                 libraryID,
@@ -142,7 +142,7 @@ function planRelatedCandidates(
       return {
         kind: "leaf",
         leaf: read,
-        ...(leaf.kind === "keys" && { bound: leaf.keys.length }),
+        ...(leaf.kind === "keys" && { maxCandidates: leaf.keys.length }),
       };
     },
   );

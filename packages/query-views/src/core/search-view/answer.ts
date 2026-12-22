@@ -163,7 +163,6 @@ export function hitsRequest(keys: readonly string[]): QueryViewRequest {
   };
 }
 
-/** The read of the annotations under the papers of an answer: those of its matches, or for a search with no word the first ones of each paper that meet the conditions. */
 export function answerHitsRequest({
   rows = [],
   search,

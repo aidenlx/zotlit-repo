@@ -27,7 +27,7 @@ import { FOCUS, PLAIN } from "./surface.ts";
 import { lightThemeBar } from "#core/search-view/bar-color.ts";
 import {
   annotationLines,
-  bareName,
+  emptyAnnotationLabel,
   hitLabel,
   hitName,
   matchesName,
@@ -99,9 +99,9 @@ const COMMENT = cn(
 function HitText({ hit }: { hit: Hit }) {
   switch (hit.kind) {
     case "annotation": {
-      const bare = bareName(hit);
-      if (bare !== null)
-        return <span className="zt:text-(--text-muted)">{bare}</span>;
+      const label = emptyAnnotationLabel(hit);
+      if (label !== null)
+        return <span className="zt:text-(--text-muted)">{label}</span>;
       const { first, firstIsComment, comment } = annotationLines(hit);
       return (
         <>

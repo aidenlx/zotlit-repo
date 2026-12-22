@@ -54,8 +54,7 @@ export function annotationLines(hit: AnnotationHit): AnnotationLines {
   };
 }
 
-/** What an annotation shows in place of its text and its comment when it has neither. */
-export function bareName({ type, text, comment }: AnnotationHit) {
+export function emptyAnnotationLabel({ type, text, comment }: AnnotationHit) {
   if (`${text.text}${comment.text}`.trim() !== "") return null;
   switch (type) {
     case "image":
