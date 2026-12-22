@@ -1,6 +1,6 @@
 # Tracking the upstream Zotero schema
 
-ZotLit reads each layout from `userdata` 125 (Zotero 9) to the newest one (`SUPPORTED_SCHEMA_VERSIONS`). `generate:queries` checks each `.sql` file on the newest and the oldest layout.
+ZotLit reads each layout from `userdata` 125 (Zotero 9) to the newest one (`SUPPORTED_SCHEMA_VERSIONS`). The type of each `.sql` file comes from a check on the newest and the oldest layout.
 
 ## The `version` table
 
@@ -78,4 +78,4 @@ There is no down migration. Zotero is upgrade-only.
 2. Make `packages/scripts/lib/fixture/pristine-zotero.sqlite.gz` again from a new profile of that Zotero.
 3. Add each new column of a table to `COLUMNS_AFTER_USERDATA_125` in `packages/db-testing/src/scenario/index.ts`, which makes the oldest layout from the newest one.
 4. Set the new version in `SUPPORTED_SCHEMA_VERSIONS` and, when the Web Library Replica gets the column too, in `src/replica/schema.ts`.
-5. Run `pnpm --filter @zotlit/db generate:queries`. It names each statement that does not fit one of the layouts. Then run the tests of the package.
+5. Run `pnpm lint:files packages/db`. It names each statement that does not fit one of the layouts. Then run the tests of the package.
