@@ -235,7 +235,7 @@ describe("phonePass", () => {
             sinceTag: [
               ...RELEASE_COMMIT,
               "apps/zotero/src/index.ts",
-              "docs/adr/0120.md",
+              "docs/brand.md",
             ],
           },
         ),

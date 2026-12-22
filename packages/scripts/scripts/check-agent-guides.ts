@@ -17,7 +17,6 @@ const DOC_REFERENCE_BASELINE: ReadonlySet<string> = new Set([
   "docs/adr/0015-template-contract-artifacts-generate-from-ts-types.md -> apps/docs/src/lib/template-contract/generated/page-model.json",
   "docs/adr/0015-template-contract-artifacts-generate-from-ts-types.md -> apps/docs/src/lib/template-contract/sections.ts",
   "docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md -> packages/plugin-review",
-  "docs/adr/0100-the-web-template-workbench-is-retired.md -> apps/docs",
 ]);
 
 const DOC_GLOBS = [

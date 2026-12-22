@@ -11,6 +11,6 @@ Every feature is a package, but a host that writes its composition by hand chang
 - The base of the shell needs no Zotero, so ZotLit Reader composes it too.
 - A function that one feature takes from another is a tag that the reading package owns. The host fails to type-check while no feature fills it.
 - Every settings page and every `obsidian://` action has one owner. A page that shows rows of several features belongs to one of them and holds slots for the others; the Zotero and Advanced pages belong to the shell.
-- A feature that both ZotLit and ZotLit Reader need goes into a shared package and into the feature list of each host. A feature of one plugin reaches the other only through `@zotlit/reader-api` ([ADR 0098](0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md)).
+- A feature that both ZotLit and ZotLit Reader need goes into a shared package and into the feature list of each host. A feature of one plugin reaches the other only through `@zotlit/reader-api`.
 - In-bundle callers take explicit dependencies; the `services` property of the plugin is for external scripts and the End-to-end Run.
 - The [shell guide](../../packages/plugin-shell/AGENTS.md) holds the parts of a feature and the start order, and [ADR 0117](0117-runtime-zones-are-checked-by-the-module-graph.md) the checks that keep Node out of the mobile host.
