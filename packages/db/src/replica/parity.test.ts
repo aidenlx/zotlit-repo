@@ -45,11 +45,7 @@ import {
   getNoteItemIDsByCollection,
   getNoteItemIDsByLibrary,
 } from "#queries/batch-scope.ts";
-import {
-  getCitekeyByItemKey,
-  getCitekeysByLibrary,
-  getItemIDByCitekey,
-} from "#queries/citekey.ts";
+import { getCitekeyByItemKey, getCitekeysByLibrary } from "#queries/citekey.ts";
 import { getCollectionNodesByLibrary } from "#queries/collections.ts";
 import {
   getIndexedItemIDsByLibrary,
@@ -273,14 +269,9 @@ function readAll(side: Side): unknown {
       ),
     };
   }
-  reads.citekeys = CITATION_KEYS.map(([key, libraryID, citationKey]) => {
+  reads.citekeys = CITATION_KEYS.map(([key, libraryID]) => {
     const ref = libraryID === 1 ? "user" : "group:4815";
-    return [
-      getCitekeyByItemKey(side.db, lib(side, ref), key),
-      side.items.get(
-        getItemIDByCitekey(side.db, lib(side, ref), citationKey) ?? 0,
-      ),
-    ];
+    return getCitekeyByItemKey(side.db, lib(side, ref), key);
   });
   for (const collectionKey of ["CL2THSIS", "CL2TCHNG"]) {
     reads[collectionKey] = [
@@ -392,20 +383,13 @@ describe.each(CLIENTS)(
       );
     });
 
-    it("finds items by citation key, a key of digits included", () => {
+    it("gives the citation key of an item, a key of digits included", () => {
       for (const [key, libraryID, citationKey] of CITATION_KEYS) {
         const ref = libraryID === 1 ? "user" : "group:4815";
-        expectSame(
-          (side) => getCitekeyByItemKey(side.db, lib(side, ref), key),
-          1,
-        );
-        for (const side of [desktop, replica]) {
-          expect(
-            side.items.get(
-              getItemIDByCitekey(side.db, lib(side, ref), citationKey) ?? 0,
-            ),
-          ).toBe(`${ref}/${key}`);
-        }
+        for (const side of [desktop, replica])
+          expect(getCitekeyByItemKey(side.db, lib(side, ref), key)).toBe(
+            citationKey,
+          );
       }
     });
 

@@ -7,17 +7,8 @@ import {
   citekeyByItemKey,
   citekeysByLibrary,
   citekeyWindow,
-  itemIDByCitekey,
   lastItemID,
 } from "./sql/queries.gen.ts";
-
-export function getItemIDByCitekey(
-  db: ZoteroDatabase,
-  libraryID: number,
-  citekey: string,
-): number | null {
-  return db.get(itemIDByCitekey({ libraryID, citekey }))?.itemID ?? null;
-}
 
 export function getCitekeyByItemKey(
   db: ZoteroDatabase,

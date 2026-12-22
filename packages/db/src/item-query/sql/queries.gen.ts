@@ -551,10 +551,10 @@ export const tagPage = query<{ afterTagID: number; limit: number }, TagPageRow>(
   ["afterTagID", "limit"],
 );
 
-export type TagUseRow = { itemID: number };
-export const tagUse = query<{ tagID: number; libraryIDs: string }, TagUseRow>(
-  "select it.itemID\nfrom itemTags as it\njoin items as i on i.itemID = it.itemID\nwhere it.tagID = ?\n  and +i.libraryID in (select value from json_each(?))\n  and not exists (select 1 from deletedItems as d where d.itemID = i.itemID)\nlimit 1",
-  ["tagID", "libraryIDs"],
+export type TagUseRow = { tagID: number };
+export const tagUse = query<{ tagIDs: string; libraryIDs: string }, TagUseRow>(
+  "select t.tagID\nfrom tags as t\nwhere t.tagID in (select value from json_each(?))\n  and exists (\n    select 1\n    from itemTags as it\n    join items as i on i.itemID = it.itemID\n    where it.tagID = t.tagID\n      and +i.libraryID in (select value from json_each(?))\n      and not exists (select 1 from deletedItems as d where d.itemID = i.itemID))",
+  ["tagIDs", "libraryIDs"],
 );
 
 export type TagValuesRow = {

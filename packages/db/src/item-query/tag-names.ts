@@ -14,7 +14,7 @@ export function readUsedTagNames(
 ): Effect.Effect<string[], ItemQueryReaderError, ItemQueryDatabase> {
   const libraryIDs = jsonList(libraries.map(({ libraryID }) => libraryID));
   return Effect.gen(function* () {
-    const kept: { tagID: number; name: string }[] = [];
+    const used: string[] = [];
     let afterTagID = Number.MIN_SAFE_INTEGER;
     let full = true;
     while (full) {
@@ -22,18 +22,19 @@ export function readUsedTagNames(
         "tag-names",
         tagPage({ afterTagID, limit: pageSize }),
       );
-      kept.push(
-        ...(yield* Effect.sync(() => page.filter(({ name }) => matches(name)))),
+      const kept = yield* Effect.sync(() =>
+        page.filter(({ name }) => matches(name)),
       );
+      if (kept.length > 0) {
+        const tagIDs = jsonList(kept.map(({ tagID }) => tagID));
+        const rows = yield* readRows("tag-use", tagUse({ tagIDs, libraryIDs }));
+        const inUse = new Set(rows.map(({ tagID }) => tagID));
+        for (const { tagID, name } of kept)
+          if (inUse.has(tagID)) used.push(name);
+      }
       full = page.length === pageSize;
       afterTagID = page.at(-1)?.tagID ?? afterTagID;
     }
-    const used: string[] = [];
-    for (const { tagID, name } of kept)
-      if (
-        (yield* readRows("tag-use", tagUse({ tagID, libraryIDs }))).length > 0
-      )
-        used.push(name);
     return used;
   });
 }

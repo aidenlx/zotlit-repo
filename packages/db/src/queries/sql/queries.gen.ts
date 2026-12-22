@@ -296,15 +296,6 @@ export const itemIDBounds = query<{ libraryID: number }, ItemIDBoundsRow>(
   ["libraryID"],
 );
 
-export type ItemIDByCitekeyRow = { itemID: number };
-export const itemIDByCitekey = query<
-  { citekey: string; libraryID: number },
-  ItemIDByCitekeyRow
->(
-  "select t.itemID\nfrom itemDataValues as v\ncross join itemData as t on t.valueID = +v.valueID\ncross join items as i on i.itemID = t.itemID\nwhere v.value = cast(? as text) and i.libraryID = ?\n  and +t.fieldID in (select fieldID from fieldsCombined where fieldName = 'citationKey')\n  and not exists (select 1 from deletedItems as d where d.itemID = t.itemID)\nlimit 1",
-  ["citekey", "libraryID"],
-);
-
 export type ItemMarksRow = {
   libraryID: number;
   version: number;

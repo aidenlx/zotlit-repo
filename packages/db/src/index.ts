@@ -105,7 +105,6 @@ export {
   getCitekeyWindow,
   getLastItemID,
   getCitekeysByLibrary,
-  getItemIDByCitekey,
   type LibraryCitekey,
   type CitekeyRow,
 } from "./queries/citekey.ts";

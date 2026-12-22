@@ -9,7 +9,6 @@ import {
   getCitekeyByItemKey,
   getCitekeyWindow,
   getCitekeysByLibrary,
-  getItemIDByCitekey,
   getLastItemID,
 } from "./citekey.ts";
 
@@ -27,33 +26,6 @@ beforeEach(() => {
 
 afterEach(() => {
   sqlite.close();
-});
-
-describe("getItemIDByCitekey", () => {
-  it("resolves the itemID of a live item by its citation key", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "doe2024alpha")).toBe(1);
-  });
-
-  it("returns null when no item carries the citation key", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "nobody2099")).toBeNull();
-  });
-
-  it("ignores deleted items", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "gone2024")).toBeNull();
-  });
-
-  it("scopes the lookup to the requested library", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "shared2024")).toBe(6);
-    expect(getItemIDByCitekey(db, 2, "shared2024")).toBe(7);
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "groupkey2025")).toBeNull();
-    expect(getItemIDByCitekey(db, 2, "groupkey2025")).toBe(9);
-  });
-
-  it("does not match a non-citationKey field that holds the same value", () => {
-    expect(
-      getItemIDByCitekey(db, USER_LIBRARY_ID, "title-collision"),
-    ).toBeNull();
-  });
 });
 
 describe("getCitekeyByItemKey", () => {
