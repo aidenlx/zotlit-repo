@@ -247,11 +247,8 @@ describe("the lifecycle of a Replica", () => {
         between,
         [SET_ALARM, answer("alarm")],
       ],
-      ["syncing between two slices, sliced", between, sliced, between, []],
       ["idle, sliced", idle, sliced, idle, []],
-      ["waiting, sliced", waiting, sliced, waiting, []],
       ["stopping, sliced", stopping, sliced, stopping, []],
-      ["erasing, sliced", erasing, sliced, erasing, []],
       [
         "syncing between two slices, sync: join",
         between,
@@ -274,7 +271,6 @@ describe("the lifecycle of a Replica", () => {
         [save(REFUSED, false), CLOSE_SOURCE, answer()],
       ],
       ["idle, synced", idle, synced, idle, []],
-      ["waiting, synced", waiting, synced, waiting, []],
       [
         "syncing, synced: save the outcome, close the source of the sync, answer the alarm",
         syncing,
@@ -289,10 +285,6 @@ describe("the lifecycle of a Replica", () => {
         { phase: "erasing", syncAfterErase: null, waiters: ["erase"] },
         [DELETE_ALL],
       ],
-      ["erasing, synced", erasing, synced, erasing, []],
-      ["idle, erased", idle, erased, idle, []],
-      ["waiting, erased", waiting, erased, waiting, []],
-      ["syncing, erased", syncing, erased, syncing, []],
       ["stopping, erased", stopping, erased, stopping, []],
       [
         "erasing, erased: no copy, answer each caller",

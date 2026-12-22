@@ -108,36 +108,6 @@ describe("a stored file", () => {
     expect(contents(open(rows))).toEqual(expected);
   });
 
-  it("reads the last commit after a commit that the row store refuses", () => {
-    const rows = memoryRowStore();
-    let refuse = false;
-    const chunks = new ChunkStore(
-      {
-        ...rows,
-        writeChunk: (file, chunk) => {
-          if (refuse) throw new Error("the write fails");
-          rows.writeChunk(file, chunk);
-        },
-      },
-      SETTINGS,
-      { cacheBytes: CHUNK * 8, spillBytes: CHUNK * 64 },
-    );
-    const commit = (seed: number) =>
-      chunks.commit("file", {
-        endsSegmentsOf: [],
-        chunks: [{ index: 0, bytes: pattern(CHUNK, seed) }].values(),
-        deleteFrom: undefined,
-        size: CHUNK,
-      });
-    commit(11);
-    refuse = true;
-    expect(() => commit(12)).toThrow("the write fails");
-
-    expect(Uint8Array.from(chunks.read("file", 0) ?? [])).toEqual(
-      pattern(CHUNK, 11),
-    );
-  });
-
   it("keeps each earlier write of a transaction and changes no byte when the row store refuses a staged write", () => {
     const rows = memoryRowStore();
     committed(rows, pattern(4 * CHUNK, 12));

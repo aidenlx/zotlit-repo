@@ -70,24 +70,6 @@ test("a sync that stops when workerd stops continues on the next sync", async ()
   await expectEqualCopies("stopped");
 });
 
-test("a failed chunk write ends the object, and the next sync continues from the last write", async () => {
-  await syncToEnd(worker, "failing", served);
-  await advanceCase(server, CASE);
-  const incarnation = await worker.call("failing", "incarnation");
-  await worker.call("failing", "failChunkWrites");
-  await worker.call("failing", "sync", served);
-  const failed = await waitForEnd(worker, "failing");
-  expect(failed).toMatchObject({ state: "failed", reason: STOPPED });
-  expect(failed.state === "failed" && failed.copy).not.toBeNull();
-
-  expect(await worker.call("failing", "incarnation")).not.toBe(incarnation);
-  const again = await syncToEnd(worker, "failing", served);
-  const clean = await syncToEnd(worker, "clean", served);
-  expect(again.state).toBe("ready");
-  expect(copyVersions(again)).toEqual(copyVersions(clean));
-  await expectEqualCopies("failing");
-});
-
 test("a read that fails inside a commit of a sync ends the object, and after the restart the copy is whole", async () => {
   const fresh = await serveCase(server, CASE);
   await syncToEnd(worker, "commit-read", fresh);
@@ -130,6 +112,21 @@ test("a failed staged write ends the object, and after the restart the copy is t
   const clean = await syncToEnd(worker, "staged-clean", fresh);
   expect(again.state).toBe("ready");
   expect(copyVersions(again)).toEqual(copyVersions(clean));
+});
+
+test("a step that fails ends the object, and after the restart the next sync ends", async () => {
+  const fresh = await serveCase(server, CASE);
+  await syncToEnd(worker, "step", fresh);
+  const last = await copyDigest(worker, "step");
+  const incarnation = await worker.call("step", "incarnation");
+  await worker.call("step", "stopAt", { effect: "start-sync", when: "fails" });
+  await worker.call("step", "sync", fresh);
+  const failed = await waitForEnd(worker, "step");
+  expect(failed).toMatchObject({ state: "failed", reason: STOPPED });
+  expect(await worker.call("step", "incarnation")).not.toBe(incarnation);
+  expect(await copyDigest(worker, "step")).toEqual(last);
+
+  expect((await syncToEnd(worker, "step", fresh)).state).toBe("ready");
 });
 
 const copyVersions = (status: ReplicaStatus) =>

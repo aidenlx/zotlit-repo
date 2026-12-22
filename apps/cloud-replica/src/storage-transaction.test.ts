@@ -31,7 +31,7 @@ afterAll(async () => {
   await server?.close();
 });
 
-test("a later sync above the spill limit writes the copy only inside storage transactions, and reads no chunk or staged page inside one", async () => {
+test("a later sync above the spill limit and below the commit limit stages no chunk of a commit, writes the copy only inside storage transactions, and reads no chunk or staged page inside one", async () => {
   await worker.call("spilled", "spillAbove", 16 * 1024);
   await syncToEnd(worker, "spilled", served);
   await advanceCase(server, CASE);
@@ -41,7 +41,11 @@ test("a later sync above the spill limit writes the copy only inside storage tra
   const work = await worker.call<StorageWork>("spilled", "storageWork");
 
   expect(later.state).toBe("ready");
-  expect(work).toEqual({ writesOutside: 0, readsInside: 0 });
+  expect(work).toEqual({
+    writesOutside: 0,
+    readsInside: 0,
+    stagedInCommit: 0,
+  });
   await syncToEnd(worker, "clean", served);
   expect(await copyDigest(worker, "spilled")).toEqual(
     await copyDigest(worker, "clean"),

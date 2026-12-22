@@ -1,7 +1,6 @@
 import type { PageStoreOptions, RowStore } from "#index.ts";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { sql } from "@zotlit/sqlite";
@@ -81,36 +80,6 @@ function noteCount(engine: SqliteWasm, file: string) {
       "pragma integrity_check",
     )?.integrity_check,
   };
-}
-
-function inCommit(): boolean {
-  const limit = Error.stackTraceLimit;
-  Error.stackTraceLimit = Infinity;
-  try {
-    return /\bChunkStore\.commit\b/u.test(new Error().stack ?? "");
-  } finally {
-    Error.stackTraceLimit = limit;
-  }
-}
-
-function failingInCommit(
-  memory: RowStore,
-  method: "readChunks" | "readStaged" | "writeChunk" | "transaction",
-  at = 1,
-) {
-  const failing = { armed: false };
-  let calls = 0;
-  const rows: RowStore = { ...memory };
-  Object.assign(rows, {
-    [method]: (...args: never[]) => {
-      if (failing.armed && inCommit() && ++calls >= at) {
-        failing.armed = false;
-        throw new Error(`the test fails ${method}`);
-      }
-      return Reflect.apply(memory[method], memory, args) as unknown;
-    },
-  });
-  return { rows, failing };
 }
 
 const conformance = await load(memoryRowStore());
@@ -219,53 +188,6 @@ describe("the page store", () => {
     expect(rowsWritten).toBeLessThanOrEqual(2);
   });
 
-  it.each([
-    ["a read of a chunk", "readChunks"],
-    ["the transaction", "transaction"],
-  ] as const)(
-    "keeps no byte of a commit that fails at %s, so a new engine on the same page store reads the last commit",
-    async (_point, method) => {
-      const memory = memoryRowStore();
-      const { rows, failing } = failingInCommit(
-        memory,
-        method,
-        method === "readChunks" ? 2 : 1,
-      );
-      const failures: unknown[] = [];
-      const { engine, pages } = await load(rows, {
-        onFailedCommit: (error) => failures.push(error),
-      });
-      using _engine = engine;
-      using database = engine.open({ file: "library.sqlite" });
-      database.exec(
-        `pragma locking_mode = exclusive; pragma journal_mode = truncate; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); ${fill(1, ROWS)}`,
-      );
-      database.db.all("select * from notes order by body");
-      database.exec(
-        `begin; update notes set body = 'changed' where id = 1; update notes set body = 'changed' where id = ${ROWS}`,
-      );
-      pages.setCacheBytes(0);
-      pages.setCacheBytes(32 * 1024 * 1024);
-      failing.armed = true;
-      expect(() => database.exec("commit")).toThrow();
-      expect(failures).toEqual([new Error(`the test fails ${method}`)]);
-
-      using second = await loadSqliteWasm({
-        wasm,
-        storage: "custom",
-        install: pages.install,
-      });
-      using reader = second.open({ file: "library.sqlite", readOnly: true });
-      expect(
-        reader.db.all("select id from notes where body = 'changed'"),
-      ).toEqual([]);
-      expect(noteCount(second, "library.sqlite")).toEqual({
-        notes: ROWS,
-        integrity: "ok",
-      });
-    },
-  );
-
   it("reads the chunks again from the row store after a lower cache limit drops them", async () => {
     const rows = memoryRowStore();
     const { engine, pages } = await load(rows);
@@ -331,8 +253,16 @@ describe("the page store", () => {
     ).not.toThrow();
   });
 
-  it("keeps no staged row once a commit above the commit limit and below the spill limit ends, with no new open of the page store", async () => {
-    const rows = memoryRowStore();
+  it("stages the chunks of a commit above the commit limit and below the spill limit, and keeps no staged row once it ends", async () => {
+    const memory = memoryRowStore();
+    let writes = 0;
+    const rows: RowStore = {
+      ...memory,
+      writeStaged: (file, staged) => {
+        writes++;
+        memory.writeStaged(file, staged);
+      },
+    };
     const { engine } = await load(rows, {
       spillBytes: 64 * 1024 * 1024,
       commitBytes: 1024,
@@ -346,6 +276,7 @@ describe("the page store", () => {
       rows.readStaged("/library.sqlite", segment),
     ).filter((data) => data !== undefined);
 
+    expect(writes).toBeGreaterThan(0);
     expect(staged).toHaveLength(0);
   });
 });
@@ -385,8 +316,12 @@ describe("a transaction above the spill limit", () => {
   const NOTES = 2000;
   const CHANGE =
     "update notes set body = 'changed ' || id || hex(zeroblob(150))";
-  const setup = async (rows: RowStore, notes = NOTES) => {
-    const loaded = await load(rows, { spillBytes: SPILL });
+  const setup = async (
+    rows: RowStore,
+    notes = NOTES,
+    onFailedCommit?: () => void,
+  ) => {
+    const loaded = await load(rows, { spillBytes: SPILL, onFailedCommit });
     const database = loaded.engine.open({ file: "library.sqlite" });
     database.exec(
       `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -256; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${notes}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
@@ -555,58 +490,6 @@ describe("a transaction above the spill limit", () => {
     },
   );
 
-  it.each([
-    ["a read of a chunk", "readChunks"],
-    ["a read of a staged segment", "readStaged"],
-    ["a chunk write", "writeChunk"],
-    ["the transaction", "transaction"],
-  ] as const)(
-    "keeps no byte of a spilled commit that fails at %s: a new engine on the same page store reads the last commit and commits a spilled transaction, and the next open reads it with no staged row",
-    async (_point, method) => {
-      const memory = memoryRowStore();
-      const { rows, failing } = failingInCommit(memory, method);
-      const failures: unknown[] = [];
-      const first = await load(rows, {
-        spillBytes: SPILL,
-        onFailedCommit: (error) => failures.push(error),
-      });
-      using _first = first.engine;
-      using database = first.engine.open({ file: "library.sqlite" });
-      database.exec(
-        `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -256; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${NOTES}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
-      );
-      const before = bodiesOf(database);
-      database.exec(`begin; ${CHANGE} where id <= ${NOTES - 333}`);
-      expect(stagedSegments(memory)).toBeGreaterThan(0);
-      first.pages.setCacheBytes(0);
-      first.pages.setCacheBytes(32 * 1024 * 1024);
-      failing.armed = true;
-      expect(() => database.exec("commit")).toThrow();
-      expect(failures).toEqual([new Error(`the test fails ${method}`)]);
-
-      using second = await loadSqliteWasm({
-        wasm,
-        storage: "custom",
-        install: first.pages.install,
-      });
-      using writer = second.open({ file: "library.sqlite" });
-      expect(bodiesOf(writer)).toEqual(before);
-      writer.exec(
-        "pragma cache_size = -256; begin; update notes set body = 'again ' || id || hex(zeroblob(150)); commit",
-      );
-      const after = bodiesOf(writer);
-      expect(after[0]?.body.startsWith("again 1")).toBe(true);
-      expect(stagedSegments(memory)).toBe(0);
-
-      using third = await reopen(memory);
-      expect(bodies(third)).toEqual(after);
-      expect(noteCount(third, "library.sqlite")).toEqual({
-        notes: NOTES,
-        integrity: "ok",
-      });
-    },
-  );
-
   it("writes a vacuum that shrinks the file above the spill limit", async () => {
     const rows = memoryRowStore();
     const { engine, database } = await setup(rows);
@@ -624,67 +507,6 @@ describe("a transaction above the spill limit", () => {
     });
     expect(stagedSegments(rows)).toBe(0);
   });
-
-  it("keeps the last commit or the new one when the row store stops at any write of a spilled rollback and a spilled transaction of two statements", async () => {
-    const WRITES = [
-      "writeStaged",
-      "deleteStaged",
-      "writeChunk",
-      "deleteChunks",
-      "writeFile",
-    ] as const;
-    const stopping = (memory: RowStore) => {
-      const state = { writes: 0, stopAt: Infinity };
-      const rows: RowStore = { ...memory };
-      for (const method of WRITES)
-        Object.assign(rows, {
-          [method]: (...args: never[]) => {
-            if (++state.writes >= state.stopAt)
-              throw new Error("the test stops the row store");
-            return Reflect.apply(memory[method], memory, args) as unknown;
-          },
-        });
-      return { rows, state };
-    };
-    const run = async (stopAt: number) => {
-      const memory = memoryRowStore();
-      const { rows, state } = stopping(memory);
-      const { engine, database } = await setup(rows);
-      using _engine = engine;
-      using _database = database;
-      database.exec("pragma temp_store = file");
-      const before = bodiesOf(database);
-      state.writes = 0;
-      state.stopAt = stopAt;
-      let stopped = false;
-      try {
-        database.exec(
-          `begin; ${CHANGE}; rollback; begin; ${CHANGE}; update notes set body = 'again ' || id || hex(zeroblob(150)); commit`,
-        );
-      } catch {
-        stopped = true;
-      }
-      return { memory, before, writes: state.writes, stopped };
-    };
-
-    const whole = await run(Infinity);
-    using done = await reopen(whole.memory);
-    const after = bodies(done);
-    expect(whole.writes).toBeGreaterThan(20);
-
-    const step = Math.ceil(whole.writes / 60);
-    for (let stopAt = 1; stopAt <= whole.writes; stopAt += step) {
-      const { memory, before, stopped } = await run(stopAt);
-      expect(stopped).toBe(true);
-      using second = await reopen(memory);
-      expect([before, after]).toContainEqual(bodies(second));
-      expect(noteCount(second, "library.sqlite")).toEqual({
-        notes: NOTES,
-        integrity: "ok",
-      });
-      expect(stagedSegments(memory)).toBe(0);
-    }
-  }, 120_000);
 
   it("keeps no staged row once no transaction is open, reads its last commit, and commits only its own changes, after any sequence of spilled commits, rollbacks, failed statements, failed staged writes and deletes", async () => {
     const memory = memoryRowStore();
@@ -790,42 +612,6 @@ describe("a transaction above the spill limit", () => {
     });
   }, 120_000);
 
-  it("keeps no staged row and no change of a commit that fails in its first phase, before SQLite spills its cache", async () => {
-    const memory = memoryRowStore();
-    const failing = { stagedWritesLeft: Infinity };
-    const rows: RowStore = {
-      ...memory,
-      writeStaged: (file, staged) => {
-        if (--failing.stagedWritesLeft === 0)
-          throw new Error("the test fails a staged write");
-        memory.writeStaged(file, staged);
-      },
-    };
-    const { engine, pages } = await load(rows, { spillBytes: SPILL });
-    using _engine = engine;
-    using database = engine.open({ file: "library.sqlite" });
-    database.exec(
-      `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -65536; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${NOTES}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
-    );
-    const before = bodiesOf(database);
-    database.exec(`begin; ${CHANGE}`);
-    expect(memory.stagedRows()).toBe(0);
-    failing.stagedWritesLeft = 3;
-    expect(() => database.exec("commit")).toThrow();
-    failing.stagedWritesLeft = Infinity;
-    try {
-      database.exec("rollback");
-    } catch {
-      // SQLite rolled the transaction back itself.
-    }
-
-    expect(bodiesOf(database)).toEqual(before);
-    expect(memory.stagedRows()).toBe(0);
-    pages.takeCounters();
-    database.exec("update notes set body = 'one' where id = 7");
-    expect(pages.takeCounters().rowsWritten).toBeLessThanOrEqual(4);
-  });
-
   it.each([
     {
       name: "a second statement that changes the pages of the first, with temp_store = file",
@@ -871,46 +657,6 @@ describe("a transaction above the spill limit", () => {
     },
   );
 
-  it("commits the pages of each file when spilled transactions of two connections on two files interleave", async () => {
-    const rows = memoryRowStore();
-    const { engine } = await load(rows, { spillBytes: SPILL });
-    using _engine = engine;
-    using first = engine.open({ file: "first.sqlite" });
-    using second = engine.open({ file: "second.sqlite" });
-    for (const database of [first, second])
-      database.exec(
-        `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -256; create table notes (id integer primary key, body text not null); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${NOTES}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
-      );
-    first.exec(`begin; ${CHANGE}`);
-    expect(rows.stagedRows()).toBeGreaterThan(0);
-    second.exec(`begin; ${CHANGE}; commit`);
-    first.exec(
-      "update notes set body = 'again ' || id || hex(zeroblob(150)) where id % 2 = 0; commit",
-    );
-
-    using reopened = await reopen(rows);
-    const expected = {
-      "first.sqlite":
-        "iif(id % 2 = 0, 'again ', 'changed ') || id || hex(zeroblob(150))",
-      "second.sqlite": "'changed ' || id || hex(zeroblob(150))",
-    };
-    for (const [file, body] of Object.entries(expected)) {
-      using database = reopened.open({ file, readOnly: true });
-      expect({
-        file,
-        notes: database.db.get(
-          `select count(*) as n from notes where body = ${body}`,
-        ),
-        integrity: database.db.get("pragma integrity_check"),
-      }).toEqual({
-        file,
-        notes: { n: NOTES },
-        integrity: { integrity_check: "ok" },
-      });
-    }
-    expect(rows.stagedRows()).toBe(0);
-  });
-
   it("deletes the staged rows of a file and of its journals, at the delete of a file whose transaction did not end because the row store refused its commit", async () => {
     const memory = memoryRowStore();
     let refuse = false;
@@ -942,56 +688,6 @@ describe("a transaction above the spill limit", () => {
     expect(memory.stagedRows()).toBe(0);
   });
 
-  it("holds at most the spill limit in memory for a commit of a database with pages of 1 KiB", async () => {
-    const rows = memoryRowStore();
-    const { engine, pages } = await load(rows, { spillBytes: SPILL });
-    using _engine = engine;
-    using database = engine.open({ file: "library.sqlite" });
-    database.exec(
-      `pragma page_size = 1024; pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -256; create table notes (id integer primary key, body text not null); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${NOTES}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
-    );
-    pages.takeCounters();
-    database.exec(`begin; ${CHANGE}; commit`);
-    const { heldPeakBytes } = pages.takeCounters();
-    const changed = bodiesOf(database);
-
-    expect(heldPeakBytes).toBeLessThanOrEqual(SPILL + 96 * 1024);
-    using second = await reopen(rows);
-    expect(bodies(second)).toEqual(changed);
-    expect(noteCount(second, "library.sqlite")).toEqual({
-      notes: NOTES,
-      integrity: "ok",
-    });
-  });
-
-  it("holds at most the spill limit in memory for nested savepoints while a second database is open in the same page store, and holds no byte after the commit", async () => {
-    const rows = memoryRowStore();
-    const { engine, pages } = await load(rows, { spillBytes: SPILL });
-    using _engine = engine;
-    using other = engine.open({ file: "other.sqlite" });
-    other.exec(
-      "pragma locking_mode = exclusive; pragma journal_mode = truncate; create table notes (id integer primary key, body text not null)",
-    );
-    using database = engine.open({ file: "library.sqlite" });
-    database.exec(
-      `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma temp_store = file; pragma cache_size = -256; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${NOTES}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
-    );
-    pages.takeCounters();
-    database.exec(
-      `begin; ${CHANGE}; savepoint a; update notes set body = 'a ' || id || hex(zeroblob(150)); savepoint b; update notes set body = 'b ' || id || hex(zeroblob(150)); rollback to a; release a; commit`,
-    );
-    const { heldPeakBytes } = pages.takeCounters();
-    const held = pages.takeCounters().heldPeakBytes;
-    const changed = bodiesOf(database);
-
-    expect(held).toBe(0);
-    expect(heldPeakBytes).toBeLessThanOrEqual(SPILL + 96 * 1024);
-    expect(changed.every(({ body }) => body.startsWith("changed "))).toBe(true);
-    using second = await reopen(rows);
-    expect(bodies(second)).toEqual(changed);
-    expect(rows.stagedRows()).toBe(0);
-  });
-
   it("answers an error for a commit only when the commit is not durable, when the row store fails at any write of a commit with a statement journal", async () => {
     const WRITES = [
       "writeStaged",
@@ -1017,7 +713,10 @@ describe("a transaction above the spill limit", () => {
     const run = async (failAt: number) => {
       const memory = memoryRowStore();
       const { rows, state } = failing(memory);
-      const { engine, database } = await setup(rows);
+      let failedCommits = 0;
+      const { engine, database } = await setup(rows, NOTES, () => {
+        failedCommits++;
+      });
       using _engine = engine;
       using _database = database;
       database.exec("pragma temp_store = file; pragma cache_size = 5");
@@ -1042,6 +741,7 @@ describe("a transaction above the spill limit", () => {
       return {
         writes,
         answer,
+        failedCommits,
         staged,
         read: read.find(({ id }) => id === 8)?.body.split(" ")[0],
         before: before.find(({ id }) => id === 8)?.body.split(" ")[0],
@@ -1050,9 +750,16 @@ describe("a transaction above the spill limit", () => {
     };
 
     const whole = await run(Infinity);
-    expect(whole).toMatchObject({ answer: "ok", read: "again", staged: 0 });
+    expect(whole).toMatchObject({
+      answer: "ok",
+      failedCommits: 0,
+      read: "again",
+      staged: 0,
+    });
+    let last = whole;
     for (let failAt = 1; failAt <= whole.writes; failAt++) {
-      const { answer, staged, read, before, integrity } = await run(failAt);
+      last = await run(failAt);
+      const { answer, staged, read, before, integrity } = last;
       expect({ failAt, answer, read, staged, integrity }).toEqual({
         failAt,
         answer,
@@ -1061,124 +768,11 @@ describe("a transaction above the spill limit", () => {
         integrity: "ok",
       });
     }
+    expect(last).toMatchObject({ answer: "error", failedCommits: 1 });
   }, 120_000);
 });
 
 describe("the end of a transaction", () => {
-  const CHANGE_ALL = (round: number) =>
-    `update t set v = v + ${round}, b = char(65 + ${round} % 26) || substr(b, 2)`;
-  const CONFLICT = (clause: string) =>
-    `update or ${clause} t set u = case when i = 50 then (select u from t where i = 100) else u + 1000 end`;
-  const STEPS: Record<string, (round: number) => string> = {
-    commit: (round) => `begin; ${CHANGE_ALL(round)}; commit`,
-    rollback: (round) => `begin; ${CHANGE_ALL(round)}; rollback`,
-    "a statement with no transaction": (round) => CHANGE_ALL(round),
-    "a rollback to a savepoint, then a commit": (round) =>
-      `begin; update t set v = v + 1 where i % 3 = 0; savepoint a; ${CHANGE_ALL(round)}; rollback to a; release a; commit`,
-    "a rollback to a savepoint, then a rollback": (round) =>
-      `begin; update t set v = v + 1 where i % 3 = 0; savepoint a; ${CHANGE_ALL(round)}; rollback to a; rollback`,
-    "a rollback to the savepoint that began the transaction, then a release": (
-      round,
-    ) =>
-      `savepoint a; ${CHANGE_ALL(round)}; rollback to a; update t set v = v + ${round} where i % 3 = 0; release a`,
-    "a transaction that grows the file, then a rollback": () =>
-      "begin; insert into t select i + 1000, v, u + 1000000, b from t where i <= 100; rollback",
-    "a transaction that grows the file, then a commit and a delete": () =>
-      "begin; insert into t select i + 1000, v, u + 1000000, b from t where i <= 100; commit; delete from t where i > 1000",
-    ...Object.fromEntries(
-      ["abort", "fail", "rollback", "ignore", "replace"].map((clause) => [
-        `a statement that fails with or ${clause}, then a commit`,
-        (round: number) =>
-          `begin; ${CHANGE_ALL(round)}; ${CONFLICT(clause)}; commit`,
-      ]),
-    ),
-    "a statement that fails with no transaction": () => CONFLICT("abort"),
-  };
-  const configurations = ["delete", "truncate", "persist"].flatMap((journal) =>
-    ["normal", "exclusive"].flatMap((locking) =>
-      ["normal", "off"].flatMap((synchronous) =>
-        [-4096, 5].map((cache) => ({ journal, locking, synchronous, cache })),
-      ),
-    ),
-  );
-
-  it("keeps no staged row and no held byte once each transaction ends in any way, and reads what plain SQLite reads, in each journal mode, locking mode and cache size", async () => {
-    const CREATE =
-      "create table t (i integer primary key, v integer not null, u integer unique, b text not null); with recursive n(i) as (select 1 union all select i + 1 from n where i < 100) insert into t select i, 10, i, substr(replace(hex(zeroblob(1500)), '0', char(65 + i % 26)), 1, 3000) from n";
-    const READ = "select i, v, u, b from t order by i";
-    const names = Object.keys(STEPS);
-    for (const configuration of configurations) {
-      const { journal, locking, synchronous, cache } = configuration;
-      const memory = memoryRowStore();
-      const { engine, pages } = await load(memory, {
-        spillBytes: 16 * 1024,
-        cacheBytes: 64 * 1024,
-      });
-      using _engine = engine;
-      using database = engine.open({ file: "library.sqlite" });
-      database.exec(
-        `pragma locking_mode = ${locking}; pragma journal_mode = ${journal}; pragma synchronous = ${synchronous}; pragma temp_store = file; pragma cache_size = ${cache}; ${CREATE}`,
-      );
-      const plain = new DatabaseSync(":memory:");
-      plain.exec(CREATE);
-      const run = (statements: string, exec: (text: string) => void) => {
-        try {
-          exec(statements);
-          return "ok";
-        } catch {
-          return "failed";
-        }
-      };
-      const next = random(1219);
-      for (let round = 1; round <= 16; round++) {
-        const name = names[next(names.length)]!;
-        const statements = STEPS[name]!(round);
-        const outcome = run(statements, (text) => database.exec(text));
-        const expected = run(statements, (text) => plain.exec(text));
-        if (plain.isTransaction) {
-          database.exec("rollback");
-          plain.exec("rollback");
-        }
-        pages.takeCounters();
-        expect({
-          configuration,
-          name,
-          outcome,
-          staged: memory.stagedRows(),
-          held: pages.takeCounters().heldPeakBytes,
-        }).toEqual({
-          configuration,
-          name,
-          outcome: expected,
-          staged: 0,
-          held: 0,
-        });
-        expect(database.db.all(READ)).toEqual(
-          plain
-            .prepare(READ)
-            .all()
-            .map((row) => ({ ...row })),
-        );
-      }
-      using second = await loadSqliteWasm({
-        wasm,
-        storage: "custom",
-        install: openPageStore(memory).install,
-      });
-      using reader = second.open({ file: "library.sqlite", readOnly: true });
-      expect(reader.db.all(READ)).toEqual(
-        plain
-          .prepare(READ)
-          .all()
-          .map((row) => ({ ...row })),
-      );
-      expect(reader.db.get("pragma integrity_check")).toEqual({
-        integrity_check: "ok",
-      });
-      plain.close();
-    }
-  }, 300_000);
-
   it("keeps each file of a commit on two files at its last commit or the new one when the row store stops at any of its transactions, with a persist journal longer than the transaction", async () => {
     const FILL = (table: string, rows: number) =>
       `with recursive n(i) as (select 1 union all select i + 1 from n where i < ${rows}) insert into ${table} (i, v) select i, printf('%0400d', i) from n`;

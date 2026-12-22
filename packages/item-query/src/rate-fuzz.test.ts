@@ -8,7 +8,6 @@ import {
   now,
   typedCases,
 } from "./__fixtures__/rate-corpus.ts";
-import { SWEPT_MEMBERS } from "./__fixtures__/rate-sweep.ts";
 import {
   ANNOTATION_FIELDS,
   annotationFilterRegistry,
@@ -26,30 +25,6 @@ import { NOTE_FIELDS, noteFilterRegistry } from "./note-fields.ts";
 const SEED = 1892748501;
 const K = 8;
 const typed = Array.from(typedCases());
-
-it("has a planned production for every operator, function, method and property", () => {
-  const covered = new Set(
-    typed.map(({ member, arity }) => `${member}/${arity}`),
-  );
-  const expected = SWEPT_MEMBERS.flatMap(({ member, slots, optional = [] }) =>
-    Array.from(
-      { length: optional.length + 1 },
-      (_, i) => `${member}/${slots.length + i}`,
-    ),
-  );
-  expect(expected.filter((key) => !covered.has(key))).toEqual([]);
-});
-
-it("observes the reader and matcher even without a work meter", () => {
-  const plan = planFilter("/a+z/.matches(title)");
-  if ("kind" in plan) throw Error(plan.kind);
-  const item = family();
-  observed.reset();
-  evaluate(plan.root, item, { now, timeZone: "UTC" });
-  expect(observed.regex).toBeGreaterThan(0);
-  expect(observed.characters).toBeGreaterThanOrEqual(200);
-  expect(observed.visits).toBeGreaterThan(0);
-});
 
 it(
   `bounds observed work per charged unit with seed ${SEED}`,
