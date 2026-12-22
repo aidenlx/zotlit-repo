@@ -194,7 +194,6 @@ class PinnedHoverPopover extends HoverPopover {
   }
 }
 
-/** Where a popover of `width` × `height` stands beside `box`: on the side with more room inside `bounds`, level with the row at `rowTop`, and inside the box's height. */
 export function besidePlace({
   box,
   rowTop,
