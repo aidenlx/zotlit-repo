@@ -546,6 +546,60 @@ describe.skipIf(LIBRARY === null)(
         }),
     );
 
+    it.effect.each([
+      [
+        "unit index",
+        "update unitIndexMeta set value = 0 where key = 'version'",
+        1,
+      ],
+      ["tokenizer", null, 2],
+    ] as const)(
+      "says that the units build after an app update with a new %s version, until the next sync builds them again",
+      ([, change, version]) =>
+        Effect.gen(function* () {
+          const seeded = seededApi(matchRuleSeed(papers(12)), ACCOUNT);
+          seeded.api.library({ type: "user", id: 42 }).putItem(ABSTRACT_PAPER);
+          const directory = mkdtempSync(join(replicas, "updated-units-"));
+          yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(directory).driver),
+              (replica) => replica.connection.refresh,
+            ),
+          );
+          if (change !== null) changeFile(directory, change);
+          const answers = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const replica = yield* openReplica(
+                seeded,
+                recordedDriver(directory, { version }).driver,
+                { syncOnOpen: false },
+              );
+              const found = Effect.map(
+                replica.search.find({
+                  terms: [
+                    [{ text: "ledgers", quoted: false, excluded: false }],
+                  ],
+                  kinds: ["abstract"],
+                  libraryIDs: [1],
+                  hit: null,
+                }),
+                ({ hits, indexes }) => ({
+                  keys: hits.map(({ key }) => key),
+                  states: indexes.map(({ state }) => state._tag),
+                }),
+              );
+              const opened = yield* found;
+              yield* replica.connection.refresh;
+              return { opened, built: yield* found };
+            }),
+          );
+          expect(answers).toEqual({
+            opened: { keys: [], states: ["Building"] },
+            built: { keys: ["ABSTRACT"], states: ["Ready"] },
+          });
+        }),
+    );
+
     it.effect(
       "opens a replica whose item index has an older version with its file, items and library versions, says that the index builds until the next sync builds it again in place, and asks for no item",
       () =>

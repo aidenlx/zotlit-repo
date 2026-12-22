@@ -974,6 +974,13 @@ const HIT_CASES: readonly (readonly [
     { colors: null, notColors: [], tags: [["pdf-wide"]], notTags: [] },
     ["annotation QCMNT222", "annotation QTEXT222"],
   ],
+  [
+    "no excluded tag on the attachment of the hit",
+    { colors: null, notColors: [], tags: [], notTags: ["pdf-wide"] },
+    QUILLON.filter(
+      (hit) => hit !== "annotation QCMNT222" && hit !== "annotation QTEXT222",
+    ),
+  ],
 ];
 
 describe.skipIf(FIXTURE_LIBRARY === null)(
