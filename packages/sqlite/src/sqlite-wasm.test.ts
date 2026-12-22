@@ -535,14 +535,19 @@ describe("releasing the statements of a connection", () => {
 });
 
 describe("file names", () => {
-  it.each(["my thesis#1.sqlite", ":memory:", "/", "dir/a.sqlite", ".."])(
-    "refuses the name %j, which the pool cannot key as given",
-    (file) => {
-      const error = thrown(() => sqlite.open({ file }));
-      expect(error).toBeInstanceOf(SqliteError);
-      expect((error as SqliteError).code).toBe("SQLITE_CANTOPEN");
-    },
-  );
+  it.each([
+    "my thesis#1.sqlite",
+    "a?b.sqlite",
+    ":memory:",
+    "/",
+    "dir/a.sqlite",
+    "..",
+    "論文.sqlite",
+  ])("refuses the name %j, which the pool cannot key as given", (file) => {
+    const error = thrown(() => sqlite.open({ file }));
+    expect(error).toBeInstanceOf(SqliteError);
+    expect((error as SqliteError).code).toBe("SQLITE_CANTOPEN");
+  });
 });
 
 describe("closing", () => {
