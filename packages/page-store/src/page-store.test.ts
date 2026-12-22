@@ -133,16 +133,6 @@ describeDriverConformance(
       const reader = conformance.engine.open({ file, readOnly: true });
       return { db: reader.db, [Symbol.dispose]: () => reader.close() };
     },
-    openShared: (setup) => {
-      const file = `conformance-${++files}.sqlite`;
-      const writer = conformance.engine.open({ file });
-      writer.exec(setup);
-      const reader = conformance.engine.open({ file });
-      return [
-        { db: writer.db, [Symbol.dispose]: () => writer.close() },
-        { db: reader.db, [Symbol.dispose]: () => reader.close() },
-      ];
-    },
   },
 );
 

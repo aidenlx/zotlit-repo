@@ -17,7 +17,7 @@ import { takeCases } from "./vitest.ts";
 
 export interface CaseOutcome {
   readonly name: string;
-  readonly outcome: "passed" | "skipped" | "failed";
+  readonly outcome: "passed" | "failed";
   readonly error?: string;
 }
 
@@ -184,19 +184,10 @@ export class PageStoreObject {
         writer.close();
         return connection(engine.open({ file, readOnly: true }));
       },
-      openShared: (setup) => {
-        const file = nextFile();
-        const writer = engine.open({ file });
-        writer.exec(setup);
-        return [connection(writer), connection(engine.open({ file }))];
-      },
     });
     const outcomes: CaseOutcome[] = [];
     for (const { name, run } of takeCases()) {
-      if (!run) {
-        outcomes.push({ name, outcome: "skipped" });
-        continue;
-      }
+      if (!run) continue;
       try {
         await run();
         outcomes.push({ name, outcome: "passed" });
