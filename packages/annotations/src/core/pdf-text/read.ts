@@ -23,8 +23,9 @@ const pageText = (lines: readonly PrintedLine[]): string =>
     .join("");
 
 /**
- * Reads the text of a PDF page by page. `pause` runs after each page, so that
- * the caller decides when the thread is free for the next one.
+ * Reads the text of a PDF page by page. `pause` runs after each page, and for
+ * each page whose label is detected, so that the caller decides when the thread
+ * is free for the next one.
  */
 export async function readPdfText(
   source: PdfPageSource,
@@ -49,7 +50,10 @@ export async function readPdfText(
   const catalog = await source.getCatalogPageLabels();
   const detected = await extractPageLabels(
     { ...source, getCatalogPageLabels: () => Promise.resolve(catalog) },
-    (pageIndex) => Promise.resolve(labelChars[pageIndex]!),
+    async (pageIndex) => {
+      await pause();
+      return labelChars[pageIndex]!;
+    },
   );
   return {
     source: "layer",
