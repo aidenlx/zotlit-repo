@@ -1,6 +1,5 @@
 import type { PdfTextPage } from "#pdf-text/record.ts";
 
-/** A page that prints these lines from the top down. */
 export const printedPage = (
   lines: readonly string[],
   labels: Partial<PdfTextPage["labels"]> = {},

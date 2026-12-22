@@ -48,7 +48,7 @@ export function hitLabel(hit: Hit): string | null {
 const PAGE_BREAK = "\n";
 const QUOTE_LEAD = 60;
 
-/** The words of a page hit to mark in the PDF: from its first match to its last one on that page, with the text in front of them. */
+/** The quote ends at the last match on the page of the first match. */
 export function pageQuote({ text, ranges }: Marked): {
   readonly quote: string;
   readonly before: string;

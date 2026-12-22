@@ -188,7 +188,6 @@ export function answerHitsRequest({
   };
 }
 
-/** The first `count` hits of a paper: its annotations when the conditions choose annotations, else its matches. */
 export function moreHitsRequest(
   { ask, search }: Pick<Shown, "ask" | "search">,
   paper: Paper,
@@ -395,7 +394,6 @@ interface MoreHitsRead {
   readonly paper: string;
   readonly asked: QueryViewRequest;
   readonly result: QueryViewResult;
-  /** The annotations of the matches of the result. */
   readonly annotations: QueryViewResult | null;
 }
 
@@ -430,25 +428,24 @@ export function withMoreHits(
   };
 }
 
-/** What a person opened in the rows of an Ask: the pages of papers, and the matches that each paper lists. */
 export interface Opened {
-  readonly pages: number;
-  readonly hits: ReadonlyMap<string, number>;
+  readonly paperPages: number;
+  readonly listedHits: ReadonlyMap<string, number>;
 }
 
 export const openedOf = (shown: Shown): Opened => ({
-  pages: Math.max(1, Math.ceil(shown.papers.length / PAPERS_PAGE)),
-  hits: new Map(shown.papers.map((paper) => [paper.key, paper.listed])),
+  paperPages: Math.max(1, Math.ceil(shown.papers.length / PAPERS_PAGE)),
+  listedHits: new Map(shown.papers.map((paper) => [paper.key, paper.listed])),
 });
 
 /** The reads that list again, in a new answer of the same Ask, the hits that Show more listed. */
 export const hitsToReopen = (
   shown: Shown,
-  { hits }: Opened,
+  { listedHits }: Opened,
   readsPdfs = false,
 ): readonly Pick<MoreHitsRead, "paper" | "asked">[] =>
   shown.papers.flatMap((paper) => {
-    const count = hits.get(paper.key) ?? 0;
+    const count = listedHits.get(paper.key) ?? 0;
     return count > paper.listed
       ? [
           {

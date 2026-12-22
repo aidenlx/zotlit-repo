@@ -1,2 +1,2 @@
-insert or replace into pdfFile (source, itemID, libraryID, key, size, modified, textID)
-values (:source, :itemID, :libraryID, :key, :size, :modified, :textID)
+insert or replace into pdfFile (sourceID, itemID, libraryID, key, size, modifiedMs, textID)
+values (:sourceID, :itemID, :libraryID, :key, :size, :modifiedMs, :textID)

@@ -283,7 +283,6 @@ export function unitMarks(
   }));
 }
 
-/** The ranges of the terms in each text. */
 export function textMarks(
   db: ZoteroDatabase,
   texts: readonly string[],
@@ -308,7 +307,6 @@ const markWords = (query: UnitQuery): string[] =>
     .flat()
     .map(({ text }) => text.replaceAll(WHITESPACE, RUN_JOINER));
 
-/** For each place, the ranges that the terms of the query accept. */
 function queryRanges(
   db: ZoteroDatabase,
   query: UnitQuery,

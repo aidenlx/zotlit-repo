@@ -153,7 +153,7 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
     yield* Effect.sleep(Math.min(pageRead.lastMs, LONGEST_REST_MS));
   }
   const [took, read] = yield* Effect.timed(
-    answerOf(papersRequest(ask, { pages: opened?.pages ?? 1, readsPdfs })),
+    answerOf(papersRequest(ask, { pages: opened?.paperPages ?? 1, readsPdfs })),
   );
   pageRead.lastMs = Duration.toMillis(took);
   if (read.kind !== "read") return read;
@@ -186,8 +186,6 @@ const withReading = (
  * read of the old one. A signal of new data asks the same Ask again once the
  * reads in flight end, and reads again the papers and the hits that the person
  * opened; Show more of the person stops that read and starts it again after.
- * `readsPdfs` tells whether the library keeps the text of its PDFs: a new Ask
- * then first shows its papers without the pages of the PDFs.
  */
 export function makeSearchRunner(
   registry: ViewRegistryHandle,

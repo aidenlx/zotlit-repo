@@ -75,7 +75,7 @@ describe("the start of the next page", () => {
   ] as const)("%s", ([, body, next, start]) => {
     expect(withNextPage(body, next)).toEqual({
       text: start === null ? body : `${body}\n${start}`,
-      own: body.length,
+      ownLength: body.length,
     });
   });
 });

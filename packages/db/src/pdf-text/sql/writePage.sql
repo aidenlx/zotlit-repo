@@ -1,5 +1,5 @@
 -- @nullable printed
--- @nullable other
-insert or ignore into pageUnit (textID, pageIndex, rules, printed, other, furniture)
-values (:textID, :pageIndex, :rules, :printed, :other, :furniture)
+-- @nullable fallback
+insert or ignore into pageUnit (textID, pageIndex, rules, printed, fallback, furniture)
+values (:textID, :pageIndex, :rules, :printed, :fallback, :furniture)
 returning pageID

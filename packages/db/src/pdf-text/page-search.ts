@@ -19,40 +19,42 @@ export interface PageRow extends PdfAttachment {
 }
 
 export interface PageMatches {
-  /** The index has more pages than the limit. */
-  readonly more: boolean;
-  /** The pages with the best first. A page of a file that several attachments have is there for each of them. */
+  readonly hasMore: boolean;
+  /** Best first. A file of several attachments gives a row for each. */
   readonly rows: readonly PageRow[];
 }
 
 export function matchingPages(
   db: ZoteroDatabase,
-  source: string,
+  sourceID: string,
   {
     match,
     limit,
-    within,
+    attachmentIDs,
   }: {
     readonly match: string;
     readonly limit: number;
-    /** Only the files of these attachments. */
-    readonly within: readonly number[] | null;
+    readonly attachmentIDs: readonly number[] | null;
   },
 ): PageMatches {
   const search = { match, limit: limit + 1 };
   const ranks = db.all(
-    within === null
+    attachmentIDs === null
       ? pageRanks(search)
-      : pageRanksIn({ ...search, source, itemIDs: JSON.stringify(within) }),
+      : pageRanksIn({
+          ...search,
+          sourceID,
+          itemIDs: JSON.stringify(attachmentIDs),
+        }),
   );
   const best = ranks.slice(0, limit);
-  const wanted = within === null ? null : new Set(within);
+  const wanted = attachmentIDs === null ? null : new Set(attachmentIDs);
   return {
-    more: ranks.length > best.length,
+    hasMore: ranks.length > best.length,
     rows: db
       .all(
         filesWithPages({
-          source,
+          sourceID,
           pageIDs: JSON.stringify(best.map(({ pageID }) => pageID)),
         }),
       )
@@ -64,10 +66,8 @@ export function matchingPages(
 export interface PageMarks {
   /** The page of the passage: the next one, when no match starts on the page of the hit. */
   readonly pageIndex: number;
-  /** The number that the page prints. */
   readonly printed: string | null;
-  /** The label of the page when it prints no number. */
-  readonly other: string | null;
+  readonly fallback: string | null;
   readonly pageCount: number;
   readonly text: string;
   readonly ranges: readonly UnitRange[];
@@ -76,10 +76,10 @@ export interface PageMarks {
 const placeOf = (textID: number, pageIndex: number) =>
   `${textID} ${partOfPage(pageIndex).part}`;
 
-/** The text of each page with the ranges of the terms. Null for a page that the store no longer has. */
+/** Null for a page that the store no longer has. */
 export function pageMarks(
   db: ZoteroDatabase,
-  source: string,
+  sourceID: string,
   {
     pages,
     query,
@@ -92,7 +92,7 @@ export function pageMarks(
 ): (PageMarks | null)[] {
   const rows = db.all(
     pagesAt({
-      source,
+      sourceID,
       pages: JSON.stringify(
         pages.map(({ itemID, pageIndex }) => [itemID, pageIndex]),
       ),
@@ -137,16 +137,16 @@ export function pageMarks(
   );
   const marks = pages.map((): PageMarks | null => null);
   for (const [at, row] of rows.entries()) {
-    const { text, own } = texts[at]!;
+    const { text, ownLength } = texts[at]!;
     const { pageCount } = row;
-    const next = own + 1;
+    const next = ownLength + 1;
     const onPage =
       ranges[at]!.length === 0 || ranges[at]!.some(([start]) => start < next);
     marks[row.place] = onPage
       ? {
           pageIndex: row.pageIndex,
           printed: row.printed,
-          other: row.other,
+          fallback: row.fallback,
           pageCount,
           text,
           ranges: ranges[at]!,
@@ -154,7 +154,7 @@ export function pageMarks(
       : {
           pageIndex: row.pageIndex + 1,
           printed: row.nextPrinted,
-          other: row.nextOther,
+          fallback: row.nextFallback,
           pageCount,
           text: text.slice(next),
           ranges: ranges[at]!.map(([start, end]) => [start - next, end - next]),

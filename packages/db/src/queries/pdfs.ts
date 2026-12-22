@@ -32,7 +32,6 @@ export const getPdfsOfPapers = (
     .all(pdfsOfPapers({ paperIDs: JSON.stringify(paperIDs) }))
     .map(({ itemID }) => itemID);
 
-/** The "pages" field of the paper of each attachment that has one. */
 export const getPagesOfPapers = (
   db: ZoteroDatabase,
   attachmentIDs: readonly number[],
@@ -43,7 +42,7 @@ export const getPagesOfPapers = (
       .map(({ itemID, pages }) => [itemID, String(pages)]),
   );
 
-/** The paper of each attachment for which the hit condition holds. An attachment in the trash, or with its paper in the trash, has none. */
+/** An attachment in the trash, or with its paper in the trash, has none. */
 export function getPapersOfHits(
   db: ZoteroDatabase,
   {

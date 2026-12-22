@@ -17,8 +17,9 @@ export function readerPageSource(document_: ReaderDocument): PdfPageSource {
   };
 }
 
-/** Reads each page one time: the document keeps the text of no page. */
-export function readerPageSourceOnce(document_: ReaderDocument): PdfPageSource {
+export function uncachedReaderPageSource(
+  document_: ReaderDocument,
+): PdfPageSource {
   return {
     ...readerPageSource(document_),
     getChars: async (pageIndex) => {

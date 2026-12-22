@@ -604,8 +604,7 @@ const PdfAttachmentSchema = Schema.Struct({
 
 const HeldTextSchema = Schema.Struct({
   size: Schema.Int,
-  /** The time of the last change of the file that the text comes from, in whole milliseconds. */
-  modified: Schema.Int,
+  modifiedMs: Schema.Int,
   /** False for a PDF with no text, such as a scan, and for one that the Reader cannot open. */
   searchable: Schema.Boolean,
 });
@@ -613,7 +612,6 @@ const HeldTextSchema = Schema.Struct({
 export const LibraryPdfSchema = Schema.Struct({
   ...PdfAttachmentSchema.fields,
   indexedKey: Schema.String,
-  /** The text that the store has for the PDF, or null. */
   held: Schema.NullOr(HeldTextSchema),
 });
 export type LibraryPdf = typeof LibraryPdfSchema.Type;
@@ -621,12 +619,12 @@ export type LibraryPdf = typeof LibraryPdfSchema.Type;
 export const PdfTextFileSchema = Schema.Struct({
   ...PdfAttachmentSchema.fields,
   size: Schema.Int,
-  modified: Schema.Int,
+  modifiedMs: Schema.Int,
   md5: Schema.String,
 });
 export type PdfTextFile = typeof PdfTextFileSchema.Type;
 
-/** The record of a PDF. With no part, the Reader cannot open the PDF. */
+/** No part: the Reader cannot open the PDF. */
 export const PdfTextRecordSchema = Schema.Struct({
   parts: Schema.Array(Schema.String),
   pageCount: Schema.Int,
@@ -843,7 +841,7 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.NullOr(HeldTextSchema),
     error: DbUnavailable,
   }),
-  /** Tells how many of the PDFs that a search can read have their text. */
+  /** A search says that the page index is building until `done` is `total`. */
   Rpc.make("PdfTextProgress", {
     payload: { done: Schema.Int, total: Schema.Int },
   }),

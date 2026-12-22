@@ -26,10 +26,8 @@ export interface PdfTextPage {
   };
 }
 
-/** The text of one PDF file, with no position of a word. */
 export interface PdfText {
-  /** Where the text comes from: the text layer of the file. */
-  readonly source: "layer";
+  readonly source: "text-layer";
   readonly pages: readonly PdfTextPage[];
 }
 
@@ -43,7 +41,7 @@ interface StoredPart {
   readonly detected: readonly (string | null)[];
 }
 
-/** The steps of a stored number in one point. */
+/** A stored number is the difference from the line before, in these steps of a point. */
 const Y_STEPS = 10;
 const FONT_SIZE_STEPS = 2;
 
@@ -57,7 +55,7 @@ function fromDeltas(deltas: readonly number[], steps: number): number[] {
   return deltas.map((delta) => (value += delta) / steps);
 }
 
-/** The pages of one part of a record. A search reads the parts that have its hits, not the whole record. */
+/** A search reads only the parts that have its hits. */
 const PART_PAGES = 32;
 
 export const partOfPage = (pageIndex: number) => ({
@@ -65,7 +63,6 @@ export const partOfPage = (pageIndex: number) => ({
   at: pageIndex % PART_PAGES,
 });
 
-/** The parts of the record of a PDF, in order. */
 export const encodePdfText = ({ source, pages }: PdfText): string[] =>
   Array.from({ length: Math.ceil(pages.length / PART_PAGES) }, (_, part) =>
     encodePart(source, pages.slice(part * PART_PAGES, (part + 1) * PART_PAGES)),
@@ -95,7 +92,6 @@ function encodePart(
   } satisfies StoredPart);
 }
 
-/** The pages of the parts of a record. */
 export const decodePages = (parts: readonly string[]): PdfTextPage[] =>
   parts.flatMap((part) => {
     const stored = JSON.parse(part) as StoredPart;

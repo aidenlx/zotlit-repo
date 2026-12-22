@@ -138,14 +138,15 @@ const hitKeys = (state: SearchViewState, paperKey: string) =>
         .find(({ key }) => key === paperKey)
         ?.hits.map(({ key }) => key) ?? []);
 
-/** Answers the two reads of a Show more, the first of which is read `at`. */
 async function answerMore(
   { queries }: Awaited<ReturnType<typeof setup>>,
-  at: number,
+  firstRead: number,
   annotations: readonly string[],
 ) {
-  (await queries.nth(at)).answer(answered([paper("PAPERAAA", annotations, 5)]));
-  (await queries.nth(at + 1)).answer(
+  (await queries.nth(firstRead)).answer(
+    answered([paper("PAPERAAA", annotations, 5)]),
+  );
+  (await queries.nth(firstRead + 1)).answer(
     answered(annotations.map((key) => annotation(key))),
   );
 }

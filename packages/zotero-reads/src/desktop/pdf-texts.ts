@@ -23,7 +23,7 @@ import {
 import { connectClient } from "@zotlit/db/client/node";
 import type { PageMarks } from "@zotlit/db/pdf-text";
 import {
-  followAttachments,
+  syncAttachments,
   settleTexts,
   keepKnownFile,
   keepPdfText,
@@ -55,16 +55,14 @@ import { Connection, read, toDbUnavailable } from "#worker/connection.ts";
 import { NO_PAGE_MARKS, PdfTexts } from "#worker/pdf-texts.ts";
 import { indexFailed } from "#worker/unit-search.ts";
 
-/** Another window can write to the store. Its longest write is the record of one book. */
+/** Another window can write to the store. */
 const PRAGMAS = `
   pragma journal_mode = wal;
   pragma synchronous = normal;
   pragma busy_timeout = 5000;`;
 
-/** The pages that one turn of the worker reads for marks. */
 const MARK_PAGES_PER_TURN = 20;
 
-// A phone reads the same bytes with DecompressionStream("deflate-raw").
 const deflate = (part: string): Uint8Array =>
   deflateRawSync(part, { level: 9 });
 const inflate = (data: Uint8Array): string =>
@@ -96,14 +94,14 @@ function openStore(config: FileReadsConfig): Store | null {
 }
 
 const labelOf = (
-  { printed, other, pageIndex, pageCount }: PageMarks,
+  { printed, fallback, pageIndex, pageCount }: PageMarks,
   field: string | undefined,
 ): string | null =>
   printed ??
   (field === undefined
     ? null
     : labelFromField(field, { pageIndex, pageCount })) ??
-  other;
+  fallback;
 
 export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
   Layer.effect(PdfTexts)(
@@ -114,14 +112,13 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       let config = initial;
       let opened: Store | null = null;
       let progress: PdfTextProgress | null = null;
-      /** The source of the last list of PDFs, which the files to keep are from. */
-      let listed: string | null = null;
+      let listedSourceID: string | null = null;
 
       const close = Effect.sync(() => {
         opened?.sqlite.close();
         opened = null;
         progress = null;
-        listed = null;
+        listedSourceID = null;
       });
       yield* Effect.addFinalizer(() => close);
 
@@ -131,7 +128,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       });
 
       // After a change of the config, the connection still gives the old database for a time.
-      const sourceOf = (client: ZoteroDatabase) =>
+      const sourceIDOf = (client: ZoteroDatabase) =>
         Effect.map(connection.identity(client), (identity) =>
           identity.kind === "file"
             ? (identity.databasePath ?? "")
@@ -169,18 +166,18 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           return foundNothing(kinds, { _tag: "Unavailable", reason: "index" });
         const query = yield* queryOf(held, request.terms);
         const client = yield* connection.borrow;
-        const source = yield* sourceOf(client);
+        const sourceID = yield* sourceIDOf(client);
         const files =
           within === undefined
             ? null
             : yield* read(client, (c) => getPdfsOfPapers(c, within));
-        const { more, rows } = yield* onStore(held, (db) =>
+        const { hasMore, rows } = yield* onStore(held, (db) =>
           query === null
-            ? { more: false, rows: [] }
-            : matchingPages(db, source, {
+            ? { hasMore: false, rows: [] }
+            : matchingPages(db, sourceID, {
                 match: unitMatch(query),
                 limit: UNIT_WINDOW,
-                within: files,
+                attachmentIDs: files,
               }),
         );
         const attachments = [
@@ -213,7 +210,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
                 progress !== null && progress.done < progress.total
                   ? { _tag: "Building" as const, ...progress }
                   : { _tag: "Ready" as const, updating: progress === null },
-              cut: more || (query?.cut ?? false),
+              cut: hasMore || (query?.cut ?? false),
               ...(query?.longPhrase && { longPhrase: true as const }),
               ...(query?.droppedTerms && { droppedTerms: true as const }),
             },
@@ -231,7 +228,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         if (held === null || query === null)
           return units.map(() => NO_PAGE_MARKS);
         const client = yield* connection.borrow;
-        const source = yield* sourceOf(client);
+        const sourceID = yield* sourceIDOf(client);
         const fields = yield* read(client, (c) =>
           getPagesOfPapers(
             c,
@@ -242,7 +239,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           Arr.chunksOf(units, MARK_PAGES_PER_TURN),
           (turn) =>
             onStore(held, (db) =>
-              pageMarks(db, source, {
+              pageMarks(db, sourceID, {
                 pages: turn.map(({ itemID, pageIndex = 0 }) => ({
                   itemID,
                   pageIndex,
@@ -273,12 +270,12 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           const held = yield* store;
           if (held === null) return null;
           const client = yield* connection.borrow;
-          const source = yield* sourceOf(client);
+          const sourceID = yield* sourceIDOf(client);
           const pdfs = yield* read(client, getPdfAttachments);
           const texts = yield* onStore(held, (db) =>
-            followAttachments(db, source, pdfs),
+            syncAttachments(db, sourceID, pdfs),
           );
-          listed = source;
+          listedSourceID = sourceID;
           yield* index(held).pipe(
             Effect.catch((error) =>
               Effect.logWarning(
@@ -300,8 +297,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           record: PdfTextRecord | undefined,
         ) {
           const held = yield* store;
-          if (held === null || listed === null) return null;
-          const file = { ...given, source: listed };
+          if (held === null || listedSourceID === null) return null;
+          const file = { ...given, sourceID: listedSourceID };
           if (record !== undefined) {
             const parts = yield* Effect.forEach(
               record.parts,

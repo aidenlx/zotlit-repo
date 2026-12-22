@@ -24,7 +24,6 @@ export type OpenTarget =
       readonly kind: "page";
       readonly attachmentKey: string;
       readonly pageIndex: number;
-      /** The words that the Reader marks on the page. */
       readonly quote: string;
       /** The text in front of the quote, for a page that has the quote two times. */
       readonly before: string;

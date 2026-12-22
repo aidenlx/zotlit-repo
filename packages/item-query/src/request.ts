@@ -255,12 +255,12 @@ function searchFault(text: string, found: SearchProblem): PlainFault {
 }
 
 const searchedKinds = (
-  { searchKinds, namedSearchKinds }: QueryDataset,
+  { searchKinds, optInSearchKinds }: QueryDataset,
   asked: readonly SearchKind[] | undefined,
 ): readonly SearchKind[] =>
   asked === undefined
     ? searchKinds
-    : [...searchKinds, ...namedSearchKinds].filter((kind) =>
+    : [...searchKinds, ...optInSearchKinds].filter((kind) =>
         asked.includes(kind),
       );
 
@@ -275,7 +275,7 @@ function searchKindsFault(
       : kinds.findIndex(
           (kind) =>
             !dataset.searchKinds.includes(kind) &&
-            !dataset.namedSearchKinds.includes(kind),
+            !dataset.optInSearchKinds.includes(kind),
         );
   if (index === -1 && kinds.length > 0) return null;
   return {

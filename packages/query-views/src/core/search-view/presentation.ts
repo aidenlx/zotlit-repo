@@ -73,7 +73,7 @@ export function indexLine(
   if (pages?._tag === "Unavailable" && states.length === 0)
     return { _tag: "Unavailable", reason: pages.reason };
   const cut = cutOf(indexes, terms);
-  // The best pages are the ones that a person wants, and the + of their count says that there are more.
+  // The + of the count says that there are more pages.
   return cut === null || cut.cause === "pages" ? null : { _tag: "Cut", cut };
 }
 

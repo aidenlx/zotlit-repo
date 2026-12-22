@@ -495,7 +495,6 @@ const HELP = [
   ["color:red", () => m.search_view_help_color()],
 ] as const;
 
-/** What a search finds in the PDFs of the library, and what it cannot find. */
 function PdfNote({ surface }: { surface: SearchSurface }) {
   const note = pdfNote(useAtomValue(surface.pdfTexts));
   return (

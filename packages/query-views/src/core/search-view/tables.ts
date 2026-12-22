@@ -26,12 +26,12 @@ export const HIT_KINDS = [
 
 export type HitKind = (typeof HIT_KINDS)[number]["kind"];
 
-/** The kinds that a search of the view reads: the kinds that it shows. A note is not yet a hit of the view, so a search reads no note. With `pages` false, the library keeps no text of its PDFs. */
+/** A note is not yet a hit of the view, so no search reads it. */
 export function readKinds(
   asked: readonly HitKind[],
-  pages: boolean,
+  readsPdfs: boolean,
 ): readonly SearchKind[] {
-  const readable = (kind: HitKind) => pages || kind !== "page";
+  const readable = (kind: HitKind) => readsPdfs || kind !== PAGE_KIND;
   const chosen = asked.filter(readable);
   return chosen.length > 0
     ? chosen

@@ -1,19 +1,19 @@
-/** A range of the text layer: the item and the offset of its start, then those of its end. */
-export type TextRange = readonly [number, number, number, number];
+import type { TextRange } from "./legacy-selection.ts";
 
 const NOT_LETTER_OR_NUMBER = /[^\p{L}\p{N}]/gu;
 
 const letters = (text: string) =>
   text.normalize("NFKD").toLowerCase().replaceAll(NOT_LETTER_OR_NUMBER, "");
 
+type CharacterPlace = readonly [item: number, start: number, end: number];
+
 interface Letters {
   readonly text: string;
-  /** For each letter, the place of its character: item, start, end. */
-  readonly places: readonly (readonly [number, number, number])[];
+  readonly places: readonly CharacterPlace[];
 }
 
 function lettersOf(items: readonly string[]): Letters {
-  const places: [number, number, number][] = [];
+  const places: CharacterPlace[] = [];
   let text = "";
   for (const [item, content] of items.entries()) {
     let offset = 0;

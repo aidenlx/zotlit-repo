@@ -895,8 +895,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "1 PDF has no text, such as a scan.",
-        "category=*": "{formatted} PDFs have no text, such as scans."
+        "category=one": "1 PDF has no text that ZotLit can read, such as a scan.",
+        "category=*": "{formatted} PDFs have no text that ZotLit can read, such as scans."
       }
     }
   ],

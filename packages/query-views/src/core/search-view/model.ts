@@ -72,7 +72,6 @@ export type SearchViewState =
       readonly _tag: "Asking";
       readonly ask: Ask;
       readonly shown: Shown | null;
-      /** The rows are of this Ask, without the PDF pages. */
       readonly previewed?: true;
     }
   | { readonly _tag: "Answered"; readonly ask: Ask; readonly shown: Shown }

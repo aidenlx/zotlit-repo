@@ -66,13 +66,13 @@ const pdf = (itemID: number, key: string, md5: string): PdfTextFile => ({
   key,
   libraryID: 1,
   size: 10,
-  modified: 5,
+  modifiedMs: 5,
   md5,
 });
 
 const RIVERS = {
   parts: encodePdfText({
-    source: "layer",
+    source: "text-layer",
     pages: [
       ["A river runs to the deep"],
       ["sea with cold water."],
@@ -155,7 +155,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       }).pipe(Effect.provide(layerWindow(SEED, store)));
       const { before, after, papers } = yield* kept;
       expect(before).toBeNull();
-      expect(after).toEqual({ size: 10, modified: 5, searchable: true });
+      expect(after).toEqual({ size: 10, modifiedMs: 5, searchable: true });
       expect(new Set(papers)).toEqual(new Set([1, 2]));
 
       const forgotten = Effect.gen(function* () {
@@ -181,12 +181,12 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         `river ${page.toString(2).replaceAll(/./gu, (bit) => (bit === "1" ? "a" : "b"))}`,
       ]),
     );
-    const source = "/zotero.sqlite";
+    const sourceID = "/zotero.sqlite";
     keepPdfText(
       db,
-      { ...pdf(11, "PDF00001", "rivers"), source },
+      { ...pdf(11, "PDF00001", "rivers"), sourceID },
       {
-        parts: encodePdfText({ source: "layer", pages }).map((part) =>
+        parts: encodePdfText({ source: "text-layer", pages }).map((part) =>
           Buffer.from(part),
         ),
         pageCount,
@@ -200,10 +200,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     for (const _ of [1, 2, 3]) windows[0]!.next();
     while (windows.map((steps) => steps.next()).some(({ done }) => !done));
 
-    const { rows } = matchingPages(db, source, {
+    const { rows } = matchingPages(db, sourceID, {
       match: "river",
       limit: 1000,
-      within: null,
+      attachmentIDs: null,
     });
     expect(rows).toHaveLength(pageCount);
   });

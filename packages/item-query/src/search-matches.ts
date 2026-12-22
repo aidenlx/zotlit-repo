@@ -37,7 +37,7 @@ type RowMatch = {
   readonly key: string;
   readonly field: SearchField;
   readonly pageLabel?: string;
-  /** For a page: its place in the PDF. */
+  /** For a page only. Counts from 0. */
   readonly pageIndex?: number;
   /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut. */
   readonly snippet: string;
@@ -96,7 +96,7 @@ function snippetOf(
   };
 }
 
-/** The start of the first range of the snippet that shows the most marked text: the words of a search are often far apart on a page. */
+/** The words of a search are often far apart on a page. */
 function densestStart(ranges: readonly MatchRange[]): number | undefined {
   const marked = (from: number) =>
     ranges.reduce(
@@ -185,9 +185,7 @@ function rowMatch(
   };
 }
 
-/**
- * The search values of each row of a delivered chunk: the count of its hits, and its first `shownHits` hits with their marks. One marks() call reads the texts of the shown hits of the chunk.
- */
+/** One marks() call reads the texts of the shown hits of the chunk. */
 export const readRowSearches = Effect.fnUntraced(function* (
   search: SearchSet,
   itemIDs: readonly number[],

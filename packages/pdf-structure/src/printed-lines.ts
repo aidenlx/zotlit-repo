@@ -33,7 +33,6 @@ function printedLine(chars: readonly StructuredChar[]): PrintedLine {
   };
 }
 
-/** The lines of a page as the reader sees them, in reading order. A line with no text is left out. */
 export function printedLines(
   structured: readonly StructuredChar[],
 ): PrintedLine[] {

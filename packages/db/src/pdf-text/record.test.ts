@@ -13,7 +13,7 @@ it("gives the pages back from the parts of a record, and tells the part of a pag
         }),
   );
 
-  const parts = encodePdfText({ source: "layer", pages });
+  const parts = encodePdfText({ source: "text-layer", pages });
 
   expect(decodePages(parts)).toEqual(pages);
   const { part, at } = partOfPage(35);

@@ -11,7 +11,7 @@ export type { HitCondition };
 /** The kinds that a search reads when its request names none, in the order of their hits. */
 export const SEARCH_KINDS = ["item", "annotation", "note", "abstract"] as const;
 
-/** A page of a PDF. A search reads it only when the request names it. Its hits come after those of the other kinds. */
+/** A search reads it only when the request names it. Its hits come after the others. */
 export const PAGE_KIND = "page";
 
 export type SearchKind = (typeof SEARCH_KINDS)[number] | typeof PAGE_KIND;
@@ -34,7 +34,7 @@ export interface SearchHit {
   readonly itemID: number;
   readonly attachmentID: number | null;
   readonly parentItemID: number;
-  /** For a hit on a page: the place of the page in its PDF. The item of the hit is the attachment. */
+  /** For a page hit only, from 0. Its `itemID` is the attachment. */
   readonly pageIndex?: number;
 }
 

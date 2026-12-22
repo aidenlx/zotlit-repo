@@ -24,9 +24,9 @@ describe("the label of a page", () => {
         printedPage(["Text"]),
       ]),
     ).toEqual([
-      { printed: null, other: "5" },
-      { printed: null, other: "ii" },
-      { printed: null, other: null },
+      { printed: null, fallback: "5" },
+      { printed: null, fallback: "ii" },
+      { printed: null, fallback: null },
     ]);
   });
 

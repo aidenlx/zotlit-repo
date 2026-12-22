@@ -162,7 +162,7 @@ const KINDS = cn(
   "zt:col-start-1 zt:row-start-1 zt:flex zt:flex-wrap zt:content-start zt:gap-(--size-4-1) zt:[.is-phone_&]:gap-y-(--size-4-3)",
 );
 
-/** As wide as a count gets: the engine counts the matches of a few thousand places. */
+/** The engine counts at most `UNIT_WINDOW` pages. */
 const WIDEST_COUNT = 8888;
 
 function ChipContent({

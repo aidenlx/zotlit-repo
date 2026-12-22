@@ -3,7 +3,12 @@ import type { LegacyText, ReaderHost } from "#/core/host.ts";
 import type { PageView } from "#/core/viewer/viewer.ts";
 import type * as Redacted from "effect/Redacted";
 
-export type TextRange = readonly [number, number, number, number];
+export type TextRange = readonly [
+  startItem: number,
+  startOffset: number,
+  endItem: number,
+  endOffset: number,
+];
 
 const SPACE = /\s/;
 const SPACES = /\s/g;

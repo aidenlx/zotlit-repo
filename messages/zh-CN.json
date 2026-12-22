@@ -938,8 +938,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "1 个 PDF 没有文字，例如扫描件。",
-        "category=*": "{formatted} 个 PDF 没有文字，例如扫描件。"
+        "category=one": "1 个 PDF 没有 ZotLit 可以读取的文字，例如扫描件。",
+        "category=*": "{formatted} 个 PDF 没有 ZotLit 可以读取的文字，例如扫描件。"
       }
     }
   ],

@@ -27,7 +27,7 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { readPdfText } from "#core/pdf-text/read.ts";
-import { readerPageSourceOnce } from "#obsidian/pdf-annotation-editor/text-structure.ts";
+import { uncachedReaderPageSource } from "#obsidian/pdf-annotation-editor/text-structure.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 
@@ -38,7 +38,7 @@ const PUBLISH_EVERY_MS = 3_000;
 
 const INDEX_WAIT = "1 minute";
 
-type Outcome = "searchable" | "noText" | "missing" | "unread";
+type Outcome = "searchable" | "noText" | "fileMissing" | "unread";
 
 class PdfUnread extends Schema.TaggedError<
   PdfUnread,
@@ -62,8 +62,7 @@ const attempt = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
     catch: (cause) => PdfUnread.make({ reason: reasonOf(cause), cause }),
   });
 
-/** The reasons of the Reader for a PDF that it can never open. */
-const CLOSED_PDF: ReadonlySet<string> = new Set([
+const UNOPENABLE_REASONS: ReadonlySet<string> = new Set([
   "invalid",
   "password-required",
   "too-large",
@@ -109,7 +108,7 @@ const extract = Effect.fnUntraced(function* (
     attempt((signal) => api.loadDocument(source, { signal })),
   );
   const { pages, ...text } = yield* attempt((signal) =>
-    readPdfText(readerPageSourceOnce(document_), async () => {
+    readPdfText(uncachedReaderPageSource(document_), async () => {
       signal.throwIfAborted();
       await yieldToMain();
     }),
@@ -129,25 +128,25 @@ export const layerPdfTextReading = Layer.effect(
     const files = yield* AttachmentResolver;
     const state = yield* SubscriptionRef.make<PdfTextState | null>(null);
     const relist = yield* Queue.sliding<void>(1);
-    /** The PDFs whose file this session looked at. */
-    const settled = new Map<string, Outcome>();
+    const outcomesThisSession = new Map<string, Outcome>();
 
     const keep = Effect.fnUntraced(function* (api: ReaderApi, pdf: LibraryPdf) {
       const { itemID, libraryID, key, indexedKey, held } = pdf;
       const place = yield* files.lookup(indexedKey, { wait: INDEX_WAIT });
-      if (place.kind !== "resolved") return "missing";
+      const withoutFile = held === null ? "fileMissing" : outcomeOf(held);
+      if (place.kind !== "resolved") return withoutFile;
       const file = yield* Effect.acquireRelease(
         attempt(() => open(place.absolutePath)),
         (opened) => Effect.promise(() => opened.close()),
       ).pipe(Effect.orElseSucceed(() => null));
-      if (file === null) return held === null ? "missing" : outcomeOf(held);
+      if (file === null) return withoutFile;
       const stat = yield* attempt(() => file.stat());
       const size = stat.size;
-      const modified = Math.trunc(stat.mtimeMs);
-      if (held?.size === size && held.modified === modified)
+      const modifiedMs = Math.trunc(stat.mtimeMs);
+      if (held?.size === size && held.modifiedMs === modifiedMs)
         return outcomeOf(held);
       const md5 = yield* md5Of(file);
-      const known = { itemID, libraryID, key, size, modified, md5 };
+      const known = { itemID, libraryID, key, size, modifiedMs, md5 };
       const found = yield* reads.KeepPdfText({ file: known });
       if (found !== null) return outcomeOf(found);
       const record = yield* extract(
@@ -155,7 +154,7 @@ export const layerPdfTextReading = Layer.effect(
         sourceOf(file, { key: indexedKey, size }),
       ).pipe(
         Effect.catchIf(
-          ({ reason }) => CLOSED_PDF.has(reason),
+          ({ reason }) => UNOPENABLE_REASONS.has(reason),
           () => Effect.succeed(NO_TEXT),
         ),
       );
@@ -173,23 +172,26 @@ export const layerPdfTextReading = Layer.effect(
         pdfs.map(({ indexedKey, held }) => [indexedKey, outcomeOf(held)]),
       );
       const publish = Effect.gen(function* () {
-        const count = { searchable: 0, noText: 0, missing: 0, unread: 0 };
+        const count = { searchable: 0, noText: 0, fileMissing: 0, unread: 0 };
         for (const outcome of outcomes.values()) count[outcome]++;
         const total = pdfs.length;
         yield* reads.PdfTextProgress({
           done: api === null ? total : total - count.unread,
           total,
         });
-        yield* SubscriptionRef.set(state, { reader: api !== null, ...count });
+        yield* SubscriptionRef.set(state, {
+          readerConnected: api !== null,
+          ...count,
+        });
         published = yield* Clock.currentTimeMillis;
       });
       let published = 0;
       yield* publish;
       if (api === null) return;
       for (const pdf of pdfs) {
-        const before = settled.get(pdf.indexedKey);
+        const before = outcomesThisSession.get(pdf.indexedKey);
         const outcome =
-          before === undefined || before === "missing"
+          before === undefined || before === "fileMissing"
             ? yield* keep(api, pdf).pipe(
                 Effect.catch((error) =>
                   Effect.logWarning("The text of a PDF could not be read").pipe(
@@ -203,7 +205,7 @@ export const layerPdfTextReading = Layer.effect(
                 ),
               )
             : before;
-        settled.set(pdf.indexedKey, outcome);
+        outcomesThisSession.set(pdf.indexedKey, outcome);
         outcomes.set(pdf.indexedKey, outcome);
         if ((yield* Clock.currentTimeMillis) - published >= PUBLISH_EVERY_MS)
           yield* publish;

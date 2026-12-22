@@ -34,33 +34,30 @@ import { writePart } from "./sql/writePart.sql";
 import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
 import { writeText } from "./sql/writeText.sql";
 
-/** A PDF attachment of the Zotero database at the path `source`. */
 export interface PdfAttachment {
   readonly itemID: number;
   readonly libraryID: number;
   readonly key: string;
 }
 
-/** What tells that a file is the one that the store read, without a read of its bytes. */
 export interface FileStamp {
   readonly size: number;
-  /** The time of the last change, in whole milliseconds. */
-  readonly modified: number;
+  readonly modifiedMs: number;
 }
 
 export interface PdfFile extends PdfAttachment, FileStamp {
-  readonly source: string;
+  readonly sourceID: string;
   readonly md5: string;
 }
 
-/** The text of the file of an attachment, as the store has it. */
 export interface HeldText extends FileStamp {
   /** False for a file with no text layer, and for a file that the Reader cannot open. */
   readonly searchable: boolean;
 }
 
-/** The record of a PDF, with each part compressed. No part: the Reader cannot open the file. */
+/** No part: the Reader cannot open the file. */
 export interface StoredRecord {
+  /** Each part is raw deflate: a phone reads it with DecompressionStream("deflate-raw"). */
   readonly parts: readonly Uint8Array[];
   readonly pageCount: number;
   readonly textPages: number;
@@ -71,7 +68,6 @@ const inOneWrite = <A>(
   write: (tx: ZoteroWriteDatabase) => A,
 ): A => db.transaction(write, { immediate: true });
 
-/** Makes the tables of a new store, and a new page index when the tokenizer is newer. */
 export function openPdfTextStore(
   db: ZoteroWriteDatabase,
   tokenizer: number,
@@ -89,15 +85,15 @@ export function openPdfTextStore(
   });
 }
 
-/** Forgets the files of attachments that the source no longer has (`settleTexts` then forgets their texts), and gives the text that the store has for each attachment: null for one that it must read. */
-export function followAttachments(
+/** Forgets the files of all other attachments; `settleTexts` then forgets the texts with no file. Null for an attachment that must be read. */
+export function syncAttachments(
   db: ZoteroWriteDatabase,
-  source: string,
+  sourceID: string,
   attachments: readonly PdfAttachment[],
 ): (HeldText | null)[] {
   return inOneWrite(db, (tx) => {
     const files = new Map(
-      tx.all(filesOf({ source })).map((file) => [file.itemID, file]),
+      tx.all(filesOf({ sourceID })).map((file) => [file.itemID, file]),
     );
     const held = attachments.map(({ itemID, libraryID, key }) => {
       const file = files.get(itemID);
@@ -106,14 +102,14 @@ export function followAttachments(
       return file.version === PDF_TEXT_VERSION
         ? {
             size: file.size,
-            modified: file.modified,
+            modifiedMs: file.modifiedMs,
             searchable: file.textPages > 0,
           }
         : null;
     });
     if (files.size > 0)
       tx.run(
-        forgetFiles({ source, itemIDs: JSON.stringify([...files.keys()]) }),
+        forgetFiles({ sourceID, itemIDs: JSON.stringify([...files.keys()]) }),
       );
     return held;
   });
@@ -123,7 +119,7 @@ function keepFile(db: ZoteroDatabase, file: PdfFile, textID: number): void {
   db.run(writeFile({ ...file, textID }));
 }
 
-/** Gives a file the record that the store has for its bytes. Null: the store has no such record. */
+/** Null: the store has no record of these bytes. */
 export function keepKnownFile(
   db: ZoteroWriteDatabase,
   file: PdfFile,
@@ -134,13 +130,13 @@ export function keepKnownFile(
     keepFile(tx, file, text.textID);
     return {
       size: file.size,
-      modified: file.modified,
+      modifiedMs: file.modifiedMs,
       searchable: text.textPages > 0,
     };
   });
 }
 
-/** Writes the record of a file. A record of the same bytes that another window wrote first stays. */
+/** A record of the same bytes that another window wrote first stays. */
 export function keepPdfText(
   db: ZoteroWriteDatabase,
   file: PdfFile,
@@ -165,45 +161,51 @@ export function keepPdfText(
   });
 }
 
-/** The pages that one step writes into the index or takes out of it, so that a search does not wait for a whole book. */
+/** So that a search does not wait for a whole book. */
 const STEP_PAGES = 100;
 
 const hasOldRules = (db: ZoteroDatabase, textID: number): boolean =>
   (db.get(rulesOf({ textID }))?.rules ?? PAGE_RULES_VERSION) <
   PAGE_RULES_VERSION;
 
-/** Takes some pages of a text with rules older than `below` out of the index. False: more of them can be there. */
-function clearStep(db: ZoteroDatabase, textID: number, below: number): boolean {
+type StepOutcome = "done" | "more";
+
+function clearStep(
+  db: ZoteroDatabase,
+  textID: number,
+  below: number,
+): StepOutcome {
   const pages = db.all(clearPages({ textID, below, limit: STEP_PAGES }));
   db.run(
     clearPageIndex({
       pageIDs: JSON.stringify(pages.map(({ pageID }) => pageID)),
     }),
   );
-  return pages.length < STEP_PAGES;
+  return pages.length < STEP_PAGES ? "done" : "more";
 }
 
-/** Forgets each text that no file has. A text that gets a file during this work stays, with old rules. */
+/** A text that gets a file during this work stays, with old rules. */
 function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
   for (const { textID } of db.all(unusedTexts())) {
-    for (let done = false; !done;) {
+    let outcome: StepOutcome = "more";
+    while (outcome === "more") {
       yield;
-      done = inOneWrite(db, (tx) => {
-        if (tx.get(expireUnusedText({ textID })) === undefined) return true;
-        if (!clearStep(tx, textID, PAGE_RULES_VERSION + 1)) return false;
-        tx.run(clearParts({ textID }));
-        tx.run(forgetText({ textID }));
-        return true;
+      outcome = inOneWrite(db, (tx) => {
+        if (tx.get(expireUnusedText({ textID })) === undefined) return "done";
+        const cleared = clearStep(tx, textID, PAGE_RULES_VERSION + 1);
+        if (cleared === "done") {
+          tx.run(clearParts({ textID }));
+          tx.run(forgetText({ textID }));
+        }
+        return cleared;
       });
     }
   }
 }
 
 /**
- * Forgets the texts that no file has, then indexes the texts that have no page
- * in the index, or pages of older rules. Each step is one transaction. A stop
- * leaves its text marked, and the next run goes on with it. Another window can
- * index the same text at the same time: a page that it wrote stays.
+ * Each step is one transaction. A stop leaves its text marked, and the next run
+ * goes on with it. A page that another window wrote stays.
  */
 export function* settleTexts(
   db: ZoteroWriteDatabase,
@@ -220,12 +222,13 @@ export function* settleTexts(
     const furniture = furnitureOf(pages);
     const labels = pageLabels(pages);
     const bodies = pages.map((page, at) => pageBody(page, furniture[at]!));
-    for (let done = false; !done;) {
+    let outcome: StepOutcome = "more";
+    while (outcome === "more") {
       yield;
-      done = inOneWrite(
-        db,
-        (tx) =>
-          !hasOldRules(tx, textID) || clearStep(tx, textID, PAGE_RULES_VERSION),
+      outcome = inOneWrite(db, (tx) =>
+        hasOldRules(tx, textID)
+          ? clearStep(tx, textID, PAGE_RULES_VERSION)
+          : "done",
       );
     }
     for (let from = 0; from < pages.length; from += STEP_PAGES) {

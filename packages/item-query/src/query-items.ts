@@ -26,7 +26,7 @@ export const ITEMS: QueryDataset = {
   defaultSort: [{ field: "dateModified", direction: "desc" }],
   tieBreakers: [],
   searchKinds: SEARCH_KINDS,
-  namedSearchKinds: [PAGE_KIND],
+  optInSearchKinds: [PAGE_KIND],
   names: BUILT_IN_NAMES,
   planSubexpression: (text, at, options) =>
     planSubexpression(text, at, { ...options }),

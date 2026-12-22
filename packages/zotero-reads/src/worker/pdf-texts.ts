@@ -25,7 +25,6 @@ export interface PdfTextProgress {
   readonly total: number;
 }
 
-/** The text of the PDFs of the source, and the search in their pages. */
 export class PdfTexts extends Context.Service<
   PdfTexts,
   {
@@ -50,7 +49,6 @@ export type PdfTextsLayer = Layer.Layer<PdfTexts, never, Connection>;
 
 export const NO_PAGE_MARKS: UnitMarks = { pageLabel: null, fields: [] };
 
-/** A source that keeps no text of its PDFs. */
 export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
   PdfTexts.of({
     library: Effect.succeed(null),
@@ -68,7 +66,6 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
   }),
 );
 
-/** The search of the library with the pages of its PDFs after the other hits. */
 export function searchWithPages(
   search: ItemSearch["Service"],
   pages: Pick<PdfTexts["Service"], "find" | "marks">,

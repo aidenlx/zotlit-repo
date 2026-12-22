@@ -22,11 +22,7 @@ const pageText = (lines: readonly PrintedLine[]): string =>
     )
     .join("");
 
-/**
- * Reads the text of a PDF page by page. `pause` runs after each page, and for
- * each page whose label is detected, so that the caller decides when the thread
- * is free for the next one.
- */
+/** `pause` runs between pages, also in the label detection, so that the caller can free the thread. */
 export async function readPdfText(
   source: PdfPageSource,
   pause: () => Promise<void>,
@@ -56,7 +52,7 @@ export async function readPdfText(
     },
   );
   return {
-    source: "layer",
+    source: "text-layer",
     pages: pages.map((page, pageIndex) => ({
       ...page,
       labels: {
