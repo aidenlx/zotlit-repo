@@ -22,8 +22,7 @@ editor popups, input suggestions, the Fields popover and details, and the Markdo
 - **Three separate Obsidian views with per-view Zustand stores and `Linked
   with tab` context routing**: originally used to associate Profile Editor,
   Note Preview, and Data Explorer across leaves; replaced by side panels and
-  one Effect Atom model per Template Workbench View in
-  [ADR 0081](0081-fields-and-preview-are-side-panels-of-the-template-workbench-view.md).
+  one Effect Atom model per Template Workbench View.
 - **Portal controls in the shared tree**: rejected because a shared popup
   never looks like an Obsidian menu and never gets Obsidian's keyboard scopes.
 
