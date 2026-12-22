@@ -69,7 +69,6 @@ const DIRECTORIES: Readonly<Record<string, readonly (keyof typeof LAYOUTS)[]>> =
   {
     "src/item-query/sql": EVERY_LAYOUT,
     "src/search/sql": EVERY_LAYOUT,
-    "src/replica/sql": ["replica"],
   };
 
 function layoutFile(

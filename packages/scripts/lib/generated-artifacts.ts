@@ -27,11 +27,7 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
     },
     {
       task: "@zotlit/db#generate:queries",
-      paths: [
-        "packages/db/src/item-query/sql",
-        "packages/db/src/search/sql",
-        "packages/db/src/replica/sql",
-      ],
+      paths: ["packages/db/src/item-query/sql", "packages/db/src/search/sql"],
     },
   ],
   [

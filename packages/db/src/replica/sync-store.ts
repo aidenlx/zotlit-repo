@@ -19,53 +19,51 @@ import type { ReplicaAccount } from "./create.ts";
 import { writeReplicaAccount } from "./create.ts";
 import { libraryIDOf, localLibraryID } from "./libraries.ts";
 import type { ReplicaProblem } from "./normalize.ts";
-import {
-  accountSettings,
-  accountUserID,
-  applyReadTimes,
-  beginPass,
-  clearLibraryInbox,
-  clearReadTimes,
-  clearStagedAccount,
-  completePass,
-  completePasses,
-  deleteGroup,
-  deleteInbox,
-  deleteLibrary,
-  deletePass,
-  deletePendingSlice,
-  deleteSettings,
-  deleteSkippedSlice,
-  deleteSyncMeta,
-  deleteUnlistedPasses,
-  deleteUnlistedSettings,
-  endPass,
-  firstInbox,
-  groupAttachments,
-  groupTexts,
-  groupVersions,
-  idleUnlistedPasses,
-  itemCount,
-  libraryVersion,
-  readTimeKeys,
-  recordSync,
-  reopenPasses,
-  replicaCommit,
-  someCollectionKeys,
-  someItemKeys,
-  stagedAccount,
-  stageSyncAccount,
-  stageSyncSettings,
-  syncMetaValue,
-  syncNotesAccess,
-  takeReadTimes,
-  takeSettings,
-  unpublishableLibraries,
-  writeInbox,
-  writeLibraryVersion,
-  writeReadTimes,
-  writeSyncMeta,
-} from "./sql/queries.gen.ts";
+import { accountSettings } from "./sql/accountSettings.sql";
+import { accountUserID } from "./sql/accountUserID.sql";
+import { applyReadTimes } from "./sql/applyReadTimes.sql";
+import { beginPass } from "./sql/beginPass.sql";
+import { clearLibraryInbox } from "./sql/clearLibraryInbox.sql";
+import { clearReadTimes } from "./sql/clearReadTimes.sql";
+import { clearStagedAccount } from "./sql/clearStagedAccount.sql";
+import { completePass } from "./sql/completePass.sql";
+import { completePasses } from "./sql/completePasses.sql";
+import { deleteGroup } from "./sql/deleteGroup.sql";
+import { deleteInbox } from "./sql/deleteInbox.sql";
+import { deleteLibrary } from "./sql/deleteLibrary.sql";
+import { deletePass } from "./sql/deletePass.sql";
+import { deletePendingSlice } from "./sql/deletePendingSlice.sql";
+import { deleteSettings } from "./sql/deleteSettings.sql";
+import { deleteSkippedSlice } from "./sql/deleteSkippedSlice.sql";
+import { deleteSyncMeta } from "./sql/deleteSyncMeta.sql";
+import { deleteUnlistedPasses } from "./sql/deleteUnlistedPasses.sql";
+import { deleteUnlistedSettings } from "./sql/deleteUnlistedSettings.sql";
+import { endPass } from "./sql/endPass.sql";
+import { firstInbox } from "./sql/firstInbox.sql";
+import { groupAttachments } from "./sql/groupAttachments.sql";
+import { groupTexts } from "./sql/groupTexts.sql";
+import { groupVersions } from "./sql/groupVersions.sql";
+import { idleUnlistedPasses } from "./sql/idleUnlistedPasses.sql";
+import { itemCount } from "./sql/itemCount.sql";
+import { libraryVersion } from "./sql/libraryVersion.sql";
+import { readTimeKeys } from "./sql/readTimeKeys.sql";
+import { recordSync } from "./sql/recordSync.sql";
+import { reopenPasses } from "./sql/reopenPasses.sql";
+import { replicaCommit } from "./sql/replicaCommit.sql";
+import { someCollectionKeys } from "./sql/someCollectionKeys.sql";
+import { someItemKeys } from "./sql/someItemKeys.sql";
+import { stagedAccount } from "./sql/stagedAccount.sql";
+import { stageSyncAccount } from "./sql/stageSyncAccount.sql";
+import { stageSyncSettings } from "./sql/stageSyncSettings.sql";
+import { syncMetaValue } from "./sql/syncMetaValue.sql";
+import { syncNotesAccess } from "./sql/syncNotesAccess.sql";
+import { takeReadTimes } from "./sql/takeReadTimes.sql";
+import { takeSettings } from "./sql/takeSettings.sql";
+import { unpublishableLibraries } from "./sql/unpublishableLibraries.sql";
+import { writeInbox } from "./sql/writeInbox.sql";
+import { writeLibraryVersion } from "./sql/writeLibraryVersion.sql";
+import { writeReadTimes } from "./sql/writeReadTimes.sql";
+import { writeSyncMeta } from "./sql/writeSyncMeta.sql";
 import { WAVE_SIZE, waves } from "./wave.ts";
 import type { LibraryKeys, WaveReport, WriterOptions } from "./writer.ts";
 import {
