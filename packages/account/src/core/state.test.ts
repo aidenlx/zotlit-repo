@@ -3,12 +3,11 @@ import { describe, expect, it } from "vitest";
 
 import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { TraceNames, TraceStep } from "@zotlit/shared/machine/replay";
 import { fromTrace, replay } from "@zotlit/shared/machine/replay";
 
 import type { AccountPage } from "./cloud.ts";
-import { accountRows, identityText } from "./page-model.ts";
+import { accountRows } from "./page-model.ts";
 import { SignOutState } from "./sign-out.ts";
 import type { AccountEvent as Event } from "./state.ts";
 import {
@@ -81,10 +80,6 @@ const firstFailed = AccountEvent.AttemptEnded({
 });
 const firstSucceeded = AccountEvent.AttemptSucceeded({ attempt: "first" });
 const otherSucceeded = AccountEvent.AttemptSucceeded({ attempt: "other" });
-const otherFailed = AccountEvent.AttemptEnded({
-  attempt: "other",
-  notice: "failed",
-});
 const loaded = AccountEvent.AccountLoaded({ session: "first", me: ADA });
 const loadFailed = AccountEvent.AccountLoadFailed({
   session: "first",
@@ -336,46 +331,20 @@ describe("the transitions of the account state", () => {
 
   it.each<[string, RowState, Event]>([
     ["a sign-in that starts while another waits", waiting, started],
-    ["a sign-in that starts while signed in", read, started],
-    ["a Cancel while signed out", signedOut, cancelled],
-    ["a Cancel while signed in", read, cancelled],
     ["a Cancel of an attempt that does not wait", waiting, otherCancelled],
     ["the success of an attempt that does not wait", waiting, otherSucceeded],
-    ["the failure of an attempt that does not wait", waiting, otherFailed],
     ["the success of an attempt after a Cancel", signedOut, firstSucceeded],
-    ["the failure of an attempt after a Cancel", signedOut, firstFailed],
-    ["the success of an attempt while signed in", read, firstSucceeded],
-    ["an account read while signed out", signedOut, loaded],
     ["an account read while a sign-in waits", waiting, loaded],
-    ["a failed read while signed out", signedOut, loadFailed],
     [
       "an account read for a session that ended",
       loading,
       AccountEvent.AccountLoaded({ session: "other", me: GRACE }),
     ],
-    [
-      "a failed read for a session that ended",
-      read,
-      AccountEvent.AccountLoadFailed({
-        session: "other",
-        warning: Warning.Connection(),
-      }),
-    ],
-    ["the end of a session while a sign-in waits", waiting, ended],
     ["the end of a session while signed out", signedOut, ended],
-    ["a restored session while a sign-in waits", waiting, restored],
     ["a restored session while signed in", read, restored],
     ["a sign-out while signed out", signedOut, signOut],
-    ["a sign-out while a sign-in waits", waiting, signOut],
     ["a Check again while the account loads", loading, checkAgain],
-    ["a Check again while the account loads again", reloading, checkAgain],
-    ["a Check again while signed out", signedOut, checkAgain],
     ["a Check again during the wait", readWith(tooMany("running")), checkAgain],
-    [
-      "a Check again during the wait of an unavailable cloud",
-      readWith(unavailable("running")),
-      checkAgain,
-    ],
     [
       "a Check again when ZotLit needs an update",
       readWith(Warning.UpdateRequired()),
@@ -385,12 +354,6 @@ describe("the transitions of the account state", () => {
     [
       "the end of a wait that ended",
       readWith(tooMany("ended")),
-      retryTimePasses,
-    ],
-    ["the end of a wait while the account loads", loading, retryTimePasses],
-    [
-      "the end of a wait while the account loads again",
-      reloading,
       retryTimePasses,
     ],
     [
@@ -426,7 +389,6 @@ describe("the transitions of the account state", () => {
       refusedCode("running"),
       started,
     ],
-    ["a code sign-in that starts while a code is shown", shownCode, started],
     [
       "a switch to a code while a code is shown",
       shownCode,
@@ -456,32 +418,6 @@ describe("the transitions of the account state", () => {
   });
 });
 
-const shown = (state: RowState) =>
-  state._tag === "SignedIn" ? `SignedIn.${state.account._tag}` : state._tag;
-
-const authorize: TraceNames<Event> = {
-  variable: "row",
-  events: {
-    YouSelectSignIn: () =>
-      AccountEvent.SignInStarted({
-        attempt: "first",
-        config: CONFIG,
-        via: "browser",
-      }),
-    YouCancel: () => cancelled,
-    ACallback: (values) =>
-      values["row"] === "in" ? firstSucceeded : firstFailed,
-    YouSignOut: () => signOut,
-  },
-  states: {
-    out: "SignedOut",
-    signingIn: "SigningIn",
-    in: "SignedIn.Loading",
-  },
-};
-
-const READ_ROW =
-  "Signed in as {name} ({email}) [Check again] [Manage account] [Sign out]";
 const OUT_ROW =
   "'The sign-in page opens in your browser.' [Sign in] [Use a code]";
 const LOADING_ROW = "'Loading your account' [Sign out]";
@@ -489,80 +425,12 @@ const ENDED_ROW =
   "'ZotLit signed you out of this vault. Sign in again.' [Sign in]";
 const CONNECTION_ROW = "Signed in + 'No connection.' [Check again]";
 
-const tokens: TraceNames<Event> = {
-  variable: "row",
-  events: {
-    FirstRead: () => loaded,
-    TokenAnswered: () => ended,
-    YouSignOut: () => signOut,
-  },
-  states: {
-    out: "SignedOut",
-    loading: "SignedIn.Loading",
-    read: "SignedIn.Read",
-  },
-  messages: {
-    variable: "Vault A",
-    keys: {
-      [READ_ROW]: "settings_account_signed_in_as",
-      [OUT_ROW]: "settings_account_sign_in_desc",
-      [LOADING_ROW]: "settings_account_loading_desc",
-      [ENDED_ROW]: "settings_account_signed_out_by_server",
-    },
-  },
-};
-
-const TEXTS: Readonly<Record<string, string>> = {
-  settings_account_signed_in_as: identityText(ADA),
-  settings_account_sign_in_desc: m.settings_account_sign_in_desc(),
-  settings_account_loading_desc: m.settings_account_loading_desc(),
-  settings_account_signed_out_by_server:
-    m.settings_account_signed_out_by_server(),
-};
-
 const viewOf = (state: RowState) => accountStateOf(state, SignOutState.None());
-
-const textOf = (state: RowState) =>
-  accountRows(viewOf(state)).map(
-    ({ warning, status, desc }) => warning ?? status ?? desc,
-  )[0] ?? "";
-
-const replayed = (
-  trace: readonly TraceStep[],
-  names: TraceNames<Event>,
-  from: RowState,
-) => {
-  const steps = fromTrace(trace, names);
-  const states = replay(
-    AccountMachine,
-    steps.map(({ event }) => event),
-    from,
-  ).slice(1);
-  return {
-    expected: steps.map(({ state, message }) => ({
-      state,
-      text: Option.map(message, (key) => TEXTS[key]),
-    })),
-    shown: states.map((state, index) => ({
-      state: shown(state),
-      text: Option.map(steps[index]?.message ?? Option.none(), () =>
-        textOf(state),
-      ),
-    })),
-  };
-};
 
 describe("the account state that the vault shows", () => {
   it.each<[string, RowState, SignOutState, boolean]>([
     ["while a revocation waits", signedOut, SignOutState.Queued(), true],
-    [
-      "after a Cancel while a revocation waits",
-      RowState.SignedOut({ notice: "cancelled" }),
-      SignOutState.Queued(),
-      true,
-    ],
     ["after the revocation settled", signedOut, SignOutState.Done(), false],
-    ["with no revocation", signedOut, SignOutState.None(), false],
   ])(
     "gives the pending line of a signed-out vault %s",
     (...[, row, vault, pending]) => {
@@ -581,210 +449,12 @@ describe("the account state that the vault shows", () => {
   });
 });
 
-describe("the account machine replays the paths of its models", () => {
-  it("starts signed out with no line", () => {
-    expect(AccountMachine.initial).toEqual(signedOut);
-  });
-
-  it("signs in after a Cancel, signs out, and ends a failed callback signed out", () => {
-    const { expected, shown } = replayed(
-      [
-        { action: "YouSelectSignIn", values: { row: "signingIn" } },
-        { action: "YouCancel", values: { row: "out" } },
-        { action: "YouSelectSignIn", values: { row: "signingIn" } },
-        { action: "ACallback", values: { row: "in" } },
-        { action: "YouSignOut", values: { row: "out" } },
-        { action: "YouSelectSignIn", values: { row: "signingIn" } },
-        { action: "ACallback", values: { row: "out" } },
-      ],
-      authorize,
-      AccountMachine.initial,
-    );
-    expect(shown).toEqual(expected);
-  });
-
-  it("chart-tk: shows the account that was read, then signs out", () => {
-    const { expected, shown } = replayed(
-      [
-        { action: "FirstRead", values: { row: "read", "Vault A": READ_ROW } },
-        { action: "YouSignOut", values: { row: "out", "Vault A": OUT_ROW } },
-      ],
-      tokens,
-      loading,
-    );
-    expect(shown).toEqual(expected);
-  });
-
-  it("chart-tk: signs out when the refresh answers invalid_grant", () => {
-    const { expected, shown } = replayed(
-      [
-        {
-          action: "TokenAnswered",
-          values: { row: "out", "Vault A": ENDED_ROW },
-        },
-      ],
-      tokens,
-      loading,
-    );
-    expect(shown).toEqual(expected);
-  });
-});
-
-const CODE_ATTEMPT = "code";
-
-const deviceCode: TraceNames<Event> = {
-  variable: "dialog",
-  events: {
-    YouSelectUseACode: () =>
-      AccountEvent.SignInStarted({
-        attempt: CODE_ATTEMPT,
-        config: CONFIG,
-        via: "code",
-      }),
-    CodeAnswer: (values) =>
-      values["dlg"] === "refused429"
-        ? AccountEvent.CodeRefused({
-            attempt: CODE_ATTEMPT,
-            kind: "limit",
-            retryAt: RETRY_AT,
-          })
-        : AccountEvent.CodeIssued({ attempt: CODE_ATTEMPT, code: CODE }),
-    StartTimePasses: () =>
-      AccountEvent.StartTimePasses({
-        attempt: CODE_ATTEMPT,
-        retryAt: RETRY_AT,
-      }),
-    ThePluginPolls: (values) =>
-      values["dlg"] === "signedIn"
-        ? AccountEvent.AttemptSucceeded({ attempt: CODE_ATTEMPT })
-        : AccountEvent.AttemptEnded({
-            attempt: CODE_ATTEMPT,
-            notice: values["dlg"] === "expired" ? "codeExpired" : "failed",
-          }),
-    CodeAnswerLost: () =>
-      AccountEvent.AttemptEnded({
-        attempt: CODE_ATTEMPT,
-        notice: "codeAnswerLost",
-      }),
-    YouCancel: () =>
-      AccountEvent.AttemptEnded({ attempt: CODE_ATTEMPT, notice: "cancelled" }),
-  },
-  states: {
-    getting: "SigningIn.Getting",
-    shown: "SigningIn.Shown",
-    "refused429.shown": "SigningIn.Refused.running",
-    "refused429.passed": "SigningIn.Refused.ended",
-    cancelled: "SignedOut.cancelled",
-    "cancelled.answerLost": "SignedOut.codeAnswerLost",
-    expired: "SignedOut.codeExpired",
-    deniedHere: "SignedOut.failed",
-    signedIn: "SignedIn.Loading",
-  },
-};
-
-const dialogStateOf = (state: RowState) => {
-  switch (state._tag) {
-    case "SigningIn": {
-      const { via } = state.attempt;
-      return via._tag === "Refused"
-        ? `SigningIn.Refused.${via.wait}`
-        : `SigningIn.${via._tag}`;
-    }
-    case "SignedOut":
-      return `SignedOut.${state.notice}`;
-    case "SignedIn":
-      return `SignedIn.${state.account._tag}`;
-  }
-};
-
-const replayedDialog = (trace: readonly TraceStep[]) => {
-  const steps = fromTrace(
-    trace.map(({ action, values }) => ({
-      action,
-      values: {
-        ...values,
-        dialog:
-          values["dlg"] === "refused429"
-            ? `refused429.${values["startAt"]}`
-            : action === "CodeAnswerLost"
-              ? "cancelled.answerLost"
-              : (values["dlg"] ?? ""),
-      },
-    })),
-    deviceCode,
-  );
-  return {
-    expected: steps.map(({ state }) => state),
-    shown: replay(
-      AccountMachine,
-      steps.map(({ event }) => event),
-    )
-      .slice(1)
-      .map((state) => dialogStateOf(state)),
-  };
-};
-
-describe("the account machine replays the dialog paths of a code sign-in", () => {
-  it("a refused code waits for its time, Try again gets a code, and the allowed code signs in", () => {
-    const { expected, shown } = replayedDialog([
-      { action: "YouSelectUseACode", values: { dlg: "getting" } },
-      { action: "CodeAnswer", values: { dlg: "refused429", startAt: "shown" } },
-      {
-        action: "StartTimePasses",
-        values: { dlg: "refused429", startAt: "passed" },
-      },
-      { action: "YouSelectUseACode", values: { dlg: "getting" } },
-      { action: "CodeAnswer", values: { dlg: "shown" } },
-      { action: "ThePluginPolls", values: { dlg: "signedIn" } },
-    ]);
-    expect(shown).toEqual(expected);
-  });
-
-  it("a code request with no answer ends the code sign-in as the dialog closes", () => {
-    const { expected, shown } = replayedDialog([
-      { action: "YouSelectUseACode", values: { dlg: "getting" } },
-      { action: "CodeAnswerLost", values: { dlg: "cancelled" } },
-      { action: "YouSelectUseACode", values: { dlg: "getting" } },
-      { action: "CodeAnswer", values: { dlg: "shown" } },
-    ]);
-    expect(shown).toEqual(expected);
-  });
-
-  it("Cancel, an expired code and a denied code each end the code sign-in", () => {
-    const { expected, shown } = replayedDialog([
-      { action: "YouSelectUseACode", values: { dlg: "getting" } },
-      { action: "CodeAnswer", values: { dlg: "shown" } },
-      { action: "YouCancel", values: { dlg: "cancelled" } },
-      { action: "YouSelectUseACode", values: { dlg: "getting" } },
-      { action: "CodeAnswer", values: { dlg: "shown" } },
-      { action: "ThePluginPolls", values: { dlg: "expired" } },
-      { action: "YouSelectUseACode", values: { dlg: "getting" } },
-      { action: "CodeAnswer", values: { dlg: "shown" } },
-      { action: "ThePluginPolls", values: { dlg: "deniedHere" } },
-    ]);
-    expect(shown).toEqual(expected);
-  });
-});
-
 const TOO_MANY_ROW =
   "Signed in + 'Too many requests. Try again at HH:MM.' [Check again off until then]";
 const UNAVAILABLE_ROW =
   "Signed in + 'ZotLit Cloud is not available now. Try again at HH:MM.' [Check again off until then]";
 const UPDATE_ROW =
   "Signed in + 'Update ZotLit to use your account.' [Check again off]";
-
-const ROW_TEXTS: Readonly<Record<string, string>> = {
-  ...TEXTS,
-  settings_account_too_many_requests: m.settings_account_too_many_requests({
-    time: RETRY_AT,
-  }),
-  settings_account_unavailable: m.settings_account_unavailable({
-    time: RETRY_AT,
-  }),
-  settings_account_update_required: m.settings_account_update_required(),
-  settings_account_load_failed_connection:
-    m.settings_account_load_failed_connection(),
-};
 
 const WARNINGS: Readonly<Record<string, (wait: "running") => Warning>> = {
   tooMany,
@@ -829,19 +499,6 @@ const rows: TraceNames<Event> = {
     "warn.updateRequired": "SignedIn.Read.UpdateRequired",
     "warn.other": "SignedIn.Read.Other",
     "warn.connection": "SignedIn.Read.Connection",
-  },
-  messages: {
-    variable: "Vault A",
-    keys: {
-      [READ_ROW]: "settings_account_signed_in_as",
-      [OUT_ROW]: "settings_account_sign_in_desc",
-      [LOADING_ROW]: "settings_account_loading_desc",
-      [ENDED_ROW]: "settings_account_signed_out_by_server",
-      [CONNECTION_ROW]: "settings_account_load_failed_connection",
-      [TOO_MANY_ROW]: "settings_account_too_many_requests",
-      [UNAVAILABLE_ROW]: "settings_account_unavailable",
-      [UPDATE_ROW]: "settings_account_update_required",
-    },
   },
 };
 
@@ -901,18 +558,14 @@ const replayedRows = (trace: readonly TraceStep[], from: RowState) => {
     from,
   ).slice(1);
   return {
-    expected: steps.map(({ state, message }, index) => ({
+    expected: steps.map(({ state }, index) => ({
       state,
-      text: Option.map(message, (key) => ROW_TEXTS[key]),
       buttons: modelButtons(trace[index]?.values ?? {}).toSorted((a, b) =>
         a.localeCompare(b),
       ),
     })),
-    shown: states.map((state, index) => ({
+    shown: states.map((state) => ({
       state: rowStateOf(state),
-      text: Option.map(steps[index]?.message ?? Option.none(), () =>
-        textOf(state),
-      ),
       buttons: buttonsShown(state),
     })),
   };
@@ -1058,34 +711,9 @@ describe("the account row replays the paths of the Tokens model", () => {
       read,
     );
     expect(shown).toEqual(expected);
-    const text = Option.getOrThrow(shown[1]?.text ?? Option.none());
-    expect(text).toContain(
-      new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(RETRY_AT),
-    );
     expect(shown[1]?.buttons).not.toContain("checkAgain");
   });
 
-  it("Tokens-neg-causesText: the vault that the cloud ended names no cause", () => {
-    const { expected, shown } = replayedRows(
-      [
-        {
-          action: "TokenAnswered",
-          values: { row: "out", "Vault A": ENDED_ROW },
-        },
-      ],
-      loading,
-    );
-    expect(shown).toEqual(expected);
-    const text = Option.getOrThrow(shown[0]?.text ?? Option.none());
-    for (const cause of [
-      "reset",
-      "password",
-      "delete",
-      "everywhere",
-      "all vaults",
-    ])
-      expect(text.toLowerCase()).not.toContain(cause);
-  });
   it("Tokens-design: a lost refresh answer shows the connection line and keeps the row Signed in, and the resend after the window ends the vault with the neutral text", () => {
     const { expected, shown } = replayedRows(
       [

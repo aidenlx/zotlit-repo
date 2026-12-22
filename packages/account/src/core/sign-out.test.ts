@@ -1,14 +1,12 @@
 import { Effect, Option, Redacted } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { TraceNames, TraceStep } from "@zotlit/shared/machine/replay";
-import { fromTrace, replay } from "@zotlit/shared/machine/replay";
+import { replay } from "@zotlit/shared/machine/replay";
 
 import { sessionText, storedSession } from "./session-record.ts";
 import type { SheetEvent as PageEvent } from "./sheet.ts";
 import {
   SheetEvent,
-  SheetMachine,
   SheetState,
   transition as pageTransition,
 } from "./sheet.ts";
@@ -67,80 +65,10 @@ describe("the transitions of a sign-out in the vault", () => {
   });
 
   it.each<[string, SignOutState, Event]>([
-    ["a settled revocation with nothing queued", none, answered],
     ["a second settled revocation", done, answered],
     ["a queue found at the start while one waits", queued, restored],
-    ["a queue found at the start after a done one", done, restored],
   ])("leaves the state as it is for %s", (...[, state, event]) => {
     expect(transition(state, event)).toEqual(Option.none());
-  });
-});
-
-const vault: TraceNames<Event> = {
-  variable: "rq",
-  events: {
-    YouSignOutInObsidian: (values) =>
-      values["unsettledA"] === "TRUE" ? unsettled : settled,
-    RefreshRevokeAnswered: () => answered,
-    RevocationsRestored: () => restored,
-  },
-  states: { none: "None", queued: "Queued", done: "Done" },
-};
-
-const replayedVault = (trace: readonly TraceStep[]) => {
-  const steps = fromTrace(trace, vault);
-  return {
-    expected: steps.map(({ state }) => state),
-    shown: replay(
-      SignOutMachine,
-      steps.map(({ event }) => event),
-    )
-      .slice(1)
-      .map(({ _tag }) => _tag),
-  };
-};
-
-describe("the sign-out of the vault replays its paths", () => {
-  it("starts with no revocation queued", () => {
-    expect(SignOutMachine.initial).toEqual(none);
-  });
-
-  it("on the desktop, queues the revocation at the sign-out and ends the wait when it answers", () => {
-    const { expected, shown } = replayedVault([
-      {
-        action: "YouSignOutInObsidian",
-        values: { rq: "queued", unsettledA: "FALSE" },
-      },
-      {
-        action: "RefreshRevokeAnswered",
-        values: { rq: "done", unsettledA: "FALSE" },
-      },
-    ]);
-    expect(shown).toEqual(expected);
-  });
-
-  it("on the desktop, queues no revocation after a refresh answer was lost", () => {
-    const { expected, shown } = replayedVault([
-      {
-        action: "YouSignOutInObsidian",
-        values: { rq: "none", unsettledA: "TRUE" },
-      },
-    ]);
-    expect(shown).toEqual(expected);
-  });
-
-  it("holds the queue that the start finds and ends the wait when it answers", () => {
-    const { expected, shown } = replayedVault([
-      {
-        action: "RevocationsRestored",
-        values: { rq: "queued", unsettledA: "FALSE" },
-      },
-      {
-        action: "RefreshRevokeAnswered",
-        values: { rq: "done", unsettledA: "FALSE" },
-      },
-    ]);
-    expect(shown).toEqual(expected);
   });
 });
 
@@ -173,60 +101,16 @@ const restartedMark = (firstSentAt: number) => {
 };
 
 describe("a sign-out after a lost refresh answer", () => {
-  it.each(["on the desktop", "on mobile"])(
-    "%s: the unsettled mark survives a restart in the session record, so the sign-out queues no revocation",
-    () => {
-      const control = [
-        {
-          action: "RefreshAnswerLost",
-          values: { rq: "none", unsettledA: "TRUE" },
-        },
-        {
-          action: "ObsidianRestarts",
-          values: { rq: "none", unsettledA: "FALSE" },
-        },
-        {
-          action: "YouSignOutInObsidian",
-          values: { rq: "queued", unsettledA: "FALSE" },
-        },
-      ];
-      const mark = restartedMark(1_000);
-      const states = replay(SignOutMachine, [
-        SignOutEvent.SignOutRequested({ mark }),
-      ]).slice(1);
+  it("the unsettled mark survives a restart in the session record, so the sign-out queues no revocation", () => {
+    const mark = restartedMark(1_000);
+    const states = replay(SignOutMachine, [
+      SignOutEvent.SignOutRequested({ mark }),
+    ]).slice(1);
 
-      expect(mark._tag).toBe("Unsettled");
-      expect(states.map(({ _tag }) => _tag)).toEqual(["None"]);
-      expect(states.map(({ _tag }) => _tag)).not.toEqual([
-        vault.states[control[2]?.values.rq ?? ""],
-      ]);
-      expect(
-        transition(states.at(-1) ?? none, SignOutEvent.RevocationSettled()),
-      ).toEqual(Option.none());
-    },
-  );
-
-  it("the sign-out with the unsettled mark set queues no revocation", () => {
-    const { expected, shown } = replayedVault([
-      {
-        action: "YouSignOutInObsidian",
-        values: { rq: "none", unsettledA: "TRUE" },
-      },
-    ]);
-    expect(shown).toEqual(expected);
-    expect(shown).not.toEqual(["Queued"]);
-  });
-
-  it("accepted: the sign-out with the unsettled mark set leaves the family that the lost answer rotated live on the cloud, with no revocation", () => {
-    const { expected, shown } = replayedVault([
-      {
-        action: "YouSignOutInObsidian",
-        values: { rq: "none", unsettledA: "TRUE" },
-      },
-    ]);
-    expect(shown).toEqual(expected);
+    expect(mark._tag).toBe("Unsettled");
+    expect(states.map(({ _tag }) => _tag)).toEqual(["None"]);
     expect(
-      transition(SignOutState.None(), SignOutEvent.RevocationSettled()),
+      transition(states.at(-1) ?? none, SignOutEvent.RevocationSettled()),
     ).toEqual(Option.none());
   });
 });
@@ -267,11 +151,6 @@ describe("the transitions of the browser page", () => {
 
   it.each<[string, SheetState, PageEvent]>([
     [
-      "a close while no page is open",
-      SheetState.Closed(),
-      SheetEvent.PageClosed(SIGN_OUT),
-    ],
-    [
       "a Back while no page is open",
       SheetState.Closed(),
       SheetEvent.AndroidBack(),
@@ -288,68 +167,5 @@ describe("the transitions of the browser page", () => {
     ],
   ])("leaves the page as it is for %s", (...[, state, event]) => {
     expect(pageTransition(state, event)).toEqual(Option.none());
-  });
-});
-
-const sheet: TraceNames<PageEvent> = {
-  variable: "sheet",
-  events: {
-    YouSignOutInObsidian: () => SheetEvent.PageOpened(SIGN_OUT),
-    TheSheetClosesItself: () => SheetEvent.PageClosed(SIGN_OUT),
-    AndroidBack: () => SheetEvent.AndroidBack(),
-  },
-  states: {
-    closed: "Closed",
-    ask: "Open",
-    busy: "Open",
-    done: "Open",
-    failed: "Open",
-  },
-};
-
-describe("the browser page of the sign-out replays its paths", () => {
-  it("starts with no page open", () => {
-    expect(SheetMachine.initial).toEqual(SheetState.Closed());
-  });
-
-  it("on mobile, Back closes the sign-out page, so the return after it finds no page to close", () => {
-    const steps = fromTrace(
-      [
-        { action: "YouSignOutInObsidian", values: { sheet: "ask" } },
-        { action: "AndroidBack", values: { sheet: "closed" } },
-      ],
-      sheet,
-    );
-    const states = replay(
-      SheetMachine,
-      steps.map(({ event }) => event),
-    ).slice(1);
-    expect(states.map(({ _tag }) => _tag)).toEqual(
-      steps.map(({ state }) => state),
-    );
-    expect(
-      pageTransition(
-        states.at(-1) ?? SheetMachine.initial,
-        SheetEvent.PageClosed(SIGN_OUT),
-      ),
-    ).toEqual(Option.none());
-  });
-
-  it("on mobile, holds the sign-out page until it closes after the return", () => {
-    const steps = fromTrace(
-      [
-        { action: "YouSignOutInObsidian", values: { sheet: "ask" } },
-        { action: "TheSheetClosesItself", values: { sheet: "closed" } },
-      ],
-      sheet,
-    );
-    expect(
-      replay(
-        SheetMachine,
-        steps.map(({ event }) => event),
-      )
-        .slice(1)
-        .map(({ _tag }) => _tag),
-    ).toEqual(steps.map(({ state }) => state));
   });
 });

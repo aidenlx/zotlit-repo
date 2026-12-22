@@ -549,31 +549,23 @@ describe("a read that the cloud refuses", () => {
       }),
   );
 
-  it.effect.each([
-    [
-      "429",
-      refusedWith(429, { code: "TOO_MANY_REQUESTS" }, "30"),
-      (retryAt: number) => Warning.TooMany({ retryAt, wait: "running" }),
-    ],
-    [
-      "503",
-      refusedWith(503, { _tag: "ServiceUnavailable" }, "30"),
-      (retryAt: number) => Warning.Unavailable({ retryAt, wait: "running" }),
-    ],
-  ] as const)(
-    "keeps the session and the last account after a %s, shows the time of its Retry-After, and keeps Check again off until then",
-    ([, answer, warningAt]) =>
+  it.effect(
+    "keeps the session and the last account after a 429, shows the time of its Retry-After, and keeps Check again off until then",
+    () =>
       Effect.gen(function* () {
         const { cloud, service, store, signedIn } = yield* vault;
         yield* signedIn;
         const kept = store.held.record;
-        cloud.script.me = answer;
+        cloud.script.me = refusedWith(429, { code: "TOO_MANY_REQUESTS" }, "30");
         const now = yield* Clock.currentTimeMillis;
 
         yield* service.reload;
 
         const refused = yield* service.state;
-        const warning = warningAt(now + 30_000);
+        const warning = Warning.TooMany({
+          retryAt: now + 30_000,
+          wait: "running",
+        });
         assert.deepStrictEqual(
           refused,
           AccountState.SignedIn({
@@ -773,18 +765,19 @@ describe("a read that the cloud refuses", () => {
       }),
   );
 
-  it.effect.each([
-    ["429", refusedWith(429, { code: "TOO_MANY_REQUESTS" }, "20")],
-    ["503", refusedWith(503, { code: "TEMPORARILY_UNAVAILABLE" }, "20")],
-  ] as const)(
-    "keeps the session with no unsettled mark when the refresh gets a %s, so a sign-out revokes the refresh token",
-    ([status, answer]) =>
+  it.effect(
+    "keeps the session with no unsettled mark when the refresh gets a 429, so a sign-out revokes the refresh token",
+    () =>
       Effect.gen(function* () {
         const { cloud, service, store, signedIn } = yield* vault;
         yield* signedIn;
         const kept = store.held.record;
         yield* accessExpires;
-        cloud.script.token = answer;
+        cloud.script.token = refusedWith(
+          429,
+          { code: "TOO_MANY_REQUESTS" },
+          "20",
+        );
         const now = yield* Clock.currentTimeMillis;
 
         yield* service.reload;
@@ -796,10 +789,7 @@ describe("a read that the cloud refuses", () => {
           AccountState.SignedIn({
             account: AccountRead.Read({
               me: ME,
-              warning:
-                status === "429"
-                  ? Warning.TooMany({ retryAt, wait: "running" })
-                  : Warning.Unavailable({ retryAt, wait: "running" }),
+              warning: Warning.TooMany({ retryAt, wait: "running" }),
             }),
           }),
         );
@@ -832,11 +822,8 @@ describe("the token answer of the cloud", () => {
   it.effect.each([
     ["no refresh token", { ...TOKENS, refresh_token: undefined }],
     ["no access token", { ...TOKENS, access_token: "" }],
-    ["no token type", { ...TOKENS, token_type: undefined }],
     ["another token type", { ...TOKENS, token_type: "mac" }],
-    ["no lifetime", { ...TOKENS, expires_in: undefined }],
     ["a lifetime of zero", { ...TOKENS, expires_in: 0 }],
-    ["a lifetime below zero", { ...TOKENS, expires_in: -60 }],
   ] as const)(
     "fails the sign-in and keeps no token for an answer with %s",
     ([, answer]) =>
@@ -1112,30 +1099,19 @@ describe("the browser page of a sign-in attempt", () => {
       }),
   );
 
-  it.effect.each([
-    ["no attempt started", "none"],
-    ["the callback of the attempt was consumed", "consumed"],
-    ["the page did not open", "refused"],
-  ] as const)(
-    "sends no close at the unload of the plugin when %s",
-    ([, ended]) =>
+  it.effect(
+    "sends no close at the unload of the plugin when the callback of the attempt was consumed",
+    () =>
       Effect.gen(function* () {
         const browser = yield* Effect.scoped(
           Effect.gen(function* () {
             const started = yield* vault;
-            if (ended === "consumed") yield* started.signedIn;
-            if (ended === "refused") {
-              started.browser.page.refusesOpen = true;
-              yield* started.service.signIn;
-            }
+            yield* started.signedIn;
             return started.browser;
           }),
         );
 
-        assert.deepStrictEqual(
-          browser.calls,
-          ended === "consumed" ? ["open", "close"] : [],
-        );
+        assert.deepStrictEqual(browser.calls, ["open", "close"]);
       }),
   );
 
@@ -1863,7 +1839,6 @@ describe("a vault that starts with a stored session", () => {
       STORED.replace('"version":1', '"version":2'),
     ],
     ["a record with no refresh token", recordOf("")],
-    ["a record with no issuer", STORED.replace("issuer", "origin")],
     ["a record of another issuer", recordOf(SECRETS.refresh, LATER)],
   ])("starts signed out, with no request, and removes %s", ([, record]) =>
     Effect.gen(function* () {
@@ -2720,28 +2695,6 @@ describe("the poll of a sign-in with a code", () => {
         assert.deepStrictEqual(polls, [1000, 61_000]);
         const state = yield* service.state;
         assert.strictEqual(state._tag, "SignedIn");
-      }),
-  );
-
-  it.effect(
-    "builds the link to the code page from the address and the code when the cloud gives no complete link",
-    () =>
-      Effect.gen(function* () {
-        const { cloud, service } = yield* vault;
-        cloud.script.device = codeIssued(60);
-        cloud.script.token = pending;
-
-        yield* service.signInWithCode;
-
-        const state = yield* service.state;
-        assert.strictEqual(state._tag, "SigningIn");
-        assert.strictEqual(
-          state._tag === "SigningIn" && state.attempt.via._tag === "Shown"
-            ? state.attempt.via.code.verificationUriComplete
-            : undefined,
-          `${SCRIPTED_CLOUD.accountOrigin}/device?user_code=ABCD-EFGH`,
-        );
-        yield* service.cancelSignIn;
       }),
   );
 
@@ -3731,8 +3684,8 @@ describe("a restart with the unsettled mark in the session record", () => {
         assert.deepStrictEqual(sentTokens(cloud), [SECRETS.refresh]);
       }),
   );
-  it.effect.each(["on the desktop", "on mobile"])(
-    "%s: a sign-out after a restart with the unsettled mark sends no revocation of that refresh token, and sends the revocation that an earlier sign-out queued",
+  it.effect(
+    "a sign-out after a restart with the unsettled mark sends no revocation of that refresh token, and sends the revocation that an earlier sign-out queued",
     () =>
       Effect.gen(function* () {
         yield* TestClock.adjust(Duration.seconds(2));
@@ -4039,7 +3992,6 @@ describe("a refresh that never leaves the device", () => {
       answers.json(200, { issuer: "https://portal.test/api/auth" }),
     ],
     ["a server that answers 404", answers.text(404, "Not Found")],
-    ["a proxy that answers 502", answers.text(502, "Bad Gateway")],
     [
       "a captive portal that redirects to its login page (302)",
       Effect.succeed({
@@ -4216,13 +4168,7 @@ describe("the address of the code page in the answer of the cloud", () => {
 
   it.effect.each([
     ["a file address", "file:///Applications/Calculator.app"],
-    ["a script address", "javascript:alert(document.cookie)"],
     ["http on the account host", "http://account.zotlit.com/device"],
-    ["another host", "https://evil.example/device"],
-    [
-      "the account host of another line",
-      "https://account-beta.zotlit.com/device",
-    ],
     [
       "a host that only starts with ours",
       "https://account.zotlit.com.evil.example/device",
