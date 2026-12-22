@@ -34,12 +34,9 @@ export default defineConfig({
       },
     },
     {
-      files: [
-        "packages/scripts/lib/shell/templates/**",
-        "packages/scripts/lib/shell/scanner-eslint.config.js",
-      ],
+      files: ["packages/scripts/lib/shell/templates/**"],
       rules: {
-        // the shell templates and the scanner config are plain JavaScript that generation copies into other files
+        // the shell templates are plain JavaScript that generation copies into other files
         "typescript/no-unsafe-member-access": "off",
         "typescript/no-unsafe-assignment": "off",
         "typescript/no-unsafe-call": "off",

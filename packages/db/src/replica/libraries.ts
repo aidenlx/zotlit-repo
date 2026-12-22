@@ -1,7 +1,12 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
 
 import type { Group as WebApiGroup } from "@zotlit/zotero-api";
+
+import {
+  createGroupLibrary,
+  groupLibrary,
+  writeGroup,
+} from "./sql/queries.gen.ts";
 
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 
@@ -14,52 +19,26 @@ export function findLibraryID(
   library: ReplicaLibraryRef,
 ): number | undefined {
   if (library.type === "user") return USER_LIBRARY_ID;
-  const row = db.get<{ libraryID: number }>(
-    sql`select libraryID from groups where groupID = ${library.groupID}`,
-  );
-  return row === undefined ? undefined : Number(row.libraryID);
+  return db.get(groupLibrary({ groupID: library.groupID }))?.libraryID;
 }
 
 export function upsertGroupLibrary(
   db: ZoteroDatabase,
   group: WebApiGroup,
 ): number {
-  const known = findLibraryID(db, { type: "group", groupID: group.id });
   const libraryID =
-    known ??
-    Number(
-      db.get<{ libraryID: number }>(
-        sql`insert into libraries (type, editable, filesEditable) values ('group', 0, 0) returning libraryID`,
-      )!.libraryID,
-    );
+    findLibraryID(db, { type: "group", groupID: group.id }) ??
+    db.get(createGroupLibrary())!.libraryID;
   db.run(
-    sql`insert into groups (groupID, libraryID, name, description, version) values (${group.id}, ${libraryID}, ${group.data.name}, ${group.data.description ?? ""}, ${group.version})
-      on conflict (groupID) do update set name = excluded.name, description = excluded.description, version = excluded.version`,
+    writeGroup({
+      groupID: group.id,
+      libraryID,
+      name: group.data.name,
+      description: group.data.description ?? "",
+      version: group.version,
+    }),
   );
   return libraryID;
-}
-
-export function findItemID(
-  db: ZoteroDatabase,
-  libraryID: number,
-  key: string,
-): number | undefined {
-  const row = db.get<{ itemID: number }>(
-    sql`select itemID from items where libraryID = ${libraryID} and key = ${key}`,
-  );
-  return row === undefined ? undefined : Number(row.itemID);
-}
-
-export function findItemKey(
-  db: ZoteroDatabase,
-  itemID: number,
-): { libraryID: number; key: string } | undefined {
-  const row = db.get<{ libraryID: number; key: string }>(
-    sql`select libraryID, key from items where itemID = ${itemID}`,
-  );
-  return row === undefined
-    ? undefined
-    : { libraryID: Number(row.libraryID), key: row.key };
 }
 
 export function localLibraryID(

@@ -7,7 +7,7 @@ import { expect } from "vitest";
 
 import { getAnnotationsByKey } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -56,10 +56,10 @@ type Images = Partial<Pick<ExcerptImageFixture, "operation" | "resolve">>;
 const seeded = Effect.gen(function* () {
   const client = yield* Effect.acquireRelease(
     Effect.sync(() => createClient(":memory:")),
-    (db) => Effect.sync(() => db.$client.close()),
+    (db) => Effect.sync(() => db.sqlite.close()),
   );
-  createFixtureSchema(client.$client);
-  client.$client.exec(SEED);
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(SEED);
   const service = yield* Effect.acquireDisposable(
     Effect.sync(() => inProcessReadsService(sharedClientOpener(client))),
   );

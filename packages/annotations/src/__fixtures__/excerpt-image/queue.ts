@@ -49,4 +49,3 @@ export const queueFixture = Effect.fn("queueFixture")(function* (
     idle: () => bridge.runPromise(queue.idle),
   };
 });
-export type QueueFixture = Effect.Success<ReturnType<typeof queueFixture>>;

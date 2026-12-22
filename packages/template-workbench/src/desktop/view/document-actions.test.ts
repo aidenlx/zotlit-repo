@@ -25,6 +25,7 @@ it.effect.each([true, false])(
         beginDraft: () => void order.push("begin-draft"),
         openDraft: Effect.sync(() => void order.push("open-draft")),
         restore: Effect.sync(() => void order.push("restore")),
+        reopen: Effect.sync(() => void order.push("reopen")),
         source: Effect.succeed("Built-in Default"),
         applySource: (value) => {
           order.push("apply-source");
@@ -39,6 +40,30 @@ it.effect.each([true, false])(
       );
       expect(source).toBe(confirmed ? "Built-in Default" : "Current");
     }),
+);
+
+it.effect("reopens the document when the restore fails", () =>
+  Effect.gen(function* () {
+    const order: string[] = [];
+    const error = yield* Effect.flip(
+      restoreDefaultDocument({
+        confirm: Effect.succeed(true),
+        save: Effect.void,
+        beginDraft: () => {},
+        openDraft: Effect.sync(() => void order.push("open-draft")),
+        restore: Effect.fail("The trash refused the document"),
+        reopen: Effect.suspend(() => {
+          order.push("reopen");
+          return Effect.fail("The leaf is closed");
+        }),
+        source: Effect.succeed("Built-in Default"),
+        applySource: () => void order.push("apply-source"),
+      }),
+    );
+
+    expect(error).toBe("The trash refused the document");
+    expect(order).toEqual(["open-draft", "reopen"]);
+  }),
 );
 
 it.effect(

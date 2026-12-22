@@ -26,7 +26,6 @@ import {
   getAttachmentsByKey,
   getIndexedItemIDsByCollection,
   getItemsByKey,
-  getNoteByKey,
   getNoteItemIDsByCollection,
   getNotesByKey,
 } from "@zotlit/db";
@@ -141,8 +140,6 @@ function recordStatements() {
   };
 }
 
-const LIST_NAME = regex("const (?<name>\\w+) = list\\(", "gu");
-
 const REPLICA_SOURCES = new URL("../../../db/src/replica/", import.meta.url);
 
 function skipQuoted(text: string, at: number): number {
@@ -185,16 +182,22 @@ function readTemplate(
   return { parts, values, end: i + 1 };
 }
 
-function jsonStatements() {
-  return readdirSync(REPLICA_SOURCES)
+function jsonStatements(): string[][] {
+  const read = (name: string) =>
+    readFileSync(new URL(name, REPLICA_SOURCES), "utf8");
+  const files = readdirSync(new URL("sql/", REPLICA_SOURCES))
+    .filter((name) => name.endsWith(".sql"))
+    .map((name) =>
+      read(`sql/${name}`)
+        .replace(/^(?:--.*\n)+/u, "")
+        .trim(),
+    )
+    .filter((text) => text.includes("json_each("))
+    .map((text) => text.split(/:\w+/u));
+  const tagged = readdirSync(REPLICA_SOURCES)
     .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
     .flatMap((name) => {
-      const text = readFileSync(new URL(name, REPLICA_SOURCES), "utf8");
-      const lists = new Set(
-        [...text.matchAll(LIST_NAME)].flatMap(
-          (match) => match.groups?.name ?? [],
-        ),
-      );
+      const text = read(name);
       const found: ReturnType<typeof readTemplate>[] = [];
       for (
         let at = text.indexOf("sql`");
@@ -206,10 +209,11 @@ function jsonStatements() {
         .filter(
           ({ parts, values }) =>
             parts.join("").includes("json_each(") ||
-            values.some((value) => value.includes("list(") || lists.has(value)),
+            values.some((value) => value.includes("list(")),
         )
         .map(({ parts }) => parts);
     });
+  return [...files, ...tagged];
 }
 
 function ranWith(source: string, parts: readonly string[]) {
@@ -229,7 +233,7 @@ const CHILD_TABLES = new Set([
   "collectionItems",
 ]);
 const SCANNED = regex("^SCAN (?<name>\\w+)", "u");
-const ALIAS = regex('"(?<table>\\w+)" as "(?<alias>\\w+)"', "gu");
+const ALIAS = regex("(?<table>\\w+) as (?<alias>\\w+)", "gu");
 
 function scansChildTable(detail: string, source: string): boolean {
   const name = SCANNED.exec(detail)?.groups.name;
@@ -267,8 +271,6 @@ function callKeyedReaders(
   getAttachmentByKey(db, attachments[0]!, 1);
   reading("getNotesByKey");
   getNotesByKey(db, 1, notes);
-  reading("getNoteByKey");
-  getNoteByKey(db, notes[0]!, { libraryID: 1 });
   for (const { key } of user.collections) {
     reading("getIndexedItemIDsByCollection");
     getIndexedItemIDsByCollection(db, { libraryID: 1, collectionKey: key });
@@ -567,7 +569,7 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
         }
         const staged = [
           [
-            "select a.parentItemID, a.lastRead * 1000 from itemAttachments a not indexed",
+            "select a.parentItemID, a.lastRead * 1000 from itemAttachments as a not indexed",
             ["SCAN a"],
           ],
           [
@@ -693,15 +695,17 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
         }
         const recent = (text: string) => {
           const found = keyed.filter(({ statement }) =>
-            statement.source.startsWith(text),
+            statement.source.replaceAll(/\s+/gu, " ").startsWith(text),
           );
           expect(found, text).toHaveLength(1);
           return found[0]!.plan.map((row) => row.detail);
         };
         const top = recent(
-          "select d.itemID, d.libraryID, d.key, d.activity from itemIndexItems as d where",
+          "select itemID, libraryID, key, activity from itemIndexItems where",
         );
-        expect(top[0]).toBe("SCAN d USING COVERING INDEX itemIndexActivity");
+        expect(top[0]).toBe(
+          "SCAN itemIndexItems USING COVERING INDEX itemIndexActivity",
+        );
         expect(top).not.toContainEqual(
           expect.stringMatching(/^USE TEMP B-TREE/u),
         );
@@ -713,9 +717,9 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
           expect.stringMatching(/^SCAN j VIRTUAL TABLE/u),
           "SEARCH d USING INDEX itemIndexItemKeys (key=?)",
         ]);
-        const counted = recent("select count(*) from itemIndexItems as d");
+        const counted = recent("select count(*) as rows from itemIndexItems");
         expect(counted[0]).toBe(
-          "SCAN d USING COVERING INDEX itemIndexActivity",
+          "SCAN itemIndexItems USING COVERING INDEX itemIndexActivity",
         );
         expect(counted).not.toContainEqual(
           expect.stringMatching(/^USE TEMP B-TREE/u),
@@ -759,7 +763,6 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             "getAttachmentsByKey",
             "getAttachmentByKey",
             "getNotesByKey",
-            "getNoteByKey",
             "getIndexedItemIDsByCollection",
             "getNoteItemIDsByCollection",
             "readActivitySignals",

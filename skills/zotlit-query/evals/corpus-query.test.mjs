@@ -8,7 +8,8 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-import { connectClient, createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
+import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { attachmentAbsPath } from "@zotlit/db/path";
 import {
@@ -31,7 +32,6 @@ import {
   searchSource,
   withSearchTokenizer,
 } from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
-import { nodeClient } from "@zotlit/zotero-reads/desktop/node-client.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 import {
   ItemSearch,
@@ -58,14 +58,13 @@ async function indexedCopy(root) {
   );
   while (writeLocalSearchStep(searchClient, follow, 500) > 0);
   while (writeLocalUnitStep(searchClient) > 0);
-  const shared = Object.create(searchClient, {
-    $client: { value: { close() {} } },
-  });
   const scope = Scope.makeUnsafe();
   const context = await Effect.runPromise(
     Layer.buildWithScope(
       layerFullTextItemSearch({ slipTerms: 8 }).pipe(
-        Layer.provide(layerRcRef(() => nodeClient(shared))),
+        Layer.provide(
+          layerRcRef(() => ({ client: searchClient, close: Effect.void })),
+        ),
       ),
       scope,
     ),
@@ -98,7 +97,7 @@ await test("every case oracle matches a real query over the seeded Fixture", asy
       root,
     ]);
     client = createClient(join(root, "zotero-data", "zotero.sqlite"), {
-      connection: { readOnly: true },
+      readOnly: true,
     });
     searched = FIXTURE_LIBRARY === null ? null : await indexedCopy(root);
     const cases = [
@@ -230,7 +229,7 @@ await test("every case oracle matches a real query over the seeded Fixture", asy
         );
       });
   } finally {
-    client?.$client.close();
+    client?.sqlite.close();
     await searched?.close();
     await rm(base, { recursive: true, force: true });
     await rm(root, { recursive: true, force: true });

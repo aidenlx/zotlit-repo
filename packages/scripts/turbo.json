@@ -33,6 +33,11 @@
         "!lib/test-*.ts"
       ]
     },
+    "generate:sample-items": {
+      "cache": false,
+      "dependsOn": ["@zotlit/db#generate:queries"],
+      "outputLogs": "errors-only"
+    },
     "test": {
       "tags": ["ci-shard-2"],
       "inputs": [

@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import {
@@ -94,8 +94,8 @@ function fakeWorkers(
       const context = yield* Layer.build(
         layerRcRef(() => {
           const client = createClient(":memory:");
-          createFixtureSchema(client.$client);
-          client.$client.exec(
+          createFixtureSchema(client.sqlite);
+          client.sqlite.exec(
             `insert into libraries (libraryID, type, version, clientVersion) values (1, 'user', ${n}, 0)`,
           );
           return nodeClient(client);

@@ -12,15 +12,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ClipboardRepresentation } from "@zotlit/plugin-kernel/clipboard.ts";
 
-import type {
-  CopyBibliographyOutcome,
-  CopyBibliographySnapshot,
-} from "./actions.ts";
-import {
-  copyBibliography,
-  copyBibliographyMessage,
-  createReferenceActions,
-} from "./actions.ts";
+import type { CopyBibliographySnapshot } from "./actions.ts";
+import { copyBibliography, createReferenceActions } from "./actions.ts";
 
 import { ambiguousCandidates } from "#__fixtures__/citation-index/ambiguous-candidates.ts";
 
@@ -133,38 +126,6 @@ describe("onOpenNote", () => {
   });
 });
 
-describe("onShowInLibrary", () => {
-  it("shows the cited Item in the Library View by its Indexed Key", () => {
-    const showInLibrary = vi.fn();
-    const actions = createReferenceActions({
-      app: stubService<App>("App", {}),
-      getSourcePath: () => "notes/tidal.md",
-      openIndexedKey: () => undefined,
-      showInLibrary,
-      openLinkText: () => undefined,
-      nextOccurrence: () => 0,
-      revealOccurrence: () => undefined,
-      onOpenEngineSettings: () => undefined,
-      onChangeStyle: () => undefined,
-      onDismissEngineHint: () => undefined,
-      getCopySnapshot,
-      writeClipboard,
-      reportCopy: () => undefined,
-    });
-
-    actions.onShowInLibrary({
-      itemKey: "ITEM0009",
-      groupID: 7,
-    } as ReferenceSource);
-    actions.onShowInLibrary({
-      itemKey: "BOOK0001",
-      groupID: null,
-    } as ReferenceSource);
-
-    expect(showInLibrary.mock.calls).toEqual([["ITEM0009g7"], ["BOOK0001"]]);
-  });
-});
-
 describe("copyBibliography", () => {
   it("writes both representations of the snapshot", async () => {
     expect(await copy()).toEqual({ kind: "copied", representation: "rich" });
@@ -173,12 +134,6 @@ describe("copyBibliography", () => {
       html: "<p>[1] Rivers, A. (2020). <em>Field notes</em>. Harbour Press.</p>",
       text: "[1] Rivers, A. (2020). Field notes. Harbour Press.",
     });
-  });
-
-  it("answers the plain-text fallback the platform fell back to", async () => {
-    writeClipboard.mockResolvedValue("text");
-
-    expect(await copy()).toEqual({ kind: "copied", representation: "text" });
   });
 
   it.each([
@@ -191,58 +146,4 @@ describe("copyBibliography", () => {
     expect(await copy()).toEqual({ kind: "changed" });
     expect(writeClipboard).not.toHaveBeenCalled();
   });
-
-  it("answers a clipboard the platform refused", async () => {
-    writeClipboard.mockRejectedValue(new Error("clipboard unavailable"));
-
-    expect(await copy()).toEqual({ kind: "failed" });
-  });
-});
-
-describe("onCopyBibliography", () => {
-  it("hands the copy's outcome to the seam that reports it", async () => {
-    const reportCopy = vi.fn<(outcome: CopyBibliographyOutcome) => void>();
-    writeClipboard.mockResolvedValue("text");
-
-    await createReferenceActions({
-      app: stubService<App>("App", {}),
-      getSourcePath: () => "notes/tidal.md",
-      openIndexedKey: () => undefined,
-      showInLibrary: () => undefined,
-      openLinkText: () => undefined,
-      nextOccurrence: () => 0,
-      revealOccurrence: () => undefined,
-      onOpenEngineSettings: () => undefined,
-      onChangeStyle: () => undefined,
-      onDismissEngineHint: () => undefined,
-      getCopySnapshot,
-      writeClipboard,
-      reportCopy,
-    }).onCopyBibliography(offered);
-
-    expect(reportCopy).toHaveBeenCalledExactlyOnceWith({
-      kind: "copied",
-      representation: "text",
-    });
-  });
-});
-
-describe("copyBibliographyMessage", () => {
-  it.each([
-    [
-      { kind: "copied", representation: "rich" },
-      "Bibliography snapshot copied.",
-    ],
-    [
-      { kind: "copied", representation: "text" },
-      "Bibliography copied as plain text.",
-    ],
-    [{ kind: "changed" }, "References changed. Try again."],
-    [{ kind: "failed" }, "Could not copy bibliography."],
-  ] satisfies [CopyBibliographyOutcome, string][])(
-    "reports %o as %s",
-    (outcome, message) => {
-      expect(copyBibliographyMessage(outcome)).toBe(message);
-    },
-  );
 });

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { CONTRACT_VERSION } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import annotationSchema from "@zotlit/db/contract/annotation.schema.json";
 import filenameSchema from "@zotlit/db/contract/filename.schema.json";
 import fullContract from "@zotlit/db/contract/ir.json" with { type: "json" };
@@ -435,7 +435,7 @@ function createFixture(extraSeed?: string): {
   [Symbol.dispose](): void;
 } {
   const client = createClient(":memory:");
-  const sqlite = client.$client;
+  const sqlite = client.sqlite;
   try {
     seed(sqlite);
     if (extraSeed) sqlite.exec(extraSeed);

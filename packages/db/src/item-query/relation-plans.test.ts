@@ -1,13 +1,12 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { Effect } from "effect";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { expect, it } from "vitest";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { sql } from "@zotlit/sqlite";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 import type { ItemQueryReaderError } from "./index.ts";
 import {
@@ -19,7 +18,6 @@ import {
 } from "./index.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { relations } from "#drizzle/relations.ts";
 import { openParityPair } from "#replica/__fixtures__/parity.ts";
 
 const require = createRequire(import.meta.url);
@@ -39,30 +37,24 @@ const READERS: readonly (readonly [
   >,
   outer: string,
 ])[] = [
-  ["item-annotations", readItemAnnotations, "annotationParent"],
-  ["attachment-annotations", readAttachmentAnnotations, "annotationAttachment"],
-  ["item-attachments", readItemAttachments, "attachmentParent"],
-  ["item-notes", readItemNotes, "noteParent"],
+  ["item-annotations", readItemAnnotations, "p"],
+  ["attachment-annotations", readAttachmentAnnotations, "f"],
+  ["item-attachments", readItemAttachments, "p"],
+  ["item-notes", readItemNotes, "p"],
 ];
 
 function statementTexts(): Map<string, string> {
   using scenario = openScenarioDatabase(connectClient);
-  const queries: string[] = [];
-  const db = drizzle({
-    client: scenario.sqlite,
-    relations,
-    logger: {
-      logQuery(query) {
-        queries.push(query);
-      },
-    },
+  const texts: string[] = [];
+  const db = connectClient(scenario.sqlite, ({ text }) => {
+    texts.push(text);
   });
   return new Map(
     READERS.map(([reader, read]) => {
       Effect.runSync(
         Effect.provideService(read([1]), ItemQueryDatabase, { client: db }),
       );
-      return [reader, queries.at(-1)!];
+      return [reader, texts.at(-1)!];
     }),
   );
 }
@@ -81,7 +73,7 @@ it("reads each Relation List page from the parent, then its children in index or
   using highest = openScenarioDatabase(connectClient);
   using lowest = openScenarioDatabase(connectClient, { layout: "lowest" });
   using nodeReplica = openParityPair();
-  const wasm = sqliteWasm.open({ file: "/relation-plans.sqlite", relations });
+  const wasm = sqliteWasm.open({ file: "/relation-plans.sqlite" });
   using wasmReplica = openParityPair({
     openReplica: () => ({ db: wasm.db, close: () => wasm.close() }),
   });

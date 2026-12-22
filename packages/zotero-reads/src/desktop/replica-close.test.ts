@@ -5,15 +5,17 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import type { ZoteroWriteDatabase } from "@zotlit/db";
 import {
-  appendInbox,
   closeBuild,
+  MEMBER_RANGE,
+  SEARCH_RANGE,
+} from "@zotlit/db/__fixtures__/internals";
+import {
+  appendInbox,
   createReplica,
   deltaSteps,
   drain,
   emptyReport,
-  MEMBER_RANGE,
   ReplicaWriter,
-  SEARCH_RANGE,
   waves,
 } from "@zotlit/db/replica";
 import {

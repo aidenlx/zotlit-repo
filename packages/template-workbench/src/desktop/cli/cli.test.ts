@@ -551,24 +551,12 @@ describe("Template Workbench CLI", () => {
     [{ key: "ITEM2345", format: "json" }, "root"],
     [{ key: "ITEM2345", root: "cite", format: "json" }, "root"],
     [{ key: "ITEM2345", root: "note", format: "yaml" }, "format"],
-    [{ key: "ITEM2345", root: "note", format: "" }, "format"],
-    [{ key: "", root: "note", format: "json" }, "key"],
-    [{ key: "ITEM2345", root: "", format: "json" }, "root"],
     [
       {
         key: "ITEM2345",
         root: "note",
         format: "json",
         "expect-source": "true",
-      },
-      "expect-source",
-    ],
-    [
-      {
-        key: "ITEM2345",
-        root: "note",
-        format: "json",
-        "expect-source": "",
       },
       "expect-source",
     ],

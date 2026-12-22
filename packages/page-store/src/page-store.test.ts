@@ -1,12 +1,12 @@
 import type { PageStoreOptions, RowStore } from "#index.ts";
-import { sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
-import { describeDriverConformance } from "@zotlit/db-testing/conformance";
-import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { sql } from "@zotlit/sqlite";
+import { describeDriverConformance } from "@zotlit/sqlite/__fixtures__/conformance";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 import {
   memoryRowStore,

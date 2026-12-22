@@ -13,8 +13,8 @@ import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.
 
 import { restoreTemplateData } from "./restore-template-data.ts";
 import { SAMPLE_ANNOTATIONS, sampleSnapshot } from "./sample-annotations.ts";
-import book from "./samples/book.json" with { type: "json" };
-import journalArticle from "./samples/journal-article.json" with { type: "json" };
+import book from "./samples/generated/book.json" with { type: "json" };
+import journalArticle from "./samples/generated/journal-article.json" with { type: "json" };
 
 export const CITATION_EXAMPLE_IDS = [
   "one-item",

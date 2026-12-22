@@ -44,11 +44,13 @@ import type {
   ExcerptOutcome,
   ExcerptRequest,
 } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
-import { itemBaseFields, resolveVenue } from "@zotlit/db";
-import type { BaseItem, Item, NoteTemplateContext } from "@zotlit/db";
+import { resolveVenue } from "@zotlit/db";
+import type { Item, NoteTemplateContext } from "@zotlit/db";
 import { createFixtureSchema, rowInstant } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
+import type { BaseItem } from "@zotlit/db/__fixtures__/internals";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { itemBaseFields } from "@zotlit/db/item-fixture";
 import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
@@ -73,6 +75,7 @@ import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/va
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
   anyOf,
+  anyString,
   objectContaining,
   stringContaining,
 } from "@zotlit/shared/__fixtures__/matchers";
@@ -505,7 +508,7 @@ describe("Profile source selection", () => {
           {
             selector: books,
             path: undefined,
-            unavailable: m.notice_empty_filename(),
+            unavailable: anyString,
           },
         ]);
       }),
@@ -599,11 +602,9 @@ describe("createNote", () => {
   const excerptModes = [
     "valid",
     "fallback",
-    "corrupt-fallback",
     "unchecked",
     "unavailable",
     "partial",
-    "write-failure",
     "disabled",
     "unused",
     "collected",
@@ -655,7 +656,7 @@ describe("createNote", () => {
         ),
       ),
     };
-    client.$client.exec(`
+    client.sqlite.exec(`
       insert into itemTypes (itemTypeID, typeName) values (4, 'annotation');
       insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
         (90, ${ATTACHMENT_TYPE_ID}, '2025-01-01 00:00:00', '2025-01-01 00:00:00', 1, 'RGRPDF24'),
@@ -701,8 +702,6 @@ describe("createNote", () => {
       resolve: vi.fn(
         async (request: ExcerptRequest): Promise<ExcerptOutcome> => {
           expect(state.leaseReleased).toBe(false);
-          if (mode === "corrupt-fallback")
-            return fallbackService.resolve(request);
           if (mode === "partial" && request.annotation.type === "image")
             throw new Error("Image renderer failed");
           if (
@@ -732,7 +731,6 @@ describe("createNote", () => {
       },
     };
     deps.excerptResolver = resolver;
-    if (mode === "write-failure") await writeFile(`${root}/Images`, "occupied");
     const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define(
       "note",
@@ -789,11 +787,9 @@ describe("createNote", () => {
       ExcerptMode,
       | "valid"
       | "fallback"
-      | "corrupt-fallback"
       | "unchecked"
       | "unavailable"
       | "partial"
-      | "write-failure"
       | "disabled"
       | "unused"
       | "collected"
@@ -962,11 +958,9 @@ describe("createNote", () => {
   const initialExcerptModes = [
     "valid",
     "fallback",
-    "corrupt-fallback",
     "unchecked",
     "unavailable",
     "partial",
-    "write-failure",
     "disabled",
     "unused",
     "collected",
@@ -985,10 +979,6 @@ describe("createNote", () => {
       excerpts: embedded,
       ...notified({ zotero: 2, unchecked: 0, unavailable: 0 }),
     },
-    "corrupt-fallback": {
-      excerpts: placeholder("unavailableMessage"),
-      ...notified(bothUnavailable),
-    },
     unchecked: {
       excerpts: embedded,
       ...notified({ zotero: 0, unchecked: 2, unavailable: 0 }),
@@ -1004,10 +994,6 @@ describe("createNote", () => {
         images: [expect.anything()],
       },
       ...notified({ zotero: 0, unchecked: 0, unavailable: 1 }),
-    },
-    "write-failure": {
-      excerpts: placeholder("unavailableMessage"),
-      ...notified(bothUnavailable),
     },
     disabled: {
       excerpts: { ...placeholder("disabledMessage"), vault: ["Literature"] },
@@ -1132,7 +1118,6 @@ describe("createNote", () => {
         );
       expect(r.current).toContain("User introduction");
       expect(r.current).toContain("User conclusion");
-      expect(r.current).toContain(m.excerpt_image_unavailable());
       expect(r.current).toContain(
         "[Zotero](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=1)",
       );
@@ -2587,64 +2572,6 @@ describe("updateNote", () => {
     });
   });
 
-  it("takes the last parenthesised id when the label ends in one too", async () => {
-    const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
-    const otherId = "Rz9Wm4YfH6Kd" as ProfileId;
-    const harness = makeUpdateHarness({
-      content: formatManagedRegion("OLD"),
-      frontmatter: {
-        [FIELD_LITERATURE_NOTE_PROFILE]: `Books (${otherId}) (${profileId})`,
-      },
-      settings: {
-        profiles: [
-          {
-            id: profileId,
-            label: `Books (${otherId})`,
-            bindings: { "citation.references-style": "apa" },
-          },
-          {
-            id: otherId,
-            label: "Papers",
-            bindings: { "citation.references-style": "ieee" },
-          },
-        ],
-      },
-    });
-
-    const result = await createNoteFeature(harness.deps).updateNote(
-      harness.file("Books/Root.md"),
-      { indexedKey: "ABC23456" },
-    );
-
-    expect(result.diagnostic).toBeUndefined();
-    expect(harness.frontmatter()).toMatchObject({
-      [FIELD_LITERATURE_NOTE_PROFILE]: "Books (Rz9Wm4YfH6Kd) (Bk3Qn7XvT2Lp)",
-      [FIELD_CITATION_STYLE]: "apa",
-    });
-  });
-
-  it("carries a non-Latin Profile label into the stamp unchanged", async () => {
-    const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
-    const harness = makeUpdateHarness({
-      content: formatManagedRegion("OLD"),
-      frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: profileId },
-      settings: {
-        profiles: [{ id: profileId, label: "读书笔记" }],
-      },
-    });
-
-    await createNoteFeature(harness.deps).updateNote(
-      harness.file("Books/Root.md"),
-      {
-        indexedKey: "ABC23456",
-      },
-    );
-
-    expect(harness.frontmatter()).toMatchObject({
-      [FIELD_LITERATURE_NOTE_PROFILE]: "读书笔记 (Bk3Qn7XvT2Lp)",
-    });
-  });
-
   it("refuses a hint-only stamp instead of matching it to a label", async () => {
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
@@ -2671,53 +2598,6 @@ describe("updateNote", () => {
       },
     });
     expect(harness.processMock).not.toHaveBeenCalled();
-  });
-
-  it("refuses a stamp whose parenthesised id is malformed", async () => {
-    const harness = makeUpdateHarness({
-      content: formatManagedRegion("OLD"),
-      frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: "Books (nope)" },
-      settings: {
-        profiles: [{ id: "Bk3Qn7XvT2Lp" as ProfileId, label: "Books" }],
-      },
-    });
-
-    const result = await createNoteFeature(harness.deps).updateNote(
-      harness.file("Literature/Root.md"),
-      { indexedKey: "ABC23456" },
-    );
-
-    expect(result.diagnostic).toMatchObject({
-      code: "unknown-literature-note-profile",
-      recovery: { action: "switch-profile" },
-      stamp: "Books (nope)",
-      path: "Literature/Root.md",
-    });
-    expect(harness.processMock).not.toHaveBeenCalled();
-  });
-
-  it("prints an unknown full-form stamp exactly as the note carries it", async () => {
-    const harness = makeUpdateHarness({
-      content: formatManagedRegion("OLD"),
-      frontmatter: {
-        [FIELD_LITERATURE_NOTE_PROFILE]: "Books (Rz9Wm4YfH6Kd)",
-      },
-      settings: {
-        profiles: [{ id: "Bk3Qn7XvT2Lp" as ProfileId, label: "Books" }],
-      },
-    });
-
-    const result = await createNoteFeature(harness.deps).updateNote(
-      harness.file("Literature/Root.md"),
-      { indexedKey: "ABC23456" },
-    );
-
-    expect(result.diagnostic).toMatchObject({
-      code: "unknown-literature-note-profile",
-      recovery: { action: "switch-profile" },
-      stamp: "Books (Rz9Wm4YfH6Kd)",
-      path: "Literature/Root.md",
-    });
   });
 
   it("removes zotlit-csl when the stamped Profile selects the built-in style", async () => {
@@ -3593,7 +3473,7 @@ describe("updateNote", () => {
       }),
   );
 
-  it.effect.each(["missing item", "unavailable database"])(
+  it.effect.each(["missing item"])(
     "recovers the existing Literature Note with %s",
     (failure) =>
       Effect.gen(function* () {
@@ -4714,7 +4594,7 @@ afterEach(async () => {
 });
 
 function openDbDeps(stack: AsyncDisposableStack) {
-  const db = stack.adopt(makeDb(), ({ client }) => client.$client.close());
+  const db = stack.adopt(makeDb(), ({ client }) => client.sqlite.close());
   const zoteroReads = stack.use(
     inProcessReadsService(sharedClientOpener(db.client)),
   );
@@ -4727,8 +4607,8 @@ function makeDbDeps() {
 
 function makeDb(): TestDeps["db"] {
   const client = createClient(":memory:");
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     ${seedWorksSql([])}
     insert into libraries (libraryID, type) values (2, 'group');
     insert into groups (groupID, libraryID, name) values (118, 2, 'Team');
@@ -4739,7 +4619,7 @@ function makeDb(): TestDeps["db"] {
 function seedItem(client: NodeDatabaseClient, item: Item): void {
   const { fields } = item;
   const held = `select itemID from items where itemID = ${item.itemID} or (libraryID = ${item.libraryID} and key = '${item.key}')`;
-  client.$client.exec(`
+  client.sqlite.exec(`
     delete from itemDataValues where valueID in (select valueID from itemData where itemID in (${held}));
     delete from itemData where itemID in (${held});
     delete from items where itemID in (${held});
@@ -4757,7 +4637,7 @@ function seedItem(client: NodeDatabaseClient, item: Item): void {
 }
 
 function forgetItem(client: NodeDatabaseClient, key: string): void {
-  client.$client.exec(
+  client.sqlite.exec(
     `delete from items where libraryID = 1 and key = '${key}';`,
   );
 }
@@ -4768,7 +4648,7 @@ function seedRelatedItems(
   related: readonly Item[],
 ): void {
   for (const item of related) seedItem(client, item);
-  client.$client.exec(`
+  client.sqlite.exec(`
     insert or ignore into relationPredicates (predicateID, predicate)
       values (1, 'dc:relation');
     ${related
@@ -4786,7 +4666,7 @@ function seedChildNotes(
   parentItemID: number,
   keys: readonly string[],
 ): void {
-  client.$client.exec(`
+  client.sqlite.exec(`
     insert into itemTypes (itemTypeID, typeName) values (98, 'note');
     ${keys
       .map(

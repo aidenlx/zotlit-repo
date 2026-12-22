@@ -1,9 +1,8 @@
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
 import type { ZoteroUserIdentity } from "#queries/account.ts";
-import type { SQL } from "drizzle-orm";
-import { sql } from "drizzle-orm";
 
 import { regex } from "@zotlit/config/regex";
+import { parseJson } from "@zotlit/sqlite";
 import type {
   Collection as WebApiCollection,
   Group as WebApiGroup,
@@ -20,21 +19,68 @@ import type { ReplicaAccount } from "./create.ts";
 import { writeReplicaAccount } from "./create.ts";
 import { libraryIDOf, localLibraryID } from "./libraries.ts";
 import type { ReplicaProblem } from "./normalize.ts";
+import {
+  accountSettings,
+  accountUserID,
+  applyReadTimes,
+  beginPass,
+  clearLibraryInbox,
+  clearReadTimes,
+  clearStagedAccount,
+  completePass,
+  completePasses,
+  deleteGroup,
+  deleteInbox,
+  deleteLibrary,
+  deletePass,
+  deletePendingSlice,
+  deleteSettings,
+  deleteSkippedSlice,
+  deleteSyncMeta,
+  deleteUnlistedPasses,
+  deleteUnlistedSettings,
+  endPass,
+  firstInbox,
+  groupAttachments,
+  groupTexts,
+  groupVersions,
+  idleUnlistedPasses,
+  itemCount,
+  libraryVersion,
+  readTimeKeys,
+  recordSync,
+  reopenPasses,
+  replicaCommit,
+  someCollectionKeys,
+  someItemKeys,
+  stagedAccount,
+  stageSyncAccount,
+  stageSyncSettings,
+  syncMetaValue,
+  syncNotesAccess,
+  takeReadTimes,
+  takeSettings,
+  unpublishableLibraries,
+  writeInbox,
+  writeLibraryVersion,
+  writeReadTimes,
+  writeSyncMeta,
+} from "./sql/queries.gen.ts";
 import { WAVE_SIZE, waves } from "./wave.ts";
 import type { LibraryKeys, WaveReport, WriterOptions } from "./writer.ts";
 import {
   compareKey,
   drain,
   emptyReport,
-  hasTable,
   json,
   refreshActivity,
   ReplicaWriter,
-  sliced,
+  repeatUntilUnchanged,
 } from "./writer.ts";
 
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 import { zoteroIdentityOf } from "#queries/account.ts";
+import { hasTable } from "#search/index-tables.ts";
 
 export interface RemoteLibrary {
   readonly type: "user" | "group";
@@ -44,14 +90,8 @@ export interface RemoteLibrary {
 export const sameLibrary = (a: RemoteLibrary, b: RemoteLibrary) =>
   a.type === b.type && a.id === b.id;
 
-export function unlisted(
-  listed: readonly RemoteLibrary[],
-  type: SQL,
-  id: SQL,
-): SQL {
-  return sql`not exists (select 1 from json_each(${json(listed.map((library) => [library.type, library.id]))}) as j
-    where j.value ->> 0 = ${type} and j.value ->> 1 = ${id})`;
-}
+const listedKeys = (listed: readonly RemoteLibrary[]) =>
+  json(listed.map(({ type, id }) => [type, id]));
 
 export type SyncLibraryState = "idle" | "downloading" | "complete";
 
@@ -65,29 +105,18 @@ export interface SyncLibraryStatus {
   readonly retained: { readonly deferred: number; readonly skipped: number };
 }
 
-function where(library: RemoteLibrary) {
-  return sql`libraryType = ${library.type} and remoteID = ${library.id}`;
-}
-
 export function committedVersion(
   db: ZoteroDatabase,
   library: RemoteLibrary,
 ): number | null {
   const libraryID = localLibraryID(db, library);
   if (libraryID === undefined) return null;
-  const row = db.get<{ version: number }>(
-    sql`select version from libraries where libraryID = ${libraryID}`,
-  );
-  return row === undefined ? null : Number(row.version);
+  return db.get(libraryVersion({ libraryID }))?.version ?? null;
 }
 
 export function storedGroupVersions(db: ZoteroDatabase): Map<number, number> {
   return new Map(
-    db
-      .all<{ groupID: number; version: number }>(
-        sql`select groupID, version from groups`,
-      )
-      .map((row) => [Number(row.groupID), Number(row.version)]),
+    db.all(groupVersions()).map(({ groupID, version }) => [groupID, version]),
   );
 }
 
@@ -96,36 +125,24 @@ export function stageAccount(
   { userID, username }: ReplicaAccount,
 ): boolean {
   const stored = new Map(
-    db
-      .all<{ key: string; value: unknown }>(
-        sql`select key, value from settings where setting = 'account' and key in ('userID', 'username')`,
-      )
-      .map((row) => [row.key, String(row.value)]),
+    db.all(accountSettings()).map(({ key, value }) => [key, String(value)]),
   );
   if (
     stored.get("userID") === String(userID) &&
     stored.get("username") === username
   ) {
-    db.run(sql`delete from replicaSyncAccount`);
+    db.run(clearStagedAccount());
     return false;
   }
-  db.run(
-    sql`insert into replicaSyncAccount (account, userID, username) values (1, ${userID}, ${username})
-      on conflict (account) do update set userID = excluded.userID, username = excluded.username`,
-  );
+  db.run(stageSyncAccount({ userID, username }));
   return true;
 }
 
 function commitAccount(db: ZoteroDatabase): void {
-  const account = db.get<{ userID: number; username: string }>(
-    sql`select userID, username from replicaSyncAccount where account = 1`,
-  );
+  const account = db.get(stagedAccount());
   if (!account) return;
-  writeReplicaAccount(db, {
-    userID: Number(account.userID),
-    username: account.username,
-  });
-  db.run(sql`delete from replicaSyncAccount`);
+  writeReplicaAccount(db, account);
+  db.run(clearStagedAccount());
 }
 
 export interface LibraryPass {
@@ -142,24 +159,20 @@ export function comparesInFull(
   const libraryID = localLibraryID(db, library);
   return (
     libraryID !== undefined &&
-    db.get(
-      sql`select 1 from replicaSyncMeta where key = ${compareKey(libraryID)}`,
-    ) !== undefined
+    db.get(syncMetaValue({ key: compareKey(libraryID) })) !== undefined
   );
 }
 
 function consumeCompareMark(db: ZoteroDatabase, libraryID: number): void {
-  db.run(sql`delete from replicaSyncMeta where key = ${compareKey(libraryID)}`);
+  db.run(deleteSyncMeta({ key: compareKey(libraryID) }));
 }
 
 export function committedNotesAccess(
   db: ZoteroDatabase,
   library: RemoteLibrary,
 ): boolean | null {
-  const row = db.get<{ notesAccess: number | null }>(
-    sql`select notesAccess from replicaSyncLibraries where ${where(library)}`,
-  );
-  return row?.notesAccess == null ? null : Number(row.notesAccess) === 1;
+  const notesAccess = db.get(syncNotesAccess(library))?.notesAccess ?? null;
+  return notesAccess === null ? null : notesAccess === 1;
 }
 
 export function beginLibraryPass(
@@ -167,10 +180,12 @@ export function beginLibraryPass(
   { library, sinceVersion, targetVersion, notesAccess = true }: LibraryPass,
 ): void {
   db.run(
-    sql`insert into replicaSyncLibraries (libraryType, remoteID, state, sinceVersion, targetVersion, targetNotesAccess)
-      values (${library.type}, ${library.id}, 'downloading', ${sinceVersion}, ${targetVersion}, ${notesAccess ? 1 : 0})
-      on conflict (libraryType, remoteID) do update set state = 'downloading', sinceVersion = excluded.sinceVersion,
-        targetVersion = excluded.targetVersion, targetNotesAccess = excluded.targetNotesAccess`,
+    beginPass({
+      ...library,
+      sinceVersion,
+      targetVersion,
+      notesAccess: notesAccess ? 1 : 0,
+    }),
   );
 }
 
@@ -178,9 +193,7 @@ export function completeLibraryPass(
   db: ZoteroDatabase,
   library: RemoteLibrary,
 ): void {
-  db.run(
-    sql`update replicaSyncLibraries set state = 'complete' where ${where(library)}`,
-  );
+  db.run(completePass(library));
 }
 
 const GROUP_LAST_READ = regex(
@@ -197,16 +210,11 @@ export function stageSettings(
   settings: Readonly<Record<string, number | null>>,
 ): void {
   for (const slice of waves(Object.entries(settings)))
-    db.run(
-      sql`insert into replicaSyncSettings (libraryType, remoteID, key, value)
-        select ${library.type}, ${library.id}, value ->> 0, value ->> 1 from json_each(${json(slice)}) where true
-        on conflict (libraryType, remoteID, key) do update set value = excluded.value`,
-    );
+    db.run(stageSyncSettings({ ...library, rows: json(slice) }));
 }
 
 const settingsOf = (library: RemoteLibrary) =>
-  sql`delete from replicaSyncSettings where ${where(library)} and key in (
-    select key from replicaSyncSettings where ${where(library)} limit ${WAVE_SIZE})`;
+  deleteSettings({ ...library, limit: WAVE_SIZE });
 
 export function replaceStagedSettings(
   db: ZoteroWriteDatabase,
@@ -214,17 +222,13 @@ export function replaceStagedSettings(
   settings: Readonly<Record<string, number | null>>,
 ): void {
   db.transaction(() => {
-    drain(sliced(db, settingsOf(library)));
+    drain(repeatUntilUnchanged(db, settingsOf(library)));
     stageSettings(db, library, settings);
   });
 }
 
 export function storedGroupLastReadSettings(db: ZoteroDatabase): string[] {
-  return db
-    .all<{ key: string }>(
-      sql`select key from replicaSyncReadTimes order by key`,
-    )
-    .map((row) => row.key);
+  return db.all(readTimeKeys()).map(({ key }) => key);
 }
 
 function* commitReadTimes(
@@ -235,36 +239,23 @@ function* commitReadTimes(
   for (;;) {
     const slice = json(
       db
-        .all<{ key: string; value: number | null }>(
-          sql`delete from replicaSyncSettings where ${where(library)} and key in (
-            select key from replicaSyncSettings where ${where(library)} order by key limit ${WAVE_SIZE})
-            returning key, value`,
-        )
+        .all(takeSettings({ ...library, limit: WAVE_SIZE }))
         .map((row) => [row.key, row.value]),
     );
     yield;
     if (slice === "[]") return changed;
-    const keys = db
-      .all<{ key: string }>(
-        sql`delete from replicaSyncReadTimes where key in (
-          select value ->> 0 from json_each(${slice}) where coalesce(value ->> 1, 0) = 0)
-          returning key`,
-      )
-      .map((row) => row.key);
+    const keys = db.all(clearReadTimes({ rows: slice }));
     yield;
-    for (const row of db.all<{ key: string }>(
-      sql`insert into replicaSyncReadTimes (key, lastRead)
-        select value ->> 0, value ->> 1 from json_each(${slice}) where coalesce(value ->> 1, 0) != 0
-        on conflict (key) do update set lastRead = excluded.lastRead where lastRead is not excluded.lastRead
-        returning key`,
-    ))
-      keys.push(row.key);
+    keys.push(...db.all(writeReadTimes({ rows: slice })));
     yield;
-    changed += yield* applyReadTimes(db, { keys, itemIDs: [] });
+    changed += yield* readTimeSteps(db, {
+      keys: keys.map(({ key }) => key),
+      itemIDs: [],
+    });
   }
 }
 
-function* applyReadTimes(
+function* readTimeSteps(
   db: ZoteroDatabase,
   { keys, itemIDs }: { keys: readonly string[]; itemIDs: readonly number[] },
 ): Generator<void, number> {
@@ -274,39 +265,25 @@ function* applyReadTimes(
     return match ? [[Number(match.groups.groupID), match.groups.key]] : [];
   });
   for (const slice of waves(named)) {
-    for (const row of db.all<{ id: number }>(
-      sql`select i.itemID as id from json_each(${json(slice)}) as j
-        cross join groups as g on g.groupID = j.value ->> 0
-        cross join items as i on i.libraryID = g.libraryID and i.key = j.value ->> 1`,
-    ))
-      attachments.add(Number(row.id));
+    for (const { itemID } of db.all(groupAttachments({ keys: json(slice) })))
+      attachments.add(itemID);
     yield;
   }
   let changed = 0;
   const parents = new Set<number>();
   for (const slice of waves([...attachments])) {
-    const rows = db.all<{ parentItemID: number | null }>(
-      sql`update itemAttachments set lastRead = setting.lastRead
-        from (
-          select a.itemID, r.lastRead from json_each(${json(slice)}) as j
-          cross join itemAttachments as a on a.itemID = j.value
-          cross join items as i on i.itemID = a.itemID
-          cross join groups as g on g.libraryID = i.libraryID
-          left join replicaSyncReadTimes as r on r.key = 'lastRead_g' || g.groupID || '_' || i.key
-        ) as setting
-        where itemAttachments.itemID = setting.itemID
-          and itemAttachments.lastRead is not setting.lastRead
-        returning parentItemID`,
-    );
+    const rows = db.all(applyReadTimes({ itemIDs: json(slice) }));
     yield;
     changed += rows.length;
     for (const { parentItemID } of rows)
-      if (parentItemID !== null) parents.add(Number(parentItemID));
+      if (parentItemID !== null) parents.add(parentItemID);
   }
   if (parents.size > 0 && hasTable(db, "itemIndexItems"))
     yield* refreshActivity(db, [...parents]);
   return changed;
 }
+
+const LOCALE_KEY = "zoteroLocale";
 
 export const DEFAULT_REPLICA_LOCALE = "en-US";
 
@@ -324,10 +301,7 @@ export class ReplicaLanguageMismatch extends Error {
 }
 
 export function replicaLocale(db: ZoteroDatabase): string | null {
-  const row = db.get<{ value: string }>(
-    sql`select value from replicaSyncMeta where key = 'zoteroLocale'`,
-  );
-  return row === undefined ? null : row.value;
+  return db.get(syncMetaValue({ key: LOCALE_KEY }))?.value ?? null;
 }
 
 export function recordLocale(
@@ -339,17 +313,12 @@ export function recordLocale(
     throw new ReplicaLanguageMismatch(recorded, asked);
   const locale = recorded ?? asked ?? DEFAULT_REPLICA_LOCALE;
   if (recorded === null)
-    db.run(
-      sql`insert into replicaSyncMeta (key, value) values ('zoteroLocale', ${locale})`,
-    );
+    db.run(writeSyncMeta({ key: LOCALE_KEY, value: locale }));
   return locale;
 }
 
 export function storedAccountUserID(db: ZoteroDatabase): number | undefined {
-  const row = db.get<{ userID: unknown }>(
-    sql`select userID from replicaSyncAccount where account = 1
-      union all select value from settings where setting = 'account' and key = 'userID' limit 1`,
-  );
+  const row = db.get(accountUserID());
   return row === undefined ? undefined : Number(row.userID);
 }
 
@@ -360,8 +329,7 @@ export function committedLibraries(
   const user: RemoteLibrary = { type: "user", id: userID };
   return [
     ...((committedVersion(db, user) ?? 0) > 0 ||
-    db.get(sql`select 1 from replicaSyncLibraries where ${where(user)}`) !==
-      undefined
+    db.get(syncNotesAccess(user)) !== undefined
       ? [user]
       : []),
     ...[...storedGroupVersions(db).keys()].map((id): RemoteLibrary => ({
@@ -379,22 +347,12 @@ export function reconcileStagedLibraries(
   db: ZoteroWriteDatabase,
   listed: readonly ListedLibrary[],
 ): void {
-  const unread = sql`select libraryType, remoteID from replicaSyncLibraries l
-    where libraryType = 'group' and ${unlisted(listed, sql`l.libraryType`, sql`l.remoteID`)}
-    and not exists (select 1 from groups g where g.groupID = l.remoteID)`;
+  const listing = { listed: listedKeys(listed) };
   db.transaction(() => {
-    for (const table of ["replicaSyncSettings", "replicaSyncLibraries"]) {
-      db.run(
-        sql`delete from ${sql.identifier(table)} where (libraryType, remoteID) in (${unread})`,
-      );
-    }
-    db.run(
-      sql`update replicaSyncLibraries set state = 'idle', targetVersion = null, targetNotesAccess = null
-        where state != 'idle' and ${unlisted(listed, sql`libraryType`, sql`remoteID`)}`,
-    );
-    db.run(
-      sql`update replicaSyncLibraries set state = 'downloading' where state = 'complete'`,
-    );
+    db.run(deleteUnlistedSettings(listing));
+    db.run(deleteUnlistedPasses(listing));
+    db.run(idleUnlistedPasses(listing));
+    db.run(reopenPasses());
   });
 }
 
@@ -403,11 +361,7 @@ export function recordUnchanged(
   library: RemoteLibrary,
   now: Temporal.Instant,
 ): void {
-  db.run(
-    sql`insert into replicaSyncLibraries (libraryType, remoteID, state, sinceVersion, lastSync)
-      values (${library.type}, ${library.id}, 'idle', 0, ${now.epochMilliseconds})
-      on conflict (libraryType, remoteID) do update set lastSync = excluded.lastSync`,
-  );
+  db.run(recordSync({ ...library, lastSync: now.epochMilliseconds }));
 }
 
 export interface ReplicaCommit {
@@ -416,46 +370,12 @@ export interface ReplicaCommit {
   readonly account: ZoteroUserIdentity;
 }
 
-interface CommittedLibraryRow {
-  readonly libraryType: "user" | "group";
-  readonly remoteID: number;
-  readonly state: SyncLibraryState;
-  readonly sinceVersion: number;
-  readonly targetVersion: number | null;
-  readonly lastSync: number | null;
-  readonly committedVersion: number | null;
-  readonly deferred: number;
-  readonly skipped: number;
-}
-
 export function readReplicaCommit(db: ZoteroDatabase): ReplicaCommit {
-  const row = db.get<{
-    libraries: string;
-    zoteroLocale: string | null;
-    account: string;
-  }>(
-    sql`select
-      (select json_group_array(json_object(
-        'libraryType', s.libraryType,
-        'remoteID', s.remoteID,
-        'state', s.state,
-        'sinceVersion', s.sinceVersion,
-        'targetVersion', s.targetVersion,
-        'lastSync', s.lastSync,
-        'committedVersion', (select l.version from libraries as l where l.libraryID = s.libraryID),
-        'deferred', (select count(*) from replicaPending as o where o.libraryID = s.libraryID),
-        'skipped', (select count(*) from replicaSkipped as o where o.libraryID = s.libraryID)))
-        from (select r.*, case r.libraryType when 'user' then ${USER_LIBRARY_ID}
-          else (select g.libraryID from groups as g where g.groupID = r.remoteID) end as libraryID
-          from replicaSyncLibraries as r) as s) as libraries,
-      (select value from replicaSyncMeta where key = 'zoteroLocale') as zoteroLocale,
-      (select json_group_array(json_object('key', key, 'value', value)) from settings
-        where setting = 'account' and key in ('userID', 'localUserKey', 'username')) as account`,
-  )!;
-  const libraries = (JSON.parse(row.libraries) as CommittedLibraryRow[])
+  const row = db.get(replicaCommit({ userLibraryID: USER_LIBRARY_ID }))!;
+  const libraries = parseJson(row.libraries)
     .map((library): SyncLibraryStatus => ({
       library: { type: library.libraryType, id: library.remoteID },
-      state: library.state,
+      state: library.state as SyncLibraryState,
       sinceVersion: library.sinceVersion,
       targetVersion: library.targetVersion,
       committedVersion: library.committedVersion,
@@ -473,14 +393,8 @@ export function readReplicaCommit(db: ZoteroDatabase): ReplicaCommit {
   return {
     libraries,
     zoteroLocale: row.zoteroLocale,
-    account: zoteroIdentityOf(
-      JSON.parse(row.account) as { key: string; value: unknown }[],
-    ),
+    account: zoteroIdentityOf(parseJson(row.account)),
   };
-}
-
-export function readSyncStatus(db: ZoteroDatabase): SyncLibraryStatus[] {
-  return [...readReplicaCommit(db).libraries];
 }
 
 function* commitPass(
@@ -502,15 +416,20 @@ function* commitPass(
   const changed =
     library.type === "user" ? yield* commitReadTimes(db, library) : 0;
   db.run(
-    sql`update libraries set version = ${targetVersion}, lastSync = ${Math.floor(now.epochMilliseconds / 1000)} where libraryID = ${libraryID}`,
+    writeLibraryVersion({
+      libraryID,
+      version: targetVersion,
+      lastSync: Math.floor(now.epochMilliseconds / 1000),
+    }),
   );
   yield;
   db.run(
-    sql`insert into replicaSyncLibraries (libraryType, remoteID, state, sinceVersion, notesAccess, lastSync)
-      values (${library.type}, ${library.id}, 'idle', ${targetVersion}, ${notesAccess === null ? null : notesAccess ? 1 : 0}, ${now.epochMilliseconds})
-      on conflict (libraryType, remoteID) do update set state = 'idle', sinceVersion = excluded.sinceVersion,
-        targetVersion = null, notesAccess = coalesce(excluded.notesAccess, notesAccess), targetNotesAccess = null,
-        lastSync = excluded.lastSync`,
+    endPass({
+      ...library,
+      version: targetVersion,
+      notesAccess: notesAccess === null ? null : notesAccess ? 1 : 0,
+      lastSync: now.epochMilliseconds,
+    }),
   );
   yield;
   return changed;
@@ -522,33 +441,20 @@ export function* commitBuildPasses(
 ): Generator<void> {
   commitAccount(db);
   yield;
-  const passes = db.all<{
-    libraryType: "user" | "group";
-    remoteID: number;
-    targetVersion: number;
-    targetNotesAccess: number | null;
-  }>(
-    sql`select libraryType, remoteID, targetVersion, targetNotesAccess from replicaSyncLibraries where state = 'complete'`,
-  );
-  for (const pass of passes) {
-    const library = { type: pass.libraryType, id: Number(pass.remoteID) };
+  for (const pass of db.all(completePasses())) {
+    const library = { type: pass.libraryType, id: pass.remoteID };
     const libraryID = localLibraryID(db, library);
     if (libraryID === undefined) continue;
     yield* commitPass(db, {
       library,
       libraryID,
-      targetVersion: Number(pass.targetVersion),
+      targetVersion: pass.targetVersion!,
       notesAccess:
-        pass.targetNotesAccess === null
-          ? null
-          : Number(pass.targetNotesAccess) === 1,
+        pass.targetNotesAccess === null ? null : pass.targetNotesAccess === 1,
       now,
     });
   }
-  if (!reconciled)
-    db.run(
-      sql`insert or replace into replicaSyncMeta (key, value) values (${CLOSED_KEY}, 1)`,
-    );
+  if (!reconciled) db.run(writeSyncMeta({ key: CLOSED_KEY, value: "1" }));
 }
 
 export interface AppliedLibrary {
@@ -579,14 +485,8 @@ function unpublishable(
   listed: readonly RemoteLibrary[],
 ): RemoteLibrary[] {
   return db
-    .all<{ libraryType: "user" | "group"; remoteID: number }>(
-      sql`select libraryType, remoteID from replicaSyncLibraries as l
-        where state <> 'complete' or ${unlisted(listed, sql`l.libraryType`, sql`l.remoteID`)}
-      union select 'group', g.groupID from groups as g
-        where ${unlisted(listed, sql`'group'`, sql`g.groupID`)} or not exists (select 1 from replicaSyncLibraries as l
-          where l.libraryType = 'group' and l.remoteID = g.groupID and l.state = 'complete')`,
-    )
-    .map((row) => ({ type: row.libraryType, id: Number(row.remoteID) }));
+    .all(unpublishableLibraries({ listed: listedKeys(listed) }))
+    .map(({ libraryType, remoteID }) => ({ type: libraryType, id: remoteID }));
 }
 
 export function* closeSteps(
@@ -600,10 +500,7 @@ export function* closeSteps(
     readonly listed: readonly RemoteLibrary[] | null;
   },
 ): Generator<ApplyStep | void, AppliedLibrary[]> {
-  const items = Number(
-    db.get<{ n: number }>(sql`select count(*) as n from items`)!.n,
-  );
-  const ranges = Math.floor(items / SEARCH_RANGE) + 1;
+  const ranges = Math.floor(db.get(itemCount())!.count / SEARCH_RANGE) + 1;
   const progress = { applied: 0, total: ranges + 2 + ACTIVITY_COMMITS };
   yield { ...progress };
   const removed: AppliedLibrary[] = [];
@@ -657,8 +554,8 @@ export type InboxList =
 export function clearInbox(db: ZoteroDatabase, library?: RemoteLibrary): void {
   db.run(
     library === undefined
-      ? sql`delete from replicaInbox`
-      : sql`delete from replicaInbox where ${where(library)}`,
+      ? "delete from replicaInbox"
+      : clearLibraryInbox(library),
   );
 }
 
@@ -667,22 +564,18 @@ export function appendInbox(
   library: RemoteLibrary,
   { list, values }: { list: InboxList; values: readonly unknown[] },
 ): void {
-  db.run(
-    sql`insert into replicaInbox (libraryType, remoteID, list, json) values (${library.type}, ${library.id}, ${list}, ${json(values)})`,
-  );
+  db.run(writeInbox({ ...library, list, json: json(values) }));
 }
 
 function firstInboxRow(db: ZoteroDatabase, library: RemoteLibrary) {
-  const row = db.get<{ seq: number; list: InboxList; json: string }>(
-    sql`select seq, list, json from replicaInbox where ${where(library)} order by seq limit 1`,
+  const row = db.get(firstInbox(library));
+  return (
+    row && {
+      seq: row.seq,
+      list: row.list as InboxList,
+      values: JSON.parse(row.json) as unknown[],
+    }
   );
-  return row === undefined
-    ? undefined
-    : {
-        seq: Number(row.seq),
-        list: row.list,
-        values: JSON.parse(row.json) as unknown[],
-      };
 }
 
 export interface LibraryChanges {
@@ -761,7 +654,7 @@ export function* deltaSteps(
   for (const library of sync.removed)
     results.push(yield* removeLibrarySteps(db, writer, { library, progress }));
   if (reconciled) {
-    db.run(sql`delete from replicaSyncMeta where key = ${CLOSED_KEY}`);
+    db.run(deleteSyncMeta({ key: CLOSED_KEY }));
     yield;
   }
   let readTimes = 0;
@@ -778,10 +671,10 @@ export function* deltaSteps(
       if (row === undefined) break;
       const { seq, list, values } = row;
       yield* inboxSteps(db, writer, { libraryID, list, values, report });
-      db.run(sql`delete from replicaInbox where seq = ${seq}`);
+      db.run(deleteInbox({ seq }));
       progress.applied += values.length;
       yield { ...progress };
-      readTimes += yield* applyReadTimes(db, {
+      readTimes += yield* readTimeSteps(db, {
         keys: [],
         itemIDs: yield* writer.finish(db),
       });
@@ -824,9 +717,7 @@ export function* deltaSteps(
 }
 
 function groupRecordDiffers(db: ZoteroDatabase, group: WebApiGroup): boolean {
-  const stored = db.get<{ name: string; description: string }>(
-    sql`select name, description from groups where groupID = ${group.id}`,
-  );
+  const stored = db.get(groupTexts({ groupID: group.id }));
   return (
     stored?.name !== group.data.name ||
     stored.description !== (group.data.description ?? "")
@@ -847,56 +738,40 @@ export function* removeLibrarySteps(
   const libraryID = localLibraryID(db, library);
   let removed = 0;
   if (libraryID !== undefined) {
-    for (const [table, kind] of [
-      ["items", "items"],
-      ["collections", "collections"],
+    const slice = { libraryID, limit: WAVE_SIZE };
+    for (const [kind, someKeys] of [
+      ["items", someItemKeys],
+      ["collections", someCollectionKeys],
     ] as const) {
       for (;;) {
-        const keys = db
-          .all<{ key: string }>(
-            sql`select key from ${sql.identifier(table)} where libraryID = ${libraryID} limit ${WAVE_SIZE}`,
-          )
-          .map((row) => row.key);
+        const keys = db.all(someKeys(slice)).map((row) => row.key);
         yield { ...progress };
         if (keys.length === 0) break;
         const report = yield* writer.remove(db, { libraryID, [kind]: keys });
         removed += report.removed;
       }
     }
-    yield* sliced(
-      db,
-      sql`delete from replicaPending where libraryID = ${libraryID} and (objectType, key) in (
-        select objectType, key from replicaPending where libraryID = ${libraryID} limit ${WAVE_SIZE})`,
-    );
-    yield* sliced(
-      db,
-      sql`delete from replicaSkipped where libraryID = ${libraryID} and key in (
-        select key from replicaSkipped where libraryID = ${libraryID} limit ${WAVE_SIZE})`,
-    );
+    yield* repeatUntilUnchanged(db, deletePendingSlice(slice));
+    yield* repeatUntilUnchanged(db, deleteSkippedSlice(slice));
     consumeCompareMark(db, libraryID);
     if (library.type === "group") {
-      db.run(sql`delete from groups where groupID = ${library.id}`);
-      db.run(sql`delete from libraries where libraryID = ${libraryID}`);
+      db.run(deleteGroup({ groupID: library.id }));
+      db.run(deleteLibrary({ libraryID }));
     } else {
       for (;;) {
         const keys = db
-          .all<{ key: string }>(
-            sql`delete from replicaSyncReadTimes where key in (
-              select key from replicaSyncReadTimes limit ${WAVE_SIZE}) returning key`,
-          )
+          .all(takeReadTimes({ limit: WAVE_SIZE }))
           .map((row) => row.key);
         yield;
         if (keys.length === 0) break;
-        yield* applyReadTimes(db, { keys, itemIDs: [] });
+        yield* readTimeSteps(db, { keys, itemIDs: [] });
       }
-      db.run(
-        sql`update libraries set version = 0, lastSync = 0 where libraryID = ${USER_LIBRARY_ID}`,
-      );
+      db.run(writeLibraryVersion({ libraryID, version: 0, lastSync: 0 }));
     }
     yield { ...progress };
   }
-  yield* sliced(db, settingsOf(library));
-  db.run(sql`delete from replicaSyncLibraries where ${where(library)}`);
+  yield* repeatUntilUnchanged(db, settingsOf(library));
+  db.run(deletePass(library));
   writer.reload(db);
   return {
     library,

@@ -1,37 +1,20 @@
-import type { SQLWrapper } from "drizzle-orm";
-import { and, count, eq, gt, lte, max, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
+import type { Sql } from "@zotlit/sqlite";
+import { sql } from "@zotlit/sqlite";
+
 import type { TagCandidateLeaf, KeysCandidateLeaf } from "./candidate-leaf.ts";
-import { candidateTag } from "./candidate-predicates.ts";
+import { tagIDOf } from "./child-candidates.ts";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
-import { defineStatement, unindexed } from "./database.ts";
+import { readItemIDs, readRows } from "./database.ts";
 import { ITEM_ID_WINDOW_SIZE, itemIdWindow } from "./scan-page.ts";
-
 import {
-  collectionItems,
-  itemData,
-  itemDataValues,
-  items,
-  itemTags,
-} from "#drizzle/schema.ts";
+  libraryRowCount,
+  maxItemID,
+  textSweepWindow,
+} from "./sql/queries.gen.ts";
 
-const libraryRowCountStatement = defineStatement<{
-  libraryID: number;
-  afterItemID: number;
-  throughItemID: number;
-}>("library-row-count")((db, { placeholder }) =>
-  db
-    .select({ rows: count() })
-    .from(items)
-    .where(
-      and(
-        gt(items.itemID, placeholder("afterItemID")),
-        lte(items.itemID, placeholder("throughItemID")),
-        eq(unindexed(items.libraryID), placeholder("libraryID")),
-      ),
-    ),
-);
+import { jsonList } from "#queries/_shared.ts";
 
 export interface RowCountWindow {
   readonly libraryID: number;
@@ -46,11 +29,11 @@ export function countInWindows(
   libraryID: number,
 ) => Effect.Effect<number, ItemQueryReaderError, ItemQueryDatabase> {
   return Effect.fnUntraced(function* (libraryID) {
-    const maxItemID = yield* readMaxItemID;
+    const lastItemID = yield* readMaxItemID;
     let rows = 0;
     for (
       let afterItemID = 0;
-      afterItemID < maxItemID;
+      afterItemID < lastItemID;
       afterItemID += ITEM_ID_WINDOW_SIZE
     )
       rows += yield* countWindow({ libraryID, afterItemID });
@@ -61,7 +44,10 @@ export function countInWindows(
 export const readLibraryRowCount = countInWindows(
   ({ libraryID, afterItemID }) =>
     Effect.map(
-      libraryRowCountStatement.all({ libraryID, ...itemIdWindow(afterItemID) }),
+      readRows(
+        "library-row-count",
+        libraryRowCount({ libraryID, ...itemIdWindow(afterItemID) }),
+      ),
       (rows) => rows[0]?.rows ?? 0,
     ),
 );
@@ -85,134 +71,6 @@ export type SeekCandidateLeaf =
     }
   | { readonly kind: "collection"; readonly collectionIDs: readonly number[] };
 
-interface CandidateParams extends Record<string, unknown> {
-  libraryID: number;
-  limit: number;
-  afterItemID: number;
-}
-
-interface ValueParams extends CandidateParams {
-  value: string;
-}
-
-interface FieldParams extends ValueParams {
-  fieldIDs: string;
-  number: number | null;
-  integer: bigint | null;
-}
-
-interface CollectionParams extends CandidateParams {
-  collectionIDs: string;
-}
-
-const storedValueKey = (value: SQLWrapper) =>
-  sql`case typeof(${value}) when 'text' then substr(${value}, 1, 64) else ${value} end`;
-
-const storedValueIs = (value: SQLWrapper) =>
-  and(
-    eq(storedValueKey(itemDataValues.value), storedValueKey(value)),
-    eq(itemDataValues.value, value),
-  );
-
-const statements = (bounded: boolean) =>
-  ({
-    keys: defineStatement<ValueParams>(
-      bounded ? "parent-leaf-candidate-set" : "candidate-set",
-    )((db, { placeholder }) =>
-      db
-        .select({ itemID: items.itemID })
-        .from(items)
-        .where(
-          and(
-            eq(items.libraryID, placeholder("libraryID")),
-            gt(items.itemID, placeholder("afterItemID")),
-            sql`${items.key} in (select value from json_each(${placeholder("value")}))`,
-          ),
-        )
-        .orderBy(...(bounded ? [] : [items.itemID]))
-        .limit(placeholder("limit")),
-    ),
-    tag: defineStatement<ValueParams>(
-      bounded ? "parent-leaf-candidate-set" : "candidate-set",
-    )((db, { placeholder }) =>
-      db
-        .select({ itemID: itemTags.itemID })
-        .from(itemTags)
-        .innerJoin(items, eq(items.itemID, itemTags.itemID))
-        .where(
-          and(
-            candidateTag(db, placeholder("value")),
-            eq(unindexed(items.libraryID), placeholder("libraryID")),
-            gt(items.itemID, placeholder("afterItemID")),
-          ),
-        )
-        .orderBy(...(bounded ? [] : [items.itemID]))
-        .limit(placeholder("limit")),
-    ),
-    key: defineStatement<ValueParams>(
-      bounded ? "parent-leaf-candidate-set" : "candidate-set",
-    )((db, { placeholder }) =>
-      db
-        .select({ itemID: items.itemID })
-        .from(items)
-        .where(
-          and(
-            eq(items.libraryID, placeholder("libraryID")),
-            gt(items.itemID, placeholder("afterItemID")),
-            eq(items.key, placeholder("value")),
-          ),
-        )
-        .orderBy(...(bounded ? [] : [items.itemID]))
-        .limit(placeholder("limit")),
-    ),
-    field: defineStatement<FieldParams>(
-      bounded ? "parent-leaf-candidate-set" : "candidate-set",
-    )((db, { placeholder }) =>
-      db
-        .selectDistinct({ itemID: items.itemID })
-        .from(itemDataValues)
-        .innerJoin(
-          itemData,
-          eq(itemData.valueID, unindexed(itemDataValues.valueID)),
-        )
-        .innerJoin(items, eq(items.itemID, itemData.itemID))
-        .where(
-          and(
-            or(
-              storedValueIs(placeholder("value")),
-              storedValueIs(placeholder("number")),
-              storedValueIs(placeholder("integer")),
-            ),
-            sql`${unindexed(itemData.fieldID)} in (select value from json_each(${placeholder("fieldIDs")}))`,
-            eq(unindexed(items.libraryID), placeholder("libraryID")),
-            gt(items.itemID, placeholder("afterItemID")),
-          ),
-        )
-        .orderBy(...(bounded ? [] : [items.itemID]))
-        .limit(placeholder("limit")),
-    ),
-    collection: defineStatement<CollectionParams>(
-      bounded ? "parent-leaf-candidate-set" : "candidate-set",
-    )((db, { placeholder }) =>
-      db
-        .selectDistinct({ itemID: items.itemID })
-        .from(collectionItems)
-        .innerJoin(items, eq(items.itemID, collectionItems.itemID))
-        .where(
-          and(
-            sql`${collectionItems.collectionID} in (select value from json_each(${placeholder("collectionIDs")}))`,
-            eq(unindexed(items.libraryID), placeholder("libraryID")),
-            gt(items.itemID, placeholder("afterItemID")),
-          ),
-        )
-        .orderBy(...(bounded ? [] : [items.itemID]))
-        .limit(placeholder("limit")),
-    ),
-  }) satisfies Record<SeekCandidateLeaf["kind"], unknown>;
-
-const candidateStatements = statements(false);
-const parentStatements = statements(true);
-
 export function storedNumberOf(value: string): number | null {
   const number = Number(value);
   return Number.isNaN(number) || String(number) !== value ? null : number;
@@ -234,100 +92,89 @@ export function storedIntegerOf(value: string): bigint | null {
   return null;
 }
 
-function leafRows(
+const storedValueKey = (value: Sql) =>
+  sql`case typeof(${value}) when 'text' then substr(${value}, 1, 64) else ${value} end`;
+
+/** The first term is the expression of the index `itemDataValuesKey` of the Web Library Replica. Zotero seeks the second one. */
+const storedValueIs = (value: string | number | bigint | null) =>
+  sql`(${storedValueKey(sql.raw("v.value"))} = ${storedValueKey(sql`${value}`)} and v.value = ${value})`;
+
+function leafStatement(
   leaf: SeekCandidateLeaf,
-  scope: CandidateParams,
-  statements = candidateStatements,
-): Effect.Effect<
-  { itemID: number }[],
-  ItemQueryReaderError,
-  ItemQueryDatabase
-> {
+  libraryID: number,
+  afterItemID: number,
+): Sql {
+  const inLibrary = sql`+i.libraryID = ${libraryID} and i.itemID > ${afterItemID}`;
   switch (leaf.kind) {
     case "tag":
-      return statements.tag.all({ ...scope, value: leaf.value });
-    case "keys":
-      return statements.keys.all({
-        ...scope,
-        value: JSON.stringify(leaf.keys),
-      });
+      return sql`select i.itemID from itemTags as it
+        join items as i on i.itemID = it.itemID
+        where it.tagID = ${tagIDOf(leaf.value)} and ${inLibrary}`;
     case "key":
-      return statements.key.all({ ...scope, value: leaf.key });
+    case "keys": {
+      const hasKey =
+        leaf.kind === "key"
+          ? sql`i.key = ${leaf.key}`
+          : sql`i.key in (select value from json_each(${jsonList(leaf.keys)}))`;
+      return sql`select i.itemID from items as i
+        where i.libraryID = ${libraryID} and i.itemID > ${afterItemID} and ${hasKey}`;
+    }
     case "field":
-      return statements.field.all({
-        ...scope,
-        value: leaf.value,
-        number: storedNumberOf(leaf.value),
-        integer: storedIntegerOf(leaf.value),
-        fieldIDs: JSON.stringify(leaf.fieldIDs),
-      });
+      return sql`select distinct i.itemID from itemDataValues as v
+        join itemData as d on d.valueID = +v.valueID
+        join items as i on i.itemID = d.itemID
+        where (${storedValueIs(leaf.value)}
+            or ${storedValueIs(storedNumberOf(leaf.value))}
+            or ${storedValueIs(storedIntegerOf(leaf.value))})
+          and +d.fieldID in (select value from json_each(${jsonList(leaf.fieldIDs)}))
+          and ${inLibrary}`;
     case "collection":
-      return statements.collection.all({
-        ...scope,
-        collectionIDs: JSON.stringify(leaf.collectionIDs),
-      });
+      return sql`select distinct i.itemID from collectionItems as ci
+        join items as i on i.itemID = ci.itemID
+        where ci.collectionID in (select value from json_each(${jsonList(leaf.collectionIDs)}))
+          and ${inLibrary}`;
   }
 }
 
-export function readCandidateSet(candidates: {
+export function readCandidateSet({
+  libraryID,
+  leaf,
+  limit,
+  afterItemID = 0,
+}: {
   libraryID: number;
   leaf: SeekCandidateLeaf;
   limit: number;
   afterItemID?: number;
 }): Effect.Effect<number[], ItemQueryReaderError, ItemQueryDatabase> {
-  const { libraryID, leaf, limit, afterItemID = 0 } = candidates;
-  return Effect.map(leafRows(leaf, { libraryID, limit, afterItemID }), (rows) =>
-    rows.map((row) => row.itemID),
+  return readItemIDs(
+    "candidate-set",
+    sql<{
+      itemID: number;
+    }>`${leafStatement(leaf, libraryID, afterItemID)} order by i.itemID limit ${limit}`,
   );
 }
 
-export function readBoundedCandidateSet(candidates: {
+export function readUnorderedCandidateSet({
+  libraryID,
+  leaf,
+  limit,
+}: {
   libraryID: number;
   leaf: SeekCandidateLeaf;
   limit: number;
 }) {
-  const { libraryID, leaf, limit } = candidates;
-  return Effect.map(
-    leafRows(leaf, { libraryID, limit, afterItemID: 0 }, parentStatements),
-    (rows) => rows.map((row) => row.itemID),
+  return readItemIDs(
+    "parent-leaf-candidate-set",
+    sql<{
+      itemID: number;
+    }>`${leafStatement(leaf, libraryID, 0)} limit ${limit}`,
   );
 }
 
-const maxItemIDStatement = defineStatement<Record<string, never>>(
-  "max-item-id",
-)((db) => db.select({ itemID: max(items.itemID) }).from(items));
-
 export const readMaxItemID = Effect.map(
-  maxItemIDStatement.all({}),
+  readRows("max-item-id", maxItemID()),
   (rows) => rows[0]?.itemID ?? 0,
-);
-
-const textSweepStatement = defineStatement<{
-  libraryID: number;
-  afterItemID: number;
-  throughItemID: number;
-  fieldIDs: string;
-  pattern: string;
-  limit: number;
-}>("text-sweep-window")((db, { placeholder: p }) =>
-  db
-    .selectDistinct({ itemID: itemData.itemID })
-    .from(itemData)
-    .crossJoin(itemDataValues)
-    .crossJoin(items)
-    .where(
-      and(
-        gt(itemData.itemID, p("afterItemID")),
-        lte(itemData.itemID, p("throughItemID")),
-        sql`${unindexed(itemData.fieldID)} in (select value from json_each(${p("fieldIDs")}))`,
-        eq(itemDataValues.valueID, itemData.valueID),
-        sql`(typeof(${itemDataValues.value}) <> 'text' OR instr(${itemDataValues.value}, char(0)) > 0 OR ${itemDataValues.value} LIKE ${p("pattern")})`,
-        eq(items.itemID, itemData.itemID),
-        eq(unindexed(items.libraryID), p("libraryID")),
-      ),
-    )
-    .orderBy(itemData.itemID)
-    .limit(p("limit")),
 );
 
 export function readTextSweepWindow({
@@ -339,13 +186,13 @@ export function readTextSweepWindow({
   afterItemID: number;
   limit: number;
 }) {
-  return Effect.map(
-    textSweepStatement.all({
+  return readItemIDs(
+    "text-sweep-window",
+    textSweepWindow({
       ...page,
       ...itemIdWindow(page.afterItemID),
-      fieldIDs: JSON.stringify(leaf.fieldIDs),
+      fieldIDs: jsonList(leaf.fieldIDs),
       pattern: leaf.pattern,
     }),
-    (rows) => rows.map((row) => row.itemID!),
   );
 }

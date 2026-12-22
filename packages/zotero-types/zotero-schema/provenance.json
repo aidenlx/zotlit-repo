@@ -1,10 +1,10 @@
 {
   "repository": "https://github.com/zotero/zotero-schema",
-  "commit": "70c3aa98627413d6a30dca955886eafbde085ce9",
+  "commit": "d090a8bb9967e135e8c2951002abd13a14275ca8",
   "paths": [
     "schema.json"
   ],
   "sha256": {
-    "schema.json": "22710775c552f02bc669e3ad133927f266f5a452ecbf2f4691f52709356146dd"
+    "schema.json": "f5e1b70384dc8bc32b33ecce8e4ccf01976031571826b83f6862e57a5e5f872e"
   }
 }

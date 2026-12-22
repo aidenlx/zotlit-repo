@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
+import { closeBuild } from "@zotlit/db/__fixtures__/internals";
+import { writePendingSearchRecords } from "@zotlit/db/__fixtures__/internals";
 import {
-  closeBuild,
   createReplica,
   drain,
   emptyReport,
@@ -20,7 +21,6 @@ import {
   startReplicaItemIndexStep,
   writeLocalUnitStep,
   writePendingItemRecords,
-  writePendingSearchRecords,
   writeUnitStep,
 } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
@@ -250,7 +250,7 @@ const matched = (db: ZoteroDatabase, query: string) =>
     .map((row) => row.key);
 
 const searchRows = (db: ZoteroDatabase) =>
-  db.all(
+  db.all<Record<string, unknown>>(
     "select d.key, s.title, s.shortTitle, s.creators, s.venue, s.year from itemIndexItems as d join itemIndex as s on s.rowid = d.itemID order by d.key",
   );
 

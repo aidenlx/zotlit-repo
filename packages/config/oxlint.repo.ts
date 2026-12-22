@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseSync, Visitor } from "oxc-parser";
 import { defineConfig } from "oxlint";
 
@@ -102,6 +103,16 @@ const envReadExceptions = [
 
 const envDeclared = envDeclaredOverride(envReadExceptions);
 
+const shippedCode = {
+  files: ["**/src/**/*.{ts,tsx,js}"],
+  excludeFiles: [
+    ...testSupportFiles,
+    "**/packages/{config,e2e}/**",
+    "**/src/vendor/**",
+    "**/src/generated/**",
+  ],
+};
+
 const repoLayer = defineConfig({
   jsPlugins: [
     jsPlugin("oxlint-plugin-build.ts"),
@@ -181,6 +192,19 @@ const repoLayer = defineConfig({
       excludeFiles: testSupportFiles,
       jsPlugins: [jsPlugin("oxlint-plugin-logging.ts")],
       rules: { "zotlit-logging/constant-log-message": "error" },
+    },
+    {
+      ...shippedCode,
+      jsPlugins: [
+        fileURLToPath(import.meta.resolve("eslint-plugin-no-unsanitized")),
+      ],
+      rules: {
+        "no-unsanitized/method": "error",
+        "no-unsanitized/property": "error",
+        "no-useless-assignment": "error",
+        "preserve-caught-error": "error",
+        "typescript/restrict-plus-operands": "error",
+      },
     },
     {
       files: [

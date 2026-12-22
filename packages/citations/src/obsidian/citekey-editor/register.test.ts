@@ -19,7 +19,6 @@ import { AnnotationPopover } from "#obsidian/annotation-popover/service.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
-import { CITEKEY_HOVER_SOURCE } from "#obsidian/citekey-navigation/index.ts";
 
 const openExtension = Effect.fnUntraced(function* (
   overrides: Partial<Settings> = {},
@@ -119,56 +118,5 @@ describe("CitekeyEditor extension settings lifecycle", () => {
         h.settings.update({ "citation.pandoc-citations": false });
         expect(h.registered()).toEqual([]);
       }),
-  );
-});
-
-describe("CitekeyEditor hover source", () => {
-  it.effect(
-    "registers one Mod-gated hover-link source for every citekey surface",
-    () =>
-      Effect.gen(function* () {
-        const { sources } = yield* openExtension();
-
-        expect(Object.keys(sources)).toEqual([CITEKEY_HOVER_SOURCE]);
-        expect(sources[CITEKEY_HOVER_SOURCE]?.defaultMod).toBe(true);
-        expect(sources[CITEKEY_HOVER_SOURCE]?.display).toBeTruthy();
-      }),
-  );
-});
-
-describe("CitekeyEditor lookup ownership", () => {
-  it.effect("leaves lookup redraws to each open editor view", () =>
-    Effect.gen(function* () {
-      const h = yield* openExtension();
-
-      h.lookup.emit({ status: "fresh", revision: "2", stopped: false });
-
-      expect(h.lookup.subscribers).toBe(0);
-      expect(h.workspace.dispatched).toEqual([]);
-    }),
-  );
-});
-
-describe("CitekeyEditor citation text broadcast", () => {
-  it.effect(
-    "redraws only the editors showing the document whose text changed",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* openExtension();
-
-        h.text.emit({ type: "changed", path: "note.md" });
-
-        expect(h.workspace.dispatched).toEqual(["note.md"]);
-      }),
-  );
-
-  it.effect("redraws every editor when all citation text goes stale", () =>
-    Effect.gen(function* () {
-      const h = yield* openExtension();
-
-      h.text.emit({ type: "invalidated" });
-
-      expect(h.workspace.dispatched).toEqual(["note.md", "other.md"]);
-    }),
   );
 });

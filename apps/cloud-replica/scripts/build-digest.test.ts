@@ -113,7 +113,7 @@ test("the build digest changes with each input of the build, and with no other f
   for (const [input, file, change] of [
     [
       "a licence text",
-      join(copy.tree, "licences/drizzle-orm-LICENSE"),
+      join(copy.tree, "licences/sqlite-wasm-LICENSE.md"),
       appended,
     ],
     ["the root NOTICE", join(copy.tree, "NOTICE"), appended],

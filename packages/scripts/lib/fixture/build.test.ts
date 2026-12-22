@@ -15,27 +15,28 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 import {
+  fetchItemFacets,
+  fetchNoteSource,
   getAnnotationsByKey,
-  getAnnotationsByParent,
+  getAnnotationsByParents,
   getAttachmentsByParents,
-  getCitekeysByLibrary,
   getCollectionIDByKey,
   getCollectionNodesByLibrary,
-  getIndexedItemIDsByLibrary,
   getIndexedItemIDsByCollection,
-  getIndexedItemsByID,
   getItemsByID,
   getLibraries,
   getNoteItemIDsByCollection,
   getNoteItemIDsByLibrary,
   getNoteRefsByItemIDs,
   parseAnnotationPosition,
-  getRelatedKeysByItemID,
   getSchemaVersions,
-  getItemTags,
 } from "@zotlit/db";
-import type { IndexedItem } from "@zotlit/db";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
+import {
+  readLibraryCitekeys,
+  readLibraryItemIDs,
+  readLibraryItems,
+} from "@zotlit/db/__fixtures__/library-reads";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import { isItemKey } from "@zotlit/zotero-types/keys";
@@ -124,7 +125,7 @@ function openClientAt(databasePath: string): NodeDatabaseClient & Disposable {
   const db = createClient(databasePath);
   return Object.assign(db, {
     [Symbol.dispose]: () => {
-      db.$client.close();
+      db.sqlite.close();
     },
   });
 }
@@ -133,17 +134,26 @@ function openClient(): NodeDatabaseClient & Disposable {
   return openClientAt(layout.databasePath);
 }
 
-function indexedItems(
-  db: NodeDatabaseClient,
-  libraryID: number,
-): IndexedItem[] {
-  return getIndexedItemsByID(db, getIndexedItemIDsByLibrary(db, libraryID));
+const text = (fields: object, name: string) =>
+  name in fields ? (Reflect.get(fields, name) as string | null) : null;
+
+function indexedItems(db: NodeDatabaseClient, libraryID: number) {
+  return readLibraryItems(db, libraryID).map(
+    ({ fields, baseFields, ...item }) => ({
+      ...item,
+      itemType: fields.itemType,
+      title: text(fields, "title"),
+      citationKey: text(fields, "citationKey"),
+      date: text(fields, "date"),
+      publicationTitle: baseFields.publicationTitle,
+    }),
+  );
 }
 
 function indexedItemCount(db: NodeDatabaseClient): number {
   return getLibraries(db).reduce(
     (count, library) =>
-      count + getIndexedItemIDsByLibrary(db, library.libraryID).length,
+      count + readLibraryItemIDs(db, library.libraryID).length,
     0,
   );
 }
@@ -171,9 +181,6 @@ function buildTemporaryStressFixture(
 
 function readIndexedItemSemantics(fixtureLayout: FixtureLayout): string {
   using db = openClientAt(fixtureLayout.databasePath);
-  const itemIDs = getLibraries(db).flatMap(({ libraryID }) =>
-    getIndexedItemIDsByLibrary(db, libraryID),
-  );
   const collectionItems = new Map(
     COLLECTIONS.map((collection) => [
       collection.collectionID,
@@ -185,21 +192,23 @@ function readIndexedItemSemantics(fixtureLayout: FixtureLayout): string {
       ),
     ]),
   );
-  const items = getIndexedItemsByID(db, itemIDs).map(
-    ({ dateModified, ...item }) => ({
+  const items = getLibraries(db)
+    .flatMap(({ libraryID }) => indexedItems(db, libraryID))
+    .map((item) => ({
       ...item,
-      dateModified: dateModified.epochMilliseconds,
-      tags: getItemTags(db, item.itemID).map(({ tag, type }) => ({
+      tags: itemTags(db, item.itemID).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
       collectionIDs: [...collectionItems]
         .filter(([, members]) => members.has(item.itemID))
         .map(([collectionID]) => collectionID),
-    }),
-  );
+    }));
   return JSON.stringify(items);
 }
+
+const itemTags = (db: NodeDatabaseClient, itemID: number) =>
+  fetchItemFacets(db, [{ itemID }]).get(itemID)!.tags;
 
 async function digest(path: string): Promise<string> {
   return createHash("sha256")
@@ -541,7 +550,7 @@ describe("the generated Zotero database", () => {
     using db = openClient();
 
     expect(
-      getItemTags(db, 1).map(({ tag, type }) => ({
+      itemTags(db, 1).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
@@ -551,11 +560,15 @@ describe("the generated Zotero database", () => {
     ]);
   });
 
-  it("reads reciprocal related Items through the public relation query", () => {
+  it("reads reciprocal related Items through the note source", () => {
     using db = openClient();
+    const relatedKeys = (itemID: number) =>
+      fetchNoteSource(db, getItemsByID(db, [itemID])[0]!).relatedItems.map(
+        ({ key }) => key,
+      );
 
-    expect(getRelatedKeysByItemID(db, 1)).toEqual(["EEEE5555"]);
-    expect(getRelatedKeysByItemID(db, 5)).toEqual(["AAAAAAAA"]);
+    expect(relatedKeys(1)).toEqual(["EEEE5555"]);
+    expect(relatedKeys(5)).toEqual(["AAAAAAAA"]);
   });
 
   it("reads multiple creator roles and a single-field name in Zotero order", () => {
@@ -1155,12 +1168,12 @@ describe("the generated Zotero database", () => {
   it("repeats a Citation Key inside one Library and across Libraries", () => {
     using db = openClient();
 
-    const personal = getCitekeysByLibrary(db, 1);
+    const personal = readLibraryCitekeys(db, 1);
     expect(
       personal.filter((row) => row.citekey === "duplicateWithin2020"),
     ).toHaveLength(2);
 
-    const lab = getCitekeysByLibrary(db, 3);
+    const lab = readLibraryCitekeys(db, 3);
     expect(personal.some((row) => row.citekey === "duplicateAcross2019")).toBe(
       true,
     );
@@ -1254,7 +1267,7 @@ describe("the generated Zotero database", () => {
       { key: "SHAREDCL", parentCollectionID: null },
     ]);
     expect(
-      db.$client
+      db.sqlite
         .prepare("select collectionID from collectionItems where itemID = 11")
         .all(),
     ).toEqual([{ collectionID: 5 }]);
@@ -1268,11 +1281,6 @@ describe("the generated Zotero database", () => {
 
   it("carries controlled modification times, including cross- and same-Library ties", () => {
     using db = openClient();
-
-    const stamps = indexedItems(db, 1).map(
-      (item) => item.dateModified.epochMilliseconds,
-    );
-    expect(stamps).toEqual([...stamps].sort((a, b) => b - a));
 
     const at = (libraryID: number, key: string): number => {
       const item = indexedItems(db, libraryID).find(
@@ -1479,12 +1487,12 @@ describe("a Stress Build", () => {
     });
     using db = openClientAt(stressLayout.databasePath);
     const baseIDs = new Set(ITEMS.map(({ itemID }) => itemID));
-    const sparseIDs = getIndexedItemIDsByLibrary(db, 2);
+    const sparseIDs = readLibraryItemIDs(db, 2);
     const sparseStressIDs = sparseIDs
       .filter((id) => !baseIDs.has(id))
       .toSorted((a, b) => a - b);
     const allStressIDs = getLibraries(db)
-      .flatMap(({ libraryID }) => getIndexedItemIDsByLibrary(db, libraryID))
+      .flatMap(({ libraryID }) => readLibraryItemIDs(db, libraryID))
       .filter((id) => !baseIDs.has(id))
       .toSorted((a, b) => a - b);
 
@@ -1528,7 +1536,7 @@ describe("a Stress Build", () => {
       ],
     });
     expect(
-      getItemTags(db, synthetic.itemID).map(({ tag, type }) => ({
+      itemTags(db, synthetic.itemID).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
@@ -1539,19 +1547,19 @@ describe("a Stress Build", () => {
 
     const citekeyCount = getLibraries(db).reduce(
       (count, library) =>
-        count + getCitekeysByLibrary(db, library.libraryID).length,
+        count + readLibraryCitekeys(db, library.libraryID).length,
       0,
     );
     expect(citekeyCount).toBe(
       ITEMS.filter(({ citationKey }) => citationKey !== null).length + 64,
     );
     expect(
-      getCitekeysByLibrary(db, 1).filter(
+      readLibraryCitekeys(db, 1).filter(
         ({ citekey }) => citekey === "duplicateWithin2020",
       ),
     ).toHaveLength(2);
     expect(
-      getCitekeysByLibrary(db, 3).filter(
+      readLibraryCitekeys(db, 3).filter(
         ({ citekey }) => citekey === "duplicateAcross2019",
       ),
     ).toHaveLength(1);
@@ -1603,7 +1611,7 @@ describe("a Stress Build", () => {
   );
 });
 
-function synthetic(db: NodeDatabaseClient, libraryID = 1): IndexedItem[] {
+function synthetic(db: NodeDatabaseClient, libraryID = 1) {
   return indexedItems(db, libraryID).filter(({ citationKey }) =>
     citationKey?.startsWith("stress"),
   );
@@ -1638,9 +1646,9 @@ describe("a one-Library Stress Build", () => {
 
   it("holds exactly the requested Item count in My Library and leaves the group Libraries as specified", () => {
     using db = openClientAt(libraryLayout.databasePath);
-    expect(getIndexedItemIDsByLibrary(db, 1)).toHaveLength(LIBRARY_ITEMS);
+    expect(readLibraryItemIDs(db, 1)).toHaveLength(LIBRARY_ITEMS);
     for (const libraryID of [2, 3, 4]) {
-      expect(getIndexedItemIDsByLibrary(db, libraryID)).toHaveLength(
+      expect(readLibraryItemIDs(db, libraryID)).toHaveLength(
         ITEMS.filter((item) => item.libraryID === libraryID).length,
       );
     }
@@ -1654,10 +1662,10 @@ describe("a one-Library Stress Build", () => {
     const attachments = getAttachmentsByParents(db, [paper.itemID]);
     expect(attachments).toHaveLength(1);
     expect(attachments[0]!.contentType).toBe("application/pdf");
-    expect(getItemTags(db, paper.itemID).map(({ tag }) => tag.name)).toContain(
+    expect(itemTags(db, paper.itemID).map(({ tag }) => tag.name)).toContain(
       "stress-dominant",
     );
-    const marks = getAnnotationsByParent(db, attachments[0]!.itemID);
+    const marks = getAnnotationsByParents(db, [attachments[0]!.itemID]);
     expect(marks).toHaveLength(61);
     expect(marks.every((mark) => mark.tags.includes("stress-many-marks"))).toBe(
       true,
@@ -1667,7 +1675,7 @@ describe("a one-Library Stress Build", () => {
   it("gives rare, common, and dominant Tags", () => {
     using db = openClientAt(libraryLayout.databasePath);
     const tags = synthetic(db).flatMap(({ itemID }) =>
-      getItemTags(db, itemID).map(({ tag }) => tag.name),
+      itemTags(db, itemID).map(({ tag }) => tag.name),
     );
     expect(countBy(tags)).toEqual({
       "stress-rare": 2,
@@ -1791,7 +1799,7 @@ describe("a one-Library Stress Build", () => {
         10_000,
       );
       using db = openClientAt(tierLayout.databasePath);
-      expect(getIndexedItemIDsByLibrary(db, 1)).toHaveLength(10_000);
+      expect(readLibraryItemIDs(db, 1)).toHaveLength(10_000);
     },
   );
 });
@@ -1817,8 +1825,8 @@ describe("a two-Library Stress Build", () => {
 
   it("holds exactly the requested Item counts in My Library and in the group Library, and leaves the other Libraries as specified", () => {
     using db = openClientAt(bothLayout.databasePath);
-    expect(getIndexedItemIDsByLibrary(db, 1)).toHaveLength(LIBRARY_ITEMS);
-    expect(getIndexedItemIDsByLibrary(db, GROUP_LIBRARY_ID)).toHaveLength(
+    expect(readLibraryItemIDs(db, 1)).toHaveLength(LIBRARY_ITEMS);
+    expect(readLibraryItemIDs(db, GROUP_LIBRARY_ID)).toHaveLength(
       GROUP_LIBRARY_ITEMS,
     );
     const others = LIBRARIES.map(({ libraryID }) => libraryID).filter(
@@ -1826,7 +1834,7 @@ describe("a two-Library Stress Build", () => {
     );
     expect(others).toHaveLength(2);
     for (const libraryID of others) {
-      expect(getIndexedItemIDsByLibrary(db, libraryID)).toHaveLength(
+      expect(readLibraryItemIDs(db, libraryID)).toHaveLength(
         itemsOf(libraryID),
       );
     }
@@ -1841,7 +1849,7 @@ describe("a two-Library Stress Build", () => {
   it("gives the group Library rare, common, and dominant Tags", () => {
     using db = openClientAt(bothLayout.databasePath);
     const tags = synthetic(db, GROUP_LIBRARY_ID).flatMap(({ itemID }) =>
-      getItemTags(db, itemID).map(({ tag }) => tag.name),
+      itemTags(db, itemID).map(({ tag }) => tag.name),
     );
     expect(countBy(tags)).toEqual({
       "stress-rare": 1,
@@ -2167,7 +2175,7 @@ describe("the generated Obsidian vault", () => {
     using db = openClient();
     const indexedKeys = new Set(indexedItems(db, 1).map(({ key }) => key));
     const citationKeys = new Map(
-      getCitekeysByLibrary(db, 1).map(({ itemID, citekey }) => [
+      readLibraryCitekeys(db, 1).map(({ itemID, citekey }) => [
         itemID,
         citekey,
       ]),
@@ -2257,7 +2265,7 @@ describe("the generated Obsidian vault", () => {
       },
     ] as const;
     using db = openClient();
-    const citationKeys = getCitekeysByLibrary(db, 1);
+    const citationKeys = readLibraryCitekeys(db, 1);
 
     for (const target of targets) {
       const note = await readFile(

@@ -4,6 +4,19 @@
 
 `ZoteroDatabase` (`src/client/database.ts`) names no driver, so the engine runs on any synchronous SQLite driver.
 
+## Queries
+
+SQL with a fixed text is in the `sql/` folder beside its module. After you edit a `.sql` file, run `pnpm --filter @zotlit/db generate:queries [folder]` and commit `queries.gen.ts`. Read the [query policy](policies/query-authoring.md) before you write a statement.
+
+## Enforced rules
+
+| Rule                                                                                                 | Enforced by                                                   |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| One statement reads a list of ids or keys                                                            | `zotlit-db/keyed-reads` in `src/queries` and `src/item-query` |
+| A `.sql` statement reads all of a table that grows with the library only with a `-- @scan` reason    | `pnpm --filter @zotlit/db generate:queries`                   |
+| A generated type is as narrow as the column, and a directive line is one that the generator can read | `pnpm --filter @zotlit/db generate:queries`                   |
+| An export has a reader in product code; a test is no reader                                          | `pnpm lint:unused`                                            |
+
 ## Item fields
 
 Use `FIELD_ALIASES` from `@zotlit/zotero-types` for type-specific → base-field resolution.
@@ -20,13 +33,13 @@ The contract extractor (`scripts/generate-contract.ts`) reads the types with the
 
 Test readers on the scenario database (`@zotlit/db-testing/scenario`, opened with `connectClient` from `src/desktop/node-client.ts`); `seedBulkLibrary` adds a Library of any size for a test that needs several pages.
 
-A Zotero database has no `sqlite_stat1`, so SQLite starts a join at `items.libraryID = ?` and reads every `items` row of the Library. In each statement, write the Library term with `unindexed` (`src/item-query/database.ts`), and read the whole Library in windows of Item IDs, as `readTagValues` does.
+A Zotero database has no `sqlite_stat1`, so SQLite starts a join at `items.libraryID = ?` and reads every `items` row of the Library. In each statement, write the Library term as `+i.libraryID`, and read the whole Library in windows of Item IDs, as `readTagValues` does.
 
 Resolve the Target Libraries from `readLibraries` (`src/item-query/libraries.ts`).
 
 ## Layout of a copy
 
-A reader that selects a column some copies lack asks `layout.has(table, column)`, and the column goes in `OPTIONAL_LAYOUT_COLUMNS` (`src/layout/index.ts`). A copy keeps its first layout for the life of its client: a test that changes the layout of a copy reads it again through a new client.
+A reader that selects a column some copies lack asks `layout.has(table, column)`, and the column goes in `OPTIONAL_LAYOUT_COLUMNS` (`src/item-query/layout.test.ts`). A copy keeps its first layout for the life of its client: a test that changes the layout of a copy reads it again through a new client.
 
 ## Web Library Replica
 
@@ -35,8 +48,6 @@ A reader that selects a column some copies lack asks `layout.has(table, column)`
 - Local numeric IDs differ between any two Zotero databases; the parity tests compare by key.
 
 ## Item Index
-
-The statements of `src/search/` are raw `sql`, because the FTS5 tables and the Item Index tables are outside the Drizzle schema.
 
 - A caller gives the index connection: the Item Index tables are in its main schema, and the unqualified Zotero table names resolve to the library source (the same file for the Web Library Replica, the read clone attached as `zotero` for the Zotero File Source). The Search Tokenizer is loaded on it (`zot_name`, `zot_year`, `zot_fold`). The caller opens one transaction for each call and lets a throw leave the transaction callback, so that the transaction rolls back and the items stay in the queue.
 - A build of the local index writes every record first, then creates one key index in each step (`createMissingKeyIndex`), because an insert into a present index rewrites pages all over it. `followLocalSearchIndex` goes on with the missing indexes after a stop.

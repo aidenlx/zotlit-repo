@@ -109,10 +109,6 @@ export const CITATION_VARIANTS = [
 
 export const DEFAULT_CITATION_VARIANT: CitationVariant = "main";
 
-export function isCitationVariant(value: unknown): value is CitationVariant {
-  return (CITATION_VARIANTS as readonly unknown[]).includes(value);
-}
-
 /** The citation-template data root (`zt`): `citations[i].item === items[i]`. */
 export interface CitationTemplateData {
   /** The gesture this Citation was requested with. */

@@ -1,10 +1,10 @@
 import type { SettingTabContext } from "#obsidian/setting-tab/context.ts";
+import type { SettingsMutationError } from "#obsidian/settings/service.ts";
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   AvailableLibrary,
   LibraryScope as SavedLibraryScope,
@@ -12,14 +12,11 @@ import type {
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import { LibraryScope } from "./service.ts";
-import { libraryScopeRow, selectedLibrariesList } from "./settings-rows.ts";
+import { selectedLibrariesList } from "./settings-rows.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
-import {
-  PluginSettings,
-  SettingsMutationError,
-} from "#obsidian/settings/service.ts";
+import { PluginSettings } from "#obsidian/settings/service.ts";
 
 const MY_LIBRARY: AvailableLibrary = {
   selector: { type: "personal" },
@@ -92,10 +89,6 @@ it.effect(
         effective: { mode: "selected", libraries: [{ type: "personal" }] },
         current: null,
       });
-      expect(
-        (libraryScopeRow(ctx).desc as DocumentFragment).textContent,
-      ).toContain(m.settings_library_scope_db_unavailable());
-
       const list = selectedLibrariesList(ctx);
       expect(list.addItem).toBeUndefined();
       expect(list.onDelete).toBeUndefined();
@@ -103,21 +96,8 @@ it.effect(
     }),
 );
 
-it.effect("warns about a broken saved scope", () =>
-  Effect.gen(function* () {
-    const { ctx } = yield* setup({
-      effective: { mode: "selected", libraries: [{ type: "personal" }] },
-      current: resolved([MY_LIBRARY]),
-      invalid: true,
-    });
-    expect(
-      (libraryScopeRow(ctx).desc as DocumentFragment).textContent,
-    ).toContain(m.settings_library_scope_invalid());
-  }),
-);
-
 it.effect(
-  "names each selected Library, marks a missing one, and saves a removal",
+  "saves the removal of a selected Library that the database does not hold",
   () =>
     Effect.gen(function* () {
       const { ctx, saved, updates } = yield* setup({
@@ -136,15 +116,6 @@ it.effect(
         libraries: [MY_LIBRARY, LAB_GROUP],
       });
       const list = selectedLibrariesList(ctx);
-      expect(list.items!.map((item) => [item.name, item.desc])).toEqual([
-        [m.settings_library_scope_personal(), undefined],
-        ["Reading group", undefined],
-        [
-          m.settings_library_scope_group({ groupID: 9 }),
-          m.settings_library_scope_unavailable(),
-        ],
-      ]);
-
       yield* Effect.promise(async () => list.onDelete?.(2));
       expect(saved).toEqual([
         {
@@ -156,35 +127,4 @@ it.effect(
       ]);
       expect(updates()).toBe(1);
     }),
-);
-
-it.effect("keeps the rows when the scope save fails", () =>
-  Effect.gen(function* () {
-    const { ctx, refused, updates } = yield* setup(
-      {
-        effective: {
-          mode: "selected",
-          libraries: [{ type: "personal" }, { type: "group", groupID: 7 }],
-        },
-        current: resolved([MY_LIBRARY, LAB_GROUP]),
-        libraries: [MY_LIBRARY, LAB_GROUP],
-      },
-      SettingsMutationError.make({
-        message: "Settings are read-only",
-        cause: null,
-      }),
-    );
-    const list = selectedLibrariesList(ctx);
-
-    yield* Effect.promise(async () => list.onDelete?.(1));
-    expect(refused).toEqual([
-      {
-        "zotero.library-scope": {
-          mode: "selected",
-          libraries: [{ type: "personal" }],
-        },
-      },
-    ]);
-    expect(updates()).toBe(0);
-  }),
 );

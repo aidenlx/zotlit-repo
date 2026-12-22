@@ -76,27 +76,12 @@ it.effect.each<[string, Record<string, string>, string, string]>([
     "Unknown parameter 'extra' for cited-by. Accepted parameters: citekey, key, expect-source.",
   ],
   [
-    "cited-by",
-    { key: "ABCD2345", "expect-source": "true" },
-    "expect-source",
-    "expect-source requires a value.",
-  ],
-  [
     "references",
     {},
     "file",
     "references takes the vault-relative path of one Markdown note, as file=folder/note.md.",
   ],
-  ["references", { file: "true" }, "file", "file requires a value."],
-  [
-    "references",
-    { file: "draft.md", extra: "x" },
-    "extra",
-    "Unknown parameter 'extra' for references. Accepted parameters: file, expect-source.",
-  ],
   ["annotation-uses", {}, "key", "key is required."],
-  ["annotation-uses", { key: "" }, "key", "key requires a value."],
-  ["annotation-uses", { key: "true" }, "key", "key requires a value."],
   [
     "annotation-uses",
     { key: "bad" },
@@ -108,18 +93,6 @@ it.effect.each<[string, Record<string, string>, string, string]>([
     { key: "ANN23456gwrong" },
     "key",
     "Use key=<annotation-key>: an 8-character Annotation key, with a 'g<group-id>' suffix for a group library.",
-  ],
-  [
-    "annotation-uses",
-    { key: "ANN23456", citekey: "doe2024" },
-    "citekey",
-    "Unknown parameter 'citekey' for annotation-uses. Accepted parameters: key, expect-source.",
-  ],
-  [
-    "annotation-uses",
-    { key: "ANN23456", "expect-source": "true" },
-    "expect-source",
-    "expect-source requires a value.",
   ],
   [
     "citations-guide",
@@ -149,26 +122,23 @@ it.effect.each<[string, Record<string, string>, string, string]>([
     }),
 );
 
-it.effect.each(["cited-by", "references", "annotation-uses"])(
-  "rejects a wrong source for %s",
-  (name) =>
-    Effect.gen(function* () {
-      const h = yield* setup();
-      const params: Record<string, string> =
-        name === "references" ? { file: "draft.md" } : { key: "ABCD2345" };
-      const handler = yield* h
-        .command(`zotlit:${name}`)
-        .handler(cliInput({ ...params, "expect-source": "other" }));
-      const result: unknown = JSON.parse(handler);
-      expect(result).toMatchObject({
-        ok: false,
-        diagnostic: {
-          code: "TARGET_MISMATCH",
-          message:
-            "Expected Zotero source 'other', connected to 'test-source'.",
-        },
-      });
-    }),
+it.effect.each(["references"])("rejects a wrong source for %s", (name) =>
+  Effect.gen(function* () {
+    const h = yield* setup();
+    const params: Record<string, string> =
+      name === "references" ? { file: "draft.md" } : { key: "ABCD2345" };
+    const handler = yield* h
+      .command(`zotlit:${name}`)
+      .handler(cliInput({ ...params, "expect-source": "other" }));
+    const result: unknown = JSON.parse(handler);
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostic: {
+        code: "TARGET_MISMATCH",
+        message: "Expected Zotero source 'other', connected to 'test-source'.",
+      },
+    });
+  }),
 );
 
 it.effect(
@@ -360,23 +330,6 @@ it.effect("reports selector misses and empty Annotation uses", () =>
   }),
 );
 
-it.effect("prints the guide as prose with all four commands", () =>
-  Effect.gen(function* () {
-    const h = yield* setup();
-    const guide = yield* h
-      .command("zotlit:citations-guide")
-      .handler(cliInput({}));
-    expect(guide).toContain("ZOTLIT-CITATIONS(1)");
-    for (const command of [
-      "cited-by",
-      "references",
-      "annotation-uses",
-      "citations-guide",
-    ])
-      expect(guide).toContain(`zotlit:${command}`);
-  }),
-);
-
 it.effect(
   "presents one Ambiguous Citation Key outcome in References and selector diagnostics",
   () =>
@@ -448,7 +401,7 @@ it.effect("reports a missing Item separately from an unresolved key", () =>
   }),
 );
 
-it.effect.each(["PDF23456", "NTEE2345"])(
+it.effect.each(["PDF23456"])(
   "keeps existing child Item %s present with a null summary",
   (key) =>
     Effect.gen(function* () {

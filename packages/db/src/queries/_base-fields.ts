@@ -1,32 +1,23 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
-import type { QueryRow } from "./_shared.ts";
-import { defineQuery } from "./_shared.ts";
+import { jsonList } from "./_shared.ts";
+import { baseFieldAliases, baseFields } from "./sql/queries.gen.ts";
 
 export interface BaseFieldTable<TName extends string> {
   readonly fieldIDs: readonly number[];
   resolve(itemTypeID: number, fieldID: number | null): TName | null;
 }
 
-const canonicalFieldsQuery = defineQuery<void>()(
-  (db, _operators, args: { names: readonly string[] }) =>
-    db.query.fieldsCombined.findMany({
-      where: { fieldName: { in: [...args.names] }, custom: 0 },
-      columns: { fieldID: true, fieldName: true },
-    }),
-);
+interface CanonicalFieldRow {
+  readonly fieldID: number;
+  readonly fieldName: string;
+}
 
-const aliasFieldsQuery = defineQuery<void>()(
-  (db, _operators, args: { names: readonly string[] }) =>
-    db.query.baseFieldMappingsCombined.findMany({
-      where: { baseField: { fieldName: { in: [...args.names] } } },
-      columns: { itemTypeID: true, fieldID: true },
-      with: { baseField: { columns: { fieldName: true } } },
-    }),
-);
-
-type CanonicalFieldRow = QueryRow<typeof canonicalFieldsQuery>;
-type AliasFieldRow = QueryRow<typeof aliasFieldsQuery>;
+interface AliasFieldRow {
+  readonly itemTypeID: number | null;
+  readonly fieldID: number | null;
+  readonly baseField: { readonly fieldName: string } | null;
+}
 
 const tablesByClient = new WeakMap<
   object,
@@ -39,13 +30,16 @@ export function getBaseFieldTable<TName extends string>(
 ): BaseFieldTable<TName> {
   const cached = readCache<TName>(db, names);
   if (cached) return cached;
-  const args = { names: [...names] };
+  const args = { names: jsonList(names) };
   return writeCache(
     db,
     names,
     buildTable(
-      canonicalFieldsQuery.prepared(db, args).all(),
-      aliasFieldsQuery.prepared(db, args).all(),
+      db.all(baseFields(args)),
+      db.all(baseFieldAliases(args)).map(({ fieldName, ...row }) => ({
+        ...row,
+        baseField: { fieldName },
+      })),
       names,
     ),
   );

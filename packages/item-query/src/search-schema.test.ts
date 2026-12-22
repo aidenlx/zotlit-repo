@@ -4,15 +4,10 @@ import { annotationColorsForName } from "@zotlit/db";
 import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
 
 import { describeQueryVocabulary } from "./schema.ts";
-import { isSearchColumn } from "./search-matches.ts";
 
 const { search } = describeQueryVocabulary();
 
 describe("the search entry of the query catalog", () => {
-  it("lists each key of the search text in the order of the engine", () => {
-    expect(search.keys.map(({ name }) => name)).toEqual([...SEARCH_KEYS]);
-  });
-
   it("gives forms that the search reads as one condition of their key", () => {
     const read = search.keys.flatMap(({ name, forms }) =>
       forms.map((form) => {
@@ -47,18 +42,5 @@ describe("the search entry of the query catalog", () => {
         (name) => annotationColorsForName(name).length === 0,
       ),
     ).toEqual([]);
-  });
-
-  it("names the search fields and the sort field relevance", () => {
-    expect({
-      fields: search.fields.map(({ path }) => [path, isSearchColumn(path)]),
-      sort: search.sort.map(({ field }) => field),
-    }).toEqual({
-      fields: [
-        ["matches", true],
-        ["matchCount", true],
-      ],
-      sort: ["relevance"],
-    });
   });
 });

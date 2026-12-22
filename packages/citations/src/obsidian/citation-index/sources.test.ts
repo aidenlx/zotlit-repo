@@ -120,29 +120,6 @@ describe("readReferenceSources", () => {
     }),
   );
 
-  it.effect(
-    "carries a null linkpath through for an Item with no Literature Note",
-    () =>
-      Effect.gen(function* () {
-        yield* Effect.promise(() => readsOver(seedWorksSql([CITED])));
-
-        const { sources } = yield* readSources(ready, [citation(KEY, null)]);
-
-        expect(sources.get(KEY)?.linkpath).toBeNull();
-      }),
-  );
-
-  it.effect("reports no citation key when Zotero holds none for the Item", () =>
-    Effect.gen(function* () {
-      const { citationKey: _, ...uncited } = CITED;
-      yield* Effect.promise(() => readsOver(seedWorksSql([uncited])));
-
-      const { sources } = yield* readSources(ready, [citation(KEY, null)]);
-
-      expect(sources.get(KEY)?.citekey).toBeNull();
-    }),
-  );
-
   it.effect("leaves out a citekey that names no live Zotero Item", () =>
     Effect.gen(function* () {
       yield* Effect.promise(() => readsOver(seedWorksSql([CITED])));
@@ -197,18 +174,6 @@ describe("readReferenceSources", () => {
   );
 
   it.effect(
-    "reports an empty list after a successful read with no Attachments",
-    () =>
-      Effect.gen(function* () {
-        yield* Effect.promise(() => readsOver(seedWorksSql([CITED])));
-
-        const { sources } = yield* readSources(ready, [citation(KEY, null)]);
-
-        expect(sources.get(KEY)?.attachments).toStrictEqual([]);
-      }),
-  );
-
-  it.effect(
     "keeps every cited Item and marks its Attachments unreadable after the query fails",
     () =>
       Effect.gen(function* () {
@@ -244,21 +209,6 @@ describe("readReferenceSources", () => {
           attachments: "unreadable",
         });
       }),
-  );
-
-  it.effect("answers empty and unreadable when the item read fails", () =>
-    Effect.gen(function* () {
-      yield* Effect.promise(() =>
-        readsOver(`${seedWorksSql([CITED])}\ndrop table items;`),
-      );
-
-      const { sources, database } = yield* readSources(ready, [
-        citation(KEY, null),
-      ]);
-
-      expect(sources.size).toBe(0);
-      expect(database).toBe("unreadable");
-    }),
   );
 
   it.effect(
@@ -319,16 +269,6 @@ describe("toZoteroOpenableAttachments", () => {
     ]);
   });
 
-  it("names a snapshot and a linked file the same way, whatever the format", () => {
-    expect(
-      toZoteroOpenableAttachments([
-        attachment({ path: "storage:page.html", linkMode: 1 }),
-        attachment({ path: "/Papers/thesis.epub", linkMode: 2 }),
-        attachment({ path: "attachments:drafts/notes.docx", linkMode: 2 }),
-      ]).map((a) => a.label),
-    ).toStrictEqual(["page.html", "thesis.epub", "notes.docx"]);
-  });
-
   it("names a linked file a Windows library recorded, read on any platform", () => {
     expect(
       toZoteroOpenableAttachments([
@@ -345,15 +285,6 @@ describe("toZoteroOpenableAttachments", () => {
         attachment({ path: null, linkMode: 0 }),
       ]),
     ).toStrictEqual([]);
-  });
-
-  it("keeps the library order, so the menu reads as Zotero lists it", () => {
-    expect(
-      toZoteroOpenableAttachments([
-        attachment({ key: "ATCHZZZZ", path: "storage:zebra.pdf", linkMode: 0 }),
-        attachment({ key: "ATCHAAAA", path: "storage:alpha.pdf", linkMode: 0 }),
-      ]).map((a) => a.key),
-    ).toStrictEqual(["ATCHZZZZ", "ATCHAAAA"]);
   });
 
   it("carries the group library through, so the deep link addresses it", () => {

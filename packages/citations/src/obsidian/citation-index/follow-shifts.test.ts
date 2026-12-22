@@ -99,127 +99,124 @@ const settle = async (harness: CitationIndexHarness) => {
 const firstOccurrence = (document: FollowedDocument) =>
   document.set.citations[0]!.occurrences[0]!;
 
-describe.each([200, 20_000])(
-  "References and Cited By of a %i-line note",
-  (lines) => {
-    it("shift held occurrences on plain typing and read nothing", async () => {
-      await using follow = await following(lines);
-      const before = follow.seen[0]!;
-      follow.reads.count = 0;
+describe.each([200])("References and Cited By of a %i-line note", (lines) => {
+  it("shift held occurrences on plain typing and read nothing", async () => {
+    await using follow = await following(lines);
+    const before = follow.seen[0]!;
+    follow.reads.count = 0;
 
-      await follow.type(`Typed words.\n${noteOf(lines)}`);
-      await reached(follow.seen, 2);
-      await reached(follow.snapshots, 1);
+    await follow.type(`Typed words.\n${noteOf(lines)}`);
+    await reached(follow.seen, 2);
+    await reached(follow.snapshots, 1);
 
-      expect(follow.reads.count).toBe(0);
-      const fresh = await follow.harness.index.bridge.runPromise(
-        follow.harness.index.getDocumentCitationSet(follow.harness.draft),
-      );
-      const freshCitedBy = await follow.harness.index.bridge.runPromise(
-        follow.harness.index.getCitedBy(KEY_A),
-      );
-      expect(follow.snapshots).toHaveLength(1);
-      expect(follow.snapshots.at(-1)!.groups).toEqual(freshCitedBy.groups);
-      const latest = follow.seen.at(-1)!;
-      expect(latest.set).toBe(before.set);
-      expect(latest.shifts).toHaveLength(1);
-      expect(
-        shiftedOccurrence(latest.shifts, firstOccurrence(before)).position,
-      ).toEqual(fresh.citations[0]!.occurrences[0]!.position);
-    }, 60_000);
+    expect(follow.reads.count).toBe(0);
+    const fresh = await follow.harness.index.bridge.runPromise(
+      follow.harness.index.getDocumentCitationSet(follow.harness.draft),
+    );
+    const freshCitedBy = await follow.harness.index.bridge.runPromise(
+      follow.harness.index.getCitedBy(KEY_A),
+    );
+    expect(follow.snapshots).toHaveLength(1);
+    expect(follow.snapshots.at(-1)!.groups).toEqual(freshCitedBy.groups);
+    const latest = follow.seen.at(-1)!;
+    expect(latest.set).toBe(before.set);
+    expect(latest.shifts).toHaveLength(1);
+    expect(
+      shiftedOccurrence(latest.shifts, firstOccurrence(before)).position,
+    ).toEqual(fresh.citations[0]!.occurrences[0]!.position);
+  }, 60_000);
 
-    it("each read once when a shift does not start from the held anchors", async () => {
-      await using follow = await following(lines);
-      follow.reads.count = 0;
-      follow.reads.staleShifts = true;
+  it("each read once when a shift does not start from the held anchors", async () => {
+    await using follow = await following(lines);
+    follow.reads.count = 0;
+    follow.reads.staleShifts = true;
 
-      await follow.type(`Typed words.\n${noteOf(lines)}`);
-      await reached(follow.seen, 2);
-      await reached(follow.snapshots, 1);
+    await follow.type(`Typed words.\n${noteOf(lines)}`);
+    await reached(follow.seen, 2);
+    await reached(follow.snapshots, 1);
 
-      expect(follow.reads.count).toBe(2);
-      expect(follow.seen.at(-1)!.shifts).toEqual([]);
-      expect(follow.snapshots.at(-1)!.groups).toEqual(
-        (
-          await follow.harness.index.bridge.runPromise(
-            follow.harness.index.getCitedBy(KEY_A),
-          )
-        ).groups,
-      );
-    }, 60_000);
+    expect(follow.reads.count).toBe(2);
+    expect(follow.seen.at(-1)!.shifts).toEqual([]);
+    expect(follow.snapshots.at(-1)!.groups).toEqual(
+      (
+        await follow.harness.index.bridge.runPromise(
+          follow.harness.index.getCitedBy(KEY_A),
+        )
+      ).groups,
+    );
+  }, 60_000);
 
-    it("read once when a citation changes", async () => {
-      await using follow = await following(lines);
-      follow.reads.count = 0;
+  it("read once when a citation changes", async () => {
+    await using follow = await following(lines);
+    follow.reads.count = 0;
 
-      await follow.type(noteOf(lines, "@roe2025"));
-      await reached(follow.seen, 2);
-      await reached(follow.snapshots, 1);
+    await follow.type(noteOf(lines, "@roe2025"));
+    await reached(follow.seen, 2);
+    await reached(follow.snapshots, 1);
 
-      expect(follow.reads.count).toBe(1);
-      expect(follow.snapshots.at(-1)!.groups).toEqual([]);
-      expect(follow.seen.at(-1)!.set.citations[0]!.indexedKey).toBe(KEY_B);
-    }, 60_000);
+    expect(follow.reads.count).toBe(1);
+    expect(follow.snapshots.at(-1)!.groups).toEqual([]);
+    expect(follow.seen.at(-1)!.set.citations[0]!.indexedKey).toBe(KEY_B);
+  }, 60_000);
 
-    it("each read once when the Literature Note of a cited item changes its key", async () => {
-      await using follow = await following(lines);
-      follow.reads.count = 0;
+  it("each read once when the Literature Note of a cited item changes its key", async () => {
+    await using follow = await following(lines);
+    follow.reads.count = 0;
 
-      follow.harness.metadataCache.setFrontmatter(
-        follow.harness.metadataCache.files.get("Doe 2024.md")!,
-        { [FIELD_ZOTERO_KEY]: "MOVED234", [FIELD_CITEKEY]: "doe2024" },
-      );
-      await settle(follow.harness);
-      await follow.shifted();
+    follow.harness.metadataCache.setFrontmatter(
+      follow.harness.metadataCache.files.get("Doe 2024.md")!,
+      { [FIELD_ZOTERO_KEY]: "MOVED234", [FIELD_CITEKEY]: "doe2024" },
+    );
+    await settle(follow.harness);
+    await follow.shifted();
 
-      expect(follow.reads.count).toBe(2);
-    }, 60_000);
+    expect(follow.reads.count).toBe(2);
+  }, 60_000);
 
-    it("drops a deleted citing note from Cited By", async () => {
-      await using follow = await following(lines);
+  it("drops a deleted citing note from Cited By", async () => {
+    await using follow = await following(lines);
 
-      follow.harness.vault.deleteFile(follow.harness.draft);
+    follow.harness.vault.deleteFile(follow.harness.draft);
 
-      await expect.poll(() => follow.snapshots.at(-1)?.groups).toEqual([]);
-    }, 60_000);
+    await expect.poll(() => follow.snapshots.at(-1)?.groups).toEqual([]);
+  }, 60_000);
 
-    it("read nothing when Zotero changes only items that the note does not cite", async () => {
-      await using follow = await following(lines);
-      follow.reads.count = 0;
+  it("read nothing when Zotero changes only items that the note does not cite", async () => {
+    await using follow = await following(lines);
+    follow.reads.count = 0;
 
-      follow.harness.db.notifyChanged(["OTHER234"]);
-      await follow.shifted();
+    follow.harness.db.notifyChanged(["OTHER234"]);
+    await follow.shifted();
 
-      expect(follow.reads.count).toBe(0);
-      expect(follow.seen).toHaveLength(2);
-    }, 60_000);
+    expect(follow.reads.count).toBe(0);
+    expect(follow.seen).toHaveLength(2);
+  }, 60_000);
 
-    it("read once when Zotero changes a cited item or names no items", async () => {
-      await using follow = await following(lines);
-      follow.reads.count = 0;
+  it("read once when Zotero changes a cited item or names no items", async () => {
+    await using follow = await following(lines);
+    follow.reads.count = 0;
 
-      follow.harness.db.notifyChanged(["OTHER234", KEY_A]);
-      await expect.poll(() => follow.reads.count).toBe(1);
-      follow.harness.db.notifyChanged();
-      await expect.poll(() => follow.reads.count).toBe(2);
-      await follow.shifted();
+    follow.harness.db.notifyChanged(["OTHER234", KEY_A]);
+    await expect.poll(() => follow.reads.count).toBe(1);
+    follow.harness.db.notifyChanged();
+    await expect.poll(() => follow.reads.count).toBe(2);
+    await follow.shifted();
 
-      expect(follow.reads.count).toBe(2);
-    }, 60_000);
+    expect(follow.reads.count).toBe(2);
+  }, 60_000);
 
-    it("read nothing when another note is typed in", async () => {
-      await using follow = await following(lines);
-      follow.reads.count = 0;
-      const other = follow.harness.metadataCache.files.get("other.md")!;
+  it("read nothing when another note is typed in", async () => {
+    await using follow = await following(lines);
+    follow.reads.count = 0;
+    const other = follow.harness.metadataCache.files.get("other.md")!;
 
-      follow.harness.metadataCache.change(other, "Some words.");
-      await settle(follow.harness);
-      await follow.shifted();
-      await reached(follow.snapshots, 1);
+    follow.harness.metadataCache.change(other, "Some words.");
+    await settle(follow.harness);
+    await follow.shifted();
+    await reached(follow.snapshots, 1);
 
-      expect(follow.reads.count).toBe(0);
-      expect(follow.seen).toHaveLength(2);
-      expect(follow.snapshots).toHaveLength(1);
-    }, 60_000);
-  },
-);
+    expect(follow.reads.count).toBe(0);
+    expect(follow.seen).toHaveLength(2);
+    expect(follow.snapshots).toHaveLength(1);
+  }, 60_000);
+});

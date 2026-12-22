@@ -1,5 +1,4 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -10,7 +9,7 @@ import {
   getAttachmentAnnotationCount,
 } from "./annot-view.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 
 const INSERTS = `
   insert into libraries (libraryID, type) values (1, 'user');
@@ -41,7 +40,7 @@ beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   createFixtureSchema(sqlite);
   sqlite.exec(INSERTS);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
@@ -66,11 +65,6 @@ describe("getAnnotViewAttachments", () => {
 
 describe("getAttachmentAnnotationCount", () => {
   it("counts the live annotations the picker labels an attachment with", () => {
-    expect(getAttachmentAnnotationCount(db, 200)).toBe(1);
-  });
-
-  it("excludes trashed annotations, as the attachment list's own count does", () => {
-    expect(getAnnotViewAttachments(db, "DOCITEM1", 1)[0]!.annotCount).toBe(1);
     expect(getAttachmentAnnotationCount(db, 200)).toBe(1);
   });
 

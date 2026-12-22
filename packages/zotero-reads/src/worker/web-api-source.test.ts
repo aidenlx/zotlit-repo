@@ -31,15 +31,12 @@ import { getItemsByKey, getLibraries } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { storedGroupLastReadSettings } from "@zotlit/db/replica";
 import { replicaViolations } from "@zotlit/db/replica/invariants";
-import type {
-  SqliteWasm,
-  SqliteWasmDatabase,
-} from "@zotlit/drizzle-sqlite-wasm";
 import type { CapturedLogRecord } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { browserScheduler } from "@zotlit/plugin-kernel/browser-scheduler.ts";
 import { anyOf, stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
 import {
   crossOriginFetch,
   FakeZoteroApi,
@@ -1342,7 +1339,7 @@ describe("the Web API source", () => {
       Effect.gen(function* () {
         const api = seeded();
         const engine = yield* Effect.promise(() => loadMemoryEngine());
-        const opened: SqliteWasmDatabase[] = [];
+        const opened: ReturnType<SqliteWasm["open"]>[] = [];
         const counted: SqliteWasm = {
           ...engine,
           open: (options) => {

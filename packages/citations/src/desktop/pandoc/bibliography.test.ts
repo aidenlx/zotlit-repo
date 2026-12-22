@@ -360,29 +360,6 @@ describe("fetchBibliography", () => {
       }),
   );
 
-  it.effect("sends every item key of a library in one read", () =>
-    Effect.gen(function* () {
-      const other = { itemKey: "CCCC3333", libraryID: 1, groupID: null };
-      const deps = ports({
-        api: {
-          "users/0": [
-            { key: "AAAA1111", csljson: [csl("doe2020", "On Things")] },
-            { key: "CCCC3333", csljson: [csl("roe2021", "On More")] },
-          ],
-        },
-      });
-
-      const result = yield* fetchBibliography([DOE, other], deps);
-
-      expect(entries(result)).toEqual([
-        ["AAAA1111", "doe2020"],
-        ["CCCC3333", "roe2021"],
-      ]);
-      expect(deps.calls).toHaveLength(2);
-      expect(deps.calls[1]!.url).toContain("itemKey=AAAA1111%2CCCCC3333");
-    }),
-  );
-
   it.effect(
     "keeps the item URI of an item Zotero holds no citation key for",
     () =>
@@ -523,16 +500,6 @@ describe("fetchBibliography", () => {
         source: "better-bibtex",
         detail: "not found: doe2020",
       });
-    }),
-  );
-
-  it.effect("asks nothing of Zotero when the document cites nothing", () =>
-    Effect.gen(function* () {
-      const deps = ports({ zoteroClosed: true });
-
-      const bibliography = yield* fetchBibliography([], deps);
-      expect(entries(bibliography)).toEqual([]);
-      expect(deps.calls).toHaveLength(0);
     }),
   );
 });

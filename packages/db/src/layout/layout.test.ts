@@ -1,5 +1,4 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -16,7 +15,6 @@ import type { LibraryLogRecord } from "@zotlit/shared/logging";
 import { readDatabaseLayout, readLayoutStamps } from "./index.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { relations } from "#drizzle/relations.ts";
 
 afterEach(() => {
   setLibraryLogSink(undefined);
@@ -138,7 +136,7 @@ describe("readDatabaseLayout", () => {
     using sqlite = new DatabaseSync(":memory:");
     sqlite.exec("create table notes (id integer primary key)");
 
-    const db = drizzle({ client: sqlite, relations });
+    const db = connectClient(sqlite);
     const layout = readDatabaseLayout(db);
 
     expect(readLayoutStamps(db)).toEqual({
@@ -155,10 +153,9 @@ describe("readDatabaseLayout", () => {
     using sqlite = new DatabaseSync(":memory:");
     sqlite.exec(ddl);
 
-    expect(
-      readDatabaseLayout(drizzle({ client: sqlite, relations }))
-        .isZoteroDatabase,
-    ).toBe(false);
+    expect(readDatabaseLayout(connectClient(sqlite)).isZoteroDatabase).toBe(
+      false,
+    );
   });
 
   it("reads a Zotero copy that lacks a manifest column as a Zotero database", () => {

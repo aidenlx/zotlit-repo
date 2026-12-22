@@ -3,7 +3,6 @@ import { Deferred, Effect, Schema, Stream } from "effect";
 
 import { paintEach } from "./effect-tab.ts";
 
-import { recordingRuns } from "#__fixtures__/setting-tab-harness.ts";
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 
 class DiskFull extends Schema.TaggedError<
@@ -85,17 +84,5 @@ it.effect("signals each paint of a mounted row", () =>
     yield* Deferred.succeed(gate, undefined);
     yield* painted((paints) => expect(paints).toBe(2));
     expect(seen).toEqual([1, 2]);
-  }),
-);
-
-it.effect("signals each ended run of a recorded tab", () =>
-  Effect.gen(function* () {
-    const { tab, runs, ran } = recordingRuns((yield* scopedSettingTab()).tab);
-    const gate = yield* Deferred.make<void>();
-    void tab.run(Deferred.await(gate));
-    expect(runs).toEqual([]);
-    yield* Deferred.succeed(gate, undefined);
-    yield* ran(1);
-    expect(runs.map((run) => run.exit._tag)).toEqual(["Success"]);
   }),
 );

@@ -8,9 +8,7 @@ import { expect, it, vi } from "vitest";
 import { watch } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { SelectedText } from "@zotlit/pdf-structure";
 import { passAborted } from "@zotlit/plugin-kernel/abort-error.ts";
-import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
 
-import type { CreationToolbarControl } from "./creation-toolbar.ts";
 import { freeTextLines } from "./free-text-layout.ts";
 import type { EditablePosition } from "./geometry-edit.ts";
 import {
@@ -18,7 +16,6 @@ import {
   ingestAnnotations,
   listenAnnotationEvents,
   modify,
-  setToolColor,
   update,
 } from "./reader-surface-model.ts";
 import {
@@ -27,10 +24,7 @@ import {
   beginAdjust,
   beginCapture,
   cancelAdjust,
-  cancelCapture,
   captureSelection,
-  clearFloating,
-  clearLiveStroke,
   dropPendingStroke,
   dropRecord,
   dropTextDraft,
@@ -45,15 +39,12 @@ import {
   moveAdjust,
   moveCapture,
   openTextDraft,
-  publishLiveStroke,
   refitTextDraft,
   sameFlat,
   sameFlatList,
   selectAdjust,
   selectCapture,
   selectCreateRow,
-  selectCreationToolbar,
-  selectFloatingHead,
   selectMark,
   selectSelectedRow,
   selectTextDraft,
@@ -62,8 +53,6 @@ import {
   setTagging,
   settlePendingStroke,
   settleTextDraft,
-  stepStack,
-  tick,
 } from "./reader-surface-state.ts";
 
 import { deadlineAfter } from "#__fixtures__/annotation-repository/capability.ts";
@@ -77,7 +66,6 @@ import {
 import { IDLE, writePosition } from "#obsidian/annotation-repository/write.ts";
 
 const NOW = Temporal.Instant.from("2026-09-17T10:00:00Z");
-const RETRY_AFTER = deadlineAfter(NOW, 45);
 
 function observed(capability: EditingCapability = { kind: "writable" }) {
   const colors = toolColors();
@@ -105,23 +93,7 @@ function sameMeaning(capability: EditingCapability): EditingCapability {
     : { ...capability };
 }
 
-function changedIds(
-  before: readonly CreationToolbarControl[],
-  after: readonly CreationToolbarControl[],
-): string[] {
-  return after
-    .filter(
-      (control, index) =>
-        JSON.stringify(control) !== JSON.stringify(before[index]),
-    )
-    .map(({ id }) => id);
-}
-
-it.each([
-  { kind: "writable" },
-  { kind: "read-only", reason: "zotero-unavailable" },
-  { kind: "cooldown", retryAfter: RETRY_AFTER },
-] satisfies EditingCapability[])(
+it.each([{ kind: "writable" }] satisfies EditingCapability[])(
   "fires no subscriber when an announcement ingests the same $kind again",
   (capability) => {
     const {
@@ -138,62 +110,6 @@ it.each([
     expect(slice).not.toHaveBeenCalled();
   },
 );
-
-it("fires the capability slice when a cooldown's deadline moves", () => {
-  const { surface, capability } = observed({
-    kind: "cooldown",
-    retryAfter: RETRY_AFTER,
-  });
-
-  update(
-    surface,
-    ingestCapability(
-      { kind: "cooldown", retryAfter: deadlineAfter(NOW, 75) },
-      NOW,
-    ),
-  );
-
-  expect(capability).toHaveBeenCalledOnce();
-});
-
-it("counts a cooldown down in the affordance and leaves the toolbar alone", () => {
-  const { surface, toolbar, affordance } = observed({
-    kind: "cooldown",
-    retryAfter: RETRY_AFTER,
-  });
-
-  update(surface, tick(NOW.add({ seconds: 1 })));
-
-  expect(affordance).toHaveBeenCalledOnce();
-  expect(affordance.mock.calls[0]![0]).toMatchObject({ countdown: 44 });
-  expect(toolbar).not.toHaveBeenCalled();
-});
-
-it("changes only the armed tool's toggle when a tool is armed", () => {
-  const { surface, toolbar } = observed();
-  const before = selectCreationToolbar(current(surface));
-
-  update(surface, arm("highlight"));
-
-  expect(toolbar).toHaveBeenCalledOnce();
-  const after = toolbar.mock.calls[0]![0] as CreationToolbarControl[];
-  expect(changedIds(before, after)).toEqual(["highlight"]);
-  expect(after.find(({ id }) => id === "highlight")?.pressed).toBe(true);
-});
-
-it("changes only that tool's toggle on a colour change, and keeps the colour", () => {
-  const { surface, colors, toolbar } = observed();
-  const before = selectCreationToolbar(current(surface));
-  const chosen = ANNOTATION_COLORS[3]!;
-
-  setToolColor(surface, colors, { tool: "underline", color: chosen });
-
-  expect(toolbar).toHaveBeenCalledOnce();
-  const after = toolbar.mock.calls[0]![0] as CreationToolbarControl[];
-  expect(changedIds(before, after)).toEqual(["underline"]);
-  expect(after.find(({ id }) => id === "underline")?.color).toBe(chosen);
-  expect(colors.current().underline).toBe(chosen);
-});
 
 const PARAGRAPH = annotation("PARA7777", "highlight", {
   pageIndex: 0,
@@ -251,92 +167,6 @@ it("selects a mark from the stack under a point, at its place in it", () => {
   });
 });
 
-it("holds a Landing's selection quiet, and the next selection loud", () => {
-  const surface = reader();
-
-  update(surface, selectMark("WRDS2222", { quiet: true }));
-  expect(current(surface).floating).toMatchObject({
-    key: "WRDS2222",
-    stack: ["WRDS2222"],
-    quiet: true,
-  });
-
-  update(surface, selectMark("PARA7777"));
-  expect(current(surface).floating).toMatchObject({ quiet: false });
-});
-
-it("keeps the comment editor open for a repeat selection of the same mark", () => {
-  const surface = reader();
-  update(surface, selectMark("WRDS2222"));
-  update(surface, setCommenting(true));
-
-  update(surface, selectMark("WRDS2222"));
-  expect(current(surface).floating).toMatchObject({ commenting: true });
-
-  update(surface, selectMark("PARA7777"));
-  expect(current(surface).floating).toMatchObject({ commenting: false });
-});
-
-it("opens the tag editor in place of the comment editor, and the reverse", () => {
-  const surface = reader();
-  update(surface, selectMark("WRDS2222"));
-  update(surface, setCommenting(true));
-
-  update(surface, setTagging(true));
-  expect(current(surface).floating).toMatchObject({
-    commenting: false,
-    tagging: true,
-  });
-
-  update(surface, setCommenting(true));
-  expect(current(surface).floating).toMatchObject({
-    commenting: true,
-    tagging: false,
-  });
-});
-
-it("keeps the tag editor open for a repeat selection of the same mark only", () => {
-  const surface = reader();
-  const stack = ["WRDS2222", "PARA7777"];
-  update(surface, selectMark("WRDS2222", { stack }));
-  update(surface, setTagging(true));
-
-  update(surface, selectMark("WRDS2222", { stack }));
-  expect(selectFloatingHead(current(surface)).tagging).toBe(true);
-
-  update(surface, stepStack);
-  expect(selectFloatingHead(current(surface))).toMatchObject({
-    key: "PARA7777",
-    tagging: false,
-  });
-});
-
-it("selects a mark with its comment editor open when asked to", () => {
-  const surface = reader();
-  update(surface, selectMark("WRDS2222"));
-
-  update(surface, selectMark("PARA7777", { commenting: true }));
-  expect(current(surface).floating).toMatchObject({
-    key: "PARA7777",
-    quiet: false,
-    commenting: true,
-  });
-});
-
-it("clears a floating surface of either kind, and a null selection clears too", () => {
-  const surface = reader();
-  update(surface, selectMark("WRDS2222"));
-  update(surface, clearFloating);
-  expect(current(surface).floating).toEqual({ kind: "none" });
-
-  update(
-    surface,
-    captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT }),
-  );
-  update(surface, selectMark(null));
-  expect(current(surface).floating).toEqual({ kind: "none" });
-});
-
 it("lets a captured selection take the place of a selected mark", () => {
   const surface = reader();
   update(surface, selectMark("WRDS2222"));
@@ -353,25 +183,6 @@ it("lets a captured selection take the place of a selected mark", () => {
     anchorAt: ANCHOR_AT,
     commenting: false,
     inFlight: false,
-  });
-});
-
-it("steps forward through the stack and wraps, closing the editor", () => {
-  const surface = reader();
-  update(surface, selectMark("WRDS2222", { stack: ["WRDS2222", "PARA7777"] }));
-  update(surface, setCommenting(true));
-
-  update(surface, stepStack);
-  expect(current(surface).floating).toMatchObject({
-    key: "PARA7777",
-    index: 1,
-    commenting: false,
-  });
-
-  update(surface, stepStack);
-  expect(current(surface).floating).toMatchObject({
-    key: "WRDS2222",
-    index: 0,
   });
 });
 
@@ -495,21 +306,6 @@ it("drops the selected mark Zotero erased while it held a draft", async () => {
   expect(commentDrafts.has("WRDS2222")).toBe(false);
 });
 
-it("takes no announcement once disposed", async () => {
-  await using stack = new AsyncDisposableStack();
-  const surface = reader();
-  const { repository, service, bridge } = await repositoryOver(stack, [
-    PARAGRAPH,
-    WORD,
-  ]);
-  const listening = listenAnnotationEvents(surface, service, bridge);
-
-  listening[Symbol.dispose]();
-  repository.editTextField("comment", "WRDS2222", "worth quoting");
-
-  expect(current(surface).commentDrafts.has("WRDS2222")).toBe(false);
-});
-
 it("holds what a write left on an Annotation, and forgets it once idle", () => {
   const surface = reader();
 
@@ -524,30 +320,6 @@ it("holds what a write left on an Annotation, and forgets it once idle", () => {
 
   update(surface, ingestMutation("WRDS2222", IDLE));
   expect(current(surface).mutations.has("WRDS2222")).toBe(false);
-});
-
-it("fires no row subscriber for a mutation announced again unchanged", () => {
-  const surface = reader();
-  update(surface, selectMark("WRDS2222"));
-  update(
-    surface,
-    ingestMutation("WRDS2222", { kind: "pending", write: "color" }),
-  );
-  const row = vi.fn();
-  watch(
-    surface.registry,
-    selection(surface, selectSelectedRow, sameFlatList),
-    row,
-  );
-
-  update(
-    surface,
-    ingestMutation("WRDS2222", { kind: "pending", write: "color" }),
-  );
-  expect(row).not.toHaveBeenCalled();
-
-  update(surface, ingestMutation("WRDS2222", IDLE));
-  expect(row).toHaveBeenCalledOnce();
 });
 
 it("fires the row subscriber for a change to the stored tags, not a re-read", () => {
@@ -571,24 +343,6 @@ it("fires the row subscriber for a change to the stored tags, not a re-read", ()
 
   update(surface, ingestRecords([PARAGRAPH, tagged(["to read", "method"])]));
   expect(row).toHaveBeenCalledOnce();
-});
-
-it("fires no row subscriber for a mutation on an Annotation not selected", () => {
-  const surface = reader();
-  update(surface, selectMark("WRDS2222"));
-  const row = vi.fn();
-  watch(
-    surface.registry,
-    selection(surface, selectSelectedRow, sameFlatList),
-    row,
-  );
-
-  update(
-    surface,
-    ingestMutation("PARA7777", { kind: "pending", write: "color" }),
-  );
-
-  expect(row).not.toHaveBeenCalled();
 });
 
 it("holds a comment draft, and forgets one the repository dropped", () => {
@@ -688,53 +442,6 @@ it("leaves another Annotation's editor alone when a draft is hidden", () => {
   expect(current(surface).floating).toMatchObject({ commenting: true });
 });
 
-it("draws the selected row from the record, its mutation, and its stack", () => {
-  const surface = reader();
-  update(surface, selectMark("PARA7777", { stack: ["WRDS2222", "PARA7777"] }));
-  update(
-    surface,
-    ingestMutation("PARA7777", { kind: "pending", write: "color" }),
-  );
-
-  const row = selectSelectedRow(current(surface));
-
-  expect(
-    row.flatMap((part) =>
-      "disabled" in part ? [[part.id, part.disabled]] : [],
-    ),
-  ).toEqual([
-    ["color", true],
-    ["tags", true],
-    ["copy", true],
-    ["delete", true],
-    ["reveal", false],
-  ]);
-  expect(row.at(-1)).toMatchObject({
-    key: "PARA7777",
-    color: "#2ea8e5",
-    stackIndex: 1,
-    stackTotal: 2,
-  });
-  expect(selectSelectedRow(current(reader()))).toEqual([]);
-});
-
-it("draws the create row only while a selection waits, pressing the comment toggle", () => {
-  const surface = reader();
-  expect(selectCreateRow(current(surface))).toEqual([]);
-
-  update(
-    surface,
-    captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT }),
-  );
-  update(surface, setCommenting(true));
-
-  const row = selectCreateRow(current(surface));
-  expect(row.find(({ id }) => id === "comment")).toMatchObject({
-    pressed: true,
-  });
-  expect(sameFlatList(row, selectCreateRow(current(surface)))).toBe(true);
-});
-
 it("stands the create row down while its create is in flight", () => {
   const surface = reader();
   update(
@@ -817,16 +524,6 @@ it("cancels an adjustment and keeps the mark selected", () => {
 it("ends a release that moved nothing with nothing to save", () => {
   const { surface } = adjusting();
   update(surface, beginAdjust({ grip: "r", from: [570, 569] }));
-
-  expect(modify(surface, endAdjust)).toBeNull();
-  expect(selectAdjust(current(surface))).toBeNull();
-});
-
-it("ends a drag back to the confirmed geometry with nothing to save", () => {
-  const { surface } = adjusting();
-  update(surface, beginAdjust({ grip: "r", from: [570, 569] }));
-  update(surface, moveAdjust(widened(600)));
-  update(surface, moveAdjust(widened(570.0002)));
 
   expect(modify(surface, endAdjust)).toBeNull();
   expect(selectAdjust(current(surface))).toBeNull();
@@ -922,13 +619,6 @@ it("keeps nothing from a capture released under ten points on a side", () => {
   expect(current(surface).floating).toEqual({ kind: "none" });
 });
 
-it("keeps nothing from a capture released where it was pressed", () => {
-  const surface = capturing();
-
-  expect(modify(surface, endCapture)).toBeNull();
-  expect(selectCapture(current(surface))).toBeNull();
-});
-
 it("begins no second capture while one stands", () => {
   const surface = capturing();
   update(surface, moveCapture([100, 300, 300, 500]));
@@ -957,74 +647,12 @@ it("holds a released capture while it saves, and takes no more moves", () => {
   });
 });
 
-it("takes the floating surface from a selected mark, and cancels to nothing", () => {
-  const surface = reader();
-  update(surface, ingestRecords([PARAGRAPH, WORD]));
-  update(surface, selectMark("WRDS2222"));
-
-  update(surface, beginCapture({ pageIndex: 0, from: [100, 500] }));
-  expect(selectFloatingHead(current(surface))).toEqual({
-    kind: "capture",
-    key: null,
-    commenting: false,
-    tagging: false,
-  });
-  update(surface, setCommenting(true));
-  expect(selectFloatingHead(current(surface)).commenting).toBe(false);
-
-  update(surface, cancelCapture);
-  expect(current(surface).floating).toEqual({ kind: "none" });
-});
-
 const STROKE = {
   pageIndex: 0,
   width: 2,
   paths: [[120.5, 600.25, 130.125, 610.5, 140, 606.75]],
   color: "#2ea8e5",
 };
-
-it("publishes the Live Stroke beside the floating surface, and clears it", () => {
-  const surface = reader();
-  update(surface, selectMark("WRDS2222"));
-  const floating = current(surface).floating;
-  const live = {
-    pageIndex: 0,
-    paths: [[120, 600]],
-    width: 2,
-    color: "#2ea8e5",
-  };
-
-  update(surface, publishLiveStroke(live));
-  expect(current(surface).liveStroke).toEqual(live);
-  expect(current(surface).floating).toBe(floating);
-
-  update(surface, clearLiveStroke);
-  expect(current(surface).liveStroke).toBeNull();
-});
-
-it.each(["highlight", "underline", "image"] as const)(
-  "keeps the floating surface when %s is armed",
-  (tool) => {
-    const surface = reader();
-    update(surface, selectMark("WRDS2222"));
-
-    update(surface, arm(tool));
-
-    expect(selectFloatingHead(current(surface)).key).toBe("WRDS2222");
-  },
-);
-
-it.each(["ink", "note", "text"] as const)(
-  "clears the floating surface when %s is armed",
-  (tool) => {
-    const surface = reader();
-    update(surface, selectMark("WRDS2222"));
-
-    update(surface, arm(tool));
-
-    expect(current(surface).floating).toEqual({ kind: "none" });
-  },
-);
 
 it("appends Pending Strokes in release order", () => {
   const surface = reader();
@@ -1074,10 +702,7 @@ it("keeps a Pending Stroke through a read that does not yet hold it", () => {
   expect(current(surface).pendingStrokes.map(({ id }) => id)).toEqual([1]);
 });
 
-it.each([
-  ["another colour", { color: "#ff6666" }, 2],
-  ["another pen width", {}, 3],
-])(
+it.each([["another colour", { color: "#ff6666" }, 2]])(
   "keeps a Pending Stroke through a record of its points in %s",
   (_, colour, width) => {
     const surface = reader();

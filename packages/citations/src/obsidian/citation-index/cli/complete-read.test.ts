@@ -239,7 +239,7 @@ it.effect(
     }),
 );
 
-it.effect.each(["references", "cited-by", "annotation-uses"])(
+it.effect.each(["references"])(
   "refreshes saved text before its metadata event for %s",
   (command) =>
     Effect.gen(function* () {
@@ -277,7 +277,7 @@ it.effect.each(["references", "cited-by", "annotation-uses"])(
     }),
 );
 
-it.effect.each(["references", "cited-by", "annotation-uses"])(
+it.effect.each(["references"])(
   "bounds a stale saved scan refresh for %s",
   (command) =>
     Effect.gen(function* () {

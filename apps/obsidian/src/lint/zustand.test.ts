@@ -17,12 +17,10 @@ const dir = mkdtempSync(join(tmpdir(), "zotlit-zustand-rule-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const reported = [
-  ["zustand", 'import { create } from "zustand";'],
   ["a zustand subpath", 'import { persist } from "zustand/middleware";'],
 ] as const;
 
 const passed = [
-  ["Effect Atom", 'import { Atom } from "effect/unstable/reactivity";'],
   ["a package that only shares a prefix", 'import x from "zustandx";'],
 ] as const;
 

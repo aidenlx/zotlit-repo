@@ -1,15 +1,13 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 
-import { getLibraries, getLibraryByGroupID } from "./libraries.ts";
+import { getLibraries } from "./libraries.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { relations } from "#drizzle/relations.ts";
 
 const SEED = `
   insert into libraries (libraryID, type) values (1, 'user'), (4, 'group'), (5, 'group');
@@ -27,7 +25,7 @@ describe("libraries queries", () => {
       "insert into version (schema, version) values ('userdata', 129), ('compatibility', 9)",
     );
     sqlite.exec(SEED);
-    db = drizzle({ client: sqlite, relations });
+    db = connectClient(sqlite);
   });
 
   afterEach(() => {
@@ -74,7 +72,6 @@ describe("libraries queries", () => {
       null,
       null,
     ]);
-    expect(getLibraryByGroupID(db, 200)?.clientVersion).toBeNull();
   });
 
   it("reads the lowest layout with a version stamp outside the supported range", () => {
@@ -109,20 +106,5 @@ describe("libraries queries", () => {
     expect(getLibraries(db).map(({ libraryID }) => libraryID)).toEqual([
       1, 4, 5,
     ]);
-  });
-
-  it("resolves a group library by groupID", () => {
-    expect(getLibraryByGroupID(db, 200)).toEqual({
-      libraryID: 5,
-      type: "group",
-      version: 0,
-      clientVersion: 0,
-      groupID: 200,
-      name: "Shared B",
-    });
-  });
-
-  it("returns null when no group matches", () => {
-    expect(getLibraryByGroupID(db, 999)).toBeNull();
   });
 });

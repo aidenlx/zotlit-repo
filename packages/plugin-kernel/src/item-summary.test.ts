@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { isChildItemFields } from "@zotlit/db";
-import type { Creator, ItemDisplayInfo } from "@zotlit/db";
+import type { Creator } from "@zotlit/db";
 import { makeItem } from "@zotlit/db/item-options-fixture";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 
@@ -59,7 +59,9 @@ describe("itemSummary", () => {
   });
 
   it("uses the title as formatted text when the subtitle is empty", () => {
-    const item: ItemDisplayInfo = {
+    const item: Parameters<typeof itemSummary>[0] & {
+      fields: Parameters<typeof itemSummary>[1];
+    } = {
       key: "A",
       fields: {
         title: "Reported book",

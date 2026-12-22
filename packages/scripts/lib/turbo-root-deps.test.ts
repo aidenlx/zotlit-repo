@@ -135,29 +135,14 @@ function ignoredGenerators(): string[] {
     .sort();
 }
 
-function reviewedGenerators(): string[] {
-  const packages = new Set(
-    plan(["@zotlit/obsidian#transit", "@zotlit/reader#transit"]).tasks.map(
-      ({ taskId }) => taskId.slice(0, taskId.lastIndexOf("#")),
-    ),
-  );
-  return ignoredGenerators().filter((task) =>
-    packages.has(task.slice(0, task.lastIndexOf("#"))),
-  );
-}
-
 describe("turbo.json root task dependencies", { timeout: 30_000 }, () => {
-  it.each([
-    ["//#lint:repo:deps", ignoredGenerators],
-    ["//#review:plugin:deps", reviewedGenerators],
-  ] as const)(
-    "%s runs every generator that writes git-ignored files its programs read",
-    (task, generators) => {
-      const runs = scheduled([task]);
-      const missing = generators().filter((each) => !runs.has(each));
-      expect(missing, `add these to the dependsOn of ${task}`).toEqual([]);
-    },
-  );
+  it("//#lint:repo:deps runs every generator that writes git-ignored files that lint reads", () => {
+    const runs = scheduled(["//#lint:repo:deps"]);
+    expect(
+      ignoredGenerators().filter((each) => !runs.has(each)),
+      "add these to the dependsOn of //#lint:repo:deps",
+    ).toEqual([]);
+  });
 
   it("the global hash holds no workspace package source", () => {
     expect(

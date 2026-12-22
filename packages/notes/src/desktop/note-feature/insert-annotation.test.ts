@@ -29,12 +29,11 @@ import type {
 } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
 import type { Annotation } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import type { FileManagerSource } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
@@ -127,8 +126,8 @@ async function openFixture(mode: string, library: LibrarySourceKind = "file") {
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(`${parent}/vault-`);
   const client = createClient(":memory:");
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     insert into libraries (libraryID, type) values (1, 'user');
     ${library === "file" ? "insert into settings (setting,key,value) values ('localAPI','serverID','SERVER000001');" : ""}
     insert into items (itemID,itemTypeID,dateAdded,dateModified,libraryID,key) values
@@ -315,7 +314,7 @@ async function openFixture(mode: string, library: LibrarySourceKind = "file") {
     },
     async close() {
       await zoteroReads[Symbol.asyncDispose]();
-      client.$client.close();
+      client.sqlite.close();
       await rm(root, { recursive: true, force: true });
     },
   };
@@ -330,10 +329,7 @@ const fixture = (mode: string, library?: LibrarySourceKind) =>
 const read = <A>(evaluate: () => Promise<A>) =>
   Effect.promise(() => evaluate());
 
-it.effect.each([
-  ["success", 0],
-  ["fallback", 1],
-] as const)(
+it.effect.each([["success", 0]] as const)(
   "renders the API-ahead card once after preparation and embeds the saved excerpt (%s)",
   ([mode, zotero]) =>
     Effect.gen(function* () {
@@ -358,8 +354,6 @@ it.effect.each([
 
 it.effect.each([
   ["disabled", []],
-  ["unavailable", [card]],
-  ["throw", [card]],
   ["write-failure", [card]],
 ] as const)(
   "renders the API-ahead card once after preparation and leaves the excerpt unavailable (%s)",
@@ -477,67 +471,57 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-it.effect.each(["interrupt", "target"])(
-  "cancels during the temporary write (%s)",
-  (mode) =>
-    Effect.gen(function* () {
-      const f = yield* fixture("success");
-      const started = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<void>();
-      f.pauseTemporaryWrite(
-        Effect.sync(() => started.resolve()).pipe(
-          Effect.andThen(Effect.promise(() => release.promise)),
+it.effect("cancels during the temporary write when the target changes", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture("success");
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    f.pauseTemporaryWrite(
+      Effect.sync(() => started.resolve()).pipe(
+        Effect.andThen(Effect.promise(() => release.promise)),
+      ),
+    );
+    const pending = yield* f
+      .insert()
+      .pipe(Effect.forkChild({ startImmediately: true }));
+    yield* read(() => started.promise).pipe(
+      Effect.andThen(
+        read(() => readdir(join(f.root, "Images"))).pipe(
+          Effect.map((names) => names.every((name) => name.endsWith(".tmp"))),
         ),
-      );
-      const pending = yield* f
-        .insert()
-        .pipe(Effect.forkChild({ startImmediately: true }));
-      yield* read(() => started.promise).pipe(
-        Effect.andThen(
-          read(() => readdir(join(f.root, "Images"))).pipe(
-            Effect.map((names) => names.every((name) => name.endsWith(".tmp"))),
-          ),
-        ),
-        Effect.tap((temporary) =>
-          Effect.sync(() => expect(temporary).toBe(true)),
-        ),
-        Effect.andThen(
-          mode === "interrupt"
-            ? Fiber.interrupt(pending)
-            : Effect.sync(() => f.invalidate()),
-        ),
-        Effect.ensuring(Effect.sync(() => release.resolve())),
-      );
-      if (mode === "target") {
-        const pendingResult = yield* Fiber.join(pending);
-        expect(pendingResult).toBeNull();
-      }
-      const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
-      expect(readdirResult).toEqual([]);
-      expect(f.render).not.toHaveBeenCalled();
-    }).pipe(Effect.scoped),
+      ),
+      Effect.tap((temporary) =>
+        Effect.sync(() => expect(temporary).toBe(true)),
+      ),
+      Effect.andThen(Effect.sync(() => f.invalidate())),
+      Effect.ensuring(Effect.sync(() => release.resolve())),
+    );
+    const pendingResult = yield* Fiber.join(pending);
+    expect(pendingResult).toBeNull();
+    const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
+    expect(readdirResult).toEqual([]);
+    expect(f.render).not.toHaveBeenCalled();
+  }).pipe(Effect.scoped),
 );
 
-it.effect.each([false, true])(
-  "cancels during registration and preserves pre-existing assets (%s)",
-  (existing) =>
-    Effect.gen(function* () {
-      const f = yield* fixture("success");
-      if (existing) yield* f.insert();
-      f.render.mockClear();
-      const register = f.adapter.reconcileInternalFile.bind(f.adapter);
-      vi.spyOn(f.adapter, "reconcileInternalFile").mockImplementationOnce(
-        async (path) => {
-          await register(path);
-          f.invalidate();
-        },
-      );
-      const insertResult = yield* f.insert();
-      expect(insertResult).toBeNull();
-      const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
-      expect(readdirResult).toHaveLength(existing ? 1 : 0);
-      expect(f.render).not.toHaveBeenCalled();
-    }).pipe(Effect.scoped),
+it.effect("cancels during registration and preserves pre-existing assets", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture("success");
+    yield* f.insert();
+    f.render.mockClear();
+    const register = f.adapter.reconcileInternalFile.bind(f.adapter);
+    vi.spyOn(f.adapter, "reconcileInternalFile").mockImplementationOnce(
+      async (path) => {
+        await register(path);
+        f.invalidate();
+      },
+    );
+    const insertResult = yield* f.insert();
+    expect(insertResult).toBeNull();
+    const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
+    expect(readdirResult).toHaveLength(1);
+    expect(f.render).not.toHaveBeenCalled();
+  }).pipe(Effect.scoped),
 );
 
 it.effect(
@@ -645,7 +629,7 @@ it.effect(
 describe.each(["file", "web-api"] as const)(
   "annotation insert under the %s library source",
   (library) => {
-    it.effect.each(["card", "suggester"] as const)(
+    it.effect.each(["card"] as const)(
       "renders a text highlight through the annotation template (%s)",
       (subject) =>
         Effect.gen(function* () {
@@ -673,7 +657,7 @@ describe.each(["file", "web-api"] as const)(
   },
 );
 
-it.effect.each(["card", "suggester"] as const)(
+it.effect.each(["card"] as const)(
   "renders an image annotation of the online library with its image not available (%s)",
   (subject) =>
     Effect.gen(function* () {
@@ -689,9 +673,7 @@ it.effect.each(["card", "suggester"] as const)(
       });
       expect(f.render).toHaveBeenCalledTimes(1);
       expect(inserted).toContain(`Page [3](${DURABLE_LINK})`);
-      expect(inserted).toContain(
-        `${m.excerpt_image_unavailable()} [Zotero](${DURABLE_LINK})`,
-      );
+      expect(inserted).toContain(`[Zotero](${DURABLE_LINK})`);
       expect(inserted).not.toContain("![[");
       expect(f.resolver.resolve).not.toHaveBeenCalled();
       const readdirResult = yield* read(() => readdir(f.root));

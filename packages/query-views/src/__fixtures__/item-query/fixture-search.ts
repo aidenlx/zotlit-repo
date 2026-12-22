@@ -5,11 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { connectClient } from "@zotlit/db/client/node";
-import {
-  followLocalSearchIndex,
-  writeLocalSearchStep,
-  writeLocalUnitStep,
-} from "@zotlit/db/search";
+import { followLocalSearchIndex, writeLocalSearchStep, writeLocalUnitStep } from "@zotlit/db/search";
 import {
   searchSource,
   withSearchTokenizer,

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import type {
   SnapshotLibrarySelector,
   SnapshotVaultTargets,
@@ -12,7 +12,7 @@ import { exportItemSnapshot } from "@zotlit/zotero-reads/worker/snapshot/export.
 import { buildFixture } from "./build.ts";
 import { getFixtureLayout } from "./layout.ts";
 
-export interface GenerateSampleItemsOptions {
+interface GenerateSampleItemsOptions {
   readonly databasePath: string;
   readonly manifestPath: string;
   readonly outputDir: string;
@@ -32,7 +32,7 @@ interface SampleSelection {
   readonly vaultTargets?: SnapshotVaultTargets;
 }
 
-export async function generateSampleItems(
+async function generateSampleItems(
   options: GenerateSampleItemsOptions,
 ): Promise<GeneratedSampleItem[]> {
   const selections = JSON.parse(
@@ -43,9 +43,9 @@ export async function generateSampleItems(
   using resources = new DisposableStack();
   const client = resources.adopt(
     createClient(options.databasePath, {
-      connection: { readOnly: true },
+      readOnly: true,
     }),
-    (value) => value.$client.close(),
+    (value) => value.sqlite.close(),
   );
 
   const generated: GeneratedSampleItem[] = [];
@@ -88,6 +88,6 @@ export async function regenerateFixtureSampleItems(
   return await generateSampleItems({
     databasePath: layout.databasePath,
     manifestPath: join(sampleDir, "selection.json"),
-    outputDir: sampleDir,
+    outputDir: join(sampleDir, "generated"),
   });
 }

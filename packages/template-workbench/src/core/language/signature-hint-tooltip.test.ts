@@ -10,6 +10,7 @@ import {
   SIGNATURE_HINT_CLASS,
   signatureHint,
 } from "./signature-hint-tooltip.ts";
+import { signatureAt } from "./signature-hint.ts";
 
 function editor(doc: string, extra: Extension = []) {
   const parent = document.body.appendChild(document.createElement("div"));
@@ -80,17 +81,22 @@ it("closes on Escape before the host hears it", () => {
 it("stays in place at the call's bracket while the caret moves through its arguments", () => {
   using field = editor("title.slice(1, 2)");
   const anchor = () => field.view.state.facet(showTooltip)[0]?.pos;
-  const marked = () => field.hint()?.querySelector("mark")?.textContent;
+  const activeParameter = () =>
+    signatureAt(
+      field.view.state.doc.toString(),
+      field.view.state.selection.main.head,
+      { receiver: () => ({ type: "string" }) },
+    )?.signatures[0]?.active;
   field.caret("title.slice(1".length);
   const hint = field.hint();
   expect(hint).not.toBeNull();
   expect(anchor()).toBe("title.slice".length);
-  expect(marked()).toBe("start: number");
+  expect(activeParameter()).toBe(0);
 
   field.caret("title.slice(1, ".length);
   expect(field.hint()).toBe(hint);
   expect(anchor()).toBe("title.slice".length);
-  expect(marked()).toBe("end?: number");
+  expect(activeParameter()).toBe(1);
   expect(hint!.querySelectorAll("mark")).toHaveLength(1);
 });
 

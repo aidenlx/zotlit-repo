@@ -1,13 +1,13 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { it as effectIt } from "@effect/vitest";
-import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { WebApiLibraryExport } from "@zotlit/db-testing/web-api";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { sql } from "@zotlit/sqlite";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 import type { ParityPair, ReplicaClient } from "./__fixtures__/parity.ts";
 import {
@@ -20,20 +20,22 @@ import {
 } from "./__fixtures__/parity.ts";
 import type { WaveReport } from "./writer.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import {
+  readLibraryCitekeys,
+  readLibraryItems,
+} from "#__fixtures__/library-reads.ts";
 import {
   ItemQueryDatabase,
   readActivitySignals,
   readTaggedPapers,
 } from "#item-query/index.ts";
-import { ITEM_QUERY_LAYOUT } from "#layout/index.ts";
 import { fetchNoteSource } from "#lib/context/note-context.ts";
 import { getZoteroIdentity } from "#queries/account.ts";
 import { getAnnotViewAttachments } from "#queries/annot-view.ts";
 import {
   getAnnotationParentKeys,
   getAnnotationsByKey,
-  getAnnotationsByParent,
+  getAnnotationsByParents,
 } from "#queries/annotations.ts";
 import {
   getAttachmentByKey,
@@ -46,26 +48,13 @@ import {
   getNoteItemIDsByCollection,
   getNoteItemIDsByLibrary,
 } from "#queries/batch-scope.ts";
-import {
-  getCitekeyByItemKey,
-  getCitekeysByLibrary,
-  getItemIDByCitekey,
-} from "#queries/citekey.ts";
 import { getCollectionNodesByLibrary } from "#queries/collections.ts";
-import {
-  getIndexedItemIDsByLibrary,
-  getIndexedItemsByID,
-  getIndexedItemsByLibrary,
-} from "#queries/index-items.ts";
+import { getIndexedItemRowsRange } from "#queries/index-items.ts";
 import { getItemDisplayRefsByIDs } from "#queries/item-ref.ts";
 import { getRelatedKeysByItemID } from "#queries/item-relations.ts";
-import { getItemsByKey, getItemsByLibrary } from "#queries/items.ts";
+import { getItemsByKey } from "#queries/items.ts";
 import { getLibraries } from "#queries/libraries.ts";
-import {
-  getChildNotesByParentIDs,
-  getNoteByKey,
-  getNotesByKey,
-} from "#queries/notes.ts";
+import { getChildNotesByParentIDs, getNotesByKey } from "#queries/notes.ts";
 import { getSearchHitItems } from "#queries/search-hit-items.ts";
 import { getAllTagNames, getLibraryTagNames } from "#queries/tags.ts";
 
@@ -191,7 +180,6 @@ const CLIENTS: readonly [string, () => ReplicaClient][] = [
     () => {
       const database = sqliteWasm.open({
         file: `/replica-${++wasmFiles}.sqlite`,
-        relations,
       });
       return { db: database.db, close: () => database.close() };
     },
@@ -224,6 +212,12 @@ const idsOf = (side: Side, ref: string, where: string) =>
 const ITEM_TYPE = (name: string) =>
   `itemTypeID = (select itemTypeID from itemTypesCombined where typeName = '${name}')`;
 
+const indexedRows = (side: Side, ref: string) =>
+  getIndexedItemRowsRange(side.db, lib(side, ref), {
+    from: 0,
+    to: Math.max(...side.items.keys()) + 1,
+  }).toSorted((a, b) => a.key.localeCompare(b.key));
+
 function readAll(side: Side): unknown {
   const reads: Record<string, unknown> = {
     libraries: getLibraries(side.db),
@@ -241,16 +235,15 @@ function readAll(side: Side): unknown {
     const keys = keysOf(side, ref, "1");
     const annotations = keysOf(side, ref, ITEM_TYPE("annotation"));
     reads[ref] = {
-      items: getItemsByLibrary(side.db, id),
+      items: readLibraryItems(side.db, id),
       itemsByKey: getItemsByKey(side.db, keys, { libraryID: id }),
-      citekeys: getCitekeysByLibrary(side.db, id),
-      indexed: getIndexedItemsByLibrary(side.db, id),
-      indexedIDs: getIndexedItemIDsByLibrary(side.db, id),
-      indexedByID: getIndexedItemsByID(side.db, all),
+      citekeys: readLibraryCitekeys(side.db, id),
+      indexedRows: indexedRows(side, ref),
       annotations: getAnnotationsByKey(side.db, annotations, id),
       annotationParents: getAnnotationParentKeys(side.db, annotations, id),
-      annotationsByParent: idsOf(side, ref, ITEM_TYPE("attachment")).flatMap(
-        (attachment) => getAnnotationsByParent(side.db, attachment),
+      annotationsByParent: getAnnotationsByParents(
+        side.db,
+        idsOf(side, ref, ITEM_TYPE("attachment")),
       ),
       attachments: getAttachmentsByKey(
         side.db,
@@ -268,22 +261,13 @@ function readAll(side: Side): unknown {
       collections: getCollectionNodesByLibrary(side.db, id),
       tags: getLibraryTagNames(side.db, id),
       displayRefs: getItemDisplayRefsByIDs(side.db, all),
-      noteSources: getItemsByLibrary(side.db, id).map((item) =>
+      noteSources: readLibraryItems(side.db, id).map((item) =>
         fetchNoteSource(side.db, item, {
           username: PARITY_USER.username,
         }),
       ),
     };
   }
-  reads.citekeys = CITATION_KEYS.map(([key, libraryID, citationKey]) => {
-    const ref = libraryID === 1 ? "user" : "group:4815";
-    return [
-      getCitekeyByItemKey(side.db, lib(side, ref), key),
-      side.items.get(
-        getItemIDByCitekey(side.db, lib(side, ref), citationKey) ?? 0,
-      ),
-    ];
-  });
   for (const collectionKey of ["CL2THSIS", "CL2TCHNG"]) {
     reads[collectionKey] = [
       getIndexedItemIDsByCollection(side.db, { libraryID: 1, collectionKey }),
@@ -331,19 +315,6 @@ describe.each(CLIENTS)(
 
     afterAll(() => pair?.[Symbol.dispose]());
 
-    it.each(Object.entries(PARITY_LEAVES_OUT))(
-      "leaves out %s, which the reader layout lacks: %s",
-      (column) => {
-        const [table, name] = column.split(".") as [string, string | undefined];
-        const read: Readonly<Record<string, readonly string[]>> =
-          ITEM_QUERY_LAYOUT;
-        const columns = read[table] ?? [];
-        expect(
-          name === undefined ? columns.length : columns.includes(name),
-        ).toBe(name === undefined ? 0 : false);
-      },
-    );
-
     it("stores each exported record", () => {
       const records = exported.flatMap((library) =>
         library.items.map((item) => item.key),
@@ -370,7 +341,7 @@ describe.each(CLIENTS)(
       ["user", 10],
       ["group:4815", 2],
     ])("gives the same items of the %s library", (ref, count) => {
-      expectSame((side) => getItemsByLibrary(side.db, lib(side, ref)), count);
+      expectSame((side) => readLibraryItems(side.db, lib(side, ref)), count);
       expectSame(
         (side) =>
           getItemsByKey(side.db, keysOf(side, ref, "1"), {
@@ -388,48 +359,26 @@ describe.each(CLIENTS)(
       ["user", 2],
       ["group:4815", 1],
     ])("gives the same citation keys of the %s library", (ref, count) => {
-      expectSame(
-        (side) => getCitekeysByLibrary(side.db, lib(side, ref)),
-        count,
-      );
+      expectSame((side) => readLibraryCitekeys(side.db, lib(side, ref)), count);
     });
 
-    it("finds items by citation key, a key of digits included", () => {
+    it("gives the citation key of an item, a key of digits included", () => {
       for (const [key, libraryID, citationKey] of CITATION_KEYS) {
         const ref = libraryID === 1 ? "user" : "group:4815";
-        expectSame(
-          (side) => getCitekeyByItemKey(side.db, lib(side, ref), key),
-          1,
-        );
-        for (const side of [desktop, replica]) {
+        for (const side of [desktop, replica])
           expect(
-            side.items.get(
-              getItemIDByCitekey(side.db, lib(side, ref), citationKey) ?? 0,
-            ),
-          ).toBe(`${ref}/${key}`);
-        }
+            readLibraryCitekeys(side.db, lib(side, ref)).find(
+              (row) => row.key === key,
+            )?.citekey,
+          ).toBe(citationKey);
       }
     });
 
     it.each([
       ["user", 10],
       ["group:4815", 2],
-    ])("gives the same search index inputs of the %s library", (ref, count) => {
-      expectSame(
-        (side) => getIndexedItemsByLibrary(side.db, lib(side, ref)),
-        count,
-      );
-      expectSame(
-        (side) =>
-          getIndexedItemIDsByLibrary(side.db, lib(side, ref)).map((id) =>
-            side.items.get(id),
-          ),
-        count,
-      );
-      expectSame(
-        (side) => getIndexedItemsByID(side.db, idsOf(side, ref, "1")),
-        count,
-      );
+    ])("gives the same scan rows of the %s library", (ref, count) => {
+      expectSame((side) => indexedRows(side, ref), count);
     });
 
     it.each([
@@ -450,8 +399,9 @@ describe.each(CLIENTS)(
       );
       expectSame(
         (side) =>
-          idsOf(side, ref, ITEM_TYPE("attachment")).flatMap((id) =>
-            getAnnotationsByParent(side.db, id),
+          getAnnotationsByParents(
+            side.db,
+            idsOf(side, ref, ITEM_TYPE("attachment")),
           ),
         count,
       );
@@ -572,8 +522,6 @@ describe.each(CLIENTS)(
           file: (side, key) => getAttachmentFile(side.db, lib(side, ref), key),
         });
         each(ITEM_TYPE("note"), {
-          note: (side, key) =>
-            getNoteByKey(side.db, key, { libraryID: lib(side, ref) }),
           notes: (side, key) => getNotesByKey(side.db, lib(side, ref), [key]),
         });
         const collectionKeys = desktop.db
@@ -603,7 +551,6 @@ describe.each(CLIENTS)(
         "user attachment": 8,
         "user attachments": 8,
         "user file": 3,
-        "user note": 1,
         "user notes": 1,
         "user collection items": 7,
         "user collection notes": 3,
@@ -612,7 +559,6 @@ describe.each(CLIENTS)(
         "group:4815 attachment": 1,
         "group:4815 attachments": 1,
         "group:4815 file": 1,
-        "group:4815 note": 1,
         "group:4815 notes": 1,
         "group:4815 collection items": 1,
         "group:4815 collection notes": 0,
@@ -698,7 +644,7 @@ describe.each(CLIENTS)(
 
     it("gives the same literature note data", () => {
       for (const ref of LIBRARIES) {
-        for (const item of getItemsByLibrary(desktop.db, lib(desktop, ref))) {
+        for (const item of readLibraryItems(desktop.db, lib(desktop, ref))) {
           const read = (side: Side) => {
             const [same] = getItemsByKey(side.db, [item.key], {
               libraryID: lib(side, ref),

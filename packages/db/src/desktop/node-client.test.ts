@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
-import { describeDriverConformance } from "@zotlit/db-testing/conformance";
-import type { ConformanceConnection } from "@zotlit/db-testing/conformance";
+import { describeDriverConformance } from "@zotlit/sqlite/__fixtures__/conformance";
+import type { ConformanceConnection } from "@zotlit/sqlite/__fixtures__/conformance";
 
-import { connectClient, createClient } from "./node-client.ts";
+import { createClient } from "./__fixtures__/client.ts";
+import { connectClient } from "./node-client.ts";
 
 const root = mkdtempDisposableSync(join(tmpdir(), "zotlit-conformance-"));
 afterAll(() => root.remove());
@@ -25,7 +26,7 @@ function databaseFile(setup: string): string {
 function connection(
   db: ReturnType<typeof connectClient>,
 ): ConformanceConnection {
-  return { db, [Symbol.dispose]: () => db.$client.close() };
+  return { db, [Symbol.dispose]: () => db.sqlite.close() };
 }
 
 describeDriverConformance("node:sqlite", {
@@ -35,9 +36,7 @@ describeDriverConformance("node:sqlite", {
     return connection(connectClient(sqlite));
   },
   openReadOnly: (setup) =>
-    connection(
-      createClient(databaseFile(setup), { connection: { readOnly: true } }),
-    ),
+    connection(createClient(databaseFile(setup), { readOnly: true })),
   openShared: (setup) => {
     const path = databaseFile(setup);
     return [connection(createClient(path)), connection(createClient(path))];

@@ -1,14 +1,8 @@
-import { sql } from "drizzle-orm";
+import { sql } from "@zotlit/sqlite";
 
-import {
-  getCitekeysByLibrary,
-  getCollectionNodesByLibrary,
-  getItemsByLibrary,
-  getLibraries,
-  getLibraryTagNames,
-  getNoteItemIDsByLibrary,
-} from "@zotlit/db";
+import { getCollectionNodesByLibrary, getLibraries, getLibraryTagNames, getNoteItemIDsByLibrary } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
+import { readLibraryCitekeys, readLibraryItems } from "@zotlit/db/__fixtures__/library-reads";
 
 function keysOf(
   db: ZoteroDatabase,
@@ -64,11 +58,11 @@ export function readerView(db: ZoteroDatabase): Record<string, unknown> {
     view[name] = withoutLocalIDs(
       {
         library,
-        items: getItemsByLibrary(db, libraryID).sort((a, b) =>
+        items: readLibraryItems(db, libraryID).sort((a, b) =>
           a.key.localeCompare(b.key),
         ),
         collections: getCollectionNodesByLibrary(db, libraryID),
-        citekeys: getCitekeysByLibrary(db, libraryID),
+        citekeys: readLibraryCitekeys(db, libraryID),
         tags: getLibraryTagNames(db, libraryID).sort(),
         notes: getNoteItemIDsByLibrary(db, libraryID)
           .map((itemID) => maps.items.get(itemID) ?? "")

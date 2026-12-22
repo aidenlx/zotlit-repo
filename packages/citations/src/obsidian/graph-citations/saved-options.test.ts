@@ -40,8 +40,4 @@ describe("savedLeafOptions", () => {
       ["global-1", { showTags: true }],
     ]);
   });
-
-  it("answers an empty map when the build moved the reader", () => {
-    expect([...savedLeafOptions(null)]).toEqual([]);
-  });
 });

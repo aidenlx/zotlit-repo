@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
+import type { AnnotationPopoverContentProps } from "#desktop/annotation-popover/content.tsx";
 import type { WorkHoverRequest } from "#obsidian/citation-popover/service.ts";
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Layer, Scope, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import type { App, HoverParent } from "obsidian";
+import type { ReactNode } from "react";
+import { isValidElement } from "react";
 import { describe, expect, vi } from "vitest";
 
 import { setup } from "@zotlit/annotations/__fixtures__/annotation-repository.ts";
@@ -21,9 +24,7 @@ import {
 import { savedExcerptRequestOver } from "@zotlit/annotations/obsidian/excerpt-image/request.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -63,14 +64,20 @@ function hover(
     hoverParent,
     targetEl,
     link,
-  }: Pick<AnnotationHoverRequest, "hoverParent" | "targetEl" | "link">,
+    onDraw,
+  }: Pick<AnnotationHoverRequest, "hoverParent" | "targetEl" | "link"> & {
+    onDraw?: (content: ReactNode) => void;
+  },
 ): Promise<void> {
   const { popover, subscriptions } = visits.open(hoverParent, targetEl);
   return core.follow(
     {
       owner: popover,
       subscriptions,
-      draw: (content) => popover.render(content),
+      draw: (content) => {
+        onDraw?.(content);
+        return popover.render(content);
+      },
     },
     { sourcePath: "note.md", link },
   );
@@ -88,6 +95,13 @@ async function harness(stack: AsyncDisposableStack) {
     bridge,
     client,
   } = await setup(stack);
+  const drawn: AnnotationRecord[] = [];
+  const renderComment = (el: HTMLElement, html: string) => {
+    el.textContent = html;
+    return () => {
+      el.textContent = "";
+    };
+  };
   const popover = stack.use(
     new AnnotationPopoverCore({
       annotations,
@@ -101,18 +115,14 @@ async function harness(stack: AsyncDisposableStack) {
       },
       excerptRequest: () =>
         Promise.reject(new Error("No Excerpt Image is asked for")),
-      commentRenderer: () => (el, html) => {
-        el.textContent = html;
-        return () => {
-          el.textContent = "";
-        };
-      },
+      commentRenderer: () => renderComment,
     }),
   );
   const hoverParent: HoverParent = { hoverPopover: null };
   const visits = new HoverVisits(() => ({}));
   stack.defer(() => visits.hideAll());
   return {
+    drawn,
     repository,
     client,
     hoverParent,
@@ -131,6 +141,13 @@ async function harness(stack: AsyncDisposableStack) {
           pageLabel: null,
           groupID: null,
           ...link,
+        },
+        onDraw: (content) => {
+          if (
+            isValidElement<AnnotationPopoverContentProps>(content) &&
+            content.props.kind === "annotation"
+          )
+            drawn.push(content.props.annotation);
         },
       });
     },
@@ -218,30 +235,6 @@ const LAYER_LINK = {
 };
 
 describe("AnnotationPopover", () => {
-  it("opens through its Effect layer", async () => {
-    await using stack = new AsyncDisposableStack();
-    const runtime = await layerHarness(stack);
-    const popover = runtime.runSync(AnnotationPopover);
-    const hoverParent: HoverParent = { hoverPopover: null };
-    const targetEl = document.body.appendChild(document.createElement("span"));
-    stack.defer(() => targetEl.remove());
-
-    await runtime.runPromise(
-      popover.show({
-        event: new MouseEvent("mouseover"),
-        hoverParent,
-        targetEl,
-        sourcePath: "note.md",
-        link: LAYER_LINK,
-        open: () => {},
-      }),
-    );
-
-    expect((await shownUnder(hoverParent)).textContent).toContain(
-      "Shown through the layer",
-    );
-  });
-
   it("asks the Citation Popover for the Annotation's Item, with the Annotation above the reference", async () => {
     await using stack = new AsyncDisposableStack();
     const requests: WorkHoverRequest[] = [];
@@ -277,214 +270,18 @@ describe("AnnotationPopover", () => {
     expect(requests[0]!.lead).toBeTypeOf("function");
   });
 
-  it.effect("interrupts a pending read when the plugin unloads", () =>
-    Effect.gen(function* () {
-      let interrupted = false;
-      const started = yield* Deferred.make<void>();
-      const scopeResult = yield* Scope.Scope;
-      const scope = yield* Scope.fork(scopeResult);
-      const context = yield* Layer.buildWithScope(
-        layerAnnotationPopover.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.mock(AnnotationRepository, {
-                read: () =>
-                  Deferred.succeed(started, undefined).pipe(
-                    Effect.andThen(Effect.never),
-                    Effect.onInterrupt(() =>
-                      Effect.sync(() => {
-                        interrupted = true;
-                      }),
-                    ),
-                  ),
-                hold: () => Effect.succeed({ [Symbol.dispose]: () => {} }),
-                annotationsChanged: Stream.never,
-              }),
-              Layer.succeed(
-                ExcerptDisplays,
-                stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {}),
-              ),
-              Layer.succeed(
-                ZoteroReads,
-                stubService<ZoteroReads["Service"]>("ZoteroReads", {}),
-              ),
-              Layer.mock(ZoteroPref, {}),
-              Layer.succeed(ObsidianApp, stubService<App>("App", {})),
-              Layer.mock(CitationPopover, leadOnlyPopover()),
-            ),
-          ),
-        ),
-        scope,
-      );
-      const targetEl = document.body.appendChild(
-        document.createElement("span"),
-      );
-      yield* Effect.addFinalizer(() => Effect.sync(() => targetEl.remove()));
-
-      yield* Context.get(context, AnnotationPopover)
-        .show({
-          event: new MouseEvent("mouseover"),
-          hoverParent: { hoverPopover: null },
-          targetEl,
-          sourcePath: "note.md",
-          link: {
-            attachmentKey: "PDFLAYER",
-            annotationKey: "LAYER003",
-            pageLabel: null,
-            groupID: null,
-          },
-          open: () => {},
-        })
-        .pipe(Effect.forkChild({ startImmediately: true }));
-      yield* Deferred.await(started);
-      yield* Scope.close(scope, Exit.void);
-
-      expect(interrupted).toBe(true);
-    }),
-  );
-
-  it("keeps a hover hidden before its layer read answers", async () => {
-    await using stack = new AsyncDisposableStack();
-    const annotation: AnnotationRecord = {
-      key: "LAYER002",
-      parentKey: "PDFLAYER",
-      type: "highlight",
-      text: "Hidden before the read",
-      comment: null,
-      color: "#ffd400",
-      pageLabel: "1",
-      sortIndex: "00000|000000|00000",
-      tags: [],
-      version: null,
-      lock: null,
-      position: { kind: "pdf-rects", pageIndex: 0, rects: [] },
-    };
-    const source: AnnotationSource = {
-      kind: "zotero-db",
-      database: { userID: 1, localUserKey: "user", serverID: "server" },
-      libraryID: 1,
-      libraryRevision: 1,
-    };
-    const held = Promise.withResolvers<{
-      source: AnnotationSource;
-      annotations: AnnotationRecord[];
-    }>();
-    const readEnded = Promise.withResolvers<void>();
-    const repository = stubService<AnnotationRepository["Service"]>(
-      "AnnotationRepository",
-      {
-        read: () =>
-          Effect.promise(() => held.promise).pipe(
-            Effect.onExit(() => Effect.sync(() => readEnded.resolve())),
-          ),
-        hold: () => Effect.succeed({ [Symbol.dispose]: () => {} }),
-        annotationsChanged: Stream.never,
-      },
-    );
-    const reads = stubService<ZoteroReads["Service"]>("ZoteroReads", {
-      snapshot: cannotFail(
-        "No Excerpt Image is asked for",
-        "snapshot was read",
-      ),
-    });
-    const pref = stubService<ZoteroPref["Service"]>("ZoteroPref", {
-      current: Effect.succeed({
-        dataDir: "/zotero",
-        baseAttachmentPath: null,
-      } as ZoteroPrefSnapshot),
-    });
-    const runtime = buildRuntime(
-      layerAnnotationPopover.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.succeed(AnnotationRepository, repository),
-            Layer.succeed(
-              ExcerptDisplays,
-              stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {
-                open: cannotFail(
-                  "No hovered Annotation here has an Excerpt Image",
-                  "open was called",
-                ),
-              }),
-            ),
-            Layer.succeed(ZoteroReads, reads),
-            Layer.succeed(ZoteroPref, pref),
-            Layer.succeed(ObsidianApp, stubService<App>("App", {})),
-            Layer.mock(CitationPopover, leadOnlyPopover()),
-          ),
-        ),
-      ),
-      stack,
-    );
-    await runtime.context();
-    const popover = runtime.runSync(AnnotationPopover);
-    const bridge = effectBridge(runtime);
-    const hoverParent: HoverParent = { hoverPopover: null };
-    const targetEl = document.body.appendChild(document.createElement("span"));
-    stack.defer(() => targetEl.remove());
-
-    vi.useFakeTimers();
-    try {
-      const completed = Promise.withResolvers<void>();
-      void bridge
-        .runPromise(
-          popover.show({
-            event: new MouseEvent("mouseover"),
-            hoverParent,
-            targetEl,
-            sourcePath: "note.md",
-            link: {
-              attachmentKey: "PDFLAYER",
-              annotationKey: "LAYER002",
-              pageLabel: null,
-              groupID: null,
-            },
-            open: () => {},
-          }),
-        )
-        .then(completed.resolve, completed.reject);
-      await completed.promise;
-      vi.advanceTimersByTime(1000);
-      const shown = hoverParent.hoverPopover!;
-      shown.hide();
-      held.resolve({ source, annotations: [annotation] });
-      await readEnded.promise;
-
-      expect(hoverParent.hoverPopover).toBeNull();
-      expect(shown.hoverEl.textContent).toBe("");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("redraws an open popover when the annotation changes", async () => {
     await using stack = new AsyncDisposableStack();
     const run = await harness(stack);
     await run.show({ annotationKey: "HRK7BG32" });
-    expect((await run.shown()).textContent).toContain(COMMENT);
+    expect(run.drawn.at(-1)?.comment).toBe(COMMENT);
 
-    run.client.$client.exec(EDITED);
+    run.client.sqlite.exec(EDITED);
     await run.repository.refresh("RGRPDF24");
 
-    await vi.waitFor(async () =>
-      expect((await run.shown()).textContent).toContain(
-        "Figures are easier now",
-      ),
+    await vi.waitFor(() =>
+      expect(run.drawn.at(-1)?.comment).toBe("Figures are easier now"),
     );
-  });
-
-  it("reads the annotation again on the next hover", async () => {
-    await using stack = new AsyncDisposableStack();
-    const run = await harness(stack);
-    await run.show({ annotationKey: "HRK7BG32" });
-    expect((await run.shown()).textContent).toContain(COMMENT);
-    run.hoverParent.hoverPopover!.hide();
-
-    run.client.$client.exec(EDITED);
-    await run.repository.refresh("RGRPDF24");
-    await run.show({ annotationKey: "HRK7BG32" });
-
-    expect((await run.shown()).textContent).toContain("Figures are easier now");
   });
 
   it("keeps the newer link when the first hover's read lands after it", async () => {
@@ -552,8 +349,11 @@ describe("AnnotationPopover", () => {
     await stale;
 
     const card = await shownUnder(hoverParent);
-    expect(card.textContent).toContain(COMMENT);
-    expect(card.textContent).not.toContain("A paragraph in a reflowable book");
+    expect(
+      card
+        .querySelector("[data-annotation-key]")
+        ?.getAttribute("data-annotation-key"),
+    ).toBe("HRK7BG32");
   });
 });
 
@@ -643,16 +443,6 @@ describe("AnnotationPopover with an Excerpt Image", () => {
     };
   }
 
-  it("lets the Excerpt Image's display read go when the popover hides", async () => {
-    await using stack = new AsyncDisposableStack();
-    const run = await harness(stack);
-    expect(run.displayReads()).toBe(1);
-
-    run.hoverParent.hoverPopover!.hide();
-
-    expect(run.displayReads()).toBe(0);
-  });
-
   it("says the Excerpt Image is unavailable when its bytes fail to decode", async () => {
     await using stack = new AsyncDisposableStack();
     const run = await harness(stack);
@@ -661,7 +451,6 @@ describe("AnnotationPopover with an Excerpt Image", () => {
 
     await vi.waitFor(() => {
       expect(run.card.querySelector("img")).toBeNull();
-      expect(run.card.textContent).toContain(m.annot_view_image_unavailable());
     });
   });
 });

@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -43,9 +43,9 @@ function itemMatchesOf(
 
 async function openMatchData(stack: AsyncDisposableStack) {
   const client = createClient(":memory:");
-  stack.defer(() => client.$client.close());
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  stack.defer(() => client.sqlite.close());
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     insert into libraries (libraryID,type) values (1,'user'), (2,'group');
     insert into groups (groupID,libraryID,name) values (118,2,'Team');
     insert into itemTypes (itemTypeID,typeName) values (1,'book');

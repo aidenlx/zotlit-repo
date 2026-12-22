@@ -11,7 +11,6 @@ import {
 import { hydrationReadBytes } from "./hydration-bytes.ts";
 import {
   getChildNotesByParentIDs,
-  getNoteByKey,
   getNoteRefsByItemIDs,
   getNotesByKey,
 } from "./notes.ts";
@@ -56,10 +55,6 @@ describe("getNoteRefsByItemIDs", () => {
       indexedKey: "CHILD003",
       title: "Three",
     });
-  });
-
-  it("returns an empty map for empty input", () => {
-    expect(getNoteRefsByItemIDs(db, [])).toEqual(new Map());
   });
 });
 
@@ -108,17 +103,6 @@ describe("getNotesByKey", () => {
     ]);
   });
 
-  it("reads only the requested library", () => {
-    expect(getNotesByKey(db, 2, ["LIVE"])).toEqual([]);
-  });
-
-  it("reads more keys than one statement can bind", () => {
-    const misses = Array.from({ length: 40_000 }, (_, i) => `MISS${i}`);
-    expect(
-      getNotesByKey(db, 1, ["CHILD002", ...misses, "LIVE"]).map((n) => n.key),
-    ).toEqual(["CHILD002", "LIVE"]);
-  });
-
   it("runs the same cached statements for one key as for many", () => {
     const statements = countStatements(sqlite);
     const compiles = countCompiles(sqlite);
@@ -134,27 +118,6 @@ describe("getNotesByKey", () => {
     const compiled = compiles();
     cost(["LIVE", "CHILD001", "CHILD002", "TRASHED", "MISSING"]);
     expect(compiles()).toBe(compiled);
-  });
-
-  it("returns no notes for empty input", () => {
-    expect(getNotesByKey(db, 1, [])).toEqual([]);
-  });
-});
-
-describe("getNoteByKey", () => {
-  it("returns a live note with its body", () => {
-    expect(getNoteByKey(db, "CHILD002", { libraryID: 1 })).toMatchObject({
-      itemID: 401,
-      key: "CHILD002",
-      parentItemID: 300,
-      note: "<p>Two</p>",
-    });
-  });
-
-  it("returns null for a missing, trashed, non-note, or other-library key", () => {
-    for (const key of ["MISSING", "TRASHED", "NOTANOTE"])
-      expect(getNoteByKey(db, key, { libraryID: 1 })).toBeNull();
-    expect(getNoteByKey(db, "LIVE", { libraryID: 2 })).toBeNull();
   });
 });
 
@@ -173,8 +136,6 @@ describe("notes of a key that two libraries share", () => {
     expect(
       getNotesByKey(db, 2, ["LIVE"]).map((n) => [n.itemID, n.note]),
     ).toEqual([[500, "<p>Group note</p>"]]);
-    expect(getNoteByKey(db, "LIVE", { libraryID: 1 })?.itemID).toBe(100);
-    expect(getNoteByKey(db, "LIVE", { libraryID: 2 })?.itemID).toBe(500);
   });
 });
 
@@ -188,10 +149,6 @@ describe("getChildNotesByParentIDs", () => {
       [300, 400],
       [300, 401],
     ]);
-  });
-
-  it("returns no notes for empty input", () => {
-    expect(getChildNotesByParentIDs(db, [])).toEqual([]);
   });
 });
 

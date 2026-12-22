@@ -7,15 +7,16 @@
   "sideEffects": false,
   "imports": {
     "#*": "./src/*",
-    "#drizzle/*": "./drizzle/*",
     "#scripts/*": "./scripts/*"
   },
   "exports": {
     ".": "./src/index.ts",
+    "./__fixtures__/client": "./src/desktop/__fixtures__/client.ts",
+    "./__fixtures__/internals": "./src/__fixtures__/internals.ts",
+    "./__fixtures__/library-reads": "./src/__fixtures__/library-reads.ts",
     "./client/node": "./src/desktop/node-client.ts",
-    "./client/wasm": "./src/client/wasm.ts",
-    "./item-fixture": "./src/item-fixture.ts",
-    "./item-options-fixture": "./src/item-options-fixture.ts",
+    "./item-fixture": "./src/__fixtures__/item.ts",
+    "./item-options-fixture": "./src/__fixtures__/item-options.ts",
     "./item-query": "./src/item-query/index.ts",
     "./path": "./src/lib/zt-path.ts",
     "./replica": "./src/replica/index.ts",
@@ -34,19 +35,18 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "db:pull": "drizzle-kit pull",
     "generate:contract": "node scripts/generate-contract.ts && oxfmt src/contract/generated",
+    "generate:queries": "node scripts/generate-queries.ts",
     "lint": "oxlint",
     "test": "vitest run"
   },
   "dependencies": {
-    "@zotlit/drizzle-sqlite-wasm": "workspace:*",
     "@zotlit/protocol": "workspace:*",
     "@zotlit/shared": "workspace:*",
+    "@zotlit/sqlite": "workspace:*",
     "@zotlit/zotero-api": "workspace:*",
     "@zotlit/zotero-compat": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
@@ -54,13 +54,15 @@
     "@sqlite.org/sqlite-wasm": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
+    "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "ajv": "catalog:",
-    "drizzle-kit": "catalog:",
     "oxlint": "catalog:",
+    "reylo": "catalog:",
     "tsrs": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yargs": "catalog:"
   },
   "zotlit": {
     "layer": "worker"

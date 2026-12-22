@@ -19,13 +19,14 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
+import type { StatementRun } from "@zotlit/db/__fixtures__/internals";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import {
   ItemQueryDatabase,
   ItemQueryStatementObserver,
 } from "@zotlit/db/item-query";
-import type { ItemQueryReader, StatementRun } from "@zotlit/db/item-query";
+import type { ItemQueryReader } from "@zotlit/db/item-query";
 import {
   ItemQueryScheduler,
   ItemQuerySliceObserver,
@@ -339,7 +340,7 @@ async function runOnce(
     }
     if (
       run.reader === "candidate-set" &&
-      Object.values(run.params).some(
+      run.statement.values.some(
         (value) => typeof value === "string" && value.startsWith("["),
       )
     )
@@ -595,7 +596,7 @@ async function measureLibrary(library: Library, cells: Cell[]): Promise<void> {
       }
     }
   }
-  client.$client.close();
+  client.sqlite.close();
 }
 
 describe("mixed Query View queries", () => {

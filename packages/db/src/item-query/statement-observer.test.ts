@@ -8,8 +8,8 @@ import {
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
 
-import { scenarioDatabase } from "./__fixtures__.ts";
-import type { StatementRun } from "./index.ts";
+import { scenarioDatabase } from "./__fixtures__/scenario-database.ts";
+import type { StatementRun } from "./database.ts";
 import {
   ItemQueryDatabase,
   ItemQueryStatementObserver,
@@ -61,7 +61,7 @@ describe("ItemQueryStatementObserver", () => {
       ]);
       expect(runs.at(-1)!.rows).toBe(value);
       expect(runs.at(-1)!.rows).toHaveLength(4);
-      expect(runs.at(-1)!.params).toMatchObject({ limit: 4 });
+      expect(runs.at(-1)!.statement.values.at(-1)).toBe(4);
     }),
   );
 

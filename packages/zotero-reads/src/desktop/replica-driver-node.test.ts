@@ -12,8 +12,8 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 
-import { describeDriverConformance } from "@zotlit/db-testing/conformance";
-import type { ConformanceConnection } from "@zotlit/db-testing/conformance";
+import { describeDriverConformance } from "@zotlit/sqlite/__fixtures__/conformance";
+import type { ConformanceConnection } from "@zotlit/sqlite/__fixtures__/conformance";
 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 

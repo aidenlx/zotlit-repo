@@ -136,8 +136,8 @@ describe("the replica stamp", () => {
   });
 
   it.each([
-    ["no full-text tables", false, 613_163_570],
-    ["the full-text tables", true, 434_837_430],
+    ["no full-text tables", false, 788_214_865],
+    ["the full-text tables", true, 953_815_957],
   ])(
     "gives a file with %s the stamp of a file of search index version 1 and tokenizer 1",
     (_, fullText, stamp) => {

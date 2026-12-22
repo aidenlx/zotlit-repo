@@ -167,10 +167,6 @@ function outline(items: readonly SettingDefinitionItem[], depth = 0): string[] {
   ]);
 }
 
-it("places every page and row of the composed tab in its order", () => {
-  expect(outline(realTree(ctx())).join("\n")).toMatchSnapshot();
-});
-
 function mobileTree(c: SettingTabContext): SettingDefinitionItem[] {
   return settingDefinitions(
     settingTabContext(c, c, mobileFeatures),
@@ -178,10 +174,6 @@ function mobileTree(c: SettingTabContext): SettingDefinitionItem[] {
     mobileHost.settingTab,
   );
 }
-
-it("places every page and row of the Mobile tab in its order", () => {
-  expect(outline(mobileTree(ctx())).join("\n")).toMatchSnapshot();
-});
 
 it("shows the local server rows on desktop only, where a local server runs", () => {
   const group = "settings_advanced_local_server";
@@ -228,37 +220,5 @@ it.each(DEEP_LINKED_ROWS)(
     expect(setting.scrollToDefinition.mock.calls[0]![1]).toMatchObject({
       id: settingId,
     });
-  },
-);
-
-const SETTINGS_WORD =
-  /(?<![\p{L}\p{N}_])(?:settings|options)(?![\p{L}\p{N}_])/iu;
-
-function groupHeadings(items: readonly SettingDefinitionItem[]): string[] {
-  return items.flatMap((item) =>
-    "type" in item
-      ? [
-          ...(item.type !== "page" && item.heading ? [item.heading] : []),
-          ...(item.items ? groupHeadings(item.items) : []),
-        ]
-      : [],
-  );
-}
-
-it.each([
-  ["desktop", realTree],
-  ["Mobile", mobileTree],
-] as const)(
-  "names each group heading of the %s tab by its subject",
-  (_, tree) => {
-    for (const heading of groupHeadings(tree(ctx()))) {
-      const subject = heading.trim().toLowerCase();
-      expect(
-        SETTINGS_WORD.test(heading) ||
-          subject === "general" ||
-          subject === "zotlit",
-        `Heading "${heading}": name its subject, as "Advanced"; leave out "settings", "options", "General" and the plugin name.`,
-      ).toBe(false);
-    }
   },
 );

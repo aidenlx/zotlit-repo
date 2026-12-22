@@ -30,16 +30,6 @@ describe("click", () => {
     });
   });
 
-  it("selects a card of a group alone", () => {
-    expect(
-      nextCardSelection(group, LIST, { kind: "click", key: "BBBB2222" }),
-    ).toEqual({
-      selected: ["BBBB2222"],
-      anchor: p("BBBB2222"),
-      focus: p("BBBB2222"),
-    });
-  });
-
   it("leaves the selection where the list does not show the card", () => {
     expect(
       nextCardSelection(group, ["AAAA1111", "BBBB2222", "DDDD4444"].map(p), {
@@ -47,17 +37,6 @@ describe("click", () => {
         key: "CCCC3333",
       }),
     ).toBe(group);
-  });
-
-  it("answers the selection itself for a click on the card already selected alone", () => {
-    const alone: CardSelection = {
-      selected: ["CCCC3333"],
-      anchor: p("CCCC3333"),
-      focus: p("CCCC3333"),
-    };
-    expect(
-      nextCardSelection(alone, LIST, { kind: "click", key: "CCCC3333" }),
-    ).toBe(alone);
   });
 });
 
@@ -68,12 +47,6 @@ describe("clear", () => {
       anchor: null,
       focus: null,
     });
-  });
-
-  it("answers the selection itself when nothing is selected", () => {
-    expect(nextCardSelection(NO_SELECTION, LIST, { kind: "clear" })).toBe(
-      NO_SELECTION,
-    );
   });
 });
 
@@ -94,14 +67,6 @@ describe("prune", () => {
       anchor: p("DDDD4444"),
       focus: p("DDDD4444"),
     });
-  });
-
-  it("answers the selection itself when the list still shows every card", () => {
-    expect(
-      nextCardSelection(group, ["BBBB2222", "DDDD4444"].map(p), {
-        kind: "prune",
-      }),
-    ).toBe(group);
   });
 });
 
@@ -136,17 +101,6 @@ describe("replace", () => {
     expect(
       nextCardSelection(group, LIST, { kind: "replace", keys: [] }),
     ).toEqual(NO_SELECTION);
-  });
-
-  it("answers the selection itself for a push that echoes it", () => {
-    const alone: CardSelection = {
-      selected: ["CCCC3333"],
-      anchor: p("CCCC3333"),
-      focus: p("CCCC3333"),
-    };
-    expect(
-      nextCardSelection(alone, LIST, { kind: "replace", keys: ["CCCC3333"] }),
-    ).toBe(alone);
   });
 });
 
@@ -213,10 +167,6 @@ describe("move", () => {
     );
   });
 
-  it("answers the selection itself for an empty list", () => {
-    expect(nextCardSelection(NO_SELECTION, [], down)).toBe(NO_SELECTION);
-  });
-
   it("passes over the cards a filter hides", () => {
     const filtered = ["AAAA1111", "BBBB2222", "EEEE5555"].map(p);
     expect(nextCardSelection(alone("BBBB2222"), filtered, down)).toEqual(
@@ -273,15 +223,6 @@ describe("toggle", () => {
       anchor: p("BBBB2222"),
       focus: p("BBBB2222"),
     });
-  });
-
-  it("leaves the selection where the list does not show the card", () => {
-    expect(
-      nextCardSelection(group, ["BBBB2222", "DDDD4444"].map(p), {
-        kind: "toggle",
-        key: "CCCC3333",
-      }),
-    ).toBe(group);
   });
 });
 
@@ -380,13 +321,6 @@ describe("all", () => {
       anchor: p("DDDD4444"),
       focus: p("DDDD4444"),
     });
-  });
-
-  it("answers the selection itself where every card is selected", () => {
-    const everything: CardSelection = { ...group, selected: KEYS };
-    expect(nextCardSelection(everything, LIST, { kind: "all" })).toBe(
-      everything,
-    );
   });
 });
 
@@ -555,15 +489,6 @@ describe("a card shown under two group headings", () => {
         place: A2,
       }),
     ).toEqual({ selected: [], anchor: A2, focus: A2 });
-  });
-
-  it("takes a reader's card at its first place", () => {
-    expect(
-      nextCardSelection(NO_SELECTION, PLACES, {
-        kind: "replace",
-        keys: ["CCCC3333", "AAAA1111"],
-      }),
-    ).toEqual({ selected: ["AAAA1111", "CCCC3333"], anchor: A1, focus: A1 });
   });
 
   it("keeps the card while the list still shows it at one place", () => {

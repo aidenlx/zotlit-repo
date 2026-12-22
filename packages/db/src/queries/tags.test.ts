@@ -10,7 +10,6 @@ import {
 
 import {
   getAllTagNames,
-  getItemTags,
   getItemTagsByIDs,
   getLibraryTagNames,
   getTagsByItemIDs,
@@ -62,14 +61,6 @@ describe("getTagsByItemIDs", () => {
     expect(
       getTagsByItemIDs(db, [4]).map((t) => [t.itemID, t.tag.name]),
     ).toEqual([[4, "alpha"]]);
-  });
-
-  it("returns an empty array when no item has tags", () => {
-    expect(getTagsByItemIDs(db, [999])).toEqual([]);
-  });
-
-  it("returns an empty array for empty input", () => {
-    expect(getTagsByItemIDs(db, [])).toEqual([]);
   });
 
   it("returns item-tag applications with nested tag records", () => {
@@ -140,12 +131,8 @@ describe("getAllTagNames", () => {
   });
 });
 
-describe("getItemTags", () => {
-  it("resolves an item's tags via getItemTags and getItemTagsByIDs", () => {
-    expect(getItemTags(db, 1).map((t) => t.tag.name)).toEqual([
-      "alpha",
-      "beta",
-    ]);
+describe("getItemTagsByIDs", () => {
+  it("resolves the tags of each item", () => {
     expect(
       [...getItemTagsByIDs(db, [1, 2]).entries()].map(([itemID, tags]) => [
         itemID,
@@ -158,14 +145,11 @@ describe("getItemTags", () => {
   });
 
   it("reads the tags again on each call", () => {
-    expect(getItemTags(db, 1).map((t) => t.tag.name)).toEqual([
-      "alpha",
-      "beta",
-    ]);
+    expect(getItemTagsByIDs(db, [1]).get(1)).toHaveLength(2);
 
     sqlite.exec("delete from itemTags where itemID = 1");
 
-    expect(getItemTags(db, 1)).toEqual([]);
+    expect(getItemTagsByIDs(db, [1]).get(1)).toEqual([]);
   });
 });
 

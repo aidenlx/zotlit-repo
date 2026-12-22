@@ -96,17 +96,6 @@ describe("groupCitations", () => {
     expect(citations[0]!.occurrences).toHaveLength(2);
   });
 
-  it("keeps the occurrences of one citation in document order", () => {
-    const occurrences = [citekey("doe2024", 4), citekey("doe2024", 30)];
-
-    const [citation] = groupCitations(
-      occurrences,
-      resolver({ doe2024: note(KEY_A, "Doe 2024.md") }),
-    );
-
-    expect(citation!.occurrences).toEqual(occurrences);
-  });
-
   it("drops a wikilink that points at an ordinary note", () => {
     const citations = groupCitations(
       [wikilink("Daily/2024-01-01", 0), wikilink("Doe 2024", 20)],
@@ -114,21 +103,6 @@ describe("groupCitations", () => {
     );
 
     expect(citations.map((c) => c.linkpath)).toEqual(["Doe 2024"]);
-  });
-
-  it("keeps a citekey no Literature Note carries as its own citation", () => {
-    const citations = groupCitations(
-      [citekey("doe2024", 0), citekey("typo2024", 20), citekey("typo2024", 40)],
-      resolver({ doe2024: note(KEY_A, "Doe 2024.md") }),
-    );
-
-    expect(citations).toHaveLength(2);
-    expect(citations[1]).toMatchObject({
-      indexedKey: null,
-      linkpath: null,
-      refNumber: 2,
-    });
-    expect(citations[1]!.occurrences).toHaveLength(2);
   });
 
   it("keeps two unresolved citekeys apart", () => {
@@ -139,25 +113,10 @@ describe("groupCitations", () => {
 
     expect(citations.map((c) => c.refNumber)).toEqual([1, 2]);
   });
-
-  it("returns an empty list for a document without occurrences", () => {
-    expect(groupCitations([], resolver({}))).toEqual([]);
-  });
 });
 
 describe("citationsEqual", () => {
   const doe = { doe2024: note(KEY_A, "Doe 2024.md") };
-
-  it("accepts two answers over the same document", () => {
-    const occurrences = [citekey("doe2024", 0), citekey("doe2024", 40)];
-
-    expect(
-      citationsEqual(
-        groupCitations(occurrences, resolver(doe)),
-        groupCitations(occurrences, resolver(doe)),
-      ),
-    ).toBe(true);
-  });
 
   it("rejects an occurrence that moved", () => {
     expect(

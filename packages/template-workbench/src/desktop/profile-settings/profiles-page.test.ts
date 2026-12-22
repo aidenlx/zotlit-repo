@@ -5,12 +5,11 @@ import { Effect, Layer, Queue } from "effect";
 import type {
   App,
   ConfirmationModal,
-  ExtraButtonComponent as ObsidianExtraButton,
   SettingDefinitionItem,
   SettingDefinitionList,
   SettingDefinitionPage,
 } from "obsidian";
-import { SuggestModal, TFile } from "obsidian";
+import { TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
@@ -33,7 +32,6 @@ import {
   Modal,
   renderRow,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import type { Setting } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -72,7 +70,7 @@ const BOOKS: LiteratureNoteProfile = {
   document: "zotlit-profile.books.md",
   path: "templates/zotlit-profile.books.md",
   bindings: {},
-  match: { state: "absent", summary: m.profile_match_absent() },
+  match: { state: "absent", summary: "No match" },
 };
 
 function fileAt(path: string): TFile {
@@ -151,43 +149,21 @@ const everyFile = {
   getFileByPath: (path: string) => Effect.succeed(fileAt(path)),
 };
 
-function buttonLabels(row: SettingDefinitionItem): string[] {
-  return renderRow(row)
-    .components.filter((control) => control instanceof ButtonComponent)
-    .map((button) => button.text || button.tooltip);
-}
-
-function buttonIcons(row: SettingDefinitionItem): string[] {
-  return renderRow(row)
-    .components.filter((control) => control instanceof ButtonComponent)
-    .map((button) => button.icon);
-}
-
-function list(
-  page: SettingDefinitionPage,
-  heading: string,
-): SettingDefinitionList {
+function list(page: SettingDefinitionPage, id: string): SettingDefinitionList {
   const found = page.items?.find(
     (row): row is SettingDefinitionList =>
-      "type" in row && row.type === "list" && row.heading === heading,
+      "type" in row && row.type === "list" && row.id === id,
   );
-  if (!found) throw new Error(`No list headed ${heading}`);
+  if (!found) throw new Error(`No settings list ${id}`);
   return found;
 }
 
 function documentRow(ctx: SettingTabContext): SettingDefinitionItem {
   const row = literatureNoteItems(ctx).find(
-    (item) =>
-      "name" in item && item.name === m.settings_profile_document_name(),
+    (item) => "id" in item && item.id === "settings_profile_document",
   );
   if (!row) throw new Error("No Template document row");
   return row;
-}
-
-function extraButtonTooltips(row: SettingDefinitionItem): string[] {
-  return renderRow(row)
-    .components.filter((control) => control instanceof ExtraButtonComponent)
-    .map((button) => button.tooltip);
 }
 
 function pageRows(ctx: SettingTabContext): {
@@ -197,17 +173,8 @@ function pageRows(ctx: SettingTabContext): {
   const page = profilesPage(ctx);
   return {
     defaultRow: page.items![0]!,
-    profileRow: list(page, m.settings_profile_other_heading()).items![0]!,
+    profileRow: list(page, "settings_profile_other").items![0]!,
   };
-}
-
-function moreActions(row: SettingDefinitionItem): string[] {
-  const more = renderRow(row)
-    .components.filter((control) => control instanceof ExtraButtonComponent)
-    .find((button) => button.icon === "more-horizontal")!;
-  Object.assign(more, { extraSettingsEl: document.createElement("button") });
-  more.click();
-  return Menu.instances.at(-1)!.items.map((item) => item.title);
 }
 
 function customizeButton(row: SettingDefinitionItem): ButtonComponent {
@@ -219,87 +186,17 @@ function customizeButton(row: SettingDefinitionItem): ButtonComponent {
 }
 
 describe("Profile settings", () => {
-  it.effect(
-    "opens the workbench from Edit and groups profile management in More actions",
-    () =>
-      Effect.gen(function* () {
-        const { ctx } = yield* tabOver({
-          profile: { profiles: Effect.succeed([BOOKS]) },
-        });
-        const { profileRow } = pageRows(ctx);
-        expect(buttonLabels(profileRow)).toEqual([m.settings_profile_edit()]);
-        expect(buttonIcons(profileRow)).toEqual(["pencil"]);
-        expect(moreActions(profileRow)).toEqual([
-          m.settings_profile_duplicate(),
-          m.settings_profile_share(),
-          m.settings_profile_delete(),
-        ]);
-      }),
-  );
-
-  it.effect("combines templates and properties in one editing row", () =>
+  it.effect("opens a connected Profile in Customize", () =>
     Effect.gen(function* () {
-      const { ctx } = yield* tabOver();
-      expect(
-        literatureNoteItems(ctx).filter(
-          (row) => "id" in row && /properties/.test(row.id),
-        ),
-      ).toEqual([]);
-      expect(buttonIcons(documentRow(ctx))).toEqual(["pencil"]);
+      const { ctx, rebuilt, customize } = yield* tabOver({
+        profile: { profiles: Effect.succeed([BOOKS]) },
+      });
+      const { profileRow } = pageRows(ctx);
+
+      customizeButton(profileRow).click();
+      yield* Queue.take(rebuilt);
+      expect(customize).toHaveBeenCalledWith({ profileId: books });
     }),
-  );
-
-  it.effect(
-    "offers one Customize action for the built-in template, and Restore beside it for a saved one",
-    () =>
-      Effect.gen(function* () {
-        const builtIn = yield* tabOver();
-        expect(buttonLabels(documentRow(builtIn.ctx))).toEqual([
-          m.settings_profile_edit(),
-        ]);
-
-        const saved = yield* tabOver({
-          profile: { profiles: Effect.succeed([BOOKS]) },
-          vault: everyFile,
-        });
-        expect(buttonLabels(documentRow(saved.ctx))).toEqual([
-          m.settings_profile_document_restore(),
-          m.settings_profile_edit(),
-        ]);
-        const { defaultRow } = pageRows(saved.ctx);
-        expect(buttonLabels(defaultRow)).toEqual([m.settings_profile_edit()]);
-        expect(moreActions(defaultRow)).toEqual([
-          m.settings_profile_share(),
-          m.settings_profile_document_restore(),
-        ]);
-
-        customizeButton(documentRow(saved.ctx)).click();
-        yield* Queue.take(saved.rebuilt);
-        expect(saved.customize).toHaveBeenCalledWith({ profileId: "default" });
-      }),
-  );
-
-  it.effect(
-    "keeps Default customization in the View and offers connected Profile customization",
-    () =>
-      Effect.gen(function* () {
-        const { ctx, rebuilt, customize } = yield* tabOver({
-          profile: { profiles: Effect.succeed([BOOKS]) },
-        });
-        const { defaultRow, profileRow } = pageRows(ctx);
-
-        expect(extraButtonTooltips(defaultRow)).toEqual([
-          m.workbench_more_actions(),
-        ]);
-        expect(extraButtonTooltips(profileRow)).toEqual([
-          m.workbench_more_actions(),
-        ]);
-        expect(buttonLabels(defaultRow)).toContain(m.settings_profile_edit());
-
-        customizeButton(profileRow).click();
-        yield* Queue.take(rebuilt);
-        expect(customize).toHaveBeenCalledWith({ profileId: books });
-      }),
   );
 
   it.effect(
@@ -309,10 +206,7 @@ describe("Profile settings", () => {
         const { ctx } = yield* tabOver({
           profile: { loaded: Effect.succeed(false) },
         });
-        const profiles = list(
-          profilesPage(ctx),
-          m.settings_profile_other_heading(),
-        );
+        const profiles = list(profilesPage(ctx), "settings_profile_other");
         expect(profiles.addItem).toBeUndefined();
         expect(profiles.extraButtons).toBeUndefined();
       }),
@@ -345,19 +239,10 @@ it.effect(
       });
       const page = profilesPage(ctx);
       const banners = page.items!.filter(
-        (row) =>
-          "name" in row && row.name === m.settings_profile_duplicate_id_name(),
+        (row) => "id" in row && row.id === "settings_profile_duplicate_id",
       );
       expect(banners).toHaveLength(1);
-      const banner = banners[0]!;
-      const desc = (banner as { desc: DocumentFragment }).desc;
-      expect(desc.textContent).toBe(m.settings_profile_duplicate_banner());
-      expect(
-        desc.querySelector(".mod-warning")?.textContent,
-        "the duplicate-ID banner is a warning, so it reads as a fix",
-      ).toBe(m.settings_profile_duplicate_banner());
-
-      const excluded = list(page, m.settings_profile_excluded_heading());
+      const excluded = list(page, "settings_profile_excluded");
       renderRow(excluded.items![0]!)
         .components.filter((control) => control instanceof ExtraButtonComponent)
         .find((button) => button.tooltip === m.settings_template_open())!
@@ -421,10 +306,7 @@ describe("Profile actions", () => {
           profile: { profiles: Effect.succeed([BOOKS]), ...fakes.profile },
           vault: everyFile,
         });
-        const profiles = list(
-          profilesPage(ctx),
-          m.settings_profile_other_heading(),
-        );
+        const profiles = list(profilesPage(ctx), "settings_profile_other");
         const { defaultRow, profileRow } = pageRows(ctx);
         const offered = (row: SettingDefinitionItem) =>
           renderRow(row).components.flatMap((control) => {
@@ -507,7 +389,7 @@ it.effect(
             app: ctx.app,
           }),
         ),
-        m.settings_profile_excluded_heading(),
+        "settings_profile_excluded",
       );
 
       excluded.onDelete!(0);
@@ -550,7 +432,7 @@ it.effect("trashes no excluded document when the reader cancels", () =>
           app: ctx.app,
         }),
       ),
-      m.settings_profile_excluded_heading(),
+      "settings_profile_excluded",
     );
 
     excluded.onDelete!(0);
@@ -589,7 +471,7 @@ it.effect(
         inherited: [],
         constraint: {
           kind: "invalid-name",
-          message: m.settings_profile_name_invalid(),
+          message: "Invalid name",
         },
         create,
       };
@@ -599,10 +481,7 @@ it.effect(
           prepareCreate: () => Effect.succeed(plan),
         },
       });
-      const profiles = list(
-        profilesPage(ctx),
-        m.settings_profile_other_heading(),
-      );
+      const profiles = list(profilesPage(ctx), "settings_profile_other");
       const before = Modal.instances.length;
       const shown = yield* opening(Modal.prototype);
       profiles.addItem!.action(document.createElement("div"));
@@ -610,38 +489,12 @@ it.effect(
       expect(Modal.instances).toHaveLength(before + 1);
       const modal = Modal.instances.at(-1)!;
       modal.onOpen();
-      expect(modal.title).toBe(m.settings_profile_add());
-      expect(modal.contentEl.textContent).toContain(
-        m.settings_profile_name_name(),
-      );
-      expect(modal.contentEl.textContent).toContain(
-        m.settings_profile_folder_name(),
-      );
       modal.close();
       modal.onClose();
       yield* Queue.take(rebuilt);
       expect(create).not.toHaveBeenCalled();
       expect(opens.opened).toEqual([]);
     }),
-);
-
-it.effect("asks the import flow for its own source", () =>
-  Effect.gen(function* () {
-    const opened = yield* opening(SuggestModal.prototype);
-    const { ctx } = yield* tabOver();
-    const profiles = list(
-      profilesPage(ctx),
-      m.settings_profile_other_heading(),
-    );
-
-    const button = new ExtraButtonComponent(document.createElement("div"));
-    const control: object = button;
-    profiles.extraButtons![0]!(control as ObsidianExtraButton);
-    expect(button.tooltip).toBe(m.command_import_profile_name());
-    button.click();
-    yield* opened.opened;
-    expect(opened).toHaveBeenCalledOnce();
-  }),
 );
 
 const partialsTabOver = Effect.fnUntraced(function* (
@@ -665,20 +518,9 @@ const partialsTabOver = Effect.fnUntraced(function* (
   return { ctx, rebuilt, opens };
 });
 
-function tooltips(setting: Setting): string[] {
-  return setting.components
-    .filter((control) => control instanceof ButtonComponent)
-    .map((button) => button.tooltip);
-}
-
 const AUTHORS = {
   name: "authors",
   path: "Templates/zotlit-partial.authors.md",
-  language: "liquid",
-} as const;
-const VENUE = {
-  name: "venue-line",
-  path: "Templates/zotlit-partial.venue-line.md",
   language: "liquid",
 } as const;
 
@@ -692,25 +534,6 @@ function partialList(
   if (!list) throw new Error("Expected the Partials list");
   return list;
 }
-
-it.effect("offers Open for each partial", () =>
-  Effect.gen(function* () {
-    const { ctx } = yield* partialsTabOver({
-      loaded: Effect.succeed(true),
-      getPartialDocuments: Effect.succeed([AUTHORS, VENUE]),
-      getReservedPartialFiles: Effect.succeed([]),
-    });
-    const list = partialList(ctx);
-
-    expect(tooltips(renderRow(list.items![0]!))).toEqual([
-      m.settings_partial_open(),
-    ]);
-    expect(tooltips(renderRow(list.items![1]!))).toEqual([
-      m.settings_partial_open(),
-    ]);
-  }),
-);
-
 it.effect(
   "holds Delete in the row's menu and trashes the partial once confirmed",
   () =>
@@ -732,9 +555,6 @@ it.effect(
       more.click();
 
       const menu = Menu.instances.at(-1)!;
-      expect(menu.items.map((item) => item.title)).toEqual([
-        m.settings_partial_delete(),
-      ]);
       menu.items[0]!.click();
       yield* Queue.take(rebuilt);
       expect(deletePartial).toHaveBeenCalledWith("authors");

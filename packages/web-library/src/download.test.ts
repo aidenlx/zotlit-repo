@@ -1,5 +1,4 @@
 import { it } from "@effect/vitest";
-import { sql } from "drizzle-orm";
 import {
   Cause,
   Clock,
@@ -24,16 +23,20 @@ import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { describe, expect, vi } from "vitest";
 
-import { getAttachmentFile, getLibraryByGroupID } from "@zotlit/db";
-import { openWasmClient } from "@zotlit/db/client/wasm";
-import { closeState, createReplica, readSyncStatus } from "@zotlit/db/replica";
+import { getAttachmentFile, getLibraries } from "@zotlit/db";
+import {
+  closeState,
+  createReplica,
+  readReplicaCommit,
+} from "@zotlit/db/replica";
 import { replicaViolations } from "@zotlit/db/replica/invariants";
 import { openNodeReplica, PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import type { ReplicaClient } from "@zotlit/db/replica/parity-pair";
 import { installStatementMeter } from "@zotlit/db/replica/statement-meter";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
+import { sql } from "@zotlit/sqlite";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 import { Md5 } from "@zotlit/zotero-api";
 import type { ItemData as WebApiItemData } from "@zotlit/zotero-api";
 import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
@@ -336,7 +339,7 @@ describe("downloadReplica", () => {
             }).version,
           });
           expect(
-            readSyncStatus(harness.replica.db).map((status) => ({
+            readReplicaCommit(harness.replica.db).libraries.map((status) => ({
               state: status.state,
               committed: status.committedVersion,
               synced: status.lastSync !== null,
@@ -2316,7 +2319,7 @@ describe("downloadReplica", () => {
           );
           expect(lastRead()).toBeNull();
           expect(
-            readSyncStatus(harness.replica.db).map(
+            readReplicaCommit(harness.replica.db).libraries.map(
               (library) => library.library.type,
             ),
           ).toEqual(["group"]);
@@ -2414,7 +2417,7 @@ const sqliteWasm = await loadSqliteWasm({
 });
 let wasmFiles = 0;
 const openWasmReplica = (): ReplicaClient => {
-  const database = openWasmClient(sqliteWasm, {
+  const database = sqliteWasm.open({
     file: `/sync-${++wasmFiles}.sqlite`,
   });
   return { db: database.db, close: () => database.close() };
@@ -3161,7 +3164,9 @@ describe("a first sync that stops and resumes", () => {
             ),
           ).toEqual([]);
           expect(
-            readSyncStatus(harness.replica.db).map(({ library }) => library),
+            readReplicaCommit(harness.replica.db).libraries.map(
+              ({ library }) => library,
+            ),
           ).toEqual([{ type: "group", id: GROUP_ID }]);
         }),
       ),
@@ -3461,7 +3466,10 @@ describe("the file of an attachment", () => {
   ) => {
     const { db } = harness.replica;
     const libraryID =
-      library === "user" ? 1 : getLibraryByGroupID(db, library)?.libraryID;
+      library === "user"
+        ? 1
+        : getLibraries(db).find(({ groupID }) => groupID === library)
+            ?.libraryID;
     return libraryID === undefined
       ? undefined
       : getAttachmentFile(db, libraryID, key);

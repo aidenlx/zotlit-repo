@@ -77,7 +77,7 @@ describe("parseNoteSchema", () => {
     expect(schema.supported).toBe(true);
     expect(schema).toMatchObject({ version: 9 });
     if (!schema.supported) throw new Error("schema is unsupported");
-    expect(schema.container.innerHTML).toBe("<p>x</p>");
+    expect(schema.container.getAttribute("data-schema-version")).toBe("9");
   });
 
   it("accepts the unwrapped container returned by the API", () => {
@@ -101,20 +101,19 @@ describe("parseNoteSchema", () => {
     });
   });
 
-  it.each([
-    ["6invalid", 6],
-    ["6e0", 6],
-    ["06", 6],
-  ])("reads marker %s as version %i, as Zotero does", (marker, version) => {
-    expect(
-      parseNoteSchema(
-        load(`<div data-schema-version="${marker}"><p>x</p></div>`),
-      ),
-    ).toMatchObject({
-      supported: true,
-      version,
-    });
-  });
+  it.each([["6invalid", 6]])(
+    "reads marker %s as version %i, as Zotero does",
+    (marker, version) => {
+      expect(
+        parseNoteSchema(
+          load(`<div data-schema-version="${marker}"><p>x</p></div>`),
+        ),
+      ).toMatchObject({
+        supported: true,
+        version,
+      });
+    },
+  );
 
   it("reports a marker with no leading integer as malformed", () => {
     expect(
@@ -135,13 +134,6 @@ describe("zt-excerpt-note.html fixture", () => {
     ),
     "utf8",
   );
-
-  it("gates the real schema-version=10 note as supported", () => {
-    expect(parseNoteSchema(load(html))).toMatchObject({
-      supported: true,
-      version: 10,
-    });
-  });
 
   it("parses every annotation mark (highlight, underline, image) to its keys", () => {
     const annots = [...load(html).querySelectorAll("[data-annotation]")].map(

@@ -1,22 +1,3 @@
-export const SYNC_TABLES = [
-  "replicaSyncAccount",
-  "replicaSyncLibraries",
-  "replicaSyncSettings",
-  "replicaSyncMeta",
-  "replicaSyncReadTimes",
-  "replicaPending",
-  "replicaSkipped",
-  "replicaInbox",
-  "replicaFileSizes",
-] as const;
-
-export const BUILD_TABLES = [
-  "replicaBuildSearch",
-  "replicaBuildMembers",
-  "replicaBuildActivity",
-  "replicaBuildHolders",
-] as const;
-
 export const SYNC_DDL: readonly string[] = [
   `create table replicaSyncAccount (
     account integer primary key check (account = 1),
@@ -87,4 +68,9 @@ export const BUILD_DDL: readonly string[] = [
     seq integer primary key,
     itemID integer not null,
     collectionID integer not null)`,
+];
+
+export const BUILD_ACTIVITY_DDL: readonly string[] = [
+  "create table replicaBuildActivity (parentItemID integer not null, activity integer not null)",
+  "create table replicaBuildHolders (attachmentID integer not null, activity integer not null)",
 ];

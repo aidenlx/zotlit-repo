@@ -6,12 +6,9 @@ import { describe, expect } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
+import { writePendingSearchRecords } from "@zotlit/db/__fixtures__/internals";
 import { connectClient } from "@zotlit/db/client/node";
-import {
-  followLocalSearchIndex,
-  searchNewestWindow,
-  writePendingSearchRecords,
-} from "@zotlit/db/search";
+import { followLocalSearchIndex, searchNewestWindow } from "@zotlit/db/search";
 
 import { Connection } from "./connection.ts";
 import type { FullTextRequest, NewestPaths } from "./full-text.ts";
@@ -328,12 +325,8 @@ const plansOf = (
   createFixtureSchema(sqlite);
   sqlite.exec(SEED);
   const statements: string[] = [];
-  const db = connectClient(sqlite, {
-    logger: {
-      logQuery: (query) => {
-        if (kept(query)) statements.push(query);
-      },
-    },
+  const db = connectClient(sqlite, ({ text: query }) => {
+    if (kept(query)) statements.push(query);
   });
   followLocalSearchIndex(db, searchSource(db));
   while (db.transaction((tx) => writePendingSearchRecords(tx, 500)) > 0);

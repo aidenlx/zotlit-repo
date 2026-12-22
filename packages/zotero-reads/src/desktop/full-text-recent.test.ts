@@ -21,13 +21,11 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
-import { getIndexedItemsByID } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
+import { writePendingSearchRecords } from "@zotlit/db/__fixtures__/internals";
+import { computeLastActivity } from "@zotlit/db/__fixtures__/library-reads";
 import { connectClient } from "@zotlit/db/client/node";
-import {
-  followLocalSearchIndex,
-  writePendingSearchRecords,
-} from "@zotlit/db/search";
+import { followLocalSearchIndex } from "@zotlit/db/search";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
@@ -91,12 +89,8 @@ function recentSearch(usedPerGroup: number) {
   sqlite.exec(matchRuleSeed(MATCH_RULE_PAPERS));
   sqlite.exec(groupSeed());
   let groupReads = 0;
-  const db = connectClient(sqlite, {
-    logger: {
-      logQuery: (query) => {
-        if (/\bgroups\b/u.test(query)) groupReads++;
-      },
-    },
+  const db = connectClient(sqlite, ({ text: query }) => {
+    if (/\bgroups\b/u.test(query)) groupReads++;
   });
   followLocalSearchIndex(db, searchSource(db));
   while (db.transaction((tx) => writePendingSearchRecords(tx, 500)) > 0);
@@ -360,7 +354,7 @@ describe("the Last Activity of the reader in the child library", () => {
   it("orders the papers with children as the worked dates say", () => {
     using sqlite = new DatabaseSync(childLibrary(), { readOnly: true });
     const activity = new Map(
-      getIndexedItemsByID(connectClient(sqlite), [1, 2, 3, 4, 5, 6]).map(
+      computeLastActivity(connectClient(sqlite), [1, 2, 3, 4, 5, 6]).map(
         (item) => [item.key, item.lastActivity],
       ),
     );
@@ -414,12 +408,8 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       createFixtureSchema(sqlite);
       sqlite.exec(CHILD_SEED);
       const statements: string[] = [];
-      const db = connectClient(sqlite, {
-        logger: {
-          logQuery: (query) => {
-            if (query.includes("from itemIndexItems")) statements.push(query);
-          },
-        },
+      const db = connectClient(sqlite, ({ text: query }) => {
+        if (query.includes("from itemIndexItems")) statements.push(query);
       });
       followLocalSearchIndex(db, searchSource(db));
       while (db.transaction((tx) => writePendingSearchRecords(tx, 500)) > 0);

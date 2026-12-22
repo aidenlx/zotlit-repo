@@ -23,9 +23,9 @@ import type { ExcerptImage } from "@zotlit/annotations/core/excerpt-image/format
 import type { ExcerptSummary } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type { ExcerptEntry } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
-import { getNoteByKey } from "@zotlit/db";
+import { getNotesByKey } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
@@ -70,9 +70,9 @@ async function setupFixture(
   await writeFile(join(dataDir, "storage/SNAP2345/snapshot.png"), bluePng);
 
   const client = createClient(":memory:");
-  stack.defer(() => client.$client.close());
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  stack.defer(() => client.sqlite.close());
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     insert into libraries (libraryID,type) values (1,'user');
     insert into items (itemID,itemTypeID,dateAdded,dateModified,libraryID,key) values
       (1,1,'2025-01-01 00:00:00','2025-01-01 00:00:00',1,'RUGIER24'),
@@ -90,7 +90,7 @@ async function setupFixture(
       (5,1,'Quoted once',''),
       (6,1,'Quoted twice','');
   `);
-  const statement = client.$client.prepare(
+  const statement = client.sqlite.prepare(
     "update itemNotes set note=? where itemID=?",
   );
   statement.run(childNoteHtml, 5);
@@ -239,15 +239,12 @@ const fixture = Effect.fnUntraced(function* (
     importNote: (noteKey: string, outcomes?: ExcerptOutcomeScope) => {
       const report: ExcerptSummary[] = [];
       f.reports.push(report);
-      return importer.importNote(
-        getNoteByKey(f.client, noteKey, { libraryID: 1 })!,
-        {
-          reads: f.reads,
-          settings: f.settings,
-          outcomes,
-          reportExcerpts: (summary) => report.push(summary),
-        },
-      );
+      return importer.importNote(getNotesByKey(f.client, 1, [noteKey])[0]!, {
+        reads: f.reads,
+        settings: f.settings,
+        outcomes,
+        reportExcerpts: (summary) => report.push(summary),
+      });
     },
   };
 });

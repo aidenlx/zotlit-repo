@@ -300,7 +300,8 @@ export function withQueryStop<A, E, R>(
   read: (work: QueryStop | undefined) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | ItemQueryTimeLimit, R> {
   return Effect.gen(function* () {
-    const stop = (yield* ItemQueryStop)?.();
+    const startStop = yield* ItemQueryStop;
+    const stop = startStop?.();
     return yield* stop === undefined
       ? read(undefined)
       : stopAt(stop, read(stop));

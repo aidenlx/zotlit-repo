@@ -1,162 +1,41 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { Annotation } from "#lib/zt-annot.ts";
 
+import { parseJson } from "@zotlit/sqlite";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { FindManyOptions, QueryRow } from "./_shared.ts";
-import { defineQuery, defineKeyedQuery } from "./_shared.ts";
-import { libraryGroupID } from "./libraries.ts";
+import { jsonList, readByKeys } from "./_shared.ts";
+import type { AnnotationsRow } from "./sql/queries.gen.ts";
+import {
+  annotationLockFacts,
+  annotationParents,
+  annotations,
+  readerTarget,
+} from "./sql/queries.gen.ts";
 
-import { readDatabaseLayout } from "#layout/index.ts";
-
-const annotationFindOptions = {
-  with: {
-    item: {
-      columns: {
-        key: true,
-        libraryID: true,
-        dateAdded: true,
-        dateModified: true,
-        clientVersion: true,
-      },
-      extras: { groupID: (item) => libraryGroupID(item.libraryID) },
-      with: {
-        itemTags: {
-          columns: { type: true },
-          with: { tag: { columns: { name: true } } },
-        },
-        groupItem: { columns: { createdByUserID: true } },
-      },
-    },
-    parentAttachment: {
-      columns: {},
-      with: { item_itemID: { columns: { key: true } } },
-    },
-  },
-  orderBy: { sortIndex: "asc" },
-} satisfies FindManyOptions<"itemAnnotations">;
-
-const legacyAnnotationFindOptions = {
-  ...annotationFindOptions,
-  with: {
-    ...annotationFindOptions.with,
-    item: {
-      ...annotationFindOptions.with.item,
-      columns: {
-        key: true,
-        libraryID: true,
-        dateAdded: true,
-        dateModified: true,
-      },
-    },
-  },
-} satisfies FindManyOptions<"itemAnnotations">;
-
-const annotationsByParentQuery = defineQuery<{ parentItemID: number }>()(
-  (db, { placeholder }) =>
-    db.query.itemAnnotations.findMany({
-      where: {
-        parentItemID: placeholder("parentItemID"),
-        item: { deletedItem: false },
-      },
-      ...annotationFindOptions,
-    }),
-);
-
-const legacyAnnotationsByParentQuery = defineQuery<{ parentItemID: number }>()(
-  (db, { placeholder }) =>
-    db.query.itemAnnotations.findMany({
-      where: {
-        parentItemID: placeholder("parentItemID"),
-        item: { deletedItem: false },
-      },
-      ...legacyAnnotationFindOptions,
-    }),
-);
-
-const annotationsByKeysQuery = defineKeyedQuery<
-  string,
-  { libraryID: number }
->()(
-  (db, { placeholder, containsItemKey }) =>
-    db.query.itemAnnotations.findMany({
-      where: {
-        RAW: (annotation) =>
-          containsItemKey(annotation.itemID, placeholder("libraryID")),
-        item: { deletedItem: false },
-      },
-      ...annotationFindOptions,
-    }),
-  { keyOf: (row) => row.item.key },
-);
-
-const legacyAnnotationsByKeysQuery = defineKeyedQuery<
-  string,
-  { libraryID: number }
->()(
-  (db, { placeholder, containsItemKey }) =>
-    db.query.itemAnnotations.findMany({
-      where: {
-        RAW: (annotation) =>
-          containsItemKey(annotation.itemID, placeholder("libraryID")),
-        item: { deletedItem: false },
-      },
-      ...legacyAnnotationFindOptions,
-    }),
-  { keyOf: (row) => row.item.key },
-);
-
-type AnnotationRow = QueryRow<typeof annotationsByParentQuery>;
-
-const annotationParentsQuery = defineKeyedQuery<
-  string,
-  { libraryID: number }
->()(
-  (db, { placeholder, containsItemKey }) =>
-    db.query.itemAnnotations.findMany({
-      where: {
-        RAW: (annotation) =>
-          containsItemKey(annotation.itemID, placeholder("libraryID")),
-        item: { deletedItem: false },
-      },
-      columns: {},
-      with: {
-        item: { columns: { key: true } },
-        parentAttachment: {
-          columns: {},
-          with: {
-            item_itemID: { columns: { key: true } },
-            item_parentItemID: { columns: { key: true } },
-          },
-        },
-      },
-    }),
-  { keyOf: (row) => row.item.key },
-);
+import { readRawPosition } from "#lib/zt-annot-pos.ts";
+import { readTimestamp } from "#lib/zt-timestamp.ts";
 
 export function getAnnotationParentKeys(
   db: ZoteroDatabase,
   keys: readonly string[],
   libraryID: number,
 ): { key: string; parentKey: string }[] {
-  return annotationParentsQuery(db, keys, { params: { libraryID } }).map(
-    ({ item, parentAttachment }) => ({
-      key: item.key,
-      parentKey:
-        parentAttachment.item_parentItemID?.key ??
-        parentAttachment.item_itemID.key,
-    }),
-  );
+  return readByKeys(db, keys, {
+    statement: (list) => annotationParents({ libraryID, keys: list }),
+    keyOf: (row) => row.key,
+  });
 }
 
-export function getAnnotationsByParent(
+export function getAnnotationsByParents(
   db: ZoteroDatabase,
-  parentItemID: number,
+  parentItemIDs: readonly number[],
 ): Annotation[] {
-  const rows = readDatabaseLayout(db).has("items", "clientVersion")
-    ? annotationsByParentQuery.prepared(db).all({ parentItemID })
-    : legacyAnnotationsByParentQuery.prepared(db).all({ parentItemID });
-  return rows.map((r) => toAnnotation(r));
+  return readByKeys(db, parentItemIDs, {
+    statement: (list) =>
+      annotations({ parentItemIDs: list, libraryID: null, keys: "[]" }),
+    keyOf: (row) => row.parentItemID,
+  }).map(toAnnotation);
 }
 
 export function getAnnotationsByKey(
@@ -164,45 +43,78 @@ export function getAnnotationsByKey(
   keys: readonly string[],
   libraryID: number,
 ): Annotation[] {
-  if (keys.length === 0) return [];
-
-  const byKeys = readDatabaseLayout(db).has("items", "clientVersion")
-    ? annotationsByKeysQuery
-    : legacyAnnotationsByKeysQuery;
-  return byKeys(db, keys, { params: { libraryID } }).flatMap((row) =>
-    row.parentAttachment != null ? [toAnnotation(row)] : [],
-  );
+  return readByKeys(db, keys, {
+    statement: (list) =>
+      annotations({ parentItemIDs: "[]", libraryID, keys: list }),
+    keyOf: (row) => row.key,
+  }).map(toAnnotation);
 }
 
-function toAnnotation(
-  row: AnnotationRow | QueryRow<typeof legacyAnnotationsByParentQuery>,
-): Annotation {
-  const { groupID } = row.item;
+/** The facts that `lockOf` of `@zotlit/annotations` decides on. */
+export interface AnnotationLockFacts extends Pick<
+  Annotation,
+  "indexedKey" | "isExternal" | "groupID" | "createdByUserID"
+> {
+  attachmentKey: string;
+}
+
+/** The facts of each annotation that is external or names its creator. */
+export function getAnnotationLockFacts(
+  db: ZoteroDatabase,
+  libraryID: number,
+  attachmentKeys: readonly string[],
+): AnnotationLockFacts[] {
+  return db
+    .all(
+      annotationLockFacts({
+        libraryID,
+        attachmentKeys: jsonList(attachmentKeys),
+      }),
+    )
+    .map((row) => ({
+      attachmentKey: formatIndexedKey(row.attachmentKey, row.groupID),
+      indexedKey: formatIndexedKey(row.key, row.groupID),
+      isExternal: row.isExternal !== 0,
+      groupID: row.groupID,
+      createdByUserID: row.createdByUserID,
+    }));
+}
+
+export interface ReaderTargetKeys {
+  attachmentKey: string;
+  itemKey: string | null;
+  selected: string[];
+}
+
+export function getReaderTargetKeys(
+  db: ZoteroDatabase,
+  attachmentID: number,
+  selected: readonly number[],
+): ReaderTargetKeys | null {
+  const row = db.get(
+    readerTarget({ attachmentID, selected: jsonList(selected) }),
+  );
+  if (!row) return null;
+  const { key, parentKey, groupID } = row;
   return {
-    itemID: row.itemID,
-    key: row.item.key,
-    indexedKey: formatIndexedKey(row.item.key, groupID),
-    libraryID: row.item.libraryID,
-    groupID,
-    dateAdded: row.item.dateAdded,
-    dateModified: row.item.dateModified,
-    version: "clientVersion" in row.item ? row.item.clientVersion : 0,
-    type: row.type,
-    text: row.text,
-    comment: row.comment,
-    color: row.color,
-    pageLabel: row.pageLabel,
-    tags: row.item.itemTags.map((it) => it.tag.name),
-    tagDetails: row.item.itemTags.map((it) => ({
-      name: it.tag.name,
-      type: it.type,
-    })),
-    sortIndex: row.sortIndex,
-    position: row.position,
-    authorName: row.authorName,
-    isExternal: row.isExternal,
-    createdByUserID: row.item.groupItem?.createdByUserID ?? null,
-    parentItemID: row.parentItemID,
-    parentKey: row.parentAttachment.item_itemID.key,
+    attachmentKey: formatIndexedKey(key, groupID),
+    itemKey: parentKey === null ? null : formatIndexedKey(parentKey, groupID),
+    selected: parseJson(row.selected).map((annotation) =>
+      formatIndexedKey(annotation.key, groupID),
+    ),
+  };
+}
+
+function toAnnotation({ tags, ...row }: AnnotationsRow): Annotation {
+  const tagDetails = parseJson(tags);
+  return {
+    ...row,
+    indexedKey: formatIndexedKey(row.key, row.groupID),
+    dateAdded: readTimestamp(row.dateAdded),
+    dateModified: readTimestamp(row.dateModified),
+    tags: tagDetails.map((tag) => tag.name),
+    tagDetails,
+    position: readRawPosition(row.position),
+    isExternal: row.isExternal !== 0,
   };
 }

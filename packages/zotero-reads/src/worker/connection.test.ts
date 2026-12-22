@@ -7,7 +7,8 @@ import { getLibraries, getSchemaVersions } from "@zotlit/db";
 import { countStatements, createFixtureSchema } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import type { ScenarioDatabaseOptions } from "@zotlit/db-testing/scenario";
-import { createClient, connectClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
+import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase, readLibraries } from "@zotlit/db/item-query";
 import { collectQuery, ITEMS } from "@zotlit/item-query";
 
@@ -75,11 +76,11 @@ const NOT_ZOTERO: readonly Copy[] = [
 function open({ options, alter, ddl }: Copy) {
   if (ddl !== undefined) {
     const db = createClient(":memory:");
-    db.$client.exec(ddl);
+    db.sqlite.exec(ddl);
     const close = () => {
-      if (db.$client.isOpen) db.$client.close();
+      if (db.sqlite.isOpen) db.sqlite.close();
     };
-    return { db, sqlite: db.$client, [Symbol.dispose]: close };
+    return { db, sqlite: db.sqlite, [Symbol.dispose]: close };
   }
   const copy = openScenarioDatabase(connectClient, options);
   alter?.(copy.sqlite);
@@ -193,9 +194,9 @@ describe("the source identity of the Web API source", () => {
   it.effect("names a replica with no account rows web-api:unsynced", () =>
     Effect.gen(function* () {
       const client = createClient(":memory:");
-      createFixtureSchema(client.$client);
+      createFixtureSchema(client.sqlite);
       const identity = yield* webApiSourceIdentity(nodeClient(client).client);
-      client.$client.close();
+      client.sqlite.close();
       expect(identity).toEqual({
         kind: "web-api",
         id: "web-api:unsynced",

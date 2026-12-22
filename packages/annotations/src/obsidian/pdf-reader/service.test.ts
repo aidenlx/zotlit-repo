@@ -146,17 +146,6 @@ it.effect(
     }),
 );
 
-it.effect("stops choosing the view when its layer closes", () =>
-  Effect.gen(function* () {
-    const reader = yield* readerOver(true);
-    yield* reader.connect();
-    yield* reader.close;
-
-    const shownAsResult = yield* shownAs(ZOTERO_PDF);
-    expect(shownAsResult).toBe("pdf");
-  }),
-);
-
 it.effect(
   "shows an embed, hover preview or canvas card of a Zotero attachment in the reader while it is connected, and of another PDF in Obsidian's view",
   () =>

@@ -5,7 +5,7 @@ import { describe, expect, vi } from "vitest";
 import { citekeysToCiteTemplateData } from "@zotlit/db";
 import type { CiteRef } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -81,13 +81,13 @@ const render = Effect.fn(function* (
   const client = yield* Effect.acquireRelease(
     Effect.sync(() => {
       const db = createClient(":memory:");
-      createFixtureSchema(db.$client);
-      db.$client.exec(
+      createFixtureSchema(db.sqlite);
+      db.sqlite.exec(
         seed(options.citekey === undefined ? "Hensher2011" : options.citekey),
       );
       return db;
     }),
-    (db) => Effect.sync(() => db.$client.close()),
+    (db) => Effect.sync(() => db.sqlite.close()),
   );
   const template = options.template ?? citationTemplate();
   return yield* renderAnnotationCitation(annotationKey).pipe(

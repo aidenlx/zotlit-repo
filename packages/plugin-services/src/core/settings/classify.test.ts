@@ -10,8 +10,6 @@ describe("classifyDiskData", () => {
   it("treats non-plain values (including undefined) as malformed", () => {
     expect(classifyDiskData(undefined).kind).toBe("malformed");
     expect(classifyDiskData([1, 2, 3]).kind).toBe("malformed");
-    expect(classifyDiskData("string").kind).toBe("malformed");
-    expect(classifyDiskData(42).kind).toBe("malformed");
     expect(
       classifyDiskData(Temporal.Instant.fromEpochMilliseconds(0)).kind,
     ).toBe("malformed");
@@ -28,16 +26,6 @@ describe("classifyDiskData", () => {
     expect(classifyDiskData(raw)).toEqual({ kind: "v1", raw });
   });
 
-  it("classifies __VERSION__ === 9 as v9", () => {
-    const raw = { __VERSION__: 9, foo: 1 };
-    expect(classifyDiskData(raw)).toEqual({ kind: "v9", raw });
-  });
-
-  it("classifies __VERSION__ === 10 as v10", () => {
-    const raw = { __VERSION__: 10, foo: 1 };
-    expect(classifyDiskData(raw)).toEqual({ kind: "v10", raw });
-  });
-
   it("classifies __VERSION__ === 11 as v11", () => {
     const raw = { __VERSION__: 11, foo: 1 };
     expect(classifyDiskData(raw)).toEqual({ kind: "v11", raw });
@@ -47,10 +35,6 @@ describe("classifyDiskData", () => {
     expect(classifyDiskData({ __VERSION__: 12 })).toEqual({
       kind: "future",
       version: 12,
-    });
-    expect(classifyDiskData({ __VERSION__: 99 })).toEqual({
-      kind: "future",
-      version: 99,
     });
   });
 

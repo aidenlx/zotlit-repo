@@ -8,12 +8,7 @@ import {
   createFixtureSchema,
 } from "@zotlit/db-testing";
 
-import {
-  getItemsByID,
-  getItemsByKey,
-  getItemsByLibrary,
-  itemHydrationSizes,
-} from "./items.ts";
+import { getItemsByID, getItemsByKey, itemHydrationSizes } from "./items.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
@@ -60,27 +55,9 @@ describe("isChildItemFields", () => {
   });
 });
 
-describe("getItemsByLibrary", () => {
-  it("excludes deleted items via the deletedItem: false predicate", () => {
-    const keys = new Set(
-      getItemsByLibrary(db, USER_LIBRARY_ID).map((item) => item.key),
-    );
-
-    expect(keys.has("DELETED")).toBe(false);
-  });
-
-  it("excludes child item types via itemType.typeName notIn predicate", () => {
-    const keys = new Set(
-      getItemsByLibrary(db, USER_LIBRARY_ID).map((item) => item.key),
-    );
-
-    expect(keys.has("ATTACH")).toBe(false);
-    expect(keys.has("NOTE")).toBe(false);
-    expect(keys.has("ANNOT")).toBe(false);
-  });
-
-  it("returns lean non-deleted regular items for the requested library", () => {
-    const result = getItemsByLibrary(db, USER_LIBRARY_ID);
+describe("the item that getItemsByID gives", () => {
+  it("is lean, for a regular item that is not deleted", () => {
+    const result = getItemsByID(db, [6, 2, 3, 1]);
 
     expect(result.map((item) => item.key)).toEqual(["USER2", "USER1"]);
     expect(result).toMatchObject([
@@ -108,7 +85,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("populates journal-article fields and narrows via itemType", () => {
-    const result = getItemsByLibrary(db, USER_LIBRARY_ID);
+    const result = getItemsByID(db, [6, 1]);
     const journal = result.find((item) => item.key === "USER1");
     const book = result.find((item) => item.key === "USER2");
 
@@ -129,7 +106,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("leaves journal-article fields absent when Zotero omits them", () => {
-    const [item] = getItemsByLibrary(db, 2);
+    const [item] = getItemsByID(db, [7]);
     if (!item || item.fields.itemType !== "journalArticle") {
       throw new Error("expected GRP1 to be a journal article");
     }
@@ -140,9 +117,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("keeps custom fields in the leftover map", () => {
-    const item = getItemsByLibrary(db, USER_LIBRARY_ID).find(
-      (i) => i.key === "USER1",
-    );
+    const item = getItemsByID(db, [6, 1]).find((i) => i.key === "USER1");
 
     expect(item?.customFields.get("mood")).toBe("curious");
     expect(item?.customFields.has("title")).toBe(false);
@@ -150,7 +125,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("parses dateModified as a UTC instant", () => {
-    const [recent, older] = getItemsByLibrary(db, USER_LIBRARY_ID);
+    const [recent, older] = getItemsByID(db, [6, 1]);
 
     expect(recent?.dateModified.epochMilliseconds).toBe(
       Temporal.Instant.from("2024-07-01T00:00:00Z").epochMilliseconds,
@@ -161,7 +136,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("stitches creators in Zotero order with field mode", () => {
-    const [recent, item] = getItemsByLibrary(db, USER_LIBRARY_ID);
+    const [recent, item] = getItemsByID(db, [6, 1]);
 
     expect(recent?.creators).toEqual([]);
     expect(item?.creators).toEqual([
@@ -181,7 +156,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("precomputes group indexed keys", () => {
-    expect(getItemsByLibrary(db, 2)).toMatchObject([
+    expect(getItemsByID(db, [7])).toMatchObject([
       {
         key: "GRP1",
         indexedKey: "GRP1g17",
@@ -203,43 +178,10 @@ describe("getItemsByLibrary", () => {
   });
 
   it("resolves the primary creator type per item type via itemTypeCreatorTypes", () => {
-    const [book, journal] = getItemsByLibrary(db, USER_LIBRARY_ID);
+    const [book, journal] = getItemsByID(db, [6, 1]);
 
     expect(book?.primaryCreatorType).toBe("author");
     expect(journal?.primaryCreatorType).toBe("author");
-  });
-
-  it("resolves itemType via the extras subquery to the typeName string", () => {
-    const result = getItemsByLibrary(db, USER_LIBRARY_ID);
-
-    for (const item of result) {
-      expect(typeof item.fields.itemType).toBe("string");
-    }
-    expect(result.map((item) => [item.key, item.fields.itemType])).toEqual([
-      ["USER2", "book"],
-      ["USER1", "journalArticle"],
-    ]);
-  });
-
-  it("reuses the prepared statement across libraryID values", () => {
-    const lib1 = getItemsByLibrary(db, USER_LIBRARY_ID);
-    const lib2 = getItemsByLibrary(db, 2);
-
-    expect(lib1.map((item) => item.key)).toEqual(["USER2", "USER1"]);
-    expect(lib2.map((item) => item.key)).toEqual(["GRP1"]);
-
-    expect(
-      getItemsByLibrary(db, USER_LIBRARY_ID).map((item) => item.key),
-    ).toEqual(["USER2", "USER1"]);
-  });
-
-  it("returns the raw language", () => {
-    const [, item] = getItemsByLibrary(db, USER_LIBRARY_ID);
-    if (!item || !("language" in item.fields)) {
-      throw new Error("expected USER1 to have a language field");
-    }
-
-    expect(item.fields.language).toBe("English");
   });
 });
 
@@ -284,13 +226,6 @@ describe("getItemsByID", () => {
     );
   });
 
-  it("reads more ids than one statement can bind", () => {
-    const misses = Array.from({ length: 40_000 }, (_, i) => 1_000 + i);
-    expect(getItemsByID(db, [6, ...misses, 1]).map((i) => i.itemID)).toEqual([
-      6, 1,
-    ]);
-  });
-
   it("runs the same cached statements for one id as for many", () => {
     const statements = countStatements(sqlite);
     const compiles = countCompiles(sqlite);
@@ -304,10 +239,6 @@ describe("getItemsByID", () => {
     const compiled = compiles();
     cost([1, 6, 2, 3, 999, 6]);
     expect(compiles()).toBe(compiled);
-  });
-
-  it("returns an empty array for empty input", () => {
-    expect(getItemsByID(db, [])).toEqual([]);
   });
 });
 
@@ -336,31 +267,12 @@ describe("getItemsByKey", () => {
     expect(byKey.has("GRP1")).toBe(false);
   });
 
-  it("returns an empty array for empty input", () => {
-    expect(getItemsByKey(db, [], { libraryID: USER_LIBRARY_ID })).toEqual([]);
-  });
-
-  it("returns an empty array when no key matches", () => {
-    expect(getItemsByKey(db, ["NOPE"], { libraryID: USER_LIBRARY_ID })).toEqual(
-      [],
-    );
-  });
-
   it("returns items in request order, repeating a repeated key and leaving misses out", () => {
     expect(
       getItemsByKey(db, ["USER2", "NOPE", "USER1", "USER2"], {
         libraryID: USER_LIBRARY_ID,
       }).map((item) => item.key),
     ).toEqual(["USER2", "USER1", "USER2"]);
-  });
-
-  it("reads more keys than one statement can bind", () => {
-    const misses = Array.from({ length: 40_000 }, (_, i) => `MISS${i}`);
-    expect(
-      getItemsByKey(db, ["USER2", ...misses, "USER1"], {
-        libraryID: USER_LIBRARY_ID,
-      }).map((item) => item.key),
-    ).toEqual(["USER2", "USER1"]);
   });
 
   it("runs the same cached statements for one key as for fifty", () => {

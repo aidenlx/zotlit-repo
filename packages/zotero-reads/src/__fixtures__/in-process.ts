@@ -3,7 +3,7 @@ import { Effect, Layer, Stream } from "effect";
 import type { Scope } from "effect";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
@@ -66,9 +66,9 @@ export function memoryOpener(seed: (open: number) => string | null) {
     const sql = seed(id);
     if (sql === null) throw new Error(`source #${id} is not readable`);
     const client: NodeDatabaseClient = createClient(":memory:", {
-      connection: { allowExtension: true },
+      allowExtension: true,
     });
-    const sqlite = client.$client;
+    const sqlite = client.sqlite;
     withSearchTokenizer(sqlite);
     createFixtureSchema(sqlite);
     sqlite.exec(sql);
@@ -86,10 +86,7 @@ export function memoryOpener(seed: (open: number) => string | null) {
 export function sharedClientOpener(
   client: NodeDatabaseClient,
 ): ConnectionOpener {
-  const shared = Object.create(client, {
-    $client: { value: { close() {} } },
-  }) as NodeDatabaseClient;
-  return () => nodeClient(shared);
+  return () => ({ client, close: Effect.void });
 }
 
 export interface InProcessReadsOptions {

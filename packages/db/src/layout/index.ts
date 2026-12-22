@@ -1,10 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { inArray, sql } from "drizzle-orm";
 
 import { logLibrary } from "@zotlit/shared/logging";
-
-import { version } from "#drizzle/schema.ts";
-import { defineQuery } from "#queries/_shared.ts";
+import { sql } from "@zotlit/sqlite";
 
 export const ITEM_QUERY_LAYOUT = {
   items: [
@@ -58,11 +55,6 @@ export const ITEM_QUERY_LAYOUT = {
   itemNotes: ["itemID", "parentItemID", "title"],
   libraries: ["libraryID", "type", "version"],
   groups: ["groupID", "libraryID", "name"],
-} as const satisfies Readonly<Record<string, readonly string[]>>;
-
-export const OPTIONAL_LAYOUT_COLUMNS = {
-  items: ["clientVersion"],
-  libraries: ["clientVersion"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 export const ZOTERO_CORE_TABLES = ["items", "libraries"] as const;
@@ -122,50 +114,35 @@ export function describeLayoutGaps(missing: readonly LayoutGap[]): string {
     .join(", ");
 }
 
-/** @internal The columns of each table and view of the copy. */
-export const selectLayoutColumns = (db: ZoteroDatabase) =>
-  db
-    .select({
-      table: sql<string>`m.name`,
-      column: sql<string>`c.name`,
-    })
-    .from(
-      sql`sqlite_schema as m join pragma_table_info(m.name) as c where m.type in ('table', 'view')`,
-    );
+/** Not a `.sql` file: it also runs on a file that is no Zotero database. */
+export const layoutColumns = sql<LayoutColumnRow>`select m.name as "table", c.name as "column"
+  from sqlite_schema as m join pragma_table_info(m.name) as c where m.type in ('table', 'view')`;
 
-/** @internal The `userdata` and `compatibility` stamps of the copy. */
-export const selectLayoutVersions = (db: ZoteroDatabase) =>
-  db
-    .select({ schema: version.schema, version: version.version })
-    .from(version)
-    .where(inArray(version.schema, ["userdata", "compatibility"]));
+/** The `userdata` and `compatibility` stamps of the copy. */
+export const layoutVersions = sql<LayoutVersionRow>`select schema, version from version
+  where schema in ('userdata', 'compatibility')`;
 
-/** @internal A row of {@link selectLayoutColumns}. */
 export interface LayoutColumnRow {
   table: string;
   column: string;
 }
 
-/** @internal A row of {@link selectLayoutVersions}. */
 export interface LayoutVersionRow {
   schema: string;
   version: number;
 }
 
-const columnsQuery = defineQuery<void>()(selectLayoutColumns);
-const versionsQuery = defineQuery<void>()(selectLayoutVersions);
-
 const layouts = new WeakMap<ZoteroDatabase, DatabaseLayout>();
 const stamps = new WeakMap<ZoteroDatabase, LayoutVersions>();
 
-/** @internal The layout already read for `client`, if any. */
+/** The layout already read for `client`, if any. */
 export function knownLayout(
   client: ZoteroDatabase,
 ): DatabaseLayout | undefined {
   return layouts.get(client);
 }
 
-/** @internal The columns of the copy, by table. */
+/** The columns of the copy, by table. */
 export function columnsByTable(
   rows: readonly LayoutColumnRow[],
 ): ReadonlyMap<string, ReadonlySet<string>> {
@@ -177,7 +154,7 @@ export function columnsByTable(
   );
 }
 
-/** @internal Whether the copy has a `version` table to read the stamps from. */
+/** Whether the copy has a `version` table to read the stamps from. */
 export function hasVersionStamps(
   columns: ReadonlyMap<string, ReadonlySet<string>>,
 ): boolean {
@@ -186,7 +163,7 @@ export function hasVersionStamps(
 }
 
 /**
- * @internal Keep the layout of `client` from the rows of its two statements
+ * Keep the layout of `client` from the rows of its two statements
  * and log its stamps. Call it once for each copy, after
  * {@link knownLayout} gave nothing.
  */
@@ -248,9 +225,9 @@ export function readLayoutStamps(client: ZoteroDatabase): LayoutVersions {
 export function readDatabaseLayout(client: ZoteroDatabase): DatabaseLayout {
   const known = knownLayout(client);
   if (known) return known;
-  const columns = columnsByTable(columnsQuery.prepared(client).all());
+  const columns = columnsByTable(client.all(layoutColumns));
   const versionRows = hasVersionStamps(columns)
-    ? versionsQuery.prepared(client).all()
+    ? client.all(layoutVersions)
     : [];
   return recordLayout(client, columns, versionRows);
 }

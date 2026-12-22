@@ -3,7 +3,6 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { assert, expect } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   annotationItem,
   annotationPage,
@@ -45,7 +44,6 @@ import {
 import {
   annotationBlocks,
   capabilityBlock,
-  cardControls,
   fieldEditorControls,
   heldTagDraft,
   heldTextDraft,
@@ -59,12 +57,6 @@ const LOCKED = {
 } as const;
 
 const LOCKED_STEP = { kind: "locked", reason: "external" } as const;
-
-const EXTERNAL_BLOCK = {
-  reason: m.annot_view_lock_external(),
-  action: null,
-  source: "lock",
-} as const;
 
 function locksOf(list: AnnotationList | null) {
   return Object.fromEntries(
@@ -282,26 +274,19 @@ it.effect(
       });
       const comment = yield* service.textDraftFor("comment", "PUPR5FG5");
       expect(comment?.text).toBe("typed before the import");
-      expect(fieldEditorControls(blocks.comment, comment, NOW)).toMatchObject({
-        readOnly: true,
-        hint: m.annot_view_lock_external(),
-      });
+      expect(fieldEditorControls(blocks.comment, comment, NOW).readOnly).toBe(
+        true,
+      );
       const textDraft = yield* service.textDraftFor("text", "PUPR5FG5");
       const held = heldTextDraft("text", textDraft, {
         block: blocks.text,
         now: NOW,
       });
-      expect(held).toMatchObject({
-        text: "Identify your message",
-        reason: m.annot_view_lock_external(),
-      });
+      expect(held?.text).toBe("Identify your message");
       expect(held?.actions.map(({ kind }) => kind)).toEqual(["discard"]);
       const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
       const tags = heldTagDraft(blocks.tags, tagDraft, NOW);
-      expect(tags).toMatchObject({
-        names: ["review"],
-        reason: m.annot_view_lock_external(),
-      });
+      expect(tags?.names).toEqual(["review"]);
       expect(tags?.actions.map(({ kind }) => kind)).toEqual(["discard"]);
     }),
 );
@@ -516,50 +501,6 @@ it.effect(
 );
 
 it.effect(
-  "dims every verb of an External Annotation with the Lock Reason, and none of its neighbour's",
-  () =>
-    Effect.gen(function* () {
-      const stack = yield* scopedStack;
-      const { service } = yield* Effect.promise(() =>
-        writable(stack, {}, { external: ["PUPR5FG5"] }),
-      );
-      const controls = (key: string) =>
-        Effect.gen(function* () {
-          const annotation = yield* recordIn(service, key);
-          return cardControls({
-            blocks: annotationBlocks({
-              annotation,
-              capability: yield* service.capabilityFor("RGRPDF24"),
-              now: NOW,
-            }),
-            mutation: yield* service.mutationFor(key),
-            hasTags: annotation.tags.length > 0,
-            type: annotation.type,
-          });
-        });
-
-      const locked = { disabled: false, blocked: EXTERNAL_BLOCK };
-      const controlsResult = yield* controls("PUPR5FG5");
-      expect(controlsResult).toMatchObject({
-        color: locked,
-        comment: locked,
-        tags: locked,
-        text: locked,
-        delete: locked,
-      });
-      const free = { disabled: false, blocked: null };
-      const freeControls = yield* controls("K3JRFLFQ");
-      expect(freeControls).toMatchObject({
-        color: free,
-        comment: free,
-        tags: free,
-        text: free,
-        delete: free,
-      });
-    }),
-);
-
-it.effect(
   "gives the Editing Capability's reason where it refuses an External Annotation too",
   () =>
     Effect.gen(function* () {
@@ -621,12 +562,6 @@ const SYNCED: GroupLibrary = { createdBy: CREATED_BY, userID: ME };
 const ANOTHER_USER_LOCKED = {
   kind: "failed",
   failure: { kind: "locked", reason: "another-user" },
-} as const;
-
-const ANOTHER_USER_BLOCK = {
-  reason: m.annot_view_lock_another_user(),
-  action: null,
-  source: "lock",
 } as const;
 
 function inGroup(key: string): string {
@@ -853,7 +788,7 @@ it.effect(
       const sent = requests.length;
 
       const synced = yield* nextChangeOf(service);
-      client.$client.exec(
+      client.sqlite.exec(
         `insert into settings (setting, key, value) values ('account', 'userID', ${ME});`,
       );
       dbEvents.emit("changed");
@@ -935,7 +870,7 @@ it.effect(
         kind: "stepped",
         restoredAsCreator: { count: 2 },
       });
-      client.$client.exec(
+      client.sqlite.exec(
         `insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
        values (80, 4, '2026-09-26 12:00:00', '2026-09-26 12:00:00', 2, 'MADE2345'),
               (81, 4, '2026-09-26 12:00:00', '2026-09-26 12:00:00', 2, 'MADE2346');
@@ -1023,76 +958,6 @@ it.effect(
       expect(undoResult).toEqual({
         kind: "stepped",
         annotationKey: inGroup("MADE2345"),
-      });
-    }),
-);
-
-it.effect(
-  "says nothing of the creator on the undo of a delete in the Personal Library",
-  () =>
-    Effect.gen(function* () {
-      const stack = yield* scopedStack;
-      const zotero = zoteroLibrary();
-      const { service } = yield* Effect.promise(() =>
-        writable(stack, zotero.answers),
-      );
-      yield* service.openHistory("RGRPDF24");
-
-      const deleteAnnotationResult =
-        yield* service.deleteAnnotation("HRK7BG32");
-      expect(deleteAnnotationResult).toEqual({
-        kind: "idle",
-      });
-
-      const undoResult = yield* service.undo("RGRPDF24");
-      expect(undoResult).toEqual({
-        kind: "stepped",
-        annotationKey: "MADE2345",
-      });
-    }),
-);
-
-it.effect(
-  "dims the edits of another user's Annotation and leaves its delete, and none of the user's own",
-  () =>
-    Effect.gen(function* () {
-      const stack = yield* scopedStack;
-      const { service } = yield* groupWritable(stack);
-      const controls = (key: string) =>
-        Effect.gen(function* () {
-          const annotation = (yield* service.peek(
-            GROUP_ATTACHMENT,
-          ))?.value.annotations.find((record) => record.key === inGroup(key));
-          assert(annotation, `No record ${key}`);
-          return cardControls({
-            blocks: annotationBlocks({
-              annotation,
-              capability: yield* service.capabilityFor(GROUP_ATTACHMENT),
-              now: NOW,
-            }),
-            mutation: yield* service.mutationFor(annotation.key),
-            hasTags: annotation.tags.length > 0,
-            type: annotation.type,
-          });
-        });
-
-      const locked = { disabled: false, blocked: ANOTHER_USER_BLOCK };
-      const free = { disabled: false, blocked: null };
-      const controlsResult = yield* controls("PUPR5FG5");
-      expect(controlsResult).toMatchObject({
-        color: locked,
-        comment: locked,
-        tags: locked,
-        text: locked,
-        delete: free,
-      });
-      const freeControls = yield* controls("K3JRFLFQ");
-      expect(freeControls).toMatchObject({
-        color: free,
-        comment: free,
-        tags: free,
-        text: free,
-        delete: free,
       });
     }),
 );

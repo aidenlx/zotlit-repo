@@ -1,0 +1,43 @@
+# Syncs, queries and erases in the object
+
+`step()` in [`src/lifecycle.ts`](../src/lifecycle.ts) and its test give each transition. This page holds the behavior of workerd and Cloudflare that the code answers to, and the rules that follow from it.
+
+## The clock and the alarms
+
+- The clock does not move while a turn runs. It moves only by the length of a wait, so no time slice ends inside a turn, and no deadline or timer in the object stops a query.
+- workerd drops an alarm that a handler sets to the time of that handler, and sometimes one that it sets to the current time. So each alarm is 1 ms after the later of the clock and the alarm before it.
+- While the handler of an alarm runs, `getAlarm()` gives no alarm.
+- An alarm can still be lost ([issue 1289](https://github.com/aidenlx/zotlit-repo/issues/1289)), and the object has no other timer. So each valid `sync`, `status`, `query`, `values` or `schema` call checks the wakeup and sets a lost alarm again. A due alarm stays for `ALARM_LOST_AFTER_MS`, because its handler can still start.
+- Only an alarm takes the wakeup: a call never starts a slice itself. An alarm in a slice only answers, so a late one opens no second slice.
+
+## The slices of a sync
+
+A sync runs in slices, one alarm each, so that no alarm passes the wall time and the CPU limit of one invocation. A slice admits no new work after a bound of `SLICES`; the work in flight then ends. At its end the object writes the held commits, sets the next alarm, and only then answers the alarm.
+
+- A slice did work when Zotero answered with data, a row was read or written, or the progress changed. After `SLICES.slicesWithoutProgress` slices with no work, the object asks the source to stop, and the sync ends `failed`.
+- The source refuses that stop while it applies a download or builds the search index. The slices then continue, and after two times that count the object stops itself.
+- The API key is in memory only, so a stop of the object (a CPU, memory or storage limit, a deploy, `ctx.abort()`) ends the sync `failed`. The next `sync` call continues from the last write: the last slice, or the last held commit that passed `HELD_LIMIT_BYTES`.
+
+## The confirm of a write
+
+A write holds the output gate until a return to the event loop waits for its confirm. After `OUTPUT_GATE_TIMEOUT_MS` Cloudflare resets the object.
+
+- The yield of Effect (`setImmediate`) is not such a return. `ctx.storage.sync()` is.
+- A write of no row holds the gate too, such as a delete that finds nothing.
+- So while a write waits for its confirm, the sync waits for `ctx.storage.sync()` before a request to Zotero, at each pause of the apply and of the index build, before the commit of an apply, and at the end.
+- No wait can cut one step, such as one `create index` or the delete of an old copy. The largest step sets the size of a library that a slow host can sync, so keep a new step small. [Pull request 1269](https://github.com/aidenlx/zotlit-repo/pull/1269) has the sizes.
+- In `blockConcurrencyWhile`, where the effects of the start run, `ctx.storage.sync()` does not settle. Do not wait for it there.
+- When an effect, a commit, a write or a confirm fails, the object calls `ctx.abort()` and starts again from its last write.
+
+## Reads
+
+- A read takes its reader in the order of the effects, so an erase waits for each read that started before it. To close a source, the object first stops the sync and then waits for the readers, so an erase never waits for a request to Zotero.
+- The store of `@zotlit/zotero-reads` makes a reader wait while it is `loading`, because the plugin opens it with a sync. The Replica opens it with no sync, so nothing would end that wait: a read asks the store first, and answers `source-unavailable` when it holds no committed copy.
+- No read rejects. A defect answers `internal-error` with no part of the query, and the detail goes to the log.
+
+## The stop of a query
+
+The clock of the caller moves, so ZotLit Cloud stops a query with `cancel(id)` after `QUERY_TIME_LIMIT_MS`.
+
+- A call gets in only at a pause, and a pause must be a timer of 0 ms: on Cloudflare a microtask lets no call in. A read pauses after `QUERY_PAUSE_STATEMENTS` statements or half of its work allowance.
+- The evaluator stops at `QUERY_WORK_LIMIT` between two pauses, and the whole read at `INVOCATION_WORK_LIMIT`. The count charges the evaluator and not the reads of SQLite, so a read of a large library can run past it. The last bound is then `INVOCATION_CPU_MS`, where Cloudflare resets the object and a running sync ends `failed`.

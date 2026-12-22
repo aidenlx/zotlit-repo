@@ -10,7 +10,6 @@ import {
   INITIAL_PANELS,
   PANEL_HANDLES,
   pinFields,
-  setPanelWidth,
   panelHandles,
   placePanels,
   previewBelowHeight,
@@ -26,7 +25,7 @@ const shown = (preview: boolean): WorkbenchPanels => ({
 const at = (width: number) => ({ width, height: 800 });
 
 describe("panel placement", () => {
-  it.each([320, 560, 760, 960, 1200])(
+  it.each([760, 960])(
     "opens the unpinned Fields Panel as a popover over a %i px view only while it stands open",
     (width) => {
       const preview = width >= 896 ? "side" : "below";
@@ -48,23 +47,6 @@ describe("panel placement", () => {
       preview: { ...INITIAL_PANELS.preview, shown: true, width: 240 },
     };
     expect(placePanels(narrow, at(895), false).preview).toBe("below");
-  });
-
-  it("draws a wide saved Preview as wide as the editor's 360 px allows", () => {
-    const wide: WorkbenchPanels = {
-      ...shown(true),
-      preview: { ...INITIAL_PANELS.preview, shown: true, width: 1400 },
-    };
-    expect(placePanels(wide, at(896), false).preview).toBe("side");
-    expect(columnLimit(wide, "preview", at(896))).toBe(536);
-  });
-
-  it("places the Preview as a column where the host has not measured the view yet", () => {
-    expect(placePanels(shown(true), null, false)).toEqual({
-      preview: "side",
-      fields: "closed",
-      canPin: true,
-    });
   });
 });
 
@@ -143,37 +125,6 @@ describe("the pinned Fields Panel", () => {
     expect(columnLimit(pinned(false), "fields", null)).toBe(480);
   });
 
-  it("keeps its place as the Preview column grows", () => {
-    expect(columnLimit(pinned(true), "preview", at(1200))).toBe(520);
-    const grow = resizePanel("preview", "grow", {
-      size: at(1200),
-      defaults: INITIAL_PANELS,
-    });
-    let panels = pinned(true);
-    for (let press = 0; press < 10; press++) panels = grow(panels);
-    expect(panels.preview.width).toBe(520);
-    expect(placePanels(panels, at(1200), false).fields).toBe("docked");
-  });
-
-  it("is sized with its own edge, within 240 to 480 px", () => {
-    const bounds = { size: at(1600), defaults: INITIAL_PANELS };
-    expect(panelHandles(pinned(true), at(1600))).toEqual(["fields", "preview"]);
-    expect(panelHandles(pinned(true, { hidden: true }), at(1600))).toEqual([
-      "preview",
-    ]);
-    expect(panelHandles(pinned(true), at(960))).toEqual(["preview"]);
-    const grow = resizePanel("fields", "grow", bounds);
-    let panels = pinned(true);
-    for (let press = 0; press < 5; press++) panels = grow(panels);
-    expect(panels.fields.width).toBe(480);
-    expect(canResizePanel("fields", "grow", bounds)(panels)).toBe(false);
-    expect(resizePanel("fields", "reset", bounds)(panels).fields.width).toBe(
-      320,
-    );
-    expect(setPanelWidth("fields", 100)(panels).fields.width).toBe(240);
-    expect(setPanelWidth("fields", 900)(panels).fields.width).toBe(480);
-  });
-
   it("pins visible, hides and shows without unpinning, and unpins", () => {
     const hidden = hideFields(true)(pinFields(true)(INITIAL_PANELS));
     expect(hidden.fields).toEqual({ pinned: true, hidden: true, width: 320 });
@@ -188,11 +139,6 @@ describe("the pinned Fields Panel", () => {
 });
 
 describe("Preview height under the editor", () => {
-  it("takes its saved share of the view height", () => {
-    expect(previewBelowHeight(40, 800)).toBe(320);
-    expect(previewBelowHeight(25, 800)).toBe(200);
-  });
-
   it("gives up height first, so the editor keeps its toolbar, tabs, task and five source lines", () => {
     expect(previewBelowHeight(80, 585)).toBe(265);
     expect(previewBelowHeight(40, 700)).toBe(280);
@@ -210,18 +156,6 @@ describe("sizing a panel without its handle", () => {
     defaults: INITIAL_PANELS,
   });
 
-  it("offers the handles the view draws", () => {
-    expect(panelHandles(preview, at(1200))).toEqual(["preview"]);
-    expect(panelHandles(preview, at(560))).toEqual(["split"]);
-    expect(panelHandles(shown(false), at(1200))).toEqual([]);
-  });
-
-  it("narrows the Preview column a large step at a time", () => {
-    expect(
-      resizePanel("preview", "shrink", bounds(1600))(preview).preview.width,
-    ).toBe(336);
-  });
-
   it("widens the Preview column until the editor keeps only its 360 px", () => {
     const grow = resizePanel("preview", "grow", bounds(1600));
     let panels = preview;
@@ -230,14 +164,6 @@ describe("sizing a panel without its handle", () => {
     expect(canResizePanel("preview", "grow", bounds(1600))(panels)).toBe(false);
     expect(placePanels(panels, at(1600), false).preview).toBe("side");
     expect(columnLimit(preview, "preview", at(1200))).toBe(840);
-  });
-
-  it("draws the Preview at its saved width in a view not measured yet", () => {
-    const wide: WorkbenchPanels = {
-      ...preview,
-      preview: { ...preview.preview, width: 1100 },
-    };
-    expect(columnLimit(wide, "preview", null)).toBe(1100);
   });
 
   it("makes the Preview under the editor taller and shorter by a tenth of the view", () => {

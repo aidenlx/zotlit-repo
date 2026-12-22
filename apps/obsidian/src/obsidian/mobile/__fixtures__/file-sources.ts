@@ -199,13 +199,6 @@ export type SourceFailure =
   | "refused"
   | "offline-at-start";
 
-export const SOURCE_FAILURES: SourceFailure[] = [
-  "offline-at-half",
-  "waits-until-stopped",
-  "refused",
-  "offline-at-start",
-];
-
 export function scriptedSource(
   kind: FileSyncSourceId,
   file: SourceFile,

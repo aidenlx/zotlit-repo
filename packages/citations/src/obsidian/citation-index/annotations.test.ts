@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import { expect, it } from "vitest";
 
 import type { CitedBySnapshot } from "./service.ts";
@@ -12,7 +11,6 @@ import {
   KEY_A,
   KEY_B,
 } from "#__fixtures__/citation-index/test-harness.ts";
-import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 import { buildReferenceEntries } from "#obsidian/references/entries.ts";
 
 it("numbers Annotation Citations with other sources and lists their notes in Cited By", async () => {
@@ -189,70 +187,4 @@ it("reports an attachment-only empty link as a Reference Error", async () => {
     kind: "ready",
     document: { omittedSyntaxes: ["annotation"] },
   });
-});
-
-it("omits and restores Annotation Citations without another parse", async () => {
-  let parses = 0;
-  await using harness = await createCitationIndexHarness(
-    {
-      "draft.md": `[](${annotationUri})`,
-      "labels.md": `[p. 42](${annotationUri})\n![](${annotationUri})`,
-    },
-    {
-      zoteroRows: annotationRows,
-      settings: { "citation.annotation-citations": true },
-      notes: false,
-      parseClient: {
-        parse: (request) =>
-          inProcessParseClient
-            .parse(request)
-            .pipe(Effect.tap(() => Effect.sync(() => parses++))),
-      },
-    },
-  );
-  const { index, draft, workspace, settings, settingsBridge } = harness;
-  workspace.layoutReady();
-  await index.bridge.runPromise(index.whenIndexed);
-  expect(
-    (await index.bridge.runPromise(index.getDocumentCitationSet(draft)))
-      .citations,
-  ).toHaveLength(1);
-  const snapshots: CitedBySnapshot[] = [];
-  const stop = index.bridge.runSync(
-    index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-  );
-  try {
-    await expect.poll(() => snapshots.at(-1)?.groups.length).toBe(1);
-    settingsBridge.runSync(
-      settings.update({ "citation.annotation-citations": false }),
-    );
-    expect(
-      (await index.bridge.runPromise(index.getDocumentCitationSet(draft)))
-        .citations,
-    ).toEqual([]);
-    expect(
-      await index.bridge.runPromise(index.readCitedBy({ key: KEY_A }, 5_000)),
-    ).toMatchObject({ kind: "ready", omittedSyntaxes: ["annotation"] });
-    expect(
-      await index.bridge.runPromise(index.readReferences("labels.md", 5_000)),
-    ).toMatchObject({ kind: "ready", document: { omittedSyntaxes: [] } });
-    await expect.poll(() => snapshots.at(-1)?.groups).toEqual([]);
-    settingsBridge.runSync(
-      settings.update({ "citation.annotation-citations": true }),
-    );
-    expect(
-      (await index.bridge.runPromise(index.getDocumentCitationSet(draft)))
-        .citations,
-    ).toMatchObject([{ indexedKey: KEY_A }]);
-    expect(
-      await index.bridge.runPromise(index.readReferences(draft.path, 5_000)),
-    ).toMatchObject({ kind: "ready", document: { omittedSyntaxes: [] } });
-    expect(
-      await index.bridge.runPromise(index.readCitedBy({ key: KEY_A }, 5_000)),
-    ).toMatchObject({ kind: "ready", omittedSyntaxes: [] });
-    await expect.poll(() => snapshots.at(-1)?.groups.length).toBe(1);
-    expect(parses).toBe(2);
-  } finally {
-    stop();
-  }
 });

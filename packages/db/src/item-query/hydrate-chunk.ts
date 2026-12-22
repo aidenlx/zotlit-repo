@@ -1,44 +1,33 @@
 import type { CreatorFieldMode } from "#lib/zt-creator.ts";
 import type { TagType } from "#lib/zt-tag.ts";
 import type { BaseFieldTable } from "#queries/_base-fields.ts";
-import type { SQL, SQLWrapper } from "drizzle-orm";
-import { and, asc, eq, sql } from "drizzle-orm";
-import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
-import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { CollectionPaths } from "./collection-paths.ts";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
-import { defineStatement } from "./database.ts";
-
+import { readRows } from "./database.ts";
 import {
-  baseFieldMappingsCombined,
-  collectionItems,
-  creators,
-  creatorTypes,
-  fieldsCombined,
+  baseFieldNames,
+  fieldNames,
+  fieldValues,
+  itemCollections,
   itemCreators,
-  itemData,
-  itemDataValues,
-  items,
   itemTags,
-  itemTypeCreatorTypes,
-  tags,
-} from "#drizzle/schema.ts";
+} from "./sql/queries.gen.ts";
+
 import { buildTable } from "#queries/_base-fields.ts";
+import { jsonList } from "#queries/_shared.ts";
 
 export const HYDRATE_CHUNK_SIZE = 250;
 
 export interface FieldVocabulary {
   readonly customFieldNames: readonly string[];
   readonly fieldIDsOf: (name: string) => readonly number[];
-  /** @internal The base-field table of one built-in field name. */
+  /** The base-field table of one built-in field name. */
   readonly tableOf: (name: string) => BaseFieldTable<string>;
-  /** @internal */
   readonly builtInID: ReadonlyMap<string, number>;
-  /** @internal */
   readonly customID: ReadonlyMap<string, number>;
 }
 
@@ -70,44 +59,13 @@ export interface HydratedItem {
   readonly collections?: readonly (readonly string[])[];
 }
 
-const fieldsStatement = defineStatement<Record<string, never>>(
-  "field-vocabulary",
-)((db) =>
-  db
-    .select({
-      fieldID: fieldsCombined.fieldID,
-      fieldName: fieldsCombined.fieldName,
-      custom: fieldsCombined.custom,
-    })
-    .from(fieldsCombined)
-    .orderBy(fieldsCombined.fieldID),
-);
-
-const baseField = alias(fieldsCombined, "baseField");
-
-const baseFieldMappingsStatement = defineStatement<Record<string, never>>(
-  "field-vocabulary",
-)((db) =>
-  db
-    .select({
-      itemTypeID: baseFieldMappingsCombined.itemTypeID,
-      fieldID: baseFieldMappingsCombined.fieldID,
-      baseFieldName: baseField.fieldName,
-    })
-    .from(baseFieldMappingsCombined)
-    .innerJoin(
-      baseField,
-      eq(baseField.fieldID, baseFieldMappingsCombined.baseFieldID),
-    ),
-);
-
 export const readFieldVocabulary: Effect.Effect<
   FieldVocabulary,
   ItemQueryReaderError,
   ItemQueryDatabase
 > = Effect.gen(function* () {
-  const fields = yield* fieldsStatement.all({});
-  const mappings = yield* baseFieldMappingsStatement.all({});
+  const fields = yield* readRows("field-vocabulary", fieldNames());
+  const mappings = yield* readRows("field-vocabulary", baseFieldNames());
   return yield* Effect.sync(() => {
     const builtIn = fields.filter((row) => row.custom === 0);
     const custom = fields.filter((row) => row.custom !== 0);
@@ -140,10 +98,6 @@ export const readFieldVocabulary: Effect.Effect<
   });
 });
 
-function inItemIDs(column: SQLiteColumn, itemIDs: SQLWrapper): SQL {
-  return sql`${column} in (select value from json_each(${itemIDs}))`;
-}
-
 const NO_CUSTOM_FIELDS: ReadonlyMap<string, string> = new Map();
 
 interface LoadingItem {
@@ -153,83 +107,6 @@ interface LoadingItem {
   tags?: HydratedTag[];
   collections?: (readonly string[])[];
 }
-
-const fieldValuesStatement = defineStatement<{
-  itemIDs: string;
-  fieldIDs: string;
-}>("hydrate-chunk")((db, { placeholder }) =>
-  db
-    .select({
-      itemID: itemData.itemID,
-      itemTypeID: items.itemTypeID,
-      fieldID: itemData.fieldID,
-      value: sql<
-        string | number | null
-      >`case typeof(${itemDataValues.value}) when 'integer' then cast(${itemDataValues.value} as text) else ${itemDataValues.value} end`,
-    })
-    .from(itemData)
-    .innerJoin(items, eq(items.itemID, itemData.itemID))
-    .innerJoin(itemDataValues, eq(itemDataValues.valueID, itemData.valueID))
-    .where(
-      and(
-        inItemIDs(itemData.itemID, placeholder("itemIDs")),
-        sql`${itemData.fieldID} in (select value from json_each(${placeholder("fieldIDs")}))`,
-      ),
-    ),
-);
-
-const creatorsStatement = defineStatement<{ itemIDs: string }>("hydrate-chunk")(
-  (db, { placeholder }) =>
-    db
-      .select({
-        itemID: itemCreators.itemID,
-        firstName: creators.firstName,
-        lastName: creators.lastName,
-        fieldMode: creators.fieldMode,
-        creatorType: creatorTypes.creatorType,
-        primary:
-          sql<number>`coalesce(${itemTypeCreatorTypes.primaryField}, 0)`.mapWith(
-            Number,
-          ),
-      })
-      .from(itemCreators)
-      .innerJoin(creators, eq(creators.creatorID, itemCreators.creatorID))
-      .innerJoin(
-        creatorTypes,
-        eq(creatorTypes.creatorTypeID, itemCreators.creatorTypeID),
-      )
-      .innerJoin(items, eq(items.itemID, itemCreators.itemID))
-      .leftJoin(
-        itemTypeCreatorTypes,
-        and(
-          eq(itemTypeCreatorTypes.itemTypeID, items.itemTypeID),
-          eq(itemTypeCreatorTypes.creatorTypeID, itemCreators.creatorTypeID),
-        ),
-      )
-      .where(inItemIDs(itemCreators.itemID, placeholder("itemIDs")))
-      .orderBy(asc(itemCreators.itemID), asc(itemCreators.orderIndex)),
-);
-
-const tagsStatement = defineStatement<{ itemIDs: string }>("hydrate-chunk")(
-  (db, { placeholder }) =>
-    db
-      .select({ itemID: itemTags.itemID, name: tags.name, type: itemTags.type })
-      .from(itemTags)
-      .innerJoin(tags, eq(tags.tagID, itemTags.tagID))
-      .where(inItemIDs(itemTags.itemID, placeholder("itemIDs"))),
-);
-
-const membershipsStatement = defineStatement<{ itemIDs: string }>(
-  "hydrate-chunk",
-)((db, { placeholder }) =>
-  db
-    .select({
-      itemID: collectionItems.itemID,
-      collectionID: collectionItems.collectionID,
-    })
-    .from(collectionItems)
-    .where(inItemIDs(collectionItems.itemID, placeholder("itemIDs"))),
-);
 
 export function readHydrateChunk(chunk: {
   vocabulary: FieldVocabulary;
@@ -268,7 +145,7 @@ export function readHydrateChunk(chunk: {
       result.set(id, item);
     }
     if (itemIDs.length === 0) return result;
-    const slots = { itemIDs: JSON.stringify(itemIDs) };
+    const chunkIDs = { itemIDs: jsonList(itemIDs) };
 
     const tables = fields.builtIn.map(
       (name) => [name, vocabulary.tableOf(name)] as const,
@@ -283,18 +160,18 @@ export function readHydrateChunk(chunk: {
       for (const id of table.fieldIDs) fieldIDs.add(id);
     }
     if (fieldIDs.size > 0) {
-      const rows = yield* fieldValuesStatement.all({
-        ...slots,
-        fieldIDs: JSON.stringify([...fieldIDs]),
-      });
+      const rows = yield* readRows(
+        "hydrate-chunk",
+        fieldValues({ ...chunkIDs, fieldIDs: jsonList([...fieldIDs]) }),
+      );
       yield* Effect.sync(() => {
         for (const row of rows) {
-          const item = result.get(row.itemID!);
-          if (!item || row.fieldID === null || row.value == null) continue;
+          const item = result.get(row.itemID);
+          if (!item || row.value === null) continue;
           const value = String(row.value);
           const custom = customByID.get(row.fieldID);
           if (custom !== undefined)
-            customValues.get(row.itemID!)!.set(custom, value);
+            customValues.get(row.itemID)!.set(custom, value);
           for (const [name, table] of tables) {
             if (table.resolve(row.itemTypeID, row.fieldID) !== name) continue;
             const isOwnField = vocabulary.builtInID.get(name) === row.fieldID;
@@ -306,7 +183,7 @@ export function readHydrateChunk(chunk: {
     }
 
     if (relations.includes("creators")) {
-      const rows = yield* creatorsStatement.all(slots);
+      const rows = yield* readRows("hydrate-chunk", itemCreators(chunkIDs));
       yield* Effect.sync(() => {
         for (const { itemID, ...creator } of rows) {
           result.get(itemID)?.creators?.push({
@@ -314,14 +191,14 @@ export function readHydrateChunk(chunk: {
             lastName: creator.lastName ?? "",
             fieldMode: creator.fieldMode ?? 0,
             creatorType: creator.creatorType ?? "",
-            primary: creator.primary === 1,
+            primary: creator.isPrimary === 1,
           });
         }
       });
     }
 
     if (relations.includes("tags")) {
-      const rows = yield* tagsStatement.all(slots);
+      const rows = yield* readRows("hydrate-chunk", itemTags(chunkIDs));
       yield* Effect.sync(() => {
         for (const { itemID, name, type } of rows) {
           result.get(itemID)?.tags?.push({ name, type });
@@ -337,7 +214,7 @@ export function readHydrateChunk(chunk: {
           new TypeError("Loading collections needs the Collection paths."),
         );
       }
-      const rows = yield* membershipsStatement.all(slots);
+      const rows = yield* readRows("hydrate-chunk", itemCollections(chunkIDs));
       yield* Effect.sync(() => {
         for (const { itemID, collectionID } of rows) {
           const path = paths.get(collectionID);

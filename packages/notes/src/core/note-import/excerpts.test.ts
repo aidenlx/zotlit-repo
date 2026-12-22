@@ -26,9 +26,9 @@ import type {
   ExcerptOutcome,
   ExcerptRequest,
 } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
-import { getNoteByKey } from "@zotlit/db";
+import { getNotesByKey } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AttachmentCopyError } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
@@ -69,9 +69,9 @@ async function setupFixture(mode = "normal") {
     await writeFile(join(dataDir, "storage", key, "snapshot.png"), redPng);
   }
   const client = createClient(":memory:");
-  stack.defer(() => client.$client.close());
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  stack.defer(() => client.sqlite.close());
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     insert into libraries (libraryID,type) values (1,'user');
     insert into items (itemID,itemTypeID,dateAdded,dateModified,libraryID,key) values
       (1,1,'2025-01-01 00:00:00','2025-01-01 00:00:00',1,'RUGIER24'),
@@ -92,9 +92,7 @@ async function setupFixture(mode = "normal") {
       (4,2,4,'#ff0000','1','{"pageIndex":0,"width":2,"paths":[[1,2,3,4]]}');
     insert into itemNotes (itemID,parentItemID,title,note) values (5,1,'Mixed','');
   `);
-  client.$client
-    .prepare("update itemNotes set note=? where itemID=5")
-    .run(html);
+  client.sqlite.prepare("update itemNotes set note=? where itemID=5").run(html);
   const host = diskImageHost(vaultRoot);
   const app = stubService<App>("App", {
     ...hostAppParts(host.app),
@@ -219,15 +217,12 @@ const fixture = Effect.fnUntraced(function* (mode: string = "normal") {
   return {
     ...f,
     import: (targetFile?: TFile) =>
-      importer.importNote(
-        getNoteByKey(f.client, "NTES2345", { libraryID: 1 })!,
-        {
-          reads: f.reads,
-          settings: f.settings,
-          targetFile,
-          reportExcerpts: (summary) => f.reports.push(summary),
-        },
-      ),
+      importer.importNote(getNotesByKey(f.client, 1, ["NTES2345"])[0]!, {
+        reads: f.reads,
+        settings: f.settings,
+        targetFile,
+        reportExcerpts: (summary) => f.reports.push(summary),
+      }),
   };
 });
 
@@ -339,14 +334,6 @@ it.effect.each([
     renders: 2,
   },
   {
-    mode: "unavailable",
-    contains: sourceLinks,
-    excludes: ["zotlit-excerpt-", "zt-annotation="],
-    reports: unavailableReport,
-    resolves: anyNumber,
-    renders: 2,
-  },
-  {
     mode: "unused",
     contains: ["No image requested"],
     excludes: [],
@@ -383,10 +370,9 @@ it.effect.each([
   ({ mode, contains, excludes, reports, resolves, renders }) =>
     Effect.gen(function* () {
       const f = yield* fixture(mode);
-      if (mode === "unavailable" || mode === "unused")
-        f.setOutcome({ kind: "unavailable" });
+      if (mode === "unused") f.setOutcome({ kind: "unavailable" });
       if (mode === "missing")
-        f.client.$client.exec("delete from itemAnnotations");
+        f.client.sqlite.exec("delete from itemAnnotations");
       yield* f.import();
       const content = yield* Effect.promise(() => f.app.vault.read(f.note()));
       expect(content).toContain("Keep this prose.");

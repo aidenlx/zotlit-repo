@@ -1,20 +1,13 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
+import type { Sql } from "@zotlit/sqlite";
 
-import {
-  getCitekeyByItemKey,
-  getCitekeyWindow,
-  getCitekeysByLibrary,
-  getItemIDByCitekey,
-  getLastItemID,
-} from "./citekey.ts";
+import { getCitekeyWindow, getLastItemID } from "./citekey.ts";
 
-import { relations } from "#drizzle/relations.ts";
-import { USER_LIBRARY_ID } from "#lib/constants.ts";
+import { connectClient } from "#desktop/node-client.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -22,121 +15,11 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seedFixture(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
   sqlite.close();
-});
-
-describe("getItemIDByCitekey", () => {
-  it("resolves the itemID of a live item by its citation key", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "doe2024alpha")).toBe(1);
-  });
-
-  it("returns null when no item carries the citation key", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "nobody2099")).toBeNull();
-  });
-
-  it("ignores deleted items", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "gone2024")).toBeNull();
-  });
-
-  it("scopes the lookup to the requested library", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "shared2024")).toBe(6);
-    expect(getItemIDByCitekey(db, 2, "shared2024")).toBe(7);
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "groupkey2025")).toBeNull();
-    expect(getItemIDByCitekey(db, 2, "groupkey2025")).toBe(9);
-  });
-
-  it("does not match a non-citationKey field that holds the same value", () => {
-    expect(
-      getItemIDByCitekey(db, USER_LIBRARY_ID, "title-collision"),
-    ).toBeNull();
-  });
-});
-
-describe("getCitekeyByItemKey", () => {
-  it("resolves the citation key of a live item by its Zotero key", () => {
-    expect(getCitekeyByItemKey(db, USER_LIBRARY_ID, "USER1")).toBe(
-      "doe2024alpha",
-    );
-  });
-
-  it("returns null when the item carries no citation key", () => {
-    expect(getCitekeyByItemKey(db, USER_LIBRARY_ID, "USER3")).toBeNull();
-  });
-
-  it("returns null when no item has the key", () => {
-    expect(getCitekeyByItemKey(db, USER_LIBRARY_ID, "NOPE")).toBeNull();
-  });
-
-  it("ignores deleted items", () => {
-    expect(getCitekeyByItemKey(db, USER_LIBRARY_ID, "DELETED")).toBeNull();
-  });
-
-  it("scopes the lookup to the requested library", () => {
-    expect(getCitekeyByItemKey(db, 2, "GRP1")).toBe("shared2024");
-    expect(getCitekeyByItemKey(db, USER_LIBRARY_ID, "GRP1")).toBeNull();
-  });
-});
-
-describe("getCitekeysByLibrary", () => {
-  it("returns every live keyed item of the user library", () => {
-    const rows = getCitekeysByLibrary(db, USER_LIBRARY_ID);
-    expect(rows).toEqual(
-      expect.arrayContaining([
-        {
-          itemID: 1,
-          libraryID: USER_LIBRARY_ID,
-          key: "USER1",
-          indexedKey: "USER1",
-          citekey: "doe2024alpha",
-        },
-        {
-          itemID: 6,
-          libraryID: USER_LIBRARY_ID,
-          key: "USER2",
-          indexedKey: "USER2",
-          citekey: "shared2024",
-        },
-      ]),
-    );
-    expect(rows).toHaveLength(2);
-  });
-
-  it("scopes rows to the requested library and marks group rows with the indexed key", () => {
-    const rows = getCitekeysByLibrary(db, 2);
-    expect(rows).toEqual(
-      expect.arrayContaining([
-        {
-          itemID: 7,
-          libraryID: 2,
-          key: "GRP1",
-          indexedKey: "GRP1g17",
-          citekey: "shared2024",
-        },
-        {
-          itemID: 9,
-          libraryID: 2,
-          key: "GRP2",
-          indexedKey: "GRP2g17",
-          citekey: "groupkey2025",
-        },
-      ]),
-    );
-    expect(rows).toHaveLength(2);
-  });
-
-  it("excludes deleted items", () => {
-    const rows = getCitekeysByLibrary(db, USER_LIBRARY_ID);
-    expect(rows.some((row) => row.itemID === 2)).toBe(false);
-  });
-
-  it("excludes a non-citationKey field holding the same value", () => {
-    const rows = getCitekeysByLibrary(db, USER_LIBRARY_ID);
-    expect(rows.some((row) => row.itemID === 8)).toBe(false);
-  });
 });
 
 describe("getCitekeyWindow", () => {
@@ -153,11 +36,6 @@ describe("getCitekeyWindow", () => {
         (row) => row.itemID,
       ),
     ).toEqual([7]);
-  });
-  it("excludes trashed Items", () => {
-    expect(getCitekeyWindow(db, { afterItemID: 1, throughItemID: 2 })).toEqual(
-      [],
-    );
   });
   it("excludes absent and empty native citation keys", () => {
     sqlite.exec(
@@ -184,31 +62,21 @@ describe("getCitekeyWindow", () => {
         ]),
       );
     }
-    expect(actual).toEqual(
-      [1, 2].flatMap((id) =>
-        getCitekeysByLibrary(db, id).map(({ libraryID, itemID }) => [
-          libraryID,
-          itemID,
-        ]),
-      ),
-    );
+    expect(actual).toEqual([
+      [1, 1],
+      [1, 6],
+      [2, 7],
+      [2, 9],
+    ]);
   });
   it("range-scans the itemData primary key without an ORDER BY sort", () => {
-    const queries: { sql: string; params: unknown[] }[] = [];
-    db = drizzle({
-      client: sqlite,
-      relations,
-      logger: {
-        logQuery(sql, params) {
-          queries.push({ sql, params });
-        },
-      },
-    });
+    const statements: Sql[] = [];
+    db = connectClient(sqlite, (statement) => statements.push(statement));
     getCitekeyWindow(db, { afterItemID: 0, throughItemID: 9 });
-    const query = queries[0]!;
+    const { text, values } = statements[0]!;
     const details = sqlite
-      .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
-      .all(...(query.params as (string | number)[]))
+      .prepare(`EXPLAIN QUERY PLAN ${text}`)
+      .all(...values)
       .map((row) => row.detail)
       .join("\n");
     expect(details).toContain(

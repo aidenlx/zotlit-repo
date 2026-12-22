@@ -13,13 +13,13 @@ import {
   seedBulkAttachments,
 } from "@zotlit/db-testing/scenario";
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
+import { ITEM_QUERY_READERS } from "@zotlit/db/__fixtures__/internals";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
-import { ITEM_QUERY_READERS } from "@zotlit/db/item-query";
 
 import { searchModel } from "./__fixtures__/search-model.ts";
 import type { Run, RunEvent, RunOptions } from "./__fixtures__/test-helpers.ts";
-import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { boundValue, runEffect } from "./__fixtures__/test-helpers.ts";
 import type { CandidateFallback } from "./candidate-plan.ts";
 import { CANDIDATE_FALLBACKS } from "./candidate-plan.ts";
 import type { ItemQueryRequest, QueryResult } from "./index.ts";
@@ -631,10 +631,18 @@ const PLAN_PATHS: readonly {
   },
   {
     name: "an unlimited scan that reads Child Notes",
-    request: { filter: "notes.isEmpty()", fields: [], limit: null },
+    request: { filter: "notes.length < 2", fields: [], limit: null },
     reads: {
       "scan-page": [500, 500, 500, 500, 500, 100],
       "item-notes": Array<number>(11).fill(0),
+    },
+  },
+  {
+    name: "an unlimited scan that only asks if a paper has a Child Note",
+    request: { filter: "notes.isEmpty()", fields: [], limit: null },
+    reads: {
+      "scan-page": [500, 500, 500, 500, 500, 100],
+      "nonempty-relation": [0, 0, 0, 0, 0, 0],
     },
   },
   {
@@ -889,22 +897,6 @@ const PLAN_PATHS: readonly {
       "annotation-details": [10],
     },
   },
-  {
-    name: "a search with the sort of the recent page",
-    recentRows: true,
-    request: {
-      search: "bulk",
-      fields: ["title", "lastActivity"],
-      sort: [{ field: "lastActivity", direction: "desc" }],
-      limit: 10,
-    },
-    result: { returnedCount: 10, truncated: true },
-    reads: {
-      "universe-rows": [500, 500, 500, 500],
-      "hydrate-chunk": [10],
-      "activity-signals": [250, 250, 250, 250, 250, 250, 250, 250, 10],
-    },
-  },
 ];
 
 /** No code of ZotLit Query asks @zotlit/db for these readers; only their own db test runs them. */
@@ -1060,59 +1052,14 @@ describe("the Item IDs one statement covers", () => {
           ? [event.statement]
           : [],
       );
-      for (const { reader, params } of windows) {
-        const { afterItemID, throughItemID } = params as {
-          afterItemID?: number;
-          throughItemID?: number;
-        };
+      for (const window of windows) {
+        const { reader } = window;
+        const afterItemID = boundValue(window, "itemID > ?") as number;
+        const throughItemID = boundValue(window, "itemID <= ?") as number;
         expect(typeof afterItemID, reader).toBe("number");
         expect(typeof throughItemID, reader).toBe("number");
-        expect(throughItemID! - afterItemID!, reader).toBeLessThanOrEqual(
-          2_000,
-        );
+        expect(throughItemID - afterItemID, reader).toBeLessThanOrEqual(2_000);
       }
-    },
-  );
-});
-
-const KEY_SELECTION =
-  /^(?:\[[^\]]*\]\.contains\(indexedKey\)|indexedKey == "[^"]+")$/;
-
-describe("the rows a selection by Indexed Keys counts", () => {
-  it.each(
-    PLAN_PATHS.filter(({ request }) =>
-      KEY_SELECTION.test(request.filter ?? ""),
-    ),
-  )(
-    "counts no rows of the Library in $name",
-    async ({
-      request,
-      libraries,
-      annotation,
-      attachment,
-      relation,
-      bound,
-      sweep,
-      recentRows,
-    }) => {
-      const { events, exit } = await run(request, {
-        libraries,
-        annotation,
-        attachment,
-        relation,
-        bound,
-        sweep,
-        recentRows,
-      });
-      expect(Exit.isSuccess(exit)).toBe(true);
-      expect(
-        events.flatMap((event) =>
-          event.type === "statement" &&
-          event.statement.reader.endsWith("row-count")
-            ? [event.statement.reader]
-            : [],
-        ),
-      ).toEqual([]);
     },
   );
 });

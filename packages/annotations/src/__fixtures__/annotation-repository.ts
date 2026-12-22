@@ -17,7 +17,7 @@ import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -61,6 +61,7 @@ import {
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   ZoteroReadLease,
+  ZoteroReadsApi,
   ZoteroReadsEvent,
 } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -201,11 +202,11 @@ export async function setup(
     ...clientOptions
   } = options;
   const client = createClient(":memory:");
-  stack.defer(() => client.$client.close());
-  createFixtureSchema(client.$client);
-  client.$client.exec(FIXTURE_ROWS);
+  stack.defer(() => client.sqlite.close());
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(FIXTURE_ROWS);
   for (const key of external) markExternal(client, key);
-  client.$client.exec(
+  client.sqlite.exec(
     `insert into version (schema, version) values ('userdata', 129), ('compatibility', 9);
      insert into libraries (libraryID, type, version, clientVersion) values (1, 'user', 0, 37);
      update items set version = 0, clientVersion = 29 where itemID = 48;
@@ -229,13 +230,24 @@ export async function setup(
       : DbUnavailable.make({
           message: error instanceof Error ? error.message : String(error),
         });
+  const snapshot = Effect.acquireDisposable(
+    Effect.tryPromise({
+      try: () => acquireRead(),
+      catch: unavailable,
+    }),
+  ).pipe(Effect.map((lease) => lease.reads));
   const readsService = stubService<ZoteroReads["Service"]>("ZoteroReads", {
-    snapshot: Effect.acquireDisposable(
-      Effect.tryPromise({
-        try: () => acquireRead(),
-        catch: unavailable,
-      }),
-    ).pipe(Effect.map((lease) => lease.reads)),
+    snapshot,
+    reads: stubService<ZoteroReads["Service"]["reads"]>("ZoteroReads.reads", {
+      AnnotationLockFacts: ((
+        ...args: Parameters<ZoteroReadsApi["AnnotationLockFacts"]>
+      ) =>
+        Effect.scoped(
+          Effect.flatMap(snapshot, (reads) =>
+            reads.AnnotationLockFacts(...args),
+          ),
+        )) as ZoteroReadsApi["AnnotationLockFacts"],
+    }),
     refresh: Effect.tryPromise({
       try: () => refresh(),
       catch: unavailable,
@@ -544,7 +556,7 @@ export function markExternal(
   client: ReturnType<typeof createClient>,
   key: string,
 ): void {
-  client.$client
+  client.sqlite
     .prepare(
       "update itemAnnotations set isExternal = 1 where itemID = (select itemID from items where key = ?)",
     )
@@ -564,7 +576,7 @@ function moveToGroup(
   client: ReturnType<typeof createClient>,
   { createdBy, userID }: GroupLibrary,
 ): void {
-  const db = client.$client;
+  const db = client.sqlite;
   db.exec(
     `insert into libraries (libraryID, type, version, clientVersion) values (2, 'group', 0, 37);
      insert into groups (groupID, libraryID) values (${GROUP_ID}, 2);
@@ -846,7 +858,7 @@ function colorOf(list: AnnotationList | null, key: string): string | null {
 }
 
 function annotationRows(client: NodeDatabaseClient): unknown[] {
-  return client.$client
+  return client.sqlite
     .prepare("select * from itemAnnotations order by itemID")
     .all();
 }

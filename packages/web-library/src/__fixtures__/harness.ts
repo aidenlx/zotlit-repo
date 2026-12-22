@@ -1,18 +1,10 @@
-import { sql } from "drizzle-orm";
+import { sql } from "@zotlit/sqlite";
 import { Effect, Redacted } from "effect";
 
 import type { ZoteroWriteDatabase } from "@zotlit/db";
-import {
-  closeState,
-  createReplica,
-  drain,
-  hasTable,
-} from "@zotlit/db/replica";
-import type {
-  AppliedLibrary,
-  BuiltLibrary,
-  RemoteLibrary,
-} from "@zotlit/db/replica";
+import { closeState, createReplica, drain } from "@zotlit/db/replica";
+import { hasTable } from "@zotlit/db/__fixtures__/internals";
+import type { AppliedLibrary, BuiltLibrary, RemoteLibrary } from "@zotlit/db/replica";
 import { replicaViolations } from "@zotlit/db/replica/invariants";
 import type { ReplicaCheckOptions } from "@zotlit/db/replica/invariants";
 import { openNodeReplica } from "@zotlit/db/replica/parity-pair";

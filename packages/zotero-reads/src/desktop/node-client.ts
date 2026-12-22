@@ -8,11 +8,11 @@ const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
 
 export function nodeClient(client: NodeDatabaseClient): OpenClient {
-  return { client, close: Effect.sync(() => client.$client.close()) };
+  return { client, close: Effect.sync(() => client.sqlite.close()) };
 }
 
 export function closeClient(client: NodeDatabaseClient): Effect.Effect<void> {
-  return Effect.sync(() => client.$client.close()).pipe(
+  return Effect.sync(() => client.sqlite.close()).pipe(
     Effect.catchDefect(() => Effect.void),
   );
 }

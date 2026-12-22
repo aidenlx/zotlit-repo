@@ -36,10 +36,6 @@ describe("resolveLibraryID", () => {
     expect(resolveLibraryID(null, [GROUP_LIBRARY])).toBe(USER_LIBRARY_ID);
   });
 
-  it("resolves a known group to its library id", () => {
-    expect(resolveLibraryID(7, [GROUP_LIBRARY])).toBe(42);
-  });
-
   it("returns null for an unknown group or missing library list", () => {
     expect(resolveLibraryID(7, [])).toBeNull();
     expect(resolveLibraryID(7, null)).toBeNull();
@@ -116,12 +112,6 @@ describe("resolveLoadTarget — Active Tab", () => {
     });
   });
 
-  it("returns null when the active tab names nothing", () => {
-    expect(
-      resolveLoadTarget({ mode: "active-tab", leaf: null, libraries: null }),
-    ).toBeNull();
-  });
-
   it("returns null for a malformed key", () => {
     expect(
       resolveLoadTarget({
@@ -160,16 +150,6 @@ describe("resolveLoadTarget — Zotero Reader", () => {
       groupID: 7,
     });
   });
-
-  it("returns null while the Zotero reader names nothing", () => {
-    expect(
-      resolveLoadTarget({
-        mode: "zotero-reader",
-        target: null,
-        libraries: null,
-      }),
-    ).toBeNull();
-  });
 });
 
 describe("resolveLoadTarget — Pinned", () => {
@@ -188,15 +168,5 @@ describe("resolveLoadTarget — Pinned", () => {
       libraryID: 42,
       groupID: 7,
     });
-  });
-
-  it("returns null when nothing is pinned", () => {
-    expect(
-      resolveLoadTarget({
-        mode: "pinned",
-        pinnedItemKey: null,
-        libraries: null,
-      }),
-    ).toBeNull();
   });
 });

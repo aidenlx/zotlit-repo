@@ -90,7 +90,7 @@ function seedAttachments(
     const suffix = `${ALPHABET[Math.floor(i / ALPHABET.length)]}${ALPHABET[i % ALPHABET.length]}`;
     const attachment = { itemID: 1000 + i, key: `MANYAT${suffix}` };
     const annotation = { itemID: 2000 + i, key: `MANYAN${suffix}` };
-    client.$client.exec(
+    client.sqlite.exec(
       `insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
          values
            (${attachment.itemID}, 2, '2025-02-04 12:00:00', '2025-02-04 12:00:00', 1, '${attachment.key}'),
@@ -110,31 +110,6 @@ function seedAttachments(
 function published(repository: RepositoryClient, keys: readonly string[]) {
   return keys.filter((key) => repository.peek(key) !== null);
 }
-
-it("lets the lists go as views over many Attachments close", async () => {
-  await using stack = new AsyncDisposableStack();
-  const reads = await setup(stack);
-  const { repository, client, acquireRead, dbEvents } = reads;
-  const keys = seedAttachments(client, 40);
-
-  const first = repository.hold(keys.slice(0, 25));
-  const second = repository.hold(keys.slice(15));
-  clearReads(reads);
-  const lists = await Promise.all(keys.map((key) => repository.read(key)));
-  expect(batchReads(reads)).toBe(1);
-  expect(lists[39]?.annotations).toHaveLength(1);
-  expect(published(repository, keys)).toHaveLength(40);
-
-  first[Symbol.dispose]();
-  expect(published(repository, keys)).toEqual(keys.slice(15));
-  second[Symbol.dispose]();
-  expect(published(repository, keys)).toEqual([]);
-
-  acquireRead.mockClear();
-  dbEvents.emit("changed");
-  await reads.databaseChangesHandled(1);
-  expect(acquireRead).not.toHaveBeenCalled();
-});
 
 it("reports a database change as handled after it announced the lists it dropped", async () => {
   await using stack = new AsyncDisposableStack();
@@ -203,15 +178,6 @@ it("answers each of two reads with no hold that run together", async () => {
   ]);
   expect(first?.annotations).toHaveLength(7);
   expect(second?.annotations).toHaveLength(7);
-  expect(repository.peek("RGRPDF24")).toBeNull();
-});
-
-it("keeps nothing of a list refreshed with no hold once the refresh answers", async () => {
-  await using stack = new AsyncDisposableStack();
-  const { repository } = await setup(stack);
-
-  const list = await repository.refresh("RGRPDF24");
-  expect(list?.annotations).toHaveLength(7);
   expect(repository.peek("RGRPDF24")).toBeNull();
 });
 

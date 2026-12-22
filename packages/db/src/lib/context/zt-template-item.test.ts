@@ -6,8 +6,9 @@ import type { ItemFields } from "@zotlit/zotero-types";
 import type { TemplateCreator } from "./zt-template-item.ts";
 import { itemToTemplateBaseData, resolveItemCore } from "./zt-template-item.ts";
 
+import { itemBaseFields } from "#__fixtures__/item.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
-import { itemBaseFields, resolveVenue } from "#lib/zt-venue.ts";
+import { resolveVenue } from "#lib/zt-venue.ts";
 
 function makeItem(
   fields: { itemType: string } & Record<string, string | null>,
@@ -33,12 +34,13 @@ function makeItem(
 }
 
 describe("itemToTemplateBaseData", () => {
-  it("maps basic item fields", () => {
+  it("maps the item fields, each renamed one under both names", () => {
     const item = makeItem({
       itemType: "journalArticle",
       title: "A Study",
       abstractNote: "Lorem ipsum",
       publicationTitle: "Nature",
+      citationKey: "smith2024",
       DOI: "10.1234/test",
       volume: "42",
       issue: "3",
@@ -52,7 +54,11 @@ describe("itemToTemplateBaseData", () => {
     expect(result.itemType).toBe("journalArticle");
     expect(result.title).toBe("A Study");
     expect(result.abstract).toBe("Lorem ipsum");
+    expect(result.abstractNote).toBe("Lorem ipsum");
     expect(result.containerTitle).toBe("Nature");
+    expect(result.publicationTitle).toBe("Nature");
+    expect(result.citationKey).toBe("smith2024");
+    expect(result.citekey).toBe("smith2024");
     expect(result.DOI).toBe("10.1234/test");
     expect(result.volume).toBe("42");
     expect(result.issue).toBe("3");
@@ -80,18 +86,23 @@ describe("itemToTemplateBaseData", () => {
     expect(result.publicationTitle).toBe("Tech Blog");
   });
 
-  it("normalizes publisher aliases", () => {
+  it.each([
+    ["the multipart form of Zotero 11", "1850-03-00 March 1850"],
+    ["the text of an older Zotero", "March 1850"],
+  ])("parses the date fields of a patent from %s", (_, priorityDate) => {
     const item = makeItem({
-      itemType: "audioRecording",
-      label: "Sony Music",
+      itemType: "patent",
+      priorityDate,
+      filingDate: "1851-02-03 1851-02-03",
     });
 
     const result = itemToTemplateBaseData({ item, tags: [] });
 
-    expect(result.publisher).toBe("Sony Music");
+    expect(String(result.originalDate)).toBe("1850-03");
+    expect(String(result.filingDate)).toBe("1851-02-03");
   });
 
-  it("converts two-field creators", () => {
+  it("converts two-field and institutional creators", () => {
     const item = makeItem(
       { itemType: "book" },
       {
@@ -103,10 +114,10 @@ describe("itemToTemplateBaseData", () => {
             fieldMode: 0,
           },
           {
-            firstName: "Bob",
-            lastName: "Jones",
+            firstName: null,
+            lastName: "World Health Organization",
             creatorType: "editor",
-            fieldMode: 0,
+            fieldMode: 1,
           },
         ],
       },
@@ -123,124 +134,42 @@ describe("itemToTemplateBaseData", () => {
         fullName: "Jane Smith",
       },
       {
-        family: "Jones",
-        given: "Bob",
-        literal: null,
+        family: "",
+        given: "",
+        literal: "World Health Organization",
         role: "editor",
-        fullName: "Bob Jones",
+        fullName: "World Health Organization",
       },
     ]);
   });
 
-  it("converts institutional creators (fieldMode=1)", () => {
-    const item = makeItem(
-      { itemType: "report" },
-      {
-        creators: [
-          {
-            firstName: null,
-            lastName: "World Health Organization",
-            creatorType: "author",
-            fieldMode: 1,
-          },
-        ],
-      },
-    );
-
-    const result = itemToTemplateBaseData({ item, tags: [] });
-
-    expect(result.creators[0]).toEqual<TemplateCreator>({
-      family: "",
-      given: "",
-      literal: "World Health Organization",
-      role: "author",
-      fullName: "World Health Organization",
-    });
-  });
-
-  it("includes custom fields as direct properties", () => {
+  it("includes custom fields as direct properties, without the empty ones", () => {
     const item = makeItem(
       { itemType: "journalArticle" },
-      { customFields: new Map([["myCustomField", "custom value"]]) },
+      {
+        customFields: new Map([
+          ["myCustomField", "custom value"],
+          ["emptyField", ""],
+        ]),
+      },
     );
 
     const result = itemToTemplateBaseData({ item, tags: [] });
 
     expect(result.myCustomField).toBe("custom value");
+    expect("emptyField" in result).toBe(false);
   });
 
-  it("returns null for missing common fields", () => {
-    const item = makeItem({ itemType: "book" });
+  it("returns null for missing and empty common fields", () => {
+    const item = makeItem({ itemType: "book", abstractNote: "" });
     const result = itemToTemplateBaseData({ item, tags: [] });
 
     expect(result.title).toBeNull();
     expect(result.abstract).toBeNull();
+    expect("abstractNote" in result).toBe(false);
     expect(result.containerTitle).toBeNull();
     expect(result.date).toBeNull();
     expect(result.DOI).toBeNull();
-  });
-
-  it("exposes renamed fields under both names", () => {
-    const item = makeItem({
-      itemType: "journalArticle",
-      abstractNote: "Test abstract",
-      publicationTitle: "Science",
-    });
-
-    const result = itemToTemplateBaseData({ item, tags: [] });
-
-    expect(result.abstract).toBe("Test abstract");
-    expect(result.abstractNote).toBe("Test abstract");
-    expect(result.containerTitle).toBe("Science");
-    expect(result.publicationTitle).toBe("Science");
-  });
-
-  it("exposes citationKey under the citekey alias", () => {
-    const item = makeItem({
-      itemType: "journalArticle",
-      citationKey: "smith2024",
-    });
-
-    const result = itemToTemplateBaseData({ item, tags: [] });
-
-    expect(result.citationKey).toBe("smith2024");
-    expect(result.citekey).toBe("smith2024");
-  });
-
-  it("defaults tags to empty array", () => {
-    const result = itemToTemplateBaseData({
-      item: makeItem({ itemType: "book" }),
-      tags: [],
-    });
-
-    expect(result.tags).toEqual([]);
-  });
-
-  it("normalizes an empty-string field value to absent/null", () => {
-    const item = makeItem({
-      itemType: "journalArticle",
-      title: "A Study",
-      abstractNote: "",
-    });
-
-    const result = itemToTemplateBaseData({ item, tags: [] });
-
-    expect(result.abstract).toBeNull();
-    expect(result.abstractNote).toBeUndefined();
-    expect("abstractNote" in result).toBe(false);
-    expect(result.title).toBe("A Study");
-  });
-
-  it("skips an empty-string customFields entry", () => {
-    const item = makeItem(
-      { itemType: "journalArticle" },
-      { customFields: new Map([["myCustomField", ""]]) },
-    );
-
-    const result = itemToTemplateBaseData({ item, tags: [] });
-
-    expect(result.myCustomField).toBeUndefined();
-    expect("myCustomField" in result).toBe(false);
   });
 });
 

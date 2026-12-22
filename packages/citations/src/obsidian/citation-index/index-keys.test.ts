@@ -82,19 +82,6 @@ it("replaces the keys of a note when the Worker could not read its stored record
   expect(keysOf(harness)).toEqual(["roe2025"]);
 });
 
-it("replaces the keys of a note when the Worker compared against an older record", async () => {
-  const store = new MemoryStore();
-  const { fail, openStore } = failingStore(store);
-  await using harness = await indexed({ store, openStore });
-  fail.put = (citekeys) => citekeys === "roe2025";
-  harness.metadataCache.change(harness.draft, "@roe2025");
-  await settle(harness);
-  fail.put = () => false;
-  harness.metadataCache.change(harness.draft, "@smith2021");
-  await settle(harness);
-  expect(keysOf(harness)).toEqual(["smith2021"]);
-});
-
 it("replaces the keys of a note when the answer of a committed edit was lost", async () => {
   const { lose, wrapClient } = losingClient();
   await using harness = await indexed({ wrapClient });

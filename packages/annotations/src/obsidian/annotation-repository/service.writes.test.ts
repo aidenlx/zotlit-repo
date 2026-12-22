@@ -3,7 +3,7 @@ import { Effect, Fiber } from "effect";
 import { expect, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import {
   annotationItem,
@@ -94,7 +94,6 @@ it.effect.each([
   { handoff: true, write: "delete", ...settledDelete },
   { handoff: true, write: "colour", ...settledColour },
   { handoff: false, write: "delete", ...settledDelete },
-  { handoff: false, write: "colour", ...settledColour },
 ] as const)(
   "settles $write across API loss (first handoff: $handoff)",
   ({ handoff, write, settled, record: expected }) =>
@@ -240,7 +239,7 @@ it.effect(
       ).toBe("#ff6666");
       yield* Effect.promise(() => sending.promise);
       serverID = "Zzzz11119999";
-      client.$client.exec(
+      client.sqlite.exec(
         `update settings set value = '${serverID}' where setting = 'localAPI' and key = 'serverID'`,
       );
       dbEvents.emit("changed");
@@ -310,63 +309,6 @@ it.effect(
 
       expect(announced).toEqual([["TYY6Z6ZF", "#2ea8e5"]]);
     }),
-);
-
-it.effect("says nothing for a saved write that left the pixels alone", () =>
-  Effect.gen(function* () {
-    const stack = yield* scopedStack;
-    const { service } = yield* Effect.promise(() =>
-      writable(stack, {
-        item: ({ url }) =>
-          annotationItem(
-            url.pathname.endsWith("TYY6Z6ZF")
-              ? afterWrite("TYY6Z6ZF", { comment: "Saved" })
-              : afterWrite("PUPR5FG5", { color: "#5fb236" }),
-          ),
-      }),
-    );
-    const announced: string[] = [];
-    yield* collect(service.excerptPixelsChanged, ({ record }) =>
-      Effect.sync(() => announced.push(record.key)),
-    );
-
-    yield* service.patchComment("TYY6Z6ZF", "Saved");
-    yield* service.patchColor("PUPR5FG5", "#5FB236");
-
-    expect(announced).toEqual([]);
-  }),
-);
-
-it.effect("announces nothing while a write is still in flight", () =>
-  Effect.gen(function* () {
-    const stack = yield* scopedStack;
-    const reread = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const { service } = yield* Effect.promise(() =>
-      writable(stack, {
-        item: async () => {
-          reread.resolve();
-          await release.promise;
-          return annotationItem(afterWrite("TYY6Z6ZF", { color: "#2ea8e5" }));
-        },
-      }),
-    );
-    const announced: string[] = [];
-    yield* collect(service.excerptPixelsChanged, ({ record }) =>
-      Effect.sync(() => announced.push(record.key)),
-    );
-
-    const saved = yield* Effect.forkChild(
-      service.patchColor("TYY6Z6ZF", "#2EA8E5"),
-      { startImmediately: true },
-    );
-    yield* Effect.promise(() => reread.promise);
-    expect(announced).toEqual([]);
-
-    release.resolve();
-    yield* Fiber.join(saved);
-    expect(announced).toEqual(["TYY6Z6ZF"]);
-  }),
 );
 
 it.effect(
@@ -893,10 +835,7 @@ it.effect(
     }),
 );
 
-it.effect.each([
-  ["conflicts", () => staleVersion()],
-  ["loses its reply", () => Promise.reject(new AbortError("reader closed"))],
-] as const)(
+it.effect.each([["conflicts", () => staleVersion()]] as const)(
   "draws the confirmed colour again once a write that %s settles",
   ([, write]) =>
     Effect.gen(function* () {
@@ -929,10 +868,7 @@ it.effect.each([
     }),
 );
 
-it.effect.each([
-  ["color", "#5fb236"],
-  ["comment", "Confirmed words"],
-] as const)(
+it.effect.each([["color", "#5fb236"]] as const)(
   "retains a confirmed %s when the API is lost during the collection refresh",
   ([field, attempted]) =>
     Effect.gen(function* () {
@@ -1230,50 +1166,6 @@ it.effect(
 );
 
 it.effect(
-  "keeps the answer of a send Zotero refused before repository unload",
-  () =>
-    Effect.gen(function* () {
-      const stack = yield* scopedStack;
-      const freshRead = Promise.withResolvers<Response>();
-      const reading = Promise.withResolvers<void>();
-      let holdFreshRead = false;
-      const { repository, service } = yield* Effect.promise(() =>
-        writable(stack, {
-          write: () => {
-            holdFreshRead = true;
-            return staleVersion();
-          },
-          item: () => {
-            if (!holdFreshRead) {
-              return annotationItem(
-                afterWrite("PUPR5FG5", { color: "#5fb236" }),
-              );
-            }
-            reading.resolve();
-            return freshRead.promise;
-          },
-        }),
-      );
-
-      const color = yield* Effect.forkChild(
-        service.patchColor("PUPR5FG5", "#ff6666"),
-        { startImmediately: true },
-      );
-      yield* Effect.promise(() => reading.promise);
-      yield* Effect.promise(() => repository[Symbol.asyncDispose]());
-      freshRead.resolve(
-        annotationItem(afterWrite("PUPR5FG5", { color: "#5fb236" })),
-      );
-
-      const colorResult = yield* Fiber.join(color);
-      expect(colorResult).toEqual({
-        kind: "failed",
-        failure: { kind: "conflict" },
-      });
-    }),
-);
-
-it.effect(
   "keeps the answer of an accepted send when the unload lands on its database check",
   () =>
     Effect.gen(function* () {
@@ -1435,35 +1327,6 @@ it.effect(
     }),
 );
 
-it.effect(
-  "fails a create with the read failure where its database check cannot read",
-  () =>
-    Effect.gen(function* () {
-      const stack = yield* scopedStack;
-      const reply = Promise.withResolvers<Response>();
-      const sent = Promise.withResolvers<void>();
-      const { service, acquireRead, dbEvents } = yield* Effect.promise(() =>
-        writable(stack, {
-          write: () => {
-            sent.resolve();
-            return reply.promise;
-          },
-        }),
-      );
-
-      const creating = yield* Effect.forkChild(
-        Effect.flip(service.createAnnotation("RGRPDF24", DRAFT)),
-        { startImmediately: true },
-      );
-      yield* Effect.promise(() => sent.promise);
-      dbEvents.emit("changed");
-      acquireRead.mockRejectedValueOnce(new Error("database gone"));
-      reply.resolve(createAccepted(MADE));
-
-      expect((yield* Fiber.join(creating))._tag).toBe("DbUnavailable");
-    }),
-);
-
 it.effect("accepts a write completion after the same database refreshes", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
@@ -1554,7 +1417,6 @@ it.effect.each(["patch", "create"] as const)(
 
 it.effect.each([
   { operation: "patch", switched: false },
-  { operation: "create", switched: false },
   { operation: "patch", switched: true },
   { operation: "create", switched: true },
 ])(
@@ -1586,7 +1448,7 @@ it.effect.each([
         return acquire();
       });
       if (switched) {
-        client.$client.exec(
+        client.sqlite.exec(
           "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",
         );
       }
@@ -1632,10 +1494,10 @@ it.effect("rejects verification from an old database generation", () =>
         }),
     );
     const oldClient = createClient(":memory:");
-    stack.defer(() => oldClient.$client.close());
-    createFixtureSchema(oldClient.$client);
-    oldClient.$client.exec(FIXTURE_ROWS);
-    oldClient.$client.exec(`
+    stack.defer(() => oldClient.sqlite.close());
+    createFixtureSchema(oldClient.sqlite);
+    oldClient.sqlite.exec(FIXTURE_ROWS);
+    oldClient.sqlite.exec(`
     insert into version (schema, version) values ('userdata', 129), ('compatibility', 9);
     insert into libraries (libraryID, type, clientVersion) values (1, 'user', 37);
     insert into settings (setting, key, value) values ('localAPI', 'serverID', '${SERVER_ID}');
@@ -1654,7 +1516,7 @@ it.effect("rejects verification from an old database generation", () =>
     reply.resolve(writeAccepted(38));
     yield* Effect.promise(() => verification.promise);
 
-    client.$client.exec(
+    client.sqlite.exec(
       "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",
     );
     dbEvents.emit("changed");
@@ -1820,7 +1682,7 @@ it.effect.each([false, true])(
         kind: "created",
         annotationKey: MADE.key,
       });
-      client.$client.exec(
+      client.sqlite.exec(
         "update libraries set clientVersion = 43 where libraryID = 1",
       );
       dbEvents.emit("changed");

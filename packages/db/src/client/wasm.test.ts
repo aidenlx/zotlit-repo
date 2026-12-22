@@ -9,10 +9,12 @@ import {
   SCENARIO_ITEMS,
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
-import { openWasmClient } from "./wasm.ts";
-
+import {
+  readLibraryCitekeys,
+  readLibraryItems,
+} from "#__fixtures__/library-reads.ts";
 import { connectClient } from "#desktop/node-client.ts";
 import {
   ItemQueryDatabase,
@@ -24,13 +26,11 @@ import {
   readItemNotes,
   readScanPage,
 } from "#item-query/index.ts";
-import { getCitekeysByLibrary } from "#queries/citekey.ts";
-import { getIndexedItemsByLibrary } from "#queries/index-items.ts";
-import { getItemDisplayInfoByID } from "#queries/item-ref.ts";
+import { getItemDisplayRefByID } from "#queries/item-ref.ts";
 import { getLibraries } from "#queries/libraries.ts";
 
 const driverRequire = createRequire(
-  createRequire(import.meta.url).resolve("@zotlit/drizzle-sqlite-wasm"),
+  createRequire(import.meta.url).resolve("@zotlit/sqlite"),
 );
 const wasm = readFileSync(
   driverRequire.resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm"),
@@ -47,9 +47,9 @@ function readAll(db: ZoteroDatabase, articleID: number) {
   const scan = { libraryID: personal.libraryID };
   return {
     libraries: getLibraries(db),
-    indexed: getIndexedItemsByLibrary(db, personal.libraryID),
-    citekeys: getCitekeysByLibrary(db, personal.libraryID),
-    display: getItemDisplayInfoByID(db, articleID),
+    items: readLibraryItems(db, personal.libraryID),
+    citekeys: readLibraryCitekeys(db, personal.libraryID),
+    display: getItemDisplayRefByID(db, articleID),
     scan: run(readScanPage(scan)),
     attachments: run(readAttachmentScanPage(scan)),
     annotations: run(readAnnotationScanPage(scan)),
@@ -70,16 +70,16 @@ function readAll(db: ZoteroDatabase, articleID: number) {
   };
 }
 
-describe.each([false, true])("the wasm client (jit: %s)", (jit) => {
+describe("the wasm client", () => {
   it("gives the readers the same results as the Node client on an imported scenario database", () => {
-    using scenario = openScenarioDatabase(
-      (database) => connectClient(database, { jit }),
-      { annotations: true, layout: "highest" },
-    );
+    using scenario = openScenarioDatabase(connectClient, {
+      annotations: true,
+      layout: "highest",
+    });
     const { itemID } = scenario.sqlite
       .prepare("select itemID from items where key = ?")
       .get(SCENARIO_ITEMS.fullDateArticle.key) as { itemID: number };
-    using client = openWasmClient(sqlite, { file: "/zotero.sqlite", jit });
+    using client = sqlite.open({ file: "/zotero.sqlite" });
     client.import(scenario.sqlite.serialize());
 
     const expected = readAll(scenario.db, itemID);

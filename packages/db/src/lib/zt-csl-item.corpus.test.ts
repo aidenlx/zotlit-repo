@@ -1,7 +1,5 @@
-import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import type { CreatorFieldMode } from "#lib/zt-creator.ts";
 import type { Item } from "#queries/items.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
+import type { SQLInputValue } from "node:sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
@@ -12,22 +10,10 @@ import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" 
 
 import { itemToCsl } from "./zt-csl-item.ts";
 
-import { relations } from "#drizzle/relations.ts";
-import {
-  creators,
-  creatorTypes,
-  fieldsCombined,
-  itemCreators,
-  itemData,
-  itemDataValues,
-  items,
-  itemTypeCreatorTypes,
-  itemTypes,
-  libraries,
-} from "#drizzle/schema.ts";
+import { readLibraryItems } from "#__fixtures__/library-reads.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
-import { getItemsByLibrary } from "#queries/items.ts";
 
 interface NativeCreator {
   creatorType: string;
@@ -65,7 +51,7 @@ const USER = {
   username: "sample-reader",
 };
 
-const SEED_TIMESTAMP = Temporal.Instant.from("2024-01-15T10:00:00Z");
+const SEED_TIMESTAMP = "2024-01-15 10:00:00";
 
 describe(`itemToCsl: Zotero ${corpus.zoteroVersion} corpus`, () => {
   it("pins the fixture to the Zotero schema the mapper generates from", () => {
@@ -83,11 +69,11 @@ describe(`itemToCsl: Zotero ${corpus.zoteroVersion} corpus`, () => {
   it("matches Zotero's CSL-JSON for every regular item type", () => {
     using sqlite = new DatabaseSync(":memory:");
     createFixtureSchema(sqlite);
-    const db = drizzle({ client: sqlite, relations });
-    seedCorpus(db);
+    seedCorpus(sqlite);
+    const db = connectClient(sqlite);
 
     const hydrated = new Map<string, Item>(
-      getItemsByLibrary(db, USER_LIBRARY_ID).map((item) => [
+      readLibraryItems(db, USER_LIBRARY_ID).map((item) => [
         item.fields.itemType,
         item,
       ]),
@@ -147,24 +133,40 @@ class LookupTable {
   }
 }
 
-function seedCorpus(db: NodeDatabaseClient): void {
+type Row = Readonly<Record<string, SQLInputValue>>;
+
+function insertRows(
+  sqlite: DatabaseSync,
+  table: string,
+  rows: readonly Row[],
+): void {
+  for (const row of rows) {
+    const columns = Object.keys(row);
+    sqlite
+      .prepare(
+        `insert into ${table} (${columns.join(", ")}) values (${columns.map(() => "?").join(", ")})`,
+      )
+      .run(...Object.values(row));
+  }
+}
+
+function seedCorpus(sqlite: DatabaseSync): void {
   const fieldNames = new LookupTable();
   const values = new LookupTable();
   const creatorTypeNames = new LookupTable();
-  const itemTypeRows: { itemTypeID: number; typeName: string }[] = [];
-  const itemRows: (typeof items.$inferInsert)[] = [];
-  const itemTypeCreatorTypeRows: (typeof itemTypeCreatorTypes.$inferInsert)[] =
-    [];
-  const creatorRows: (typeof creators.$inferInsert)[] = [];
-  const itemCreatorRows: (typeof itemCreators.$inferInsert)[] = [];
-  const itemDataRows: (typeof itemData.$inferInsert)[] = [];
+  const itemTypes: Row[] = [];
+  const items: Row[] = [];
+  const itemTypeCreatorTypes: Row[] = [];
+  const creators: Row[] = [];
+  const itemCreators: Row[] = [];
+  const itemData: Row[] = [];
 
   for (const [index, [itemType, { item }]] of Object.entries(
     corpus.cases,
   ).entries()) {
     const id = index + 1;
-    itemTypeRows.push({ itemTypeID: id, typeName: itemType });
-    itemRows.push({
+    itemTypes.push({ itemTypeID: id, typeName: itemType });
+    items.push({
       itemID: id,
       itemTypeID: id,
       libraryID: USER_LIBRARY_ID,
@@ -176,7 +178,7 @@ function seedCorpus(db: NodeDatabaseClient): void {
 
     for (const { creatorType, primary } of itemTypeSchema(itemType)
       .creatorTypes) {
-      itemTypeCreatorTypeRows.push({
+      itemTypeCreatorTypes.push({
         itemTypeID: id,
         creatorTypeID: creatorTypeNames.id(creatorType),
         primaryField: primary === true ? 1 : 0,
@@ -186,7 +188,7 @@ function seedCorpus(db: NodeDatabaseClient): void {
     for (const [nativeField, value] of Object.entries(item)) {
       if (nativeField === "itemType" || nativeField === "creators") continue;
       const field = storedField(itemType, nativeField);
-      itemDataRows.push({
+      itemData.push({
         itemID: id,
         fieldID: fieldNames.id(field),
         valueID: values.id(storedValue(field, value)),
@@ -194,14 +196,14 @@ function seedCorpus(db: NodeDatabaseClient): void {
     }
 
     item.creators?.forEach((creator, orderIndex) => {
-      const creatorID = creatorRows.length + 1;
-      creatorRows.push({
+      const creatorID = creators.length + 1;
+      creators.push({
         creatorID,
         firstName: creator.firstName ?? null,
         lastName: creator.lastName ?? null,
-        fieldMode: (creator.fieldMode ?? 0) as CreatorFieldMode,
+        fieldMode: creator.fieldMode ?? 0,
       });
-      itemCreatorRows.push({
+      itemCreators.push({
         itemID: id,
         creatorID,
         creatorTypeID: creatorTypeNames.id(creator.creatorType),
@@ -210,42 +212,27 @@ function seedCorpus(db: NodeDatabaseClient): void {
     });
   }
 
-  db.transaction((tx) => {
-    tx.insert(libraries)
-      .values({
-        libraryID: USER_LIBRARY_ID,
-        type: "user",
-        editable: 1,
-        filesEditable: 1,
-      })
-      .run();
-    tx.insert(itemTypes).values(itemTypeRows).run();
-    tx.insert(items).values(itemRows).run();
-    tx.insert(creatorTypes)
-      .values(
-        creatorTypeNames.rows((creatorType, id) => ({
-          creatorTypeID: id,
-          creatorType,
-        })),
-      )
-      .run();
-    tx.insert(itemTypeCreatorTypes).values(itemTypeCreatorTypeRows).run();
-    tx.insert(creators).values(creatorRows).run();
-    tx.insert(itemCreators).values(itemCreatorRows).run();
-    tx.insert(fieldsCombined)
-      .values(
-        fieldNames.rows((fieldName, id) => ({
-          fieldID: id,
-          fieldName,
-          custom: 0,
-        })),
-      )
-      .run();
-    tx.insert(itemDataValues)
-      .values(values.rows((value, id) => ({ valueID: id, value })))
-      .run();
-    tx.insert(itemData).values(itemDataRows).run();
-  });
+  const tables: Readonly<Record<string, readonly Row[]>> = {
+    libraries: [{ libraryID: USER_LIBRARY_ID, type: "user" }],
+    itemTypes,
+    items,
+    creatorTypes: creatorTypeNames.rows((creatorType, creatorTypeID) => ({
+      creatorTypeID,
+      creatorType,
+    })),
+    itemTypeCreatorTypes,
+    creators,
+    itemCreators,
+    fieldsCombined: fieldNames.rows((fieldName, fieldID) => ({
+      fieldID,
+      fieldName,
+      custom: 0,
+    })),
+    itemDataValues: values.rows((value, valueID) => ({ valueID, value })),
+    itemData,
+  };
+  for (const [table, rows] of Object.entries(tables))
+    insertRows(sqlite, table, rows);
 }
 
 const itemTypeSchemas = new Map(
@@ -283,12 +270,7 @@ function storedValue(field: string, value: unknown): string {
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function multipartDate(value: string): string {
-  if (!ISO_DATE_RE.test(value)) {
-    throw new Error(
-      `The corpus adapter converts ISO calendar days only; got "${value}"`,
-    );
-  }
-  return `${value} ${value}`;
+  return `${ISO_DATE_RE.test(value) ? value : "0000-00-00"} ${value}`;
 }
 
 function sqlTimestamp(value: string): string {

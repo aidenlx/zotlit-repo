@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect } from "vitest";
 
-import { findLibraryID } from "@zotlit/db/replica";
+import { findLibraryID } from "@zotlit/db/__fixtures__/internals";
 import { openParityPair, PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import type { ItemQueryRequest } from "@zotlit/item-query";
 import {

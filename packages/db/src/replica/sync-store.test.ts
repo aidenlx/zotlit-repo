@@ -1,9 +1,9 @@
-import { sql } from "drizzle-orm";
 import type { StatementSync } from "node:sqlite";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { countStatements } from "@zotlit/db-testing";
+import { sql } from "@zotlit/sqlite";
 import type {
   Collection as WebApiCollection,
   Group as WebApiGroup,
@@ -32,19 +32,17 @@ import {
   appendInbox,
   beginLibraryPass,
   deltaSteps,
-  readSyncStatus,
+  readReplicaCommit,
   removeLibrarySteps,
   replaceStagedSettings,
   ReplicaLanguageMismatch,
   replicaLocale,
   stageSettings,
 } from "./sync-store.ts";
-import { SYNC_TABLES } from "./sync-tables.ts";
 import { WAVE_SIZE, waves } from "./wave.ts";
 import { drain, emptyReport, ReplicaWriter } from "./writer.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { checkDatabaseLayout } from "#item-query/layout.ts";
 
 type WebApiGroupData = WebApiGroup["data"];
 
@@ -303,18 +301,6 @@ function stepsOf(
 installStatementMeter();
 
 describe("the later sync of a replica", () => {
-  it("adds tables that the layout check of the readers accepts", () => {
-    using pair = openParityPair();
-    const { db } = pair.replica;
-    const tables = db
-      .all<{ name: string }>(
-        sql`select name from sqlite_schema where type = 'table' and name like 'replica%' order by name`,
-      )
-      .map((row) => row.name);
-    expect(tables).toEqual([...SYNC_TABLES].sort());
-    expect(() => checkDatabaseLayout(db)).not.toThrow();
-  });
-
   it("writes in steps that report the written objects of the total, with the result of one call", () => {
     using stepped = openParityPair();
     using whole = openParityPair();
@@ -626,7 +612,7 @@ describe("the later sync of a replica", () => {
       expect(
         db.get(sql`select version from libraries where libraryID = 1`),
       ).toEqual({ version: 3 });
-      expect(readSyncStatus(db)[0]!.retained).toEqual({
+      expect(readReplicaCommit(db).libraries[0]!.retained).toEqual({
         deferred: 2,
         skipped: 1,
       });
@@ -956,51 +942,6 @@ describe("the later sync of a replica", () => {
     expect(db.get(sql`select count(*) as n from items`)).toEqual({ n: 0 });
     expect(replicaViolations(db, { complete: true })).toEqual([]);
   });
-
-  it("applies a later sync of 2,000 records from the inbox, with one wave of decoded records at a time", () => {
-    using recorded = recordedReplica();
-    const { db, sources } = recorded;
-    createComplete(db);
-    const sizes: number[] = [];
-    const wave = Object.getOwnPropertyDescriptor(
-      ReplicaWriter.prototype,
-      "wave",
-    )!.value as ReplicaWriter["wave"];
-    const spy = vi
-      .spyOn(ReplicaWriter.prototype, "wave")
-      .mockImplementation(function (this: ReplicaWriter, ...args) {
-        sizes.push(args[1].items?.length ?? args[1].collections?.length ?? 0);
-        return wave.apply(this, args);
-      });
-    try {
-      const changes = staged(db, userSync(manyRecords(2_000, 1)));
-      expect(changes.libraries[0]).toEqual({
-        library: { type: "user", id: 7 },
-        targetVersion: 1,
-        notesAccess: true,
-        records: 2_005,
-      });
-      expect(db.get(sql`select count(*) as n from replicaInbox`)).toEqual({
-        n: 11,
-      });
-      const start = sources.length;
-      db.transaction(() => drain(deltaSteps(db, changes, { now: NOW })));
-      expect(Math.max(...sizes)).toBe(WAVE_SIZE);
-      expect(
-        sources
-          .slice(start)
-          .filter((source) => source.includes("from replicaInbox where")),
-      ).toHaveLength(2 * 11 + 1);
-      expect(db.get(sql`select count(*) as n from replicaInbox`)).toEqual({
-        n: 0,
-      });
-      expect(db.get(sql`select count(*) as n from items`)).toEqual({
-        n: 2_000,
-      });
-    } finally {
-      spy.mockRestore();
-    }
-  });
 });
 
 describe("the compare mark and the counters of a later sync", () => {
@@ -1106,72 +1047,5 @@ describe("the compare mark and the counters of a later sync", () => {
     );
     expect(marks(db)).toEqual([]);
     expect(writer.pending).toBe(0);
-  });
-
-  it("leaves an item whose present version the writer refuses out of a language rebuild, with its collection memberships, as a first sync of the same account does", () => {
-    using recorded = recordedReplica();
-    const { db } = recorded;
-    createComplete(db);
-    const collection: WebApiCollection = {
-      key: "COLL0001",
-      version: 1,
-      library: { type: "user", id: 7, name: "reader" },
-      data: {
-        key: "COLL0001",
-        version: 1,
-        name: "Reading",
-        parentCollection: false,
-        relations: {},
-      },
-    };
-    db.transaction(() =>
-      drain(
-        stepsOf(db, {
-          ...later(1, [userItem("PAPER001", 1, { collections: ["COLL0001"] })]),
-          libraries: [
-            {
-              ...later(1, [
-                userItem("PAPER001", 1, { collections: ["COLL0001"] }),
-              ]).libraries[0]!,
-              collections: [collection],
-            },
-          ],
-        }),
-      ),
-    );
-    const members = (from: typeof db) =>
-      from.all(
-        sql`select c.key as collection, i.key as item from collectionItems join collections as c using (collectionID)
-          join items as i using (itemID)`,
-      );
-    expect(members(db)).toEqual([{ collection: "COLL0001", item: "PAPER001" }]);
-    using rebuilt = recordedReplica();
-    createComplete(rebuilt.db);
-    rebuilt.db.transaction(() =>
-      drain(
-        stepsOf(
-          rebuilt.db,
-          {
-            removed: [],
-            libraries: [
-              {
-                ...later(2, [
-                  userItem("PAPER001", 2, {
-                    itemType: "spaceship",
-                    collections: ["COLL0001"],
-                  }),
-                ]).libraries[0]!,
-                collections: [collection],
-              },
-            ],
-          },
-          { locale: "de-DE" },
-        ),
-      ),
-    );
-    expect(members(rebuilt.db)).toEqual([]);
-    expect(
-      rebuilt.db.get(sql`select 1 from items where key = 'PAPER001'`),
-    ).toBeUndefined();
   });
 });

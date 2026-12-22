@@ -1,20 +1,17 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
+import type { Sql } from "@zotlit/sqlite";
 
 import {
   getIndexedItemRowsRange,
   getIndexedItemCount,
-  getIndexedItemsByID,
-  getIndexedItemsByLibrary,
   getItemIDBounds,
 } from "./index-items.ts";
 
-import { relations } from "#drizzle/relations.ts";
-import { USER_LIBRARY_ID } from "#lib/constants.ts";
+import { connectClient } from "#desktop/node-client.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -22,7 +19,7 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seedFixture(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
@@ -37,16 +34,8 @@ describe("getIndexedItemRowsRange", () => {
       update items set libraryID = 2 where itemID = 2;
       create unique index items_library_key on items(libraryID, key);
     `);
-    const queries: { sql: string; params: unknown[] }[] = [];
-    db = drizzle({
-      client: sqlite,
-      relations,
-      logger: {
-        logQuery(sql, params) {
-          queries.push({ sql, params });
-        },
-      },
-    });
+    const statements: Sql[] = [];
+    db = connectClient(sqlite, (statement) => statements.push(statement));
     expect(
       getIndexedItemRowsRange(db, 1, { from: 1, to: 8 }).map(
         (row) => row.itemID,
@@ -72,14 +61,14 @@ describe("getIndexedItemRowsRange", () => {
         (row) => row.itemID,
       ),
     ).toEqual([]);
-    const query = queries[0]!;
+    const { text, values } = statements[0]!;
     const details = sqlite
-      .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
-      .all(...(query.params as (string | number)[]))
+      .prepare(`EXPLAIN QUERY PLAN ${text}`)
+      .all(...values)
       .map((row) => row.detail)
       .join("\n");
     expect(details).toContain(
-      "SEARCH d0 USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)",
+      "SEARCH i USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)",
     );
     expect(details).not.toContain("TEMP B-TREE");
   });
@@ -99,78 +88,17 @@ describe("getIndexedItemCount", () => {
   });
 
   it("scans the Item rows once, without a temporary B-tree", () => {
-    const queries: { sql: string; params: unknown[] }[] = [];
-    db = drizzle({
-      client: sqlite,
-      relations,
-      logger: {
-        logQuery(sql, params) {
-          queries.push({ sql, params });
-        },
-      },
-    });
+    const statements: Sql[] = [];
+    db = connectClient(sqlite, (statement) => statements.push(statement));
     getIndexedItemCount(db);
-    const query = queries[0]!;
+    const { text, values } = statements[0]!;
     const details = sqlite
-      .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
-      .all(...(query.params as (string | number)[]))
+      .prepare(`EXPLAIN QUERY PLAN ${text}`)
+      .all(...values)
       .map((row) => row.detail)
       .join("\n");
-    expect(details).toContain("SCAN items");
+    expect(details).toContain("SCAN i");
     expect(details).not.toContain("TEMP B-TREE");
-  });
-});
-
-describe("getIndexedItemsByLibrary", () => {
-  it("resolves baseFieldMappingsCombined aliases to canonical columns", () => {
-    const byID = new Map(
-      getIndexedItemsByLibrary(db, USER_LIBRARY_ID).map((item) => [
-        item.itemID,
-        item,
-      ]),
-    );
-
-    expect(byID.get(1)?.publicationTitle).toBe("Journal of Kernels");
-    expect(byID.get(2)?.publicationTitle).toBe("Collected Essays");
-  });
-
-  it("orders indexed items by dateModified descending", () => {
-    const result = getIndexedItemsByLibrary(db, USER_LIBRARY_ID);
-
-    expect(result.map((item) => item.key)).toEqual([
-      "NEWEST",
-      "BOOKSEC",
-      "ARTICLE",
-    ]);
-    for (let index = 1; index < result.length; index++) {
-      expect(
-        result[index - 1]!.dateModified.epochMilliseconds,
-      ).toBeGreaterThanOrEqual(result[index]!.dateModified.epochMilliseconds);
-    }
-  });
-
-  it("excludes child item types and tombstoned items", () => {
-    const result = getIndexedItemsByLibrary(db, USER_LIBRARY_ID);
-
-    expect(result.map((item) => item.key)).not.toContain("DELETED");
-    expect(
-      result.some((item) =>
-        ["attachment", "note", "annotation"].includes(item.itemType),
-      ),
-    ).toBe(false);
-  });
-});
-
-describe("getIndexedItemsByID", () => {
-  it("keeps request order, duplicates and field aliases while filtering child and deleted items", () => {
-    const items = getIndexedItemsByID(db, [2, 999, 1, 3, 4, 5, 6, 2]);
-    expect(
-      items.map(({ key, publicationTitle }) => [key, publicationTitle]),
-    ).toEqual([
-      ["BOOKSEC", "Collected Essays"],
-      ["ARTICLE", "Journal of Kernels"],
-      ["BOOKSEC", "Collected Essays"],
-    ]);
   });
 });
 

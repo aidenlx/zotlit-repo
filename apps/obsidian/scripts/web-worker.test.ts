@@ -743,7 +743,6 @@ describe("the Web Worker root of main.js", () => {
       "LICENSE for the sqlite3 WebAssembly/JavaScript APIs",
     );
     expect(texts.source.slice(sourceNotice!.length)).not.toContain("@preserve");
-    expect(sourceNotice).toMatch(/^drizzle-orm \S+ \(Apache-2\.0\)$/m);
     expect(sourceNotice).toMatch(/^effect \S+ \(MIT\)$/m);
     expect(floorNotice).toMatch(/^temporal-polyfill \S+ \(MIT\)$/m);
     expect(floorNotice).toMatch(/^core-js \S+ \(MIT\)$/m);

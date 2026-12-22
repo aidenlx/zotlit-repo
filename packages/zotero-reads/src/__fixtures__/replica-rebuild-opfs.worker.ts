@@ -1,7 +1,7 @@
 import { Effect, SubscriptionRef } from "effect";
 
 import type { ZoteroDatabase } from "@zotlit/db";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 import {
   CLOSE,

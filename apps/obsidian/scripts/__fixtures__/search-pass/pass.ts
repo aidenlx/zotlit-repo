@@ -1,10 +1,9 @@
 import { Context, Effect, Fiber, Layer, Redacted, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
 import { searchIndexSettled } from "@zotlit/zotero-reads/__fixtures__/search-index.ts";
-import { openWasmClient } from "@zotlit/db/client/wasm";
 import { REPLICA_FILES } from "@zotlit/zotero-reads/contract/web-worker.ts";
 import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
 import {
@@ -76,6 +75,7 @@ export interface PassResult {
 }
 
 export interface PassProbe {
+  readonly now?: () => number;
   readonly wasmMiB: () => number;
   readonly heapPeakMiB: () => number;
 }
@@ -102,7 +102,7 @@ const rounded = (value: number, places: number) =>
 
 export async function runPass(
   job: PassJob,
-  { wasmMiB, heapPeakMiB }: PassProbe,
+  { wasmMiB, heapPeakMiB, now }: PassProbe,
 ): Promise<PassResult> {
   const ms: Record<string, number> = {};
   const heap: Record<string, number> = {};
@@ -113,21 +113,21 @@ export async function runPass(
     Effect.gen(function* () {
       yield* mark(`${name}:start`);
       heapPeakMiB();
-      const started = performance.now();
+      const started = now?.();
       const value = yield* body;
-      ms[name] = Math.round(performance.now() - started);
+      if (started !== undefined && now) ms[name] = Math.round(now() - started);
       heap[name] = heapPeakMiB();
       wasm[name] = wasmMiB();
       yield* mark(`${name}:end`);
       return value;
     });
-  const loadStarted = performance.now();
+  const loadStarted = now?.();
   const engine = await loadSqliteWasm(
     job.storage === "memory"
       ? { wasm: job.wasm, storage: "memory" }
       : { wasm: job.wasm, storage: "opfs-sahpool", directory: job.poolDirectory },
   );
-  ms.engineLoad = Math.round(performance.now() - loadStarted);
+  if (loadStarted !== undefined && now) ms.engineLoad = Math.round(now() - loadStarted);
   wasm.loaded = wasmMiB();
   const kept: SqliteWasm = {
     ...engine,
@@ -202,7 +202,7 @@ export async function runPass(
   const readRecords = () => {
     const keys = job.recordKeys ?? [];
     if (keys.length === 0) return;
-    const client = openWasmClient(kept, { file: REPLICA_FILE });
+    const client = kept.open({ file: REPLICA_FILE });
     try {
       records = client.db
         .all<{ key: string; creators: string; year: string; date: string }>(
@@ -278,15 +278,17 @@ export async function runPass(
             "queries",
             Effect.forEach(job.queries, ({ q, class: name }) =>
               Effect.gen(function* () {
-                const at = performance.now();
+                const at = now?.();
                 const hits = yield* search.search({
                   libraryIDs: [1],
                   query: q,
                   limit: 50,
                 });
-                const took = performance.now() - at;
-                times.push(took);
-                (byClass[name] ??= []).push(took);
+                if (at !== undefined && now) {
+                  const took = now() - at;
+                  times.push(took);
+                  (byClass[name] ??= []).push(took);
+                }
                 answers.push({
                   q,
                   hits: hits.map((hit) => [hit.item.key, hit.matches] as const),

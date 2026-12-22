@@ -5,12 +5,9 @@ import { describe, expect, it } from "vitest";
 import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { parseItemDate } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
+import { writePendingSearchRecords } from "@zotlit/db/__fixtures__/internals";
 import { connectClient } from "@zotlit/db/client/node";
-import { openWasmClient } from "@zotlit/db/client/wasm";
-import {
-  followLocalSearchIndex,
-  writePendingSearchRecords,
-} from "@zotlit/db/search";
+import { followLocalSearchIndex } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
@@ -58,7 +55,7 @@ const ENGINES: readonly Engine[] = [
     skip: null,
     open: async (seed) => {
       const sqlite = await loadSearchEngine();
-      const client = openWasmClient(sqlite, { file: "rules.sqlite" });
+      const client = sqlite.open({ file: "rules.sqlite" });
       createFixtureSchema(client);
       if (seed !== undefined) client.exec(seed);
       return {

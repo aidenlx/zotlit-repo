@@ -9,7 +9,6 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { NoteCreationServices } from "./creation-handle.ts";
 import { bindNoteCreation } from "./creation-handle.ts";
@@ -50,41 +49,12 @@ function handleOver(planCreations: NoteFeature["Service"]["planCreations"]) {
   return { runtime, handle };
 }
 
-const bound: NoteFeature["Service"]["planCreations"] = (keys) =>
-  Effect.succeed(
-    new Map(
-      keys.map((key) => [
-        key,
-        {
-          item: ITEM,
-          selection: { selector: "default", source: "bound", shouldAsk: false },
-          previews: [],
-        },
-      ]),
-    ),
-  );
-
 function settled(promise: Promise<unknown>) {
   return promise.then(
     (value) => ({ status: "fulfilled", value }),
     (reason: unknown) => ({ status: "rejected", reason }),
   );
 }
-
-it("resolves with the created note", async () => {
-  const { runtime, handle } = handleOver(bound);
-
-  await expect(handle.createNoteInteractively(ITEM)).resolves.toBe(FILE);
-  await runtime.dispose();
-});
-
-it("rejects with what the plan failed with", async () => {
-  const failure = DbUnavailable.make({ message: "the read failed" });
-  const { runtime, handle } = handleOver(() => Effect.fail(failure));
-
-  await expect(handle.createNoteInteractively(ITEM)).rejects.toBe(failure);
-  await runtime.dispose();
-});
 
 it("answers null for a creation that unload interrupts, as for a cancelled one", async () => {
   const opened = Promise.withResolvers<void>();

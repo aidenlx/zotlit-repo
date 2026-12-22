@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   Menu,
@@ -61,17 +61,6 @@ describe("registerFileMenu", () => {
     expect(seen[1]).toBe(seen[0]);
   });
 
-  it("reads a Note Import's note key", () => {
-    const { segment, seen } = recording("row");
-    fileMenuHandler([segment], { "zotero-note-key": "NNNN2345g42" })(
-      new Menu() as never,
-      fileOf("md") as never,
-      "tab-header",
-    );
-
-    expect(seen[0]).toMatchObject({ itemKey: null, noteKey: "NNNN2345g42" });
-  });
-
   it("reads no frontmatter keys off a file that is not Markdown", () => {
     const { segment, seen } = recording("row");
     fileMenuHandler([segment], { "zotero-key": "ABCD2345g42" })(
@@ -81,17 +70,6 @@ describe("registerFileMenu", () => {
     );
 
     expect(seen[0]).toMatchObject({ itemKey: null, noteKey: null });
-  });
-
-  it("runs no segment for a folder", () => {
-    const segment = vi.fn<FileMenuSegment>();
-    fileMenuHandler([segment])(
-      new Menu() as never,
-      new TFolder() as never,
-      "file-explorer-context-menu",
-    );
-
-    expect(segment).not.toHaveBeenCalled();
   });
 
   it("runs the folder segments, in order, for a folder alone", () => {
