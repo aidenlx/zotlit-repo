@@ -227,6 +227,7 @@ export interface ReplicaHooks {
   readonly syncClock?: (
     scope: Scope.Scope,
   ) => (SliceClock & { clock: Clock.Clock }) | undefined;
+  readonly stopSync: (stop: () => Promise<boolean>) => Promise<boolean>;
   readonly confirm: (confirm: () => Promise<void>) => Promise<void>;
   readonly confirmLimitMs: () => number;
   readonly clock: () => number;
@@ -249,6 +250,7 @@ const NO_HOOKS: ReplicaHooks = {
   heldLimitBytes: () => HELD_LIMIT_BYTES,
   spillBytes: () => SPILL_BYTES,
   slices: () => SLICES,
+  stopSync: (stop) => stop(),
   confirm: (confirm) => confirm(),
   confirmLimitMs: () => OUTPUT_GATE_TIMEOUT_MS,
   clock: () => Temporal.Now.instant().epochMilliseconds,
@@ -767,8 +769,17 @@ export class Replica
         source.stalledSlices = moved ? 0 : source.stalledSlices + 1;
         if (source.stalledSlices >= plan.slicesWithoutProgress) {
           source.stoppedFor = noProgress(source.stalledSlices * plan.wallMs);
-          if (await Effect.runPromise(stopRunningSync(source))) return;
+          if (
+            await this.#hooks.stopSync(() =>
+              Effect.runPromise(stopRunningSync(source)),
+            )
+          )
+            return;
           source.stoppedFor = undefined;
+          if (source.stalledSlices >= 2 * plan.slicesWithoutProgress)
+            return this.ctx.abort(
+              noProgress(source.stalledSlices * plan.wallMs),
+            );
         }
         source.copier.held.flush();
         this.#dispatch({ type: "sliced" });
