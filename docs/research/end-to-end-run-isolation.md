@@ -1,6 +1,6 @@
 # An isolated environment for each End-to-end Run
 
-Status: implemented by [ADR 0115](../adr/0115-the-end-to-end-run-runs-in-a-container-of-its-own.md) and `packages/e2e/container`.
+Status: implemented by `packages/e2e/container`.
 
 Research note, 2026-11-22. Question: how can each End-to-end Run get its own Obsidian, its own Zotero, its own display and its own filesystem, without the macOS desktop?
 
@@ -222,7 +222,7 @@ Suite features that exist only because of the host desktop, and what happens to 
 
 ## Open questions and probes
 
-None of these were run when this note was written. ADR 0115 chose the Run Container; its first ticket runs probes 1 and 4. Put the files in `.scratch/probe/`.
+None of these were run when this note was written. The first ticket of the Run Container runs probes 1 and 4. Put the files in `.scratch/probe/`.
 
 1. **Main risk: does a PDF page paint under Xvfb with no GPU, and is it the same as on macOS?**
    - Before the run, put these files in `.scratch/probe/`:

@@ -292,8 +292,6 @@ export const noHtmlPopover: Rule = {
   },
 };
 
-const ADR_0050 = "docs/adr/0050-chunked-work-yields-via-messagechannel.md";
-
 /** A delay of zero: no argument, a literal 0, undefined, or a const or a parameter default that holds one. */
 function zeroDelay(context: Context, argument: Node | undefined): boolean {
   if (argument === undefined) return true;
@@ -353,7 +351,7 @@ export const noTimerYield: Rule = {
         "Yield a chunked main-thread loop with the shared MessageChannel yield, not a timer of zero delay or scheduler.yield().",
     },
     messages: {
-      timerYield: `Yield with yieldToMain from @zotlit/plugin-kernel/yield-to-main.ts, or let the Effect scheduler of @zotlit/plugin-kernel end the slice ({{what}}): Chromium throttles a timer in a background window to about one a second, and scheduler.yield() starves the timers of other plugins (${ADR_0050}). For a real wait, give the timer its delay.`,
+      timerYield: `Yield with yieldToMain from @zotlit/plugin-kernel/yield-to-main.ts, or let the Effect scheduler of @zotlit/plugin-kernel end the slice ({{what}}): Chromium throttles a timer in a background window to about one a second, and scheduler.yield() starves the timers of other plugins. For a real wait, give the timer its delay.`,
     },
     schema: [],
   },
@@ -472,7 +470,7 @@ export const noObsidianGlobalAtLoad: Rule = {
     },
     messages: {
       atLoad:
-        "`{{name}}` is an Obsidian global, and this {{zone}} file also loads in {{runsIn}} without Obsidian, such as a Node test or a Web Worker, so the read throws while the module loads. Read it inside the function that needs it, or move the file to an Obsidian zone, such as @zotlit/obsidian-kit or a src/obsidian folder (docs/adr/0087-the-plugin-base-is-three-layered-packages.md).",
+        "`{{name}}` is an Obsidian global, and this {{zone}} file also loads in {{runsIn}} without Obsidian, such as a Node test or a Web Worker, so the read throws while the module loads. Read it inside the function that needs it, or move the file to an Obsidian zone, such as @zotlit/obsidian-kit or a src/obsidian folder.",
     },
     schema: [],
   },
