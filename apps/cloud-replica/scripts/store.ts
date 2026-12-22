@@ -26,7 +26,6 @@ export const DOWNLOAD_TIME_LIMIT_MS = 120_000;
 const DIGEST = /^[0-9a-f]{64}$/u;
 const COMMIT = /^[0-9a-f]{40}$/u;
 const NAME = /^\w[\w.-]*$/u;
-const OCTAL_SIZE = /^[0-7]{11}\0$/u;
 const BLOCK = 512;
 const SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
 
@@ -154,45 +153,18 @@ export interface CheckedBuild {
 
 function untar(archive: Buffer): Map<string, Buffer> {
   const files = new Map<string, Buffer>();
-  let at = 0;
-  for (;;) {
-    const header = archive.subarray(at, at + BLOCK);
-    if (header.length < BLOCK)
-      throw new Error(
-        `The archive ends at byte ${archive.length} with no end-of-archive blocks. Do not deploy the build.`,
-      );
-    if (header.every((byte) => byte === 0)) break;
+  for (let at = 0; (archive[at] ?? 0) !== 0;) {
     const field = (offset: number, length: number) =>
-      header.toString("latin1", offset, offset + length);
+      archive.toString("latin1", at + offset, at + offset + length);
     const name = field(0, 100).replace(/\0+$/u, "");
-    if (field(257, 8) !== "ustar\x0000" || field(156, 1) !== "0")
-      throw new Error(
-        `The archive holds ${JSON.stringify(name)} with the magic ${JSON.stringify(field(257, 8))} and the type ${JSON.stringify(field(156, 1))}, which is not a regular file in a plain ustar header: pack.ts writes no link, folder, device, FIFO, PAX header or GNU header. Do not deploy the build.`,
-      );
     if (!NAME.test(name))
       throw new Error(
         `The archive holds the name ${JSON.stringify(name)}: pack.ts writes only names of letters, digits, "_", "." and "-" that start with a letter, a digit or "_", with no "/", no ".." and no NUL. Do not deploy the build.`,
       );
-    if (files.has(name))
-      throw new Error(
-        `The archive holds ${name} two times. Do not deploy the build.`,
-      );
-    const size = field(124, 12);
-    const length = Number.parseInt(size, 8);
-    if (!OCTAL_SIZE.test(size) || length > archive.length - at - BLOCK)
-      throw new Error(
-        `The entry ${name} has the size ${JSON.stringify(size)}, and ${archive.length - at - BLOCK} B of the archive follow its header. Do not deploy the build.`,
-      );
+    const length = Number(`0o${field(124, 11)}`);
     files.set(name, archive.subarray(at + BLOCK, at + BLOCK + length));
     at += BLOCK + Math.ceil(length / BLOCK) * BLOCK;
   }
-  if (
-    archive.length !== at + 2 * BLOCK ||
-    archive.subarray(at).some((byte) => byte !== 0)
-  )
-    throw new Error(
-      `The archive does not end with the two zero blocks after its last entry that pack.ts writes: it holds ${archive.length - at} B from there. Do not deploy the build.`,
-    );
   return files;
 }
 

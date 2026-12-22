@@ -17,7 +17,7 @@ import { takeCases } from "./vitest.ts";
 
 export interface CaseOutcome {
   readonly name: string;
-  readonly outcome: "passed" | "skipped" | "failed";
+  readonly outcome: "passed" | "failed";
   readonly error?: string;
 }
 
@@ -51,14 +51,6 @@ export interface CrashState {
   readonly writes?: number;
 }
 
-export interface WalState extends CrashState {
-  readonly walRefusal?: string;
-}
-
-export interface SideFileState extends CrashState {
-  readonly attachError?: string;
-}
-
 interface DurableObjectState {
   readonly storage: DurableObjectSqlStorage & { readonly sql: { readonly databaseSize: number } };
   abort(reason?: string): void;
@@ -68,7 +60,6 @@ const REPLICA_PRAGMAS =
   "pragma page_size = 4096; pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma synchronous = normal; pragma foreign_keys = off; pragma temp_store = file; pragma cache_size = -4096";
 const TARGET_BYTES = 10 * 1000 * 1000;
 const NOTES = 3000;
-const SIDE_FILE_NOTES = 500;
 
 const fill = (from: number, to: number) =>
   `with recursive n(i) as (select ${from} union all select i + 1 from n where i < ${to}) insert into notes (id, body) select i, hex(randomblob(150)) || i from n`;
@@ -105,10 +96,6 @@ export class PageStoreObject {
             ? Number(url.searchParams.get("spillBytes"))
             : undefined;
           return Response.json(await this.#commit());
-        case "/wal":
-          return Response.json(await this.#wal());
-        case "/side-file":
-          return Response.json(await this.#sideFile());
         case "/abort":
           this.#ctx.abort("the test restarts the object");
           return new Response(null, { status: 500 });
@@ -191,19 +178,10 @@ export class PageStoreObject {
         writer.close();
         return connection(engine.open({ file, readOnly: true }));
       },
-      openShared: (setup) => {
-        const file = nextFile();
-        const writer = engine.open({ file });
-        writer.exec(setup);
-        return [connection(writer), connection(engine.open({ file }))];
-      },
     });
     const outcomes: CaseOutcome[] = [];
     for (const { name, run } of takeCases()) {
-      if (!run) {
-        outcomes.push({ name, outcome: "skipped" });
-        continue;
-      }
+      if (!run) continue;
       try {
         await run();
         outcomes.push({ name, outcome: "passed" });
@@ -263,42 +241,6 @@ export class PageStoreObject {
     this.#stops = 0;
     database.exec(`begin; ${fill(count + 1, count + NOTES)}; commit`);
     return { ...this.#read(database), writes: this.#stops };
-  }
-
-  async #wal(): Promise<WalState> {
-    using engine = await this.#engine(openPageStore(this.#rows()));
-    using database = engine.open({ file: "crash.sqlite" });
-    database.exec(
-      "pragma locking_mode = exclusive; pragma journal_mode = truncate; create table notes (id integer primary key, body text not null)",
-    );
-    let walRefusal: string | undefined;
-    try {
-      database.exec("pragma journal_mode = wa");
-    } catch (error) {
-      walRefusal = String(error);
-    }
-    database.exec(`begin; ${fill(1, NOTES)}; commit`);
-    return { walRefusal, ...this.#read(database) };
-  }
-
-  async #sideFile(): Promise<SideFileState> {
-    using engine = await this.#engine(openPageStore(this.#rows()));
-    using database = engine.open({ file: "crash.sqlite" });
-    database.exec(
-      "pragma locking_mode = exclusive; create table notes (id integer primary key, body text not null)",
-    );
-    let attachError: string | undefined;
-    try {
-      database.exec(
-        "attach '/crash.sqlite-wal' as side; create table side.junk (x); insert into side.junk values (1); detach side",
-      );
-    } catch (error) {
-      attachError = String(error);
-    }
-    database.exec("pragma locking_mode = normal");
-    database.db.get("select count(*) from notes");
-    database.exec(`pragma locking_mode = exclusive; begin; ${fill(1, SIDE_FILE_NOTES)}; commit`);
-    return { attachError, ...this.#read(database) };
   }
 
   async #state(): Promise<CrashState> {

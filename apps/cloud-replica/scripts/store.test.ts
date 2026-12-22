@@ -290,6 +290,16 @@ describe("the check of the consumer", () => {
       refused: GOOD.length,
     });
   });
+
+  test("refuses a file outside of the build folder in a build that has the asked digest", () => {
+    const outside = ["../LICENSE", LICENSE] as const;
+    const digest = buildDigest(new Map([...placeholderBuild, outside]));
+    const archive = resummed([
+      outside,
+      ["BUILD_DIGEST", encoder.encode(`${digest}\n`)],
+    ]);
+    expect(() => check(archive, digest)).toThrow(/holds the name/);
+  });
 });
 
 describe("fetchBuild", () => {
@@ -447,7 +457,9 @@ describe("fetchBuild", () => {
     const out = join(store.out, "build");
     mkdirSync(out);
     writeFileSync(join(out, "old.mjs"), "old");
-    await expect(fetchBuild(DIGEST, out)).rejects.toThrow(/not a regular file/);
+    await expect(fetchBuild(DIGEST, out)).rejects.toThrow(
+      /not the tar that pack\.ts writes/,
+    );
     expect(readdirSync(store.out)).toEqual(["build"]);
     expect(readdirSync(out)).toEqual(["old.mjs"]);
   });

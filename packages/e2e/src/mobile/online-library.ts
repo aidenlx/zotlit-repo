@@ -134,6 +134,10 @@ export interface OnlineLibrary {
   cloud: Cloud;
   zotero: FakeZoteroServer;
   accountId: string;
+  replacePdf(
+    paper: { item: string; pdf: string; name: string },
+    next: { file: string; title: string },
+  ): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -171,6 +175,15 @@ export async function startOnlineLibrary(): Promise<OnlineLibrary> {
       cloud,
       zotero,
       accountId,
+      replacePdf: async ({ item, pdf, name }, { file, title }) => {
+        const { md5 } = cloud.putFile(accountId, {
+          key: pdf,
+          name,
+          bytes: new Uint8Array(await readFile(file)),
+        });
+        api.user.updateItem(pdf, { md5, mtime: 1 });
+        api.user.updateItem(item, { title });
+      },
       close: async () => {
         await zotero?.close();
         await cloud.stop();
