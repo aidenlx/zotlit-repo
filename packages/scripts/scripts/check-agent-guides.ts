@@ -12,10 +12,6 @@ import { checkSkill, coversSkill, SKILL_CEILINGS } from "#agent-guide-size";
 import { checkFixturePages } from "#fixture/vault-pages";
 import { getWorkspaceRoot } from "#package-roots";
 
-const DOC_REFERENCE_BASELINE: ReadonlySet<string> = new Set([
-  "apps/obsidian/docs/adr/0087-annotation-drafts-and-pending-writes-stay-in-memory-per-field.md -> ../../../docs/content/docs/how-to/edit-pdf-annotations.mdx",
-]);
-
 const DOC_GLOBS = [
   "**/AGENTS.md",
   "**/CLAUDE.md",
@@ -86,10 +82,6 @@ for (const { path, name } of skills) {
 const result = checkAgentDocs(root, {
   docGlobs: DOC_GLOBS,
   pathRoots: PATH_ROOTS,
-  baseline: {
-    keys: DOC_REFERENCE_BASELINE,
-    file: "packages/scripts/scripts/check-agent-guides.ts",
-  },
   structure: {
     claudeImports: true,
     featureRecipes: {
@@ -133,6 +125,6 @@ if (failures.length > 0) {
   process.exitCode = 1;
 } else {
   console.log(
-    `check-agent-guides: ${skills.length} skills, none above its limit or ceiling; ${result.docs} agent docs, no broken link or path outside DOC_REFERENCE_BASELINE.`,
+    `check-agent-guides: ${skills.length} skills, none above its limit or ceiling; ${result.docs} agent docs, no broken link or path.`,
   );
 }

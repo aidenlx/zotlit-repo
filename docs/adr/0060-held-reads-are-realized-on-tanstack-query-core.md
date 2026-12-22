@@ -1,6 +1,6 @@
 # Held Reads are realized on TanStack Query Core
 
-Held Reads ([ADR 0054](0054-held-reads-serve-the-old-answer-until-a-fresh-read-replaces-it.md)) are realized on **`@tanstack/query-core`**. The annotation repository (aidenlx/zotlit#824) also needs the same serve-old-value rules plus a mutation cache, abort signals, and prefix invalidation; [ADR 0064](../../apps/obsidian/docs/adr/0064-surfaces-draw-pending-proposals-from-query-core-mutation-variables.md) draws those mutation variables as Pending Proposals and pins Query Core's focus. The Held Read stays the domain concept and the term: a Held Read is a projection of a query's state, built by one plugin-wide query-client service that every owner receives through the container.
+Held Reads ([ADR 0054](0054-held-reads-serve-the-old-answer-until-a-fresh-read-replaces-it.md)) are realized on **`@tanstack/query-core`**. The annotation repository (aidenlx/zotlit#824) also needs the same serve-old-value rules plus a mutation cache, abort signals, and prefix invalidation; surfaces draw those mutation variables as Pending Proposals, and the query-client service pins Query Core's focus. The Held Read stays the domain concept and the term: a Held Read is a projection of a query's state, built by one plugin-wide query-client service that every owner receives through the container.
 
 ## Rules
 
