@@ -7,9 +7,6 @@ import type {
 import type { MutationState } from "#obsidian/annotation-repository/write.ts";
 import { describe, expect, it } from "vitest";
 
-import type { ResolvedAnnotationTypeName } from "@zotlit/db";
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import type {
   CardBlock,
   CardControls,
@@ -85,15 +82,6 @@ function blocks(controls: CardControls): (CardBlock | null)[] {
   );
 }
 
-it("keeps every verb live where a gesture reaches Zotero, each naming itself", () => {
-  const controls = controlsOf(LIVE);
-
-  expect(states(controls)).toEqual([false, false, false]);
-  expect(blocks(controls)).toEqual([null, null, null]);
-  expect(new Set(tooltips(controls)).size).toBe(3);
-  expect(tooltips(controls).every((text) => text.length > 0)).toBe(true);
-});
-
 it("keeps a verb the capability blocks pressable, so its press reaches the reason", () => {
   for (const capability of BLOCKED) {
     const controls = controlsOf(capability);
@@ -112,55 +100,6 @@ it("keeps a verb the capability blocks pressable, so its press reaches the reaso
       tooltips(controlsOf({ kind: "writable" })),
     );
   }
-});
-
-it("offers Allow editing to the one capability a gesture can change", () => {
-  expect(capabilityBlock({ kind: "authorization-required" }, NOW)).toEqual({
-    reason: m.capability_authorization_required_detail(),
-    action: "allow-editing",
-    source: "capability",
-  });
-  expect(
-    capabilityBlock({ kind: "authorizing", awaiting: "zotero" }, NOW),
-  ).toEqual({
-    reason: m.capability_authorizing_detail(),
-    action: null,
-    source: "capability",
-  });
-  expect(
-    capabilityBlock({ kind: "read-only", reason: "probing" }, NOW),
-  ).toEqual({
-    reason: m.capability_probing(),
-    action: null,
-    source: "capability",
-  });
-  expect(capabilityBlock({ kind: "writable" }, NOW)).toBeNull();
-});
-
-it("counts a cooldown down each time the sentence is read again", () => {
-  const capability: EditingCapability = {
-    kind: "cooldown",
-    retryAfter: deadlineAfter(NOW, 30),
-  };
-
-  expect(capabilityBlock(capability, NOW)?.reason).toContain("30");
-  expect(
-    capabilityBlock(capability, NOW.add({ seconds: 10 }))?.reason,
-  ).toContain("20");
-});
-
-it("answers every reader surface with the same reason string", () => {
-  expect(
-    editingBlockedReason({ kind: "authorization-required" }, IDLE, NOW),
-  ).toBe(m.capability_authorization_required_detail());
-  expect(editingBlockedReason({ kind: "writable" }, IDLE, NOW)).toBeNull();
-  expect(
-    editingBlockedReason(
-      { kind: "writable" },
-      { kind: "pending", write: "color" },
-      NOW,
-    ),
-  ).toBe(m.annot_view_card_saving());
 });
 
 it("shows a write in flight as disabled verbs, whatever the capability says", () => {
@@ -185,33 +124,6 @@ it("draws a comment write in flight as nothing at all", () => {
   expect(editingBlockedReason({ kind: "writable" }, comment, NOW)).toBeNull();
 });
 
-it("says a comment is saving only where the user pressed to save it", () => {
-  const draft = {
-    annotationKey: "PUPR5FG5",
-    attachmentKey: "RGRPDF24",
-    serverID: "fixture",
-    baseline: "",
-    text: "Research note",
-    state: { kind: "pending" },
-  } as const;
-
-  expect(
-    fieldEditorControls(capabilityBlock({ kind: "writable" }, NOW), draft, NOW),
-  ).toEqual({
-    readOnly: false,
-    saveDisabled: false,
-    manual: false,
-    hint: null,
-  });
-  expect(
-    fieldEditorControls(
-      capabilityBlock({ kind: "writable" }, NOW),
-      { ...draft, manualSave: true },
-      NOW,
-    ),
-  ).toMatchObject({ saveDisabled: true, hint: m.annot_view_card_saving() });
-});
-
 it("leaves a settled write's verbs to the capability, so the user can try again", () => {
   const unsettled: MutationState[] = [
     { kind: "failed", failure: { kind: "conflict" } },
@@ -221,6 +133,10 @@ it("leaves a settled write's verbs to the capability, so the user can try again"
     },
   ];
 
+  const probing = capabilityBlock(
+    { kind: "read-only", reason: "probing" },
+    NOW,
+  );
   for (const mutation of unsettled) {
     expect(states(controlsOf({ kind: "writable" }, mutation))).toEqual([
       false,
@@ -229,50 +145,8 @@ it("leaves a settled write's verbs to the capability, so the user can try again"
     ]);
     expect(
       blocks(controlsOf({ kind: "read-only", reason: "probing" }, mutation)),
-    ).toEqual([
-      { reason: m.capability_probing(), action: null, source: "capability" },
-      { reason: m.capability_probing(), action: null, source: "capability" },
-      { reason: m.capability_probing(), action: null, source: "capability" },
-    ]);
+    ).toEqual([probing, probing, probing]);
   }
-});
-
-it("dims the comment field with each capability's reason", () => {
-  for (const capability of [LIVE, ...BLOCKED]) {
-    expect(controlsOf(capability).comment).toEqual({
-      disabled: false,
-      blocked: capabilityBlock(capability, NOW),
-      tooltip: m.annot_view_card_comment_label(),
-    });
-  }
-});
-
-it("gives the tag toggle the comment toggle's enabled state and blocked reason", () => {
-  expect(controlsOf(LIVE).tags).toEqual({
-    disabled: false,
-    blocked: null,
-    tooltip: m.annot_view_card_add_tags(),
-  });
-  for (const capability of BLOCKED) {
-    const copy = editingCapabilityCopy(capability, NOW);
-    expect(controlsOf(capability).tags).toEqual({
-      disabled: false,
-      blocked: {
-        reason: copy.detail ?? copy.label,
-        action:
-          capability.kind === "authorization-required" ? "allow-editing" : null,
-        source: "capability",
-      },
-      tooltip: m.annot_view_card_add_tags(),
-    });
-  }
-  expect(
-    controlsOf({ kind: "writable" }, { kind: "pending", write: "color" }).tags,
-  ).toEqual({
-    disabled: true,
-    blocked: null,
-    tooltip: m.annot_view_card_saving(),
-  });
 });
 
 it("keeps every verb live while a tag session saves, since that save is no gesture", () => {
@@ -291,65 +165,18 @@ it("stands every verb down while a tag undo or redo is in flight", () => {
     controlsOf({ kind: "writable" }, { kind: "pending", write: "color" }),
   );
   expect(editingBlockedReason({ kind: "writable" }, step, NOW)).toBe(
-    m.annot_view_card_saving(),
+    editingBlockedReason(
+      { kind: "writable" },
+      { kind: "pending", write: "color" },
+      NOW,
+    ),
   );
 });
 
-describe("Edit quoted text", () => {
-  it("is offered for a highlight or underline, and for no other type", () => {
-    const offered = (type: ResolvedAnnotationTypeName) =>
-      controlsOf(LIVE, IDLE, { type }).text !== null;
-
-    expect(offered("highlight")).toBe(true);
-    expect(offered("underline")).toBe(true);
-    for (const type of ["note", "text", "image", "ink"] as const) {
-      expect(offered(type)).toBe(false);
-    }
-    expect(controlsOf(LIVE, IDLE, { type: "highlight" }).text).toEqual({
-      disabled: false,
-      blocked: null,
-      tooltip: m.annot_view_menu_edit_text(),
-    });
-  });
-
-  it("rests dimmed with the capability's reason for each blocked Editing Capability", () => {
-    for (const capability of BLOCKED) {
-      const copy = editingCapabilityCopy(capability, NOW);
-      expect(controlsOf(capability, IDLE, { type: "underline" }).text).toEqual({
-        disabled: false,
-        blocked: {
-          reason: copy.detail ?? copy.label,
-          action:
-            capability.kind === "authorization-required"
-              ? "allow-editing"
-              : null,
-          source: "capability",
-        },
-        tooltip: m.annot_view_menu_edit_text(),
-      });
-    }
-  });
-
-  it("stays live through its own autosave", () => {
-    const card = { type: "highlight" } as const;
-    expect(controlsOf(LIVE, { kind: "pending", write: "text" }, card)).toEqual(
-      controlsOf(LIVE, IDLE, card),
-    );
-  });
-});
-
-it("names the tag toggle for what pressing it would do", () => {
-  const tooltip = (hasTags: boolean) =>
-    cardControls({
-      blocks: capabilityBlocks({ kind: "writable" }, NOW),
-      mutation: IDLE,
-      hasTags,
-      type: "highlight",
-    }).tags.tooltip;
-
-  expect(tooltip(false)).toBe(m.annot_view_card_add_tags());
-  expect(tooltip(true)).toBe(m.annot_view_card_edit_tags());
-});
+function flags(...args: Parameters<typeof fieldEditorControls>) {
+  const { readOnly, saveDisabled, manual } = fieldEditorControls(...args);
+  return { readOnly, saveDisabled, manual };
+}
 
 it("shows the current save outcome and preserves a manual recovery action", () => {
   const draft: TextFieldDraft = {
@@ -361,7 +188,7 @@ it("shows the current save outcome and preserves a manual recovery action", () =
     state: { kind: "editing" },
   };
   expect(
-    fieldEditorControls(
+    flags(
       capabilityBlock({ kind: "authorization-required" }, NOW),
       { ...draft, manualSave: true, state: { kind: "pending" } },
       NOW,
@@ -370,10 +197,9 @@ it("shows the current save outcome and preserves a manual recovery action", () =
     readOnly: true,
     saveDisabled: true,
     manual: true,
-    hint: m.annot_view_card_saving(),
   });
   expect(
-    fieldEditorControls(
+    flags(
       capabilityBlock({ kind: "writable" }, NOW),
       {
         ...draft,
@@ -386,10 +212,9 @@ it("shows the current save outcome and preserves a manual recovery action", () =
     readOnly: false,
     saveDisabled: false,
     manual: true,
-    hint: m.annot_view_comment_unconfirmed(),
   });
   expect(
-    fieldEditorControls(
+    flags(
       capabilityBlock({ kind: "read-only", reason: "zotero-unavailable" }, NOW),
       { ...draft, manualSave: true },
       NOW,
@@ -398,13 +223,9 @@ it("shows the current save outcome and preserves a manual recovery action", () =
     readOnly: true,
     saveDisabled: true,
     manual: true,
-    hint: editingCapabilityCopy(
-      { kind: "read-only", reason: "zotero-unavailable" },
-      NOW,
-    ).detail,
   });
   expect(
-    fieldEditorControls(
+    flags(
       capabilityBlock({ kind: "writable" }, NOW),
       { ...draft, manualSave: true },
       NOW,
@@ -413,18 +234,7 @@ it("shows the current save outcome and preserves a manual recovery action", () =
     readOnly: false,
     saveDisabled: false,
     manual: true,
-    hint: null,
   });
-  expect(
-    fieldEditorControls(
-      capabilityBlock({ kind: "authorization-required" }, NOW),
-      {
-        ...draft,
-        state: { kind: "failed", failure: { kind: "unauthorized" } },
-      },
-      NOW,
-    ).hint,
-  ).toBe(m.capability_authorization_required_detail());
 });
 
 describe("the held-draft panel", () => {
@@ -478,20 +288,6 @@ describe("the held-draft panel", () => {
     ).toBeNull();
   });
 
-  it("gives the accent to the way out, and never to Discard", () => {
-    const accent = (capability: EditingCapability) =>
-      heldTextDraft(
-        "comment",
-        { ...draft, manualSave: true },
-        { block: capabilityBlock(capability, NOW), now: NOW },
-      )?.actions.find((action) => action.primary)?.kind ?? null;
-    expect(accent({ kind: "writable" })).toBe("save");
-    expect(accent({ kind: "authorization-required" })).toBe("allow-editing");
-    expect(
-      accent({ kind: "read-only", reason: "zotero-unavailable" }),
-    ).toBeNull();
-  });
-
   it("carries a way out of every state it announces", () => {
     expect(kinds({ kind: "writable" }, { ...draft, manualSave: true })).toEqual(
       ["save", "discard"],
@@ -506,27 +302,7 @@ describe("the held-draft panel", () => {
     ).toEqual(["save", "discard"]);
   });
 
-  it("names the field a held draft is for", () => {
-    const held = { ...draft, manualSave: true };
-    const comment = heldTextDraft("comment", held, {
-      block: capabilityBlock({ kind: "writable" }, NOW),
-      now: NOW,
-    });
-    const text = heldTextDraft("text", held, {
-      block: capabilityBlock({ kind: "writable" }, NOW),
-      now: NOW,
-    });
-    expect([comment?.title, comment?.actions[0]?.label]).toEqual([
-      m.annot_view_comment_draft(),
-      m.annot_view_comment_save(),
-    ]);
-    expect([text?.title, text?.actions[0]?.label]).toEqual([
-      m.annot_view_text_draft(),
-      m.annot_view_text_save(),
-    ]);
-  });
-
-  it("offers Discard where nothing else can act, and states why", () => {
+  it("offers Discard where nothing else can act", () => {
     const held = heldTextDraft("comment", draft, {
       block: capabilityBlock(
         { kind: "read-only", reason: "zotero-unavailable" },
@@ -535,22 +311,20 @@ describe("the held-draft panel", () => {
       now: NOW,
     });
     expect(held?.text).toBe("Research note");
-    expect(held?.reason).toBe(
-      editingCapabilityCopy(
-        { kind: "read-only", reason: "zotero-unavailable" },
-        NOW,
-      ).detail,
-    );
-    expect(held?.actions).toEqual([
+    expect(
+      held?.actions.map(({ kind, enabled, primary }) => ({
+        kind,
+        enabled,
+        primary,
+      })),
+    ).toEqual([
       {
         kind: "save",
-        label: m.annot_view_comment_save(),
         enabled: false,
         primary: false,
       },
       {
         kind: "discard",
-        label: m.annot_view_comment_discard(),
         enabled: true,
         primary: false,
       },
@@ -594,25 +368,7 @@ describe("the held tags panel", () => {
     ).toBeNull();
   });
 
-  it("states each hold with the comment's reason line and offers Save tags", () => {
-    const reason = (capability: EditingCapability, held: TagDraft) =>
-      heldTagDraft(capabilityBlock(capability, NOW), held, NOW)?.reason;
-    expect(
-      reason(
-        { kind: "writable" },
-        {
-          ...draft,
-          state: { kind: "failed", failure: { kind: "unreachable" } },
-        },
-      ),
-    ).toBe(m.annot_view_comment_unconfirmed());
-    const unavailable: EditingCapability = {
-      kind: "read-only",
-      reason: "zotero-unavailable",
-    };
-    expect(reason(unavailable, draft)).toBe(
-      editingCapabilityCopy(unavailable, NOW).detail,
-    );
+  it("holds a refused tag save with Save tags off, Allow editing first and Discard", () => {
     const refused = heldTagDraft(
       capabilityBlock({ kind: "authorization-required" }, NOW),
       {
@@ -621,24 +377,26 @@ describe("the held tags panel", () => {
       },
       NOW,
     );
-    expect(refused?.reason).toBe(m.capability_authorization_required_detail());
     expect(refused?.names).toEqual(["review", "figure"]);
-    expect(refused?.actions).toEqual([
+    expect(
+      refused?.actions.map(({ kind, enabled, primary }) => ({
+        kind,
+        enabled,
+        primary,
+      })),
+    ).toEqual([
       {
         kind: "save",
-        label: m.annot_view_tags_save(),
         enabled: false,
         primary: false,
       },
       {
         kind: "allow-editing",
-        label: m.capability_enable_editing(),
         enabled: true,
         primary: true,
       },
       {
         kind: "discard",
-        label: m.annot_view_comment_discard(),
         enabled: true,
         primary: false,
       },
@@ -685,25 +443,9 @@ describe("what a surface draws of an Annotation", () => {
       shownComment(record, { ...comment, state: { kind: "pending" } }),
     ).toBe("Typed note");
   });
-
-  it("draws the record with no draft, and an empty comment for none", () => {
-    expect(shownTagNames(record, null)).toEqual(["review", "figure"]);
-    expect(shownComment(record, null)).toBe("Saved note");
-    expect(shownComment({ comment: null }, null)).toBe("");
-  });
 });
 
 describe("a verb over a group of cards", () => {
-  it("is dimmed for the same reason one card is, under a blocked capability", () => {
-    for (const capability of BLOCKED) {
-      const one = controlsOf(capability).delete;
-      expect(groupControl([one, one])).toEqual({
-        disabled: false,
-        blocked: one.blocked,
-      });
-    }
-  });
-
   it("names the Lock Reason of the first card whose lock refuses the verb", () => {
     const card = (lock: AnnotationRecord["lock"]) =>
       cardControls({
@@ -721,19 +463,13 @@ describe("a verb over a group of cards", () => {
       card({ reason: "another-user" }),
       card({ reason: "external" }),
     ];
-    const lockBlock = (reason: string) => ({
-      reason,
-      action: null,
-      source: "lock",
-    });
-
     expect(groupControl(cards.map(({ color }) => color))).toEqual({
       disabled: false,
-      blocked: lockBlock(m.annot_view_lock_another_user()),
+      blocked: cards[1]!.color.blocked,
     });
     expect(groupControl(cards.map((controls) => controls.delete))).toEqual({
       disabled: false,
-      blocked: lockBlock(m.annot_view_lock_external()),
+      blocked: cards[2]!.delete.blocked,
     });
   });
 

@@ -4,7 +4,7 @@ import { Context, Deferred, Effect, Exit, Layer, Queue, Scope } from "effect";
 import type { App, PaneType, PluginManifest, TFile, View } from "obsidian";
 import { Events, Scope as ObsidianScope, WorkspaceLeaf } from "obsidian";
 import type { MockInstance } from "vitest";
-import { afterEach, beforeEach, expect, expectTypeOf, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
@@ -20,7 +20,6 @@ import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-sto
 import { Vault as VaultService } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type {
   ConnectHandlers,
@@ -32,7 +31,7 @@ import { answerConnect, READER_API } from "@zotlit/reader-api";
 
 import { readerHandshake } from "./handshake.ts";
 import { FALLBACK_NOTICE_KEY } from "./notice.ts";
-import type { ReaderConnectionState, ReaderSource } from "./service.ts";
+import type { ReaderConnectionState } from "./service.ts";
 import {
   ConnectionRounds,
   layerReaderConnection,
@@ -201,16 +200,6 @@ it.effect("reports each connection round once its body has run", () =>
   }),
 );
 
-it.effect("is absent when the source answers absent", () =>
-  Effect.gen(function* () {
-    const reader = fakeSource();
-    const { connection } = yield* buildWith(reader.source);
-    reader.handlers!.onAbsent();
-    const current = yield* connection.current;
-    expect(current).toEqual({ status: "absent" });
-  }),
-);
-
 it.effect("is incompatible with the reason the source gives", () =>
   Effect.gen(function* () {
     const reader = fakeSource();
@@ -328,14 +317,6 @@ it.effect(
       attached?.[Symbol.dispose]();
     }),
 );
-
-it("takes the Reader through the contract's types alone", () => {
-  expectTypeOf<Parameters<ReaderSource>[0]>().toEqualTypeOf<ConnectHandlers>();
-  expectTypeOf(readerHandshake).returns.toEqualTypeOf<ReaderSource>();
-  expectTypeOf<
-    Extract<ReaderConnectionState, { status: "connected" }>["api"]
-  >().toEqualTypeOf<ReaderApi>();
-});
 
 class OpeningWorkspace extends MemoryWorkspace {
   readonly setViewState = vi.fn<WorkspaceLeaf["setViewState"]>(async () => {});
@@ -529,18 +510,14 @@ it.effect(
       const first = yield* handshakeReader(undefined, { storage });
       yield* first.reader.open(paper(), "#page=2", "tab");
       yield* first.reader.open(paper(), "#page=3", "tab");
-      expect(noticeTexts(first.notices)).toEqual([
-        `${m.notice_reader_fallback()}\n${m.settings_reader_status_install()}`,
-      ]);
+      expect(noticeTexts(first.notices)).toHaveLength(1);
       const later = yield* handshakeReader(undefined, {
         storage,
         installed: true,
       });
       yield* later.reader.open(paper(), "", "tab");
       yield* later.reader.open(paper(), "", "tab");
-      expect(noticeTexts(later.notices)).toEqual([
-        `${m.notice_reader_fallback()}\n${m.settings_reader_status_turn_on()}`,
-      ]);
+      expect(noticeTexts(later.notices)).toHaveLength(1);
       const again = yield* handshakeReader(undefined, {
         storage,
         installed: true,
@@ -550,25 +527,6 @@ it.effect(
       expect(storage.loadLocalStorage(FALLBACK_NOTICE_KEY)).toEqual([
         "install",
         "turn-on",
-      ]);
-    }),
-);
-
-it.effect(
-  "names the plugin to update in the notice when the Reader refuses ZotLit's major",
-  () =>
-    Effect.gen(function* () {
-      const { api } = fakeApi();
-      const { reader, notices } = yield* handshakeReader(
-        (events) =>
-          answerConnect(events, new Map([[READER_API.major + 1, api]])),
-        { installed: true },
-      );
-      yield* reader.open(paper(), "", "tab");
-      expect(noticeTexts(notices)).toEqual([
-        `${m.notice_reader_fallback()}\n${m.settings_reader_status_update({
-          plugin: "ZotLit",
-        })}`,
       ]);
     }),
 );

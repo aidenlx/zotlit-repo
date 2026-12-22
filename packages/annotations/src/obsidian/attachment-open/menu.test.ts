@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Menu, Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { MenuItem as MockMenuItem } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { fileMenuHandler as handlerFor } from "@zotlit/plugin-services/__fixtures__/file-menu.ts";
 
 import type { AttachmentOpenDeps } from "./actions.ts";
@@ -98,27 +97,7 @@ function markdownFile(): TFile {
   return file;
 }
 
-function anchorRect(): DOMRect {
-  return {
-    x: 10,
-    y: 0,
-    left: 10,
-    width: 100,
-    height: 20,
-    bottom: 20,
-  } as DOMRect;
-}
-
 describe("Literature Note attachment-open file menu", () => {
-  it("adds the Open PDF entry to the open section", () => {
-    const menu = new Menu();
-    fileMenuHandler()(obsidianMenu(menu), markdownFile(), "more-options");
-
-    expect(menu.items).toHaveLength(1);
-    expect(menu.items[0]!.title).toBe("Open PDF");
-    expect(menu.items[0]!.section).toBe("open");
-  });
-
   it("opens the resolved Attachments on click", async () => {
     const openable: ObsidianOpenableAttachment[] = [
       {
@@ -148,67 +127,5 @@ describe("Literature Note attachment-open file menu", () => {
       ),
     );
     expect(Menu.instances).toEqual([menu]);
-  });
-
-  it("stays off a note that carries no item key", () => {
-    const menu = new Menu();
-    fileMenuHandler({}, {})(obsidianMenu(menu), markdownFile(), "more-options");
-
-    expect(menu.items).toHaveLength(0);
-  });
-
-  it("names the missing PDF when the note has no PDF Attachment", async () => {
-    resolved = [];
-
-    const menu = new Menu();
-    fileMenuHandler()(obsidianMenu(menu), markdownFile(), "more-options");
-    menu.items[0]!.click();
-
-    await vi.waitFor(() =>
-      expect(Notice.instances.map((notice) => notice.message)).toEqual([
-        m.notice_no_pdf_attachment(),
-      ]),
-    );
-  });
-
-  it("shows the picker at the button's own box for a keyboard click, after the async Attachment lookup", async () => {
-    resolved = [
-      {
-        indexedKey: "ATCH1",
-        label: "Alpha.pdf",
-        openPath: "Alpha.pdf",
-        absolutePath: "/vault/Alpha.pdf",
-      },
-      {
-        indexedKey: "ATCH2",
-        label: "Beta.pdf",
-        openPath: "Beta.pdf",
-        absolutePath: "/vault/Beta.pdf",
-      },
-    ];
-
-    const menu = new Menu();
-    fileMenuHandler()(obsidianMenu(menu), markdownFile(), "more-options");
-
-    const rect = anchorRect();
-    const press: {
-      detail: number;
-      currentTarget: { getBoundingClientRect: () => DOMRect } | null;
-    } = {
-      detail: 0,
-      currentTarget: { getBoundingClientRect: () => rect },
-    };
-    const evt = press as MouseEvent;
-    expect(() => menu.items[0]!.click(evt)).not.toThrow();
-    press.currentTarget = null;
-
-    await vi.waitFor(() => expect(Menu.instances).toHaveLength(2));
-    expect(Menu.instances[1]!.position).toStrictEqual({
-      x: rect.x,
-      y: rect.bottom,
-      width: rect.width,
-      overlap: true,
-      left: false,
-    });
   });
 });

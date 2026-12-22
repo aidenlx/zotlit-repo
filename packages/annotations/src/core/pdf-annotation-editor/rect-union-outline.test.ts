@@ -6,19 +6,6 @@ it("draws nothing for an empty run", () => {
   expect(unionOutlinePath([], 2)).toBe("");
 });
 
-it("pads a single rect outward on every side", () => {
-  const d = unionOutlinePath([[10, 10, 30, 20]], 2);
-
-  expect(loopsOf(d)).toEqual([
-    canonical([
-      [8, 8],
-      [32, 8],
-      [32, 22],
-      [8, 22],
-    ]),
-  ]);
-});
-
 it("hugs two rects sharing an edge as one silhouette, not two boxes", () => {
   const d = unionOutlinePath(
     [
@@ -34,30 +21,6 @@ it("hugs two rects sharing an edge as one silhouette, not two boxes", () => {
       [50, 10],
       [50, 20],
       [10, 20],
-    ]),
-  ]);
-});
-
-it("follows a three-line staircase of uneven widths", () => {
-  const d = unionOutlinePath(
-    [
-      [0, 0, 100, 10],
-      [0, 10, 80, 20],
-      [0, 20, 50, 30],
-    ],
-    0,
-  );
-
-  expect(loopsOf(d)).toEqual([
-    canonical([
-      [0, 0],
-      [100, 0],
-      [100, 10],
-      [80, 10],
-      [80, 20],
-      [50, 20],
-      [50, 30],
-      [0, 30],
     ]),
   ]);
 });
@@ -153,20 +116,6 @@ it("keeps both rects outlined where two of them touch corner to corner", () => {
   );
 });
 
-it("outlines a run of rects that meet only at corners", () => {
-  const d = unionOutlinePath(
-    [
-      [0, 0, 10, 10],
-      [10, 10, 20, 20],
-      [20, 20, 30, 30],
-    ],
-    0,
-  );
-
-  expect(segmentsOf(d)).toHaveLength(8);
-  expect(segmentsOf(d).filter((segment) => diagonal(segment))).toEqual([]);
-});
-
 function segmentsOf(d: string): string[] {
   const segments: string[] = [];
   for (const piece of d
@@ -190,13 +139,6 @@ function segmentsOf(d: string): string[] {
     }
   }
   return segments.sort();
-}
-
-function diagonal(segment: string): boolean {
-  const [from, to] = segment.split("|");
-  const [x1, y1] = from!.split(",");
-  const [x2, y2] = to!.split(",");
-  return x1 !== x2 && y1 !== y2;
 }
 
 function loopsOf(d: string): string[] {

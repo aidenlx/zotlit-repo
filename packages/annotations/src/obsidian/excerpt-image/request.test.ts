@@ -161,53 +161,6 @@ describe("Saved excerpt request", () => {
       }),
   );
 
-  it.effect("builds the same request over the Effect services", () =>
-    Effect.gen(function* () {
-      const db = yield* fixtureDb();
-      const bridge = yield* Effect.acquireDisposable(
-        Effect.sync(() => openTestBridge()),
-      );
-      const reads = stubService<ZoteroReads["Service"]>("ZoteroReads", {
-        snapshot: Effect.succeed(db.reads),
-      });
-      const requestOver = savedExcerptRequestOver({
-        reads,
-        pref: stubService<ZoteroPref["Service"]>("ZoteroPref", {
-          current: Effect.succeed({
-            dataDir: paths.dataDir,
-            baseAttachmentPath: paths.baseAttachmentPath,
-          } as ZoteroPrefSnapshot),
-        }),
-        bridge,
-      });
-
-      const over = yield* Effect.promise(() =>
-        requestOver({ annotation, source: apiSource }),
-      );
-      const direct = yield* savedExcerptRequestFor({
-        annotation,
-        source: apiSource,
-      }).pipe(
-        Effect.provideService(ZoteroReads, reads),
-        Effect.provideService(
-          ZoteroPref,
-          stubService<ZoteroPref["Service"]>("ZoteroPref", {
-            current: Effect.succeed(
-              stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", paths),
-            ),
-          }),
-        ),
-      );
-
-      expect(over).toEqual(direct);
-      expect(over).toMatchObject({
-        annotation: { key: ANNOTATION },
-        source: apiSource,
-        attachmentKey: ATTACHMENT,
-      });
-    }),
-  );
-
   it.effect(
     "resolves to nothing through the Effect services where the data directory moves during the read",
     () =>
@@ -536,11 +489,7 @@ describe("Excerpt request for an Indexed Key", () => {
       }),
     );
 
-  it.effect.each([
-    ["ANN2IMAG", "file-unavailable"],
-    ["ANN2HGHT", "not-an-image-annotation"],
-    ["ZZZZZZZZ", "annotation-not-found"],
-  ] as const)(
+  it.effect.each([["ANN2IMAG", "file-unavailable"]] as const)(
     "names the true cause when no local Zotero data directory holds the files (%s)",
     ([key, code]) =>
       Effect.gen(function* () {

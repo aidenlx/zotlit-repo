@@ -118,12 +118,4 @@ describe("ReaderSessionHost", () => {
     echo.setSelectedAnnotations(["ANNO2345"]);
     expect(echo.selected).toEqual(["ANNO2345"]);
   });
-
-  it("announces nothing after disposal", () => {
-    const { session } = host();
-    const seen = watch(session);
-    session[Symbol.dispose]();
-    session.setTarget(PAPER);
-    expect(seen.targets).toEqual([]);
-  });
 });

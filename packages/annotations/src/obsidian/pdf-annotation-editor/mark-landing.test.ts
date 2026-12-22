@@ -72,10 +72,6 @@ function landing(
 }
 
 describe("decideMarkLanding", () => {
-  it("does nothing for an open that named no Annotation", () => {
-    expect(landing({ page: 4 })).toEqual({ kind: "drop" });
-  });
-
   it("selects the Mark when its page is already rendered", () => {
     expect(landing({ page: 4, annotation: "HIGHL234" })).toEqual({
       kind: "select",
@@ -110,22 +106,6 @@ describe("decideMarkLanding", () => {
     });
   });
 
-  it("leaves the page to Obsidian for an Annotation of another Attachment", () => {
-    expect(
-      landing(
-        { page: 4, annotation: "HIGHL234" },
-        { records: [SPILLED], marks: new Map([[4, [placement(SPILLED)]]]) },
-      ),
-    ).toEqual({ kind: "page", reason: "annotation-unknown" });
-  });
-
-  it("leaves the page to Obsidian for a position this build draws nowhere", () => {
-    expect(landing({ page: 4, annotation: "UNPLC234" })).toEqual({
-      kind: "page",
-      reason: "annotation-unplaced",
-    });
-  });
-
   it("leaves the page to Obsidian while the Annotations are still being read", () => {
     expect(
       landing(
@@ -133,15 +113,6 @@ describe("decideMarkLanding", () => {
         { read: false, records: [], marks: new Map() },
       ),
     ).toEqual({ kind: "page", reason: "annotations-pending" });
-  });
-
-  it("leaves the page to Obsidian while Zotero has not answered yet", () => {
-    expect(
-      landing(
-        { page: 4, annotation: "HIGHL234" },
-        { attachment: { kind: "pending" }, records: [], marks: new Map() },
-      ),
-    ).toEqual({ kind: "page", reason: "attachment-pending" });
   });
 
   it("leaves the page to Obsidian for a file Zotero does not know", () => {

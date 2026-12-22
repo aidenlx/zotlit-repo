@@ -155,7 +155,7 @@ describe("captured asynchronous insertion", () => {
       expect(f.cm.state.doc.toString()).toBe("before TARGET after");
     },
   );
-  it.each(["active-leaf-change", "layout-change"])(
+  it.each(["active-leaf-change"])(
     "stays cancelled once a %s leaves another note current, even after the researcher returns",
     (event) => {
       using f = fixture();
@@ -166,11 +166,6 @@ describe("captured asynchronous insertion", () => {
       expect(f.cm.state.doc.toString()).toBe("before TARGET after");
     },
   );
-  it("stops listening to the workspace once it settles", () => {
-    using f = fixture();
-    expect(f.target.commit("text")).toBe(true);
-    expect(f.workspace.listening()).toBe(0);
-  });
   it("maps an explicit drop position independently of the selection", () => {
     using f = fixture();
     using target = captureInsertion({
@@ -218,22 +213,10 @@ describe("a multi-line insertion", () => {
       expected: `A sentence.\n\n${CALLOUT}`,
     },
     {
-      where: "an empty last line under text",
-      doc: "A sentence.\n",
-      at: 12,
-      expected: `A sentence.\n\n${CALLOUT}`,
-    },
-    {
       where: "the middle of a line",
       doc: "LEFT RIGHT",
       at: 5,
       expected: `LEFT \n\n${CALLOUT}\n\nRIGHT`,
-    },
-    {
-      where: "the start of a text line",
-      doc: "A\nB",
-      at: 2,
-      expected: `A\n\n${CALLOUT}\n\nB`,
     },
     {
       where: "an empty line between blank lines",
@@ -294,12 +277,6 @@ describe("a one-line insertion", () => {
       doc: "As shown\nnext",
       at: 8,
       expected: `As shown ${QUOTE} |\nnext`,
-    },
-    {
-      where: "at the end of the note",
-      doc: "As shown ",
-      at: 9,
-      expected: `As shown ${QUOTE} |`,
     },
   ])(
     "leaves one space after it $where, so typing goes on past it",

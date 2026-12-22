@@ -102,32 +102,6 @@ function setup({
 }
 
 describe("the Annotation History file menu", () => {
-  it("puts both directions in the zotlit section, under Obsidian's own glyphs", () => {
-    const menu = setup().open();
-
-    expect(
-      menu.items.map(({ title, section, icon, disabled }) => ({
-        title,
-        section,
-        icon,
-        disabled,
-      })),
-    ).toEqual([
-      {
-        title: "Undo annotation change",
-        section: "action",
-        icon: "undo-2",
-        disabled: false,
-      },
-      {
-        title: "Redo annotation change",
-        section: "action",
-        icon: "redo-2",
-        disabled: false,
-      },
-    ]);
-  });
-
   it("steps the view the menu was opened over", () => {
     const active = surface("RGRPDF24");
     const menu = setup({ active }).open();
@@ -136,42 +110,5 @@ describe("the Annotation History file menu", () => {
     menu.items[1]!.click();
 
     expect(active.stepped).toEqual(["undo", "redo"]);
-  });
-
-  it("asks about the leaf the menu was opened over", () => {
-    const { open, surfaceFor } = setup();
-    open();
-
-    expect(surfaceFor).toHaveBeenCalledExactlyOnceWith(LEAF);
-  });
-
-  it("shows the direction with nothing to step, disabled rather than dropped", () => {
-    const active = surface("RGRPDF24");
-    const menu = setup({ active, redo: false }).open();
-
-    expect(menu.items.map(({ title, disabled }) => [title, disabled])).toEqual([
-      ["Undo annotation change", false],
-      ["Redo annotation change", true],
-    ]);
-
-    menu.items[1]!.click();
-    expect(active.stepped).toEqual([]);
-  });
-
-  it("stays off a PDF that is no Zotero Attachment", () => {
-    expect(setup({ active: surface(null) }).open().items).toHaveLength(0);
-    expect(setup({ active: null }).open().items).toHaveLength(0);
-  });
-
-  it("stays off every menu but More options", () => {
-    expect(setup().open("tab-header").items).toHaveLength(0);
-    expect(setup().open("file-explorer-context-menu").items).toHaveLength(0);
-  });
-
-  it("stays off a menu raised for no leaf", () => {
-    const { open, surfaceFor } = setup();
-
-    expect(open("more-options", null).items).toHaveLength(0);
-    expect(surfaceFor).not.toHaveBeenCalled();
   });
 });

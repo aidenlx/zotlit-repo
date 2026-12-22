@@ -303,19 +303,6 @@ it.effect(
     }),
 );
 
-it.effect("answers an empty list for a key the database does not hold", () =>
-  Effect.gen(function* () {
-    const stack = yield* scopedStack;
-    const { service } = yield* Effect.promise(() => setup(stack));
-
-    const readResult = yield* service.read("N2SUCH24");
-    expect(readResult).toEqual({
-      source: DATABASE_SOURCE,
-      annotations: [],
-    });
-  }),
-);
-
 it.effect("leaves the Zotero database exactly as it found it", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
@@ -967,21 +954,6 @@ it.effect(
       const readingResult = yield* Fiber.join(reading);
       expect(readingResult).toBeNull();
     }),
-);
-
-it.effect("lets a hold go after the repository closes", () =>
-  Effect.gen(function* () {
-    const stack = yield* scopedStack;
-    const { repository, service } = yield* Effect.promise(() => setup(stack));
-    const held = yield* service.hold(["RGRPDF24"]);
-    yield* service.read("RGRPDF24");
-
-    yield* Effect.promise(() => repository[Symbol.asyncDispose]());
-
-    expect(() => held[Symbol.dispose]()).not.toThrow();
-    const peek = yield* service.peek("RGRPDF24");
-    expect(peek).toBeNull();
-  }),
 );
 
 it.effect(

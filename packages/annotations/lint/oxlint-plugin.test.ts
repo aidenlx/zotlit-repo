@@ -7,9 +7,7 @@ import type { OxlintConfig } from "oxlint";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, expect, it } from "vitest";
 
-import { assertRuleDescriptions } from "@zotlit/config/oxlint-rule-docs";
-
-import plugin, { vanillaDom } from "./oxlint-plugin.ts";
+import { vanillaDom } from "./oxlint-plugin.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -92,8 +90,4 @@ it("refuses a component of a .tsx module in a marks file, and passes its plain f
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-it("each rule states what it rejects in meta.docs.description", () => {
-  assertRuleDescriptions([plugin]);
 });

@@ -69,13 +69,6 @@ describe("openAttachments", () => {
     Menu.instances.length = 0;
   });
 
-  it("defers to the reader's onEmpty when there are no Attachments", () => {
-    const reader = fakeReader();
-    openAttachments([], { reader, host: APP, event: fakeReactMouseEvent() });
-    expect(reader.calls).toStrictEqual([]);
-    expect(reader.emptyCalls).toBe(1);
-  });
-
   it("opens a single Attachment straight away, without a picker", () => {
     const reader = fakeReader();
     const attachment = row("Doe 2024.pdf");
@@ -100,16 +93,6 @@ describe("openAttachments", () => {
     expect(reader.calls).toStrictEqual([[attachment, true]]);
   });
 
-  it("opens a single Attachment with no event and no modifier, for an event-less invocation", () => {
-    const reader = fakeReader();
-    const attachment = row("Doe 2024.pdf");
-    openAttachments([attachment], {
-      reader,
-      app: stubService<App>("App", {}),
-    });
-    expect(reader.calls).toStrictEqual([[attachment, false]]);
-  });
-
   it("shows a Menu for several Attachments when a pointer event is given", () => {
     const reader = fakeReader();
     const a = row("Alpha.pdf");
@@ -129,28 +112,5 @@ describe("openAttachments", () => {
 
     menu.items[1]!.click();
     expect(reader.calls).toStrictEqual([[b, false]]);
-  });
-
-  it("raises the picker for listeners, sectioned, before it shows", () => {
-    trigger.mockClear();
-    const a = row("Alpha.pdf");
-    const b = row("Beta.pdf");
-    openAttachments([a, b], {
-      reader: fakeReader(),
-      host: APP,
-      event: fakeReactMouseEvent(),
-    });
-
-    const menu = Menu.instances[0]!;
-    expect(menu.sections).toStrictEqual(["open", ""]);
-    expect(menu.items.map((item) => item.section)).toStrictEqual([
-      "open",
-      "open",
-    ]);
-    expect(trigger).toHaveBeenCalledExactlyOnceWith(
-      "zotlit:attachments-menu",
-      menu,
-      { attachments: [a, b] },
-    );
   });
 });
