@@ -41,7 +41,10 @@ import type {
   QueryTypedJob,
 } from "./worker-protocol.ts";
 
-const localQueryStop = () => deadlineStop(LOCAL_QUERY_TIME_LIMIT_MS);
+const oneDeadlineForJob = () => {
+  let stop: QueryStop | undefined;
+  return () => (stop ??= deadlineStop(LOCAL_QUERY_TIME_LIMIT_MS));
+};
 
 export interface QueryJobEnv {
   readonly wordSearch?: WordSearch;
@@ -235,13 +238,13 @@ export const makeQueryJobRunner = ({
   meter,
   wordSearch = "index",
   yieldToForeground,
-  stop = localQueryStop,
+  stop,
 }: QueryJobRoot): QueryJobRunner => ({
   run: (job, { client, libraryRevision, recentRows, budgetBytes, search }) =>
     Effect.gen(function* () {
       return yield* runQueryJob(job, {
         yieldToForeground,
-        stop,
+        stop: stop ?? oneDeadlineForJob(),
         budgetBytes,
         client,
         libraryRevision,
@@ -261,7 +264,7 @@ export const makeQueryJobRunner = ({
           answerParts(job, {
             wordSearch,
             yieldToForeground,
-            stop,
+            stop: stop ?? oneDeadlineForJob(),
             budgetBytes,
             client,
             libraryRevision,
