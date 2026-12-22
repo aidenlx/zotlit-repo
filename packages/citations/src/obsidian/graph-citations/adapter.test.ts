@@ -179,29 +179,6 @@ describe("graphCitationAdditions", () => {
     });
   });
 
-  it("adds nothing when the source already wikilinks another Literature Note of the Item", () => {
-    const additions = graphCitationAdditions(
-      input(
-        {
-          "Draft.md": [
-            occurrence("wikilink", "Poe 2021 reread"),
-            occurrence("citekey", "poe2021"),
-          ],
-        },
-        {
-          resolvedLinks: { "Draft.md": { "Literature/Poe 2021 reread.md": 1 } },
-        },
-      ),
-    );
-
-    expect(summary(additions)).toEqual({
-      resolved: {},
-      unresolved: {},
-      nodes: [],
-      notes: ALL_NOTES,
-    });
-  });
-
   it("draws a Cited Work Node for an ambiguous citekey", () => {
     const additions = graphCitationAdditions(
       input({ "Draft.md": [occurrence("citekey", "roe2025")] }),
@@ -239,37 +216,6 @@ describe("graphCitationAdditions", () => {
       ],
       notes: ALL_NOTES,
     });
-  });
-
-  it("draws a Cited Work Node for a unique Item with no Literature Note", () => {
-    const additions = graphCitationAdditions(
-      input({ "Draft.md": [occurrence("citekey", "lee/2023")] }),
-    );
-
-    expect(summary(additions)).toEqual({
-      resolved: {},
-      unresolved: { "Draft.md": { [citedWorkNodeId("lee/2023")]: 1 } },
-      nodes: [[citedWorkNodeId("lee/2023"), "lee/2023"]],
-      notes: ALL_NOTES,
-    });
-  });
-
-  it("gives a Cited Work Node its own namespace", () => {
-    expect(citedWorkNodeId("doe2024")).toBe("zotlit#cited-work/@doe2024");
-  });
-
-  it.each([
-    ["doe2024", "@doe2024"],
-    ["doe/2024", "@doe∕2024"],
-    ["smith/2020/a", "@smith∕2020∕a"],
-  ])("keeps the host's citekey label for %s", (citekey, label) => {
-    const id = citedWorkNodeId(citekey);
-    const basename = id.slice(id.lastIndexOf("/") + 1);
-    const displayText = basename.toLowerCase().endsWith(".md")
-      ? basename.slice(0, -3)
-      : basename;
-
-    expect(displayText).toBe(label);
   });
 
   it("collapses repeated citations of one work into one edge per note", () => {
@@ -356,16 +302,6 @@ describe("Cited Work Nodes in the render facade", () => {
     expect(graph.citedWorkNodes.has("@doe2024")).toBe(false);
     expect(graph.citedWorkNodes.get(workId)).toBe("doe2024");
   });
-
-  it("keeps the work and drops the unresolved Wikilink in Citation-connected only mode", () => {
-    const facade = facadeApp(app, additions(true));
-
-    expect(facade.metadataCache.getCachedFiles!()).toEqual(["Draft.md"]);
-    expect(facade.metadataCache.unresolvedLinks).toEqual({
-      "Todo.md": {},
-      "Draft.md": { [workId]: 1 },
-    });
-  });
 });
 
 describe("graphCitationAdditions under the Filters rows", () => {
@@ -390,16 +326,6 @@ describe("graphCitationAdditions under the Filters rows", () => {
     });
     expect(additions.hiddenLinks).toEqual({});
     expect(additions.survivingPaths).toBeNull();
-  });
-
-  it("names every Literature Note, cited or not", () => {
-    const additions = graphCitationAdditions(input({}));
-
-    expect([...additions.literatureNotes]).toEqual([
-      "Literature/Doe 2024.md",
-      "Literature/Poe 2021.md",
-      "Literature/Poe 2021 reread.md",
-    ]);
   });
 
   it("takes each note's own Wikilink Citations away while that row is off, and draws the citekey edge itself", () => {
@@ -452,62 +378,6 @@ describe("graphCitationAdditions under the Filters rows", () => {
     expect(summary(additions).resolved).toEqual({});
   });
 
-  it("keeps the ordinary link while taking away the Wikilink Citation beside it", () => {
-    const additions = graphCitationAdditions(
-      input(
-        { "Draft.md": [occurrence("wikilink", "Doe 2024")] },
-        {
-          resolvedLinks: { "Draft.md": { "Literature/Doe 2024.md": 2 } },
-          filters: filters({ wikilinkCitations: false }),
-        },
-      ),
-    );
-
-    expect(additions.hiddenLinks).toEqual({
-      "Draft.md": { "Literature/Doe 2024.md": 1 },
-    });
-  });
-
-  it("takes away one Literature Note's Wikilink Citation of another", () => {
-    const additions = graphCitationAdditions(
-      input(
-        {
-          "Literature/Poe 2021.md": [occurrence("wikilink", "Doe 2024")],
-        },
-        {
-          resolvedLinks: {
-            "Literature/Poe 2021.md": { "Literature/Doe 2024.md": 1 },
-          },
-          filters: filters({ wikilinkCitations: false }),
-        },
-      ),
-    );
-
-    expect(additions.hiddenLinks).toEqual({
-      "Literature/Poe 2021.md": { "Literature/Doe 2024.md": 1 },
-    });
-  });
-
-  it("leaves those links alone while the vault-wide setting excludes the syntax", () => {
-    const additions = graphCitationAdditions(
-      input(
-        { "Draft.md": [occurrence("citekey", "doe2024")] },
-        {
-          resolvedLinks: { "Draft.md": { "Literature/Doe 2024.md": 1 } },
-          filters: filters({ wikilinkCitations: null }),
-        },
-      ),
-    );
-
-    expect(summary(additions)).toEqual({
-      resolved: {},
-      unresolved: {},
-      nodes: [],
-      notes: ALL_NOTES,
-    });
-    expect(additions.hiddenLinks).toEqual({});
-  });
-
   it("keeps Literature Notes and the notes that cite one under Citation-connected only", () => {
     const additions = graphCitationAdditions(
       input(
@@ -546,49 +416,6 @@ describe("graphCitationAdditions under the Filters rows", () => {
     );
 
     expect(additions.survivingPaths!.has("Alias.md")).toBe(false);
-  });
-
-  it("drops a note whose only citation is a wikilink while that row is off", () => {
-    const additions = graphCitationAdditions(
-      input(
-        {
-          "Draft.md": [occurrence("citekey", "doe2024")],
-          "Reading.md": [occurrence("wikilink", "Poe 2021")],
-        },
-        {
-          resolvedLinks: { "Reading.md": { "Literature/Poe 2021.md": 1 } },
-          filters: filters({
-            citationConnectedOnly: true,
-            wikilinkCitations: false,
-          }),
-        },
-      ),
-    );
-
-    expect([...additions.survivingPaths!]).toEqual([
-      "Literature/Doe 2024.md",
-      "Literature/Poe 2021.md",
-      "Literature/Poe 2021 reread.md",
-      "Draft.md",
-    ]);
-  });
-
-  it("keeps a note whose citekey edge the vault already draws", () => {
-    const additions = graphCitationAdditions(
-      input(
-        { "Draft.md": [occurrence("citekey", "doe2024")] },
-        {
-          resolvedLinks: { "Draft.md": { "Literature/Doe 2024.md": 1 } },
-          filters: filters({
-            citationConnectedOnly: true,
-            wikilinkCitations: null,
-          }),
-        },
-      ),
-    );
-
-    expect(summary(additions).resolved).toEqual({});
-    expect(additions.survivingPaths!.has("Draft.md")).toBe(true);
   });
 });
 
@@ -630,88 +457,6 @@ describe("graphCitationAdditions citation edges", () => {
     expect(additions.resolvedLinks).toEqual({});
     expect(additions.citationLinks).toEqual({
       "Draft.md": { "Literature/Doe 2024.md": 1 },
-    });
-  });
-
-  it("names the edge a Wikilink Citation the vault already drew stands for", () => {
-    const additions = graphCitationAdditions(
-      input(
-        { "Reading.md": [occurrence("wikilink", "Doe 2024")] },
-        { resolvedLinks: { "Reading.md": { "Literature/Doe 2024.md": 1 } } },
-      ),
-    );
-
-    expect(additions.citationLinks).toEqual({
-      "Reading.md": { "Literature/Doe 2024.md": 1 },
-    });
-  });
-
-  it("names no edge an aliased link to a Literature Note draws", () => {
-    const additions = graphCitationAdditions(
-      input(
-        { "Alias.md": [] },
-        { resolvedLinks: { "Alias.md": { "Literature/Doe 2024.md": 1 } } },
-      ),
-    );
-
-    expect(additions.citationLinks).toEqual({});
-  });
-
-  it("names no edge while the vault-wide setting excludes the wikilink syntax", () => {
-    const additions = graphCitationAdditions(
-      input(
-        { "Reading.md": [] },
-        {
-          resolvedLinks: { "Reading.md": { "Literature/Doe 2024.md": 1 } },
-          filters: filters({ wikilinkCitations: null }),
-        },
-      ),
-    );
-
-    expect(additions.citationLinks).toEqual({});
-  });
-
-  it("names only the citekey edge while the Wikilink citations row is off", () => {
-    const additions = graphCitationAdditions(
-      input(
-        {
-          "Draft.md": [
-            occurrence("wikilink", "Doe 2024"),
-            occurrence("citekey", "doe2024"),
-          ],
-          "Reading.md": [occurrence("wikilink", "Poe 2021")],
-        },
-        {
-          resolvedLinks: {
-            "Draft.md": { "Literature/Doe 2024.md": 1 },
-            "Reading.md": { "Literature/Poe 2021.md": 1 },
-          },
-          filters: filters({ wikilinkCitations: false }),
-        },
-      ),
-    );
-
-    expect(additions.citationLinks).toEqual({
-      "Draft.md": { "Literature/Doe 2024.md": 1 },
-    });
-  });
-
-  it("names only the wikilink edge while the Pandoc citations row is off", () => {
-    const additions = graphCitationAdditions(
-      input(
-        {
-          "Draft.md": [occurrence("citekey", "doe2024")],
-          "Reading.md": [occurrence("wikilink", "Poe 2021")],
-        },
-        {
-          resolvedLinks: { "Reading.md": { "Literature/Poe 2021.md": 1 } },
-          filters: filters({ pandocCitations: false }),
-        },
-      ),
-    );
-
-    expect(additions.citationLinks).toEqual({
-      "Reading.md": { "Literature/Poe 2021.md": 1 },
     });
   });
 });

@@ -332,7 +332,7 @@ it.effect("hides an old database draft and cancels its save schedule", () =>
       ),
     );
     yield* service.editTextField("comment", "PUPR5FG5", "First database");
-    yield* adjustLayerClock("1 second");
+    yield* adjustLayerClock("500 millis");
     const hidden = yield* firstAnnotation(service, "hidden");
 
     answering = false;

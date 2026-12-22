@@ -7,11 +7,7 @@ import { SCENARIO_LIBRARIES, openScenarioDatabase } from "@zotlit/db-testing/sce
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
-import {
-  followLocalSearchIndex,
-  writeLocalSearchStep,
-  writeLocalUnitStep,
-} from "@zotlit/db/search";
+import { followLocalSearchIndex, writeLocalSearchStep, writeLocalUnitStep } from "@zotlit/db/search";
 import type {
   ItemQueryRequest,
   QueryDataset,

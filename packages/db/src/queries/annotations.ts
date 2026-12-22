@@ -4,9 +4,14 @@ import type { Annotation } from "#lib/zt-annot.ts";
 import { parseJson } from "@zotlit/sqlite";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { readByKeys } from "./_shared.ts";
+import { jsonList, readByKeys } from "./_shared.ts";
 import type { AnnotationsRow } from "./sql/queries.gen.ts";
-import { annotationParents, annotations } from "./sql/queries.gen.ts";
+import {
+  annotationLockFacts,
+  annotationParents,
+  annotations,
+  readerTarget,
+} from "./sql/queries.gen.ts";
 
 import { readRawPosition } from "#lib/zt-annot-pos.ts";
 import { readTimestamp } from "#lib/zt-timestamp.ts";
@@ -22,13 +27,15 @@ export function getAnnotationParentKeys(
   });
 }
 
-export function getAnnotationsByParent(
+export function getAnnotationsByParents(
   db: ZoteroDatabase,
-  parentItemID: number,
+  parentItemIDs: readonly number[],
 ): Annotation[] {
-  return db
-    .all(annotations({ parentItemID, libraryID: null, keys: "[]" }))
-    .map(toAnnotation);
+  return readByKeys(db, parentItemIDs, {
+    statement: (list) =>
+      annotations({ parentItemIDs: list, libraryID: null, keys: "[]" }),
+    keyOf: (row) => row.parentItemID,
+  }).map(toAnnotation);
 }
 
 export function getAnnotationsByKey(
@@ -38,9 +45,64 @@ export function getAnnotationsByKey(
 ): Annotation[] {
   return readByKeys(db, keys, {
     statement: (list) =>
-      annotations({ parentItemID: null, libraryID, keys: list }),
+      annotations({ parentItemIDs: "[]", libraryID, keys: list }),
     keyOf: (row) => row.key,
   }).map(toAnnotation);
+}
+
+/** The facts that `lockOf` of `@zotlit/annotations` decides on. */
+export interface AnnotationLockFacts extends Pick<
+  Annotation,
+  "indexedKey" | "isExternal" | "groupID" | "createdByUserID"
+> {
+  attachmentKey: string;
+}
+
+/** The facts of each annotation that is external or names its creator. */
+export function getAnnotationLockFacts(
+  db: ZoteroDatabase,
+  libraryID: number,
+  attachmentKeys: readonly string[],
+): AnnotationLockFacts[] {
+  return db
+    .all(
+      annotationLockFacts({
+        libraryID,
+        attachmentKeys: jsonList(attachmentKeys),
+      }),
+    )
+    .map((row) => ({
+      attachmentKey: formatIndexedKey(row.attachmentKey, row.groupID),
+      indexedKey: formatIndexedKey(row.key, row.groupID),
+      isExternal: row.isExternal !== 0,
+      groupID: row.groupID,
+      createdByUserID: row.createdByUserID,
+    }));
+}
+
+export interface ReaderTargetKeys {
+  attachmentKey: string;
+  itemKey: string | null;
+  selected: string[];
+}
+
+export function getReaderTargetKeys(
+  db: ZoteroDatabase,
+  attachmentID: number,
+  selected: readonly number[],
+): ReaderTargetKeys | null {
+  const row = db.get(
+    readerTarget({ attachmentID, selected: jsonList(selected) }),
+  );
+  if (!row) return null;
+  const { key, parentKey, groupID } = row;
+  return {
+    attachmentKey: formatIndexedKey(key, groupID),
+    itemKey: parentKey === null ? null : formatIndexedKey(parentKey, groupID),
+    selected: parseJson(row.selected).map((annotation) =>
+      formatIndexedKey(annotation.key, groupID),
+    ),
+  };
 }
 
 function toAnnotation({ tags, ...row }: AnnotationsRow): Annotation {

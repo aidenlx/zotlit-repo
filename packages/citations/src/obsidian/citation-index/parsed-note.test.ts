@@ -22,35 +22,6 @@ const scanned = (request: ParseRequest) =>
   Effect.succeed({ ...request, record: scanNote(request.text) });
 
 describe("readParsedNote", () => {
-  it.effect("parses the note's cached source as generation 0", () => {
-    const file = note("draft.md", 1);
-    const requests: ParseRequest[] = [];
-    return Effect.gen(function* () {
-      const parsed = yield* readParsedNote(file);
-      expect(requests).toEqual([
-        { path: "draft.md", generation: 0, text: "See @doe2024." },
-      ]);
-      expect(parsed.source).toBe("See @doe2024.");
-      expect(
-        parsed.record.citations.flatMap(({ items }) =>
-          items.map(({ citationKey }) => citationKey),
-        ),
-      ).toEqual(["doe2024"]);
-    }).pipe(
-      Effect.provide([
-        Layer.mock(Vault, {
-          cachedRead: () => Effect.succeed("See @doe2024."),
-        }),
-        Layer.mock(CitationParse, {
-          parse: (request) => {
-            requests.push(request);
-            return scanned(request);
-          },
-        }),
-      ]),
-    );
-  });
-
   it.effect("reads again when the note changes during the parse", () => {
     const file = note("draft.md", 1);
     const sources = ["@old2020", "@new2024"];

@@ -7,7 +7,6 @@ import type {
   QueryAnswerPart,
   QueryFailed,
   ReadsConfig,
-  WorkLabelSource,
 } from "#contract/rpc.ts";
 import type { DbUnavailable } from "#contract/rpc.ts";
 import type { SourceIdentity } from "#contract/source-identity.ts";
@@ -35,14 +34,15 @@ import {
   fetchNoteSource,
   hydrationReadBytes,
   getAccountUserID,
+  getAnnotationLockFacts,
   getAnnotationsByKey,
-  getAnnotationsByParent,
+  getAnnotationsByParents,
   getAnnotViewAttachments,
   getAttachmentAnnotationCount,
-  getAttachmentByItemId,
+  getAttachmentsByIDs,
   getAttachmentByKey,
   getAttachmentFile,
-  getAttachmentPage,
+  getAttachmentPathPage,
   getAttachmentsByKey,
   getAttachmentsByParents,
   getChildNotesByParentIDs,
@@ -51,9 +51,7 @@ import {
   getIndexedItemIDsByCollection,
   getIndexedItemCount,
   getItemDisplayRefsByIDs,
-  getItemRefByID,
   getItemsByID,
-  getItemsByKey,
   getItemTypeByKey,
   getLibraries,
   getLibraryTagNames,
@@ -61,12 +59,12 @@ import {
   getNoteItemIDsByCollection,
   getNoteItemIDsByLibrary,
   getNoteRefsByItemIDs,
-  getRelatedKeysByItemID,
+  getReaderTargetKeys,
+  getWorkLabelSources,
   getZoteroDatabaseIdentity,
-  isChildItemFields,
-  resolveIndexedKeyLibrary,
+  resolveIndexedKeyLibraries,
 } from "@zotlit/db";
-import type { Attachment, Item, ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroDatabase } from "@zotlit/db";
 import type { SearchPort } from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
@@ -82,6 +80,8 @@ import { ItemSearch } from "./item-search.ts";
 import {
   hydrationPageCosts,
   itemsByIndexedKeys,
+  keyTargets,
+  rowsByIndexedKey,
 } from "./items-by-indexed-keys.ts";
 import { listCollectionChoices } from "./membership.ts";
 import type { SnapshotRevision } from "./snapshot/export.ts";
@@ -149,53 +149,13 @@ function sliced<I, O>(
   );
 }
 
-function attachmentsByIndexedKeys(
+const attachmentRows = (
   client: ZoteroDatabase,
   indexedKeys: readonly string[],
-): Attachment[] {
-  const selectors = indexedKeys.map((indexedKey) =>
-    resolveIndexedKeyLibrary(client, indexedKey),
+) =>
+  rowsByIndexedKey(keyTargets(client, indexedKeys), (libraryID, keys) =>
+    getAttachmentsByKey(client, libraryID, keys),
   );
-  const byLibrary = new Map<number, Map<string, Attachment>>();
-  for (const [libraryID, group] of Map.groupBy(
-    selectors.filter((selector) => selector !== null),
-    (selector) => selector.libraryID,
-  )) {
-    const keys = group.map((selector) => selector.key);
-    byLibrary.set(
-      libraryID,
-      new Map(
-        getAttachmentsByKey(client, libraryID, keys).map((attachment) => [
-          attachment.key,
-          attachment,
-        ]),
-      ),
-    );
-  }
-  return selectors.flatMap((selector) => {
-    const attachment =
-      selector && byLibrary.get(selector.libraryID)?.get(selector.key);
-    return attachment ? [attachment] : [];
-  });
-}
-
-function workLabelSource(
-  item: Item,
-  fields: {
-    readonly title?: string | null;
-    readonly shortTitle?: string | null;
-    readonly date?: string | null;
-  },
-): WorkLabelSource {
-  return {
-    libraryID: item.libraryID,
-    creators: item.creators,
-    primaryCreatorType: item.primaryCreatorType,
-    title: fields.title ?? null,
-    shortTitle: fields.shortTitle ?? null,
-    date: fields.date ?? null,
-  };
-}
 
 const noAdapter = (job: { readonly id: string }) =>
   cannotFail(
@@ -519,20 +479,6 @@ export function handlersLayer(options: HandlersOptions) {
             itemsByIndexedKeys(client, indexedKeys, budget),
           ),
 
-        ItemFamily: ({ itemID, snapshot }) =>
-          withClient(snapshot, (client) => {
-            const item = getItemsByID(client, [itemID])[0];
-            if (!item) return { relatedItems: [], childNotes: [] };
-            return {
-              relatedItems: getItemsByKey(
-                client,
-                getRelatedKeysByItemID(client, itemID),
-                { libraryID: item.libraryID },
-              ),
-              childNotes: getChildNotesByParentIDs(client, [itemID]),
-            };
-          }),
-
         NoteSource: (payload) =>
           withClient(payload.snapshot, (client) => {
             const item = getItemsByID(client, [payload.itemID])[0];
@@ -572,65 +518,50 @@ export function handlersLayer(options: HandlersOptions) {
             );
           }),
 
-        AnnotationsOfAttachment: ({ attachmentKey, snapshot }) =>
-          withClient(snapshot, (client) => {
-            const library = resolveIndexedKeyLibrary(client, attachmentKey);
-            const attachment = library
-              ? getAttachmentByKey(client, library.key, library.libraryID)
-              : null;
-            if (attachment && budget !== undefined)
-              admitRead(
-                hydrationReadBytes(client, {
-                  kind: "attachment-annotations",
-                  ids: [attachment.itemID],
-                }),
-              );
-            return {
-              attachment,
-              annotations: attachment
-                ? getAnnotationsByParent(client, attachment.itemID)
-                : [],
-              accountUserID: getAccountUserID(client),
-            };
-          }),
-
         AnnotationsOfAttachments: ({ attachmentKeys, snapshot }) =>
           withClient(snapshot, (client) => {
             const accountUserID = getAccountUserID(client);
-            const attachments = attachmentKeys.map((attachmentKey) => {
-              const library = resolveIndexedKeyLibrary(client, attachmentKey);
-              const attachment = library
-                ? getAttachmentByKey(client, library.key, library.libraryID)
-                : null;
-              return { attachmentKey, attachment };
+            const attachments = attachmentRows(client, attachmentKeys);
+            const ids = [...attachments.values()].map(({ itemID }) => itemID);
+            if (budget !== undefined)
+              admitRead(
+                hydrationReadBytes(client, {
+                  kind: "attachment-annotations",
+                  ids,
+                }),
+              );
+            const annotations = Map.groupBy(
+              getAnnotationsByParents(client, ids),
+              (annotation) => annotation.parentItemID,
+            );
+            return attachmentKeys.map((attachmentKey) => {
+              const attachment = attachments.get(attachmentKey) ?? null;
+              return {
+                attachmentKey,
+                attachment,
+                annotations:
+                  (attachment && annotations.get(attachment.itemID)) ?? [],
+                accountUserID,
+              };
             });
-            if (budget !== undefined) {
-              const unique = new Map<number, number>();
-              for (const { attachment } of attachments)
-                if (attachment)
-                  unique.set(
-                    attachment.itemID,
-                    (unique.get(attachment.itemID) ?? 0) + 1,
-                  );
-              let bytes = 0;
-              for (const [id, copies] of unique) {
-                bytes +=
-                  copies *
-                  hydrationReadBytes(client, {
-                    kind: "attachment-annotations",
-                    ids: [id],
-                  });
-                admitRead(bytes);
-              }
-            }
-            return attachments.map(({ attachmentKey, attachment }) => ({
-              attachmentKey,
-              attachment,
-              annotations: attachment
-                ? getAnnotationsByParent(client, attachment.itemID)
-                : [],
-              accountUserID,
-            }));
+          }),
+
+        AnnotationLockFacts: ({ attachmentKeys, snapshot }) =>
+          withClient(snapshot, (client) => {
+            const byLibrary = Map.groupBy(
+              keyTargets(client, attachmentKeys),
+              ({ libraryID }) => libraryID,
+            );
+            return {
+              annotations: [...byLibrary].flatMap(([libraryID, targets]) =>
+                getAnnotationLockFacts(
+                  client,
+                  libraryID,
+                  targets.map(({ key }) => key),
+                ),
+              ),
+              accountUserID: getAccountUserID(client),
+            };
           }),
 
         AttachmentsOf: ({ itemIDs, snapshot }) =>
@@ -664,16 +595,16 @@ export function handlersLayer(options: HandlersOptions) {
 
         WorkLabels: ({ indexedKeys, snapshot }) =>
           withClient(snapshot, (client) => {
-            const labels = new Map<string, WorkLabelSource>();
-            for (const [indexedKey, item] of itemsByIndexedKeys(
-              client,
-              indexedKeys,
-            )) {
-              const fields = item.fields;
-              if (isChildItemFields(fields)) continue;
-              labels.set(indexedKey, workLabelSource(item, fields));
-            }
-            return labels;
+            const labels = rowsByIndexedKey(
+              keyTargets(client, indexedKeys),
+              (libraryID, keys) => getWorkLabelSources(client, libraryID, keys),
+            );
+            return new Map(
+              [...labels].map(([indexedKey, row]) => {
+                const { key: _, ...label } = row;
+                return [indexedKey, label];
+              }),
+            );
           }),
 
         AttachmentPathIndex: ({ snapshot }) =>
@@ -681,7 +612,7 @@ export function handlersLayer(options: HandlersOptions) {
             Stream.unfold(0, (afterItemID) =>
               Effect.map(
                 read(client, (c) =>
-                  getAttachmentPage(c, { afterItemID, limit: sliceSize }),
+                  getAttachmentPathPage(c, { afterItemID, limit: sliceSize }),
                 ),
                 (page) =>
                   page.length === 0
@@ -745,7 +676,9 @@ export function handlersLayer(options: HandlersOptions) {
 
         AttachmentFile: ({ attachmentKey, snapshot }) =>
           withClient(snapshot, (client) => {
-            const library = resolveIndexedKeyLibrary(client, attachmentKey);
+            const [library] = resolveIndexedKeyLibraries(client, [
+              attachmentKey,
+            ]);
             return library
               ? getAttachmentFile(client, library.libraryID, library.key)
               : null;
@@ -775,7 +708,7 @@ export function handlersLayer(options: HandlersOptions) {
 
         ItemType: ({ indexedKey, snapshot }) =>
           withClient(snapshot, (client) => {
-            const selector = resolveIndexedKeyLibrary(client, indexedKey);
+            const [selector] = resolveIndexedKeyLibraries(client, [indexedKey]);
             if (!selector) return null;
             const itemType = getItemTypeByKey(
               client,
@@ -814,35 +747,23 @@ export function handlersLayer(options: HandlersOptions) {
           }),
 
         ReaderTargetKeys: ({ attachmentID, selected, snapshot }) =>
-          withClient(snapshot, (client) => {
-            const attachment = getAttachmentByItemId(client, attachmentID);
-            if (!attachment) return null;
-            return {
-              attachmentKey: attachment.indexedKey,
-              itemKey:
-                attachment.parentItemID !== 0
-                  ? (getItemRefByID(client, attachment.parentItemID)
-                      ?.indexedKey ?? null)
-                  : null,
-              selected: getAnnotationsByParent(client, attachment.itemID)
-                .filter((annotation) => selected.includes(annotation.itemID))
-                .map((annotation) => annotation.indexedKey),
-            };
-          }),
+          withClient(snapshot, (client) =>
+            getReaderTargetKeys(client, attachmentID, selected),
+          ),
 
         AttachmentsAt: ({ itemID, snapshot }) =>
           withClient(snapshot, (client) => {
-            const attachment = getAttachmentByItemId(client, itemID);
-            return attachment
-              ? [attachment]
+            const attachment = getAttachmentsByIDs(client, [itemID]);
+            return attachment.length > 0
+              ? attachment
               : getAttachmentsByParents(client, [itemID]);
           }),
 
         AttachmentSources: (payload) =>
           withClient(payload.snapshot, (client) => {
-            const attachments = attachmentsByIndexedKeys(
-              client,
-              payload.attachmentKeys,
+            const found = attachmentRows(client, payload.attachmentKeys);
+            const attachments = payload.attachmentKeys.flatMap(
+              (key) => found.get(key) ?? [],
             );
             return fetchAttachmentSources(client, attachments, {
               ...("username" in payload && { username: payload.username }),

@@ -123,6 +123,7 @@ describe("open-pdf command", () => {
       .contexts[0] as SuggestModal<ObsidianOpenableAttachment>;
     expect(picker.app).toBe(app);
     expect(picker.getSuggestions("")).toEqual(OPENABLE_FIXTURE);
+    expect(picker.getSuggestions("supplement")).toEqual([OPENABLE_FIXTURE[1]]);
     expect(Menu.instances).toEqual([]);
     expect(open).not.toHaveBeenCalled();
 

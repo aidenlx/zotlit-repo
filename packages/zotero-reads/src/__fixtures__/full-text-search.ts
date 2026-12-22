@@ -6,11 +6,7 @@ import { readDatabaseLayout } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { connectClient } from "@zotlit/db/client/node";
 import type { LocalSearchSource } from "@zotlit/db/search";
-import {
-  followLocalSearchIndex,
-  writeLocalSearchStep,
-  writeLocalUnitStep,
-} from "@zotlit/db/search";
+import { followLocalSearchIndex, writeLocalSearchStep, writeLocalUnitStep } from "@zotlit/db/search";
 import type { SearchCursor, SearchRequest } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 

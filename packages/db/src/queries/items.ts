@@ -9,12 +9,12 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import type { BaseFieldTable } from "./_base-fields.ts";
 import { getBaseFieldTable } from "./_base-fields.ts";
 import { fieldText, jsonList, readByKeys } from "./_shared.ts";
-import { getIndexedItemIDsByLibrary } from "./index-items.ts";
 import type { ItemHydrationSizesRow, ItemsRow } from "./sql/queries.gen.ts";
 import {
   itemHydrationSizes as hydrationSizes,
   items,
   itemTypeByKey,
+  workLabels,
 } from "./sql/queries.gen.ts";
 
 import { readTimestamp } from "#lib/zt-timestamp.ts";
@@ -103,13 +103,6 @@ function toItems(db: ZoteroDatabase, rows: readonly ItemsRow[]): Item[] {
   return rows.map((row) => toItem(row, baseFieldTable));
 }
 
-export function getItemsByLibrary(
-  db: ZoteroDatabase,
-  libraryID: number,
-): Item[] {
-  return getItemsByID(db, getIndexedItemIDsByLibrary(db, libraryID));
-}
-
 export function getItemsByID(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
@@ -131,6 +124,36 @@ export function getItemsByKey(
     keyOf: (row) => row.key,
   });
   return toItems(db, rows);
+}
+
+export interface WorkLabelSource extends Pick<
+  BaseItem,
+  "libraryID" | "creators" | "primaryCreatorType"
+> {
+  title: string | null;
+  shortTitle: string | null;
+  date: string | null;
+}
+
+export function getWorkLabelSources(
+  db: ZoteroDatabase,
+  libraryID: number,
+  keys: readonly string[],
+): (WorkLabelSource & { key: string })[] {
+  return db.all(workLabels({ libraryID, keys: jsonList(keys) })).map((row) => {
+    const values = new Map(
+      parseJson(row.fields).map(({ name, value }) => [name, fieldText(value)]),
+    );
+    return {
+      key: row.key,
+      libraryID: row.libraryID,
+      creators: parseJson(row.creators),
+      primaryCreatorType: row.primaryCreatorType,
+      title: values.get("title") ?? null,
+      shortTitle: values.get("shortTitle") ?? null,
+      date: values.get("date") ?? null,
+    };
+  });
 }
 
 export function getItemTypeByKey(

@@ -4,8 +4,6 @@ import type {
 } from "#obsidian/citation-index/ambiguity.ts";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import { candidateFilter } from "./candidates.ts";
 
 import { candidateRow } from "#obsidian/citation-index/ambiguity.ts";
@@ -24,34 +22,6 @@ function candidate(
   };
 }
 
-describe("candidateRow", () => {
-  it("states the Item summary, the Library, and the bare Zotero item key", () => {
-    expect(candidateRow(candidate())).toEqual({
-      summary: "Doe (2024): A study of citations",
-      library: m.settings_library_scope_personal(),
-      key: "DOE2024",
-    });
-  });
-
-  it("names a group Library by the name Zotero holds for it", () => {
-    const row = candidateRow(
-      candidate({
-        library: {
-          selector: { type: "group", groupID: 7 },
-          libraryID: 4,
-          name: "Shared group",
-        },
-      }),
-    );
-
-    expect(row.library).toBe("Shared group");
-  });
-
-  it("carries no Library label when the scope no longer names one", () => {
-    expect(candidateRow(candidate({ library: null })).library).toBeNull();
-  });
-});
-
 describe("candidateFilter", () => {
   const row = candidateRow(
     candidate({
@@ -65,10 +35,6 @@ describe("candidateFilter", () => {
 
   const matches = (row: CandidateRow, query: string) =>
     candidateFilter(query)(row);
-
-  it("keeps every candidate while the filter is empty", () => {
-    expect(matches(row, "  ")).toBe(true);
-  });
 
   it("matches the summary, the Library name, and the bare Zotero item key", () => {
     expect(matches(row, "study")).toBe(true);

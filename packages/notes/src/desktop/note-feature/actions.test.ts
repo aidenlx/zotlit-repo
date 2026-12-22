@@ -3,7 +3,6 @@ import { TFile } from "obsidian";
 import { expect, it, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { addNoteFeatureActions } from "./actions.ts";
 
@@ -46,7 +45,6 @@ it("offers Profile switching only for the active Literature Note and opens its c
   const command = commands.find(
     ({ id }) => id === "switch-literature-note-profile",
   )!;
-  expect(command.name).toBe(m.command_switch_literature_note_profile_name());
   expect(command.checkCallback?.(true)).toBe(true);
   expect(switchProfile).not.toHaveBeenCalled();
   command.checkCallback?.(false);

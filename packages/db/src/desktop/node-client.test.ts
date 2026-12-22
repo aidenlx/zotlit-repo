@@ -7,7 +7,8 @@ import { afterAll } from "vitest";
 import { describeDriverConformance } from "@zotlit/sqlite/__fixtures__/conformance";
 import type { ConformanceConnection } from "@zotlit/sqlite/__fixtures__/conformance";
 
-import { connectClient, createClient } from "./node-client.ts";
+import { createClient } from "./__fixtures__/client.ts";
+import { connectClient } from "./node-client.ts";
 
 const root = mkdtempDisposableSync(join(tmpdir(), "zotlit-conformance-"));
 afterAll(() => root.remove());

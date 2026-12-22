@@ -1,3 +1,4 @@
+-- @scan items: a change can be on any row, and Zotero has no index on its marks
 -- For `clientVersion`, see itemMarks.sql.
 with mark(markedLibraryID, markedVersion, markedClientVersion) as materialized (
   select cast(key as integer), value ->> 0, value ->> 1 from json_each(:versions)

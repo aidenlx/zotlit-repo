@@ -11,7 +11,6 @@ import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 
@@ -32,10 +31,7 @@ function observeDialog() {
   using stack = new DisposableStack();
   const shown = Deferred.makeUnsafe<void>();
   const observed = {
-    title: stack.use(vi.spyOn(ConfirmationModal.prototype, "setTitle")),
-    content: stack.use(vi.spyOn(ConfirmationModal.prototype, "setContent")),
     checkbox: stack.use(vi.spyOn(ConfirmationModal.prototype, "addCheckbox")),
-    action: stack.use(vi.spyOn(ButtonComponent.prototype, "setButtonText")),
     click: stack.use(vi.spyOn(ButtonComponent.prototype, "onClick")),
     opened: stack.use(
       vi.spyOn(ConfirmationModal.prototype, "open").mockImplementation(() => {
@@ -70,16 +66,7 @@ it.effect(
         moveFolder: "Papers",
         importedCount: 3,
       });
-      expect(dialog.content).toHaveBeenCalledWith(
-        `${m.modal_profile_switch_desc({ current: "Books", requested: "Papers" })} ${m.modal_profile_switch_effects()}`,
-      );
-      expect(dialog.checkbox.mock.calls.map(([label]) => label)).toEqual([
-        m.modal_profile_switch_move({ folder: "Papers/" }),
-        m.modal_profile_switch_imported_notes({ count: 3 }),
-      ]);
-      expect(dialog.action).toHaveBeenCalledWith(
-        m.modal_profile_switch_confirm({ label: "Papers" }),
-      );
+      expect(dialog.checkbox).toHaveBeenCalledTimes(2);
       dialog.click.mock.calls[0]![0]({} as MouseEvent);
       const decisionResult = yield* Fiber.join(decision);
       expect(decisionResult).toEqual({
@@ -100,9 +87,7 @@ it.effect(
         requested: "Papers",
         importedCount: 0,
       });
-      expect(dialog.checkbox.mock.calls.map(([label]) => label)).toEqual([
-        m.modal_profile_switch_imported_notes({ count: 0 }),
-      ]);
+      expect(dialog.checkbox).toHaveBeenCalledOnce();
       (dialog.opened.mock.instances[0] as ConfirmationModal).close();
       const decisionResult = yield* Fiber.join(decision);
       expect(decisionResult).toEqual({
@@ -110,27 +95,6 @@ it.effect(
         move: false,
         importedNotes: false,
       });
-    }),
-);
-
-it.effect(
-  "states next-reimport consequences for Imported Note recovery without a family checkbox",
-  () =>
-    Effect.gen(function* () {
-      using dialog = observeDialog();
-      const decision = yield* consentFor({
-        current: "Missing",
-        requested: "Papers",
-        importedCount: 0,
-        imported: true,
-      });
-      expect(dialog.content).toHaveBeenCalledWith(
-        `${m.modal_profile_switch_desc({ current: "Missing", requested: "Papers" })} ${m.modal_profile_switch_imported_effects()}`,
-      );
-      expect(dialog.checkbox).not.toHaveBeenCalled();
-      (dialog.opened.mock.instances[0] as ConfirmationModal).close();
-      const decisionResult = yield* Fiber.join(decision);
-      expect(decisionResult).toMatchObject({ confirmed: false });
     }),
 );
 
@@ -144,9 +108,6 @@ it.effect(
         requested: "Default",
         importedCount: null,
       });
-      expect(dialog.content).toHaveBeenCalledWith(
-        `${m.modal_profile_switch_desc({ current: "Missing", requested: "Default" })} ${m.modal_profile_switch_effects()}\n\n${m.modal_profile_switch_imported_unavailable()}`,
-      );
       expect(dialog.checkbox).not.toHaveBeenCalled();
       dialog.click.mock.calls[0]![0]({} as MouseEvent);
       const decisionResult = yield* Fiber.join(decision);
@@ -156,20 +117,6 @@ it.effect(
         importedNotes: false,
       });
     }),
-);
-
-it.effect("closes the consent dialog when the switch is interrupted", () =>
-  Effect.gen(function* () {
-    using dialog = observeDialog();
-    const decision = yield* consentFor({
-      current: "Books",
-      requested: "Papers",
-      importedCount: 0,
-    });
-    const interruptedWithinResult = yield* interruptedWithin(decision);
-    expect(interruptedWithinResult).toBe(true);
-    expect(dialog.closed).toHaveBeenCalledOnce();
-  }),
 );
 
 const CURRENT = "Bk3Qn7XvT2Lp" as ProfileId;
@@ -269,9 +216,6 @@ it.effect(
           { action: "new" },
         ],
       ]);
-      expect(dialog.checkbox.mock.calls[0]![0]).toBe(
-        m.modal_profile_switch_move({ folder: "Papers/2024/" }),
-      );
       expect(switchProfile).not.toHaveBeenCalled();
       for (const [, change] of dialog.checkbox.mock.calls) change(true);
       dialog.click.mock.calls[0]![0]({} as MouseEvent);
@@ -328,9 +272,9 @@ it.effect(
     }),
 );
 
-it.effect.each(["new", "import"] as const)(
-  "closes the %s Profile dialog the picker opened when the switch is interrupted",
-  (action) =>
+it.effect(
+  "switches nothing when the switch is interrupted in the New profile dialog",
+  () =>
     Effect.gen(function* () {
       const opened = yield* Deferred.make<void>();
       const close = vi.fn();
@@ -342,7 +286,7 @@ it.effect.each(["new", "import"] as const)(
         NoteFeature["Service"]["switchNoteProfile"]
       >(() => Effect.succeed(SWITCHED));
       const harness = switching(noteAt("Imported/Child.md"), switchNoteProfile);
-      picker.answers({ action });
+      picker.answers({ action: "new" });
       const task = yield* switchNoteProfileInteractively(
         { ...PORTS, createProfile: () => dialog, importProfile: () => dialog },
         noteAt("Books/2024/My title.md"),

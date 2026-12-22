@@ -14,8 +14,9 @@ import type {
   ScenarioItemName,
 } from "@zotlit/db-testing/scenario";
 
+import { readLibraryItems } from "#__fixtures__/library-reads.ts";
 import { connectClient } from "#desktop/node-client.ts";
-import { getItemsByKey, getItemsByLibrary } from "#queries/items.ts";
+import { getItemsByKey } from "#queries/items.ts";
 import { getSchemaVersions } from "#queries/schema-version.ts";
 
 describe("openScenarioDatabase", () => {
@@ -102,7 +103,7 @@ describe("openScenarioDatabase storage", () => {
     expect(path).toMatch(/zotero\.sqlite$/);
     expect(existsSync(path)).toBe(true);
     expect(
-      getItemsByLibrary(scenario.db, SCENARIO_LIBRARIES.personal.libraryID),
+      readLibraryItems(scenario.db, SCENARIO_LIBRARIES.personal.libraryID),
     ).toHaveLength(10);
 
     scenario.close();

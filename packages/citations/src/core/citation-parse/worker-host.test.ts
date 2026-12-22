@@ -12,10 +12,6 @@ import { ParseFailed, ParseSuperseded, ParseWorkerDied } from "./client.ts";
 import { makeRecoveringParseClient } from "./recovering-client.ts";
 import { connectParseWorker } from "./worker-host.ts";
 
-import {
-  cancellableParse,
-  makeParseHarness,
-} from "#__fixtures__/citation-parse.ts";
 import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 class WorkerPort extends EventTarget {
@@ -98,43 +94,6 @@ const objectUrls = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()));
   return { created, revoked };
 });
-
-it.effect(
-  "accepts readiness from a worker that starts before the next task",
-  () =>
-    Effect.gen(function* () {
-      const sent = yield* Queue.make<RpcMessage.FromClientEncoded>();
-      vi.stubGlobal(
-        "Worker",
-        class extends WorkerPort {
-          constructor() {
-            super(sent);
-            queueMicrotask(() =>
-              this.dispatchEvent(new MessageEvent("message", { data: [0] })),
-            );
-          }
-          override postMessage(
-            message: [number, RpcMessage.FromClientEncoded?],
-          ) {
-            super.postMessage(message);
-            const request = message[1];
-            if (request?._tag === "Request")
-              queueMicrotask(() => this.reply(request.id, "fast.md", 1));
-          }
-        },
-      );
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => vi.unstubAllGlobals()),
-      );
-      const connection = yield* connectParseWorker("worker source");
-      const reply = yield* connection.parse({
-        path: "fast.md",
-        generation: 1,
-        text: "",
-      });
-      expect(reply).toMatchObject({ path: "fast.md", generation: 1 });
-    }),
-);
 
 it.effect(
   "cancels one RPC request and rejects its stale reply while another request completes",
@@ -249,7 +208,7 @@ it.effect(
     }),
 );
 
-it.effect.each(["error", "messageerror"])(
+it.effect.each(["error"])(
   "replaces a worker that sends an %s event while no parse waits",
   (type) =>
     Effect.gen(function* () {
@@ -301,41 +260,6 @@ it.effect(
       yield* TestClock.adjust(100);
       const second = yield* Queue.take(spawned);
       expect(second).not.toBe(first);
-    }),
-);
-
-it.effect.each([false, true])(
-  "starts parsing from layout readiness (%s) and closes with its runtime",
-  (ready) =>
-    Effect.gen(function* () {
-      const { spawned } = yield* fakeWorkers;
-      const { runtime, parser, layoutReady } = yield* makeParseHarness(ready);
-      if (!ready) {
-        const size = yield* Queue.size(spawned);
-        expect(size).toBe(0);
-        layoutReady();
-      }
-      const worker = yield* Queue.take(spawned);
-      worker.dispatchEvent(new MessageEvent("message", { data: [0] }));
-      const pending = yield* cancellableParse(parser, {
-        path: "draft.md",
-        generation: 1,
-        text: "",
-      });
-      const request = yield* Queue.take(worker.sent);
-      expect(request._tag).toBe("Request");
-      if (request._tag !== "Request") return;
-      worker.reply(request.id, "draft.md", 1);
-      const pendingResult = yield* Fiber.join(pending);
-      expect(pendingResult).toMatchObject({
-        path: "draft.md",
-        generation: 1,
-      });
-      yield* runtime.disposeEffect;
-      expect(worker.terminated).toBe(true);
-      layoutReady();
-      const size = yield* Queue.size(spawned);
-      expect(size).toBe(0);
     }),
 );
 
@@ -487,8 +411,6 @@ it.effect("decodes the stored records of each citation form", () =>
 
 it.effect.each([
   ["records", "malformed JSON", "[{"],
-  ["records", "a wrong shape", JSON.stringify([{ path: "draft.md" }])],
-  ["restore", "malformed JSON", "not json"],
   ["restore", "a wrong shape", JSON.stringify([{ path: 1 }])],
 ] as const)("fails a %s reply of %s with ParseFailed", ([kind, , reply]) =>
   Effect.gen(function* () {

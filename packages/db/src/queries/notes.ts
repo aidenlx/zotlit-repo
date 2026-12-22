@@ -42,21 +42,6 @@ function toNote(row: NotesRow): Note {
   };
 }
 
-export function getChildNotes(
-  db: ZoteroDatabase,
-  parentItemID: number,
-): ChildNote[] {
-  return getChildNotesByParentIDs(db, [parentItemID]);
-}
-
-export function getNoteByKey(
-  db: ZoteroDatabase,
-  noteKey: string,
-  { libraryID }: { libraryID: number },
-): Note | null {
-  return getNotesByKey(db, libraryID, [noteKey])[0] ?? null;
-}
-
 export function getNotesByKey(
   db: ZoteroDatabase,
   libraryID: number,

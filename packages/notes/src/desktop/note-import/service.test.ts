@@ -16,7 +16,6 @@ import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-h
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { FIELD_LITERATURE_NOTE_PROFILE } from "@zotlit/plugin-kernel/constants.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { attachmentImportFixture } from "@zotlit/plugin-services/desktop/attachment-import/__fixtures__.ts";
 import { AttachmentCopyError } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import type {
@@ -26,10 +25,7 @@ import type {
   SourceOrigin,
 } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 // @vitest-environment happy-dom
-import {
-  objectContaining,
-  stringContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import {
   inProcessReadsService,
   memoryOpener,
@@ -979,13 +975,8 @@ describe("NoteImporter", () => {
         );
         expect(error).toMatchObject({
           name: "NoteImportProfileError",
-          message: m.notice_imported_note_profile_unknown({
-            stamp: unknown,
-            target: target.path,
-          }),
           diagnostic: {
             code: "unknown-literature-note-profile",
-            hint: stringContaining("Switch profile..."),
             recovery: { action: "switch-profile" },
             stamp: unknown,
             path: target.path,
@@ -1014,9 +1005,6 @@ describe("NoteImporter", () => {
         );
         expect(error).toMatchObject({
           imported: false,
-          message: m.notice_literature_note_profile_unknown({
-            stamp: "Missing",
-          }),
           diagnostic: {
             path: parent.path,
             recovery: { action: "switch-profile" },

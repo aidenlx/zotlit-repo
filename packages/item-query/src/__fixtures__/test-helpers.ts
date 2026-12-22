@@ -12,11 +12,8 @@ import { expect } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { SCENARIO_LIBRARIES } from "@zotlit/db-testing/scenario";
-import {
-  ItemQueryDatabase,
-  ItemQueryStatementObserver,
-} from "@zotlit/db/item-query";
-import type { StatementRun } from "@zotlit/db/item-query";
+import { ItemQueryDatabase, ItemQueryStatementObserver } from "@zotlit/db/item-query";
+import type { StatementRun } from "@zotlit/db/__fixtures__/internals";
 import { LogCategory } from "@zotlit/shared/logging";
 
 import type { QueryDataset } from "#dataset.ts";

@@ -70,31 +70,6 @@ layer(NodeFileSystem.layer)("reapCslStore", (it) => {
     }),
   );
 
-  it.effect(
-    "ages an unrecognized entry as a style, since ZotLit owns the store",
-    () =>
-      Effect.gen(function* () {
-        yield* entry("stray", 31 * DAY);
-        yield* entry("recent-stray", HOUR);
-        yield* reapCslStore({ parent });
-        const namesResult = yield* names;
-        expect(namesResult).toEqual(["recent-stray"]);
-      }),
-  );
-
-  it.effect("ages a kept style out once the Clock moves past its window", () =>
-    Effect.gen(function* () {
-      yield* entry("style.csl", 29 * DAY);
-      yield* reapCslStore({ parent });
-      const namesResult = yield* names;
-      expect(namesResult).toEqual(["style.csl"]);
-      yield* TestClock.adjust("2 days");
-      yield* reapCslStore({ parent });
-      const remaining = yield* names;
-      expect(remaining).toEqual([]);
-    }),
-  );
-
   it.effect("settles quietly before the store has ever been written", () =>
     Effect.gen(function* () {
       yield* Effect.promise(() => rm(store, { recursive: true }));

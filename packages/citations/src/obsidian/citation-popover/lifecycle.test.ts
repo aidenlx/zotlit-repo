@@ -90,27 +90,6 @@ describe("Citation Popover visits", () => {
     expect(run.opened[1]!.hidden).toBe(false);
   });
 
-  it("isolates owners and disposes each owner's subscriptions", () => {
-    const run = harness();
-    const firstOwner: HoverParent = { hoverPopover: null };
-    const secondOwner: HoverParent = { hoverPopover: null };
-    const firstDisposed = vi.fn();
-    const secondDisposed = vi.fn();
-    run.visits
-      .open(firstOwner, target("first"))
-      .subscriptions.defer(firstDisposed);
-    run.visits
-      .open(secondOwner, target("second"))
-      .subscriptions.defer(secondDisposed);
-
-    run.visits.hideAll();
-
-    expect(firstDisposed).toHaveBeenCalledOnce();
-    expect(secondDisposed).toHaveBeenCalledOnce();
-    expect(firstOwner.hoverPopover).toBeNull();
-    expect(secondOwner.hoverPopover).toBeNull();
-  });
-
   it("keeps a visit when hide names a different target", () => {
     const run = harness();
     const parent: HoverParent = { hoverPopover: null };

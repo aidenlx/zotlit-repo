@@ -2,10 +2,7 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
-import {
-  ItemQueryDatabase,
-  ItemQueryStatementObserver,
-} from "@zotlit/db/item-query";
+import { ItemQueryDatabase, ItemQueryStatementObserver } from "@zotlit/db/item-query";
 import type { ItemQueryReader } from "@zotlit/db/item-query";
 
 import { ITEMS } from "#query-items.ts";

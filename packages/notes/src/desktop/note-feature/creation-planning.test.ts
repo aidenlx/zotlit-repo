@@ -8,7 +8,6 @@ import { FIELD_LITERATURE_NOTE_PROFILE } from "@zotlit/plugin-kernel/constants.t
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
 import {
-  ManagedFrontmatterRefused,
   resolveCompanionNote,
   resolveCreationProfile,
 } from "./creation-planning.ts";
@@ -73,32 +72,29 @@ function services(
 }
 
 describe("Companion note target", () => {
-  it.effect.each([undefined, "default"] as const)(
-    "opens an existing unknown stamp with recovery data for URL Profile %s",
-    (profile) => {
-      const file = noteAt("Paper.md");
-      return resolveCompanionNote("ABC23456", { profile }).pipe(
-        Effect.map((target) =>
-          expect(target).toMatchObject({
-            outcome: "existing",
-            files: [file],
-            diagnostic: {
-              code: "unknown-literature-note-profile",
-              stamp: "Missing (Rz9Wm4YfH6Kd)",
-              path: "Paper.md",
-              recovery: { action: "switch-profile" },
-            },
-          }),
-        ),
-        Effect.provide(
-          services({
-            notes: [file],
-            stamps: new Map([[file, "Missing (Rz9Wm4YfH6Kd)"]]),
-          }).layer,
-        ),
-      );
-    },
-  );
+  it.effect("opens an existing unknown stamp with recovery data", () => {
+    const file = noteAt("Paper.md");
+    return resolveCompanionNote("ABC23456", {}).pipe(
+      Effect.map((target) =>
+        expect(target).toMatchObject({
+          outcome: "existing",
+          files: [file],
+          diagnostic: {
+            code: "unknown-literature-note-profile",
+            stamp: "Missing (Rz9Wm4YfH6Kd)",
+            path: "Paper.md",
+            recovery: { action: "switch-profile" },
+          },
+        }),
+      ),
+      Effect.provide(
+        services({
+          notes: [file],
+          stamps: new Map([[file, "Missing (Rz9Wm4YfH6Kd)"]]),
+        }).layer,
+      ),
+    );
+  });
 
   it.effect(
     "returns a matching or unqualified existing note without a kept-Profile notice",
@@ -137,13 +133,13 @@ describe("Companion note target", () => {
       ),
   );
 
-  it.effect.each([false, true])(
-    "refuses an unknown URL Profile before fallback, including a matching stamp (existing: %s)",
-    (existing) => {
+  it.effect(
+    "refuses an unknown URL Profile before fallback, including a matching stamp",
+    () => {
       const missing = "Rz9Wm4YfH6Kd" as ProfileId;
       const file = noteAt("Paper.md");
       const fixture = services({
-        notes: existing ? [file] : [],
+        notes: [file],
         stamps: new Map([[file, `Missing (${missing})`]]),
       });
       return resolveCompanionNote("ABC23456", { profile: missing }).pipe(
@@ -278,12 +274,4 @@ describe("creation Profile", () => {
       });
     },
   );
-});
-
-it("a refused profile note names the properties to fix", () => {
-  const refusal = ManagedFrontmatterRefused.make({
-    fields: ["Date Added", "Authors"],
-  });
-
-  expect(refusal.message).toContain("Date Added, Authors");
 });

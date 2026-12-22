@@ -1,3 +1,4 @@
+-- @scan itemAnnotations: a build reads each annotation one time
 insert into replicaBuildHolders
 select r.att, unixepoch(n.dateModified) * 1000
 from (select itemID, parentItemID as att from itemAnnotations indexed by itemAnnotations_parentItemID

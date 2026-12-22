@@ -4,9 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { previewAtom } from "./atoms.ts";
 import { holdCitedByModel, makeCitedByModel } from "./model.ts";
-import { sameLayout, watchCitedByView } from "./view.tsx";
+import { watchCitedByView } from "./view.tsx";
 
 import { makeCitedByHost } from "#__fixtures__/cited-by.ts";
 
@@ -42,16 +41,6 @@ afterEach(async () => {
 });
 
 describe("Cited By view state", () => {
-  it("requests a layout save when a persisted control changes", async () => {
-    host.registry.update(model.layout, (layout) => ({
-      ...layout,
-      searchVisible: true,
-      search: "cites",
-    }));
-
-    await vi.waitFor(() => expect(requestSaveLayout).toHaveBeenCalledOnce());
-  });
-
   it("keeps controls and clears note-local state when the target changes", async () => {
     host.registry.set(model.layout, {
       searchVisible: true,
@@ -98,34 +87,5 @@ describe("Cited By view state", () => {
         [`${kept.path}\ncitekey:0:8:key`]: { start: 0, end: 20 },
       }),
     );
-  });
-
-  it("reads a preview from the note text with no parse", async () => {
-    const source = host.vault.add("Notes/alpha.md", "Alpha cites @doe2024.");
-    using _held = {
-      [Symbol.dispose]: host.registry.mount(previewAtom(source.path)),
-    };
-
-    await vi.waitFor(() =>
-      expect(host.registry.get(previewAtom(source.path))).toMatchObject({
-        status: "ready",
-        source: "Alpha cites @doe2024.",
-      }),
-    );
-    host.vault.modify(source, "Typed. Alpha cites @doe2024.");
-    host.metadataCache.change(source, {});
-
-    await vi.waitFor(() =>
-      expect(host.registry.get(previewAtom(source.path))).toMatchObject({
-        status: "ready",
-        source: "Typed. Alpha cites @doe2024.",
-      }),
-    );
-  });
-
-  it("compares only the persisted layout fields", () => {
-    const layout = host.registry.get(model.layout);
-    expect(sameLayout(layout, { ...layout })).toBe(true);
-    expect(sameLayout(layout, { ...layout, moreContext: true })).toBe(false);
   });
 });

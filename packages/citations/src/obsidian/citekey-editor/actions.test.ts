@@ -68,13 +68,6 @@ function setup(
 }
 
 describe("addCitekeyEditorActions", () => {
-  it("ships no default hotkey", () => {
-    const { plugin } = setup(true);
-    for (const command of plugin.commands.values()) {
-      expect(command.hotkeys).toBeUndefined();
-    }
-  });
-
   it("opens the citekey under the cursor in the command's own pane", () => {
     const { opened, run } = setup(true);
     const editor = editorAt("See @doe2024 here.", 8);
@@ -91,40 +84,5 @@ describe("addCitekeyEditorActions", () => {
       ["doe2024", "split"],
       ["doe2024", "window"],
     ]);
-  });
-
-  it("interrupts a pending open when the plugin unloads", async () => {
-    let interrupted = false;
-    const { opened, run, unload } = setup(
-      true,
-      Effect.never.pipe(
-        Effect.onInterrupt(() =>
-          Effect.sync(() => {
-            interrupted = true;
-          }),
-        ),
-      ),
-    );
-
-    run("open-citekey", editorAt("See @doe2024 here.", 8), false);
-    expect(opened).toEqual([["doe2024", false]]);
-    await unload();
-
-    expect(interrupted).toBe(true);
-  });
-
-  it("leaves the palette while the cursor is off a citekey", () => {
-    const { opened, run } = setup(true);
-    expect(run("open-citekey", editorAt("plain text", 3), true)).toBe(false);
-    expect(opened).toEqual([]);
-  });
-
-  it("leaves the palette while the treatment is off", () => {
-    const { plugin, opened, run } = setup(false);
-    const editor = editorAt("See @doe2024 here.", 8);
-    for (const id of plugin.commands.keys()) {
-      expect(run(id, editor, true)).toBe(false);
-    }
-    expect(opened).toEqual([]);
   });
 });

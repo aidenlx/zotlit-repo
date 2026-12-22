@@ -13,8 +13,9 @@ import type {
 } from "./zt-template-note.ts";
 import { buildFilenameContext, buildNoteContext } from "./zt-template-note.ts";
 
+import { itemBaseFields } from "#__fixtures__/item.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
-import { itemBaseFields, resolveVenue } from "#lib/zt-venue.ts";
+import { resolveVenue } from "#lib/zt-venue.ts";
 
 function makeItem(
   fields: { itemType: string } & Record<string, string | null>,

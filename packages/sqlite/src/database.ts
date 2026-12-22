@@ -37,8 +37,6 @@ export type Statement<Row = unknown> = Sql<Row> | string;
 
 export type StatementObserver = (statement: Sql) => void;
 
-export type SqliteReader = Pick<SqliteDatabase, "all" | "get" | "run">;
-
 export class SqliteDatabase {
   readonly #driver: SqliteDriver;
   readonly #observe: StatementObserver | undefined;

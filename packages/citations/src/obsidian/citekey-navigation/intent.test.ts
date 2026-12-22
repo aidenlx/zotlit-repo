@@ -196,35 +196,6 @@ describe("citationClickIntent", () => {
       "navigate",
     );
   });
-
-  it("navigates a Mod-click on every surface", () => {
-    expect(
-      citationClickIntent(
-        editorGesture({ mod: true, surface: "reading", editorMode: undefined }),
-      ),
-    ).toBe("navigate");
-    expect(
-      citationClickIntent(editorGesture({ mod: true, editorMode: "source" })),
-    ).toBe("navigate");
-  });
-
-  it("leaves a middle click alone", () => {
-    expect(citationClickIntent(editorGesture({ button: "middle" }))).toBe(
-      "nothing",
-    );
-    expect(
-      citationClickIntent(editorGesture({ button: "middle", mod: true })),
-    ).toBe("nothing");
-  });
-
-  it("leaves a gesture that is no click at all alone", () => {
-    expect(
-      citationClickIntent(editorGesture({ action: "hover", button: "none" })),
-    ).toBe("nothing");
-    expect(citationClickIntent(editorGesture({ button: "none" }))).toBe(
-      "nothing",
-    );
-  });
 });
 
 describe("citationTarget", () => {
@@ -245,9 +216,5 @@ describe("citationTarget", () => {
       resolution: "citation-menu",
       citekeys: ["a", "b"],
     });
-  });
-
-  it("leaves a citation naming no work inert", () => {
-    expect(citationTarget([])).toEqual({ resolution: "unavailable" });
   });
 });

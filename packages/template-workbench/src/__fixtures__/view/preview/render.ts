@@ -60,7 +60,7 @@ import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.
 import type { App, Events } from "obsidian";
 import { Effect } from "effect";
 import { expect, vi } from "vitest";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { snapshotRevision } from "@zotlit/zotero-reads/desktop/snapshot-revision.ts";
 import { exportItemSnapshot } from "@zotlit/zotero-reads/worker/snapshot/export.ts";

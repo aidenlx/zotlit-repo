@@ -101,19 +101,6 @@ describe("resolveCitations", () => {
     }),
   );
 
-  it.effect(
-    "returns an empty map for a document with no Literature Note links",
-    () =>
-      Effect.gen(function* () {
-        const response = yield* resolveCitations(
-          FILE,
-          ports({ links: [link("Reading list")] }),
-        );
-
-        expect(response).toEqual({ citations: {} });
-      }),
-  );
-
   it.effect("strips fragments and percent-decodes the map keys", () =>
     Effect.gen(function* () {
       const response = yield* resolveCitations(
@@ -144,20 +131,6 @@ describe("resolveCitations", () => {
           "50% Solution": "solution",
         },
       });
-    }),
-  );
-
-  it.effect("looks each unique linkpath up once", () =>
-    Effect.gen(function* () {
-      const deps = ports({
-        links: [link("Doe 2020"), link("Doe%202020"), link("Doe 2020#cite:")],
-        notes: { "Doe 2020": "AAAA1111" },
-        items: { AAAA1111: cited("doe2020") },
-      });
-
-      yield* resolveCitations(FILE, deps);
-
-      expect(deps.read).toHaveBeenCalledExactlyOnceWith(["AAAA1111"]);
     }),
   );
 

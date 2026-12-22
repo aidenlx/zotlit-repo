@@ -1,3 +1,4 @@
+-- @scan items: a build queues each item
 insert into itemIndexPending (itemID)
 select i.itemID from items as i
 where +i.libraryID in (select libraryID from libraries where type in ('user', 'group'))

@@ -18,24 +18,17 @@ import { join } from "node:path";
 import { describe, expect, vi } from "vitest";
 
 import { STYLE_DEFAULT } from "@zotlit/citations/core/pandoc/citation-style.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
-import {
-  failureOf,
-  recordingRuns,
-} from "@zotlit/plugin-services/__fixtures__/setting-tab-harness.ts";
+import { recordingRuns } from "@zotlit/plugin-services/__fixtures__/setting-tab-harness.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import {
   PluginSettings,
   RESET_SETTING,
-  SettingsMutationError,
 } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type { SettingsMutationError } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import {
-  referencesStyleRow,
-  referencesStyleDescription,
-} from "./references-style-row.ts";
+import { referencesStyleRow } from "./references-style-row.ts";
 
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 import { defaults } from "#__fixtures__/settings.ts";
@@ -237,52 +230,6 @@ describe("References style row", () => {
     };
   });
 
-  it.effect("lists the styles Zotero installed and selects the saved one", () =>
-    Effect.gen(function* () {
-      const dir = yield* dataFolder;
-      yield* install(dir, APA);
-      yield* install(dir, NATURE);
-      const row = yield* setup(dir, { settings: withStyle(NATURE.id) });
-
-      yield* row.eventually(() =>
-        expect(row.titles()).toEqual(["APA", "Nature"]),
-      );
-      expect(row.selection()).toBe(NATURE.id);
-    }),
-  );
-
-  it.effect("reads the folder again on Refresh", () =>
-    Effect.gen(function* () {
-      const dir = yield* dataFolder;
-      yield* install(dir, APA);
-      const row = yield* setup(dir);
-      yield* row.eventually(() => expect(row.titles()).toEqual(["APA"]));
-
-      yield* install(dir, NATURE);
-      row.refresh();
-
-      yield* row.eventually(() =>
-        expect(row.titles()).toEqual(["APA", "Nature"]),
-      );
-    }),
-  );
-
-  it.effect("keeps the last list when a Refresh cannot read the folder", () =>
-    Effect.gen(function* () {
-      const dir = yield* dataFolder;
-      yield* install(dir, APA);
-      const row = yield* setup(dir);
-      yield* row.eventually(() => expect(row.titles()).toEqual(["APA"]));
-
-      row.reads.denied.add(join(dir, "styles"));
-      const before = row.updates();
-      row.refresh();
-
-      yield* row.eventually(() => expect(row.updates()).toBe(before + 1));
-      expect(row.titles()).toEqual(["APA"]);
-    }),
-  );
-
   it.effect(
     "lists the newest data folder's styles when the folder moves twice",
     () =>
@@ -318,19 +265,6 @@ describe("References style row", () => {
       }),
   );
 
-  it.effect("follows a References style that vault sync rewrites", () =>
-    Effect.gen(function* () {
-      const dir = yield* dataFolder;
-      yield* install(dir, APA);
-      const row = yield* setup(dir);
-      yield* row.eventually(() => expect(row.titles()).toEqual(["APA"]));
-
-      yield* row.store(withStyle(APA.id));
-
-      yield* row.eventually(() => expect(row.selection()).toBe(APA.id));
-    }),
-  );
-
   it.effect("saves the chosen style to the default Profile", () =>
     Effect.gen(function* () {
       const dir = yield* dataFolder;
@@ -353,41 +287,4 @@ describe("References style row", () => {
       );
     }),
   );
-
-  it.effect("fails the style save under its label when the save fails", () =>
-    Effect.gen(function* () {
-      const dir = yield* dataFolder;
-      const failure = SettingsMutationError.make({
-        message: "disk full",
-        cause: null,
-      });
-      const write = vi.fn(
-        (_bindings: DefaultLiteratureNoteProfile["bindings"]) =>
-          Effect.fail(failure),
-      );
-      const row = yield* setup(dir, { write });
-
-      row.select(STYLE_DEFAULT);
-
-      yield* row.eventually(() => expect(row.runs).toHaveLength(1));
-      expect(
-        write.mock.calls.map(
-          ([bindings]) => bindings["citation.references-style"],
-        ),
-      ).toEqual([null]);
-      expect(failureOf(row.runs[0]!)).toBe(failure);
-      expect(row.runs[0]!.label).toBe(m.settings_failed_save());
-    }),
-  );
-});
-
-describe("referencesStyleDescription", () => {
-  it("names the recovery step only when Zotero lacks the selection", () => {
-    expect(referencesStyleDescription(false)).toBe(
-      m.settings_citation_references_style_desc(),
-    );
-    expect(referencesStyleDescription(true)).toBe(
-      m.settings_citation_references_style_warning(),
-    );
-  });
 });

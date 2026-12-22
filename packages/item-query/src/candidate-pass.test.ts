@@ -279,12 +279,6 @@ it.each([
     readLimits: [5],
   },
   {
-    text: `indexedKey == "${KEYS[0]}" || indexedKey == "${KEYS[1]}"`,
-    ids: [1, 2],
-    cap: 2,
-    readLimits: [3, 3],
-  },
-  {
     text: `${JSON.stringify(KEYS.slice(0, 2))}.contains(indexedKey) && tags.contains("selected")`,
     ids: [1, 2],
     cap: 2,

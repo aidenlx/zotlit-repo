@@ -3,7 +3,7 @@ import { Effect, Fiber } from "effect";
 import { expect, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import {
   annotationItem,
