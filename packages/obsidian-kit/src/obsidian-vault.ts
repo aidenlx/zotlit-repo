@@ -80,6 +80,11 @@ export interface VaultShape {
     fn: (data: string) => string,
     options?: DataWriteOptions,
   ): Effect.Effect<string, VaultError>;
+  /**
+   * Fails when the parent folder is missing. For a path that Obsidian does not
+   * index, such as a dot folder, Obsidian writes the file and gives `null`
+   * against its own type.
+   */
   create(
     path: string,
     data: string,
@@ -89,6 +94,7 @@ export interface VaultShape {
     path: string,
     data: ArrayBuffer,
   ): Effect.Effect<TFile, FileExists | VaultError>;
+  /** Makes the missing parents too, and fails when a file or a folder holds the path. */
   createFolder(path: string): Effect.Effect<TFolder, VaultError>;
   trash(file: TAbstractFile, system: boolean): Effect.Effect<void, VaultError>;
   getFileByPath(path: string): Effect.Effect<TFile | null>;
