@@ -4,7 +4,8 @@ import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { readItemIDs, readRows } from "./database.ts";
 import { SCAN_PAGE_SIZE } from "./scan-page.ts";
-import { relationAnnotations, relationAttachments } from "./sql/queries.gen.ts";
+import { relationAnnotations } from "./sql/relationAnnotations.sql";
+import { relationAttachments } from "./sql/relationAttachments.sql";
 
 import { jsonList } from "#queries/_shared.ts";
 

@@ -2,7 +2,7 @@ import { Effect } from "effect";
 
 import { readMaxItemID } from "./candidate-set.ts";
 import { readRows } from "./database.ts";
-import { tagValues } from "./sql/queries.gen.ts";
+import { tagValues } from "./sql/tagValues.sql";
 
 const TAG_WINDOW_SIZE = 250;
 const TAG_PAGE_SIZE = 1_000;

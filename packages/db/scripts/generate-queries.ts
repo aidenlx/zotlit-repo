@@ -67,7 +67,6 @@ const EVERY_LAYOUT = ["zotero-9", "replica", "zotero-10"] as const;
 
 const DIRECTORIES: Readonly<Record<string, readonly (keyof typeof LAYOUTS)[]>> =
   {
-    "src/item-query/sql": EVERY_LAYOUT,
     "src/search/sql": EVERY_LAYOUT,
   };
 

@@ -1,6 +1,9 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { Effect } from "effect";
+import { globSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
+import { sqlStatement } from "@zotlit/config/sql-module";
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import type { Sql } from "@zotlit/sqlite";
 
@@ -17,7 +20,6 @@ import {
   readCandidateSet,
   readParentCandidateSet,
 } from "#item-query/index.ts";
-import * as queries from "#item-query/sql/queries.gen.ts";
 
 import { libraries } from "#queries/sql/libraries.sql";
 
@@ -79,8 +81,8 @@ export function readerStatementTexts({
       Effect.provideService(ItemQueryDatabase, { client: db }),
     ),
   );
-  const fixed = Object.values(queries).map((statement) =>
-    (statement as (params: object) => Sql)({}),
+  const fixed = globSync(join(import.meta.dirname, "../sql/*.sql")).map(
+    (file) => sqlStatement(readFileSync(file, "utf8")),
   );
   return [
     ...new Set([libraries(), ...fixed, ...written].map(({ text }) => text)),

@@ -17,19 +17,15 @@ import {
   SCAN_PAGE_SIZE,
   scanPageParams,
 } from "./scan-page.ts";
-import type {
-  AnnotationDetailsRow,
-  AnnotationScanPageRow,
-} from "./sql/queries.gen.ts";
-import {
-  annotationDetails,
-  annotationRowCount,
-  annotationScanPage,
-  annotationUniverseRows,
-  attachmentAnnotations,
-  itemAnnotations,
-  tagNames,
-} from "./sql/queries.gen.ts";
+import type { AnnotationDetailsRow } from "./sql/annotationDetails.sql";
+import { annotationDetails } from "./sql/annotationDetails.sql";
+import { annotationRowCount } from "./sql/annotationRowCount.sql";
+import type { AnnotationScanPageRow } from "./sql/annotationScanPage.sql";
+import { annotationScanPage } from "./sql/annotationScanPage.sql";
+import { annotationUniverseRows } from "./sql/annotationUniverseRows.sql";
+import { attachmentAnnotations } from "./sql/attachmentAnnotations.sql";
+import { itemAnnotations } from "./sql/itemAnnotations.sql";
+import { tagNames } from "./sql/tagNames.sql";
 
 import { annotationTypeIDs, annotationTypeToName } from "#lib/zt-annot.ts";
 import { annotationColorsForName } from "#lib/zt-color.ts";
