@@ -62,6 +62,24 @@ export interface ParsedSearch<Name extends string> {
   readonly unsupported: readonly UnsupportedSearchPart[];
 }
 
+export type SearchMarkKind =
+  | "word"
+  | "phrase"
+  | "excluded"
+  | "key"
+  | "value"
+  | "or"
+  | "skipped-or"
+  | "parenthesis"
+  | "unsupported";
+
+/** A part of the search text and how the search reads it. Marks do not overlap, except an excluded mark, which holds the key and the value of its condition, and an unsupported part, which can overlap any mark. */
+export interface SearchMark {
+  readonly from: number;
+  readonly to: number;
+  readonly kind: SearchMarkKind;
+}
+
 export interface YearSpan {
   readonly from: number | null;
   readonly to: number | null;
@@ -403,11 +421,18 @@ function orOf<Name extends string>(
 const atomsOf = <Name extends string>(operand: Operand<Name>) =>
   "failed" in operand ? operand.failed : [operand];
 
-export function parseSearch<const Name extends string>(
+interface Reading<Name extends string> {
+  readonly items: readonly Item<Name>[];
+  readonly pairs: readonly Pair[];
+  readonly groups: readonly Atom<Name>[];
+  readonly loneOrs: readonly SearchPart[];
+  readonly unsupported: readonly UnsupportedSearchPart[];
+}
+
+function readText<Name extends string>(
   text: string,
   names: readonly Name[],
-  onPart?: (part: SearchPart) => void,
-): ParsedSearch<Name> {
+): Reading<Name> {
   const byName = new Map(names.map((name) => [name.toLowerCase(), name]));
   const part = ({ from, to }: Span): SearchPart => ({
     text: text.slice(from, to),
@@ -445,7 +470,6 @@ export function parseSearch<const Name extends string>(
     text,
   );
   const items = itemsOf(lex(read), { ors, unpaired }, byName);
-  if (onPart) for (const item of items) onPart(part(item));
   const bounds = [
     ...withOr.map(({ open }) => ({ kind: "open" as const, at: open })),
     ...withOr.map(({ close }) => ({ kind: "close" as const, at: close })),
@@ -514,15 +538,80 @@ export function parseSearch<const Name extends string>(
     }
     return entries;
   };
-  const groups = join(entriesUntilClose()).flatMap(atomsOf);
+  return {
+    items,
+    pairs: withOr,
+    groups: join(entriesUntilClose()).flatMap(atomsOf),
+    loneOrs,
+    unsupported: unsupported.toSorted((a, b) => a.from - b.from),
+  };
+}
+
+export function parseSearch<const Name extends string>(
+  text: string,
+  names: readonly Name[],
+  onPart?: (part: SearchPart) => void,
+): ParsedSearch<Name> {
+  const { items, groups, loneOrs, unsupported } = readText(text, names);
+  if (onPart)
+    for (const { from, to } of items)
+      onPart({ text: text.slice(from, to), from, to });
   return {
     terms: groups.flatMap((group) => ("words" in group ? [group.words] : [])),
     tokens: groups.flatMap((group) =>
       "tokens" in group ? [group.tokens] : [],
     ),
     loneOrs,
-    unsupported: unsupported.toSorted((a, b) => a.from - b.from),
+    unsupported,
   };
+}
+
+function itemMarks<Name extends string>(
+  text: string,
+  item: Item<Name>,
+  lone: ReadonlySet<number>,
+): SearchMark[] {
+  const { from, to } = item;
+  if (item.kind === "or")
+    return [{ from, to, kind: lone.has(from) ? "skipped-or" : "or" }];
+  const { excluded, quoted } = item.term;
+  if (item.kind === "word")
+    return [
+      { from, to, kind: excluded ? "excluded" : quoted ? "phrase" : "word" },
+    ];
+  const key = from + (excluded ? 1 : 0);
+  const value = key + text.slice(key, to).search(COLON) + 1;
+  return [
+    ...(excluded ? [{ from, to, kind: "excluded" as const }] : []),
+    { from: key, to: value, kind: "key" },
+    { from: value, to, kind: "value" },
+  ];
+}
+
+/** The marks of each term, condition, OR, parenthesis with a meaning and unsupported part, from the reader of parseSearch, ordered by their start, an outer mark before the marks that it holds. */
+export function searchMarks(
+  text: string,
+  names: readonly string[],
+): readonly SearchMark[] {
+  const { items, pairs, loneOrs, unsupported } = readText(text, names);
+  const lone = new Set(loneOrs.map(({ from }) => from));
+  const parenthesis = (at: number): SearchMark => ({
+    from: at,
+    to: at + 1,
+    kind: "parenthesis",
+  });
+  return [
+    ...items.flatMap((item) => itemMarks(text, item, lone)),
+    ...pairs.flatMap(({ open, close }) => [
+      parenthesis(open),
+      parenthesis(close),
+    ]),
+    ...unsupported.map(({ from, to }): SearchMark => ({
+      from,
+      to,
+      kind: "unsupported",
+    })),
+  ].toSorted((a, b) => (a.from === b.from ? b.to - a.to : a.from - b.from));
 }
 
 const YEAR_SPAN = regex(

@@ -47,8 +47,15 @@ A class names a role: `background`, `card`, `foreground`,
 - `primary` marks the one filled action of a view and the selected item.
   `primary-subtle`, `primary-soft` and `primary-medium` are the accent at
   7%, 14% and 35% opacity, for a tinted box, an icon ground and a tinted edge.
-- Status text uses the colours that themes tune for text: `--text-error`,
-  `--text-warning`, `--text-success`. An icon or a rule accompanies the colour.
+- Error text uses `error-text`: `--text-error` mixed a quarter of the way
+  to `--text-normal`. `--text-error` alone measures 3.89:1 on the sidebar of
+  the default light theme, below the 4.5:1 of small text. The status colours
+  `--text-error`, `--text-warning` and `--text-success` colour an icon,
+  an underline or a rule, which need 3:1. An icon or a rule accompanies the
+  colour of status words.
+- Words in the accent colour that are not a link, such as the operators of a
+  search field, use `accent-text`, mixed the same way. `--text-accent`
+  measures 4.26:1 on the white field of the default light theme.
 - A Zotero colour (a highlight, a tag, a collection) is a runtime value. It
   arrives as a `--zt-*` custom property and a class reads it.
 

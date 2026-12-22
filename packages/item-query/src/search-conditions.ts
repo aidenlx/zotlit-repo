@@ -25,6 +25,7 @@ import type {
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import type { QueryDataset } from "./dataset.ts";
+import type { Span } from "./fault.ts";
 import type {
   HitCondition,
   QuerySearch,
@@ -274,7 +275,7 @@ const lookup = Effect.fnUntraced(function* (
 
 const WORD = /[\p{Alphabetic}\p{N}]/u;
 const OPERATORS = ["AND", "NOT", "|", "||", "&&"] as const;
-const LIST = /[,，]/u;
+const LIST_VALUE = /[^,，]+/gu;
 
 const isOperator = (text: string): text is (typeof OPERATORS)[number] =>
   (OPERATORS as readonly string[]).includes(text);
@@ -295,13 +296,28 @@ function hintsOf({ terms, loneOrs }: ParsedSearch<SearchKey>): SearchHint[] {
   ];
 }
 
-function listed(token: SearchToken<SearchKey>): SearchToken<SearchKey>[] {
-  if (!KEYS[token.name].oneOf) return [token];
-  const values = token.text.split(LIST).filter((value) => value !== "");
-  return values.length === 0
-    ? [token]
-    : values.map((text) => ({ ...token, text }));
+/** The places of the values of a condition in its value text: each value of a list for a key that takes a list (year, type, color), else the whole text. */
+export function searchValueParts(
+  key: SearchKey,
+  text: string,
+): readonly Span[] {
+  const whole = [{ from: 0, to: text.length }];
+  if (!KEYS[key].oneOf) return whole;
+  const parts = Array.from(
+    text.matchAll(LIST_VALUE),
+    ({ index, 0: value }) => ({
+      from: index,
+      to: index + value.length,
+    }),
+  );
+  return parts.length === 0 ? whole : parts;
 }
+
+const listed = (token: SearchToken<SearchKey>): SearchToken<SearchKey>[] =>
+  searchValueParts(token.name, token.text).map(({ from, to }) => ({
+    ...token,
+    text: token.text.slice(from, to),
+  }));
 
 const termText = (term: SearchTerm): string => {
   const { text, quoted, excluded } = term;
@@ -432,6 +448,11 @@ export function lowerSearch(
     filter: parts.length === 0 ? null : parts.join(" && "),
     rest: words ? terms.map(groupText).join(" ") : null,
   };
+}
+
+export function searchHasWords(text: string): boolean {
+  const read = readSearch(text);
+  return !("problem" in read) && read.terms.length > 0;
 }
 
 export interface SearchText {
