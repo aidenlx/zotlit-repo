@@ -19,7 +19,7 @@ export type CandidatePlan<Leaf = CandidateLeaf> =
       readonly kind: "leaf";
       readonly leaf: Leaf;
       readonly sweep?: true;
-      /** The most candidates that the leaf gives, when its filter names them, as a list of Indexed Keys does. */
+      /** The most candidates that the leaf gives: the keys that its filter names, or the page budget of the children of the parents that it names. */
       readonly bound?: number;
     }
   | { readonly kind: "all"; readonly plans: readonly CandidatePlan<Leaf>[] }

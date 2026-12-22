@@ -161,6 +161,7 @@ describe("liveStatus", () => {
       annotation: exact(239),
       abstract: exact(0),
     };
+    const again = shown();
     const page = (search: QuerySearch) =>
       liveStatus(answered(shown({ matched: 40, more: true, search })));
     const whole = (search: QuerySearch) =>
@@ -173,6 +174,11 @@ describe("liveStatus", () => {
         ask: shown().ask,
         shown: shown(),
       }),
+      "reading the same search again": liveStatus({
+        _tag: "Asking",
+        ask: again.ask,
+        shown: again,
+      }),
       "no paper": liveStatus(answered(nothing(items(), units()))),
       "no paper in a part": liveStatus(answered(nothing(items(), DROPPED))),
       "no paper while an index builds": liveStatus(
@@ -183,17 +189,8 @@ describe("liveStatus", () => {
       ),
       "each kind counted": page(searchOf([items(), units()], counts)),
       "a full window": page(searchOf([items(), CUT], counts)),
-      "a full window while the other index builds": page(
-        searchOf([items(BUILDING), CUT], {
-          annotation: orMore(239),
-          abstract: orMore(0),
-        }),
-      ),
       "a part": page(searchOf([items(), DROPPED])),
-      "a page while an index builds": page(
-        searchOf([items(), units(BUILDING)], { item: exact(2) }),
-      ),
-      "each paper while an index builds": whole(
+      "papers while an index builds": whole(
         searchOf([items(), units(BUILDING)], { item: exact(2) }),
       ),
       "each paper while an index updates": whole(
@@ -211,6 +208,11 @@ describe("liveStatus", () => {
       "empty field": { _tag: "Silent" },
       "failed text": { _tag: "Silent" },
       reading: null,
+      "reading the same search again": {
+        _tag: "Found",
+        papers: exact(1),
+        matches: exact(3),
+      },
       "no paper": { _tag: "Nothing" },
       "no paper in a part": { _tag: "Cut", cut: DROPPED_CUT },
       "no paper while an index builds": { _tag: "Building" },
@@ -228,22 +230,8 @@ describe("liveStatus", () => {
         papers: orMore(40),
         matches: orMore(241),
       },
-      "a full window while the other index builds": {
-        _tag: "Found",
-        papers: exact(40),
-        matches: null,
-      },
       "a part": { _tag: "Part", papers: exact(40) },
-      "a page while an index builds": {
-        _tag: "Found",
-        papers: exact(40),
-        matches: null,
-      },
-      "each paper while an index builds": {
-        _tag: "Found",
-        papers: exact(1),
-        matches: exact(3),
-      },
+      "papers while an index builds": { _tag: "Building" },
       "each paper while an index updates": {
         _tag: "Found",
         papers: exact(1),

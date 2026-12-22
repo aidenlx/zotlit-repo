@@ -136,7 +136,7 @@ describe("Show more", () => {
     const after = (limit: number) =>
       withMoreHits(shown, {
         paper: paper.key,
-        asked: { ...moreHitsRequest(ASK, paper), limit },
+        asked: { ...moreHitsRequest(shown, paper), limit },
         result: result(rows),
       }).papers[0]!;
     expect(after(rows.length).hits.map(({ key }) => key)).toEqual([

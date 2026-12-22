@@ -116,6 +116,8 @@ export interface QuerySearch {
   readonly conditions: readonly SearchGroup<SearchCondition>[];
   /** The Filter Expression of the conditions, its parts joined with &&, or null. A condition on the match is a part that reads match. */
   readonly filter: string | null;
+  /** For a search of Items or Attachments with no word: the Filter Expression of the annotations that meet each condition, at least one (a color or a tag) by itself and not through the paper. Absent when no condition can list an annotation. */
+  readonly annotations?: string;
   /** The words, or null when the search has no word. The request with this search and with filter in its filter gives the same rows and matches. */
   readonly rest: string | null;
   readonly hints: readonly SearchHint[];

@@ -54,6 +54,19 @@ export function annotationLines(hit: AnnotationHit): AnnotationLines {
   };
 }
 
+/** What an annotation shows in place of its text and its comment when it has neither. */
+export function bareName({ type, text, comment }: AnnotationHit) {
+  if (`${text.text}${comment.text}`.trim() !== "") return null;
+  switch (type) {
+    case "image":
+      return m.library_view_card_annotation_image();
+    case "ink":
+      return m.library_view_card_annotation_ink();
+    default:
+      return m.search_view_hit_annotation();
+  }
+}
+
 /** The accessible name of the count of a paper, which collapses its hits. */
 export const matchesName = (paper: Paper, lowerBound: boolean) =>
   lowerBound

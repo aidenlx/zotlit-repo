@@ -18,6 +18,9 @@ const OPENED_WORD = "hard";
 const PDF = ATTACHMENTS.find(({ itemID }) => itemID === OPENED.parentItemID)!;
 const PAPER = ITEMS.find(({ itemID }) => itemID === PDF.parentItemID)!;
 
+/** An image with no text and no comment, so that no word finds it. */
+const CONDITIONED = ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!;
+
 const VIEW = '.workspace-leaf-content[data-type="zotlit-search"]';
 const PAPER_ROW = `${VIEW} [data-search-paper="${PAPER.key}"]`;
 const title = { sel: "[data-search-title]", within: PAPER_ROW };
@@ -67,11 +70,11 @@ async function newReader(cleanup: AsyncDisposableStack): Promise<void> {
   );
 }
 
-/** Waits for that reader, and gives its attachment, its page and its selected annotations. */
-const landedAt = (annotationKey: string | null) =>
+/** Waits for that reader to land at the page, and gives its attachment, its page and its selected annotations. */
+const landedAt = (annotationKey: string | null, pageNumber = 1) =>
   obRun(
     run.vaultId,
-    async ({ zotlit, page }, annotationKey) => {
+    async ({ zotlit, page }, { annotationKey, pageNumber }) => {
       await using cleanup = new AsyncDisposableStack();
       const links = page.annotationLinkTools(() => zotlit.services);
       links.restoreLedger(cleanup);
@@ -83,10 +86,10 @@ const landedAt = (annotationKey: string | null) =>
         page: at,
         selected,
         attachment,
-      } = await links.landedIn(view.leaf, annotationKey, 1);
+      } = await links.landedIn(view.leaf, annotationKey, pageNumber);
       return { page: at, selected, attachment };
     },
-    annotationKey,
+    { annotationKey, pageNumber },
     { timeoutMs: 60_000 },
   );
 
@@ -136,6 +139,22 @@ describe("Search View", () => {
     expect(await landedAt(OPENED.key)).toEqual({
       page: 1,
       selected: [OPENED.key],
+      attachment: PDF.key,
+    });
+  }, 180_000);
+
+  it("lists under a paper the annotation that meets the conditions of a search with no word, and opens it at its page", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor("color:yellow tag:figure");
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: '[data-search-hit="annotation"]',
+      within: PAPER_ROW,
+    });
+    expect(await landedAt(CONDITIONED.key, 2)).toEqual({
+      page: 2,
+      selected: [CONDITIONED.key],
       attachment: PDF.key,
     });
   }, 180_000);
