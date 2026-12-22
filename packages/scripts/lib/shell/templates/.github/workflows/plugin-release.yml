@@ -105,3 +105,19 @@ jobs:
             --draft=false \
             --notes "$notes" \
             ${{ steps.meta.outputs.prerelease == 'true' && '--prerelease --latest=false' || '--latest' }}
+
+      - name: Say how to recover
+        if: failure()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          The release of $GITHUB_REF_NAME stopped. Re-run this workflow.
+
+          When the Obsidian action stops on the draft that it made, delete the draft, not the tag, and re-run:
+
+              gh release delete $GITHUB_REF_NAME --repo $GITHUB_REPOSITORY
+
+          When the fix needs a new version and $GITHUB_REF_NAME is still a draft or has no release, delete that draft and its Resource Release:
+
+              gh release delete $GITHUB_REF_NAME --repo $GITHUB_REPOSITORY
+              gh release delete res-$GITHUB_REF_NAME --repo $GITHUB_REPOSITORY --cleanup-tag
+          EOF

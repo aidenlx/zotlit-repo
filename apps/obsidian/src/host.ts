@@ -28,6 +28,7 @@ export const host = defineHost({
       "zotero",
       "attachments",
       "reader",
+      "local-mcp",
       "advanced",
     ],
   },

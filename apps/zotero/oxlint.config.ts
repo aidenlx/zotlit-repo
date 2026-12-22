@@ -172,7 +172,7 @@ export default defineConfig({
       rules: { "no-restricted-properties": restrictedProperties(zoteroDebug) },
     },
     {
-      // Zotero has no registry for a standalone item-pane sidenav button, so the Database Status control builds its own nodes (ADR 0023).
+      // Zotero has no registry for a standalone item-pane sidenav button, so the Database Status control builds its own nodes.
       files: ["src/status/index.ts"],
       rules: {
         "no-restricted-properties": restrictedProperties(...handBuiltChrome),

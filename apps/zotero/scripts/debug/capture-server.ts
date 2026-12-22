@@ -1,6 +1,17 @@
 import { createServer } from "node:http";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
-const PORT = Number(process.argv[2] ?? 9091);
+const { port } = await yargs(hideBin(process.argv))
+  .command("$0 [port]", "Print the body of each POST to /notify.")
+  .positional("port", {
+    type: "number",
+    default: 9091,
+    describe: "the port to listen on",
+  })
+  .strict()
+  .version(false)
+  .parse();
 
 const server = createServer((req, res) => {
   if (req.method === "POST" && req.url === "/notify") {
@@ -19,6 +30,6 @@ const server = createServer((req, res) => {
   res.end();
 });
 
-server.listen(PORT, "127.0.0.1", () => {
-  console.log(`capture server listening on http://127.0.0.1:${PORT}/notify`);
+server.listen(port, "127.0.0.1", () => {
+  console.log(`capture server listening on http://127.0.0.1:${port}/notify`);
 });

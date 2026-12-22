@@ -23,7 +23,7 @@ Run commands from the repository root.
 
 - **Iterate.** Make **focused runs**: the test files of the changed code, each with the Vitest config of its package, and `pnpm lint:files <paths>` for types and lint. Use `pnpm exec turbo run <task> --filter=<package>` for package builds so prerequisite generators run. Before the push, run `pnpm verify --local`, the checks with no tests.
 - **Verify.** CI gives each head its full run: `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and bundle budgets. Run it yourself when the user asks for it. Edit a bundle size line in `packages/scripts/lib/shell/plugins.ts` only when `pnpm check:bundle` fails on it, and then set it to the measured size plus 5 percent, rounded up to a multiple of 10,000 B. `pnpm quality:fix` applies lint and formatting fixes.
-- **Release.** `pnpm verify --release` adds the release checks and the full local End-to-end Run; `mise run startup` measures host start-up. `pnpm release` commits the versions and opens the Release PR to `next` (`--base stable` for a stable hotfix). The release ESLint config and root TypeScript alias belong to the Obsidian scanner. See [ADR 0020](docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md).
+- **Release.** `pnpm verify --release` adds the release checks and the full local End-to-end Run; `mise run startup` measures host start-up. `pnpm release` commits the versions and opens the Release PR to `next` (`--base stable` for a stable hotfix). The release ESLint config and root TypeScript alias belong to the Obsidian scanner.
 
 ### Testing
 

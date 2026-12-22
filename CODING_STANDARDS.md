@@ -4,9 +4,9 @@ Judgment calls that no check enforces. A review of a diff that touches these pat
 
 ## Policies
 
-- [CLI help](policies/cli-help.md)
 - [CLI + skill pair](policies/cli-skill-pair.md)
 - [Fixture pages](policies/fixture-pages.md)
+- [:has() selectors](policies/has-selectors.md)
 - [Host state](policies/host-state.md)
 - [IME input](policies/ime-input.md)
 - [Input validation](policies/input-validation.md)
