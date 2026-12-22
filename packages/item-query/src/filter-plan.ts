@@ -202,7 +202,6 @@ const quote = (text: string): string => JSON.stringify(text);
 
 export interface FilterRegistry<Item, Needs = FieldNeeds> {
   readonly field: (name: string) => FilterField<Item, Needs> | undefined;
-  /** The field for a test that only asks if its list is empty. */
   readonly emptinessField?: FilterRegistry<Item, Needs>["field"];
   readonly custom: (name: string) => {
     value: FilterValueDefinition<Item>;
@@ -1549,7 +1548,6 @@ function literalValues(
   return values;
 }
 
-/** The list in `!list`, `list.isEmpty()`, or a comparison of `list.length` that gives one result for each length from 1. */
 function listTestedForEmpty(ast: ExpressionNode): ExpressionNode | null {
   if (ast.type === "unary") return ast.operator === "!" ? ast.operand : null;
   if (ast.type === "call")
@@ -1564,13 +1562,13 @@ function listTestedForEmpty(ast: ExpressionNode): ExpressionNode | null {
     ast.right.type !== "number"
   )
     return null;
-  const tests: readonly BinaryOperator[] =
+  const emptinessOperators: readonly BinaryOperator[] =
     ast.right.value === 0
       ? [">", "==", "!=", "<="]
       : ast.right.value === 1
         ? [">=", "<"]
         : [];
-  return tests.includes(ast.operator) ? ast.left.object : null;
+  return emptinessOperators.includes(ast.operator) ? ast.left.object : null;
 }
 
 function isThis(node: ExpressionNode): boolean {

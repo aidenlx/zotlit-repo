@@ -728,7 +728,8 @@ const CHILD_RELATIONS: readonly ChildRelation[] = [
   "notes",
 ];
 
-/** A child list for a test that only asks if it is empty: one null stands for all its elements, and no child loads. */
+const UNLOADED_ELEMENT = null;
+
 function emptinessField(name: string): FilterField | undefined {
   const field = filterField(name);
   const relation = CHILD_RELATIONS.find((relation) => relation === name);
@@ -743,7 +744,7 @@ function emptinessField(name: string): FilterField | undefined {
         const some = list
           ? list.length > 0
           : item.nonEmpty?.get(relation)?.has(item.scan.itemID);
-        return some ? [null] : [];
+        return some ? [UNLOADED_ELEMENT] : [];
       },
     },
   };

@@ -21,7 +21,7 @@ const statements = {
 
 export type ChildRelation = keyof typeof statements;
 
-/** The papers of `itemIDs` whose Relation List has an element. The caller read the papers from a scan or a universe, so they are visible. */
+/** The papers of `itemIDs` whose Relation List has an element. Pass only visible papers: the read does not check them. */
 export function readNonEmptyRelation(
   relation: ChildRelation,
   itemIDs: readonly number[],

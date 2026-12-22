@@ -74,8 +74,7 @@ export const ITEM_LOADING: LoadingDescriptor<
     const relations: HydrateRelation[] = [
       ...new Set(needs.flatMap((need) => need.relations ?? [])),
     ];
-    // A list that this pass loads answers the test itself.
-    const tested = new Set(
+    const testedWithoutLoading = new Set(
       needs
         .flatMap((need) => need.nonEmpty ?? [])
         .filter((relation) => !needs.some((need) => need[relation])),
@@ -105,7 +104,7 @@ export const ITEM_LOADING: LoadingDescriptor<
           ? yield* readActivitySignals(chunk.map((row) => row.itemID))
           : null;
         const nonEmpty = new Map<ChildRelation, ReadonlySet<number>>();
-        for (const relation of tested) {
+        for (const relation of testedWithoutLoading) {
           const papers = yield* readNonEmptyRelation(
             relation,
             chunk.map((row) => row.itemID),
