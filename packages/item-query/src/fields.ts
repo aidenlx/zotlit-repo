@@ -2,8 +2,10 @@ import {
   creatorFieldModeToName,
   creatorTypePriority,
   parseItemDate,
+  parseOriginalDate,
   tagTypeToName,
 } from "@zotlit/db";
+import type { ItemDate } from "@zotlit/db";
 import type {
   ActivitySignals,
   HydratedCreator,
@@ -11,7 +13,7 @@ import type {
   HydrateRelation,
   ScanRow,
 } from "@zotlit/db/item-query";
-import { ZOTERO_DATE_FIELDS } from "@zotlit/zotero-types";
+import { FIELD_ALIASES, ZOTERO_DATE_FIELDS } from "@zotlit/zotero-types";
 import { FIELD_LABELS } from "@zotlit/zotero-types/field-labels";
 
 import type { QueryAnnotation } from "./annotation-fields.ts";
@@ -173,11 +175,15 @@ function zoteroField(name: string): FieldDefinition {
       filter: { type: "string", read },
     };
   }
+  const parse =
+    (FIELD_ALIASES[name] ?? name) === "originalDate"
+      ? parseOriginalDate
+      : parseItemDate;
   return {
     shape: DATE_SHAPE,
     needs: () => ({ builtIn }),
-    read: (item) => dateValue(read(item)),
-    sortKey: (item) => firstDay(dateValue(read(item)) as ProjectionJson),
+    read: (item) => dateValue(parse(read(item))),
+    sortKey: (item) => firstDay(dateValue(parse(read(item))) as ProjectionJson),
     valueSortKey: firstDay,
     filter: {
       type: "date",
@@ -185,7 +191,7 @@ function zoteroField(name: string): FieldDefinition {
         const raw = read(item);
         if (!raw) return null;
         work?.charge(WORK_UNITS.parseTemporal + raw.length);
-        return fromItemDate(parseItemDate(raw), work);
+        return fromItemDate(parse(raw), work);
       },
     },
   };
@@ -218,8 +224,7 @@ function isDateField(name: string): boolean {
   return dateFields.includes(name);
 }
 
-function dateValue(raw: string | null): ProjectionValue {
-  const date = parseItemDate(raw);
+function dateValue(date: ItemDate | null): ProjectionValue {
   if (!date) return null;
   return {
     kind: date.kind,

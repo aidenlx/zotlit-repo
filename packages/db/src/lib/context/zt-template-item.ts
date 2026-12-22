@@ -10,7 +10,7 @@ import { itemSelectUri } from "@zotlit/zotero-types/uri";
 
 import { ZT_FIELD_ALIASES } from "#lib/context/zt-field-aliases.ts";
 import { defineToString } from "#lib/to-string.ts";
-import { parseItemDate } from "#lib/zt-date.ts";
+import { parseItemDate, parseOriginalDate } from "#lib/zt-date.ts";
 import { parseItemExtra } from "#lib/zt-extra.ts";
 import { toTemplateTag } from "#lib/zt-tag.ts";
 import { itemWebUrl } from "#lib/zt-uri.ts";
@@ -99,6 +99,13 @@ export interface TemplateItemBaseData {
    * ```
    */
   date: ItemDate | null;
+  /**
+   * Original publication date, or the priority date of a patent, in the same
+   * form as {@link date}.
+   */
+  originalDate: ItemDate | null;
+  /** Filing date of a patent, in the same form as {@link date}. */
+  filingDate: ItemDate | null;
   /** Short title. */
   shortTitle: string | null;
   /** Digital Object Identifier. */
@@ -250,6 +257,8 @@ export function itemToTemplateBaseData({
     citationKey: allFields.citationKey ?? null,
     citekey: allFields[ZT_FIELD_ALIASES.citekey] ?? null,
     date: parseItemDate(allFields.date),
+    originalDate: parseOriginalDate(allFields.originalDate),
+    filingDate: parseItemDate(allFields.filingDate),
     shortTitle: allFields.shortTitle ?? null,
     DOI: allFields.DOI ?? null,
     url: allFields.url ?? null,
