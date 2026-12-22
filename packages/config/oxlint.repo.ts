@@ -196,12 +196,12 @@ const repoLayer = defineConfig({
         ...testSupportFiles,
         // They run where no package is installed: a sparse checkout, a workflow with no install step, an installed skill, or before the install.
         "**/scripts/store.ts",
-        "**/packages/scripts/scripts/models.ts",
+        "**/scripts/models.ts",
         "**/skills/**",
         "**/packages/config/memory-guard.ts",
         // They read the command line as a whole: one passes it on, one records it.
-        "**/packages/scripts/scripts/mutation-command.ts",
-        "**/packages/scripts/lib/desktop-slot.ts",
+        "**/scripts/mutation-command.ts",
+        "**/lib/desktop-slot.ts",
       ],
       jsPlugins: [jsPlugin("oxlint-plugin-arguments.ts")],
       rules: { "zotlit-arguments/yargs": "error" },
