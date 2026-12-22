@@ -217,7 +217,7 @@ export const focusAfterMore = ({
   count > from ? from : more || count === 0 ? null : count - 1;
 
 /** A page label with an en dash in each range of pages. */
-export const pageRange = (label: string) =>
+const pageRange = (label: string) =>
   label.replaceAll(PAGE_RANGE, (found) => `${found[0]}–`);
 
 export const pageText = (label: string) =>
@@ -232,7 +232,7 @@ interface Count {
 }
 
 /** What the status for a screen reader says. */
-export type LiveStatus =
+type LiveStatus =
   | { readonly _tag: "Silent" }
   | { readonly _tag: "Nothing" }
   /** No count: that of a build changes with each slice, and each new text is spoken. */

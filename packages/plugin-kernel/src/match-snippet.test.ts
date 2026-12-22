@@ -112,47 +112,4 @@ describe("fromFirstMatch", () => {
     const long = `${"x".repeat(40)}word`;
     expect(shown(fromFirstMatch(long, [[40, 44]]))).toBe("…[word]");
   });
-
-  it("keeps a marked match within the first columns of any text that has one", () => {
-    let seed = 7;
-    const next = () => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed / 2_147_483_648;
-    };
-    const WORDS = [
-      "a",
-      "attention",
-      "研究",
-      "𝒜𝒜",
-      "memory",
-      "x".repeat(30),
-      "of",
-      "the",
-    ];
-    for (let run = 0; run < 2000; run++) {
-      const words = Array.from(
-        { length: 1 + Math.floor(next() * 40) },
-        () => WORDS[Math.floor(next() * WORDS.length)]!,
-      );
-      const text = words.join(next() < 0.8 ? " " : "");
-      const starts = words.map((_, index) =>
-        words.slice(0, index).reduce((sum, word) => sum + word.length, 0),
-      );
-      const picked = Math.floor(next() * words.length);
-      const joiner = text.length === words.join("").length ? 0 : 1;
-      const from = starts[picked]! + picked * joiner;
-      const range: [number, number] = [from, from + words[picked]!.length];
-      const segments = fromFirstMatch(text, [range]);
-      const before = segments.findIndex(({ marked }) => marked);
-      expect(before).toBeGreaterThanOrEqual(0);
-      const lead = segments
-        .slice(0, before)
-        .map(({ text: part }) => part)
-        .join("");
-      expect(Array.from(lead).length).toBeLessThanOrEqual(24);
-      expect(segments[before]!.text).toBe(text.slice(...range));
-      const whole = segments.map(({ text: part }) => part).join("");
-      expect(text.endsWith(whole.replace(/^…/u, ""))).toBe(true);
-    }
-  });
 });

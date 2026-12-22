@@ -159,7 +159,6 @@ const withReading = (
 export function makeSearchRunner(
   registry: ViewRegistryHandle,
   tasks: Pick<ViewRunner, "run">,
-  { poll = UNITS_POLL }: { readonly poll?: Duration.Input } = {},
 ): SearchRunner {
   const state = Atom.make<SearchViewState>(EMPTY);
   const extending = Atom.make<Extending>(NO_EXTENDING);
@@ -213,7 +212,7 @@ export function makeSearchRunner(
         step({ _tag: "Answered", shown });
         if (!stale && unitsBuilding(shownIndexes(shown)))
           polls.run(
-            Effect.sleep(poll).pipe(Effect.andThen(Effect.sync(again))),
+            Effect.sleep(UNITS_POLL).pipe(Effect.andThen(Effect.sync(again))),
           );
         break;
       }

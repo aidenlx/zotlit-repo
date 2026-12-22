@@ -4,11 +4,11 @@ type Rgb = readonly [number, number, number];
 const LIGHT_GROUND: Rgb = [0xf6, 0xf6, 0xf6];
 
 /** WCAG 2 non-text contrast: a bar is the only visual sign of the color of an annotation. */
-export const BAR_CONTRAST = 3;
+const BAR_CONTRAST = 3;
 
 const HEX = /^#[\da-f]{6}$/iu;
 
-export function hexRgb(hex: string): Rgb | null {
+function hexRgb(hex: string): Rgb | null {
   if (!HEX.test(hex)) return null;
   const channel = (at: number) => Number.parseInt(hex.slice(at, at + 2), 16);
   return [channel(1), channel(3), channel(5)];
@@ -22,7 +22,7 @@ const linear = (channel: number) => {
 const luminance = ([red, green, blue]: Rgb) =>
   0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
 
-export function contrast(a: Rgb, b: Rgb): number {
+function contrast(a: Rgb, b: Rgb): number {
   const [first, second] = [luminance(a), luminance(b)];
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }

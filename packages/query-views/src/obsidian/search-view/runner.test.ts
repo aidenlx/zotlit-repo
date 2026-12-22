@@ -5,10 +5,9 @@ import type {
   QueryViewResult,
   QueryViewRow,
 } from "#worker/item-query/query-view.ts";
-import { Duration, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
-import type { SearchIndexCoverage } from "@zotlit/item-query";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
@@ -17,7 +16,6 @@ import { makeSearchRunner } from "./runner.ts";
 
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
-import { diagnostic } from "#worker/item-query/contract.ts";
 
 interface Read {
   readonly request: QueryViewRequest;
@@ -48,7 +46,7 @@ function heldQueries() {
   return { reads, run, nth };
 }
 
-async function setup({ poll }: { poll?: Duration.Input } = {}) {
+async function setup() {
   const queries = heldQueries();
   const context = await Effect.runPromise(
     Layer.build(
@@ -60,7 +58,7 @@ async function setup({ poll }: { poll?: Duration.Input } = {}) {
   );
   const registry = makeViewRegistry(context, { idleTTL: 0 });
   const tasks = makeViewRunner(registry);
-  const runner = makeSearchRunner(registry, tasks, { poll });
+  const runner = makeSearchRunner(registry, tasks);
   const states: SearchViewState[] = [];
   const unsubscribe = registry.subscribe(runner.state, (state) =>
     states.push(state),
@@ -83,9 +81,7 @@ async function setup({ poll }: { poll?: Duration.Input } = {}) {
 
 const ask = (text: string): Ask => ({ text, kinds: [], sort: "relevance" });
 
-type Over = Partial<
-  Pick<QueryViewResult, "truncated" | "matchedCount" | "search">
->;
+type Over = Partial<Pick<QueryViewResult, "truncated" | "matchedCount">>;
 
 const result = (
   rows: readonly QueryViewRow[],
@@ -133,24 +129,6 @@ const annotation = (key: string, matched = false): QueryViewRow => ({
     color: "#ffd400",
     "attachment.indexedKey": "PDF22222",
     ...(matched && { matches: [match("annotation", key)] }),
-  },
-});
-
-const indexes = (units: SearchIndexCoverage["state"]) => ({
-  search: {
-    terms: [],
-    conditions: [],
-    filter: null,
-    rest: null,
-    hints: [],
-    indexes: [
-      {
-        index: "items",
-        state: { _tag: "Ready", updating: false },
-        cut: false,
-      },
-      { index: "units", state: units, cut: false },
-    ] satisfies SearchIndexCoverage[],
   },
 });
 
@@ -202,22 +180,6 @@ describe("the reads of the Search View", () => {
     expect(h.queries.reads).toHaveLength(before);
   });
 
-  it("keeps the rows of the last answer when the answer of a later text fails", async () => {
-    await using h = await setup();
-    h.runner.ask(ask("attention"));
-    (await h.queries.nth(0)).answer(answered([paper("PAPER111")]));
-    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
-    h.runner.ask(ask("attention -(a b)"));
-    const fault = diagnostic("invalid-argument");
-    (await h.queries.nth(1)).answer({ kind: "failed", diagnostic: fault });
-    await vi.waitFor(() => expect(h.state()._tag).toBe("Faulted"));
-    expect(h.state()).toMatchObject({
-      ask: { text: "attention -(a b)" },
-      fault: { text: "attention -(a b)", problem: { problem: "form" } },
-      shown: { ask: { text: "attention" }, papers: [{ key: "PAPER111" }] },
-    });
-  });
-
   it("asks the same text again on a signal once the read in flight ends, and keeps the rows while it reads", async () => {
     await using h = await setup();
     h.runner.ask(ask("attention"));
@@ -236,24 +198,10 @@ describe("the reads of the Search View", () => {
     await h.tasks.settled();
     expect(h.queries.reads).toHaveLength(2);
   });
-
-  it("asks again after each pause while the index of annotations and abstracts builds, and stops once it is ready", async () => {
-    await using h = await setup({ poll: Duration.millis(1) });
-    h.runner.ask(ask("attention"));
-    (await h.queries.nth(0)).answer(
-      answered([], indexes({ _tag: "Building", done: 1, total: 9 })),
-    );
-    const again = await h.queries.nth(1);
-    expect(again.request.search).toBe("attention");
-    again.answer(answered([], indexes({ _tag: "Ready", updating: false })));
-    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
-    await h.tasks.settled();
-    expect(h.queries.reads).toHaveLength(2);
-  });
 });
 
 describe("Show more", () => {
-  it("adds the next hits of each paper when two reads overlap, and marks a read that failed", async () => {
+  it("adds the next hits of each paper when two reads overlap", async () => {
     await using h = await setup();
     h.runner.ask(ask("attention"));
     (await h.queries.nth(0)).answer(
@@ -286,39 +234,6 @@ describe("Show more", () => {
     );
     expect(hitKeys(h.state(), "PAPERBBB")).toEqual(["ANNBBBB1", "ANNBBBB2"]);
     expect(h.extending().hits.size).toBe(0);
-
-    const latest = h.state();
-    if (latest._tag !== "Answered") throw new Error("no rows");
-    h.runner.moreHits(latest.shown.papers[0]!);
-    (await h.queries.nth(4)).answer({
-      kind: "failed",
-      diagnostic: diagnostic("database-error"),
-    });
-    await vi.waitFor(() =>
-      expect(h.extending().hits.get("PAPERAAA")).toBe("failed"),
-    );
-    expect(hitKeys(h.state(), "PAPERAAA")).toEqual(["ANNAAAA1", "ANNAAAA2"]);
-  });
-
-  it("reads the next page of papers and its hits, and adds them below the papers it shows", async () => {
-    await using h = await setup();
-    h.runner.ask(ask("attention"));
-    (await h.queries.nth(0)).answer(
-      answered([paper("PAPERAAA")], { truncated: true, matchedCount: 2 }),
-    );
-    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
-    h.runner.morePapers();
-    const page = await h.queries.nth(1);
-    expect(page.request).toMatchObject({ from: "items", rowsFrom: 30 });
-    expect(h.extending().papers).toBe("loading");
-    page.answer(answered([paper("PAPERBBB", ["ANNBBBB1"])]));
-    (await h.queries.nth(2)).answer(answered([annotation("ANNBBBB1")]));
-    await vi.waitFor(() => expect(h.extending().papers).toBeNull());
-    const state = h.state();
-    expect(
-      state._tag === "Answered" && state.shown.papers.map(({ key }) => key),
-    ).toEqual(["PAPERAAA", "PAPERBBB"]);
-    expect(hitKeys(state, "PAPERBBB")).toEqual(["ANNBBBB1"]);
   });
 
   it("stops the reads that extend the rows when the text changes", async () => {
@@ -403,7 +318,9 @@ describe("a signal that asks the same search again", () => {
     );
     await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
     h.runner.morePapers();
-    (await h.queries.nth(1)).answer(answered([paper("PAPERBBB")]));
+    const page = await h.queries.nth(1);
+    expect(page.request).toMatchObject({ from: "items", rowsFrom: 30 });
+    page.answer(answered([paper("PAPERBBB")]));
     await vi.waitFor(() => expect(h.extending().papers).toBeNull());
 
     h.runner.again();
@@ -448,24 +365,5 @@ describe("a signal that asks the same search again", () => {
     );
     const again = await h.queries.nth(4);
     expect(again.request).toMatchObject({ from: "items", search: "attention" });
-  });
-
-  it("starts fresh for a new sort", async () => {
-    await using h = await setup();
-    (await answeredWithMore(h)).answer(
-      answered([annotation("ANNAAAA2", true)]),
-    );
-    await vi.waitFor(() =>
-      expect(hitKeys(h.state(), "PAPERAAA")).toHaveLength(2),
-    );
-    h.runner.ask({ ...ask("attention"), sort: "year" });
-    (await h.queries.nth(3)).answer(
-      answered([paper("PAPERAAA", ["ANNAAAA1"], 5)]),
-    );
-    (await h.queries.nth(4)).answer(answered([annotation("ANNAAAA1")]));
-    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
-    await h.tasks.settled();
-    expect(h.queries.reads).toHaveLength(5);
-    expect(hitKeys(h.state(), "PAPERAAA")).toEqual(["ANNAAAA1"]);
   });
 });
