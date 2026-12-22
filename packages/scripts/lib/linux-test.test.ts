@@ -2,75 +2,66 @@ import { describe, expect, it } from "vitest";
 
 import {
   linuxTestDockerArgs,
-  parseLinuxTestArgs,
+  linuxTestArgs,
   usesElectron,
 } from "./linux-test.ts";
 
-describe("parseLinuxTestArgs", () => {
+describe("linuxTestArgs", () => {
+  const parse = (args: readonly string[]) =>
+    linuxTestArgs(args).fail(false).parseSync();
+
   it("reads a package folder and its test files", () => {
     expect(
-      parseLinuxTestArgs(["packages/pdf-reader", "src/core/find/find.test.ts"]),
-    ).toEqual({
-      kind: "run",
-      pkg: "packages/pdf-reader",
+      parse(["packages/pdf-reader", "src/core/find/find.test.ts"]),
+    ).toMatchObject({
+      package: "packages/pdf-reader",
       files: ["src/core/find/find.test.ts"],
     });
   });
 
   it("drops a trailing slash and a leading ./ of the package folder", () => {
-    expect(parseLinuxTestArgs(["./packages/scripts/", "a.test.ts"])).toEqual({
-      kind: "run",
-      pkg: "packages/scripts",
+    expect(parse(["./packages/scripts/", "a.test.ts"])).toMatchObject({
+      package: "packages/scripts",
       files: ["a.test.ts"],
     });
   });
 
   it("sends the package folder of a Windows shell to the Linux guest with forward slashes", () => {
     expect(
-      parseLinuxTestArgs([
-        ".\\packages\\pdf-reader\\",
-        "src/core/find/find.test.ts",
-      ]),
-    ).toEqual({
-      kind: "run",
-      pkg: "packages/pdf-reader",
+      parse([".\\packages\\pdf-reader\\", "src/core/find/find.test.ts"]),
+    ).toMatchObject({
+      package: "packages/pdf-reader",
       files: ["src/core/find/find.test.ts"],
     });
   });
 
-  it("gives help for --help and -h", () => {
-    expect(parseLinuxTestArgs(["--help"])).toEqual({ kind: "help" });
-    expect(parseLinuxTestArgs(["packages/scripts", "-h"])).toEqual({
-      kind: "help",
-    });
-  });
+  it.each([[["--help"]], [["packages/scripts", "-h"]]])(
+    "gives help for %j",
+    async (args) => {
+      let printed = "";
+      await linuxTestArgs([]).parse(args, {}, (_error, _argv, output) => {
+        printed = output;
+      });
+      expect(printed).toContain("Exit codes:");
+    },
+  );
 
   it("refuses a call without a test file", () => {
-    expect(parseLinuxTestArgs([])).toMatchObject({ kind: "usage" });
-    expect(parseLinuxTestArgs(["packages/scripts"])).toMatchObject({
-      kind: "usage",
-    });
+    expect(() => parse([])).toThrow();
+    expect(() => parse(["packages/scripts"])).toThrow();
   });
 
-  it("refuses a package folder outside the workspace", () => {
-    expect(parseLinuxTestArgs(["../other", "a.test.ts"])).toMatchObject({
-      kind: "usage",
-    });
-    expect(parseLinuxTestArgs(["/abs/pkg", "a.test.ts"])).toMatchObject({
-      kind: "usage",
-    });
-    expect(parseLinuxTestArgs(["..\\other", "a.test.ts"])).toMatchObject({
-      kind: "usage",
-    });
-    expect(parseLinuxTestArgs(["C:\\pkg", "a.test.ts"])).toMatchObject({
-      kind: "usage",
-    });
-  });
+  it.each(["../other", "/abs/pkg", "..\\other", "C:\\pkg"])(
+    "refuses the package folder %s outside the workspace",
+    (folder) => {
+      expect(() => parse([folder, "a.test.ts"])).toThrow(
+        "is outside the workspace",
+      );
+    },
+  );
 
   it("refuses an option, which the command does not pass to Vitest", () => {
-    expect(
-      parseLinuxTestArgs(["packages/scripts", "a.test.ts", "-t", "x"]),
-    ).toMatchObject({ kind: "usage" });
+    expect(() => parse(["packages/scripts", "a.test.ts", "-t", "x"])).toThrow();
   });
 });
 

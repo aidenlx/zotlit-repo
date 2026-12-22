@@ -40,9 +40,10 @@ type EffectPaths<T, P extends string, D extends number = 6> = [D] extends [
                 }[keyof T & string]
               : never;
 
-// Each plugin bundles its own copy of Effect, so a value of one copy fails the checks of the other (docs/adr/0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md). A path in the type error is a member that gives an Effect value: give a Promise, a callback or a Disposable there.
-type PlainSurface<Paths extends never> = Paths;
+type NoEffectValueCrossesPlugins<Paths extends never> = Paths;
 
 it("gives no Effect value through a member of the PdfReader", () => {
-  expectTypeOf<PlainSurface<EffectPaths<PdfReader, "PdfReader">>>().toBeNever();
+  expectTypeOf<
+    NoEffectValueCrossesPlugins<EffectPaths<PdfReader, "PdfReader">>
+  >().toBeNever();
 });

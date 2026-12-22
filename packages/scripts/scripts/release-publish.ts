@@ -126,11 +126,16 @@ say(
     : "release.yml runs the release gate before this: pnpm verify --release.",
 );
 
-await withVersion(appPackage, argv.version, async () => {
-  const productInfo = PRODUCTS[product];
-  if ("plugin" in productInfo) await obsidianPlugin(productInfo.plugin);
-  else await zotero();
-});
+try {
+  await withVersion(appPackage, argv.version, async () => {
+    const productInfo = PRODUCTS[product];
+    if ("plugin" in productInfo) await obsidianPlugin(productInfo.plugin);
+    else await zotero();
+  });
+} catch (error) {
+  if (!dryRun) console.error(recovery());
+  throw error;
+}
 
 say(
   `\nThe commands of the outward steps${dryRun ? " that a real run executes" : ""}:`,
@@ -140,6 +145,20 @@ if (source.ok && source.hotfix) {
   say(
     "\nA stable hotfix cut from a tag publishes from this machine. Open its changelog entry as a pull request to stable of zotlit-site, and bring it to next of zotlit-site. Bring the fix to next in a pull request of its own.",
   );
+}
+
+function recovery(): string {
+  const productInfo = PRODUCTS[product];
+  const lines = [
+    `\nThe publish of ${product} ${version} stopped at the last step above. Run the same publish again, because each step skips what an earlier run finished: re-run the failed job, start release.yml on the branch that holds ${version}, or run pnpm release:publish ${product} again on this commit.`,
+  ];
+  if ("plugin" in productInfo) {
+    const { bundlePackage } = PUBLISHED_PLUGINS[productInfo.plugin];
+    lines.push(
+      `When npm has ${bundlePackage}@${version} and the fix changes the bundle, release a new version: npm never replaces a published one. Then mark the one that no release uses: npm deprecate ${bundlePackage}@${version} "Not released"`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 async function checkSource(): Promise<

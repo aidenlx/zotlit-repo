@@ -1,3 +1,4 @@
+// The setup of ZotLit Home copies this file and memory-guard.ts out of the repository and runs them there, so both import only node: modules and each other.
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,

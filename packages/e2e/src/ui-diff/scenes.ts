@@ -116,6 +116,21 @@ async function openLiteratureNote(c: Driver) {
   await c.wait(800);
 }
 
+const SEARCH = LEAF("zotlit-search");
+const SEARCH_WORD = "figure";
+const ABSENT_WORDS = Array.from(
+  { length: 16 },
+  (_, at) => `zzq${String.fromCodePoint(97 + at)}x`,
+);
+
+async function searchFor(c: Driver, text: string) {
+  await c.js(
+    `const view = document.querySelector('${SEARCH} [role="searchbox"]').cmTile.root.view; view.focus(); view.dispatch({ changes: { from: 0, to: view.state.doc.length } }); return 1`,
+  );
+  if (text !== "") await c.type(text);
+  await c.wait(3000);
+}
+
 export const SCENES: SceneGroup[] = [
   {
     id: "library",
@@ -165,6 +180,92 @@ export const SCENES: SceneGroup[] = [
         `const i = document.querySelector('${LIBRARY} [data-library-tags-filter]'); if (i) { i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); } return 1`,
       );
       await clearLibrarySearch(c);
+    },
+  },
+  {
+    id: "search-view",
+    title: "Search View: field, lines under the field, counts, hits, messages",
+    captures: {
+      help: "The empty field with the examples of the help",
+      results: `The papers of '${SEARCH_WORD}' with the count of each kind and the hits`,
+      "more-hits": "The next hits of the first paper that has more",
+      reading: "An OR beside a condition: the line that restates the group",
+      unknown:
+        "Five values that the library does not have: three lines and the rest",
+      hint: "An operator of another search engine: the hint line",
+      fault: "A text with an error: the line, the mark and the stale papers",
+      nothing: "A word with no match",
+      "nothing-in-part": "17 terms with no match in the 16 that the index read",
+      "found-in-part": "17 terms with matches in the 16 that the index read",
+      folded:
+        "A long search text while the field has no focus: two lines and the sign",
+      "focus-kind": "The first kind with keyboard focus",
+      "focus-title": "The first title with keyboard focus",
+      "focus-hit": "The first hit with keyboard focus",
+      "focus-more": "The first Show more with keyboard focus",
+    },
+    steps: [
+      `Run ZotLit: Open search view (zotlit:open-search-view), type '${SEARCH_WORD}' and wait for the complete index. Clear the field. Capture 'help'.`,
+      `Type '${SEARCH_WORD}'. Capture 'results'. Click the first Show more (data-search-more). Capture 'more-hits'.`,
+      "Replace the text of the field for each of 'reading', 'unknown', 'hint', 'fault', 'nothing', 'nothing-in-part' and 'found-in-part', and capture it.",
+      "Take the focus from the field while it holds more than two lines. Capture 'folded'.",
+      `Type '${SEARCH_WORD}' again and move keyboard focus with Tab to the first kind, title, hit and Show more. Capture each.`,
+    ],
+    async run(c, cap) {
+      await c.command("zotlit:open-search-view");
+      await c.waitLoc({ sel: '[role="searchbox"]', within: SEARCH }, 12000);
+      await searchFor(c, SEARCH_WORD);
+      await c.waitFor(
+        `document.querySelector('${SEARCH} [data-search-more]') && !document.querySelector('${SEARCH} [data-search-index]')`,
+        "the papers of the word from a complete index",
+        60000,
+      );
+      await searchFor(c, "");
+      await cap("help");
+      await searchFor(c, SEARCH_WORD);
+      await cap("results");
+      await c.click({ sel: "[data-search-more]", within: SEARCH });
+      await c.wait(1500);
+      await cap("more-hits");
+      for (const [name, text] of [
+        ["reading", `year:2005 (${SEARCH_WORD} OR findings OR "ten simple")`],
+        [
+          "unknown",
+          `author:Zzzq tag:metod type:thesiss collection:Nowhere color:pinkish ${SEARCH_WORD}`,
+        ],
+        ["hint", `${SEARCH_WORD} AND graph`],
+      ] as const) {
+        await searchFor(c, text);
+        await cap(name);
+      }
+      await searchFor(c, SEARCH_WORD);
+      await c.type(" OR tag:x");
+      await c.wait(3000);
+      await cap("fault");
+      for (const [name, text] of [
+        ["nothing", "zzzzqq"],
+        ["nothing-in-part", [...ABSENT_WORDS, "Redraw"].join(" OR ")],
+        [
+          "found-in-part",
+          [SEARCH_WORD, ...ABSENT_WORDS.map((word) => `-${word}`)].join(" "),
+        ],
+      ] as const) {
+        await searchFor(c, text);
+        await cap(name);
+      }
+      await c.js("document.activeElement.blur(); return 1");
+      await c.wait(600);
+      await cap("folded");
+      await searchFor(c, SEARCH_WORD);
+      for (const [name, sel] of [
+        ["focus-kind", "[data-search-kind]"],
+        ["focus-title", "[data-search-title]"],
+        ["focus-hit", "[data-search-hit]"],
+        ["focus-more", "[data-search-more]"],
+      ] as const) {
+        await c.keyboardFocus({ sel, within: SEARCH });
+        await cap(name);
+      }
     },
   },
   {

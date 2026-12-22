@@ -1,16 +1,28 @@
 import { describe, expect, it } from "vitest";
 
-import { parseReleaseArgs, RELEASE_EXAMPLES, RELEASE_USAGE } from "./args.ts";
+import { releaseArgs, RELEASE_EXAMPLES } from "./args.ts";
 import { resolveVersionSpec } from "./bump.ts";
+import type { Product } from "./lines.ts";
+import { PRODUCTS } from "./lines.ts";
 
-describe("parseReleaseArgs", () => {
+const parse = (args: readonly string[]) =>
+  releaseArgs(args).fail(false).parseSync();
+const NO_FLAGS = {
+  _: [],
+  $0: "pnpm release",
+  base: "next",
+  "dry-run": false,
+  dryRun: false,
+};
+
+describe("releaseArgs", () => {
   it("defaults to base next, no dry run, no help and no app", () => {
-    expect(parseReleaseArgs([])).toEqual({ base: "next", "dry-run": false });
+    expect(parse([])).toEqual(NO_FLAGS);
   });
 
   it("reads each app flag, --base and --dry-run", () => {
     expect(
-      parseReleaseArgs([
+      parse([
         "--obsidian",
         "prerelease",
         "--zotero",
@@ -24,54 +36,63 @@ describe("parseReleaseArgs", () => {
         "--dry-run",
       ]),
     ).toEqual({
+      ...NO_FLAGS,
       obsidian: "prerelease",
       zotero: "2.3.0-beta.0",
       reader: "minor",
       resources: "prerelease",
       base: "stable",
       "dry-run": true,
+      dryRun: true,
     });
   });
 
-  it("reads --help and -h", () => {
-    expect(parseReleaseArgs(["--help"]).help).toBe(true);
-    expect(parseReleaseArgs(["-h"]).help).toBe(true);
+  it.each(["--help", "-h"])("prints the help for %s", async (flag) => {
+    let printed = "";
+    await releaseArgs([]).parse(flag, {}, (_error, _argv, output) => {
+      printed = output;
+    });
+    expect(printed).toBe(await releaseArgs([]).getHelp());
   });
 
-  it.each(RELEASE_EXAMPLES)("reads the example %s of the help", (example) => {
-    const {
-      base,
-      "dry-run": dryRun,
-      ...apps
-    } = parseReleaseArgs(example.split(" "));
-    expect({ base, dryRun }).toEqual({ base: "next", dryRun: false });
-    for (const spec of Object.values(apps))
-      expect(resolveVersionSpec("2.2.4", String(spec))).not.toBeNull();
-    expect(RELEASE_USAGE).toContain(`pnpm release ${example}`);
-  });
+  it.each(RELEASE_EXAMPLES)(
+    "reads the example %s of the help",
+    async (example) => {
+      const flags = parse(example.split(" "));
+      expect(flags).toMatchObject(NO_FLAGS);
+      const specs = Object.keys(PRODUCTS).flatMap(
+        (name) => flags[name as Product] ?? [],
+      );
+      expect(specs).not.toHaveLength(0);
+      for (const spec of specs)
+        expect(resolveVersionSpec("2.2.4", spec)).not.toBeNull();
+      expect(await releaseArgs([]).getHelp()).toContain(
+        `pnpm release ${example}`,
+      );
+    },
+  );
 
   it("refuses an unknown flag", () => {
-    expect(() => parseReleaseArgs(["--obsidan", "prerelease"])).toThrow();
+    expect(() => parse(["--obsidan", "prerelease"])).toThrow();
   });
 
   it("refuses a flag without its value", () => {
-    expect(() => parseReleaseArgs(["--obsidian"])).toThrow();
+    expect(() => parse(["--obsidian"])).toThrow();
   });
 
   it("refuses an argument after --", () => {
-    expect(() => parseReleaseArgs(["--", "--obsidian"])).toThrow();
+    expect(() => parse(["--", "--obsidian"])).toThrow();
   });
 
   it("refuses --dry-run after --, so the release does not run for real", () => {
     expect(() =>
-      parseReleaseArgs(["--obsidian", "prerelease", "--", "--dry-run"]),
+      parse(["--obsidian", "prerelease", "--", "--dry-run"]),
     ).toThrow();
   });
 
   it("takes the last value of a flag given twice", () => {
     expect(
-      parseReleaseArgs(["--obsidian", "minor", "--obsidian", "prerelease"])
-        .obsidian,
+      parse(["--obsidian", "minor", "--obsidian", "prerelease"]).obsidian,
     ).toBe("prerelease");
   });
 });

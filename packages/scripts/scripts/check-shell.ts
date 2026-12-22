@@ -2,7 +2,8 @@
 import type { PublishedPluginName } from "#shell/plugins";
 import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { parseArgs } from "node:util";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 import { $ } from "zx";
 
 import { getWorkspaceRoot } from "#package-roots";
@@ -14,9 +15,22 @@ import {
 import { generateShell, lockShell } from "#shell/generate";
 import { BUNDLE_PACKAGE_DIR, PUBLISHED_PLUGINS } from "#shell/plugins";
 
-const { values } = parseArgs({ options: { plugin: { type: "string" } } });
+const { plugin: only } = await yargs(hideBin(process.argv))
+  .usage(
+    "$0 [--plugin <name>]\n\nBuild each publish shell and compare it with the build of its app.",
+  )
+  .option("plugin", {
+    type: "string",
+    requiresArg: true,
+    describe: `check only this shell: ${Object.keys(PUBLISHED_PLUGINS).join(", ")}`,
+  })
+  .parserConfiguration({ "duplicate-arguments-array": false })
+  .strict()
+  .demandCommand(0, 0)
+  .version(false)
+  .parse();
 const names = (
-  values.plugin === undefined ? Object.keys(PUBLISHED_PLUGINS) : [values.plugin]
+  only === undefined ? Object.keys(PUBLISHED_PLUGINS) : [only]
 ) as PublishedPluginName[];
 for (const name of names) {
   if (!(name in PUBLISHED_PLUGINS)) {

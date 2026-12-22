@@ -29,7 +29,7 @@ The Obsidian layer: the component tree and the host and surfaces around it:
 
 ## Layers
 
-Each layer is one folder of `src/` and one runtime zone ([ADR 0117](../../docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md)). A new file goes in the folder of what it needs from its host: `worker/` is the Worker zone (no DOM, host module or Node), `core/` is the host-free zone (the DOM, no host module), `obsidian/` the Obsidian zone (the `obsidian` module; it loads on Obsidian Mobile), and `desktop/` the desktop zone (Node and Electron). A layer reaches the layers below it: worker ← core ← obsidian ← desktop.
+Each layer is one folder of `src/` and one runtime zone. A new file goes in the folder of what it needs from its host: `worker/` is the Worker zone (no DOM, host module or Node), `core/` is the host-free zone (the DOM, no host module), `obsidian/` the Obsidian zone (the `obsidian` module; it loads on Obsidian Mobile), and `desktop/` the desktop zone (Node and Electron). A layer reaches the layers below it: worker ← core ← obsidian ← desktop.
 
 ## Tests
 

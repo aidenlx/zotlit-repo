@@ -106,6 +106,7 @@ export interface OpenEntry {
   tab: WorkspaceLeaf | null;
   staleTabs: readonly WorkspaceLeaf[];
   stop: (() => void) | null;
+  answered: boolean;
   readonly trace: OpenTrace;
 }
 
@@ -136,6 +137,8 @@ export function makeOpens(now: () => number) {
     for (const entry of entries) if (match(entry)) return entry;
     return undefined;
   };
+  const all = (match: (entry: OpenEntry) => boolean) =>
+    Array.from(entries).filter(match);
   const changed = (entry: OpenEntry) => {
     wake(items, entry.itemKey);
     wake(attachments, entry.attachmentKey);
@@ -143,6 +146,9 @@ export function makeOpens(now: () => number) {
   return {
     ofItem: (itemKey: string) => find((entry) => entry.itemKey === itemKey),
     ofAttachment: (key: string) => find((entry) => entry.attachmentKey === key),
+    allOfItem: (itemKey: string) => all((entry) => entry.itemKey === itemKey),
+    allOfAttachment: (key: string) =>
+      all((entry) => entry.attachmentKey === key),
     begin(
       keys: {
         readonly itemKey: string | null;
@@ -159,6 +165,7 @@ export function makeOpens(now: () => number) {
         tab: null,
         staleTabs: [],
         stop: null,
+        answered: false,
         trace: {
           openId: ++opens,
           via,

@@ -1,3 +1,5 @@
+import yargs from "yargs";
+
 import type { CompileOptions } from "./compiler.ts";
 import { compile } from "./compiler.ts";
 
@@ -15,60 +17,73 @@ export async function runCli(
     stderr: process.stderr,
   },
 ): Promise<void> {
-  const options = parseArguments(argv, io.cwd);
-  await runCompile(options, io);
-}
-
-function parseArguments(argv: readonly string[], cwd: string): CompileOptions {
-  const args = [...argv];
-  if (args.shift() !== "compile") {
-    throw new Error(
-      "Usage: obsidian-i18n compile [--project PATH] [--output PATH] [--exclude-prefix PREFIX] [--include-prefix PREFIX] [--include-message BUNDLE_ID] [--target-locale-prefix PREFIX]",
-    );
-  }
-  const options: CompileOptions = {
-    root: cwd,
-    excludeMessagePrefixes: [],
-    includeMessages: [],
-    targetLocaleMessagePrefixes: [],
-  };
-  while (args.length > 0) {
-    const option = args.shift()!;
-    const value = args.shift();
-    if (value === undefined) throw new Error(`${option} requires a value`);
-    switch (option) {
-      case "--project":
-        options.project = value;
-        break;
-      case "--output":
-        options.output = value;
-        break;
-      case "--exclude-prefix":
-        options.excludeMessagePrefixes = [
-          ...(options.excludeMessagePrefixes ?? []),
-          value,
-        ];
-        break;
-      case "--include-prefix":
-        options.includeMessagePrefixes = [
-          ...(options.includeMessagePrefixes ?? []),
-          value,
-        ];
-        break;
-      case "--include-message":
-        options.includeMessages = [...(options.includeMessages ?? []), value];
-        break;
-      case "--target-locale-prefix":
-        options.targetLocaleMessagePrefixes = [
-          ...(options.targetLocaleMessagePrefixes ?? []),
-          value,
-        ];
-        break;
-      default:
-        throw new Error(`Unknown option: ${option}`);
-    }
-  }
-  return options;
+  const last = (value: string | string[]) => [value].flat().at(-1);
+  await yargs([...argv])
+    .scriptName("obsidian-i18n")
+    .command(
+      "compile",
+      "Compile the message catalog into typed wrappers and Language Packs.",
+      (y) =>
+        y
+          .option("project", {
+            type: "string",
+            requiresArg: true,
+            coerce: last,
+            describe: "the Inlang project",
+          })
+          .option("output", {
+            type: "string",
+            requiresArg: true,
+            coerce: last,
+            describe: "the folder to write",
+          })
+          .option("exclude-prefix", {
+            type: "string",
+            array: true,
+            nargs: 1,
+            default: [],
+            describe: "leave out the messages with this prefix",
+          })
+          .option("include-prefix", {
+            type: "string",
+            array: true,
+            nargs: 1,
+            describe: "compile only the messages with this prefix",
+          })
+          .option("include-message", {
+            type: "string",
+            array: true,
+            nargs: 1,
+            default: [],
+            describe: "also compile this message",
+          })
+          .option("target-locale-prefix", {
+            type: "string",
+            array: true,
+            nargs: 1,
+            default: [],
+            describe:
+              "render the messages with this prefix in the target locale",
+          }),
+      (options) =>
+        runCompile(
+          {
+            root: io.cwd,
+            project: options.project,
+            output: options.output,
+            excludeMessagePrefixes: options.excludePrefix,
+            includeMessagePrefixes: options.includePrefix,
+            includeMessages: options.includeMessage,
+            targetLocaleMessagePrefixes: options.targetLocalePrefix,
+          },
+          io,
+        ),
+    )
+    .demandCommand(1, 1)
+    .strict()
+    .version(false)
+    .fail(false)
+    .parse();
 }
 
 async function runCompile(options: CompileOptions, io: CliIo): Promise<void> {
