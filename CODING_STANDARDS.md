@@ -4,7 +4,6 @@ Judgment calls that no check enforces. A review of a diff that touches these pat
 
 ## Policies
 
-- [CLI help](policies/cli-help.md)
 - [CLI + skill pair](policies/cli-skill-pair.md)
 - [Fixture pages](policies/fixture-pages.md)
 - [Host state](policies/host-state.md)
