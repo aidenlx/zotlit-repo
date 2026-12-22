@@ -72,12 +72,16 @@ function jsonType(schema: JsonSchema, path: string, domain: Domain): string {
 }
 
 function valueType(type: Type, path: string, domain: Domain): string {
-  const declared = "label" in type ? DECLARED[String(type.label)] : undefined;
+  const declared =
+    "label" in type ? DECLARED[String(type.label).toUpperCase()] : undefined;
   if (declared) return declared;
   switch (type.kind) {
     case "integer":
     case "float":
+    case "boolean":
       return "number";
+    case "literal":
+      return valueType(type.type, path, domain);
     case "string":
       return "string";
     case "bytes":

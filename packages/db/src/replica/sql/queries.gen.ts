@@ -344,7 +344,7 @@ export const keyOfItem = query<{ itemID: number }, KeyOfItemRow>(
   ["itemID"],
 );
 
-export type LibraryKeysRow = { present: SqlValue };
+export type LibraryKeysRow = { present: number };
 export const libraryKeys = query<{ libraryID: number }, LibraryKeysRow>(
   "select 1 as present from items where libraryID = ?\nunion all\nselect 1 from collections where libraryID = ?\nunion all\nselect 1 from replicaPending where libraryID = ?\nunion all\nselect 1 from replicaSkipped where libraryID = ?\nlimit 1",
   ["libraryID", "libraryID", "libraryID", "libraryID"],
@@ -444,7 +444,7 @@ export const restoreCollections = query<{ collectionIDs: string }, never>(
   ["collectionIDs"],
 );
 
-export type RetainedItemRow = { present: SqlValue };
+export type RetainedItemRow = { present: number };
 export const retainedItem = query<
   { libraryID: number; keys: string },
   RetainedItemRow
@@ -831,9 +831,9 @@ export type WriterFactsRow = {
   pendingItems: number;
   pendingCollections: number;
   skipped: number;
-  search: SqlValue;
-  staged: SqlValue;
-  units: SqlValue;
+  search: number;
+  staged: number;
+  units: number;
   vocabulary: number | null;
 };
 export const writerFacts = query<void, WriterFactsRow>(

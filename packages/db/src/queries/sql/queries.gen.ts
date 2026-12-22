@@ -149,7 +149,7 @@ export type ChildNotesRow = {
   libraryID: number;
   dateModified: string;
   groupID: number | null;
-  trashed: SqlValue;
+  trashed: number;
 };
 export const childNotes = query<
   { parentItemIDs: string; itemIDs: string },

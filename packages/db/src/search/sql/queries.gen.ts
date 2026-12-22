@@ -3,13 +3,13 @@
 import type { SqlValue } from "@zotlit/sqlite";
 import { query } from "@zotlit/sqlite";
 
-export type AnyIndexedItemRow = { present: SqlValue };
+export type AnyIndexedItemRow = { present: number };
 export const anyIndexedItem = query<void, AnyIndexedItemRow>(
   "select 1 as present from itemIndexItems limit 1",
   [],
 );
 
-export type ChangedBehindMarkRow = { changed: SqlValue };
+export type ChangedBehindMarkRow = { changed: number };
 export const changedBehindMark = query<void, ChangedBehindMarkRow>(
   "select 1 as changed\nfrom itemIndexItems as k\ncross join items as i on i.itemID = k.itemID\nwhere k.modified is not i.dateModified\nunion all\nselect 1 from items as i\nwhere +i.libraryID in (select libraryID from libraries where type in ('user', 'group'))\n  and i.itemTypeID not in (select itemTypeID from itemTypesCombined where typeName in ('attachment', 'note', 'annotation'))\n  and i.itemID not in (select itemID from deletedItems)\n  and i.itemID not in (select itemID from itemIndexItems)\n  and i.itemID not in (select itemID from itemIndexPending)\nlimit 1",
   [],
@@ -36,7 +36,7 @@ export const endUnitBuild = query<void, never>(
   [],
 );
 
-export type HoldsManyItemsRow = { many: SqlValue };
+export type HoldsManyItemsRow = { many: number };
 export const holdsManyItems = query<{ since: string }, HoldsManyItemsRow>(
   "select exists (\n  select 1 from json_each(?) as m\n  cross join items as i on i.libraryID = m.value ->> 0\n  limit 1 offset (select count(*) from items) / 8) as many",
   ["since"],
@@ -245,7 +245,7 @@ export const recentItemsByKey = query<{ keys: string }, RecentItemsByKeyRow>(
   ["keys"],
 );
 
-export type ReplicaItemIndexStateRow = { current: number; queued: SqlValue };
+export type ReplicaItemIndexStateRow = { current: number; queued: number };
 export const replicaItemIndexState = query<
   { version: number; tokenizer: number },
   ReplicaItemIndexStateRow
@@ -269,13 +269,13 @@ export const requeueEveryItem = query<void, never>(
   [],
 );
 
-export type TablePresentRow = { present: SqlValue };
+export type TablePresentRow = { present: number };
 export const tablePresent = query<{ name: string }, TablePresentRow>(
   "select 1 as present from sqlite_master where type = 'table' and name = ?",
   ["name"],
 );
 
-export type TermWithPrefixRow = { found: SqlValue };
+export type TermWithPrefixRow = { found: number };
 export const termWithPrefix = query<
   { libraryIDs: string; prefix: string },
   TermWithPrefixRow
@@ -331,7 +331,7 @@ export const unitRanksIn = query<
   ["match", "first", "last", "unitIDs"],
 );
 
-export type UnitsFollowChangesRow = { writes: SqlValue | null };
+export type UnitsFollowChangesRow = { writes: number | null };
 export const unitsFollowChanges = query<
   { version: number },
   UnitsFollowChangesRow
