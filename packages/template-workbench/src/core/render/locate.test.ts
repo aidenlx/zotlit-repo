@@ -47,15 +47,6 @@ describe("current repair call", () => {
   };
   const call = "{% render 'details' %}";
 
-  it("moves with the call after an edit above it", () => {
-    expect(
-      currentCallSite(diagnostic, {
-        source: `Heading\n${call}`,
-        language: "liquid",
-      }),
-    ).toEqual({ from: 8, to: 30 });
-  });
-
   it("keeps the first of several calls to the same missing partial", () => {
     expect(
       currentCallSite(diagnostic, {

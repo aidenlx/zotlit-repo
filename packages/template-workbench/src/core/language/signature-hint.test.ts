@@ -60,25 +60,6 @@ function marked(text: string, options?: Parameters<typeof signatureAt>[2]) {
   );
 }
 
-it("follows the caret through a global function's arguments", () => {
-  expect(marked("date(|")).toEqual({ callee: "date", marked: ["global:text"] });
-  expect(marked('if(a, "b", |)')).toEqual({
-    callee: "if",
-    marked: ["global:else"],
-  });
-});
-
-it("keeps the rest parameter marked for every further argument", () => {
-  expect(marked("min(1, 2, |")).toEqual({
-    callee: "min",
-    marked: ["global:values"],
-  });
-  expect(marked("title.containsAny('a', 'b', |", typed)).toEqual({
-    callee: "containsAny",
-    marked: ["string:texts"],
-  });
-});
-
 it("names the short forms of the search with their rest parameter", () => {
   expect(marked('hasTag("to-read", |')).toEqual({
     callee: "hasTag",

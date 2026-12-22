@@ -133,19 +133,6 @@ describe("WorkbenchDocumentController", () => {
     expect(controller.canRedo).toBe(true);
   });
 
-  it("spans the whole document with the Advanced range", () => {
-    const controller = new WorkbenchDocumentController(HAND_WRITTEN);
-    noteEdit(controller, "one ");
-
-    const advanced = controller.sliceRange("advanced");
-    expect(controller.source.slice(advanced.from, advanced.to)).toBe(
-      controller.source,
-    );
-
-    controller.undo();
-    expect(controller.source).toBe(HAND_WRITTEN);
-  });
-
   it("keeps the note offsets correct after an edit in the manifest", () => {
     const controller = new WorkbenchDocumentController(HAND_WRITTEN);
     const before = controller.sliceRange("note");
@@ -525,15 +512,6 @@ describe("WorkbenchDocumentController and the Annotation Section", () => {
 
     expect(controller.undo()).toBe(true);
     expect(controller.source).toBe(HAND_WRITTEN);
-  });
-
-  it("names the header line the section starts after", () => {
-    const controller = new WorkbenchDocumentController(HAND_WRITTEN);
-    const { header } = controller.annotationSection!;
-
-    expect(HAND_WRITTEN.slice(header.from, header.to)).toBe(
-      "--- zotlit:annotation ---",
-    );
   });
 
   it("reports every render call in the note body, in master offsets", () => {

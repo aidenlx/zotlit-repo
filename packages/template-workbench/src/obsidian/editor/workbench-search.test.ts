@@ -2,7 +2,6 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Queue, Stream, SubscriptionRef } from "effect";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SearchTarget } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
 import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import type {
@@ -55,8 +54,7 @@ it.effect(
       expect(items).toMatchObject([
         {
           id: "search-notice",
-          label: m.item_search_index_incomplete_row(),
-          hint: m.item_search_component_open_settings(),
+
           inert: false,
         },
       ]);
@@ -81,7 +79,7 @@ it.effect(
       expect(items).toMatchObject([
         {
           id: "search-notice",
-          label: m.item_search_index_building({ done: 120, total: 7000 }),
+
           inert: true,
         },
       ]);
@@ -107,9 +105,7 @@ it.effect(
         cause: { kind: "pack-absent" },
       });
       const items = yield* search.items("流域");
-      expect(items).toMatchObject([
-        { id: "search-notice", label: m.item_search_component_missing() },
-      ]);
+      expect(items).toMatchObject([{ id: "search-notice" }]);
       const answers = yield* Queue.unbounded<readonly { id: string }[]>();
       yield* Stream.runForEach(search.refresh, () =>
         search

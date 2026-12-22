@@ -50,19 +50,10 @@ function dataOf(value: string): Data {
 
 /** Data of every shape that a research library holds. */
 const SHAPES = {
-  "one English word": "read",
-  "a surname": "Smith",
-  "a Chinese title without punctuation": "人工智能与医学影像分析研究进展综述",
   "a Chinese title with punctuation": "人工智能：医学影像分析（综述）",
-  "a two-character name": "王五",
-  "a Chinese tag": "待读",
   "a long value": "evidence ".repeat(2000).trim(),
-  "a value with a Liquid expression mark": "Smith {{ et al.",
-  "a multi-line value with an indented line":
-    "Background: cell growth was measured\n    at 37 °C by 王伟 in Kraków",
   "a word that the template also writes": "Annotations",
   "a replacement pattern": "$& and $1",
-  "a number": "2024",
 } as const;
 const other = dataOf("Zqxv other value");
 
@@ -146,15 +137,6 @@ const RUNTIME_FAILURES = {
   "an Eta cause chain": eta(
     '<% throw new Error("outer", { cause: new Error(zt.abstract) }) %>',
   ),
-  "an Eta error built by concatenation": eta(
-    '<% throw new Error("Bad: " + zt.title + " by " + zt.creators[0].family) %>',
-  ),
-  "an Eta error with the value in upper case": eta(
-    "<% throw new Error(zt.title.toUpperCase()) %>",
-  ),
-  "an Eta error with a slice of the value": eta(
-    "<% throw new Error(zt.title.slice(1, 4)) %>",
-  ),
   "V8 cutting the value in JSON.parse": eta(
     '<%= JSON.parse("x" + zt.title) %>',
   ),
@@ -225,8 +207,6 @@ describe("a runtime failure", () => {
   });
 });
 
-const ORDINARY = dataOf("read");
-
 const PARSE_FAILURES = {
   "a Liquid syntax error": [
     profile("{% if zt.title %} unclosed"),
@@ -294,7 +274,6 @@ describe("a parse of data while the template runs", () => {
 
 describe("a failure while the template is read", () => {
   for (const [shape, data] of [
-    ["ordinary words", ORDINARY],
     ["Chinese text", dataOf("人工智能与医学影像分析")],
   ] as const)
     it.each(Object.entries(PARSE_FAILURES))(

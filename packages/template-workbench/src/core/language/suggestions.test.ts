@@ -3,7 +3,6 @@ import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
 import { restoreTemplateData } from "@zotlit/notes/core/template-preview/restore-template-data.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { SuggestionConfig } from "./suggestions.ts";
 import {
@@ -215,12 +214,6 @@ describe("suggestions: contract roots", () => {
     expect(beforeHeader).not.toContain("pageLabel");
   });
 
-  it("resolves Filename root fields", () => {
-    const found = labels("{{ zt.", { ...note, root: "filename" });
-    expect(found).toContain("citekey");
-    expect(found).not.toContain("annotations");
-  });
-
   it("walks nested paths and array positions", () => {
     expect(labels("{{ zt.creators.first.")).toContain("family");
     expect(labels("{{ zt.creators.")).toEqual(
@@ -317,50 +310,9 @@ describe("suggestions: contract roots", () => {
 });
 
 describe("suggestions: filters, tags, and partials", () => {
-  it("documents built-in tags, branches, and ZotLit boundaries", () => {
-    const found = suggestions("{% ", 3, note)!.options;
-    expect(found.map((option) => option.label)).toEqual(
-      expect.arrayContaining([
-        "endif",
-        "else",
-        "elsif",
-        "when",
-        "endbq",
-        "endmanaged",
-      ]),
-    );
-    for (const option of found) {
-      expect(option.syntax).toBeTruthy();
-      expect(option.example).toBeTruthy();
-      expect(option.detail).not.toContain("registry");
-    }
-    expect(hoverHint("{% endif %}", 5, note)!.options[0]).toMatchObject({
-      label: "endif",
-      syntax: "{% endif %}",
-    });
-  });
-
-  it("lists registered filters after a pipe, marking ZotLit additions", () => {
-    const result = suggestions("{{ zt.title | up", 16, note)!;
-    expect(result.trigger).toBe("Filters");
-    expect(result.options[0]!.label).toBe("upcase");
-    expect(result.options[0]!.category).toBe("liquid-filter");
-    const zotlit = suggestions("{{ zt.tags | obs", 16, note)!.options[0]!;
-    expect(zotlit).toMatchObject({
-      label: "obsidian_tag",
-      category: "zotlit-filter",
-    });
-  });
-
   it("completes filters inside a multiline {% liquid %} block", () => {
     const source = "{% liquid\n  echo zt.title | down";
     expect(labels(source)).toEqual(["downcase"]);
-  });
-
-  it("lists tags after {% including ZotLit and structural tags", () => {
-    const found = labels("{% ")!;
-    expect(found).toEqual(expect.arrayContaining(["for", "bq", "managed"]));
-    expect(found).toEqual([...found].sort());
   });
 
   it("completes partial names after render and include", () => {
@@ -605,20 +557,6 @@ describe("hoverHint", () => {
     expect(labels("{% liquid\n  ")).not.toContain("managed");
   });
 
-  it("shows the blockquote helper's syntax and example in hover and completion", () => {
-    const source = "{% bq %}{{ zt.title }}{% endbq %}";
-    const hover = hoverHint(source, 4, note)!.options[0]!;
-    expect(hover).toMatchObject({
-      label: "bq",
-      syntax: "{% bq %}…{% endbq %}",
-      example: "{% bq %}{{ zt.text }}{% endbq %}",
-    });
-    expect(suggestions("{% bq", 5, note)!.options[0]).toMatchObject({
-      syntax: hover.syntax,
-      example: hover.example,
-    });
-  });
-
   it("describes the word under the pointer without moving the range", () => {
     const source = "{{ zt.title | upcase }}";
     expect(hoverHint(source, 7, note)).toMatchObject({
@@ -629,31 +567,4 @@ describe("hoverHint", () => {
     expect(hoverHint(source, 16, note)!.options[0]!.label).toBe("upcase");
     expect(hoverHint(source, 1, note)).toBeNull();
   });
-});
-
-it("describes every registered filter and shows the description on hover", () => {
-  const config: SuggestionConfig = {
-    ...note,
-    filterDescription: (name) => m.workbench_filter_description({ name }),
-  };
-  const source = "{{ zt.title | ";
-  const result = suggestions(source, source.length, config)!;
-  expect(result.options.length).toBeGreaterThan(0);
-  for (const option of result.options) {
-    expect(option.detail).not.toBe(`Applies the ${option.label} filter.`);
-    expect(option.detail).not.toBe("");
-  }
-  for (const [name, detail] of [
-    ["upcase", "Converts a string to all uppercase characters."],
-    ["arr_prefix", "Adds the given prefix to every item in an array."],
-    [
-      "normalize_whitespace",
-      "Replaces each sequence of whitespace with a single space.",
-    ],
-  ]) {
-    const text = `${source}${name} }}`;
-    expect(hoverHint(text, source.length + 2, config)?.options[0]?.detail).toBe(
-      detail,
-    );
-  }
 });

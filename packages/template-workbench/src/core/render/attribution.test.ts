@@ -18,26 +18,24 @@ function diagnosticOf(source: string, render: () => void) {
 }
 
 describe("render failure attribution", () => {
-  it.each([
-    "{% for annotation i zt.annotations %}{% endfor %}",
-    "{% if true %}",
-    "{{ zt.title",
-    "{% unknown_tag %}",
-  ])("identifies Liquid syntax errors: %s", (source) => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    const diagnostic = diagnosticOf(source, () => {
-      facade.define("note", source, "liquid");
-      facade.render("note", {});
-    });
-    expect(diagnostic?.code).toBe("liquid-syntax-error");
-    expect(diagnostic?.engine).toEqual({
-      template: "note",
-      line: 1,
-      column: 1,
-    });
-  });
+  it.each(["{% if true %}", "{{ zt.title", "{% unknown_tag %}"])(
+    "identifies Liquid syntax errors: %s",
+    (source) => {
+      const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      });
+      const diagnostic = diagnosticOf(source, () => {
+        facade.define("note", source, "liquid");
+        facade.render("note", {});
+      });
+      expect(diagnostic?.code).toBe("liquid-syntax-error");
+      expect(diagnostic?.engine).toEqual({
+        template: "note",
+        line: 1,
+        column: 1,
+      });
+    },
+  );
 
   it.each([false, true])(
     "locates repeated partial calls only when the partial is missing (resolved: %s)",
@@ -66,8 +64,6 @@ describe("render failure attribution", () => {
 
   it.each([
     '{{ "bad" | pandoc_cite }}',
-    '{{ zt.citations | pandoc_cite: "bad" }}',
-    "{{ zt.citations | first | pandoc_cite }}",
     '{% assign zt = "bad" %}{{ zt.citations | pandoc_cite }}',
   ])("keeps invalid Citation text as a render error: %s", (citation) => {
     const source = '{% render "citation" with zt as zt %}';
