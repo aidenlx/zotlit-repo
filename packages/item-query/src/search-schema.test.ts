@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { annotationColorsForName } from "@zotlit/db";
+import { annotationColorsForName } from "@zotlit/db/domain";
 import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
 
 import { describeQueryVocabulary } from "./schema.ts";

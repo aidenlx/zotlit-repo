@@ -78,7 +78,7 @@ describe("validateConfig", () => {
     ],
     [
       "an unknown top-level key",
-      "zotlit-check.config.ts: the config has the unknown key secret; the keys are zones, builtRoots, boundaries, secrets, rules, ignore, compilerOptions.",
+      "zotlit-check.config.ts: the config has the unknown key secret; the keys are zones, builtRoots, boundaries, secrets, rules, ignore, compilerOptions, contentMappers.",
       { secret: [] },
     ],
     [

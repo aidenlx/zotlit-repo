@@ -8,14 +8,12 @@ import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type { CollectionPaths } from "./collection-paths.ts";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readRows } from "./database.ts";
-import {
-  baseFieldNames,
-  fieldNames,
-  fieldValues,
-  itemCollections,
-  itemCreators,
-  itemTags,
-} from "./sql/queries.gen.ts";
+import { baseFieldNames } from "./sql/baseFieldNames.sql";
+import { fieldNames } from "./sql/fieldNames.sql";
+import { fieldValues } from "./sql/fieldValues.sql";
+import { itemCollections } from "./sql/itemCollections.sql";
+import { itemCreators } from "./sql/itemCreators.sql";
+import { itemTags } from "./sql/itemTags.sql";
 
 import { buildTable } from "#queries/_base-fields.ts";
 import { jsonList } from "#queries/_shared.ts";

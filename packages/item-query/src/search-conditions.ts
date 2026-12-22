@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 
-import { annotationColorsForName } from "@zotlit/db";
+import { annotationColorsForName } from "@zotlit/db/domain";
 import type {
   ItemQueryDatabase,
   ItemQueryReaderError,

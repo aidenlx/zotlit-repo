@@ -11,6 +11,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
+    "./field-search-terms": "./src/field-search-terms.ts",
+    "./name-dictionary": "./src/name-dictionary.ts",
     "./library-page": "./src/__fixtures__/library-page.ts",
     "./rate-sweep": "./src/__fixtures__/rate-sweep.ts",
     "./cost-search": "./src/__fixtures__/cost-search.ts",
@@ -20,7 +22,7 @@
   },
   "scripts": {
     "generate:unicode": "node scripts/write-unicode.mjs && oxfmt src/regexp-unicode.json",
-    "generate:schema": "node scripts/write-schema.mjs && oxfmt generated",
+    "generate:schema": "node --import @zotlit/config/sql-register scripts/write-schema.mjs && oxfmt generated",
     "bench": "vitest run --config vitest.bench.config.ts",
     "lint": "oxlint",
     "test": "vitest run"

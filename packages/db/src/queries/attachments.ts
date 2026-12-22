@@ -7,8 +7,9 @@ import { Count, Md5 } from "@zotlit/zotero-api";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { fieldText, readByKeys } from "./_shared.ts";
-import type { AttachmentsRow } from "./sql/queries.gen.ts";
-import { attachmentPathPage, attachments } from "./sql/queries.gen.ts";
+import { attachmentPathPage } from "./sql/attachmentPathPage.sql";
+import type { AttachmentsRow } from "./sql/attachments.sql";
+import { attachments } from "./sql/attachments.sql";
 
 import { readDatabaseLayout } from "#layout/index.ts";
 import { readTimestamp } from "#lib/zt-timestamp.ts";

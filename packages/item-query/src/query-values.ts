@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 
-import { tagTypeToName } from "@zotlit/db";
+import { tagTypeToName } from "@zotlit/db/domain";
 import type {
   ItemQueryDatabase,
   ItemQueryReaderError,

@@ -1,5 +1,5 @@
-import { parseAnnotationPosition } from "@zotlit/db";
 import type { AnnotationPosition, AnnotationPositionRaw } from "@zotlit/db";
+import { parseAnnotationPosition } from "@zotlit/db/domain";
 import type { AnnotationDetails } from "@zotlit/db/item-query";
 
 import type { ValueShape } from "./fields.ts";

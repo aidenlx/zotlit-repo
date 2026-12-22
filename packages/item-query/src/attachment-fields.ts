@@ -1,4 +1,4 @@
-import { linkModeToName } from "@zotlit/db";
+import { linkModeToName } from "@zotlit/db/domain";
 import type {
   AttachmentScanRow,
   HydratedAttachment,

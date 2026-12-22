@@ -1,7 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
-import type { CollectionNodesRow } from "./sql/queries.gen.ts";
-import { collectionNodes } from "./sql/queries.gen.ts";
+import type { CollectionNodesRow } from "./sql/collectionNodes.sql";
+import { collectionNodes } from "./sql/collectionNodes.sql";
 
 export type CollectionNode = CollectionNodesRow;
 

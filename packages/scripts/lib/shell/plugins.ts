@@ -105,6 +105,7 @@ export interface BuiltRoot {
   readonly entry: string;
   readonly zone: ZoneName;
   readonly runtime: Runtime;
+  /** The bundle of a check build, which no release holds. */
   readonly output?: string;
   readonly stylesheet?: string;
 }
@@ -116,8 +117,8 @@ export const BUILT_ROOTS = {
     entry: "src/obsidian/mobile/body.ts",
     zone: "obsidian",
     runtime: RUNTIMES.mobileRenderer,
-    output: "dist-mobile/main.js",
-    stylesheet: "dist-mobile/styles.css",
+    output: "dist-mobile-check/main.js",
+    stylesheet: "dist-mobile-check/styles.css",
   },
   floor: {
     title: "Mobile floor check",

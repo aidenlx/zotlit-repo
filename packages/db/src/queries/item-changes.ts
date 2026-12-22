@@ -1,6 +1,8 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
-import { changedItems, itemMarks, itemsAdded } from "./sql/queries.gen.ts";
+import { changedItems } from "./sql/changedItems.sql";
+import { itemMarks } from "./sql/itemMarks.sql";
+import { itemsAdded } from "./sql/itemsAdded.sql";
 
 export interface ItemChangeMark {
   readonly modified: string;

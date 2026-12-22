@@ -163,6 +163,7 @@ export interface RuntimePlan {
     readonly files: readonly string[];
   }[];
   readonly boundaries?: readonly ModuleBoundary[];
+  readonly contentMappers?: readonly string[];
 }
 
 export interface RuntimeResult {
@@ -251,7 +252,8 @@ export async function runtimeCheck(
         programs: tasks.length,
         memory: memoryBudget(),
       }),
-    (task) => inWorker(workspaceRoot, task),
+    (task) =>
+      inWorker(workspaceRoot, { ...task, contentMappers: plan.contentMappers }),
   );
   return {
     zones: results.flatMap(({ zones }) => zones),
@@ -330,34 +332,39 @@ export function runtimeCheckSync(
     boundary,
     roots: boundaryRoots(workspaceRoot, files, boundary),
   }));
-  return withSession(workspaceRoot, session, (open) => {
-    // Each closure gets a program of its own: an ambient module that another
-    // closure loads, such as `declare module "electron"`, would hide the
-    // diagnostic that reports an unresolved import or augmentation.
-    const closureReport = ({
-      zone,
-      closure,
-    }: {
-      zone: ZoneName;
-      closure: Closure;
-    }): ZoneReport => {
-      if (closure.roots.length === 0) return { zone, files: 0, violations: [] };
-      using program = zoneProgram(open, zone, closure.roots);
-      return {
+  return withSession(
+    workspaceRoot,
+    { session, contentMappers: plan.contentMappers },
+    (open) => {
+      // Each closure gets a program of its own: an ambient module that another
+      // closure loads, such as `declare module "electron"`, would hide the
+      // diagnostic that reports an unresolved import or augmentation.
+      const closureReport = ({
         zone,
-        files: closure.roots.length,
-        violations: closureViolations(workspaceRoot, program, {
-          ...closure,
+        closure,
+      }: {
+        zone: ZoneName;
+        closure: Closure;
+      }): ZoneReport => {
+        if (closure.roots.length === 0)
+          return { zone, files: 0, violations: [] };
+        using program = zoneProgram(open, zone, closure.roots);
+        return {
           zone,
-        }),
+          files: closure.roots.length,
+          violations: closureViolations(workspaceRoot, program, {
+            ...closure,
+            zone,
+          }),
+        };
       };
-    };
-    return {
-      boundaries: boundaryReports(workspaceRoot, open, boundaries),
-      zones: zones.map(closureReport),
-      builtRoots: builtRoots.map(closureReport),
-    };
-  });
+      return {
+        boundaries: boundaryReports(workspaceRoot, open, boundaries),
+        zones: zones.map(closureReport),
+        builtRoots: builtRoots.map(closureReport),
+      };
+    },
+  );
 }
 
 /** A boundary reads only resolved imports, which do not depend on the other files of a program, so boundaries of one lib set share a program. */
@@ -402,10 +409,17 @@ function boundaryReports(
 /** The workspace files, from the workspace root with "/" between the parts, that the program of `roots` in a zone loads. */
 export function moduleFiles(
   workspaceRoot: string,
-  zone: ZoneName,
-  roots: readonly string[],
+  {
+    zone,
+    roots,
+    contentMappers,
+  }: {
+    readonly zone: ZoneName;
+    readonly roots: readonly string[];
+    readonly contentMappers?: readonly string[];
+  },
 ): string[] {
-  return withSession(workspaceRoot, undefined, (open) => {
+  return withSession(workspaceRoot, { contentMappers }, (open) => {
     using program = zoneProgram(open, zone, roots);
     return [...program.files]
       .filter((file) => !file.includes(`${sep}node_modules${sep}`))
