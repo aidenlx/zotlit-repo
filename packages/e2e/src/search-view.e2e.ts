@@ -1,0 +1,193 @@
+import type { TFile } from "obsidian";
+import { describe, expect, it } from "vitest";
+
+import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
+
+import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
+import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import * as walk from "./walk/walk.ts";
+
+declare module "./page-helpers.ts" {
+  interface PageScratch {
+    searchViewReaders?: ReadonlySet<object>;
+  }
+}
+
+const OPENED = ANNOTATIONS.find(({ key }) => key === "HRK7BG32")!;
+const OPENED_WORD = "hard";
+const PDF = ATTACHMENTS.find(({ itemID }) => itemID === OPENED.parentItemID)!;
+const PAPER = ITEMS.find(({ itemID }) => itemID === PDF.parentItemID)!;
+
+const VIEW = '.workspace-leaf-content[data-type="zotlit-search"]';
+const PAPER_ROW = `${VIEW} [data-search-paper="${PAPER.key}"]`;
+const title = { sel: "[data-search-title]", within: PAPER_ROW };
+
+const paperKeys = () =>
+  obRun(run.vaultId, ({ app }) =>
+    Array.from(
+      app.workspace
+        .getLeavesOfType("zotlit-search")[0]
+        ?.view.containerEl.querySelectorAll<HTMLElement>(
+          "[data-search-paper]",
+        ) ?? [],
+      (paper) => paper.dataset.searchPaper ?? "",
+    ),
+  );
+
+async function searchFor(text: string): Promise<void> {
+  await walk.command(run.vaultId, "zotlit:open-search-view");
+  await walk.fill(
+    run.vaultId,
+    { sel: '[role="searchbox"]', name: run.m.search_view_field_label() },
+    text,
+  );
+}
+
+const focusOnTitle = () =>
+  obRun(
+    run.vaultId,
+    (_context, row) =>
+      activeDocument.activeElement?.matches(`${row} [data-search-title]`) ===
+      true,
+    PAPER_ROW,
+  );
+
+/** Notes the open readers, so that the next one is the one that the step opens, and closes that one at the end. */
+async function newReader(cleanup: AsyncDisposableStack): Promise<void> {
+  await obRun(run.vaultId, ({ page }) => {
+    page.scratch.searchViewReaders = new Set(page.reader.views());
+  });
+  cleanup.defer(() =>
+    obRun(run.vaultId, ({ page }) => {
+      const known = page.scratch.searchViewReaders;
+      for (const view of page.reader.views())
+        if (!known?.has(view)) view.leaf.detach();
+      delete page.scratch.searchViewReaders;
+    }),
+  );
+}
+
+/** Waits for that reader, and gives its attachment, its page and its selected annotations. */
+const landedAt = (annotationKey: string | null) =>
+  obRun(
+    run.vaultId,
+    async ({ zotlit, page }, annotationKey) => {
+      await using cleanup = new AsyncDisposableStack();
+      const links = page.annotationLinkTools(() => zotlit.services);
+      links.restoreLedger(cleanup);
+      const known = page.scratch.searchViewReaders;
+      const view = await page.until("the Reader's new tab", () =>
+        page.reader.views().find((candidate) => !known?.has(candidate)),
+      );
+      const {
+        page: at,
+        selected,
+        attachment,
+      } = await links.landedIn(view.leaf, annotationKey, 1);
+      return { page: at, selected, attachment };
+    },
+    annotationKey,
+    { timeoutMs: 60_000 },
+  );
+
+const closeViews = () =>
+  obRun(
+    run.vaultId,
+    ({ app }, key) => {
+      app.workspace.detachLeavesOfType("zotlit-search");
+      for (const leaf of app.workspace.getLeavesOfType("markdown")) {
+        const { file } = leaf.view as { file?: TFile | null };
+        const note = file && app.metadataCache.getFileCache(file);
+        if (note?.frontmatter?.["zotero-key"] === key) leaf.detach();
+      }
+    },
+    PAPER.key,
+  );
+
+const activeNoteKey = () =>
+  obRunUntil(
+    run.vaultId,
+    ({ app }) => {
+      const file = app.workspace.getActiveFile();
+      const key: unknown =
+        file &&
+        app.metadataCache.getFileCache(file)?.frontmatter?.["zotero-key"];
+      return typeof key === "string" ? key : null;
+    },
+    undefined,
+    {
+      ready: (key) => key !== null,
+      what: "the literature note of the paper",
+    },
+  );
+
+describe("Search View", () => {
+  registerEndToEndRunHooks();
+
+  it("finds a paper by a word of the comment of an annotation, and opens the annotation at its page", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(OPENED_WORD);
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: '[data-search-hit="annotation"]',
+      within: PAPER_ROW,
+    });
+    expect(await landedAt(OPENED.key)).toEqual({
+      page: 1,
+      selected: [OPENED.key],
+      attachment: PDF.key,
+    });
+  }, 180_000);
+
+  it("finds the papers of a condition and an OR, and opens the note of one from the keyboard", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const year = "2005";
+    const inYear = (key: string) =>
+      ITEMS.find((each) => each.key === key)?.date === year;
+    await searchFor("figure OR findings");
+    await walk.sees(run.vaultId, title);
+    const wide = await paperKeys();
+    await searchFor(`year:${year} (figure OR findings)`);
+    await walk.gone(run.vaultId, title);
+    const narrow = await paperKeys();
+    expect(narrow.length).toBeGreaterThan(0);
+    expect(narrow.toSorted()).toEqual(wide.filter(inYear).toSorted());
+
+    await searchFor("figure OR findings");
+    await walk.sees(run.vaultId, title);
+    let reached = false;
+    for (let presses = 0; presses < 40 && !reached; presses++) {
+      await walk.press(run.vaultId, "Tab");
+      reached = await focusOnTitle();
+    }
+    expect(reached).toBe(true);
+    await walk.press(run.vaultId, "Enter");
+    expect(await activeNoteKey()).toBe(PAPER.key);
+  }, 180_000);
+
+  it("opens the PDF of a paper from its menu while its note is open, and Escape gives the focus back to the paper", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor("figure");
+    await walk.click(run.vaultId, title);
+    await activeNoteKey();
+    await walk.rightClick(run.vaultId, title);
+    await walk.sees(run.vaultId, { sel: ".menu" });
+    await walk.press(run.vaultId, "Escape");
+    await walk.gone(run.vaultId, { sel: ".menu" });
+    expect(await focusOnTitle()).toBe(true);
+
+    await newReader(cleanup);
+    await walk.press(run.vaultId, "Shift+F10");
+    await obRun(
+      run.vaultId,
+      async ({ page }, label) => {
+        (await page.menu("the menu of Shift+F10")).press(label);
+      },
+      run.m.library_view_menu_open_pdf(),
+    );
+    expect(await landedAt(null)).toMatchObject({ attachment: PDF.key });
+  }, 180_000);
+});

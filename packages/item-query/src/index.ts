@@ -40,7 +40,19 @@ export {
   type ResolveAttachmentFile,
 } from "./dataset.ts";
 export { ITEMS } from "./query-items.ts";
-export { foundNothing, ItemQuerySearch, SEARCH_KINDS } from "./search.ts";
+export {
+  countAtLeast,
+  foundNothing,
+  ItemQuerySearch,
+  SEARCH_KINDS,
+  searchIndexes,
+} from "./search.ts";
+export {
+  readSearch,
+  searchHasWords,
+  searchValueParts,
+  type SearchProblem,
+} from "./search-conditions.ts";
 export {
   SEARCH_COLOR_NAMES,
   SEARCH_SCHEMA,
@@ -108,6 +120,7 @@ export {
   type QuerySummary,
   withQueryStop,
 } from "./query.ts";
+export { keyBeforeEach } from "./plain-diagnostic.ts";
 export { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
 export { planPath } from "./projection.ts";
 export {

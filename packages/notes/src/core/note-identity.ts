@@ -6,12 +6,6 @@ import {
   FIELD_ZOTERO_NOTE_KEY,
 } from "@zotlit/plugin-kernel/constants.ts";
 
-/**
- * The Zotero identity of a note file. A Literature Note holds `zotero-key`
- * and an Imported Note holds `zotero-note-key` (ADR 0001). This module is the
- * only code in @zotlit/notes that reads or writes the two keys, so every writer
- * keeps a file to one of them.
- */
 export type NoteIdentity =
   | { readonly kind: "literature-note"; readonly key: string }
   | { readonly kind: "imported-note"; readonly key: string };
