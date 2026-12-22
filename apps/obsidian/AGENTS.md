@@ -13,8 +13,6 @@ Read [Services](policies/services.md) for services/features; use `/obsidian-sett
 
 For UI changes, run `/obsidian-css`; for rendered behavior, use `/obsidian-debug`.
 
-The PDF Annotation Marks and Creation Toolbar use vanilla DOM; the Mark Popup has one Preact root on Obsidian's popover ([ADR 0085](docs/adr/0085-pdf-annotation-marks-and-creation-toolbar-are-vanilla-dom.md), [ADR 0065](docs/adr/0065-the-mark-popup-is-one-preact-root-on-obsidians-popover.md)).
-
 ## Commands
 
 - Development versions have no Resource Release, so non-English development needs the Language Pack server of `pnpm --filter @zotlit/obsidian dev:i18n`; otherwise the bundled English pack remains active.
