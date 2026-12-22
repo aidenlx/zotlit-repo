@@ -1,4 +1,5 @@
 import { Option, Redacted } from "effect";
+import type { Headers } from "effect/http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { SecretStorage } from "obsidian";
 
@@ -29,11 +30,11 @@ export async function copyToken(
 }
 
 export function authorized(
-  authorization: string | undefined,
+  headers: Headers.Headers,
   token: Redacted.Redacted<string>,
 ): boolean {
   const expected = Buffer.from(`Bearer ${Redacted.value(token)}`);
-  const supplied = Buffer.from(authorization ?? "");
+  const supplied = Buffer.from(headers["authorization"] ?? "");
   return (
     expected.length === supplied.length && timingSafeEqual(expected, supplied)
   );

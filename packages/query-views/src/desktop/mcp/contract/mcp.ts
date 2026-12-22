@@ -13,13 +13,8 @@ import {
 import type { McpHost, ToolHandlers } from "./mcp-tools.ts";
 import { toolsOf, toolSource } from "./mcp-tools.ts";
 
-export { CLI_ONLY, serverInstructions } from "./mcp-tools.ts";
-export type {
-  McpHost,
-  ToolAnswer,
-  ToolHandlers,
-  ToolName,
-} from "./mcp-tools.ts";
+export { serverInstructions } from "./mcp-tools.ts";
+export type { McpHost, ToolHandlers, ToolName } from "./mcp-tools.ts";
 
 const PROTOCOL = McpProtocol.v2026_07_28;
 

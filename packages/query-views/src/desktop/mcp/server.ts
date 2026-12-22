@@ -89,13 +89,13 @@ const admission = (port: number, token: () => Redacted.Redacted<string>) =>
   HttpRouter.middleware((app) =>
     Effect.gen(function* () {
       const incoming = yield* HttpServerRequest.HttpServerRequest;
-      const { host, origin, authorization } = incoming.headers;
+      const { host, origin } = incoming.headers;
       if (
         (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) ||
         (origin !== undefined && !isLoopbackOrigin(origin))
       )
         return HttpServerResponse.empty({ status: 403 });
-      if (!authorized(authorization, token()))
+      if (!authorized(incoming.headers, token()))
         return HttpServerResponse.empty({
           status: 401,
           headers: { "www-authenticate": "Bearer" },
