@@ -2,9 +2,10 @@ import type { AstNode, Context, Rule } from "./oxlint-ast.ts";
 import {
   declaredName,
   definitionOf,
+  effectMemberOf,
+  effectModule,
   importOf,
   isAstNode,
-  isEffectEntry,
 } from "./oxlint-ast.ts";
 
 const COMPARISONS = new Set(["===", "!==", "==", "!="]);
@@ -123,7 +124,7 @@ export const noMessageMatch: Rule = {
     },
     messages: {
       messageMatch:
-        "Test the error's tag, class or `code`, not its `.message`; a capability tag decides an expected Obsidian outcome as a tagged error (policies/events.md, Expected outcomes).",
+        "Test the error's tag, class or `code`, not its `.message`; a capability tag decides an expected Obsidian outcome as a tagged error.",
     },
     schema: [],
   },
@@ -197,41 +198,6 @@ export const noMessageMatch: Rule = {
   },
 };
 
-const EFFECT_MODULES = new Set(["Effect", "Layer", "Stream"]);
-
-function effectModule(
-  context: Context,
-  node: AstNode | undefined,
-): string | undefined {
-  if (node?.type !== "Identifier") return undefined;
-  const imported = importOf(definitionOf(context, node));
-  if (!imported) return undefined;
-  const submodule = imported.source.startsWith("effect/")
-    ? imported.source.slice("effect/".length)
-    : undefined;
-  const name = imported.name === "*" && submodule ? submodule : imported.name;
-  return (imported.source === "effect" ||
-    submodule !== undefined ||
-    isEffectEntry(imported.source, context.filename)) &&
-    EFFECT_MODULES.has(name)
-    ? name
-    : undefined;
-}
-
-function effectMemberOf(
-  context: Context,
-  node: AstNode,
-  members: ReadonlySet<string>,
-): boolean {
-  return (
-    node.type === "MemberExpression" &&
-    !node.computed &&
-    node.property?.type === "Identifier" &&
-    members.has(node.property.name as string) &&
-    effectModule(context, node.object) !== undefined
-  );
-}
-
 const DIE_MEMBERS = new Set(["die", "dieMessage"]);
 const OR_DIE_MEMBERS = new Set(["orDie", "orDieWith"]);
 
@@ -244,7 +210,7 @@ export const noEffectDie: Rule = {
     },
     messages: {
       effectDie:
-        "Fail with a failure the contract declares (a Schema.TaggedError in the error channel); for a failure that cannot happen, pipe the Effect through cannotFail(reason) from @zotlit/shared/cannot-fail (apps/obsidian/policies/services.md, Failures).",
+        "Fail with a failure the contract declares (a Schema.TaggedError in the error channel); for a failure that cannot happen, pipe the Effect through cannotFail(reason) from @zotlit/shared/cannot-fail.",
     },
     schema: [],
   },
@@ -267,7 +233,7 @@ export const noEffectOrDie: Rule = {
     },
     messages: {
       effectOrDie:
-        "Map the failure with Effect.mapError into a failure the contract declares, or narrow the producer's error channel; for a failure that cannot happen, use cannotFail(reason) from @zotlit/shared/cannot-fail (apps/obsidian/policies/services.md, Failures).",
+        "Map the failure with Effect.mapError into a failure the contract declares, or narrow the producer's error channel; for a failure that cannot happen, use cannotFail(reason) from @zotlit/shared/cannot-fail.",
     },
     schema: [],
   },
@@ -344,7 +310,7 @@ export const noThrowInEffect: Rule = {
     },
     messages: {
       effectThrow:
-        "Fail with `yield* new MyError(...)` or Effect.fail and a Schema.TaggedError that the contract declares; for a case that cannot happen, fail and pipe through cannotFail(reason) from @zotlit/shared/cannot-fail. Wrap a throwing API in Effect.try, whose catch maps the throw (apps/obsidian/policies/services.md, Failures).",
+        "Fail with `yield* new MyError(...)` or Effect.fail and a Schema.TaggedError that the contract declares; for a case that cannot happen, fail and pipe through cannotFail(reason) from @zotlit/shared/cannot-fail. Wrap a throwing API in Effect.try, whose catch maps the throw.",
     },
     schema: [],
   },

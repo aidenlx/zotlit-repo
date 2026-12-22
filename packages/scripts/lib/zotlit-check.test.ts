@@ -152,7 +152,7 @@ describe("the zotlit-check bin", () => {
   it.each([
     [["--workers", "0"], {}, '--workers is "0"'],
     [[], { ZOTLIT_CHECK_WORKERS: "many" }, 'ZOTLIT_CHECK_WORKERS is "many"'],
-    [["--workers"], {}, "argument missing"],
+    [["--workers"], {}, "arguments following: workers"],
   ])(
     "rejects the worker count of %j %j and exits 2",
     async (args, env, expected) => {

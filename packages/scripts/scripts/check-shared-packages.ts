@@ -14,7 +14,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { parseArgs } from "node:util";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { getWorkspaceRoot } from "#package-roots";
 
@@ -22,6 +23,20 @@ const PACKAGES = ["config", "scripts", "shared"] as const;
 type PackageName = (typeof PACKAGES)[number];
 const DIST_GLOB = "dist/**/*.js";
 const REPOSITORY_URL = "git+https://github.com/aidenlx/zotlit-repo.git";
+const { output } = await yargs(hideBin(process.argv))
+  .usage(
+    "$0 [--output <folder>]\n\nPack the shared packages, install them in a scratch consumer, import every export and run every bin.",
+  )
+  .option("output", {
+    type: "string",
+    requiresArg: true,
+    describe: "the folder that gets the checked tarballs",
+  })
+  .parserConfiguration({ "duplicate-arguments-array": false })
+  .strict()
+  .demandCommand(0, 0)
+  .version(false)
+  .parse();
 let step = "start";
 
 interface Options {
@@ -666,9 +681,6 @@ async function main(): Promise<void> {
         fail(`import-all printed: ${imported.stdout}`);
     step = "run every bin";
     runBins(consumer, scratch);
-    const {
-      values: { output },
-    } = parseArgs({ options: { output: { type: "string" } } });
     if (output) {
       mkdirSync(output, { recursive: true });
       for (const name of PACKAGES)

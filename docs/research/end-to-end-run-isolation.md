@@ -1,6 +1,6 @@
 # An isolated environment for each End-to-end Run
 
-Status: implemented by [ADR 0115](../adr/0115-the-end-to-end-run-runs-in-a-container-of-its-own.md) and `packages/e2e/container`.
+Status: implemented by `packages/e2e/container`.
 
 Research note, 2026-11-22. Question: how can each End-to-end Run get its own Obsidian, its own Zotero, its own display and its own filesystem, without the macOS desktop?
 
@@ -188,7 +188,7 @@ Suite features that exist only because of the host desktop, and what happens to 
 
 - **Paint Check** (`packages/scripts/lib/desktop-paint.ts`): goes away. It becomes an in-guest check that Xvfb runs and a test window paints a known pixel (`obsidian-cli.ts --shot --sample`).
 - **`caffeinate -d`** (`desktop-paint.ts:202-209`): goes away. A Mac host may keep `caffeinate -i -w <pid>` so the Mac does not sleep and pause the VM.
-- **Desktop Slot as an exclusion** (`packages/scripts/lib/desktop-slot.ts`, ADR 0077/0078): goes away. A capacity limit (the number of environments that memory allows) stays. The Exclusive Hold stays only for timing runs (`measure:query`, `measure:startup`), because CPU contention leaks in every candidate.
+- **Desktop Slot as an exclusion** (`packages/scripts/lib/desktop-slot.ts`): goes away. A capacity limit (the number of environments that memory allows) stays. The Exclusive Hold stays only for timing runs (`measure:query`, `measure:startup`), because CPU contention leaks in every candidate.
 - **Vault-registry mutex, `stableHost`, shared `pdfjs.sidebarView` pin, the "behind other apps" window code** (`packages/scripts/lib/obsidian-vault-registry.ts`, `packages/e2e/src/vault-script.ts:60-80`, `packages/e2e/src/pdf-sidebar-pin.ts`, `packages/e2e/src/page-helpers.ts:683-700`): no longer needed, because each run has its own app.
 - **Docs walk `screencapture` / System Events** (`packages/e2e/src/docs-walks/macos-desktop.ts`): can move to an in-guest capture of the Xvfb screen (for example `ffmpeg -f x11grab`; not checked). The docs walks film the macOS look, so they may stay on macOS by choice.
 
@@ -222,7 +222,7 @@ Suite features that exist only because of the host desktop, and what happens to 
 
 ## Open questions and probes
 
-None of these were run when this note was written. ADR 0115 chose the Run Container; its first ticket runs probes 1 and 4. Put the files in `.scratch/probe/`.
+None of these were run when this note was written. The first ticket of the Run Container runs probes 1 and 4. Put the files in `.scratch/probe/`.
 
 1. **Main risk: does a PDF page paint under Xvfb with no GPU, and is it the same as on macOS?**
    - Before the run, put these files in `.scratch/probe/`:

@@ -37,6 +37,7 @@ import type { LibrarySourceView } from "@zotlit/plugin-services/obsidian/library
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { LocalMcp } from "@zotlit/query-views/desktop/mcp/service.ts";
 import { Customize } from "@zotlit/template-workbench/desktop/view/customize.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
@@ -76,6 +77,10 @@ export const unimplementedTabServices = Layer.mergeAll(
     stubService<ObsidianEnv["Service"]>("ObsidianEnv", { language: "en" }),
   ),
   Layer.mock(LocalServer)({}),
+  Layer.mock(LocalMcp)({
+    state: Effect.succeed({ kind: "off" }),
+    changes: Stream.empty,
+  }),
   Layer.mock(Account)({
     state: Effect.succeed(
       AccountState.SignedOut({ notice: "none", revocationPending: false }),

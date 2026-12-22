@@ -1,13 +1,13 @@
 # What Obsidian throws
 
-This reference catalogues what the Obsidian methods ZotLit wraps throw or reject with, and when, so a capability tag can decide an expected outcome before it calls Obsidian instead of matching the error afterwards. Read the method in `app.js` again (`/obsidian-asar-extract`) before a member wraps a new method or handles its failure.
+This reference catalogues what the Obsidian methods ZotLit wraps throw or reject with, and when, so a capability tag can decide an expected outcome before it calls Obsidian instead of matching the error afterwards.
 
 - **Obsidian version read:** 1.15.0 (`~/Library/Application Support/obsidian/obsidian-1.15.0.asar`, the auto-updated runtime that is installed). Extracted to `node_modules/.ob-rev-1.15.0/`. Line numbers below are in `node_modules/.ob-rev-1.15.0/app.js` unless the file is named (`main.js` is the Electron main process in the same folder).
 - The plugin compiles against `obsidian` 1.14.4 (the version the app bundle at `/Applications/Obsidian.app` ships). Verified on both: line numbers cite 1.15.0 (the running build); the load-bearing literals and structures were re-checked in `node_modules/.ob-rev-1.14.4/app.js` (down-leveled to generators, so different lines): the three "exists" messages (74591, 74610, 74629, 30571), the timeout (31200), `Request failed, status ` (65382), the three `Fk` messages (69770–69779), `readJson` `ENOENT` → `null` else log → `undefined` (74416–74420), `writeJson` swallowing (74425–74443), `rmdir` `recursive: t` (30246–30257), the `renameFile` early return (93159–93165), `processFrontMatter` md-only + scalar → `{}` (93982–93999, 94088–94091), `H2` `throw r.errors[0]` (41186). Minified names below belong to 1.15.0 only. Node behavior (`ERR_FS_EISDIR` from `fs.rm` on a folder, `ENOENT` from `writeFile` into a missing folder, `code` dropped by structured clone) was confirmed with a local `node -e` probe.
 
 ## How ZotLit decides an expected outcome
 
-ZotLit does not classify what Obsidian throws (policies/events.md, Capability tags → Expected outcomes; lint rule `zotlit-errors/no-message-match`). A capability tag decides an expected outcome from Obsidian's state before the call, as Obsidian does itself where it must not collide (`getAvailablePath`, 65166; `getOrCreateFolder`), and fails with a tagged error. The message check inside `Vault.create` (65022) is only Obsidian's last guard.
+ZotLit does not classify what Obsidian throws (lint rule `zotlit-errors/no-message-match`). A capability tag decides an expected outcome from Obsidian's state before the call, as Obsidian does itself where it must not collide (`getAvailablePath`, 65166; `getOrCreateFolder`), and fails with a tagged error. The message check inside `Vault.create` (65022) is only Obsidian's last guard.
 
 | Outcome      | Tag member               | Decision                                                                                                                                                                                                                                                                                                         | Callers                                                                                                                                                                                                                                                                                  |
 | ------------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -102,7 +102,7 @@ Not used, so not decided: `createFolder` on a taken path (`"Folder already exist
   - `getModifiedTime` swallows its own errors (126116–126123).
 - `saveData(data)` → `vault.writePluginData` → `writeJson` (126097–126103, 64876–64879, 64902–64907): **`catch {}` swallows every write error**. It never rejects. (A `JSON.stringify` throw on a cyclic or `BigInt` value is also inside that `try`, so it is swallowed too.)
 - `adapter.write` writes the file in place: desktop `fs.promises.writeFile` (1.15.1 line 19140) truncates and then writes, and mobile calls `writeFile` of the Capacitor Filesystem plugin (61463). A cut write leaves an empty or partial `data.json`, which `loadData` then reads as `undefined`.
-- So ZotLit calls neither method. `PluginData` (`packages/plugin-services/src/obsidian/settings/plugin-data.ts`) reads and writes `data.json` through `app.vault.adapter`, keeps a second copy in `data.json.bak`, and gives each read and write error to the settings ([ADR 0139](../../../docs/adr/0139-the-settings-keep-a-second-copy-of-data-json-and-write-through-the-vault-adapter.md)).
+- So ZotLit calls neither method. `PluginData` (`packages/plugin-services/src/obsidian/settings/plugin-data.ts`) reads and writes `data.json` through `app.vault.adapter`, keeps a second copy in `data.json.bak`, and gives each read and write error to the settings.
 
 ## `parseYaml` (`en` = `yaml` v2 `parse(src, null, {})`)
 
@@ -126,7 +126,7 @@ Empty input resolves `null` (no throw). Messages are English from the `yaml` lib
 
 ## Surprises
 
-1. `loadData` and `saveData` never reject: a corrupt `data.json` loads as `undefined`, and every save error is swallowed (64893–64907). ZotLit does not use them (ADR 0139).
+1. `loadData` and `saveData` never reject: a corrupt `data.json` loads as `undefined`, and every save error is swallowed (64893–64907). ZotLit does not use them.
 2. `renameFile` called while another `renameFile` is in flight resolves immediately, before its own rename happens; its error surfaces on the other call (80440–80443).
 3. `processFrontMatter` on a file whose frontmatter is a scalar (e.g. `--- \nfoo\n---`) calls `fn` with `{}` and overwrites the scalar, no error (80979). On a non-`.md` file it silently does nothing.
 4. `create` collisions follow the disk's case rule (bare `fs.access`), so on a case-insensitive filesystem a different-case name collides; `create`/`createFolder` resolve `null` (not a `TFile`) for an ignored path such as a dot folder, and `create` never makes parent folders (`ENOENT`), while `createFolder` does.

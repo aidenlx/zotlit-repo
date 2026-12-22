@@ -68,7 +68,7 @@ A template name a Shared Partial cannot take: the Profile source names and the C
 _Avoid_: invalid partial, blocked name, shadowed partial (nothing is shadowed; the file never registers)
 
 **Partial Preview Context**:
-The caller a Shared Partial is previewed as called from — Note, Annotation, or Citation — which picks the root data the partial's own editor renders, completes, and explores against. It is the reader's choice, remembered per file twice — with the workspace, which carries it back with a restored leaf, and on this device, which carries it back when the partial is closed and opened again — and it opens on Note. ADR 0055 rules out reading it off the callers: a partial nothing calls yet names no caller, and one two roots call names two. User-facing copy says **Preview as called from Note**.
+The caller a Shared Partial is previewed as called from — Note, Annotation, or Citation — which picks the root data the partial's own editor renders, completes, and explores against. It is the reader's choice, remembered per file twice — with the workspace, which carries it back with a restored leaf, and on this device, which carries it back when the partial is closed and opened again — and it opens on Note. It is never read off the callers: a partial nothing calls yet names no caller, and one two roots call names two. User-facing copy says **Preview as called from Note**.
 _Avoid_: partial root (a partial has no root of its own), inferred context, caller detection
 
 **Literature Note Template**:
@@ -237,11 +237,11 @@ The Template Workbench View's hover popover that names the field, tag, or filter
 _Avoid_: hover card (the Citation Popover's retired alias), template-editor hover, token tooltip
 
 **Preview Panel** _(Obsidian)_:
-The side panel of the Template Workbench View, at the trailing edge of the editor in a view 56rem (896 px) wide or wider and under it in a narrower view, that shows what the view's document produces for the view's chosen Item: note name, Properties, note body with the Managed Region marked, and one annotation, displayed as Obsidian renders it. Its header row, with the heading and the note's file name, stays in view while the reader scrolls the preview. It is part of the view, never a leaf of its own; the reader shows, hides, and resizes it (its width at the side, its share of the height under the editor), and the view's saved state keeps all three. Its heading follows the document kind: "Note preview" for a Profile, "Citation preview" for the Citation Template, and "Partial preview" for a Shared Partial. While it shows, the view's pane menu carries its settings (ADR 0048 as amended by ADR 0081).
+The side panel of the Template Workbench View, at the trailing edge of the editor in a view 56rem (896 px) wide or wider and under it in a narrower view, that shows what the view's document produces for the view's chosen Item: note name, Properties, note body with the Managed Region marked, and one annotation, displayed as Obsidian renders it. Its header row, with the heading and the note's file name, stays in view while the reader scrolls the preview. It is part of the view, never a leaf of its own; the reader shows, hides, and resizes it (its width at the side, its share of the height under the editor), and the view's saved state keeps all three. Its heading follows the document kind: "Note preview" for a Profile, "Citation preview" for the Citation Template, and "Partial preview" for a Shared Partial. While it shows, the view's pane menu carries its settings.
 _Avoid_: Note Preview (the retired companion view), template preview (retired for the Explorer, which shows data, not output), render pane, result view
 
 **Fields Panel**:
-The one surface of the Template Workbench View that shows the Template Data Explorer's tree for the view's chosen Item and Annotation and inserts its fields at the editor's cursor, the same at every width and for every Template Document kind. Unpinned, it opens in the **Fields popover** at the view's right edge, which is not modal and never saved; pinned in a view with room, it docks as a resizable column at the leading edge (ADR 0081).
+The one surface of the Template Workbench View that shows the Template Data Explorer's tree for the view's chosen Item and Annotation and inserts its fields at the editor's cursor, the same at every width and for every Template Document kind. Unpinned, it opens in the **Fields popover** at the view's right edge, which is not modal and never saved; pinned in a view with room, it docks as a resizable column at the leading edge.
 _Avoid_: Fields Picker (the retired list popover of narrow views), Fields column (the retired always-docked layout), Fields sheet (a working name during design), Fields pane, linked explorer, Data Explorer (the standalone view)
 
 **Workbench UI**:
@@ -505,7 +505,7 @@ A property of a Query File that a Formula under its top-level `formulas` key yie
 _Avoid_: computed property, calculated property, formula column
 
 **Vault Property**:
-A property `vault.<name>` of a view of Items: the value of the frontmatter key `<name>` on the Item's Literature Note, which the vault answers rather than ZotLit Query ([ADR 0070](docs/adr/0070-vault-properties-are-answered-outside-zotlit-query.md)). A Query View held by a Literature Note reads that note for its own Item, whichever note the Note Index ranks first. Without a Display Name it is named by its frontmatter key marked as the note's, `<name> (note)`, wherever a Query View names a property (the column header, Sort, Group, Filter, the Properties menu, copy and CSV): the note can hold a stale copy of a field the Zotero database also has, as an imported `citekey`, so the name never passes for the database field. A cell shows the value, an empty cell where the note lacks the key or holds null, or a "No note" placeholder where the Item has no Literature Note. Its type is the one Obsidian assigns the property in the Properties panel, else the one its values show as, else text; the Table edits it with that type's editor. The Literature Note Property is the first of them.
+A property `vault.<name>` of a view of Items: the value of the frontmatter key `<name>` on the Item's Literature Note, which the vault answers rather than ZotLit Query. A Query View held by a Literature Note reads that note for its own Item, whichever note the Note Index ranks first. Without a Display Name it is named by its frontmatter key marked as the note's, `<name> (note)`, wherever a Query View names a property (the column header, Sort, Group, Filter, the Properties menu, copy and CSV): the note can hold a stale copy of a field the Zotero database also has, as an imported `citekey`, so the name never passes for the database field. A cell shows the value, an empty cell where the note lacks the key or holds null, or a "No note" placeholder where the Item has no Literature Note. Its type is the one Obsidian assigns the property in the Properties panel, else the one its values show as, else text; the Table edits it with that type's editor. The Literature Note Property is the first of them.
 _Avoid_: note property, frontmatter column
 
 **Literature Note Property**:
@@ -513,7 +513,7 @@ The Vault Property `vault.literatureNote` of a Table view: the Item's Literature
 _Avoid_: note column, Literature note column (in code)
 
 **View Plan**:
-What a Query View sends ZotLit Query for one view, and what the vault answers apart from it: the request without any Vault Property, the Vault Properties it sorts by, its vault conditions (the top-level `and` conditions that read a Vault Property) planned against the Literature Notes into a list of Indexed Keys, and how the returned rows are sorted and cut to `limit`. It is made before ZotLit Query runs, so `limit` counts the rows the researcher sees ([ADR 0070](docs/adr/0070-vault-properties-are-answered-outside-zotlit-query.md)). A vault condition inside an `or` or `not` group, or one mixed with a Zotero field, keeps the view from running, marked at its condition.
+What a Query View sends ZotLit Query for one view, and what the vault answers apart from it: the request without any Vault Property, the Vault Properties it sorts by, its vault conditions (the top-level `and` conditions that read a Vault Property) planned against the Literature Notes into a list of Indexed Keys, and how the returned rows are sorted and cut to `limit`. It is made before ZotLit Query runs, so `limit` counts the rows the researcher sees. A vault condition inside an `or` or `not` group, or one mixed with a Zotero field, keeps the view from running, marked at its condition.
 _Avoid_: query plan (ZotLit Query's own plan of a filter)
 
 **Display Name**:
@@ -535,7 +535,7 @@ The tree on the left of the Library View: Recent, then each Library in the Libra
 _Avoid_: collection tree, sidebar tree, navigator
 
 **Tag Selector**:
-The tags under the Library Tree, as in Zotero's main window: the tag names of the Items the selected node lists, with a box that filters the names. Selecting tags narrows the list to the Items with every selected tag ([ADR 0078](docs/adr/0078-the-tag-selector-writes-tag-filters.md)).
+The tags under the Library Tree, as in Zotero's main window: the tag names of the Items the selected node lists, with a box that filters the names. Selecting tags narrows the list to the Items with every selected tag.
 _Avoid_: tag cloud, tag pane, tag filter (alone)
 
 **Papers Layout**:

@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { parseRequest } from "./request.ts";
 import type { Reply, Request } from "./session.ts";
@@ -13,43 +15,58 @@ import { buildFiles, copyDigest } from "./source.ts";
 import { RUN_FLAGS } from "./walk-mode.ts";
 import { configureZoteroPort } from "./zotero.ts";
 
-function need(value: string | undefined, what: string): string {
-  if (value === undefined) throw new Error(`Give ${what}`);
-  return value;
+async function serveSession(args: readonly string[]): Promise<void> {
+  const { vaultId, commit, zoteroPort, record } = await yargs([...args])
+    .command("serve <vault-id>", "Serve the walk session of a vault.")
+    .positional("vault-id", { type: "string", demandOption: true })
+    .option("commit", {
+      type: "string",
+      demandOption: true,
+      requiresArg: true,
+      describe: "the commit of the copied files",
+    })
+    .option("zotero-port", {
+      type: "number",
+      requiresArg: true,
+      describe: "the Zotero RDP port of a paired walk",
+    })
+    .option("record", {
+      type: "boolean",
+      default: true,
+      describe: "record the display; --no-record leaves it out",
+    })
+    .strict()
+    .version(false)
+    .parse();
+  configureZoteroPort(
+    zoteroPort === undefined || Number.isNaN(zoteroPort) ? null : zoteroPort,
+  );
+  const out = process.env.ZOTLIT_E2E_RESULTS ?? "/results";
+  const hostOut = process.env.ZOTLIT_E2E_HOST_RESULTS ?? out;
+  const session = new WalkSession({
+    vaultId,
+    out: join(out, "walk"),
+    hostOut: join(hostOut, "walk"),
+    messagesFile: join(process.cwd(), "messages", "en.json"),
+    record,
+    source: {
+      commit,
+      copy: copyDigest(process.cwd()),
+      build: buildFiles(process.cwd()),
+      flags: Object.fromEntries(
+        RUN_FLAGS.flatMap((name) => {
+          const value = process.env[name];
+          return value === undefined || value === "" ? [] : [[name, value]];
+        }),
+      ),
+    },
+  });
+  await serve(session, async () => {});
 }
 
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === "serve") {
-    const vaultId = need(argv[1], "the vault id");
-    const portAt = argv.indexOf("--zotero-port");
-    const zoteroPort =
-      portAt === -1
-        ? null
-        : Number(need(argv[portAt + 1], "the Zotero RDP port"));
-    configureZoteroPort(
-      zoteroPort === null || Number.isNaN(zoteroPort) ? null : zoteroPort,
-    );
-    const out = process.env.ZOTLIT_E2E_RESULTS ?? "/results";
-    const hostOut = process.env.ZOTLIT_E2E_HOST_RESULTS ?? out;
-    const session = new WalkSession({
-      vaultId,
-      out: join(out, "walk"),
-      hostOut: join(hostOut, "walk"),
-      messagesFile: join(process.cwd(), "messages", "en.json"),
-      record: !argv.includes("--no-record"),
-      source: {
-        commit: need(argv[argv.indexOf("--commit") + 1], "the commit"),
-        copy: copyDigest(process.cwd()),
-        build: buildFiles(process.cwd()),
-        flags: Object.fromEntries(
-          RUN_FLAGS.flatMap((name) => {
-            const value = process.env[name];
-            return value === undefined || value === "" ? [] : [[name, value]];
-          }),
-        ),
-      },
-    });
-    await serve(session, async () => {});
+    await serveSession(argv);
     return 0;
   }
   let request: Request;
@@ -78,4 +95,4 @@ async function main(argv: string[]): Promise<number> {
   return 0;
 }
 
-process.exitCode = await main(process.argv.slice(2));
+process.exitCode = await main(hideBin(process.argv));

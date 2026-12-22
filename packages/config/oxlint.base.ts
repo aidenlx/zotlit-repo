@@ -141,7 +141,7 @@ export const datePattern = {
 export const zustandPattern = {
   group: ["zustand", "zustand/**"],
   message:
-    "Keep view state in Effect Atom (effect/reactivity) and read it through view atoms, so each fact has one owner and a read stops when its leaf closes (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
+    "Keep view state in Effect Atom (effect/reactivity) and read it through view atoms, so each fact has one owner and a read stops when its leaf closes.",
 };
 
 /** These fixtures hold the settings slices, view services and setting tab of @zotlit/plugin-services alone, so only its own tests import them, through #__fixtures__. */
@@ -155,11 +155,10 @@ export const pluginServicesOwnFixturePaths = [
     "This fixture holds only the slices, view services and setting tab of @zotlit/plugin-services, so a test of another package that uses it runs without the slices of its own features. Build the fixture from the caller's definition: settingsOf (__fixtures__/settings.ts) with the caller's settings definition, settingTabHarness (__fixtures__/setting-tab-harness.ts) with the caller's tab services, and the caller's own view-service layer.",
 }));
 
-/** The Lezer tree of a Filter Expression serves only the expression editor (ADR 0062). */
 export const filterExpressionEditorPath = {
   name: "@zotlit/filter-expression/editor",
   message:
-    "Read a Filter Expression through its typed AST: parseExpressionAst or parsePartialExpressionAst of @zotlit/filter-expression. Only the expression editor in packages/template-workbench/src/core/language reads the Lezer tree, whose node names the grammar owns (ADR 0062).",
+    "Read a Filter Expression through its typed AST: parseExpressionAst or parsePartialExpressionAst of @zotlit/filter-expression. Only the expression editor in packages/template-workbench/src/core/language reads the Lezer tree, whose node names the grammar owns.",
 };
 
 export const baseImports = restrictImports(

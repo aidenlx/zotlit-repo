@@ -17,10 +17,13 @@ const config: KnipConfig = {
     },
   },
   ignoreExportsUsedInFile: true,
+  // A vendored build of the PDF.js fork.
   ignoreWorkspaces: ["packages/pdfjs"],
   ignore: ["packages/pdf-structure/src/vendor/**"],
   ignoreIssues: {
+    // It has the exports of @effect/vitest.
     "packages/plugin-kernel/src/effect-vitest.ts": ["exports"],
+    // Stubs that a test or a browser trial loads in place of the real modules.
     "packages/annotations/src/__fixtures__/excerpt-image/renderer-{hash,host}.ts":
       ["exports"],
   },
@@ -76,6 +79,7 @@ const config: KnipConfig = {
     },
     "packages/template-workbench": {
       includeEntryExports: true,
+      // Lezer generates it.
       ignore: ["src/core/language/eta-parser.terms.ts"],
     },
     "packages/query-views": {
@@ -88,9 +92,11 @@ const config: KnipConfig = {
       includeEntryExports: true,
     },
     "packages/plugin-messages": {
+      // The facade exports the full catalog.
       ignore: ["generated/**"],
     },
     "packages/reader-messages": {
+      // The facade exports the full catalog.
       ignore: ["generated/**"],
     },
     "apps/zotero": {
@@ -101,10 +107,12 @@ const config: KnipConfig = {
         "vite.config.ts",
         "vite.serve.config.ts",
       ],
+      // The serve config stops without a machine-local .env file.
       vite: false,
     },
     "packages/db": {
       entry: ["scripts/*.ts"],
+      // The Drizzle config needs a machine-local environment file.
       drizzle: false,
     },
     "packages/pdf-reader": {
@@ -115,6 +123,7 @@ const config: KnipConfig = {
         "src/**/*.browser-test.ts",
         "test/host.ts",
         "build/*.ts",
+        // build/build-css.ts reads these from disk.
         "src/core/styles/*.css",
         "src/obsidian/embed.css",
       ],
@@ -138,6 +147,7 @@ const config: KnipConfig = {
       ],
     },
     "packages/resource-pack": {
+      // The Electron renderer suite bundles these.
       entry: ["src/**/*.browser-test.ts"],
     },
     "apps/resources": {

@@ -2,12 +2,12 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { constants } from "node:os";
 import { resolve } from "node:path";
+import { hideBin } from "yargs/helpers";
 
 import {
   EXIT_USAGE,
-  LINUX_TEST_HELP,
   linuxTestDockerArgs,
-  parseLinuxTestArgs,
+  linuxTestArgs,
   usesElectron,
 } from "@zotlit/scripts/linux-test";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
@@ -15,18 +15,15 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { ensureImage, runImage, worktreeFiles } from "./container-launch.ts";
 import { passDiskGate } from "./disk-gc.ts";
 
-const args = parseLinuxTestArgs(process.argv.slice(2));
-if (args.kind === "help") {
-  console.log(LINUX_TEST_HELP);
-  process.exit(0);
-}
-if (args.kind === "usage") {
-  console.error(`test:linux: ${args.message} See pnpm test:linux --help.`);
-  process.exit(EXIT_USAGE);
-}
+const args = await linuxTestArgs(hideBin(process.argv))
+  .fail((message) => {
+    console.error(`test:linux: ${message}\nSee pnpm test:linux --help.`);
+    process.exit(EXIT_USAGE);
+  })
+  .parse();
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
-const pkg = resolve(workspaceRoot, args.pkg);
+const pkg = resolve(workspaceRoot, args.package);
 const missing = [
   resolve(pkg, "package.json"),
   ...args.files.map((file) => resolve(pkg, file)),
@@ -49,7 +46,7 @@ const child = spawn(
     uid: hostUid !== 0 ? hostUid : 1000,
     gid: hostGid !== 0 ? hostGid : 1000,
     workspaceRoot,
-    pkg: args.pkg,
+    pkg: args.package,
     files: args.files,
     electron: args.files.some((file) =>
       usesElectron(readFileSync(resolve(pkg, file), "utf8")),
