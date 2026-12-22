@@ -82,7 +82,7 @@ function refusal(
   if (from.name === "@zotlit/annotations" && to.feature)
     return "The annotations feature imports no other feature. Take the capability as a port that the host fills, as AnnotationNoteActions (src/obsidian/annot-view/note-actions.ts) does.";
   if (from.name === "@zotlit/citations" && to.name === "@zotlit/notes")
-    return "The citations reach the notes feature only through the ports CitationTemplate, CitekeyNoteActions and ProfileStyles, which the host fills (docs/adr/0091-the-citations-are-one-layered-package.md). Add a member to a port.";
+    return "The citations reach the notes feature only through the ports CitationTemplate, CitekeyNoteActions and ProfileStyles, which the host fills. Add a member to a port.";
   return undefined;
 }
 

@@ -11,7 +11,6 @@ export type { HitCondition };
 export const SEARCH_KINDS = ["item", "annotation", "note", "abstract"] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 
-/** The record that a condition of each key tests: rule 7 of ADR 0138. */
 export const SEARCH_KEY_LEVELS: Readonly<
   Record<SearchKey, "paper" | "annotation" | "paper-or-annotation">
 > = {

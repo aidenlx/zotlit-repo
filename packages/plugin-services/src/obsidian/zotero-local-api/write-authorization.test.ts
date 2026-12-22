@@ -12,7 +12,7 @@ const KEY = "XmplApiKey0000000000000000000001";
 
 const RECORD_ID = "zotlit-zotero-write-authorization";
 
-it("keeps one record under the id ADR 0037 names, bound to the granting server", async () => {
+it("keeps one record under one fixed id, bound to the granting server", async () => {
   const { store, secrets } = setup();
 
   await store.remember(SERVER_ID, Redacted.make(KEY));

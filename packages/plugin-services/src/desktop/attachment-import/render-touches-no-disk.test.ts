@@ -135,7 +135,7 @@ describe("attachment rendering", () => {
         );
         expect(
           render.calls,
-          "the source decision and the link render read the roots snapshot only: move a file system check to the copy-time confirmation (ADR 0019)",
+          "the source decision and the link render read the roots snapshot only: move a file system check to the copy-time confirmation",
         ).toEqual([]);
 
         disk.state.calls = [];

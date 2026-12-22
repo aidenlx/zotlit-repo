@@ -124,7 +124,7 @@ export const noMessageMatch: Rule = {
     },
     messages: {
       messageMatch:
-        "Test the error's tag, class or `code`, not its `.message`; a capability tag decides an expected Obsidian outcome as a tagged error (policies/events.md, Expected outcomes).",
+        "Test the error's tag, class or `code`, not its `.message`; a capability tag decides an expected Obsidian outcome as a tagged error.",
     },
     schema: [],
   },
@@ -210,7 +210,7 @@ export const noEffectDie: Rule = {
     },
     messages: {
       effectDie:
-        "Fail with a failure the contract declares (a Schema.TaggedError in the error channel); for a failure that cannot happen, pipe the Effect through cannotFail(reason) from @zotlit/shared/cannot-fail (apps/obsidian/policies/services.md, Failures).",
+        "Fail with a failure the contract declares (a Schema.TaggedError in the error channel); for a failure that cannot happen, pipe the Effect through cannotFail(reason) from @zotlit/shared/cannot-fail.",
     },
     schema: [],
   },
@@ -233,7 +233,7 @@ export const noEffectOrDie: Rule = {
     },
     messages: {
       effectOrDie:
-        "Map the failure with Effect.mapError into a failure the contract declares, or narrow the producer's error channel; for a failure that cannot happen, use cannotFail(reason) from @zotlit/shared/cannot-fail (apps/obsidian/policies/services.md, Failures).",
+        "Map the failure with Effect.mapError into a failure the contract declares, or narrow the producer's error channel; for a failure that cannot happen, use cannotFail(reason) from @zotlit/shared/cannot-fail.",
     },
     schema: [],
   },
@@ -310,7 +310,7 @@ export const noThrowInEffect: Rule = {
     },
     messages: {
       effectThrow:
-        "Fail with `yield* new MyError(...)` or Effect.fail and a Schema.TaggedError that the contract declares; for a case that cannot happen, fail and pipe through cannotFail(reason) from @zotlit/shared/cannot-fail. Wrap a throwing API in Effect.try, whose catch maps the throw (apps/obsidian/policies/services.md, Failures).",
+        "Fail with `yield* new MyError(...)` or Effect.fail and a Schema.TaggedError that the contract declares; for a case that cannot happen, fail and pipe through cannotFail(reason) from @zotlit/shared/cannot-fail. Wrap a throwing API in Effect.try, whose catch maps the throw.",
     },
     schema: [],
   },
