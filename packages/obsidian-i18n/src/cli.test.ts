@@ -115,7 +115,7 @@ describe("runCli", () => {
     const { io } = createIo(process.cwd());
 
     await expect(runCli(["compile", "--unknown", "value"], io)).rejects.toThrow(
-      "Unknown option: --unknown",
+      "Unknown argument: unknown",
     );
   });
 

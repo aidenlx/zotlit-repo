@@ -1,6 +1,22 @@
 import { readFile } from "node:fs/promises";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { fingerprint } from "./fingerprint.mjs";
+
+const { pdf: pdfPath } = await yargs(hideBin(process.argv))
+  .command(
+    "$0 <pdf>",
+    "Print the text structure that Zotero's pdf.js gives for a PDF, as JSON.",
+  )
+  .positional("pdf", {
+    type: "string",
+    demandOption: true,
+    describe: "the PDF file",
+  })
+  .strict()
+  .version(false)
+  .parse();
 
 globalThis.DOMMatrix ??= class DOMMatrix {};
 globalThis.Path2D ??= class Path2D {};
@@ -17,7 +33,6 @@ const { getDocument } = await import(`${src}/pdf.js`);
 const { getStructuredChars } = await import(`${src}/core/module/structure.js`);
 const { getPageLabels } = await import(`${src}/core/module/page-label.js`);
 
-const [pdfPath] = process.argv.slice(2);
 const data = new Uint8Array(await readFile(pdfPath));
 const pdfDocument = await getDocument({
   data,
