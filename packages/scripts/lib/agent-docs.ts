@@ -55,7 +55,6 @@ const TRAILING_SLASH = regex("/+$");
 const WHITESPACE_CHAR = regex("\\s");
 const PATH_PLACEHOLDER = regex("[*?{}<>$]");
 const SKILL_DOC = regex("^((?:apps/[^/]+/)?)\\.agents/skills/([^/]+)/");
-const ADR_NAME = regex("^(?<number>\\d{4})-[a-z0-9-]+\\.md$");
 const MAP_LINK = regex(
   "\\]\\((?:\\./)?(?<target>[^)\\s#]+)(?:#[^)]*)?\\)",
   "g",
@@ -456,27 +455,13 @@ export function checkFeatureRecipes(
   return problems;
 }
 
-export function checkAdrNames(tracked: readonly string[]): string[] {
-  const failures: string[] = [];
-  const numbers = new Map<string, string>();
-  for (const path of tracked) {
-    const dir = posix.dirname(path);
-    if (dir !== "docs/adr" && !dir.endsWith("/docs/adr")) continue;
-    const number = ADR_NAME.exec(posix.basename(path))?.groups.number;
-    if (number === undefined) {
-      failures.push(
-        `${path}: name an ADR NNNN-kebab-case-title.md, with the next free four-digit number of ${dir}.`,
-      );
-      continue;
-    }
-    const first = numbers.get(`${dir}/${number}`);
-    if (first === undefined) numbers.set(`${dir}/${number}`, path);
-    else
-      failures.push(
-        `${path} has the number ${number} of ${first}: give it the next free number of ${dir}.`,
-      );
-  }
-  return failures;
+export function checkNoAdrs(paths: readonly string[]): string[] {
+  return paths
+    .filter((path) => posix.matchesGlob(path, "**/docs/adr/**"))
+    .map(
+      (path) =>
+        `${path} is an ADR. Put the reason in the Why of the pull request, and hold the decision in code. A rule across repositories goes in WORKSPACE.md of ZotLit Home.`,
+    );
 }
 
 export interface IndexEntry {
@@ -500,7 +485,7 @@ export function checkNoSubmodules(entries: readonly IndexEntry[]): string[] {
 
 export interface AgentDocsStructure {
   readonly claudeImports?: boolean;
-  readonly adrNames?: boolean;
+  readonly noAdrs?: boolean;
   readonly noSubmodules?: boolean;
   readonly featureRecipes?: FeatureRecipes;
 }
@@ -665,7 +650,7 @@ export function checkAgentDocs(
   const structure = options.structure ?? {};
   if (structure.claudeImports)
     failures.push(...checkClaudeImports(present, readText));
-  if (structure.adrNames) failures.push(...checkAdrNames(present));
+  if (structure.noAdrs) failures.push(...checkNoAdrs(present));
   if (structure.noSubmodules) failures.push(...checkNoSubmodules(index));
   if (structure.featureRecipes !== undefined)
     failures.push(
