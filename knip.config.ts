@@ -6,9 +6,9 @@ import { sqlModule } from "./packages/config/sql-module.ts";
 const config = {
   include: ["files", "exports", "types", "enumMembers"],
   compilers: {
-    // The mapper gives a JSON column the type JsonText.
+    // The types of the mapper name JsonText and SqlValue.
     sql: (_text: string, path: string) =>
-      `${sqlModule(path)}import type { JsonText } from "@zotlit/sqlite";`,
+      `${sqlModule(path)}import type { JsonText, SqlValue } from "@zotlit/sqlite";`,
   },
   asyncCompilers: {
     css: async (text: string, path: string) => {
