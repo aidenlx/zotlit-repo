@@ -195,23 +195,23 @@ function KindRow({
   const { kinds } = useAtomValue(surface.asked);
   const labelId = useUniqueId();
   const readsPdfs = useAtomValue(surface.pdfTexts) !== null;
-  const counts = kindCounts(shown, readsPdfs);
+  const chips = kindCounts(shown, readsPdfs).map(
+    ({ kind, count, atLeast }) => ({
+      kind,
+      pressed: kinds.includes(kind),
+      count: count === null ? null : countText(count, atLeast),
+    }),
+  );
   return (
     <div className="zt:grid">
       {/* Keeps the height of the row with the widest count of the PDF pages, which comes after the first rows, so that the list does not move. */}
       <div aria-hidden className={cn(KINDS, "zt:invisible")}>
-        {counts.map(({ kind, count, atLeast }) => (
+        {chips.map(({ kind, pressed, count }) => (
           <span key={kind} className={CHIP}>
             <ChipContent
               kind={kind}
-              pressed={kinds.includes(kind)}
-              count={
-                kind === PAGE_KIND
-                  ? countText(WIDEST_COUNT, true)
-                  : count === null
-                    ? null
-                    : countText(count, atLeast)
-              }
+              pressed={pressed}
+              count={kind === PAGE_KIND ? countText(WIDEST_COUNT, true) : count}
             />
           </span>
         ))}
@@ -225,31 +225,24 @@ function KindRow({
         <span id={labelId} hidden>
           {m.search_view_kinds_label()}
         </span>
-        {counts.map(({ kind, count, atLeast }) => {
-          const pressed = kinds.includes(kind);
-          return (
-            <button
-              key={kind}
-              type="button"
-              className={CHIP}
-              aria-pressed={pressed}
-              data-search-kind={kind}
-              onClick={() =>
-                surface.change({
-                  kinds: pressed
-                    ? kinds.filter((each) => each !== kind)
-                    : [...kinds, kind],
-                })
-              }
-            >
-              <ChipContent
-                kind={kind}
-                pressed={pressed}
-                count={count === null ? null : countText(count, atLeast)}
-              />
-            </button>
-          );
-        })}
+        {chips.map((chip) => (
+          <button
+            key={chip.kind}
+            type="button"
+            className={CHIP}
+            aria-pressed={chip.pressed}
+            data-search-kind={chip.kind}
+            onClick={() =>
+              surface.change({
+                kinds: chip.pressed
+                  ? kinds.filter((each) => each !== chip.kind)
+                  : [...kinds, chip.kind],
+              })
+            }
+          >
+            <ChipContent {...chip} />
+          </button>
+        ))}
       </div>
     </div>
   );
