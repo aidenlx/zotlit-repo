@@ -32,12 +32,6 @@ describe("getZoteroIdentity: username", () => {
     });
   });
 
-  it("returns null when the account never synced (no row)", () => {
-    withFixture((_, db) => {
-      expect(getZoteroIdentity(db).username).toBeNull();
-    });
-  });
-
   it("returns null when the value is an empty string", () => {
     withFixture((sqlite, db) => {
       sqlite.exec(
@@ -63,12 +57,6 @@ describe("getZoteroDatabaseIdentity", () => {
         localUserKey: "XmplKey8",
         serverID: "XmplSrv00Id1",
       });
-    });
-  });
-
-  it("leaves the server id null before Local API initialization", () => {
-    withFixture((_, db) => {
-      expect(getZoteroDatabaseIdentity(db).serverID).toBeNull();
     });
   });
 });

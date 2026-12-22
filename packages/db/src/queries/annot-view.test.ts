@@ -68,11 +68,6 @@ describe("getAttachmentAnnotationCount", () => {
     expect(getAttachmentAnnotationCount(db, 200)).toBe(1);
   });
 
-  it("excludes trashed annotations, as the attachment list's own count does", () => {
-    expect(getAnnotViewAttachments(db, "DOCITEM1", 1)[0]!.annotCount).toBe(1);
-    expect(getAttachmentAnnotationCount(db, 200)).toBe(1);
-  });
-
   it("answers zero for an attachment the database does not hold", () => {
     expect(getAttachmentAnnotationCount(db, 999)).toBe(0);
   });

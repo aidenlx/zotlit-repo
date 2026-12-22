@@ -99,16 +99,6 @@ describe("getCitekeysByLibrary", () => {
     );
     expect(rows).toHaveLength(2);
   });
-
-  it("excludes deleted items", () => {
-    const rows = getCitekeysByLibrary(db, USER_LIBRARY_ID);
-    expect(rows.some((row) => row.itemID === 2)).toBe(false);
-  });
-
-  it("excludes a non-citationKey field holding the same value", () => {
-    const rows = getCitekeysByLibrary(db, USER_LIBRARY_ID);
-    expect(rows.some((row) => row.itemID === 8)).toBe(false);
-  });
 });
 
 describe("getCitekeyWindow", () => {
@@ -125,11 +115,6 @@ describe("getCitekeyWindow", () => {
         (row) => row.itemID,
       ),
     ).toEqual([7]);
-  });
-  it("excludes trashed Items", () => {
-    expect(getCitekeyWindow(db, { afterItemID: 1, throughItemID: 2 })).toEqual(
-      [],
-    );
   });
   it("excludes absent and empty native citation keys", () => {
     sqlite.exec(

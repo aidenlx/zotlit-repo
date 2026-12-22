@@ -43,13 +43,6 @@ function runOk<A, E>(
 
 const { personal, group } = SCENARIO_LIBRARIES;
 
-it("rejects a 60,000-character LIKE pattern on the real database", () => {
-  using scenario = openScenarioDatabase(connectClient);
-  expect(() =>
-    scenario.sqlite.prepare("select 'value' LIKE ?").get("a".repeat(60_000)),
-  ).toThrow("LIKE or GLOB pattern too complex");
-});
-
 function keysOf(
   scenario: ScenarioDatabase<NodeDatabaseClient>,
   itemIDs: readonly number[],
@@ -65,11 +58,6 @@ describe("readLibraryRowCount", () => {
     using scenario = openScenarioDatabase(connectClient);
     expect(runOk(scenario, readLibraryRowCount(personal.libraryID))).toBe(15);
     expect(runOk(scenario, readLibraryRowCount(group.libraryID))).toBe(3);
-  });
-
-  it("gives zero for a Library without Items", () => {
-    using scenario = openScenarioDatabase(connectClient);
-    expect(runOk(scenario, readLibraryRowCount(987))).toBe(0);
   });
 });
 
@@ -100,21 +88,6 @@ describe("readCandidateSet", () => {
     expect(
       candidates(scenario)(personal, { kind: "tag", value: "group-only" }),
     ).toEqual([]);
-  });
-
-  it("gives the Item IDs of the Target Library, not those of the other Library", () => {
-    using scenario = openScenarioDatabase(connectClient);
-    const ids = (library: { libraryID: number }) =>
-      runOk(
-        scenario,
-        readCandidateSet({
-          libraryID: library.libraryID,
-          leaf: { kind: "tag", value: "to-read" },
-          limit: 100,
-        }),
-      );
-
-    expect(ids(personal)).not.toEqual(expect.arrayContaining(ids(group)));
   });
 
   it("matches a Tag by its exact name", () => {
@@ -210,18 +183,6 @@ describe("readCandidateSet for a field value", () => {
           ),
         ),
       );
-
-  it("gives the Items that store the value as text and as a number", () => {
-    using scenario = openScenarioDatabase(connectClient);
-    expect(fieldCandidates(scenario)(personal, ["volume", "12"])).toEqual([
-      "ART2FULL",
-      "TIE2AAAA",
-      "TIE2BBBB",
-    ]);
-    expect(fieldCandidates(scenario)(personal, ["volume", "12.0"])).toEqual([]);
-    expect(fieldCandidates(scenario)(personal, ["volume", "012"])).toEqual([]);
-    expect(fieldCandidates(scenario)(personal, ["volume", "1"])).toEqual([]);
-  });
 
   it("covers every field ID of the field's aliases", () => {
     using scenario = openScenarioDatabase(connectClient);

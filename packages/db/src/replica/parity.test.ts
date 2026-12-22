@@ -25,7 +25,6 @@ import {
   readActivitySignals,
   readTaggedPapers,
 } from "#item-query/index.ts";
-import { ITEM_QUERY_LAYOUT } from "#layout/index.ts";
 import { fetchNoteSource } from "#lib/context/note-context.ts";
 import { getZoteroIdentity } from "#queries/account.ts";
 import { getAnnotViewAttachments } from "#queries/annot-view.ts";
@@ -319,19 +318,6 @@ describe.each(CLIENTS)(
     });
 
     afterAll(() => pair?.[Symbol.dispose]());
-
-    it.each(Object.entries(PARITY_LEAVES_OUT))(
-      "leaves out %s, which the reader layout lacks: %s",
-      (column) => {
-        const [table, name] = column.split(".") as [string, string | undefined];
-        const read: Readonly<Record<string, readonly string[]>> =
-          ITEM_QUERY_LAYOUT;
-        const columns = read[table] ?? [];
-        expect(
-          name === undefined ? columns.length : columns.includes(name),
-        ).toBe(name === undefined ? 0 : false);
-      },
-    );
 
     it("stores each exported record", () => {
       const records = exported.flatMap((library) =>

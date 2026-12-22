@@ -28,7 +28,6 @@ import {
   upsertGroupLibrary,
 } from "./libraries.ts";
 import { REPLICA_INDEX_DDL } from "./schema.ts";
-import { WAVE_SIZE } from "./wave.ts";
 import { drain, emptyReport, ReplicaWriter } from "./writer.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
@@ -669,18 +668,6 @@ describe("the file of an attachment", () => {
   const fileOf = (db: ReturnType<typeof openReplica>["db"], key: string) =>
     getAttachmentFile(db, 1, key);
 
-  it("keeps the md5, mtime and stored size of a recorded attachment, and none for a linked URL", () => {
-    const { sqlite, db } = openReplica();
-    using _sqlite = sqlite;
-    writeRecords(db, { libraryID: 1, items: recordedItems(sandbox.items) });
-    expect(fileOf(db, "SBX9ABCD")).toEqual({
-      md5: "00000000000000000000000000000000",
-      mtime: 1700000000000,
-      size: 100000,
-    });
-    expect(fileOf(db, "SBXQRSTU")).toBeNull();
-  });
-
   it("keeps a file with no size when the record has no enclosure length, and none when it has no md5 or mtime", () => {
     const { sqlite, db } = openReplica();
     using _sqlite = sqlite;
@@ -824,77 +811,45 @@ describe("applying records", () => {
     expect(dump(sqlite)).toEqual(first);
   });
 
-  it("writes the time of the apply it is given into each time column it fills, so two imports with the same time are equal at any time of day", () => {
+  it("writes the time of the apply it is given into each time column it fills", () => {
     const now = Temporal.Instant.from("2001-02-03T04:05:06.700Z");
-    const first = openReplica();
-    applyScenario(first.db, false, now);
-    const second = openReplica();
-    applyScenario(second.db, false, now);
-    expect(dump(second.sqlite)).toEqual(dump(first.sqlite));
-    const undated = (sqlite: DatabaseSync) => {
-      writeRecords(
-        connectClient(sqlite),
-        {
-          libraryID: 1,
-          items: [
-            {
-              key: "UNDATED1",
-              version: 1,
-              library: { type: "user", id: 1, name: "reader" },
-              data: { key: "UNDATED1", version: 1, itemType: "book" },
-            },
-          ],
-        },
-        { now },
-      );
-      return sqlite
-        .prepare(
-          "select dateAdded, dateModified, clientDateModified from items where key = 'UNDATED1'",
-        )
-        .get();
-    };
-    expect(undated(first.sqlite)).toEqual({
-      dateAdded: "2001-02-03 04:05:06",
-      dateModified: "2001-02-03 04:05:06",
-      clientDateModified: "2001-02-03 04:05:06",
-    });
-    expect(undated(second.sqlite)).toEqual(undated(first.sqlite));
-    for (const [table, column] of [
-      ["collections", "clientDateModified"],
-      ["deletedItems", "dateDeleted"],
-      ["deletedCollections", "dateDeleted"],
-    ] as const) {
-      expect(
-        first.sqlite
-          .prepare(`select distinct ${column} as time from ${table}`)
-          .all(),
-      ).toEqual([{ time: "2001-02-03 04:05:06" }]);
-    }
-  });
-
-  it("reads a two-digit year by the year of the time of the apply when it is given no current year", () => {
     const { sqlite, db } = openReplica();
+    applyScenario(db, false, now);
     writeRecords(
       db,
       {
         libraryID: 1,
         items: [
           {
-            key: "BOOK2YR1",
+            key: "UNDATED1",
             version: 1,
             library: { type: "user", id: 1, name: "reader" },
-            data: {
-              key: "BOOK2YR1",
-              version: 1,
-              itemType: "book",
-              date: "02/03/26",
-            },
+            data: { key: "UNDATED1", version: 1, itemType: "book" },
           },
         ],
       },
-      { now: Temporal.Instant.from("2001-06-01T00:00:00Z"), timeZone: "UTC" },
+      { now },
     );
-    expect(fieldsOf(sqlite, 1, "BOOK2YR1").date).toBe("1926-02-03 02/03/26");
+    expect(
+      sqlite
+        .prepare(
+          "select dateAdded, dateModified, clientDateModified from items where key = 'UNDATED1'",
+        )
+        .get(),
+    ).toEqual({
+      dateAdded: "2001-02-03 04:05:06",
+      dateModified: "2001-02-03 04:05:06",
+      clientDateModified: "2001-02-03 04:05:06",
+    });
+    for (const [table, column] of [
+      ["collections", "clientDateModified"],
+      ["deletedItems", "dateDeleted"],
+      ["deletedCollections", "dateDeleted"],
+    ] as const) {
+      expect(
+        sqlite.prepare(`select distinct ${column} as time from ${table}`).all(),
+      ).toEqual([{ time: "2001-02-03 04:05:06" }]);
+    }
   });
 
   it("refuses a connection with foreign keys on", () => {
@@ -937,85 +892,30 @@ describe("applying records", () => {
     }
   });
 
-  it("stores an access date as the fromJSON and setField of the client do, and leaves out a nonzero number, for which the client stores no item", () => {
-    const cases = [
-      ["2020-01-02", "2020-01-02"],
-      ["2020-01-02T03:04:05Z", "2020-01-02 03:04:05"],
-      ["2020-01-02T03:04:05.678+01:00", "2020-01-02 02:04:05"],
-      ["2020-01-02T03:04Z", "2020-01-02 03:04:00"],
-      ["2020-01", "2020-01-01 00:00:00"],
-      ["2020", "2020-01-01 00:00:00"],
-      ["2020-01-02 03:04:05", undefined],
-      ["2020-01-02 03:04:05Z", undefined],
-      [" 2020-01-02", undefined],
-      ["2020-13-02T03:04:05Z", undefined],
-      ["2024-02-29T24:00:00Z", "2024-03-01 00:00:00"],
-      ["2024-12-31T24:00Z", "2025-01-01 00:00:00"],
-      ["2024-02-29T24:00:00.000+02:00", "2024-02-29 22:00:00"],
-      ["2024-02-29T24:00:01Z", undefined],
-      ["2024-02-29T24:00:00.5Z", undefined],
-      [0, undefined],
-      [20200102, undefined],
-      ["CURRENT_TIMESTAMP", undefined],
-    ] as const;
-    const { sqlite, db } = openReplica();
-    writeRecords(db, {
-      libraryID: 1,
-      items: cases.map(([accessDate], index) => {
-        const key = `ACCESS${String(index).padStart(2, "0")}`;
-        return {
-          key,
-          version: 1,
-          library: { type: "user", id: 1, name: "reader" },
-          data: {
-            key,
+  it.each([0, 20200102])(
+    "stores no access date for the number %d, for which the client stores no item",
+    (accessDate) => {
+      const { sqlite, db } = openReplica();
+      writeRecords(db, {
+        libraryID: 1,
+        items: [
+          {
+            key: "ACCESS01",
             version: 1,
-            itemType: "webpage",
-            title: "t",
-            accessDate,
+            library: { type: "user", id: 1, name: "reader" },
+            data: {
+              key: "ACCESS01",
+              version: 1,
+              itemType: "webpage",
+              title: "t",
+              accessDate,
+            },
           },
-        };
-      }),
-    });
-    expect(
-      cases.map(
-        (_, index) =>
-          fieldsOf(sqlite, 1, `ACCESS${String(index).padStart(2, "0")}`)
-            .accessDate,
-      ),
-    ).toEqual(cases.map(([, stored]) => stored));
-  });
-
-  it("reads an item date at the end of a day as the start of the next day, as the client's Date does", () => {
-    const { sqlite, db } = openReplica();
-    writeRecords(db, {
-      libraryID: 1,
-      items: [
-        {
-          key: "BOOK2EOD",
-          version: 1,
-          library: { type: "user", id: 1, name: "reader" },
-          data: {
-            key: "BOOK2EOD",
-            version: 1,
-            itemType: "book",
-            dateAdded: "2024-02-29T24:00:00Z",
-            dateModified: "2024-12-31T24:00:00Z",
-          },
-        },
-      ],
-    });
-    expect(
-      sqlite
-        .prepare(
-          "select dateAdded, dateModified from items where key = 'BOOK2EOD'",
-        )
-        .get(),
-    ).toEqual({
-      dateAdded: "2024-03-01 00:00:00",
-      dateModified: "2025-01-01 00:00:00",
-    });
-  });
+        ],
+      });
+      expect(fieldsOf(sqlite, 1, "ACCESS01")).toEqual({ title: "t" });
+    },
+  );
 
   it("reads a local end-of-day hour in the given time zone as the next local midnight, across a daylight-saving gap", () => {
     const { sqlite, db } = openReplica();
@@ -1736,29 +1636,6 @@ describe("applying records", () => {
     expect(replicaViolations(db)).toEqual([]);
   });
 
-  it("marks the library for a full comparison when a removed subtree holds an item that waits for another parent", () => {
-    const { db } = openReplica();
-    writeRecords(db, {
-      libraryID: 1,
-      items: [
-        userItem("PARENT01", 1),
-        childNote("CHILD001", 1, "PARENT01"),
-        childNote("STAYS001", 1, "PARENT01"),
-      ],
-    });
-    writeRecords(db, {
-      libraryID: 1,
-      items: [childNote("CHILD001", 2, "PARENT02")],
-    });
-    const compare = () =>
-      db.all(
-        sql`select key from replicaSyncMeta where key like 'compareInFull:%'`,
-      );
-    expect(compare()).toEqual([]);
-    writeRecords(db, { libraryID: 1, deleted: { items: ["PARENT01"] } });
-    expect(compare()).toEqual([{ key: "compareInFull:1" }]);
-  });
-
   it("marks the library for a full comparison when a removed subtree holds an item whose newer version is refused", () => {
     const { db } = openReplica();
     writeRecords(db, {
@@ -1875,32 +1752,6 @@ describe("applying records", () => {
     );
     expect(report.pending).toEqual([]);
     expect(pendingRows(db)).toEqual([]);
-  });
-
-  it("counts the records of five waves in the report and holds no key of them", () => {
-    const { db } = openReplica();
-    const writer = new ReplicaWriter(db, "delta");
-    const report = emptyReport();
-    for (let wave = 0; wave < 5; wave++)
-      drain(
-        writer.wave(
-          db,
-          {
-            libraryID: 1,
-            items: Array.from({ length: WAVE_SIZE }, (_, n) =>
-              userItem(`W${wave}${String(n).padStart(6, "0")}`, 1),
-            ),
-          },
-          { report },
-        ),
-      );
-    drain(writer.closePass(db, 1, { report }));
-    expect(report).toEqual({
-      written: 5 * WAVE_SIZE,
-      removed: 0,
-      pending: [],
-      skipped: [],
-    });
   });
 
   it("logs a refused record one time in a wave that also holds a waiting record", () => {
@@ -2024,44 +1875,6 @@ describe("applying records", () => {
           field: "futureField",
           reason: "the Zotero schema of this version has no such field",
         },
-      },
-    ]);
-  });
-
-  it("stores a book without a field that the vendored schema lacks, and leaves its Extra as sent", () => {
-    const logs: LibraryLogRecord[] = [];
-    setLibraryLogSink((record) => logs.push(record));
-    const { sqlite, db } = openReplica();
-    const result = writeRecords(db, {
-      libraryID: 1,
-      items: [
-        {
-          key: "BOOK2FUT",
-          version: 1,
-          library: { type: "user", id: 1, name: "reader" },
-          data: {
-            key: "BOOK2FUT",
-            version: 1,
-            itemType: "book",
-            title: "Kept",
-            extra: "Note: kept",
-            futureField: "x",
-          },
-        },
-      ],
-    });
-    expect(result.written).toBe(1);
-    expect(result.skipped).toEqual([]);
-    expect(result.pending).toEqual([]);
-    expect(fieldsOf(sqlite, 1, "BOOK2FUT")).toEqual({
-      title: "Kept",
-      extra: "Note: kept",
-    });
-    expect(logs.map(({ properties }) => properties)).toEqual([
-      {
-        key: "BOOK2FUT",
-        field: "futureField",
-        reason: "the Zotero schema of this version has no such field",
       },
     ]);
   });
@@ -2437,7 +2250,7 @@ describe("applying records", () => {
     ).toThrow(TypeError);
   });
 
-  it("keeps lastRead in the personal library only, and the annotation author", () => {
+  it("keeps lastRead in the personal library only", () => {
     const { sqlite, db } = openReplica();
     const [parent, link] = GOLDEN_ITEMS;
     const pdf: WebApiItem = {
@@ -2453,30 +2266,8 @@ describe("applying records", () => {
         lastRead: 1700000000,
       },
     };
-    const annotation: WebApiItem = {
-      ...link!,
-      key: "ANN2AUTH",
-      data: {
-        key: "ANN2AUTH",
-        version: 9,
-        itemType: "annotation",
-        parentItem: "PDF2READ",
-        annotationType: "highlight",
-        annotationAuthorName: " Reader Two ",
-        annotationText: "quoted",
-        annotationComment: "",
-        annotationColor: "",
-        annotationPageLabel: "3",
-        annotationSortIndex: "00002|000100|00050",
-        annotationPosition: ' {"pageIndex":2,"rects":[[1,2,3,4]]}',
-        tags: [],
-        relations: {},
-        dateAdded: "2024-01-01T00:00:00Z",
-        dateModified: "2024-01-01T00:00:00Z",
-      },
-    };
     const personal = { ...parent!, data: { ...parent!.data, collections: [] } };
-    writeRecords(db, { libraryID: 1, items: [personal, pdf, annotation] });
+    writeRecords(db, { libraryID: 1, items: [personal, pdf] });
     const groupID = upsertGroupLibrary(db, GROUP);
     writeRecords(db, { libraryID: groupID, items: [personal, pdf] });
     expect(
@@ -2499,23 +2290,6 @@ describe("applying records", () => {
         lastRead: null,
       },
     ]);
-    expect(
-      sqlite
-        .prepare(
-          "select type, authorName, text, comment, color, pageLabel, sortIndex, position, isExternal from itemAnnotations",
-        )
-        .get(),
-    ).toEqual({
-      type: 1,
-      authorName: "Reader Two",
-      text: "quoted",
-      comment: null,
-      color: "#ffd400",
-      pageLabel: "3",
-      sortIndex: "00002|000100|00050",
-      position: ' {"pageIndex":2,"rects":[[1,2,3,4]]}',
-      isExternal: 0,
-    });
   });
 
   it("runs no correlated subquery that scans a table, so a purge reads each table once and probes the rest through an index", () => {

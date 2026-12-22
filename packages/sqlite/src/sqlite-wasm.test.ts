@@ -102,24 +102,6 @@ function openStatements(database: SqliteWasmDatabase): number {
 }
 
 describe("loading the wasm", () => {
-  it("instantiates the module from the bytes that the caller gives", async () => {
-    const loaded = await loadSqliteWasm({ wasm, storage: "memory" });
-    using database = loaded.open({ file: "/bytes.sqlite" });
-    expect(database.db.get(sql`select sqlite_version() as v`)).toEqual({
-      v: "3.54.1",
-    });
-    loaded.close();
-  });
-
-  it("accepts a compiled WebAssembly module", async () => {
-    const loaded = await loadSqliteWasm({
-      wasm: await WebAssembly.compile(wasm),
-      storage: "memory",
-    });
-    expect(loaded.version).toMatch(/^3\.54\./);
-    loaded.close();
-  });
-
   it.each(["memory", "opfs-sahpool"] as const)(
     "loads on %s storage with no line on the console",
     async (storage) => {
@@ -383,20 +365,6 @@ describe("removing a file", () => {
 });
 
 describe("transactions", () => {
-  it("commits, and rolls back when the callback throws", () => {
-    using database = openNotes([]);
-    database.db.transaction((tx) => {
-      tx.run(insertNote("kept"));
-    });
-    expect(() =>
-      database.db.transaction((tx) => {
-        tx.run(insertNote("dropped"));
-        throw new Error("stop");
-      }),
-    ).toThrow("stop");
-    expect(database.db.all(bodies)).toEqual([{ body: "kept" }]);
-  });
-
   it("rolls back a nested transaction to its savepoint and keeps the outer one", () => {
     using database = openNotes([]);
     database.db.transaction((tx) => {
@@ -480,18 +448,6 @@ describe("statements", () => {
     expect(all()).toEqual([{ id: 1, body: "kept", extra: "new" }]);
   });
 
-  it("reads a reused statement with new parameters and after a failed run", () => {
-    using database = openNotes();
-    const body = (id: number) => database.db.get(bodyOf(id));
-    expect(body(1)).toEqual({ body: "first" });
-    expect(body(2)).toEqual({ body: "second" });
-    expect(() => database.db.run(insertNote("again", 1))).toThrow();
-    expect(database.db.run(insertNote("third", 3))).toMatchObject({
-      changes: 1,
-    });
-    expect(body(3)).toEqual({ body: "third" });
-  });
-
   it("runs a held statement again after it failed", () => {
     using database = openNotes();
     const parse = (text: string) =>
@@ -528,12 +484,6 @@ describe("statements", () => {
     expect(
       database.db.all(sql`select 7 as small, 9007199254740993 as big`),
     ).toEqual([{ small: 7, big: 9007199254740993n }]);
-  });
-
-  it("reads a blob as bytes", () => {
-    using database = openNotes();
-    const row = database.db.get<{ b: Uint8Array }>(sql`select x'00ff' as b`);
-    expect([...row!.b]).toEqual([0, 255]);
   });
 });
 

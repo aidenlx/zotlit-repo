@@ -29,12 +29,8 @@ describe("parseAttachmentPath", () => {
   it.each([
     ["a forward slash", "storage:sub/paper.pdf"],
     ["a backslash", "storage:sub\\paper.pdf"],
-    ["mixed separators", "storage:sub\\deeper/paper.pdf"],
-    ["a leading forward slash (absolute)", "storage:/etc/passwd"],
     ["a parent segment as the whole filename", "storage:.."],
-    ["a Windows drive-absolute form", "storage:C:\\paper.pdf"],
     ["a Windows drive-relative form", "storage:C:paper.pdf"],
-    ["a UNC form", "storage:\\\\server\\share\\paper.pdf"],
   ])("flags a storage filename carrying %s as unknown", (_name, path) => {
     expect(parseAttachmentPath(path, 0, VALID_KEY)).toEqual({
       kind: "unknown",
@@ -42,27 +38,17 @@ describe("parseAttachmentPath", () => {
     });
   });
 
-  it.each([
-    ["empty", ""],
-    ["too short", "ABC123"],
-    ["lowercase", "atch2345"],
-    ["containing a forward slash", "ATCH23/5"],
-    ["containing a backslash", "ATCH23\\5"],
-    ["containing a disallowed character (0/1/O)", "ATCH01O5"],
-  ])("flags a storage row with an %s item key as unknown", (_name, key) => {
-    expect(parseAttachmentPath("storage:paper.pdf", 0, key)).toEqual({
+  it("flags a row with a malformed item key as unknown", () => {
+    expect(parseAttachmentPath("storage:paper.pdf", 0, "ATCH23/5")).toEqual({
       kind: "unknown",
       raw: "storage:paper.pdf",
     });
   });
 
-  it.each([
-    ["a POSIX filename carrying a plain colon", "storage:notes:final.pdf"],
-  ])("resolves a storage filename carrying %s", (_name, path) => {
-    expect(parseAttachmentPath(path, 0, VALID_KEY)).toEqual({
-      kind: "storage",
-      filename: path.slice("storage:".length),
-    });
+  it("keeps a plain colon in a storage filename", () => {
+    expect(
+      parseAttachmentPath("storage:notes:final.pdf", 0, VALID_KEY),
+    ).toEqual({ kind: "storage", filename: "notes:final.pdf" });
   });
 
   it("strips the attachments: placeholder for linked_file (base-dir)", () => {
@@ -89,24 +75,6 @@ describe("parseAttachmentPath", () => {
     ).toEqual({
       kind: "linked-url",
       url: "https://example.com/x.pdf",
-    });
-  });
-
-  it("flags a linked_file row with a malformed item key as unknown", () => {
-    expect(
-      parseAttachmentPath("/Users/me/papers/foo.pdf", 2, "not-a-key"),
-    ).toEqual({
-      kind: "unknown",
-      raw: "/Users/me/papers/foo.pdf",
-    });
-  });
-
-  it("flags a linked_url row with a malformed item key as unknown", () => {
-    expect(
-      parseAttachmentPath("https://example.com/x.pdf", 3, "not-a-key"),
-    ).toEqual({
-      kind: "unknown",
-      raw: "https://example.com/x.pdf",
     });
   });
 

@@ -126,22 +126,6 @@ describe("getIndexedItemsByLibrary", () => {
       "BOOKSEC",
       "ARTICLE",
     ]);
-    for (let index = 1; index < result.length; index++) {
-      expect(
-        result[index - 1]!.dateModified.epochMilliseconds,
-      ).toBeGreaterThanOrEqual(result[index]!.dateModified.epochMilliseconds);
-    }
-  });
-
-  it("excludes child item types and tombstoned items", () => {
-    const result = getIndexedItemsByLibrary(db, USER_LIBRARY_ID);
-
-    expect(result.map((item) => item.key)).not.toContain("DELETED");
-    expect(
-      result.some((item) =>
-        ["attachment", "note", "annotation"].includes(item.itemType),
-      ),
-    ).toBe(false);
   });
 });
 

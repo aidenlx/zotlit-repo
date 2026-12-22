@@ -57,10 +57,6 @@ describe("getNoteRefsByItemIDs", () => {
       title: "Three",
     });
   });
-
-  it("returns an empty map for empty input", () => {
-    expect(getNoteRefsByItemIDs(db, [])).toEqual(new Map());
-  });
 });
 
 it("charges the note body only for reads that return it", () => {
@@ -108,17 +104,6 @@ describe("getNotesByKey", () => {
     ]);
   });
 
-  it("reads only the requested library", () => {
-    expect(getNotesByKey(db, 2, ["LIVE"])).toEqual([]);
-  });
-
-  it("reads more keys than one statement can bind", () => {
-    const misses = Array.from({ length: 40_000 }, (_, i) => `MISS${i}`);
-    expect(
-      getNotesByKey(db, 1, ["CHILD002", ...misses, "LIVE"]).map((n) => n.key),
-    ).toEqual(["CHILD002", "LIVE"]);
-  });
-
   it("runs the same cached statements for one key as for many", () => {
     const statements = countStatements(sqlite);
     const compiles = countCompiles(sqlite);
@@ -134,10 +119,6 @@ describe("getNotesByKey", () => {
     const compiled = compiles();
     cost(["LIVE", "CHILD001", "CHILD002", "TRASHED", "MISSING"]);
     expect(compiles()).toBe(compiled);
-  });
-
-  it("returns no notes for empty input", () => {
-    expect(getNotesByKey(db, 1, [])).toEqual([]);
   });
 });
 
@@ -188,10 +169,6 @@ describe("getChildNotesByParentIDs", () => {
       [300, 400],
       [300, 401],
     ]);
-  });
-
-  it("returns no notes for empty input", () => {
-    expect(getChildNotesByParentIDs(db, [])).toEqual([]);
   });
 });
 

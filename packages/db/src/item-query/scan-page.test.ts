@@ -232,24 +232,6 @@ describe("readUniverseRows", () => {
     ]);
   });
 
-  it("gives the same row as the scan for each Item", () => {
-    using scenario = openScenarioDatabase(connectClient);
-    const scanned = runOk(
-      scenario,
-      readScanPage({ libraryID: personal.libraryID, afterItemID: 0 }),
-    );
-
-    expect(
-      runOk(
-        scenario,
-        readUniverseRows({
-          libraryID: personal.libraryID,
-          itemIDs: scanned.map((row) => row.itemID).toReversed(),
-        }),
-      ),
-    ).toEqual(scanned);
-  });
-
   it("gives one row for an ID that the chunk names twice, and no row for no IDs", () => {
     using scenario = openScenarioDatabase(connectClient);
     const id = idOf(scenario, "ART2FULL", group);

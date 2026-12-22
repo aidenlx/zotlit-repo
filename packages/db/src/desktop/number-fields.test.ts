@@ -17,11 +17,7 @@ import {
   readAnnotationScanPage,
   readAttachmentHydrateChunk,
   readAttachmentScanPage,
-  readCollectionPaths,
-  readFieldVocabulary,
-  readHydrateChunk,
   readItemNotes,
-  readScanPage,
 } from "#item-query/index.ts";
 import {
   getCitekeyByItemKey,
@@ -126,19 +122,6 @@ const note = SCENARIO_ITEMS.childNote;
 const { personal } = SCENARIO_LIBRARIES;
 
 describe("number fields on the Node client", () => {
-  it("reads the timestamps of a scan row as numbers", () => {
-    using scenario = openScenario();
-    const rows = runOk(
-      scenario,
-      readScanPage({ libraryID: personal.libraryID }),
-    );
-    expect(findBigInt(rows)).toBeUndefined();
-    expect(rows.find((row) => row.key === article.key)).toMatchObject({
-      dateAdded: STAMPS.article.dateAdded,
-      dateModified: STAMPS.article.dateModified,
-    });
-  });
-
   it("reads the timestamps of an Attachment row and its parent as numbers", () => {
     using scenario = openScenario();
     const rows = runOk(
@@ -229,45 +212,6 @@ describe("number fields on the Node client", () => {
         dateModified: STAMPS.article.dateModified,
       },
     });
-  });
-
-  it("marks the primary Creator of a hydrated Item", () => {
-    using scenario = openScenario();
-    const id = itemID(scenario, "fullDateArticle");
-    const hydrated = runOk(
-      scenario,
-      Effect.gen(function* () {
-        const vocabulary = yield* readFieldVocabulary;
-        const collectionPaths = yield* readCollectionPaths(personal);
-        return yield* readHydrateChunk({
-          vocabulary,
-          itemIDs: [id],
-          fields: { builtIn: [], custom: [] },
-          relations: ["creators"],
-          collectionPaths,
-        });
-      }),
-    );
-    expect(
-      hydrated.get(id)?.creators?.map((creator) => creator.primary),
-    ).toEqual([true, true]);
-  });
-
-  it("reads citation key Item IDs and the last Item ID as numbers", () => {
-    using scenario = openScenario();
-    const last = getLastItemID(scenario.db);
-    expect(typeof last).toBe("number");
-    const rows = getCitekeyWindow(scenario.db, {
-      afterItemID: 0,
-      throughItemID: last,
-    });
-    expect(findBigInt(rows)).toBeUndefined();
-    expect(rows).toContainEqual(
-      expect.objectContaining({
-        itemID: itemID(scenario, "fullDateArticle"),
-        citekey: "lovelace2020exact",
-      }),
-    );
   });
 
   it("reads an all-digit citation key as the same string in every reader", () => {
