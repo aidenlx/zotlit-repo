@@ -140,6 +140,14 @@ export interface SearchRequest {
   readonly libraryIDs: readonly number[];
   /** The port tests it on each hit after the ranked read of the index, never in that read. */
   readonly hit: HitCondition | null;
+  /** The item IDs of a small set of papers that has the paper of each row that the search can give. The port reads each match of these papers from an index that is Ready, with no window, and gives no cursor for it. */
+  readonly within?: readonly number[];
+}
+
+export interface PaperNamesRequest {
+  readonly libraryID: number;
+  /** Names as the user types them. */
+  readonly names: readonly string[];
 }
 
 /** A text of a search unit: item: title, shortTitle, creators, venue, year; annotation: text, comment; note: note, the text of a child note with no markup; abstract: abstract. */
@@ -186,6 +194,10 @@ export interface SearchPort {
     request: SearchRequest,
     cursor: SearchCursor,
   ) => Effect.Effect<FoundUnits>;
+  /** Papers of the Library that include each paper with a creator of one of the names; null when the port cannot say it for a small number of papers. */
+  readonly namedPapers: (
+    request: PaperNamesRequest,
+  ) => Effect.Effect<readonly number[] | null>;
   /** The marks of each unit of the request, in its order. A unit that the port cannot read gives no field. */
   readonly marks: (
     request: MarksRequest,

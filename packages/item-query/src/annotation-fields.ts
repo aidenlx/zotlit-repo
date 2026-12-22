@@ -165,7 +165,7 @@ export const ANNOTATION_FIELDS = new Map<string, FieldDefinition>([
   ],
 ]);
 
-const itemParent = liftParentRecord({
+export const ANNOTATION_ITEM = liftParentRecord({
   name: "item",
   vocabulary: () => itemVocabulary(),
   read: (row: QueryAnnotation) => row.parent,
@@ -224,7 +224,7 @@ const attachmentParent = liftParentRecord({
   ],
   syntax: "record",
 });
-export const ANNOTATION_PARENTS = [attachmentParent, itemParent];
+export const ANNOTATION_PARENTS = [attachmentParent, ANNOTATION_ITEM];
 
 export function annotationFieldDefinition(
   name: string,
@@ -287,7 +287,7 @@ export const annotationFilterRegistry: FilterRegistry<
   QueryAnnotation,
   AnnotationNeeds
 > = {
-  prefix: itemParent.name,
+  prefix: ANNOTATION_ITEM.name,
   longForms: LONG_FORMS.annotations,
   equalityField: (name, value) =>
     name === "color" && annotationColorsForName(value).length > 0
@@ -301,5 +301,5 @@ export const annotationFilterRegistry: FilterRegistry<
       )
     );
   },
-  custom: itemParent.custom,
+  custom: ANNOTATION_ITEM.custom,
 };

@@ -164,6 +164,53 @@ export function itemWindowRanks(
   };
 }
 
+/** The matches among the papers. The + has the reason that unitSetRanks gives. */
+export function itemSetRanks(
+  db: ZoteroDatabase,
+  {
+    match,
+    itemIDs,
+  }: { readonly match: string; readonly itemIDs: readonly number[] },
+): ItemRank[] {
+  return db
+    .all<ItemRank>(
+      sql`select rowid as itemID, ${BM25} as rank from itemIndex
+        where itemIndex match ${match}
+          and +rowid in (select value from json_each(${JSON.stringify(itemIDs)}))`,
+    )
+    .map(({ itemID, rank }) => ({ itemID: Number(itemID), rank }));
+}
+
+/** The papers whose creators have each word of one of the names, in any order; null when a name has no word, or when more than `limit` papers of all the Libraries match. */
+export function papersWithCreators(
+  db: ZoteroDatabase,
+  {
+    names,
+    libraryID,
+    limit,
+  }: {
+    readonly names: readonly (readonly SearchToken[])[];
+    readonly libraryID: number;
+    readonly limit: number;
+  },
+): number[] | null {
+  if (names.length === 0 || names.some((words) => words.length === 0))
+    return null;
+  const match = names
+    .map((words) => `(${words.map(([word]) => `"${word}"`).join(" AND ")})`)
+    .join(" OR ");
+  const rows = db.all<{ itemID: number; libraryID: number }>(
+    sql`select d.itemID, d.libraryID
+      from (select rowid from itemIndex where itemIndex match ${`creators : (${match})`} limit ${limit + 1}) as s
+      cross join itemIndexItems as d on d.itemID = s.rowid`,
+  );
+  return rows.length > limit
+    ? null
+    : rows.flatMap((row) =>
+        Number(row.libraryID) === libraryID ? [Number(row.itemID)] : [],
+      );
+}
+
 export function itemWindowRows(
   db: ZoteroDatabase,
   {

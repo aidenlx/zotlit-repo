@@ -53,6 +53,7 @@ export type {
   HitCondition,
   MarksRequest,
   MatchRange,
+  PaperNamesRequest,
   SearchField,
   SearchHit,
   SearchCursor,

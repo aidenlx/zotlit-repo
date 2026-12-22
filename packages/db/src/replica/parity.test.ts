@@ -21,7 +21,11 @@ import {
 import type { WaveReport } from "./writer.ts";
 
 import { relations } from "#drizzle/relations.ts";
-import { ItemQueryDatabase, readActivitySignals } from "#item-query/index.ts";
+import {
+  ItemQueryDatabase,
+  readActivitySignals,
+  readTaggedPapers,
+} from "#item-query/index.ts";
 import { ITEM_QUERY_LAYOUT } from "#layout/index.ts";
 import { fetchNoteSource } from "#lib/context/note-context.ts";
 import { getZoteroIdentity } from "#queries/account.ts";
@@ -652,6 +656,42 @@ describe.each(CLIENTS)(
             ),
           ).toHaveLength(withChildren);
         }),
+    );
+
+    effectIt.effect("gives the same papers for each tag of a record", () =>
+      Effect.gen(function* () {
+        const papersOf = Effect.fnUntraced(function* (side: Side) {
+          const keys = new Map(
+            side.itemIDs.entries().map(([key, itemID]) => [itemID, key]),
+          );
+          const found: Record<string, string[]> = {};
+          for (const ref of LIBRARIES)
+            for (const name of getAllTagNames(side.db)) {
+              const papers = yield* readTaggedPapers({
+                libraryID: lib(side, ref),
+                name,
+                budget: 100,
+              }).pipe(
+                Effect.provideService(ItemQueryDatabase, { client: side.db }),
+              );
+              found[`${ref} ${name}`] = papers!
+                .map((itemID) => keys.get(itemID)!)
+                .toSorted();
+            }
+          return found;
+        });
+        const expected = yield* papersOf(desktop);
+        const actual = yield* papersOf(replica);
+        expect(actual).toEqual(expected);
+        expect(expected).toMatchObject({
+          "user attachment-method": ["user/ART2FULL"],
+          "user method": ["user/ANN2SOLO", "user/ART2FULL", "user/TRS2SHED"],
+          "group:4815 group-only": [
+            "group:4815/GRP2BK22",
+            "group:4815/GRP2TRSH",
+          ],
+        });
+      }),
     );
 
     it("gives the same relations", () => {

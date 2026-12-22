@@ -29,6 +29,7 @@ import type {
   SearchIndexCoverage,
   SearchKind,
   SearchPort,
+  SearchRequest,
 } from "./index.ts";
 import {
   ANNOTATIONS,
@@ -155,6 +156,7 @@ function fixedPort(
         next: null,
       }),
     findNext: () => Effect.succeed({ hits: [], indexes: [], next: null }),
+    namedPapers: () => Effect.succeed(null),
   };
 }
 
@@ -525,15 +527,17 @@ describe("the filter of a search", () => {
       dataset: ITEMS,
       search: "formatted",
       filter: 'tags.contains("to-read")',
+      reads: ["candidate-set", "candidate-set"],
     },
     {
       dataset: ANNOTATIONS,
       search: "formatted",
       filter: 'type == "highlight" || type == "underline"',
+      reads: [],
     },
   ])(
-    "reads no candidates of the filter $filter with a search, and tests the filter on the rows of the search",
-    async ({ dataset, search, filter }) => {
+    "counts no rows for the filter $filter with a search, reads its papers one time for each Library when it names them, and tests it on the rows of the search",
+    async ({ dataset, search, filter, reads }) => {
       const libraries = [personal, group];
       const searched = await outcome(
         { libraries, search, filter, fields: [] },
@@ -563,9 +567,109 @@ describe("the filter of a search", () => {
         filtered: Array.isArray(searchedKeys)
           ? searchedKeys.every((key) => keys(filtered).includes(key))
           : searchedKeys,
-      }).toEqual({ reads: [], some: true, filtered: true });
+      }).toEqual({ reads, some: true, filtered: true });
     },
   );
+});
+
+describe("the small set of papers of a search", () => {
+  const setOf = async (
+    search: string,
+    {
+      request = {},
+      ...setup
+    }: Setup & { request?: Partial<ItemQueryRequest> } = {},
+  ) => {
+    const model = searchModel(annotated.sqlite, setup.model);
+    const asked: SearchRequest[] = [];
+    await result(
+      { libraries: [personal, group], search, fields: [], ...request },
+      {
+        ...setup,
+        database: annotated,
+        port: {
+          ...model,
+          find: (request) => {
+            asked.push(request);
+            return model.find(request);
+          },
+        },
+      },
+    );
+    const keys = annotated.sqlite.prepare(
+      "select key from items where itemID = ?",
+    );
+    return (
+      asked[0]!.within
+        ?.map((itemID) => (keys.get(itemID) as { key: string }).key)
+        .toSorted() ?? null
+    );
+  };
+
+  it.each<
+    [
+      string,
+      readonly string[],
+      (Setup & { request?: Partial<ItemQueryRequest> })?,
+    ]
+  >([
+    ["journal collection:Thesis", ["ART2FULL", "CHP2YEAR", "TRS2SHED"]],
+    ["journal author:hopper", ["BK2MNTH2", "CHP2YEAR"]],
+    [
+      "journal author:hopper OR author:same",
+      ["BK2MNTH2", "CHP2YEAR", "TIE2AAAA", "TIE2BBBB"],
+    ],
+    ["journal collection:Thesis author:hopper", ["CHP2YEAR"]],
+    ["journal author:nobody", []],
+    ["journal tag:attachment-method", ["ART2FULL"]],
+    [
+      "formatted collection:Thesis",
+      ["ART2FULL", "CHP2YEAR", "TRS2SHED"],
+      { dataset: ANNOTATIONS },
+    ],
+    ["formatted tag:attachment-method", ["ART2FULL"], { dataset: ATTACHMENTS }],
+  ])("is the papers that %s names", async (search, papers, setup) => {
+    expect(await setOf(search, setup)).toEqual(papers);
+  });
+
+  it.each<[string, string, (Setup & { request?: Partial<ItemQueryRequest> })?]>(
+    [
+      ["no condition", "journal"],
+      ["a condition that names no papers", "journal year:2024"],
+      ["an excluded condition", "journal -tag:to-read"],
+      [
+        "a condition or another that names no papers",
+        "journal",
+        {
+          request: { filter: 'tags.contains("to-read") || date.year == 2024' },
+        },
+      ],
+      [
+        "a tag of Annotations",
+        "formatted tag:method",
+        { dataset: ANNOTATIONS },
+      ],
+      [
+        "more papers than the limit in all the Libraries together",
+        "journal tag:to-read",
+        { tuning: { searchSetPapers: 3 } },
+      ],
+      [
+        "an author while the item index builds",
+        "journal author:hopper",
+        {
+          model: { states: { items: { _tag: "Building", done: 1, total: 9 } } },
+        },
+      ],
+      [
+        "an author while the item index updates",
+        "journal author:hopper",
+        { model: { states: { items: UPDATING } } },
+      ],
+    ],
+  )("is none for %s", async (_, search, setup) => {
+    expect(await setOf(search, setup)).toBeNull();
+  });
 });
 
 describe("the state of the search indexes", () => {

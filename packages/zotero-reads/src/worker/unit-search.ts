@@ -12,18 +12,23 @@ import type {
   MarkUnit,
   SearchToken,
   UnitQuery,
+  UnitRank,
   UnitRow,
   UnitWindowRanks,
 } from "@zotlit/db/search";
 import {
+  itemSetRanks,
   itemWindowRanks,
   itemWindowRows,
+  papersWithCreators,
   readUnitIndexMeta,
   UNIT_RANKED_PER_HIT,
   unitBuildProgress,
   unitMarks,
   unitMatch,
   unitQuery,
+  unitSetRanks,
+  unitsOfPapers,
   unitTermText,
   unitTextLengths,
   unitTokens,
@@ -35,6 +40,7 @@ import { UNIT_WINDOW } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   MarksRequest,
+  PaperNamesRequest,
   SearchHit,
   SearchCursor,
   SearchIndexCoverage,
@@ -64,6 +70,14 @@ const TURN_UNITS = 200;
 
 const WINDOW_UNITS_PER_TURN = 250;
 
+const SET_PAPERS_PER_TURN = 100;
+
+const SET_UNITS_PER_TURN = 5000;
+
+/** The span of the unit IDs of one turn: SQLite also reads the matches of other papers between them. The longest turn for a word in most of 650,000 units is 14 ms with the first span and 17 ms with the second. A prefix costs the same in each turn, so it gets fewer turns. */
+const SET_UNIT_SPAN = 80_000;
+const SET_PREFIX_UNIT_SPAN = 160_000;
+
 const READY: UnitIndexState = { _tag: "Ready" };
 
 const NO_RANKS: UnitWindowRanks = { more: false, ranks: [] };
@@ -72,6 +86,21 @@ const turnOf =
   <E>(readWith: ReadWith<E>): ReadWith<E> =>
   (f) =>
     Effect.andThen(Effect.yieldNow, readWith(f));
+
+function unitSpans(unitIDs: readonly number[], size: number): number[][] {
+  const spans: number[][] = [];
+  for (const unitID of unitIDs.toSorted((a, b) => a - b)) {
+    const last = spans.at(-1);
+    if (
+      last !== undefined &&
+      last.length < SET_UNITS_PER_TURN &&
+      unitID - last[0]! < size
+    )
+      last.push(unitID);
+    else spans.push([unitID]);
+  }
+  return spans;
+}
 
 const readUnitIndexState = Effect.fnUntraced(function* <E>(turn: ReadWith<E>) {
   const meta = yield* turn(readUnitIndexMeta);
@@ -210,6 +239,9 @@ export const marksFailed =
   (error: unknown): Effect.Effect<readonly UnitMarks[]> =>
     Effect.as(warnUnread(error), noMarks(request));
 
+export const namesFailed = (error: unknown): Effect.Effect<null> =>
+  Effect.as(warnUnread(error), null);
+
 const failedFor =
   (kinds: readonly SearchKind[]) =>
   (error: unknown): Effect.Effect<Found> =>
@@ -251,15 +283,24 @@ export const findUnits = <E>(
   const itemHits = (tokens: readonly (readonly SearchToken[])[]) =>
     Effect.gen(function* () {
       const query = unitQuery(request.terms, tokens);
+      const within = items._tag === "Ready" ? request.within : undefined;
       const found =
         query === null || libraryIDs.length === 0
           ? { more: false, ranks: [] }
           : yield* turn((db) =>
-              itemWindowRanks(db, {
-                match: unitMatch(query),
-                window,
-                below: cursor?.items,
-              }),
+              within === undefined
+                ? itemWindowRanks(db, {
+                    match: unitMatch(query),
+                    window,
+                    below: cursor?.items,
+                  })
+                : {
+                    more: false,
+                    ranks: itemSetRanks(db, {
+                      match: unitMatch(query),
+                      itemIDs: within,
+                    }),
+                  },
             );
       const rows: ItemWindowRow[] = [];
       for (const ranks of Arr.chunksOf(found.ranks, rowsPerTurn))
@@ -293,6 +334,25 @@ export const findUnits = <E>(
       } satisfies Found;
     }).pipe(Effect.catch(failedFor(["item"])));
 
+  const setRanks = Effect.fnUntraced(function* (
+    query: UnitQuery,
+    within: readonly number[],
+  ) {
+    const match = unitMatch(query);
+    const size = query.prefix ? SET_PREFIX_UNIT_SPAN : SET_UNIT_SPAN;
+    const unitIDs: number[] = [];
+    for (const papers of Arr.chunksOf(within, SET_PAPERS_PER_TURN))
+      for (const unitID of yield* turn((db) => unitsOfPapers(db, papers)))
+        unitIDs.push(unitID);
+    const ranks: UnitRank[] = [];
+    for (const span of unitSpans(unitIDs, size))
+      for (const rank of yield* turn((db) =>
+        unitSetRanks(db, { match, unitIDs: span }),
+      ))
+        ranks.push(rank);
+    return ranks;
+  });
+
   const unitHits = (tokens: readonly (readonly SearchToken[])[]) =>
     Effect.gen(function* () {
       const { meta, state } = yield* readUnitIndexState(turn);
@@ -309,7 +369,13 @@ export const findUnits = <E>(
           ? Effect.succeed(NO_RANKS)
           : turn((db) => unitWindowRanks(db, { match, window, ...range }));
       const units = cursor?.units;
-      const ranked = yield* read({ below: units?.below });
+      const ranked =
+        request.within !== undefined &&
+        query !== null &&
+        match !== null &&
+        state._tag === "Ready"
+          ? { more: false, ranks: yield* setRanks(query, request.within) }
+          : yield* read({ below: units?.below });
       const moved =
         units === undefined || ranked.more
           ? NO_RANKS
@@ -387,6 +453,30 @@ export const findUnits = <E>(
       next: Object.keys(next).length === 0 ? null : next,
     };
   }).pipe(Effect.catch(indexFailed(request.kinds)));
+};
+
+/** The letters of the scripts that the Item Index can join to the other part of a name: zot_name writes no space after a family name that has none of the scripts that Zotero calls romanesque, and the Search Tokenizer splits only Chinese, Japanese and Korean at each letter. */
+const JOINED_SCRIPTS =
+  /[\p{L}--[\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}\p{sc=Hebrew}\p{sc=Arabic}\p{sc=Thai}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]]/v;
+
+export const namedPapers = <E>(
+  readWith: ReadWith<E>,
+  { libraryID, names }: PaperNamesRequest,
+  { items }: Pick<FindOptions, "items">,
+): Effect.Effect<readonly number[] | null> => {
+  if (
+    items._tag !== "Ready" ||
+    items.updating ||
+    names.some((name) => JOINED_SCRIPTS.test(name))
+  )
+    return Effect.succeed(null);
+  const turn = turnOf(readWith);
+  return Effect.gen(function* () {
+    const tokens = yield* turn((db) => unitTokens(db, names));
+    return yield* turn((db) =>
+      papersWithCreators(db, { names: tokens, libraryID, limit: UNIT_WINDOW }),
+    );
+  }).pipe(Effect.catch((error) => namesFailed(error)));
 };
 
 export const markUnits = <E>(

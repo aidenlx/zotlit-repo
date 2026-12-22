@@ -309,6 +309,45 @@ export function unitWindowRanks(
   };
 }
 
+/** The search units of the papers: their abstracts, and the notes and the annotations below them. */
+export function unitsOfPapers(
+  db: ZoteroDatabase,
+  paperIDs: readonly number[],
+): number[] {
+  return db
+    .all<{ unitID: number }>(
+      sql`with p as materialized (select value as itemID from json_each(${JSON.stringify(paperIDs)})),
+          m as (
+            select itemID from p
+            union all
+            select o.itemID from p cross join itemNotes as o on o.parentItemID = p.itemID
+            union all
+            select n.itemID from p cross join itemAttachments as a on a.parentItemID = p.itemID
+              cross join itemAnnotations as n on n.parentItemID = a.itemID
+          )
+        select u.unitID from m cross join unitIndexUnits as u on u.itemID = m.itemID`,
+    )
+    .map(({ unitID }) => Number(unitID));
+}
+
+/** The matches among the units, which are in the order of their IDs. The + keeps the list out of the full-text query: as its constraint, SQLite runs the full-text query one time for each unit. */
+export function unitSetRanks(
+  db: ZoteroDatabase,
+  {
+    match,
+    unitIDs,
+  }: { readonly match: string; readonly unitIDs: readonly number[] },
+): UnitRank[] {
+  if (unitIDs.length === 0) return [];
+  return db
+    .all<UnitRank>(
+      sql`select rowid as unitID, ${BM25} as rank from unitIndex
+        where unitIndex match ${match} and rowid >= ${unitIDs[0]} and rowid <= ${unitIDs.at(-1)}
+          and +rowid in (select value from json_each(${JSON.stringify(unitIDs)}))`,
+    )
+    .map(({ unitID, rank }) => ({ unitID: Number(unitID), rank }));
+}
+
 export function unitWindowRows(
   db: ZoteroDatabase,
   {

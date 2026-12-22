@@ -107,6 +107,10 @@ export interface CandidateDataset<Leaf = ParentCandidateLeaf> {
     libraryID: number,
   ) => Effect.Effect<number, ItemQueryReaderError, ItemQueryDatabase>;
   readonly candidateParents: readonly ParentRecord[];
+  /** The condition as the paper of a row reads it, or null when it does not read the paper alone. */
+  readonly paperCondition: (
+    node: FilterNode<never>,
+  ) => FilterNode<never> | null;
   readonly candidateRelations: Readonly<
     Record<string, CandidateRelation | CandidateParentRelation>
   >;

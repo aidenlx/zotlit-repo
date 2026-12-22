@@ -15,6 +15,8 @@ export interface Tuning {
   readonly mergeStepSize: number;
   readonly forceScan: boolean;
   readonly searchReadsBelow: number;
+  /** The most papers that a search reads as a set: SearchRequest.within. */
+  readonly searchSetPapers: number;
 }
 
 export const PRODUCTION_TUNING: Tuning = {
@@ -27,6 +29,7 @@ export const PRODUCTION_TUNING: Tuning = {
   mergeStepSize: 500,
   forceScan: false,
   searchReadsBelow: 25,
+  searchSetPapers: 1000,
 };
 
 export const ItemQueryTuning = Context.Reference<Tuning>(

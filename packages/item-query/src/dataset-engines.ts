@@ -27,6 +27,7 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import { lowerAnnotationCandidate } from "./annotation-candidates.ts";
 import type { QueryAnnotation } from "./annotation-fields.ts";
 import {
+  ANNOTATION_ITEM,
   ANNOTATION_PARENTS,
   annotationFilterRegistry,
 } from "./annotation-fields.ts";
@@ -35,6 +36,7 @@ import { ANNOTATION_LOADING } from "./annotation-hydration.ts";
 import { lowerAttachmentCandidate } from "./attachment-candidates.ts";
 import type { QueryAttachment } from "./attachment-fields.ts";
 import {
+  ATTACHMENT_ITEM,
   ATTACHMENT_PARENTS,
   attachmentFilterRegistry,
 } from "./attachment-fields.ts";
@@ -71,6 +73,7 @@ export const ITEM_ENGINE: QueryEngine = queryEngine<
   readCandidate: readCandidateSet,
   readRowCount: readLibraryRowCount,
   candidateParents: [],
+  paperCondition: (node) => node,
   search: { row: (hit) => hit.parentItemID },
   candidateRelations: {
     attachments: {
@@ -118,6 +121,7 @@ export const ATTACHMENT_ENGINE: QueryEngine = queryEngine<
   readCandidate: readAttachmentCandidateSet,
   readRowCount: readAttachmentRowCount,
   candidateParents: ATTACHMENT_PARENTS,
+  paperCondition: (node) => ATTACHMENT_ITEM.candidateLeaf(node),
   search: { row: (hit) => hit.attachmentID },
   candidateRelations: {
     item: {
@@ -171,6 +175,7 @@ export const ANNOTATION_ENGINE: QueryEngine = queryEngine<
   readCandidate: readAnnotationCandidateSet,
   readRowCount: readAnnotationRowCount,
   candidateParents: ANNOTATION_PARENTS,
+  paperCondition: (node) => ANNOTATION_ITEM.candidateLeaf(node),
   search: { row: (hit) => hit.itemID },
   candidateRelations: {
     item: {
