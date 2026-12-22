@@ -99,6 +99,7 @@ export type PublishedPluginName = keyof typeof PUBLISHED_PLUGINS;
 
 export const BUNDLE_PACKAGE_DIR = "dist/package";
 
+/** An entry that a separate build bundles to check it. No release holds that bundle. */
 export interface BuiltRoot {
   readonly title: string;
   readonly app: string;
@@ -116,8 +117,8 @@ export const BUILT_ROOTS = {
     entry: "src/obsidian/mobile/body.ts",
     zone: "obsidian",
     runtime: RUNTIMES.mobileRenderer,
-    output: "dist-mobile/main.js",
-    stylesheet: "dist-mobile/styles.css",
+    output: "dist-mobile-check/main.js",
+    stylesheet: "dist-mobile-check/styles.css",
   },
   floor: {
     title: "Mobile floor check",

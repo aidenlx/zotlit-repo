@@ -171,10 +171,7 @@ export function checkBundleRuntime(
   const { required, failures } = checkRequires(file, code, runtime);
   return {
     name,
-    lines: [
-      `${file} ${Buffer.byteLength(code).toLocaleString("en-US")} B`,
-      `requires ${required.join(", ") || "nothing"}`,
-    ],
+    lines: [`requires ${required.join(", ") || "nothing"}`],
     failures: [
       ...failures,
       ...checkFreeGlobals(file, code, runtime),
