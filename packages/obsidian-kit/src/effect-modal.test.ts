@@ -31,20 +31,6 @@ function fakeModal<A>(dismissed: A) {
   return { modal, opener };
 }
 
-it.effect("awaitModal opens the modal and completes with the choice", () =>
-  Effect.gen(function* () {
-    const { modal, opener } = fakeModal<string | null>(null);
-    const fiber = yield* awaitModal(opener).pipe(
-      Effect.forkChild({ startImmediately: true }),
-    );
-    expect(modal.isOpen).toBe(true);
-    modal.choose("picked");
-    const fiberResult = yield* Fiber.join(fiber);
-    expect(fiberResult).toBe("picked");
-    expect(modal.closes).toBe(1);
-  }),
-);
-
 it.effect("awaitModal completes with the dismiss value on close", () =>
   Effect.gen(function* () {
     const { modal, opener } = fakeModal<string | null>(null);

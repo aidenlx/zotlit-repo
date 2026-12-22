@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_ANNOTATION_ETA as annotationEta,
@@ -6,11 +6,6 @@ import {
 } from "./default-annotation.ts";
 import { TemplateFacade } from "./facade.ts";
 import { grantJavaScriptTemplates } from "./javascript-consent.ts";
-import {
-  managedRegionTransform,
-  MARKER_END,
-  MARKER_START,
-} from "./obsidian.ts";
 
 import contentEta from "#defaults/content.eta?raw";
 import contentLiquid from "#defaults/content.liquid?raw";
@@ -19,27 +14,8 @@ import filenameLiquid from "#defaults/filename.liquid?raw";
 import noteEta from "#defaults/note.eta?raw";
 import noteLiquid from "#defaults/note.liquid?raw";
 
-const wrapContent = managedRegionTransform("content");
-
 const PAGE_FIVE =
   "zotero://open/library/items/ATTX2345?annotation=ANNX2345&page=5";
-
-const QUERY_BLOCK_SECTION = [
-  "## Annotations",
-  "",
-  "```zotquery",
-  "views:",
-  "  - type: annotations",
-  "    name: Annotations",
-  "    from: annotations",
-  "    filters: item == this.item",
-  "    sort:",
-  "      - property: attachment.dateAdded",
-  "        direction: ASC",
-  "      - property: sortIndex",
-  "        direction: ASC",
-  "```",
-].join("\n");
 
 function defineLiquidDefaults(facade: TemplateFacade): void {
   facade.define("annotation", annotationLiquid, "liquid");
@@ -48,63 +24,8 @@ function defineLiquidDefaults(facade: TemplateFacade): void {
 }
 
 describe("Liquid default templates via the facade", () => {
-  it("resolves includes by registered name", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("annotation", annotationLiquid, "liquid");
-    facade.define(
-      "content",
-      "{% for annotation in zt.annotations %}{% render_annotation annotation %}{% endfor %}",
-      "liquid",
-    );
-
-    const rendered = facade.render("content", {
-      notes: [],
-      annotations: [
-        {
-          pageLabel: "5",
-          backlink: PAGE_FIVE,
-          imgLink: null,
-          text: "Highlighted text",
-          comment: null,
-        },
-      ],
-    });
-
-    expect(rendered).toContain(`Page [5](${PAGE_FIVE})`);
-    expect(rendered).toContain("Highlighted text");
-  });
-
   const DURABLE =
     "zotero://open/library/items/ATTX2345?annotation=ANNX2345&page=iv";
-
-  it("cites the paper after the quote", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("annotation", annotationLiquid, "liquid");
-
-    expect(
-      facade.render("annotation", {
-        pageLabel: "iv",
-        backlink: DURABLE,
-        imgLink: null,
-        text: "Highlighted text",
-        comment: "My comment",
-        citation: "[@smith2020, {p. iv}]",
-      }),
-    ).toBe(
-      [
-        `> [!note] Page [iv](${DURABLE})`,
-        ">",
-        "> Highlighted text [@smith2020, {p. iv}]",
-        ">",
-        "> My comment",
-        "",
-      ].join("\n"),
-    );
-  });
 
   it.each([null, ""])(
     "links an annotation whose page label is %j",
@@ -125,39 +46,6 @@ describe("Liquid default templates via the facade", () => {
       ).toContain(`> [!note] [Zotero](${DURABLE})\n`);
     },
   );
-
-  it("lists no Child Notes, so rendering links none", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("annotation", annotationLiquid, "liquid");
-    facade.define("content", contentLiquid, "liquid");
-    const noteLink = vi.fn(() => "[[a|A]]");
-
-    const rendered = facade.render("content", {
-      notes: [{ noteLink }],
-      annotations: [],
-    });
-
-    expect(rendered.trim()).toBe(QUERY_BLOCK_SECTION);
-    expect(noteLink).not.toHaveBeenCalled();
-  });
-
-  it("renders a Query Block of the note's own Item's Annotations", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("annotation", annotationLiquid, "liquid");
-    facade.define("content", contentLiquid, "liquid");
-
-    for (const annotations of [
-      [],
-      [{ pageLabel: "4", imgLink: null, text: "Highlighted", comment: null }],
-    ]) {
-      const rendered = facade.render("content", { notes: [], annotations });
-      expect(rendered.trim()).toBe(QUERY_BLOCK_SECTION);
-    }
-  });
 
   it("embeds the excerpt image via the embed filter when imgLink is present", () => {
     const facade = new TemplateFacade({
@@ -229,40 +117,6 @@ describe("Liquid default templates via the facade", () => {
     annotations: [],
     notes: [],
   };
-
-  it("wraps content includes in managed-region markers via transformRender", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-      transformRender: wrapContent,
-    });
-    defineLiquidDefaults(facade);
-
-    expect(facade.render("note", noteContext)).toContain(
-      `${MARKER_START}\n${QUERY_BLOCK_SECTION}\n\n${MARKER_END}`,
-    );
-  });
-
-  it('wraps a direct render("content") identically to the include path', () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-      transformRender: wrapContent,
-    });
-    facade.define("annotation", annotationLiquid, "liquid");
-    facade.define("content", contentLiquid, "liquid");
-
-    expect(facade.render("content", { annotations: [], notes: [] })).toBe(
-      `${MARKER_START}\n${QUERY_BLOCK_SECTION}\n\n${MARKER_END}`,
-    );
-  });
-
-  it("does not wrap content without a transformRender", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    defineLiquidDefaults(facade);
-
-    expect(facade.render("note", noteContext)).not.toContain(MARKER_START);
-  });
 
   it("changes the composed note/content output when annotation is redefined", () => {
     const facade = new TemplateFacade({

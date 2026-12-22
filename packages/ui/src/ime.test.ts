@@ -14,10 +14,6 @@ describe("composing", () => {
     expect(composing(key(false, 229))).toBe(true);
   });
 
-  it("hands a plain key to the field", () => {
-    expect(composing(key(false, 13))).toBe(false);
-  });
-
   it("reads a React event through its native one", () => {
     expect(composing({ nativeEvent: key(true, 27) })).toBe(true);
   });

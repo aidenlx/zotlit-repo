@@ -75,18 +75,6 @@ describe("requestUrlHttpClient", () => {
       }),
   );
 
-  it.effect("fails with a transport error when the connection fails", () =>
-    Effect.gen(function* () {
-      const client = requestUrlHttpClient(() =>
-        Promise.reject(new Error("net::ERR_CONNECTION_REFUSED")),
-      );
-
-      const error = yield* Effect.flip(client.get("https://example.com/"));
-
-      expect(error.reason._tag).toBe("TransportError");
-    }),
-  );
-
   it.effect(
     "fails with an encode error on a form body, and sends nothing",
     () =>

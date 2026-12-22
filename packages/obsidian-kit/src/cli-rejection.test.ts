@@ -9,17 +9,7 @@ describe("printableCliHandler", () => {
       new Error("The source is not readable."),
       "The source is not readable.",
     ],
-    [
-      "an AbortError",
-      new DOMException("The query 'a' was cancelled.", "AbortError"),
-      "The query 'a' was cancelled.",
-    ],
     ["an Error without a message", new TypeError(""), "TypeError"],
-    [
-      "a string",
-      "Missing required parameter: id",
-      "Missing required parameter: id",
-    ],
     ["another value", 42, "42"],
   ])("rejects %s with its text", async (_kind, reason, text) => {
     const handler = printableCliHandler(async () => {

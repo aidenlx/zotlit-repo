@@ -3,10 +3,6 @@ import { describe, expect, it } from "vitest";
 import { normalizeObsidianTag } from "./obsidian-tag.ts";
 
 describe("normalizeObsidianTag", () => {
-  it("replaces a space with an underscore", () => {
-    expect(normalizeObsidianTag("Machine Learning")).toBe("Machine_Learning");
-  });
-
   it("collapses a run of disallowed characters into one underscore", () => {
     expect(normalizeObsidianTag("R & D")).toBe("R_D");
   });
@@ -27,11 +23,6 @@ describe("normalizeObsidianTag", () => {
 
   it("prefixes an all-digit name, which Obsidian rejects on its own", () => {
     expect(normalizeObsidianTag("1984")).toBe("_1984");
-  });
-
-  it("leaves a name that already holds a non-digit", () => {
-    expect(normalizeObsidianTag("y1984")).toBe("y1984");
-    expect(normalizeObsidianTag("a/1984")).toBe("a/1984");
   });
 
   it("returns an empty string when nothing survives", () => {

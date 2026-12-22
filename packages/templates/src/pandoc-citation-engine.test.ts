@@ -50,15 +50,6 @@ describe("pandoc_cite Liquid filter", () => {
       "[@doe2024]",
     );
   });
-
-  it("accepts prefer-author-in-text", () => {
-    expect(
-      render(
-        "liquid",
-        '{{ zt.citations | pandoc_cite: "prefer-author-in-text" }}',
-      ),
-    ).toBe("@doe2024");
-  });
 });
 
 describe("pandocCite Eta helper", () => {

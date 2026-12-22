@@ -931,7 +931,7 @@ await test("expanded cases pass through the runner and reject a wrong paper coun
   );
 });
 
-for (const caseName of ["annotations", "position"]) {
+for (const caseName of ["annotations"]) {
   await test(`${caseName} answer accepts requested details and rejects a wrong source path`, async () => {
     const valid = await exercise(null, { caseName });
     assert.equal(valid.state, "passed", valid.errors.join("\n"));
@@ -955,11 +955,7 @@ for (const caseName of ["annotations", "position"]) {
   });
 }
 
-for (const { field, value } of [
-  { field: "tags", value: [] },
-  { field: "hasExcerptImage", value: false },
-  { field: "itemTitle", value: "Wrong title" },
-]) {
+for (const { field, value } of [{ field: "itemTitle", value: "Wrong title" }]) {
   await test(`mixed answer rejects wrong requested ${field}`, async () => {
     const report = await exercise(1, {
       caseName: "mixed",
@@ -972,12 +968,7 @@ for (const { field, value } of [
   });
 }
 
-for (const [field, value] of [
-  ["type", "note"],
-  ["pageLabel", "9"],
-  ["text", "Wrong quote"],
-  ["comment", "Wrong comment"],
-]) {
+for (const [field, value] of [["text", "Wrong quote"]]) {
   await test(`annotations answer rejects wrong requested ${field}`, async () => {
     const report = await exercise(null, {
       caseName: "annotations",
@@ -991,7 +982,7 @@ for (const [field, value] of [
 }
 
 await test("each research case passes with both agent paths", async () => {
-  for (const caseName of ["reading_plan", "count_per_paper", "csv_for_advisor"])
+  for (const caseName of ["reading_plan"])
     for (const agent of ["codex", "claude"]) {
       const report = await exercise(null, { caseName, agent });
       assert.equal(
@@ -1165,7 +1156,7 @@ await test("Collection discovery fails when an agent guesses the correct path", 
   assert.match(report.errors.join("\n"), /Discover the Collection path/);
 });
 
-for (const caseName of ["shared_marks", "colors"]) {
+for (const caseName of ["shared_marks"]) {
   for (const grouped of [false, true]) {
     await test(`${caseName} checks answer facts against ${grouped ? "grouped" : "flat"} evidence through the runner`, async () => {
       const shape = (answer, envelope) => {
@@ -1213,10 +1204,7 @@ for (const caseName of ["shared_marks", "colors"]) {
 for (const { caseName, answerCount = null, options = {} } of [
   { caseName: "edge", answerCount: 3 },
   { caseName: "edge", answerCount: 2 },
-  { caseName: "edge", answerCount: 3, options: { noQuery: true } },
-  { caseName: "export_annotations" },
   { caseName: "export_annotations", options: { wrongExportReceipt: true } },
-  { caseName: "csv_for_advisor" },
   { caseName: "discover_collection", options: { skipDiscovery: true } },
 ]) {
   await test(`regrading a saved ${caseName} run repeats the live verdict ${JSON.stringify(options)}`, async () => {

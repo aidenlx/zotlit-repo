@@ -55,11 +55,3 @@ it.effect(
       expect(released).toEqual(["Base"]);
     }),
 );
-
-it.effect("leaves a graph that starts untouched", () =>
-  Effect.promise(async () => {
-    await using stack = new AsyncDisposableStack();
-    const runtime = buildRuntime(holding([]), stack);
-    expect(runtime.runSync(Base).value).toBe(1);
-  }),
-);

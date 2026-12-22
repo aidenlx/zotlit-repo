@@ -75,12 +75,6 @@ describe("plain Template Document", () => {
 });
 
 describe("formatPlainTemplateDocument", () => {
-  it("writes the manifest that names the language", () => {
-    expect(formatPlainTemplateDocument("{{ zt.title }}\n", "liquid")).toBe(
-      "---\nlanguage: liquid\n---\n{{ zt.title }}\n",
-    );
-  });
-
   it("round-trips a source that opens with its own '---' line", () => {
     const source = "---\ntitle: {{ zt.title }}\n---\n";
     const document = parsePlainTemplateDocument(

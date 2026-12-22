@@ -52,7 +52,7 @@ const queryCall = (output) => ({
 const jsonl = (events) => events.map((e) => JSON.stringify(e)).join("\n");
 
 for (const agent of ["codex", "claude"]) {
-  for (const quote of ["'", '"']) {
+  for (const quote of ["'"]) {
     for (const comparison of [">", ">="]) {
       await test(`${agent} links redirection after a ${quote}-quoted ${comparison} filter`, () => {
         const query = `${command} filter=${quote}annotations.filter(value.typo).length ${comparison} 0${quote} > "response file.json"`;

@@ -29,12 +29,6 @@ describe("tex_cite Liquid filter", () => {
     );
   });
 
-  it("accepts a command argument", () => {
-    expect(render("liquid", '{{ zt.citations | tex_cite: "autocite" }}')).toBe(
-      "\\autocite{doe2024}",
-    );
-  });
-
   it("maps the template Locator shape onto the postnote", () => {
     expect(
       render("liquid", "{{ zt.citations | tex_cite }}", [

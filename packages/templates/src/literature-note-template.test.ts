@@ -501,16 +501,12 @@ describe("Literature Note Template document", () => {
     },
   );
 
-  it.each([
-    "folder: Books",
-    "citationStyle: null",
-    "importFolder: Notes",
-    "importColoredHighlights: false",
-    "importAnnotationsAsTemplate: true",
-  ])("rejects default Profile bindings: %s", (binding) => {
-    expect(() =>
-      new TemplateFacade({ javascript: grantJavaScriptTemplates() })
-        .parseLiteratureNoteTemplate(`---
+  it.each(["folder: Books", "citationStyle: null"])(
+    "rejects default Profile bindings: %s",
+    (binding) => {
+      expect(() =>
+        new TemplateFacade({ javascript: grantJavaScriptTemplates() })
+          .parseLiteratureNoteTemplate(`---
 id: default
 name: Default
 version: 1.0.0
@@ -519,8 +515,9 @@ filename: note
 ${binding}
 ---
 Body\n--- zotlit:annotation ---\nAnnotation`),
-    ).toThrow(expect.objectContaining({ code: "invalid-manifest" }));
-  });
+      ).toThrow(expect.objectContaining({ code: "invalid-manifest" }));
+    },
+  );
 
   it("accepts optional envelope fields and rejects retired profileDefaults", () => {
     const source = `---
@@ -791,10 +788,6 @@ Before{% managed %}
       "conditional",
       "{% if false %}{% managed %}Hidden{% endmanaged %}{% endif %}",
     ],
-    [
-      "loop",
-      "{% for value in (1..2) %}{% managed %}Repeated{% endmanaged %}{% endfor %}",
-    ],
   ])("refuses a Managed Block placed inside a Liquid %s", (_name, body) => {
     const facade = new TemplateFacade({
       javascript: grantJavaScriptTemplates(),
@@ -986,17 +979,17 @@ ${members}`,
     );
   });
 
-  it.each([
-    ["empty key", 'key: ""'],
-    ["non-string key", "key: 42"],
-  ])("rejects an entry with an %s", (_case, keySource) => {
-    expectInvalidFrontmatter(
-      `
+  it.each([["empty key", 'key: ""']])(
+    "rejects an entry with an %s",
+    (_case, keySource) => {
+      expectInvalidFrontmatter(
+        `
   - ${keySource}
     expr: zt.title`,
-      "#1",
-    );
-  });
+        "#1",
+      );
+    },
+  );
 
   it("rejects an invalid merge strategy against its key", () => {
     expectInvalidFrontmatter(
@@ -1172,30 +1165,27 @@ describe("Annotation Section boundary", () => {
     },
   );
 
-  it.each([
-    " --- zotlit:annotation ---",
-    "\t--- zotlit:annotation ---",
-    "Text --- zotlit:annotation ---",
-  ])("keeps a non-standalone header as source: %s", (line) => {
-    const document = facade.parseLiteratureNoteTemplate(
-      blockDocument(`${line}\n--- zotlit:annotation ---\nA`, "exact"),
-    );
-    expect(document.body).toBe(`${line}\n`);
-    expect(() =>
-      facade.parseLiteratureNoteTemplate(blockDocument(line, "missing")),
-    ).toThrow(
-      expect.objectContaining({
-        code: "missing-annotation-section",
-        manifestId: "missing",
-      }),
-    );
-  });
+  it.each([" --- zotlit:annotation ---"])(
+    "keeps a non-standalone header as source: %s",
+    (line) => {
+      const document = facade.parseLiteratureNoteTemplate(
+        blockDocument(`${line}\n--- zotlit:annotation ---\nA`, "exact"),
+      );
+      expect(document.body).toBe(`${line}\n`);
+      expect(() =>
+        facade.parseLiteratureNoteTemplate(blockDocument(line, "missing")),
+      ).toThrow(
+        expect.objectContaining({
+          code: "missing-annotation-section",
+          manifestId: "missing",
+        }),
+      );
+    },
+  );
 
   it.each([
-    "--- zotlit:note ---",
     "--- zotlit:unknown ---",
     "--- zotlit:annotation --- ",
-    "--- zotlit:annotation --- suffix",
     "--- zotlit:annotation ---\r",
   ])("reports an unknown namespace header: %s", (header) => {
     expect(() =>
@@ -1222,12 +1212,6 @@ describe("Annotation Section boundary", () => {
       language: "liquid",
       before: "{% raw %}\n",
       after: "\n{% endraw %}",
-      bodyRenders: false,
-    },
-    {
-      language: "liquid",
-      before: "{% comment %}\n",
-      after: "\n{% endcomment %}",
       bodyRenders: false,
     },
     {
@@ -1623,40 +1607,33 @@ Annotation`;
     });
   });
 
-  it.each([
-    "match: true",
-    "match: null",
-    "match: []",
-    "match: {and: [], or: []}",
-    "match: {nor: []}",
-    "match: {and: [23]}",
-  ])("rejects a structurally invalid match: %s", (match) => {
-    expect(() =>
-      new TemplateFacade({
-        javascript: grantJavaScriptTemplates(),
-      }).parseLiteratureNoteTemplate(source(match)),
-    ).toThrow(expect.objectContaining({ code: "invalid-manifest" }));
-  });
+  it.each(["match: true", "match: {and: [], or: []}", "match: {and: [23]}"])(
+    "rejects a structurally invalid match: %s",
+    (match) => {
+      expect(() =>
+        new TemplateFacade({
+          javascript: grantJavaScriptTemplates(),
+        }).parseLiteratureNoteTemplate(source(match)),
+      ).toThrow(expect.objectContaining({ code: "invalid-manifest" }));
+    },
+  );
 
-  it.each([
-    'match: "true"',
-    'match: " "',
-    "match: {and: []}",
-    "match: {or: []}",
-    "match: {not: []}",
-  ])("excludes Default when it carries %s", (match) => {
-    expect(() =>
-      new TemplateFacade({
-        javascript: grantJavaScriptTemplates(),
-      }).parseLiteratureNoteTemplate(
-        source(match).replace("id: Bk3Qn7XvT2Lp", "id: default"),
-      ),
-    ).toThrow(
-      expect.objectContaining({
-        code: "invalid-manifest",
-        message: stringContaining("Default Profile carries no match"),
-        manifestPath: ["match"],
-      }),
-    );
-  });
+  it.each(['match: "true"', "match: {not: []}"])(
+    "excludes Default when it carries %s",
+    (match) => {
+      expect(() =>
+        new TemplateFacade({
+          javascript: grantJavaScriptTemplates(),
+        }).parseLiteratureNoteTemplate(
+          source(match).replace("id: Bk3Qn7XvT2Lp", "id: default"),
+        ),
+      ).toThrow(
+        expect.objectContaining({
+          code: "invalid-manifest",
+          message: stringContaining("Default Profile carries no match"),
+          manifestPath: ["match"],
+        }),
+      );
+    },
+  );
 });

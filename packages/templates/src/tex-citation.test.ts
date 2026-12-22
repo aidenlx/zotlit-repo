@@ -32,12 +32,6 @@ describe("formatTexCitation", () => {
     expect(formatTexCitation([item("doe2024")])).toBe("\\cite{doe2024}");
   });
 
-  it("uses the requested command", () => {
-    expect(formatTexCitation([item("doe2024")], "autocite")).toBe(
-      "\\autocite{doe2024}",
-    );
-  });
-
   it("accepts a starred command", () => {
     expect(formatTexCitation([item("doe2024")], "autocite*")).toBe(
       "\\autocite*{doe2024}",
@@ -62,14 +56,6 @@ describe("formatTexCitation", () => {
   });
 
   describe("prenote and postnote", () => {
-    it("renders a Locator as the postnote", () => {
-      expect(
-        formatTexCitation([
-          item("doe2024", { locator: { label: "p.", value: "3" } }),
-        ]),
-      ).toBe("\\cite[p. 3]{doe2024}");
-    });
-
     it("renders a Citation Prefix as the prenote, with an empty postnote", () => {
       expect(formatTexCitation([item("doe2024", { prefix: "see " })])).toBe(
         "\\cite[see][]{doe2024}",

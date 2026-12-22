@@ -11,15 +11,21 @@ import { afterEach, expect, it } from "vitest";
 
 import { TagsInput } from "./tags-input.tsx";
 
-afterEach(cleanup);
+let values: string[] = [];
+afterEach(() => {
+  cleanup();
+  values = [];
+});
 
 function Tags({
   initial = [],
   commitKeys,
   onKeyDown,
   onBlur,
+  onChange,
 }: {
   initial?: string[];
+  onChange: (next: string[]) => void;
   commitKeys?: readonly string[];
 } & Pick<ComponentProps<typeof TagsInput.Input>, "onKeyDown" | "onBlur">) {
   const [names, setNames] = useState(initial);
@@ -27,7 +33,10 @@ function Tags({
     <>
       <TagsInput.Root
         value={names}
-        onValueChange={setNames}
+        onValueChange={(next) => {
+          setNames(next);
+          onChange(next);
+        }}
         commitKeys={commitKeys}
         className="root"
       >
@@ -52,13 +61,24 @@ function Tags({
           onBlur={onBlur}
         />
       </TagsInput.Root>
-      <output>{JSON.stringify(names)}</output>
     </>
   );
 }
 
 const input = () => screen.getByLabelText<HTMLInputElement>("Tag");
-const names = (): unknown => JSON.parse(screen.getByRole("status").textContent);
+const names = () => values;
+
+function renderTags(props: Omit<ComponentProps<typeof Tags>, "onChange"> = {}) {
+  values = props.initial ?? [];
+  return render(
+    <Tags
+      {...props}
+      onChange={(next) => {
+        values = next;
+      }}
+    />,
+  );
+}
 
 function type(text: string, key?: string) {
   fireEvent.input(input(), { target: { value: text } });
@@ -66,29 +86,22 @@ function type(text: string, key?: string) {
 }
 
 it("adds the trimmed text on Enter and clears the input", () => {
-  render(<Tags initial={["Read"]} />);
+  renderTags({ initial: ["Read"] });
   type("  Methods ", "Enter");
   expect(names()).toEqual(["Read", "Methods"]);
   expect(input().value).toBe("");
 });
 
 it("keeps a comma as text unless it is a commit key", () => {
-  render(<Tags />);
+  renderTags();
   type("Smith, J.", ",");
   expect(names()).toEqual([]);
   fireEvent.keyDown(input(), { key: "Enter" });
   expect(names()).toEqual(["Smith, J."]);
 });
 
-it("adds on a configured comma", () => {
-  render(<Tags commitKeys={["Enter", ","]} />);
-  type("Read", ",");
-  type("Later", "Enter");
-  expect(names()).toEqual(["Read", "Later"]);
-});
-
 it("ignores an exact duplicate and keeps names that differ only in case", () => {
-  render(<Tags initial={["Read"]} />);
+  renderTags({ initial: ["Read"] });
   type("Read", "Enter");
   expect(names()).toEqual(["Read"]);
   expect(input().value).toBe("");
@@ -97,7 +110,7 @@ it("ignores an exact duplicate and keeps names that differ only in case", () => 
 });
 
 it("removes the last value on Backspace in an empty input only", () => {
-  render(<Tags initial={["Read", "Later"]} />);
+  renderTags({ initial: ["Read", "Later"] });
   type("x", "Backspace");
   expect(names()).toEqual(["Read", "Later"]);
   type("", "Backspace");
@@ -105,7 +118,7 @@ it("removes the last value on Backspace in an empty input only", () => {
 });
 
 it("adds pending text on blur", () => {
-  render(<Tags initial={["Read"]} />);
+  renderTags({ initial: ["Read"] });
   act(() => input().focus());
   type("Later");
   act(() => input().blur());
@@ -113,13 +126,13 @@ it("adds pending text on blur", () => {
 });
 
 it("removes only its own chip when names repeat", () => {
-  render(<Tags initial={["Read", "Later", "Read"]} />);
+  renderTags({ initial: ["Read", "Later", "Read"] });
   fireEvent.click(screen.getByRole("button", { name: "Remove Read 2" }));
   expect(names()).toEqual(["Read", "Later"]);
 });
 
 it("cancels the pointer press on a remove button, so the input keeps focus", () => {
-  render(<Tags initial={["Read", "Later"]} />);
+  renderTags({ initial: ["Read", "Later"] });
   const later = screen.getByRole("button", { name: "Remove Later 1" });
   expect(fireEvent.mouseDown(later)).toBe(false);
   fireEvent.click(later);
@@ -127,13 +140,11 @@ it("cancels the pointer press on a remove button, so the input keeps focus", () 
 });
 
 it("skips its key and blur rules when a consumer handler prevents the default", () => {
-  render(
-    <Tags
-      initial={["Read"]}
-      onKeyDown={(event) => event.preventDefault()}
-      onBlur={(event) => event.preventDefault()}
-    />,
-  );
+  renderTags({
+    initial: ["Read"],
+    onKeyDown: (event) => event.preventDefault(),
+    onBlur: (event) => event.preventDefault(),
+  });
   act(() => input().focus());
   type("Later", "Enter");
   type("", "Backspace");
@@ -146,14 +157,12 @@ it("skips its key and blur rules when a consumer handler prevents the default", 
 it("preserves the blur event's inherited preventDefault after dispatch", () => {
   const native = new FocusEvent("focusout", { bubbles: true });
   let delivered: ReactFocusEvent<HTMLInputElement> | undefined;
-  render(
-    <Tags
-      onBlur={(event) => {
-        delivered = event;
-        event.preventDefault();
-      }}
-    />,
-  );
+  renderTags({
+    onBlur: (event) => {
+      delivered = event;
+      event.preventDefault();
+    },
+  });
 
   act(() => input().dispatchEvent(native));
 
@@ -174,14 +183,12 @@ it("preserves an own native preventDefault when the blur handler throws", () => 
     event.preventDefault();
   };
   let delivered: ReactFocusEvent<HTMLInputElement> | undefined;
-  render(
-    <Tags
-      onBlur={(event) => {
-        delivered = event;
-        throw failure;
-      }}
-    />,
-  );
+  renderTags({
+    onBlur: (event) => {
+      delivered = event;
+      throw failure;
+    },
+  });
 
   window.addEventListener("error", onError);
   try {

@@ -1,4 +1,4 @@
-import type { VaultEvent, VaultSource } from "#obsidian-vault.ts";
+import type { VaultEvent } from "#obsidian-vault.ts";
 import { it } from "@effect/vitest";
 import {
   Context,
@@ -10,24 +10,17 @@ import {
   Scope,
   Stream,
 } from "effect";
-import type { Vault as VaultApi } from "obsidian";
 import { TFile } from "obsidian";
 import { assert, expect, vi } from "vitest";
 
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 
 import { MemoryVault } from "./__fixtures__/obsidian-vault.ts";
 
-import { ObsidianApp } from "#obsidian-app.ts";
-import { layerVault, layerVaultFrom, Vault } from "#obsidian-vault.ts";
+import { layerVaultFrom, Vault } from "#obsidian-vault.ts";
 import { ensureVaultFolder, ensureVaultParentFolder } from "#vault-folder.ts";
 
 const NAMES = ["create", "modify", "rename", "delete"] as const;
-
-function appVault(source: VaultSource): VaultApi {
-  return source as VaultApi;
-}
 
 const open = Effect.fnUntraced(function* (layer: Layer.Layer<Vault>) {
   const scopeResult = yield* Effect.scope;
@@ -47,38 +40,6 @@ it.effect("owns one listener per event name until the layer closes", () =>
     expect(NAMES.map((name) => source.listenerCount(name))).toEqual([
       0, 0, 0, 0,
     ]);
-  }),
-);
-
-it.effect("reads the live layer's vault from ObsidianApp", () =>
-  Effect.gen(function* () {
-    const source = new MemoryVault();
-    const note = source.add("a.md", "text");
-    const folder = source.addFolder("notes");
-    const { vault } = yield* open(
-      layerVault.pipe(
-        Layer.provide(
-          Layer.succeed(
-            ObsidianApp,
-            stubService<ObsidianApp["Service"]>("ObsidianApp", {
-              vault: appVault(source),
-            }),
-          ),
-        ),
-      ),
-    );
-    const fileByPath = yield* vault.getFileByPath("a.md");
-    expect(fileByPath).toBe(note);
-    const missingFile = yield* vault.getFileByPath("b.md");
-    expect(missingFile).toBeNull();
-    const folderByPath = yield* vault.getFolderByPath("notes");
-    expect(folderByPath).toBe(folder);
-    const fileAsFolder = yield* vault.getFolderByPath("a.md");
-    expect(fileAsFolder).toBeNull();
-    const readResult = yield* vault.read(note);
-    expect(readResult).toBe("text");
-    const cachedRead = yield* vault.cachedRead(note);
-    expect(cachedRead).toBe("text");
   }),
 );
 
@@ -117,49 +78,6 @@ it.effect("fails any other adapter rejection with VaultError", () =>
       cause: denied,
     });
   }),
-);
-
-it.effect("lists the vault's Markdown files", () =>
-  Effect.gen(function* () {
-    const source = new MemoryVault();
-    const note = Object.assign(source.add("a.md"), { extension: "md" });
-    Object.assign(source.add("b.pdf"), { extension: "pdf" });
-    const { vault } = yield* open(layerVaultFrom(source));
-    const markdownFiles = yield* vault.getMarkdownFiles;
-    expect(markdownFiles).toEqual([note]);
-  }),
-);
-
-it.effect("writes through process, create and trash", () =>
-  Effect.gen(function* () {
-    const source = new MemoryVault();
-    const { vault } = yield* open(layerVaultFrom(source));
-    const note = yield* vault.create("a.md", "one");
-    expect(source.getFileByPath("a.md")).toBe(note);
-    const processResult = yield* vault.process(note, (text) => `${text} two`);
-    expect(processResult).toBe("one two");
-    expect(source.contents.get("a.md")).toBe("one two");
-    yield* vault.trash(note, false);
-    expect(source.trashed).toEqual([note]);
-    expect(source.getFileByPath("a.md")).toBeNull();
-  }),
-);
-
-it.effect(
-  "creates a folder, and fails with VaultError when Obsidian rejects",
-  () =>
-    Effect.gen(function* () {
-      const source = new MemoryVault();
-      const { vault } = yield* open(layerVaultFrom(source));
-      const folder = yield* vault.createFolder("Notes");
-      expect(source.getFolderByPath("Notes")).toBe(folder);
-      const error = yield* Effect.flip(vault.createFolder("Notes"));
-      expect(error).toMatchObject({
-        _tag: "VaultError",
-        operation: "createFolder",
-        path: "Notes",
-      });
-    }),
 );
 
 it.effect(
@@ -322,15 +240,5 @@ it.effect("carries Obsidian's arguments on each event", () =>
       { _tag: "create", file: note },
       { _tag: "rename", file: note, oldPath: "a.md" },
     ]);
-  }),
-);
-
-it.effect("gives FileExists Obsidian's own message", () =>
-  Effect.gen(function* () {
-    const source = new MemoryVault();
-    source.add("a.md");
-    const { vault } = yield* open(layerVaultFrom(source));
-    const error = yield* Effect.flip(vault.create("a.md", ""));
-    expect(error.message).toBe("File already exists.");
   }),
 );

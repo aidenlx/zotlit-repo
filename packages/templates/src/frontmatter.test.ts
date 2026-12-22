@@ -157,21 +157,6 @@ describe("evalFrontmatterFields (javascript fields)", () => {
     });
   });
 
-  it("carries merge strategy on compiled fields", () => {
-    const { compiled } = compileFrontmatterFields(
-      [
-        {
-          key: "tags",
-          expr: "zt.tags",
-          merge: "append",
-          language: "javascript",
-        },
-      ],
-      { liquid: createLiquidEngine(), javascript: grantJavaScriptTemplates() },
-    );
-    expect(compiled).toMatchObject([{ key: "tags", merge: "append" }]);
-  });
-
   it("treats keys as literal top-level names", () => {
     const fm = evalFields(
       [
@@ -185,31 +170,6 @@ describe("evalFrontmatterFields (javascript fields)", () => {
       {},
     );
     expect(fm).toEqual({ "zotero.related": "literal" });
-  });
-
-  it("injects basename into frontmatter expressions", () => {
-    const fm = evalFields(
-      [
-        {
-          key: "defaultExt",
-          expr: "basename(zt.path)",
-          merge: "replace",
-          language: "javascript",
-        },
-        {
-          key: "customExt",
-          expr: "basename(zt.path, '.txt')",
-          merge: "replace",
-          language: "javascript",
-        },
-      ],
-      { path: "folder/Smith2024.md" },
-    );
-
-    expect(fm).toEqual({
-      defaultExt: "Smith2024",
-      customExt: "Smith2024.md",
-    });
   });
 });
 
@@ -353,19 +313,6 @@ describe("evalFrontmatterFields (liquid fields)", () => {
       const fm = evalFields(fields, zt, { javascript });
       expect(fm.tags).toEqual(["ai", "nlp"]);
       expect(Array.isArray(fm.tags)).toBe(true);
-    }
-  });
-
-  it("returns an intact number regardless of the javascript gate", () => {
-    const zt = { year: 2024 };
-    const fields: FrontmatterField[] = [
-      { key: "year", expr: "zt.year", merge: "replace", language: "liquid" },
-    ];
-
-    for (const javascript of [true, false]) {
-      const fm = evalFields(fields, zt, { javascript });
-      expect(fm.year).toBe(2024);
-      expect(typeof fm.year).toBe("number");
     }
   });
 

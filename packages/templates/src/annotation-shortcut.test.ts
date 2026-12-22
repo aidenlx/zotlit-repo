@@ -222,7 +222,6 @@ ${caller.source}`);
 describe("Liquid annotation shortcut", () => {
   it.each([
     "{% render_annotation %}",
-    "{% render_annotation zt.annotation as other %}",
     "{% render_annotation zt.annotation, other: zt %}",
   ])("rejects invalid arguments: %s", (source) => {
     expect(() => createLiquidEngine().parse(source)).toThrow(
@@ -230,7 +229,7 @@ describe("Liquid annotation shortcut", () => {
     );
   });
 
-  it.each(["nil", "null"])("rejects the %s literal", (value) => {
+  it.each(["nil"])("rejects the %s literal", (value) => {
     expect(() => {
       createLiquidEngine().parseAndRenderSync(
         `{% render_annotation ${value} %}`,

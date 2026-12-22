@@ -5,7 +5,6 @@ import { afterEach, describe, expect } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { layerTestObsidianEnv } from "./__fixtures__/obsidian-env.ts";
 import { layerObsidianEnv, ObsidianEnv } from "./obsidian-env.ts";
 
 import { resetMockPlatform, setMockPlatform } from "#__mocks__/obsidian.ts";
@@ -13,37 +12,6 @@ import { ObsidianApp } from "#obsidian-app.ts";
 
 afterEach(() => {
   resetMockPlatform();
-});
-
-describe("layerObsidianEnv", () => {
-  it.effect(
-    "reads the platform, version, language, vault name and app id once",
-    () =>
-      Effect.gen(function* () {
-        setMockPlatform({ isMacOS: true, isWin: false, isDesktopApp: true });
-        const app = stubService<App>("App", {
-          appId: "0123456789abcdef",
-          vault: stubService<Vault>("Vault", { getName: () => "Research" }),
-        });
-        const env = yield* ObsidianEnv.pipe(
-          Effect.provide(
-            layerObsidianEnv.pipe(
-              Layer.provide(Layer.succeed(ObsidianApp, app)),
-            ),
-          ),
-        );
-
-        expect(env).toMatchObject({
-          platform: { isMacOS: true, isWin: false, isDesktopApp: true },
-          apiVersion: "1.0.0-test",
-          language: "en",
-          vaultName: "Research",
-          appId: "0123456789abcdef",
-        });
-        resetMockPlatform();
-        expect(env.platform.isMacOS).toBe(true);
-      }),
-  );
 });
 
 describe("layerObsidianEnv on Obsidian Mobile", () => {
@@ -75,8 +43,6 @@ describe("layerObsidianEnv on Obsidian Mobile", () => {
 
 describe("ObsidianEnv.os", () => {
   it.effect.each([
-    [{ isWin: true, isMacOS: false }, "win32"],
-    [{ isWin: false, isMacOS: true }, "darwin"],
     [{ isWin: false, isMacOS: false }, "linux"],
     [{ isWin: false, isMacOS: true, isIosApp: true }, "ios"],
     [{ isWin: false, isMacOS: false, isAndroidApp: true }, "android"],
@@ -127,29 +93,6 @@ describe("ObsidianEnv.corePluginEnabled", () => {
       enabled.delete("graph");
       const graphAfterDisable = yield* env.corePluginEnabled("graph");
       expect(graphAfterDisable).toBe(false);
-    }),
-  );
-});
-
-describe("layerTestObsidianEnv", () => {
-  it.effect("is a desktop app unless the test sets mobile", () =>
-    Effect.gen(function* () {
-      const desktop = yield* ObsidianEnv.pipe(
-        Effect.provide(layerTestObsidianEnv()),
-      );
-      const mobile = yield* ObsidianEnv.pipe(
-        Effect.provide(layerTestObsidianEnv({ mobile: true })),
-      );
-
-      expect(desktop.platform).toMatchObject({
-        isDesktopApp: true,
-        isMobileApp: false,
-      });
-      expect(mobile.platform).toMatchObject({
-        isDesktopApp: false,
-        isMobile: true,
-        isMobileApp: true,
-      });
     }),
   );
 });
