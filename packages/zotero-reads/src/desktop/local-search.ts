@@ -59,7 +59,8 @@ import {
   markUnits,
   marksFailed,
   namedPapers,
-  namesFailed,
+  unreadAsNull,
+  newestPapers,
   noMarks,
 } from "#worker/unit-search.ts";
 
@@ -595,8 +596,15 @@ export const layerLocalItemSearch = (
         namedPapers: Effect.fn("ItemSearch.local.namedPapers")(
           (request: PaperNamesRequest) =>
             readOnIndex<readonly number[] | null>(
-              { missing: null, failed: null, caught: namesFailed },
+              { missing: null, failed: null, caught: unreadAsNull },
               (readWith, items) => namedPapers(readWith, request, { items }),
+            ),
+        ),
+        newestPapers: Effect.fn("ItemSearch.local.newestPapers")(
+          (limit: number) =>
+            readOnIndex(
+              { missing: null, failed: null, caught: unreadAsNull },
+              (readWith, items) => newestPapers(readWith, limit, { items }),
             ),
         ),
         marks: Effect.fn("ItemSearch.local.marks")((request: MarksRequest) =>

@@ -20,13 +20,14 @@ import type {
 } from "@zotlit/db/item-query";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { runCandidatePass } from "./candidate-pass.ts";
+import { planCandidatePass, runCandidatePass } from "./candidate-pass.ts";
 import { compareScalars } from "./collation.ts";
 import type { CandidateDataset } from "./dataset.ts";
 import type { SortKey } from "./fields.ts";
 import type { FilterNode } from "./filter-plan.ts";
 import type { Matches } from "./matches.ts";
 import { allMatches, firstMatches } from "./matches.ts";
+import { newestPapersBound, walkGivesUp } from "./newest-papers.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type { QueryStop, ItemQueryTimeLimit } from "./query-stop.ts";
 import type { QueryConsumer, QuerySummary } from "./query.ts";
@@ -44,6 +45,7 @@ import { readRowSearches } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
 import { hitsByKind, readSearchBelow } from "./search-set.ts";
 import type { QuerySearch } from "./search.ts";
+import { ItemQuerySearch } from "./search.ts";
 import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
 
@@ -89,6 +91,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly sort: readonly SortSpec[];
   readonly libraries: readonly TargetLibrary[];
   readonly uses?: Readonly<Record<string, number>>;
+  readonly needsExactCount: boolean;
   readonly readScanPage: (page: {
     libraryID: number;
     afterItemID: number;
@@ -117,6 +120,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const { limit } = query;
       let search = run.search;
       const passed = new Set<number>();
+      const walked = new Set<number>();
       const metadata = (): Omit<
         QueryMetadata,
         "returnedCount" | "truncated"
@@ -212,7 +216,9 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const takePage = (library: number, page: readonly I["scan"][]) =>
         Effect.forEach(
           Arr.chunksOf(
-            page,
+            walked.size === 0
+              ? page
+              : page.filter(({ itemID }) => !walked.has(itemID)),
             run.scan.hydrates ? hydrateChunkSize : scanPageSize,
           ),
           (chunk) => takeChunk(library, chunk),
@@ -310,19 +316,67 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           }
         });
 
-      for (const [index, library] of libraries.entries()) {
+      const passOf = (library: TargetLibrary) => ({
+        dataset: run.dataset,
+        filter: run.filter,
+        sources: run.sources,
+        library,
+        tuning,
+      });
+
+      const takeNewestPapers = Effect.fnUntraced(function* (needed: number) {
+        const port = yield* ItemQuerySearch;
+        const plans = yield* Effect.forEach(
+          libraries,
+          (library) => planCandidatePass(passOf(library)),
+          { concurrency: 1 },
+        );
+        const hasCandidateSet = plans.some((plan) => plan !== null);
+        const readLimit = newestPapersBound(needed, hasCandidateSet, tuning);
+        const papers = port && (yield* port.newestPapers(readLimit));
+        if (papers === null) return "incomplete";
+        const readsAllPapers = papers.length < readLimit;
+        for (const chunk of Arr.chunksOf(papers, hydrateChunkSize)) {
+          for (const [index, { libraryID }] of libraries.entries())
+            yield* takeRows(
+              index,
+              chunk.flatMap((paper) =>
+                paper.libraryID === libraryID ? [paper.itemID] : [],
+              ),
+            );
+          for (const { itemID } of chunk) walked.add(itemID);
+          if (readsAllPapers && walked.size === papers.length) break;
+          if (totalCount >= needed) return "limit-reached";
+          if (
+            walkGivesUp(
+              {
+                matches: totalCount,
+                walked: walked.size,
+                needed,
+                bound: readLimit,
+              },
+              tuning,
+            )
+          )
+            return "incomplete";
+        }
+        return readsAllPapers ? "complete" : "incomplete";
+      });
+
+      const newest =
+        !disk && limit !== null && takesNewestPapers(run, tuning)
+          ? yield* takeNewestPapers(limit + libraries.length)
+          : "incomplete";
+
+      for (const [index, library] of newest === "incomplete"
+        ? libraries.entries()
+        : []) {
         const { libraryID } = library;
         if (search && !tuning.forceScan) {
           yield* takeRows(index, searchRowsOf(search, libraryID));
           continue;
         }
-        const candidates = yield* runCandidatePass({
-          dataset: run.dataset,
-          filter: run.filter,
-          sources: run.sources,
-          library,
-          tuning,
-        });
+        const candidates = yield* runCandidatePass(passOf(library));
         if (candidates) {
           yield* takeRows(index, candidates);
         } else {
@@ -458,6 +512,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const consumer = yield* begin({
         ...metadata(),
         matchedCount: totalCount,
+        ...(newest === "limit-reached" && { matchedAtLeast: true }),
         returnedCount:
           query.group === undefined
             ? returned.length
@@ -547,6 +602,23 @@ function takesRecentRows<I extends { scan: ScanRow }>(
     run.query.limit !== null &&
     more.length === 0 &&
     order?.field === "lastActivity" &&
+    order.direction === "desc"
+  );
+}
+
+function takesNewestPapers<I extends { scan: ScanRow }>(
+  run: QueryRun<I>,
+  tuning: Tuning,
+): boolean {
+  const [order, ...more] = run.sort;
+  return (
+    !run.needsExactCount &&
+    !tuning.forceScan &&
+    run.search === null &&
+    run.dataset.readsRecentRows === true &&
+    run.query.group === undefined &&
+    more.length === 0 &&
+    order?.field === "dateModified" &&
     order.direction === "desc"
   );
 }

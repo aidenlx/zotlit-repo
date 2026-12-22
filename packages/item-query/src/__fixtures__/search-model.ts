@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 
+import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
 import type {
@@ -430,19 +431,43 @@ export function searchModel(
       Effect.sync(() => {
         const state = states.items ?? { _tag: "Ready", updating: false };
         if (state._tag !== "Ready" || state.updating) return null;
-        const typed = names.map(searchTokens);
+        const typed = names.map((name) => searchTokens(searchFold(name)));
         if (typed.some((name) => name.length === 0)) return null;
         return readSearchUnits(sqlite).flatMap((unit) => {
           const words = new Set(
-            unit.fields
-              .find(({ field }) => field === "creators")
-              ?.tokens.map(({ term }) => term),
+            searchTokens(
+              searchFold(
+                unit.fields.find(({ field }) => field === "creators")?.text ??
+                  "",
+              ),
+            ),
           );
           return unit.libraryID === libraryID &&
             typed.some((name) => name.every((word) => words.has(word)))
             ? [unit.itemID]
             : [];
         });
+      }),
+    newestPapers: (limit) =>
+      Effect.sync(() => {
+        const state = states.items ?? { _tag: "Ready", updating: false };
+        if (state._tag !== "Ready" || state.updating) return null;
+        return (
+          sqlite
+            .prepare(
+              `select itemID, libraryID from items
+              where itemTypeID not in (select itemTypeID from itemTypesCombined where typeName in (${CHILD_TYPES}))
+                and itemID not in (select itemID from deletedItems)
+              order by dateModified desc, key limit ?`,
+            )
+            .all(limit) as {
+            itemID: number | bigint;
+            libraryID: number | bigint;
+          }[]
+        ).map(({ itemID, libraryID }) => ({
+          itemID: Number(itemID),
+          libraryID: Number(libraryID),
+        }));
       }),
     marks: ({ terms, units: requested }) =>
       Effect.sync(() => {

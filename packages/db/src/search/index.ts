@@ -50,6 +50,7 @@ export {
   itemWindowRanks,
   itemWindowRows,
   nearTerms,
+  newestPapers,
   papersWithCreators,
   searchByCitationKeyPrefix,
   searchByZoteroKey,

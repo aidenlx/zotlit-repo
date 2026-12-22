@@ -65,6 +65,7 @@ const shown = (over: Partial<Shown> = {}): Shown => ({
   papers: [paper()],
   search: searchOf([items(), units()]),
   matched: 1,
+  matchedAtLeast: false,
   more: false,
   ...over,
 });
@@ -201,6 +202,7 @@ describe("liveStatus", () => {
           shown({
             ask: { text: "color:red", kinds: [], sort: "relevance" },
             papers: [paper({ matchCount: 0 })],
+            matchedAtLeast: true,
           }),
         ),
       ),
@@ -237,7 +239,7 @@ describe("liveStatus", () => {
         papers: exact(1),
         matches: null,
       },
-      "conditions only": { _tag: "Found", papers: exact(1), matches: null },
+      "conditions only": { _tag: "Found", papers: orMore(1), matches: null },
     });
   });
 });
