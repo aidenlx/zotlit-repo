@@ -70,10 +70,13 @@ async function indexedCopy(root) {
       scope,
     ),
   );
-  const { find, findNext, marks } = Context.get(context, ItemSearch);
+  const { find, findNext, namedPapers, marks } = Context.get(
+    context,
+    ItemSearch,
+  );
   return {
     client: searchClient,
-    port: { find, findNext, marks },
+    port: { find, findNext, namedPapers, marks },
     close: async () => {
       await Effect.runPromise(Scope.close(scope, Exit.void));
       sqlite.close();

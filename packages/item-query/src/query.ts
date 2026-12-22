@@ -27,6 +27,7 @@ import {
   indexedKeyWarnings,
   keyLibrarySelector,
 } from "./indexed-key-selection.ts";
+import { readPaperSet } from "./paper-set.ts";
 import { readQueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
 import { openQuerySources } from "./query-sources.ts";
@@ -331,6 +332,15 @@ function consumeDatasetQuery<A, E, R>(
     const engine = datasetEngine(dataset);
     const words =
       plan.search !== null && plan.search.terms.length > 0 ? plan.search : null;
+    const run = yield* engine.open(plan, request, { clock, sources });
+    const papers =
+      words &&
+      (yield* readPaperSet(engine.search, {
+        filter: plan.filter?.root,
+        hit: words.hit,
+        libraries: request.libraries,
+        sources,
+      }));
     const search =
       words &&
       (yield* readSearchSet(engine.search, {
@@ -338,8 +348,8 @@ function consumeDatasetQuery<A, E, R>(
         kinds: words.kinds,
         hit: words.hit,
         libraryIDs: request.libraries.map((library) => library.libraryID),
+        ...(papers && { within: papers }),
       }));
-    const run = yield* engine.open(plan, request, { clock, sources });
     const rank = (item: { scan: { itemID: number } }) =>
       search?.rows.get(item.scan.itemID)?.rank ?? null;
     const vocabulary = sources.searchVocabulary(request.libraries);
