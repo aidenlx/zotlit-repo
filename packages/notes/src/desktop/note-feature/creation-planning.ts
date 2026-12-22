@@ -2,7 +2,7 @@ import type { ItemMatchQuery } from "#core/profile-selection/item-matches.ts";
 import type { ComposeNoteDeps } from "#obsidian/note-feature/compose.ts";
 import type { MatchSelection } from "#obsidian/profile-selection/index.ts";
 import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Schema, Stream } from "effect";
 import type { TFile } from "obsidian";
 
 import type { Item, ItemFacets } from "@zotlit/db";
@@ -521,9 +521,11 @@ const getImportedNotesForItem = Effect.fnUntraced(function* (
           indexedKey,
           message: `Zotero item not found: ${indexedKey}`,
         });
-      const { childNotes } = yield* reads.ItemFamily({ itemID: item.itemID });
+      const parents = yield* Stream.runCollect(
+        reads.ChildNoteRefs({ itemIDs: [item.itemID] }),
+      );
       const notes = yield* Effect.forEach(
-        childNotes,
+        parents.flat().flatMap((parent) => parent.notes),
         (note) => noteIndex.getImportedNoteByNoteKey(note.indexedKey),
         { concurrency: 1 },
       );

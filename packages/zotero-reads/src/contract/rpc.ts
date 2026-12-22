@@ -636,14 +636,6 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.ReadonlyMap(Schema.String, ItemSchema),
     error: ReadError,
   }),
-  Rpc.make("ItemFamily", {
-    payload: { itemID: Schema.Int, ...snapshot },
-    success: Schema.Struct({
-      relatedItems: Schema.Array(ItemSchema),
-      childNotes: Schema.Array(ChildNoteSchema),
-    }),
-    error: ReadError,
-  }),
   Rpc.make("NoteSource", {
     payload: {
       itemID: Schema.Int,
@@ -674,15 +666,6 @@ export class ZoteroReads extends RpcGroup.make(
       ...snapshot,
     },
     success: AnnotationSourcesSchema,
-    error: ReadError,
-  }),
-  Rpc.make("AnnotationsOfAttachment", {
-    payload: { attachmentKey: Schema.String, ...snapshot },
-    success: Schema.Struct({
-      attachment: Schema.NullOr(AttachmentSchema),
-      annotations: Schema.Array(AnnotationSchema),
-      accountUserID: Schema.NullOr(Schema.Int),
-    }),
     error: ReadError,
   }),
   Rpc.make("AnnotationsOfAttachments", {

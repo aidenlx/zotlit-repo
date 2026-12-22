@@ -484,32 +484,6 @@ function describeReadOperations(source: ReadsSource) {
         }),
     );
 
-    it.effect("ItemFamily returns related items and child notes", () =>
-      Effect.gen(function* () {
-        const [family, unknown, main] = yield* withSource("", (reads, id) =>
-          Effect.all(
-            [
-              reads.ItemFamily({ itemID: id("MAIN2345") }),
-              reads.ItemFamily({ itemID: 999 }),
-              Effect.succeed(id("MAIN2345")),
-            ],
-            { concurrency: 1 },
-          ),
-        );
-        expect(family.relatedItems.map((item) => item.key).sort()).toEqual([
-          "RELA2345",
-          "RELB2345",
-        ]);
-        expect(family.childNotes).toMatchObject([
-          { key: "NTE22345", title: noteTitle, parentItemID: main },
-        ]);
-        expect(Schema.is(Instant)(family.childNotes[0]!.dateModified)).toBe(
-          true,
-        );
-        expect(unknown).toEqual({ relatedItems: [], childNotes: [] });
-      }),
-    );
-
     it.effect(
       "NoteSource returns a bundle the renderer builds into the note context",
       () =>
@@ -649,28 +623,25 @@ function describeReadOperations(source: ReadsSource) {
     );
 
     it.effect(
-      "AnnotationsOfAttachment returns the attachment's annotations and the account user",
+      "AnnotationsOfAttachments answers each key with its attachment, its annotations and the account user",
       () =>
         Effect.gen(function* () {
           const [found, unknown] = yield* withSource("", (reads) =>
-            Effect.all(
-              [
-                reads.AnnotationsOfAttachment({ attachmentKey: "ATCH2345" }),
-                reads.AnnotationsOfAttachment({ attachmentKey: "MISS2345" }),
-              ],
-              { concurrency: 1 },
-            ),
+            reads.AnnotationsOfAttachments({
+              attachmentKeys: ["ATCH2345", "MISS2345"],
+            }),
           );
-          expect(found.attachment).toMatchObject({
+          expect(found!.attachment).toMatchObject({
             key: "ATCH2345",
             contentType: "application/pdf",
           });
-          expect(found.annotations.map((a) => [a.key, a.type])).toEqual([
+          expect(found!.annotations.map((a) => [a.key, a.type])).toEqual([
             ["ANNT2345", 1],
             ["ANNT2346", 3],
           ]);
-          expect(found.accountUserID).toBe(42);
+          expect(found!.accountUserID).toBe(42);
           expect(unknown).toEqual({
+            attachmentKey: "MISS2345",
             attachment: null,
             annotations: [],
             accountUserID: 42,

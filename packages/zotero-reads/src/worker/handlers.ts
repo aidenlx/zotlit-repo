@@ -53,7 +53,6 @@ import {
   getItemDisplayRefsByIDs,
   getItemRefByID,
   getItemsByID,
-  getItemsByKey,
   getItemTypeByKey,
   getLibraries,
   getLibraryTagNames,
@@ -61,7 +60,6 @@ import {
   getNoteItemIDsByCollection,
   getNoteItemIDsByLibrary,
   getNoteRefsByItemIDs,
-  getRelatedKeysByItemID,
   getZoteroDatabaseIdentity,
   isChildItemFields,
   resolveIndexedKeyLibrary,
@@ -519,20 +517,6 @@ export function handlersLayer(options: HandlersOptions) {
             itemsByIndexedKeys(client, indexedKeys, budget),
           ),
 
-        ItemFamily: ({ itemID, snapshot }) =>
-          withClient(snapshot, (client) => {
-            const item = getItemsByID(client, [itemID])[0];
-            if (!item) return { relatedItems: [], childNotes: [] };
-            return {
-              relatedItems: getItemsByKey(
-                client,
-                getRelatedKeysByItemID(client, itemID),
-                { libraryID: item.libraryID },
-              ),
-              childNotes: getChildNotesByParentIDs(client, [itemID]),
-            };
-          }),
-
         NoteSource: (payload) =>
           withClient(payload.snapshot, (client) => {
             const item = getItemsByID(client, [payload.itemID])[0];
@@ -570,28 +554,6 @@ export function handlersLayer(options: HandlersOptions) {
               getAnnotationsByKey(client, payload.keys, payload.libraryID),
               { ...("username" in payload && { username: payload.username }) },
             );
-          }),
-
-        AnnotationsOfAttachment: ({ attachmentKey, snapshot }) =>
-          withClient(snapshot, (client) => {
-            const library = resolveIndexedKeyLibrary(client, attachmentKey);
-            const attachment = library
-              ? getAttachmentByKey(client, library.key, library.libraryID)
-              : null;
-            if (attachment && budget !== undefined)
-              admitRead(
-                hydrationReadBytes(client, {
-                  kind: "attachment-annotations",
-                  ids: [attachment.itemID],
-                }),
-              );
-            return {
-              attachment,
-              annotations: attachment
-                ? getAnnotationsByParent(client, attachment.itemID)
-                : [],
-              accountUserID: getAccountUserID(client),
-            };
           }),
 
         AnnotationsOfAttachments: ({ attachmentKeys, snapshot }) =>
