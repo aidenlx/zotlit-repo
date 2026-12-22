@@ -4,6 +4,8 @@ import { parseSearch as parseSearchBeforeOr } from "./__fixtures__/search-string
 import type {
   ParsedSearch,
   SearchGroup,
+  SearchMark,
+  SearchMarkKind,
   SearchPart,
   SearchTerm,
   SearchToken,
@@ -11,7 +13,7 @@ import type {
   UnsupportedSearchPart,
   YearSpan,
 } from "./search-string.ts";
-import { parseSearch, parseYearSpan } from "./search-string.ts";
+import { parseSearch, parseYearSpan, searchMarks } from "./search-string.ts";
 
 const NAMES = ["tag", "color"] as const;
 type Name = (typeof NAMES)[number];
@@ -633,6 +635,107 @@ describe("OR and parentheses", () => {
         expect(input.slice(part.from, part.to), where).toBe(part.text);
       for (const part of read.loneOrs) expect(part.text, where).toBe("OR");
     }
+  });
+});
+
+const mark = (kind: SearchMarkKind, from: number, to: number): SearchMark => ({
+  from,
+  to,
+  kind,
+});
+
+describe("searchMarks", () => {
+  it.each<[string, SearchMark[]]>([
+    [
+      "tag:x memory OR attention",
+      [
+        mark("key", 0, 4),
+        mark("value", 4, 5),
+        mark("word", 6, 12),
+        mark("or", 13, 15),
+        mark("word", 16, 25),
+      ],
+    ],
+    [
+      '-tag:"a b" -survey "deep learning" -"x y"',
+      [
+        mark("excluded", 0, 10),
+        mark("key", 1, 5),
+        mark("value", 5, 10),
+        mark("excluded", 11, 18),
+        mark("phrase", 19, 34),
+        mark("excluded", 35, 41),
+      ],
+    ],
+    ["memory OR", [mark("word", 0, 6), mark("skipped-or", 7, 9)]],
+    [
+      "(a OR b) c",
+      [
+        mark("parenthesis", 0, 1),
+        mark("word", 1, 2),
+        mark("or", 3, 5),
+        mark("word", 6, 7),
+        mark("parenthesis", 7, 8),
+        mark("word", 9, 10),
+      ],
+    ],
+    [
+      "tag：a （b OR c）",
+      [
+        mark("key", 0, 4),
+        mark("value", 4, 5),
+        mark("parenthesis", 6, 7),
+        mark("word", 7, 8),
+        mark("or", 9, 11),
+        mark("word", 12, 13),
+        mark("parenthesis", 13, 14),
+      ],
+    ],
+    [
+      "memory OR tag:x",
+      [
+        mark("unsupported", 0, 15),
+        mark("word", 0, 6),
+        mark("or", 7, 9),
+        mark("key", 10, 14),
+        mark("value", 14, 15),
+      ],
+    ],
+    [
+      "f(x) (LeCun 2015)",
+      [mark("word", 0, 4), mark("word", 5, 11), mark("word", 12, 17)],
+    ],
+    [
+      "(tag:a OR tag:b",
+      [
+        mark("word", 0, 1),
+        mark("key", 1, 5),
+        mark("value", 5, 6),
+        mark("or", 7, 9),
+        mark("key", 10, 14),
+        mark("value", 14, 15),
+      ],
+    ],
+    [
+      "figure tag:talk）",
+      [
+        mark("word", 0, 6),
+        mark("key", 7, 11),
+        mark("value", 11, 15),
+        mark("word", 15, 16),
+      ],
+    ],
+    [
+      "x -(a b)",
+      [
+        mark("word", 0, 1),
+        mark("unsupported", 2, 8),
+        mark("excluded", 2, 5),
+        mark("word", 6, 8),
+      ],
+    ],
+  ])("marks %j", (input, marks) => {
+    expect(searchMarks(input, NAMES)).toEqual(marks);
   });
 });
 

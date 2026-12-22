@@ -1,0 +1,290 @@
+import type { Ask, Hit, Paper } from "#core/search-view/model.ts";
+import type { LiteratureNoteNavigation } from "#obsidian/query-view/note-ports.ts";
+import * as Atom from "effect/reactivity/Atom";
+import type {
+  App,
+  Menu,
+  Plugin,
+  ViewStateResult,
+  WorkspaceLeaf,
+} from "obsidian";
+import { ItemView, Keymap, Scope } from "obsidian";
+import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+
+import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import { zoteroUri } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import type { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
+import {
+  focusBackOnHide,
+  showMenuFromGesture,
+} from "@zotlit/obsidian-kit/menu.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+import {
+  searchIndexRevisionAtom,
+  zoteroRevisionAtom,
+} from "@zotlit/zotero-reads/client/atoms.ts";
+import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+import { itemSelectUri } from "@zotlit/zotero-types/uri";
+
+import { SearchViewBody } from "./body.tsx";
+import { openPaper } from "./open-paper.ts";
+import type { PaperMenuItem } from "./paper-menu.ts";
+import type { SearchRunner } from "./runner.ts";
+import { makeSearchRunner } from "./runner.ts";
+import { askState, FIRST_ASK, savedAsk } from "./saved.ts";
+import type { SearchSurface } from "./surface.ts";
+import "./style.css";
+
+import { sameAsk } from "#core/search-view/model.ts";
+
+export const SEARCH_VIEW_TYPE = "zotlit-search";
+
+export const SEARCH_VIEW_ICON = "text-search";
+
+interface SearchViewDeps {
+  readonly registry: ViewRegistryHandle;
+  readonly opener: Pick<TargetOpener["Service"], "open">;
+  readonly navigation: Pick<
+    LiteratureNoteNavigation["Service"],
+    "open" | "openItem" | "create"
+  >;
+  readonly paperMenu: (paper: PaperMenuItem) => Menu;
+  readonly openSetting: (row: string) => void;
+}
+
+const paperUri = (indexedKey: string) => {
+  const parsed = parseIndexedKey(indexedKey);
+  return parsed && itemSelectUri(parsed.key, parsed.groupID);
+};
+
+const annotationTarget = (
+  hit: Extract<Hit, { kind: "annotation" }>,
+): OpenTarget => ({
+  kind: "annotation",
+  attachmentKey: hit.attachmentKey,
+  annotationKey: hit.key,
+  pageIndex: hit.pageIndex,
+  pageLabel: hit.pageLabel,
+});
+
+interface Session extends Disposable {
+  readonly tasks: ViewRunner;
+  readonly runner: SearchRunner;
+}
+
+export class SearchView extends ItemView {
+  readonly #deps: SearchViewDeps;
+  readonly #asked = Atom.make<Ask>(FIRST_ASK);
+  #session: Session | null = null;
+  #root: Root | null = null;
+
+  constructor(leaf: WorkspaceLeaf, deps: SearchViewDeps) {
+    super(leaf);
+    this.#deps = deps;
+    this.contentEl.addClass("zt-root", "zt-search-view");
+    // Obsidian sends the focus to the page body on Escape; in the view it stays where it is.
+    this.scope = new Scope(this.app.scope);
+    this.scope.register([], "Escape", () => false);
+  }
+
+  override getViewType(): string {
+    return SEARCH_VIEW_TYPE;
+  }
+
+  override getDisplayText(): string {
+    return m.search_view_name();
+  }
+
+  override getIcon(): string {
+    return SEARCH_VIEW_ICON;
+  }
+
+  override getState(): Record<string, unknown> {
+    return {
+      ...super.getState(),
+      ...askState(this.#deps.registry.get(this.#asked)),
+    };
+  }
+
+  override async setState(
+    state: unknown,
+    result: ViewStateResult,
+  ): Promise<void> {
+    await super.setState(state, result);
+    const saved = savedAsk(state);
+    const { registry } = this.#deps;
+    const { runner } = this.#start();
+    if (
+      sameAsk(registry.get(this.#asked), saved) &&
+      registry.get(runner.state)._tag !== "Empty"
+    )
+      return;
+    this.#ask(saved);
+  }
+
+  /** Sets the text of the search field, as a key of the person does. */
+  setText(text: string): void {
+    this.#change({ text });
+  }
+
+  get runner(): SearchRunner {
+    return this.#start().runner;
+  }
+
+  focusSearch(): void {
+    this.contentEl.querySelector<HTMLElement>('[role="searchbox"]')?.focus();
+  }
+
+  #start(): Session {
+    if (this.#session) return this.#session;
+    const { registry } = this.#deps;
+    const release = registry.mount(this.#asked);
+    const tasks = makeViewRunner(registry);
+    const runner = makeSearchRunner(registry, tasks);
+    const session: Session = {
+      tasks,
+      runner,
+      [Symbol.dispose]: () => {
+        runner[Symbol.dispose]();
+        void tasks[Symbol.asyncDispose]();
+        release();
+      },
+    };
+    this.#session = session;
+    return session;
+  }
+
+  #ask(next: Ask): void {
+    this.#deps.registry.set(this.#asked, next);
+    this.#start().runner.ask(next);
+  }
+
+  #change(change: Partial<Ask>): void {
+    const now = this.#deps.registry.get(this.#asked);
+    const next = { ...now, ...change };
+    if (sameAsk(now, next)) return;
+    this.#ask(next);
+    this.#start().tasks.runSync(
+      Workspace.use((workspace) => workspace.requestSaveLayout),
+    );
+  }
+
+  #openPaper(indexedKey: string, event: MouseEvent): void {
+    this.#start().tasks.run(
+      openPaper(this.#deps.navigation, indexedKey, Keymap.isModEvent(event)),
+    );
+  }
+
+  #surface(runner: SearchRunner): SearchSurface {
+    const { registry, opener, paperMenu, openSetting } = this.#deps;
+    const readers = viewTargetOpener(registry, opener);
+    return {
+      runner,
+      asked: this.#asked,
+      change: (change) => this.#change(change),
+      openHit: (paper, hit, event) => {
+        switch (hit.kind) {
+          case "annotation":
+            readers.open(annotationTarget(hit), Keymap.isModEvent(event));
+            return;
+          case "abstract":
+          case "match":
+            this.#openPaper(paper.key, event);
+            return;
+        }
+      },
+      openPaper: (paper, event) => this.#openPaper(paper.key, event),
+      paperMenu: (paper: Paper, row, event) => {
+        const menu = paperMenu({ indexedKey: paper.key, pdf: paper.pdf });
+        const focused = row.doc.activeElement;
+        focusBackOnHide(
+          menu,
+          focused?.instanceOf(HTMLElement) && row.contains(focused)
+            ? focused
+            : (row.querySelector<HTMLElement>("[data-search-title]") ?? row),
+        );
+        showMenuFromGesture(menu, row, event);
+      },
+      paperHref: (paper) => paperUri(paper.key),
+      hitHref: (paper, hit) => {
+        switch (hit.kind) {
+          case "annotation":
+            return zoteroUri(annotationTarget(hit));
+          case "abstract":
+          case "match":
+            return paperUri(paper.key);
+        }
+      },
+      openSetting,
+      focusSearch: () => this.focusSearch(),
+    };
+  }
+
+  protected override async onOpen(): Promise<void> {
+    const { registry } = this.#deps;
+    const { runner } = this.#start();
+    for (const atom of [searchIndexRevisionAtom, zoteroRevisionAtom]) {
+      this.register(registry.mount(atom));
+      this.register(registry.subscribe(atom, () => runner.again()));
+    }
+    this.#root = createRoot(this.contentEl);
+    this.#root.render(
+      <ViewRegistryProvider registry={registry}>
+        <SearchViewBody surface={this.#surface(runner)} />
+      </ViewRegistryProvider>,
+    );
+  }
+
+  protected override async onClose(): Promise<void> {
+    this.#root?.unmount();
+    this.#root = null;
+    this.#session?.[Symbol.dispose]();
+    this.#session = null;
+  }
+}
+
+type SearchViewPlugin = Pick<
+  Plugin,
+  "registerView" | "addCommand" | "addRibbonIcon" | "app"
+>;
+
+export function registerSearchView(
+  plugin: SearchViewPlugin,
+  deps: SearchViewDeps,
+): void {
+  plugin.registerView(SEARCH_VIEW_TYPE, (leaf) => new SearchView(leaf, deps));
+  const open = () => void openSearchView(plugin.app);
+  plugin.addCommand({
+    id: "open-search-view",
+    name: m.command_open_search_view_name(),
+    callback: open,
+  });
+  plugin.addRibbonIcon(
+    SEARCH_VIEW_ICON,
+    m.command_open_search_view_name(),
+    open,
+  );
+}
+
+export async function openSearchView(app: App): Promise<SearchView | null> {
+  const { workspace } = app;
+  let leaf = workspace.getLeavesOfType(SEARCH_VIEW_TYPE)[0];
+  if (!leaf) {
+    const right = workspace.getRightLeaf(false);
+    if (!right) return null;
+    leaf = right;
+    await leaf.setViewState({ type: SEARCH_VIEW_TYPE, active: true });
+  }
+  await workspace.revealLeaf(leaf);
+  const { view } = leaf;
+  if (!(view instanceof SearchView)) return null;
+  view.focusSearch();
+  return view;
+}

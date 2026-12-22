@@ -45,6 +45,8 @@
     "yaml": "catalog:"
   },
   "devDependencies": {
+    "@codemirror/commands": "catalog:",
+    "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
     "@effect/vitest": "catalog:",
     "@preact/preset-vite": "catalog:",
