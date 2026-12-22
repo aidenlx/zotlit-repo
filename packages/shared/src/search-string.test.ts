@@ -228,6 +228,7 @@ describe("OR and parentheses", () => {
     ["(tag:a OR TAG:b)", parsed([], [or(tag(bare("a")), tag(bare("b")))])],
     ["or a Or b", parsed([bare("or"), bare("a"), bare("Or"), bare("b")])],
     ['"OR" a', parsed([phrase("OR"), bare("a")])],
+    ['a OR"b"', parsed([bare("a"), bare("OR"), phrase("b")])],
     [
       "a AND b NOT c | d",
       parsed(["a", "AND", "b", "NOT", "c", "|", "d"].map(bare)),
@@ -274,6 +275,7 @@ describe("OR and parentheses", () => {
     ["x (a b) OR c", unread("more-in-parentheses", "(a b)", 2)],
     ["((a OR b))", unread("nested-parentheses", "((a OR b))", 0)],
     ["-(a OR b)", unread("excluded-parentheses", "-(a OR b)", 0)],
+    ["－（a OR b）", unread("excluded-parentheses", "－（a OR b）", 0)],
     ["注意力 tag:x OR 方法", unread("word-or-condition", "tag:x OR 方法", 4)],
   ])("does not read %j", (input, part) => {
     expect(parseSearch(input, NAMES).unsupported[0]).toEqual(part);
@@ -510,6 +512,7 @@ describe("parseYearSpan", () => {
     ["2019..2015", { from: 2015, to: 2019 }],
     ["2015..", { from: 2015, to: null }],
     ["..1990", { from: null, to: 1990 }],
+    ["800", { from: 800, to: 800 }],
     ["..", null],
     ["2015-2019", null],
     ["20192020", null],
