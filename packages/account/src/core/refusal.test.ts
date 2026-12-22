@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Option } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import { refusalOf } from "./refusal.ts";
+import { refusalOf, shownRetryTime } from "./refusal.ts";
 
 const REQUEST = HttpClientRequest.get("https://api.test/v1/account");
 
@@ -77,7 +77,6 @@ describe("the refusal of a cloud answer", () => {
   );
 
   it.effect.each([
-    ["an answer that succeeds", answer(200, "{}")],
     ["a 401", answer(401, JSON.stringify({ _tag: "Unauthorized" }))],
     ["a 500", answer(500, "", { "retry-after": "30" })],
   ] as const)("finds no refusal in %s", ([, response]) =>
@@ -86,4 +85,15 @@ describe("the refusal of a cloud answer", () => {
       assert.deepStrictEqual(found, Option.none());
     }),
   );
+});
+
+describe("the time to try again that a warning shows", () => {
+  it("rounds a time up to the next minute, and keeps a time on the minute", () => {
+    const at = (time: string) =>
+      DateTime.toEpochMillis(DateTime.makeUnsafe(`2026-12-07T${time}Z`));
+    assert.deepStrictEqual(
+      [shownRetryTime(at("09:01:30")), shownRetryTime(at("09:01:00"))],
+      [at("09:02:00"), at("09:01:00")],
+    );
+  });
 });

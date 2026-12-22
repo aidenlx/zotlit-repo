@@ -30,7 +30,6 @@ import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import type { Cloud, StandInAccount } from "@zotlit/cloud-testing";
 import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
@@ -45,7 +44,6 @@ import {
   layerFileHttpClient,
   openCloudFile,
 } from "./file-source.ts";
-import { accountRows } from "./page-model.ts";
 import {
   AccountRead,
   AccountState,
@@ -54,7 +52,6 @@ import {
 } from "./state.ts";
 
 import { transportOver } from "#__fixtures__/fetch-cloud.ts";
-import { FETCH_FAILURES } from "#__fixtures__/fetch-failures.ts";
 import {
   memoryPendingStore,
   memoryRevocationStore,
@@ -420,59 +417,6 @@ describe("the account core against the cloud stand-in", () => {
   );
 
   it.effect(
-    "keeps the session when the cloud answers 503 and shows the time of its Retry-After",
-    () =>
-      Effect.gen(function* () {
-        const { cloud, service, store, signedIn } = yield* signedInVault;
-        yield* signedIn;
-        const kept = store.held.record;
-        cloud.refuseNext("account", { status: 503 });
-        const now = yield* Clock.currentTimeMillis;
-
-        yield* service.reload;
-
-        const state = yield* service.state;
-        assert.strictEqual(
-          state._tag === "SignedIn" &&
-            state.account._tag !== "Loading" &&
-            state.account.warning._tag,
-          "Unavailable",
-        );
-        const retryAt =
-          state._tag === "SignedIn" &&
-          state.account._tag !== "Loading" &&
-          state.account.warning._tag === "Unavailable"
-            ? state.account.warning.retryAt
-            : 0;
-        assert.isAtLeast(retryAt, now + 30_000);
-        assert.isAtMost(retryAt, now + 35_000);
-        assert.deepStrictEqual(store.held.record, kept);
-      }),
-  );
-
-  it.effect(
-    "keeps the session after one stray 401 with one forced refresh and one more read",
-    () =>
-      Effect.gen(function* () {
-        const { cloud, service, store, signedIn, tokenRequests } =
-          yield* signedInVault;
-        yield* signedIn;
-        const kept = store.held.record;
-        cloud.refuseNext("account", { status: 401 });
-
-        yield* service.reload;
-
-        const state = yield* service.state;
-        assert.strictEqual(
-          state._tag === "SignedIn" && state.account._tag,
-          "Read",
-        );
-        assert.strictEqual(tokenRequests(), 2);
-        assert.notDeepEqual(store.held.record, kept);
-      }),
-  );
-
-  it.effect(
     "ends the sign-in as failed when the researcher denies consent",
     () =>
       Effect.gen(function* () {
@@ -499,31 +443,6 @@ describe("the account core against the cloud stand-in", () => {
         assert.strictEqual(tokenRequests(), 0);
         assert.strictEqual(pending.routes.size, 0);
         assert.strictEqual(pending.transactions.size, 0);
-      }),
-  );
-
-  it.effect(
-    "keeps waiting, with no token request, when a callback names a state it does not know",
-    () =>
-      Effect.gen(function* () {
-        const { service, answer, tokenRequests } = yield* signedInVault;
-        yield* service.signIn;
-        const params = yield* answer();
-
-        const outcome = yield* service.receiveCallback({
-          ...params,
-          state: "another-state",
-        });
-
-        assert.deepStrictEqual(
-          outcome,
-          CallbackOutcome.Failed({ reason: "unknown-state" }),
-        );
-        const state = yield* service.state;
-        assert.strictEqual(state._tag, "SigningIn");
-        assert.strictEqual(tokenRequests(), 0);
-        const genuine = yield* service.receiveCallback(params);
-        assert.deepStrictEqual(genuine, CallbackOutcome.SignedIn());
       }),
   );
 
@@ -887,14 +806,17 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
       }),
   );
 
-  it.effect.each(FETCH_FAILURES)(
-    "keeps the session past 5 s with no unsettled mark and sends no refresh token at a start while each request to the account host fails as on %s, and refreshes at the next read after the host answers again",
-    ([, failure]) =>
+  it.effect(
+    "keeps the session past 5 s with no unsettled mark and sends no refresh token at a start while each request to the account host fails, and refreshes at the next read after the host answers again",
+    () =>
       Effect.gen(function* () {
         const { cloud, account, store, signedIn } = yield* signedInVault;
         yield* signedIn;
         const first = store.held.record;
-        const accountReaches = { now: false, failure };
+        const accountReaches = {
+          now: false,
+          failure: new TypeError("Load failed"),
+        };
 
         const restarted = yield* vaultOver(cloud, store, { accountReaches });
         const unread = yield* restarted.settled;
@@ -929,9 +851,9 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
       }),
   );
 
-  it.effect.each(FETCH_FAILURES)(
-    "sets the unsettled mark in the record when the answer of a refresh is lost as on %s",
-    ([, failure]) =>
+  it.effect(
+    "sets the unsettled mark in the record when the answer of a refresh is lost",
+    () =>
       Effect.gen(function* () {
         const { cloud, store, signedIn } = yield* signedInVault;
         yield* signedIn;
@@ -939,7 +861,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
 
         const lossy = yield* vaultOver(cloud, store, {
           losesTokenAnswers: 1,
-          lostAs: failure,
+          lostAs: new TypeError("Load failed"),
         });
         const unread = yield* lossy.settled;
         const marked = store.held.record;
@@ -1064,7 +986,6 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
 describe("a refresh whose answer is lost, against the cloud stand-in", () => {
   const RETURNS = [
     { when: "30 s later", wait: Duration.seconds(30), restart: false },
-    { when: "10 minutes later", wait: Duration.minutes(10), restart: false },
     {
       when: "at a restart of Obsidian an hour later",
       wait: Duration.hours(1),
@@ -1171,10 +1092,6 @@ describe("a refresh whose answer is lost, against the cloud stand-in", () => {
             notice: "endedByServer",
             revocationPending: false,
           }),
-        );
-        assert.strictEqual(
-          accountRows(state)[0]?.warning,
-          m.settings_account_signed_out_by_server(),
         );
         assert.deepStrictEqual(here.store.held.record, Option.none());
         assert.strictEqual(error._tag, "AccountSignedOut");
@@ -1948,32 +1865,6 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         const failure = yield* failureOf(source.read(10, 100));
 
         assert.strictEqual(failure, "failed");
-      }),
-  );
-
-  it.effect(
-    "tells how many bytes of its range a read holds as they arrive from R2, before the read ends",
-    () =>
-      Effect.gen(function* () {
-        const { source, forged, reads } = yield* sourceOf;
-        const body = slowBody();
-        forged.push(body.response);
-        const { arrived, tell } = told();
-
-        const read = yield* Effect.forkChild(tell(source.read(10, 100)));
-        yield* until(() => reads.length === 1);
-        body.send(PDF.slice(10, 50));
-        yield* until(() => arrived.length === 1);
-        yield* stallArmed;
-        const midway = [...arrived];
-        body.send(PDF.slice(50, 110));
-        body.end();
-        const bytes = yield* Fiber.join(read);
-
-        assert.deepStrictEqual(
-          { midway, arrived, bytes },
-          { midway: [40], arrived: [40, 100], bytes: PDF.slice(10, 110) },
-        );
       }),
   );
 

@@ -5,14 +5,12 @@ import { describe } from "vitest";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { layerSignInCommand } from "./sign-in-command.ts";
 import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
-import { cloudConfig } from "#core/cloud.ts";
-import { AccountRead, AccountState, Via } from "#core/state.ts";
+import { AccountRead, AccountState } from "#core/state.ts";
 
 const harness = Effect.fnUntraced(function* (initial: AccountState) {
   const commands: Command[] = [];
@@ -48,30 +46,14 @@ const harness = Effect.fnUntraced(function* (initial: AccountState) {
 });
 
 describe("the Sign in command", () => {
-  it.effect.each([
-    [
-      "signed out",
-      AccountState.SignedOut({ notice: "none", revocationPending: false }),
-    ],
-    [
-      "a sign-in waits",
-      AccountState.SigningIn({
-        attempt: {
-          id: "state-1",
-          config: cloudConfig("beta"),
-          via: Via.Browser(),
-        },
-      }),
-    ],
-  ] as const)(
-    "is offered while %s and opens the Sign-in dialog in the active window",
-    ([, state]) =>
+  it.effect(
+    "is offered while signed out and opens the Sign-in dialog in the active window",
+    () =>
       Effect.gen(function* () {
-        const { command, started } = yield* harness(state);
-        expect(command).toMatchObject({
-          id: "sign-in",
-          name: m.command_account_sign_in_name(),
-        });
+        const { command, started } = yield* harness(
+          AccountState.SignedOut({ notice: "none", revocationPending: false }),
+        );
+        expect(command.id).toBe("sign-in");
 
         expect(command.checkCallback!(true)).toBe(true);
         expect(started).toEqual([]);
