@@ -101,6 +101,7 @@ export {
   readNamedCreators,
 } from "./creator-names.ts";
 export { readTagValues } from "./tag-values.ts";
+export { readTaggedPapers } from "./tagged-papers.ts";
 
 export {
   readParentCandidateSet,

@@ -850,8 +850,23 @@ const PLAN_PATHS: readonly {
     },
     result: { returnedCount: 10, truncated: true },
     reads: {
-      "universe-rows": [500, 500, 500, 500],
-      "hydrate-chunk": [250, 250, 250, 250, 250, 250, 250, 250, 10],
+      "candidate-set": [520],
+      "universe-rows": [500, 20],
+      "hydrate-chunk": [250, 250, 20, 10],
+    },
+  },
+  {
+    name: "a search with a tag, which names its papers",
+    request: {
+      search: `tag:"${BULK_FIFTH_TAG}" bulk`,
+      fields: ["title"],
+      limit: 10,
+    },
+    result: { returnedCount: 10, truncated: true },
+    reads: {
+      "tagged-paper-candidate-set": [520],
+      "universe-rows": [500, 20],
+      "hydrate-chunk": [10],
     },
   },
   {
@@ -859,8 +874,6 @@ const PLAN_PATHS: readonly {
     request: { search: "author:lovelace bulk", fields: ["title"], limit: 10 },
     result: { returnedCount: 0, truncated: false },
     reads: {
-      "universe-rows": [500, 500, 500, 500, 500, 100],
-      "hydrate-chunk": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       "max-creator-id": [1],
       "creator-names": [2],
       "creator-use": [0],

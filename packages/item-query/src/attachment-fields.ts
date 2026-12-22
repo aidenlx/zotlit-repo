@@ -167,7 +167,7 @@ export const ATTACHMENT_FIELDS = new Map<string, FieldDefinition>([
   ),
 ]);
 
-const itemParent = liftParentRecord({
+export const ATTACHMENT_ITEM = liftParentRecord({
   name: "item",
   vocabulary: () => itemVocabulary(),
   read: (row: QueryAttachment) => row.parent,
@@ -188,7 +188,7 @@ const itemParent = liftParentRecord({
   listed: () => BUILT_IN_NAMES.filter((name) => !ACTIVITY_FIELDS.has(name)),
   syntax: "fields",
 });
-export const ATTACHMENT_PARENTS = [itemParent];
+export const ATTACHMENT_PARENTS = [ATTACHMENT_ITEM];
 
 export function attachmentFieldDefinition(
   name: string,
@@ -252,7 +252,7 @@ export const attachmentFilterRegistry: FilterRegistry<
   QueryAttachment,
   AttachmentNeeds
 > = {
-  prefix: itemParent.name,
+  prefix: ATTACHMENT_ITEM.name,
   longForms: LONG_FORMS.attachments,
   field(name) {
     return (
@@ -262,5 +262,5 @@ export const attachmentFilterRegistry: FilterRegistry<
       )
     );
   },
-  custom: itemParent.custom,
+  custom: ATTACHMENT_ITEM.custom,
 };

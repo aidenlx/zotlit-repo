@@ -29,6 +29,8 @@ export {
   unitBuildProgress,
   unitMatch,
   unitQuery,
+  unitSetRanks,
+  unitsOfPapers,
   unitTermText,
   unitTokens,
   unitWindow,
@@ -74,9 +76,11 @@ export {
 } from "./records.ts";
 export {
   hasTermWithPrefix,
+  itemSetRanks,
   itemWindowRanks,
   itemWindowRows,
   nearTerms,
+  papersWithCreators,
   searchByCitationKeyPrefix,
   searchByZoteroKey,
   searchLibraryGroups,
