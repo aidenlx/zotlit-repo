@@ -16,7 +16,6 @@ const { path } = await yargs(hideBin(process.argv))
   .epilogue(
     "scripts/build-engine.sh gives this script to the SQLite wasm build as its bin.wasm-strip.",
   )
-  .strict()
   .parse();
 const bytes = readFileSync(path);
 const header = Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
