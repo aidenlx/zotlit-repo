@@ -99,8 +99,8 @@ export function parseItemDate(raw: string | null | undefined): ItemDate | null {
 }
 
 /**
- * Parses Original Date or Priority Date. Zotero 10 and earlier store them as
- * text, which this reads as the upgrade to Zotero 11 converts it.
+ * Zotero 10 and earlier store Original Date and Priority Date as text.
+ * Reads that text as the upgrade to Zotero 11 converts it.
  */
 export function parseOriginalDate(
   raw: string | null | undefined,

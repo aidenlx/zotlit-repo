@@ -1326,7 +1326,7 @@
         },
         {
           "name": "originalDate",
-          "description": "Original publication date, or the priority date of a patent, in the same\nform as {@link date}.",
+          "description": "Original publication date; for a patent, the priority date.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -1356,7 +1356,7 @@
         },
         {
           "name": "filingDate",
-          "description": "Filing date of a patent, in the same form as {@link date}.",
+          "description": "Filing date of a patent.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -2326,7 +2326,7 @@
         },
         {
           "name": "originalDate",
-          "description": "Original publication date, or the priority date of a patent, in the same\nform as {@link date}.",
+          "description": "Original publication date; for a patent, the priority date.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -2356,7 +2356,7 @@
         },
         {
           "name": "filingDate",
-          "description": "Filing date of a patent, in the same form as {@link date}.",
+          "description": "Filing date of a patent.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -3612,7 +3612,7 @@
         },
         {
           "name": "originalDate",
-          "description": "Original publication date, or the priority date of a patent, in the same\nform as {@link date}.",
+          "description": "Original publication date; for a patent, the priority date.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -3642,7 +3642,7 @@
         },
         {
           "name": "filingDate",
-          "description": "Filing date of a patent, in the same form as {@link date}.",
+          "description": "Filing date of a patent.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -4741,7 +4741,7 @@
         },
         {
           "name": "originalDate",
-          "description": "Original publication date, or the priority date of a patent, in the same\nform as {@link date}.",
+          "description": "Original publication date; for a patent, the priority date.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -4771,7 +4771,7 @@
         },
         {
           "name": "filingDate",
-          "description": "Filing date of a patent, in the same form as {@link date}.",
+          "description": "Filing date of a patent.",
           "optional": false,
           "type": {
             "kind": "union",

@@ -99,12 +99,9 @@ export interface TemplateItemBaseData {
    * ```
    */
   date: ItemDate | null;
-  /**
-   * Original publication date, or the priority date of a patent, in the same
-   * form as {@link date}.
-   */
+  /** Original publication date; for a patent, the priority date. */
   originalDate: ItemDate | null;
-  /** Filing date of a patent, in the same form as {@link date}. */
+  /** Filing date of a patent. */
   filingDate: ItemDate | null;
   /** Short title. */
   shortTitle: string | null;

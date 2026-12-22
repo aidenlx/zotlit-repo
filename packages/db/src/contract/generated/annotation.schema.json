@@ -359,7 +359,7 @@
               "type": "null"
             }
           ],
-          "description": "Original publication date, or the priority date of a patent, in the same form as `date`."
+          "description": "Original publication date; for a patent, the priority date."
         },
         "filingDate": {
           "anyOf": [
@@ -379,7 +379,7 @@
               "type": "null"
             }
           ],
-          "description": "Filing date of a patent, in the same form as `date`."
+          "description": "Filing date of a patent."
         },
         "shortTitle": {
           "type": ["string", "null"],
