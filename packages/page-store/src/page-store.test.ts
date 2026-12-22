@@ -179,47 +179,6 @@ describe("the page store", () => {
     },
   );
 
-  it.each([
-    ["pragma journal_mode = wal", "main"],
-    ["pragma journal_mode = WAL", "main"],
-    ["pragma journal_mode = 'wal'", "main"],
-    ["pragma journal_mode = w", "main"],
-    ["pragma journal_mode = wa", "main"],
-    ["pragma journal_mode = 'WA'", "main"],
-    ["pragma main.journal_mode(w)", "main"],
-    ["pragma other.journal_mode = wa", "other"],
-  ])(
-    "refuses `%s` with locking_mode = exclusive, and keeps the journal mode and the commits after it",
-    async (pragma, schema) => {
-      const rows = memoryRowStore();
-      const { engine } = await load(rows);
-      using _engine = engine;
-      using database = engine.open({ file: "library.sqlite" });
-      database.exec(
-        `pragma locking_mode = exclusive; attach '/other.sqlite' as other; pragma other.locking_mode = exclusive; create table ${schema}.notes (id integer primary key, body text not null)`,
-      );
-      expect(() => database.exec(pragma)).toThrow(
-        "the page store does not hold a WAL file",
-      );
-      expect(database.db.get(`pragma ${schema}.journal_mode`)).toEqual({
-        journal_mode: "delete",
-      });
-      database.exec(`begin; ${fill(1, ROWS)}; commit`);
-
-      using second = await loadSqliteWasm({
-        wasm,
-        storage: "custom",
-        install: openPageStore(rows).install,
-      });
-      expect(
-        noteCount(
-          second,
-          schema === "main" ? "library.sqlite" : "other.sqlite",
-        ),
-      ).toEqual({ notes: ROWS, integrity: "ok" });
-    },
-  );
-
   it("refuses a commit that writes the WAL file format, and keeps the store as it was", async () => {
     const rows = memoryRowStore();
     const { engine } = await load(rows);
@@ -253,67 +212,6 @@ describe("the page store", () => {
       notes: ROWS,
       integrity: "ok",
     });
-  });
-
-  it.each(["-journal", "-wal", "-shm", "-spill"])(
-    "refuses to open or attach a database whose name ends in %s, writes no row, and keeps the database beside it",
-    async (suffix) => {
-      const rows = memoryRowStore();
-      const { engine } = await load(rows);
-      using _engine = engine;
-      const written = rows.rows.written;
-      expect(() => engine.open({ file: `library.sqlite${suffix}` })).toThrow(
-        "unable to open database",
-      );
-      expect(rows.rows.written).toBe(written);
-
-      using database = engine.open({ file: "library.sqlite" });
-      database.exec(
-        "pragma locking_mode = exclusive; create table notes (id integer primary key, body text not null)",
-      );
-      const before = rows.rows.written;
-      expect(() =>
-        database.exec(`attach '/library.sqlite${suffix}' as side`),
-      ).toThrow("unable to open database");
-      expect(rows.rows.written).toBe(before);
-      database.exec(`begin; ${fill(1, ROWS)}; commit`);
-
-      using second = await loadSqliteWasm({
-        wasm,
-        storage: "custom",
-        install: openPageStore(rows).install,
-      });
-      expect(noteCount(second, "library.sqlite")).toEqual({
-        notes: ROWS,
-        integrity: "ok",
-      });
-    },
-  );
-
-  it("gives the reason when it refuses a database name that SQLite derives", async () => {
-    const pages = openPageStore(memoryRowStore());
-    const errors: unknown[][] = [];
-    using engine = await loadSqliteWasm({
-      wasm,
-      storage: "custom",
-      install: (sqlite3) => {
-        sqlite3.config.error = (...args: unknown[]) => {
-          errors.push(args);
-        };
-        return pages.install(sqlite3);
-      },
-    });
-    expect(() => engine.open({ file: "library.sqlite-wal" })).toThrow(
-      "unable to open database",
-    );
-    expect(errors).toEqual([
-      [
-        "page store: xOpen failed",
-        new Error(
-          "the page store does not open /library.sqlite-wal: SQLite gives the names that end in -journal, -wal or -shm to the files of another database, and the page store gives the names that end in -spill to the bytes of a journal; choose another name for the database",
-        ),
-      ],
-    ]);
   });
 
   it("writes one row for each chunk that a commit changes", async () => {

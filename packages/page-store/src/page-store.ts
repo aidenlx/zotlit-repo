@@ -14,9 +14,6 @@ const WAL_REFUSAL =
   "the page store does not hold a WAL file: set journal_mode to truncate, delete, persist or memory";
 const WAL_FORMAT = 2;
 const SPILLED_JOURNAL = "-spill";
-const DERIVED_SUFFIXES = ["-journal", "-wal", "-shm", SPILLED_JOURNAL] as const;
-const derivedNameRefusal = (name: string) =>
-  `the page store does not open ${name}: SQLite gives the names that end in -journal, -wal or -shm to the files of another database, and the page store gives the names that end in -spill to the bytes of a journal; choose another name for the database`;
 
 const FALLBACK_METHODS = [
   "$xRandomness",
@@ -139,14 +136,6 @@ function installVfs(
     (pointer === 0 ? null : wasm.cstrToJs(pointer)) ??
     `temporary-${++temporary}`;
   const handle = (pointer: number) => handles.get(pointer)!;
-  const setsWal = (args: number) => {
-    const [, name, value] = wasm.cArgvToJs(3, args) ?? [];
-    return (
-      name?.toLowerCase() === "journal_mode" &&
-      !!value &&
-      "wal".startsWith(value.toLowerCase())
-    );
-  };
   const writesWalFormat = (body: FileBody, src: Uint8Array, offset: number) =>
     body instanceof StoredFile &&
     offset === 0 &&
@@ -285,11 +274,7 @@ function installVfs(
           wasm.poke32(out, handle(file).lock.writer ? 1 : 0);
           return 0;
         },
-        xFileControl(file, op, args) {
-          if (op === capi.SQLITE_FCNTL_PRAGMA && setsWal(args)) {
-            wasm.pokePtr(args, wasm.allocCString(WAL_REFUSAL, false));
-            return capi.SQLITE_ERROR;
-          }
+        xFileControl(file, op) {
           if (op !== capi.SQLITE_FCNTL_COMMIT_PHASETWO)
             return capi.SQLITE_NOTFOUND;
           try {
@@ -314,12 +299,6 @@ function installVfs(
             const create = (flags & capi.SQLITE_OPEN_CREATE) !== 0;
             let body: FileBody | undefined;
             if ((flags & capi.SQLITE_OPEN_MAIN_DB) !== 0 && !deleteOnClose) {
-              if (DERIVED_SUFFIXES.some((suffix) => path.endsWith(suffix)))
-                return failed(
-                  "xOpen",
-                  new Error(derivedNameRefusal(path)),
-                  capi.SQLITE_CANTOPEN,
-                );
               body = storedFile(path, create);
             } else {
               body = memory.get(path);
