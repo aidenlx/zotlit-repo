@@ -87,6 +87,7 @@ const DATASETS: readonly ValidationCase[] = [
       ["Title", "unknown-field"],
       ["date.century", "unknown-path"],
       ["title.length", "unknown-path"],
+      ["custom[0]", "unknown-path"],
       ["creators[ ]", "invalid-path"],
       ["title[]", "unknown-path"],
       ["creators.fullName", "unknown-path"],

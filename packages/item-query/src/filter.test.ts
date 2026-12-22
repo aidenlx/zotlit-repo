@@ -445,8 +445,10 @@ describe("string methods", () => {
     ],
     ['title.icontains("ß".repeat(129))', error("argument-out-of-range")],
     ['title.containsAny("x", "a".repeat(257))', error("argument-out-of-range")],
+    ['title.containsAll("a".repeat(257))', error("argument-out-of-range")],
     ['title.replace("a".repeat(257), "")', error("argument-out-of-range")],
     ['title.replace("o", "a".repeat(257)).length', 786],
+    ['title.split("a".repeat(257))', error("argument-out-of-range")],
     ['creators.named("a ".repeat(129))', error("argument-out-of-range")],
     [`("a" + "\u{301}".repeat(61)).fold()`, "a"],
     [`("a" + "\u{301}".repeat(61)).icontains("A")`, true],
@@ -1255,6 +1257,7 @@ describe("date fields", () => {
   it.each([
     ["originalDate", "1850-03-00 March 1850"],
     ["originalDate", "March 1850"],
+    ["priorityDate", "March 1850"],
   ])("reads %s stored as %j as a calendar date", (field, stored) => {
     const of = dated({ [field]: stored });
 
@@ -1439,6 +1442,7 @@ describe("validation", () => {
 
   it.each([
     ["true + 1", "+", ["boolean", "number"]],
+    ["[1] + 1", "+", ["list", "number"]],
     ['"a" - 1', "-", ["string", "number"]],
     ['"a" * "b"', "*", ["string", "string"]],
     ["title * 2", "*", ["string", "number"]],
