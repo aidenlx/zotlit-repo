@@ -49,5 +49,3 @@ export function annotationTypeToName(): never {
 export function parseAnnotationPosition(): never {
   throw new Error("No Zotero database in a browser trial");
 }
-
-export const nameDictionary = {};

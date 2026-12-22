@@ -87,6 +87,7 @@ export async function runInElectron(options: {
   const output = await build({
     configFile: false,
     plugins: [sqlPlugin(), options.plugins],
+    worker: { plugins: () => [sqlPlugin()] },
     logLevel: "silent",
     define: {
       "process.env.NODE_ENV": JSON.stringify("production"),
