@@ -396,7 +396,11 @@ function consumeDatasetQuery<A, E, R>(
           ),
         groupValues: plan.group && plan.group.values,
       },
-      (summary) => Effect.flatMap(markWithoutRows(summary, vocabulary), begin),
+      (summary) =>
+        Effect.flatMap(markWithoutRows(summary, vocabulary), (answer) => {
+          const begun = begin(answer);
+          return work?.apart?.(begun) ?? begun;
+        }),
     );
   });
 }
