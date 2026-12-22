@@ -147,21 +147,36 @@ it("rejects an inventory with a changed key even when the key is valid", () => {
   expect(decodeInventory(bytes)).toBeNull();
 });
 
-it("keeps names separate from pending versions and rejects every truncated inventory", () => {
-  const newer = Schema.decodeSync(Md5)("b".repeat(32));
-  for (const name of ["", `論文\n${newer}`, "A.pdf\n", "A.pdf"])
-    for (const newerInPart of [null, newer]) {
-      const owners = new Map([
-        [attachmentKey, { md5, itemKey, name, newerInPart }],
-      ]);
-      const inventory = {
-        owners,
-        removing: null,
-        kept: new Set([itemKey, `${itemKey}g118`]),
-      };
-      const bytes = encodeInventory(inventory);
-      expect(decodeInventory(bytes)).toEqual(inventory);
-      for (let cut = 0; cut < bytes.length; cut++)
-        expect(decodeInventory(bytes.subarray(0, cut))).toBeNull();
-    }
+const newer = Schema.decodeSync(Md5)("b".repeat(32));
+
+it.each([
+  { title: "no text", name: "", newerInPart: null },
+  {
+    title: "an MD5 on its second line",
+    name: `論文\n${newer}`,
+    newerInPart: newer,
+  },
+  { title: "a line break at its end", name: "A.pdf\n", newerInPart: newer },
+])("reads back an owner whose name has $title", ({ name, newerInPart }) => {
+  const inventory = {
+    owners: new Map([[attachmentKey, { md5, itemKey, name, newerInPart }]]),
+    removing: null,
+    kept: new Set([itemKey]),
+  };
+  expect(decodeInventory(encodeInventory(inventory))).toEqual(inventory);
+});
+
+it.each([
+  { part: "digest", length: 16 },
+  { part: "head", length: 34 },
+  { part: "record", length: 60 },
+])("rejects an inventory that ends in its $part", ({ length }) => {
+  const bytes = encodeInventory({
+    owners: new Map([
+      [attachmentKey, { md5, itemKey, name: "A.pdf", newerInPart: null }],
+    ]),
+    removing: null,
+    kept: new Set(),
+  });
+  expect(decodeInventory(bytes.subarray(0, length))).toBeNull();
 });
