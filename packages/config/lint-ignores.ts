@@ -3,7 +3,7 @@ export const REPO_IGNORE_PATTERNS = [
   // Build output, caches and installed packages are not source.
   "**/dist/**",
   "**/dist-dev/**",
-  "**/dist-mobile/**",
+  "**/dist-mobile*/**",
   "**/build/**",
   "**/.turbo/**",
   "**/.next/**",

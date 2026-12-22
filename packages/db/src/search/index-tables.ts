@@ -8,13 +8,11 @@ import {
   SEARCH_TABLE_DDL,
   TABLE_DDL,
 } from "./ddl.ts";
-import {
-  itemIndexMeta,
-  itemKeyIndexes,
-  replicaItemIndexState,
-  tablePresent,
-  writeItemIndexMeta,
-} from "./sql/queries.gen.ts";
+import { itemIndexMeta } from "./sql/itemIndexMeta.sql";
+import { itemKeyIndexes } from "./sql/itemKeyIndexes.sql";
+import { replicaItemIndexState } from "./sql/replicaItemIndexState.sql";
+import { tablePresent } from "./sql/tablePresent.sql";
+import { writeItemIndexMeta } from "./sql/writeItemIndexMeta.sql";
 import { createUnitIndex } from "./units.ts";
 
 const SEARCH_INDEX_VERSION = 1;

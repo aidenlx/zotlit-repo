@@ -2,11 +2,9 @@ import type { ZoteroDatabase } from "#client/database.ts";
 
 import type { Group as WebApiGroup } from "@zotlit/zotero-api";
 
-import {
-  createGroupLibrary,
-  groupLibrary,
-  writeGroup,
-} from "./sql/queries.gen.ts";
+import { createGroupLibrary } from "./sql/createGroupLibrary.sql";
+import { groupLibrary } from "./sql/groupLibrary.sql";
+import { writeGroup } from "./sql/writeGroup.sql";
 
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 

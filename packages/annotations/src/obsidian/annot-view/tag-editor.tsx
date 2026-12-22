@@ -9,7 +9,7 @@ import {
 import type { RefObject } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { tagTypeToName } from "@zotlit/db";
+import { tagTypeToName } from "@zotlit/db/domain";
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";

@@ -3,12 +3,10 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
-import type { IndexedItemRowsRow } from "./sql/queries.gen.ts";
-import {
-  indexedItemCount,
-  indexedItemRows,
-  itemIDBounds,
-} from "./sql/queries.gen.ts";
+import { indexedItemCount } from "./sql/indexedItemCount.sql";
+import type { IndexedItemRowsRow } from "./sql/indexedItemRows.sql";
+import { indexedItemRows } from "./sql/indexedItemRows.sql";
+import { itemIDBounds } from "./sql/itemIDBounds.sql";
 
 export const INDEXED_FIELD_NAMES = [
   "title",

@@ -1,7 +1,7 @@
 import { Cause, Effect } from "effect";
 
-import { isChildItemFields } from "@zotlit/db";
 import type { Item } from "@zotlit/db";
+import { isChildItemFields } from "@zotlit/db/domain";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { itemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import { libraryLabel } from "@zotlit/plugin-services/core/library-scope/label.ts";

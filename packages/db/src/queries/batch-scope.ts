@@ -1,11 +1,9 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
-import {
-  collectionID,
-  indexedItemIDsByCollection,
-  noteItemIDsByCollection,
-  noteItemIDsByLibrary,
-} from "./sql/queries.gen.ts";
+import { collectionID } from "./sql/collectionID.sql";
+import { indexedItemIDsByCollection } from "./sql/indexedItemIDsByCollection.sql";
+import { noteItemIDsByCollection } from "./sql/noteItemIDsByCollection.sql";
+import { noteItemIDsByLibrary } from "./sql/noteItemIDsByLibrary.sql";
 
 interface CollectionScope {
   libraryID: number;

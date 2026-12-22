@@ -1,11 +1,11 @@
+import type { ItemDate } from "@zotlit/db";
 import {
   creatorFieldModeToName,
   creatorTypePriority,
   parseItemDate,
   parseOriginalDate,
   tagTypeToName,
-} from "@zotlit/db";
-import type { ItemDate } from "@zotlit/db";
+} from "@zotlit/db/domain";
 import type {
   ActivitySignals,
   ChildRelation,

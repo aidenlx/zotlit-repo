@@ -6,16 +6,17 @@
 
 ## Queries
 
-SQL with a fixed text is in the `sql/` folder beside its module. After you edit a `.sql` file, run `pnpm --filter @zotlit/db generate:queries [folder]` and commit `queries.gen.ts`. Read the [query policy](policies/query-authoring.md) before you write a statement.
+SQL with a fixed text is in the `sql/` folder beside its module, and the module imports the `.sql` file. Read the [query policy](policies/query-authoring.md) before you write a statement.
 
 ## Enforced rules
 
-| Rule                                                                                                 | Enforced by                                                   |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| One statement reads a list of ids or keys                                                            | `zotlit-db/keyed-reads` in `src/queries` and `src/item-query` |
-| A `.sql` statement reads all of a table that grows with the library only with a `-- @scan` reason    | `pnpm --filter @zotlit/db generate:queries`                   |
-| A generated type is as narrow as the column, and a directive line is one that the generator can read | `pnpm --filter @zotlit/db generate:queries`                   |
-| An export has a reader in product code; a test is no reader                                          | `pnpm lint:unused`                                            |
+| Rule                                                                                                                | Enforced by                                                   |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| One statement reads a list of ids or keys                                                                           | `zotlit-db/keyed-reads` in `src/queries` and `src/item-query` |
+| A `.sql` statement reads all of a table that grows with the library only with a `-- @scan` reason                   | `pnpm lint:files` on the module that imports it               |
+| A statement fits each layout, its named types fit the columns, and each header line is one that the mapper can read | `pnpm lint:files` on the module that imports it               |
+| A module imports each `.sql` file                                                                                   | `pnpm lint:unused`                                            |
+| An export has a reader in product code; a test is no reader                                                         | `pnpm lint:unused`                                            |
 
 ## Item fields
 

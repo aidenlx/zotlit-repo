@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { Plugin } from "vite";
 import { build } from "vite";
 
+import { sqlPlugin } from "@zotlit/config/sql-module";
 import { checkBundleRuntime } from "@zotlit/scripts/bundle-gate";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
 import { floorSyntax } from "@zotlit/scripts/shell/floor-syntax";
@@ -25,7 +26,7 @@ export function benchmarkBundle(root: string): Plugin {
         root,
         configFile: false,
         define: { __PLUGIN_ID__: JSON.stringify(packageJson.obsidian.id) },
-        plugins: [floorSyntax(), rendererSqlCheck(root)],
+        plugins: [sqlPlugin(), floorSyntax(), rendererSqlCheck(root)],
         build: {
           write: false,
           target: MOBILE_FLOOR_TARGETS,

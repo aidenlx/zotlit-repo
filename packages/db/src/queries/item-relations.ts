@@ -1,6 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
-import { relatedObjects } from "./sql/queries.gen.ts";
+import { relatedObjects } from "./sql/relatedObjects.sql";
 
 import { parseItemUri } from "#lib/zt-note-mark.ts";
 

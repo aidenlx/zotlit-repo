@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { regex } from "@zotlit/config/regex";
-import { annotationColorToName, parseItemDate } from "@zotlit/db";
+import { annotationColorToName, parseItemDate } from "@zotlit/db/domain";
 import { searchFold } from "@zotlit/shared/search-fold";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 

@@ -30,7 +30,7 @@ import {
   Schema,
 } from "effect";
 
-import { parseAnnotationPosition } from "@zotlit/db";
+import { parseAnnotationPosition } from "@zotlit/db/domain";
 import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import {

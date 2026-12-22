@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
-import { CONTRACT_VERSION, USER_LIBRARY_ID } from "@zotlit/db";
+import { USER_LIBRARY_ID } from "@zotlit/db/domain";
+import { CONTRACT_VERSION } from "@zotlit/shared/template-contract";
 
 export const ASSET_DIR = join(import.meta.dirname, "assets");
 

@@ -116,7 +116,7 @@ console.log(
 );
 
 function extractContract(): Pick<ContractIR, "roots" | "types"> {
-  using api = new API({ cwd: process.cwd() });
+  using api = new API({ cwd: process.cwd(), runExternalCode: true });
   const project = api
     .createSnapshot({ openProjects: [TSCONFIG] })
     .getConfiguredProject(TSCONFIG);

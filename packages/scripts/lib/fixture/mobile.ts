@@ -4,8 +4,10 @@ import { join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
-import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
-import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api/scenario";
+import {
+  FakeZoteroApi,
+  READ_ALL_ACCESS,
+} from "@zotlit/web-library/fake-zotero-api";
 import {
   FIXTURE_CONTROL_PREFIX,
   jsonPost,

@@ -21,7 +21,13 @@ const run = (command: string, args: readonly string[], cwd: string) =>
 function packTree(tree: string, out: string) {
   const printed = run(
     process.execPath,
-    [join(tree, "apps/cloud-replica/scripts/pack.ts"), "--out", out],
+    [
+      "--import",
+      join(tree, "packages/config/sql-register.ts"),
+      join(tree, "apps/cloud-replica/scripts/pack.ts"),
+      "--out",
+      out,
+    ],
     tree,
   );
   const [file] = /\S*cloud-replica-[0-9a-f]{64}\.tar\.gz/u.exec(printed) ?? [];

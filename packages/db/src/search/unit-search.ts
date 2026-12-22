@@ -6,14 +6,12 @@ import { sql } from "@zotlit/sqlite";
 import type { HitCondition } from "./hit-condition.ts";
 import { hitHolds } from "./hit-condition.ts";
 import { childTypes } from "./records.ts";
-import {
-  countMetaTables,
-  unitBuildCounts,
-  unitIndexState,
-  unitRanksBetween,
-  unitRanksIn,
-  unitsUnderPapers,
-} from "./sql/queries.gen.ts";
+import { countMetaTables } from "./sql/countMetaTables.sql";
+import { unitBuildCounts } from "./sql/unitBuildCounts.sql";
+import { unitIndexState } from "./sql/unitIndexState.sql";
+import { unitRanksBetween } from "./sql/unitRanksBetween.sql";
+import { unitRanksIn } from "./sql/unitRanksIn.sql";
+import { unitsUnderPapers } from "./sql/unitsUnderPapers.sql";
 import type { SearchToken } from "./statements.ts";
 import {
   UNIT_PHRASE_TOKENS,

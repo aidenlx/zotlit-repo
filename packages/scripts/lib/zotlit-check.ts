@@ -116,6 +116,8 @@ export interface ZotlitCheckConfig {
    * Worker types in `types`, such as "./.cloudflare/types/index.d.ts".
    */
   readonly compilerOptions?: Readonly<Record<string, unknown>>;
+  /** Paths, from the check root, of the TypeScript content mapper packages that each program runs. */
+  readonly contentMappers?: readonly string[];
 }
 
 export function defineConfig(config: ZotlitCheckConfig): ZotlitCheckConfig {
@@ -149,6 +151,7 @@ const CONFIG_KEYS = new Set([
   "rules",
   "ignore",
   "compilerOptions",
+  "contentMappers",
 ]);
 const SCOPE_KEYS = new Set([
   "files",
@@ -281,6 +284,7 @@ export function validateConfig(
     }
   });
   globs(value.ignore, "ignore");
+  strings(value.contentMappers, "contentMappers");
   if (value.compilerOptions !== undefined && !isRecord(value.compilerOptions))
     fail("compilerOptions must be an object.");
   return value;
@@ -395,6 +399,7 @@ export async function runCheck(
         zones: config.zones,
         builtRoots: config.builtRoots,
         boundaries: config.boundaries,
+        contentMappers: config.contentMappers,
       },
       workers,
     ),
@@ -435,7 +440,7 @@ function checkFiles(
   let programFileCount = 0;
   if (roots.length > 0) {
     const files = roots.map((file) => resolve(root, file));
-    using session = openSession(root);
+    using session = openSession(root, config.contentMappers);
     using program = session.program(files, {
       ...SECRET_OPTIONS,
       ...config.compilerOptions,
