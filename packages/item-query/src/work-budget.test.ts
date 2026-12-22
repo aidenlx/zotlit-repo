@@ -394,6 +394,53 @@ it.each([
   },
 );
 
+const HAN = "中".repeat(100_000);
+const ACCENTED = "é".repeat(100_000);
+
+it.each([
+  { filter: "!title", item: { title: ACCENTED }, units: 15_000 },
+  { filter: "title.length", item: { title: ACCENTED }, units: 15_000 },
+  { filter: "title[5]", item: { title: ACCENTED }, units: 100_000 },
+  { filter: "tags.map(index)", item: { tags: [ACCENTED] }, units: 15_000 },
+  { filter: '"b" < title', item: { title: HAN }, units: 1_000_000 },
+  {
+    filter: '"zz".icontains(title)',
+    item: { title: HAN },
+    units: 1_000_000,
+  },
+  {
+    filter: 'title.replace("", "b")',
+    item: { title: "a".repeat(100_000) },
+    units: 500_000,
+  },
+  {
+    filter: 'title.replace("zz", "b")',
+    item: { title: HAN },
+    units: 650_000,
+  },
+  {
+    filter: 'title.containsAny("zz", "yy")',
+    item: { title: HAN },
+    units: 320_000,
+  },
+  {
+    filter: 'creators.named("Posner")',
+    item: { creators: [HAN] },
+    units: 1_000_000,
+  },
+  { filter: "tags.sort()", item: { tags: [HAN, HAN] }, units: 6_000_000 },
+  {
+    filter: "tags.within(title)",
+    item: { title: HAN, tags: [`${HAN}/b`] },
+    units: 50_000,
+  },
+])(
+  "charges $filter for each read of a text of 100,000 characters",
+  ({ filter, item, units }) => {
+    expect(charges(filter, workItem(item), units).stopped).toBe(true);
+  },
+);
+
 const requestedNames = Array.from({ length: 64 }, (_, i) =>
   JSON.stringify(`${i} b c d e f g h i j k l m n o p q r s t u v w`),
 ).join(",");
