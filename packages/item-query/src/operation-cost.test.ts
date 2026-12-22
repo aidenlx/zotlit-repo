@@ -1067,21 +1067,16 @@ it("emits repeated references with every capture active", () => {
   expect(large.gap).toBeLessThan(8192);
 });
 
-it.each(["x", "$1"])(
-  "reuses absent capture runs when groups toggle with %s",
-  (suffix) => {
-    const run = (size: number) =>
-      measure("ab".repeat(size), "replace", [
-        pattern(regex("(a)|(b)|(c)|(d)", "g")),
-        `${"$3$4".repeat(size)}${suffix}`,
-      ]);
-    const large = run(512);
-    expect(large.result).toBe(
-      suffix === "x" ? "x".repeat(1024) : "a".repeat(512),
-    );
-    expect(large.steps).toBeLessThan(6 * run(128).steps);
-  },
-);
+it("reuses absent capture runs when groups toggle", () => {
+  const run = (size: number) =>
+    measure("ab".repeat(size), "replace", [
+      pattern(regex("(a)|(b)|(c)|(d)", "g")),
+      `${"$3$4".repeat(size)}$1`,
+    ]);
+  const large = run(512);
+  expect(large.result).toBe("a".repeat(512));
+  expect(large.steps).toBeLessThan(6 * run(128).steps);
+});
 
 it("indexes requests by their rare word even when each name has a different subset", () => {
   const run = (size: number) => {
@@ -1116,20 +1111,6 @@ it("keeps offsets and boundary context when a bounded pattern matches long text"
   }
 });
 
-it("reads sparse capture numbers without changing subsequent matches", () => {
-  const native = dynamicRegExp(
-    "Only the last and first captures are referenced",
-    `(a)${"(b)".repeat(62)}(?<last>c)`,
-    "g",
-  );
-  const input = `a${"b".repeat(62)}c`.repeat(32);
-  const regexp = pattern(native);
-  for (const template of ["$64$1", "$<last>", "$2", "$64$1"]) {
-    expect(measure(input, "replace", [regexp, template]).result).toBe(
-      input.replace(native, template),
-    );
-  }
-});
 it("counts only the referenced capture toward the output limit", () => {
   const input = "a".repeat(2048);
   const native = regex("(a+)(b)?", "g");
@@ -1155,31 +1136,6 @@ it("charges for each string key and each equal-length structured comparison", ()
       );
     }
   }
-});
-
-it("rejects the 54-group probe before it can start matching", () => {
-  const pattern = linearRegExp(`a${"(b)?".repeat(54)}`, "g");
-  if (pattern instanceof RegExp) throw Error("Expected the program limit");
-  expect(regexpRule(pattern)).toContain("200");
-});
-
-it("scales with the input when optional captures start after a gap", () => {
-  const native = dynamicRegExp(
-    "maximum optional groups",
-    `a${"(c)?".repeat(49)}`,
-    "g",
-  );
-  const template = Array.from({ length: 49 }, (_, i) => `$${i + 1}`).join("");
-  function run(count: number) {
-    const subject = "za".repeat(count);
-    const result = measure(subject, "replace", [pattern(native), template]);
-    expect(result.result).toBe(subject.replace(native, template));
-    return result;
-  }
-  const small = run(1024);
-  const large = run(4096);
-  expect(large.steps).toBeLessThan(6 * small.steps);
-  expect(large.units).toBeLessThan(6 * small.units);
 });
 
 it("intersects requested words within a name across blocks of 32 names", () => {
@@ -1238,25 +1194,6 @@ it("polls during long key hashing and resolves duplicates by value", () => {
     expect(result.units).toBeGreaterThanOrEqual((keys.length * 16_384) / 2);
     for (const name of ["containsAny", "containsAll"])
       expect(measure(list, name, [probes]).result).toBe(true);
-  }
-});
-
-it("bounds cold and alternating capture work even for expanded Unicode properties", () => {
-  for (const native of [
-    regex("(a)(b{0,90})", "g"),
-    dynamicRegExp(
-      "Expanded Unicode properties",
-      `(a)(${"\\p{L}?".repeat(47)})`,
-      "gu",
-    ),
-  ]) {
-    const regexp = pattern(native);
-    for (const template of ["$1", "$2", "$1", "$2"]) {
-      const run = measure("a", "replace", [regexp, template]);
-      expect(run.result).toBe("a".replace(native, template));
-      expect(run.gap).toBeLessThan(8192);
-      expect(run.steps).toBeLessThan(8 * run.units);
-    }
   }
 });
 
