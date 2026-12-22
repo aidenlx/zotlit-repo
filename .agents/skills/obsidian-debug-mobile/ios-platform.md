@@ -4,7 +4,7 @@ Observed on one iPhone SE (2nd generation, iPhone12,8) with iOS 18.6, its WebKit
 
 ## Identity
 
-- `app.appId` is the vault's path, `documents/<vault name>`: it holds a slash, and it changes when the vault is renamed. On desktop it is 16 hex characters. Code that uses it as a folder name gets nested folders; code that validates its form must accept both.
+- `app.appId` is the vault's path, `documents/<vault name>`: it holds a slash, and it changes when the vault is renamed. On desktop it is 16 hex characters.
 
 ## Missing globals
 

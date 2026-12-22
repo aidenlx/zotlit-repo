@@ -1,104 +1,5 @@
 # CI setup
 
-The effective Node version is in `ZOTLIT_TOOLCHAIN` (`node-v26.13.1`): the
-`[env]` of `mise.toml` sets it on the Mac, and the setup action writes the same
-value in CI. The root `turbo.json` puts it in the global hash (`globalEnv`),
-with `mise.toml` (`globalDependencies`); the root `package.json`, which pins
-pnpm, is in the global hash by default. A toolchain change therefore
-invalidates cached tasks even when package source files are unchanged. A shell
-that mise did not activate in the repository has no `ZOTLIT_TOOLCHAIN`, so its
-turbo runs hash apart from the others; run them under `mise exec --`.
-
-## Turborepo cache for CI
-
-The test shards of CI restore and save their local `.turbo` cache through
-GitHub Actions.
-
-The test shards of `CI` run the Electron renderer tests (`it.skipIf(!testElectron)`):
-`mise run test` sets `ZOTLIT_TEST_ELECTRON_PATH` to the Electron of
-`apps/obsidian` and runs the tests under `xvfb-run` for a display, and the
-workflow lets the Electron sandbox start and downloads the Obsidian app archive
-that `mise run init` extracts for the tests that read Obsidian's PDF.js. The
-release gate of `release.yml` skips these tests.
-
-## Release workflow
-
-`.github/workflows/release.yml` runs on every push to `next` and `stable`, and on
-manual dispatch on either branch. Keep its file name: npm trusted publishing
-names it. It publishes ZotLit and the Companion to the publish
-repository `aidenlx/zotlit` (`RELEASE_REPOSITORY`), ZotLit Reader to
-`aidenlx/zotlit-reader` (`PUBLISHED_PLUGINS.reader`) and the Resource Pack to
-`aidenlx/zotlit-resources` (`PUBLISHED_PLUGINS.resources`), and keeps its steps in
-`packages/scripts/lib/release/`:
-
-| Job               | Runs                                                                 | Credential                                                                                                         |
-| ----------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `tokenizer`       | `tokenizer-build.yml`: the Tokenizer Build of the source digest      | none                                                                                                               |
-| `tokenizer-store` | `tokenizer-store.yml` on `next`, when no stored build has the digest | `GITHUB_TOKEN` (`contents: write`, `id-token: write`, attestations, `artifact-metadata: write`)                    |
-| `plan`            | `release-plan.ts`: which products the push ships                     | none (reads the tags of `origin`)                                                                                  |
-| `verify`          | `pnpm verify --release`, the desktop checks skipped                  | `GITHUB_TOKEN` (`attestations: read`)                                                                              |
-| `obsidian`        | `pnpm release:publish obsidian`                                      | npm trusted publishing (`id-token: write`), `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, the tag here) |
-| `zotero`          | `pnpm release:publish zotero`, then the attestation                  | `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, attestations)                                             |
-| `reader`          | `pnpm release:publish reader`                                        | npm trusted publishing (`id-token: write`), `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, the tag here) |
-| `resources`       | `pnpm release:publish resources`                                     | npm trusted publishing (`id-token: write`), `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, the tag here) |
-
-The `obsidian` job pushes the shell commit and the version tag to
-`aidenlx/zotlit` with `RELEASE_REPO_TOKEN`, and the `reader` job pushes them
-to `aidenlx/zotlit-reader` with the same token. A tag pushed with a token, not with
-that repository's own `GITHUB_TOKEN`, starts the shell's `plugin-release.yml` there,
-which runs with its own `GITHUB_TOKEN`: the official Obsidian action
-(`mode: release`, `strict: true`), the Resource Release `res-<version>`, an
-anonymous download check, the attestation of the resources, and the release.
-
-The four publish jobs run in the GitHub environment `release`, so each waits
-for the maintainer's approval. The environment accepts the branches `next` and
-`stable`. It holds `RELEASE_REPO_TOKEN`, and npm trusted publishing names it, so
-a job outside the environment has no credential to publish with. A push
-with no new version starts no publish job and asks for no approval.
-
-`pnpm release:publish <product>` runs the same steps on a machine, with the npm
-login and the Git and `gh` login (or `RELEASE_REPO_TOKEN`). Its `--dry-run`
-packs into a local registry, commits into the bare clone
-`.scratch/publish-remote/<plugin>.git` of the plugin's publish repository, pushes no tag, and prints
-the commands a real run executes.
-
-## Site build
-
-`site-build.yml` calls the Deploy Hook of the Worker `zotlit-docs-beta` on a
-push to `next` that changes a file that the site build of `aidenlx/zotlit-site`
-reads: the message catalogs, `project.inlang`, the Query Schema, and the
-`SKILL.md` and `agents/openai.yaml` of each skill. Workers Builds then builds
-beta from `next` of zotlit-site, and the build clones the head of `next` of
-this repository (ZotLit Home ADR 0011). The secret
-`SITE_BETA_DEPLOY_HOOK` holds the hook URL; while it is not set, the job
-starts nothing.
-
-## Cloudflare configuration
-
-No workflow of this repository deploys the site. Workers Builds of
-`aidenlx/zotlit-site` deploys beta.zotlit.com from its `next` and zotlit.com
-from its `stable` (ZotLit Home ADR 0011). A push to `stable` of this
-repository starts no site build: zotlit.com reads it at the next push to
-`stable` of zotlit-site.
-
-No workflow of either line reads these values of `aidenlx/zotlit-repo` since
-the production cutover, so the maintainer deletes them: the secrets
-`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and
-`R2_SECRET_ACCESS_KEY` (and the R2 token of the last two), and the variable
-`CF_BEACON_TOKEN`.
-
-The `GITHUB_TOKEN` Worker secret is configured separately for each Worker with
-`cf workers secrets update GITHUB_TOKEN --worker <name>`.
-
-## Zotero release host
-
-The release workflow expects a permanent prerelease named `zotero-release` in
-the publish repository (`RELEASE_REPOSITORY` in
-`packages/config/src/worker/repositories.ts`). It exists, with `update.json` and
-`update-beta.json` assets. The workflow downloads those files before it
-updates a release channel, and a missing host fails the release before it
-changes a channel.
-
 ## Settings outside the repository
 
 Before the first release of a plugin. For the desktop plugin (`aidenlx/zotlit`,
@@ -134,6 +35,9 @@ Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
       `gh workflow enable Release -R aidenlx/zotlit-repo`. The workflow needs
       npm 11.5.1 or later; the Node of `mise.toml` brings it. Reader: done.
 
+- [ ] **Environment `release`** of `aidenlx/zotlit-repo`: it needs the approval of
+      the maintainer and accepts the branches `next` and `stable` only.
+      Reader: done.
 - [ ] **`RELEASE_REPO_TOKEN`**, a secret of the environment `release` and not of
       the repository: the fine-grained token needs **Contents: read
       and write** and **Workflows: read and write** on each publish
@@ -166,16 +70,3 @@ Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
       commit. Reader: not done.
 - [ ] **Directory listing**: submit the plugin to
       `obsidianmd/obsidian-releases` and answer the review. Reader: not done.
-
-## Verification
-
-For a CI cache change:
-
-1. Run a clean build of one workspace, such as
-   `pnpm exec turbo run build --filter=@zotlit/obsidian --force`.
-2. Run the same build again and confirm Turbo reports cache hits.
-3. Record the GitHub Actions durations for checkout, setup, install, build, and
-   the complete job before and after the change.
-
-Hosted-runner durations are diagnostic data. They are not a fixed CI pass or
-fail threshold.

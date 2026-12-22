@@ -242,7 +242,7 @@ What a popup control owes the keyboard, the screen reader and the pointer. `Sele
 
 Differences from Bases:
 
-- **`…` menu surface.** Bases opens an Obsidian `Menu` at `--layer-menu`. `Chooser.PageMenu` opens a `PinnedPopover` rendered in the popup ([ADR 0044](adr/0044-menus-and-popovers-are-obsidians-own-primitives.md)). The icon is `more-horizontal`; Bases uses `lucide-more-vertical`.
+- **`…` menu surface.** Bases opens an Obsidian `Menu` at `--layer-menu`. `Chooser.PageMenu` opens a `PinnedPopover` rendered in the popup. The icon is `more-horizontal`; Bases uses `lucide-more-vertical`.
 - **Escape.** On a page, the popup steps back from any focus; when the `…` popover is open, it closes first. In Configure view, Bases reverts a focused text field first and goes back on the next Escape.
 - **Unmount.** A Chooser page leaves the DOM with no blur event, so `useChooserPageText` saves again as the page unmounts. Bases has no such hook.
 - **`Chooser.PageGone`.** It steps back when a page's subject has left the file. Bases has no counterpart.

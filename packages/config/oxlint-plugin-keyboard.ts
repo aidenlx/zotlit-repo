@@ -254,7 +254,7 @@ export const imeGuard: Rule = {
     },
     messages: {
       composing:
-        "Return early while composing(event) holds, or wrap the handler in unlessComposing (@zotlit/ui, packages/ui/src/ime.ts), so Enter and Escape reach the input method that takes or drops a candidate (policies/ime-input.md).",
+        "Return early while composing(event) holds, or wrap the handler in unlessComposing (@zotlit/ui, packages/ui/src/ime.ts), so Enter and Escape reach the input method that takes or drops a candidate.",
     },
     schema: [],
   },

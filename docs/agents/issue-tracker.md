@@ -4,7 +4,7 @@ Issues, specifications, and tickets for this repo live in GitHub Issues at `aide
 
 ## Conventions
 
-- [Triage labels](triage-labels.md) maps each triage role of a skill to its label.
+- Each triage role of a skill (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) is the label of the same name.
 - **Close an issue**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number> --reason completed`. On an already-closed issue, `gh issue close --comment` drops the comment and exits 0.
 
 Run commands inside this clone so `gh` infers the repository from the `origin` remote. When `gh` asks which repository to use, choose `aidenlx/zotlit-repo` with `gh repo set-default aidenlx/zotlit-repo`.

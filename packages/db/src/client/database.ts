@@ -7,10 +7,6 @@ type DrizzleZoteroDatabase = SQLiteAsyncDatabase<
   typeof relations
 >;
 
-/**
- * The client of the read engine: Drizzle with no transaction and no raw
- * handle, so that the engine runs on each driver (ADR 0086).
- */
 export type ZoteroDatabase = Omit<
   DrizzleZoteroDatabase,
   "$client" | "transaction"
