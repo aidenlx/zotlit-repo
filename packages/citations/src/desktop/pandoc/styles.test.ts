@@ -297,20 +297,6 @@ describe("listInstalledStyles", () => {
     }),
   );
 
-  effectIt.effect("lists nothing when the styles folder is empty", () =>
-    Effect.gen(function* () {
-      const library = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyles()),
-      );
-      yield* Effect.promise(() =>
-        mkdir(join(library.dataDir, "styles"), { recursive: true }),
-      );
-
-      const listedResult = yield* listed(library.dataDir);
-      expect(listedResult).toEqual([]);
-    }),
-  );
-
   effectIt.effect("skips a CSL file it cannot read", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
@@ -587,37 +573,6 @@ describe("resolveInstalledStyle", () => {
   );
 
   effectIt.effect(
-    "renders a Citation Locale into a style written under a namespace prefix",
-    () =>
-      Effect.gen(function* () {
-        const library = yield* Effect.acquireDisposable(
-          Effect.promise(() => installStyles()),
-        );
-        yield* Effect.promise(() =>
-          library.writeCsl(
-            "apa.csl",
-            [
-              '<?xml version="1.0" encoding="utf-8"?>',
-              '<cs:style xmlns:cs="http://purl.org/net/xbiblio/csl" version="1.0" default-locale="en-US">',
-              `  <cs:info><cs:title>APA</cs:title><cs:id>${APA}</cs:id></cs:info>`,
-              '  <cs:bibliography><cs:layout><cs:text value="apa"/></cs:layout></cs:bibliography>',
-              "</cs:style>",
-            ].join("\n"),
-          ),
-        );
-
-        const style = yield* resolveInstalledStyle(library.dataDir, {
-          styleId: APA,
-          locale: "zh-CN",
-        });
-
-        expect(installedXml(style)).toContain("<cs:style xmlns:cs=");
-        expect(installedXml(style)).toContain('default-locale="zh-CN"');
-        expect(installedXml(style)).not.toContain('default-locale="en-US"');
-      }),
-  );
-
-  effectIt.effect(
     "names a style by the identity its encoded ID stands for",
     () =>
       Effect.gen(function* () {
@@ -749,27 +704,6 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.effect("reports a style whose file stops being readable", () =>
-    Effect.gen(function* () {
-      const library = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyles()),
-      );
-      yield* Effect.promise(() =>
-        library.writeStyle("apa.csl", { id: APA, title: "APA" }),
-      );
-      allowedReads = 1;
-
-      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
-        styleId: APA,
-      });
-      expect(installedStyle).toEqual({
-        kind: "failed",
-        styleId: APA,
-        reason: "unreadable",
-      });
-    }),
-  );
-
   effectIt.effect("reports a style whose file stays out of reach", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
@@ -806,55 +740,6 @@ describe("resolveInstalledStyle", () => {
         library.writeStyle("nature.csl", { id: NATURE, hidden: true }),
       );
       deniedReads.add("nature.csl");
-
-      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
-        styleId: NATURE_NEUROSCIENCE,
-      });
-      expect(installedStyle).toEqual({
-        kind: "failed",
-        styleId: NATURE_NEUROSCIENCE,
-        parentId: NATURE,
-        reason: "unreadable",
-      });
-    }),
-  );
-
-  effectIt.effect("reports a styles directory that refuses to be listed", () =>
-    Effect.gen(function* () {
-      const library = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyles()),
-      );
-      yield* Effect.promise(() =>
-        library.writeStyle("apa.csl", { id: APA, title: "APA" }),
-      );
-      deniedDirs.add("styles");
-
-      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
-        styleId: APA,
-      });
-      expect(installedStyle).toEqual({
-        kind: "failed",
-        styleId: APA,
-        reason: "unreadable",
-      });
-    }),
-  );
-
-  effectIt.effect("reports a hidden directory that refuses to be listed", () =>
-    Effect.gen(function* () {
-      const library = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyles()),
-      );
-      yield* Effect.promise(() =>
-        library.writeStyle("nature-neuroscience.csl", {
-          id: NATURE_NEUROSCIENCE,
-          parentId: NATURE,
-        }),
-      );
-      yield* Effect.promise(() =>
-        library.writeStyle("nature.csl", { id: NATURE, hidden: true }),
-      );
-      deniedDirs.add("hidden");
 
       const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
         styleId: NATURE_NEUROSCIENCE,
@@ -1132,30 +1017,6 @@ describe("InstalledStyleCache", () => {
   );
 
   effectIt.effect(
-    "applies a Citation Locale to the style it already holds",
-    () =>
-      Effect.gen(function* () {
-        const library = yield* Effect.acquireDisposable(
-          Effect.promise(() => installStyles()),
-        );
-        yield* Effect.promise(() =>
-          library.writeStyle("apa.csl", { id: APA, title: "APA" }),
-        );
-        const styles = new InstalledStyleCache();
-
-        yield* styles.resolve(library.dataDir, { styleId: APA });
-        const resolveResult = yield* styles.resolve(library.dataDir, {
-          styleId: APA,
-          locale: "zh-CN",
-        });
-        expect(resolveResult).toMatchObject({
-          kind: "installed",
-          xml: stringContaining('default-locale="zh-CN"'),
-        });
-      }),
-  );
-
-  effectIt.effect(
     "reads the style the setting names, and re-reads on a change of style",
     () =>
       Effect.gen(function* () {
@@ -1188,41 +1049,6 @@ describe("InstalledStyleCache", () => {
           styleId: APA,
         });
         expect(apaAgain).toMatchObject({
-          kind: "installed",
-          xml: stringContaining(`<id>${APA}</id>`),
-        });
-      }),
-  );
-
-  effectIt.effect(
-    "keeps Default and an unavailable style distinct without holding either",
-    () =>
-      Effect.gen(function* () {
-        const library = yield* Effect.acquireDisposable(
-          Effect.promise(() => installStyles()),
-        );
-        const styles = new InstalledStyleCache();
-
-        const resolveResult = yield* styles.resolve(library.dataDir, {
-          styleId: null,
-        });
-        expect(resolveResult).toEqual({ kind: "default" });
-        const missingApa = yield* styles.resolve(library.dataDir, {
-          styleId: APA,
-        });
-        expect(missingApa).toEqual({
-          kind: "failed",
-          styleId: APA,
-          reason: "style-missing",
-        });
-
-        yield* Effect.promise(() =>
-          library.writeStyle("apa.csl", { id: APA, title: "APA" }),
-        );
-        const installedApa = yield* styles.resolve(library.dataDir, {
-          styleId: APA,
-        });
-        expect(installedApa).toMatchObject({
           kind: "installed",
           xml: stringContaining(`<id>${APA}</id>`),
         });

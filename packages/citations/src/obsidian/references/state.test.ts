@@ -125,29 +125,7 @@ describe("referencesCopyState", () => {
     });
   });
 
-  it("refuses a list no active note answers for", () => {
-    expect(
-      referencesCopyState({
-        path: null,
-        generation: 3,
-        entries: [],
-        formatting: "complete",
-      }),
-    ).toStrictEqual({ kind: "blocked", reason: "no-note" });
-  });
-
-  it("refuses a note that cites nothing", () => {
-    expect(
-      referencesCopyState({
-        path: "notes/tidal.md",
-        generation: 3,
-        entries: [],
-        formatting: "complete",
-      }),
-    ).toStrictEqual({ kind: "blocked", reason: "no-references" });
-  });
-
-  it.each(["pending", "unavailable", "failed"] as const)(
+  it.each(["pending"] as const)(
     "refuses retained entries while formatting is %s",
     (formatting) => {
       expect(

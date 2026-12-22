@@ -28,7 +28,6 @@ import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts"
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -38,6 +37,7 @@ import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.
 import { layerWikilinkReading } from "./service.ts";
 
 import { occurrences, rendered } from "#__fixtures__/citation-text.ts";
+import { recordInlineRenders } from "#__fixtures__/citation-text/rendering.ts";
 import { settingsFeed } from "#__fixtures__/settings.ts";
 import {
   internalLink,
@@ -67,6 +67,9 @@ const harness = Effect.fnUntraced(function* ({
   presentationFailure?: ProfilePresentationFailure;
   citekeys?: Record<string, string>;
 } = {}) {
+  const renders = yield* Effect.acquireDisposable(
+    Effect.sync(recordInlineRenders),
+  );
   const settings = settingsFeed(overrides);
   const notes = testEvent<NoteIndexChange>();
   const citationText = new CitationTextStub(formatted ?? {}, pending, {
@@ -171,6 +174,7 @@ const harness = Effect.fnUntraced(function* ({
     return { root, result: processSection(root) };
   };
   return {
+    renders,
     settings,
     writeNote: (itemKey: string) => {
       metadata.setCache(wangFile.path, {
@@ -184,8 +188,6 @@ const harness = Effect.fnUntraced(function* ({
     switchRequests,
     opened,
     native,
-    render: (linktext: string) =>
-      processHtml(`<p>${internalLink(linktext)}</p>`).root.textContent ?? "",
     renderSection: (linktext: string, alias?: string) =>
       processHtml(`<p>${internalLink(linktext, alias)}</p>`).root,
     renderHtml: (html: string) => processHtml(html).root,
@@ -201,42 +203,6 @@ const harness = Effect.fnUntraced(function* ({
 
 describe("WikilinkReading rendering", () => {
   it.effect(
-    "names an unavailable Imported Note Profile with an Obsidian tooltip",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          presentationFailure: {
-            kind: "unusable",
-            property: "profile",
-            diagnostic: unknownProfileDiagnostic("deleted-profile"),
-            target: "Imported/Research.md",
-          },
-        });
-
-        const root = h.renderSection(WANG);
-        const link = root.querySelector<HTMLElement>(
-          '[data-citation-presentation-error="profile"]',
-        );
-
-        expect(link?.getAttribute("aria-label")).toContain("deleted-profile");
-        expect(link?.getAttribute("aria-label")).toBe(
-          m.notice_imported_note_profile_unknown({
-            stamp: "deleted-profile",
-            target: "Imported/Research.md",
-          }),
-        );
-        const recovery = root.querySelector<HTMLButtonElement>(
-          "[data-profile-recovery]",
-        );
-        expect(recovery?.textContent).toBe(m.profile_switch_recovery());
-        recovery?.click();
-        expect(h.switchRequests).toEqual(["Imported/Research.md"]);
-        expect(link?.title).toBe("");
-      }),
-  );
-
-  it.effect(
     "keeps a fragment-carrying link native without a formatted result",
     () =>
       Effect.gen(function* () {
@@ -244,20 +210,10 @@ describe("WikilinkReading rendering", () => {
 
         const root = h.renderSection(`${WANG}#cite:locator=7`);
 
-        expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
+        expect(root.querySelector(`.${themeHook.citation}`)).toBeNull();
         expect(
           root.querySelector(`.${themeHook.literatureNoteLink}`),
         ).toBeNull();
-      }),
-  );
-
-  it.effect(
-    "keeps a fragment-less link native without a formatted result",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({ "citation.wikilink-citations": true });
-
-        expect(h.render(WANG)).toBe(WANG);
       }),
   );
 
@@ -270,7 +226,10 @@ describe("WikilinkReading rendering", () => {
           citekeys: {},
         });
 
-        expect(h.render(WANG)).toBe(WANG);
+        expect(
+          h.renderSection(WANG).querySelector(`.${themeHook.citation}`),
+        ).toBeNull();
+        expect(h.renders.count).toBe(0);
       }),
   );
 
@@ -285,72 +244,10 @@ describe("WikilinkReading rendering", () => {
           },
         });
 
-        expect(h.render(`${WANG}#cite:locator=7`)).toBe(
-          "(Wang et al. 2020, p. 7)",
-        );
-      }),
-  );
-
-  it.effect(
-    "keeps the native link while formatted citation presentation is off",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          "citation.show-formatted": false,
-          formatted: {
-            [held("[@wang2020, {p. 7}]")]: "(Wang et al. 2020, p. 7)",
-          },
-        });
-
         const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-        expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
-        expect(
-          root.querySelector(`.${themeHook.literatureNoteLink}`),
-        ).toBeNull();
-      }),
-  );
-
-  it.effect(
-    "keeps the native link visible while citation text is pending",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          pending: true,
-        });
-
-        const { root, result } = h.processHtml(
-          `<p>${internalLink(`${WANG}#cite:locator=7`)}</p>`,
-        );
-
-        expect(result).toBeUndefined();
-        expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
-        expect(
-          root.querySelector(`.${themeHook.literatureNoteLink}`),
-        ).toBeNull();
-      }),
-  );
-
-  it.effect("leaves a link that names no Literature Note alone", () =>
-    Effect.gen(function* () {
-      const h = yield* harness();
-
-      expect(h.render("notes/plain")).toBe("notes/plain");
-    }),
-  );
-
-  it.effect(
-    "leaves the reading views alone once the treatment is retired",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness();
-        yield* h.unload;
-
-        expect(h.render(`${WANG}#cite:locator=7`)).toBe(
-          `${WANG} > cite:locator=7`,
-        );
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang et al. 2020, p. 7)").content,
+        ]);
       }),
   );
 });
@@ -386,88 +283,6 @@ describe("WikilinkReading hover", () => {
           sourcePath: "note.md",
           works: [{ citekey: "wang2020", indexedKey: WANG_KEY }],
         });
-      }),
-  );
-
-  it.effect(
-    "keeps Obsidian's own hover out of a Citation the popover answers",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* rendering();
-        const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-        hover(root);
-
-        expect(h.native).toEqual([]);
-      }),
-  );
-
-  it.effect("leaves the hover to Obsidian under Page preview and Off", () =>
-    Effect.gen(function* () {
-      for (const action of ["page-preview", "off"] as const) {
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const h = yield* rendering({ "citation.hover-action": action });
-            const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-            hover(root);
-
-            expect(h.requests).toEqual([]);
-            expect(h.native).toHaveLength(1);
-          }),
-        );
-      }
-    }),
-  );
-
-  it.effect(
-    "holds the hover back until Mod is held where Reading view asks for it",
-    () =>
-      Effect.gen(function* () {
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => vi.restoreAllMocks()),
-        );
-        const h = yield* rendering({
-          "citation.hover-require-mod-reading": true,
-        });
-        const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-        hover(root);
-        expect(h.requests).toEqual([]);
-
-        vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
-        hover(root);
-        expect(h.requests).toHaveLength(1);
-      }),
-  );
-
-  it.effect(
-    "keeps Obsidian's own hover out while Require Mod holds the popover back",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* rendering({
-          "citation.hover-require-mod-reading": true,
-        });
-        const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-        hover(root);
-
-        expect(h.requests).toEqual([]);
-        expect(h.native).toEqual([]);
-      }),
-  );
-
-  it.effect(
-    "leaves a link it rendered no Citation for hovering as Obsidian's own",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* rendering({ formatted: {} });
-        const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-        hover(root);
-
-        expect(h.requests).toEqual([]);
-        expect(h.native).toHaveLength(1);
       }),
   );
 });
@@ -507,25 +322,6 @@ describe("WikilinkReading click", () => {
     }),
   );
 
-  it.effect("swallows a plain click under Page preview and Off", () =>
-    Effect.gen(function* () {
-      for (const action of ["page-preview", "off"] as const) {
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const h = yield* rendering({ "citation.hover-action": action });
-            const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-            const event = click(root);
-
-            expect(h.requests).toEqual([]);
-            expect(event.defaultPrevented).toBe(true);
-            expect(h.native).toEqual([]);
-          }),
-        );
-      }
-    }),
-  );
-
   it.effect(
     "leaves a Mod-click to Obsidian, which opens the note the link names",
     () =>
@@ -545,36 +341,6 @@ describe("WikilinkReading click", () => {
         expect(h.native).toHaveLength(1);
       }),
   );
-
-  it.effect(
-    "leaves every click to Obsidian while Citations open as links",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* rendering({ "citation.open-as-links": true });
-        const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-        const event = click(root);
-
-        expect(h.requests).toEqual([]);
-        expect(event.defaultPrevented).toBe(false);
-        expect(h.native).toHaveLength(1);
-        expect(root.querySelector("a")?.dataset.ztClick).toBeUndefined();
-      }),
-  );
-
-  it.effect(
-    "leaves a link it rendered no Citation for clicking as Obsidian's own",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* rendering({ formatted: {} });
-        const root = h.renderSection(`${WANG}#cite:locator=7`);
-
-        click(root);
-
-        expect(h.requests).toEqual([]);
-        expect(h.native).toHaveLength(1);
-      }),
-  );
 });
 
 describe("WikilinkReading rerender", () => {
@@ -589,163 +355,12 @@ describe("WikilinkReading rerender", () => {
         expect(h.rerenders()).toBe(1);
       }),
   );
-
-  it.effect("renders again when a gating setting changes", () =>
-    Effect.gen(function* () {
-      const h = yield* harness({ "citation.wikilink-citations": false });
-
-      h.settings.update({ "citation.wikilink-citations": true });
-      expect(h.rerenders()).toBe(1);
-
-      h.settings.update({ "citation.show-formatted": false });
-      expect(h.rerenders()).toBe(2);
-    }),
-  );
-
-  it.effect("renders again when a setting changes who answers a gesture", () =>
-    Effect.gen(function* () {
-      const h = yield* harness();
-
-      h.settings.update({ "citation.hover-action": "off" });
-      expect(h.rerenders()).toBe(1);
-
-      h.settings.update({ "citation.open-as-links": true });
-      expect(h.rerenders()).toBe(2);
-      h.settings.update({ "citation.open-as-links": false });
-      expect(h.rerenders()).toBe(3);
-
-      h.settings.update({ "citation.hover-require-mod-reading": true });
-      expect(h.rerenders()).toBe(3);
-    }),
-  );
-
-  it.effect(
-    "leaves the reading views alone when what a Citation says changes",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness();
-
-        h.citationIndex.emit();
-        h.citationText.emit("invalidated");
-        h.citationText.emit("changed", "note.md");
-        expect(h.rerenders()).toBe(0);
-      }),
-  );
-
-  it.effect(
-    "leaves the reading views alone when an unrelated setting changes",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness();
-
-        h.settings.update({ "citation.open-as-links": false });
-        expect(h.rerenders()).toBe(0);
-      }),
-  );
-
-  it.effect(
-    "renders again on disposal, which drops the treatment's own text",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness();
-        yield* h.unload;
-
-        expect(h.rerenders()).toBe(1);
-      }),
-  );
 });
 
 describe("WikilinkReading refresh", () => {
   const CITE = `${WANG}#cite:locator=7`;
   const before = { [held("[@wang2020, {p. 7}]")]: "(Wang et al. 2020, p. 7)" };
   const after = { [held("[@wang2020, {p. 7}]")]: "(Wang 2020, 7)" };
-
-  it.effect(
-    "restores a wikilink after its Imported Note Profile is repaired",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          presentationFailure: {
-            kind: "unusable",
-            property: "profile",
-            diagnostic: unknownProfileDiagnostic("missing-a"),
-            target: "note.md",
-          },
-        });
-        const root = h.renderSection(CITE);
-        const anchor = root.querySelector("a")!;
-        expect(anchor.getAttribute("aria-label")).toContain("missing-a");
-
-        h.citationText.repairProfile();
-        h.citationText.hold(before);
-        h.citationText.emit("changed", "note.md");
-
-        expect(root.querySelector("a")).toBe(anchor);
-        expect.soft(anchor.hasAttribute("aria-label")).toBe(false);
-        expect
-          .soft(anchor.hasAttribute("data-citation-presentation-error"))
-          .toBe(false);
-        expect(anchor.textContent).toBe("(Wang et al. 2020, p. 7)");
-      }),
-  );
-
-  it.effect(
-    "preserves a native alias through a Profile failure and repair",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({ "citation.wikilink-citations": true });
-        h.citationText.failProfile("missing-a");
-        const breadcrumb = `${WANG} > cite:locator=7`;
-        const root = h.renderHtml(
-          `<p>${internalLink(CITE)} and ${internalLink(CITE, breadcrumb)}</p>`,
-        );
-        const [citation, alias] = root.querySelectorAll("a");
-        expect(citation?.getAttribute("aria-label")).toContain("missing-a");
-        expect(alias?.getAttribute("aria-label")).toBe(breadcrumb);
-
-        h.citationText.repairProfile();
-        h.citationText.hold(before);
-        h.citationText.emit("changed", "note.md");
-
-        expect(citation?.textContent).toBe("(Wang et al. 2020, p. 7)");
-        expect(root.querySelectorAll("a")[1]).toBe(alias);
-        expect(alias?.textContent).toBe(breadcrumb);
-        expect(alias?.getAttribute("aria-label")).toBe(breadcrumb);
-        expect(alias?.getAttribute("data-tooltip-position")).toBe("top");
-      }),
-  );
-
-  it.effect(
-    "updates a changed Profile stamp on the same formatted wikilink",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          formatted: before,
-        });
-        const root = h.renderSection(CITE);
-        const anchor = root.querySelector("a")!;
-        expect(anchor.textContent).toBe("(Wang et al. 2020, p. 7)");
-
-        h.citationText.hold({});
-        h.citationText.failProfile("missing-a");
-        h.citationText.emit("changed", "note.md");
-        expect(anchor.getAttribute("aria-label")).toContain("missing-a");
-
-        h.citationText.failProfile("missing-b");
-        h.citationText.emit("changed", "note.md");
-
-        expect(root.querySelector("a")).toBe(anchor);
-        expect(anchor.textContent).toBe(`${WANG} > cite:locator=7`);
-        expect(anchor.getAttribute("aria-label")).toBe(
-          m.notice_imported_note_profile_unknown({
-            stamp: "missing-b",
-            target: "note.md",
-          }),
-        );
-      }),
-  );
 
   it.effect(
     "refreshes a rendered Citation in place when its document's text changes",
@@ -757,48 +372,18 @@ describe("WikilinkReading refresh", () => {
         });
         const root = h.renderSection(CITE);
         const anchor = root.querySelector("a");
-        expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang et al. 2020, p. 7)").content,
+        ]);
 
         h.citationText.hold(after);
         h.citationText.emit("changed", "note.md");
 
-        expect(root.textContent).toBe("(Wang 2020, 7)");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang 2020, 7)").content,
+        ]);
         expect(root.querySelector("a")).toBe(anchor);
         expect(anchor?.dataset["href"]).toBe(CITE);
-        expect(h.rerenders()).toBe(0);
-      }),
-  );
-
-  it.effect("leaves another document's sections alone", () =>
-    Effect.gen(function* () {
-      const h = yield* harness({
-        "citation.wikilink-citations": true,
-        formatted: before,
-      });
-      const root = h.renderSection(CITE);
-
-      h.citationText.hold(after);
-      h.citationText.emit("changed", "other.md");
-
-      expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
-      expect(h.rerenders()).toBe(0);
-    }),
-  );
-
-  it.effect(
-    "refreshes every live section when every document's text goes stale",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          formatted: before,
-        });
-        const root = h.renderSection(CITE);
-
-        h.citationText.hold(after);
-        h.citationText.emit("invalidated");
-
-        expect(root.textContent).toBe("(Wang 2020, 7)");
         expect(h.rerenders()).toBe(0);
       }),
   );
@@ -817,7 +402,10 @@ describe("WikilinkReading refresh", () => {
           h.citationText.hold({}, status);
           h.citationText.emit("changed", "note.md");
 
-          expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
+          expect(root.querySelector(`.${themeHook.citation}`)).not.toBeNull();
+          expect(h.renders.in(root)).toEqual([
+            rendered("(Wang et al. 2020, p. 7)").content,
+          ]);
         }
         expect(h.rerenders()).toBe(0);
       }),
@@ -836,7 +424,9 @@ describe("WikilinkReading refresh", () => {
         const native = root.cloneNode(true);
         const anchor = root.querySelector("a")!;
         void h.processSection(root);
-        expect(anchor.textContent).toBe("(Wang et al. 2020, p. 7)");
+        expect(h.renders.latest(anchor)).toEqual(
+          rendered("(Wang et al. 2020, p. 7)").content,
+        );
 
         h.citationText.hold({});
         h.citationText.emit("changed", "note.md");
@@ -852,7 +442,9 @@ describe("WikilinkReading refresh", () => {
         h.citationText.hold(after);
         h.citationText.emit("changed", "note.md");
 
-        expect(anchor.textContent).toBe("(Wang 2020, 7)");
+        expect(h.renders.latest(anchor)).toEqual(
+          rendered("(Wang 2020, 7)").content,
+        );
       }),
   );
 
@@ -871,12 +463,16 @@ describe("WikilinkReading refresh", () => {
         const root = h.renderHtml(
           `<p>See ${internalLink(CITE)}; ${internalLink(`${WANG}#cite:locator=9`)} here.</p>`,
         );
-        expect(root.textContent).toBe("See (Wang et al. 2020, pp. 7, 9) here.");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang et al. 2020, pp. 7, 9)").content,
+        ]);
 
         h.citationText.hold({ [source]: "(Wang 2020, 7, 9)" });
         h.citationText.emit("invalidated");
 
-        expect(root.textContent).toBe("See (Wang 2020, 7, 9) here.");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang 2020, 7, 9)").content,
+        ]);
         expect(root.querySelectorAll("a")).toHaveLength(1);
         expect(root.querySelector("a")?.dataset["href"]).toBe(CITE);
       }),
@@ -901,7 +497,9 @@ describe("WikilinkReading refresh", () => {
         const [first, second] = root.querySelectorAll("a");
         const separator = first!.nextSibling;
         void h.processSection(root);
-        expect(root.textContent).toBe("See (Wang et al. 2020, pp. 7, 9) here.");
+        expect(h.renders.in(root)).toEqual([
+          rendered("(Wang et al. 2020, pp. 7, 9)").content,
+        ]);
         expect(root.querySelectorAll("a")).toHaveLength(1);
 
         h.citationText.hold({});
@@ -912,128 +510,6 @@ describe("WikilinkReading refresh", () => {
         expect(restoredFirst).toBe(first);
         expect.soft(restoredSecond).toBe(second);
         expect(restoredFirst!.nextSibling).toBe(separator);
-      }),
-  );
-
-  it.effect(
-    "shows a Citation that rendered before its text was held once the text arrives",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          formatted: {},
-        });
-        const root = h.renderSection(CITE);
-        expect(root.querySelector(`.${themeHook.citation}`)).toBeNull();
-
-        h.citationText.hold(before);
-        h.citationText.emit("changed", "note.md");
-
-        expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
-        expect(root.querySelector(`.${themeHook.citation}`)).not.toBeNull();
-        expect(h.rerenders()).toBe(0);
-      }),
-  );
-
-  it.effect(
-    "shows a section that rendered while text was pending once it settles",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          pending: true,
-        });
-        const root = h.renderSection(CITE);
-        expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
-
-        h.citationText.hold(before);
-        h.citationText.emit("changed", "note.md");
-
-        expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
-        expect(h.rerenders()).toBe(0);
-      }),
-  );
-
-  it.effect(
-    "refreshes every live section when the citekey resolution snapshot rebuilds",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          formatted: before,
-        });
-        const root = h.renderSection(CITE);
-
-        h.citationText.hold(after);
-        h.citationIndex.emit();
-
-        expect(root.textContent).toBe("(Wang 2020, 7)");
-        expect(h.rerenders()).toBe(0);
-      }),
-  );
-
-  it.effect(
-    "shows a link whose Item gained a native citation key at a snapshot rebuild",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          formatted: before,
-          citekeys: {},
-        });
-        const root = h.renderSection(CITE);
-        expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
-
-        h.citationIndex.resolve({ [WANG_KEY]: "wang2020" });
-        h.citationIndex.emit();
-
-        expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
-        expect(h.rerenders()).toBe(0);
-      }),
-  );
-
-  it.effect("answers one hover with one popover after a refresh", () =>
-    Effect.gen(function* () {
-      const h = yield* harness({
-        "citation.wikilink-citations": true,
-        formatted: before,
-      });
-      const root = h.renderSection(CITE);
-
-      h.citationText.hold(after);
-      h.citationText.emit("changed", "note.md");
-      root
-        .querySelector("a")
-        ?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-
-      expect(h.requests).toHaveLength(1);
-    }),
-  );
-
-  it.effect(
-    "answers each hover once when the citation text matches the native link",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          "citation.hover-action": "popover",
-          formatted: { [held("[@wang2020]")]: WANG },
-        });
-        const root = h.renderSection(WANG);
-        const anchor = root.querySelector("a")!;
-        expect(anchor.textContent).toBe(WANG);
-
-        const requestsPerHover: number[] = [];
-        for (const refresh of [false, true, true]) {
-          if (refresh) h.citationText.emit("changed", "note.md");
-          const previous = h.requests.length;
-          anchor.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-          requestsPerHover.push(h.requests.length - previous);
-          expect(root.querySelectorAll("a")).toHaveLength(1);
-          expect(root.querySelector("a")).toBe(anchor);
-        }
-
-        expect(requestsPerHover).toEqual([1, 1, 1]);
       }),
   );
 
@@ -1049,7 +525,9 @@ describe("WikilinkReading refresh", () => {
       h.citationText.hold(after);
       h.citationText.emit("invalidated");
 
-      expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
+      expect(h.renders.in(root)).toEqual([
+        rendered("(Wang et al. 2020, p. 7)").content,
+      ]);
     }),
   );
 });

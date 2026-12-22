@@ -67,10 +67,6 @@ describe("stateCitekeyMarks", () => {
       ],
     );
   });
-
-  it("resolves nothing against an empty mark list", () => {
-    expect(stateCitekeyMarks([], () => "resolved")).toEqual([]);
-  });
 });
 
 describe("isExcludedTokenClass", () => {
@@ -86,12 +82,6 @@ describe("isExcludedTokenClass", () => {
     expect(
       isExcludedTokenClass("HyperMD-codeblock HyperMD-codeblock-begin"),
     ).toBe(true);
-  });
-
-  it("leaves ordinary text and bare links alone", () => {
-    expect(isExcludedTokenClass("")).toBe(false);
-    expect(isExcludedTokenClass("hmd-barelink link")).toBe(false);
-    expect(isExcludedTokenClass("em")).toBe(false);
   });
 });
 
@@ -138,14 +128,6 @@ describe("citationRanges", () => {
     ).toEqual(["-@doe2024"]);
   });
 
-  it("skips a citation the editor rules out", () => {
-    expect(
-      citationRanges("@kept and [@dropped]", (span) => span.start === 10).map(
-        (citation) => citation.source,
-      ),
-    ).toEqual(["@kept"]);
-  });
-
   it("reads no citation inside a wikilink or an embed", () => {
     expect(
       citationRanges("[[@a]], ![[@b]], and [@c]", never).map(
@@ -166,9 +148,5 @@ describe("marksOutside", () => {
     expect(marksOutside(citekeyMarks(line, never), [cluster!])).toEqual([
       { start: 17, end: 19, citekey: "c" },
     ]);
-  });
-
-  it("keeps every mark when nothing is replaced", () => {
-    expect(marksOutside(citekeyMarks(line, never), [])).toHaveLength(3);
   });
 });

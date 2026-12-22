@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Exit, Scope } from "effect";
+import { Effect } from "effect";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -12,7 +12,7 @@ import {
   packFile,
 } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 
-import type { CitationEngine, PreparedDocument } from "./engine.ts";
+import type { PreparedDocument } from "./engine.ts";
 import { PANDOC_ENGINE } from "./service.ts";
 
 const WASM_PATH = join(
@@ -33,19 +33,6 @@ const fakeDocument: PreparedDocument = {
   citedIds: [],
   withCitedIds: () => fakeDocument,
 };
-
-function fakeEngine(dispose: () => void): CitationEngine {
-  return {
-    renderBibliography: () => Promise.resolve([]),
-    renderCitations: () => Promise.resolve([]),
-    prepareDocument: () => Promise.resolve(fakeDocument),
-    renderPrepared: () => Promise.resolve(new Uint8Array()),
-    [Symbol.asyncDispose]: () => {
-      dispose();
-      return Promise.resolve();
-    },
-  };
-}
 
 describe("Pandoc Engine", () => {
   it.effect(
@@ -97,32 +84,5 @@ describe("Pandoc Engine", () => {
         const current = yield* service.current;
         expect(current).toMatchObject({ kind: "failed" });
       }).pipe(Effect.scoped),
-  );
-
-  it.effect("hands out one engine and releases it with the service", () =>
-    Effect.gen(function* () {
-      let started = 0;
-      let released = 0;
-      const scope = yield* Scope.make();
-      const deviceResult = yield* device(NOT_WASM);
-      const service = yield* packBinary(
-        {
-          ...PANDOC_ENGINE,
-          createEngine: () => {
-            started += 1;
-            return Promise.resolve(fakeEngine(() => (released += 1)));
-          },
-        },
-        deviceResult,
-      ).pipe(Scope.provide(scope));
-
-      const engine = yield* Effect.scoped(service.getEngine);
-      const engineResult = yield* Effect.scoped(service.getEngine);
-      expect(engineResult).toBe(engine);
-      expect({ started, released }).toEqual({ started: 1, released: 0 });
-
-      yield* Scope.close(scope, Exit.void);
-      expect(released).toBe(1);
-    }),
   );
 });

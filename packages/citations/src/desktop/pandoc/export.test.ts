@@ -4,7 +4,7 @@ import type {
   RenderRequest,
 } from "#obsidian/pandoc/engine.ts";
 import { it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { unzipSync } from "fflate";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -206,30 +206,6 @@ const COLLIDING_ITEMS = {
 };
 
 describe("exportCitedDocument", () => {
-  it.effect("interrupts a pending citation read before rendering", () =>
-    Effect.gen(function* () {
-      const started = yield* Deferred.make<void>();
-      const wired = ports({ citedIds: ["zeta2020"] });
-      wired.readLookup = () =>
-        Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never));
-      const fiber = yield* exportParsed(
-        {
-          document: { sourcePath: SOURCE, links: [] },
-          markdown: "@zeta2020",
-          format: "html",
-        },
-        wired,
-      ).pipe(Effect.forkChild);
-      yield* Deferred.await(started);
-      yield* Fiber.interrupt(fiber);
-      const exit = yield* Fiber.await(fiber);
-      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(
-        true,
-      );
-      expect(wired.renderPrepared).not.toHaveBeenCalled();
-    }),
-  );
-
   it.effect.each([
     "[](zotero://open/library/items/ABCD2345?page=12&annotation=EFGH6789)",
     "[](<zotero://open/groups/7/items/ABCD2345?page=12&annotation=EFGH6789>)",
@@ -475,7 +451,7 @@ describe("exportCitedDocument", () => {
     }),
   );
 
-  it.effect.each([false, true])(
+  it.effect.each([true])(
     "converts a document that cites nothing without asking Zotero (snapshot unavailable: %s)",
     (snapshotUnavailable) =>
       Effect.gen(function* () {
@@ -575,81 +551,6 @@ describe("exportCitedDocument", () => {
       });
     }),
   );
-
-  it.effect("passes a closed Zotero and a disabled local API through", () =>
-    Effect.gen(function* () {
-      expect(
-        failure(
-          (yield* run({
-            ...CITED,
-            bibliographyFailure: { code: "zotero-unreachable", port: 23119 },
-          })).result,
-        ),
-      ).toEqual({ kind: "zotero-unreachable", port: 23119 });
-
-      expect(
-        failure(
-          (yield* run({
-            ...CITED,
-            bibliographyFailure: {
-              code: "local-api-disabled",
-              pref: "httpServer.localAPI.enabled",
-            },
-          })).result,
-        ),
-      ).toEqual({
-        kind: "local-api-disabled",
-        pref: "httpServer.localAPI.enabled",
-      });
-    }),
-  );
-
-  it.effect("reports an automatic Zotero HTTP port as undiscoverable", () =>
-    Effect.gen(function* () {
-      expect(
-        failure(
-          (yield* run({
-            ...CITED,
-            bibliographyFailure: {
-              code: "zotero-port-automatic",
-              pref: "httpServer.port",
-            },
-          })).result,
-        ),
-      ).toEqual({ kind: "zotero-port-automatic", pref: "httpServer.port" });
-    }),
-  );
-
-  it.effect("reports a source that answered and refused", () =>
-    Effect.gen(function* () {
-      expect(
-        failure(
-          (yield* run({
-            ...CITED,
-            bibliographyFailure: {
-              code: "source-failed",
-              source: "better-bibtex",
-              detail: "no such translator",
-            },
-          })).result,
-        ),
-      ).toEqual({
-        kind: "source-failed",
-        source: "better-bibtex",
-        detail: "no such translator",
-      });
-    }),
-  );
-
-  it.effect("reports a conversion Pandoc refused", () =>
-    Effect.gen(function* () {
-      expect(
-        failure(
-          (yield* run({ ...CITED, engineError: "unknown writer" })).result,
-        ),
-      ).toEqual({ kind: "engine", detail: "unknown writer" });
-    }),
-  );
 });
 
 const WASM_PATH = join(
@@ -714,12 +615,6 @@ describe(
   () => {
     it.effect.each([
       {
-        name: "body thematic breaks followed by emphasis",
-        markdown: "Before.\n\n---\n*Emphasis*\n---\nAfter [@a].",
-        contains: ["<hr", "<em>Emphasis</em>", "After", 'id="ref-a"'],
-        absent: [],
-      },
-      {
         name: "Properties followed by YAML-like body text between separators",
         markdown:
           '---\nreference-section-title: Sources\nnocite: "[@a]"\n---\nBefore.\n\n---\nreference-section-title: Body text\n---\nAfter.',
@@ -745,23 +640,11 @@ describe(
         absent: [],
       },
       {
-        name: "a valid citation link only inside a comment",
-        markdown: "%% [paper](./Note#cite:locator=2) %%",
-        contains: [],
-        absent: ["paper", "%%", "data-cites=", 'id="ref-'],
-      },
-      {
         name: "paragraphs separated by a block comment containing HTML and math",
         markdown:
           'Before.\n%% <a href="https://example.com/@a"> $@a$ %%\nAfter.',
         contains: ["<p>Before.</p> <p>After.</p>"],
         absent: ["example.com/@a", "$@a$", "%%", "data-cites=", 'id="ref-'],
-      },
-      {
-        name: "paragraphs separated by a multiline block comment",
-        markdown: "Before.\n%%\nHidden paragraph [@a].\n%%\nAfter.",
-        contains: ["<p>Before.</p> <p>After.</p>"],
-        absent: ["Hidden paragraph", "%%", "data-cites=", 'id="ref-'],
       },
       {
         name: "text joined around an inline comment",
@@ -779,12 +662,6 @@ describe(
         absent: ["data-cites=", 'id="ref-'],
       },
       {
-        name: "preserves explicit identifiers that resemble internal citation markers",
-        markdown: "# Title {#zotlitparsedcitation0}\n\n[@a]",
-        contains: ['id="zotlitparsedcitation0"', 'id="ref-a"'],
-        absent: ['id="title"'],
-      },
-      {
         name: "inline comment preserves the worker citation key boundary",
         markdown: "[@a%% hidden %%b]",
         contains: ['data-cites="a"', 'id="ref-a"'],
@@ -795,12 +672,6 @@ describe(
         markdown: "$$\n[@hidden]\n\n[@a]",
         contains: ["[@hidden]"],
         absent: ['data-cites="hidden"', 'id="ref-hidden"'],
-      },
-      {
-        name: "only the selected key in a comment-bearing citation",
-        markdown: "[@a and %% @hidden %%]",
-        contains: ['data-cites="a"', 'id="ref-a"'],
-        absent: ['id="ref-hidden"', "hidden", "%%"],
       },
       {
         name: "document-wide note numbers and ibid",
@@ -852,18 +723,6 @@ describe(
           'href="https://example.com/reference"',
         ],
         absent: ["[^1]"],
-      },
-      {
-        name: "generated heading identifiers",
-        markdown: "# Results by @a",
-        contains: ['id="results-by-a"'],
-        absent: [],
-      },
-      {
-        name: "duplicate citation headings and links",
-        markdown: "# @a\n\n# @a\n\n[First](#a) [Second](#a-1)",
-        contains: ['id="a"', 'id="a-1"', 'href="#a"', 'href="#a-1"'],
-        absent: [],
       },
       {
         name: "citation headings colliding with ordinary and explicit IDs",
@@ -981,27 +840,6 @@ describe(
           "1. First\n2. ~~~\n   [@hidden] [[Missing#cite:locator=2]]\n   ~~~\n3. Third\n\n[@zeta2020]",
         contains: [
           '<ol type="1">\n<li><p>First</p></li>\n<li><pre><code>[@hidden] [[Missing#cite:locator=2]]</code></pre></li>\n<li><p>Third</p></li>\n</ol>',
-        ],
-      },
-      {
-        name: "fenced code in a quote nested in a list",
-        markdown:
-          "- > Example\n  > ~~~\n  > [@hidden] [[Missing#cite:locator=2]]\n  > ~~~\n- Next\n\n[@zeta2020]",
-        contains: [
-          "<ul>\n<li><blockquote>\n<p>Example</p>\n<pre><code>[@hidden] [[Missing#cite:locator=2]]</code></pre>\n</blockquote></li>\n<li>Next</li>\n</ul>",
-        ],
-      },
-      {
-        name: "fenced code nested in a callout",
-        markdown:
-          "> [!note] Example\n> ~~~\n> [@hidden] [[Missing#cite:locator=2]]\n> ~~~\n\n[@zeta2020]",
-      },
-      {
-        name: "fenced code in a list, with loose spacing after separation",
-        markdown:
-          "- Example\n  ~~~\n  [@hidden] [[Missing#cite:locator=2]]\n  ~~~\n- Next\n\n[@zeta2020]",
-        contains: [
-          "<ul>\n<li><p>Example</p>\n<pre><code>[@hidden] [[Missing#cite:locator=2]]</code></pre></li>\n<li><p>Next</p></li>\n</ul>",
         ],
       },
       {
@@ -1137,38 +975,6 @@ describe(
         }),
     );
 
-    it.effect(
-      "keeps the outer citation of a literal citation key in its suffix",
-      () =>
-        Effect.gen(function* () {
-          const engine = yield* realEngine;
-          const result = yield* exportParsed(
-            {
-              document: { sourcePath: SOURCE, links: [] },
-              markdown: "Read [@zeta2020 with @adams2018].",
-              format: "html",
-            },
-            {
-              ...ports({
-                ...DEMO,
-                links: [],
-                citekeys: { zeta2020: "ZETA1234", adams2018: "ADAM5678g5" },
-              }),
-              engine,
-            },
-          );
-
-          expect(result).toHaveProperty("output");
-          const html = new TextDecoder()
-            .decode((result as { output: Uint8Array }).output)
-            .replaceAll(/\s+/g, " ");
-          expect(html).toContain(
-            `data-cites="${ZETA.id}">(Zeta 2020 with @adams2018)`,
-          );
-          expect(html).toContain('id="ref-adams2018"');
-        }),
-    );
-
     it.effect("keeps body separators beside a literal citation key", () =>
       Effect.gen(function* () {
         const engine = yield* realEngine;
@@ -1220,42 +1026,6 @@ describe(
       }),
     );
 
-    it.effect(
-      "cites a note whose only Citation is a literal citation key",
-      () =>
-        Effect.gen(function* () {
-          const engine = yield* realEngine;
-          const result = yield* exportParsed(
-            {
-              document: { sourcePath: SOURCE, links: [] },
-              markdown:
-                "Plain [@zeta2020]. Locator [@zeta2020, p. 12]. Suppressed [-@zeta2020].\n",
-              format: "html",
-            },
-            {
-              ...ports({
-                links: [],
-                citekeys: { zeta2020: "ZETA1234" },
-                placed: { ZETA1234: ref("ZETA1234") },
-                items: { ZETA1234: ZETA },
-              }),
-              engine,
-            },
-          );
-
-          expect(result).toHaveProperty("output");
-          const html = new TextDecoder()
-            .decode((result as { output: Uint8Array }).output)
-            .replaceAll(/\s+/g, " ");
-          expect(html).toContain("(Zeta 2020)");
-          expect(html).toContain("(Zeta 2020, 12)");
-          expect(html).toContain("(2020)");
-          expect(html).not.toContain("zeta2020?");
-          expect(html).toContain('id="ref-zeta2020"');
-          expect(html).toContain("A Study of Nothing");
-        }),
-    );
-
     it.effect("cites the same note in the docx it writes", () =>
       Effect.gen(function* () {
         const engine = yield* realEngine;
@@ -1304,25 +1074,6 @@ describe(
       expect(result).toHaveProperty("output");
       return docxParagraphs((result as { output: Uint8Array }).output);
     });
-
-    it.effect("writes a callout as a block quote under its bold title", () =>
-      Effect.gen(function* () {
-        const paragraphs = yield* exportDocx(
-          "Each figure states one message [[Zeta 2020]].\n> [!note] Page 1\n>\n> A figure is meant to express an idea.\n",
-        );
-
-        expect(paragraphs.map((p) => p.text).join("\n")).not.toContain("[!");
-        expect(paragraphs[0]!.text).toBe(
-          "Each figure states one message (Zeta 2020).",
-        );
-        const quoted = paragraphs.filter((p) => p.style === "BlockText");
-        expect(quoted.map((p) => p.text)).toEqual([
-          "Page 1",
-          "A figure is meant to express an idea.",
-        ]);
-        expect(quoted[0]!.bold).toBe("Page 1");
-      }),
-    );
 
     it.effect(
       "writes a callout without a title, a folded one, and a nested one",

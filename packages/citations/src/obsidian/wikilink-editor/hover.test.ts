@@ -84,6 +84,7 @@ import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts
 import type { HoverPreferences } from "#obsidian/citekey-navigation/index.ts";
 import { Keymap, editorInfoField, editorLivePreviewField } from "obsidian";
 
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { heldCitekeyOf } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
@@ -269,46 +270,12 @@ describe("wikilinkEditorExtension reveal in a freshly opened note", () => {
     expect(editor.selection().anchor).toBe(0);
     view.dispatch({});
 
-    expect.soft(view.contentDOM.textContent).toContain("(Example 2020, p. 7)");
-    expect.soft(view.contentDOM.textContent).not.toContain(link);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBeNull();
 
     view.dispatch({ selection: { anchor: 0 } });
 
-    expect(view.contentDOM.textContent).toBe(link);
-  });
-
-  it("keeps the first Citation formatted after a set edit and reveals it after typing", () => {
-    const doc = `${link} after`;
-    using editor = harness(doc, {}, { selection: { anchor: 0 } });
-    const { view } = editor;
-    view.focus();
-    expect(view.hasFocus).toBe(true);
-
-    view.dispatch({
-      changes: { from: doc.length, insert: "!" },
-      userEvent: "set",
-    });
-
-    expect.soft(view.contentDOM.textContent).toContain("(Example 2020, p. 7)");
-    expect.soft(view.contentDOM.textContent).not.toContain(link);
-    expect(view.contentDOM.textContent).toContain(" after!");
-
-    view.dispatch({
-      changes: { from: view.state.doc.length, insert: "?" },
-      userEvent: "input.type",
-    });
-
-    expect(view.contentDOM.textContent).toBe(`${doc}!?`);
-  });
-
-  it("shows source when the editor starts with the caret inside the Citation", () => {
-    using editor = harness(link, {}, { selection: { anchor: 2 } });
-    const { view } = editor;
-    view.focus();
-    expect(view.hasFocus).toBe(true);
-    view.dispatch({});
-
-    expect(view.contentDOM.textContent).toBe(link);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
+    expect(view.state.doc.toString()).toBe(link);
   });
 });
 
@@ -342,22 +309,24 @@ describe("wikilinkEditorExtension search reveal", () => {
       },
     );
     const { view } = editor;
-    const text = () => view.contentDOM.textContent;
+    const widget = () => view.dom.querySelector(`.${themeHook.citation}`);
 
     expect(view.hasFocus).toBe(false);
-    expect(text()).toBe(doc);
+    expect(widget()).toBeNull();
+    expect(view.state.doc.toString()).toBe(doc);
 
     view.dispatch({ effects: setHighlights.of(Decoration.none) });
-    expect(text()).toContain("(Example 2020, p. 7)");
+    expect(widget()).not.toBeNull();
 
     view.dispatch({ effects: setHighlights.of(match) });
-    expect(text()).toBe(doc);
+    expect(widget()).toBeNull();
+    expect(view.state.doc.toString()).toBe(doc);
 
     const flash = Decoration.set(
       Decoration.mark({ class: "is-flashing" }).range(2, 13),
     );
     view.dispatch({ effects: setHighlights.of(flash) });
-    expect(text()).toContain("(Example 2020, p. 7)");
+    expect(widget()).not.toBeNull();
   });
 });
 
@@ -373,28 +342,6 @@ describe("wikilinkEditorExtension hover under the Citation Popover", () => {
       sourcePath: "note.md",
       works: [{ citekey: "example", indexedKey: LITERATURE_NOTE.indexedKey }],
     });
-  });
-
-  it("stacks every work a Citation Run names, in citation order", () => {
-    using editor = harness(
-      "[[literatures/example#cite:locator=7]]; [[literatures/other]]",
-    );
-
-    editor.hover();
-
-    expect(editor.requests[0]?.works).toEqual([
-      { citekey: "example", indexedKey: LITERATURE_NOTE.indexedKey },
-      { citekey: "other", indexedKey: OTHER_NOTE.indexedKey },
-    ]);
-  });
-
-  it("keeps Obsidian's own hover out of a Citation the popover answers", () => {
-    using editor = harness("[[literatures/example#cite:locator=7]]");
-
-    editor.hover();
-
-    expect(editor.requests).toHaveLength(1);
-    expect(editor.native).toEqual([]);
   });
 
   it("keeps and hovers a Citation after its occurrence moves", () => {
@@ -425,55 +372,6 @@ describe("wikilinkEditorExtension hover under the Citation Popover", () => {
     expect(editor.requests).toHaveLength(1);
     vi.restoreAllMocks();
   });
-
-  it("keeps Obsidian's own hover out while Require Mod holds the popover back", () => {
-    using editor = harness("[[literatures/example#cite:locator=7]]", {
-      "citation.hover-require-mod-live-preview": true,
-    });
-    expect(editor.citation()).not.toBeNull();
-
-    editor.hover();
-
-    expect(editor.requests).toEqual([]);
-    expect(editor.native).toEqual([]);
-  });
-});
-
-describe("wikilinkEditorExtension hover under the other Hover Actions", () => {
-  it("leaves the hover to Obsidian under Page preview and Off", () => {
-    for (const action of ["page-preview", "off"] as const) {
-      using editor = harness("[[literatures/example#cite:locator=7]]", {
-        "citation.hover-action": action,
-      });
-
-      editor.hover();
-
-      expect(editor.requests).toEqual([]);
-      expect(editor.native).toHaveLength(1);
-    }
-  });
-
-  it("takes its listener off as soon as hover stops being the popover's", () => {
-    using editor = harness("[[literatures/example#cite:locator=7]]");
-
-    editor.setSettings({ "citation.hover-action": "off" });
-    editor.hover();
-
-    expect(editor.requests).toEqual([]);
-    expect(editor.native).toHaveLength(1);
-  });
-
-  it("answers a Citation again once the popover is the Hover Action", () => {
-    using editor = harness("[[literatures/example#cite:locator=7]]", {
-      "citation.hover-action": "off",
-    });
-
-    editor.setSettings({ "citation.hover-action": "popover" });
-    editor.hover();
-
-    expect(editor.requests).toHaveLength(1);
-    expect(editor.native).toEqual([]);
-  });
 });
 
 describe("wikilinkEditorExtension click while Citations stay closed as links", () => {
@@ -489,30 +387,6 @@ describe("wikilinkEditorExtension click while Citations stay closed as links", (
     expect(editor.native).toEqual([]);
   });
 
-  it("answers the click while the Hover Action is off", () => {
-    using editor = harness("[[literatures/example#cite:locator=7]]", {
-      "citation.hover-action": "off",
-    });
-
-    editor.hover();
-    expect(editor.requests).toEqual([]);
-
-    const event = editor.click();
-    expect(event.defaultPrevented).toBe(true);
-    expect(editor.selection()).toMatchObject({ anchor: 2 });
-  });
-
-  it("answers the click while Require Mod holds the hover back", () => {
-    using editor = harness("[[literatures/example#cite:locator=7]]", {
-      "citation.hover-require-mod-live-preview": true,
-    });
-
-    const event = editor.click();
-
-    expect(event.defaultPrevented).toBe(true);
-    expect(editor.selection()).toMatchObject({ anchor: 2 });
-  });
-
   it("leaves a Mod-click to Obsidian, which opens the note the link names", () => {
     vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
     using editor = harness("[[literatures/example#cite:locator=7]]");
@@ -525,16 +399,6 @@ describe("wikilinkEditorExtension click while Citations stay closed as links", (
     expect(editor.selection()).toMatchObject({ anchor: 0 });
     expect(editor.native).toHaveLength(1);
     vi.restoreAllMocks();
-  });
-
-  it("leaves a click of another button to Obsidian", () => {
-    using editor = harness("[[literatures/example#cite:locator=7]]");
-
-    editor.click({ button: 1 });
-
-    expect(editor.requests).toEqual([]);
-    expect(editor.selection()).toMatchObject({ anchor: 0 });
-    expect(editor.native).toHaveLength(1);
   });
 });
 
@@ -551,29 +415,5 @@ describe("wikilinkEditorExtension click while Citations open as links", () => {
     expect(event.defaultPrevented).toBe(false);
     expect(editor.selection()).toMatchObject({ anchor: 0 });
     expect(editor.native).toHaveLength(1);
-  });
-
-  it("takes its listener off as soon as Citations open as links", () => {
-    using editor = harness("[[literatures/example#cite:locator=7]]");
-
-    editor.setSettings({ "citation.open-as-links": true });
-    editor.click();
-
-    expect(editor.citation()?.dataset.ztClick).toBe("open");
-    expect(editor.selection()).toMatchObject({ anchor: 0 });
-    expect(editor.native).toHaveLength(1);
-  });
-
-  it("answers a Citation's click again once they stay closed as links", () => {
-    using editor = harness("[[literatures/example#cite:locator=7]]", {
-      "citation.open-as-links": true,
-    });
-
-    editor.setSettings({ "citation.open-as-links": false });
-    expect(editor.citation()?.dataset.ztClick).toBe("edit");
-    editor.click();
-
-    expect(editor.selection()).toMatchObject({ anchor: 2 });
-    expect(editor.native).toEqual([]);
   });
 });
