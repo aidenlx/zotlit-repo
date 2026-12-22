@@ -8,4 +8,4 @@
 - **Venue** is the internal term for the journal, book, website, repository, university, or publisher an Item appeared under. Keep it in code, tests, glossaries, specs, and ADRs.
 - In public copy — docs, changelog, UI strings, release notes — name the concrete thing (the journal, the repository, the publisher), or write **publication** where one word is needed. **Venue** is too obscure for readers.
 - **Sample Item** and **Sample Annotation** are the internal terms for the Template Workbench's built-in data. Keep them in code, tests, glossaries, specs, and ADRs.
-- In public copy — docs, changelog, UI strings, release notes — call built-in data an **example**. Avoid **sample** in user-facing text.
+- In docs, the changelog, and release notes, call built-in data an **example**. Avoid **sample**.

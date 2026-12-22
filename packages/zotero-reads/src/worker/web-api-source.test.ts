@@ -1110,9 +1110,15 @@ describe("the Web API source", () => {
         failing = true;
         using logs = captureLogRecords();
         yield* Effect.flip(connection.refresh);
-        expect(logs.records.map(({ text }) => text)).toContain(
-          "The replica opens its file again after a failed rollback",
-        );
+        expect(
+          logs.records.map(({ text, properties }) => ({
+            text,
+            after: properties["after"],
+          })),
+        ).toContainEqual({
+          text: "The replica opens its file again",
+          after: "a failed rollback",
+        });
         const failed = yield* sync.status;
         expect(failed.problem).toMatchObject({
           _tag: "storage",

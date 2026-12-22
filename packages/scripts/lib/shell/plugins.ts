@@ -33,6 +33,7 @@ export const OBSIDIAN_MODULE_ONLY: Runtime = {
 export interface PluginBudget {
   readonly mainJsBytes: Readonly<Record<ReleaseLine, number>>;
   readonly stylesCssBytes: number;
+  /** Only the maintainer raises a start-up budget, this one and the next. */
   readonly startupDailyMs?: number;
   readonly startupUpdateMs?: number;
 }

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { catalogKeyProblems, companionNameProblems } from "./public-copy.ts";
+import {
+  catalogKeyProblems,
+  companionNameProblems,
+  exampleNameProblems,
+} from "./public-copy.ts";
 
 describe("catalogKeyProblems", () => {
   it("names each key of CLI text or of the docs site and passes the other keys", () => {
@@ -42,6 +46,43 @@ describe("companionNameProblems", () => {
           text: "Install ZotLit Companion, the Zotero add-on. The Companion keeps Zotero's database readable.",
         },
       ]),
+    ).toEqual([]);
+  });
+});
+
+describe("exampleNameProblems", () => {
+  it("names each English value that calls built-in data a sample", () => {
+    expect(
+      exampleNameProblems({
+        workbench_note: "A type with no sample keeps the item.",
+        workbench_count: [
+          {
+            declarations: ["input count"],
+            selectors: ["count"],
+            match: { "count=1": "One item", "count=*": "{count} Samples" },
+          },
+        ],
+        zotero: { menu_sample: "Open a sample" },
+      }),
+    ).toEqual([
+      'workbench_note: write "example" for "sample" in "A type with no sample keeps the item.": public copy calls built-in data an example (policies/vocabulary.md).',
+      'workbench_count: write "example" for "sample" in "{count} Samples": public copy calls built-in data an example (policies/vocabulary.md).',
+      'zotero.menu_sample: write "example" for "sample" in "Open a sample": public copy calls built-in data an example (policies/vocabulary.md).',
+    ]);
+  });
+
+  it("passes the word in a key, an input name and the name of the sample filter", () => {
+    expect(
+      exampleNameProblems({
+        workbench_sample_title: "Example: {sample}",
+        workbench_filter_description: [
+          {
+            declarations: ["input sample", "input name"],
+            selectors: ["name"],
+            match: { "name=sample": "Selects a random item." },
+          },
+        ],
+      }),
     ).toEqual([]);
   });
 });

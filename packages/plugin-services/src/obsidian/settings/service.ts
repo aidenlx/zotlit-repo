@@ -427,15 +427,20 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
       }
       case "future": {
         yield* Effect.logWarning(
-          `data version ${classification.version} is newer than supported (${CURRENT_VERSION}); falling back to defaults`,
+          "data version is newer than supported; falling back to defaults",
+        ).pipe(
+          Effect.annotateLogs({
+            version: classification.version,
+            supported: CURRENT_VERSION,
+          }),
         );
         overrides = {};
         return;
       }
       case "malformed": {
         yield* Effect.logWarning(
-          `malformed data on disk (${classification.reason}); falling back to defaults`,
-        );
+          "malformed data on disk; falling back to defaults",
+        ).pipe(Effect.annotateLogs({ reason: classification.reason }));
         overrides = {};
         return;
       }
@@ -450,8 +455,8 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
     broken = validated?.broken ?? new Map();
     if (broken.size > 0) {
       yield* Effect.logWarning(
-        `invalid values in v11 data (${[...broken.keys()].join(", ")}); using their defaults until each key is updated or reset`,
-      );
+        "invalid values in v11 data; using their defaults until each key is updated or reset",
+      ).pipe(Effect.annotateLogs({ keys: [...broken.keys()] }));
     }
   });
 
@@ -617,7 +622,7 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
   const validateOverrides = Effect.fn("PluginSettings.validateOverrides")(
     function* (
       raw: Record<string, unknown>,
-      context: string,
+      stage: string,
     ): Effect.fn.Return<{
       cleaned: Partial<Settings>;
       broken: BrokenOverrides;
@@ -629,8 +634,8 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
       });
       if (Result.isFailure(result)) {
         yield* Effect.logWarning(
-          `${context} failed full-schema validation (${result.failure.message}); falling back to defaults`,
-        );
+          "settings failed full-schema validation; falling back to defaults",
+        ).pipe(Effect.annotateLogs({ stage, reason: result.failure.message }));
         return null;
       }
       return { cleaned, broken };

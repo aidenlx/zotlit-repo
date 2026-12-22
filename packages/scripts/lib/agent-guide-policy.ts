@@ -36,3 +36,39 @@ export function checkGlossaryMap(
       ),
   ];
 }
+
+const POLICY_FILE = regex("^(?<owner>(?:.+/)?)policies/.+\\.md$");
+
+function policyLinks(standards: string): string[] {
+  const list = standards.split(/^## Policies$/mu)[1]?.split(/^## /mu)[0] ?? "";
+  return [...list.matchAll(MAP_LINK)]
+    .map((match) => match.groups?.target)
+    .filter((target) => target !== undefined);
+}
+
+export function checkPolicyLists(
+  tracked: readonly string[],
+  read: (path: string) => string,
+): string[] {
+  const files = new Set(tracked);
+  const policies = Map.groupBy(
+    tracked.filter((path) => POLICY_FILE.test(path)),
+    (path) =>
+      `${POLICY_FILE.exec(path)?.groups.owner ?? ""}CODING_STANDARDS.md`,
+  );
+  return [...policies]
+    .filter(([standards]) => files.has(standards))
+    .flatMap(([standards, paths]) => {
+      const listed = new Set(
+        policyLinks(read(standards)).map((target) =>
+          posix.join(posix.dirname(standards), target),
+        ),
+      );
+      return paths
+        .filter((path) => !listed.has(path))
+        .map(
+          (path) =>
+            `${path} is a policy that ${standards} does not list: add a line that links it under "Policies" in ${standards}.`,
+        );
+    });
+}

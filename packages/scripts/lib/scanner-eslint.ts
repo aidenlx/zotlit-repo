@@ -10,6 +10,7 @@ export function reviewedPlugin(): PublishedPlugin {
   }
   return PUBLISHED_PLUGINS[name as PublishedPluginName];
 }
+/** Copied, as are the rule blocks of both review ESLint configs, from src/lint.ts of obsidianmd/obsidian-workflows at 8167caed3966. */
 export const SCANNER_IGNORES = [
   "node_modules",
   "dist",

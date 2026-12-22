@@ -349,9 +349,7 @@ export class ContractExtractor {
     return sortNullsLast(options);
   }
 
-  // TypeScript 7 orders the members of a union by a sorted key. Where a type
-  // node exists, the contract lists them as the source writes them; see
-  // ADR 0015 for the shapes that it follows.
+  // TypeScript 7 orders the members of a union by a sorted key.
   #unionTypes(type: Type, written: TypeNode | undefined): readonly Type[] {
     const types = unionTypes(type) ?? [];
     const order = written
