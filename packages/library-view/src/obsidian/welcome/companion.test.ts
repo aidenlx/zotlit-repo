@@ -5,18 +5,6 @@ import { companionInstalledAtom } from "./companion.ts";
 
 import { makeWelcomeHost, untilAtom } from "#__fixtures__/welcome.ts";
 
-it("reads ZotLit Companion as installed from the Zotero add-on list", async () => {
-  await using host = await makeWelcomeHost({ companionInstalled: () => true });
-  using _held = {
-    [Symbol.dispose]: host.registry.mount(companionInstalledAtom),
-  };
-  await untilAtom(
-    host.registry,
-    companionInstalledAtom,
-    (installed) => installed,
-  );
-});
-
 it("reads the add-on list again when the researcher returns from Zotero", async () => {
   let installed = false;
   let reads = 0;

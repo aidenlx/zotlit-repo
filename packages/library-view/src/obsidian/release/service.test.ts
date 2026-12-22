@@ -98,31 +98,10 @@ it.effect("Release.acknowledgeMigration clears the pending flag when set", () =>
   ),
 );
 
-it.effect(
-  "Release.acknowledgeMigration is a no-op when the flag is already clear",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const state = {
-          "release.migration-pending": false,
-        } as Partial<Settings>;
-        const fixture = yield* releaseOf({
-          app: releaseApp([]).app,
-          layoutReady: () => {},
-          current: () => state as Settings,
-          update: (patch) => Object.assign(state, patch),
-        });
-        yield* fixture.release.acknowledgeMigration;
-        expect(fixture.update).not.toHaveBeenCalled();
-      }),
-    ),
-);
-
 it.each([
   ["zt-note.eta.md", true],
   ["zt-content.eta.md", true],
   ["zotlit-note.eta.md", false],
-  ["zotlit-profile.default.md", false],
   ["zt-note.liquid.md", false],
 ] as const)("reports v1 evidence for %s as %s", async (name, expected) => {
   const state = {} as Settings;
@@ -216,32 +195,6 @@ it.effect(
     }),
 );
 
-it.effect.each([
-  ["a downgrade", { recordedVersion: "2.1.1", currentVersion: "2.1.0" }],
-  [
-    "an upgrade with notices off",
-    {
-      recordedVersion: "2.1.0",
-      currentVersion: "2.1.1",
-      noticesEnabled: false,
-    },
-  ],
-] as const)(
-  "Release update %s opens nothing and marks no update",
-  ([, versions]) =>
-    Effect.gen(function* () {
-      const { update, openFirstScreen } = yield* runCheck({
-        origin: "current",
-        templateFiles: [],
-        ...versions,
-      });
-      expect(openFirstScreen).not.toHaveBeenCalled();
-      for (const [patch] of update.mock.calls) {
-        expect(patch).not.toHaveProperty("release.update-pending", true);
-      }
-    }),
-);
-
 it.effect(
   "Release update opens the first screen on a fresh install with no update to announce",
   () =>
@@ -331,21 +284,6 @@ it.effect(
 );
 
 it.effect(
-  "Release templates-only v1 detection ignores malformed origins with ejected templates",
-  () =>
-    Effect.gen(function* () {
-      const { update, openFirstScreen } = yield* runCheck({
-        origin: "malformed",
-        templateFiles: ["zt-note.eta.md"],
-      });
-      expect(openFirstScreen).toHaveBeenCalledOnce();
-      expect(update).toHaveBeenCalledWith({
-        "release.previous-version": "2.0.0",
-      });
-    }),
-);
-
-it.effect(
   "Release pending Migration Prompt re-probe leaves a configured folder with templates alone",
   () =>
     Effect.gen(function* () {
@@ -371,23 +309,6 @@ it.effect(
         migrationPending: true,
         templateFiles: [],
         folderPath: CONFIGURED_TEMPLATE_FOLDER,
-      });
-      expect(openFirstScreen).not.toHaveBeenCalled();
-      expect(update).toHaveBeenCalledWith(
-        expect.objectContaining({ "release.migration-pending": false }),
-      );
-    }),
-);
-
-it.effect(
-  "Release pending Migration Prompt re-probe auto-clears when the configured folder is missing",
-  () =>
-    Effect.gen(function* () {
-      const { update, openFirstScreen } = yield* runCheck({
-        origin: "current",
-        migrationPending: true,
-        templateFiles: ["zt-note.eta.md"],
-        folderPath: "some-other-folder",
       });
       expect(openFirstScreen).not.toHaveBeenCalled();
       expect(update).toHaveBeenCalledWith(

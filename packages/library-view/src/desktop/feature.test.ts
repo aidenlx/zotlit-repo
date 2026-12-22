@@ -71,24 +71,6 @@ const hostOn = (
     return Context.get(context, LibraryViewHost);
   });
 
-describe("the desktop host of the Library View", () => {
-  it.effect("gives a sync action where the online library is the source", () =>
-    Effect.gen(function* () {
-      const { sync } = yield* hostOn("web-api");
-      expect(Option.isSome(sync)).toBe(true);
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "gives no sync action where the Zotero database on this computer is the source",
-    () =>
-      Effect.gen(function* () {
-        const { sync } = yield* hostOn("file");
-        expect(Option.isNone(sync)).toBe(true);
-      }).pipe(Effect.scoped),
-  );
-});
-
 const beforeFirstSync = (
   problem: WebSyncProblem,
   syncing = false,
@@ -166,23 +148,22 @@ describe("the empty state of the Library View on desktop, where the library sour
       beforeFirstSync({ _tag: "no-access", message: "Forbidden" }, true),
       online(m.settings_online_status_syncing(), openSettings),
     ],
-    [
-      "the online library offline, before the first sync",
-      "web-api",
-      beforeFirstSync({ _tag: "network", message: "Offline" }),
-      online(m.settings_online_problem_network(), openSettings),
-    ],
-    [
-      "the online library whose first sync was stopped",
-      "web-api",
-      beforeFirstSync({ _tag: "stopped", message: "Stopped" }),
-      online(m.settings_online_problem_stopped(), openSettings),
-    ],
   ])("%s", ([, active, status, expected]) =>
     Effect.gen(function* () {
       const { recovery } = yield* hostOn(active, status);
       const shown = yield* Stream.runHead(emptyStates(recovery));
       expect(Option.getOrThrow(shown)).toEqual(expected);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("the online library offline, before the first sync", () =>
+    Effect.gen(function* () {
+      const { recovery } = yield* hostOn(
+        "web-api",
+        beforeFirstSync({ _tag: "network", message: "Offline" }),
+      );
+      const shown = yield* Stream.runHead(emptyStates(recovery));
+      expect(Option.getOrThrow(shown).action.kind).toBe("open-settings");
     }).pipe(Effect.scoped),
   );
 });

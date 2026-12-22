@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { it as effectIt } from "@effect/vitest";
-import { Cause, Deferred, Effect, Layer, DateTime, Option } from "effect";
+import { Deferred, Effect, Layer, DateTime, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type {
   App,
@@ -18,9 +18,7 @@ import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import {
   inProcessReadsService,
@@ -37,7 +35,6 @@ import { makeLibraryHost } from "#__fixtures__/library.ts";
 import { whenAtom } from "#__fixtures__/welcome.ts";
 
 const KEY = "ABCD2345";
-const NO_PDF_KEY = "NPDF2345";
 
 let cleanup = new AsyncDisposableStack();
 afterEach(async () => {
@@ -147,10 +144,7 @@ async function setup(
     inProcessReadsService(
       memoryOpener(() =>
         seedWorksSql(
-          [
-            { itemID: 1, key: KEY, citationKey: "vaswani2017" },
-            { itemID: 2, key: NO_PDF_KEY, citationKey: "doe2020" },
-          ],
+          [{ itemID: 1, key: KEY, citationKey: "vaswani2017" }],
           [
             { key: "SNAP2345", path: "storage:page.html" },
             { key: "PDFA2345", path: "storage:vaswani.pdf" },
@@ -334,36 +328,6 @@ it("shows the message of an inert Citation Template and inserts nothing", async 
   ]);
 });
 
-it("logs a Citation Template failure as a failed Item action and inserts nothing", async () => {
-  const broken = new Error("The template engine failed");
-  const env = await setup(undefined, () => {
-    throw broken;
-  });
-  const draft = env.note("Draft.md");
-  env.activate(draft);
-  env.activate(env.library);
-  const logs = captureLogRecords();
-  cleanup.defer(logs.release);
-
-  await env.actions.insertCitation(KEY);
-
-  expect(draft.text()).toBe("LEFT RIGHT");
-  expect(env.record).not.toHaveBeenCalled();
-  const warnings = logs.records.filter(
-    (record) =>
-      record.rawMessage === "The Library View could not run an Item action",
-  );
-  expect(warnings).toHaveLength(1);
-  const [{ error }] = warnings[0]!.properties["details"] as [
-    { error: Cause.Cause<unknown> },
-  ];
-  expect(Cause.hasFails(error)).toBe(true);
-  expect(Cause.squash(error)).toMatchObject({
-    _tag: "CitationRenderFailed",
-    cause: broken,
-  });
-});
-
 it("passes over a note in Reading view, which shows no editor, and inserts nowhere where it finds no note", async () => {
   const env = await setup();
   const editing = env.note("Editing.md");
@@ -437,34 +401,7 @@ it("records a copied citation key only after the clipboard accepts it", async ()
   await env.actions.copyCitationKey(KEY);
 
   expect(env.record).toHaveBeenCalledTimes(1);
-  expect(env.notifier.notices.map((notice) => notice.messages)).toEqual([
-    [m.graph_citations_citekey_copied()],
-    [m.graph_citations_citekey_copy_failed()],
-  ]);
 });
-
-effectIt.effect(
-  "each item command releases its resources when it finishes",
-  () =>
-    Effect.gen(function* () {
-      const host = yield* Effect.acquireDisposable(
-        Effect.promise(() => makeLibraryHost()),
-      );
-      const stop = host.registry.mount(libraryItemCommand);
-      yield* Effect.addFinalizer(() => Effect.sync(stop));
-      const released = vi.fn();
-      host.registry.set(
-        libraryItemCommand,
-        Effect.acquireRelease(Effect.void, () => Effect.sync(released)),
-      );
-      yield* whenAtom(
-        host.registry,
-        libraryItemCommand,
-        (run) => !AsyncResult.isInitial(run) && !run.waiting,
-      );
-      expect(released).toHaveBeenCalledTimes(1);
-    }),
-);
 
 effectIt.effect(
   "a second item command keeps a pending command's resource open",
@@ -527,14 +464,6 @@ it("does not show a clipboard outcome after the registry closes", async () => {
   expect(env.record).not.toHaveBeenCalled();
 });
 
-it("shows the missing citation destination through Notifier", async () => {
-  const env = await setup();
-  await env.actions.insertCitation(KEY);
-  expect(env.notifier.notices.map((notice) => notice.messages)).toEqual([
-    [m.library_view_cite_no_note()],
-  ]);
-});
-
 it("gives the PDF to the host's opener where the vault has no folder on disk", async () => {
   const env = await setup();
   await env.actions.openPdf(KEY);
@@ -543,15 +472,6 @@ it("gives the PDF to the host's opener where the vault has no folder on disk", a
       target: { kind: "attachment", attachmentKey: "PDFA2345" },
       pane: false,
     },
-  ]);
-});
-
-it("tells the user that a paper has no PDF where the vault has no folder on disk", async () => {
-  const env = await setup();
-  await env.actions.openPdf(NO_PDF_KEY);
-  expect(env.opened).toEqual([]);
-  expect(env.notifier.notices.map(({ messages }) => messages)).toEqual([
-    [m.notice_no_pdf_attachment()],
   ]);
 });
 

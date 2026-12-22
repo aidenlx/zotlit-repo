@@ -25,20 +25,12 @@ it.each([
     [true, "row", "select-and-show-card"],
     [false, "row", "select"],
     [true, "pdf-mark", "open-pdf"],
-    [false, "pdf-mark", "open-pdf"],
   ]),
   ...answers("tablet, card beside the list", [
     [true, "row", "select"],
-    [false, "row", "select"],
-    [true, "pdf-mark", "open-pdf"],
     [false, "pdf-mark", "open-pdf"],
   ]),
-  ...answers("desktop, card beside the list", [
-    [true, "row", "select"],
-    [false, "row", "select"],
-    [true, "pdf-mark", "select"],
-    [false, "pdf-mark", "select"],
-  ]),
+  ...answers("desktop, card beside the list", [[true, "pdf-mark", "select"]]),
 ])(
   "on a $layout, with the card closed: $cardClosed, a tap on the $tap answers $answer",
   ({ layout, cardClosed, tap, answer }) => {

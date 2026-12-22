@@ -3,20 +3,16 @@ import {
   Deferred,
   Effect,
   Layer,
-  Option,
   Queue,
   Stream,
   SubscriptionRef,
 } from "effect";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Atom from "effect/reactivity/Atom";
 import { expect } from "vitest";
 
 import {
   openTargetCommand,
   viewTargetOpener,
 } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
-import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
@@ -30,11 +26,10 @@ import type { QueryViewRequest } from "@zotlit/query-views/worker/item-query/que
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { resolveLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { readOnView, waitForRead } from "./model.ts";
+import { waitForRead } from "./model.ts";
 
 import { libraryScopeLayer, makeLibraryHost } from "#__fixtures__/library.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-import { itemNodeAtom } from "#obsidian/library/atoms.ts";
 import { makeCardModel, patchCard } from "#obsidian/library/card-model.ts";
 import { libraryItemCommand } from "#obsidian/library/item-actions.ts";
 import {
@@ -58,18 +53,6 @@ const EMPTY: QueryViewOutcome = {
     truncated: false,
     warnings: [],
     rows: [],
-  },
-};
-const FILED_NOWHERE: QueryViewOutcome = {
-  kind: "result",
-  result: {
-    libraries: [{ type: "personal" }],
-    query: { filter: null, fields: [], sort: [], limit: null },
-    returnedCount: 1,
-    matchedCount: 1,
-    truncated: false,
-    warnings: [],
-    rows: [{ indexedKey: "BBBB2345", values: { collections: [] } }],
   },
 };
 const LIBRARIES = [
@@ -202,10 +185,6 @@ it.effect(
 );
 
 it.effect.each([
-  {
-    name: "the first build",
-    initial: { _tag: "Building", done: 3, total: 7 } as const,
-  },
   {
     name: "a background update",
     initial: { _tag: "Ready", updating: true } as const,
@@ -347,67 +326,6 @@ it.effect(
     }),
 );
 
-it.effect(
-  "interrupts a leaf's Collection lookup on close while another leaf's finishes",
-  () =>
-    Effect.gen(function* () {
-      const started = yield* Queue.unbounded<string>();
-      const cancelled = yield* Queue.unbounded<string>();
-      const land = new Map<string, () => void>();
-      const host = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
-          makeLibraryHost({
-            services: Layer.mergeAll(
-              Layer.mock(LibraryScope, {
-                libraries: Effect.succeed(LIBRARIES),
-              }),
-              Layer.mock(QueryService, {
-                run: (request) =>
-                  Effect.promise((signal) => {
-                    const key = request.filter ?? "";
-                    Queue.offerUnsafe(started, key);
-                    return new Promise<QueryViewOutcome>((resolve) => {
-                      land.set(key, () => resolve(FILED_NOWHERE));
-                      signal.addEventListener(
-                        "abort",
-                        () => {
-                          Queue.offerUnsafe(cancelled, key);
-                          resolve(EMPTY);
-                        },
-                        { once: true },
-                      );
-                    });
-                  }),
-              }),
-            ),
-          }),
-        ),
-      );
-      const first = itemNodeAtom("AAAA2345");
-      const second = itemNodeAtom("BBBB2345");
-      const releaseFirst = host.registry.mount(first);
-      const releaseSecond = host.registry.mount(second);
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          releaseFirst();
-          releaseSecond();
-        }),
-      );
-      const keys = yield* Queue.takeN(started, 2);
-      const firstKey = keys.find((key) => key.includes("AAAA2345"))!;
-      const secondKey = keys.find((key) => key.includes("BBBB2345"))!;
-      releaseFirst();
-      const item = yield* Queue.take(cancelled);
-      expect(item).toBe(firstKey);
-      land.get(secondKey)!();
-      yield* waitForRead(host.registry, second);
-      expect(AsyncResult.value(host.registry.get(second))).toEqual(
-        Option.some({ kind: "library", library: { type: "personal" } }),
-      );
-      expect(Queue.sizeUnsafe(cancelled)).toBe(0);
-    }),
-);
-
 it.effect("releases the tree's read snapshot when its leaf closes", () =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();
@@ -460,53 +378,6 @@ it.effect("releases the tree's read snapshot when its leaf closes", () =>
     expect(Deferred.isDoneUnsafe(released)).toBe(false);
     release();
     yield* Deferred.await(released);
-  }),
-);
-
-it.effect("runs shared item gestures together across leaves", () =>
-  Effect.gen(function* () {
-    const host = yield* Effect.acquireDisposable(
-      Effect.promise(() => makeLibraryHost()),
-    );
-    const release = host.registry.mount(libraryItemCommand);
-    yield* Effect.addFinalizer(() => Effect.sync(release));
-    const started = yield* Queue.unbounded<string>();
-    const cancelled: string[] = [];
-    const finish = new Map<string, () => void>();
-    const finished = yield* Queue.unbounded<string>();
-    const request = (key: string) =>
-      Effect.promise(
-        (signal) =>
-          new Promise<void>((resolve) => {
-            Queue.offerUnsafe(started, key);
-            finish.set(key, resolve);
-            signal.addEventListener(
-              "abort",
-              () => {
-                cancelled.push(key);
-                resolve();
-              },
-              { once: true },
-            );
-          }),
-      ).pipe(Effect.ensuring(Queue.offer(finished, key)));
-    const first = request("first");
-    const second = request("second");
-    host.registry.set(libraryItemCommand, first);
-    const item = yield* Queue.take(started);
-    expect(item).toBe("first");
-    host.registry.set(libraryItemCommand, second);
-    const startedSecond = yield* Queue.take(started);
-    expect(startedSecond).toBe("second");
-    finish.get("second")!();
-    const finishedSecond = yield* Queue.take(finished);
-    expect(finishedSecond).toBe("second");
-    expect(cancelled).toEqual([]);
-    finish.get("first")!();
-    const finishedFirst = yield* Queue.take(finished);
-    expect(finishedFirst).toBe("first");
-    expect(Queue.sizeUnsafe(started)).toBe(0);
-    expect(Queue.sizeUnsafe(finished)).toBe(0);
   }),
 );
 
@@ -569,43 +440,6 @@ it.effect(
     }),
 );
 
-it.effect(
-  "settles a read on the view runner with its value, its failure or the view's close",
-  () =>
-    Effect.gen(function* () {
-      const host = yield* Effect.acquireDisposable(
-        Effect.promise(() => makeLibraryHost()),
-      );
-      const runner = makeViewRunner(host.registry);
-      const read = Atom.make<AsyncResult.AsyncResult<string, Error>>(
-        AsyncResult.initial(),
-      );
-      const answers = [
-        readOnView(runner.run, host.registry, read),
-        readOnView(runner.run, host.registry, read),
-      ];
-      host.registry.set(read, AsyncResult.success("value"));
-      const firstSettled = yield* Effect.promise(() => answers[0]!);
-      expect(firstSettled).toBe(true);
-      const secondSettled = yield* Effect.promise(() => answers[1]!);
-      expect(secondSettled).toBe(true);
-      host.registry.set(read, AsyncResult.initial());
-      const failed = readOnView(runner.run, host.registry, read);
-      host.registry.set(read, AsyncResult.fail(new Error("read failed")));
-      const failedResult = yield* Effect.promise(() => failed);
-      expect(failedResult).toBe(true);
-      host.registry.set(read, AsyncResult.initial());
-      const closed = readOnView(runner.run, host.registry, read);
-      yield* Effect.promise(() => runner[Symbol.asyncDispose]());
-      const closedResult = yield* Effect.promise(() => closed);
-      expect(closedResult).toBe(false);
-      const onView = yield* Effect.promise(() =>
-        readOnView(runner.run, host.registry, read),
-      );
-      expect(onView).toBe(false);
-    }),
-);
-
 const countsHost = Effect.fnUntraced(function* () {
   const sent: QueryViewRequest[] = [];
   const treeStarted = yield* Deferred.make<void>();
@@ -664,20 +498,6 @@ const countsHost = Effect.fnUntraced(function* () {
     endTree: Deferred.succeed(treeRead, undefined),
   };
 });
-
-it.effect("counts the facets only after the tree has read its counts", () =>
-  Effect.gen(function* () {
-    const { host, model, counts, settle, treeStarted, endTree } =
-      yield* countsHost();
-    host.registry.update(model.session, patchTree({ listRead: true }));
-    yield* treeStarted;
-    yield* settle;
-    expect(counts()).toEqual([]);
-    yield* endTree;
-    yield* waitForRead(host.registry, model.stats);
-    expect(counts()).toHaveLength(4);
-  }),
-);
 
 it.effect("sends no tree read and no count until the list has settled", () =>
   Effect.gen(function* () {

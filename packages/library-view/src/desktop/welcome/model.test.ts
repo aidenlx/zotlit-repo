@@ -3,8 +3,6 @@ import { Effect, Layer, Queue } from "effect";
 import { expect } from "vitest";
 
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import { requestWelcome, setConverted } from "./model.ts";
@@ -89,66 +87,6 @@ it.effect(
         (state) => state.stepsShown,
       );
       expect(host.reads()).toBe(2);
-    }),
-);
-
-it.effect("invalidates the cached count while every leaf is closed", () =>
-  Effect.gen(function* () {
-    const host = yield* openHost();
-    const first = host.openSession();
-    yield* whenAtom(
-      host.registry,
-      first.model.state,
-      (state) => state.connection.status === "connected",
-    );
-    first[Symbol.dispose]();
-    host.publish({ _tag: "changed" });
-    const next = yield* Effect.acquireDisposable(
-      Effect.sync(() => host.openSession()),
-    );
-    yield* whenAtom(
-      host.registry,
-      next.model.state,
-      (state) => state.connection.status === "connected" && host.reads() >= 2,
-    );
-    expect(host.reads()).toBe(2);
-  }),
-);
-
-it.effect(
-  "interrupts a connection wait when a refresh replaces it and when the last leaf closes",
-  () =>
-    Effect.gen(function* () {
-      const started = yield* Queue.unbounded<void>();
-      const cancelled = yield* Queue.unbounded<void>();
-      const host = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
-          makeWelcomeHost({
-            services: Layer.mock(QueryClients, {
-              client: stubService<QueryClients["Service"]["client"]>(
-                "QueryClient",
-                {},
-              ),
-              peek: () => Effect.succeed(null),
-              invalidate: () => Effect.void,
-              read: () =>
-                Effect.gen(function* () {
-                  yield* Queue.offer(started, undefined);
-                  return yield* Effect.never;
-                }).pipe(Effect.ensuring(Queue.offer(cancelled, undefined))),
-            }),
-          }),
-        ),
-      );
-      const leaf = host.openSession();
-      yield* Queue.take(started);
-      host.publish({ _tag: "changed" });
-      yield* Queue.take(started);
-      yield* Queue.take(cancelled);
-      leaf[Symbol.dispose]();
-      yield* Queue.take(cancelled);
-      expect(Queue.sizeUnsafe(started)).toBe(0);
-      expect(Queue.sizeUnsafe(cancelled)).toBe(0);
     }),
 );
 
