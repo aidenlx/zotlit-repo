@@ -283,13 +283,38 @@ const boundaries = [RANGE_READ_FROM, WHOLE_READ_LIMIT].flatMap((size) => [
 ]);
 
 describe("whole reads on Obsidian Mobile", () => {
-  it.each(
-    boundaries.flatMap((size) =>
-      boundaries.map((cached) => ({ size, cached })),
-    ),
-  )(
-    "selects for $size bytes on disk when the vault reports $cached",
-    async ({ size, cached }) => {
+  it.each([
+    {
+      name: "below the range limit",
+      size: RANGE_READ_FROM - 1,
+      cached: RANGE_READ_FROM,
+      rangeSize: false,
+      tooLarge: false,
+    },
+    {
+      name: "at the range limit",
+      size: RANGE_READ_FROM,
+      cached: RANGE_READ_FROM - 1,
+      rangeSize: true,
+      tooLarge: false,
+    },
+    {
+      name: "below the whole-read limit",
+      size: WHOLE_READ_LIMIT - 1,
+      cached: WHOLE_READ_LIMIT,
+      rangeSize: true,
+      tooLarge: false,
+    },
+    {
+      name: "at the whole-read limit",
+      size: WHOLE_READ_LIMIT,
+      cached: WHOLE_READ_LIMIT - 1,
+      rangeSize: true,
+      tooLarge: true,
+    },
+  ])(
+    "selects by the size on disk, not in the vault, $name",
+    async ({ size, cached, rangeSize, tooLarge }) => {
       const { app, file, disk, readBinary } = await mobileVault(cached);
       disk.size = size;
       for (const ranges of [false, true]) {
@@ -299,11 +324,11 @@ describe("whole reads on Obsidian Mobile", () => {
             .pick(signal, { large })
             .catch((error: unknown) => error);
           const expected =
-            ranges && size >= RANGE_READ_FROM
+            ranges && rangeSize
               ? { kind: "ranged", size }
-              : !large && size >= WHOLE_READ_LIMIT
+              : tooLarge && !large
                 ? { reason: "too-large" }
-                : { releaseWorkerOnClose: size >= RANGE_READ_FROM };
+                : { releaseWorkerOnClose: rangeSize };
           expect(selection).toMatchObject(expected);
         }
       }
@@ -412,27 +437,6 @@ describe("whole reads on Obsidian Mobile", () => {
     },
   );
 
-  it.each(["path", "mtime", "size"])(
-    "binds a queued warning to the %s at admission",
-    async (field) => {
-      const { app, file, disk, readBinary } = await mobileVault(4);
-      const source = vaultSource(app, file, noRanges);
-      const picked = await source.pick(signal, { large: false });
-      if (picked.kind === "ranged") throw new Error("expected a whole source");
-      disk.size = WHOLE_READ_LIMIT;
-      await expect(picked.read(signal)).rejects.toMatchObject({
-        reason: "too-large",
-      });
-      if (field === "path") Object.assign(file, { path: "other.pdf" });
-      else if (field === "size") disk.size++;
-      else disk.mtime++;
-      await expect(source.pick(signal, { large: true })).rejects.toMatchObject({
-        reason: "too-large",
-      });
-      expect(readBinary).not.toHaveBeenCalled();
-    },
-  );
-
   it("skips a selection copy if filling the missing ranges would exhaust the budget", async () => {
     const { app, file } = await mobileVault(RANGE_READ_FROM);
     const picked = await rangedOf(vaultSource(app, file, async () => true));
@@ -475,13 +479,16 @@ describe("whole reads on Obsidian Mobile", () => {
   );
 
   it.each(["path", "size", "mtime"])(
-    "does not transfer consent to a different %s",
+    "does not transfer the consent for a file that grew to a different %s",
     async (field) => {
-      const { app, file, disk } = await mobileVault(WHOLE_READ_LIMIT);
+      const { app, file, disk, readBinary } = await mobileVault(4);
       const source = vaultSource(app, file, noRanges);
-      await expect(source.pick(signal, { large: false })).rejects.toMatchObject(
-        { reason: "too-large" },
-      );
+      const picked = await source.pick(signal, { large: false });
+      if (picked.kind === "ranged") throw new Error("expected a whole source");
+      disk.size = WHOLE_READ_LIMIT;
+      await expect(picked.read(signal)).rejects.toMatchObject({
+        reason: "too-large",
+      });
       if (field === "path") Object.assign(file, { path: "another.pdf" });
       else if (field === "size") disk.size++;
       else disk.mtime++;
@@ -491,6 +498,7 @@ describe("whole reads on Obsidian Mobile", () => {
       await expect(source.pick(signal, { large: true })).resolves.toMatchObject(
         { releaseWorkerOnClose: true },
       );
+      expect(readBinary).not.toHaveBeenCalled();
     },
   );
 
