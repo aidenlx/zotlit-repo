@@ -55,45 +55,6 @@ describe("resultTable", () => {
     ]);
   });
 
-  it("writes the matches of a search as the export of zotlit:query does: one match on each line of the cell", () => {
-    const row: QueryViewRow = {
-      indexedKey: "ART2FULL",
-      values: {
-        matches: [
-          {
-            kind: "item",
-            key: "ART2FULL",
-            field: "title",
-            snippet: "Exact Matching in Literature Review",
-            ranges: [[0, 5]],
-          },
-          {
-            kind: "annotation",
-            key: "ANN2HGHT",
-            field: "comment",
-            pageLabel: "iv",
-            snippet: "an exact match",
-            ranges: [[3, 8]],
-          },
-        ],
-        matchCount: 2,
-      },
-    };
-    const table = resultTable([row], columns(["matches", "matchCount"]));
-    expect({
-      body: table.body,
-      tsv: toTSV(table).split("\n").slice(1).join("\n"),
-    }).toEqual({
-      body: [
-        [
-          "[item, title] Exact Matching in Literature Review\n[annotation, comment, p. iv] an exact match",
-          "2",
-        ],
-      ],
-      tsv: '"[item, title] Exact Matching in Literature Review\n[annotation, comment, p. iv] an exact match"\t2',
-    });
-  });
-
   it("writes an empty cell for a property the row does not carry", () => {
     expect(resultTable(ROWS, columns(["colorName"])).body).toEqual([
       [""],

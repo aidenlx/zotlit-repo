@@ -111,10 +111,10 @@ export function readOracleUnits(sqlite: DatabaseSync): OracleUnit[] {
   return [...records, ...annotations, ...notes, ...abstracts];
 }
 
-export const ORACLE_TERMS = 16;
-export const ORACLE_PHRASE_TOKENS = 16;
-export const ORACLE_PREFIX_CHARACTERS = 5;
-export const ORACLE_PREFIX_OR_TERMS = 12;
+const ORACLE_TERMS = 16;
+const ORACLE_PHRASE_TOKENS = 16;
+const ORACLE_PREFIX_CHARACTERS = 5;
+const ORACLE_PREFIX_OR_TERMS = 12;
 
 interface Phrase {
   readonly tokens: readonly string[];

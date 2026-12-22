@@ -17,9 +17,9 @@ import {
   copyDigest,
   serveCase,
   syncToEnd,
-  waitForEnd,
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
+import { SLICES } from "#limits.ts";
 
 const CASE = "small@2#1/scattered-edits";
 const AT_ONCE_MS = 10_000;
@@ -135,6 +135,25 @@ test("an erase while a read waits for a sync whose request gets no answer answer
   }
 });
 
+async function endAfterRetryWaits(object: string): Promise<ReplicaStatus> {
+  let now = 0;
+  await expect
+    .poll(
+      async () => {
+        const waits = await worker.call<number[]>(object, "syncDeadlines");
+        const next = Math.min(...waits);
+        if (next < SLICES.wallMs) {
+          await worker.call(object, "advanceSyncTime", next - now);
+          now = next;
+        }
+        return (await worker.call<ReplicaStatus>(object, "status")).state;
+      },
+      { timeout: 60_000 },
+    )
+    .not.toBe("syncing");
+  return worker.call<ReplicaStatus>(object, "status");
+}
+
 test("a request with no answer, or a body that stops after its headers, ends at its limit: the sync fails, keeps the copy, and the next sync ends ready", async () => {
   const served = await serveCase(server, CASE);
   const bodyKey = newApiKey();
@@ -164,6 +183,7 @@ test("a request with no answer, or a body that stops after its headers, ends at 
       await worker
         .call(object, "restartWithRequestLimit", 500)
         .catch(() => undefined);
+      await worker.call(object, "simulateSyncTime");
       return copyDigest(worker, object);
     }),
   );
@@ -173,7 +193,7 @@ test("a request with no answer, or a body that stops after its headers, ends at 
       cases.map(async ({ object, request }, index) => {
         await worker.call(object, "sync", request);
         await answered(`the stopped request of ${object}`, stops[index]!.held);
-        expect(await waitForEnd(worker, object, 150_000)).toMatchObject({
+        expect(await endAfterRetryWaits(object)).toMatchObject({
           state: "failed",
           reason: expect.stringContaining("TimeoutError") as unknown,
           copy: expect.anything() as unknown,
@@ -186,4 +206,4 @@ test("a request with no answer, or a body that stops after its headers, ends at 
   }
   for (const { object, request } of cases)
     expect((await syncToEnd(worker, object, request)).state).toBe("ready");
-}, 300_000);
+});

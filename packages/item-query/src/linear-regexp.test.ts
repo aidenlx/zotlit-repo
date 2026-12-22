@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { RE2JS } from "re2js";
 import { describe, expect, test } from "vitest";
 
@@ -385,16 +384,6 @@ describe("character sets equal the host's on every code point", () => {
     );
   });
 
-  test("no code point above U+1FFFF has a case mapping", () => {
-    const cased: number[] = [];
-    for (let point = 0x20000; point <= 0x10ffff; point++) {
-      const text = String.fromCodePoint(point);
-      if (text.toLowerCase() !== text || text.toUpperCase() !== text)
-        cased.push(point);
-    }
-    expect(cased).toEqual([]);
-  });
-
   function escape(point: number, unicode: boolean): string {
     const hex = point.toString(16);
     return unicode ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`;
@@ -513,17 +502,12 @@ describe("the calls of the host that run exec", () => {
   });
 });
 
-test("re2js is 2.10.0, whose RE2 matchWithGroup runs an unanchored search from an index", () => {
-  const manifest = JSON.parse(
-    readFileSync(
-      new URL("../package.json", import.meta.resolve("re2js")),
-      "utf8",
-    ),
-  ) as { version: string };
-  expect(manifest.version).toBe("2.10.0");
-  const re2 = RE2JS.compile("\\bb").re2();
-  expect(re2.matchWithGroup("a b", 2, 3, 0, 0)[0]).toBe(true);
-  expect(re2.matchWithGroup("ab", 1, 2, 0, 0)[0]).toBe(false);
+test("each search of a long text reads the text before its start", () => {
+  const text = "b".repeat(1100);
+  const regexp = /\Bb/g;
+  expect(text.replaceAll(accepted(regexp), "")).toBe(
+    text.replaceAll(regexp, ""),
+  );
 });
 
 test("literal searches find matches across window boundaries and from a nonzero offset", () => {

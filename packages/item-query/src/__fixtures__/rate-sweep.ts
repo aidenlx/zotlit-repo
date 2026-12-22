@@ -36,7 +36,6 @@ type SlotType = FunctionParameter["type"] | FilterValueType | "any";
 interface Slot {
   readonly type: SlotType;
   readonly parameter?: FunctionParameter;
-  readonly deferred?: boolean;
 }
 
 interface SweptMember {
@@ -49,18 +48,11 @@ interface SweptMember {
 const parametersOf = (
   definition: Pick<
     FunctionDefinition,
-    "parameters" | "rest" | "scope" | "membership" | "incremental"
+    "parameters" | "rest"
   >,
 ): Slot[] =>
   [...definition.parameters, ...(definition.rest ? [definition.rest] : [])].map(
-    (parameter, index) => ({
-      type: parameter.type,
-      parameter,
-      deferred:
-        definition.incremental ||
-        definition.membership !== undefined ||
-        (definition.scope !== undefined && index === 0),
-    }),
+    (parameter) => ({ type: parameter.type, parameter }),
   );
 
 export const SWEPT_MEMBERS: readonly SweptMember[] = [
@@ -76,10 +68,7 @@ export const SWEPT_MEMBERS: readonly SweptMember[] = [
   }),
   ...METHOD_ENTRIES.map(([type, name, definition]) => ({
     member: `${type}.${name}`,
-    slots: [
-      { type, deferred: definition.membership !== undefined || name === "unique" },
-      ...parametersOf(definition),
-    ],
+    slots: [{ type }, ...parametersOf(definition)],
     optional: definition.optional,
     write: ([subject, ...args]: readonly string[]) =>
       `(${subject}).${name}(${args.join(", ")})`,
@@ -187,7 +176,6 @@ interface SweepCase {
   readonly variant: string;
   readonly filter: string;
   readonly longs: readonly LongOperand[];
-  readonly read: readonly LongOperand[];
   readonly second?: SecondText;
 }
 
@@ -211,9 +199,6 @@ export function sweepCases(members = SWEPT_MEMBERS): readonly SweepCase[] {
             .join(" ") + (second ? ` ${second}` : ""),
         filter: write(picked.map(({ expression }) => expression)),
         longs: picked.flatMap(({ long }) => (long ? [long] : [])),
-        read: picked.flatMap(({ long }, index) =>
-          long && !slots[index]!.deferred ? [long] : [],
-        ),
         ...(second && { second }),
       });
     };
@@ -482,15 +467,6 @@ function withCount<Result>(
     else rates.delete(sweepCase.member);
   }
 }
-
-export const countText = (
-  sweepCase: SweepCase,
-  item: ReturnType<typeof workItem>,
-): TextCount =>
-  withCount(sweepCase, item, (once, count) => {
-    once();
-    return count();
-  });
 
 interface Timing {
   readonly now: () => number;
@@ -795,48 +771,6 @@ export function slowRows<Row extends SweepRow>(
     }))
     .filter(({ nsPerUnit }) => nsPerUnit > WORK_UNIT_NS * RATE_TARGET)
     .toSorted((a, b) => b.nsPerUnit - a.nsPerUnit);
-}
-
-export const COUNT_CLASSES: readonly TextClass[] = [
-  { name: "ascii", units: ["a", "b", "a", "B", " "] },
-  { name: "latin", units: ["é", "b", "é", "É", " "] },
-];
-
-export const COUNT_SIZE = 1000;
-
-export function caseCounts(): Record<string, readonly number[]> {
-  const items = COUNT_CLASSES.map((textClass) =>
-    classItems(textClass, COUNT_SIZE),
-  );
-  return Object.fromEntries(
-    [...CASES.values()].map((sweepCase) => [
-      caseId(sweepCase),
-      items.flatMap((itemOf) => {
-        const { asciiText, mixedText, otherText, searchText } = countText(
-          sweepCase,
-          itemOf(sweepCase),
-        );
-        return [asciiText, mixedText, otherText, searchText];
-      }),
-    ]),
-  );
-}
-
-export function readLength(sweepCase: SweepCase, size: number): number {
-  const lengths: Readonly<Record<LongOperand, number>> = {
-    text:
-      size +
-      (sweepCase.second === "case" || sweepCase.second === "end" ? 1 : 0),
-    second:
-      size +
-      (sweepCase.second === "case" || sweepCase.second === "end" ? 1 : 0),
-    half: size >>> 1,
-    search: 0,
-    many: size,
-    two: 2 * (size >>> 1),
-    twoAgain: 2 * (size >>> 1),
-  };
-  return sweepCase.read.reduce((sum, long) => sum + lengths[long], 0);
 }
 
 const GENERAL_CATEGORIES = [

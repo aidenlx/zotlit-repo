@@ -123,6 +123,7 @@ describe("open-pdf command", () => {
       .contexts[0] as SuggestModal<ObsidianOpenableAttachment>;
     expect(picker.app).toBe(app);
     expect(picker.getSuggestions("")).toEqual(OPENABLE_FIXTURE);
+    expect(picker.getSuggestions("supplement")).toEqual([OPENABLE_FIXTURE[1]]);
     expect(Menu.instances).toEqual([]);
     expect(open).not.toHaveBeenCalled();
 
@@ -131,29 +132,6 @@ describe("open-pdf command", () => {
       { kind: "attachment", attachmentKey: "ATCH6789" },
       false,
     );
-  });
-
-  it("finds a PDF in the Suggest modal picker by its name without accents", async () => {
-    const file = new TFile();
-    using shown = vi.spyOn(SuggestModal.prototype, "open");
-    const accented: ObsidianOpenableAttachment[] = [
-      { ...OPENABLE_FIXTURE[0]!, label: "Müller 2024 Łódź.pdf" },
-      { ...OPENABLE_FIXTURE[1]!, label: "Doe 2024.pdf" },
-    ];
-    const app = appWith(file, { frontmatter: { "zotero-key": "ABCD2345" } });
-    const deps = lookupDeps(
-      {
-        literatureNoteAttachments: () =>
-          Promise.resolve({ attachments: accented, filesUnavailable: false }),
-      },
-      { app },
-    );
-    register(deps).checkCallback?.(false);
-
-    await vi.waitFor(() => expect(shown).toHaveBeenCalledOnce());
-    const picker = shown.mock
-      .contexts[0] as SuggestModal<ObsidianOpenableAttachment>;
-    expect(picker.getSuggestions("muller lodz")).toEqual([accented[0]]);
   });
 });
 

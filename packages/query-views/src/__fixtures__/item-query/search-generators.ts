@@ -20,7 +20,7 @@ function withGroups(terms: readonly string[], next: () => number): string {
     .join(" ");
 }
 const SEED = 0x5e_a7_c4;
-export const SEARCHES = 2000;
+const SEARCHES = 2000;
 
 export type FilterRequest = Pick<ItemQueryRequest, "filter" | "formulas" | "context">;
 

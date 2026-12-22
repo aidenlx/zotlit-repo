@@ -148,7 +148,7 @@ describe("formulaIssuesFrom", () => {
 });
 
 describe("readySnapshot", () => {
-  it("counts the terms of the search as the engine read them, for the advice of a cut", () => {
+  it("counts the terms of the search, not its OR groups", () => {
     const term = (text: string) => ({ text, quoted: false, excluded: false });
     const snapshot = readySnapshot(
       {
@@ -159,24 +159,15 @@ describe("readySnapshot", () => {
           terms: [[term("memory"), term("attention")], [term("sampling")]],
           conditions: [],
           filter: "",
-          rest: "memory attention OR sampling",
+          rest: "(memory OR attention) sampling",
           hints: [],
-          indexes: [
-            {
-              index: "units",
-              state: { _tag: "Ready", updating: false },
-              cut: true,
-            },
-          ],
+          indexes: [],
         },
       },
       { rows: [], groups: [], count: 0, dropped: false },
       { rows: [], ranked: true, formulaIssues: nameDictionary() },
     );
-    expect(snapshot).toMatchObject({
-      searchTerms: 3,
-      searchIndexes: [{ index: "units", cut: true }],
-    });
+    expect(snapshot.searchTerms).toBe(3);
   });
 });
 

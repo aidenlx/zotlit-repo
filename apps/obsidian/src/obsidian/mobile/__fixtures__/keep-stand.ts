@@ -6,7 +6,7 @@ import type { AccountApiFailed } from "@zotlit/account/core/api.ts";
 import { layerFileHttpClient } from "@zotlit/account/core/file-source.ts";
 import type { FileLocation } from "@zotlit/account/core/files.ts";
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
-import type { Attachment, AttachmentFile, Item } from "@zotlit/db";
+import type { AnnotationSources, Attachment, AttachmentFile, Item } from "@zotlit/db";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
@@ -105,6 +105,7 @@ export interface Stand {
 export interface KeepLibrary {
   readonly items: Map<string, number>;
   readonly attachments: Map<number, Attachment[]>;
+  readonly standalone: Set<string>;
   readonly files: Map<string, AttachmentFile>;
   fileReads: number;
 }
@@ -119,6 +120,7 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
   const library: KeepLibrary = {
     items: new Map([[ITEM, ITEM_ID]]),
     attachments: new Map<number, Attachment[]>([[ITEM_ID, [pdf(FIRST)]]]),
+    standalone: new Set(),
     files: new Map(Object.entries(FILES).map(([key, {md5}]) => [key, {md5, mtime: 1, size: null}])),
     fileReads: 0,
   };
@@ -206,6 +208,14 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
                 Effect.succeed(
                   library.attachments.get(itemID) ?? [],
                 )) as Reads["AttachmentsAt"],
+              AttachmentSources: (({ attachmentKeys }) =>
+                Effect.succeed(
+                  stubService<AnnotationSources>("AnnotationSources", {
+                    attachments: attachmentKeys
+                      .filter((key) => library.standalone.has(key))
+                      .map((key) => pdf(key, { parentItemID: 0 })),
+                  }),
+                )) as Reads["AttachmentSources"],
               AttachmentFile: (({ attachmentKey }) =>
                 Effect.sync(() => {
                   library.fileReads++;

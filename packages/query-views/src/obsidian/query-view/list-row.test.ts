@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { LIST_LAYOUT_DEFAULTS } from "./list-layout.tsx";
 import type { ListRows } from "./list-row.tsx";
-import { listRowPlan, listRowText, separatedBefore } from "./list-row.tsx";
+import { listRowPlan, listRowText } from "./list-row.tsx";
 import type { RecordCells } from "./record-rows.tsx";
 import type { PropertyEntry } from "./view-properties.ts";
 
@@ -91,42 +91,6 @@ describe("listRowText", () => {
     });
     expect(listRowText(vault, INLINE)).toBeNull();
     expect(listRowText(error, INLINE)).toBeNull();
-  });
-
-  it("writes no separator before or after the block of the matches of a search", () => {
-    const properties = ["title", "matches", "matchCount", "date"].map(property);
-    const first = [0, 1, 2, 3];
-    expect(
-      first.map((part) => separatedBefore(properties, first, part)),
-    ).toEqual([false, false, false, true]);
-  });
-
-  it("gives no text for a row that shows the matches of a search, whose block the list measures", () => {
-    const matches: RecordCells = {
-      row: {
-        indexedKey: "ITEMAAAA",
-        values: {
-          title: "A title",
-          matches: [
-            {
-              kind: "item",
-              key: "ITEMAAAA",
-              field: "title",
-              snippet: "A title",
-              ranges: [[2, 7]],
-            },
-          ],
-        },
-      },
-      cells: ["A title", "[item, title] A title"],
-      vault: [null, null],
-    };
-    expect(
-      listRowText(matches, {
-        properties: ["title", "matches"].map(property),
-        options: INLINE.options,
-      }),
-    ).toBeNull();
   });
 });
 

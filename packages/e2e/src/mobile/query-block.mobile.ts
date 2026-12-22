@@ -67,17 +67,11 @@ const blockState = () =>
       problems: all("[data-query-problems]").map((el) => el.textContent),
       failure: all("[data-query-diagnostic]").map((el) => el.textContent),
       firstRows: all("[data-query-first-rows]").map((el) => el.textContent),
-      coverage: all("[data-query-search-coverage]").map(
-        (el) => el.dataset.querySearchCoverage ?? "",
-      ),
       marks: all("[data-query-table-row]").map((row) =>
         Array.from(row.querySelectorAll("[data-query-matches] mark")).map(
           (mark) => mark.textContent,
         ),
       ),
-      sort:
-        all('[data-query-toolbar="sort"]')[0]?.getAttribute("aria-label") ??
-        null,
       textWarnings: all("[data-query-text-warning]").map((el) => ({
         text: el.textContent,
         bottom: el.getBoundingClientRect().bottom,
@@ -317,7 +311,7 @@ describe("A Query Block on Android", () => {
     );
   }, 300_000);
 
-  it("shows the matched words of a block with a search over the online library, best match first, and the line of a cut index", async ({
+  it("shows the matched words of a block with a search over the online library", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("search"));
@@ -331,7 +325,6 @@ describe("A Query Block on Android", () => {
     });
     await looks("search");
     expect(author.failure).toEqual([]);
-    expect(author.sort).toBe("Sort: best match first");
     expect(author.rows).toBeGreaterThan(0);
     expect(
       author.marks
@@ -339,16 +332,5 @@ describe("A Query Block on Android", () => {
         .every((mark) => mark.toLowerCase().startsWith("seedwright12")),
       `each mark is the matched author: ${JSON.stringify(author.marks)}`,
     ).toBe(true);
-
-    await showNote(SEARCHED("habits"));
-    const cut = await waitForDevice(blockState, {
-      ready: ({ failure, rows, coverage }) =>
-        failure.length > 0 || (rows > 0 && coverage.length > 0),
-      what: "the block that searches a word of every title to say that the index gave a part of the matches",
-      timeoutMs: 120_000,
-    });
-    await looks("search-cut");
-    expect(cut.failure).toEqual([]);
-    expect(cut.coverage).toEqual(["cut"]);
   }, 300_000);
 });

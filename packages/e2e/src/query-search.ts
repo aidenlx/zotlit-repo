@@ -70,7 +70,7 @@ export const searchRow = (
   };
 };
 
-export const readyIndexes = [
+const readyIndexes = [
   { index: "items", state: { _tag: "Ready", updating: false }, cut: false },
   { index: "units", state: { _tag: "Ready", updating: false }, cut: false },
 ] as const;
@@ -96,19 +96,8 @@ export const oneCommentSearch = (
   ...more,
 });
 
-export const positiveColorIndexes = [readyIndexes[1]] as const;
-
-export const indexesReadyOf =
-  (indexes: readonly { readonly index: string }[]) =>
-  (answer: SearchAnswer | null): boolean =>
-    answer?.kind === "result" &&
-    answer.search?.indexes.map(({ index }) => index).join() ===
-      indexes.map(({ index }) => index).join() &&
-    answer.search.indexes.every(
-      ({ state }) => state._tag === "Ready" && !state.updating,
-    );
-
-export const indexesReady = indexesReadyOf(readyIndexes);
+export const indexesReady = (answer: SearchAnswer | null): boolean =>
+  answer?.kind === "result" && searchSettled(answer);
 
 export const searchSettled = (answer: {
   readonly search?: AnswerSearch | null;

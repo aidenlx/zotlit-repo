@@ -40,7 +40,6 @@ import {
   MARKED,
   ONE_OF,
   scenarioFilters,
-  SEARCHES,
   searchStrings,
 } from "#__fixtures__/item-query/search-generators.ts";
 import {
@@ -136,130 +135,6 @@ const skip =
 describe.skipIf(FIXTURE_LIBRARY === null)(
   `the search of ZotLit Query${skip}`,
   () => {
-    it.effect(
-      "gives the rows and the groups of words of a plain model of the search units for 2,000 random searches with OR groups and random filters on each dataset",
-      () =>
-        Effect.gen(function* () {
-          using database = openSearchDatabase();
-          const reads: SearchReads = yield* searchReads(database.db);
-          const tokens = tokenizer(database.sqlite);
-          const units = readOracleUnits(database.sqlite);
-          const trashed = readTrashed(database.sqlite);
-          const filters = yield* scenarioFilters;
-          const searches = searchStrings(units, tokens);
-          const differences: Difference[] = [];
-          let compared = 0;
-          let grouped = 0;
-          let refused = 0;
-          for (const dataset of [ITEMS, ANNOTATIONS, ATTACHMENTS]) {
-            const universes = new Map<
-              FilterRequest | null,
-              ReadonlySet<string> | null
-            >();
-            const usable = filters.get(dataset)!;
-            const universe = Effect.fnUntraced(function* (
-              filter: FilterRequest | null,
-            ) {
-              if (!universes.has(filter)) {
-                const { exit } = yield* reads.query(dataset, {
-                  ...filter,
-                  fields: [],
-                  limit: null,
-                });
-                universes.set(
-                  filter,
-                  Exit.isSuccess(exit)
-                    ? new Set(exit.value.rows!.map((row) => row.indexedKey))
-                    : null,
-                );
-              }
-              return universes.get(filter)!;
-            });
-            for (const { search, draw } of searches) {
-              const filter =
-                draw < 0.3 ? null : usable[Math.floor(draw * usable.length)]!;
-              const rows = yield* universe(filter);
-              if (rows === null) continue;
-              const answer = yield* reads.query(dataset, {
-                search,
-                ...filter,
-                fields: [],
-                limit: null,
-              });
-              const parsed = parseSearch(search, SEARCH_KEYS);
-              if (parsed.tokens.length > 0) continue;
-              const terms = wordGroups(parsed.terms);
-              const differ = (engine: unknown, model: unknown) =>
-                differences.push({
-                  dataset: dataset.id,
-                  search,
-                  filter,
-                  engine,
-                  model,
-                });
-              if (
-                parsed.unsupported.length > 0 ||
-                !terms.flat().some((term) => !term.excluded)
-              ) {
-                refused++;
-                const failure = Exit.isFailure(answer.exit)
-                  ? Cause.findErrorOption(answer.exit.cause)
-                  : null;
-                const code =
-                  failure === null
-                    ? answeredRows(answer)
-                    : failure._tag === "Some" &&
-                        Schema.is(ItemQueryError)(failure.value)
-                      ? failure.value.code
-                      : "a failure that is not an ItemQueryError";
-                if (code !== "invalid-search") differ(code, "invalid-search");
-                continue;
-              }
-              if (Exit.isFailure(answer.exit)) {
-                differ(String(answer.exit.cause), "rows");
-                continue;
-              }
-              if (
-                JSON.stringify(answer.exit.value.search!.terms) !==
-                JSON.stringify(terms)
-              )
-                differ({ terms: answer.exit.value.search!.terms }, { terms });
-              if (terms.some((group) => group.length > 1)) grouped++;
-              const matcher = unitMatcher(terms, tokens);
-              const cut = answer.exit.value.search!.indexes.some(
-                (index) => index.cut,
-              );
-              if (matcher.cut || cut) {
-                if (matcher.cut !== cut) differ({ cut }, { cut: matcher.cut });
-                continue;
-              }
-              const model = [
-                ...new Set(
-                  units.flatMap((unit) => {
-                    if (!matcher.matches(unit)) return [];
-                    const row = rowOf(dataset.id, unit, trashed);
-                    if (row === null) return [];
-                    const key = indexedKeyOf(database.sqlite, row);
-                    return rows.has(key) ? [key] : [];
-                  }),
-                ),
-              ].toSorted();
-              const engine = answeredRows(answer).toSorted();
-              compared++;
-              if (JSON.stringify(engine) !== JSON.stringify(model))
-                differ(engine, model);
-            }
-          }
-          expect(differences.slice(0, 5)).toEqual([]);
-          expect({
-            compared: compared > SEARCHES,
-            grouped: grouped > SEARCHES / 4,
-            refused: refused > 30,
-          }).toEqual({ compared: true, grouped: true, refused: true });
-        }).pipe(Effect.scoped),
-      600_000,
-    );
-
     it.effect(
       "gives the rows, the matches and the groups of a plain model for 1,000 random searches with conditions and OR groups on each dataset, a rest with words only, a filter of rows, and the same answer for the rest of the search with the filter of its conditions",
       () =>

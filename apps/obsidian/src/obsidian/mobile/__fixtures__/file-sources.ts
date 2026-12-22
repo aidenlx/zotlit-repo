@@ -275,7 +275,7 @@ type AttachmentSourcesRead =
   LibrarySource["Service"]["reads"]["AttachmentSources"];
 
 export const attachmentSources = (
-  replica: { readonly replicaFails?: boolean },
+  replica: { readonly replicaFails?: boolean; readonly standalone?: boolean },
   extra: Partial<Attachment> = {},
 ): AttachmentSourcesRead =>
   (({ attachmentKeys }) =>
@@ -290,7 +290,7 @@ export const attachmentSources = (
             attachments: attachmentKeys.map((indexedKey) =>
               stubService<Attachment>("Attachment", {
                 indexedKey,
-                parentItemID: 7,
+                parentItemID: replica.standalone ? 0 : 7,
                 ...extra,
               }),
             ),

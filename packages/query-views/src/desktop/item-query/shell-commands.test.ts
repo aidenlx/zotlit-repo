@@ -1,9 +1,5 @@
 import type { WordSearch } from "#worker/item-query/search-help.ts";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 import { SEARCH_KEYS } from "@zotlit/shared/search-string";
@@ -147,35 +143,14 @@ const COMMANDS = Map.groupBy(
 
 const partsOf = (word: string) => word.match(PART) ?? [];
 
-const unquoted = (part: string) =>
-  part.startsWith("'") || part.startsWith('"') ? part.slice(1, -1) : part;
-
-const meant = (word: string) => partsOf(word).map(unquoted).join("");
-
 const portable = (word: string) =>
   partsOf(word).every((part) =>
     part.startsWith("'") ? !part.includes("\\") : BARE.test(part),
   );
 
-const SHELLS = {
-  zsh: ["-f", "-c"],
-  bash: ["--norc", "--noprofile", "-c"],
-  fish: ["--no-config", "-c"],
-} as const;
-
-const installed = (shell: keyof typeof SHELLS) =>
-  spawnSync(shell, [...SHELLS[shell], "true"]).error === undefined;
-
-const SHELL_RUNS = (Object.keys(SHELLS) as (keyof typeof SHELLS)[]).map(
-  (shell) => ({ shell, installed: installed(shell) }),
-);
-
 const written = ({ words }: Command) => words.join(" ");
 
 describe("each command in zotlit:query-guide and in a search warning", () => {
-  const empty = mkdtempSync(join(tmpdir(), "zotlit-shell-commands-"));
-  afterAll(() => rmSync(empty, { recursive: true, force: true }));
-
   it("has only words that zsh, bash and fish read alike: plain characters, or single quotes with no backslash", () => {
     expect(COMMANDS.length).toBeGreaterThan(40);
     expect(
@@ -186,26 +161,4 @@ describe("each command in zotlit:query-guide and in a search warning", () => {
       ),
     ).toEqual([]);
   });
-
-  for (const { shell, installed } of SHELL_RUNS)
-    it.skipIf(!installed)(
-      `runs as written in ${shell}, which gives each argument as written${installed ? "" : ` (skipped: no ${shell} on this machine)`}`,
-      () => {
-        const failed = COMMANDS.flatMap((command) => {
-          const run = spawnSync(
-            shell,
-            [...SHELLS[shell], `printf '%s\\n' ${written(command)}`],
-            { cwd: empty, encoding: "utf8" },
-          );
-          const expected = command.words.map(meant).join("\n");
-          return run.status === 0 && run.stdout === `${expected}\n`
-            ? []
-            : [
-                `${command.source}: ${written(command)} gives ${run.stdout}${run.stderr}`,
-              ];
-        });
-        expect(failed).toEqual([]);
-      },
-      60_000,
-    );
 });

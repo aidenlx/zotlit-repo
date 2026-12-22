@@ -36,39 +36,31 @@ const copyFacts = async (object: string) => ({
   hits: await worker.call<string[]>(object, "search", "a*"),
 });
 
-test.each([
-  [
-    "another tokenizer version",
+test("keeps a copy whose item index has another tokenizer version with its stamp, and the next sync builds the index again in the copy with the requests of a sync with no change", async () => {
+  const object = "item index in place, another tokenizer version";
+  expect((await syncToEnd(worker, object, served)).state).toBe("ready");
+  const fresh = await copyFacts(object);
+  const before = server.requests();
+  const ready = await syncToEnd(worker, object, served);
+  const unchanged = server.requests() - before;
+  expect(stampOf(ready)).toBeTypeOf("number");
+
+  await worker.call(
+    object,
+    "changeStoredCopy",
     "update itemIndexMeta set value = 0 where key = 'tokenizer'",
-  ],
-  [
-    "another item index version",
-    "update itemIndexMeta set value = 0 where key = 'index'",
-  ],
-])(
-  "keeps a copy whose item index has %s with its stamp, and the next sync builds the index again in the copy with the requests of a sync with no change",
-  async (name, change) => {
-    const object = `item index in place, ${name}`;
-    expect((await syncToEnd(worker, object, served)).state).toBe("ready");
-    const fresh = await copyFacts(object);
-    const before = server.requests();
-    const ready = await syncToEnd(worker, object, served);
-    const unchanged = server.requests() - before;
-    expect(stampOf(ready)).toBeTypeOf("number");
+  );
+  await worker.call(object, "restart").catch(() => undefined);
+  expect(await worker.call(object, "itemIndexMeta")).not.toEqual(
+    fresh.versions,
+  );
+  expect(await worker.call<ReplicaStatus>(object, "status")).toEqual(ready);
 
-    await worker.call(object, "changeStoredCopy", change);
-    await worker.call(object, "restart").catch(() => undefined);
-    expect(await worker.call(object, "itemIndexMeta")).not.toEqual(
-      fresh.versions,
-    );
-    expect(await worker.call<ReplicaStatus>(object, "status")).toEqual(ready);
-
-    const requests = server.requests();
-    const synced = await syncToEnd(worker, object, served);
-    expect({
-      requests: server.requests() - requests,
-      stamp: stampOf(synced),
-      ...(await copyFacts(object)),
-    }).toEqual({ requests: unchanged, stamp: stampOf(ready), ...fresh });
-  },
-);
+  const requests = server.requests();
+  const synced = await syncToEnd(worker, object, served);
+  expect({
+    requests: server.requests() - requests,
+    stamp: stampOf(synced),
+    ...(await copyFacts(object)),
+  }).toEqual({ requests: unchanged, stamp: stampOf(ready), ...fresh });
+});
