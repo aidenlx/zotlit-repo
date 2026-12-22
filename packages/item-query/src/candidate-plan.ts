@@ -19,8 +19,7 @@ export type CandidatePlan<Leaf = CandidateLeaf> =
       readonly kind: "leaf";
       readonly leaf: Leaf;
       readonly sweep?: true;
-      /** The most candidates that the leaf gives, when its filter names them, as a list of Indexed Keys does. */
-      readonly bound?: number;
+      readonly maxCandidates?: number;
     }
   | { readonly kind: "all"; readonly plans: readonly CandidatePlan<Leaf>[] }
   | { readonly kind: "any"; readonly plans: readonly CandidatePlan<Leaf>[] };
@@ -276,7 +275,7 @@ function sweepOrder<Leaf>(plan: CandidatePlan<Leaf>): 0 | 1 | 2 {
 }
 
 export function planBound<Leaf>(plan: CandidatePlan<Leaf>): number {
-  if (plan.kind === "leaf") return plan.bound ?? Infinity;
+  if (plan.kind === "leaf") return plan.maxCandidates ?? Infinity;
   const bounds = plan.plans.map(planBound);
   return plan.kind === "all"
     ? Math.min(...bounds)

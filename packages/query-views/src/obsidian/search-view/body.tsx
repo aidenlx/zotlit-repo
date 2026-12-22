@@ -34,6 +34,7 @@ import {
   liveText,
   offersAllKinds,
   readingOf,
+  showsKinds,
 } from "#core/search-view/presentation.ts";
 import { hitKind, SEARCH_SORTS } from "#core/search-view/tables.ts";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
@@ -225,16 +226,14 @@ function KindRow({
 function LiveRegion({ state }: { state: SearchViewState }) {
   const el = useRef<HTMLDivElement>(null);
   const [spoken, setSpoken] = useState("");
+  const status = liveStatus(state);
+  const text = status && liveText(status);
   useEffect(() => {
-    const status = liveStatus(state);
     const win = el.current?.win;
-    if (status === null || !win) return;
-    const timer = win.setTimeout(
-      () => setSpoken(liveText(status)),
-      LIVE_PAUSE_MS,
-    );
+    if (text === null || !win) return;
+    const timer = win.setTimeout(() => setSpoken(text), LIVE_PAUSE_MS);
     return () => win.clearTimeout(timer);
-  }, [state]);
+  }, [text]);
   return (
     <div ref={el} role="status" className="zt:sr-only" data-search-live="">
       {spoken}
@@ -305,7 +304,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
           trailing={<SettingsButton surface={surface} />}
         />
         <StateLine surface={surface} state={state} />
-        {state._tag !== "Empty" && (
+        {showsKinds(state) && (
           <KindRow surface={surface} shown={countedShown(state)} />
         )}
       </div>
