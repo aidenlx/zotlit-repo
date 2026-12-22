@@ -2286,17 +2286,20 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
         await ask();
         expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-        await dismissAuthorizationDialog(rdp);
-        await answerEditingConfirmation(false);
+        const dismissed = await dismissAuthorizationDialog(rdp);
+        if (dismissed === "always-allow")
+          await answerEditingConfirmation(false);
         await expectEditing("authorization-required");
-        expect(await authorizationCount(rdp)).toBe(1);
+        expect(await authorizationCount(rdp)).toBe(
+          dismissed === "always-allow" ? 1 : 0,
+        );
 
         await reloadWindow(vaultId!);
         await expectEditing("authorization-required");
 
         await ask();
         expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-        await clickAuthorizationDialog(rdp, "cancel");
+        await clickAuthorizationDialog(rdp, "always-allow");
         await answerEditingConfirmation(true);
         await noticeShows(m.notice_zotero_editing_enabled());
         await expectEditing("writable");
@@ -2309,7 +2312,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         await resetAuthorizations(rdp);
         await ask();
         expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-        await clickAuthorizationDialog(rdp, "extra1");
+        await clickAuthorizationDialog(rdp, "deny");
         await expectEditing("authorization-required");
       }, 120000);
 
