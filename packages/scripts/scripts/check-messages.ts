@@ -9,7 +9,11 @@ import {
   unusedMessageKeys,
 } from "#message-usage";
 import { getWorkspaceRoot } from "#package-roots";
-import { catalogKeyProblems, companionNameProblems } from "#public-copy";
+import {
+  catalogKeyProblems,
+  companionNameProblems,
+  exampleNameProblems,
+} from "#public-copy";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const baselinePath = join(import.meta.dirname, "../unused-messages.json");
@@ -29,12 +33,10 @@ const READS_NO_KEY = [
 ];
 
 const files = globSync(SOURCES, { cwd: root, exclude: READS_NO_KEY });
-const keys = messageKeys(
-  JSON.parse(readFileSync(join(root, "messages/en.json"), "utf8")) as Record<
-    string,
-    unknown
-  >,
-);
+const english = JSON.parse(
+  readFileSync(join(root, "messages/en.json"), "utf8"),
+) as Record<string, unknown>;
+const keys = messageKeys(english);
 const unused = unusedMessageKeys(
   keys,
   files.map((file) => ({
@@ -45,6 +47,7 @@ const unused = unusedMessageKeys(
 
 const copyProblems = [
   ...catalogKeyProblems(keys.map(({ key }) => key)),
+  ...exampleNameProblems(english),
   ...companionNameProblems(
     globSync(PUBLIC_COPY, { cwd: root, exclude: READS_NO_KEY }).map((file) => ({
       path: file,

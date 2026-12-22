@@ -2,9 +2,10 @@ import type { AstNode, Context, Rule } from "./oxlint-ast.ts";
 import {
   declaredName,
   definitionOf,
+  effectMemberOf,
+  effectModule,
   importOf,
   isAstNode,
-  isEffectEntry,
 } from "./oxlint-ast.ts";
 
 const COMPARISONS = new Set(["===", "!==", "==", "!="]);
@@ -196,41 +197,6 @@ export const noMessageMatch: Rule = {
     };
   },
 };
-
-const EFFECT_MODULES = new Set(["Effect", "Layer", "Stream"]);
-
-function effectModule(
-  context: Context,
-  node: AstNode | undefined,
-): string | undefined {
-  if (node?.type !== "Identifier") return undefined;
-  const imported = importOf(definitionOf(context, node));
-  if (!imported) return undefined;
-  const submodule = imported.source.startsWith("effect/")
-    ? imported.source.slice("effect/".length)
-    : undefined;
-  const name = imported.name === "*" && submodule ? submodule : imported.name;
-  return (imported.source === "effect" ||
-    submodule !== undefined ||
-    isEffectEntry(imported.source, context.filename)) &&
-    EFFECT_MODULES.has(name)
-    ? name
-    : undefined;
-}
-
-function effectMemberOf(
-  context: Context,
-  node: AstNode,
-  members: ReadonlySet<string>,
-): boolean {
-  return (
-    node.type === "MemberExpression" &&
-    !node.computed &&
-    node.property?.type === "Identifier" &&
-    members.has(node.property.name as string) &&
-    effectModule(context, node.object) !== undefined
-  );
-}
 
 const DIE_MEMBERS = new Set(["die", "dieMessage"]);
 const OR_DIE_MEMBERS = new Set(["orDie", "orDieWith"]);
