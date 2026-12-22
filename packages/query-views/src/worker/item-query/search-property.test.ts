@@ -245,7 +245,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "gives the rows, the matches and the groups of a plain model of ADR 0138 for 1,000 random searches with conditions and OR groups on each dataset, a rest with words only, a filter of rows, and the same answer for the rest of the search with the filter of its conditions",
+      "gives the rows, the matches and the groups of a plain model for 1,000 random searches with conditions and OR groups on each dataset, a rest with words only, a filter of rows, and the same answer for the rest of the search with the filter of its conditions",
       () =>
         Effect.gen(function* () {
           using database = openSearchDatabase();

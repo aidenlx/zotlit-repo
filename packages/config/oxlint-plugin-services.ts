@@ -1630,7 +1630,7 @@ export const familyKey: Rule = {
         "Require a string or number key, or an alias or brand of one, for Atom.family.",
     },
     messages: {
-      key: "Key an `Atom.family` by a `string` or `number` (an alias or a brand of one counts), such as a file's path, and resolve the object inside the atom: the family hashes an object key by structure, and hashing a `TFile`, which links to its folder and back, overflows the stack (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
+      key: "Key an `Atom.family` by a `string` or `number` (an alias or a brand of one counts), such as a file's path, and resolve the object inside the atom: the family hashes an object key by structure, and hashing a `TFile`, which links to its folder and back, overflows the stack.",
     },
     schema: [],
   },
@@ -1830,7 +1830,7 @@ export const atomRegistryMake: Rule = {
         "Require makeViewRegistry or makeAtomRegistry to make an atom registry, in place of AtomRegistry.make, layer and layerOptions.",
     },
     messages: {
-      make: "Make the registry with `makeViewRegistry` (@zotlit/obsidian-kit/view-atoms.ts) for a view, or `makeAtomRegistry` (@zotlit/plugin-kernel/atom-registry.ts) for a registry with no services. Both schedule with `scheduleBrowserTask`, so Effect does not pick `setImmediate` and starve the renderer, and both give a zero idle TTL a 1 ms timeout resolution, so no node timeout is `NaN` (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
+      make: "Make the registry with `makeViewRegistry` (@zotlit/obsidian-kit/view-atoms.ts) for a view, or `makeAtomRegistry` (@zotlit/plugin-kernel/atom-registry.ts) for a registry with no services. Both schedule with `scheduleBrowserTask`, so Effect does not pick `setImmediate` and starve the renderer, and both give a zero idle TTL a 1 ms timeout resolution, so no node timeout is `NaN`.",
     },
     schema: [],
   },
@@ -2214,9 +2214,9 @@ export const queryObserverOwner: Rule = {
     },
     messages: {
       observer:
-        "Only the owner service pins a query: create {{name}} in the module that declares its Context.Service, and let a surface ask the service for the answer (docs/adr/0060-held-reads-are-realized-on-tanstack-query-core.md). An observer that a surface holds keeps the query, its memory and its reads alive after the surface closes.",
+        "Only the owner service pins a query: create {{name}} in the module that declares its Context.Service, and let a surface ask the service for the answer. An observer that a surface holds keeps the query, its memory and its reads alive after the surface closes.",
       reexport:
-        "Keep {{name}} in the module of the service that owns the query; a re-export hands it to surfaces (docs/adr/0060-held-reads-are-realized-on-tanstack-query-core.md).",
+        "Keep {{name}} in the module of the service that owns the query; a re-export hands it to surfaces.",
     },
     schema: [],
   },
