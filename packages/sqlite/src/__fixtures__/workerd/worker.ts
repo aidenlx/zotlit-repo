@@ -1,7 +1,7 @@
 import { describeDriverConformance } from "#__fixtures__/conformance.ts";
 
 import { installMemoryVfs } from "#__fixtures__/memory-vfs.ts";
-import type { SqliteWasm, SqliteWasmDatabase } from "#wasm.ts";
+import type { SqliteWasm, SqliteWasmDatabase } from "#sqlite-wasm.ts";
 import { loadSqliteWasm } from "#wasm.ts";
 import { sqliteWasmTrampolines } from "#trampolines/index.ts";
 import engineModule from "./sqlite3.wasm";

@@ -11,7 +11,6 @@ import {
 import { hydrationReadBytes } from "./hydration-bytes.ts";
 import {
   getChildNotesByParentIDs,
-  getNoteByKey,
   getNoteRefsByItemIDs,
   getNotesByKey,
 } from "./notes.ts";
@@ -122,23 +121,6 @@ describe("getNotesByKey", () => {
   });
 });
 
-describe("getNoteByKey", () => {
-  it("returns a live note with its body", () => {
-    expect(getNoteByKey(db, "CHILD002", { libraryID: 1 })).toMatchObject({
-      itemID: 401,
-      key: "CHILD002",
-      parentItemID: 300,
-      note: "<p>Two</p>",
-    });
-  });
-
-  it("returns null for a missing, trashed, non-note, or other-library key", () => {
-    for (const key of ["MISSING", "TRASHED", "NOTANOTE"])
-      expect(getNoteByKey(db, key, { libraryID: 1 })).toBeNull();
-    expect(getNoteByKey(db, "LIVE", { libraryID: 2 })).toBeNull();
-  });
-});
-
 describe("notes of a key that two libraries share", () => {
   it("answers only from the asked library", () => {
     sqlite.exec(`
@@ -154,8 +136,6 @@ describe("notes of a key that two libraries share", () => {
     expect(
       getNotesByKey(db, 2, ["LIVE"]).map((n) => [n.itemID, n.note]),
     ).toEqual([[500, "<p>Group note</p>"]]);
-    expect(getNoteByKey(db, "LIVE", { libraryID: 1 })?.itemID).toBe(100);
-    expect(getNoteByKey(db, "LIVE", { libraryID: 2 })?.itemID).toBe(500);
   });
 });
 

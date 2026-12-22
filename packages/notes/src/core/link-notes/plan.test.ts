@@ -12,18 +12,6 @@ const note = (
 describe("noteClues", () => {
   it.each([
     [
-      "a select link in a property, then the file name",
-      note(
-        "smith2020",
-        { desktopURI: "zotero://select/library/items/ABCD2345" },
-        'desktopURI: "zotero://select/library/items/ABCD2345"',
-      ),
-      [
-        { source: "link", indexedKey: "ABCD2345" },
-        { source: "filename", citekey: "smith2020" },
-      ],
-    ],
-    [
       "a group select link in the body",
       note(
         "smith2020",

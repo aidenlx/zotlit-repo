@@ -1,9 +1,7 @@
 export {
   createReplicaSearchTables,
-  createSearchIndex,
   searchSizes,
   storedReplicaItemIndex,
-  type SearchSizes,
 } from "./index-tables.ts";
 export {
   followLocalSearchIndex,
@@ -18,8 +16,6 @@ export {
   createUnitIndex,
   isUnitIndexCurrent,
   markStaleUnitIndex,
-  UNIT_INDEX_VERSION,
-  UNIT_RANGE,
   writeUnitStep,
 } from "./units.ts";
 export {
@@ -33,42 +29,21 @@ export {
   unitTokens,
   unitWindowRanks,
   unitWindowRows,
-  type UnitColumn,
-  type UnitIndexMeta,
-  type UnitKind,
   type UnitQuery,
-  type UnitRange,
   type UnitRank,
   type UnitRow,
-  type UnitTerm,
   type UnitWindowRanks,
 } from "./unit-search.ts";
-export {
-  hitHolds,
-  type HitColumns,
-  type HitCondition,
-} from "./hit-condition.ts";
-export {
-  unitMarks,
-  unitTextLengths,
-  type MarkUnit,
-  type UnitMarks,
-} from "./unit-marks.ts";
+export { type HitCondition } from "./hit-condition.ts";
+export { unitMarks, unitTextLengths, type MarkUnit } from "./unit-marks.ts";
 export {
   finishReplicaSearchIndex,
   queueReplicaSearchRange,
   replicaItemIndexBuild,
   replicaSearchProgress,
   startReplicaItemIndexStep,
-  type ReplicaSearchBuild,
 } from "./replica-index.ts";
-export {
-  countPendingSearchRecords,
-  hasSearchRecords,
-  writePendingItemRecords,
-  writePendingSearchRecords,
-  writeSearchRecords,
-} from "./records.ts";
+export { writePendingItemRecords } from "./records.ts";
 export {
   hasTermWithPrefix,
   itemSetRanks,
@@ -89,16 +64,7 @@ export {
   searchTokens,
   searchHighlights,
   type FieldMatch,
-  type ItemRank,
-  type ItemWindowRanks,
   type ItemWindowRow,
-  type MatchedField,
-  type MatchRanges,
-  type SearchHighlights,
-  type NewestPosition,
-  type NewestWindow,
-  type NewestWindowRows,
-  type RankWindow,
   type RecentRow,
   type SearchRow,
   type SearchScope,

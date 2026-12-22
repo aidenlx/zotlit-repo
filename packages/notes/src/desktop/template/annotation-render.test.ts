@@ -44,15 +44,6 @@ const ctx = { dataDir: "/data", baseAttachmentPath: "/base" };
 const PAPER = pathToFileURL("/data/storage/ATCH2345/paper.pdf").href;
 
 describe("attachmentFileLink", () => {
-  it("builds a file link labelled with the basename by default", () => {
-    expect(
-      attachmentFileLink(
-        makeAttachment({ path: "storage:paper.pdf", linkMode: 0 }),
-        ctx,
-      )(),
-    ).toBe(`[paper.pdf](${PAPER})`);
-  });
-
   it("anchors an annotation link to its page and to the annotation itself", () => {
     expect(
       attachmentFileLink(

@@ -5,9 +5,15 @@ import { djb2a } from "@zotlit/protocol";
 
 import { zoteroActivity } from "#queries/index-items.ts";
 import type { RemoteLibrary } from "#replica/sync-store.ts";
-import { BUILD_TABLES } from "#replica/sync-tables.ts";
 import { list } from "#replica/writer.ts";
 import { hasTable } from "#search/index-tables.ts";
+
+export const BUILD_TABLES = [
+  "replicaBuildSearch",
+  "replicaBuildMembers",
+  "replicaBuildActivity",
+  "replicaBuildHolders",
+] as const;
 
 export type ReplicaRule =
   | "pass-has-target"

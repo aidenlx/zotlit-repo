@@ -17,7 +17,7 @@ import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";

@@ -25,11 +25,9 @@ export const HYDRATE_CHUNK_SIZE = 250;
 export interface FieldVocabulary {
   readonly customFieldNames: readonly string[];
   readonly fieldIDsOf: (name: string) => readonly number[];
-  /** @internal The base-field table of one built-in field name. */
+  /** The base-field table of one built-in field name. */
   readonly tableOf: (name: string) => BaseFieldTable<string>;
-  /** @internal */
   readonly builtInID: ReadonlyMap<string, number>;
-  /** @internal */
   readonly customID: ReadonlyMap<string, number>;
 }
 

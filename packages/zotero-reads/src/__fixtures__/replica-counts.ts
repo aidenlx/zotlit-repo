@@ -10,18 +10,7 @@ import { createHook } from "node:async_hooks";
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect } from "vitest";
 
-import {
-  fetchAnnotationSources,
-  fetchNoteSource,
-  getAnnotationParentKeys,
-  getAnnotationsByKey,
-  getAttachmentsByKey,
-  getIndexedItemIDsByCollection,
-  getItemsByKey,
-  getLibraries,
-  getNoteItemIDsByCollection,
-  getNotesByKey,
-} from "@zotlit/db";
+import { fetchAnnotationSources, fetchNoteSource, getAnnotationParentKeys, getAnnotationsByKey, getAttachmentsByKey, getIndexedItemIDsByCollection, getItemsByKey, getLibraries, getNoteItemIDsByCollection, getNotesByKey } from "@zotlit/db";
 import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
 import { checkDatabaseLayout, ItemQueryDatabase } from "@zotlit/db/item-query";
 import { WAVE_SIZE } from "@zotlit/db/replica";

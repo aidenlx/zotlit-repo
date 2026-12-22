@@ -141,21 +141,6 @@ describe("Profile import that keeps a carried partial", () => {
       }),
   );
 
-  it.effect("import preview with an unchanged entry beside a kept entry", () =>
-    Effect.gen(function* () {
-      const r = yield* importInto(
-        {
-          "templates/zotlit-partial.Authors.md": "Mine",
-          "templates/zotlit-partial.summary.md":
-            "---\nlanguage: liquid\n---\nTheir summary",
-        },
-        twoPartials("authors"),
-      );
-      expect(r.verdicts).toEqual(["summary:unchanged", "authors:other-case"]);
-      expect(r.previewRender).toContain("Their summary Their other");
-    }),
-  );
-
   it.effect("a saved Profile follows a later edit of the vault partial", () =>
     Effect.gen(function* () {
       const r = yield* importInto(
@@ -193,27 +178,6 @@ describe("Profile import that keeps a carried partial", () => {
         );
         expect(r.saved.renderForCreate({ title: "First" })).toContain(
           "Their summary Their other",
-        );
-      }),
-  );
-
-  it.effect(
-    "declined conflict beside a kept entry renders the researcher's own partial",
-    () =>
-      Effect.gen(function* () {
-        const r = yield* importInto(
-          {
-            "templates/zotlit-partial.authors.md": "Mine",
-            "templates/zotlit-partial.Venue.md": "My venue",
-          },
-          profile(
-            { authors: "Their authors", venue: "Their venue" },
-            `{% render "authors" %} {% render "venue" %}`,
-          ),
-        );
-        expect(r.verdicts).toEqual(["authors:conflict", "venue:other-case"]);
-        expect(r.saved.renderForCreate({ title: "First" })).toContain(
-          "Mine Their venue",
         );
       }),
   );

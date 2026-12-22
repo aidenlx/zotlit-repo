@@ -6,7 +6,7 @@ import { annotationHasCacheImage } from "./zt-annot.ts";
 import type { Attachment } from "./zt-attach.ts";
 import { parseAttachmentPath } from "./zt-attach.ts";
 
-export { parseAttachmentPath, type AttachmentPath } from "./zt-attach.ts";
+export { parseAttachmentPath } from "./zt-attach.ts";
 
 const POSIX_SEPARATOR_RE = /\/+/;
 const WINDOWS_SEPARATOR_RE = /[\\/]+/;

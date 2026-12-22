@@ -6,12 +6,9 @@ import { describe, expect } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
+import { writePendingSearchRecords } from "@zotlit/db/__fixtures__/internals";
 import { connectClient } from "@zotlit/db/client/node";
-import {
-  followLocalSearchIndex,
-  searchNewestWindow,
-  writePendingSearchRecords,
-} from "@zotlit/db/search";
+import { followLocalSearchIndex, searchNewestWindow } from "@zotlit/db/search";
 
 import { Connection } from "./connection.ts";
 import type { FullTextRequest, NewestPaths } from "./full-text.ts";

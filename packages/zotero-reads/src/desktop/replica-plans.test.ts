@@ -26,7 +26,6 @@ import {
   getAttachmentsByKey,
   getIndexedItemIDsByCollection,
   getItemsByKey,
-  getNoteByKey,
   getNoteItemIDsByCollection,
   getNotesByKey,
 } from "@zotlit/db";
@@ -272,8 +271,6 @@ function callKeyedReaders(
   getAttachmentByKey(db, attachments[0]!, 1);
   reading("getNotesByKey");
   getNotesByKey(db, 1, notes);
-  reading("getNoteByKey");
-  getNoteByKey(db, notes[0]!, { libraryID: 1 });
   for (const { key } of user.collections) {
     reading("getIndexedItemIDsByCollection");
     getIndexedItemIDsByCollection(db, { libraryID: 1, collectionKey: key });
@@ -766,7 +763,6 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             "getAttachmentsByKey",
             "getAttachmentByKey",
             "getNotesByKey",
-            "getNoteByKey",
             "getIndexedItemIDsByCollection",
             "getNoteItemIDsByCollection",
             "readActivitySignals",

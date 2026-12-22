@@ -24,7 +24,11 @@ import type { AddressInfo } from "node:net";
 import { describe, expect, vi } from "vitest";
 
 import { getAttachmentFile, getLibraryByGroupID } from "@zotlit/db";
-import { closeState, createReplica, readSyncStatus } from "@zotlit/db/replica";
+import {
+  closeState,
+  createReplica,
+  readReplicaCommit,
+} from "@zotlit/db/replica";
 import { replicaViolations } from "@zotlit/db/replica/invariants";
 import { openNodeReplica, PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import type { ReplicaClient } from "@zotlit/db/replica/parity-pair";
@@ -335,7 +339,7 @@ describe("downloadReplica", () => {
             }).version,
           });
           expect(
-            readSyncStatus(harness.replica.db).map((status) => ({
+            readReplicaCommit(harness.replica.db).libraries.map((status) => ({
               state: status.state,
               committed: status.committedVersion,
               synced: status.lastSync !== null,
@@ -2315,7 +2319,7 @@ describe("downloadReplica", () => {
           );
           expect(lastRead()).toBeNull();
           expect(
-            readSyncStatus(harness.replica.db).map(
+            readReplicaCommit(harness.replica.db).libraries.map(
               (library) => library.library.type,
             ),
           ).toEqual(["group"]);
@@ -3160,7 +3164,9 @@ describe("a first sync that stops and resumes", () => {
             ),
           ).toEqual([]);
           expect(
-            readSyncStatus(harness.replica.db).map(({ library }) => library),
+            readReplicaCommit(harness.replica.db).libraries.map(
+              ({ library }) => library,
+            ),
           ).toEqual([{ type: "group", id: GROUP_ID }]);
         }),
       ),

@@ -1,22 +1,3 @@
-export const SYNC_TABLES = [
-  "replicaSyncAccount",
-  "replicaSyncLibraries",
-  "replicaSyncSettings",
-  "replicaSyncMeta",
-  "replicaSyncReadTimes",
-  "replicaPending",
-  "replicaSkipped",
-  "replicaInbox",
-  "replicaFileSizes",
-] as const;
-
-export const BUILD_TABLES = [
-  "replicaBuildSearch",
-  "replicaBuildMembers",
-  "replicaBuildActivity",
-  "replicaBuildHolders",
-] as const;
-
 export const SYNC_DDL: readonly string[] = [
   `create table replicaSyncAccount (
     account integer primary key check (account = 1),

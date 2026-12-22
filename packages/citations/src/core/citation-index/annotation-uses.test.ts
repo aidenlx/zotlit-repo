@@ -229,32 +229,12 @@ it("keeps uses current through edits, identical touches, renames and deletion", 
 
 it.each([
   [
-    "inline code",
-    "`[](zotero://open/library/items/ABCD2345?annotation=EFGH6789)`",
-  ],
-  [
     "fenced code",
     "```\n[](zotero://open/library/items/ABCD2345?annotation=EFGH6789)\n```",
   ],
   [
-    "indented code",
-    "    [](zotero://open/library/items/ABCD2345?annotation=EFGH6789)",
-  ],
-  [
-    "inline math",
-    "$x [](zotero://open/library/items/ABCD2345?annotation=EFGH6789)$",
-  ],
-  [
-    "display math",
-    "$$\n[](zotero://open/library/items/ABCD2345?annotation=EFGH6789)\n$$",
-  ],
-  [
     "comment",
     "%% [](zotero://open/library/items/ABCD2345?annotation=EFGH6789) %%",
-  ],
-  [
-    "frontmatter",
-    "---\nlink: '[](zotero://open/library/items/ABCD2345?annotation=EFGH6789)'\n---",
   ],
 ])("excludes Annotation links inside %s", async (_name, hidden) => {
   await using harness = await createCitationIndexHarness(

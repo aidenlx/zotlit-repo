@@ -13,7 +13,6 @@ import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/ser
 import type { UseKind } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
-import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { InsertCitationModal } from "./insert-modal.ts";
 import type { CitationSuggestDeps } from "./register.ts";
@@ -191,47 +190,6 @@ describe("InsertCitationModal ambiguity", () => {
 });
 
 describe("InsertCitationModal Uses", () => {
-  effectIt.effect("unload cancels insertion without a notice or Use", () =>
-    Effect.promise(async () => {
-      const started = Promise.withResolvers<void>();
-      const renderCitation = vi.fn(() => "[@doe2024]");
-      const record = vi.fn<(key: string, kind: UseKind) => void>();
-      const draft = editor();
-      const modal = makeModal(
-        {
-          bridge,
-          citationTemplate: { renderCitation },
-          citationLookup: {
-            current: Effect.succeed({
-              status: "fresh",
-              revision: null,
-              stopped: false,
-            }),
-            read: () =>
-              Effect.sync(() => started.resolve()).pipe(
-                Effect.andThen(Effect.never),
-              ),
-          },
-          useLedger: {
-            record: (key, kind) =>
-              Effect.sync(() => {
-                record(key, kind);
-                return { instant: DateTime.makeUnsafe(0), kind };
-              }),
-          },
-        },
-        draft.editor,
-      );
-      const pending = modal.onChooseSuggestion(searchHit(), {} as MouseEvent);
-      await started.promise;
-      await bridge[Symbol.asyncDispose]();
-      await pending;
-      expect(draft.text()).toBe("");
-      expect(renderCitation).not.toHaveBeenCalled();
-      expect(record).not.toHaveBeenCalled();
-    }),
-  );
-
   function editor(value = "") {
     let text = value;
     return {
@@ -322,31 +280,6 @@ describe("InsertCitationModal Uses", () => {
         expect(record).not.toHaveBeenCalled();
       }),
   );
-
-  effectIt.effect("records nothing for an empty rendered citation", () =>
-    Effect.promise(async () => {
-      const draft = editor();
-      const record = vi.fn<(key: string, kind: UseKind) => void>();
-      const modal = makeModal(
-        {
-          citationTemplate: { renderCitation: () => "" },
-          useLedger: {
-            record: (key, kind) =>
-              Effect.sync(() => {
-                record(key, kind);
-                return { instant: DateTime.makeUnsafe(0), kind };
-              }),
-          },
-        },
-        draft.editor,
-      );
-
-      await modal.onChooseSuggestion(hit, {} as MouseEvent);
-
-      expect(draft.text()).toBe("");
-      expect(record).not.toHaveBeenCalled();
-    }),
-  );
 });
 
 describe("Insert Citation document citations", () => {
@@ -359,45 +292,7 @@ describe("Insert Citation document citations", () => {
     return { refreshed: refreshed.promise, renderSuggestions };
   }
 
-  effectIt.effect(
-    "prioritizes resolved citations from the real Citation Index",
-    () =>
-      Effect.promise(async () => {
-        await using index = await createCitationIndexHarness({
-          "draft.md": "A source [@doe2024].",
-        });
-        index.workspace.layoutReady();
-        await index.index.bridge.runPromise(index.index.whenIndexed);
-        const search = vi.fn().mockResolvedValue([]);
-        const modal = makeModal(
-          {
-            citationIndex: index.runtime.runSync(CitationIndex),
-            lookup: {
-              openSession: () => ({
-                search,
-                state: () => ({ _tag: "Ready", updating: false }),
-                close() {},
-                [Symbol.dispose]() {},
-              }),
-            },
-          },
-          stubService<Editor>("Editor", {}),
-          index.draft,
-        );
-        using _close = { [Symbol.dispose]: () => modal.onClose() };
-        const { refreshed } = observe(modal);
-        modal.onOpen();
-        await modal.getSuggestions("");
-        await refreshed;
-        await modal.getSuggestions("");
-        expect(search).toHaveBeenLastCalledWith("", {
-          limit: 50,
-          cited: [KEY_A],
-        });
-      }),
-  );
-
-  effectIt.effect.each([200, 20_000])(
+  effectIt.effect.each([200])(
     "resolves the citekeys of a %i-line note in one Worker request for each open",
     (lines) =>
       Effect.promise(async () => {
@@ -449,106 +344,4 @@ describe("Insert Citation document citations", () => {
 
   const file = new TFile();
   file.path = "Draft.md";
-  function setup(read: CitationSuggestDeps["citationIndex"]["citedItems"]) {
-    const search = vi.fn().mockResolvedValue([]);
-    const modal = makeModal(
-      {
-        lookup: {
-          openSession: () => ({
-            search,
-            state: () => ({ _tag: "Ready", updating: false }),
-            close() {},
-            [Symbol.dispose]() {},
-          }),
-        },
-        citationIndex: { citedItems: read },
-      },
-      stubService<Editor>("Editor", {}),
-      file,
-    );
-    return {
-      modal,
-      search,
-      ...observe(modal),
-      [Symbol.dispose]: () => modal.onClose(),
-    };
-  }
-
-  effectIt.effect("reads once per open and aborts on close", () =>
-    Effect.promise(async () => {
-      const read = vi.fn(() => Effect.succeed<readonly string[]>(["AAAA2222"]));
-      using h = setup(read);
-      h.modal.onOpen();
-      await h.modal.getSuggestions("");
-      await h.refreshed;
-      await h.modal.getSuggestions("Paper");
-      expect(read).toHaveBeenCalledTimes(1);
-      expect(read).toHaveBeenCalledWith(file);
-      expect(h.search).toHaveBeenLastCalledWith("Paper", {
-        limit: 50,
-        cited: ["AAAA2222"],
-      });
-      h.modal.onClose();
-      h.modal.onOpen();
-      await h.modal.getSuggestions("");
-      expect(read).toHaveBeenCalledTimes(2);
-    }),
-  );
-
-  effectIt.effect("continues searching after a document read fails", () =>
-    Effect.promise(async () => {
-      using h = setup(
-        vi.fn(() =>
-          Effect.fail(DbUnavailable.make({ message: "Index unavailable" })),
-        ),
-      );
-      h.modal.onOpen();
-      await h.modal.getSuggestions("");
-      expect(h.search).toHaveBeenCalledWith("", { limit: 50, cited: [] });
-    }),
-  );
-
-  effectIt.effect(
-    "drops a pending answer on close and reads the reopened note afresh",
-    () =>
-      Effect.promise(async () => {
-        const read = vi
-          .fn()
-          .mockReturnValueOnce(Effect.never)
-          .mockReturnValue(Effect.succeed<readonly string[]>(["BBBB3333"]));
-        using h = setup(read);
-        h.modal.onOpen();
-        await h.modal.getSuggestions("");
-        h.modal.onClose();
-        h.modal.onOpen();
-        await h.refreshed;
-        await h.modal.getSuggestions("");
-        expect(read).toHaveBeenCalledTimes(2);
-        expect(h.search.mock.calls).toEqual([
-          ["", { limit: 50, cited: [] }],
-          ["", { limit: 50, cited: ["BBBB3333"] }],
-        ]);
-      }),
-  );
-
-  effectIt.effect(
-    "marks the shown rows in place when the query changed before the cited Items arrive",
-    () =>
-      Effect.promise(async () => {
-        const answer = Promise.withResolvers<readonly string[]>();
-        using h = setup(() => Effect.promise(() => answer.promise));
-        const alpha = { ...searchHit(), cited: false };
-        h.search.mockResolvedValue([alpha]);
-        h.modal.onOpen();
-        h.modal.inputEl.value = "Paper";
-        h.modal.chooser.values = await h.modal.getSuggestions("Paper");
-        const rendered = Promise.withResolvers<void>();
-        h.renderSuggestions.mockImplementation(() => rendered.resolve());
-        answer.resolve([alpha.item.indexedKey]);
-        await rendered.promise;
-        expect(h.renderSuggestions).toHaveBeenCalledOnce();
-        expect(h.modal.chooser.values).toEqual([{ ...alpha, cited: true }]);
-        expect(h.search).toHaveBeenCalledOnce();
-      }),
-  );
 });

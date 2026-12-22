@@ -4,4 +4,4 @@ with recursive doomed(itemID) as (
   union select child.itemID from itemNotes as child join doomed on child.parentItemID = doomed.itemID
   union select child.itemID from itemAnnotations as child join doomed on child.parentItemID = doomed.itemID
 )
-select d.itemID as id, i.key from doomed as d join items as i using (itemID)
+select d.itemID as id, i.key from doomed as d cross join items as i using (itemID)

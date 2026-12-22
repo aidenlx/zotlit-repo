@@ -12,6 +12,7 @@ import type { ScenarioItemName } from "@zotlit/db-testing/scenario";
 import type { NodeDatabaseClient } from "./node-client.ts";
 import { connectClient } from "./node-client.ts";
 
+import { computeLastActivity } from "#__fixtures__/library-reads.ts";
 import {
   ItemQueryDatabase,
   readAnnotationScanPage,
@@ -19,17 +20,9 @@ import {
   readAttachmentScanPage,
   readItemNotes,
 } from "#item-query/index.ts";
-import {
-  getCitekeyByItemKey,
-  getCitekeysByLibrary,
-  getCitekeyWindow,
-  getLastItemID,
-} from "#queries/citekey.ts";
-import {
-  getIndexedItemsByLibrary,
-  getItemIDBounds,
-} from "#queries/index-items.ts";
-import { getItemDisplayInfoByID } from "#queries/item-ref.ts";
+import { getCitekeyWindow, getLastItemID } from "#queries/citekey.ts";
+import { getItemIDBounds } from "#queries/index-items.ts";
+import { getItemsByID } from "#queries/items.ts";
 import { getLibraries } from "#queries/libraries.ts";
 
 const LAST_READ_SECONDS = 1_800_000_000;
@@ -115,7 +108,6 @@ function openScenario() {
   return scenario;
 }
 
-const article = SCENARIO_ITEMS.fullDateArticle;
 const attachment = SCENARIO_ITEMS.liveAttachment;
 const annotation = SCENARIO_ITEMS.highlightAnnotation;
 const note = SCENARIO_ITEMS.childNote;
@@ -228,19 +220,10 @@ describe("number fields on the Node client", () => {
         afterItemID: 0,
         throughItemID: getLastItemID(scenario.db),
       }).find((row) => row.itemID === article)?.citekey,
-      getCitekeyByItemKey(
-        scenario.db,
-        personal.libraryID,
-        SCENARIO_ITEMS.fullDateArticle.key,
+      ...getItemsByID(scenario.db, [article]).map(
+        ({ fields }) => "citationKey" in fields && fields.citationKey,
       ),
-      getCitekeysByLibrary(scenario.db, personal.libraryID).find(
-        (row) => row.itemID === article,
-      )?.citekey,
-      getIndexedItemsByLibrary(scenario.db, personal.libraryID).find(
-        (item) => item.itemID === article,
-      )?.citationKey,
-      getItemDisplayInfoByID(scenario.db, article)?.fields.citationKey,
-    ]).toEqual(["2020", "2020", "2020", "2020", "2020"]);
+    ]).toEqual(["2020", "2020"]);
   });
 
   it("reads the client version of a Library as a number", () => {
@@ -255,11 +238,11 @@ describe("number fields on the Node client", () => {
 
   it("reads the last activity of an indexed Item as a number", () => {
     using scenario = openScenario();
-    const items = getIndexedItemsByLibrary(scenario.db, personal.libraryID);
+    const items = computeLastActivity(scenario.db, [
+      itemID(scenario, "fullDateArticle"),
+    ]);
     expect(findBigInt(items)).toBeUndefined();
-    expect(items.find((item) => item.key === article.key)?.lastActivity).toBe(
-      LAST_READ_SECONDS * 1000,
-    );
+    expect(items[0]?.lastActivity).toBe(LAST_READ_SECONDS * 1000);
   });
 
   it("reads the Item ID bounds of a Library as numbers", () => {

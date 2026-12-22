@@ -894,11 +894,67 @@
         },
         {
           "path": "originalDate",
+          "type": "object",
+          "filter": "date",
+          "projection": true,
+          "group": false,
+          "sort": true
+        },
+        {
+          "path": "originalDate.kind",
           "type": "string",
-          "filter": "string",
+          "filter": null,
           "projection": true,
           "group": true,
-          "sort": true
+          "sort": false
+        },
+        {
+          "path": "originalDate.value",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "originalDate.year",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "originalDate.month",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "originalDate.day",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "originalDate.text",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "originalDate.raw",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
         },
         {
           "path": "originalPlace",
@@ -990,11 +1046,67 @@
         },
         {
           "path": "priorityDate",
+          "type": "object",
+          "filter": "date",
+          "projection": true,
+          "group": false,
+          "sort": true
+        },
+        {
+          "path": "priorityDate.kind",
           "type": "string",
-          "filter": "string",
+          "filter": null,
           "projection": true,
           "group": true,
-          "sort": true
+          "sort": false
+        },
+        {
+          "path": "priorityDate.value",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "priorityDate.year",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "priorityDate.month",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "priorityDate.day",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "priorityDate.text",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "priorityDate.raw",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
         },
         {
           "path": "priorityNumbers",
@@ -3365,8 +3477,64 @@
         },
         {
           "path": "item.originalDate",
+          "type": "object",
+          "filter": "date",
+          "projection": true,
+          "group": false,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.kind",
           "type": "string",
-          "filter": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.value",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.year",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.month",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.day",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.text",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.raw",
+          "type": "string",
+          "filter": null,
           "projection": true,
           "group": true,
           "sort": false
@@ -3461,8 +3629,64 @@
         },
         {
           "path": "item.priorityDate",
+          "type": "object",
+          "filter": "date",
+          "projection": true,
+          "group": false,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.kind",
           "type": "string",
-          "filter": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.value",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.year",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.month",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.day",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.text",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.raw",
+          "type": "string",
+          "filter": null,
           "projection": true,
           "group": true,
           "sort": false
@@ -6142,8 +6366,64 @@
         },
         {
           "path": "item.originalDate",
+          "type": "object",
+          "filter": "date",
+          "projection": true,
+          "group": false,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.kind",
           "type": "string",
-          "filter": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.value",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.year",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.month",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.day",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.text",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.originalDate.raw",
+          "type": "string",
+          "filter": null,
           "projection": true,
           "group": true,
           "sort": false
@@ -6238,8 +6518,64 @@
         },
         {
           "path": "item.priorityDate",
+          "type": "object",
+          "filter": "date",
+          "projection": true,
+          "group": false,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.kind",
           "type": "string",
-          "filter": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.value",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.year",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.month",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.day",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.text",
+          "type": "string",
+          "filter": null,
+          "projection": true,
+          "group": true,
+          "sort": false
+        },
+        {
+          "path": "item.priorityDate.raw",
+          "type": "string",
+          "filter": null,
           "projection": true,
           "group": true,
           "sort": false

@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { SCENARIO_LIBRARIES } from "@zotlit/db-testing/scenario";
+import { findLibraryID } from "@zotlit/db/__fixtures__/internals";
 import { SCAN_PAGE_SIZE } from "@zotlit/db/item-query";
-import { findLibraryID } from "@zotlit/db/replica";
 import { openParityPair } from "@zotlit/db/replica/parity-pair";
 import type { ParityPair } from "@zotlit/db/replica/parity-pair";
 

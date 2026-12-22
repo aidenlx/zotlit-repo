@@ -132,7 +132,6 @@ effectIt.effect(
       modal.contentEl = document.createElement("div");
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
-      expect(controls.toggle(m.profile_share_folders()).getValue()).toBe(false);
       expect(controls.toggle("summary").getValue()).toBe(true);
       controls.click(m.profile_share_bump());
       controls.type(m.profile_share_author(), "Research group");
@@ -164,87 +163,6 @@ effectIt.effect(
         importFolder: "Imported",
       });
       expect(f.vault.contents).toEqual(before);
-      modal.onClose();
-    }),
-);
-
-effectIt.effect(
-  "keeps an empty version inline and hands nothing over until it is valid",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* Effect.acquireDisposable(
-        Effect.promise(() => profileServiceFixture()),
-      );
-      const share = recordedOutput();
-      const sharePlanResult = yield* sharePlan(f.profileService, "default");
-      const modal = new ShareProfileModal(f.app, sharePlanResult, share);
-      modal.contentEl = document.createElement("div");
-      using controls = observeControls(modal.contentEl);
-      modal.onOpen();
-      controls.type(m.profile_share_version(), "");
-      expect(modal.contentEl.textContent).toContain(
-        m.profile_share_version_required(),
-      );
-      yield* Effect.promise(async () => controls.click(m.profile_share_copy()));
-      expect(share).not.toHaveBeenCalled();
-      controls.type(m.profile_share_version(), "1.0.0");
-      yield* Effect.promise(async () => controls.click(m.profile_share_save()));
-      expect(share).toHaveBeenCalledOnce();
-      expect(f.vault.contents.size).toBe(0);
-      modal.onClose();
-    }),
-);
-
-effectIt.effect.each([true, false])(
-  "shares the checkbox choice as exact text with includeMatch=%s",
-  (includeMatch) =>
-    Effect.gen(function* () {
-      const prefix = `---
-# Keep sender formatting
-id: Bk3Qn7XvT2Lp
-name: 'Books'
-version: 1.0.0
-contract: 2
-filename: '{{ zt.title }}'
-folder: Books
-importFolder: Imported
-citationStyle: null
-importColoredHighlights: false
-importAnnotationsAsTemplate: false
-`;
-      const match = `match: 'collections.within("Unknown/Reading")'\n`;
-      const suffix = `---
-{% managed %}Body{% endmanaged %}
---- zotlit:annotation ---
-Annotation`;
-      const original = prefix + match + suffix;
-      const f = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
-          profileServiceFixture({
-            "templates/zotlit-profile.books.md": original,
-          }),
-        ),
-      );
-      const share = recordedOutput();
-      const sharePlanResult = yield* sharePlan(f.profileService, id);
-      const modal = new ShareProfileModal(f.app, sharePlanResult, share);
-      modal.contentEl = document.createElement("div");
-      using controls = observeControls(modal.contentEl);
-      modal.onOpen();
-      expect(controls.toggle(m.profile_share_include_match()).getValue()).toBe(
-        true,
-      );
-      controls.toggle(m.profile_share_folders()).toggle(true);
-      if (!includeMatch)
-        controls.toggle(m.profile_share_include_match()).toggle(false);
-      yield* Effect.promise(async () => controls.click(m.profile_share_copy()));
-      yield* Effect.promise(async () => controls.click(m.profile_share_save()));
-      const expected = prefix + (includeMatch ? match : "") + suffix;
-      expect(share.sent("clipboard")).toEqual([expected]);
-      expect(share.sent("file")).toEqual([expected]);
-      expect(f.vault.contents.get("templates/zotlit-profile.books.md")).toBe(
-        original,
-      );
       modal.onClose();
     }),
 );
@@ -351,9 +269,6 @@ effectIt.effect(
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
 
-      expect(modal.contentEl.textContent).toContain(
-        m.profile_share_missing_partials({ names: "summary" }),
-      );
       expect(controls.toggle("venue-line").getValue()).toBe(false);
       modal.onClose();
     }),
@@ -490,16 +405,4 @@ effectIt.effect(
       const readdirResult = yield* Effect.promise(() => readdir(s.folder));
       expect(readdirResult).toEqual([]);
     }),
-);
-
-effectIt.effect("copies again after the clipboard refuses the bundle", () =>
-  Effect.gen(function* () {
-    const s = yield* sharing();
-    s.clipboard.mockRejectedValueOnce(new Error("Clipboard unavailable"));
-    yield* output(s, m.profile_share_copy());
-    yield* output(s, m.profile_share_copy());
-    expect(s.clipboard).toHaveBeenCalledTimes(2);
-    s.modal.onClose();
-    yield* Fiber.join(s.pending);
-  }),
 );

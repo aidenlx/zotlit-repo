@@ -26,7 +26,7 @@ import {
   ITEMS,
 } from "@zotlit/item-query";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
-import type { SqliteWasm, SqliteWasmDatabase } from "@zotlit/sqlite/wasm";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
 import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 import { Connection } from "./connection.ts";
@@ -539,7 +539,7 @@ const LOCAL_SIZES = searchSizes(SEARCH_BUDGET_MIB);
 const LOCAL_PRAGMAS = localSearchPragmas(LOCAL_SIZES.cacheKiB);
 
 function followLocal(
-  index: SqliteWasmDatabase,
+  index: ReturnType<SqliteWasm["open"]>,
   layout: LocalSearchSource["layout"],
 ): LocalSearchFollow {
   index.exec("attach database 'zotero.sqlite' as zotero");

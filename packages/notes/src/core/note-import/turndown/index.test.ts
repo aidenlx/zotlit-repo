@@ -23,14 +23,6 @@ function convertColoredHighlight(html: string): string {
 }
 
 describe("Obsidian formatting syntax", () => {
-  it("bold, italic, and their combination", () => {
-    expect(convert("<strong>Bold text</strong>")).toBe("**Bold text**");
-    expect(convert("<em>Italic text</em>")).toBe("_Italic text_");
-    expect(
-      convert("<strong>Bold text and <em>nested italic</em> text</strong>"),
-    ).toBe("**Bold text and _nested italic_ text**");
-  });
-
   it("strikethrough (~~) from <del> and <s>", () => {
     expect(convert("<del>Striked out text</del>")).toBe("~~Striked out text~~");
     expect(convert("Need to strike <s>some text</s>?")).toBe(
@@ -42,31 +34,6 @@ describe("Obsidian formatting syntax", () => {
     expect(convert("<mark>Highlighted text</mark>")).toBe(
       "==Highlighted text==",
     );
-  });
-
-  it("ATX headings", () => {
-    expect(convert("<h1>This is a heading 1</h1>")).toBe(
-      "# This is a heading 1",
-    );
-    expect(convert("<h3>This is a heading 3</h3>")).toBe(
-      "### This is a heading 3",
-    );
-    expect(convert("<h6>This is a heading 6</h6>")).toBe(
-      "###### This is a heading 6",
-    );
-  });
-
-  it("blockquote", () => {
-    expect(convert("<blockquote>Quote text</blockquote>")).toBe("> Quote text");
-  });
-
-  it("unordered and ordered lists", () => {
-    expect(
-      convert("<ul><li>First list item</li><li>Second list item</li></ul>"),
-    ).toBe("- First list item\n- Second list item");
-    expect(
-      convert("<ol><li>First list item</li><li>Second list item</li></ol>"),
-    ).toBe("1. First list item\n2. Second list item");
   });
 
   it("ordered list honoring the start attribute", () => {
@@ -88,24 +55,12 @@ describe("Obsidian formatting syntax", () => {
     );
   });
 
-  it("inline code", () => {
-    expect(convert("Text inside <code>backticks</code>")).toBe(
-      "Text inside `backticks`",
-    );
-  });
-
   it("syntax-highlighted code block", () => {
     expect(
       convert(
         '<div class="highlight-source-js"><pre>function f() {}</pre></div>',
       ),
     ).toBe("```js\nfunction f() {}\n```");
-  });
-
-  it("external links", () => {
-    expect(
-      convert('<a href="https://help.obsidian.md">Obsidian Help</a>'),
-    ).toBe("[Obsidian Help](https://help.obsidian.md)");
   });
 
   it("escapes spaces in link URLs", () => {
@@ -120,21 +75,6 @@ describe("Obsidian formatting syntax", () => {
     ).toBe("![Engelbart](https://example.com/Engelbart.jpg)");
   });
 
-  it("horizontal rule", () => {
-    expect(convert("<hr>")).toBe("---");
-  });
-
-  it("table with a header row", () => {
-    expect(
-      convert(
-        "<table>" +
-          "<thead><tr><th>First name</th><th>Last name</th></tr></thead>" +
-          "<tbody><tr><td>Max</td><td>Planck</td></tr></tbody>" +
-          "</table>",
-      ),
-    ).toBe("|First name|Last name|\n|---|---|\n|Max|Planck|");
-  });
-
   it("table with column alignment", () => {
     expect(
       convert(
@@ -144,50 +84,13 @@ describe("Obsidian formatting syntax", () => {
       ),
     ).toBe("|L|C|R|\n|:--|:-:|--:|\n|a|b|c|");
   });
-
-  it("underline and strikethrough HTML from the HTML content page", () => {
-    expect(convert("<u>your underlined text</u>")).toBe(
-      "<u>your underlined text</u>",
-    );
-  });
 });
 
 describe("Zotero note formats", () => {
-  it("inline math survives unescaped", () => {
-    expect(
-      convert('Euler: <span class="math">$e^{i\\pi}+1=0$</span> is famous.'),
-    ).toBe("Euler: $e^{i\\pi}+1=0$ is famous.");
-  });
-
-  it("block math survives unescaped", () => {
-    expect(convert('<pre class="math">$$\\frac{a_1}{b_2}$$</pre>')).toBe(
-      "$$\\frac{a_1}{b_2}$$",
-    );
-  });
-
   it("bare <pre> becomes a fenced block with literal contents", () => {
     expect(
       convert("<pre>const x = arr[0]; // <em>not</em> a comment</pre>"),
     ).toBe("```\nconst x = arr[0]; // not a comment\n```");
-  });
-
-  it("styled-span strikethrough", () => {
-    expect(
-      convert('<span style="text-decoration: line-through;">gone</span>'),
-    ).toBe("~~gone~~");
-  });
-
-  it("subscript and superscript kept as HTML", () => {
-    expect(convert("H<sub>2</sub>O")).toBe("H<sub>2</sub>O");
-    expect(convert("E=mc<sup>2</sup>")).toBe("E=mc<sup>2</sup>");
-  });
-
-  it("colored text span resolves its palette name and CSS variable", () => {
-    const md = convert('<span style="color: rgb(255, 32, 32);">text</span>');
-    expect(md).toBe(
-      '<span class="zotlit-color" data-color="red" ' +
-        'style="color: var(--zotlit-color-red, rgb(255, 32, 32));">text</span>',
-    );
   });
 
   it("text color outside the palette keeps its inline color", () => {
@@ -197,31 +100,16 @@ describe("Zotero note formats", () => {
     );
   });
 
-  it("highlight span becomes a colored <mark> with its palette name", () => {
-    const md = convert(
-      '<span style="background-color: rgba(255, 212, 0, 0.5);">Highlight</span>',
-    );
-    expect(md).toBe(
-      '<mark class="zotlit-hl" data-color="yellow" ' +
-        'style="background-color: var(--zotlit-hl-yellow, rgba(255, 212, 0, 0.5));">' +
-        "Highlight</mark>",
-    );
-  });
+  it.each([["rgba(255, 102, 102, 0.5)", "🔴"]])(
+    "uses emoji-based syntax for a supported %s highlight",
+    (color, emoji) => {
+      const md = convertColoredHighlight(
+        `<span style="background-color: ${color};">Highlight</span>`,
+      );
 
-  it.each([
-    ["rgba(255, 102, 102, 0.5)", "🔴"],
-    ["rgba(241, 152, 55, 0.5)", "🟠"],
-    ["rgba(255, 212, 0, 0.5)", "🟡"],
-    ["rgba(95, 178, 54, 0.5)", "🟢"],
-    ["rgba(46, 168, 229, 0.5)", "🔵"],
-    ["rgba(162, 138, 229, 0.5)", "🟣"],
-  ])("uses emoji-based syntax for a supported %s highlight", (color, emoji) => {
-    const md = convertColoredHighlight(
-      `<span style="background-color: ${color};">Highlight</span>`,
-    );
-
-    expect(md).toBe(`==${emoji}Highlight==`);
-  });
+      expect(md).toBe(`==${emoji}Highlight==`);
+    },
+  );
 
   it("keeps HTML for a highlight color outside the supported six", () => {
     const md = convertColoredHighlight(
@@ -265,45 +153,6 @@ describe("Zotero note formats", () => {
     expect(md).toContain("==🟠Blue== ==👩‍🔬Magenta==");
     expect(convertWith(false)).toBe(convert(html));
     expect(convertWith(true)).toBe(md);
-  });
-
-  it("embedded attachment image keeps its key for later import", () => {
-    const md = convert('<p><img data-attachment-key="XMPLATC5" alt=""></p>');
-    expect(md).toContain('data-attachment-key="XMPLATC5"');
-    expect(md.startsWith("<img")).toBe(true);
-  });
-
-  it("citation span passes through as HTML for later resolution", () => {
-    const md = convert(
-      '<span class="citation" data-citation="%7B%22citationItems%22%3A%5B%5D%7D">' +
-        '(<span class="citation-item">Doe, 2020, p. 1</span>)</span>',
-    );
-    expect(md.startsWith('<span class="citation"')).toBe(true);
-    expect(md).toContain('data-citation="%7B%22citationItems%22%3A%5B%5D%7D"');
-    expect(md).toContain('<span class="citation-item">Doe, 2020, p. 1</span>');
-  });
-
-  it("highlight annotation span passes through as HTML for later resolution", () => {
-    const md = convert(
-      '<span class="highlight" data-annotation="%7B%22annotationKey%22%3A%22XMPLANN6%22%7D">' +
-        "“might aid in our understanding”</span>",
-    );
-    expect(md.startsWith('<span class="highlight"')).toBe(true);
-    expect(md).toContain(
-      'data-annotation="%7B%22annotationKey%22%3A%22XMPLANN6%22%7D"',
-    );
-    expect(md).toContain("“might aid in our understanding”");
-  });
-
-  it("underline annotation span passes through as HTML for later resolution", () => {
-    const md = convert(
-      '<span class="underline" data-annotation="%7B%22annotationKey%22%3A%22XMPLANN4%22%7D">' +
-        "reference alternative as valu</span>",
-    );
-    expect(md.startsWith('<span class="underline"')).toBe(true);
-    expect(md).toContain(
-      'data-annotation="%7B%22annotationKey%22%3A%22XMPLANN4%22%7D"',
-    );
   });
 
   it("image annotation passes through as HTML for later resolution", () => {

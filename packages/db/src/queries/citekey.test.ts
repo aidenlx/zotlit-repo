@@ -5,15 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import type { Sql } from "@zotlit/sqlite";
 
-import {
-  getCitekeyByItemKey,
-  getCitekeyWindow,
-  getCitekeysByLibrary,
-  getLastItemID,
-} from "./citekey.ts";
+import { getCitekeyWindow, getLastItemID } from "./citekey.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { USER_LIBRARY_ID } from "#lib/constants.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -26,79 +20,6 @@ beforeEach(() => {
 
 afterEach(() => {
   sqlite.close();
-});
-
-describe("getCitekeyByItemKey", () => {
-  it("resolves the citation key of a live item by its Zotero key", () => {
-    expect(getCitekeyByItemKey(db, USER_LIBRARY_ID, "USER1")).toBe(
-      "doe2024alpha",
-    );
-  });
-
-  it("returns null when the item carries no citation key", () => {
-    expect(getCitekeyByItemKey(db, USER_LIBRARY_ID, "USER3")).toBeNull();
-  });
-
-  it("returns null when no item has the key", () => {
-    expect(getCitekeyByItemKey(db, USER_LIBRARY_ID, "NOPE")).toBeNull();
-  });
-
-  it("ignores deleted items", () => {
-    expect(getCitekeyByItemKey(db, USER_LIBRARY_ID, "DELETED")).toBeNull();
-  });
-
-  it("scopes the lookup to the requested library", () => {
-    expect(getCitekeyByItemKey(db, 2, "GRP1")).toBe("shared2024");
-    expect(getCitekeyByItemKey(db, USER_LIBRARY_ID, "GRP1")).toBeNull();
-  });
-});
-
-describe("getCitekeysByLibrary", () => {
-  it("returns every live keyed item of the user library", () => {
-    const rows = getCitekeysByLibrary(db, USER_LIBRARY_ID);
-    expect(rows).toEqual(
-      expect.arrayContaining([
-        {
-          itemID: 1,
-          libraryID: USER_LIBRARY_ID,
-          key: "USER1",
-          indexedKey: "USER1",
-          citekey: "doe2024alpha",
-        },
-        {
-          itemID: 6,
-          libraryID: USER_LIBRARY_ID,
-          key: "USER2",
-          indexedKey: "USER2",
-          citekey: "shared2024",
-        },
-      ]),
-    );
-    expect(rows).toHaveLength(2);
-  });
-
-  it("scopes rows to the requested library and marks group rows with the indexed key", () => {
-    const rows = getCitekeysByLibrary(db, 2);
-    expect(rows).toEqual(
-      expect.arrayContaining([
-        {
-          itemID: 7,
-          libraryID: 2,
-          key: "GRP1",
-          indexedKey: "GRP1g17",
-          citekey: "shared2024",
-        },
-        {
-          itemID: 9,
-          libraryID: 2,
-          key: "GRP2",
-          indexedKey: "GRP2g17",
-          citekey: "groupkey2025",
-        },
-      ]),
-    );
-    expect(rows).toHaveLength(2);
-  });
 });
 
 describe("getCitekeyWindow", () => {
@@ -141,14 +62,12 @@ describe("getCitekeyWindow", () => {
         ]),
       );
     }
-    expect(actual).toEqual(
-      [1, 2].flatMap((id) =>
-        getCitekeysByLibrary(db, id).map(({ libraryID, itemID }) => [
-          libraryID,
-          itemID,
-        ]),
-      ),
-    );
+    expect(actual).toEqual([
+      [1, 1],
+      [1, 6],
+      [2, 7],
+      [2, 9],
+    ]);
   });
   it("range-scans the itemData primary key without an ORDER BY sort", () => {
     const statements: Sql[] = [];

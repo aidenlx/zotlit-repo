@@ -1,10 +1,5 @@
 import { USER_LIBRARY_ID } from "@zotlit/db";
-import type {
-  Annotation,
-  AnnotationSources,
-  Attachment,
-  Item,
-} from "@zotlit/db";
+import type { Annotation, AnnotationSources, Attachment, Item } from "@zotlit/db";
 
 const DATE = Temporal.Instant.from("2024-01-01T00:00:00Z");
 

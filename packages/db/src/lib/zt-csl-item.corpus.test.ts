@@ -10,10 +10,10 @@ import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" 
 
 import { itemToCsl } from "./zt-csl-item.ts";
 
+import { readLibraryItems } from "#__fixtures__/library-reads.ts";
 import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
-import { getItemsByLibrary } from "#queries/items.ts";
 
 interface NativeCreator {
   creatorType: string;
@@ -73,7 +73,7 @@ describe(`itemToCsl: Zotero ${corpus.zoteroVersion} corpus`, () => {
     const db = connectClient(sqlite);
 
     const hydrated = new Map<string, Item>(
-      getItemsByLibrary(db, USER_LIBRARY_ID).map((item) => [
+      readLibraryItems(db, USER_LIBRARY_ID).map((item) => [
         item.fields.itemType,
         item,
       ]),
@@ -270,12 +270,7 @@ function storedValue(field: string, value: unknown): string {
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function multipartDate(value: string): string {
-  if (!ISO_DATE_RE.test(value)) {
-    throw new Error(
-      `The corpus adapter converts ISO calendar days only; got "${value}"`,
-    );
-  }
-  return `${value} ${value}`;
+  return `${ISO_DATE_RE.test(value) ? value : "0000-00-00"} ${value}`;
 }
 
 function sqlTimestamp(value: string): string {

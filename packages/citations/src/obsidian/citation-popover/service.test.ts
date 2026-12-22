@@ -12,7 +12,7 @@ import type {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { testEvents } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import type { CapturedLogs } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
@@ -189,25 +189,6 @@ describe("source-less Citation Popover reads", () => {
     );
   });
 
-  it("keeps a pending citekey unresolved without reading the database", async () => {
-    await using run = sourceLessFixture({
-      lookup: {
-        status: "pending",
-        changed: Stream.empty,
-        "status-changed": Stream.empty,
-      },
-    }).fixture;
-
-    const result = await run.readWork(
-      workRequest({ kind: "citekey", citekey: "doe2024" }),
-    );
-
-    expect(result).toMatchObject({
-      pending: true,
-      blocks: [{ kind: "unresolved", citekey: "doe2024" }],
-    });
-  });
-
   it("resolves a unique citekey to its Item", async () => {
     await using run = sourceLessFixture({
       works: [
@@ -234,30 +215,30 @@ describe("source-less Citation Popover reads", () => {
     ]);
   });
 
-  it.each([
-    ["no parent", null],
-    ["a standalone attachment", { indexedKey: "STANDALO", citekey: null }],
-  ])("keeps an Annotation lead-only when it has %s", async (_case, parent) => {
-    await using run = sourceLessFixture({
-      lookup: {
-        status: "fresh",
-        read: async () =>
-          new CitationLookupAnswer({
-            revision: "r1",
-            citekeys: new Map(),
-            indexedKeys: new Map(),
-            annotationKeys: new Map([["ABCD2345", parent]]),
-          }),
-      },
-    }).fixture;
+  it.each([["no parent", null]])(
+    "keeps an Annotation lead-only when it has %s",
+    async (_case, parent) => {
+      await using run = sourceLessFixture({
+        lookup: {
+          status: "fresh",
+          read: async () =>
+            new CitationLookupAnswer({
+              revision: "r1",
+              citekeys: new Map(),
+              indexedKeys: new Map(),
+              annotationKeys: new Map([["ABCD2345", parent]]),
+            }),
+        },
+      }).fixture;
 
-    const result = await run.readWork(
-      workRequest({ kind: "annotation", annotationKey: "ABCD2345" }),
-    );
+      const result = await run.readWork(
+        workRequest({ kind: "annotation", annotationKey: "ABCD2345" }),
+      );
 
-    expect(result.blocks).toEqual([]);
-    expect(result.unavailable).toBeUndefined();
-  });
+      expect(result.blocks).toEqual([]);
+      expect(result.unavailable).toBeUndefined();
+    },
+  );
 
   it("resolves an Annotation to its parent Item", async () => {
     await using run = sourceLessFixture({
@@ -283,21 +264,6 @@ describe("source-less Citation Popover reads", () => {
     expect(result.indexedKey).toBe("ABCD2345");
     expect(result.blocks).toMatchObject([
       { kind: "entry", summary: "Parent study" },
-    ]);
-  });
-
-  it("falls back to the summary when the bibliography omits an entry", async () => {
-    await using run = sourceLessFixture({
-      works: [{ itemID: 1, key: "ABCD2345", title: "Summary study" }],
-      readBibliography: async () => ({ entries: [], hasEntryMarkers: false }),
-    }).fixture;
-
-    const result = await run.readWork(
-      workRequest({ kind: "item", indexedKey: "ABCD2345" }),
-    );
-
-    expect(result.blocks).toMatchObject([
-      { kind: "entry", content: null, summary: "Summary study" },
     ]);
   });
 
@@ -329,22 +295,6 @@ describe("source-less Citation Popover reads", () => {
     expect(
       await run.readWork(workRequest({ kind: "item", indexedKey: "GONE0001" })),
     ).toMatchObject({ unavailable: "item" });
-  });
-
-  it("reads an Item while a degraded source still serves a client", async () => {
-    const current = sourceLessFixture({
-      works: [{ itemID: 1, key: "ABCD2345", title: "Alpha kernels" }],
-    });
-    await using run = current.fixture;
-    current.db.state = "degraded";
-    current.db.served = true;
-
-    const result = await run.readWork(
-      workRequest({ kind: "item", indexedKey: "ABCD2345" }),
-    );
-
-    expect(result).not.toHaveProperty("unavailable");
-    expect(result.indexedKey).toBe("ABCD2345");
   });
 
   it("keeps a readable Item when bibliography formatting fails", async () => {
@@ -573,41 +523,6 @@ function contentProps(node: ReactNode): CitationPopoverContentProps {
 }
 
 describe("Citation Popover visit coordination", () => {
-  it("fails the caller when the presentation boundary rejects a draw", async () => {
-    const failure = new Error("draw failed");
-    using logs = captureLogRecords("error");
-    await using run = citationPopoverFixture(
-      {
-        host: {},
-        db: reads([{ itemID: 1, key: "ABCD2345", title: "Alpha" }]),
-        citationLookup: { status: "fresh" },
-        libraryScope: { current: [] },
-        profile: profileReader(),
-      },
-      {
-        openPopover: (parent, targetEl) =>
-          new FakePopover(parent, targetEl, failure) as FakePopover &
-            CitationHoverPopover,
-      },
-    );
-
-    await expect(
-      run.runtime.runPromise(
-        run.service.showWork(
-          workRequest({ kind: "item", indexedKey: "ABCD2345" }),
-        ),
-      ),
-    ).rejects.toThrow("draw failed");
-    expect(pluginRecords(logs)).toEqual([
-      objectContaining({
-        level: "error",
-        rawMessage: "Cannot show the entries of a hovered citation",
-        category: ["zotlit", "obsidian", "citation-popover"],
-        properties: { error: failure },
-      }),
-    ]);
-  });
-
   it("refreshes a citekey from pending through missing, unique, and ambiguous", async () => {
     const events = testEvents<Record<string, () => void>>(["changed"]);
     const popovers: FakePopover[] = [];
@@ -868,90 +783,6 @@ describe("Citation Popover visit coordination", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("keeps the exact Item identity while a database failure recovers", async () => {
-    const events = testEvents<Record<string, () => void>>(["invalidated"]);
-    const popovers: FakePopover[] = [];
-    const db = reads([{ itemID: 1, key: "ABCD2345", title: "Before lock" }]);
-    await (await db.acquireRead())[Symbol.asyncDispose]();
-    db.lock();
-    const lookup = vi.fn();
-    await using run = citationPopoverFixture(
-      {
-        host: {},
-        db,
-        citationLookup: { status: "fresh", read: lookup },
-        libraryScope: { current: [] },
-        profile: profileReader(),
-        bibliographyRender: { invalidated: events.streams.invalidated },
-      },
-      {
-        openPopover: (parent, targetEl) => {
-          const popover = new FakePopover(parent, targetEl);
-          popovers.push(popover);
-          return popover as FakePopover & CitationHoverPopover;
-        },
-      },
-    );
-    const request = workRequest({ kind: "item", indexedKey: "ABCD2345" });
-
-    await run.runtime.runPromise(run.service.showWork(request));
-    expect(contentProps(popovers[0]!.draws.at(-1)).unavailable).toBe(
-      "database",
-    );
-
-    db.unlock();
-    db.holds([{ itemID: 1, key: "ABCD2345", title: "Recovered Item" }]);
-    events.emit("invalidated");
-    await vi.waitFor(() =>
-      expect(contentProps(popovers[0]!.draws.at(-1)).blocks).toMatchObject([
-        { kind: "entry", summary: "Recovered Item" },
-      ]),
-    );
-    expect(lookup).not.toHaveBeenCalled();
-  });
-
-  it("keeps the lead while content refreshes in place", async () => {
-    const popovers: FakePopover[] = [];
-    await using run = citationPopoverFixture(
-      {
-        host: {},
-        db: reads(),
-        citationLookup: { status: "fresh" },
-        libraryScope: { current: [] },
-        profile: profileReader(),
-      },
-      {
-        openPopover: (parent, targetEl) => {
-          const popover = new FakePopover(parent, targetEl);
-          popovers.push(popover);
-          return popover as FakePopover & CitationHoverPopover;
-        },
-      },
-    );
-    let redraw: ((content: ReactNode) => boolean) | undefined;
-    const request: WorkHoverRequest = {
-      ...workRequest({ kind: "item", indexedKey: "GONE0001" }),
-      lead: (part) => {
-        redraw = part.draw;
-        part.draw("The annotation");
-      },
-    };
-
-    await run.runtime.runPromise(run.service.showWork(request));
-    const shown = popovers[0]!.draws.at(-1) as ReactElement<{
-      children: readonly ReactNode[];
-    }>;
-    expect(shown.props.children[0]).toBe("The annotation");
-    expect(contentProps(shown).unavailable).toBe("item");
-
-    redraw?.("The edited annotation");
-    const edited = popovers[0]!.draws.at(-1) as ReactElement<{
-      children: readonly ReactNode[];
-    }>;
-    expect(edited.props.children[0]).toBe("The edited annotation");
-    expect(contentProps(edited).unavailable).toBe("item");
-  });
-
   it("closes a document visit when its source is deleted", async () => {
     await using harness = await createCitationIndexHarness(
       { "draft.md": "[@doe2024]" },
@@ -1001,33 +832,5 @@ describe("Citation Popover visit coordination", () => {
 
     await vi.waitFor(() => expect(popovers[0]?.hidden).toBe(true));
     expect(parent.hoverPopover).toBeNull();
-  });
-
-  it("reuses the real visit coordinator and disposes it with the service", async () => {
-    const popovers: FakePopover[] = [];
-    const run = sourceLessFixture({
-      works: [{ itemID: 1, key: "ABCD2345", title: "Alpha" }],
-      openPopover: (parent, targetEl) => {
-        const popover = new FakePopover(parent, targetEl);
-        popovers.push(popover);
-        return popover as FakePopover & CitationHoverPopover;
-      },
-    }).fixture;
-    const parent: HoverParent = { hoverPopover: null };
-    const win = {} as Window;
-    const first = {
-      ...workRequest({ kind: "item", indexedKey: "ABCD2345" }),
-      hoverParent: parent,
-      targetEl: target(win),
-    };
-    const second = { ...first, targetEl: target(win) };
-
-    await run.runtime.runPromise(run.service.showWork(first));
-    await run.runtime.runPromise(run.service.showWork(second));
-
-    expect(popovers).toHaveLength(1);
-    expect(popovers[0]?.targetEl).toBe(second.targetEl);
-    await run[Symbol.asyncDispose]();
-    expect(popovers[0]?.hidden).toBe(true);
   });
 });

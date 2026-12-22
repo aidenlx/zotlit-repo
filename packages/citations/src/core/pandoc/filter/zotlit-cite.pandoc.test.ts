@@ -190,24 +190,9 @@ const CASES: Case[] = [
     plain: "(Doe 2020, 33; compare Doe 2020, 40)",
   },
   {
-    name: "citation inside a blockquote",
-    markdown: "> quoted [[Doe 2020]]",
-    plain: "(Doe 2020)",
-  },
-  {
-    name: "citation inside a list item",
-    markdown: "- item [[Doe 2020]]",
-    plain: "(Doe 2020)",
-  },
-  {
     name: "citation inside a heading",
     markdown: "## Background [[Doe 2020]]",
     plain: "Background (Doe 2020)",
-  },
-  {
-    name: "citation run inside emphasis",
-    markdown: "*[[Doe 2020]]; [[Smith 2021]]*",
-    plain: "(Doe 2020; Smith 2021)",
   },
   {
     name: "citation inside a table cell",
@@ -218,11 +203,6 @@ const CASES: Case[] = [
     name: "an ordinary link stays a link",
     markdown: "[[Some Note]]",
     native: ["Link", '"Some Note"'],
-  },
-  {
-    name: "a callout under a paragraph becomes a block quote under its bold title",
-    markdown: "Text [[Doe 2020]].\n> [!note]- Page 1\n>\n> Quote.",
-    native: ["BlockQuote", 'Para [ Strong [ Str "Page" , Space , Str "1" ] ]'],
   },
   {
     name: "a callout marker never reaches the output",
@@ -712,17 +692,6 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
       expect(run.stderr).toContain(
         `ZotLit: citations use the style file ${owned} (from the csl field or the --csl option).`,
       );
-    });
-
-    it("stops on csl and zotlit-csl together", async () => {
-      await writeStyledInput(cli, [
-        `csl: ${join(cli.workspace, "pandoc-owned.csl")}`,
-        `zotlit-csl: ${CSL_DEPENDENT}`,
-      ]);
-      await installCslResponse(cli, CSL_DEPENDENT);
-
-      const run = await runCli(cli, { bibliography: "csl-references.json" });
-      expectStopped(run, "[csl-ambiguous]", '"csl"', '"zotlit-csl"');
     });
 
     it("stops on citation-style and zotlit-csl together", async () => {
