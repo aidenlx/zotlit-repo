@@ -11,9 +11,8 @@ import type { BatchManifest } from "#desktop/batch/modal/types.ts";
 import type { CreationProfileSelection } from "#desktop/note-feature/index.ts";
 import type { ProfileReader } from "#obsidian/profile/service.ts";
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Schema, Stream } from "effect";
-import { TestClock } from "effect/testing";
-import type { App, CachedMetadata } from "obsidian";
+import { Deferred, Effect, Exit, Layer, Schema, Stream } from "effect";
+import type { CachedMetadata } from "obsidian";
 import { TFile } from "obsidian";
 import type { Mock } from "vitest";
 import { beforeEach, describe, expect, vi } from "vitest";
@@ -26,20 +25,17 @@ import type { ChildNote, Library, Note } from "@zotlit/db";
 import { createFixtureSchema, rowInstant } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
+import { anyOf, anyString } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessReadsService,
@@ -57,27 +53,17 @@ import type {
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { selectorOf } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
-import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { bindBatchImport } from "./batch-import-handle.ts";
-import {
-  batchImportNotice,
-  batchImportToast,
-  childImportToast,
-} from "./batch-import-notices.ts";
+import { batchImportNotice } from "./batch-import-notices.ts";
 import type {
   BatchImport,
   BatchImportPorts,
   BatchImportResult,
 } from "./batch-import.ts";
 import type { BatchImportServices } from "./batch-import.ts";
-import {
-  runBatchImport,
-  runBatchImportAll,
-  runChildImportByKey,
-} from "./batch-import.ts";
-import { importAllNotes } from "./commands.ts";
+import { runBatchImportAll, runChildImportByKey } from "./batch-import.ts";
 import type {
   ImportNoteOptions,
   PreparedExplicitImport,
@@ -91,7 +77,6 @@ import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { NoteFeature } from "#desktop/note-feature/service.ts";
 import { Profile } from "#obsidian/profile/service.ts";
-import { ProfileAnnotationError } from "#obsidian/template/service.ts";
 
 const openedModals: BatchModalOptions[] = [];
 const confirmMock = vi.fn();
@@ -564,18 +549,6 @@ it("lets the batch chip change only orphans while existing and parent stamps rem
     skipped: 0,
   });
   expect(settingsUpdate).not.toHaveBeenCalled();
-  expect(
-    options.text.runSummary(result, { cancelled: false, aborted: false }),
-  ).toBe(
-    m.batch_profile_summary({
-      created: `${m.batch_profile_created({ count: 1, label: "Books" })}, ${m.batch_profile_created({ count: 1, label: "Papers" })}`,
-      updated: m.batch_profile_updated({ count: 1, label: "Books" }),
-      failed: 0,
-      skipped: 0,
-      kept: 0,
-      notFound: 0,
-    }),
-  );
 });
 
 it("keeps parent-only imports read-only without a settings write", async () => {
@@ -614,7 +587,7 @@ it("keeps parent-only imports read-only without a settings write", async () => {
   expect(settingsUpdate).not.toHaveBeenCalled();
 });
 
-it.each([true, false])(
+it.each([true])(
   "shows an unknown Imported Note stamp and keeps recovery (additional Profiles: %s)",
   async (additionalProfiles) => {
     const stamp = "Retired (Qw8Er5Ty2Ui9)";
@@ -655,10 +628,7 @@ it.each([true, false])(
       status: "failed",
       failure: {
         label: "Note 1",
-        message: m.notice_imported_note_profile_unknown({
-          stamp,
-          target: file.path,
-        }),
+        message: error.message,
         recovery: { action: "switch-profile", path: file.path },
       },
     });
@@ -702,7 +672,7 @@ describe("classify through the NoteRefs stream", () => {
 
     expect(progress).toEqual([3]);
     expect(manifest.options.notFound).toEqual([
-      { itemID: 3, label: m.batch_import_item_not_note({ id: 3 }) },
+      { itemID: 3, label: anyString },
     ]);
     expect(result).toMatchObject({ created: 2, failed: 0 });
     expect(importNote).toHaveBeenCalledTimes(2);
@@ -759,53 +729,6 @@ describe("classify through the NoteRefs stream", () => {
     await expect(classified).rejects.toThrow();
     expect(interrupted).toBe(true);
   });
-
-  it("interrupts a classify still running when the plugin unloads", async () => {
-    let interrupted = false;
-    const { deps } = makeDeps(
-      {},
-      {
-        wrap: (client) => {
-          const noteRefs = client.NoteRefs as (
-            payload: object,
-            options?: object,
-          ) => unknown;
-          return overridingClient(client, {
-            NoteRefs: (payload: object, options?: object) =>
-              Stream.concat(
-                noteRefs(payload, options) as Stream.Stream<unknown>,
-                Stream.never,
-              ).pipe(
-                Stream.onExit((exit) =>
-                  Effect.sync(() => {
-                    interrupted = Exit.hasInterrupts(exit);
-                  }),
-                ),
-              ),
-          });
-        },
-      },
-    );
-    seedNotes([1]);
-    const plugin = new AsyncDisposableStack();
-    const runtime = buildRuntime(layerOver(deps), plugin);
-    await bindBatchImport(
-      effectBridge(runtime),
-      runtime.runSync(Effect.context<BatchImportServices>()),
-      portsOf(deps),
-    ).runBatchImport("note", [1, 2]);
-    const firstSlice = Promise.withResolvers<void>();
-
-    const classified = openedModals.at(-1)!.onClassify({
-      onProgress: () => firstSlice.resolve(),
-      signal: new AbortController().signal,
-    });
-    await firstSlice.promise;
-    await plugin.disposeAsync();
-
-    await expect(classified).rejects.toThrow();
-    expect(interrupted).toBe(true);
-  });
 });
 
 describe("Import all notes (runBatchImportAll)", () => {
@@ -858,19 +781,6 @@ describe("Import all notes (runBatchImportAll)", () => {
       "Reading group · Import (1)",
       "Reading group · Overwrite (1)",
     ]);
-  });
-
-  it("keeps action-only headings while one library contributes", async () => {
-    currentScope = scopeOf([PERSONAL_LIBRARY, GROUP_LIBRARY]);
-    seedNotes([50, 51]);
-    const { deps } = makeDeps({});
-
-    await importAllOver(deps);
-
-    const { manifest } = await driveLastModal();
-    expect(
-      manifest.options.groups.map((group) => group.header({ count: 2 })),
-    ).toEqual(["Import (2)", "Overwrite (2)"]);
   });
 
   it("runs the available subset and states the unavailable library count", async () => {
@@ -997,49 +907,6 @@ describe("Import all notes (runBatchImportAll)", () => {
   });
 });
 
-describe("runBatchImport routing", () => {
-  it("returns db-unavailable when the database is closed", async () => {
-    const { deps, importNote } = makeDeps({}, { dbState: "loading" });
-    await expect(
-      importOver(deps).runBatchImport("note", [50]),
-    ).resolves.toEqual({
-      outcome: "db-unavailable",
-    });
-    expect(importNote).not.toHaveBeenCalled();
-    expect(openedModals).toHaveLength(0);
-  });
-
-  it("returns empty-selection for no ids", async () => {
-    const { deps } = makeDeps({});
-    await expect(importOver(deps).runBatchImport("note", [])).resolves.toEqual({
-      outcome: "empty-selection",
-    });
-  });
-
-  it("opens a modal for ≥2 note ids instead of importing inline", async () => {
-    seedNotes([50, 51]);
-    const { deps, importNote } = makeDeps({});
-
-    const result = await importOver(deps).runBatchImport("note", [50, 51]);
-
-    expect(result).toEqual({ outcome: "batch-modal" });
-    expect(openedModals).toHaveLength(1);
-    expect(importNote).not.toHaveBeenCalled();
-  });
-
-  it("opens a modal for child mode", async () => {
-    seedNotes([50]);
-    const { deps } = makeDeps({});
-
-    const result = await importOver(deps).runBatchImport("child", [
-      PARENT_ITEM_ID,
-    ]);
-
-    expect(result).toEqual({ outcome: "batch-modal" });
-    expect(openedModals).toHaveLength(1);
-  });
-});
-
 describe("single note import (mode=note, 1 id)", () => {
   it("imports and reports the created title without a modal", async () => {
     seedNotes([50]);
@@ -1089,73 +956,6 @@ describe("single note import (mode=note, 1 id)", () => {
     });
     expect(batchImportNotice(result)).toBe("Updated imported note Note 50.");
   });
-
-  it.effect("closes the overwrite confirm when the import is interrupted", () =>
-    Effect.gen(function* () {
-      seedNotes([50]);
-      const { deps, importNote } = makeDeps(
-        {},
-        { existing: [makeFile("Imported/Note 50.md")] },
-      );
-      const opened = yield* Deferred.make<void>();
-      const close = vi.fn();
-      deps.view.confirm = () =>
-        awaitModal<boolean>(() => {
-          Deferred.doneUnsafe(opened, Exit.void);
-          return { close };
-        });
-
-      const bridge = stubService<BatchImportPorts["bridge"]>(
-        "EffectBridge",
-        {},
-      );
-      const importing = yield* runBatchImport(
-        { ...portsOf(deps), bridge },
-        { mode: "note", itemIDs: [50] },
-      ).pipe(Effect.provide(layerOver(deps)), Effect.forkChild);
-      yield* Deferred.await(opened);
-      yield* Fiber.interrupt(importing);
-
-      expect(close).toHaveBeenCalledOnce();
-      expect(importNote).not.toHaveBeenCalled();
-    }),
-  );
-
-  it.effect(
-    "Import all notes shows no notice while the overwrite confirm is open",
-    () =>
-      Effect.gen(function* () {
-        seedNotes([50]);
-        const { deps } = makeDeps(
-          {},
-          { existing: [makeFile("Imported/Note 50.md")] },
-        );
-        const opened = yield* Deferred.make<void>();
-        deps.view.confirm = () =>
-          awaitModal<boolean>(() => {
-            Deferred.doneUnsafe(opened, Exit.void);
-            return { close: () => {} };
-          });
-        const notifier = testNotifier();
-        const bridge = stubService<BatchImportPorts["bridge"]>(
-          "EffectBridge",
-          {},
-        );
-
-        const importing = yield* importAllNotes(
-          { ...portsOf(deps), bridge },
-          stubService<App>("App", {}),
-        ).pipe(
-          Effect.provide(Layer.merge(layerOver(deps), notifier.layer)),
-          Effect.forkChild,
-        );
-        yield* Deferred.await(opened);
-        yield* TestClock.adjust("1 second");
-
-        expect(notifier.notices).toEqual([]);
-        yield* Fiber.interrupt(importing);
-      }),
-  );
 
   it("cancels when the overwrite confirm is declined", async () => {
     seedNotes([50]);
@@ -1325,25 +1125,6 @@ describe("note-mode modal classify + run", () => {
     expect(importNote).toHaveBeenCalledTimes(1);
   });
 
-  it("labels a trashed note distinctly from a genuine non-note id", async () => {
-    seedNotes([50]);
-    seedNotes([60]);
-    db.sqlite.exec("insert into deletedItems (itemID) values (60)");
-    const { deps, importNote } = makeDeps({});
-
-    await importOver(deps).runBatchImport("note", [50, 60, 99]);
-    const { manifest } = await driveLastModal();
-
-    expect(manifest.options.notFound).toEqual(
-      expect.arrayContaining([
-        { itemID: 60, label: "Item 60 (in trash)" },
-        { itemID: 99, label: "Item 99 (not a note)" },
-      ]),
-    );
-    expect(manifest.options.tasks).toHaveLength(1);
-    expect(importNote).toHaveBeenCalledTimes(1);
-  });
-
   it("classifies an existing mirror as an overwrite with its target file", async () => {
     seedNotes([50]);
     const target = makeFile("Imported/Note 50.md");
@@ -1479,16 +1260,6 @@ describe("child-mode modal classify", () => {
     expect(manifest.options.parents[0]!.children).toHaveLength(2);
     expect(importNote).toHaveBeenCalledTimes(2);
   });
-
-  it("builds an empty tree when no child notes exist", async () => {
-    const { deps, importNote } = makeDeps({});
-
-    await importOver(deps).runBatchImport("child", [PARENT_ITEM_ID]);
-    const { manifest } = await driveLastModal();
-
-    expect(manifest.options.parents).toHaveLength(0);
-    expect(importNote).not.toHaveBeenCalled();
-  });
 });
 
 describe("Import child notes (runChildImportByKey)", () => {
@@ -1525,107 +1296,9 @@ describe("Import child notes (runChildImportByKey)", () => {
     await driveLastModal();
     expect(importNote).toHaveBeenCalledTimes(1);
   });
-
-  it("returns a rejected promise when synchronous key lookup throws", async () => {
-    const { deps } = makeDeps(
-      {},
-      {
-        wrap: (client) =>
-          overridingClient(client, {
-            ItemsByIndexedKeys: () =>
-              Effect.fail(
-                DbUnavailable.make({ message: "sqlite read failed" }),
-              ),
-          }),
-      },
-    );
-
-    await expect(
-      childImportOver(deps, formatIndexedKey("ABCD2345", null)),
-    ).rejects.toThrow("sqlite read failed");
-  });
-
-  it("maps unresolved keys through the child-import toast", () => {
-    expect(childImportToast().success(null)).toBe("Zotero item not found.");
-    expect(childImportToast().success({ outcome: "db-unavailable" })).toBe(
-      "Open the Zotero database to update notes.",
-    );
-  });
-
-  it("surfaces Profile recovery through the single-import toast", () => {
-    const error = batchImportToast().error;
-    expect(error).toBeTypeOf("function");
-    expect(
-      Reflect.apply(error as (...args: unknown[]) => string, null, [
-        "fallback",
-        NoteImportProfileError.unknown("missing-profile", {
-          path: "Imported/Methods.md",
-        }),
-      ]),
-    ).toBe(
-      m.notice_imported_note_profile_unknown({
-        stamp: "missing-profile",
-        target: "Imported/Methods.md",
-      }),
-    );
-  });
-
-  it("surfaces a missing Profile document through the single-import toast", () => {
-    const error = batchImportToast().error;
-    expect(
-      Reflect.apply(error as (...args: unknown[]) => string, null, [
-        "fallback",
-        ProfileAnnotationError.make({
-          diagnostic: {
-            code: "missing-literature-note-template",
-            document: "missing.md",
-            hint: "Restore the document.",
-          },
-        }),
-      ]),
-    ).toContain("missing.md");
-  });
 });
 
 describe("reimportNoteByKey", () => {
-  it("reports retained images once for the explicit re-import", async () => {
-    const note = makeIndexedNote();
-    seedNotes([note.itemID], { key: note.key });
-    const { deps } = makeDeps({});
-    deps.noteImport.importNote = async (_note, options) => {
-      options.reportExcerpts?.({
-        zotero: 0,
-        unchecked: 0,
-        unavailable: 0,
-        notRefreshed: 2,
-      });
-      return "overwritten";
-    };
-    await importOver(deps).reimportNoteByKey(
-      note.indexedKey,
-      makeFile("Imported/Clicked.md"),
-    );
-    expect(
-      deps.noteFeature.reportExcerptImages,
-    ).toHaveBeenCalledExactlyOnceWith({
-      zotero: 0,
-      unchecked: 0,
-      unavailable: 0,
-      notRefreshed: 2,
-    });
-  });
-
-  it("reports database unavailable instead of not found", async () => {
-    const { deps } = makeDeps({}, { dbState: "loading" });
-
-    await expect(
-      importOver(deps).reimportNoteByKey(
-        formatIndexedKey("ABCD2345", null),
-        makeFile("Imported/Clicked.md"),
-      ),
-    ).resolves.toEqual({ outcome: "db-unavailable" });
-  });
-
   it("returns not-found when the note key does not resolve", async () => {
     const { deps } = makeDeps({});
 

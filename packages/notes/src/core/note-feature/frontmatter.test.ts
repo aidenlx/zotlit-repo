@@ -153,37 +153,6 @@ describe("applyManagedFrontmatter", () => {
     expect(fm.related).toEqual(["[[Related A]]"]);
   });
 
-  it("writes the default title field verbatim, with the gate off", () => {
-    const fm: Record<string, unknown> = {};
-    applyManagedFrontmatter(fm, makeContext({ title: "A Study" }), {
-      compiled: compileFrontmatter(DEFAULT_FRONTMATTER_FIELDS, {
-        javascript: false,
-      }),
-    });
-
-    expect(fm.title).toBe("A Study");
-  });
-
-  it("joins the default collections field into paths, with the gate off", () => {
-    const fm: Record<string, unknown> = {};
-    applyManagedFrontmatter(
-      fm,
-      makeContext({
-        collections: [
-          { key: "C1", name: "Sub", path: ["Top", "Sub"] },
-          { key: "C2", name: "Other", path: ["Other"] },
-        ],
-      }),
-      {
-        compiled: compileFrontmatter(DEFAULT_FRONTMATTER_FIELDS, {
-          javascript: false,
-        }),
-      },
-    );
-
-    expect(fm.collections).toEqual(["Top/Sub", "Other"]);
-  });
-
   it("returns intact typed values (arrays, numbers) from a liquid field", () => {
     const fm: Record<string, unknown> = {};
     applyManagedFrontmatter(

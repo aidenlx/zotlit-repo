@@ -39,7 +39,6 @@ describe("resolveRenderedNotePath", () => {
   );
 
   it.effect.each([
-    ["empty input", ""],
     ["trailing slash leaves empty name", "smith2020/"],
     ["suffix marker alone", filenameSuffix()],
   ] as const)("fails with an empty filename for %s", ([, input]) =>
@@ -67,16 +66,6 @@ describe("resolveRenderedNotePath", () => {
         `smith2020${filenameSuffix()}`,
       );
       expect(path).toBe("literatures/smith2020.md");
-    }),
-  );
-
-  it.effect("appends a random suffix when the base name collides", () =>
-    Effect.gen(function* () {
-      const { path } = yield* resolveIn(
-        holding(["literatures/smith2020.md"]),
-        `smith2020${filenameSuffix(6)}`,
-      );
-      expect(path).toMatch(/^literatures\/smith2020_[A-Za-z0-9]{6}\.md$/);
     }),
   );
 

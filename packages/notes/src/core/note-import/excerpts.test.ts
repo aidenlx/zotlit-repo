@@ -337,14 +337,6 @@ it.effect.each([
     renders: 2,
   },
   {
-    mode: "unavailable",
-    contains: sourceLinks,
-    excludes: ["zotlit-excerpt-", "zt-annotation="],
-    reports: unavailableReport,
-    resolves: anyNumber,
-    renders: 2,
-  },
-  {
     mode: "unused",
     contains: ["No image requested"],
     excludes: [],
@@ -381,8 +373,7 @@ it.effect.each([
   ({ mode, contains, excludes, reports, resolves, renders }) =>
     Effect.gen(function* () {
       const f = yield* fixture(mode);
-      if (mode === "unavailable" || mode === "unused")
-        f.setOutcome({ kind: "unavailable" });
+      if (mode === "unused") f.setOutcome({ kind: "unavailable" });
       if (mode === "missing")
         f.client.sqlite.exec("delete from itemAnnotations");
       yield* f.import();

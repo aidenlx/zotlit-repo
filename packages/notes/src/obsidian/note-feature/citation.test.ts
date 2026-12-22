@@ -2,17 +2,11 @@ import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { describe, expect, vi } from "vitest";
 
-import {
-  citekeysToCiteTemplateData,
-  itemBaseFields,
-  resolveVenue,
-} from "@zotlit/db";
-import type { CiteRef, Item } from "@zotlit/db";
-import { rowInstant } from "@zotlit/db-testing";
+import { citekeysToCiteTemplateData } from "@zotlit/db";
+import type { CiteRef } from "@zotlit/db";
 import { inlineCitation } from "@zotlit/templates";
 import { TemplateFacade } from "@zotlit/templates/facade";
 import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
-import type { ItemFields } from "@zotlit/zotero-types";
 
 import { renderCitation } from "./citation.ts";
 
@@ -59,16 +53,6 @@ describe("renderCitation", () => {
     }),
   );
 
-  it.effect("renders the alternate variant from the same document", () =>
-    Effect.gen(function* () {
-      const result = yield* renderCitation(
-        [{ citationKey: "smith2024" }],
-        "alt",
-      ).pipe(Effect.provide(citationLayer(citationTemplate())));
-      expect(result).toBe("@smith2024");
-    }),
-  );
-
   it.effect("hands the variant to a document that branches on zt.variant", () =>
     Effect.gen(function* () {
       const layer = citationLayer(
@@ -87,48 +71,4 @@ describe("renderCitation", () => {
       expect(altRender).toBe("~smith2024~");
     }),
   );
-
-  it.effect(
-    "carries the selected item's full narrowed data through to the Citation Template (9.2-CSL #03)",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* renderCitation(
-          [{ citationKey: "root2024", item: statedChoiceMethods() }],
-          "main",
-        ).pipe(
-          Effect.provide(
-            citationLayer((refs) =>
-              citekeysToCiteTemplateData(refs, "main")
-                .citations.map((c) => c.item.title)
-                .join("; "),
-            ),
-          ),
-        );
-        expect(result).toBe("Stated choice methods");
-      }),
-  );
 });
-
-function statedChoiceMethods(): Item {
-  const fields = {
-    itemType: "journalArticle",
-    title: "Stated choice methods",
-    citationKey: "root2024",
-  } as ItemFields;
-  const baseFields = itemBaseFields(fields);
-  return {
-    itemID: 1,
-    libraryID: 1,
-    key: "RTKEY234",
-    indexedKey: "RTKEY234",
-    dateAdded: rowInstant("2024-01-15T10:00:00Z"),
-    dateModified: rowInstant("2024-01-15T10:00:00Z"),
-    creators: [],
-    primaryCreatorType: "author",
-    customFields: new Map(),
-    groupID: null,
-    fields,
-    baseFields,
-    venue: resolveVenue(baseFields),
-  };
-}

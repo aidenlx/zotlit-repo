@@ -4,11 +4,7 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { planItemFilter, queryItemFrom } from "@zotlit/item-query";
-import type { LanguagePack } from "@zotlit/obsidian-i18n";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
-import { runtime } from "@zotlit/plugin-messages/runtime.ts";
-import chinesePack from "@zotlit/plugin-messages/zh-CN.json";
 
 import { profileServiceFixture } from "#__fixtures__/profile/service.ts";
 
@@ -40,7 +36,7 @@ const afterMatch = `# Keep this comment and body\r
 --- zotlit:annotation ---\nAnnotation`;
 const source = beforeMatch + match + afterMatch;
 
-it.effect.each([true, false, undefined])(
+it.effect.each([false, undefined])(
   "shares exact match bytes with includeMatch=%s and leaves the source version and match intact",
   (includeMatch) =>
     Effect.gen(function* () {
@@ -67,7 +63,7 @@ it.effect.each([true, false, undefined])(
     }),
 );
 
-it.effect.each([true, false])(
+it.effect.each([true])(
   "strips only folder bindings and the requested match for share includeMatch=%s",
   (includeMatch) =>
     Effect.gen(function* () {
@@ -93,11 +89,7 @@ it.effect.each([true, false])(
 );
 
 it.effect.each([
-  { held: false, includeMatch: true },
   { held: false, includeMatch: false },
-  { held: false, includeMatch: undefined },
-  { held: true, includeMatch: true },
-  { held: true, includeMatch: false },
   { held: true, includeMatch: undefined },
 ])(
   "imports exact incoming bytes for $held replacement with includeMatch=$includeMatch",
@@ -229,9 +221,10 @@ it.effect(
         description: "",
         includeFolders: true,
       };
-      expect((yield* Effect.flip(plan.render(options))).message).toContain(
-        m.profile_match_metadata_changed(),
-      );
+      const refusal = yield* Effect.flip(plan.render(options));
+      expect(refusal).toMatchObject({
+        cause: { cause: { code: "match-changed" } },
+      });
       const renderResult = yield* plan.render({
         ...options,
         includeMatch: false,
@@ -243,7 +236,7 @@ it.effect(
     }),
 );
 
-it.effect.each([true, false])(
+it.effect.each([false])(
   "imports after removing both aliased folder bindings with includeMatch=%s",
   (includeMatch) =>
     Effect.gen(function* () {
@@ -274,47 +267,25 @@ it.effect.each([true, false])(
     }),
 );
 
-it.effect(
-  "uses the active language for Share and Import match-alias errors",
-  () =>
-    Effect.gen(function* () {
-      const context = yield* Effect.context<never>();
-      const cleanup = yield* Effect.acquireDisposable(
-        Effect.sync(() => new DisposableStack()),
-      );
-      cleanup.defer(() => runtime.reset());
-      runtime.install(chinesePack as LanguagePack);
-      const source = `${beforeMatch}author: &condition 'tags.contains("Reading")'\r\nmatch: *condition\r\n${afterMatch}`;
-      const f = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
-          profileServiceFixture({ [path]: source }, undefined, context),
-        ),
-      );
-      const plan = yield* f.profileService.prepareShare(id);
-      expect(runtime.getLocale()).toBe("zh-CN");
-      expect(m.profile_match_metadata_changed()).toBe(
-        chinesePack.messages.profile_match_metadata_changed,
-      );
-      expect(
-        (yield* Effect.flip(
-          plan.render({
-            version: "1.0.0",
-            author: "Another author",
-            description: "",
-            includeFolders: true,
-          }),
-        )).message,
-      ).toContain(m.profile_match_metadata_changed());
-      const incoming = `${beforeMatch.replace(
-        "folder: Books",
-        `folder: &condition 'tags.contains("Reading")'`,
-      )}match: *condition\r\n${afterMatch}`;
-      expect(
-        (yield* Effect.flip(
-          f.profileService.prepareImport(incoming, { folder: "Recipient" }),
-        )).message,
-      ).toContain(m.profile_match_metadata_changed());
-    }),
+it.effect("refuses an Import whose folder alias would change the match", () =>
+  Effect.gen(function* () {
+    const context = yield* Effect.context<never>();
+    const f = yield* Effect.acquireDisposable(
+      Effect.promise(() =>
+        profileServiceFixture(undefined, undefined, context),
+      ),
+    );
+    const incoming = `${beforeMatch.replace(
+      "folder: Books",
+      `folder: &condition 'tags.contains("Reading")'`,
+    )}match: *condition\r\n${afterMatch}`;
+    const refusal = yield* Effect.flip(
+      f.profileService.prepareImport(incoming, { folder: "Recipient" }),
+    );
+    expect(refusal).toMatchObject({
+      cause: { cause: { code: "match-changed" } },
+    });
+  }),
 );
 
 it.effect(

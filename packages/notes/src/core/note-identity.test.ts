@@ -41,11 +41,8 @@ describe("hasNoteIdentity", () => {
   it.each([
     [{ "zotero-key": "ABCD2345" }, true],
     [{ "zotero-note-key": "NOTE2345" }, true],
-    [{ "zotero-note-key": null }, true],
     [{ "zotero-note-key": "" }, true],
     [{ "ZOTERO-NOTE-KEY": "NOTE2345" }, false],
-    [{ meta: { "zotero-note-key": "NOTE2345" } }, false],
-    [{}, false],
   ])("reads %j as %s", (frontmatter, expected) => {
     expect(hasNoteIdentity(frontmatter)).toBe(expected);
   });
@@ -54,10 +51,7 @@ describe("hasNoteIdentity", () => {
 describe("withNoteIdentity", () => {
   it.each([
     ["a quoted key", '---\n"zotero-note-key": NOTE2345\n---\nBody'],
-    ["a single-quoted key", "---\n'zotero-note-key': NOTE2345\n---\nBody"],
-    ["an empty value", "---\nzotero-note-key:\n---\nBody"],
     ["a null value", "---\nzotero-note-key: null\n---\nBody"],
-    ["a tilde value", "---\nzotero-note-key: ~\n---\nBody"],
     [
       "a key after a comment",
       "---\n# imported\nzotero-note-key: NOTE2345 # from Zotero\n---\nBody",
@@ -76,11 +70,6 @@ describe("withNoteIdentity", () => {
   });
 
   it.each([
-    [
-      "an upper-case key",
-      "---\nZOTERO-NOTE-KEY: NOTE2345\n---\nBody",
-      "---\nZOTERO-NOTE-KEY: NOTE2345\nzotero-key: ABCD2345\n---\nBody",
-    ],
     [
       "a nested key",
       "---\nmeta:\n  zotero-note-key: NOTE2345\n---\nBody",

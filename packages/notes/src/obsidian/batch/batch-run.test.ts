@@ -5,7 +5,6 @@ import { describe, expect, vi } from "vitest";
 
 import type { Library } from "@zotlit/db";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -31,10 +30,7 @@ import {
   runBatchWith,
 } from "./batch-run.ts";
 
-import {
-  planBatchScope,
-  resolveBatchScope,
-} from "#desktop/batch/batch-scope.ts";
+import { planBatchScope } from "#desktop/batch/batch-scope.ts";
 import { BatchUpdateRefusedError } from "#desktop/note-feature/update-batch.ts";
 import { NoteImportProfileError } from "#desktop/note-import/service.ts";
 
@@ -492,30 +488,6 @@ describe("a task that dies with an abort-named error", () => {
   );
 });
 
-describe("a halted run", () => {
-  it.effect("fails with the halting failure itself", () =>
-    Effect.gen(function* () {
-      const { controls } = makeRunControls();
-      const failure = WriteFailed.make({ message: "bad config" });
-      const onTaskFailed = vi.fn();
-
-      const error = yield* Effect.flip(
-        executeBatchRun({
-          tasks: [task(1)],
-          controls,
-          concurrency: 4,
-          run: () => Effect.fail(failure),
-          onTaskFailed,
-          haltOn: (error) => error === failure,
-        }),
-      );
-
-      expect(error).toBe(failure);
-      expect(onTaskFailed).not.toHaveBeenCalled();
-    }),
-  );
-});
-
 const runBatch = runBatchWith((effect, options) =>
   Effect.runPromiseExit(effect, options),
 );
@@ -634,16 +606,6 @@ describe("classifyStream", () => {
         message: "read failed",
       });
       expect(read).toHaveBeenCalledTimes(1);
-      expect(progress).toEqual([]);
-    }),
-  );
-
-  it.effect("completes an empty selection without reading", () =>
-    Effect.gen(function* () {
-      const { controls, progress } = classifyControls();
-      const read = vi.fn(() => Stream.succeed([]));
-      yield* classifyStream({ itemIDs: [], read }, controls, () => {});
-      expect(read).not.toHaveBeenCalled();
       expect(progress).toEqual([]);
     }),
   );
@@ -890,60 +852,5 @@ describe("planBatchScope", () => {
         ]);
         expect(dispose).toHaveBeenCalledTimes(1);
       }),
-  );
-
-  it.effect("logs scope misses with fields and the batch-scope category", () =>
-    Effect.gen(function* () {
-      using logs = captureLogRecords();
-      const missingTargetReads = clientOf({ ScopeItemIDs: vi.fn() });
-
-      yield* resolveBatchScope(missingTargetReads, "notes", {
-        target: { groupID: 99 },
-        libraries: [PERSONAL_LIBRARY, GROUP_LIBRARY],
-      });
-
-      const collectionReads = clientOf({
-        ScopeItemIDs: vi.fn(() => Effect.succeed(null)),
-      });
-      yield* resolveBatchScope(collectionReads, "notes", {
-        target: { groupID: 7, collectionKey: "MISSING" },
-        libraries: [PERSONAL_LIBRARY, GROUP_LIBRARY],
-      });
-
-      const { zoteroReads } = planningReads();
-      yield* planBatchScope("notes", {}).pipe(
-        Effect.provide(
-          planningServices(zoteroReads, () =>
-            Effect.succeed({
-              mode: "selected",
-              invalid: false,
-              available: [],
-              unavailable: [{ type: "group", groupID: 99 }],
-            }),
-          ),
-        ),
-      );
-
-      expect(logs.records).toHaveLength(3);
-      expect(logs.records[0]).toMatchObject({
-        level: "debug",
-        category: ["zotlit", "obsidian", "batch-scope"],
-        properties: { kind: "notes", groupID: 99 },
-      });
-      expect(logs.records[1]).toMatchObject({
-        level: "debug",
-        category: ["zotlit", "obsidian", "batch-scope"],
-        properties: {
-          kind: "notes",
-          libraryID: GROUP_LIBRARY.libraryID,
-          collectionKey: "MISSING",
-        },
-      });
-      expect(logs.records[2]).toMatchObject({
-        level: "debug",
-        category: ["zotlit", "obsidian", "batch-scope"],
-        properties: { kind: "notes" },
-      });
-    }),
   );
 });

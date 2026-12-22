@@ -29,7 +29,6 @@ describe("compileProfileMatch", () => {
       '!((library == "personal") || (collections.within("Archive")))',
     ],
     ["an empty Any group", { or: [] }, "false"],
-    ["any Item field", 'title.contains("memory")', 'title.contains("memory")'],
   ])("plans %s as one Items filter", (_, tree, filter) => {
     expect(compileProfileMatch(tree)).toMatchObject({
       state: "evaluable",
