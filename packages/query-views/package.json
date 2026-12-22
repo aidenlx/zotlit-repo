@@ -22,6 +22,7 @@
     "@effect/platform-node": "catalog:",
     "@tanstack/react-virtual": "^3.14.26",
     "@zotlit/annotations": "workspace:*",
+    "@zotlit/cloud-contract": "catalog:",
     "@zotlit/db": "workspace:*",
     "@zotlit/filter-expression": "workspace:*",
     "@zotlit/item-query": "workspace:*",

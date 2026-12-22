@@ -11,11 +11,11 @@ import {
 } from "effect/http";
 import { createServer } from "node:http";
 
+import type { ToolHandlers, ToolName } from "@zotlit/cloud-contract/mcp";
+import { mcpServer, serverInstructions } from "@zotlit/cloud-contract/mcp";
 import type { CliCommandHandler } from "@zotlit/obsidian-kit/cli-command.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 
-import type { ToolHandlers, ToolName } from "./contract/mcp.ts";
-import { mcpServer, serverInstructions } from "./contract/mcp.ts";
 import { authorized } from "./credentials.ts";
 
 import { guideHandler } from "#desktop/item-query/cli.ts";
@@ -33,8 +33,10 @@ const { layer: mcpLayer, mcpStepOf } = mcpServer({
   name: "ZotLit",
   instructions: serverInstructions(
     "ZotLit searches the Zotero library on this computer with ZotLit Query.",
+    "library-scope",
   ),
   wordSearch: "index",
+  defaultLibrary: "library-scope",
 });
 
 type ToolRuns = Pick<QueryRuns, "query" | "values" | "schema">;
