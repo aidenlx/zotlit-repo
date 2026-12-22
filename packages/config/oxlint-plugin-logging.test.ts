@@ -2,7 +2,10 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { effectLoggingOnly } from "./oxlint-plugin-logging.ts";
+import {
+  constantLogMessage,
+  effectLoggingOnly,
+} from "./oxlint-plugin-logging.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -95,6 +98,44 @@ tester.run("effect-logging-only", effectLoggingOnly, {
       code: 'console.error("ZotLit cleanup error:", error);',
       filename: repoFile("packages/plugin-shell/src/obsidian/plugin.ts"),
       errors: [{ messageId: "console" }],
+    },
+  ],
+});
+
+const effect = 'import { Effect } from "effect";\n';
+
+tester.run("constant-log-message", constantLogMessage, {
+  valid: [
+    {
+      code: `${effect}Effect.logWarning("Malformed data").pipe(Effect.annotateLogs({ reason: \`got \${kind}\` }));`,
+      filename,
+    },
+    { code: `${effect}Effect.logInfo(\`Plain text\`);`, filename },
+    {
+      code: "const Effect = { logInfo };\nEffect.logInfo(`Opened ${path}`);",
+      filename,
+    },
+  ],
+  invalid: [
+    {
+      code: `${effect}Effect.logWarning(\`Malformed data (\${reason})\`);`,
+      filename,
+      errors: [{ messageId: "template" }],
+    },
+    {
+      code: `${effect}Effect.logError("Could not save", \`at \${path}\`);`,
+      filename,
+      errors: [{ messageId: "template" }],
+    },
+    {
+      code: `${effect}Effect.logWithLevel("Info")(\`Opened \${path}\`);`,
+      filename,
+      errors: [{ messageId: "template" }],
+    },
+    {
+      code: 'import * as Fx from "effect/Effect";\nFx.logDebug(`Opened ${path}`);',
+      filename,
+      errors: [{ messageId: "template" }],
     },
   ],
 });

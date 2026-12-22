@@ -15,6 +15,38 @@ export function catalogKeyProblems(keys: readonly string[]): string[] {
   );
 }
 
+const SAMPLE = /\bsamples?\b/iu;
+const PLACEHOLDER = /\{[^{}]*\}/gu;
+
+function messageTexts(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (!Array.isArray(value)) return [];
+  return (value as { match?: Record<string, string> }[]).flatMap(({ match }) =>
+    Object.values(match ?? {}),
+  );
+}
+
+export function exampleNameProblems(
+  catalog: Readonly<Record<string, unknown>>,
+): string[] {
+  const { zotero, ...messages } = catalog;
+  const entries = [
+    ...Object.entries(messages),
+    ...Object.entries(zotero ?? {}).map(([key, value]): [string, unknown] => [
+      `zotero.${key}`,
+      value,
+    ]),
+  ];
+  return entries.flatMap(([key, value]) =>
+    messageTexts(value)
+      .filter((text) => SAMPLE.test(text.replaceAll(PLACEHOLDER, "")))
+      .map(
+        (text) =>
+          `${key}: write "example" for "sample" in "${text}": public copy calls built-in data an example (policies/vocabulary.md).`,
+      ),
+  );
+}
+
 const OLD_COMPANION_NAME = /\b(?:Zotero companion|companion plugin)\b/giu;
 
 export function companionNameProblems(

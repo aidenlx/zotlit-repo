@@ -1,7 +1,7 @@
 import { sep } from "node:path";
 
-import type { AstNode, ModuleStatement, Rule } from "./oxlint-ast.ts";
-import { hasSource } from "./oxlint-ast.ts";
+import type { AstNode, Context, ModuleStatement, Rule } from "./oxlint-ast.ts";
+import { effectMemberOf, hasSource } from "./oxlint-ast.ts";
 
 const LOGTAPE_MODULE = "@logtape/logtape";
 const KERNEL_PACKAGE = "@zotlit/plugin-kernel/";
@@ -89,7 +89,58 @@ export const effectLoggingOnly: Rule = {
   },
 };
 
+const LOG_MEMBERS = new Set([
+  "log",
+  "logTrace",
+  "logDebug",
+  "logInfo",
+  "logWarning",
+  "logError",
+  "logFatal",
+]);
+const LEVEL_MEMBERS = new Set(["logWithLevel"]);
+
+const isLogCall = (context: Context, { callee }: AstNode): boolean =>
+  callee?.type === "CallExpression"
+    ? callee.callee !== undefined &&
+      effectMemberOf(context, callee.callee, LEVEL_MEMBERS)
+    : callee !== undefined && effectMemberOf(context, callee, LOG_MEMBERS);
+
+const hasExpression = (
+  node: AstNode & { readonly expressions?: readonly AstNode[] },
+): boolean =>
+  node.type === "TemplateLiteral" && (node.expressions?.length ?? 0) > 0;
+
+export const constantLogMessage: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow a template literal with an expression as the message of an Effect.log* call.",
+    },
+    messages: {
+      template:
+        'Write the message as constant text and give each value as a field: `Effect.logWarning("Could not read the file").pipe(Effect.annotateLogs({ path }))` (policies/logging.md)',
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const call = node as AstNode;
+        if (!isLogCall(context, call)) return;
+        for (const argument of call.arguments ?? [])
+          if (hasExpression(argument))
+            context.report({ node: argument as never, messageId: "template" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-logging" },
-  rules: { "effect-logging-only": effectLoggingOnly },
+  rules: {
+    "constant-log-message": constantLogMessage,
+    "effect-logging-only": effectLoggingOnly,
+  },
 };

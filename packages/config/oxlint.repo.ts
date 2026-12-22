@@ -178,6 +178,12 @@ const repoLayer = defineConfig({
       rules: { "zotlit-search/no-lowercase-match": "error" },
     },
     {
+      files: ["**/*.{ts,tsx,mts}"],
+      excludeFiles: testSupportFiles,
+      jsPlugins: [jsPlugin("oxlint-plugin-logging.ts")],
+      rules: { "zotlit-logging/constant-log-message": "error" },
+    },
+    {
       files: [
         "**/shell/templates/scripts/build.mjs",
         "**/scripts/lib/shell/embedded-worker.ts",
