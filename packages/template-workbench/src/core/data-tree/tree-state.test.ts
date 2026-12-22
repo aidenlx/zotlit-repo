@@ -9,6 +9,16 @@ import {
 } from "./tree-state.ts";
 
 describe("toggleNode", () => {
+  it("toggles the key in expanded when not filtering", () => {
+    const state = initialTreeState();
+    const opened = toggleNode(state, "a.b");
+    expect(opened.expanded.has("a.b")).toBe(true);
+    expect(opened.filterCollapsed.size).toBe(0);
+
+    const closed = toggleNode(opened, "a.b");
+    expect(closed.expanded.has("a.b")).toBe(false);
+  });
+
   it("toggles the key in filterCollapsed when filtering", () => {
     const state = setFilter(initialTreeState(), "foo");
     const collapsed = toggleNode(state, "a.b");

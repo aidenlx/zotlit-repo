@@ -48,6 +48,12 @@ describe("pendingView", () => {
     {
       staleReason: "live",
       surface: "produced",
+      latest: LATEST,
+      expected: { shown: LATEST, retained: false, notice: null },
+    },
+    {
+      staleReason: "live",
+      surface: "produced",
       latest: null,
       expected: { shown: null, retained: false, notice: "rendering" },
     },

@@ -35,6 +35,7 @@ describe("problemText", () => {
       "{% for annotation i zt.annotations %}",
     );
     const failure = renderProfile(source, SAMPLE_ITEMS[0]!).diagnostics[0]!;
+    expect(failure.params).toEqual({ tag: "for" });
     const diagnosis = renderDiagnosis(failure);
     expect(diagnosisLocated(diagnosis)).toBe(true);
     const report = captureRenderReport({
@@ -480,7 +481,7 @@ describe("attribution", () => {
     expect(diagnosisReport(selected)).toBe(second.report);
   });
 
-  it("names the note name whichever root the reader had open", () => {
+  it("locates a filename failure whichever root the reader had open", () => {
     for (const root of ["note", "annotation"] as const) {
       const diagnosis = renderDiagnosis({
         code: "liquid-syntax-error",

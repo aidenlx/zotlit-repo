@@ -276,6 +276,7 @@ describe("parseFilterRow", () => {
   it.each([
     'colorName == "yellow" && comment != null',
     "item.date.year >= 2020 + 1",
+    'tags.contains("a", "b")',
     "unknownField == 1",
     "colorName ==",
   ])("keeps %s as an expression", (text) => {
@@ -337,7 +338,10 @@ describe("a boolean field", () => {
     });
   });
 
-  it.each([["is-false", "vault.done == false"]] as const)(
+  it.each([
+    ["is-true", "vault.done == true"],
+    ["is-false", "vault.done == false"],
+  ] as const)(
     "writes %s as %s, with no value, and reads it back",
     (operator, text) => {
       const row = { kind: done.kind, operator, value: "", values: [] };
