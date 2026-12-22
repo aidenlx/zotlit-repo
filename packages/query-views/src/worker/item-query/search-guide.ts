@@ -5,7 +5,11 @@ import {
   UNIT_TERMS,
   UNIT_WINDOW,
 } from "@zotlit/db/search/limits";
-import { SEARCH_SCHEMA, SNIPPET_TEXT } from "@zotlit/item-query";
+import {
+  PRODUCTION_TUNING,
+  SEARCH_SCHEMA,
+  SNIPPET_TEXT,
+} from "@zotlit/item-query";
 
 import type { WordSearch } from "./advice.ts";
 
@@ -15,6 +19,8 @@ import {
 } from "#worker/item-query/contract.ts";
 
 export type SearchGuideExample = Readonly<Record<string, string>>;
+
+const count = (value: number) => new Intl.NumberFormat("en").format(value);
 
 function wrapped(text: string, indent: string): string {
   const lines = [""];
@@ -205,13 +211,13 @@ WARNINGS
   found while a search-incomplete warning is in the answer.
   search-incomplete tells that an index did not give each match:
     Cut: the index has more matches than the search read, so rows can be
-      missing. Narrow the search with a second word or a condition. A
-      search with more words, or a phrase with more words, than the index
-      reads (WORDS above) is cut too. The message identifies the limit.
-      Shorten the search or phrase. limit=all reads one window of the newest
-      ${new Intl.NumberFormat("en").format(UNIT_WINDOW)} matches of each index. With a positive limit, a filter that
-      leaves few papers makes the search read more windows of matches, and
-      the index can still be cut.
+      missing. Add a second word, or a collection, author or tag (tag not on
+      Annotations) of at most ${count(PRODUCTION_TUNING.searchSetPapers)} papers: the search then reads each
+      match in them. With another condition, such as year:, the search can
+      still be cut, and limit=all reads one window of the newest ${count(UNIT_WINDOW)}
+      matches of each index. A search with more words, or a phrase with more
+      words, than the index reads (WORDS above) is cut too. The message
+      identifies the limit. Shorten the search or phrase.
     Builds: ZotLit builds the index now, and the message tells how far
       (done of total). Run the search again when the index is complete.
     Updates: the index can lack the latest changes, so a later run can find
@@ -320,7 +326,8 @@ export const SEARCH_GUIDES = {
   index: {
     section: INDEXED_SEARCH.text,
     limit: `
-  A search reads a window of the newest matches of each index. With a
+  A search in a small set of papers (Cut in topic=search) reads each match.
+  Another search reads a window of the newest matches of each index. With a
   positive limit, it reads more windows while the rows do not pass the
   limit. With group, these are the rows of all groups together, so a group
   can have fewer rows than the limit when an index says cut. With
