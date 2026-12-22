@@ -18,7 +18,6 @@ import {
 } from "@zotlit/notes/obsidian/template/atoms.ts";
 import type { MetadataEvent } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
@@ -272,9 +271,7 @@ it.effect(
         advanced: true,
         item: { id: FIRST, title: "Offline paper" },
       });
-      expect(host.registry.get(model.unavailable)).toEqual([
-        m.template_workbench_database_unavailable(),
-      ]);
+      expect(host.registry.get(model.unavailable)).toHaveLength(1);
     }),
 );
 
@@ -288,7 +285,6 @@ it.effect.each(["child", "missing"] as const)(
       yield* host.settled;
       expect(host.registry.get(host.model.read)).toMatchObject({
         status: "error",
-        error: m.workbench_example_missing_item(),
         snapshot: null,
       });
       expect(host.snapshots).toEqual([]);

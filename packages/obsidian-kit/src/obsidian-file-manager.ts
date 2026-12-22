@@ -14,15 +14,27 @@ import { Vault } from "#obsidian-vault.ts";
 
 export type FileManagerSource = Pick<
   ObsidianFileManager,
-  "processFrontMatter" | "renameFile" | "generateMarkdownLink" | "trashFile"
->;
+  "processFrontMatter" | "renameFile" | "generateMarkdownLink"
+> & {
+  /** Obsidian types this `Promise<void>`, but resolves `false` for a file that it keeps. */
+  trashFile(file: TAbstractFile): Promise<unknown>;
+};
 
 export interface FileManagerShape {
-  /** Writes the Properties from disk: a caller that may find an open editor uses `live-text.ts`. */
+  /**
+   * Writes the Properties from disk: a caller that may find an open editor uses
+   * `live-text.ts`. Obsidian skips a file that is not `.md` without an error, and
+   * gives `fn` an empty object for a block that holds no map, which it then
+   * overwrites.
+   */
   processFrontMatter(
     file: TFile,
     fn: (frontmatter: Record<string, unknown>) => void,
   ): Effect.Effect<void, VaultError>;
+  /**
+   * While another rename updates links, Obsidian queues this one and resolves at
+   * once: the file has not moved yet, and a failure rejects the other call.
+   */
   renameFile(
     file: TFile,
     newPath: string,
@@ -32,7 +44,11 @@ export interface FileManagerShape {
     sourcePath: string,
     options?: { readonly subpath?: string; readonly alias?: string },
   ): Effect.Effect<string>;
-  /** Obsidian chooses the system trash, the vault trash or a permanent delete from the user's settings. */
+  /**
+   * Obsidian chooses the system trash, the vault trash or a permanent delete from
+   * the user's settings. Fails when the system trash refuses the file: the file
+   * stays in the vault, and Obsidian has already shown a notice.
+   */
   trashFile(file: TAbstractFile): Effect.Effect<void, VaultError>;
 }
 
@@ -86,7 +102,10 @@ export const makeFileManager = Effect.fnUntraced(function* (
     ),
     trashFile: Effect.fn("FileManager.trashFile")((file) =>
       Effect.tryPromise({
-        try: () => source.trashFile(file),
+        try: async () => {
+          if ((await source.trashFile(file)) === false)
+            throw new Error("Obsidian did not move the file to the trash.");
+        },
         catch: vaultError("trashFile", file.path),
       }),
     ),

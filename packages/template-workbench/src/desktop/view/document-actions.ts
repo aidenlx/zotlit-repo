@@ -7,26 +7,31 @@ export function restoreDefaultDocument<
   E3,
   E4,
   E5,
+  E6,
   R1,
   R2,
   R3,
   R4,
   R5,
+  R6,
 >(options: {
   readonly confirm: Effect.Effect<boolean, E1, R1>;
   readonly save: Effect.Effect<unknown, E2, R2>;
   readonly beginDraft: () => void;
   readonly openDraft: Effect.Effect<unknown, E3, R3>;
   readonly restore: Effect.Effect<unknown, E4, R4>;
+  readonly reopen: Effect.Effect<unknown, E6, R6>;
   readonly source: Effect.Effect<string, E5, R5>;
   readonly applySource: (source: string) => void;
-}): Effect.Effect<void, E1 | E2 | E3 | E4 | E5, R1 | R2 | R3 | R4 | R5> {
+}): Effect.Effect<void, E1 | E2 | E3 | E4 | E5, R1 | R2 | R3 | R4 | R5 | R6> {
   return Effect.gen(function* () {
     if (!(yield* options.confirm)) return;
     yield* options.save;
     options.beginDraft();
     yield* options.openDraft;
-    yield* options.restore;
+    yield* options.restore.pipe(
+      Effect.tapError(() => Effect.ignore(options.reopen)),
+    );
     const source = yield* options.source;
     options.applySource(source);
   });

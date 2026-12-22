@@ -170,6 +170,18 @@ it.effect("moves a file to the trash through trashFile", () =>
   }),
 );
 
+it.effect("fails trashFile when the system trash refuses the file", () =>
+  Effect.gen(function* () {
+    const source = new MemoryFileManager();
+    source.systemTrashRefuses = true;
+    const files = yield* over(source);
+    const error = yield* Effect.flip(files.trashFile(file("a.md")));
+    expect(error).toBeInstanceOf(VaultError);
+    expect(error.operation).toBe("trashFile");
+    expect(error.path).toBe("a.md");
+  }),
+);
+
 it.effect("fails processFrontMatter with VaultError when fn throws", () =>
   Effect.gen(function* () {
     const files = yield* over(new MemoryFileManager());

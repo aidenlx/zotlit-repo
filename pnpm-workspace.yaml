@@ -127,6 +127,5 @@ minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: true
 minimumReleaseAgeExclude:
   - "@zotlit/*"
-  # A security update of hono, and the review rules of a release, land on their first day.
+  # A security update of hono lands on its first day.
   - hono
-  - eslint-plugin-obsidianmd

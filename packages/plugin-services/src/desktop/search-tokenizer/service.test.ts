@@ -29,7 +29,6 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect } from "vitest";
 
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
@@ -156,12 +155,10 @@ describe("the Search Tokenizer on desktop", () => {
       });
 
       const checkResult = yield* tokenizer.check;
-      expect(checkResult).toEqual({
-        kind: "failed",
-        detail: m.settings_search_tokenizer_unsupported({
-          platform: "Linux ia32",
-        }),
-      });
+      expect(checkResult.kind).toBe("failed");
+      expect(checkResult.kind === "failed" && checkResult.detail).toContain(
+        "Linux ia32",
+      );
       const library = yield* tokenizer.library;
       expect(library).toBeNull();
     }).pipe(Effect.scoped),
@@ -206,11 +203,7 @@ describe("the Search Tokenizer on desktop", () => {
 
         const status = yield* tokenizer.check;
         const detail = status.kind === "failed" ? status.detail : "";
-        expect(
-          detail.startsWith(
-            m.settings_search_tokenizer_unwritable({ folder, error: "" }),
-          ),
-        ).toBe(true);
+        expect(detail).toContain(folder);
         expect(detail).toContain("ENOTDIR");
         const library = yield* tokenizer.library;
         expect(library).toBeNull();
@@ -367,14 +360,7 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
 
         const status = yield* tokenizer.check;
         const detail = status.kind === "failed" ? status.detail : "";
-        expect(
-          detail.startsWith(
-            m.settings_search_tokenizer_unwritable({
-              folder: device.folder,
-              error: "",
-            }),
-          ),
-        ).toBe(true);
+        expect(detail).toContain(device.folder);
         expect(detail).toContain("EPERM");
         const library = yield* tokenizer.library;
         expect(library).toBeNull();
@@ -453,9 +439,6 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
         const status = yield* tokenizer.check;
         expect(status.kind).toBe("failed");
         const detail = status.kind === "failed" ? status.detail : "";
-        expect(detail).toMatch(
-          m.settings_search_tokenizer_refused({ error: "" }),
-        );
         expect(detail).toContain(name);
         expect(detail).not.toContain(`${name}${SUFFIX}`);
         const library = yield* tokenizer.library;

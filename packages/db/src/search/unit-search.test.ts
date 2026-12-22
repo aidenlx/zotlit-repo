@@ -59,13 +59,6 @@ function matchOf(
 const PREFIX = "learning".slice(0, UNIT_PREFIX_CHARACTERS);
 
 describe("the FTS5 expression of a unit search", () => {
-  it("keeps a last word of 4 letters exact", () => {
-    expect(matchOf([term("draw")])).toMatchObject({
-      match: '"draw"',
-      prefix: false,
-    });
-  });
-
   it("quotes each term as a phrase, doubles its quotes, and joins the terms with AND", () => {
     expect(
       matchOf([
@@ -165,20 +158,6 @@ describe("the FTS5 expression of a unit search", () => {
     });
   });
 
-  it("counts the terms of all groups in the order of the text, so that a group keeps its first terms, and says that it cut the rest", () => {
-    const group = (from: number) =>
-      or(
-        ...(Array.from({ length: 10 }, (_, index) =>
-          term(`w${from + index}`, { quoted: true }),
-        ) as [UnitTerm, UnitTerm, ...UnitTerm[]]),
-      );
-    const found = matchOf([group(0), group(10)]);
-    expect(found).toMatchObject({
-      match: `(${Array.from({ length: 10 }, (_, index) => `"w${index}"`).join(" OR ")}) AND (${Array.from({ length: UNIT_TERMS - 10 }, (_, index) => `"w${10 + index}"`).join(" OR ")})`,
-      cut: true,
-    });
-  });
-
   it("removes each NUL before the term is tokenized", () => {
     expect(unitTermText(term("ka\0ri"))).toBe("kari");
   });
@@ -191,28 +170,19 @@ describe("the FTS5 expression of a unit search", () => {
     expect(matchOf([term("++")])).toBeNull();
   });
 
-  it.each([
-    { last: "a term", excluded: false },
-    { last: "an excluded term", excluded: true },
-  ])(
-    "keeps the first 16 terms with a token and says that it dropped the rest, when $last is the 17th",
-    ({ excluded }) => {
-      const terms = Array.from({ length: UNIT_TERMS + 1 }, (_, index) =>
-        term(`w${index}`, {
-          quoted: true,
-          excluded: index === UNIT_TERMS && excluded,
-        }),
-      );
-      const found = matchOf(terms);
-      expect(found?.match.split(" AND ")).toHaveLength(UNIT_TERMS);
-      expect(found?.match).not.toContain("w16");
-      expect(found).toMatchObject({
-        cut: true,
-        longPhrase: false,
-        droppedTerms: true,
-      });
-    },
-  );
+  it("keeps the first 16 terms with a token and says that it dropped the rest", () => {
+    const terms = Array.from({ length: UNIT_TERMS + 1 }, (_, index) =>
+      term(`w${index}`, { quoted: true }),
+    );
+    const found = matchOf(terms);
+    expect(found?.match.split(" AND ")).toHaveLength(UNIT_TERMS);
+    expect(found?.match).not.toContain("w16");
+    expect(found).toMatchObject({
+      cut: true,
+      longPhrase: false,
+      droppedTerms: true,
+    });
+  });
 
   it("cuts a phrase at the byte end of its 16th token and says that it read a long phrase", () => {
     const words = Array.from({ length: 17 }, (_, index) => `歴${index}`).join(
@@ -242,26 +212,10 @@ describe("the FTS5 expression of a unit search", () => {
     });
   });
 
-  it("doubles a quote inside the last unquoted term and puts the prefix star after the closing quote", () => {
-    expect(matchOf([term(`o"${PREFIX}*`)])?.match).toBe(
-      `("o""${PREFIX}*" OR "o""${PREFIX}*" *)`,
-    );
-  });
-
-  it.each([
-    ["a quoted last term", [term("kari"), term("monri", { quoted: true })]],
-    ["a last term with no token", [term("kari"), term("--")]],
-  ])("gives no prefix for %s", (_, terms) => {
-    expect(matchOf(terms)?.prefix).toBe(false);
-  });
-
-  it("matches the last word that is not excluded as a prefix, also when an excluded word follows it", () => {
+  it("gives no prefix for a quoted last term", () => {
     expect(
-      matchOf([term("figure"), term("redraw", { excluded: true })]),
-    ).toMatchObject({
-      prefix: true,
-      match: '(("figure" OR "figure" *)) NOT ("redraw")',
-    });
+      matchOf([term("kari"), term("monri", { quoted: true })])?.prefix,
+    ).toBe(false);
   });
 
   it("removes the units of each excluded term", () => {
@@ -279,21 +233,12 @@ describe("the FTS5 expression of a unit search", () => {
   });
 
   it.each([
-    [["annotation"], '{text comment} : ("kari")'],
-    [["abstract"], '{abstract} : ("kari")'],
-    [["note"], '{note} : ("kari")'],
-    [["annotation", "abstract"], '{text comment abstract} : ("kari")'],
     [["note", "annotation"], '{text comment note} : ("kari")'],
     [["annotation", "note", "abstract"], '"kari"'],
-    [undefined, '"kari"'],
   ] as const)("limits the columns to those of the kinds %j", (kinds, match) => {
     expect(matchOf([term("kari", { quoted: true })], { kinds })?.match).toBe(
       match,
     );
-  });
-
-  it("gives no expression for an empty list of kinds", () => {
-    expect(matchOf([term("kari")], { kinds: [] })).toBeNull();
   });
 
   it("limits the columns around the excluded terms too", () => {

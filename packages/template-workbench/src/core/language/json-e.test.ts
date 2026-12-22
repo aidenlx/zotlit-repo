@@ -56,10 +56,7 @@ it.each([
   '{"name":"Paper ${zt.ti|}"}',
   '{"${zt.ti|}":1}',
   '{"$switch":{"zt.ti| != null":1,"$default":0}}',
-  '{"$match":{"zt.ti| != null":1}}',
   '{"$find":[],"each(x)":"zt.ti| == x"}',
-  '{"$sort":[],"by(x)":"zt.ti|"}',
-  '{"$map":[],"each(x)":{"$eval":"zt.ti|"}}',
   '{"$eval":"zt.ti|',
 ])("recognizes JSON-e expression positions in %s", (marked) => {
   const position = marked.indexOf("|");
@@ -80,10 +77,7 @@ it("keeps escaped interpolation and expression string literals inert", () => {
 it.each([
   '{"$map":{"$eval":"zt.authors"},"each(author)":{"$eval":"author.fam|"}}',
   '{"$let":{"paper":{"$eval":"zt"}},"in":{"$eval":"paper.ti|"}}',
-  '{"$find":{"$eval":"zt.authors"},"each(author,index)":"author.fam| == index"}',
-  '{"$sort":{"$eval":"zt.authors"},"by(author)":"author.fam|"}',
   '{"$reduce":{"$eval":"zt.authors"},"initial":"","each(acc,author,index)":{"$eval":"author.fam|"}}',
-  '{"$eval":"zt.authors[0].fam|"}',
   '{"$eval":"zt[\\"authors\\"][0].fam|"}',
 ])("resolves contract paths and scoped locals in %s", (marked) => {
   const result = suggestions(

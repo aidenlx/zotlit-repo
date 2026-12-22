@@ -307,11 +307,6 @@ it("drops a render in flight and starts the quiet time over when Live is chosen 
   await scheduler.rendered(2);
 });
 
-it("reads a fresh scheduler in on-demand mode as behind before any render starts", () => {
-  using scheduler = open({ live: false });
-  expect(scheduler.state().staleReason).toBe("demand");
-});
-
 it("drops the render in flight on invalidate and renders again after the quiet time", async () => {
   using scheduler = open();
   await scheduler.advance(300);

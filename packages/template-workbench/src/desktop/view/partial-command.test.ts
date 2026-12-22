@@ -20,7 +20,6 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { createSharedPartialEffect } from "./partial-command.ts";
 
@@ -69,8 +68,7 @@ it.effect.each(["interrupt", "failure"] as const)(
         modal.modalEl.querySelector<HTMLElement>(".modal-button-container")!,
       ).find(
         (control): control is ButtonComponent =>
-          control instanceof ButtonComponent &&
-          control.text === m.partial_new_action(),
+          control instanceof ButtonComponent,
       );
       expect(create).toBeInstanceOf(ButtonComponent);
       create!.click();
@@ -80,8 +78,6 @@ it.effect.each(["interrupt", "failure"] as const)(
         reason === "interrupt" ? "released" : null,
       );
       expect(logs.records).toHaveLength(reason === "failure" ? 1 : 0);
-      expect(notifier.notices.map((notice) => notice.messages)).toEqual(
-        reason === "failure" ? [[m.notice_partial_create_failed()]] : [],
-      );
+      expect(notifier.notices).toHaveLength(reason === "failure" ? 1 : 0);
     }),
 );

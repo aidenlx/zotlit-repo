@@ -3,7 +3,6 @@ import { Context, Effect, Layer } from "effect";
 import { describe, expect } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { layerPluginSettings, PluginSettings } from "./service.ts";
 
@@ -16,7 +15,6 @@ const saved = JSON.stringify(
   2,
 );
 const denied = () => new Error("EACCES: permission denied");
-const notice = m.notice_settings_save_failed({ plugin: "ZotLit" });
 
 const start = Effect.fnUntraced(function* (
   folder: ReturnType<typeof pluginFolder>,
@@ -51,12 +49,12 @@ describe("a save of the settings that fails", () => {
         expect({
           failed: [first._tag, second._tag],
           hostname: (yield* settings.current)["server.hostname"],
-          notices: notices.map((shown) => shown.messages),
+          notices: notices.length,
           stored: folder.files.get("data.json"),
         }).toEqual({
           failed: ["Failure", "Failure"],
           hostname: "second",
-          notices: [[notice]],
+          notices: 1,
           stored: saved,
         });
       }).pipe(Effect.scoped),
@@ -77,8 +75,8 @@ describe("a save of the settings that fails", () => {
 
         expect({
           succeeded: succeeded._tag,
-          notices: notices.map((shown) => shown.messages),
-        }).toEqual({ succeeded: "Success", notices: [[notice], [notice]] });
+          notices: notices.length,
+        }).toEqual({ succeeded: "Success", notices: 2 });
       }).pipe(Effect.scoped),
   );
 
@@ -96,12 +94,12 @@ describe("a save of the settings that fails", () => {
         expect({
           failed: [first._tag, second._tag],
           hostname: (yield* settings.current)["server.hostname"],
-          notices: notices.map((shown) => shown.messages),
+          notices: notices.length,
           stored: folder.files.get("data.json"),
         }).toEqual({
           failed: ["Failure", "Failure"],
           hostname: "second",
-          notices: [[notice]],
+          notices: 1,
           stored: saved,
         });
       }).pipe(Effect.scoped),

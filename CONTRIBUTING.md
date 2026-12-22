@@ -41,6 +41,16 @@ wt remove fix/<topic>                            when the checkout is ready to r
   `zotlit-site`.
 - `pnpm release:publish` runs the publish steps of one product on a machine.
 
+- `pnpm verify --release` adds the release checks and the full local End-to-end
+  Run, and `mise run startup` measures host start-up.
+
+A push to `next` that changes a file the site reads rebuilds beta.zotlit.com
+(`site-build.yml`), and `release.yml` publishes each app version on it that is
+not yet released, after the approval. `stable` started at the tag `site-22`.
+Until the first promotion of `next` into `stable`, it holds the `release.yml` of
+that tag, which runs on a push to `main` only. After it, `release.yml` also
+publishes each app version on `stable` that is not yet released.
+
 `--help` of each command gives its steps, the forward port of a commit of
 `stable` and the hotfix from a release tag included.
 

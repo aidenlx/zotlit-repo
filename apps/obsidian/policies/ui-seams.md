@@ -23,8 +23,8 @@ Reach for the lowest rung that fits:
    interrupt (`unload.md`).
 
 Tests observe the core: returns, events, and decision answers. Only a test of
-notice behavior itself checks Notifier calls through `testNotifier()` /
-`layerSignalling` (`packages/obsidian-kit/src/__fixtures__/notifier.ts`): the Notifier, a notices
+notice behavior itself checks Notifier calls through `testNotifier()`
+(`packages/obsidian-kit/src/__fixtures__/notifier.ts`): the Notifier, a notices
 layer, a function that renders an outcome. A test that needs a notice to see
 what its module did marks a module to reshape onto a rung above.
 

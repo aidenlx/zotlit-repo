@@ -139,15 +139,11 @@ export async function run(): Promise<unknown> {
     Effect.gen(function* () {
       const presence = yield* store.open(file, owner);
       const whole = yield* store.read(file, 0, SIZE);
-      const times: number[] = [];
       let answered = 0;
       for (let i = 0; i < ROUND_TRIPS; i++) {
-        const start = performance.now();
         const read = yield* store.read(file, (i * MIB) % SIZE, MIB);
-        times.push(performance.now() - start);
         if (read._tag === "Some" && read.value.byteLength === MIB) answered++;
       }
-      times.sort((a, b) => a - b);
       yield* store.write(leftover, 0, bytes.slice(0, RANGE));
       yield* store.setKept(owner.itemKey, true);
       const evicted = yield* Effect.exit(
@@ -161,7 +157,6 @@ export async function run(): Promise<unknown> {
         openFileFreed: whileOpen.freed,
         equal: whole._tag === "Some" && equal(whole.value, bytes),
         answered,
-        medianMs: (times[4]! + times[5]!) / 2,
       };
     }),
   );
@@ -306,9 +301,8 @@ export async function run(): Promise<unknown> {
   const many = await withStore(source, (store) =>
     Effect.gen(function* () {
       yield* store.find(owner.attachmentKey);
-      const start = performance.now();
       const usage = yield* store.usage;
-      return { usage, ms: performance.now() - start };
+      return usage;
     }),
   );
   const readWhileCounting = await withStore(source, (store) =>
@@ -339,9 +333,7 @@ export async function run(): Promise<unknown> {
     held,
     stopped,
     dead: dead._tag,
-    readRoundTripMs: reopened.medianMs,
-    many: many.usage,
-    usageOfManyMs: many.ms,
+    many,
     readWhileCounting,
   };
 }
