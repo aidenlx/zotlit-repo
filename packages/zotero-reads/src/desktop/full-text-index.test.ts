@@ -34,6 +34,7 @@ import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
+import { findRequest } from "#__fixtures__/find-jobs.ts";
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
 import { searchIndexSettled } from "#__fixtures__/search-index.ts";
 import { seededApi, webApiConfig, keyOwner } from "#__fixtures__/web-api.ts";
@@ -725,13 +726,11 @@ describe.skipIf(LIBRARY === null)(
             replica: Effect.Success<ReturnType<typeof openReplica>>,
           ) =>
             Effect.map(
-              replica.search.searchUnits({
-                terms: [[{ text: "ledgers", quoted: false, excluded: false }]],
-                libraryIDs: [1],
-                limit: 5,
-              }),
-              ({ state, hits }) => ({
-                state: state._tag,
+              replica.search.find(
+                findRequest("ledgers", { kinds: ["abstract"] }),
+              ),
+              ({ indexes, hits }) => ({
+                state: indexes[0]!.state._tag,
                 keys: hits.map(({ key }) => key),
               }),
             );

@@ -213,7 +213,18 @@ const builtSearch = (source: (typeof SOURCES)[number]) =>
         snapshotRevision,
         itemSearch: Layer.succeed(ItemSearch, search),
       }).pipe(Effect.provideContext(context));
-      yield* unitsBuilt(reads);
+      yield* unitsBuilt(
+        reads,
+        Effect.map(
+          search.find({
+            terms: [],
+            kinds: ["annotation"],
+            libraryIDs: [1],
+            hit: null,
+          }),
+          ({ indexes }) => indexes,
+        ),
+      );
       return search;
     }),
   );

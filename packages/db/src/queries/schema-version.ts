@@ -3,7 +3,7 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import { readLayoutStamps } from "#layout/index.ts";
 
 export const SUPPORTED_SCHEMA_VERSIONS = {
-  userdata: { min: 125, max: 131 },
+  userdata: { min: 125, max: 133 },
   compatibility: { min: 7, max: 9 },
 } as const;
 

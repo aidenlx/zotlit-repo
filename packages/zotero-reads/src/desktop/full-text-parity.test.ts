@@ -1,4 +1,3 @@
-import type { UnitRequest } from "#__fixtures__/unit-library.ts";
 import type { SeededApi } from "#__fixtures__/web-api.ts";
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
 import type { WebApiSourceOptions } from "#worker/web-api-source.ts";
@@ -13,8 +12,15 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
+import type { SearchRequest } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
+import {
+  findIn,
+  findJobs,
+  findRequest,
+  findsBuilt,
+} from "#__fixtures__/find-jobs.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
 import {
@@ -25,8 +31,6 @@ import {
   UNIT_ABSTRACTS,
   UNIT_ANNOTATIONS,
   unitLibrarySeed,
-  unitRequest,
-  unitsBuilt,
 } from "#__fixtures__/unit-library.ts";
 import {
   keptEngine,
@@ -212,38 +216,36 @@ const UNIT_WORDS = [
   ),
 ];
 
-const UNIT_QUERIES: readonly UnitRequest[] = [
+const UNIT_QUERIES: readonly SearchRequest[] = [
   ...UNIT_WORDS.flatMap((word) => [
-    unitRequest(word, { libraryIDs: [1, 2] }),
-    unitRequest(`"${word}"`, { libraryIDs: [2, 1] }),
-    unitRequest(word.slice(0, 2), { libraryIDs: [1, 2] }),
-    unitRequest(`${word} -kel`, { libraryIDs: [1], kinds: ["annotation"] }),
-    unitRequest(`zephyr ${word}`, { libraryIDs: [1, 2], kinds: ["abstract"] }),
+    findRequest(word, { libraryIDs: [1, 2] }),
+    findRequest(`"${word}"`, { libraryIDs: [2, 1] }),
+    findRequest(word.slice(0, 2), { libraryIDs: [1, 2] }),
+    findRequest(`${word} -kel`, { libraryIDs: [1], kinds: ["annotation"] }),
+    findRequest(`zephyr ${word}`, { libraryIDs: [1, 2], kinds: ["abstract"] }),
   ]),
-  unitRequest('"river towns"'),
-  unitRequest("研究方法"),
-  unitRequest("quillon notes kept", { libraryIDs: [1, 2] }),
-  unitRequest("wharfage", { libraryIDs: [1, 2] }),
-  unitRequest("dues quay", { libraryIDs: [2, 1] }),
-  unitRequest('"tolls & dues"'),
-  unitRequest("portolan"),
-  unitRequest("wharfage", { libraryIDs: [1, 2], kinds: ["note"] }),
+  findRequest('"river towns"'),
+  findRequest("研究方法"),
+  findRequest("quillon notes kept", { libraryIDs: [1, 2] }),
+  findRequest("wharfage", { libraryIDs: [1, 2] }),
+  findRequest("dues quay", { libraryIDs: [2, 1] }),
+  findRequest('"tolls & dues"'),
+  findRequest("portolan"),
+  findRequest("wharfage", { libraryIDs: [1, 2], kinds: ["note"] }),
 ];
 
 const unitAnswers = (reads: ZoteroReadsClient) =>
   Effect.forEach(
     UNIT_QUERIES,
     (request) =>
-      Effect.map(reads.SearchUnits(request), ({ hits, cut, state }) => ({
+      Effect.map(findIn(reads, request), ({ hits, indexes, marks }) => ({
         request,
-        cut,
-        state,
-        hits: hits.map(({ kind, key, libraryID, score, ranges }) => ({
+        indexes,
+        hits: hits.map(({ kind, key, libraryID }, place) => ({
           kind,
           key,
           libraryID,
-          score: Math.round(score * 1e9) / 1e9,
-          ranges,
+          marks: marks[place],
         })),
       })),
     { concurrency: 1 },
@@ -258,8 +260,9 @@ const unitClient = (
     const reads = yield* makeInProcessClient({
       snapshotRevision,
       itemSearch,
+      queryJobs: findJobs,
     }).pipe(Effect.provideContext(context));
-    yield* unitsBuilt(reads);
+    yield* findsBuilt(reads);
     return reads;
   });
 
@@ -267,7 +270,7 @@ describe.skipIf(LIBRARY === null)(
   `the unit search of the local index and of the replica${LIBRARY === null ? " (skipped: no Search Tokenizer library)" : ""}`,
   () => {
     it.effect(
-      "gives the same hits, kinds, order and ranges for each uncut answer",
+      "gives the same hits, kinds, order and marks for each uncut answer",
       () =>
         Effect.gen(function* () {
           const seed = unitLibrarySeed();
@@ -307,7 +310,9 @@ describe.skipIf(LIBRARY === null)(
             Layer.merge(mobileWebApiSource(seeded), layerAbsentFileSystem),
           );
           const fromLocal = yield* unitAnswers(local);
-          expect(fromLocal.every(({ cut }) => !cut)).toBe(true);
+          expect(
+            fromLocal.every(({ indexes }) => indexes.every(({ cut }) => !cut)),
+          ).toBe(true);
           expect(
             fromLocal.filter(({ hits }) => hits.length > 1).length,
           ).toBeGreaterThan(20);
