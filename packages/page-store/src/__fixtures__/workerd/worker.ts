@@ -130,19 +130,13 @@ export class PageStoreObject {
       },
       writeChunk: (file, chunk) => {
         rows.writeChunk(file, chunk);
-        if (this.#spillBytes !== undefined) stopHere();
+        stopHere();
         const at = `${file}:${chunk.index}`;
         this.#writes.chunks++;
         if (!stored.has(at)) this.#writes.newChunks++;
         if (inCommit.has(at)) this.#writes.repeatedInCommit++;
         stored.add(at);
         inCommit.add(at);
-        if (
-          this.#spillBytes === undefined &&
-          this.#abortAfter > 0 &&
-          this.#writes.chunks >= this.#abortAfter
-        )
-          this.#ctx.abort("the test stops the object in the middle of a commit");
         if (this.#failAfter > 0 && this.#writes.chunks >= this.#failAfter)
           throw new Error("the test fails a chunk write in the middle of a commit");
       },

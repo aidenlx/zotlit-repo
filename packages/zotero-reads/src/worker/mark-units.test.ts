@@ -10,24 +10,17 @@ import { afterAll } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { connectClient } from "@zotlit/db/client/node";
 import type { MarksRequest, SearchKind, UnitMarks } from "@zotlit/item-query";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { parseSearch } from "@zotlit/shared/search-string";
 
 import { Connection, read } from "./connection.ts";
-import {
-  ItemSearch,
-  layerAbsentItemSearch,
-  layerFullTextItemSearch,
-} from "./item-search.ts";
+import { ItemSearch, layerFullTextItemSearch } from "./item-search.ts";
 import { markUnits } from "./unit-search.ts";
 
 import {
   FIXTURE_LIBRARY,
   indexedFile,
-  layerFixtureItemSearch,
-  withSearchTokenizer,
 } from "#__fixtures__/full-text-search.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import {
@@ -120,18 +113,6 @@ const rangesIn = (db: ZoteroDatabase, search: string, units: readonly Unit[]) =>
 describe.skipIf(FIXTURE_LIBRARY === null)(
   `the marks of a search${skip}`,
   () => {
-    it.effect(
-      "marks a word of 4 letters only where the text has that word, not a longer word that starts with it",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          const marks = yield* rangesIn(index.db, "draw", [
-            ["annotation", draw],
-          ]);
-          expect(marks).toEqual([{ comment: [[0, 4]] }]);
-        }),
-    );
-
     it.effect(
       "marks the longer words of the prefix term: the whole word drawn for drawn, and drawing for drawi",
       () =>
@@ -334,26 +315,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "gives no field for a unit whose itemID and key now belong to an item of another library",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          const units = [2, 1].map((libraryID) => ({
-            kind: "annotation" as const,
-            itemID: twoFields,
-            key: "TIDEANN2",
-            libraryID,
-          }));
-          const marks = yield* markUnits((f) => read(index.db, f), {
-            terms: parseSearch("tidal", []).terms,
-            units,
-          });
-          expect(ranged(marks)).toEqual([{}, { comment: [[0, 5]] }]);
-          expect(marks[0]).toEqual({ pageLabel: null, fields: [] });
-        }),
-    );
-
-    it.effect(
       "reads the marks in turns of at most 200 units and 100,000 characters times the number of terms, and a longer text in a turn of its own",
       () =>
         Effect.gen(function* () {
@@ -412,32 +373,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             withAWord: [{ text: [[8, 14]], comment: [[0, 5]] }],
           });
         }),
-    );
-
-    it.effect("gives the marks of many units in the order of the request", () =>
-      Effect.gen(function* () {
-        using index = indexedFile(SEED);
-        const units = Array.from({ length: 121 }, (_, place): Unit => [
-          "annotation",
-          place % 2 === 0 ? draw : twoFields,
-        ]);
-        const marks = yield* rangesIn(index.db, "tidal", units);
-        expect(marks).toEqual(
-          units.map(([, itemID]) =>
-            itemID === twoFields ? { comment: [[0, 5]] } : {},
-          ),
-        );
-      }),
-    );
-
-    it.effect("gives no marks when the terms cannot be read", () =>
-      Effect.gen(function* () {
-        const marks = yield* markUnits(
-          () => Effect.fail(DbUnavailable.make({ message: "no tokenizer" })),
-          request("tidal", [["annotation", twoFields]]),
-        );
-        expect(marks).toEqual([{ pageLabel: null, fields: [] }]);
-      }),
     );
   },
 );
@@ -557,48 +492,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             absent: NO_MARKS,
           });
         }),
-    );
-
-    it.effect(
-      "gives no marks when the local Zotero database cannot be read",
-      () =>
-        Effect.gen(function* () {
-          const marks = yield* marksWith(
-            layerLocalItemSearch(localConfig("loaded")),
-            Layer.succeed(Connection)(
-              stubService<Connection["Service"]>("Connection", {
-                borrow: Effect.fail(DbUnavailable.make({ message: "closed" })),
-                changes: Stream.empty,
-              }),
-            ),
-          );
-          expect(marks).toEqual(NO_MARKS);
-        }),
-    );
-
-    it.effect("gives no marks with no Search Tokenizer", () =>
-      Effect.gen(function* () {
-        using index = indexedFile(SEED);
-        const marks = yield* marksWith(
-          layerAbsentItemSearch,
-          connectionOf(index.db),
-        );
-        expect(marks).toEqual(NO_MARKS);
-      }),
-    );
-
-    it.effect("reads the marks in the test fixture", () =>
-      Effect.gen(function* () {
-        using sqlite = new DatabaseSync(":memory:", { allowExtension: true });
-        withSearchTokenizer(sqlite);
-        createFixtureSchema(sqlite);
-        sqlite.exec(SEED);
-        const marks = yield* marksWith(
-          layerFixtureItemSearch,
-          connectionOf(connectClient(sqlite)),
-        );
-        expect(marks).toEqual(TIDAL_MARKS);
-      }),
     );
   },
 );

@@ -15,7 +15,7 @@ import {
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 import { expectNoCopy } from "#__fixtures__/no-copy.ts";
-import { COPY_LOST, OUTDATED } from "#lifecycle.ts";
+import { OUTDATED } from "#lifecycle.ts";
 
 const CASE = "small@0.02#1/scattered-edits";
 const AT_ONCE_MS = 10_000;
@@ -48,38 +48,9 @@ afterAll(async () => {
 const restart = (object: string) =>
   worker.call(object, "restart").catch(() => undefined);
 
-const LOSSES = {
-  "a build with another replica stamp starts": {
-    lose: (object: string) =>
-      worker.call(object, "restartAsBuild").catch(() => undefined),
-    before: OUTDATED,
-    status: OUTDATED,
-  },
-  "the store loses the copy behind the saved state": {
-    lose: (object: string) =>
-      worker.call(object, "loseCopy").catch(() => undefined),
-    before: { state: "ready" },
-    status: { state: "failed", reason: COPY_LOST, copy: null },
-  },
-} as const satisfies Record<
-  string,
-  {
-    lose: (object: string) => Promise<unknown>;
-    before: Partial<ReplicaStatus>;
-    status: ReplicaStatus;
-  }
->;
-
-const CASES = Object.entries(LOSSES).flatMap(([name, loss]) =>
-  [false, true].map((restarted) => ({ name, ...loss, restarted })),
-);
-
-async function readyThenLost(
-  object: string,
-  { lose, restarted }: (typeof CASES)[number],
-) {
+async function readyThenOutdated(object: string, restarted: boolean) {
   expect((await syncToEnd(worker, object, served)).state).toBe("ready");
-  await lose(object);
+  await worker.call(object, "restartAsBuild").catch(() => undefined);
   if (restarted) await restart(object);
 }
 
@@ -94,15 +65,14 @@ async function expectNoCopyReads(object: string, status: ReplicaStatus) {
   }
 }
 
-describe("a saved copy that the store does not hold", () => {
-  test.each(CASES)(
-    "when $name (restarted: $restarted), each read answers at once and says so, erase() answers, and a sync makes the copy again",
-    async (lost) => {
-      const object = `${lost.name}, ${String(lost.restarted)}, erase`;
-      await readyThenLost(object, lost);
-      expect(await worker.call(object, "status")).toMatchObject(lost.before);
-      await expectNoCopyReads(object, lost.status);
-      expect(await worker.call(object, "status")).toEqual(lost.status);
+describe.each([false, true])(
+  "a saved copy with the replica stamp of another build (restarted: %s)",
+  (restarted) => {
+    test("each read answers at once and says so, erase() answers, and a sync makes the copy again", async () => {
+      const object = `outdated, ${String(restarted)}, erase`;
+      await readyThenOutdated(object, restarted);
+      expect(await worker.call(object, "status")).toEqual(OUTDATED);
+      await expectNoCopyReads(object, OUTDATED);
 
       await answered("erase", worker.call(object, "erase"), AT_ONCE_MS);
       expect(await worker.call<number>(object, "storedRows")).toBe(0);
@@ -112,15 +82,12 @@ describe("a saved copy that the store does not hold", () => {
       expect((await worker.call<ReplicaStatus>(object, "status")).state).toBe(
         "ready",
       );
-    },
-  );
+    });
 
-  test.each(CASES)(
-    "when $name (restarted: $restarted), a sync with no erase ends ready, and a read during it answers at once",
-    async (lost) => {
-      const object = `${lost.name}, ${String(lost.restarted)}, sync`;
-      await readyThenLost(object, lost);
-      await expectNoCopyReads(object, lost.status);
+    test("a sync with no erase ends ready, and a read during it answers at once", async () => {
+      const object = `outdated, ${String(restarted)}, sync`;
+      await readyThenOutdated(object, restarted);
+      await expectNoCopyReads(object, OUTDATED);
       const release = server.api.hold(() => true);
       try {
         await answered("sync", worker.call(object, "sync", served), AT_ONCE_MS);
@@ -134,6 +101,6 @@ describe("a saved copy that the store does not hold", () => {
       }
       expect((await waitForEnd(worker, object)).state).toBe("ready");
       expect(await copyDigest(worker, object, ALL_ROWS)).toEqual(fresh);
-    },
-  );
-});
+    });
+  },
+);

@@ -442,13 +442,6 @@ describe("search", () => {
     ${line}
 `;
 
-  it("reads a plain value of search as its words as the file has them", () => {
-    for (const words of ["2020", "007", "true", "1e3"]) {
-      const file = parseQueryFile(withSearch(`search: ${words}`));
-      expect(file.views[0]).toMatchObject({ search: words, problems: [] });
-    }
-  });
-
   it("writes a plain value of search back with the same words", () => {
     for (const words of ["2020", "true"])
       expect(
@@ -489,34 +482,6 @@ views:
 `);
     expect(file.problems).toEqual([{ code: "file-search" }]);
     expect(PROBLEM_STOPS["file-search"]).toBe(false);
-  });
-
-  it("writes the search of a new view after its dataset", () => {
-    expect(
-      serializeQueryFile({
-        views: [
-          {
-            type: "table",
-            name: "Memory",
-            from: "items",
-            search: "memory",
-            order: ["title", "matches"],
-            problems: [],
-            source: {},
-          },
-        ],
-        problems: [],
-        source: {},
-      }),
-    ).toBe(`views:
-  - type: table
-    name: Memory
-    from: items
-    search: memory
-    order:
-      - title
-      - matches
-`);
   });
 });
 

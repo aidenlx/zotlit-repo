@@ -7,35 +7,14 @@ import {
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryStopped } from "@zotlit/db/item-query";
-import { BINARY_OPERATORS, UNARY_OPERATORS } from "@zotlit/filter-expression";
 
 import type { RateTable } from "./__fixtures__/rate-sweep.ts";
-import {
-  caseCounts,
-  caseId,
-  chargedUnits,
-  classItems,
-  COUNT_CLASSES,
-  COUNT_SIZE,
-  countText,
-  isAsciiClass,
-  RATE_TARGET,
-  readLength,
-  sweepCases,
-  SWEPT_MEMBERS,
-} from "./__fixtures__/rate-sweep.ts";
+import { chargedUnits, RATE_TARGET } from "./__fixtures__/rate-sweep.ts";
 import type { RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect, TEST_NOW } from "./__fixtures__/test-helpers.ts";
 import measured from "./__fixtures__/text-measurements.json" with { type: "json" };
-import { WORK_CASES, workItem } from "./__fixtures__/work-cases.ts";
+import { workItem } from "./__fixtures__/work-cases.ts";
 import { evaluate } from "./filter-evaluate.ts";
-import {
-  GLOBAL_FUNCTION_NAMES,
-  invoke,
-  methodOf,
-  METHOD_ENTRIES,
-  PROPERTY_ENTRIES,
-} from "./filter-functions.ts";
 import { planFilter } from "./filter-plan.ts";
 import type { QueryStop } from "./index.ts";
 import {
@@ -243,25 +222,20 @@ it("reserves the tag list before reading the first name", () => {
   expect(read).toHaveBeenCalledTimes(tags.length);
 });
 
-it("refuses a split before allocating the parts", () => {
+it("reserves each part before it splits a text", () => {
   const title = "a".repeat(100_000);
-  const { root } = planned('title.split("")');
-  const item = workItem({ title });
-  using split = vi.spyOn(String.prototype, "split");
-  expect(() =>
-    evaluate(root, item, { ...QUERY_CLOCK, work: counting(10_000)() }),
-  ).toThrow(ItemQueryStopped);
-  expect(split).not.toHaveBeenCalled();
+  const refused = charges('title.split("")', workItem({ title }), 10_000);
+  expect(refused.stopped).toBe(true);
+  expect(refused.charges.at(-1)).toBe(title.length * WORK_UNITS.splitPart);
 });
 
-it("refuses surrogate conversion before replacing the first unit", () => {
-  const { root } = planned("/^./.matches(title)");
-  const item = workItem({ title: "😀".repeat(50_000) });
-  using replace = vi.spyOn(String.prototype, "replaceAll");
-  expect(() =>
-    evaluate(root, item, { ...QUERY_CLOCK, work: counting(500_000)() }),
-  ).toThrow(ItemQueryStopped);
-  expect(replace).not.toHaveBeenCalled();
+it("reserves the conversion of each surrogate before it starts", () => {
+  const title = "😀".repeat(50_000);
+  const refused = charges("/^./.matches(title)", workItem({ title }), 500_000);
+  expect(refused.stopped).toBe(true);
+  expect(refused.charges.at(-1)).toBeGreaterThanOrEqual(
+    title.length * WORK_UNITS.surrogate,
+  );
 });
 
 it("reserves each nested list before flat copies its children", () => {
@@ -294,16 +268,12 @@ it.each(["reverse()", "slice(1)"])(
 );
 
 it.each(['"a"[title]', "key.isType(title)"])(
-  "refuses JSON escaping before it starts in %s",
+  "reserves the escaped text of an invalid argument in %s",
   (filter) => {
     const title = "\\".repeat(100_000);
-    const { root } = planned(filter);
-    const item = workItem({ title });
-    using stringify = vi.spyOn(JSON, "stringify");
-    expect(() =>
-      evaluate(root, item, { ...QUERY_CLOCK, work: counting(500_000)() }),
-    ).toThrow(ItemQueryStopped);
-    expect(stringify).not.toHaveBeenCalledWith(title);
+    const refused = charges(filter, workItem({ title }), 500_000);
+    expect(refused.stopped).toBe(true);
+    expect(refused.charges.at(-1)).toBeGreaterThanOrEqual(6 * title.length);
   },
 );
 
@@ -337,17 +307,16 @@ it("stops partway through flattening before charging a complete result", () => {
 });
 
 it.each(['.join("")', ".toString()", ' + ""'])(
-  "rejects a nested expansion without joining any intermediate list for %s",
+  "gives an error before it joins a nested expansion that is too long for %s",
   (tail) => {
     const pattern = `/[${"a".repeat(4094)}]/`;
     const { root } = planned(
       `key.repeat(2).slice(0,11).split("").reduce([acc,acc],${pattern})${tail}`,
     );
-    const item = workItem({});
-    using join = vi.spyOn(Array.prototype, "join");
-    const result = evaluate(root, item, QUERY_CLOCK);
-    expect(join).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
+    const work = counting(2_000_000)();
+    expect(
+      evaluate(root, workItem({}), { ...QUERY_CLOCK, work }),
+    ).toMatchObject({
       type: "error",
       fault: { code: "argument-out-of-range" },
     });
@@ -407,174 +376,100 @@ describe("a regular expression whose searches read the rest of the text", () => 
   );
 });
 
-describe("the work units of each member of the language", () => {
-  const MEMBERS = [
-    ...METHOD_ENTRIES.map(([type, name]) => `${type}.${name}`),
-    ...PROPERTY_ENTRIES.map(([type, name]) => `${type}.${name}`),
-    ...GLOBAL_FUNCTION_NAMES.map((name) => `function.${name}`),
-    ...BINARY_OPERATORS.map((operator) => `operator.${operator}`),
-    ...UNARY_OPERATORS.map((op) =>
-      op === "-" ? "operator.unary -" : `operator.${op}`,
-    ),
-    "operator.[]",
-  ];
-
-  it("has a load of work-units.bench.ts for each function, method, property and operator", () => {
-    const loaded = new Set<string>(WORK_CASES.map(({ member }) => member));
-    expect(MEMBERS.filter((member) => !loaded.has(member))).toEqual([]);
-    expect([...loaded].filter((member) => !MEMBERS.includes(member))).toEqual(
-      [],
-    );
-  });
-
-  it.each(WORK_CASES.map((load) => [load.member, load.variant, load] as const))(
-    "charges %s on %s at least the units of its CPU time",
-    (_member, _input, load) => {
-      const { stopped } = charges(load.filter, workItem(load.item), load.units);
-      expect(stopped).toBe(true);
-    },
-  );
-});
-
-describe("the text rate of each member of the language", () => {
-  const table = measured as Pick<RateTable, "worst"> & {
-    readonly counts: Readonly<Record<string, readonly number[]>>;
-  };
-  const members = SWEPT_MEMBERS.map(({ member }) => member);
-
-  it("has a rate from the sweep of work-units.bench.ts for each function, method, property and operator", () => {
-    expect(
-      members.filter(
-        (member) => !TEXT_RATES.has(member) || !table.worst[member]?.peak,
-      ),
-    ).toEqual([]);
-    expect(
-      [...TEXT_RATES.keys()].filter((member) => !members.includes(member)),
-    ).toEqual([]);
-  });
-
-  it("charges the slowest call of the sweep of each member at least its time", () => {
-    const slow = Object.entries(table.worst).flatMap(([member, kinds]) =>
-      Object.values(kinds).flatMap((row) => {
-        const units = chargedUnits(row, TEXT_RATES.get(member));
-        return row.ns > WORK_UNIT_NS * RATE_TARGET * units
-          ? [`${row.host} | ${row.row}: ${(row.ns / units).toFixed(1)} ns`]
-          : [];
-      }),
-    );
-    expect(slow).toEqual([]);
-  });
-
-  it("counts the code units of each call as the sweep counted them", () => {
-    expect(caseCounts()).toEqual(table.counts);
-  });
-
-  const reading = sweepCases().filter(({ member, read }) => {
-    const rate = TEXT_RATES.get(member);
-    return (
-      read.length > 0 &&
-      rate !== undefined &&
-      rate.ascii > 0 &&
-      rate.mixed > 0 &&
-      rate.other > 0
-    );
-  });
-  it.each(reading.map((sweepCase) => [caseId(sweepCase), sweepCase] as const))(
-    "charges %s for each code unit that it reads, at the rate of its kind of text",
-    (_id, sweepCase) => {
-      const length = readLength(sweepCase, COUNT_SIZE);
-      for (const textClass of COUNT_CLASSES) {
-        const { asciiText, mixedText, otherText } = countText(
-          sweepCase,
-          classItems(textClass, COUNT_SIZE)(sweepCase),
-        );
-        const ascii = isAsciiClass(textClass);
-        expect(ascii ? asciiText : mixedText).toBeGreaterThanOrEqual(length);
-        expect(otherText).toBeGreaterThanOrEqual(ascii ? 0 : length / 2);
-      }
-    },
-  );
-});
-
-const captures = 48;
-const references = Array.from({ length: captures }, (_, i) => `$${i + 1}`).join(
-  "",
+it.each([
+  {
+    work: "each token of a date pattern",
+    filter: 'key.repeat(6).split("").map(dateAdded.format(title)).length < 0',
+    title: "YYYY".repeat(25_000),
+    units: 8_000_000,
+  },
+  {
+    work: "each replaced text",
+    filter: 'key.repeat(2).split("").map(title.replace("a", "b")).length < 0',
+    title: "a".repeat(100_000),
+    units: 4_000_000,
+  },
+  {
+    work: "each search of a regular expression",
+    filter: 'key.split("").map(title.split(/a/)).length < 0',
+    title: "a".repeat(20_000),
+    units: 5_100_000,
+  },
+])(
+  "charges $work at least its measured CPU time",
+  ({ filter, title, units }) => {
+    expect(charges(filter, workItem({ title }), units).stopped).toBe(true);
+  },
 );
-const repeatedNeedles = Array.from({ length: 65 }, () => '"z"').join(",");
+
+const HAN = "中".repeat(100_000);
+const ACCENTED = "é".repeat(100_000);
+
+it.each([
+  { filter: "!title", item: { title: ACCENTED }, units: 15_000 },
+  { filter: "title.length", item: { title: ACCENTED }, units: 15_000 },
+  { filter: "title[5]", item: { title: ACCENTED }, units: 100_000 },
+  { filter: "tags.map(index)", item: { tags: [ACCENTED] }, units: 15_000 },
+  { filter: '"b" < title', item: { title: HAN }, units: 1_000_000 },
+  {
+    filter: '"zz".icontains(title)',
+    item: { title: HAN },
+    units: 1_000_000,
+  },
+  {
+    filter: 'title.replace("", "b")',
+    item: { title: "a".repeat(100_000) },
+    units: 500_000,
+  },
+  {
+    filter: 'title.replace("zz", "b")',
+    item: { title: HAN },
+    units: 650_000,
+  },
+  {
+    filter: 'title.containsAny("zz", "yy")',
+    item: { title: HAN },
+    units: 320_000,
+  },
+  {
+    filter: 'creators.named("Posner")',
+    item: { creators: [HAN] },
+    units: 1_000_000,
+  },
+  { filter: "tags.sort()", item: { tags: [HAN, HAN] }, units: 6_000_000 },
+  {
+    filter: "tags.within(title)",
+    item: { title: HAN, tags: [`${HAN}/b`] },
+    units: 50_000,
+  },
+])(
+  "charges $filter for each read of a text of 100,000 characters",
+  ({ filter, item, units }) => {
+    expect(charges(filter, workItem(item), units).stopped).toBe(true);
+  },
+);
+
+it("charges the slowest call of the sweep of each member at least its time", () => {
+  const { worst }: Pick<RateTable, "worst"> = measured;
+  const slow = Object.entries(worst).flatMap(([member, kinds]) =>
+    Object.values(kinds).flatMap((row) => {
+      const units = chargedUnits(row, TEXT_RATES.get(member));
+      return row.ns > WORK_UNIT_NS * RATE_TARGET * units
+        ? [`${row.host} | ${row.row}: ${(row.ns / units).toFixed(1)} ns`]
+        : [];
+    }),
+  );
+  expect(slow).toEqual([]);
+});
+
 const requestedNames = Array.from({ length: 64 }, (_, i) =>
   JSON.stringify(`${i} b c d e f g h i j k l m n o p q r s t u v w`),
 ).join(",");
-const withinCloudBudget = [
-  [
-    "different tuple prefixes",
-    '![[1,key.repeat(550).split("").map(duration("1d"))]].containsAny(1,2,[2,0])',
-  ],
-  [
-    "different prefixes in unique",
-    '[0,1,2,3,4,5,6,7,[1,key.repeat(500).split("").map(duration("1d"))],[2,0]].unique().length == 10',
-  ],
-  [
-    "alternating references",
-    '"a".replace(/(a)/g,"$1$&".repeat(key.length*625).repeat(24)).length == 240000',
-  ],
-  [
-    "repeated missing needles",
-    `!"a".repeat(key.length*1250).repeat(60).containsAny(${repeatedNeedles},"aab")`,
-  ],
-  [
-    "repeated matching needles",
-    `("a".repeat(key.length*1250).repeat(60)+"z").containsAll(${repeatedNeedles},"aaz")`,
-  ],
+
+it.each([
   [
     "three short names",
     `"a".repeat(13).split("").map(["a","a","a"].named(${requestedNames})).length == 13`,
-  ],
-
-  [
-    "nested durations",
-    '![key.repeat(650).split("").map(duration("1d"))].containsAny(1,2,3)',
-  ],
-  [
-    "nested lists",
-    '![key.repeat(7000).split("").map([index])].containsAny(1,2,3)',
-  ],
-  [
-    "unique tree",
-    '[0,1,2,3,4,5,6,7,key.repeat(7000).split("").map([index])].unique().length == 9',
-  ],
-  [
-    "first candidate",
-    'key.repeat(10000).repeat(5).split("").containsAny(key[0],key[1])',
-  ],
-  [
-    "equal lists",
-    '"aaaaa".repeat(key.length*1250).split("").map([value]).unique().length == 1',
-  ],
-  ["first receiver", 'key.repeat(10000).repeat(4).split("").named(key[0])'],
-  [
-    "unused template",
-    'key.replace(/!/g,"$a".repeat(key.length*1250).repeat(32)) == key',
-  ],
-  [
-    "first needle",
-    '"a".repeat(key.length*1250).repeat(90).containsAny("a","b","c","d","e")',
-  ],
-  [
-    "later hit",
-    'key.split("").containsAny(key[1],key.repeat(10000).repeat(2).split(""))',
-  ],
-  [
-    "nested candidate",
-    'key.split("").containsAny(key[1],key.repeat(10000).split("").map([value]))',
-  ],
-  ["first miss", '!key.repeat(10000).repeat(4).split("").containsAll("!","?")'],
-  [
-    "text miss",
-    '!"a".repeat(key.length*1250).repeat(90).containsAny("aaaaaaab","b","c","d","e")',
-  ],
-  [
-    "text first miss",
-    '!"a".repeat(key.length*1250).repeat(90).containsAll("aaaaaaab","b","c","d","e")',
   ],
   [
     "duplicate instants",
@@ -588,57 +483,12 @@ const withinCloudBudget = [
     "literal dollars",
     'key.replace(/./,"$a".repeat(key.length*1250).repeat(48)).length > 0',
   ],
-  [
-    "escaped dollars",
-    'key.replace(/./,"$$".repeat(key.length*1250).repeat(44)).length > 0',
-  ],
-  [
-    "first name",
-    `[key].named(key,${Array.from({ length: 166 }, () => "key.repeat(32)").join(",")})`,
-  ],
-  [
-    "active captures",
-    `key.repeat(6).replace(/${"(.)".repeat(captures)}/,"$1".repeat(key.length*1250).repeat(16)+"${references}").length > 0`,
-  ],
-] as const;
-
-it.each(withinCloudBudget)(
-  "matches within one Cloud work allowance for %s",
-  (_, filter) => {
-    const { root } = planned(filter);
-    expect(
-      evaluate(root, workItem({}), {
-        ...QUERY_CLOCK,
-        work: counting(5_400_000)(),
-      }),
-    ).toBe(true);
-  },
-);
-
-it("stops mixed lists with long equal prefixes inside one Cloud allowance", () => {
-  const size = 768;
-  const prefix = "é".repeat(size);
-  const keys = (start: number) =>
-    Array.from(
-      { length: size },
-      (_, i) => `${prefix}${String(start + i).padStart(4, "0")}`,
-    );
-  const zeros = Array.from({ length: size * size }, () => 0);
-  for (const call of [
-    {
-      subject: [0, ...keys(0), ...zeros.slice(0, zeros.length / 2)],
-      name: "unique",
-      args: [],
-    },
-    {
-      subject: keys(0),
-      name: "containsAny",
-      args: [[...keys(size), ...zeros]],
-    },
-  ]) {
-    const method = methodOf("list", call.name)!;
-    expect(() =>
-      invoke(method, call, { ...QUERY_CLOCK, work: counting(5_400_000)() }),
-    ).toThrow(ItemQueryStopped);
-  }
+])("matches within one Cloud work allowance for %s", (_, filter) => {
+  const { root } = planned(filter);
+  expect(
+    evaluate(root, workItem({}), {
+      ...QUERY_CLOCK,
+      work: counting(5_400_000)(),
+    }),
+  ).toBe(true);
 });

@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { beforeAll, describe, expect, test } from "vitest";
+import { expect, test } from "vitest";
 
 import { REPOSITORY } from "./bundle.ts";
 
@@ -89,85 +89,63 @@ function copyTree() {
   };
 }
 
-function digestWith(path: string, change: (text: string) => string) {
-  using copy = copyTree();
-  const before = readFileSync(join(copy.tree, path), "utf8");
-  const after = change(before);
-  expect(after).not.toBe(before);
-  writeFileSync(join(copy.tree, path), after);
-  return copy.pack().digest;
-}
-
 const appended = (text: string) => `${text}\nAn edit.\n`;
 
-let base: string;
+function edit(file: string, change: (text: string) => string) {
+  const before = readFileSync(file, "utf8");
+  const after = change(before);
+  expect(after).not.toBe(before);
+  rmSync(file);
+  writeFileSync(file, after);
+}
 
-beforeAll(() => {
+const installed = (root: string) =>
+  join(
+    realpathSync(join(root, "packages/config/node_modules/arkregex")),
+    "out/regex.js",
+  );
+
+test("the build digest changes with each input of the build, and with no other file, path or commit", () => {
   using out = mkdtempDisposableSync(join(tmpdir(), "cloud-replica-digest-"));
-  base = packTree(REPOSITORY, out.path).digest;
-});
+  const base = packTree(REPOSITORY, out.path).digest;
+  using copy = copyTree();
+  const original = readFileSync(installed(REPOSITORY), "utf8");
 
-describe("the build digest of the Cloud Replica Worker", () => {
-  test("is the same for a copy of the tree at another path and another commit", () => {
-    using copy = copyTree();
-    expect(copy.pack().digest).toBe(base);
-  });
+  edit(join(copy.tree, "apps/obsidian/src/capabilities.ts"), appended);
+  edit(join(copy.tree, "docs/CI_SETUP.md"), appended);
+  expect(copy.pack().digest).toBe(base);
 
-  test.each([
+  const seen = new Set([base]);
+  for (const [input, file, change] of [
     [
-      "a licence text of licences/",
-      "licences/sqlite-wasm-LICENSE.md",
+      "a licence text",
+      join(copy.tree, "licences/sqlite-wasm-LICENSE.md"),
       appended,
     ],
-    ["the root NOTICE", "NOTICE", appended],
+    ["the root NOTICE", join(copy.tree, "NOTICE"), appended],
     [
-      "the header that worker-notices.ts writes",
-      "packages/scripts/lib/shell/worker-notices.ts",
+      "the header of the licences",
+      join(copy.tree, "packages/scripts/lib/shell/worker-notices.ts"),
       (text: string) =>
         text.replace(
           "This file bundles these packages under their own licences:",
           "This file bundles these packages under the licences below:",
         ),
     ],
-  ])("changes with %s", (_, path, change) => {
-    expect(digestWith(path, change)).not.toBe(base);
-  });
-
-  test.each([
     [
-      "a file of the plugin",
-      "apps/obsidian/src/capabilities.ts",
-      (text: string) => `${text}\n// An edit.\n`,
+      "an installed file of a bundled package",
+      installed(copy.tree),
+      (text: string) =>
+        text.replace(
+          "{ as: regex }",
+          '{ as: regex, changed: "in node_modules" }',
+        ),
     ],
-    ["a doc", "docs/CI_SETUP.md", appended],
-  ])("holds with %s", (_, path, change) => {
-    expect(digestWith(path, change)).toBe(base);
-  });
-
-  test("changes with an installed file of a bundled package", () => {
-    using copy = copyTree();
-    const installed = (root: string) =>
-      join(
-        realpathSync(join(root, "packages/config/node_modules/arkregex")),
-        "out/regex.js",
-      );
-    const original = readFileSync(installed(copy.tree), "utf8");
-    const changed = original.replace(
-      "{ as: regex }",
-      '{ as: regex, changed: "in node_modules" }',
-    );
-    expect(changed).not.toBe(original);
-    rmSync(installed(copy.tree));
-    writeFileSync(installed(copy.tree), changed);
-    expect(readFileSync(installed(REPOSITORY), "utf8")).toBe(original);
-
-    const { file: tarball, digest } = copy.pack();
-    expect(digest).not.toBe(base);
-    const unpacked = join(dirname(tarball), "build");
-    mkdirSync(unpacked);
-    execFileSync("tar", ["-xzf", tarball, "-C", unpacked]);
-    expect(readFileSync(join(unpacked, "worker.mjs"), "utf8")).toContain(
-      'changed: "in node_modules"',
-    );
-  });
+  ] as const) {
+    edit(file, change);
+    const { digest } = copy.pack();
+    expect(seen, input).not.toContain(digest);
+    seen.add(digest);
+  }
+  expect(readFileSync(installed(REPOSITORY), "utf8")).toBe(original);
 });

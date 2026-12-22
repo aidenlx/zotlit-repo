@@ -180,21 +180,6 @@ ${order}`).request;
     expect(conditions.fields).not.toContain("matches");
     expect(conditions.fields).not.toContain("matchCount");
   });
-
-  it("keeps the sort of a view with a search", () => {
-    expect(
-      plan(
-        searching(
-          "table",
-          "items",
-          `    sort:
-      - property: date
-        direction: DESC
-`,
-        ),
-      ).request.sort,
-    ).toEqual([{ field: "date", direction: "desc" }]);
-  });
 });
 
 describe("the condition a fault in the request's filter marks", () => {

@@ -84,6 +84,7 @@ import {
   percentOf,
   stepItem,
 } from "./item-files.ts";
+import { isStandalone } from "./open-attachment.ts";
 import type { StopActions } from "./stop-notice.ts";
 import { stopNotice } from "./stop-notice.ts";
 
@@ -371,10 +372,13 @@ export const layerKeepOnDevice = (
           indexedKeys: [itemKey],
         });
         const item = items.get(itemKey);
-        if (item === undefined) return [];
-        const attachments = yield* reads.reads.AttachmentsAt({
-          itemID: item.itemID,
-        });
+        const attachments =
+          item === undefined
+            ? (yield* reads.reads.AttachmentSources({
+                attachmentKeys: [itemKey],
+                username: null,
+              })).attachments.filter((found) => isStandalone(found))
+            : yield* reads.reads.AttachmentsAt({ itemID: item.itemID });
         return attachments
           .filter(
             ({ linkMode, contentType, path }) =>

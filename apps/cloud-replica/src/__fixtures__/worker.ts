@@ -45,7 +45,7 @@ export type CallRecord =
 
 export type StopPoint = {
   readonly effect: LifecycleEffect<unknown>["type"] | "confirm";
-  readonly when: "before" | "after";
+  readonly when: "before" | "after" | "fails";
 };
 
 export interface LifecycleProbe {
@@ -62,6 +62,7 @@ export interface Stretches {
 }
 
 export interface StorageWork {
+  readonly stagedInCommit: number;
   readonly writesOutside: number;
   readonly readsInside: number;
 }
@@ -118,7 +119,6 @@ function inCommit(): boolean {
 
 export class TestReplica extends Replica {
   readonly #stores: RowStore[] = [];
-  #failChunkWrites = false;
   #failStagedWrites = false;
   #spillBytes = SPILL_BYTES;
   #commitReadsBeforeFailure: number | undefined;
@@ -138,9 +138,13 @@ export class TestReplica extends Replica {
   #readsHeld = 0;
   #readArrived = Promise.withResolvers<void>();
   #storeReadFailures: number;
-  readonly #storageWork = { depth: 0, writesOutside: 0, readsInside: 0 };
+  readonly #storageWork = {
+    depth: 0,
+    writesOutside: 0,
+    readsInside: 0,
+    stagedInCommit: 0,
+  };
   #confirmLimitMs = OUTPUT_GATE_TIMEOUT_MS;
-  #refuseConfirms = false;
   #heldConfirms: PromiseWithResolvers<void> | undefined;
   #confirmArrived = Promise.withResolvers<void>();
   #stretchFrom: number | undefined;
@@ -209,8 +213,6 @@ export class TestReplica extends Replica {
             return store.readStaged(file, segment, range);
           },
           writeChunk: (file, chunk) => {
-            if (this.#failChunkWrites)
-              throw new Error("SQLITE_IOERR: the test refuses this chunk write");
             if (work.depth === 0) work.writesOutside++;
             this.#stretchFrom ??= this.#rowsDone();
             store.writeChunk(file, chunk);
@@ -218,6 +220,7 @@ export class TestReplica extends Replica {
           writeStaged: (file, staged) => {
             if (this.#failStagedWrites)
               throw new Error("SQLITE_IOERR: the test refuses this staged write");
+            if (inCommit()) work.stagedInCommit++;
             if (work.depth === 0) work.writesOutside++;
             this.#stretchFrom ??= this.#rowsDone();
             store.writeStaged(file, staged);
@@ -269,8 +272,6 @@ export class TestReplica extends Replica {
           this.#confirmArrived.resolve();
           await this.#heldConfirms.promise;
         }
-        if (this.#refuseConfirms)
-          throw new Error("The test refuses the confirm of a write");
         const stop =
           this.#stop?.effect === "confirm" ? this.#stop : undefined;
         if (stop !== undefined) this.#stop = undefined;
@@ -289,6 +290,8 @@ export class TestReplica extends Replica {
         if (stop !== undefined) this.#stop = undefined;
         if (stop?.when === "before")
           this.ctx.abort(`The test stops the object before ${effect.type}`);
+        if (stop?.when === "fails")
+          throw new Error(`The test refuses the step ${effect.type}`);
         await perform();
         if (stop?.when === "after")
           this.ctx.abort(`The test stops the object after ${effect.type}`);
@@ -342,10 +345,6 @@ export class TestReplica extends Replica {
     this.#confirmLimitMs = limitMs;
   }
 
-  refuseConfirms(): void {
-    this.#refuseConfirms = true;
-  }
-
   takeStretches(): Stretches {
     this.#endStretch();
     const waitsWithNoWrite = this.#waitsWithNoWrite;
@@ -374,18 +373,15 @@ export class TestReplica extends Replica {
   }
 
   storageWork(): StorageWork {
-    const { writesOutside, readsInside } = this.#storageWork;
+    const { writesOutside, readsInside, stagedInCommit } = this.#storageWork;
     this.#storageWork.writesOutside = 0;
     this.#storageWork.readsInside = 0;
-    return { writesOutside, readsInside };
+    this.#storageWork.stagedInCommit = 0;
+    return { writesOutside, readsInside, stagedInCommit };
   }
 
   incarnation(): number {
     return this.#incarnation;
-  }
-
-  failChunkWrites(): void {
-    this.#failChunkWrites = true;
   }
 
   failStagedWrites(): void {

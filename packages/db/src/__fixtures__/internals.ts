@@ -9,4 +9,4 @@ export {
   writePendingSearchRecords,
   writeSearchRecords,
 } from "#search/records.ts";
-export { UNIT_INDEX_VERSION, UNIT_RANGE } from "#search/units.ts";
+export { UNIT_RANGE } from "#search/units.ts";

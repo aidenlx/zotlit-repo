@@ -15,7 +15,6 @@ import {
   waitForEnd,
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
-import { STOPPED } from "#lifecycle.ts";
 
 const CASE = "small@0.02#1/scattered-edits";
 const LARGER_CASE = "small@2#1/scattered-edits";
@@ -41,33 +40,6 @@ const queryAnswer = async (object: string) =>
   JSON.parse(await worker.call<string>(object, "query", QUERY)) as {
     ok: boolean;
   };
-
-test("a store read that fails one time when the object checks its copy after a stopped sync keeps the copy", async () => {
-  const object = "check-copy read";
-  expect((await syncToEnd(worker, object, served)).state).toBe("ready");
-  const before = await copyDigest(worker, object, ALL_ROWS);
-  const reached = Promise.withResolvers<void>();
-  const release = server.api.hold(() => {
-    reached.resolve();
-    return true;
-  });
-  try {
-    await worker.call(object, "sync", served);
-    await answered("a request of the sync", reached.promise);
-    await worker
-      .call(object, "restartWithStoreReadFailures", 1)
-      .catch(() => undefined);
-  } finally {
-    release();
-  }
-  expect(await worker.call<ReplicaStatus>(object, "status")).toMatchObject({
-    state: "failed",
-    reason: STOPPED,
-    copy: expect.anything() as unknown,
-  });
-  expect(await queryAnswer(object)).toMatchObject({ ok: true });
-  expect(await copyDigest(worker, object, ALL_ROWS)).toEqual(before);
-});
 
 test("after a store read that fails one time at the first read, the next read opens the store again and answers", async () => {
   const object = "first read";

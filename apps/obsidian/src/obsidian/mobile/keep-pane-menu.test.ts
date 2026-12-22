@@ -25,6 +25,8 @@ import {
   until,
   someKeep,
   keepToEnd,
+  LATER,
+  noticesShown,
   rowsOf,
 } from "./__fixtures__/keep-stand.ts";
 import type { KeepOnDeviceShape } from "./keep-on-device.ts";
@@ -46,7 +48,10 @@ const paneMenuWith = Effect.fnUntraced(function* (
     readonly events: PubSub.PubSub<ZoteroReadsEvent>;
     readonly workspace: MemoryWorkspace;
   },
-  stand: { readonly replicaFails?: boolean } = {},
+  stand: {
+    readonly replicaFails?: boolean;
+    readonly standalone?: boolean;
+  } = {},
 ) {
   const extensions: PaneExtension[] = [];
   const api = stubService<ReaderApi>("ReaderApi", {
@@ -113,11 +118,14 @@ const paneMenuWith = Effect.fnUntraced(function* (
 
 const titlesOf = (menu: Menu) => menu.items.map(({ checked }) => ({ checked }));
 
-const paneOf = (t: { readonly workspace: MemoryWorkspace }, view: View) => {
+const paneMenuOf = (t: { readonly workspace: MemoryWorkspace }, view: View) => {
   const pane = new Menu();
   t.workspace.trigger("leaf-menu", pane, { view });
-  return titlesOf(pane);
+  return pane;
 };
+
+const paneOf = (t: { readonly workspace: MemoryWorkspace }, view: View) =>
+  titlesOf(paneMenuOf(t, view));
 
 const entriesIn = Effect.fnUntraced(function* (
   t: Effect.Success<ReturnType<typeof keepWith>>,
@@ -193,5 +201,31 @@ it.effect(
       yield* until(() => expect(paneOf(t, tab.view)).toEqual(CLOUD_ENTRIES));
 
       expect(unnamed).toEqual([]);
+    }),
+);
+
+it.effect(
+  "keeps a PDF with no parent item on the device under its own key from the pane menu of its tab",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWith();
+      t.library.standalone.add(LATER);
+      const tab = (yield* paneMenuWith(t, { standalone: true })).open(LATER);
+      yield* until(() => expect(paneOf(t, tab.view)).toEqual(CLOUD_ENTRIES));
+      paneMenuOf(t, tab.view)
+        .items.find(({ checked }) => checked === false)
+        ?.click();
+      yield* noticesShown(t, 2);
+
+      expect({
+        pane: paneOf(t, tab.view),
+        kept: yield* t.store.keptItems,
+        holdings: yield* t.store.holdings,
+      }).toEqual({
+        pane: [{ checked: null }, { checked: true }],
+        kept: [LATER],
+        holdings: [{ attachmentKey: LATER, itemKey: LATER, whole: true }],
+      });
     }),
 );

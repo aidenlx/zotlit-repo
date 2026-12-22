@@ -36,6 +36,7 @@ import {
   readerStatus,
   readerStatusCopy,
 } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
+import type { Attachment } from "@zotlit/db";
 import { formatAnnotationSubpath, itemWebUrl } from "@zotlit/db";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
@@ -477,6 +478,10 @@ interface Watch {
   readonly track: Track;
 }
 
+export const isStandalone = ({
+  parentItemID,
+}: Pick<Attachment, "parentItemID">) => parentItemID === 0;
+
 export const itemKeyOf = (
   reads: LibrarySource["Service"]["reads"],
   attachment: { readonly key: string },
@@ -490,7 +495,7 @@ export const itemKeyOf = (
           (candidate) => candidate.indexedKey === indexedKey,
         );
         if (found === undefined) return Option.none<string>();
-        if (found.parentItemID === null) return Option.some(attachment.key);
+        if (isStandalone(found)) return Option.some(attachment.key);
         return Option.fromNullishOr(
           parentItems.find(({ itemID }) => itemID === found.parentItemID)?.key,
         );

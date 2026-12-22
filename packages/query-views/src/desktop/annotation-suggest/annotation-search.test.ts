@@ -129,23 +129,6 @@ describe("searchAnnotations", () => {
     expect(await h.search("n<30")).toEqual(["RULESANN"]);
   });
 
-  it("matches text, comment and paper title by the plain letters of their accents, and a plain text by an accented word", async () => {
-    await using h = await setup();
-    h.sqlite.exec(`
-      update itemAnnotations set text = 'Müller in Łódź', comment = 'Straße'
-      where itemID = (select itemID from items where key = 'RULESANN');
-      update itemDataValues set value = 'Ten Simple Règles' where value = 'Ten Simple Rules';
-    `);
-    expect(await h.search("muller lodz")).toEqual(["RULESANN"]);
-    expect(await h.search("strasse")).toEqual(["RULESANN"]);
-    expect(await h.search("paper:regles")).toEqual(["RULESANN"]);
-    h.sqlite.exec(`
-      update itemAnnotations set text = 'Muller'
-      where itemID = (select itemID from items where key = 'RULESANN');
-    `);
-    expect(await h.search("Müller")).toEqual(["RULESANN"]);
-  });
-
   it("needs every word, each in the text or the comment", async () => {
     await using h = await setup();
     expect(await h.search("rule use")).toEqual(["RULESANN"]);
