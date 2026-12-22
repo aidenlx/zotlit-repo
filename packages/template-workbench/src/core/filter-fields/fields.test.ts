@@ -537,7 +537,7 @@ describe("the short forms of the search as rows", () => {
     "date.year >= 2015 && dateAdded.year <= 2019",
     "(date.year == 2019 || (date.year >= 2020 && date.year <= 2021))",
     '!(itemType == "book" || itemType == "report")',
-    '(itemType == "book" || date.year == 2019)',
+    '(match.colorName == "red" || match.color == "#ff6666")',
   ])("keeps %s as an expression", (text) => {
     expect(
       parseFilterRow(text, filterFields("items", { search: true })),

@@ -29,6 +29,13 @@ describe("template-data path discovery", () => {
     );
   });
 
+  it("finds a field by its name in another letter case", () => {
+    expect(discoverTemplateData(DATA, "note", { query: "Doi" })).toHaveProperty(
+      "matches.0.path",
+      "zt.DOI",
+    );
+  });
+
   it.each([
     ["zt.title", "Paper"],
     ['zt["title"]', "Paper"],

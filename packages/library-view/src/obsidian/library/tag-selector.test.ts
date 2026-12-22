@@ -69,4 +69,10 @@ describe("shownTags — the tags the Tag Selector offers to render", () => {
       more: 0,
     });
   });
+
+  it("offers the tags whose name holds the filter in another letter case and with no accents", () => {
+    expect(
+      shownTags(["Müller", "methods"], { ...OPEN, filter: "MULLER" })?.tags,
+    ).toEqual(["Müller"]);
+  });
 });

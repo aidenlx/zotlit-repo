@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   matchParts,
+  matchPlace,
   readMatches,
   searchCoverageNote,
   searchHasWord,
@@ -56,6 +57,14 @@ describe("matchParts", () => {
       { text: " bias in the ", marked: false },
       { text: "review", marked: true },
     ]);
+  });
+});
+
+describe("matchPlace", () => {
+  it("gives the page of a match that has a page label", () => {
+    const { pageLabel, ...unpaged } = MATCH;
+    expect(matchPlace(MATCH)).toContain(pageLabel);
+    expect(matchPlace(unpaged)).not.toContain(pageLabel);
   });
 });
 

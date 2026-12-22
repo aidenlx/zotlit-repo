@@ -146,6 +146,11 @@ describe("viewProperties search columns", () => {
     );
   });
 
+  it("leaves the match count out of a list, which shows no label", () => {
+    const list = viewProperties(null, { ...view("memory"), type: "list" });
+    expect(paths(list.visible)).toEqual(["title", "matches"]);
+  });
+
   it("neither offers, shows nor asks for them when the search has no word, and keeps them in the order", () => {
     for (const search of ["tag:review", "", "-memory tag:review"]) {
       const properties = viewProperties(null, view(search));
