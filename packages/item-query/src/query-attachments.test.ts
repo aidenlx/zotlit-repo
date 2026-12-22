@@ -371,11 +371,11 @@ it.each(["indexedKey", "item.indexedKey"])(
   },
 );
 
-it("caps parent Indexed Key expansion and falls back to the Attachment scan", async () => {
+it("caps the expansion of a parent and falls back to the Attachment scan", async () => {
   using scenario = openScenarioDatabase(connectClient, { annotations: true });
   const request = {
     libraries: [SCENARIO_LIBRARIES.personal],
-    filter: 'item.indexedKey == "ART2FULL"',
+    filter: 'item.key == "ART2FULL"',
     fields: [],
     sort: [],
   };
