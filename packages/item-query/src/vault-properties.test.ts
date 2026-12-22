@@ -17,7 +17,7 @@ describe("the vault properties", () => {
       );
     expect(
       naming,
-      "The plugin answers vault.<name> from the vault, and the Query View plans a vault filter or sort before the engine runs (apps/obsidian/docs/adr/0070-vault-properties-are-answered-outside-zotlit-query.md).",
+      "Keep vault properties out of this package: the plugin answers vault.<name> from the vault, and the Query View plans a vault filter or sort before the engine runs.",
     ).toEqual([]);
   });
 });
