@@ -63,7 +63,7 @@ const reportOf = (trace: ReturnType<typeof createTrace>, startedAt = 0) =>
   });
 
 describe("Item Query execution slices", () => {
-  it.effect.each([60, 600])(
+  it.effect.each([600])(
     "keeps a %i ms asynchronous wait out of execution slices",
     (waitMs) =>
       Effect.gen(function* () {

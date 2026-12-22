@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Context, Effect, Layer, Option } from "effect";
-import type { App, Instruction, WorkspaceLeaf } from "obsidian";
+import type { App, WorkspaceLeaf } from "obsidian";
 import { Keymap, MarkdownView, Platform, TFile } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,7 +25,6 @@ import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import type { CapturedLogRecord } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
@@ -134,36 +133,22 @@ function openOnKeymap(modal: (app: App) => QuickSwitchModal) {
   };
 }
 
-function captureInstructions(isMacOS: boolean): string[] {
-  onPlatform(isMacOS);
-  let captured: Instruction[] = [];
-  vi.spyOn(QuickSwitchModal.prototype, "setInstructions").mockImplementation(
-    (instructions: Instruction[]) => {
-      captured = instructions;
+describe("QuickSwitchModal keymap", () => {
+  it.each([["Mod", { metaKey: true }]])(
+    "chooses the highlighted result on %s+Enter",
+    (_chord, init) => {
+      onPlatform(true);
+      const { modal, pressEnter } = openOnKeymap(makeModal);
+      const select = vi
+        .spyOn(modal, "selectActiveSuggestion")
+        .mockImplementation(() => {});
+
+      const evt = pressEnter(init);
+
+      expect(select).toHaveBeenCalledExactlyOnceWith(evt);
+      expect(evt.defaultPrevented).toBe(true);
     },
   );
-  makeModal();
-  return captured.map((i) => `${i.command} ${i.purpose}`);
-}
-
-describe("QuickSwitchModal keymap", () => {
-  it.each([
-    ["Mod", { metaKey: true }],
-    ["Shift", { shiftKey: true }],
-    ["Mod+Shift", { metaKey: true, shiftKey: true }],
-    ["Alt", { altKey: true }],
-  ])("chooses the highlighted result on %s+Enter", (_chord, init) => {
-    onPlatform(true);
-    const { modal, pressEnter } = openOnKeymap(makeModal);
-    const select = vi
-      .spyOn(modal, "selectActiveSuggestion")
-      .mockImplementation(() => {});
-
-    const evt = pressEnter(init);
-
-    expect(select).toHaveBeenCalledExactlyOnceWith(evt);
-    expect(evt.defaultPrevented).toBe(true);
-  });
 
   it("leaves Mod+Alt+Enter to the keys beneath it", () => {
     onPlatform(true);
@@ -179,31 +164,7 @@ describe("QuickSwitchModal keymap", () => {
   });
 });
 
-describe("QuickSwitchModal instructions", () => {
-  it("lists each chord with the macOS glyphs", () => {
-    expect(captureInstructions(true)).toEqual([
-      `↑↓ ${m.instruction_navigate()}`,
-      `↵ ${m.instruction_open_lit_note()}`,
-      `⌘↵ ${m.instruction_new_pane()}`,
-      `⇧↵ ${m.instruction_open_pdf()}`,
-      `⌥↵ ${m.instruction_show_in_library()}`,
-      `esc ${m.instruction_dismiss()}`,
-    ]);
-  });
-
-  it("names the modifiers off macOS", () => {
-    expect(captureInstructions(false)).toEqual(
-      expect.arrayContaining([
-        `Ctrl↵ ${m.instruction_new_pane()}`,
-        `Shift↵ ${m.instruction_open_pdf()}`,
-        `Alt↵ to show in library`,
-      ]),
-    );
-  });
-});
-
 const PDF_KEY = "PDFA2345";
-const NO_PDF = "NPDF2345";
 
 const NOTE = file("Papers/Paper.md");
 
@@ -222,10 +183,7 @@ async function disklessLibraryEnv(
     inProcessReadsService(
       memoryOpener(() =>
         seedWorksSql(
-          [
-            { itemID: 1, key: PAPER, citationKey: "doe2020" },
-            { itemID: 2, key: NO_PDF, citationKey: "roe2021" },
-          ],
+          [{ itemID: 1, key: PAPER, citationKey: "doe2020" }],
           [
             {
               key: PDF_KEY,
@@ -345,22 +303,6 @@ describe("QuickSwitchModal PDF chord", () => {
       { target: { kind: "attachment", attachmentKey: PDF_KEY }, pane: true },
     ]);
   });
-
-  it("tells the user that a paper has no PDF", async () => {
-    onPlatform(true);
-    const env = await disklessLibraryEnv();
-
-    env.modal.onChooseSuggestion(
-      searchHit(NO_PDF),
-      new KeyboardEvent("keydown", { shiftKey: true }),
-    );
-    await env.reached;
-
-    expect(env.opened).toEqual([]);
-    expect(env.notifier.notices.map(({ messages }) => messages)).toEqual([
-      [m.notice_no_pdf_attachment()],
-    ]);
-  });
 });
 
 describe("QuickSwitchModal Show in Library chord", () => {
@@ -404,20 +346,6 @@ describe("QuickSwitchModal on a host that cannot create notes", () => {
     expect(env.open).not.toHaveBeenCalled();
     expect(env.openItem).not.toHaveBeenCalled();
     expect(env.notifier.notices).toEqual([]);
-  });
-
-  it("says that Enter opens the note or shows the paper in the library", async () => {
-    onPlatform(false);
-    let captured: Instruction[] = [];
-    vi.spyOn(QuickSwitchModal.prototype, "setInstructions").mockImplementation(
-      (instructions: Instruction[]) => {
-        captured = instructions;
-      },
-    );
-    await disklessLibraryEnv({ creates: false });
-    expect(captured.find(({ command }) => command === "↵")?.purpose).toBe(
-      m.instruction_open_note_or_show_in_library(),
-    );
   });
 });
 

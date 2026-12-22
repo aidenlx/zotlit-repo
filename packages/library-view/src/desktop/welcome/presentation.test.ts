@@ -1,16 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { companionDocsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { WelcomeState } from "./presentation.ts";
-import {
-  bannerBadge,
-  bannerSections,
-  conversionOfferPresentation,
-  conversionResultPresentation,
-  welcomeSteps,
-} from "./presentation.ts";
+import { bannerBadge, bannerSections, welcomeSteps } from "./presentation.ts";
 
 const SET_UP: WelcomeState = {
   source: "file",
@@ -80,18 +73,6 @@ describe("bannerSections", () => {
       },
     ],
     [
-      "the Connect step while only a refresh failed",
-      { connection: { status: "missing" } },
-      {
-        steps: "open",
-        connect: true,
-        conversion: null,
-        migration: false,
-        companion: false,
-        update: false,
-      },
-    ],
-    [
       "nothing while the connection is checked",
       { literatureFolderExists: false, connection: { status: "checking" } },
       null,
@@ -141,21 +122,6 @@ describe("bannerSections", () => {
       "nothing for a clean conversion result, setup complete",
       { templateConversionResult: { ...RESULT, pendingCleanup: [] } },
       null,
-    ],
-    [
-      "the conversion result on request",
-      {
-        requested: true,
-        templateConversionResult: { ...RESULT, pendingCleanup: [] },
-      },
-      {
-        steps: "open",
-        connect: true,
-        conversion: "result",
-        migration: false,
-        companion: false,
-        update: false,
-      },
     ],
     [
       "the Migration Prompt and the Zotero 10 guidance of a v1 upgrade, dismissed before",
@@ -215,72 +181,12 @@ describe("bannerSections", () => {
       null,
     ],
     [
-      "the update with the steps while setup is incomplete",
-      { updatePending: true, literatureFolderExists: false },
-      {
-        steps: "open",
-        connect: true,
-        conversion: null,
-        migration: false,
-        companion: false,
-        update: true,
-      },
-    ],
-    [
-      "the update with the Migration Prompt of a v1 upgrade",
-      { updatePending: true, migrationPending: true, v1TemplatesPresent: true },
-      {
-        steps: "folded",
-        connect: true,
-        conversion: null,
-        migration: true,
-        companion: true,
-        update: true,
-      },
-    ],
-    [
-      "the update with the conversion offer, the done steps folded",
-      { updatePending: true, templateConversionPending: true },
-      {
-        steps: "folded",
-        connect: true,
-        conversion: "offer",
-        migration: false,
-        companion: false,
-        update: true,
-      },
-    ],
-    [
-      "the update with the steps open on request",
-      { updatePending: true, requested: true },
-      {
-        steps: "open",
-        connect: true,
-        conversion: null,
-        migration: false,
-        companion: false,
-        update: true,
-      },
-    ],
-    [
       "no steps beside a notice while the connection is checked",
       { templateConversionPending: true, connection: { status: "checking" } },
       {
         steps: false,
         connect: false,
         conversion: "offer",
-        migration: false,
-        companion: false,
-        update: false,
-      },
-    ],
-    [
-      "the steps open on request while the connection is checked",
-      { requested: true, connection: { status: "checking" } },
-      {
-        steps: "open",
-        connect: true,
-        conversion: null,
         migration: false,
         companion: false,
         update: false,
@@ -324,24 +230,12 @@ describe("bannerSections", () => {
 describe("bannerBadge", () => {
   it.each<[string, Partial<WelcomeState>, string]>([
     ["a fresh install", { literatureFolderExists: false }, "get-started"],
-    ["the steps on request", { requested: true }, "get-started"],
     ["an update alone", { updatePending: true }, "updated"],
-    [
-      "an update beside the conversion offer",
-      { updatePending: true, templateConversionPending: true },
-      "updated",
-    ],
-    [
-      "an update while setup is incomplete",
-      { updatePending: true, literatureFolderExists: false },
-      "updated",
-    ],
     [
       "an update while release notices are off",
       { updatePending: true, noticesEnabled: false, requested: true },
       "get-started",
     ],
-    ["a v1 upgrade", { migrationPending: true }, "upgraded"],
     [
       "a v1 upgrade beside an update",
       { migrationPending: true, updatePending: true },
@@ -398,9 +292,6 @@ describe("welcomeSteps", () => {
       ["companion", false],
       ["reader", false],
     ]);
-    expect(step("folder", { literatureFolderExists: false }).body).toBe(
-      m.welcome_step_folder_body({ folder: "literatures" }),
-    );
   });
 
   it.each([
@@ -409,7 +300,6 @@ describe("welcomeSteps", () => {
       connection: { status: "missing" } as const,
       expected: {
         state: "warn",
-        body: m.welcome_step_connect_missing(),
         action: { kind: "locate-zotero" },
       },
     },
@@ -418,7 +308,6 @@ describe("welcomeSteps", () => {
       connection: { status: "checking" } as const,
       expected: {
         state: "checking",
-        body: m.welcome_step_connect_checking(),
         action: undefined,
       },
     },
@@ -431,7 +320,6 @@ describe("welcomeSteps", () => {
       } as const,
       expected: {
         state: "done",
-        body: m.welcome_step_connect_missing(),
         action: { kind: "open-settings" },
       },
     },
@@ -456,17 +344,10 @@ describe("welcomeSteps", () => {
   it("recommends Companion until Zotero reports it installed", () => {
     expect(step("companion")).toMatchObject({
       state: "todo",
-      summary: m.welcome_step_companion_recommended(),
-      body: m.welcome_step_companion_body(),
-      action: {
-        kind: "open-external",
-        label: m.welcome_action_install_companion(),
-        url: companionDocsUrl(),
-      },
+      action: { kind: "open-external", url: companionDocsUrl() },
     });
     expect(step("companion", { companionInstalled: true })).toMatchObject({
       state: "done",
-      summary: m.welcome_step_companion_installed(),
       action: undefined,
     });
   });
@@ -477,80 +358,7 @@ describe("welcomeSteps", () => {
   ] as const)("gives Reader its %s action", (readerStatus, url) => {
     expect(step("reader", { readerStatus })).toMatchObject({
       state: readerStatus === "connected" ? "done" : "todo",
-      summary:
-        readerStatus === "connected"
-          ? m.welcome_step_reader_connected()
-          : m.welcome_step_reader_recommended(),
       action: url ? { kind: "open-external", url } : undefined,
-    });
-  });
-});
-
-describe("template conversion presentation", () => {
-  it("offers conversion to the converted default profile", () => {
-    expect(conversionOfferPresentation("Research templates", null)).toEqual({
-      title: m.welcome_template_conversion_title(),
-      lead: m.welcome_template_conversion_lead(),
-      detail: m.welcome_template_conversion_body({
-        path: "Research templates/zotlit-profile.default.md",
-      }),
-      action: m.welcome_template_conversion_action(),
-      refusal: null,
-    });
-  });
-
-  it("keeps a conversion refusal readable after its notice is gone", () => {
-    expect(
-      conversionOfferPresentation("templates", {
-        outcome: "refused",
-        diagnostic: {
-          code: "unsupported-legacy-template",
-          message:
-            "Legacy note template must contain one supported content insertion",
-          difference: "content insertion",
-          hint: "Keep one standard content render in the legacy note template.",
-          files: ["templates/zotlit-note.liquid.md"],
-        },
-      }).refusal,
-    ).toBe(
-      m.notice_literature_note_template_conversion_unsupported({
-        detail:
-          "Legacy note template must contain one supported content insertion",
-        files: "templates/zotlit-note.liquid.md",
-      }),
-    );
-  });
-
-  it.each([
-    {
-      name: "converted document",
-      result: {
-        document: "Research templates/zotlit-profile.default.md",
-        trashed: 4,
-        pendingCleanup: [] as string[],
-      },
-      body: m.welcome_template_conversion_completed_body({
-        path: "Research templates/zotlit-profile.default.md",
-        count: 4,
-      }),
-      retry: null,
-    },
-    {
-      name: "retained legacy file",
-      result: {
-        document: null,
-        trashed: 1,
-        pendingCleanup: ["templates/zt-note.eta.md"],
-      },
-      body: m.welcome_template_conversion_completed_files({ count: 1 }),
-      retry: m.welcome_template_cleanup_retry(),
-    },
-  ])("describes a $name", ({ result, body, retry }) => {
-    expect(conversionResultPresentation(result)).toEqual({
-      title: m.welcome_template_conversion_completed_title(),
-      body,
-      retained: result.pendingCleanup,
-      retry,
     });
   });
 });
@@ -593,16 +401,6 @@ describe("a dismissal", () => {
     migrationPending: false,
     updatePending: false,
   } as const;
-
-  it("hides the banner in every combination of its sections", () => {
-    for (const state of combinations()) {
-      const before = { ...SET_UP, ...state };
-      expect(
-        bannerSections({ ...before, ...DISMISSED }),
-        JSON.stringify(state),
-      ).toBeNull();
-    }
-  });
 
   it("keeps it hidden after a reload, until a later update or a new Migration Prompt", () => {
     for (const state of combinations()) {

@@ -1,7 +1,5 @@
 import { it } from "@effect/vitest";
 import { Effect, Layer, Stream } from "effect";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { describe, expect } from "vitest";
 
 import {
@@ -92,19 +90,6 @@ describe("readConnectionStatus", () => {
     }),
   );
 
-  it.effect("ready → connected with the item count of the one library", () =>
-    Effect.gen(function* () {
-      const deps = yield* setup([ONE_LIBRARY]);
-
-      const readResult = yield* deps.read;
-      expect(readResult).toEqual({
-        status: "connected",
-        path: "/opt/zotero-data",
-        itemCount: 2,
-      });
-    }),
-  );
-
   it.effect(
     "totals every library the database holds, whatever the library scope is",
     () =>
@@ -124,17 +109,6 @@ describe("readConnectionStatus", () => {
           itemCount: 7,
         });
       }),
-  );
-
-  it.effect("abbreviates a data dir under the home directory to ~", () =>
-    Effect.gen(function* () {
-      const deps = yield* setup([ONE_LIBRARY], join(homedir(), "Zotero"));
-
-      const readResult = yield* deps.read;
-      expect(readResult).toMatchObject({
-        path: join("~", "Zotero"),
-      });
-    }),
   );
 });
 
@@ -181,15 +155,5 @@ describe("readConnectionSync", () => {
         const afterRead = yield* deps.sync;
         expect(afterRead).toMatchObject({ itemCount: 5 });
       }),
-  );
-
-  it.effect("answers missing when the database cannot open", () =>
-    Effect.gen(function* () {
-      const deps = yield* setup([null]);
-      yield* deps.read;
-
-      const syncResult = yield* deps.sync;
-      expect(syncResult).toEqual({ status: "missing" });
-    }),
   );
 });

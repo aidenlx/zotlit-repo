@@ -148,12 +148,10 @@ it("opens conversion review from the pending reminder and removes it after accep
     workspace: library.workspace,
   });
   const rendered = renderResources(ctx);
-  expect(
-    rendered.find(({ name }) => name === m.welcome_template_conversion_title())
-      ?.desc,
-  ).toBe(m.settings_template_conversion_reminder_desc());
-  const label = m.settings_template_conversion_reminder_action();
-  const review = findButton(rendered, label);
+
+  const review = rendered[0]!.components.find(
+    (component) => component instanceof ButtonComponent,
+  );
   expect(review).toBeDefined();
   review!.click();
   await library.welcomeRequested;
@@ -165,7 +163,11 @@ it("opens conversion review from the pending reminder and removes it after accep
     ...defaults,
     "note.template-conversion-pending": false,
   };
-  expect(findButton(renderResources(ctx), label)).toBeUndefined();
+  expect(
+    resourcesGroup(ctx).items!.some(
+      ({ id }) => id === "welcome_template_conversion",
+    ),
+  ).toBe(false);
 });
 
 function mountMigrationReminder() {

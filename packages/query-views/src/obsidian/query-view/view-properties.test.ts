@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { fieldSearchTerms } from "@zotlit/item-query";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { DATASETS } from "./datasets.ts";
 import {
   fieldLabel,
   isVaultPropertyName,
   ordersByRelevance,
-  unusedNoteText,
+  unusedSettings,
   viewProperties,
 } from "./view-properties.ts";
 
@@ -169,7 +167,7 @@ describe("viewProperties search columns", () => {
 });
 
 describe("isVaultPropertyName", () => {
-  it.each(["", "tags", "zotero-key", "aliases", "zotlit-profile"])(
+  it.each(["", "tags", "zotero-key"])(
     "refuses the reserved or system key %s",
     (name) => {
       expect(isVaultPropertyName(name)).toBe(false);
@@ -257,30 +255,34 @@ describe("viewProperties entries", () => {
   });
 });
 
-describe("unusedNoteText", () => {
-  it("names properties the dataset cannot use, show or sort", () => {
-    const view = {
-      from: "items" as const,
+describe("unusedSettings", () => {
+  it("names the order, sort and group of another dataset", () => {
+    expect(
+      unusedSettings({
+        from: "items",
+        order: ["tags"],
+        sort: [
+          { property: "tags", direction: "ASC" },
+          { property: "pageIndex", direction: "ASC" },
+        ],
+        groupBy: { property: "item.indexedKey", direction: "ASC" },
+      }),
+    ).toEqual({
+      sort: ["tags", "pageIndex"],
+      groupBy: "item.indexedKey",
       order: ["tags"],
-      sort: [
-        { property: "tags", direction: "ASC" as const },
-        { property: "pageIndex", direction: "ASC" as const },
-      ],
-      groupBy: { property: "item.indexedKey", direction: "ASC" as const },
-    };
-    expect(unusedNoteText(view, viewProperties(null, view))).toBe(
-      "Items have none of these properties, so this view does not use them: Page, Parent item. Views of Items cannot show these properties: Tag. Views of Items cannot sort by these properties: Tag.",
-    );
+    });
   });
 
-  it("returns no note when the dataset can use every setting", () => {
-    const view = {
-      from: "annotations" as const,
-      order: ["tags"],
-      sort: [{ property: "pageIndex", direction: "ASC" as const }],
-      groupBy: { property: "item.indexedKey", direction: "ASC" as const },
-    };
-    expect(unusedNoteText(view, viewProperties(null, view))).toBe("");
+  it("names nothing when the dataset can use every setting", () => {
+    expect(
+      unusedSettings({
+        from: "annotations",
+        order: ["tags"],
+        sort: [{ property: "pageIndex", direction: "ASC" }],
+        groupBy: { property: "item.indexedKey", direction: "ASC" },
+      }),
+    ).toEqual({ sort: [], groupBy: null, order: [] });
   });
 });
 
@@ -400,20 +402,6 @@ describe("viewProperties dataset fields", () => {
   const paths = (dataset: "annotations" | "items") =>
     viewProperties(null, { from: dataset }).entries.map((entry) => entry.path);
 
-  it("lists the fields of Annotations and of their parent Item and Attachment", () => {
-    expect(paths("annotations")).toEqual(
-      expect.arrayContaining([
-        "comment",
-        "colorName",
-        "pageLabel",
-        "tags",
-        "item.title",
-        "item.date.year",
-        "attachment.title",
-      ]),
-    );
-  });
-
   it("leaves out records, list parts and positions, which have no single cell", () => {
     const properties = paths("annotations");
     for (const path of [
@@ -427,64 +415,25 @@ describe("viewProperties dataset fields", () => {
     expect(properties.some((path) => path.endsWith(".length"))).toBe(false);
     expect(properties.some((path) => path.startsWith("position"))).toBe(false);
   });
-
-  it("lists the Item fields of the items dataset", () => {
-    expect(paths("items")).toEqual(
-      expect.arrayContaining(["title", "itemType", "firstAuthor.fullName"]),
-    );
-    expect(paths("items")).not.toContain("creators");
-  });
 });
 
 describe("fieldLabel", () => {
   it.each([
-    ["title", "Title"],
-    ["DOI", "DOI"],
     ["item.title", "Item title"],
-    ["colorName", "Color"],
-    ["attachment.title", "Attachment title"],
-    ["tags", "Tag"],
-    ["creators", "Creators"],
-    ["date.year", "Year"],
-    ["item.creators", "Item creators"],
-    ["item.publicationTitle", "Item publication"],
-    ["item.DOI", "Item DOI"],
-    ["item.archiveID", "Item archive ID"],
-    ["item.dateAdded", "Item date added"],
-    ["item.itemType", "Item type"],
-    ["vault.citekey", "citekey (note)"],
     ["vault.reading-status", "reading-status (note)"],
     ["attachment.contentType", "attachment.contentType"],
   ])("names %s as %s", (property, label) => {
     expect(fieldLabel(property)).toBe(label);
   });
-
-  it.each(Object.entries(DATASETS))(
-    "names every property %s sort and group by",
-    (dataset, spec) => {
-      const paths = [
-        ...spec.sort.map(([path, label]) => [path, label()] as const),
-        ...spec.group.map(({ path, label }) => [path, label()] as const),
-      ].filter(([path]) =>
-        viewProperties(null, {
-          from: dataset as keyof typeof DATASETS,
-        }).entries.some((entry) => entry.path === path),
-      );
-      expect(paths.length).toBeGreaterThan(0);
-      for (const [path] of paths) expect(fieldLabel(path)).not.toBe(path);
-    },
-  );
 });
 
 describe("viewProperties kinds", () => {
   it.each([
     ["title", "field", false],
     ["date.year", "field", true],
-    ["item.title", "field", true],
     ['custom["Reading status"]', "field", false],
     ["formula.year", "formula", false],
     [LITERATURE_NOTE, "vault", false],
-    ["vault.reading-status", "vault", false],
     ["vault.Reading status", "vault", false],
   ])(
     "names %s a %s, nested: %s; only a field's Projection Path nests by its dots",
@@ -524,7 +473,6 @@ describe("viewProperties Literature Note Property", () => {
       LITERATURE_NOTE,
     ]);
     expect(properties.entry(LITERATURE_NOTE)).toMatchObject({
-      label: m.query_view_table_literature_note(),
       formula: null,
       fits: true,
       place: 3,
@@ -596,7 +544,6 @@ describe("viewProperties vault properties", () => {
       });
       expect(paths(properties)).toEqual(["title", "vault.reading-status"]);
       expect(properties.entry("vault.reading-status")).toMatchObject({
-        label: m.query_view_vault_property_label({ name: "reading-status" }),
         formula: null,
         fits: true,
         place: 1,

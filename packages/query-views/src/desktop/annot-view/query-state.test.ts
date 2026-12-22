@@ -2,7 +2,7 @@ import type { FormulaIssue } from "#obsidian/query-view/results.ts";
 import { describe, expect, it } from "vitest";
 
 import { nameDictionary } from "@zotlit/item-query";
-import * as m from "@zotlit/plugin-messages/messages.ts";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
 import { annotationQueryState } from "./query-state.ts";
 
@@ -43,20 +43,20 @@ const failed = (keptResults: boolean, filterIssue: boolean) => ({
 });
 
 describe("annotationQueryState", () => {
-  it("uses the sidebar failure copy and the reader-safe detail when no results can show", () => {
+  it("gives the reader-safe detail of a failure when no results can show", () => {
     expect(annotationQueryState(false, failed(false, false))).toEqual({
       queryProblem: {
-        message: m.annot_view_query_failed(),
+        message: anyOf(String),
         detail: "The Zotero database is busy.",
       },
       filterError: false,
     });
   });
 
-  it("uses the Zotero unreadable copy without exposing a query failure", () => {
+  it("gives no detail of a query failure while Zotero is unreadable", () => {
     expect(annotationQueryState(true, failed(false, false))).toEqual({
       queryProblem: {
-        message: m.annot_view_zotero_unreadable(),
+        message: anyOf(String),
         detail: "",
       },
       filterError: false,

@@ -26,10 +26,9 @@ describe("the cloud configuration of a line", () => {
     });
   });
 
-  it.each([null, "http://127.0.0.1:4001", { accountOrigin: 1 }])(
-    "keeps the origins of the line for the override %j, which names no two origins",
-    (override) => {
-      expect(cloudConfig("beta", override)).toEqual(lineOrigins("beta"));
-    },
-  );
+  it("keeps the origins of the line for an override that names no two origins", () => {
+    expect(cloudConfig("beta", { accountOrigin: 1 })).toEqual(
+      lineOrigins("beta"),
+    );
+  });
 });

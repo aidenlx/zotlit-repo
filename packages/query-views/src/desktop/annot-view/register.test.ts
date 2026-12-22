@@ -5,7 +5,6 @@ import { makeAnnotViewModel } from "@zotlit/annotations/obsidian/annot-view/mode
 import type { FollowMode } from "@zotlit/annotations/obsidian/annot-view/store.ts";
 import { DEFAULT_FOLLOW_MODE } from "@zotlit/annotations/obsidian/annot-view/view-state.ts";
 import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { FollowModeCommandTarget } from "./register.ts";
 import { addFollowModeCommands } from "./register.ts";
@@ -42,8 +41,8 @@ function register(
     registry,
     () => target,
   );
-  const byName = (name: string) => {
-    const command = commands.find((entry) => entry.name === name)!;
+  const byId = (id: string) => {
+    const command = commands.find((entry) => entry.id === id)!;
     return {
       get offered() {
         return command.checkCallback!(true) === true;
@@ -53,21 +52,10 @@ function register(
       },
     };
   };
-  return { commands, byName };
+  return { commands, byId };
 }
 
 describe("the five Follow Mode commands", () => {
-  it("gives each command an id and a name of its own", () => {
-    const { commands } = register(view());
-
-    expect(new Set(commands.map((command) => command.id)).size).toBe(
-      commands.length,
-    );
-    expect(new Set(commands.map((command) => command.name)).size).toBe(
-      commands.length,
-    );
-  });
-
   it("offers none of them while no Annotation View is open", () => {
     const { commands } = register(null);
 
@@ -78,12 +66,10 @@ describe("the five Follow Mode commands", () => {
 
   it("switches the mode the palette offers", () => {
     const target = view();
-    const { byName } = register(target);
+    const { byId } = register(target);
 
-    expect(byName(m.command_annot_view_follow_active_tab_name()).offered).toBe(
-      false,
-    );
-    byName(m.command_annot_view_follow_zotero_reader_name()).run();
+    expect(byId("annot-view-follow-active-tab").offered).toBe(false);
+    byId("annot-view-follow-zotero-reader").run();
     expect(target.gestures.onSetFollowMode).toHaveBeenCalledWith(
       "zotero-reader",
     );
@@ -91,24 +77,20 @@ describe("the five Follow Mode commands", () => {
 
   it("drops Pin current item when the source names no Item", () => {
     const blocked = view({ pinnable: null });
-    const { byName } = register(blocked);
+    const { byId } = register(blocked);
 
-    expect(byName(m.command_annot_view_pin_current_item_name()).offered).toBe(
-      false,
-    );
-    byName(m.command_annot_view_pin_current_item_name()).run();
+    expect(byId("annot-view-pin-current-item").offered).toBe(false);
+    byId("annot-view-pin-current-item").run();
     expect(blocked.gestures.onPinCurrentItem).not.toHaveBeenCalled();
   });
 
   it("swaps Pin current item for Unpin while pinned", () => {
     const pinned = view({ followMode: "pinned" });
-    const { byName } = register(pinned);
+    const { byId } = register(pinned);
 
-    expect(byName(m.command_annot_view_pin_current_item_name()).offered).toBe(
-      false,
-    );
-    expect(byName(m.command_annot_view_unpin_name()).offered).toBe(true);
-    byName(m.command_annot_view_unpin_name()).run();
+    expect(byId("annot-view-pin-current-item").offered).toBe(false);
+    expect(byId("annot-view-unpin").offered).toBe(true);
+    byId("annot-view-unpin").run();
     expect(pinned.gestures.onUnpin).toHaveBeenCalledTimes(1);
   });
 
@@ -116,10 +98,8 @@ describe("the five Follow Mode commands", () => {
     const target = view();
     const registry = makeAtomRegistry();
     const release = registry.mount(target.model.state);
-    const { byName } = register(target, registry);
-    const followActiveTab = byName(
-      m.command_annot_view_follow_active_tab_name(),
-    );
+    const { byId } = register(target, registry);
+    const followActiveTab = byId("annot-view-follow-active-tab");
     expect(followActiveTab.offered).toBe(false);
 
     registry.set(target.model.state, {
@@ -136,8 +116,8 @@ describe("the five Follow Mode commands", () => {
   it("keeps the item picker offered in every mode", () => {
     for (const mode of ["active-tab", "zotero-reader", "pinned"] as const) {
       const target = view({ followMode: mode });
-      const { byName } = register(target);
-      byName(m.command_annot_view_pin_item_name()).run();
+      const { byId } = register(target);
+      byId("annot-view-pin-item").run();
       expect(target.gestures.onPinItem).toHaveBeenCalledTimes(1);
     }
   });

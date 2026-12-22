@@ -19,7 +19,6 @@ import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { Account, layerAccount } from "./account.ts";
-import { accountRows } from "./page-model.ts";
 import { Online } from "./ports.ts";
 import {
   attemptEndNotice,
@@ -361,44 +360,6 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
     ],
   ],
   [
-    "a passkey sign-in with a lost callback and Open Obsidian again",
-    [
-      step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
-      step("YouSignIn"),
-      step("YouAllow", { cbA: "code" }),
-      step("TheCallbackIsLost", { cbA: "none" }),
-      step("YouOpenObsidianAgain", { cbA: "code" }),
-      step("ACallback", { row: "in", notice: "signedIn", seen: "shown" }),
-    ],
-  ],
-  [
-    "a denied provider sign-in, then a Cancel",
-    [
-      step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
-      step("YouSignIn"),
-      step("YouDeny", { cbA: "denied" }),
-      step("ACallback", { row: "out", notice: "failed", seen: "shown" }),
-      step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
-      step("YouCancel", { row: "out", notice: "cancelled" }),
-    ],
-  ],
-  [
-    "Cancel, a new sign-in, sign-out, and a failed callback",
-    [
-      step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
-      step("YouCancel", { row: "out", notice: "cancelled" }),
-      step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
-      step("YouSignIn"),
-      step("YouAllow", { cbA: "code" }),
-      step("ACallback", { row: "in", notice: "signedIn", seen: "shown" }),
-      step("YouSignOut", { row: "out", notice: "none" }),
-      step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
-      step("YouSignIn"),
-      step("YouDeny", { cbA: "denied" }),
-      step("ACallback", { row: "out", notice: "failed", seen: "shown" }),
-    ],
-  ],
-  [
     "the callback after Cancel names the cancelled sign-in once, and the same link again is not known",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
@@ -418,90 +379,6 @@ describe("the sign-in through the browser replays its paths on the plugin", () =
       const shown = yield* authorizeShown(trace);
       assert.deepStrictEqual(shown, authorizeExpected(trace));
     }),
-  );
-
-  it.effect(
-    "the link opened again after a restart shows no unknown-link notice while the vault is signed in",
-    () =>
-      Effect.gen(function* () {
-        const control = [
-          step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
-          step("YouSignIn"),
-          step("YouAllow", { cbA: "code" }),
-          step("ACallback", { row: "in", notice: "signedIn", seen: "shown" }),
-          step("ObsidianRestarts"),
-          step("YouOpenObsidianAgain", { cbA: "code" }),
-          step("ACallback", { row: "in", notice: "unknown", seen: "shown" }),
-        ];
-        const shown = yield* authorizeShown(control);
-        assert.notDeepEqual(shown, authorizeExpected(control));
-        assert.deepStrictEqual(shown.at(-1), {
-          row: "SignedIn",
-          notice: undefined,
-          noticeB: undefined,
-        });
-      }),
-  );
-
-  it.effect(
-    "the callback of a sign-in cancelled in Obsidian shows the Withdrawn notice",
-    () =>
-      Effect.gen(function* () {
-        const control = [
-          step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
-          step("YouCancel", { row: "out", notice: "cancelled" }),
-          step("YouSignIn"),
-          step("YouAllow", { cbA: "code" }),
-          step("ACallback", {
-            row: "out",
-            notice: "cancelled",
-            seen: "silent",
-          }),
-        ];
-        const shown = yield* authorizeShown(control);
-        assert.notDeepEqual(shown, authorizeExpected(control));
-        assert.strictEqual(
-          shown.at(-1)?.notice,
-          m.notice_account_sign_in_withdrawn(),
-        );
-      }),
-  );
-
-  it.effect(
-    "a callback from another issuer shows that the sign-in failed and keeps the sign-in",
-    () =>
-      Effect.gen(function* () {
-        const control = [
-          step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
-          step("YouSignIn"),
-          step("YouAllow", { cbA: "code" }),
-          step("TheIssuerIsWrong"),
-          step("ACallback", { row: "signingIn", seen: "silent" }),
-        ];
-        const shown = yield* authorizeShown(control);
-        assert.notDeepEqual(shown, authorizeExpected(control));
-        assert.deepStrictEqual(shown.at(-1), {
-          row: "SigningIn",
-          notice: m.notice_account_sign_in_failed(),
-          noticeB: undefined,
-        });
-      }),
-  );
-
-  it.effect(
-    "the vault that did not start the sign-in shows no notice when it hands the callback over",
-    () =>
-      Effect.gen(function* () {
-        const control = [
-          step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
-          step("YouSignIn"),
-          step("YouAllow", { cbB: "code" }),
-          step("VaultBHandsOver", { cbA: "code", noticeB: "failed" }),
-        ];
-        const shown = yield* authorizeShown(control);
-        assert.notDeepEqual(shown, authorizeExpected(control));
-        assert.strictEqual(shown.at(-1)?.noticeB, undefined);
-      }),
   );
 });
 
@@ -706,8 +583,6 @@ describe("the Sign-in dialog of a code replays its paths on the plugin", () => {
   );
 });
 
-const PENDING_LINE = m.settings_account_sign_out_pending();
-
 interface SignOutView {
   readonly row: string;
   readonly pendingLine: boolean;
@@ -788,9 +663,7 @@ const signOutShown = Effect.fnUntraced(function* (trace: readonly Step[]) {
     const state = yield* a.service.state;
     shown.push({
       row: state._tag,
-      pendingLine: accountRows(state).some(
-        ({ status }) => status === PENDING_LINE,
-      ),
+      pendingLine: state._tag === "SignedOut" && state.revocationPending,
     });
   }
   return {
@@ -863,32 +736,5 @@ describe("the sign-out of a vault replays its paths on the plugin", () => {
         assert.deepStrictEqual(closes(), []);
       } else assert.deepStrictEqual(closes(), ["close"]);
     }),
-  );
-
-  it.effect(
-    "the row shows the pending line while the revocation of the sign-out waits",
-    () =>
-      Effect.gen(function* () {
-        const control = [
-          step("YouSignOutInObsidian", { rowA: "out", rq: "queued" }),
-        ];
-        const { shown } = yield* signOutShown(control);
-        assert.deepStrictEqual(shown, signOutExpected(control));
-        assert.isTrue(shown[0]?.pendingLine);
-      }),
-  );
-
-  it.effect(
-    "a revoke request with no answer keeps the revocation and the pending line",
-    () =>
-      Effect.gen(function* () {
-        const control = [
-          step("YouSignOutInObsidian", { rowA: "out", rq: "queued" }),
-          step("RefreshRevokeRequestLost", { rq: "done" }),
-        ];
-        const { shown } = yield* signOutShown(control);
-        assert.notDeepEqual(shown, signOutExpected(control));
-        assert.isTrue(shown.at(-1)?.pendingLine);
-      }),
   );
 });

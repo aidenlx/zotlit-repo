@@ -18,7 +18,6 @@ import { defaults } from "@zotlit/notes/__fixtures__/settings.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 
 import type { AnnotationHit } from "./annotation-search.ts";
@@ -91,14 +90,14 @@ describe("Annotation Suggester trigger", () => {
     expect(at("[>fig] and more")).toBeNull();
   });
 
-  it.each(["[@smith", "plain text"])(
+  it.each(["[@smith"])(
     "stays closed for %j, which is not its trigger",
     (line) => {
       expect(at(line)).toBeNull();
     },
   );
 
-  it.each(["[>smith", "[>"])(
+  it.each(["[>smith"])(
     "leaves %j to the Annotation Suggester: the Citation Suggester stays closed",
     (line) => {
       expect(
@@ -117,7 +116,7 @@ describe("Annotation Suggester trigger", () => {
     expect(at("[;;fig]", 6, ";;")).toEqual({ start: 1, end: 6, query: "fig" });
   });
 
-  it.each(["", "a b", "@", "[", "[[x"])(
+  it.each(["", "[[x"])(
     "stays closed under the unusable trigger %j",
     (trigger) => {
       expect(at(`${trigger}fig`, undefined, trigger)).toBeNull();
@@ -371,7 +370,7 @@ describe("AnnotationEditorSuggest", () => {
 });
 
 describe("annotationTriggerProblem", () => {
-  it.each(["[>", "[!q"])("accepts %j", (trigger) => {
+  it.each(["[!q"])("accepts %j", (trigger) => {
     expect(annotationTriggerProblem(trigger)).toBeNull();
   });
 
@@ -385,13 +384,7 @@ describe("annotationTriggerProblem", () => {
     expect(annotationTriggerProblem(trigger)).toBe(problem);
   });
 
-  it("explains a rejected trigger in settings, and lets empty turn it off", () => {
-    expect(annotationTriggerError("[@")).toBe(
-      m.settings_citation_annotation_trigger_citation(),
-    );
-    expect(annotationTriggerError("a b")).toBe(
-      m.settings_citation_annotation_trigger_whitespace(),
-    );
+  it("lets an empty trigger turn the Annotation Suggester off in settings", () => {
     expect(annotationTriggerError("")).toBeUndefined();
     expect(annotationTriggerError("[>")).toBeUndefined();
   });

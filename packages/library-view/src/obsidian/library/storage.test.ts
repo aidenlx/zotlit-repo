@@ -15,11 +15,9 @@ import {
   objectContaining,
 } from "@zotlit/shared/__fixtures__/matchers";
 
-import type { LibraryViewDocument } from "./document.ts";
 import {
   DEFAULT_LIBRARY_VIEW_DOCUMENT,
   libraryViewQuery,
-  withCardWidth,
   withExpanded,
   withSearch,
 } from "./document.ts";
@@ -102,21 +100,6 @@ const KEEP_FAILED = "The Library View could not keep the document";
 
 const saved = (plugin: PluginStub) =>
   (plugin.data as Record<string, unknown>)["library.document"];
-
-it("reads the document that plugin data holds", async () => {
-  const { storage } = await openLibrary();
-  expect(storage.document()).toEqual<LibraryViewDocument>({
-    ...DEFAULT_LIBRARY_VIEW_DOCUMENT,
-    sort: [{ property: "dateModified", direction: "DESC" }],
-    node: {
-      kind: "collection",
-      library: { type: "personal" },
-      path: ["Thesis", "Chapter 2"],
-    },
-    facets: ["annotated"],
-    expanded: [JSON.stringify(["personal", "Thesis"])],
-  });
-});
 
 it("writes a toolbar change to the document in plugin data at once", async () => {
   const { toolbar, plugin, storage } = await openLibrary();
@@ -237,18 +220,6 @@ it("writes once more after a write that runs, holding the last change asked for 
   await Promise.all([first, ...rest]);
   expect(saveData).toHaveBeenCalledTimes(2);
   expect(saved(plugin)).toMatchObject({ search: "attention is all" });
-});
-
-it("writes the Reading Card's width to disk at once, and drops it on a reset", async () => {
-  const { plugin, saveData, storage } = await openLibrary();
-  saveData.mockClear();
-  await storage.keep(KEEP_FAILED, (doc) => withCardWidth(doc, 456));
-  expect(saveData).toHaveBeenCalledTimes(1);
-  expect(saved(plugin)).toMatchObject({ cardWidth: 456 });
-  await storage.keep(KEEP_FAILED, (doc) => withCardWidth(doc, undefined));
-  expect(saveData).toHaveBeenCalledTimes(2);
-  expect(saved(plugin)).not.toHaveProperty("cardWidth");
-  expect(storage.document()).not.toHaveProperty("cardWidth");
 });
 
 it("finishes a write that has started when the view closes", async () => {

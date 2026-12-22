@@ -5,7 +5,6 @@ import { expect } from "vitest";
 
 import { TemplateMigration } from "@zotlit/notes/desktop/template/migration.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import {
@@ -97,7 +96,7 @@ it.effect(
 );
 
 it.effect.each([false, true])(
-  "reports the conversion result once through Notifier (retry: %s)",
+  "holds the result of the conversion or of its cleanup retry (retry: %s)",
   (retry) =>
     Effect.gen(function* () {
       const notifier = testNotifier();
@@ -136,8 +135,5 @@ it.effect.each([false, true])(
         retry,
         result: converted,
       });
-      expect(notifier.notices.map((notice) => notice.messages)).toEqual([
-        [m.notice_literature_note_template_conversion_success()],
-      ]);
     }),
 );

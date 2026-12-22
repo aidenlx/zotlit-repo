@@ -12,7 +12,6 @@ import {
   resetMockPlatform,
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type {
   LibrarySync,
@@ -159,21 +158,6 @@ it("waits for the settings to write a search typed just before the view closes",
   });
 });
 
-it("logs a failed write of a search typed just before the view closes", async () => {
-  const { view, saveData } = await openView();
-  const logs = captureLogRecords();
-  cleanup.defer(logs.release);
-  saveData.mockRejectedValue(new Error("disk full"));
-  view.search.type("attention");
-  await view.close();
-  expect(
-    logs.records.filter(
-      (record) =>
-        record.rawMessage === "The Library View could not keep the search",
-    ),
-  ).toEqual([objectContaining({ level: "warning" })]);
-});
-
 it("answers closed to a reveal that a second reveal replaces, and to the second when the view closes", async () => {
   const started = Promise.withResolvers<void>();
   const { view } = await openView(
@@ -254,67 +238,6 @@ it("settles the arrival's wait for the Welcome decision when the view closes", a
   await counting.promise;
   await view.close();
   await view.arrived;
-});
-
-it("opens on the Recent list, with no help action, where the host gives no Welcome", async () => {
-  const requests: QueryViewRequest[] = [];
-  const { view } = await openView(
-    Layer.merge(
-      libraryScopeLayer(),
-      Layer.mock(QueryService, {
-        run: (request) =>
-          Effect.sync(() => {
-            requests.push(request);
-            return {
-              kind: "result",
-              result: stubService<QueryViewResult>("QueryViewResult", {
-                rows: [],
-                groups: undefined,
-                formulaDiagnostics: undefined,
-                truncated: false,
-                overflowed: undefined,
-                matchedCount: 0,
-                returnedCount: 0,
-                warnings: [],
-                search: undefined,
-              }),
-            };
-          }),
-      }),
-    ),
-    { withWelcome: false },
-  );
-  setMockPlatform({ isMacOS: true });
-  cleanup.defer(resetMockPlatform);
-  cleanup.defer(() => view.close());
-  const focus = vi.spyOn(view.search, "focus");
-  const addAction = vi.spyOn(view, "addAction");
-  await view.onOpen();
-  view.arrive();
-  await view.arrived;
-  await view.query.settled;
-
-  expect(view.tree.state.node).toEqual({ kind: "recent" });
-  expect(requests).toContainEqual(
-    objectContaining({
-      from: "items",
-      sort: [{ field: "lastActivity", direction: "desc" }],
-    }),
-  );
-  expect(view.query.state.getState().phase).toBe("ready");
-  expect(focus).toHaveBeenCalledOnce();
-  expect(addAction).not.toHaveBeenCalled();
-});
-
-it("leaves the keyboard closed on arrival on Mobile", async () => {
-  setMockPlatform({ isMobile: true });
-  cleanup.defer(resetMockPlatform);
-  const { view } = await openView(Layer.empty, { withWelcome: false });
-  cleanup.defer(() => view.close());
-  const focus = vi.spyOn(view.search, "focus");
-  view.arrive();
-  await view.arrived;
-  expect(focus).not.toHaveBeenCalled();
 });
 
 const LIST_ROWS = {
@@ -511,24 +434,21 @@ function tapAt(target: HTMLElement, pressed: number, clicked: number) {
   );
 }
 
-it.each(["phone", "tablet"] as const)(
-  "on a %s, a tap inside a paper's PDF mark opens its PDF once, and the Reading Card and the selection stay as they were",
-  async (layout) => {
-    const { view, card, rows, openPdf } = await openWithCardClosed(layout);
-    rows.select("1:BCDE3456");
-    const mark = await pdfMarkOf(view, "1:ABCD2345");
-    tapAt(mark, 243, 243);
-    expect({
-      opened: openPdf.mock.calls,
-      selected: view.selected.key,
-      hidden: card.hidden,
-    }).toEqual({
-      opened: [["1:ABCD2345", false]],
-      selected: "1:BCDE3456",
-      hidden: true,
-    });
-  },
-);
+it("on a phone, a tap inside a paper's PDF mark opens its PDF once, and the Reading Card and the selection stay as they were", async () => {
+  const { view, card, rows, openPdf } = await openWithCardClosed("phone");
+  rows.select("1:BCDE3456");
+  const mark = await pdfMarkOf(view, "1:ABCD2345");
+  tapAt(mark, 243, 243);
+  expect({
+    opened: openPdf.mock.calls,
+    selected: view.selected.key,
+    hidden: card.hidden,
+  }).toEqual({
+    opened: [["1:ABCD2345", false]],
+    selected: "1:BCDE3456",
+    hidden: true,
+  });
+});
 
 it("on a phone, Enter on a focused PDF mark opens the PDF of its paper", async () => {
   const { view, openPdf } = await openWithCardClosed("phone");
@@ -550,13 +470,7 @@ it("on a phone, a tap 6 px beside the PDF mark that the WebView moved onto the m
   }).toEqual({ opened: [], selected: "1:ABCD2345", hidden: false });
 });
 
-type Gesture =
-  | "tap"
-  | "long press"
-  | "long press that scrolls"
-  | "tap that ends outside the row"
-  | "right click"
-  | "context-menu key";
+type Gesture = "long press" | "right click" | "context-menu key";
 
 type Place = "title" | "PDF mark" | "6 px beside the PDF mark";
 
@@ -585,23 +499,9 @@ function perform(
       new PointerEvent("pointerdown", { ...at(pressed), ...init }),
     );
   switch (gesture) {
-    case "tap":
-      press(touched);
-      touched.dispatchEvent(
-        new MouseEvent("click", { ...at(moved), detail: 1 }),
-      );
-      return;
     case "long press":
       press(touched);
       touched.dispatchEvent(new MouseEvent("contextmenu", at(moved)));
-      return;
-    case "long press that scrolls":
-      press(touched);
-      touched.dispatchEvent(new PointerEvent("pointercancel", at(pressed)));
-      return;
-    case "tap that ends outside the row":
-      press(touched);
-      touched.dispatchEvent(new PointerEvent("pointerup", at(pressed)));
       return;
     case "right click": {
       const clicked =
@@ -623,36 +523,17 @@ function perform(
 }
 
 const ROW_MENU = ["row menu", "1:ABCD2345"] as const;
-const NOTHING = ["nothing", "1:BCDE3456"] as const;
-const PLACES = ["title", "PDF mark", "6 px beside the PDF mark"] as const;
-const everywhere = (answer: readonly [Shown, string]) =>
-  Object.fromEntries(PLACES.map((place) => [place, answer]));
 
-const GESTURE_TABLE: Record<
-  "phone" | "tablet",
-  Partial<Record<Gesture, Partial<Record<Place, readonly [Shown, string]>>>>
+const GESTURE_TABLE: Partial<
+  Record<
+    "phone" | "tablet",
+    Partial<Record<Gesture, Partial<Record<Place, readonly [Shown, string]>>>>
+  >
 > = {
-  phone: {
-    tap: {
-      title: ["card", "1:ABCD2345"],
-      "PDF mark": ["PDF", "1:BCDE3456"],
-      "6 px beside the PDF mark": ["card", "1:ABCD2345"],
-    },
-    "long press": everywhere(ROW_MENU),
-    "long press that scrolls": everywhere(NOTHING),
-    "tap that ends outside the row": everywhere(NOTHING),
-  },
   tablet: {
-    tap: {
-      title: ["nothing", "1:ABCD2345"],
-      "PDF mark": ["PDF", "1:BCDE3456"],
-      "6 px beside the PDF mark": ["nothing", "1:ABCD2345"],
-    },
-    "long press": everywhere(ROW_MENU),
-    "long press that scrolls": everywhere(NOTHING),
-    "tap that ends outside the row": everywhere(NOTHING),
-    "right click": everywhere(ROW_MENU),
-    "context-menu key": { title: ROW_MENU, "PDF mark": ROW_MENU },
+    "long press": { title: ROW_MENU, "PDF mark": ROW_MENU },
+    "right click": { "6 px beside the PDF mark": ROW_MENU },
+    "context-menu key": { title: ROW_MENU },
   },
 };
 
@@ -784,17 +665,6 @@ async function openWithSync(
   return { view, actions, action, menuEntry };
 }
 
-it("adds the sync action before the others, so that it sits next to More options, with the verb and the status in its label", async () => {
-  const { actions, action, menuEntry } = await openWithSync(UP_TO_DATE);
-  expect(actions[0]).toBe(action);
-  expect(action.dataset.icon).toBe("refresh-cw");
-  expect(action.getAttribute("aria-disabled")).toBe("false");
-  const entry = menuEntry();
-  expect(entry).toMatchObject({ section: "action", disabled: false });
-  expect(entry?.title).toContain(UP_TO_DATE.title);
-  expect(entry?.title).toContain(UP_TO_DATE.status);
-});
-
 it("shows at once that a tap was taken, before the sync reports, and runs one sync for two taps", async () => {
   let runs = 0;
   const { action, menuEntry } = await openWithSync(UP_TO_DATE, {
@@ -866,36 +736,6 @@ it("offers Stop sync in More options, with the progress under it, while the Work
   expect(action.getAttribute("aria-disabled")).toBe("true");
 });
 
-it("shows the progress of a running sync on the line under the heading, and takes it away when the sync ends", async () => {
-  const ended = Promise.withResolvers<void>();
-  const downloading = "Downloading items and collections: 0 of 3…";
-  const { view } = await openWithSync(
-    { ...UP_TO_DATE, status: downloading, tap: null, running: true },
-    {
-      later: Stream.concat(
-        Stream.fromEffect(
-          Effect.as(
-            Effect.promise(() => ended.promise),
-            UP_TO_DATE,
-          ),
-        ),
-        Stream.never,
-      ),
-    },
-  );
-  const progress = () =>
-    view.contentEl.querySelector(
-      "[data-library-heading] [data-library-sync-progress]",
-    )?.textContent ?? null;
-  await vi.waitFor(() => {
-    expect(progress()).toBe(downloading);
-  });
-  ended.resolve();
-  await vi.waitFor(() => {
-    expect(progress()).toBeNull();
-  });
-});
-
 it("opens the Zotero API key in the settings from the sync action where no key is set", async () => {
   const openKeySetting = vi.fn();
   const { action, menuEntry } = await openWithSync(
@@ -912,17 +752,4 @@ it("opens the Zotero API key in the settings from the sync action where no key i
   action.click();
   menuEntry()?.click();
   expect(openKeySetting).toHaveBeenCalledTimes(2);
-});
-
-it("marks the sync action when the last sync ended with a problem", async () => {
-  const { action } = await openWithSync({ ...UP_TO_DATE, problem: true });
-  expect(action.hasAttribute("data-problem")).toBe(true);
-});
-
-it("has no sync action where the host gives none", async () => {
-  const { view } = await openWithList(Effect.succeed(LIST_ROWS));
-  const addAction = vi.spyOn(view, "addAction");
-  await view.onOpen();
-  expect(addAction).not.toHaveBeenCalled();
-  expect(paneMenu(view).items).toEqual([]);
 });

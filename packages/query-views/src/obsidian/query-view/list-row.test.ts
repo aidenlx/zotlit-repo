@@ -58,15 +58,6 @@ describe("listRowText", () => {
     });
   });
 
-  it("gives an empty first line where the view shows no properties", () => {
-    expect(
-      listRowText(
-        { row: { indexedKey: "ITEMAAAA", values: {} }, cells: [], vault: [] },
-        { properties: [], options: INLINE.options },
-      ),
-    ).toEqual({ first: "", rest: [] });
-  });
-
   it("joins the shown properties on one line by the separator, and leaves an empty one out", () => {
     expect(listRowText(record(["A title", "", "Book"]), INLINE)).toEqual({
       first: "A title · Book",

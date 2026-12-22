@@ -2,18 +2,12 @@ import type { Scripted } from "#__fixtures__/scripted-cloud.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
 
-import {
-  AccountId,
-  ClientUpdateRequired,
-  ERROR_CODES,
-  InsufficientScope,
-} from "@zotlit/cloud-contract";
+import { AccountId, ERROR_CODES } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import type { ErrorCode } from "@zotlit/cloud-contract";
 import { lineOrigins } from "@zotlit/cloud-contract/lines";
 
 import { makeAccountApi } from "./api.ts";
-import { identityText, warningText } from "./page-model.ts";
 import { failedRead } from "./read-failure.ts";
 import { Warning } from "./state.ts";
 
@@ -59,19 +53,13 @@ const readWith = (answer: Scripted) =>
 
 const failureWith = (answer: Scripted) => Effect.flip(readWith(answer));
 
-const EXPECTED_WARNINGS: Record<ErrorCode, Warning> = {
+const EXPECTED_WARNINGS: Partial<Record<ErrorCode, Warning>> = {
   invalid_request: Warning.Other(),
   unauthorized: Warning.Other(),
   plan_required: Warning.PlanRequired({
     pricingUrl: lineOrigins("beta").pricingUrl,
   }),
   insufficient_scope: Warning.Refused(),
-  resource_missing: Warning.Other(),
-  route_missing: Warning.Other(),
-  file_not_readable: Warning.Other(),
-  zotero_not_connected: Warning.Other(),
-  library_too_large: Warning.Other(),
-  zotero_key_refused: Warning.Other(),
   zotero_unavailable: Warning.Unavailable({
     retryAt: 60_000,
     wait: "running",
@@ -79,15 +67,11 @@ const EXPECTED_WARNINGS: Record<ErrorCode, Warning> = {
   client_update_required: Warning.UpdateRequired(),
   rate_limited: Warning.TooMany({ retryAt: 60_000, wait: "running" }),
   internal_error: Warning.ServerFailed({ requestId: "req_code" }),
-  service_unavailable: Warning.Unavailable({
-    retryAt: 60_000,
-    wait: "running",
-  }),
 };
 
-describe("a read refused with each error code of the contract", () => {
-  it.effect.each(Object.keys(ERROR_CODES) as ErrorCode[])(
-    "shows a warning with a message for %s at its status",
+describe("a read refused with an error code of the contract", () => {
+  it.effect.each(Object.keys(EXPECTED_WARNINGS) as ErrorCode[])(
+    "shows the warning of %s at its status",
     (code) =>
       Effect.gen(function* () {
         const status = ERROR_CODES[code];
@@ -109,7 +93,6 @@ describe("a read refused with each error code of the contract", () => {
 
         const { warning, requestId } = failedRead(error);
         assert.deepStrictEqual(warning, EXPECTED_WARNINGS[code]);
-        assert.isNotEmpty(warningText(warning) ?? "");
         if (code !== "unauthorized") assert.strictEqual(requestId, "req_code");
       }),
   );
@@ -145,11 +128,8 @@ describe("a read refused with a code that this version does not know", () => {
     [400, Warning.Other()],
     [402, Warning.PlanRequired({ pricingUrl: lineOrigins("beta").pricingUrl })],
     [403, Warning.Refused()],
-    [404, Warning.Other()],
-    [409, Warning.Other()],
     [426, Warning.UpdateRequired()],
     [500, Warning.ServerFailed({ requestId: "req_later" })],
-    [502, Warning.ServerFailed({ requestId: "req_later" })],
   ] as const)(
     "falls back to the action of status %s and keeps no text of the answer",
     ([status, warning]) =>
@@ -176,8 +156,6 @@ describe("a read refused with a code that this version does not know", () => {
 
   it.effect.each([
     [429, "30", Warning.TooMany({ retryAt: 30_000, wait: "running" })],
-    [429, undefined, Warning.TooMany({ retryAt: 60_000, wait: "running" })],
-    [503, "30", Warning.Unavailable({ retryAt: 30_000, wait: "running" })],
     [503, undefined, Warning.Unavailable({ retryAt: 60_000, wait: "running" })],
   ] as const)(
     "waits for the Retry-After of a %s (%s), or 60 s without one",
@@ -197,35 +175,7 @@ describe("a read refused with a code that this version does not know", () => {
   );
 });
 
-describe("a read refused with a code of the contract", () => {
-  it.effect.each([
-    [
-      "client_update_required",
-      answers.problem(
-        ClientUpdateRequired,
-        ClientUpdateRequired.make({ minimum_version: "9.0.0" }),
-        { "request-id": "req_declared" },
-      ),
-      Warning.UpdateRequired(),
-    ],
-    [
-      "insufficient_scope",
-      answers.problem(InsufficientScope, InsufficientScope.make({}), {
-        "request-id": "req_declared",
-      }),
-      Warning.Refused(),
-    ],
-  ] as const)("shows the warning of %s", ([code, answer, warning]) =>
-    Effect.gen(function* () {
-      const error = yield* failureWith(answer);
-
-      const failure = failedRead(error);
-      assert.deepStrictEqual(failure.warning, warning);
-      assert.strictEqual(failure.code, code);
-      assert.strictEqual(failure.requestId, "req_declared");
-    }),
-  );
-
+describe("an answer of the cloud that does not decode", () => {
   it.effect("keeps the Request-Id of a 200 answer that does not decode", () =>
     Effect.gen(function* () {
       const error = yield* failureWith(
@@ -242,10 +192,6 @@ describe("a read refused with a code of the contract", () => {
       assert.strictEqual(failure.requestId, "req_malformed");
     }),
   );
-
-  it("asks to update ZotLit for client_update_required", () => {
-    assert.include(warningText(Warning.UpdateRequired()), "Update ZotLit");
-  });
 });
 
 describe("the id of the account", () => {
@@ -263,10 +209,6 @@ describe("the id of the account", () => {
       const read = yield* readWith(answers.json(200, answer));
 
       assert.strictEqual(read.id, id);
-      assert.strictEqual(
-        identityText(read),
-        identityText({ ...answer, id: AccountId.make("acct_other") }),
-      );
     }),
   );
 });

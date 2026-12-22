@@ -1,23 +1,23 @@
 import type { Workspace } from "obsidian";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { ItemActions } from "./item-actions.ts";
 import { rowMenu } from "./row-menu.ts";
 
-const titlesOf = ({
+const noteAction = ({
   noted,
   canCreate,
 }: {
   noted: boolean;
   canCreate: boolean;
 }) => {
+  const openNote = vi.fn();
   rowMenu(
     {
-      actions: stubService<ItemActions>("ItemActions", {}),
+      actions: stubService<ItemActions>("ItemActions", { openNote }),
       literatureNotes: {
         canCreate,
         find: () => (noted ? { path: "Papers/Doe.md", basename: "Doe" } : null),
@@ -28,7 +28,10 @@ const titlesOf = ({
     },
     { indexedKey: "ABCD2345", pdf: false },
   );
-  return Menu.instances.at(-1)!.items.map(({ title }) => title);
+  const menu = Menu.instances.at(-1)!;
+  for (const item of menu.items.filter(({ section }) => section === "open"))
+    item.click();
+  return openNote.mock.calls;
 };
 
 const ITEM_MENU_CONTRACT =
@@ -62,24 +65,15 @@ describe("rowMenu", () => {
     ]);
   });
 
-  it("offers to write the note of a paper with none where the host creates notes", () => {
-    expect(titlesOf({ noted: false, canCreate: true })).toContain(
-      m.library_view_menu_write_note(),
-    );
-  });
-
-  it("offers no note action for a paper with no note where the host creates none", () => {
-    expect(titlesOf({ noted: false, canCreate: false })).toEqual([
-      m.library_view_menu_insert_citation(),
-      m.graph_citations_menu_copy_citekey(),
-      m.library_view_menu_show_in_zotero(),
+  it("opens or creates a note only when the host can provide it", () => {
+    expect(noteAction({ noted: false, canCreate: false })).toEqual([]);
+    expect(noteAction({ noted: false, canCreate: true })).toEqual([
+      ["ABCD2345", false],
     ]);
-  });
-
-  it("opens an existing note on each host", () => {
-    for (const canCreate of [true, false])
-      expect(titlesOf({ noted: true, canCreate })).toContain(
-        m.library_view_menu_open_note(),
-      );
+    for (const canCreate of [true, false]) {
+      expect(noteAction({ noted: true, canCreate })).toEqual([
+        ["ABCD2345", false],
+      ]);
+    }
   });
 });

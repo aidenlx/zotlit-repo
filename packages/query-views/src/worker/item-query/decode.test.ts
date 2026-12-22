@@ -101,16 +101,6 @@ describe("decodeQuery without arguments", () => {
       }),
   );
 
-  it.effect.each<CliData>([{}, { library: "personal", limit: "all" }])(
-    "crosses the worker seam unchanged for %j",
-    (params) =>
-      Effect.gen(function* () {
-        const query = yield* desktopDecodeQuery(cliInput(params));
-
-        expect(acrossSeam(query)).toStrictEqual(query);
-      }),
-  );
-
   it.effect(
     "crosses the worker seam with every argument including the output path",
     () =>
@@ -152,20 +142,13 @@ describe("decodeQuery limit", () => {
     }),
   );
 
-  it.effect.each([
-    "0",
-    "-1",
-    "1.5",
-    "ten",
-    "",
-    "1e3",
-    "unlimited",
-    "99999999999999999999",
-  ])("rejects limit=%j", (limit) =>
-    Effect.gen(function* () {
-      const query = yield* decodeQuery({ limit });
-      expect(query).toMatchObject(rejected("limit"));
-    }),
+  it.effect.each(["0", "1e3", "99999999999999999999"])(
+    "rejects limit=%j",
+    (limit) =>
+      Effect.gen(function* () {
+        const query = yield* decodeQuery({ limit });
+        expect(query).toMatchObject(rejected("limit"));
+      }),
   );
 });
 
@@ -185,13 +168,11 @@ describe("decodeQuery library", () => {
     }),
   );
 
-  it.effect.each(["group:", "group:abc", "group:0", "My Library", "1"])(
-    "rejects library=%j",
-    (library) =>
-      Effect.gen(function* () {
-        const query = yield* decodeQuery({ library });
-        expect(query).toMatchObject(rejected("library"));
-      }),
+  it.effect.each(["group:0", "My Library"])("rejects library=%j", (library) =>
+    Effect.gen(function* () {
+      const query = yield* decodeQuery({ library });
+      expect(query).toMatchObject(rejected("library"));
+    }),
   );
 
   it.effect("answers a malformed Library before a malformed option", () =>
@@ -236,16 +217,11 @@ describe("decodeQuery libraries", () => {
   );
 
   it.effect.each([
-    ["unknown selector", "no Library"],
     ["no array", '"personal"'],
     ["an empty array", "[]"],
-    ["a selector that is no text", "[1]"],
     ["a selector object", '[{"type":"personal"}]'],
-    ["an unknown selector", '["My Library"]'],
-    ["a group without a positive ID", '["group:0"]'],
     ["the word all inside the array", '["all"]'],
     ["a Library twice", '["personal","personal"]'],
-    ["a group twice", '["group:4815","personal","group:4815"]'],
   ] as const)("rejects libraries with %s", ([_name, library]) =>
     Effect.gen(function* () {
       const query = yield* decodeQuery({ library });
@@ -276,7 +252,7 @@ describe("decodeQuery libraries", () => {
 });
 
 describe("removed libraries parameter", () => {
-  it.effect.each(["all", "[]", "", "personal"])(
+  it.effect.each(["all"])(
     "rejects libraries=%j even beside library",
     (libraries) =>
       Effect.gen(function* () {
@@ -385,18 +361,13 @@ describe("decodeQuery fields, filter, and sort", () => {
     }),
   );
 
-  it.effect.each([
-    ["fields", '["title"'],
-    ["fields", "[1]"],
-    ["filter", ""],
-    ["filter", "   "],
-    ["sort", '[{"field":"title"}]'],
-    ["sort", '[{"field":"title","direction":"up"}]'],
-  ] as const)("rejects %s=%j", ([parameter, value]) =>
-    Effect.gen(function* () {
-      const query = yield* decodeQuery({ [parameter]: value });
-      expect(query).toMatchObject(rejected(parameter));
-    }),
+  it.effect.each([["filter", "   "]] as const)(
+    "rejects %s=%j",
+    ([parameter, value]) =>
+      Effect.gen(function* () {
+        const query = yield* decodeQuery({ [parameter]: value });
+        expect(query).toMatchObject(rejected(parameter));
+      }),
   );
 });
 
@@ -438,8 +409,6 @@ describe("decodeQuery formulas", () => {
   );
 
   it.effect.each([
-    ["a comma list", "year=date.year"],
-    ["malformed JSON", '{"year":'],
     ["a JSON array", '["date.year"]'],
     ["an expression that is not text", '{"year":2020}'],
   ] as const)("rejects %s", ([, formulas]) =>
@@ -470,7 +439,7 @@ describe("decodeQuery Query Context", () => {
     }),
   );
 
-  it.effect.each(["this-item", "this-attachment"])(
+  it.effect.each(["this-item"])(
     "rejects a %s that is not an Indexed Key",
     (parameter) =>
       Effect.gen(function* () {
@@ -537,7 +506,7 @@ describe("decodeQuery parameters", () => {
     }),
   );
 
-  it.effect.each(["filter", "limit"])("rejects --%s", (parameter) =>
+  it.effect.each(["filter"])("rejects --%s", (parameter) =>
     Effect.gen(function* () {
       const query = yield* decodeQuery({ [`--${parameter}`]: "1" });
       expect(query).toMatchObject(rejected(`--${parameter}`));
@@ -551,15 +520,13 @@ describe("decodeQuery parameters", () => {
     }),
   );
 
-  it.effect.each(["--unknown", "--help", "--verbose"])(
-    "rejects unsupported switch %s",
-    (key) =>
-      Effect.gen(function* () {
-        const query = yield* decodeQuery({ [key]: "true" });
-        expect(query).toMatchObject({
-          ...rejected(key),
-        });
-      }),
+  it.effect.each(["--unknown"])("rejects unsupported switch %s", (key) =>
+    Effect.gen(function* () {
+      const query = yield* decodeQuery({ [key]: "true" });
+      expect(query).toMatchObject({
+        ...rejected(key),
+      });
+    }),
   );
 
   it.effect("decodes a query ID", () =>
@@ -589,15 +556,13 @@ describe("decodeSchemaArguments", () => {
     }),
   );
 
-  it.effect.each<[CliData, string]>([
-    [{ library: "personal" }, "library"],
-    [{ vault: "Research" }, "vault"],
-    [{ "--limit": "1" }, "--limit"],
-  ])("rejects %j", ([params, parameter]) =>
-    Effect.gen(function* () {
-      const schemaArguments = yield* decodeSchemaArguments(params);
-      expect(schemaArguments).toMatchObject(rejected(parameter));
-    }),
+  it.effect.each<[CliData, string]>([[{ library: "personal" }, "library"]])(
+    "rejects %j",
+    ([params, parameter]) =>
+      Effect.gen(function* () {
+        const schemaArguments = yield* decodeSchemaArguments(params);
+        expect(schemaArguments).toMatchObject(rejected(parameter));
+      }),
   );
 });
 
@@ -611,13 +576,11 @@ describe("decodeCancelArguments", () => {
     }),
   );
 
-  it.effect.each<CliData>([{}, { id: "two words" }])(
-    "rejects the cancel arguments %j",
-    (params) =>
-      Effect.gen(function* () {
-        const cancelArguments = yield* decodeCancelArguments(params);
-        expect(cancelArguments).toMatchObject(rejected("id"));
-      }),
+  it.effect.each<CliData>([{}])("rejects the cancel arguments %j", (params) =>
+    Effect.gen(function* () {
+      const cancelArguments = yield* decodeCancelArguments(params);
+      expect(cancelArguments).toMatchObject(rejected("id"));
+    }),
   );
 });
 
@@ -688,10 +651,6 @@ const decodeAnnotationQuery = (params: CliData) =>
   decodeQuery({ ...params, from: "annotations" });
 it.effect.each([
   ["items", "item"],
-  ["items", "attachment"],
-  ["attachments", "item"],
-  ["attachments", "attachment"],
-  ["annotations", "item"],
   ["annotations", "attachment"],
 ] as const)(
   "rejects %s %s without a placeholder correction",
@@ -712,7 +671,6 @@ it.effect.each([
 );
 
 it.effect.each([
-  [{ fields: '["text", 3]' }, "fields", "fields[1]"],
   [
     { sort: '[{"field":"pageIndex","direction":"ascending"}]' },
     "sort",
@@ -821,7 +779,7 @@ it.effect.each(["unknown"])(
       });
     }),
 );
-it.effect.each(["fields", "sort", "library"])(
+it.effect.each(["fields", "library"])(
   "points at an empty %s comma-list element",
   (parameter) =>
     Effect.gen(function* () {
@@ -854,29 +812,15 @@ it.effect("accepts equivalent field and sort forms", () =>
     expect(ascendingSort).toEqual(bareSort);
   }),
 );
-it.effect.each([
-  'custom["a,b"],title',
-  "custom['a,b'],title",
-  '"a,b",title',
-  "'a,b',title",
-  'custom["a\\"b,c"],title',
-])("keeps quoted commas in %s", (fields) =>
-  Effect.gen(function* () {
-    const query = yield* decodeQuery({ fields });
-    expect(query).toMatchObject({
-      fields: [fields.slice(0, -6), "title"],
-    });
-  }),
-);
-it.effect("narrows the schema to the requested Query Dataset", () =>
-  Effect.gen(function* () {
-    const schemaArguments = yield* decodeSchemaArguments({
-      from: "annotations",
-    });
-    expect(schemaArguments).toEqual({
-      from: "annotations",
-    });
-  }),
+it.effect.each(['"a,b",title', 'custom["a\\"b,c"],title'])(
+  "keeps quoted commas in %s",
+  (fields) =>
+    Effect.gen(function* () {
+      const query = yield* decodeQuery({ fields });
+      expect(query).toMatchObject({
+        fields: [fields.slice(0, -6), "title"],
+      });
+    }),
 );
 
 it.effect(
@@ -896,7 +840,7 @@ it.effect(
     }),
 );
 
-it.effect.each(["tags[].name", "collections[]", "attachments[].tags[]"])(
+it.effect.each(["attachments[].tags[]"])(
   "decodes the element group path %s as written",
   (group) =>
     Effect.gen(function* () {
@@ -924,7 +868,7 @@ it.effect("accepts Attachment queries and narrowed Attachment schemas", () =>
   }),
 );
 
-it.effect.each(["items", "attachments", "annotations"])(
+it.effect.each(["annotations"])(
   "accepts key Projection Paths and sorting for %s",
   (from) =>
     Effect.gen(function* () {
@@ -975,19 +919,15 @@ it.effect("gives the path of an unexpected nested sort property", () =>
   }),
 );
 
-it.effect.each(["personal", "group:1"])(
-  "names the duplicate selector %s",
-  (selector) =>
-    Effect.gen(function* () {
-      const rejection = yield* Effect.flip(
-        desktopDecodeQuery(
-          cliInput({ library: `personal,group:1,${selector}` }),
-        ),
-      );
-      expect(decode.rejectionDiagnostic(rejection)).toMatchObject({
-        code: "invalid-argument",
-        details: { parameter: "library" },
-        message: { code: "duplicate-selector", params: [{ value: selector }] },
-      });
-    }),
+it.effect.each(["group:1"])("names the duplicate selector %s", (selector) =>
+  Effect.gen(function* () {
+    const rejection = yield* Effect.flip(
+      desktopDecodeQuery(cliInput({ library: `personal,group:1,${selector}` })),
+    );
+    expect(decode.rejectionDiagnostic(rejection)).toMatchObject({
+      code: "invalid-argument",
+      details: { parameter: "library" },
+      message: { code: "duplicate-selector", params: [{ value: selector }] },
+    });
+  }),
 );

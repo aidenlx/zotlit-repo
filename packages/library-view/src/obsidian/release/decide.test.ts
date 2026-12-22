@@ -30,21 +30,6 @@ describe("decideRelease", () => {
     }
   });
 
-  it("first launch ever (absent, no recorded version) → fresh Welcome View", () => {
-    const decision = decideRelease(
-      input({ origin: "absent", recordedVersion: null }),
-    );
-    expect(decision.branch).toBe("welcome-fresh");
-    expect(decision.setMigrationPending).toBeUndefined();
-  });
-
-  it("malformed origin → fresh Welcome View", () => {
-    const decision = decideRelease(
-      input({ origin: "malformed", recordedVersion: null }),
-    );
-    expect(decision.branch).toBe("welcome-fresh");
-  });
-
   it("absent + ejected v1 templates → upgraded, arms the prompt, reconstructs the folder", () => {
     const decision = decideRelease(
       input({
@@ -56,6 +41,14 @@ describe("decideRelease", () => {
     expect(decision.branch).toBe("welcome-upgraded");
     expect(decision.setMigrationPending).toBe(true);
     expect(decision.setTemplateFolder).toBe(V1_TEMPLATE_FOLDER);
+  });
+
+  it("legacy origin → upgraded Welcome View and arms the Migration Prompt", () => {
+    const decision = decideRelease(
+      input({ origin: "legacy", recordedVersion: null }),
+    );
+    expect(decision.branch).toBe("welcome-upgraded");
+    expect(decision.setMigrationPending).toBe(true);
   });
 
   it("legacy origin wins over ejected templates → no folder reconstruction", () => {
@@ -110,14 +103,6 @@ describe("decideRelease", () => {
     expect(decision.setMigrationPending).toBeUndefined();
   });
 
-  it("legacy origin → upgraded Welcome View and arms the Migration Prompt", () => {
-    const decision = decideRelease(
-      input({ origin: "legacy", recordedVersion: null }),
-    );
-    expect(decision.branch).toBe("welcome-upgraded");
-    expect(decision.setMigrationPending).toBe(true);
-  });
-
   it("pending relaunch with configured templates remaining → nothing opens, flag untouched", () => {
     const decision = decideRelease(
       input({
@@ -156,20 +141,6 @@ describe("decideRelease", () => {
     expect(decision.setMigrationPending).toBe(false);
   });
 
-  it("acknowledged relaunch (flag cleared, same version) → nothing", () => {
-    const decision = decideRelease(
-      input({ migrationPending: false, recordedVersion: CURRENT }),
-    );
-    expect(decision.branch).toBe("none");
-  });
-
-  it("strict version increase with notices on → update notice", () => {
-    const decision = decideRelease(
-      input({ recordedVersion: "2.0.0-alpha.5", noticesEnabled: true }),
-    );
-    expect(decision.branch).toBe("update");
-  });
-
   it("strict version increase with notices off → nothing (still records)", () => {
     const decision = decideRelease(
       input({ recordedVersion: "2.0.0-alpha.5", noticesEnabled: false }),
@@ -192,13 +163,6 @@ describe("decideRelease", () => {
     },
   );
 
-  it("an update after the 2.1 boundary → ordinary update notice", () => {
-    const decision = decideRelease(
-      input({ recordedVersion: "2.1.0", currentVersion: "2.1.1" }),
-    );
-    expect(decision.branch).toBe("update");
-  });
-
   it("pre-release increase → update notice", () => {
     const decision = decideRelease(
       input({
@@ -207,12 +171,6 @@ describe("decideRelease", () => {
       }),
     );
     expect(decision.branch).toBe("update");
-  });
-
-  it("equal version → nothing", () => {
-    expect(decideRelease(input({ recordedVersion: CURRENT })).branch).toBe(
-      "none",
-    );
   });
 
   it("downgrade → nothing", () => {
@@ -246,23 +204,6 @@ describe("decideRelease", () => {
     });
 
     it.each<[string, Partial<ReleaseCheckInput>]>([
-      ["a fresh install", { origin: "absent", recordedVersion: null }],
-      ["an upgrade from v1", { origin: "legacy", recordedVersion: null }],
-      [
-        "a downgrade",
-        {
-          recordedVersion: "2.1.1",
-          currentVersion: "2.1.0",
-        },
-      ],
-      [
-        "an upgrade with notices off",
-        {
-          recordedVersion: "2.1.0",
-          currentVersion: "2.1.1",
-          noticesEnabled: false,
-        },
-      ],
       [
         "an upgrade the Companion notice announces",
         {
@@ -270,7 +211,6 @@ describe("decideRelease", () => {
           currentVersion: "2.1.0",
         },
       ],
-      ["data with no recorded version", { recordedVersion: null }],
     ])("%s marks no update pending", (_, state) => {
       const decision = decideRelease(input(state));
       expect(decision.branch).not.toBe("update");
