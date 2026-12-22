@@ -178,31 +178,29 @@ export const countText = (count: number, lowerBound: boolean) =>
     ? m.search_view_count_at_least({ count })
     : m.search_view_count({ count });
 
-export function moreHits(
-  paper: Paper,
-): { readonly show: number; readonly left: number } | null {
-  const left = paper.matchCount - paper.listed;
-  if (paper.exhausted || left <= 0) return null;
-  return { show: Math.min(left, MORE_HITS), left };
+interface MoreHits {
+  readonly show: number;
+  /** The matches left, or null when the next read shows each one that the paper counts. */
+  readonly left: Count | null;
 }
 
-export function moreHitsText(
-  {
+export function moreHits(paper: Paper, lowerBound: boolean): MoreHits | null {
+  const left = paper.matchCount - paper.listed;
+  if (paper.exhausted || left <= 0) return null;
+  const show = Math.min(left, MORE_HITS);
+  return {
     show,
-    left,
-  }: {
-    readonly show: number;
-    readonly left: number;
-  },
-  lowerBound: boolean,
-): string {
-  return show === left
+    left: show === left ? null : { count: left, atLeast: lowerBound },
+  };
+}
+
+export const moreHitsText = ({ show, left }: MoreHits) =>
+  left === null
     ? m.search_view_show_more({ count: show })
     : m.search_view_show_more_of({
         count: show,
-        leftText: countText(left, lowerBound),
+        leftText: countText(left.count, left.atLeast),
       });
-}
 
 const PAGE_RANGE = /\d\s*[-‐‑‒–—]\s*(?=\d)/gu;
 
@@ -218,51 +216,108 @@ export const focusAfterMore = ({
 }): number | null =>
   count > from ? from : more || count === 0 ? null : count - 1;
 
+/** A page label with an en dash in each range of pages. */
+export const pageRange = (label: string) =>
+  label.replaceAll(PAGE_RANGE, (found) => `${found[0]}–`);
+
 export const pageText = (label: string) =>
-  m.search_view_page({
-    page: label.replaceAll(PAGE_RANGE, (found) => `${found[0]}–`),
-  });
+  m.search_view_page({ page: pageRange(label) });
 
 const indexesReady = (shown: Shown) =>
   shownIndexes(shown).every(({ state }) => state._tag === "Ready");
 
-/** What the status for a screen reader says: nothing while the field is empty or its text failed, which the line under the field says; null while a read runs, so the last answer stays. */
-export function liveText(state: SearchViewState): string | null {
-  if (state._tag === "Empty" || failed(state)) return "";
+interface Count {
+  readonly count: number;
+  readonly atLeast: boolean;
+}
+
+/** What the status for a screen reader says. */
+export type LiveStatus =
+  | { readonly _tag: "Silent" }
+  | { readonly _tag: "Nothing" }
+  /** No count: that of a build changes with each slice, and each new text is spoken. */
+  | { readonly _tag: "Building" }
+  | {
+      readonly _tag: "Index";
+      readonly line: Exclude<IndexLine, { _tag: "Building" }>;
+    }
+  /** No paper, from a search that the index read in part. */
+  | { readonly _tag: "Cut"; readonly cut: SearchCut }
+  /** The papers of the part of the search that the index read. */
+  | { readonly _tag: "Part"; readonly papers: Count }
+  | {
+      readonly _tag: "Found";
+      readonly papers: Count;
+      readonly matches: Count | null;
+    };
+
+/** The status of a state: silent while the field is empty or its text failed, which the line under the field says; null while a read runs, so the last answer stays. */
+export function liveStatus(state: SearchViewState): LiveStatus | null {
+  if (state._tag === "Empty" || failed(state)) return { _tag: "Silent" };
   if (state._tag !== "Answered") return null;
   const list = listShown(state);
   switch (list._tag) {
     case "Help":
     case "Blank": {
       const line = lineOf(state.shown);
-      if (line === null) return m.search_view_live_nothing();
+      if (line === null) return { _tag: "Nothing" };
       return line._tag === "Building"
-        ? m.search_view_live_building()
-        : indexLineText(line);
+        ? { _tag: "Building" }
+        : { _tag: "Index", line };
     }
     case "NothingFound":
-      return m.search_view_live_nothing();
+      return { _tag: "Nothing" };
     case "Cut":
-      return m.search_view_live_cut({ reason: cutText(list.cut) });
+      return { _tag: "Cut", cut: list.cut };
     case "Rows": {
       const { shown } = list;
       const mark = atLeast(shown);
-      const papers = {
-        papers: shown.matched,
-        papersText: countText(shown.matched, mark),
-      };
-      if (readInPart(shown)) return m.search_view_live_part(papers);
+      const papers = { count: shown.matched, atLeast: mark };
+      if (readInPart(shown)) return { _tag: "Part", papers };
       const matches = searchHasWords(shown.ask.text) ? matchTotal(shown) : null;
-      return matches === null
+      return {
+        _tag: "Found",
+        papers,
+        matches: matches === null ? null : { count: matches, atLeast: mark },
+      };
+    }
+  }
+}
+
+export function liveText(status: LiveStatus): string {
+  switch (status._tag) {
+    case "Silent":
+      return "";
+    case "Nothing":
+      return m.search_view_live_nothing();
+    case "Building":
+      return m.search_view_live_building();
+    case "Index":
+      return indexLineText(status.line);
+    case "Cut":
+      return m.search_view_live_cut({ reason: cutText(status.cut) });
+    case "Part":
+      return m.search_view_live_part(livePapers(status.papers));
+    case "Found": {
+      const papers = livePapers(status.papers);
+      return status.matches === null
         ? m.search_view_live_papers(papers)
         : m.search_view_live_found({
             ...papers,
-            matches,
-            matchesText: countText(matches, mark),
+            matches: status.matches.count,
+            matchesText: countText(
+              status.matches.count,
+              status.matches.atLeast,
+            ),
           });
     }
   }
 }
+
+const livePapers = ({ count, atLeast }: Count) => ({
+  papers: count,
+  papersText: countText(count, atLeast),
+});
 
 type ListShown =
   | { readonly _tag: "Help" }

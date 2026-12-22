@@ -280,7 +280,7 @@ function PaperRow({
   const hitsId = useUniqueId();
   const hitsRef = useRef<HTMLDivElement>(null);
   const focusAt = useRef<number | null>(null);
-  const more = moreHits(paper);
+  const more = moreHits(paper, lowerBound);
   const hasMore = more !== null;
   useLayoutEffect(() => {
     const from = focusAt.current;
@@ -378,7 +378,7 @@ function PaperRow({
                 surface.runner.moreHits(paper);
               }}
             >
-              {moreHitsText(more, lowerBound)}
+              {moreHitsText(more)}
             </MoreButton>
           )}
         </div>

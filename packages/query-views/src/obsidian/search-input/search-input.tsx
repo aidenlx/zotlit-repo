@@ -24,7 +24,7 @@ import {
 import { measureFold } from "./fold-layout.ts";
 
 import { faultView } from "#core/search-input/fault.ts";
-import { searchField } from "#core/search-input/field.ts";
+import { lineText, searchField } from "#core/search-input/field.ts";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 
 export interface SearchInputProps {
@@ -73,6 +73,7 @@ const fieldTheme = EditorView.theme({
 const LINE_CLASSES: { readonly [Kind in StatusLine["kind"]]: string } = {
   fault: cn("zt:text-error-text"),
   unknown: cn("zt:text-error-text"),
+  "unknown-more": cn("zt:text-error-text"),
   hint: "",
   reading: "",
 };
@@ -283,11 +284,14 @@ export function SearchInput({
         data-stale={status._tag === "Pending" ? "" : undefined}
         className="zt:flex zt:flex-col zt:gap-0.5 zt:ps-[calc(var(--search-icon-size)*2-2px)] zt:pe-2 zt:text-xs zt:leading-snug zt:text-(--text-muted) zt:not-empty:mt-1.5 zt:data-stale:opacity-50"
       >
-        {(status._tag === "Shown" ? status.lines : heldLines).map((line) => (
-          <div key={line.kind + line.text} className={LINE_CLASSES[line.kind]}>
-            {line.text}
-          </div>
-        ))}
+        {(status._tag === "Shown" ? status.lines : heldLines).map((line) => {
+          const text = lineText(line);
+          return (
+            <div key={line.kind + text} className={LINE_CLASSES[line.kind]}>
+              {text}
+            </div>
+          );
+        })}
       </div>
       <span hidden id={labelId}>
         {label}

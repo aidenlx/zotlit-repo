@@ -59,24 +59,61 @@ const FORM_TEXT: {
   "excluded-parentheses": m.search_input_form_excluded_parentheses,
 };
 
-export function faultText({ text, problem }: SearchFault): string {
+/** What the line of a fault says. */
+export type FaultLine =
+  | { readonly _tag: "NoWord" }
+  | { readonly _tag: "OnlyExcluded" }
+  | { readonly _tag: "ExcludedNeedsWord" }
+  | { readonly _tag: "BadYear"; readonly value: string }
+  | {
+      readonly _tag: "Form";
+      readonly form: UnsupportedSearchForm;
+      readonly part: string;
+    }
+  | {
+      readonly _tag: "KeyBeforeEach";
+      readonly part: string;
+      readonly form: string;
+    };
+
+export function faultLine({ text, problem }: SearchFault): FaultLine {
   switch (problem.problem) {
     case "no-word":
-      if (!problem.excluded) return m.search_input_no_word();
-      return problem.conditions
-        ? m.search_input_excluded_needs_word()
-        : m.search_input_only_excluded();
+      if (!problem.excluded) return { _tag: "NoWord" };
+      return {
+        _tag: problem.conditions ? "ExcludedNeedsWord" : "OnlyExcluded",
+      };
     case "year":
-      return m.search_input_bad_year({ value: problem.value });
+      return { _tag: "BadYear", value: problem.value };
     case "form": {
       const { kind, from, to } = problem.part;
       const part = text.slice(from, to);
       const written =
         kind === "word-or-condition" ? keyBeforeEach(part) : undefined;
       return written === undefined
-        ? FORM_TEXT[kind]({ part })
-        : m.search_input_form_key_before_each({ part, form: written });
+        ? { _tag: "Form", form: kind, part }
+        : { _tag: "KeyBeforeEach", part, form: written };
     }
+  }
+}
+
+export function faultText(line: FaultLine): string {
+  switch (line._tag) {
+    case "NoWord":
+      return m.search_input_no_word();
+    case "OnlyExcluded":
+      return m.search_input_only_excluded();
+    case "ExcludedNeedsWord":
+      return m.search_input_excluded_needs_word();
+    case "BadYear":
+      return m.search_input_bad_year({ value: line.value });
+    case "Form":
+      return FORM_TEXT[line.form]({ part: line.part });
+    case "KeyBeforeEach":
+      return m.search_input_form_key_before_each({
+        part: line.part,
+        form: line.form,
+      });
   }
 }
 

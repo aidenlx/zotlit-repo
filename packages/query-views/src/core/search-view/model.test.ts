@@ -5,7 +5,7 @@ import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 
 import type { Ask, Paper, SearchViewState, Shown } from "./model.ts";
 import { askAgain, EMPTY, searchViewStep, shownOf } from "./model.ts";
-import { kindCounts, liveText } from "./presentation.ts";
+import { kindCounts, liveStatus } from "./presentation.ts";
 
 import { diagnostic } from "#worker/item-query/contract.ts";
 
@@ -234,9 +234,18 @@ describe("the kind row and the status while an index updates", () => {
     const seen = [counted, nothing].map((before) => {
       const after = answer(before, updating);
       const reading = searchViewStep(after, { _tag: "Asked", ask: memory });
-      return { row: rowOf(after), live: liveText(after), read: rowOf(reading) };
+      return {
+        row: rowOf(after),
+        live: liveStatus(after),
+        read: rowOf(reading),
+      };
     });
-    const none = { row: NO_NUMBERS, live: "1 paper", read: NO_NUMBERS };
+    const live = {
+      _tag: "Found",
+      papers: { count: 1, atLeast: false },
+      matches: null,
+    };
+    const none = { row: NO_NUMBERS, live, read: NO_NUMBERS };
     expect(seen).toEqual([none, none]);
     const extended = searchViewStep(counted, {
       _tag: "Extended",

@@ -30,6 +30,7 @@ import {
   indexLineText,
   kindCounts,
   listShown,
+  liveStatus,
   liveText,
   offersAllKinds,
   readingOf,
@@ -225,10 +226,13 @@ function LiveRegion({ state }: { state: SearchViewState }) {
   const el = useRef<HTMLDivElement>(null);
   const [spoken, setSpoken] = useState("");
   useEffect(() => {
-    const text = liveText(state);
+    const status = liveStatus(state);
     const win = el.current?.win;
-    if (text === null || !win) return;
-    const timer = win.setTimeout(() => setSpoken(text), LIVE_PAUSE_MS);
+    if (status === null || !win) return;
+    const timer = win.setTimeout(
+      () => setSpoken(liveText(status)),
+      LIVE_PAUSE_MS,
+    );
     return () => win.clearTimeout(timer);
   }, [state]);
   return (

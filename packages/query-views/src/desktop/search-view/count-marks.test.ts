@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
-import { regex } from "@zotlit/config/regex";
 import type { SearchIndexCoverage } from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { FIXTURE_LIBRARY } from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
@@ -37,11 +36,9 @@ import { random } from "#__fixtures__/item-query/search-generators.ts";
 import { papersRequest, readAnswer } from "#core/search-view/answer.ts";
 import {
   atLeast,
-  countText,
   kindCounts,
-  liveText,
+  liveStatus,
   moreHits,
-  moreHitsText,
 } from "#core/search-view/presentation.ts";
 import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
 import { makeQueryJobRunner } from "#worker/item-query/job.ts";
@@ -302,65 +299,50 @@ interface ShownCount {
   readonly truth: number;
 }
 
-const STATUS_PAPERS = regex("^(?<count>\\d[\\d,]*)(?<plus>\\+?) papers?", "u");
-const STATUS_MATCHES = regex(
-  ", (?<count>\\d[\\d,]*)(?<plus>\\+?) match(?:es)?$",
-  "u",
-);
-const COUNT_ALONE = regex("^(?<count>\\d[\\d,]*)(?<plus>\\+?)$", "u");
-const LEFT = regex("· (?<count>\\d[\\d,]*)(?<plus>\\+?) left$", "u");
-
-interface Pattern {
-  exec(text: string): {
-    readonly groups: { readonly count: string; readonly plus: string };
-  } | null;
-}
-
-/** Each count that the view shows for an answer, read from its text, with the true number. */
+/** Each count that the view shows for an answer, with the true number. */
 function shownCounts(
   shown: Shown,
   truth: ReturnType<typeof truthOf>,
 ): readonly ShownCount[] {
   const counts: ShownCount[] = [];
   const add = (
-    text: string,
-    pattern: Pattern,
-    { what, truth: number }: { readonly what: string; readonly truth: number },
+    what: string,
+    count: { readonly count: number; readonly atLeast: boolean } | null,
+    number: number,
   ) => {
-    const found = pattern.exec(text);
-    if (found)
+    if (count)
       counts.push({
-        what: `${what}: ${text}`,
-        count: Number(found.groups.count.replaceAll(",", "")),
-        plus: found.groups.plus === "+",
+        what,
+        count: count.count,
+        plus: count.atLeast,
         truth: number,
       });
   };
-  const live = liveText({ _tag: "Answered", ask: shown.ask, shown }) ?? "";
-  add(live, STATUS_PAPERS, { what: "status papers", truth: truth.papers });
-  add(live, STATUS_MATCHES, { what: "status matches", truth: truth.matches });
+  const status = liveStatus({ _tag: "Answered", ask: shown.ask, shown });
+  if (status?._tag === "Part" || status?._tag === "Found")
+    add("status papers", status.papers, truth.papers);
+  if (status?._tag === "Found")
+    add("status matches", status.matches, truth.matches);
   const mark = atLeast(shown);
   for (const paper of shown.papers) {
     const own = truth.ofPaper(paper.key);
-    add(countText(paper.matchCount, mark), COUNT_ALONE, {
-      what: `count of ${paper.key}`,
-      truth: own,
-    });
-    const more = moreHits(paper);
-    if (more)
-      add(moreHitsText(more, mark), LEFT, {
-        what: `more of ${paper.key}`,
-        truth: own - paper.listed,
-      });
+    add(
+      `count of ${paper.key}`,
+      { count: paper.matchCount, atLeast: mark },
+      own,
+    );
+    add(
+      `more of ${paper.key}`,
+      moreHits(paper, mark)?.left ?? null,
+      own - paper.listed,
+    );
   }
   for (const { kind, count, atLeast: plus } of kindCounts(shown))
-    if (count !== null)
-      counts.push({
-        what: `kind row ${kind}`,
-        count,
-        plus,
-        truth: truth.ofKind(kind),
-      });
+    add(
+      `kind row ${kind}`,
+      count === null ? null : { count, atLeast: plus },
+      truth.ofKind(kind),
+    );
   return counts;
 }
 

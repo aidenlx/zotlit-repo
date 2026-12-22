@@ -31,7 +31,13 @@ function mount(doc: string, onEnter = vi.fn<(text: string) => void>()) {
 const marks = (editor: EditorView) =>
   Array.from(
     editor.contentDOM.querySelectorAll<HTMLElement>("[data-search-mark]"),
-    (element) => [element.dataset.searchMark, element.textContent],
+    (element) => [
+      element.dataset.searchMark,
+      editor.state.sliceDoc(
+        editor.posAtDOM(element, 0),
+        editor.posAtDOM(element, element.childNodes.length),
+      ),
+    ],
   );
 
 const enter = (editor: EditorView, init: KeyboardEventInit = {}) =>

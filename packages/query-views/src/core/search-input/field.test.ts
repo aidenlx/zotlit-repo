@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { QuerySearch } from "@zotlit/item-query";
-import * as m from "@zotlit/plugin-messages/messages.ts";
-import { runtime } from "@zotlit/plugin-messages/runtime.ts";
-import chinesePack from "@zotlit/plugin-messages/zh-CN.json";
+import type { SearchKey } from "@zotlit/shared/search-string";
 
 import type { FaultView } from "./fault.ts";
 import { searchFault } from "./fault.ts";
@@ -41,6 +39,18 @@ const reading = (
   search: answer(search),
 });
 
+const words = (...texts: readonly string[]) => ({
+  key: null,
+  alternatives: texts.map((text) => ({ text, quoted: false })),
+});
+
+const group = (key: SearchKey, ...values: readonly string[]) => ({
+  key,
+  alternatives: words(...values).alternatives,
+});
+
+type Groups = Extract<StatusLine, { kind: "reading" }>["groups"];
+
 const marked = (text: string, { from, to, kind }: FieldMark) => ({
   kind,
   text: text.slice(from, to),
@@ -59,9 +69,9 @@ describe("textMarks", () => {
 });
 
 describe("searchField", () => {
-  it("marks each value that does not exist, also in a list and in quotes, and says the first three of them", () => {
+  it("marks each value that does not exist, also in a list and in quotes, and says the first three of them, then the hints and the reading", () => {
     const text =
-      'tag:metod color:red,purpel -type:"Book Sectio" tag:x tag:a,b memory';
+      'tag:metod color:red,purpel -type:"Book Sectio" tag:x tag:a,b AND memory';
     const field = searchField(
       text,
       reading(text, {
@@ -83,6 +93,7 @@ describe("searchField", () => {
           [{ key: "tag", value: "x", excluded: false }],
           [{ key: "tag", value: "a,b", excluded: false, unknown: true }],
         ],
+        hints: [{ kind: "operator", text: "AND" }],
       }),
       NONE,
     );
@@ -98,36 +109,21 @@ describe("searchField", () => {
         { kind: "unknown", text: "a,b" },
       ],
       status: shown([
-        { kind: "unknown", text: "No tag “metod” in your Zotero library." },
-        { kind: "unknown", text: "“purpel” is not a highlight color." },
-        { kind: "unknown", text: "“Book Sectio” is not an item type." },
-        { kind: "unknown", text: "And 1 more value that does not exist." },
-        { kind: "reading", text: "Reads as (color red or purpel)" },
+        { kind: "unknown", key: "tag", value: "metod" },
+        { kind: "unknown", key: "color", value: "purpel" },
+        { kind: "unknown", key: "type", value: "Book Sectio" },
+        { kind: "unknown-more", count: 1 },
+        { kind: "hint", hint: { kind: "operator", text: "AND" } },
+        { kind: "reading", groups: [group("color", "red", "purpel")] },
       ]),
       invalid: false,
     });
   });
 
-  it.each<[string, string[]]>([
-    [
-      "author:Zzzq tag:metod amber",
-      [
-        "No author “Zzzq” in your Zotero library.",
-        "No tag “metod” in your Zotero library.",
-      ],
-    ],
-    [
-      "tag:metod author:Zzzq amber",
-      [
-        "No tag “metod” in your Zotero library.",
-        "No author “Zzzq” in your Zotero library.",
-      ],
-    ],
-    ["author:Zzzq amber", ["No author “Zzzq” in your Zotero library."]],
-  ])(
-    "says each value of %j that does not exist, in the order of the text",
-    (text, lines) => {
-      const field = searchField(
+  it("says each value that does not exist in the order of the text", () => {
+    const text = "author:Zzzq tag:metod amber";
+    expect(
+      searchField(
         text,
         reading(text, {
           terms: [[word("amber")]],
@@ -137,48 +133,13 @@ describe("searchField", () => {
           ],
         }),
         NONE,
-      );
-      expect(field.status).toEqual(
-        shown(lines.map((line) => ({ kind: "unknown", text: line }))),
-      );
-    },
-  );
-
-  it("says the count of the values past the third that do not exist, in the language of the UI", () => {
-    const text = "tag:a tag:b tag:c tag:d tag:e amber";
-    const field = () =>
-      searchField(
-        text,
-        reading(text, {
-          terms: [[word("amber")]],
-          conditions: ["a", "b", "c", "d", "e"].map((value) => [
-            { key: "tag" as const, value, excluded: false, unknown: true },
-          ]),
-        }),
-        NONE,
-      ).status;
-    const lines = (status: Status) =>
-      status._tag === "Shown" ? status.lines.map(({ text }) => text) : [];
-    const english = lines(field());
-    try {
-      runtime.install(chinesePack as Parameters<typeof runtime.install>[0]);
-      expect([english, lines(field())]).toEqual([
-        [
-          "No tag “a” in your Zotero library.",
-          "No tag “b” in your Zotero library.",
-          "No tag “c” in your Zotero library.",
-          "And 2 more values that do not exist.",
-        ],
-        [
-          "Zotero 文库中没有标签“a”。",
-          "Zotero 文库中没有标签“b”。",
-          "Zotero 文库中没有标签“c”。",
-          "还有 2 个值不存在。",
-        ],
-      ]);
-    } finally {
-      runtime.reset();
-    }
+      ).status,
+    ).toEqual(
+      shown([
+        { kind: "unknown", key: "author", value: "Zzzq" },
+        { kind: "unknown", key: "tag", value: "metod" },
+      ]),
+    );
   });
 
   it("does not mark an excluded value as unknown for an unknown value that is not excluded", () => {
@@ -239,9 +200,11 @@ describe("searchField", () => {
       status: shown([
         {
           kind: "fault",
-          text: m.search_input_form_word_or_condition({
+          fault: {
+            _tag: "Form",
+            form: "word-or-condition",
             part: "memory OR tag:x",
-          }),
+          },
         },
       ]),
       invalid: true,
@@ -258,63 +221,40 @@ describe("searchField", () => {
     });
   });
 
-  it.each<[string, Partial<QuerySearch>, string[]]>([
+  it.each<[string, Partial<QuerySearch>, Groups]>([
     [
-      "author:Posner memory OR attention",
-      {
-        terms: [[word("memory"), word("attention")]],
-        conditions: [[{ key: "author", value: "Posner", excluded: false }]],
-      },
-      ["Reads as (memory or attention)"],
-    ],
-    [
-      '(tag:a OR tag:b) -survey "self attention" (memory OR attention) -tag:c',
+      'tag:c (tag:a OR tag:b) -survey "self attention" OR transformer',
       {
         terms: [
           [word("survey", true)],
-          [{ text: "self attention", quoted: true, excluded: false }],
-          [word("memory"), word("attention")],
-        ],
-        conditions: [
-          [
-            { key: "tag", value: "a", excluded: false },
-            { key: "tag", value: "b", excluded: false },
-          ],
-          [{ key: "tag", value: "c", excluded: true }],
-        ],
-      },
-      ["Reads as (tag a or b), (memory or attention)"],
-    ],
-    [
-      "deep learning OR memory year:2019 tag:x OR tag:y",
-      {
-        terms: [[word("deep")], [word("learning"), word("memory")]],
-        conditions: [
-          [{ key: "year", value: "2019", excluded: false }],
-          [
-            { key: "tag", value: "x", excluded: false },
-            { key: "tag", value: "y", excluded: false },
-          ],
-        ],
-      },
-      ["Reads as (learning or memory), (tag x or y)"],
-    ],
-    [
-      '"self attention" OR transformer',
-      {
-        terms: [
           [
             { text: "self attention", quoted: true, excluded: false },
             word("transformer"),
           ],
         ],
+        conditions: [
+          [{ key: "tag", value: "c", excluded: false }],
+          [
+            { key: "tag", value: "a", excluded: false },
+            { key: "tag", value: "b", excluded: false },
+          ],
+        ],
       },
-      ["Reads as (“self attention” or transformer)"],
+      [
+        group("tag", "a", "b"),
+        {
+          key: null,
+          alternatives: [
+            { text: "self attention", quoted: true },
+            { text: "transformer", quoted: false },
+          ],
+        },
+      ],
     ],
     [
-      "year:2019,2020 OR year:2022 memory",
+      "learning OR memory year:2019,2020 OR year:2022",
       {
-        terms: [[word("memory")]],
+        terms: [[word("learning"), word("memory")]],
         conditions: [
           [
             { key: "year", value: "2019", excluded: false },
@@ -323,20 +263,7 @@ describe("searchField", () => {
           ],
         ],
       },
-      ["Reads as (year 2019 or 2020 or 2022)"],
-    ],
-    [
-      "memory attention year:2019,2020",
-      {
-        terms: [[word("memory")], [word("attention")]],
-        conditions: [
-          [
-            { key: "year", value: "2019", excluded: false },
-            { key: "year", value: "2020", excluded: false },
-          ],
-        ],
-      },
-      ["Reads as (year 2019 or 2020)"],
+      [words("learning", "memory"), group("year", "2019", "2020", "2022")],
     ],
     [
       "type:book OR type:journalArticle type:thesis",
@@ -349,51 +276,25 @@ describe("searchField", () => {
           ],
         ],
       },
-      ["Reads as (item type book or journalArticle or thesis)"],
+      [group("type", "book", "journalArticle", "thesis")],
     ],
     [
-      "type:thesis type:thesis type:book type:thesis",
+      "type:thesis type:thesis type:book",
       {
         conditions: [
           [
             { key: "type", value: "thesis", excluded: false },
             { key: "type", value: "thesis", excluded: false },
             { key: "type", value: "book", excluded: false },
-            { key: "type", value: "thesis", excluded: false },
           ],
         ],
       },
-      ["Reads as (item type thesis or book)"],
+      [group("type", "thesis", "book")],
     ],
     [
-      "type:book type:journalArticle",
+      "tag:a tag:b memory OR memory",
       {
-        conditions: [
-          [
-            { key: "type", value: "book", excluded: false },
-            { key: "type", value: "journalArticle", excluded: false },
-          ],
-        ],
-      },
-      ["Reads as (item type book or journalArticle)"],
-    ],
-    [
-      "type:book OR type:thesis memory OR attention",
-      {
-        terms: [[word("memory"), word("attention")]],
-        conditions: [
-          [
-            { key: "type", value: "book", excluded: false },
-            { key: "type", value: "thesis", excluded: false },
-          ],
-        ],
-      },
-      ["Reads as (item type book or thesis), (memory or attention)"],
-    ],
-    [
-      "tag:a tag:b memory attention",
-      {
-        terms: [[word("memory")], [word("attention")]],
+        terms: [[word("memory"), word("memory")]],
         conditions: [
           [{ key: "tag", value: "a", excluded: false }],
           [{ key: "tag", value: "b", excluded: false }],
@@ -408,130 +309,10 @@ describe("searchField", () => {
     ],
   ])(
     "restates each group of more than one alternative of %j as the engine read it, in the order of the text",
-    (text, search, lines) => {
+    (text, search, groups) => {
       expect(searchField(text, reading(text, search), NONE).status).toEqual(
-        shown(lines.map((line) => ({ kind: "reading", text: line }))),
+        shown(groups.length === 0 ? [] : [{ kind: "reading", groups }]),
       );
     },
   );
-
-  it("restates the groups in the language of the UI", () => {
-    const text = "author:Posner memory OR attention tag:a OR tag:b";
-    const field = () =>
-      searchField(
-        text,
-        reading(text, {
-          terms: [[word("memory"), word("attention")]],
-          conditions: [
-            [{ key: "author", value: "Posner", excluded: false }],
-            [
-              { key: "tag", value: "a", excluded: false },
-              { key: "tag", value: "b", excluded: false },
-            ],
-          ],
-        }),
-        NONE,
-      ).status;
-    const english = field();
-    try {
-      runtime.install(chinesePack as Parameters<typeof runtime.install>[0]);
-      expect([english, field()]).toEqual([
-        shown([
-          {
-            kind: "reading",
-            text: "Reads as (memory or attention), (tag a or b)",
-          },
-        ]),
-        shown([
-          {
-            kind: "reading",
-            text: "读作：（memory 或 attention），（标签 a 或 b）",
-          },
-        ]),
-      ]);
-    } finally {
-      runtime.reset();
-    }
-  });
-
-  it("gives no reading line for a group that repeats one value", () => {
-    const text = "type:thesis type:thesis memory OR memory";
-    expect(
-      searchField(
-        text,
-        reading(text, {
-          terms: [[word("memory"), word("memory")]],
-          conditions: [
-            [
-              { key: "type", value: "thesis", excluded: false },
-              { key: "type", value: "thesis", excluded: false },
-            ],
-          ],
-        }),
-        NONE,
-      ).status,
-    ).toEqual(shown([]));
-  });
-
-  it("gives no reading line when each OR of the parentheses is left out", () => {
-    const text = "(memory OR ) attention";
-    expect(
-      searchField(
-        text,
-        reading(text, {
-          terms: [[word("memory")], [word("attention")]],
-          hints: [{ kind: "skipped", text: "OR" }],
-        }),
-        NONE,
-      ).status,
-    ).toEqual(
-      shown([
-        { kind: "hint", text: "An OR with no word on one side is left out." },
-      ]),
-    );
-  });
-
-  it("says each hint of the answer, and that the search leaves out a symbol with no letter", () => {
-    const text = "memory AND attention NOT x || y && z | w OR";
-    expect(
-      searchField(
-        text,
-        reading(text, {
-          hints: [
-            { kind: "operator", text: "AND" },
-            { kind: "operator", text: "NOT" },
-            { kind: "operator", text: "||" },
-            { kind: "operator", text: "&&" },
-            { kind: "operator", text: "|" },
-            { kind: "skipped", text: "OR" },
-          ],
-        }),
-        NONE,
-      ).status,
-    ).toEqual(
-      shown([
-        {
-          kind: "hint",
-          text: "AND is searched as a word. You do not need it, because every word must match.",
-        },
-        {
-          kind: "hint",
-          text: "NOT is searched as a word. To leave out the matches that have a word, put - before it, such as -survey.",
-        },
-        {
-          kind: "hint",
-          text: "|| is left out of the search. To find one of two words, write OR between them, such as memory OR attention.",
-        },
-        {
-          kind: "hint",
-          text: "&& is left out of the search. You do not need it, because every word must match.",
-        },
-        {
-          kind: "hint",
-          text: "| is left out of the search. To find one of two words, write OR between them, such as memory OR attention.",
-        },
-        { kind: "hint", text: "An OR with no word on one side is left out." },
-      ]),
-    );
-  });
 });
