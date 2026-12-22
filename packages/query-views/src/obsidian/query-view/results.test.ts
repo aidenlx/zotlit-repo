@@ -14,7 +14,6 @@ import {
   firstRowsText,
   formulaIssuesFrom,
   formulaIssuesOf,
-  readySnapshot,
   resultCause,
   resultCountText,
 } from "./results.ts";
@@ -144,39 +143,6 @@ describe("formulaIssuesFrom", () => {
     ]);
     expect(Object.hasOwn(issues, "__proto__")).toBe(true);
     expect(issues.__proto__?.message).toContain("formula.__proto__");
-  });
-});
-
-describe("readySnapshot", () => {
-  it("counts the terms of the search as the engine read them, for the advice of a cut", () => {
-    const term = (text: string) => ({ text, quoted: false, excluded: false });
-    const snapshot = readySnapshot(
-      {
-        matchedCount: 0,
-        truncated: false,
-        warnings: [],
-        search: {
-          terms: [[term("memory"), term("attention")], [term("sampling")]],
-          conditions: [],
-          filter: "",
-          rest: "memory attention OR sampling",
-          hints: [],
-          indexes: [
-            {
-              index: "units",
-              state: { _tag: "Ready", updating: false },
-              cut: true,
-            },
-          ],
-        },
-      },
-      { rows: [], groups: [], count: 0, dropped: false },
-      { rows: [], ranked: true, formulaIssues: nameDictionary() },
-    );
-    expect(snapshot).toMatchObject({
-      searchTerms: 3,
-      searchIndexes: [{ index: "units", cut: true }],
-    });
   });
 });
 

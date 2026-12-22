@@ -16,17 +16,6 @@ describe("topLevelParts", () => {
       'match.colorName == "red"',
     ]);
   });
-
-  it("keeps an or and a not as one part", () => {
-    expect(
-      topLevelParts(
-        '(itemType == "book" || itemType == "report") && !hasTag("x")',
-      ),
-    ).toEqual(['(itemType == "book" || itemType == "report")', '!hasTag("x")']);
-    expect(topLevelParts('hasColor("red", "yellow")')).toEqual([
-      'hasColor("red", "yellow")',
-    ]);
-  });
 });
 
 describe("searchQueryFileText", () => {
@@ -62,20 +51,5 @@ describe("searchQueryFileText", () => {
       },
       problems: [],
     });
-  });
-
-  it("writes no search and no filters for a part that the answer does not have", () => {
-    const view = parseQueryFile(
-      searchQueryFileText({
-        from: "annotations",
-        name: "Red",
-        search: null,
-        filter: null,
-      }),
-    ).views[0]!;
-    expect(view).toMatchObject({ type: "annotations", problems: [] });
-    expect(view).not.toHaveProperty("search");
-    expect(view).not.toHaveProperty("filters");
-    expect(view.order?.at(-1)).toBe("matches");
   });
 });

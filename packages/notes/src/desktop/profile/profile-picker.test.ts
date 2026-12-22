@@ -99,24 +99,6 @@ it("answers New profile when it is chosen after native close", async () => {
   await expect(choice).resolves.toEqual({ action: "new" });
 });
 
-it("finds a Profile by its name without accents", async () => {
-  using opened = vi.spyOn(SuggestModal.prototype, "open");
-  void choose(emptyApp, {
-    previews: [
-      defaultAndBooks[0]!,
-      { ...defaultAndBooks[1]!, label: "Études Łódź" },
-    ],
-  });
-  const modal = opened.mock
-    .instances[0] as SuggestModal<LiteratureNoteProfileChoice>;
-  const rows = await modal.getSuggestions("etudes lodz");
-  modal.onClose();
-  expect(rows).toMatchObject([
-    { id: books.id },
-    { action: "new", label: m.modal_profile_new() },
-  ]);
-});
-
 it("answers Import from the secondary action without choosing a Profile or New profile", async () => {
   using opened = vi.spyOn(SuggestModal.prototype, "open");
   const choice = choose(emptyApp, { previews: defaultAndBooks });

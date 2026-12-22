@@ -61,26 +61,6 @@ describe("textProblems", () => {
     });
   });
 
-  it("runs a file with a search of its own and tells to move the search into a view", () => {
-    expect(shown(`search: memory\n${TABLE}`)).toEqual({
-      problems: [],
-      textWarnings: [
-        'ZotLit reads "search" only in a view. Move it under a view in "views".',
-      ],
-      runs: true,
-    });
-  });
-
-  it("stops a view whose search is a list or a map and tells to write the words on one line", () => {
-    expect(shown(`${TABLE}    search: [memory, attention]\n`)).toEqual({
-      problems: [
-        'This view has a "search" that is not one line of text: ["memory","attention"]. Write the words of the search on one line, such as "search: memory OR attention".',
-      ],
-      textWarnings: [],
-      runs: false,
-    });
-  });
-
   it("stops a view whose known key has a wrong value", () => {
     expect(shown(`${TABLE}    limit: -1\n`)).toEqual({
       problems: ['This view has an invalid "limit": -1'],

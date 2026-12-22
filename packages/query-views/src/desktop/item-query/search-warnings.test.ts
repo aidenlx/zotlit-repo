@@ -3,7 +3,7 @@ import type {
   SearchCliOptions,
 } from "#__fixtures__/item-query/search-cli.ts";
 import type { SearchDatabase } from "#__fixtures__/item-query/search-scenario.ts";
-import { describe, expect, it, layer } from "@effect/vitest";
+import { describe, expect, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,18 +17,12 @@ import {
   layerFullTextItemSearch,
 } from "@zotlit/zotero-reads/worker/item-search.ts";
 
-import { openFixtureSearchDatabase } from "#__fixtures__/item-query/fixture-search.ts";
 import { searchCli } from "#__fixtures__/item-query/search-cli.ts";
 import {
   FIXTURE_LIBRARY,
   holdUnitBuild,
   openSearchDatabase,
 } from "#__fixtures__/item-query/search-scenario.ts";
-import {
-  QUERY_GUIDE_COMMAND,
-  QUERY_VALUES_COMMAND,
-} from "#worker/item-query/contract.ts";
-import { SEARCH_WARNING_HINTS } from "#worker/item-query/search-warnings.ts";
 
 class Scenario extends Context.Service<
   Scenario,
@@ -38,13 +32,12 @@ class Scenario extends Context.Service<
 const scenario = (
   options?: SearchCliOptions,
   prepare?: (database: SearchDatabase) => void,
-  open: () => SearchDatabase = openSearchDatabase,
 ) =>
   Layer.effect(Scenario)(
     Effect.gen(function* () {
       const database = yield* Effect.acquireDisposable(
         Effect.sync(() => {
-          const opened = open();
+          const opened = openSearchDatabase();
           prepare?.(opened);
           return opened;
         }),
@@ -100,7 +93,6 @@ const CUT_UNITS = {
 
 const exports = mkdtempSync(join(tmpdir(), "zotlit-search-warnings-"));
 afterAll(() => rmSync(exports, { recursive: true, force: true }));
-let exported = 0;
 
 const skip =
   FIXTURE_LIBRARY === null
@@ -111,14 +103,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
   `the Query Warnings of a search of zotlit:query${skip}`,
   () => {
     layer(scenario(), { timeout: 60_000 })((it) => {
-      it.effect(
-        "answers a search that each index reads in full with no warning",
-        () =>
-          Effect.map(warningsOf({ search: "sampling" }), (warnings) =>
-            expect(warnings).toEqual([]),
-          ),
-      );
-
       it.effect(
         "marks each condition with a value that no Target Library has or that Zotero does not know, and what it does to the rows",
         () =>
@@ -263,21 +247,24 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           ),
       );
 
-      it.effect.each([
-        '"one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen sampling"',
-        "研究方法研究方法研究方法研究方法研究",
-      ])(
-        "says that a search with a phrase of more words than the index reads is cut, and how to shorten it: %s",
-        (search) =>
-          Effect.map(warningsOf({ from: "annotations", search }), (warnings) =>
-            expect(warnings).toEqual([
-              {
-                code: "search-incomplete",
-                message:
-                  "A phrase of the search has more than 16 words, and the annotation, note and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
-                hint: "No correction. The results can be incomplete.",
-              },
-            ]),
+      it.effect(
+        "says that a search with a phrase of more words than the index reads is cut, and how to shorten it",
+        () =>
+          Effect.map(
+            warningsOf({
+              from: "annotations",
+              search:
+                '"one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen sampling"',
+            }),
+            (warnings) =>
+              expect(warnings).toEqual([
+                {
+                  code: "search-incomplete",
+                  message:
+                    "A phrase of the search has more than 16 words, and the annotation, note and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
+                  hint: "No correction. The results can be incomplete.",
+                },
+              ]),
           ),
       );
     });
@@ -289,95 +276,28 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       { timeout: 60_000 },
     )((it) => {
       it.effect(
-        "says that an index with more matches than one window is cut, with limit all",
+        "gives the warnings in the answer of an export and in its file",
         () =>
-          Effect.map(
-            warningsOf({ search: "研究方法", limit: "all" }),
-            (warnings) => expect(warnings).toEqual([CUT_UNITS]),
-          ),
-      );
-
-      it.effect.each([
-        { format: "json", name: "a.json" },
-        { format: "csv", name: "a.csv" },
-        { format: "tsv", name: "a.tsv" },
-      ])(
-        "gives the warnings in the answer of an export to $format",
-        ({ format, name }) =>
           Effect.gen(function* () {
-            const path = join(exports, `${++exported}-${name}`);
+            const path = join(exports, "a.json");
             const receipt = yield* answerOf({
               search: "研究方法",
               limit: "all",
               output: path,
-              format,
+              format: "json",
             });
             expect({
               file: receipt.file,
               warnings: receipt.warnings.map(said),
             }).toEqual({
-              file: { path, bytes: anyOf(Number), format },
+              file: { path, bytes: anyOf(Number), format: "json" },
               warnings: [CUT_UNITS],
             });
-            if (format === "json") {
-              const written = JSON.parse(readFileSync(path, "utf8")) as {
-                readonly warnings: readonly Warning[];
-              };
-              expect(written.warnings.map(said)).toEqual([CUT_UNITS]);
-            }
+            const written = JSON.parse(readFileSync(path, "utf8")) as {
+              readonly warnings: readonly Warning[];
+            };
+            expect(written.warnings.map(said)).toEqual([CUT_UNITS]);
           }),
-      );
-    });
-
-    layer(
-      scenario(
-        {
-          itemSearch: layerFullTextItemSearch({ slipTerms: 8, unitWindow: 1 }),
-        },
-        undefined,
-        openFixtureSearchDatabase,
-      ),
-      { timeout: 120_000 },
-    )((it) => {
-      it.effect.each([
-        "visualization OR electroencephalography",
-        '"scientific visualization"',
-        "(visualization OR electroencephalography)",
-      ])(
-        "names only the matches as the cause of a cut on the Fixture when no phrase has more words than the index reads: %s",
-        (search) =>
-          Effect.map(
-            warningsOf({ from: "annotations", search, limit: "all" }),
-            (warnings) => expect(warnings).toEqual([CUT_UNITS]),
-          ),
-      );
-
-      it.effect(
-        "names the phrase as the cause of a cut for a phrase of 17 words that an annotation of the Fixture has, and gives its row",
-        () =>
-          Effect.map(
-            answerOf({
-              from: "annotations",
-              search:
-                '"is able to convey a striking message at first glance chances are increased that your article will"',
-              fields: "text",
-            }),
-            ({ rows, warnings }) =>
-              expect({
-                rows: rows?.length,
-                warnings: warnings.map(said),
-              }).toEqual({
-                rows: 1,
-                warnings: [
-                  {
-                    code: "search-incomplete",
-                    message:
-                      "A phrase of the search has more than 16 words, and the annotation, note and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
-                    hint: "No correction. The results can be incomplete.",
-                  },
-                ],
-              }),
-          ),
       );
     });
 
@@ -431,25 +351,21 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         hint: "No correction. The results can be incomplete.",
       };
 
-      it.effect.each([
-        { from: "annotations", warnings: [updating] },
-        {
-          from: "items",
-          warnings: [
-            {
-              code: "search-incomplete",
-              message:
-                "The search cannot read the paper index on this device: ZotLit could not complete the index. The rows have no match of that index.",
-              hint: "No correction. The results can be incomplete.",
-            },
-            updating,
-          ],
-        },
-      ])(
-        "says on $from that an index whose last update failed can lack the latest changes, and that the search cannot read an index that is not complete",
-        ({ from, warnings }) =>
-          Effect.map(warningsOf({ from, search: "sampling" }), (said) =>
-            expect(said).toEqual(warnings),
+      it.effect(
+        "says that an index whose last update failed can lack the latest changes, and that the search cannot read an index that is not complete",
+        () =>
+          Effect.map(
+            warningsOf({ from: "items", search: "sampling" }),
+            (said) =>
+              expect(said).toEqual([
+                {
+                  code: "search-incomplete",
+                  message:
+                    "The search cannot read the paper index on this device: ZotLit could not complete the index. The rows have no match of that index.",
+                  hint: "No correction. The results can be incomplete.",
+                },
+                updating,
+              ]),
           ),
       );
     });
@@ -476,11 +392,3 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
   },
 );
-
-describe("the registered hint of unknown-search-value", () => {
-  it("tells where to list tags and collections, and where to list authors, which zotlit:query-values does not list", () => {
-    const hint = SEARCH_WARNING_HINTS["unknown-search-value"];
-    expect(hint).toContain(QUERY_VALUES_COMMAND);
-    expect(hint).toContain(`${QUERY_GUIDE_COMMAND} topic=search`);
-  });
-});

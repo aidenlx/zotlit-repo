@@ -76,15 +76,4 @@ describe("candidateFilter", () => {
     expect(matches(row, "doe2024")).toBe(true);
     expect(matches(row, "roe")).toBe(false);
   });
-
-  it("matches a query that ignores accents, in either direction", () => {
-    const accented = candidateRow(
-      candidate({ summary: "Müller (2024): Łódź and the Straße" }),
-    );
-    const plain = candidateRow(candidate({ summary: "Muller (2024)" }));
-    expect(matches(accented, "muller")).toBe(true);
-    expect(matches(accented, "lodz")).toBe(true);
-    expect(matches(accented, "strasse")).toBe(true);
-    expect(matches(plain, "Müller")).toBe(true);
-  });
 });

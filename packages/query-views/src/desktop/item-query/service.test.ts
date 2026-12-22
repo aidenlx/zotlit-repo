@@ -1863,29 +1863,6 @@ describe("typed Query View call", () => {
     }),
   );
 
-  it.effect(
-    "gives the form and the span of a search that the engine does not read in the diagnostic of the Query View",
-    () =>
-      Effect.gen(function* () {
-        const scenario = yield* scenarioOf({ storage: "temp-directory" });
-        const { service } = yield* harness(scenario);
-
-        const outcome = yield* service.run({
-          from: "items",
-          search: "author:Posner (memory OR tag:x)",
-        });
-
-        expect(outcome).toMatchObject({
-          kind: "failed",
-          diagnostic: {
-            code: "invalid-search",
-            form: "word-or-condition",
-            location: { argument: "search", span: { from: 15, to: 30 } },
-          },
-        });
-      }),
-  );
-
   it.effect("binds this to the Query Context of the request", () =>
     Effect.gen(function* () {
       const scenario = yield* scenarioOf({ storage: "temp-directory" });

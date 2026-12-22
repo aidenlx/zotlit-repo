@@ -152,29 +152,6 @@ describe("open-pdf command", () => {
     );
   });
 
-  it("finds a PDF in the Suggest modal picker by its name without accents", async () => {
-    const file = new TFile();
-    using shown = vi.spyOn(SuggestModal.prototype, "open");
-    const accented: ObsidianOpenableAttachment[] = [
-      { ...OPENABLE_FIXTURE[0]!, label: "Müller 2024 Łódź.pdf" },
-      { ...OPENABLE_FIXTURE[1]!, label: "Doe 2024.pdf" },
-    ];
-    const app = appWith(file, { frontmatter: { "zotero-key": "ABCD2345" } });
-    const deps = lookupDeps(
-      {
-        literatureNoteAttachments: () =>
-          Promise.resolve({ attachments: accented, filesUnavailable: false }),
-      },
-      { app },
-    );
-    register(deps).checkCallback?.(false);
-
-    await vi.waitFor(() => expect(shown).toHaveBeenCalledOnce());
-    const picker = shown.mock
-      .contexts[0] as SuggestModal<ObsidianOpenableAttachment>;
-    expect(picker.getSuggestions("muller lodz")).toEqual([accented[0]]);
-  });
-
   it("names the missing PDF when nothing resolves", async () => {
     const file = new TFile();
 

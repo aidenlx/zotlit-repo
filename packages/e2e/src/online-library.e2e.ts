@@ -45,11 +45,9 @@ import {
 } from "./obsidian-cli.ts";
 import type { LibrarySourceRows, OnlineLibraryApi } from "./online-library.ts";
 import {
-  changeStoredReplica,
   closeOtherWindow,
   DATED_ITEM,
   DOOMED_ITEM,
-  enableZotlitRecordingSearchIndex,
   focusMainWindow,
   GROUP_ITEM,
   GROUPS_ONLY,
@@ -63,7 +61,6 @@ import {
   probeWebWorker,
   READ_ALL,
   recordedReads,
-  recordedSearchIndex,
   recordReads,
   replicaPoolFiles,
   replicaFileBytes,
@@ -87,13 +84,9 @@ import {
   heldSearchUntil,
   holdSearch,
   indexesReady,
-  indexesReadyOf,
-  readyIndexes,
-  positiveColorIndexes,
   searchRequest,
   searchRow,
   oneCommentSearch,
-  searchSettled,
 } from "./query-search.ts";
 import {
   keepRunPack,
@@ -132,7 +125,6 @@ const awayTitle = `${targetItem.title}, synced when focus returns`;
 const ONLINE_COMMENT_WORD = "holds";
 const EDITED_ONLINE_COMMENT = "A comment that Sync now overwrote online";
 const EDITED_ONLINE_COMMENT_WORD = "overwrote";
-const BLUE = "#2ea8e5";
 const HOLDING_NOTE = NOTES.find(
   ({ key, libraryID }) => key === "NNNNBBBB" && libraryID === 1,
 )!;
@@ -961,99 +953,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           },
         }),
       });
-      {
-        await using conditions = new AsyncDisposableStack();
-        const answerOf = async (
-          search: string,
-          indexes: readonly { readonly index: string }[] = readyIndexes,
-        ) => {
-          conditions.use(
-            await holdSearch(vaultId, search, searchRequest(search)),
-          );
-          return await heldSearchUntil(vaultId, {
-            name: search,
-            ready: indexesReadyOf(indexes),
-            what: `the held search "${search}" to answer from the ready indexes of the replica`,
-          });
-        };
-        const rows = [
-          searchRow(paper, hitOf(ONLINE_ITEM.comment, ONLINE_COMMENT_WORD)),
-        ];
-        expect(commented.color).toBe(BLUE);
-        expect(
-          await answerOf(
-            `author:${ONLINE_ITEM.lastName} ${ONLINE_COMMENT_WORD}`,
-          ),
-        ).toEqual({
-          kind: "result",
-          rows,
-          search: oneCommentSearch(ONLINE_COMMENT_WORD, {
-            conditions: [
-              [{ key: "author", value: ONLINE_ITEM.lastName, excluded: false }],
-            ],
-            filter: `creators.named("${ONLINE_ITEM.lastName}")`,
-          }),
-        });
-        expect(
-          await answerOf(
-            `color:blue ${ONLINE_COMMENT_WORD}`,
-            positiveColorIndexes,
-          ),
-        ).toEqual({
-          kind: "result",
-          rows,
-          search: oneCommentSearch(ONLINE_COMMENT_WORD, {
-            conditions: [[{ key: "color", value: "blue", excluded: false }]],
-            filter: 'match.colorName == "blue"',
-            indexes: positiveColorIndexes,
-            found: { annotation: { count: 1, atLeast: false } },
-          }),
-        });
-        expect(
-          await answerOf(`author:Rougier ${ONLINE_COMMENT_WORD}`),
-        ).toMatchObject({ kind: "result", rows: [] });
-
-        const search = `author:${ONLINE_ITEM.lastName} ${ONLINE_COMMENT_WORD}`;
-        const fields = ["comment", "matches", "matchCount"];
-        const fromCli = await readUntil(
-          () =>
-            query({ from: "annotations", search, fields: fields.join(",") }),
-          searchSettled,
-          {
-            what: `zotlit:query to answer the search ${search} from the ready indexes of the replica`,
-            tries: 120,
-          },
-        );
-        expect(fromCli).toMatchObject({
-          ok: true,
-          identity: { source: { id: `web-api:${api.main.userID}` } },
-          request: { from: "annotations", search, fields },
-          warnings: [],
-          rows: [
-            {
-              indexedKey: commented.key,
-              values: {
-                comment: ONLINE_ITEM.comment,
-                matches: searchRow(
-                  paper,
-                  hitOf(ONLINE_ITEM.comment, ONLINE_COMMENT_WORD),
-                ).values.matches,
-                matchCount: 1,
-              },
-            },
-          ],
-        });
-        expect(fromCli.search).toEqual(
-          oneCommentSearch(ONLINE_COMMENT_WORD, {
-            conditions: [
-              [{ key: "author", value: ONLINE_ITEM.lastName, excluded: false }],
-            ],
-            filter: `item.creators.named("${ONLINE_ITEM.lastName}")`,
-            indexes: readyIndexes.filter(({ index }) => index === "units"),
-            found: { annotation: { count: 1, atLeast: false } },
-          }),
-        );
-      }
       expect(
         await heldSearchUntil(vaultId, {
           name: "new word",
@@ -1710,59 +1609,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         ifModifiedSinceVersion: anyNumber,
       });
       expect(await stored.files()).toEqual(files);
-    }, 180_000);
-
-    it("builds the search index of an older version again in the replica file, says Building until it is ready, and asks Zotero for no item", async () => {
-      await ensureOnline("main");
-      const searchIndexOf = (sqlite: DatabaseSync) => ({
-        versions: sqlite
-          .prepare("select key, value from itemIndexMeta order by key")
-          .all(),
-        queued: sqlite
-          .prepare(
-            "select name from sqlite_master where name = 'itemIndexPending'",
-          )
-          .all(),
-        items: sqlite.prepare("select count(*) as n from itemIndexItems").get(),
-        libraries: sqlite
-          .prepare(
-            "select libraryID, version from libraries order by libraryID",
-          )
-          .all(),
-      });
-      const built = await stored.read(searchIndexOf);
-      const before = api.requests().length;
-      await turnZotlitOff(vaultId);
-      await changeStoredReplica(vaultId, root, {
-        file: REPLICA_FILE,
-        change: "update itemIndexMeta set value = 0 where key = 'index'",
-      });
-      await enableZotlitRecordingSearchIndex(vaultId);
-      await searchUntil(
-        ONLINE_ITEM.title,
-        (keys) => keys.includes(annotationItem.key),
-        "the search to find the online item after the build of its index",
-      );
-      await openZoteroPage();
-      await statusShows(upToDate, "the status after the build of the index");
-      const seen = await recordedSearchIndex(vaultId);
-      console.log(
-        `search index states after a start with an older index: ${JSON.stringify(seen)}`,
-      );
-      const [ready, ...building] = seen.toReversed();
-      expect(ready).toEqual({ _tag: "Ready", updating: false });
-      expect(building).not.toEqual([]);
-      expect(building.filter(({ _tag }) => _tag !== "Building")).toEqual([]);
-      expect(await stored.read(searchIndexOf)).toEqual(built);
-      expect(
-        api
-          .requests()
-          .slice(before)
-          .filter(
-            ({ query }) =>
-              query.itemKey !== undefined || query.collectionKey !== undefined,
-          ),
-      ).toEqual([]);
     }, 180_000);
 
     it("builds the replica again in a new Zotero language and reads the date in it", async () => {

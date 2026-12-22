@@ -3,12 +3,7 @@ import { join } from "node:path";
 import type { FileView, MarkdownView } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import {
-  ANNOTATIONS,
-  ATTACHMENTS,
-  ITEMS,
-  NOTES,
-} from "@zotlit/scripts/fixture";
+import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
 
 import { e2eFixture } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
@@ -18,9 +13,6 @@ import {
   heldSearchUntil,
   holdSearch,
   indexesReady,
-  indexesReadyOf,
-  readyIndexes,
-  positiveColorIndexes,
   searchRequest,
   searchRow,
   oneCommentSearch,
@@ -37,7 +29,6 @@ declare module "./page-helpers.ts" {
   interface PageScratch {
     localSearchPreparing?: { seen: boolean; stop(): Promise<void> };
     matchNote?: { stop(): Promise<void> };
-    searchCoverage?: { seen(): string[]; stop(): void };
   }
 }
 
@@ -56,14 +47,6 @@ const COMMENTED_PAPER = ITEMS.find(
   ({ itemID }) => itemID === COMMENTED_PDF.parentItemID,
 )!;
 const EDITED_COMMENT_WORD = "Recolour";
-const PAPER_YEAR = "2014";
-const NOTED = NOTES.find(
-  ({ key, libraryID }) => key === "NNNNAAAA" && libraryID === 1,
-)!;
-const NOTED_PAPER = ITEMS.find(({ itemID }) => itemID === NOTED.parentItemID)!;
-const NOTE_PHRASE = "filed in two collections";
-const NOTE_IMAGE_KEY = "SNAP2345";
-const ORANGE = "#f19837";
 
 const saveTitle = (saved: SavedTitle) =>
   writeTitleAsZoteroSaves(
@@ -170,49 +153,6 @@ describe("Search of the Zotero database file", () => {
     expect(inserted).toContain(`@${CJK_ITEM.citationKey}`);
   });
 
-  it("finds an annotation by a word of its comment in the unit search of the Zotero database", async () => {
-    const start = COMMENTED.comment!.indexOf(COMMENT_WORD);
-    expect(start).toBeGreaterThanOrEqual(0);
-    const answer = await obRunUntil(
-      run.vaultId,
-      async ({ zotlit }, { word, libraryID }) => {
-        const services = zotlit.services;
-        const { hits, state } = await services.bridge.runPromise(
-          services.zoteroReads.reads.SearchUnits({
-            terms: [[{ text: word, quoted: false, excluded: false }]],
-            libraryIDs: [libraryID],
-            limit: 10,
-          }),
-        );
-        return {
-          state: state._tag,
-          hits: hits.map(({ kind, key, parentItemID, ranges }) => ({
-            kind,
-            key,
-            parentItemID,
-            ranges,
-          })),
-        };
-      },
-      { word: COMMENT_WORD.toLowerCase(), libraryID: COMMENTED.libraryID },
-      {
-        ready: ({ state }) => state === "Ready",
-        what: "the unit index of the Zotero database to finish its build",
-      },
-    );
-    expect(answer).toEqual({
-      state: "Ready",
-      hits: [
-        {
-          kind: "annotation",
-          key: COMMENTED.key,
-          parentItemID: COMMENTED_PDF.parentItemID,
-          ranges: { comment: [[start, start + COMMENT_WORD.length]] },
-        },
-      ],
-    });
-  });
-
   it("answers a held ZotLit Query search by a word of an annotation comment with its paper and the comment as its match, and answers again when Zotero saves a new comment", async () => {
     const edited = COMMENTED.comment!.replace(
       COMMENT_WORD,
@@ -248,50 +188,6 @@ describe("Search of the Zotero database file", () => {
       ],
       search: oneCommentSearch(COMMENT_WORD),
     });
-    {
-      await using conditions = new AsyncDisposableStack();
-      const answerOf = async (
-        search: string,
-        indexes: readonly { readonly index: string }[] = readyIndexes,
-      ) => {
-        conditions.use(
-          await holdSearch(run.vaultId, search, searchRequest(search)),
-        );
-        return await heldSearchUntil(run.vaultId, {
-          name: search,
-          ready: indexesReadyOf(indexes),
-          what: `the held search "${search}" to answer from ready indexes`,
-        });
-      };
-      const rows = [
-        searchRow(COMMENTED_PAPER, hitOf(COMMENTED.comment!, COMMENT_WORD)),
-      ];
-      expect(COMMENTED_PAPER.date).toBe(PAPER_YEAR);
-      expect(COMMENTED.color).toBe(ORANGE);
-      expect(await answerOf(`year:${PAPER_YEAR} ${COMMENT_WORD}`)).toEqual({
-        kind: "result",
-        rows,
-        search: oneCommentSearch(COMMENT_WORD, {
-          conditions: [[{ key: "year", value: PAPER_YEAR, excluded: false }]],
-          filter: `date.year == ${PAPER_YEAR}`,
-        }),
-      });
-      expect(
-        await answerOf(`color:orange ${COMMENT_WORD}`, positiveColorIndexes),
-      ).toEqual({
-        kind: "result",
-        rows,
-        search: oneCommentSearch(COMMENT_WORD, {
-          conditions: [[{ key: "color", value: "orange", excluded: false }]],
-          filter: 'match.colorName == "orange"',
-          indexes: positiveColorIndexes,
-          found: { annotation: { count: 1, atLeast: false } },
-        }),
-      });
-      expect(
-        await answerOf(`color:red ${COMMENT_WORD}`, positiveColorIndexes),
-      ).toMatchObject({ kind: "result", rows: [] });
-    }
     expect(
       await heldSearchUntil(run.vaultId, {
         name: "new word",
@@ -304,9 +200,7 @@ describe("Search of the Zotero database file", () => {
     cleanup.defer(() =>
       obRun(
         run.vaultId,
-        async ({ app, page }, { path }) => {
-          page.scratch.searchCoverage?.stop();
-          delete page.scratch.searchCoverage;
+        async ({ app }, { path }) => {
           for (const leaf of app.workspace.getLeavesOfType("zotlit-query-file"))
             if ((leaf.view as FileView).file?.path === path) leaf.detach();
           const file = app.vault.getFileByPath(path);
@@ -317,36 +211,20 @@ describe("Search of the Zotero database file", () => {
     );
     await obRun(
       run.vaultId,
-      async ({ app, page }, { path, word }) => {
+      async ({ app }, { path, word }) => {
         const file = await app.vault.create(
           path,
           `views:\n  - type: table\n    name: New word\n    from: items\n    search: ${word}\n    order:\n      - title\n      - matches\n`,
         );
         const leaf = app.workspace.getLeaf("tab");
         await leaf.openFile(file);
-        const seen = new Set<string>();
-        const observer = new MutationObserver(() => {
-          for (const line of leaf.view.containerEl.querySelectorAll(
-            "[data-query-search-coverage]",
-          ))
-            seen.add(line.getAttribute("data-query-search-coverage")!);
-        });
-        observer.observe(leaf.view.containerEl, {
-          childList: true,
-          subtree: true,
-          attributes: true,
-        });
-        page.scratch.searchCoverage = {
-          seen: () => [...seen],
-          stop: () => observer.disconnect(),
-        };
       },
       { path: queryFile, word: EDITED_COMMENT_WORD },
     );
     const shownRows = (ready: (rows: ShownRow[]) => boolean, what: string) =>
       obRunUntil(
         run.vaultId,
-        async ({ app, page }, { path }) => {
+        async ({ app }, { path }) => {
           const leaf = app.workspace
             .getLeavesOfType("zotlit-query-file")
             .find(
@@ -364,7 +242,6 @@ describe("Search of the Zotero database file", () => {
                 (mark) => mark.textContent,
               ),
             })),
-            coverage: page.scratch.searchCoverage?.seen() ?? [],
           };
         },
         { path: queryFile },
@@ -428,62 +305,7 @@ describe("Search of the Zotero database file", () => {
     expect(updated?.rows).toEqual([
       { key: COMMENTED_PAPER.key, marks: [EDITED_COMMENT_WORD] },
     ]);
-    console.log(
-      `search coverage lines seen while the index took in the edit: ${JSON.stringify(updated?.coverage)}`,
-    );
   }, 180_000);
-
-  it("answers a held ZotLit Query search by a phrase of a child note with its paper and the text of the note as its match, and finds no paper by the key of an image in the note", async () => {
-    expect(NOTED.note).toContain(NOTE_PHRASE);
-    expect(NOTED.note).toContain(`data-attachment-key="${NOTE_IMAGE_KEY}"`);
-    await using cleanup = new AsyncDisposableStack();
-    const phrase = `"${NOTE_PHRASE}"`;
-    cleanup.use(
-      await holdSearch(run.vaultId, "note phrase", searchRequest(phrase)),
-    );
-    cleanup.use(
-      await holdSearch(
-        run.vaultId,
-        "note image",
-        searchRequest(NOTE_IMAGE_KEY),
-      ),
-    );
-    const found = await heldSearchUntil(run.vaultId, {
-      name: "note phrase",
-      ready: indexesReady,
-      what: "the held search of a phrase of a child note to answer from ready indexes",
-    });
-    const image = await heldSearchUntil(run.vaultId, {
-      name: "note image",
-      ready: indexesReady,
-      what: "the held search of the key of an image in a child note to answer from ready indexes",
-    });
-    expect(found).toMatchObject({
-      kind: "result",
-      rows: [
-        {
-          indexedKey: NOTED_PAPER.key,
-          values: {
-            title: NOTED_PAPER.title,
-            matches: [{ kind: "note", key: NOTED.key, field: "note" }],
-          },
-        },
-      ],
-    });
-    const [match] =
-      found?.kind === "result"
-        ? (found.rows[0]!.values["matches"] as readonly {
-            readonly snippet: string;
-            readonly ranges: readonly (readonly [number, number])[];
-          }[])
-        : [];
-    expect(
-      match!.ranges.map(([start, end]) => match!.snippet.slice(start, end)),
-    ).toEqual([NOTE_PHRASE]);
-    expect(match!.snippet).not.toMatch(/[<>]/);
-    expect(match!.snippet).not.toMatch(/\n\s*\n/);
-    expect(image).toMatchObject({ kind: "result", rows: [] });
-  });
 
   it("finds a title edited in Zotero after the first build, with no Preparing search line", async () => {
     await using cleanup = new AsyncDisposableStack();

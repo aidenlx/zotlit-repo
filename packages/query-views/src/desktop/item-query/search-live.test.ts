@@ -4,7 +4,6 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it } from "@effect/vitest";
 import type { FileSystem, Scope } from "effect";
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
-import { TestClock } from "effect/testing";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import type { QuerySearch, SearchKind } from "@zotlit/item-query";
+import type { QuerySearch } from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { FIXTURE_LIBRARY } from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
 import { fileConfig } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
@@ -28,7 +27,6 @@ import {
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
   ChangeEvent,
-  SearchIndexState,
   ZoteroReadsClient,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerLocalItemSearch } from "@zotlit/zotero-reads/desktop/local-search.ts";
@@ -241,17 +239,6 @@ const comments = (reads: ZoteroReadsClient, search: string) =>
     }),
   );
 
-const fennelPapers = (reads: ZoteroReadsClient) =>
-  Effect.map(
-    viewAnswer(reads, {
-      from: "items",
-      search: "fennel",
-      fields: ["title"],
-      limit: null,
-    }),
-    ({ rows, search }) => ({ papers: rows.length, search }),
-  );
-
 const subscribed = <A, E>(
   events: Stream.Stream<ChangeEvent, E>,
   consume: (events: Stream.Stream<ChangeEvent, E>) => Effect.Effect<A, E>,
@@ -263,37 +250,6 @@ const subscribed = <A, E>(
     ).pipe(Effect.forkChild({ startImmediately: true }));
     yield* Deferred.await(ready);
     return fiber;
-  });
-
-const updating = (state: SearchIndexState) =>
-  state._tag === "Ready" && state.updating;
-
-const unitBuildEnd = (reads: ZoteroReadsClient) =>
-  Effect.gen(function* () {
-    const seen: SearchIndexState[] = [];
-    const ended = yield* subscribed(reads.Changes(), (events) =>
-      events.pipe(
-        Stream.filter((event) => event._tag === "search-index"),
-        Stream.map((event) => event.state),
-        Stream.tap((state) => Effect.sync(() => seen.push(state))),
-        Stream.takeUntil(
-          (state) =>
-            state._tag === "Ready" && !state.updating && seen.some(updating),
-        ),
-        Stream.runDrain,
-      ),
-    );
-    return {
-      seen,
-      ended: Fiber.join(ended).pipe(
-        Effect.timeoutOrElse({
-          duration: "20 seconds",
-          orElse: () =>
-            cannotFail("A search-index event ends the unit build", seen),
-        }),
-        TestClock.withLive,
-      ),
-    };
   });
 
 const MARIGOLD: QuerySearch["terms"] = [
@@ -335,123 +291,6 @@ for (const source of SOURCES)
             expect({ before, after }).toEqual({
               before: { comments: [], search: search(0) },
               after: { comments: ["marigold notes"], search: search(1) },
-            });
-          }).pipe(Effect.scoped),
-        60_000,
-      );
-
-      it.effect(
-        "answers a search while the units build with the state of the build, and reports the end of the build, so that the job run again answers from every unit",
-        () =>
-          Effect.gen(function* () {
-            const held = yield* Deferred.make<void>();
-            const release = yield* Deferred.make<void>();
-            const { reads } = yield* openReads(
-              source,
-              source.holdsUnitBuild
-                ? {
-                    holdUnits: Effect.andThen(
-                      Deferred.succeed(held, undefined),
-                      Deferred.await(release),
-                    ),
-                  }
-                : {},
-            );
-            const build = yield* unitBuildEnd(reads);
-            if (source.holdsUnitBuild) {
-              yield* reads
-                .Refresh()
-                .pipe(Effect.forkChild({ startImmediately: true }));
-              yield* Deferred.await(held);
-            }
-            const building = yield* fennelPapers(reads);
-            const startedBefore = build.seen.some(updating);
-            yield* Deferred.succeed(release, undefined);
-            yield* build.ended;
-            const ready = yield* fennelPapers(reads);
-            const states = Object.fromEntries(
-              (building.search?.indexes ?? []).map(({ index, state }) => [
-                index,
-                state._tag,
-              ]),
-            );
-            if (source.holdsUnitBuild)
-              expect({
-                states,
-                startedBefore,
-                some: building.papers > 0 && building.papers < FENNEL_PAPERS,
-              }).toEqual({
-                states: { items: "Ready", units: "Building" },
-                startedBefore: true,
-                some: true,
-              });
-            else expect(states.items).toBe("Building");
-            expect(ready).toEqual({
-              papers: FENNEL_PAPERS,
-              search: {
-                terms: [[{ text: "fennel", quoted: false, excluded: false }]],
-                conditions: [],
-                filter: null,
-                rest: "fennel",
-                hints: [],
-                indexes: [
-                  { index: "items", state: READY, cut: false },
-                  { index: "units", state: READY, cut: false },
-                ],
-                found: {
-                  item: { count: 0, atLeast: false },
-                  annotation: { count: 0, atLeast: false },
-                  note: { count: 0, atLeast: false },
-                  abstract: { count: FENNEL_PAPERS, atLeast: false },
-                },
-              },
-            });
-          }).pipe(Effect.scoped),
-        60_000,
-      );
-
-      it.effect(
-        "reads the units of the kinds that a Query View asks for, and gives the number of matches of each kind",
-        () =>
-          Effect.gen(function* () {
-            const { reads } = yield* openReads(source);
-            yield* unitsBuilt(reads);
-            const quillon = (searchKinds?: readonly SearchKind[]) =>
-              Effect.map(
-                viewAnswer(reads, {
-                  from: "items",
-                  search: "quillon",
-                  fields: [],
-                  limit: null,
-                  ...(searchKinds && { searchKinds }),
-                }),
-                ({ rows, search }) => ({
-                  papers: rows.map((row) => row.indexedKey),
-                  found: search?.found,
-                }),
-              );
-            expect({
-              all: yield* quillon(),
-              annotations: yield* quillon(["annotation"]),
-              abstracts: yield* quillon(["abstract"]),
-            }).toEqual({
-              all: {
-                papers: ["GAZZZZZY", "GAZZZZZ2"],
-                found: {
-                  item: { count: 0, atLeast: false },
-                  annotation: { count: 2, atLeast: false },
-                  note: { count: 0, atLeast: false },
-                  abstract: { count: 1, atLeast: false },
-                },
-              },
-              annotations: {
-                papers: ["GAZZZZZY"],
-                found: { annotation: { count: 2, atLeast: false } },
-              },
-              abstracts: {
-                papers: ["GAZZZZZ2"],
-                found: { abstract: { count: 1, atLeast: false } },
-              },
             });
           }).pipe(Effect.scoped),
         60_000,

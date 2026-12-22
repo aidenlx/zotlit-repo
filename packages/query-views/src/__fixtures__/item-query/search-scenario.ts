@@ -13,7 +13,6 @@ import {
   writeLocalUnitStep,
 } from "@zotlit/db/search";
 import type {
-  FoundUnits,
   ItemQueryRequest,
   QueryDataset,
   QueryResult,
@@ -32,7 +31,6 @@ import {
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { Connection, layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 import type { QueryJobRunner } from "@zotlit/zotero-reads/worker/handlers.ts";
-import type { ItemSearch } from "@zotlit/zotero-reads/worker/item-search.ts";
 import { layerFullTextItemSearch } from "@zotlit/zotero-reads/worker/item-search.ts";
 import { withItemQueryScheduler } from "@zotlit/zotero-reads/worker/item-scan.ts";
 
@@ -40,7 +38,7 @@ import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
 
 export { FIXTURE_LIBRARY };
 
-export const SCENARIO_SEARCH_LIBRARIES = [
+const SCENARIO_SEARCH_LIBRARIES = [
   SCENARIO_LIBRARIES.personal,
   SCENARIO_LIBRARIES.group,
 ] as const;
@@ -48,7 +46,7 @@ export const SCENARIO_SEARCH_LIBRARIES = [
 const PERSONAL = SCENARIO_LIBRARIES.personal.libraryID;
 const GROUP = SCENARIO_LIBRARIES.group.libraryID;
 
-export const SCENARIO_ABSTRACTS: readonly (readonly [key: string, libraryID: number, text: string])[] = [
+const SCENARIO_ABSTRACTS: readonly (readonly [key: string, libraryID: number, text: string])[] = [
   ["BK2MNTH2", PERSONAL, "Random sampling for everyone, with samples drawn by lot."],
   ["CNF2TEXT", PERSONAL, "A literature review of forthcoming results and their data."],
   ["RPT2NDTE", PERSONAL, "Review: literature on labs. 本文的研究方法与数据库"],
@@ -58,7 +56,7 @@ export const SCENARIO_ABSTRACTS: readonly (readonly [key: string, libraryID: num
   ["GRP2BK22", GROUP, "An exact count of group books."],
 ];
 
-export const SCENARIO_ANNOTATION_TEXTS: readonly (readonly [
+const SCENARIO_ANNOTATION_TEXTS: readonly (readonly [
   key: string,
   libraryID: number,
   change: { readonly text?: string; readonly comment?: string },
@@ -89,7 +87,7 @@ const SCENARIO_NOTES: readonly (readonly [key: string, libraryID: number, note: 
 
 const SCENARIO_NOTE_TAG = { key: "NTE2CHLD", libraryID: PERSONAL, tag: "margin" } as const;
 
-export const SCENARIO_NEW_ANNOTATION = {
+const SCENARIO_NEW_ANNOTATION = {
   key: "ANN2CJK2",
   libraryID: GROUP,
   modelKey: "ANN2GRUP",
@@ -198,7 +196,6 @@ export type SearchRequest = Omit<ItemQueryRequest, "libraries"> &
 
 export interface SearchAnswer {
   readonly exit: Exit.Exit<QueryResult, unknown>;
-  readonly found: readonly FoundUnits[];
 }
 
 export interface SearchReads {
@@ -213,9 +210,7 @@ type ItemIndexState = Effect.Success<
 >;
 
 export interface SearchReadsOptions {
-  readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
   readonly itemIndex?: ItemIndexState;
-  readonly beforeReadBelow?: Effect.Effect<void>;
 }
 
 const ATTACHMENT_PATHS = { dataDir: "/zotero", baseAttachmentPath: null };
@@ -223,7 +218,7 @@ const VAULT = { name: "Research", path: "/vaults/research" };
 
 export const searchReads = Effect.fnUntraced(function* (
   db: NodeDatabaseClient,
-  options: SearchReadsOptions = {},
+  { itemIndex }: SearchReadsOptions = {},
 ): Effect.fn.Return<SearchReads, never, Scope.Scope> {
   const pending = new Map<
     string,
@@ -233,21 +228,6 @@ export const searchReads = Effect.fnUntraced(function* (
     run: (job, read) =>
       Effect.gen(function* () {
         const entry = pending.get(job.id)!;
-        const found: FoundUnits[] = [];
-        const search = read.search;
-        const record = (units: FoundUnits) =>
-          Effect.sync(() => found.push(units));
-        const port = search && {
-          ...search,
-          find: (request: Parameters<typeof search.find>[0]) =>
-            Effect.tap(search.find(request), record),
-          findNext: (...below: Parameters<typeof search.findNext>) =>
-            Effect.andThen(
-              options.beforeReadBelow ?? Effect.void,
-              Effect.tap(search.findNext(...below), record),
-            ),
-          marks: search.marks,
-        };
         const exit = yield* Effect.exit(
           collectQuery(entry.dataset, {
             libraries: SCENARIO_SEARCH_LIBRARIES,
@@ -259,18 +239,17 @@ export const searchReads = Effect.fnUntraced(function* (
               libraryRevision: read.libraryRevision,
               ...(read.recentRows && { recentRows: read.recentRows }),
             }),
-            Effect.provideService(ItemQuerySearch, port ?? null),
+            Effect.provideService(ItemQuerySearch, read.search ?? null),
             withItemQueryScheduler,
           ),
         );
-        entry.answer = { exit, found };
+        entry.answer = { exit };
         return { command: job.command };
       }),
     answer: () => Stream.empty,
     cancelled: (job) => ({ command: job.command }),
   };
   const shared = layerRcRef(sharedClientOpener(db));
-  const { itemIndex } = options;
   const connection =
     itemIndex === undefined
       ? shared
@@ -284,7 +263,7 @@ export const searchReads = Effect.fnUntraced(function* (
         ).pipe(Layer.provide(shared));
   const reads = yield* inProcessClient(connection, {
     queryJobs: runner,
-    itemSearch: options.itemSearch ?? layerFullTextItemSearch({ slipTerms: 8 }),
+    itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
   });
   let jobs = 0;
   return {
