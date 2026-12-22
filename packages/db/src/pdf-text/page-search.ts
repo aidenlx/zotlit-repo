@@ -37,13 +37,12 @@ export function matchingPages(
     readonly attachmentIDs: readonly number[] | null;
   },
 ): PageMatches {
-  const search = { match, limit: limit + 1 };
+  const search = { match, sourceID, limit: limit + 1 };
   const ranks = db.all(
     attachmentIDs === null
       ? pageRanks(search)
       : pageRanksIn({
           ...search,
-          sourceID,
           itemIDs: JSON.stringify(attachmentIDs),
         }),
   );

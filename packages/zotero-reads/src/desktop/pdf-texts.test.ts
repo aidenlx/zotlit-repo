@@ -227,6 +227,43 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     expect(rows.map(({ itemID }) => itemID)).toEqual([12]);
   });
 
+  it("finds the best pages of the library that is open when another has more and better ones", () => {
+    using store = memoryStore();
+    const { db } = store;
+    const keepLines = (file: PdfTextFile, sourceID: string, lines: string[]) =>
+      keepPdfText(
+        db,
+        { ...file, sourceID },
+        {
+          parts: plainParts(
+            encodePdfText({
+              source: "text-layer",
+              pages: lines.map((line) => printedPage([line])),
+            }),
+          ),
+          pageCount: lines.length,
+          textPages: lines.length,
+        },
+      );
+    const better = ["ice", "moraine", "valley", "crevasse", "snow"].map(
+      (word) => `glacier ${word}`,
+    );
+    keepLines(pdf(11, "PDF00001", "better"), "/one.sqlite", better);
+    const lines = ["The glacier is one word of a long line here."];
+    keepLines(pdf(12, "PDF00002", "longer"), "/other.sqlite", lines);
+    for (const _ of settleTexts(db, asPlain));
+
+    const { rows, hasMore } = matchingPages(db, "/other.sqlite", {
+      match: "glacier",
+      limit: 3,
+      attachmentIDs: null,
+    });
+    expect({ rows: rows.map(({ itemID }) => itemID), hasMore }).toEqual({
+      rows: [12],
+      hasMore: false,
+    });
+  });
+
   it.effect(
     "gives two papers with the same bytes one text, and forgets it when a window no longer has their PDFs",
     Effect.fnUntraced(function* () {
