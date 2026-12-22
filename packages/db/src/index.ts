@@ -64,11 +64,11 @@ export {
 export {
   getAttachmentByItemId,
   getAttachmentFile,
-  getAttachmentPage,
+  getAttachmentPathPage,
   getAttachmentByKey,
   getAttachmentsByKey,
   getAttachmentsByParents,
-  type AttachmentWithParentKey,
+  type AttachmentPathEntry,
 } from "./queries/attachments.ts";
 export {
   getChildNotesByParentIDs,

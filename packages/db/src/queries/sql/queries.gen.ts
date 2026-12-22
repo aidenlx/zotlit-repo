@@ -72,12 +72,20 @@ export const annotations = query<
   ["parentItemID", "libraryID", "keys"],
 );
 
-export type AttachmentPageRow = { itemID: number };
-export const attachmentPage = query<
+export type AttachmentPathPageRow = {
+  itemID: number;
+  key: string;
+  linkMode: LinkMode;
+  contentType: string | null;
+  path: string | null;
+  groupID: number | null;
+  parentKey: string | null;
+};
+export const attachmentPathPage = query<
   { afterItemID: number; limit: number },
-  AttachmentPageRow
+  AttachmentPathPageRow
 >(
-  "select a.itemID from itemAttachments as a\nwhere a.itemID > ?\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.itemID\nlimit ?",
+  "select a.itemID, i.key, a.linkMode, a.contentType, a.path,\n  (select groupID from groups where libraryID = i.libraryID) as groupID,\n  (select key from items where itemID = a.parentItemID) as parentKey\nfrom itemAttachments as a\njoin items as i on i.itemID = a.itemID\nwhere a.itemID > ?\n  and a.linkMode <> 3\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.itemID\nlimit ?",
   ["afterItemID", "limit"],
 );
 
@@ -92,7 +100,6 @@ export type AttachmentsRow = {
   dateAdded: string;
   dateModified: string;
   groupID: number | null;
-  parentKey: string | null;
 };
 export const attachments = query<
   {
@@ -103,7 +110,7 @@ export const attachments = query<
   },
   AttachmentsRow
 >(
-  "select\n  a.itemID, a.parentItemID, a.contentType, a.linkMode,\n  case a.linkMode when 3 then\n    (select v.value from itemData as t join itemDataValues as v on v.valueID = t.valueID\n      where t.itemID = a.itemID\n        and t.fieldID in (select fieldID from fieldsCombined where fieldName = 'url')\n      limit 1)\n    else a.path end as path,\n  i.key, i.libraryID, i.dateAdded, i.dateModified,\n  (select groupID from groups where libraryID = i.libraryID) as groupID,\n  (select key from items where itemID = a.parentItemID) as parentKey\nfrom itemAttachments as a\njoin items as i on i.itemID = a.itemID\nwhere a.itemID in (\n    select itemID from itemAttachments\n    where parentItemID in (select value from json_each(?))\n    union all\n    select value from json_each(?)\n    union all\n    select itemID from items\n    where libraryID = ? and key in (select value from json_each(?)))\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.itemID",
+  "select\n  a.itemID, a.parentItemID, a.contentType, a.linkMode,\n  case a.linkMode when 3 then\n    (select v.value from itemData as t join itemDataValues as v on v.valueID = t.valueID\n      where t.itemID = a.itemID\n        and t.fieldID in (select fieldID from fieldsCombined where fieldName = 'url')\n      limit 1)\n    else a.path end as path,\n  i.key, i.libraryID, i.dateAdded, i.dateModified,\n  (select groupID from groups where libraryID = i.libraryID) as groupID\nfrom itemAttachments as a\njoin items as i on i.itemID = a.itemID\nwhere a.itemID in (\n    select itemID from itemAttachments\n    where parentItemID in (select value from json_each(?))\n    union all\n    select value from json_each(?)\n    union all\n    select itemID from items\n    where libraryID = ? and key in (select value from json_each(?)))\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.itemID",
   ["parentItemIDs", "itemIDs", "libraryID", "keys"],
 );
 

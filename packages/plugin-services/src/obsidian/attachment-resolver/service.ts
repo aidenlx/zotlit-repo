@@ -12,7 +12,7 @@ import {
 import type { TFile } from "obsidian";
 import { TExternalFile } from "obsidian";
 
-import type { AttachmentWithParentKey } from "@zotlit/db";
+import type { AttachmentPathEntry } from "@zotlit/db";
 import { attachmentAbsPath, attachmentPathKey } from "@zotlit/db/path";
 import type { AttachmentPathContext } from "@zotlit/db/path";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
@@ -265,7 +265,7 @@ export type PathCollision = {
 };
 
 export function buildPathIndex(
-  attachments: readonly AttachmentWithParentKey[],
+  attachments: readonly AttachmentPathEntry[],
   { platform, serverID = null, ...pathContext }: PathIndexContext,
 ): {
   index: ReadonlyMap<string, AttachmentResolution>;
@@ -324,10 +324,7 @@ function resolutionOf({
   return resolution;
 }
 
-function byPreference(
-  a: AttachmentWithParentKey,
-  b: AttachmentWithParentKey,
-): number {
+function byPreference(a: AttachmentPathEntry, b: AttachmentPathEntry): number {
   return Number(a.groupID !== null) - Number(b.groupID !== null) !== 0
     ? Number(a.groupID !== null) - Number(b.groupID !== null)
     : a.itemID - b.itemID;

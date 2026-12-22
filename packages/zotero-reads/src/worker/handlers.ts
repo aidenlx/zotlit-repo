@@ -42,7 +42,7 @@ import {
   getAttachmentByItemId,
   getAttachmentByKey,
   getAttachmentFile,
-  getAttachmentPage,
+  getAttachmentPathPage,
   getAttachmentsByKey,
   getAttachmentsByParents,
   getChildNotesByParentIDs,
@@ -643,7 +643,7 @@ export function handlersLayer(options: HandlersOptions) {
             Stream.unfold(0, (afterItemID) =>
               Effect.map(
                 read(client, (c) =>
-                  getAttachmentPage(c, { afterItemID, limit: sliceSize }),
+                  getAttachmentPathPage(c, { afterItemID, limit: sliceSize }),
                 ),
                 (page) =>
                   page.length === 0

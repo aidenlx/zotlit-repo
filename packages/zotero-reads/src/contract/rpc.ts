@@ -10,7 +10,7 @@ import type {
   AnnotViewAttachment,
   Attachment,
   AttachmentFile,
-  AttachmentWithParentKey,
+  AttachmentPathEntry,
   ChildNote,
   Creator,
   getItemDisplayRefByID,
@@ -191,12 +191,18 @@ export const AttachmentSchema = Schema.Struct({
 });
 type _Attachment = Expect<Equals<typeof AttachmentSchema.Type, Attachment>>;
 
-export const AttachmentWithParentKeySchema = Schema.Struct({
-  ...AttachmentSchema.fields,
+export const AttachmentPathEntrySchema = Schema.Struct({
+  itemID: Schema.Int,
+  groupID: Schema.NullOr(Schema.Int),
+  key: Schema.String,
+  indexedKey: Schema.String,
+  path: Schema.NullOr(Schema.String),
+  contentType: Schema.NullOr(Schema.String),
+  linkMode: rawInt<AttachmentPathEntry["linkMode"]>(),
   parentIndexedKey: Schema.NullOr(Schema.String),
 });
-type _AttachmentWithParentKey = Expect<
-  Equals<typeof AttachmentWithParentKeySchema.Type, AttachmentWithParentKey>
+type _AttachmentPathEntry = Expect<
+  Equals<typeof AttachmentPathEntrySchema.Type, AttachmentPathEntry>
 >;
 
 export const AttachmentFileSchema = Schema.Struct({
@@ -715,7 +721,7 @@ export class ZoteroReads extends RpcGroup.make(
   }),
   Rpc.make("AttachmentPathIndex", {
     payload: snapshot,
-    success: Schema.Array(AttachmentWithParentKeySchema),
+    success: Schema.Array(AttachmentPathEntrySchema),
     error: ReadError,
     stream: true,
   }),
