@@ -65,7 +65,6 @@ export function integerDomainTypes(): string[] {
     );
 }
 
-/** The modules that read Obsidian's private embedRegistry and replaceCode, each with a fallback for a missing member (ADR 0068). */
 const guardedPrivateMemberModules = [
   "**/packages/query-views/src/obsidian/query-view/obsidian-private/embed-registry.ts",
   "**/packages/query-views/src/obsidian/query-view/block-write.ts",

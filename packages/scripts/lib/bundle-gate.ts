@@ -741,11 +741,11 @@ export async function checkStyleSources(
     ...(held.length === 0
       ? []
       : [
-          `${stylesheet} scans ${held.length} test, fixture or Markdown files, so their class names compile into the shipped sheet, for example ${held.slice(0, 3).join(", ")}. Leave them out with an "@source not" rule (apps/obsidian/policies/tailwind-first.md).`,
+          `${stylesheet} scans ${held.length} test, fixture or Markdown files, so their class names compile into the shipped sheet, for example ${held.slice(0, 3).join(", ")}. Leave them out with an "@source not" rule.`,
         ]),
     ...importantCandidates((more) => compiler.build(more), candidates).map(
       (candidate) =>
-        `${stylesheet} compiles "${candidate}" with !important, which a user snippet cannot override. Drop the important modifier; to outrank a rule of Obsidian, write the rule in the feature's stylesheet under a zt- class (apps/obsidian/policies/tailwind-first.md).`,
+        `${stylesheet} compiles "${candidate}" with !important, which a user snippet cannot override. Drop the important modifier; to outrank a rule of Obsidian, write the rule in the feature's stylesheet under a zt- class.`,
     ),
   ];
 }

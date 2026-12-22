@@ -1668,7 +1668,7 @@ no notice. Each writes one \`debug\` record naming the reason.
 ## Zotero's own annotation link lands on the Mark
 
 ZotLit claims a Durable Annotation Link, Zotero's own link to one annotation, and
-lands on its Mark (Obsidian ADR 0045). **Open PDF file links in Obsidian** and
+lands on its Mark. **Open PDF file links in Obsidian** and
 **Open annotation links in ZotLit reader** stay on, their defaults.
 
 - [Ten Simple Rules for Better Figures](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2)

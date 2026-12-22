@@ -242,7 +242,7 @@ export const noHtmlPopover: Rule = {
     },
     messages: {
       topLayer:
-        "An element in the top layer paints over Obsidian's tooltips, notices, menus and modals. Use the Obsidian Menu or PinnedPopover from @zotlit/obsidian-kit, which stay on the body at the menu layer (apps/obsidian/docs/adr/0044-menus-and-popovers-are-obsidians-own-primitives.md).",
+        "An element in the top layer paints over Obsidian's tooltips, notices, menus and modals. Use the Obsidian Menu or PinnedPopover from @zotlit/obsidian-kit, which stay on the body at the menu layer.",
     },
     schema: [],
   },
