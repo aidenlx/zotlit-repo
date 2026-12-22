@@ -8,6 +8,7 @@ import type {
 import type { MatchRange, SearchKind } from "@zotlit/item-query";
 import {
   creatorLineOf,
+  LITERAL_BYTES,
   SEARCH_KINDS,
   searchHasWords,
 } from "@zotlit/item-query";
@@ -129,10 +130,28 @@ export function annotationKeys(
   );
 }
 
+/** The keys in lists that each stay inside the limit of one list of a filter: an answer that the view reads again holds the matches of each page that the person opened. */
+function keyLists(keys: readonly string[]): readonly (readonly string[])[] {
+  const lists: string[][] = [[]];
+  let bytes = "[]".length;
+  for (const key of keys) {
+    const added = JSON.stringify(key).length + ",".length;
+    if (bytes + added > LITERAL_BYTES) {
+      lists.push([]);
+      bytes = "[]".length;
+    }
+    lists.at(-1)!.push(key);
+    bytes += added;
+  }
+  return lists;
+}
+
 export function hitsRequest(keys: readonly string[]): QueryViewRequest {
   return {
     from: "annotations",
-    filter: `${JSON.stringify(keys)}.contains(indexedKey)`,
+    filter: keyLists(keys)
+      .map((list) => `${JSON.stringify(list)}.contains(indexedKey)`)
+      .join(" || "),
     fields: ANNOTATION_FIELDS,
     limit: null,
   };

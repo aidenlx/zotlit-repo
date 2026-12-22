@@ -208,7 +208,7 @@ describe("the reads of the Search View", () => {
     (await h.queries.nth(0)).answer(answered([paper("PAPER111")]));
     await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
     h.runner.ask(ask("attention -(a b)"));
-    const fault = diagnostic("invalid-argument", "A sentence of the engine.");
+    const fault = diagnostic("invalid-argument");
     (await h.queries.nth(1)).answer({ kind: "failed", diagnostic: fault });
     await vi.waitFor(() => expect(h.state()._tag).toBe("Faulted"));
     expect(h.state()).toMatchObject({
@@ -292,7 +292,7 @@ describe("Show more", () => {
     h.runner.moreHits(latest.shown.papers[0]!);
     (await h.queries.nth(4)).answer({
       kind: "failed",
-      diagnostic: diagnostic("database-error", "The database is busy."),
+      diagnostic: diagnostic("database-error"),
     });
     await vi.waitFor(() =>
       expect(h.extending().hits.get("PAPERAAA")).toBe("failed"),

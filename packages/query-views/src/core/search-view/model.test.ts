@@ -19,7 +19,7 @@ const shownFor = (asked: Ask): Shown => ({
   more: false,
 });
 
-const FAULT = diagnostic("source-unavailable", "The database is busy.");
+const FAULT = diagnostic("source-unavailable");
 
 function answered(text: string): SearchViewState {
   const asked = ask(text);
@@ -112,9 +112,7 @@ describe("searchViewStep", () => {
         },
       },
     };
-    expect(failed(diagnostic("invalid-argument", "A sentence."))).toMatchObject(
-      expected,
-    );
+    expect(failed(diagnostic("invalid-argument"))).toMatchObject(expected);
     expect(failed(FAULT)).toMatchObject(expected);
   });
 

@@ -24,6 +24,8 @@ import {
 import { listShown } from "#core/search-view/presentation.ts";
 import { queryJobRunner } from "#desktop/item-query/job.ts";
 
+const KEYS = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ".repeat(2);
+
 async function setup() {
   await using stack = new AsyncDisposableStack();
   const database = stack.use(openSearchDatabase());
@@ -152,6 +154,18 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       expect(more.hits).toHaveLength(5);
       expect(new Set(more.hits.map(({ key }) => key)).size).toBe(5);
       expect(more).toMatchObject({ listed: 5, exhausted: true });
+    });
+
+    it("reads the annotation hits of an answer with many open pages", async () => {
+      await using h = await setup();
+      const absent = Array.from(
+        { length: 2_000 },
+        (_, at) => `ABSENT${KEYS[Math.floor(at / 32)]}${KEYS[at % 32]}g1234567`,
+      );
+      const read = await h.run(hitsRequest([...absent, "ANN2HGHT"]));
+      expect(read.rows?.map(({ indexedKey }) => indexedKey)).toEqual([
+        "ANN2HGHT",
+      ]);
     });
 
     it("reads a search of conditions only with no match fields, which the engine refuses there", async () => {

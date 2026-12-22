@@ -93,7 +93,7 @@ const run = (request: QueryViewRequest) =>
         Effect.annotateLogs({ error }),
         Effect.as<QueryViewOutcome>({
           kind: "failed",
-          diagnostic: diagnostic("database-error", error.message),
+          diagnostic: diagnostic("database-error"),
         }),
       ),
     ),

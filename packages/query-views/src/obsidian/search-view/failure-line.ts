@@ -40,6 +40,8 @@ export function failureLine(
       return line(m.query_view_failure_no_library(), LIBRARY_SCOPE_ROW);
     case "online_library_read_queue_full":
       return line(m.online_library_read_queue_full());
+    case "online_library_read_large_request":
+      return line(m.online_library_read_large_request());
     case "online_library_read_large_record":
     case "query_view_failure_too_large":
     case "query_view_failure_internal":
