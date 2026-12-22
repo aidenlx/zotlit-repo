@@ -1,4 +1,5 @@
 import type {
+  QueryViewGroup,
   QueryViewRequest,
   QueryViewResult,
   QueryViewRow,
@@ -20,6 +21,7 @@ import { searchSort, SHOWN_KINDS } from "./tables.ts";
 
 export const PAPERS_PAGE = 30;
 export const MORE_HITS = 20;
+const FIRST_HITS = 3;
 
 const PAPER_FIELDS = [
   "title",
@@ -29,6 +31,7 @@ const PAPER_FIELDS = [
 ] as const;
 const MATCH_FIELDS = ["matches", "matchCount"] as const;
 const ANNOTATION_FIELDS = [
+  "type",
   "text",
   "comment",
   "color",
@@ -146,14 +149,35 @@ function keyLists(keys: readonly string[]): readonly (readonly string[])[] {
   return lists;
 }
 
+const oneOf = (field: string, keys: readonly string[]) =>
+  keyLists(keys)
+    .map((list) => `${JSON.stringify(list)}.contains(${field})`)
+    .join(" || ");
+
 export function hitsRequest(keys: readonly string[]): QueryViewRequest {
   return {
     from: "annotations",
-    filter: keyLists(keys)
-      .map((list) => `${JSON.stringify(list)}.contains(indexedKey)`)
-      .join(" || "),
+    filter: oneOf("indexedKey", keys),
     fields: ANNOTATION_FIELDS,
     limit: null,
+  };
+}
+
+export function answerHitsRequest({
+  rows = [],
+  search,
+}: Pick<QueryViewResult, "rows" | "search">): QueryViewRequest | null {
+  if (search?.annotations === undefined || rows.length === 0) {
+    const keys = annotationKeys(rows);
+    return keys.length === 0 ? null : hitsRequest(keys);
+  }
+  const papers = rows.map(({ indexedKey }) => indexedKey);
+  return {
+    from: "annotations",
+    filter: `(${oneOf("item.indexedKey", papers)}) && ${search.annotations}`,
+    fields: ANNOTATION_FIELDS,
+    group: "item.indexedKey",
+    limit: FIRST_HITS,
   };
 }
 
@@ -161,15 +185,23 @@ const annotationHits = (paper: Paper) =>
   paper.hits.filter((hit) => hit.kind === "annotation").length;
 
 export function moreHitsRequest(
-  ask: Ask,
+  { ask, search }: Pick<Shown, "ask" | "search">,
   paper: Paper,
   count = annotationHits(paper) + MORE_HITS,
 ): QueryViewRequest {
+  const ofPaper = `item.indexedKey == ${JSON.stringify(paper.key)}`;
   return {
     from: "annotations",
-    search: ask.text,
-    filter: `item.indexedKey == ${JSON.stringify(paper.key)}`,
-    fields: [...ANNOTATION_FIELDS, "matches"],
+    ...(search?.annotations === undefined
+      ? {
+          search: ask.text,
+          filter: ofPaper,
+          fields: [...ANNOTATION_FIELDS, "matches"],
+        }
+      : {
+          filter: `${ofPaper} && ${search.annotations}`,
+          fields: ANNOTATION_FIELDS,
+        }),
     limit: count,
   };
 }
@@ -188,6 +220,7 @@ function annotationHit(
   return {
     kind: "annotation",
     key,
+    type: text(values.type),
     color: textOrNull(values.color),
     colorName: textOrNull(values.colorName),
     text: whole("text"),
@@ -262,6 +295,20 @@ function paperOf(
   };
 }
 
+function withGroup(paper: Paper, group: QueryViewGroup | undefined): Paper {
+  if (group === undefined) return paper;
+  const { count, rows } = group;
+  return {
+    ...paper,
+    matchCount: count,
+    hits: rows.flatMap(
+      ({ indexedKey, values }) => annotationHit(indexedKey, values, null) ?? [],
+    ),
+    listed: rows.length,
+    exhausted: rows.length >= count,
+  };
+}
+
 const rowsOf = (result: QueryViewResult): readonly QueryViewRow[] =>
   result.rows ?? result.groups.flatMap((group) => group.rows);
 
@@ -276,9 +323,14 @@ export function readAnswer(
       row,
     ]),
   );
+  const groups = new Map(
+    annotations?.groups?.map((group) => [group.value, group]),
+  );
   return {
     ask,
-    papers: rowsOf(papers).map((row) => paperOf(row, byKey)),
+    papers: rowsOf(papers).map((row) =>
+      withGroup(paperOf(row, byKey), groups.get(row.indexedKey)),
+    ),
     search: papers.search ?? null,
     matched: papers.matchedCount,
     more: papers.truncated,
@@ -358,6 +410,6 @@ export const hitsToReopen = (
   shown.papers.flatMap((paper) => {
     const count = hits.get(paper.key) ?? 0;
     return count > annotationHits(paper)
-      ? [{ paper: paper.key, asked: moreHitsRequest(shown.ask, paper, count) }]
+      ? [{ paper: paper.key, asked: moreHitsRequest(shown, paper, count) }]
       : [];
   });

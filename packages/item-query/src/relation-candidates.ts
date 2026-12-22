@@ -96,10 +96,12 @@ function planRelatedCandidates(
         if (expression && relation && "readChildren" in relation) {
           const leaf = relation.dataset().lowerCandidate(expression, sources);
           if (leaf === null) return null;
+          const budget = relationPageBudget * SCAN_PAGE_SIZE;
           return {
             kind: "leaf",
+            ...(parents.length === 0 &&
+              leaf.kind === "keys" && { maxCandidates: budget }),
             leaf: Effect.fnUntraced(function* ({ libraryID, limit }) {
-              const budget = relationPageBudget * SCAN_PAGE_SIZE;
               const result = yield* relation.readChildren({
                 libraryID,
                 leaf,
@@ -140,7 +142,7 @@ function planRelatedCandidates(
       return {
         kind: "leaf",
         leaf: read,
-        ...(leaf.kind === "keys" && { bound: leaf.keys.length }),
+        ...(leaf.kind === "keys" && { maxCandidates: leaf.keys.length }),
       };
     },
   );
