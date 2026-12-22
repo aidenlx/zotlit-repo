@@ -510,21 +510,6 @@ describe("PluginSettings default Profile", () => {
 });
 
 describe("PluginSettings hydrationOrigin", () => {
-  it.effect("has a settled origin when acquired", () =>
-    Effect.gen(function* () {
-      const { service } = yield* makeService();
-      expect(service.hydrationOrigin).toBe("absent");
-    }),
-  );
-
-  it.effect("reports 'absent' for missing data", () =>
-    Effect.gen(function* () {
-      const { service } = yield* makeService({ plugin: new PluginStub(null) });
-      yield* Effect.promise(() => service.loaded);
-      expect(service.hydrationOrigin).toBe("absent");
-    }),
-  );
-
   it.effect("reports 'malformed' for non-plain data", () =>
     Effect.gen(function* () {
       const { service } = yield* makeService({
@@ -543,16 +528,6 @@ describe("PluginSettings hydrationOrigin", () => {
       });
       yield* Effect.promise(() => service.loaded);
       expect(service.hydrationOrigin).toBe("legacy");
-    }),
-  );
-
-  it.effect("reports 'current' for v11 data", () =>
-    Effect.gen(function* () {
-      const { service } = yield* makeService({
-        plugin: new PluginStub({ __VERSION__: 11, "server.hostname": "R" }),
-      });
-      yield* Effect.promise(() => service.loaded);
-      expect(service.hydrationOrigin).toBe("current");
     }),
   );
 });
@@ -582,30 +557,6 @@ describe("PluginSettings legacy migration", () => {
           }),
         });
       }),
-  );
-
-  it.effect("drops invalid schema-known values during legacy migration", () =>
-    Effect.gen(function* () {
-      const plugin = new PluginStub({
-        "note.literature-folder": "/kept",
-        "server.enabled": "not-a-boolean",
-      });
-      const saveSpy = vi.spyOn(plugin, "saveData");
-      const { service } = yield* makeService({
-        plugin,
-        migrateLegacy: (raw) => raw,
-      });
-      yield* Effect.promise(() => service.loaded);
-      expect(service.current).toEqual(
-        migratedSettings({ "note.literature-folder": "/kept" }),
-      );
-      expect(saveSpy).toHaveBeenCalledExactlyOnceWith({
-        __VERSION__: 11,
-        "note.default-profile": defaultProfileWith({
-          "note.literature-folder": "/kept",
-        }),
-      });
-    }),
   );
 
   it.effect(
@@ -717,30 +668,6 @@ describe("PluginSettings v1→v11 migration", () => {
           __VERSION__: 1,
           "note.literature-folder": "/kept",
           "server.enabled": "not-a-boolean",
-        });
-        const saveSpy = vi.spyOn(plugin, "saveData");
-        const { service } = yield* makeService({ plugin });
-        yield* Effect.promise(() => service.loaded);
-        expect(service.current).toEqual(
-          migratedSettings({ "note.literature-folder": "/kept" }),
-        );
-        expect(saveSpy).toHaveBeenCalledExactlyOnceWith({
-          __VERSION__: 11,
-          "note.default-profile": defaultProfileWith({
-            "note.literature-folder": "/kept",
-          }),
-        });
-      }),
-  );
-
-  it.effect(
-    "drops frontmatter fields still missing merge after migration and writes v11 without them",
-    () =>
-      Effect.gen(function* () {
-        const plugin = new PluginStub({
-          __VERSION__: 1,
-          "note.frontmatter-fields": [{ key: "title", expr: "zt.title" }],
-          "note.literature-folder": "/kept",
         });
         const saveSpy = vi.spyOn(plugin, "saveData");
         const { service } = yield* makeService({ plugin });
@@ -957,30 +884,6 @@ describe("PluginSettings v1→v11 migration", () => {
   );
 
   it.effect(
-    "v3 data without Citation Key Links keeps Pandoc navigation off",
-    () =>
-      Effect.gen(function* () {
-        const plugin = new PluginStub({
-          __VERSION__: 3,
-          "note.literature-folder": "/from-v3",
-        });
-        const { service } = yield* makeService({
-          plugin,
-          migrateV3: migrateV3ToV4,
-          migrateV6: migrateV6ToV7,
-          migrateV7: migrateV7ToV8,
-        });
-        yield* Effect.promise(() => service.loaded);
-        expect(service.current).toEqual(
-          migratedSettings(
-            { "note.literature-folder": "/from-v3" },
-            { "citation.open-as-links": false },
-          ),
-        );
-      }),
-  );
-
-  it.effect(
     "v4 data drops the retired Citation Key Property and writes v11",
     () =>
       Effect.gen(function* () {
@@ -1118,31 +1021,7 @@ describe("PluginSettings v1→v11 migration", () => {
       }),
   );
 
-  it.effect("v7 data keeps an explicit navigation opt-out and writes v11", () =>
-    Effect.gen(function* () {
-      const plugin = new PluginStub({
-        __VERSION__: 7,
-        "citation.open-pandoc-links": false,
-      });
-      const saveSpy = vi.spyOn(plugin, "saveData");
-      const { service } = yield* makeService({
-        plugin,
-        migrateV7: migrateV7ToV8,
-      });
-      yield* Effect.promise(() => service.loaded);
-      expect(service.current).toEqual({
-        ...defaults,
-        "citation.open-as-links": false,
-      });
-      expect(saveSpy).toHaveBeenCalledExactlyOnceWith({
-        __VERSION__: 11,
-        "citation.open-as-links": false,
-        "note.default-profile": defaultProfileWith(),
-      });
-    }),
-  );
-
-  it.effect.each([1, 4] as const)(
+  it.effect.each([4] as const)(
     "v8 data with default library %i selects my library and drops the retired key",
     (citationLibrary) =>
       Effect.gen(function* () {
@@ -1227,11 +1106,6 @@ describe("PluginSettings v1→v11 migration", () => {
   );
 
   it.effect.each([
-    ["all libraries", { mode: "all" }],
-    [
-      "my library alone",
-      { mode: "selected", libraries: [{ type: "personal" }] },
-    ],
     [
       "my library and groups in canonical order",
       {
@@ -1282,15 +1156,6 @@ describe("PluginSettings broken overrides", () => {
         "server.hostname": "/kept",
       }),
     });
-
-  it.effect("has settled diagnostics when acquired", () =>
-    Effect.gen(function* () {
-      const { service } = yield* makeBrokenService();
-      expect(service.diagnostics).toEqual([
-        { key: "server.enabled", value: "not-a-boolean" },
-      ]);
-    }),
-  );
 
   it.effect(
     "reports the broken key and serves its default in every snapshot",

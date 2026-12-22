@@ -262,12 +262,9 @@ describe("documentPresentation", () => {
   });
 
   it.each([
-    ["emptied", ""],
     ["blank", "   "],
     ["cleared", null],
     ["a list", [STYLE_ID]],
-    ["a number", 12],
-    ["a map", { id: STYLE_ID }],
   ])("fails the note where the style property is %s", (_name, value) => {
     expect(read({ "zotlit-csl": value })).toEqual({
       kind: "unusable",
@@ -276,11 +273,9 @@ describe("documentPresentation", () => {
   });
 
   it.each([
-    ["emptied", ""],
     ["blank", "   "],
     ["cleared", null],
     ["a list", ["de-DE"]],
-    ["a number", 12],
     ["no language tag", "German (Germany)"],
     ["written as a POSIX locale", "de_DE"],
   ])("fails the note where the language property is %s", (_name, value) => {

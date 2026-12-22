@@ -225,9 +225,28 @@ it("renders the rows of a Query Block in a note from the online library on the M
   );
 
   await expect
-    .poll(() => items.textContent, { timeout: 10_000 })
-    .toContain("Exact Matching in Literature Review");
+    .poll(
+      () =>
+        [
+          ...items.querySelectorAll(
+            "[data-query-row], [data-query-key], [data-query-papers-row]",
+          ),
+        ].map(
+          (row) =>
+            row.getAttribute("data-query-row") ??
+            row.getAttribute("data-query-key") ??
+            row.getAttribute("data-query-papers-row"),
+        ),
+      { timeout: 10_000 },
+    )
+    .toContain("ART2FULL");
   await expect
-    .poll(() => annotations.textContent, { timeout: 10_000 })
-    .toContain("an exact match");
+    .poll(
+      () =>
+        [...annotations.querySelectorAll("[data-zotero-annotation-key]")].map(
+          (row) => row.getAttribute("data-zotero-annotation-key"),
+        ),
+      { timeout: 10_000 },
+    )
+    .toContain("ANN2HGHT");
 }, 30_000);
