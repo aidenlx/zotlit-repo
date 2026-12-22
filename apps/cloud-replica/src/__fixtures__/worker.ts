@@ -129,8 +129,6 @@ export class TestReplica extends Replica {
   #alarms = 0;
   readonly #alarmRows: number[] = [];
   #slices: SlicePlan = SLICES;
-  #refuseStops = false;
-  #refusedStops = 0;
   #heldAlarms: PromiseWithResolvers<void> | undefined;
   #alarmArrived = Promise.withResolvers<void>();
   readonly #answersWithSourceOpen: ("erase" | "alarm")[] = [];
@@ -256,11 +254,6 @@ export class TestReplica extends Replica {
           after: (ms, run) =>
             Effect.runCallback(Effect.map(clock.sleep(Duration.millis(ms)), run)),
         };
-      },
-      stopSync: (stop) => {
-        if (!this.#refuseStops) return stop();
-        this.#refusedStops++;
-        return Promise.resolve(false);
       },
       spillBytes: () => this.#spillBytes,
       confirm: async (confirm) => {
@@ -399,14 +392,6 @@ export class TestReplica extends Replica {
 
   sliceAt(plan: SlicePlan): void {
     this.#slices = plan;
-  }
-
-  refuseStops(): void {
-    this.#refuseStops = true;
-  }
-
-  refusedStops(): number {
-    return this.#refusedStops;
   }
 
   writeEachCommit(): void {
