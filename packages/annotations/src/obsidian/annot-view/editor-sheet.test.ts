@@ -7,6 +7,7 @@ import {
   editorApp,
   pressSubmit,
 } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
+import { pressTop } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -30,8 +31,8 @@ const AUTOMATIC: EditorSheetStatus = {
 function sheet(
   props: Partial<Omit<EditorSheetProps, "app">> = {},
   status: EditorSheetStatus = AUTOMATIC,
+  app = editorApp(),
 ) {
-  const app = editorApp();
   const el = document.body.appendChild(document.createElement("div"));
   const built = renderEditorSheet(
     el,
@@ -66,6 +67,22 @@ it("submits on Mod+Enter through the scope it holds while focused, and lets it g
 
   mounted[Symbol.dispose]();
   expect(mounted.app.scopes).toEqual([]);
+});
+
+it("keeps an editor hotkey from the note that stays active behind the field", () => {
+  const app = editorApp({
+    "editor:insert-link": [{ modifiers: ["Alt"], key: "K" }],
+  });
+  const runHotkey = vi.fn();
+  app.scope.register(null, null, runHotkey);
+  using mounted = sheet({}, AUTOMATIC, app);
+  const { contentDOM } = mounted.sheet.editor.view;
+
+  pressTop(app, { key: "p", altKey: true }, contentDOM);
+  expect(runHotkey).toHaveBeenCalledOnce();
+
+  pressTop(app, { key: "k", altKey: true }, contentDOM);
+  expect(runHotkey).toHaveBeenCalledOnce();
 });
 
 function button(el: HTMLElement, label: string): HTMLButtonElement {

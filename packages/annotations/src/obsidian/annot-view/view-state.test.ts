@@ -8,7 +8,7 @@ import {
 
 const PINNED_KEY = "ABCD2345";
 
-describe("parseAnnotViewState — the names before ADR 0041", () => {
+describe("parseAnnotViewState — the former mode names", () => {
   it("renames each of the three stored modes", () => {
     expect(parseAnnotViewState({ followMode: "note" }).followMode).toBe(
       "active-tab",

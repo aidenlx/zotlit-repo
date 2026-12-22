@@ -1,4 +1,12 @@
-import { Effect, FiberSet, FileSystem, Layer, Option, Scope } from "effect";
+import {
+  Effect,
+  FiberSet,
+  FileSystem,
+  Layer,
+  Option,
+  Scope,
+  Stream,
+} from "effect";
 import { isAbsolute } from "node:path";
 
 import { createCommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
@@ -46,7 +54,8 @@ import { registerAnnotationSuggest } from "./annotation-suggest/register.ts";
 import { layerQueryCli } from "./item-query/cli.ts";
 import { nodeExportFiles } from "./item-query/export-files-node.ts";
 import { layerQueryMeasureCli } from "./item-query/measure.ts";
-import { layerLocalMcp, mcpPage, mcpPortChanges } from "./mcp/settings.ts";
+import { layerLocalMcp, LocalMcp } from "./mcp/service.ts";
+import { mcpPage } from "./mcp/settings.ts";
 import { registerPdfNote } from "./pdf-note/register.ts";
 import {
   layerLiteratureNoteNavigation,
@@ -94,6 +103,11 @@ export const queryViews = extendFeature(obsidianQueryViews, {
           });
         }),
       ),
+    ),
+    serviceGroup(
+      "LocalMcp",
+      { provides: [LocalMcp], requires: [QueryService] },
+      layerLocalMcp,
     ),
     serviceGroup(
       "AnnotationViewReveal",
@@ -148,10 +162,9 @@ export const queryViews = extendFeature(obsidianQueryViews, {
   ],
   settingTab: {
     entries: { "local-mcp": mcpPage },
-    rebuild: [mcpPortChanges],
+    rebuild: [Effect.map(LocalMcp, (mcp) => Stream.drop(mcp.changes, 1))],
   },
   registrations: [
-    registration("LocalMcp", layerLocalMcp),
     registration("QueryCli", layerQueryCli),
     ...(__DEV__ ? [registration("QueryMeasureCli", layerQueryMeasureCli)] : []),
   ],

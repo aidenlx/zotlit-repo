@@ -18,7 +18,6 @@ import {
   checkDocReferences,
   checkFeatureRecipes,
   checkNoSubmodules,
-  compareWithBaseline,
   docReferences,
   githubSlug,
   headingAnchors,
@@ -145,8 +144,8 @@ describe("isAgentDoc", () => {
     "README.md",
     "CONTRIBUTING.md",
     "policies/logging.md",
-    "apps/obsidian/policies/services.md",
-    "docs/adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md",
+    "apps/obsidian/policies/unload.md",
+    "docs/brand.md",
     "docs/agents/issue-tracker.md",
     ".agents/skills/obsidian-actions/SKILL.md",
     ".claude/skills/codex/SKILL.md",
@@ -302,27 +301,6 @@ describe("missingFromWorkTree", () => {
     expect(present).toEqual(["AGENTS.md"]);
     expect(notices).toEqual([
       "policies/gone.md is tracked but missing from the working tree, so references to it count as broken. Run git rm policies/gone.md to stage the removal, or git restore policies/gone.md to bring it back.",
-    ]);
-  });
-});
-
-describe("compareWithBaseline", () => {
-  it("fails on a new problem and on a baseline entry that no longer breaks", () => {
-    const problem = {
-      key: "AGENTS.md -> gone.md",
-      message: "AGENTS.md:1: gone.",
-      candidates: [],
-    };
-    const baseline = (keys: string[]) => ({
-      keys: new Set(keys),
-      file: "scripts/checks/agent-docs.ts",
-    });
-    expect(compareWithBaseline([problem], baseline([problem.key]))).toEqual([]);
-    expect(compareWithBaseline([problem], baseline([]))).toEqual([
-      "AGENTS.md:1: gone. Point it at the tracked file or heading that holds the fact, or remove the reference.",
-    ]);
-    expect(compareWithBaseline([], baseline([problem.key]))).toEqual([
-      "AGENTS.md -> gone.md resolves now or is gone: remove it from DOC_REFERENCE_BASELINE in scripts/checks/agent-docs.ts.",
     ]);
   });
 });
@@ -839,37 +817,6 @@ describe("checkAgentDocs", () => {
       }).failures,
     ).toEqual([
       "AGENTS.md:1: the backticked path custom/missing.ts names no tracked file or directory. Point it at the tracked file or heading that holds the fact, or remove the reference.",
-    ]);
-  });
-
-  it("suppresses baseline keys and reports a stale entry with its baseline file", () => {
-    const root = makeRepo({
-      "AGENTS.md": "[gone](docs/gone.md)",
-    });
-    const options = {
-      docGlobs: ["**/AGENTS.md"],
-      pathRoots: PATH_ROOTS,
-    };
-    expect(
-      checkAgentDocs(root, {
-        ...options,
-        baseline: {
-          keys: new Set(["AGENTS.md -> docs/gone.md"]),
-          file: "scripts/check.ts",
-        },
-      }).failures,
-    ).toEqual([]);
-    expect(
-      checkAgentDocs(root, {
-        ...options,
-        baseline: {
-          keys: new Set(["AGENTS.md -> docs/other.md"]),
-          file: "scripts/check.ts",
-        },
-      }).failures,
-    ).toEqual([
-      "AGENTS.md:1: the link docs/gone.md names no tracked file or directory. Point it at the tracked file or heading that holds the fact, or remove the reference.",
-      "AGENTS.md -> docs/other.md resolves now or is gone: remove it from DOC_REFERENCE_BASELINE in scripts/check.ts.",
     ]);
   });
 });

@@ -21,7 +21,7 @@ allowBuilds:
   workerd: true
 
 catalog:
-  "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/fabaa92ee6cdecc6b7eaa3e38025da6fc58cf79c.tgz"
+  "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz"
   "@stryker-mutator/core": 10.2.0
   "@stryker-mutator/vitest-runner": 10.2.0
   "@noble/hashes": ^2.4.0
@@ -122,7 +122,6 @@ overrides:
   "@codemirror/view": 6.43.13
   # A security patch that ajv does not ask for yet.
   "ajv>fast-uri": "^3.1.5"
-  "postcss>nanoid": "^3.3.17"
 
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true

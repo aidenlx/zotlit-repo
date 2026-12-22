@@ -153,6 +153,10 @@ export function citationTemplatePresentation(status: CitationTemplateStatus) {
   };
 }
 
+function letObsidianRebuildRow(focused: HTMLElement): void {
+  focused.blur();
+}
+
 function renderCitationTextRow(setting: Setting, ctx: SettingTabContext): void {
   const status = ctx.tab.sync(
     Template.use((template) => template.getCitationTemplateStatus),
@@ -189,7 +193,7 @@ function renderCitationTextRow(setting: Setting, ctx: SettingTabContext): void {
       .setIcon("pencil")
       .setTooltip(row.open)
       .onClick(() => {
-        btn.buttonEl.blur();
+        letObsidianRebuildRow(btn.buttonEl);
         void ctx.tab.run(
           reportCitationTemplateOpen().pipe(Effect.ensuring(rebuild)),
         );
@@ -204,7 +208,7 @@ function renderCitationTextRow(setting: Setting, ctx: SettingTabContext): void {
       .setTooltip(reset)
       .setDestructive()
       .onClick(() => {
-        btn.buttonEl.blur();
+        letObsidianRebuildRow(btn.buttonEl);
         void ctx.tab.run(
           resetCitationText(ctx, status.path),
           m.settings_failed_citation_text_reset(),
