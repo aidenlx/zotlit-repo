@@ -202,6 +202,8 @@ const quote = (text: string): string => JSON.stringify(text);
 
 export interface FilterRegistry<Item, Needs = FieldNeeds> {
   readonly field: (name: string) => FilterField<Item, Needs> | undefined;
+  /** The field for a test that only asks if its list is empty. */
+  readonly emptinessField?: FilterRegistry<Item, Needs>["field"];
   readonly custom: (name: string) => {
     value: FilterValueDefinition<Item>;
     needs: Needs;
@@ -645,7 +647,11 @@ class Validator<Item, Needs> {
   readonly #match: MatchUse | undefined;
   readonly #lifted: ReadonlySet<ExpressionNode>;
 
+  readonly #testedForEmpty = new Set<ExpressionNode>();
+
   node(ast: ExpressionNode): FilterNode<Item> {
+    const tested = listTestedForEmpty(ast);
+    if (tested) this.#testedForEmpty.add(tested);
     const planned = this.#lifted.has(ast)
       ? {
           ...literal({ from: ast.from, to: ast.to }, true),
@@ -683,7 +689,13 @@ class Validator<Item, Needs> {
           valueType: "list",
         };
       case "identifier":
-        return this.#identifier(ast.name, span);
+        return this.#identifier(
+          ast.name,
+          span,
+          this.#testedForEmpty.has(ast)
+            ? this.registry.emptinessField?.(ast.name)
+            : undefined,
+        );
       case "unary": {
         const operand = this.node(ast.operand);
         if (
@@ -966,7 +978,11 @@ class Validator<Item, Needs> {
     });
   }
 
-  #identifier(name: string, span: Span): FilterNode<Item> {
+  #identifier(
+    name: string,
+    span: Span,
+    field = this.registry.field(name),
+  ): FilterNode<Item> {
     if (this.#scopes.some((scope) => scope.includes(name))) {
       const navigation = name === "value" ? this.#elements.at(-1) : undefined;
       return this.#track(
@@ -1000,7 +1016,6 @@ class Validator<Item, Needs> {
         reason: ["context", !!this.context],
       });
     }
-    const field = this.registry.field(name);
     if (field?.filterable) {
       this.#needs.push(field.needs);
       return this.#track(
@@ -1532,6 +1547,30 @@ function literalValues(
     values.push(node.value);
   }
   return values;
+}
+
+/** The list in `!list`, `list.isEmpty()`, or a comparison of `list.length` that gives one result for each length from 1. */
+function listTestedForEmpty(ast: ExpressionNode): ExpressionNode | null {
+  if (ast.type === "unary") return ast.operator === "!" ? ast.operand : null;
+  if (ast.type === "call")
+    return ast.callee.type === "object-access" &&
+      ast.callee.property === "isEmpty"
+      ? ast.callee.object
+      : null;
+  if (
+    ast.type !== "binary" ||
+    ast.left.type !== "object-access" ||
+    ast.left.property !== "length" ||
+    ast.right.type !== "number"
+  )
+    return null;
+  const tests: readonly BinaryOperator[] =
+    ast.right.value === 0
+      ? [">", "==", "!=", "<="]
+      : ast.right.value === 1
+        ? [">=", "<"]
+        : [];
+  return tests.includes(ast.operator) ? ast.left.object : null;
 }
 
 function isThis(node: ExpressionNode): boolean {

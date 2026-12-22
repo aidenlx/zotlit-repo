@@ -8,6 +8,7 @@ import {
 import type { ItemDate } from "@zotlit/db";
 import type {
   ActivitySignals,
+  ChildRelation,
   HydratedCreator,
   HydratedItem,
   HydrateRelation,
@@ -55,6 +56,7 @@ export interface QueryItem {
   readonly groupID: number | null;
   readonly hydrated: HydratedItem;
   readonly activity?: ActivitySignals;
+  readonly nonEmpty?: ReadonlyMap<ChildRelation, ReadonlySet<number>>;
   readonly customFieldNames: readonly string[];
   readonly attachments?: readonly QueryAttachment[];
   readonly annotations?: readonly QueryAnnotation[];
@@ -82,6 +84,7 @@ export interface FieldNeeds {
   readonly custom?: readonly string[] | "all";
   readonly relations?: readonly HydrateRelation[];
   readonly activity?: true;
+  readonly nonEmpty?: readonly ChildRelation[];
   readonly attachments?: readonly AttachmentNeeds[];
   readonly annotations?: readonly AnnotationNeeds[];
   readonly notes?: readonly NoteNeeds[];
@@ -719,6 +722,33 @@ export function filterField(name: string): FilterField | undefined {
   return definitionFilter(definition);
 }
 
+const CHILD_RELATIONS: readonly ChildRelation[] = [
+  "attachments",
+  "annotations",
+  "notes",
+];
+
+/** A child list for a test that only asks if it is empty: one null stands for all its elements, and no child loads. */
+function emptinessField(name: string): FilterField | undefined {
+  const field = filterField(name);
+  const relation = CHILD_RELATIONS.find((relation) => relation === name);
+  if (!relation || !field?.filterable) return undefined;
+  return {
+    ...field,
+    needs: { nonEmpty: [relation] },
+    value: {
+      type: "list",
+      read: (item) => {
+        const list = item[relation];
+        const some = list
+          ? list.length > 0
+          : item.nonEmpty?.get(relation)?.has(item.scan.itemID);
+        return some ? [null] : [];
+      },
+    },
+  };
+}
+
 export function customFilterValue(name: string): {
   value: FilterValueDefinition;
   needs: FieldNeeds;
@@ -734,6 +764,7 @@ export function customFilterValue(name: string): {
 
 export const itemFilterRegistry: FilterRegistry<QueryItem, FieldNeeds> = {
   field: filterField,
+  emptinessField,
   custom: customFilterValue,
   longForms: LONG_FORMS.items,
 };

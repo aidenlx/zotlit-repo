@@ -73,6 +73,10 @@ export {
 } from "./attachments.ts";
 
 export { readItemNotes, type NoteScanRow } from "./notes.ts";
+export {
+  type ChildRelation,
+  readNonEmptyRelation,
+} from "./nonempty-relations.ts";
 
 export {
   readAttachmentCandidateSet,
