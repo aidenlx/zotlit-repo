@@ -21,6 +21,7 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
+import { pdfNote, pdfNoteText } from "./pdf-note.ts";
 import type { Extending, Reading } from "./runner.ts";
 import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
@@ -33,7 +34,6 @@ import {
   hitName,
   matchesName,
 } from "#core/search-view/hits.ts";
-import { pdfNote, pdfNoteText } from "#core/search-view/pdf-note.ts";
 import {
   atLeast,
   countText,

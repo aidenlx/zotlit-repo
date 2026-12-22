@@ -18,11 +18,11 @@ import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
 import { failureLine } from "./failure-line.ts";
 import { indexLineRow } from "./index-settings.ts";
+import { pdfReading } from "./pdf-note.ts";
 import { Help, NothingFound, Papers } from "./results.tsx";
 import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
 
-import { pdfReading } from "#core/search-view/pdf-note.ts";
 import {
   countedShown,
   countText,
