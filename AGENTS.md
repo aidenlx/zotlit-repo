@@ -46,6 +46,10 @@ A journey proves that a user can complete one full workflow of a feature. It ass
 
 `test-baselines.json` lists the findings that were there when a rule came. Remove findings; do not add an entry.
 
+## Speculative failures
+
+Spend complexity on failures that happen. When only a constructed test can trigger a failure (an injected fault, a crafted input, a simulated server or a timing that the test holds), tell the maintainer the concrete failure, how likely it is, and what the guard, retry, lock or check costs in complexity. Build it once the maintainer agrees to that finding. A guard of this kind that is already in code you touch stays in place: report its location, failure, likelihood and cost, and the maintainer decides. Keep the scope of the task to what was asked.
+
 ## Target users
 
 ZotLit's primary users are non-technical academics: assume research expertise and little programming knowledge. Design around their research tasks, with familiar academic terms, useful defaults, and complete UI workflows for routine work. Explain choices in terms of research outcomes; introduce technical details when they help the user make a decision.
