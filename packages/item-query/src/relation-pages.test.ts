@@ -17,7 +17,7 @@ import {
   openParityPair,
 } from "@zotlit/db/replica/parity-pair";
 
-import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { boundList, runEffect } from "./__fixtures__/test-helpers.ts";
 import {
   relatedAttachments,
   relatedItemAnnotations,
@@ -130,7 +130,7 @@ it.each(COPIES)(
         this: StatementSync,
         ...args: Parameters<StatementSync["all"]>
       ) {
-        if (!this.sourceSQL.includes('"annotationParent"."itemID" in'))
+        if (!this.sourceSQL.includes("join itemAnnotations as n"))
           return all.apply(this, args);
         this.resetStats();
         const rows = all.apply(this, args);
@@ -161,11 +161,7 @@ it.each(COPIES)(
       MARKED_PAPERS * MARKS_PER_PAPER - 3 * SCAN_PAGE_SIZE,
     ]);
     const sorted = [...papers].sort((a, b) => a - b);
-    const bound = pages.map((page) =>
-      Object.entries(page.params).flatMap(([name, value]) =>
-        /^id\d+$/u.test(name) && value !== null ? [value as number] : [],
-      ),
-    );
+    const bound = pages.map((page) => boundList(page, "itemID"));
     expect(bound[0]).toEqual(sorted);
     for (let k = 1; k < pages.length; k++) {
       const last = pages[k - 1]!.rows.at(-1) as { parent: { itemID: number } };
@@ -262,13 +258,7 @@ it.each(
       SCAN_PAGE_SIZE,
       100,
     ]);
-    expect(
-      pages.map((page) =>
-        Object.entries(page.params).flatMap(([name, value]) =>
-          /^id\d+$/u.test(name) && value !== null ? [value as number] : [],
-        ),
-      ),
-    ).toEqual([
+    expect(pages.map((page) => boundList(page, "itemID"))).toEqual([
       [first, second, empty, last],
       [second, empty, last],
     ]);

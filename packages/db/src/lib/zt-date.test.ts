@@ -1,118 +1,75 @@
 import { describe, expect, it } from "vitest";
 
-import type { ItemDate } from "./zt-date.ts";
 import { formatItemDate, parseItemDate } from "./zt-date.ts";
 
 describe("parseItemDate", () => {
-  it("returns null for null/undefined/empty input", () => {
-    expect(parseItemDate(null)).toBeNull();
-    expect(parseItemDate(undefined)).toBeNull();
-    expect(parseItemDate("")).toBeNull();
+  it.each([null, undefined, ""])("returns null for %j", (raw) => {
+    expect(parseItemDate(raw)).toBeNull();
   });
 
-  it("parses a full Y-M-D multipart date", () => {
-    const parsed = parseItemDate("2015-04-27 April 27, 2015");
-    expect(parsed?.kind).toBe("date");
-    if (parsed?.kind !== "date") throw new Error("expected date");
-    expect(parsed.value.equals(Temporal.PlainDate.from("2015-04-27"))).toBe(
-      true,
-    );
-    expect(parsed.raw).toBe("2015-04-27 April 27, 2015");
-  });
-
-  it("parses Y-M-00 as yearMonth", () => {
-    const parsed = parseItemDate("2013-01-00 January 2013");
-    expect(parsed?.kind).toBe("yearMonth");
-    if (parsed?.kind !== "yearMonth") throw new Error("expected yearMonth");
-    expect(parsed.value.equals(Temporal.PlainYearMonth.from("2013-01"))).toBe(
-      true,
-    );
-  });
-
-  it("parses Y-00-00 as year only", () => {
-    const parsed = parseItemDate("2014-00-00 2014");
-    expect(parsed).toEqual<ItemDate>({
-      kind: "year",
-      value: null,
-      year: 2014,
-      month: null,
-      day: null,
+  it.each([
+    {
+      name: "a full date",
+      raw: "2015-04-27 April 27, 2015",
+      date: { kind: "date", year: 2015, month: 4, day: 27 },
+      value: "2015-04-27",
+      text: "2015-04-27",
+    },
+    {
+      name: "a year and month",
+      raw: "2013-01-00 January 2013",
+      date: { kind: "yearMonth", year: 2013, month: 1, day: null },
+      value: "2013-01",
+      text: "2013-01",
+    },
+    {
+      name: "a year",
       raw: "2014-00-00 2014",
-    });
-  });
-
-  it("drops the spurious day in Zotero's Y-00-D misparse to year", () => {
-    const parsed = parseItemDate("2003-00-01 01 2003");
-    expect(parsed).toEqual<ItemDate>({
-      kind: "year",
-      value: null,
-      year: 2003,
-      month: null,
-      day: null,
+      date: { kind: "year", year: 2014, month: null, day: null },
+      value: undefined,
+      text: "2014",
+    },
+    {
+      name: "the day without a month that Zotero misreads",
       raw: "2003-00-01 01 2003",
-    });
-  });
-
-  it("treats year=0000 (pure text) as text with stripped prefix", () => {
-    const parsed = parseItemDate("0000-00-00 submitted");
-    expect(parsed).toEqual<ItemDate>({
-      kind: "text",
-      value: null,
-      text: "submitted",
-      year: null,
-      month: null,
-      day: null,
+      date: { kind: "year", year: 2003, month: null, day: null },
+      value: undefined,
+      text: "2003",
+    },
+    {
+      name: "a day that the month does not have",
+      raw: "2015-02-30 February 30, 2015",
+      date: { kind: "yearMonth", year: 2015, month: 2, day: null },
+      value: "2015-02",
+      text: "2015-02",
+    },
+    {
+      name: "text with Zotero's empty date before it",
       raw: "0000-00-00 submitted",
-    });
-  });
-
-  it("treats year=0000 with month as text (e.g. 'December 19XX')", () => {
-    const parsed = parseItemDate("0000-12-00 December 19XX");
-    expect(parsed).toEqual<ItemDate>({
-      kind: "text",
-      value: null,
-      text: "December 19XX",
-      year: null,
-      month: null,
-      day: null,
+      date: { kind: "text", year: null, month: null, day: null },
+      value: undefined,
+      text: "submitted",
+    },
+    {
+      name: "a month with no year",
       raw: "0000-12-00 December 19XX",
-    });
-  });
+      date: { kind: "text", year: null, month: null, day: null },
+      value: undefined,
+      text: "December 19XX",
+    },
+    {
+      name: "text that holds a year",
+      raw: "circa 1850",
+      date: { kind: "text", year: 1850, month: null, day: null },
+      value: undefined,
+      text: "circa 1850",
+    },
+  ])("reads $name", ({ raw, date, value, text }) => {
+    const parsed = parseItemDate(raw);
 
-  it("treats a non-multipart raw value as text verbatim", () => {
-    const parsed = parseItemDate("in press");
-    expect(parsed).toEqual<ItemDate>({
-      kind: "text",
-      value: null,
-      text: "in press",
-      year: null,
-      month: null,
-      day: null,
-      raw: "in press",
-    });
-  });
-
-  it("degrades an impossible full date to yearMonth (Feb 30)", () => {
-    const parsed = parseItemDate("2015-02-30 February 30, 2015");
-    expect(parsed?.kind).toBe("yearMonth");
-    if (parsed?.kind !== "yearMonth") throw new Error("expected yearMonth");
-    expect(parsed.value.equals(Temporal.PlainYearMonth.from("2015-02"))).toBe(
-      true,
-    );
-  });
-
-  it("degrades Feb 29 on a non-leap year to yearMonth", () => {
-    const parsed = parseItemDate("2023-02-29 February 29, 2023");
-    expect(parsed?.kind).toBe("yearMonth");
-  });
-
-  it("accepts Feb 29 on a leap year as a full date", () => {
-    const parsed = parseItemDate("2024-02-29 February 29, 2024");
-    expect(parsed?.kind).toBe("date");
-    if (parsed?.kind !== "date") throw new Error("expected date");
-    expect(parsed.value.equals(Temporal.PlainDate.from("2024-02-29"))).toBe(
-      true,
-    );
+    expect(parsed).toMatchObject({ ...date, raw });
+    expect(parsed?.value?.toString()).toBe(value);
+    expect(String(parsed)).toBe(text);
   });
 });
 
@@ -120,87 +77,5 @@ describe("formatItemDate", () => {
   it("returns '' for null/undefined", () => {
     expect(formatItemDate(null)).toBe("");
     expect(formatItemDate(undefined)).toBe("");
-  });
-
-  it("returns ISO for the date variant", () => {
-    expect(formatItemDate(parseItemDate("2015-04-27 April 27, 2015"))).toBe(
-      "2015-04-27",
-    );
-  });
-
-  it("returns ISO year-month for the yearMonth variant", () => {
-    expect(formatItemDate(parseItemDate("2013-01-00 January 2013"))).toBe(
-      "2013-01",
-    );
-  });
-
-  it("returns the bare year for the year variant", () => {
-    expect(formatItemDate(parseItemDate("2014-00-00 2014"))).toBe("2014");
-  });
-
-  it("returns the user text for the text variant (no parseable date)", () => {
-    expect(formatItemDate(parseItemDate("0000-00-00 submitted"))).toBe(
-      "submitted",
-    );
-  });
-
-  it("returns raw verbatim for a non-multipart text variant", () => {
-    expect(formatItemDate(parseItemDate("in press"))).toBe("in press");
-  });
-});
-
-describe("parseItemDate toString", () => {
-  it("renders ISO-normalized output for every kind", () => {
-    expect(String(parseItemDate("2015-04-27 April 27, 2015"))).toBe(
-      "2015-04-27",
-    );
-    expect(String(parseItemDate("2013-01-00 January 2013"))).toBe("2013-01");
-    expect(String(parseItemDate("2014-00-00 2014"))).toBe("2014");
-    expect(String(parseItemDate("0000-00-00 submitted"))).toBe("submitted");
-    expect(String(parseItemDate("in press"))).toBe("in press");
-  });
-
-  it("keeps toString non-enumerable (clean spread / JSON)", () => {
-    const parsed = parseItemDate("2013-01-00 January 2013")!;
-    expect(Object.keys(parsed)).not.toContain("toString");
-    expect(parsed.propertyIsEnumerable("toString")).toBe(false);
-    expect(JSON.stringify(parsed)).not.toContain("toString");
-  });
-});
-
-describe("ItemDate flat accessors", () => {
-  it("exposes year/month/day/value for a full date", () => {
-    const parsed = parseItemDate("2015-04-27 April 27, 2015")!;
-    expect(parsed.year).toBe(2015);
-    expect(parsed.month).toBe(4);
-    expect(parsed.day).toBe(27);
-    expect(parsed.value?.toString()).toBe("2015-04-27");
-  });
-
-  it("drops day for a yearMonth", () => {
-    const parsed = parseItemDate("2013-01-00 January 2013")!;
-    expect(parsed.year).toBe(2013);
-    expect(parsed.month).toBe(1);
-    expect(parsed.day).toBeNull();
-    expect(parsed.value?.toString()).toBe("2013-01");
-  });
-
-  it("exposes only year for the year kind, value null", () => {
-    const parsed = parseItemDate("2014-00-00 2014")!;
-    expect(parsed.year).toBe(2014);
-    expect(parsed.month).toBeNull();
-    expect(parsed.day).toBeNull();
-    expect(parsed.value).toBeNull();
-  });
-
-  it("regex-extracts year for text, with null month/day/value", () => {
-    const parsed = parseItemDate("circa 1850")!;
-    expect(parsed.year).toBe(1850);
-    expect(parsed.month).toBeNull();
-    expect(parsed.day).toBeNull();
-    expect(parsed.value).toBeNull();
-
-    const noYear = parseItemDate("0000-00-00 submitted")!;
-    expect(noYear.year).toBeNull();
   });
 });

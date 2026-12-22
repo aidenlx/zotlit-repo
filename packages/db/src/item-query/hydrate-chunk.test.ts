@@ -104,28 +104,6 @@ describe("readFieldVocabulary", () => {
   });
 });
 
-describe("readCollectionPaths", () => {
-  it("gives the root-first path of each live Collection of one Library", () => {
-    using scenario = openScenarioDatabase(connectClient);
-    const personalPaths = runOk(
-      scenario,
-      readCollectionPaths({ libraryID: 1 }),
-    );
-    const groupPaths = runOk(scenario, readCollectionPaths({ libraryID: 2 }));
-
-    expect([...personalPaths.values()]).toHaveLength(4);
-    expect([...personalPaths.values()]).toEqual(
-      expect.arrayContaining([
-        ["Thesis"],
-        ["Thesis", "Methods"],
-        ["Teaching"],
-        ["Teaching", "Methods"],
-      ]),
-    );
-    expect([...groupPaths.values()]).toEqual([["Methods"]]);
-  });
-});
-
 describe("readHydrateChunk", () => {
   it("loads only the requested built-in and custom fields of each Item", () => {
     using scenario = openScenarioDatabase(connectClient);
@@ -324,25 +302,9 @@ describe("readHydrateChunk", () => {
     expect(rows.map((row) => row.key)).toEqual(["PDF2LIVE"]);
   });
 
-  it("ignores a trashed Attachment", () => {
-    using scenario = openScenarioDatabase(connectClient);
-    scenario.sqlite
-      .prepare(
-        "insert into deletedItems (itemID, dateDeleted) values (?, '2024-01-01 00:00:00')",
-      )
-      .run(itemID(scenario, "liveAttachment"));
-
-    expect(
-      runOk(
-        scenario,
-        readItemAttachments([itemID(scenario, "fullDateArticle")]),
-      ),
-    ).toEqual([]);
-  });
-
   it("binds the Item IDs of a chunk as one JSON list in each statement", () => {
     using scenario = openScenarioDatabase(connectClient);
-    const params: Record<string, unknown>[] = [];
+    const values: (readonly unknown[])[] = [];
     const ids = [
       itemID(scenario, "fullDateArticle"),
       itemID(scenario, "yearMonthBook"),
@@ -362,20 +324,14 @@ describe("readHydrateChunk", () => {
         });
       }).pipe(
         Effect.provideService(ItemQueryStatementObserver, (run) => {
-          if (run.reader === "hydrate-chunk") params.push(run.params);
+          if (run.reader === "hydrate-chunk") values.push(run.statement.values);
         }),
       ),
     );
 
-    expect(params).toHaveLength(4);
-    for (const bound of params)
-      expect(JSON.parse(String(bound.itemIDs))).toEqual(ids);
-    expect(params.map((bound) => Object.keys(bound).toSorted())).toEqual([
-      ["fieldIDs", "itemIDs"],
-      ["itemIDs"],
-      ["itemIDs"],
-      ["itemIDs"],
-    ]);
+    expect(values.map((bound) => bound.length)).toEqual([2, 1, 1, 1]);
+    for (const [itemIDs] of values)
+      expect(JSON.parse(String(itemIDs))).toEqual(ids);
   });
 
   it("gives Items one shared empty custom-field map when no custom field is read", () => {

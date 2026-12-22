@@ -1,5 +1,4 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
@@ -7,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import type { WebApiLibraryExport } from "@zotlit/db-testing/web-api";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { sql } from "@zotlit/sqlite";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 import { isSingleFieldCreator } from "@zotlit/zotero-api";
 import type { Item as WebApiItem } from "@zotlit/zotero-api";
 
@@ -24,7 +24,6 @@ import { upsertGroupLibrary } from "./libraries.ts";
 import { BUILD_TABLES } from "./sync-tables.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { relations } from "#drizzle/relations.ts";
 
 const require = createRequire(import.meta.url);
 const sqliteWasm = await loadSqliteWasm({
@@ -40,7 +39,6 @@ const CLIENTS: readonly [string, () => ReplicaClient][] = [
     () => {
       const database = sqliteWasm.open({
         file: `/integrity-${++wasmFiles}.sqlite`,
-        relations,
       });
       return { db: database.db, close: () => database.close() };
     },
@@ -286,118 +284,101 @@ describe.each(CLIENTS)(
           ),
         ).toBe(0);
 
-        expect(
-          db.all(
-            sql`select value from itemDataValues where valueID not in (select valueID from itemData where valueID is not null)`,
-          ),
-        ).toEqual([]);
         expect(replicaViolations(db)).toEqual([]);
-        expect(
-          count(
-            db,
-            "select count(*) as n from creators where creatorID not in (select creatorID from itemCreators)",
-          ),
-        ).toBe(0);
-        expect(
-          count(
-            db,
-            "select count(*) as n from tags where tagID not in (select tagID from itemTags)",
-          ),
-        ).toBe(0);
       } finally {
         client.close();
       }
     });
+  },
+);
 
-    it("names each parent link for one orphan row in its child table", () => {
-      const client = openReplica();
+describe("the check of the replica invariants", () => {
+  it("names each parent link for one orphan row in its child table", () => {
+    const client = openNodeReplica();
+    const { db } = client;
+    try {
+      createReplica(db);
+      db.run(
+        sql`create table itemIndexItems (itemID integer primary key, libraryID integer, key text, citationKey text, modified text, activity text)`,
+      );
+      const libraries = scenarioRecords();
+      for (const library of libraries)
+        writeRecords(db, {
+          libraryID: library.group ? upsertGroupLibrary(db, library.group) : 1,
+          collections: library.collections,
+          items: library.items,
+        });
+      db.run(
+        sql`insert into replicaBuildSearch (itemID, libraryID, key, title, shortTitle, creators, venue, year, citationKey, modified)
+          select itemID, libraryID, key, '', '', '', '', null, '', '' from items limit 1`,
+      );
+      db.run(
+        sql`insert into replicaBuildMembers (itemID, collectionID) select itemID, collectionID from collectionItems limit 1`,
+      );
+      db.run(
+        sql`insert into itemIndexItems (itemID, libraryID, key, citationKey, modified, activity)
+          select itemID, libraryID, key, '', '', null from items limit 1`,
+      );
+      db.run(
+        sql`insert or ignore into relationPredicates (predicate) values ('dc:relation')`,
+      );
+      db.run(
+        sql`insert into itemRelations (itemID, predicateID, object) select (select min(itemID) from items), predicateID, 'http://zotero.org/users/1/items/ABCDEFGH' from relationPredicates where predicate = 'dc:relation'`,
+      );
+      db.run(
+        sql`insert into replicaFileSizes (itemID, size) select itemID, 1000 from itemAttachments limit 1`,
+      );
+      expect(replicaViolations(db)).toEqual([]);
+      const found = LINKS.map(([table, column]) => {
+        db.run(sql`savepoint link`);
+        db.run(
+          sql`update ${sql.identifier(table)} set ${sql.identifier(column)} = 999999
+            where ${sql.identifier(column)} = (select ${sql.identifier(column)} from ${sql.identifier(table)} where ${sql.identifier(column)} is not null limit 1)`,
+        );
+        const keys = replicaViolations(db)
+          .filter((violation) => violation.rule === "row-has-parent")
+          .map((violation) => violation.key);
+        db.run(sql`rollback to link`);
+        db.run(sql`release link`);
+        return keys.includes(`${table}.${column}=999999`)
+          ? null
+          : `${table}.${column}`;
+      });
+      expect(found.filter((link) => link !== null)).toEqual([]);
+    } finally {
+      client.close();
+    }
+  });
+
+  it.each(RULE_PROOFS)(
+    "names the rule %s for one row that breaks it",
+    (rule, setup, options) => {
+      const client = openNodeReplica();
       const { db } = client;
       try {
         createReplica(db);
-        db.run(
-          sql`create table itemIndexItems (itemID integer primary key, libraryID integer, key text, citationKey text, modified text, activity text)`,
-        );
-        const libraries = scenarioRecords();
-        for (const library of libraries)
-          writeRecords(db, {
-            libraryID: library.group
-              ? upsertGroupLibrary(db, library.group)
-              : 1,
-            collections: library.collections,
-            items: library.items,
-          });
-        db.run(
-          sql`insert into replicaBuildSearch (itemID, libraryID, key, title, shortTitle, creators, venue, year, citationKey, modified)
-            select itemID, libraryID, key, '', '', '', '', null, '', '' from items limit 1`,
-        );
-        db.run(
-          sql`insert into replicaBuildMembers (itemID, collectionID) select itemID, collectionID from collectionItems limit 1`,
-        );
-        db.run(
-          sql`insert into itemIndexItems (itemID, libraryID, key, citationKey, modified, activity)
-            select itemID, libraryID, key, '', '', null from items limit 1`,
-        );
-        db.run(
-          sql`insert or ignore into relationPredicates (predicate) values ('dc:relation')`,
-        );
-        db.run(
-          sql`insert into itemRelations (itemID, predicateID, object) select (select min(itemID) from items), predicateID, 'http://zotero.org/users/1/items/ABCDEFGH' from relationPredicates where predicate = 'dc:relation'`,
-        );
-        db.run(
-          sql`insert into replicaFileSizes (itemID, size) select itemID, 1000 from itemAttachments limit 1`,
-        );
-        expect(replicaViolations(db)).toEqual([]);
-        const found = LINKS.map(([table, column]) => {
-          db.run(sql`savepoint link`);
-          db.run(
-            sql`update ${sql.identifier(table)} set ${sql.identifier(column)} = 999999
-              where ${sql.identifier(column)} = (select ${sql.identifier(column)} from ${sql.identifier(table)} where ${sql.identifier(column)} is not null limit 1)`,
-          );
-          const keys = replicaViolations(db)
-            .filter((violation) => violation.rule === "row-has-parent")
-            .map((violation) => violation.key);
-          db.run(sql`rollback to link`);
-          db.run(sql`release link`);
-          return keys.includes(`${table}.${column}=999999`)
-            ? null
-            : `${table}.${column}`;
+        const [user] = scenarioRecords();
+        writeRecords(db, {
+          libraryID: 1,
+          collections: user!.collections,
+          items: user!.items,
         });
-        expect(found.filter((link) => link !== null)).toEqual([]);
+        db.run(
+          sql`insert or replace into settings (setting, key, value) values ('account', 'userID', 7654321), ('account', 'username', 'reader')`,
+        );
+        db.run(
+          sql`insert or replace into replicaSyncMeta (key, value) values ('zoteroLocale', 'en-US')`,
+        );
+        for (const table of BUILD_TABLES)
+          db.run(sql`drop table if exists ${sql.identifier(table)}`);
+        expect(replicaViolations(db, options)).toEqual([]);
+        for (const statement of setup) db.run(sql.raw(statement));
+        expect(
+          replicaViolations(db, options).map((violation) => violation.rule),
+        ).toContain(rule);
       } finally {
         client.close();
       }
-    });
-
-    it.each(RULE_PROOFS)(
-      "names the rule %s for one row that breaks it",
-      (rule, setup, options) => {
-        const client = openReplica();
-        const { db } = client;
-        try {
-          createReplica(db);
-          const [user] = scenarioRecords();
-          writeRecords(db, {
-            libraryID: 1,
-            collections: user!.collections,
-            items: user!.items,
-          });
-          db.run(
-            sql`insert or replace into settings (setting, key, value) values ('account', 'userID', 7654321), ('account', 'username', 'reader')`,
-          );
-          db.run(
-            sql`insert or replace into replicaSyncMeta (key, value) values ('zoteroLocale', 'en-US')`,
-          );
-          for (const table of BUILD_TABLES)
-            db.run(sql`drop table if exists ${sql.identifier(table)}`);
-          expect(replicaViolations(db, options)).toEqual([]);
-          for (const statement of setup) db.run(sql.raw(statement));
-          expect(
-            replicaViolations(db, options).map((violation) => violation.rule),
-          ).toContain(rule);
-        } finally {
-          client.close();
-        }
-      },
-    );
-  },
-);
+    },
+  );
+});

@@ -58,8 +58,8 @@ const papers = "Rz9Wm4YfH6Kd" as ProfileId;
 const manual = "Mn4Vb8GhJ2Rt" as ProfileId;
 
 function seed(client: NodeDatabaseClient): void {
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     insert into libraries (libraryID, type) values (1, 'user'), (2, 'group');
     insert into groups (groupID, libraryID, name) values (118, 2, 'Lab Archive');
     insert into itemTypes (itemTypeID, typeName) values (1, 'book'), (2, 'journalArticle');
@@ -85,7 +85,7 @@ function seed(client: NodeDatabaseClient): void {
 }
 
 function seedTitle(client: NodeDatabaseClient, itemID: number, title: string) {
-  client.$client.exec(`
+  client.sqlite.exec(`
     insert into itemDataValues (valueID, value) values (${itemID}, '${title}');
     insert into itemData (itemID, fieldID, valueID) values (${itemID}, 1, ${itemID});
   `);
@@ -216,7 +216,7 @@ async function harness(
 ) {
   await using stack = new AsyncDisposableStack();
   const client = createClient(":memory:");
-  stack.defer(() => client.$client.close());
+  stack.defer(() => client.sqlite.close());
   seed(client);
   const zoteroEvents = testEvents<ZoteroReadsEvents>(["changed", "degraded"]);
   const readsEvents = {
@@ -543,12 +543,12 @@ describe("Profile document matches at creation preparation", () => {
         { sliceSize: 4, context },
       );
       for (const { itemID, key } of shared) {
-        f.client.$client.exec(
+        f.client.sqlite.exec(
           `insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values (${itemID}, 1, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, '${key}');`,
         );
         seedTitle(f.client, itemID, "Shared");
         if (tagged.has(itemID))
-          f.client.$client.exec(
+          f.client.sqlite.exec(
             `insert into itemTags (itemID, tagID, type) values (${itemID}, 1, 0);`,
           );
       }
@@ -869,7 +869,7 @@ describe("Profile document matches at creation preparation", () => {
           source: "bound",
         });
         yield* f.editMatch(books, 'collections.contains("Project/Drafts")');
-        f.client.$client.exec(
+        f.client.sqlite.exec(
           "update collections set collectionName = 'Manuscripts' where collectionID = 101",
         );
         const afterRename = yield* f.select(personalBook);
@@ -883,7 +883,7 @@ describe("Profile document matches at creation preparation", () => {
           ).map(({ path }) => path.join("/")),
         ).toContain("Project/Manuscripts");
         yield* f.editMatch(books, 'collections.within("Project")');
-        f.client.$client.exec(
+        f.client.sqlite.exec(
           "insert into deletedCollections (collectionID) values (100)",
         );
         const personalAfterTrash = yield* f.select(personalBook);
@@ -970,7 +970,7 @@ describe("Profile document matches at creation preparation", () => {
         expect(preview.path).toBe("Reading/BOOK0001.md");
         yield* f.editMatch(books, 'itemType == "thesis"');
         yield* f.editMatch(papers, 'itemType == "book"');
-        f.client.$client.exec(
+        f.client.sqlite.exec(
           "delete from itemTags where itemID = 1; delete from collectionItems where itemID = 1",
         );
         expect(selection).toMatchObject({

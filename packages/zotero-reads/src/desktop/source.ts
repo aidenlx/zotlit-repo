@@ -128,9 +128,7 @@ const defaultPorts: SourcePorts = {
     prepareRead(mode, path, { fingerprint }),
   snapshotSource,
   createClient: (uri, onCorruption) =>
-    connectClient(watchCorruption(new DatabaseSync(uri), onCorruption), {
-      jit: true,
-    }),
+    connectClient(watchCorruption(new DatabaseSync(uri), onCorruption)),
   verifySnapshot: verifySnapshotInProcess,
   reapReadClones,
 };

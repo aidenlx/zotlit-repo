@@ -1,6 +1,6 @@
 # Zotero Data Model
 
-The Zotero library's entity hierarchy, identification scheme, and annotation/attachment domain as modeled by `@zotlit/db`. Types mirror Zotero's SQLite schema through Drizzle ORM.
+The Zotero library's entity hierarchy, identification scheme, and annotation/attachment domain as modeled by `@zotlit/db`. `ZOTERO_SCHEMA.md` tells how Zotero versions its SQLite schema.
 
 ## Language
 

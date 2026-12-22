@@ -124,7 +124,7 @@ function openClientAt(databasePath: string): NodeDatabaseClient & Disposable {
   const db = createClient(databasePath);
   return Object.assign(db, {
     [Symbol.dispose]: () => {
-      db.$client.close();
+      db.sqlite.close();
     },
   });
 }
@@ -1254,7 +1254,7 @@ describe("the generated Zotero database", () => {
       { key: "SHAREDCL", parentCollectionID: null },
     ]);
     expect(
-      db.$client
+      db.sqlite
         .prepare("select collectionID from collectionItems where itemID = 11")
         .all(),
     ).toEqual([{ collectionID: 5 }]);

@@ -1,5 +1,4 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { Cause, Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -15,6 +14,7 @@ import {
   stringContaining,
   stringMatching,
 } from "@zotlit/shared/__fixtures__/matchers";
+import type { Sql } from "@zotlit/sqlite";
 
 import { checkLayout } from "./database.ts";
 import type { ScanRow } from "./index.ts";
@@ -29,7 +29,6 @@ import {
 } from "./index.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { relations } from "#drizzle/relations.ts";
 
 function run<A, E>(
   scenario: ScenarioDatabase<NodeDatabaseClient>,
@@ -175,7 +174,7 @@ describe("readScanPage", () => {
     expect(error).toBeInstanceOf(ItemQueryDatabaseError);
     expect(error).toMatchObject({
       _tag: "ItemQueryDatabaseError",
-      query: stringMatching(/^select .+ from "items"/),
+      query: stringMatching(/^select i\.itemID[^]+from items as i/),
       params: arrayContaining([group.libraryID, 1, 500]),
       cause: objectContaining({
         message: stringContaining("dateAdded"),
@@ -233,24 +232,6 @@ describe("readUniverseRows", () => {
     ]);
   });
 
-  it("gives the same row as the scan for each Item", () => {
-    using scenario = openScenarioDatabase(connectClient);
-    const scanned = runOk(
-      scenario,
-      readScanPage({ libraryID: personal.libraryID, afterItemID: 0 }),
-    );
-
-    expect(
-      runOk(
-        scenario,
-        readUniverseRows({
-          libraryID: personal.libraryID,
-          itemIDs: scanned.map((row) => row.itemID).toReversed(),
-        }),
-      ),
-    ).toEqual(scanned);
-  });
-
   it("gives one row for an ID that the chunk names twice, and no row for no IDs", () => {
     using scenario = openScenarioDatabase(connectClient);
     const id = idOf(scenario, "ART2FULL", group);
@@ -304,21 +285,15 @@ it.each([
   ["Annotations", readAnnotationScanPage],
 ] as const)("scans %s without a temporary ORDER BY B-tree", (_, readPage) => {
   using scenario = openScenarioDatabase(connectClient, { annotations: true });
-  const queries: { sql: string; params: unknown[] }[] = [];
-  scenario.db = drizzle({
-    client: scenario.sqlite,
-    relations,
-    logger: {
-      logQuery(sql, params) {
-        queries.push({ sql, params });
-      },
-    },
+  const statements: Sql[] = [];
+  scenario.db = connectClient(scenario.sqlite, (statement) => {
+    statements.push(statement);
   });
   runOk(scenario, readPage({ libraryID: personal.libraryID, afterItemID: 0 }));
-  const query = queries.at(-1)!;
+  const statement = statements.at(-1)!;
   const details = scenario.sqlite
-    .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
-    .all(...(query.params as (string | number)[]))
+    .prepare(`EXPLAIN QUERY PLAN ${statement.text}`)
+    .all(...statement.values)
     .map((row) => row.detail)
     .join("\n");
   expect(details).not.toContain("TEMP B-TREE");

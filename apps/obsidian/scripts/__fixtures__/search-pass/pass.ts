@@ -1,10 +1,9 @@
 import { Context, Effect, Fiber, Layer, Redacted, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
 import { searchIndexSettled } from "@zotlit/zotero-reads/__fixtures__/search-index.ts";
-import { openWasmClient } from "@zotlit/db/client/wasm";
 import { REPLICA_FILES } from "@zotlit/zotero-reads/contract/web-worker.ts";
 import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
 import {
@@ -202,7 +201,7 @@ export async function runPass(
   const readRecords = () => {
     const keys = job.recordKeys ?? [];
     if (keys.length === 0) return;
-    const client = openWasmClient(kept, { file: REPLICA_FILE });
+    const client = kept.open({ file: REPLICA_FILE });
     try {
       records = client.db
         .all<{ key: string; creators: string; year: string; date: string }>(

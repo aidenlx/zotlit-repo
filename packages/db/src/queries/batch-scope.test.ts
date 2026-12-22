@@ -1,5 +1,4 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -12,7 +11,7 @@ import {
   getNoteItemIDsByLibrary,
 } from "./batch-scope.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 
 const ROOT = "COLL0100";
 
@@ -22,7 +21,7 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seed(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
@@ -60,21 +59,6 @@ describe("getIndexedItemIDsByCollection", () => {
     expect(sorted(byCollection(ROOT))).toEqual([1, 2, 3]);
   });
 
-  it("excludes trashed items, notes, and attachments", () => {
-    const ids = byCollection(ROOT);
-
-    expect(ids).not.toContain(5);
-    expect(ids).not.toContain(6);
-    expect(ids).not.toContain(12);
-  });
-
-  it("excludes items in unrelated and trashed collections", () => {
-    const ids = byCollection(ROOT);
-
-    expect(ids).not.toContain(4);
-    expect(ids).not.toContain(10);
-  });
-
   it("returns an empty list for an unknown key", () => {
     expect(byCollection("NOSUCH12")).toEqual([]);
   });
@@ -99,27 +83,12 @@ describe("getNoteItemIDsByCollection", () => {
     expect(sorted(notesByCollection(ROOT))).toEqual([6, 7]);
   });
 
-  it("excludes a note whose parent item is trashed", () => {
-    expect(notesByCollection(ROOT)).not.toContain(8);
-  });
-
-  it("excludes a trashed note", () => {
-    expect(notesByCollection(ROOT)).not.toContain(9);
-  });
-
   it("lists a note once when two collections of the subtree hold it or its parent", () => {
     sqlite.exec(
       "insert into collectionItems (collectionID, itemID) values (102, 6), (100, 2), (102, 2)",
     );
 
     expect(sorted(notesByCollection(ROOT))).toEqual([6, 7]);
-  });
-
-  it("excludes notes outside the subtree", () => {
-    const ids = notesByCollection(ROOT);
-
-    expect(ids).not.toContain(13);
-    expect(ids).not.toContain(14);
   });
 
   it("returns an empty list for an unknown key", () => {

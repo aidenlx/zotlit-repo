@@ -10,7 +10,6 @@ export default defineConfig({
   extends: [baseConfig],
   plugins: ["node"],
   rules: {
-    "zotlit-db/inline-prepared": "error",
     "zotlit-db/private-domain-map": "error",
     "zotlit-db/no-domain-cast": ["error", { types: integerDomainTypes() }],
   },
@@ -24,15 +23,10 @@ export default defineConfig({
       rules: { "zotlit-db/keyed-reads": "error" },
     },
     {
-      // defineStatement and defineKeyedQuery are the code that these rules send each read to; the sort spill reads and writes only its own temp tables
-      files: [
-        "src/item-query/database.ts",
-        "src/item-query/sorted-pages.ts",
-        "src/queries/_shared.ts",
-      ],
+      // readRows is the code that this rule sends each read to; the sort spill reads and writes only its own temp tables
+      files: ["src/item-query/database.ts", "src/item-query/sorted-pages.ts"],
       rules: {
         "zotlit-db/item-query-statement": "off",
-        "zotlit-db/keyed-reads": "off",
       },
     },
     {

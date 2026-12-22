@@ -201,11 +201,11 @@ export async function setup(
     ...clientOptions
   } = options;
   const client = createClient(":memory:");
-  stack.defer(() => client.$client.close());
-  createFixtureSchema(client.$client);
-  client.$client.exec(FIXTURE_ROWS);
+  stack.defer(() => client.sqlite.close());
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(FIXTURE_ROWS);
   for (const key of external) markExternal(client, key);
-  client.$client.exec(
+  client.sqlite.exec(
     `insert into version (schema, version) values ('userdata', 129), ('compatibility', 9);
      insert into libraries (libraryID, type, version, clientVersion) values (1, 'user', 0, 37);
      update items set version = 0, clientVersion = 29 where itemID = 48;
@@ -544,7 +544,7 @@ export function markExternal(
   client: ReturnType<typeof createClient>,
   key: string,
 ): void {
-  client.$client
+  client.sqlite
     .prepare(
       "update itemAnnotations set isExternal = 1 where itemID = (select itemID from items where key = ?)",
     )
@@ -564,7 +564,7 @@ function moveToGroup(
   client: ReturnType<typeof createClient>,
   { createdBy, userID }: GroupLibrary,
 ): void {
-  const db = client.$client;
+  const db = client.sqlite;
   db.exec(
     `insert into libraries (libraryID, type, version, clientVersion) values (2, 'group', 0, 37);
      insert into groups (groupID, libraryID) values (${GROUP_ID}, 2);
@@ -846,7 +846,7 @@ function colorOf(list: AnnotationList | null, key: string): string | null {
 }
 
 function annotationRows(client: NodeDatabaseClient): unknown[] {
-  return client.$client
+  return client.sqlite
     .prepare("select * from itemAnnotations order by itemID")
     .all();
 }

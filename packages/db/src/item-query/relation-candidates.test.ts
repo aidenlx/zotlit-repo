@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import { scenarioDatabase } from "./__fixtures__.ts";
+import { scenarioDatabase } from "./__fixtures__/scenario-database.ts";
 import {
   ItemQueryDatabase,
   ItemQueryStatementObserver,

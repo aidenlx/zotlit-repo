@@ -914,7 +914,7 @@ export async function repositoryOver(
       const lost = nextChange(repository);
       prefEvents.emit("resolved-changed");
       await lost;
-      client.$client.exec(
+      client.sqlite.exec(
         "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",
       );
       dbEvents.emit("changed");

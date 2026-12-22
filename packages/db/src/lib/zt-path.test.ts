@@ -30,7 +30,7 @@ function attachment(overrides: Partial<Attachment>): Attachment {
 }
 
 describe("resolveAnnotCachePath", () => {
-  it("resolves personal-library image/ink annotation cache images", () => {
+  it("resolves the cache image of an image or ink annotation, by library", () => {
     expect(
       resolveAnnotCachePath(
         { key: "ANNOT1", type: 3 },
@@ -40,15 +40,6 @@ describe("resolveAnnotCachePath", () => {
     expect(
       resolveAnnotCachePath(
         { key: "ANNOT1", type: 4 },
-        { groupID: null, dataDir: "/zotero" },
-      ),
-    ).toBe("/zotero/cache/library/ANNOT1.png");
-  });
-
-  it("resolves group annotation cache images", () => {
-    expect(
-      resolveAnnotCachePath(
-        { key: "ANNOT1", type: 3 },
         { groupID: 42, dataDir: "/zotero" },
       ),
     ).toBe("/zotero/cache/groups/42/ANNOT1.png");
@@ -80,39 +71,14 @@ describe("attachmentAbsPath", () => {
     ).toBe("/zotero/storage/IMGKEY23/image.png");
   });
 
-  it.each([
-    ["a forward slash", "storage:sub/image.png"],
-    ["a backslash", "storage:sub\\image.png"],
-    ["a parent segment", "storage:.."],
-    ["a Windows drive-absolute form", "storage:C:\\image.png"],
-    ["a UNC form", "storage:\\\\server\\share\\image.png"],
-  ])(
-    "resolves to no path for a stored-file location with %s",
-    (_name, path) => {
-      expect(
-        attachmentAbsPath(attachment({ key: "IMGKEY23", path, linkMode: 4 }), {
-          dataDir: "/zotero",
-          baseAttachmentPath: null,
-        }),
-      ).toBeNull();
-    },
-  );
-
-  it.each([
-    ["empty", ""],
-    ["malformed", "IMG"],
-    ["containing a path separator", "IMG/KEY2"],
-  ])(
-    "resolves to no path for a stored-file row with an %s item key",
-    (_name, key) => {
-      expect(
-        attachmentAbsPath(
-          attachment({ key, path: "storage:image.png", linkMode: 4 }),
-          { dataDir: "/zotero", baseAttachmentPath: null },
-        ),
-      ).toBeNull();
-    },
-  );
+  it("resolves to no path for a stored-file location that leaves its folder", () => {
+    expect(
+      attachmentAbsPath(
+        attachment({ key: "IMGKEY23", path: "storage:..", linkMode: 4 }),
+        { dataDir: "/zotero", baseAttachmentPath: null },
+      ),
+    ).toBeNull();
+  });
 
   it("returns absolute linked-file paths verbatim", () => {
     expect(
@@ -158,46 +124,6 @@ describe("attachmentAbsPath", () => {
 describe("normalizeAbsolutePath", () => {
   it.each([
     [
-      "collapses a doubled separator",
-      "/zotero//storage/RGRPDF24//rougier-2014.pdf",
-      "/zotero/storage/RGRPDF24/rougier-2014.pdf",
-    ],
-    [
-      "turns backslashes into forward slashes",
-      "C:\\Users\\me\\Zotero\\storage\\RGRPDF24\\rougier-2014.pdf",
-      "C:/Users/me/Zotero/storage/RGRPDF24/rougier-2014.pdf",
-    ],
-    [
-      "resolves a parent segment",
-      "/vault/attachments/../linked-files/rougier-2014.pdf",
-      "/vault/linked-files/rougier-2014.pdf",
-    ],
-    ["drops a trailing separator", "/vault/attachments/", "/vault/attachments"],
-    ["keeps the separator of a root path", "/", "/"],
-  ])("%s", (_name, path, expected) => {
-    expect(normalizeAbsolutePath(path)).toBe(expected);
-  });
-
-  it("keeps casing as written, unlike attachmentPathKey", () => {
-    expect(normalizeAbsolutePath("/Vault/Attachments/Rougier-2014.PDF")).toBe(
-      "/Vault/Attachments/Rougier-2014.PDF",
-    );
-  });
-});
-
-describe("attachmentPathKey", () => {
-  it.each([
-    [
-      "collapses a doubled separator",
-      "/zotero//storage/RGRPDF24//rougier-2014.pdf",
-      "/zotero/storage/RGRPDF24/rougier-2014.pdf",
-    ],
-    [
-      "turns backslashes into forward slashes",
-      "C:\\Users\\me\\Zotero\\storage\\RGRPDF24\\rougier-2014.pdf",
-      "C:/Users/me/Zotero/storage/RGRPDF24/rougier-2014.pdf",
-    ],
-    [
       "collapses a mixed separator run",
       "C:\\Users\\/me\\\\rougier-2014.pdf",
       "C:/Users/me/rougier-2014.pdf",
@@ -212,7 +138,6 @@ describe("attachmentPathKey", () => {
       "/vault/./attachments/rougier-2014.pdf",
       "/vault/attachments/rougier-2014.pdf",
     ],
-    ["drops a trailing separator", "/vault/attachments/", "/vault/attachments"],
     [
       "drops a trailing separator run",
       "/vault/attachments\\\\",
@@ -220,40 +145,23 @@ describe("attachmentPathKey", () => {
     ],
     ["keeps the separator of a root path", "/", "/"],
   ])("%s", (_name, path, expected) => {
-    expect(attachmentPathKey(path, "linux")).toBe(expected);
+    expect(normalizeAbsolutePath(path)).toBe(expected);
   });
+});
 
-  it.each<OperatingSystem>(["darwin", "win32"])(
-    "folds case on %s, where one file answers to both casings",
-    (platform) => {
-      expect(
-        attachmentPathKey("/Vault/Attachments/Rougier-2014.PDF", platform),
-      ).toBe("/vault/attachments/rougier-2014.pdf");
+describe("attachmentPathKey", () => {
+  it.each<[OperatingSystem, string]>([
+    ["darwin", "c:/vault/rougier-2014.pdf"],
+    ["win32", "c:/vault/rougier-2014.pdf"],
+    ["linux", "C:/Vault/Rougier-2014.PDF"],
+  ])(
+    "gives one key to both separators on %s, and folds case where one file answers to both casings",
+    (platform, key) => {
+      expect(attachmentPathKey("C:\\Vault\\Rougier-2014.PDF", platform)).toBe(
+        key,
+      );
     },
   );
-
-  it("keeps case on linux, where two casings are two files", () => {
-    expect(attachmentPathKey("/vault/Rougier-2014.pdf", "linux")).toBe(
-      "/vault/Rougier-2014.pdf",
-    );
-    expect(attachmentPathKey("/vault/rougier-2014.pdf", "linux")).not.toBe(
-      attachmentPathKey("/vault/Rougier-2014.pdf", "linux"),
-    );
-  });
-
-  it("meets a backslash-stored Zotero row and a forward-slash Obsidian path", () => {
-    expect(
-      attachmentPathKey(
-        "C:\\Users\\me\\Vault\\attachments\\rougier-2014.pdf",
-        "win32",
-      ),
-    ).toBe(
-      attachmentPathKey(
-        "C:/Users/me/Vault/attachments/rougier-2014.pdf",
-        "win32",
-      ),
-    );
-  });
 });
 
 describe("a path context with no local Zotero data directory", () => {

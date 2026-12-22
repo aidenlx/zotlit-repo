@@ -11,7 +11,7 @@ import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 
 import type { Run, RunOptions } from "./__fixtures__/test-helpers.ts";
-import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { boundValue, runEffect } from "./__fixtures__/test-helpers.ts";
 import type { QueryDataset, QueryResult } from "./index.ts";
 import { ANNOTATIONS, ATTACHMENTS, collectQuery, ITEMS } from "./index.ts";
 import { textSweepPattern } from "./text-sweep.ts";
@@ -365,7 +365,10 @@ describe("seek branches before text sweeps", () => {
     );
     expect(
       reads.map(
-        (statement) => statement.params.value ?? statement.params.pattern,
+        (statement) =>
+          boundValue(statement, "key = ?") ??
+          boundValue(statement, "name = ?") ??
+          boundValue(statement, "like ?"),
       ),
     ).toEqual(["ART2FULL", "tie", "%exact%", "%lab%"]);
   });

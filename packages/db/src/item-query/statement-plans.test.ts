@@ -4,12 +4,11 @@ import { describe, expect, it } from "vitest";
 import { regex } from "@zotlit/config/regex";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 
-import { readerStatementsOf } from "./database.ts";
-import "./index.ts";
+import { readerStatementTexts } from "./__fixtures__/reader-statements.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 
-const ITEMS_ALIAS = regex('"items" "(?<alias>\\w+)"', "gu");
+const ITEMS_ALIAS = regex("items as (?<alias>\\w+)", "gu");
 const SCAN = regex("^SCAN (?<table>\\S+)", "u");
 const INDEX_SEARCH = regex(
   "^SEARCH \\S+ USING (?:COVERING )?INDEX (?<index>\\S+) \\((?<terms>[^)]*)\\)",
@@ -45,10 +44,10 @@ function libraryStartsOf(sqlite: DatabaseSync, sql: string): string[] {
 }
 
 function readPlans() {
-  using scenario = openScenarioDatabase(connectClient);
-  return readerStatementsOf(scenario.db).map((statement) => ({
-    ...statement,
-    libraryStarts: libraryStartsOf(scenario.sqlite, statement.sql),
+  using scenario = openScenarioDatabase(connectClient, { annotations: true });
+  return readerStatementTexts(scenario).map((text) => ({
+    text,
+    libraryStarts: libraryStartsOf(scenario.sqlite, text),
   }));
 }
 
@@ -58,7 +57,7 @@ describe("the plan of a reader statement on a Zotero database without sqlite_sta
     expect(plans.length).toBeGreaterThan(0);
     expect(
       plans.filter((plan) => plan.libraryStarts.length > 0),
-      "Write the Library term with unindexed(items.libraryID), and read a Library in windows of Item IDs.",
+      "Write the Library term as `+i.libraryID`, and read a Library in windows of Item IDs.",
     ).toEqual([]);
   });
 });

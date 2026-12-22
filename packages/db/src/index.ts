@@ -105,7 +105,6 @@ export {
   getCitekeyWindow,
   getLastItemID,
   getCitekeysByLibrary,
-  getItemIDByCitekey,
   type LibraryCitekey,
   type CitekeyRow,
 } from "./queries/citekey.ts";
@@ -176,7 +175,7 @@ export {
   type AnnotationType,
   type ResolvedAnnotationTypeName,
 } from "./lib/zt-annot.ts";
-export { type AnnotationPositionRaw } from "#drizzle/schema.ts";
+export { type AnnotationPositionRaw } from "./lib/zt-annot-pos.ts";
 export {
   parseAnnotationPosition,
   type AnnotationPosition,

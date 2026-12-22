@@ -81,13 +81,13 @@ const render = Effect.fn(function* (
   const client = yield* Effect.acquireRelease(
     Effect.sync(() => {
       const db = createClient(":memory:");
-      createFixtureSchema(db.$client);
-      db.$client.exec(
+      createFixtureSchema(db.sqlite);
+      db.sqlite.exec(
         seed(options.citekey === undefined ? "Hensher2011" : options.citekey),
       );
       return db;
     }),
-    (db) => Effect.sync(() => db.$client.close()),
+    (db) => Effect.sync(() => db.sqlite.close()),
   );
   const template = options.template ?? citationTemplate();
   return yield* renderAnnotationCitation(annotationKey).pipe(

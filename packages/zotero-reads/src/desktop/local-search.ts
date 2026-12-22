@@ -112,7 +112,7 @@ function openIndex(config: SearchIndexConfig): LocalIndex {
     sqlite.close();
     throw cause;
   }
-  const db = connectClient(sqlite, { jit: true });
+  const db = connectClient(sqlite);
   return { config, sqlite, db, attached: null };
 }
 

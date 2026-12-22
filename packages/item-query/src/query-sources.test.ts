@@ -7,7 +7,7 @@ import {
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 
-import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { boundValue, runEffect } from "./__fixtures__/test-helpers.ts";
 import { collectionWarnings } from "./collection-warnings.ts";
 import { ANNOTATIONS } from "./query-annotations.ts";
 import { ATTACHMENTS } from "./query-attachments.ts";
@@ -108,7 +108,7 @@ it.each([
               event.type === "statement" &&
               event.statement.reader === "collection-paths"
             )
-              reads.push(Number(event.statement.params["libraryID"]));
+              reads.push(Number(boundValue(event.statement, "libraryID = ?")));
           },
         },
       );
