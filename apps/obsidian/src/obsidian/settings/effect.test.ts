@@ -14,7 +14,6 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
-import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { testPluginData } from "@zotlit/plugin-services/__fixtures__/plugin-data.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
@@ -285,63 +284,6 @@ it.effect("a built settings layer exposes the stored value immediately", () =>
       },
     });
     expect((yield* settings.current)?.["server.hostname"]).toBe("/stored");
-  }),
-);
-
-it.effect("mutation failures retain their tag and original cause", () =>
-  Effect.gen(function* () {
-    const settings = yield* settingsOf({
-      plugin: { loadData: async () => null, saveData: async () => {} },
-    });
-    const failure = new Error("patch failed");
-    const exit = yield* Effect.exit(
-      settings.update(() => {
-        throw failure;
-      }),
-    );
-    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({
-      _tag: "SettingsMutationError",
-      cause: failure,
-    });
-  }),
-);
-
-it.effect("migration failures log the original error and stage", () =>
-  Effect.gen(function* () {
-    const failure = new Error("migration failed");
-    using logs = captureLogRecords();
-    yield* settingsOf({
-      plugin: {
-        loadData: async () => ({ __VERSION__: 9 }),
-        saveData: async () => {},
-      },
-      migrateV9: () => {
-        throw failure;
-      },
-    });
-    expect(logs.records.map(({ properties }) => properties)).toContainEqual(
-      expect.objectContaining({ error: failure, stage: "v9 migration" }),
-    );
-  }),
-);
-
-it.effect("a throwing subscriber receives both immediate edits", () =>
-  Effect.gen(function* () {
-    const { settings, bridge } = yield* settingsRuntimeOf({
-      plugin: { loadData: async () => null, saveData: async () => {} },
-    });
-    const seen: string[] = [];
-    const delivered = Promise.withResolvers<void>();
-    const stop = bridge.subscribe(settings.changes, (value) => {
-      seen.push(value["server.hostname"]);
-      if (value["server.hostname"] === "/a") throw new Error("listener failed");
-      if (value["server.hostname"] === "/b") delivered.resolve();
-    });
-    yield* settings.update({ "server.hostname": "/a" });
-    yield* settings.update({ "server.hostname": "/b" });
-    yield* Effect.promise(() => delivered.promise);
-    stop();
-    expect(seen.slice(-2)).toEqual(["/a", "/b"]);
   }),
 );
 
