@@ -1,7 +1,7 @@
 const REFUSED_KEY_PREFIXES = {
   cli_: "write the text of a zotlit:* command as an English literal beside its handler (zotlit-messages/no-message-in-cli), and",
   docs_:
-    "the docs site keeps its docs_* messages in messages/ of aidenlx/zotlit-site (ZotLit Home ADR 0011). Add it there, and",
+    "the docs site keeps its docs_* messages in messages/ of aidenlx/zotlit-site. Add it there, and",
 } as const;
 
 export function catalogKeyProblems(keys: readonly string[]): string[] {

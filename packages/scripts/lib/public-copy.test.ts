@@ -17,7 +17,7 @@ describe("catalogKeyProblems", () => {
       ]),
     ).toEqual([
       "cli_query_help: write the text of a zotlit:* command as an English literal beside its handler (zotlit-messages/no-message-in-cli), and remove this key from every locale in messages/.",
-      "docs_hero_title: the docs site keeps its docs_* messages in messages/ of aidenlx/zotlit-site (ZotLit Home ADR 0011). Add it there, and remove this key from every locale in messages/.",
+      "docs_hero_title: the docs site keeps its docs_* messages in messages/ of aidenlx/zotlit-site. Add it there, and remove this key from every locale in messages/.",
     ]);
   });
 });

@@ -8,7 +8,7 @@ ZotLit integrates Obsidian and Zotero. Start in the workspace that owns the beha
 - **Shared plugin code.** `plugin-shell` owns composition and lifecycle. `plugin-services` owns shared platform services. Put lower-level code in `plugin-kernel`, `obsidian-kit`, or `obsidian-desktop` according to the host capabilities it needs.
 - **Reader and resources.** `apps/reader` opens vault PDFs independently. ZotLit integrates through `packages/reader-api`. `apps/resources` builds the Resource Pack that hosts read through `packages/resource-pack`.
 - **Data.** `packages/db` owns SQL, including Item Query statements. `item-query` consumes it. `zotero-reads` connects the renderer and the database worker. `web-library` syncs the Web Library Replica from the Zotero Web API. `zotero-compat` reproduces the values that the Zotero client computes from a record. `@zotlit/cloud-contract` supplies the published api contract of ZotLit Cloud, and `cloud-testing` starts a local stand-in of ZotLit Cloud for tests. `search-tokenizer` builds the full-text tokenizer of citation search into a native SQLite library and the SQLite Engine. Engine code must also run in a mobile Web Worker. See the [database guide](packages/db/AGENTS.md) for the Node adapter.
-- **Companion and docs.** `apps/zotero` owns the Zotero plugin and `packages/protocol` the wire format. The public site lives in the private repo `aidenlx/zotlit-site` (ZotLit Home ADR 0011). For domain terms and their owners, use the [glossary map](GLOSSARY-MAP.md).
+- **Companion and docs.** `apps/zotero` owns the Zotero plugin and `packages/protocol` the wire format. The public site lives in the private repo `aidenlx/zotlit-site`. For domain terms and their owners, use the [glossary map](GLOSSARY-MAP.md).
 - **Tooling.** `packages/scripts` owns the Fixture, verification, and release tools. `packages/e2e` owns the desktop and paired journeys.
 
 ## Bootstrap & toolchain
@@ -73,8 +73,6 @@ Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree 
 A PR that changes an interaction has a section "试用", written by the owner: what is new, where to find it, how to try it, and what to expect. The maintainer tries it after the merge; the merge does not wait.
 
 The `site` check compares a product PR with the site in `zotlit-site`. A `zotlit-site` branch with the same name as the PR branch is the pair of the PR. A push to the pair does not start the check. Run the check again after the Preview build of the pair.
-
-`zotlit-site` also copies some files of this repository byte for byte; the `provenance.json` at the root of `zotlit-site` `next` lists them. A PR here that changes a copied file lands alone: `zotlit-site` refreshes its copy when it needs the change.
 
 A deploy is an action that reaches users: a merge into `stable`, the approval of a plugin release in the environment `release`, or a cloud production deploy. Each is the maintainer's own action. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy.
 
