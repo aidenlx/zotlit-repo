@@ -1,13 +1,25 @@
 import type { MatchRuleExpectation } from "#__fixtures__/match-rules.ts";
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { layer } from "@effect/vitest";
+import type { FileSystem } from "effect";
 import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
-import { describe, expect } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll, describe, expect } from "vitest";
 
+import { createFixtureSchema } from "@zotlit/db-testing";
+import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
+
+import type { Connection } from "./connection.ts";
 import { makeInProcessClient } from "./in-process.ts";
+import type { ItemSearch } from "./item-search.ts";
 import { layerFullTextItemSearch } from "./item-search.ts";
 import { layerAbsentFileSystem } from "./serve-web-api.ts";
 
+import { fileConfig } from "#__fixtures__/in-process.ts";
 import {
   MATCH_RULE_PAPERS,
   MATCH_RULE_QUERIES,
@@ -15,17 +27,74 @@ import {
   matchRuleSeed,
 } from "#__fixtures__/match-rules.ts";
 import { mobileWebApiSource, seededApi } from "#__fixtures__/web-api.ts";
+import { layerLocalItemSearch } from "#desktop/local-search.ts";
 import { snapshotRevision } from "#desktop/snapshot-revision.ts";
+import { layerSource } from "#desktop/source.ts";
 
 const SEED = matchRuleSeed(MATCH_RULE_PAPERS);
 const VISIBLE_ROWS = 10;
 const LIMIT = 50;
 
-const SOURCE = () =>
-  Layer.merge(
-    mobileWebApiSource(seededApi(SEED, { userID: 42, username: "reader" })),
-    layerAbsentFileSystem,
+const LIBRARY = hostLibrary();
+const replicas = mkdtempSync(join(tmpdir(), "zotlit-match-rules-"));
+afterAll(() => rmSync(replicas, { recursive: true, force: true }));
+
+const desktopFile = () => {
+  const databasePath = join(
+    mkdtempSync(join(replicas, "zotero-")),
+    "zotero.sqlite",
   );
+  {
+    using db = new DatabaseSync(databasePath);
+    createFixtureSchema(db);
+    db.exec(SEED);
+  }
+  return {
+    ...fileConfig(databasePath, null),
+    searchIndex:
+      LIBRARY === null
+        ? null
+        : {
+            library: LIBRARY,
+            version: 1,
+            path: join(databasePath, "..", "search.sqlite"),
+          },
+  };
+};
+
+const ENGINES: readonly {
+  readonly name: string;
+  readonly skip: boolean;
+  readonly make: () => {
+    readonly source: Layer.Layer<Connection | FileSystem.FileSystem>;
+    readonly itemSearch: Layer.Layer<ItemSearch, never, Connection>;
+  };
+}[] = [
+  {
+    name: "the full-text index on the SQLite Engine",
+    skip: false,
+    make: () => ({
+      source: Layer.merge(
+        mobileWebApiSource(seededApi(SEED, { userID: 42, username: "reader" })),
+        layerAbsentFileSystem,
+      ),
+      itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
+    }),
+  },
+  {
+    name: `the local index of the file on desktop${LIBRARY === null ? " (skipped: no Search Tokenizer library for this host)" : ""}`,
+    skip: LIBRARY === null,
+    make: () => {
+      const file = desktopFile();
+      return {
+        source: layerSource({ initial: file }).pipe(
+          Layer.provideMerge(NodeFileSystem.layer),
+        ),
+        itemSearch: layerLocalItemSearch(file),
+      };
+    },
+  },
+];
 
 class MatchRuleReads extends Context.Service<
   MatchRuleReads,
@@ -84,94 +153,96 @@ function expectRule(keys: readonly string[], rule: MatchRuleExpectation) {
   if (rule.empty) expect(keys).toEqual([]);
 }
 
-describe("the match rules and the highlights of the full-text index on the SQLite Engine", () => {
-  layer(
-    Layer.effect(MatchRuleReads)(
-      Effect.tap(
-        makeInProcessClient({
-          snapshotRevision,
-          itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
-        }),
-        indexBuilt,
-      ),
-    ).pipe(Layer.provide(SOURCE())),
-  )((it) => {
-    for (const rule of MATCH_RULE_QUERIES) {
-      it.effect(matchRuleName(rule), () =>
-        Effect.map(keysFor(rule.query), (keys) =>
-          expectRule(keys, rule.expect),
-        ),
-      );
-    }
+for (const engine of ENGINES)
+  describe.skipIf(engine.skip)(
+    `the match rules and the highlights of ${engine.name}`,
+    () => {
+      const { source, itemSearch } = engine.make();
+      layer(
+        Layer.effect(MatchRuleReads)(
+          Effect.tap(
+            makeInProcessClient({ snapshotRevision, itemSearch }),
+            indexBuilt,
+          ),
+        ).pipe(Layer.provide(source)),
+      )((it) => {
+        for (const rule of MATCH_RULE_QUERIES) {
+          it.effect(matchRuleName(rule), () =>
+            Effect.map(keysFor(rule.query), (keys) =>
+              expectRule(keys, rule.expect),
+            ),
+          );
+        }
 
-    it.effect.each([
-      [
-        "prospect theo",
-        "GAZZZZZ2",
-        [
-          [0, 8],
-          [9, 15],
-        ],
-      ],
-      ["京大", "GAZZZZ29", [[1, 3]]],
-      ["言語処", "GAZZZZ28", [[6, 9]]],
-      ["kahnemann", "GAZZZZZY", []],
-    ] as const)("marks %s in the title of %s", ([query, key, ranges]) =>
-      Effect.gen(function* () {
-        const reads = yield* MatchRuleReads;
-        const hits = yield* reads.SearchItems({
-          libraryIDs: [1],
-          query,
-          limit: LIMIT,
-        });
-        expect(hits.find((hit) => hit.item.key === key)?.matches).toEqual(
-          ranges,
+        it.effect.each([
+          [
+            "prospect theo",
+            "GAZZZZZ2",
+            [
+              [0, 8],
+              [9, 15],
+            ],
+          ],
+          ["京大", "GAZZZZ29", [[1, 3]]],
+          ["言語処", "GAZZZZ28", [[6, 9]]],
+          ["kahnemann", "GAZZZZZY", []],
+        ] as const)("marks %s in the title of %s", ([query, key, ranges]) =>
+          Effect.gen(function* () {
+            const reads = yield* MatchRuleReads;
+            const hits = yield* reads.SearchItems({
+              libraryIDs: [1],
+              query,
+              limit: LIMIT,
+            });
+            expect(hits.find((hit) => hit.item.key === key)?.matches).toEqual(
+              ranges,
+            );
+          }),
         );
-      }),
-    );
 
-    it.effect.each([
-      [
-        "info",
-        "GAZZZZY3",
-        {
-          field: "venue",
-          text: "Advances in Neural Information Processing Systems",
-          ranges: [[19, 30]],
-        },
-      ],
-      [
-        "vaswani",
-        "GAZZZZY3",
-        {
-          field: "creators",
-          text: "Ashish Vaswani; Noam Shazeer; Niki Parmar",
-          ranges: [[7, 14]],
-        },
-      ],
-      [
-        "vaswani2017",
-        "GAZZZZY3",
-        {
-          field: "citationKey",
-          text: "vaswani2017attention",
-          ranges: [[0, 11]],
-        },
-      ],
-    ] as const)(
-      "marks %s outside the title of %s in the field it matched",
-      ([query, key, match]) =>
-        Effect.gen(function* () {
-          const reads = yield* MatchRuleReads;
-          const hits = yield* reads.SearchItems({
-            libraryIDs: [1],
-            query,
-            limit: LIMIT,
-          });
-          const hit = hits.find((found) => found.item.key === key);
-          expect(hit?.matches).toEqual([]);
-          expect(hit?.fieldMatches).toContainEqual(match);
-        }),
-    );
-  });
-});
+        it.effect.each([
+          [
+            "info",
+            "GAZZZZY3",
+            {
+              field: "venue",
+              text: "Advances in Neural Information Processing Systems",
+              ranges: [[19, 30]],
+            },
+          ],
+          [
+            "vaswani",
+            "GAZZZZY3",
+            {
+              field: "creators",
+              text: "Ashish Vaswani; Noam Shazeer; Niki Parmar",
+              ranges: [[7, 14]],
+            },
+          ],
+          [
+            "vaswani2017",
+            "GAZZZZY3",
+            {
+              field: "citationKey",
+              text: "vaswani2017attention",
+              ranges: [[0, 11]],
+            },
+          ],
+        ] as const)(
+          "marks %s outside the title of %s in the field it matched",
+          ([query, key, match]) =>
+            Effect.gen(function* () {
+              const reads = yield* MatchRuleReads;
+              const hits = yield* reads.SearchItems({
+                libraryIDs: [1],
+                query,
+                limit: LIMIT,
+              });
+              const hit = hits.find((found) => found.item.key === key);
+              expect(hit?.matches).toEqual([]);
+              expect(hit?.fieldMatches).toContainEqual(match);
+            }),
+        );
+      });
+    },
+  );

@@ -631,6 +631,21 @@ describe("ZoteroReads worker adapter", () => {
       }),
   );
 
+  it.effect("a worker that keeps answering stays connected", () =>
+    Effect.gen(function* () {
+      const workers = fakeWorkers();
+      const result = yield* Effect.gen(function* () {
+        const reads = yield* makeWorkerReads(workers.connect);
+        yield* workerSeen(reads);
+        for (let probe = 0; probe < 60; probe++)
+          yield* TestClock.adjust("10 seconds");
+        return yield* workerSeen(reads);
+      }).pipe(Effect.scoped);
+      expect(result).toBe(1);
+      expect(workers.spawned()).toBe(1);
+    }),
+  );
+
   it.effect(
     "a worker that does not start leaves the client degraded until Refresh succeeds",
     () =>

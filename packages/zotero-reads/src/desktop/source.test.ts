@@ -1052,6 +1052,23 @@ describe("ZoteroReads source", () => {
 
   describe("databaseGeneration", () => {
     it.effect(
+      "keeps the generation when a refresh reopens the same database",
+      () =>
+        Effect.gen(function* () {
+          const { ports } = testPorts();
+          const source = yield* startSource(config(), ports);
+          const generation = yield* source.generation;
+          expect(generation).toBe(1);
+          writeLibrary(dbPath, 2);
+          yield* source.reads.Refresh();
+          const version = yield* source.version();
+          expect(version).toBe(2);
+          const keptGeneration = yield* source.generation;
+          expect(keptGeneration).toBe(1);
+        }),
+    );
+
+    it.effect(
       "gives a higher generation after a Configure to another database file",
       () =>
         Effect.gen(function* () {
