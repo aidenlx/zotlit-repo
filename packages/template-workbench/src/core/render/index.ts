@@ -8,10 +8,10 @@ import {
 } from "@zotlit/db";
 import type { AnnotationTemplateContext, TemplateAnnotation } from "@zotlit/db";
 import { restoreTemplateData } from "@zotlit/notes/core/template-preview/restore-template-data.ts";
-import book from "@zotlit/notes/core/template-preview/samples/book.json" with { type: "json" };
-import conferencePaper from "@zotlit/notes/core/template-preview/samples/conference-paper.json" with { type: "json" };
-import journalArticle from "@zotlit/notes/core/template-preview/samples/journal-article.json" with { type: "json" };
-import thesis from "@zotlit/notes/core/template-preview/samples/thesis.json" with { type: "json" };
+import book from "@zotlit/notes/core/template-preview/samples/generated/book.json" with { type: "json" };
+import conferencePaper from "@zotlit/notes/core/template-preview/samples/generated/conference-paper.json" with { type: "json" };
+import journalArticle from "@zotlit/notes/core/template-preview/samples/generated/journal-article.json" with { type: "json" };
+import thesis from "@zotlit/notes/core/template-preview/samples/generated/thesis.json" with { type: "json" };
 import { renderFailureSpan } from "@zotlit/notes/core/template/render-failure.ts";
 import type { RenderCallerSource } from "@zotlit/notes/core/template/render-failure.ts";
 import {

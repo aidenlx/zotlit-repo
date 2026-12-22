@@ -54,7 +54,6 @@ import {
   PRISTINE_STYLES_PATH,
   PRISTINE_TEMPLATE_PATH,
 } from "#fixture/pristine";
-import { regenerateFixtureSampleItems } from "#fixture/sample-items";
 import { getWorkspaceRoot } from "#package-roots";
 import {
   installBetterBibtex,
@@ -452,17 +451,6 @@ const cli = withMobileFixtureCommands(
       );
       console.log(`Wrote ${PRISTINE_TEMPLATE_PATH}`);
       console.log(`Wrote ${PRISTINE_STYLES_PATH}`);
-    },
-  )
-  .command(
-    "samples",
-    "regenerate the Workbench Sample Items",
-    () => {},
-    async () => {
-      const generated = await regenerateFixtureSampleItems(workspaceRoot);
-      console.log(
-        `Regenerated ${generated.length} Sample Items in packages/notes/src/core/template-preview/samples.`,
-      );
     },
   )
   .command(
