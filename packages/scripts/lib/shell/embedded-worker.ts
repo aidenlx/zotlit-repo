@@ -5,6 +5,7 @@ import { constants, deflateRawSync } from "node:zlib";
 import type { InlineConfig, Plugin } from "vite";
 import { build, parseSync } from "vite";
 
+import { sqlPlugin } from "@zotlit/config/sql-module";
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 
 import type { FloorApiGate } from "./floor-apis.ts";
@@ -81,6 +82,7 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
         ...shared,
         plugins: [
           ...entry.plugins,
+          sqlPlugin(),
           ...(shared.plugins ?? []),
           ...(options.floorApis ? [floorApis(options.floorApis)] : []),
         ],

@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Rolldown } from "vite";
 import { build } from "vite";
 
+import { sqlPlugin } from "@zotlit/config/sql-module";
 import { readTokenizerVersion } from "@zotlit/search-tokenizer/pack-pins.ts";
 
 const require = createRequire(import.meta.url);
@@ -63,6 +64,7 @@ export async function bundleWorker(
   const result = (await build({
     configFile: false,
     logLevel: "warn",
+    plugins: [sqlPlugin()],
     define: { __CLOUD_REPLICA_BUILD__: JSON.stringify(buildFacts(commit)) },
     resolve: {
       alias: [

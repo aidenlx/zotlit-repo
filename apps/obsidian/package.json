@@ -31,7 +31,7 @@
     "test": "vitest run",
     "bench": "vitest run --config vitest.bench.config.ts",
     "measure:phone-search": "vitest run --config vitest.phone.config.ts",
-    "bench:replica": "node scripts/replica-benchmark/loop.ts"
+    "bench:replica": "node --import @zotlit/config/sql-register scripts/replica-benchmark/loop.ts"
   },
   "dependencies": {
     "@effect/platform-browser": "catalog:",

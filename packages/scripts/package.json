@@ -259,7 +259,7 @@
   "scripts": {
     "release": "node scripts/release.ts",
     "fixture": "node scripts/fixture.ts",
-    "generate:sample-items": "node scripts/generate-sample-items.ts",
+    "generate:sample-items": "node --import @zotlit/config/sql-register scripts/generate-sample-items.ts",
     "test": "vitest run",
     "build:package": "tsrs -p tsconfig.build.json",
     "prepack": "tsrs -p tsconfig.build.json",

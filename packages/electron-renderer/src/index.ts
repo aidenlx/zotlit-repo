@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import type { PluginOption } from "vite";
 import { build } from "vite";
 
+import { sqlPlugin } from "@zotlit/config/sql-module";
 import {
   getPackageRoot,
   getWorkspaceRoot,
@@ -85,7 +86,7 @@ export async function runInElectron(options: {
   );
   const output = await build({
     configFile: false,
-    plugins: options.plugins,
+    plugins: [sqlPlugin(), options.plugins],
     logLevel: "silent",
     define: {
       "process.env.NODE_ENV": JSON.stringify("production"),

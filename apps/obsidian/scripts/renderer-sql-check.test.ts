@@ -2,6 +2,8 @@ import { resolve } from "node:path";
 import { build } from "vite";
 import { describe, expect, it } from "vitest";
 
+import { sqlPlugin } from "@zotlit/config/sql-module";
+
 import { rendererSqlCheck } from "./renderer-sql-check.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
@@ -24,7 +26,7 @@ function bundle(fixture: string) {
       },
       rolldownOptions: { output: { codeSplitting: false } },
     },
-    plugins: [rendererSqlCheck(packageRoot)],
+    plugins: [sqlPlugin(), rendererSqlCheck(packageRoot)],
   });
 }
 
