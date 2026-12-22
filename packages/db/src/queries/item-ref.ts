@@ -15,16 +15,6 @@ export interface ItemDisplayRef extends ItemRef {
   title: string | null;
 }
 
-export function getItemRefByID(
-  db: ZoteroDatabase,
-  itemID: number,
-): ItemRef | null {
-  const ref = getItemDisplayRefByID(db, itemID);
-  if (!ref) return null;
-  const { title: _, ...itemRef } = ref;
-  return itemRef;
-}
-
 export function getItemDisplayRefByID(
   db: ZoteroDatabase,
   itemID: number,

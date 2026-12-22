@@ -11,7 +11,7 @@ import {
 import {
   getAnnotationParentKeys,
   getAnnotationsByKey,
-  getAnnotationsByParent,
+  getAnnotationsByParents,
 } from "./annotations.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
@@ -31,14 +31,14 @@ afterEach(() => {
   sqlite.close();
 });
 
-describe("getAnnotationsByParent", () => {
+describe("getAnnotationsByParents", () => {
   it("reads userdata 125 without local client revision columns", () => {
     sqlite.exec(`
       update version set version = 125 where schema = 'userdata';
       alter table items drop column clientVersion;
     `);
 
-    const result = getAnnotationsByParent(db, 10);
+    const result = getAnnotationsByParents(db, [10]);
 
     expect(result).toHaveLength(6);
     expect(result.every(({ version }) => version === 0)).toBe(true);
@@ -46,7 +46,7 @@ describe("getAnnotationsByParent", () => {
   });
 
   it("returns visible annotations sorted by sortIndex", () => {
-    const result = getAnnotationsByParent(db, 10);
+    const result = getAnnotationsByParents(db, [10]);
 
     expect(result).toHaveLength(6);
     expect(result.map((annotation) => annotation.key)).toEqual([
@@ -71,11 +71,11 @@ describe("getAnnotationsByParent", () => {
     );
     expect(typeof result[0]?.dateAdded.epochMilliseconds).toBe("number");
     sqlite.exec("update items set clientVersion = 24 where key = 'XMPLANN9'");
-    expect(getAnnotationsByParent(db, 10)[0]?.version).toBe(24);
+    expect(getAnnotationsByParents(db, [10])[0]?.version).toBe(24);
   });
 
   it("narrows fixture PDF positions", () => {
-    const result = getAnnotationsByParent(db, 10);
+    const result = getAnnotationsByParents(db, [10]);
     const kinds = Object.fromEntries(
       result.map((annotation) => [
         annotation.key,
@@ -94,7 +94,7 @@ describe("getAnnotationsByParent", () => {
   });
 });
 
-describe("getAnnotationsByParent creator", () => {
+describe("getAnnotationsByParents creator", () => {
   it("reads the creator of a group item, and none where the database names none", () => {
     sqlite.exec(`
       insert into libraries (libraryID, type) values (2, 'group');
@@ -106,10 +106,9 @@ describe("getAnnotationsByParent creator", () => {
     `);
     const creators = (client: NodeDatabaseClient) =>
       Object.fromEntries(
-        getAnnotationsByParent(client, 10).map(({ key, createdByUserID }) => [
-          key,
-          createdByUserID,
-        ]),
+        getAnnotationsByParents(client, [10]).map(
+          ({ key, createdByUserID }) => [key, createdByUserID],
+        ),
       );
 
     const expected = {
@@ -130,9 +129,9 @@ describe("getAnnotationsByParent creator", () => {
   });
 });
 
-describe("getAnnotationsByParent tags", () => {
+describe("getAnnotationsByParents tags", () => {
   it("returns the annotation's tags by name, in Zotero's own order", () => {
-    const result = getAnnotationsByParent(db, 10);
+    const result = getAnnotationsByParents(db, [10]);
 
     const annotation = result.find((a) => a.key === "XMPLANN9");
     expect(annotation?.tags).toEqual(["first-tag", "second-tag"]);

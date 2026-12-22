@@ -33,6 +33,21 @@ export const annotationCount = query<
   ["parentItemID"],
 );
 
+export type AnnotationLockFactsRow = {
+  attachmentKey: string;
+  key: string;
+  isExternal: number;
+  createdByUserID: number | null;
+  groupID: number | null;
+};
+export const annotationLockFacts = query<
+  { libraryID: number; attachmentKeys: string },
+  AnnotationLockFactsRow
+>(
+  "select t.key as attachmentKey, i.key, a.isExternal, g.createdByUserID,\n  (select groupID from groups where libraryID = t.libraryID) as groupID\nfrom items as t\njoin itemAnnotations as a on a.parentItemID = t.itemID\njoin items as i on i.itemID = a.itemID\nleft join groupItems as g on g.itemID = a.itemID\nwhere t.itemID in (\n    select itemID from items\n    where libraryID = ? and key in (select value from json_each(?)))\n  and (a.isExternal <> 0 or g.createdByUserID is not null)\n  and not exists (select 1 from deletedItems as d where d.itemID in (a.itemID, t.itemID))",
+  ["libraryID", "attachmentKeys"],
+);
+
 export type AnnotationParentsRow = { key: string; parentKey: string };
 export const annotationParents = query<
   { libraryID: number; keys: string },
@@ -65,19 +80,27 @@ export type AnnotationsRow = {
   tags: JsonText<{ name: string; type: TagType }[]>;
 };
 export const annotations = query<
-  { parentItemID: number | null; libraryID: number | null; keys: string },
+  { parentItemIDs: string; libraryID: number | null; keys: string },
   AnnotationsRow
 >(
-  "select\n  a.itemID, i.key, i.libraryID, i.dateAdded, i.dateModified,\n  (select groupID from groups where libraryID = i.libraryID) as groupID,\n  coalesce((select clientVersion from items where itemID = a.itemID), 0) as version,\n  a.type, a.text, a.comment, a.color, a.pageLabel, a.sortIndex, a.position,\n  a.authorName, a.isExternal,\n  g.createdByUserID, a.parentItemID, p.key as parentKey,\n  (select json_group_array(json_object('name', t.name, 'type', it.type))\n    from itemTags as it join tags as t on t.tagID = it.tagID\n    where it.itemID = a.itemID) as tags\nfrom (select null as clientVersion)\ncross join itemAnnotations as a\njoin items as i on i.itemID = a.itemID\njoin items as p on p.itemID = a.parentItemID\nleft join groupItems as g on g.itemID = a.itemID\nwhere a.itemID in (\n    select itemID from itemAnnotations where parentItemID = ?\n    union all\n    select itemID from items\n    where libraryID = ? and key in (select value from json_each(?)))\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.sortIndex",
-  ["parentItemID", "libraryID", "keys"],
+  "select\n  a.itemID, i.key, i.libraryID, i.dateAdded, i.dateModified,\n  (select groupID from groups where libraryID = i.libraryID) as groupID,\n  coalesce((select clientVersion from items where itemID = a.itemID), 0) as version,\n  a.type, a.text, a.comment, a.color, a.pageLabel, a.sortIndex, a.position,\n  a.authorName, a.isExternal,\n  g.createdByUserID, a.parentItemID, p.key as parentKey,\n  (select json_group_array(json_object('name', t.name, 'type', it.type))\n    from itemTags as it join tags as t on t.tagID = it.tagID\n    where it.itemID = a.itemID) as tags\nfrom (select null as clientVersion)\ncross join itemAnnotations as a\njoin items as i on i.itemID = a.itemID\njoin items as p on p.itemID = a.parentItemID\nleft join groupItems as g on g.itemID = a.itemID\nwhere a.itemID in (\n    select itemID from itemAnnotations\n    where parentItemID in (select value from json_each(?))\n    union all\n    select itemID from items\n    where libraryID = ? and key in (select value from json_each(?)))\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.sortIndex",
+  ["parentItemIDs", "libraryID", "keys"],
 );
 
-export type AttachmentPageRow = { itemID: number };
-export const attachmentPage = query<
+export type AttachmentPathPageRow = {
+  itemID: number;
+  key: string;
+  linkMode: LinkMode;
+  contentType: string | null;
+  path: string | null;
+  groupID: number | null;
+  parentKey: string | null;
+};
+export const attachmentPathPage = query<
   { afterItemID: number; limit: number },
-  AttachmentPageRow
+  AttachmentPathPageRow
 >(
-  "select a.itemID from itemAttachments as a\nwhere a.itemID > ?\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.itemID\nlimit ?",
+  "select a.itemID, i.key, a.linkMode, a.contentType, a.path,\n  (select groupID from groups where libraryID = i.libraryID) as groupID,\n  (select key from items where itemID = a.parentItemID) as parentKey\nfrom itemAttachments as a\njoin items as i on i.itemID = a.itemID\nwhere a.itemID > ?\n  and a.linkMode <> 3\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.itemID\nlimit ?",
   ["afterItemID", "limit"],
 );
 
@@ -92,7 +115,6 @@ export type AttachmentsRow = {
   dateAdded: string;
   dateModified: string;
   groupID: number | null;
-  parentKey: string | null;
 };
 export const attachments = query<
   {
@@ -103,7 +125,7 @@ export const attachments = query<
   },
   AttachmentsRow
 >(
-  "select\n  a.itemID, a.parentItemID, a.contentType, a.linkMode,\n  case a.linkMode when 3 then\n    (select v.value from itemData as t join itemDataValues as v on v.valueID = t.valueID\n      where t.itemID = a.itemID\n        and t.fieldID in (select fieldID from fieldsCombined where fieldName = 'url')\n      limit 1)\n    else a.path end as path,\n  i.key, i.libraryID, i.dateAdded, i.dateModified,\n  (select groupID from groups where libraryID = i.libraryID) as groupID,\n  (select key from items where itemID = a.parentItemID) as parentKey\nfrom itemAttachments as a\njoin items as i on i.itemID = a.itemID\nwhere a.itemID in (\n    select itemID from itemAttachments\n    where parentItemID in (select value from json_each(?))\n    union all\n    select value from json_each(?)\n    union all\n    select itemID from items\n    where libraryID = ? and key in (select value from json_each(?)))\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.itemID",
+  "select\n  a.itemID, a.parentItemID, a.contentType, a.linkMode,\n  case a.linkMode when 3 then\n    (select v.value from itemData as t join itemDataValues as v on v.valueID = t.valueID\n      where t.itemID = a.itemID\n        and t.fieldID in (select fieldID from fieldsCombined where fieldName = 'url')\n      limit 1)\n    else a.path end as path,\n  i.key, i.libraryID, i.dateAdded, i.dateModified,\n  (select groupID from groups where libraryID = i.libraryID) as groupID\nfrom itemAttachments as a\njoin items as i on i.itemID = a.itemID\nwhere a.itemID in (\n    select itemID from itemAttachments\n    where parentItemID in (select value from json_each(?))\n    union all\n    select value from json_each(?)\n    union all\n    select itemID from items\n    where libraryID = ? and key in (select value from json_each(?)))\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.itemID",
   ["parentItemIDs", "itemIDs", "libraryID", "keys"],
 );
 
@@ -376,6 +398,20 @@ export const notes = query<{ libraryID: number; keys: string }, NotesRow>(
   ["libraryID", "keys"],
 );
 
+export type ReaderTargetRow = {
+  key: string;
+  parentKey: string | null;
+  groupID: number | null;
+  selected: JsonText<{ key: string }[]>;
+};
+export const readerTarget = query<
+  { selected: string; attachmentID: number },
+  ReaderTargetRow
+>(
+  "select i.key, p.key as parentKey,\n  (select groupID from groups where libraryID = i.libraryID) as groupID,\n  (select json_group_array(json_object('key', n.key) order by a.sortIndex, a.itemID)\n    from itemAnnotations as a\n    join items as n on n.itemID = a.itemID\n    where +a.parentItemID = t.itemID\n      and a.itemID in (select value from json_each(?))\n      and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)) as selected\nfrom itemAttachments as t\njoin items as i on i.itemID = t.itemID\nleft join items as p on p.itemID = t.parentItemID\n  and not exists (select 1 from deletedItems as d where d.itemID = p.itemID)\nwhere t.itemID = ?\n  and not exists (select 1 from deletedItems as d where d.itemID = t.itemID)",
+  ["selected", "attachmentID"],
+);
+
 export type RelatedObjectsRow = { object: string };
 export const relatedObjects = query<{ itemID: number }, RelatedObjectsRow>(
   "select r.object\nfrom itemRelations as r\njoin relationPredicates as p on p.predicateID = r.predicateID\nwhere r.itemID = ? and p.predicate = 'dc:relation'",
@@ -418,3 +454,25 @@ export const settings = query<{ setting: string }, SettingsRow>(
 
 export type TagNamesRow = { name: string };
 export const tagNames = query<void, TagNamesRow>("select name from tags", []);
+
+export type WorkLabelsRow = {
+  key: string;
+  libraryID: number;
+  primaryCreatorType: string | null;
+  fields: JsonText<{ name: string; value: unknown }[]>;
+  creators: JsonText<
+    {
+      firstName: string | null;
+      lastName: string | null;
+      creatorType: string;
+      fieldMode: CreatorFieldMode;
+    }[]
+  >;
+};
+export const workLabels = query<
+  { libraryID: number; keys: string },
+  WorkLabelsRow
+>(
+  "select i.key, i.libraryID,\n  (select c.creatorType from itemTypeCreatorTypes as p\n    join creatorTypes as c on c.creatorTypeID = p.creatorTypeID\n    where p.itemTypeID = i.itemTypeID and p.primaryField = 1 limit 1) as primaryCreatorType,\n  (select json_group_array(json_object('name', f.fieldName,\n      'value', case typeof(v.value) when 'integer' then cast(v.value as text) else v.value end))\n    from itemData as t\n    cross join fieldsCombined as f on f.fieldID = t.fieldID\n    left join itemDataValues as v on v.valueID = t.valueID\n    where t.itemID = i.itemID\n      and t.fieldID in (select fieldID from fieldsCombined\n        where custom = 0 and fieldName in ('title', 'shortTitle', 'date'))) as fields,\n  (select json_group_array(json_object('firstName', p.firstName, 'lastName', p.lastName,\n      'creatorType', coalesce(r.creatorType, ''), 'fieldMode', coalesce(p.fieldMode, 0))\n      order by c.orderIndex)\n    from itemCreators as c\n    left join creators as p on p.creatorID = c.creatorID\n    left join creatorTypes as r on r.creatorTypeID = c.creatorTypeID\n    where c.itemID = i.itemID) as creators\nfrom items as i\njoin itemTypes as y on y.itemTypeID = i.itemTypeID\nwhere i.itemID in (\n    select itemID from items\n    where libraryID = ? and key in (select value from json_each(?)))\n  and y.typeName not in ('attachment', 'note', 'annotation')\n  and not exists (select 1 from deletedItems as d where d.itemID = i.itemID)",
+  ["libraryID", "keys"],
+);

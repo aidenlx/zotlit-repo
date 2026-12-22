@@ -14,6 +14,7 @@ import {
   itemHydrationSizes as hydrationSizes,
   items,
   itemTypeByKey,
+  workLabels,
 } from "./sql/queries.gen.ts";
 
 import { readTimestamp } from "#lib/zt-timestamp.ts";
@@ -123,6 +124,36 @@ export function getItemsByKey(
     keyOf: (row) => row.key,
   });
   return toItems(db, rows);
+}
+
+export interface WorkLabelSource extends Pick<
+  BaseItem,
+  "libraryID" | "creators" | "primaryCreatorType"
+> {
+  title: string | null;
+  shortTitle: string | null;
+  date: string | null;
+}
+
+export function getWorkLabelSources(
+  db: ZoteroDatabase,
+  libraryID: number,
+  keys: readonly string[],
+): (WorkLabelSource & { key: string })[] {
+  return db.all(workLabels({ libraryID, keys: jsonList(keys) })).map((row) => {
+    const values = new Map(
+      parseJson(row.fields).map(({ name, value }) => [name, fieldText(value)]),
+    );
+    return {
+      key: row.key,
+      libraryID: row.libraryID,
+      creators: parseJson(row.creators),
+      primaryCreatorType: row.primaryCreatorType,
+      title: values.get("title") ?? null,
+      shortTitle: values.get("shortTitle") ?? null,
+      date: values.get("date") ?? null,
+    };
+  });
 }
 
 export function getItemTypeByKey(

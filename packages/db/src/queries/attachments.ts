@@ -1,14 +1,14 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { Attachment, AttachmentFile } from "#lib/zt-attach.ts";
+import type { Attachment, AttachmentFile, LinkMode } from "#lib/zt-attach.ts";
 import { Schema } from "effect";
 
 import { sql } from "@zotlit/sqlite";
 import { Count, Md5 } from "@zotlit/zotero-api";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { fieldText, jsonList, readByKeys } from "./_shared.ts";
+import { fieldText, readByKeys } from "./_shared.ts";
 import type { AttachmentsRow } from "./sql/queries.gen.ts";
-import { attachmentPage, attachments } from "./sql/queries.gen.ts";
+import { attachmentPathPage, attachments } from "./sql/queries.gen.ts";
 
 import { readDatabaseLayout } from "#layout/index.ts";
 import { readTimestamp } from "#lib/zt-timestamp.ts";
@@ -21,9 +21,8 @@ const NO_ATTACHMENTS = {
 };
 
 function toAttachment(row: AttachmentsRow): Attachment {
-  const { parentKey: _, ...attachment } = row;
   return {
-    ...attachment,
+    ...row,
     indexedKey: formatIndexedKey(row.key, row.groupID),
     parentItemID: row.parentItemID ?? 0,
     path: fieldText(row.path),
@@ -63,35 +62,34 @@ export function getAttachmentByKey(
   return getAttachmentsByKey(db, libraryID, [key])[0] ?? null;
 }
 
-export interface AttachmentWithParentKey extends Attachment {
+export interface AttachmentPathEntry extends Pick<
+  Attachment,
+  "itemID" | "groupID" | "key" | "indexedKey" | "path" | "contentType"
+> {
+  linkMode: LinkMode;
   parentIndexedKey: string | null;
 }
 
-export function getAttachmentPage(
+export function getAttachmentPathPage(
   db: ZoteroDatabase,
   page: { afterItemID: number; limit: number },
-): AttachmentWithParentKey[] {
-  const itemIDs = db.all(attachmentPage(page)).map((row) => row.itemID);
-  return readByKeys(db, itemIDs, {
-    statement: (list) => attachments({ ...NO_ATTACHMENTS, itemIDs: list }),
-    keyOf: (row) => row.itemID,
-  }).map((row) => ({
-    ...toAttachment(row),
+): AttachmentPathEntry[] {
+  return db.all(attachmentPathPage(page)).map(({ parentKey, ...row }) => ({
+    ...row,
+    indexedKey: formatIndexedKey(row.key, row.groupID),
     parentIndexedKey:
-      row.parentKey === null
-        ? null
-        : formatIndexedKey(row.parentKey, row.groupID),
+      parentKey === null ? null : formatIndexedKey(parentKey, row.groupID),
   }));
 }
 
-export function getAttachmentByItemId(
+export function getAttachmentsByIDs(
   db: ZoteroDatabase,
-  itemID: number,
-): Attachment | null {
-  const row = db.get(
-    attachments({ ...NO_ATTACHMENTS, itemIDs: jsonList([itemID]) }),
-  );
-  return row ? toAttachment(row) : null;
+  itemIDs: readonly number[],
+): Attachment[] {
+  return readByKeys(db, itemIDs, {
+    statement: (list) => attachments({ ...NO_ATTACHMENTS, itemIDs: list }),
+    keyOf: (row) => row.itemID,
+  }).map(toAttachment);
 }
 
 const isMd5 = Schema.is(Md5);
