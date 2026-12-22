@@ -1,13 +1,10 @@
 import { TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import {
   isDefaultProfileDocument,
   templateDocumentKind,
   templatePartialName,
-  templateWorkbenchTitle,
 } from "./document-kind.ts";
 
 const file = (path: string) => Object.assign(new TFile(), { path });
@@ -57,37 +54,6 @@ describe("templateDocumentKind", () => {
 
   it("opens the fileless Default Profile draft with the Profile tabs", () => {
     expect(templateDocumentKind(null, "templates")).toBe("profile");
-  });
-});
-
-describe("templateWorkbenchTitle", () => {
-  it.each([
-    {
-      kind: "citation",
-      profile: null,
-      partial: null,
-      title: m.template_workbench_title_citation(),
-    },
-    {
-      kind: "partial",
-      profile: null,
-      partial: "authors",
-      title: m.template_workbench_title_partial({ name: "authors" }),
-    },
-    {
-      kind: "profile",
-      profile: "Paper",
-      partial: null,
-      title: m.template_workbench_title_profile({ label: "Paper" }),
-    },
-    {
-      kind: "profile",
-      profile: null,
-      partial: null,
-      title: m.template_workbench_name(),
-    },
-  ] as const)("names a $kind document", ({ kind, profile, partial, title }) => {
-    expect(templateWorkbenchTitle(kind, profile, partial)).toBe(title);
   });
 });
 

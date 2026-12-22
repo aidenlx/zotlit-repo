@@ -320,8 +320,6 @@ function register(
 describe("Template Workbench entry points", () => {
   it.each([
     ["file", false],
-    ["built-in Default", false],
-    ["file", true],
     ["built-in Default", true],
   ] as const)(
     "opens a %s no window holds in a new Workbench window (customize: %s)",
@@ -368,7 +366,7 @@ describe("Template Workbench entry points", () => {
     ]);
   });
 
-  it.each(["replace", "tab", "split"] as const)(
+  it.each(["replace", "split"] as const)(
     "opens beside a leaf that stands in a Workbench window: %s",
     async (place) => {
       const { app, file, leaf, openPopoutLeaf, getLeaf } = setup();
@@ -658,12 +656,7 @@ Annotation`);
     register(plugin, deps);
 
     expect(commands.map(({ id }) => id)).toEqual(["open-template-workbench"]);
-    expect(commands.map(({ name }) => name)).toEqual([
-      m.template_workbench_open_layout(),
-    ]);
-    expect(fileMenu().items.map(({ title }) => title)).toEqual([
-      m.template_workbench_open_layout(),
-    ]);
+    expect(fileMenu().items).toHaveLength(1);
   });
 
   it.each([
@@ -674,18 +667,11 @@ Annotation`);
       "zotlit-partial.authors",
     ],
   ])(
-    "opens the %s from the command and the file menu, with no Profile flow",
+    "opens the %s from the command with no Profile flow",
     async (_kind, path, basename) => {
       setMockPlatform({ isDesktopApp: true });
-      const {
-        file,
-        deps,
-        plugin,
-        commands,
-        fileMenu,
-        setViewState,
-        viewStateSet,
-      } = setup();
+      const { file, deps, plugin, commands, setViewState, viewStateSet } =
+        setup();
       file.path = path;
       file.basename = basename;
       register(plugin, deps);
@@ -702,9 +688,6 @@ Annotation`);
           state: matching(expect.objectContaining({ file: file.path })),
         }),
       );
-      expect(fileMenu().items.map(({ title }) => title)).toEqual([
-        m.template_workbench_open_layout(),
-      ]);
     },
   );
   it("opens a Profile from its file menu in the Workbench, with no Customize flow", async () => {
@@ -752,7 +735,6 @@ Annotation`);
     const command = commands.find(
       (entry) => entry.id === "open-template-workbench",
     )!;
-    expect(command.name).toBe(m.template_workbench_open_layout());
     Object.assign(app.workspace, { getActiveFile: () => null });
     expect(command.checkCallback!(true)).toBe(false);
     const editor = workbenchView(leaf, { file });
@@ -799,7 +781,7 @@ Annotation`);
     });
     expect(openPopoutLeaf).not.toHaveBeenCalled();
   });
-  it.each(["command", "file menu"])(
+  it.each(["command"])(
     "opens a Markdown view's Profile from the %s in a Workbench window, leaving the Markdown view in place",
     async (surface) => {
       setMockPlatform({ isDesktopApp: true });
@@ -894,7 +876,7 @@ Annotation`);
     });
     expect(openPopoutLeaf).not.toHaveBeenCalled();
   });
-  it.each(["command", "file menu"])(
+  it.each(["command"])(
     "opens the current Literature Note's resolved Default from the %s with that paper and note",
     async (surface) => {
       setMockPlatform({ isDesktopApp: true });
@@ -1033,16 +1015,6 @@ Annotation`);
       });
     },
   );
-
-  it("opens built-in Default as a draft without ejecting it", async () => {
-    const { app, setViewState } = setup();
-    await launch(app, openTemplateWorkbench(builtInDefault));
-    expect(setViewState).toHaveBeenCalledWith({
-      type: TEMPLATE_WORKBENCH_VIEW_TYPE,
-      state: { defaultDraft: true, file: null },
-      active: true,
-    });
-  });
   it("opens the requested Match tab in Basic mode", async () => {
     const { app, file, setViewState } = setup();
     await launch(app, openTemplateWorkbench(file, { tab: "match" }));

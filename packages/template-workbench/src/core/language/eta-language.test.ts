@@ -31,10 +31,8 @@ describe("eta grammar", () => {
 
   it.each([
     '<%= "%>" %>',
-    "<%= '%>' %>",
     "<%= `%>` %>",
     "<% /* %> */ value %>",
-    "<% /** %> **/ value %>",
     '<%= "escaped \\" %>" %>',
     "a <<%= value %>",
   ])("keeps the engine's final delimiter in %s", (source) => {

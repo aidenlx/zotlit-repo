@@ -8,6 +8,7 @@ import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/ser
 import { whenAtom } from "#__fixtures__/atoms.ts";
 import { makeExplorerHost } from "#__fixtures__/data-explorer.ts";
 import { recentItemsAtom } from "#obsidian/editor/item-choice.ts";
+
 it("releases the recent Item read with its last subscriber", async () => {
   const started = Promise.withResolvers<void>();
   const stopped = Promise.withResolvers<void>();
