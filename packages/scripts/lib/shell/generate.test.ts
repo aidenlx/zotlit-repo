@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 import { compareBuilds } from "./build-check.ts";
 import { generateShell } from "./generate.ts";
@@ -152,18 +153,39 @@ describe("generateShell", () => {
     expect(readme).not.toContain("styles.css");
   });
 
-  it("gives the Resource Pack a release workflow with no Resource Release, on the same Obsidian action", async () => {
-    const pack = await (
-      await shell("1.0.0-beta.0", "resources")
-    ).read(".github/workflows/plugin-release.yml");
-    const reader = await (
-      await shell("1.0.0-beta.0", "reader")
-    ).read(".github/workflows/plugin-release.yml");
-    expect(pack).not.toContain("res-");
-    expect(pack).not.toContain("@@");
-    expect(pack).toContain("gh release edit");
-    const action = /uses: obsidianmd\/obsidian-workflows@\S+/;
-    expect(pack.match(action)?.[0]).toBeDefined();
-    expect(pack.match(action)?.[0]).toBe(reader.match(action)?.[0]);
+  it("runs one pinned Obsidian action in strict mode before each shell publishes, and gives the Resource Pack no Resource Release", async () => {
+    const gates = new Set<string | undefined>();
+    const withResourceRelease: string[] = [];
+    for (const plugin of Object.keys(
+      PUBLISHED_PLUGINS,
+    ) as PublishedPluginName[]) {
+      const workflow = await (
+        await shell("1.0.0-beta.0", plugin)
+      ).read(".github/workflows/plugin-release.yml");
+      expect(workflow, plugin).not.toContain("@@");
+      const { steps } = (
+        parse(workflow) as {
+          jobs: { release: { steps: { name?: string; uses?: string }[] } };
+        }
+      ).jobs.release;
+      const gate = steps.findIndex(({ uses }) =>
+        uses?.startsWith("obsidianmd/obsidian-workflows@"),
+      );
+      const publish = steps.findIndex(({ name }) => name === "Publish release");
+      // An `if` or `continue-on-error` key on the step would let a release pass it.
+      expect(steps[gate], plugin).toEqual({
+        uses: expect.stringMatching(/@[0-9a-f]{40}$/) as string,
+        with: { mode: "release", strict: true },
+        env: { GITHUB_TOKEN: "${{ github.token }}" },
+      });
+      expect(publish, plugin).toBeGreaterThan(gate);
+      expect(steps[publish], plugin).toMatchObject({
+        run: expect.stringContaining("gh release edit") as string,
+      });
+      gates.add(steps[gate]?.uses);
+      if (workflow.includes("res-")) withResourceRelease.push(plugin);
+    }
+    expect(gates.size).toBe(1);
+    expect(withResourceRelease).toEqual(["desktop", "reader"]);
   });
 });
