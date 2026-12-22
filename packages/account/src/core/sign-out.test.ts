@@ -67,6 +67,7 @@ describe("the transitions of a sign-out in the vault", () => {
   it.each<[string, SignOutState, Event]>([
     ["a second settled revocation", done, answered],
     ["a queue found at the start while one waits", queued, restored],
+    ["a queue found at the start after a done one", done, restored],
   ])("leaves the state as it is for %s", (...[, state, event]) => {
     expect(transition(state, event)).toEqual(Option.none());
   });

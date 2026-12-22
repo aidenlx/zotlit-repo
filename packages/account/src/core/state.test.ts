@@ -340,9 +340,19 @@ describe("the transitions of the account state", () => {
       loading,
       AccountEvent.AccountLoaded({ session: "other", me: GRACE }),
     ],
+    [
+      "a failed read for a session that ended",
+      read,
+      AccountEvent.AccountLoadFailed({
+        session: "other",
+        warning: Warning.Connection(),
+      }),
+    ],
     ["the end of a session while signed out", signedOut, ended],
+    ["a restored session while a sign-in waits", waiting, restored],
     ["a restored session while signed in", read, restored],
     ["a sign-out while signed out", signedOut, signOut],
+    ["a sign-out while a sign-in waits", waiting, signOut],
     ["a Check again while the account loads", loading, checkAgain],
     ["a Check again during the wait", readWith(tooMany("running")), checkAgain],
     [

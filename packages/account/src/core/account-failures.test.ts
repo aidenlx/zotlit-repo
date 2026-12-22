@@ -4170,6 +4170,10 @@ describe("the address of the code page in the answer of the cloud", () => {
     ["a file address", "file:///Applications/Calculator.app"],
     ["http on the account host", "http://account.zotlit.com/device"],
     [
+      "the account host of another line",
+      "https://account-beta.zotlit.com/device",
+    ],
+    [
       "a host that only starts with ours",
       "https://account.zotlit.com.evil.example/device",
     ],

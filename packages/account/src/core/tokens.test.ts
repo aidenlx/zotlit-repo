@@ -217,6 +217,7 @@ describe("the transitions of the token session", () => {
     ["a read answer while signed out", none, meAnswered],
     ["the end of a session while signed out", none, ended],
     ["a sign-out while signed out", none, signOut],
+    ["the tokens of a sign-in during a refresh", refreshing, signedIn],
   ])("leaves the state as it is for %s", (...[, state, event]) => {
     expect(transition(state, event)).toEqual(Option.none());
   });
