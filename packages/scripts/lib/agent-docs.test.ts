@@ -12,7 +12,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { ReferenceSource } from "./agent-docs.ts";
 import {
-  checkAdrNames,
   checkAgentDocs,
   checkClaudeImports,
   checkDocReferences,
@@ -341,31 +340,6 @@ describe("checkClaudeImports", () => {
       "apps/a/AGENTS.md has no sibling CLAUDE.md: add apps/a/CLAUDE.md that holds only the line @AGENTS.md, so Claude sessions load the guide.",
       "apps/b/CLAUDE.md must hold only the line @AGENTS.md: put its instructions in apps/b/AGENTS.md.",
       "apps/c/CLAUDE.md has no sibling AGENTS.md: move its instructions to apps/c/AGENTS.md and keep only the line @AGENTS.md in apps/c/CLAUDE.md.",
-    ]);
-  });
-});
-
-describe("checkAdrNames", () => {
-  it("passes named ADRs with unique numbers", () => {
-    expect(
-      checkAdrNames([
-        "docs/adr/0001-one.md",
-        "apps/a/docs/adr/0002-two.md",
-        "docs/adr-notes.md",
-      ]),
-    ).toEqual([]);
-  });
-
-  it("reports a malformed name and a repeated number", () => {
-    expect(
-      checkAdrNames([
-        "docs/adr/new.md",
-        "docs/adr/0001-one.md",
-        "docs/adr/0001-two.md",
-      ]),
-    ).toEqual([
-      "docs/adr/new.md: name an ADR NNNN-kebab-case-title.md, with the next free four-digit number of docs/adr.",
-      "docs/adr/0001-two.md has the number 0001 of docs/adr/0001-one.md: give it the next free number of docs/adr.",
     ]);
   });
 });
@@ -722,23 +696,20 @@ describe("checkAgentDocs", () => {
     ).toEqual([]);
   });
 
-  it("checks ADR names and numbers only when adrNames runs", () => {
+  it("refuses each file of a docs/adr folder only when noAdrs runs", () => {
     const root = makeRepo({
       "docs/adr/0001-one.md": "# One\n",
-      "docs/adr/0001-two.md": "# Two\n",
-      "docs/adr/new.md": "# New\n",
+      "apps/a/docs/adr/notes.txt": "Notes\n",
+      "docs/adr-notes.md": "# Notes\n",
     });
-    const options = {
-      docGlobs: ["docs/**/*.md"],
-      pathRoots: PATH_ROOTS,
-    };
+    const options = { docGlobs: ["docs/**/*.md"], pathRoots: PATH_ROOTS };
     expect(checkAgentDocs(root, options).failures).toEqual([]);
     expect(
-      checkAgentDocs(root, { ...options, structure: { adrNames: true } })
+      checkAgentDocs(root, { ...options, structure: { noAdrs: true } })
         .failures,
     ).toEqual([
-      "docs/adr/0001-two.md has the number 0001 of docs/adr/0001-one.md: give it the next free number of docs/adr.",
-      "docs/adr/new.md: name an ADR NNNN-kebab-case-title.md, with the next free four-digit number of docs/adr.",
+      expect.stringMatching(/^apps\/a\/docs\/adr\/notes\.txt is an ADR\./),
+      expect.stringMatching(/^docs\/adr\/0001-one\.md is an ADR\./),
     ]);
   });
 
