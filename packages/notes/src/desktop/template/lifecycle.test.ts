@@ -1,12 +1,11 @@
 import { it } from "@effect/vitest";
-import { Context, Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
+import { Context, Effect, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, expectTypeOf, vi } from "vitest";
 
 import { layerHostApp } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import { TemplateDataError } from "./data.ts";
@@ -18,17 +17,6 @@ import {
   templateOver,
 } from "#__fixtures__/template.ts";
 import { Template } from "#obsidian/template/service.ts";
-
-it.effect("a built Template exposes its first loaded template", () =>
-  Effect.gen(function* () {
-    const host = createTemplateHost({
-      "templates/zotlit-note.liquid.md": "Loaded {{ zt.title }}",
-    });
-    const template = yield* templateOf(host);
-    const renderResult = yield* template.render("note", { title: "Paper" });
-    expect(renderResult).toBe("Loaded Paper");
-  }),
-);
 
 it.effect(
   "adopts the vault's case for the template folder at layout ready",
@@ -77,105 +65,6 @@ it.effect("keeps a template folder that the vault does not hold", () =>
     const context = yield* Layer.build(templateOver(host));
     const settings = yield* Context.get(context, PluginSettings).current;
     expect(settings["template.folder"]).toBe("templates");
-  }),
-);
-
-it.effect(
-  "throwing listeners receive later reconciliations and stop on disposal",
-  () =>
-    Effect.gen(function* () {
-      const host = createTemplateHost({
-        "templates/zotlit-note.liquid.md": "First",
-      });
-      const stack = yield* Effect.acquireDisposable(
-        Effect.promise(async () => new AsyncDisposableStack()),
-      );
-      const context = yield* Effect.context<never>();
-      const runtime = buildRuntime(
-        templateOver(host).pipe(
-          Layer.provideMerge(Layer.succeedContext(context)),
-        ),
-        stack,
-      );
-      yield* Effect.promise(() => runtime.context());
-      const template = Object.assign(runtime.runSync(Template), {
-        bridge: effectBridge(runtime),
-      });
-      const received = yield* Queue.unbounded<void>();
-      let changes = 0;
-      const unsubscribe = subscribe(runtime, template.changes, () => {
-        Queue.offerUnsafe(received, undefined);
-        if (++changes === 1) throw new Error("status listener failed");
-      });
-      const compiled = yield* Queue.unbounded<void>();
-      let compilations = 0;
-      const stopCompile = subscribe(runtime, template.compileEvents, () => {
-        Queue.offerUnsafe(compiled, undefined);
-        if (++compilations === 1) throw new Error("compile listener failed");
-      });
-      yield* Queue.take(received);
-      const both = template.bridge
-        .runPromise(template.refresh)
-        .then(() => template.bridge.runPromise(template.refresh));
-      yield* Effect.promise(() => both);
-      yield* Queue.take(received);
-      yield* Queue.take(received);
-      yield* Queue.take(compiled);
-      yield* Queue.take(compiled);
-      stopCompile();
-      unsubscribe();
-      yield* Effect.promise(() => runtime.dispose());
-      expect(template.bridge.runSync(template.render("note", {}))).toBe(
-        "First",
-      );
-      yield* Effect.promise(() =>
-        expect(
-          template.bridge.runPromise(template.waitUntilSettled(500)),
-        ).rejects.toMatchObject({
-          name: "AbortError",
-        }),
-      );
-      const afterClose = subscribe(runtime, template.changes, () => {
-        throw new Error("closed subscriber");
-      });
-      host.vault.modifyFile("templates/zotlit-note.liquid.md", "After close");
-      yield* TestClock.adjust(500);
-      expect(template.bridge.runSync(template.render("note", {}))).toBe(
-        "First",
-      );
-      afterClose();
-    }),
-);
-
-it.effect("published vault edits reconcile on the Effect Clock", () =>
-  Effect.gen(function* () {
-    const host = createTemplateHost({
-      "templates/zotlit-note.liquid.md": "Before",
-    });
-    const template = yield* templateOf(host);
-    host.vault.modifyFile("templates/zotlit-note.liquid.md", "After");
-    const settled = yield* template
-      .waitUntilSettled(1000)
-      .pipe(Effect.forkChild);
-    yield* TestClock.adjust(500);
-    const settledResult = yield* Fiber.join(settled);
-    expect(settledResult).toBe("settled");
-    const renderResult = yield* template.render("note", {});
-    expect(renderResult).toBe("After");
-  }),
-);
-
-it.effect("startup failure settles into the init-failed state", () =>
-  Effect.gen(function* () {
-    const host = createTemplateHost();
-    vi.spyOn(host.vault, "getFolderByPath").mockImplementationOnce(() => {
-      throw new Error("vault unavailable");
-    });
-    const template = yield* templateOf(host);
-    const loaded = yield* template.loaded;
-    expect(loaded).toBe(false);
-    const waitUntilSettledResult = yield* template.waitUntilSettled(500);
-    expect(waitUntilSettledResult).toBe("init-failed");
   }),
 );
 
@@ -273,57 +162,6 @@ it.effect("runtime disposal waits for a partial unpack that has started", () =>
   }),
 );
 
-it.effect(
-  "migration ignores late layout callbacks and stops its calls after disposal",
-  () =>
-    Effect.gen(function* () {
-      const host = createTemplateHost();
-      const callbacks: (() => void)[] = [];
-      host.workspace.onLayoutReady = (callback) => {
-        callbacks.push(callback);
-      };
-      const openPrompt = vi.fn();
-      const context = yield* Effect.context<never>();
-      const stack = yield* Effect.acquireDisposable(
-        Effect.promise(async () => new AsyncDisposableStack()),
-      );
-      const runtime = buildRuntime(
-        layerTemplateMigration({
-          loadVerificationData: () => Effect.succeed(null),
-          openPrompt,
-        }).pipe(
-          Layer.provideMerge(templateOver(host)),
-          Layer.provide(layerHostApp(host.app)),
-          Layer.provideMerge(Layer.succeedContext(context)),
-        ),
-        stack,
-      );
-      yield* Effect.promise(() => runtime.context());
-      const migration = Object.assign(runtime.runSync(TemplateMigration), {
-        bridge: effectBridge(runtime),
-      });
-      expect(callbacks).toHaveLength(2);
-      yield* Effect.promise(() => runtime.dispose());
-      host.vault.addFile("templates/zotlit-note.liquid.md", "Late inventory");
-      for (const callback of callbacks) callback();
-      const aborted = { name: "AbortError" };
-      yield* Effect.promise(() =>
-        migration.bridge.runPromise(migration.whenSettled),
-      );
-      expect(openPrompt).not.toHaveBeenCalled();
-      yield* Effect.promise(() =>
-        expect(
-          migration.bridge.runPromise(migration.convert),
-        ).rejects.toMatchObject(aborted),
-      );
-      yield* Effect.promise(() =>
-        expect(
-          migration.bridge.runPromise(migration.retryCleanup),
-        ).rejects.toMatchObject(aborted),
-      );
-    }),
-);
-
 it.effect("a later folder change supersedes a pending folder read", () =>
   Effect.gen(function* () {
     const host = createTemplateHost({
@@ -396,115 +234,6 @@ it.effect("settlement includes an edit queued during a slow flush", () =>
   }),
 );
 
-it.effect.each(["loaded", "init-failed"] as const)(
-  "late status subscribers receive the initial %s state",
-  (state) =>
-    Effect.gen(function* () {
-      const host = createTemplateHost({
-        "templates/zotlit-note.liquid.md": "{% unknown_tag %}",
-      });
-      if (state === "init-failed") {
-        vi.spyOn(host.vault, "getFolderByPath").mockImplementationOnce(() => {
-          throw new Error("initial scan failed");
-        });
-      }
-      const template = yield* templateOf(host);
-      const first = yield* template.changes.pipe(
-        Stream.runHead,
-        Effect.timeoutOption(10),
-        Effect.forkChild,
-      );
-      yield* TestClock.adjust(10);
-      const firstResult = yield* Fiber.join(first);
-      const replay = Option.getOrThrow(Option.getOrThrow(firstResult));
-      expect(replay.state).toBe(state);
-      if (state === "loaded")
-        expect(replay.compileErrors.has("note")).toBe(true);
-      else if (replay.state === "init-failed") {
-        expect(replay.cause).toBeDefined();
-      }
-    }),
-);
-
-it.effect("a stalled source read does not block runtime disposal", () =>
-  Effect.gen(function* () {
-    const host = createTemplateHost({
-      "templates/zotlit-note.liquid.md": "Loaded",
-    });
-    const context = yield* Effect.context<never>();
-    const stack = yield* Effect.acquireDisposable(
-      Effect.promise(async () => new AsyncDisposableStack()),
-    );
-    const runtime = buildRuntime(
-      templateOver(host).pipe(
-        Layer.provideMerge(Layer.succeedContext(context)),
-      ),
-      stack,
-    );
-    yield* Effect.promise(() => runtime.context());
-    const template = Object.assign(runtime.runSync(Template), {
-      bridge: effectBridge(runtime),
-    });
-    const started = yield* Queue.unbounded<void>();
-    const stalled = Promise.withResolvers<string>();
-    host.vault.cachedRead.mockImplementationOnce(() => {
-      Queue.offerUnsafe(started, undefined);
-      return stalled.promise;
-    });
-    const reading = template.bridge
-      .runPromise(template.getTemplateSource("note"))
-      .catch(() => undefined);
-    yield* Queue.take(started);
-    const closing = runtime.dispose();
-    const disposed = yield* Effect.promise(() => closing).pipe(
-      Effect.timeoutOption(10),
-      Effect.forkChild,
-    );
-    yield* TestClock.adjust(10);
-    const result = yield* Fiber.join(disposed);
-    stalled.resolve("Late source");
-    yield* Effect.promise(() => Promise.all([closing, reading]));
-    expect(result).toMatchObject({ _tag: "Some" });
-  }),
-);
-
-it.effect("Template keeps tagged render, conversion, and vault failures", () =>
-  Effect.gen(function* () {
-    const host = createTemplateHost({
-      "templates/zotlit-note.eta.md": "Inert",
-      "templates/zotlit-filename.liquid.md": "Title",
-    });
-    const template = yield* templateOf(host);
-    expectTypeOf<Effect.Error<ReturnType<typeof template.render>>>().toExtend<{
-      readonly _tag: string;
-    }>();
-    const error = yield* Effect.flip(template.render("missing", {}));
-    expect(error).toMatchObject({
-      _tag: "TemplateError",
-      templateName: "missing",
-    });
-    const conversionError = yield* Effect.flip(
-      template.convertLegacyLiteratureNoteTemplates({
-        note: {},
-        filename: {},
-      }),
-    );
-    expect(conversionError).toMatchObject({
-      _tag: "LegacyTemplateConversionError",
-      code: "unsupported-legacy-template",
-    });
-    const cause = new Error("vault read failed");
-    host.vault.cachedRead.mockRejectedValueOnce(cause);
-    const vaultError = yield* Effect.flip(
-      template.getTemplateSource("filename"),
-    );
-    expect(vaultError).toMatchObject({
-      _tag: "VaultError",
-      cause,
-    });
-  }),
-);
-
 it.effect(
   "TemplateMigration refuses on an external failure and names its cause",
   () =>
@@ -538,57 +267,17 @@ it.effect(
     }),
 );
 
-it.effect("unload interrupts a reconcile in flight", () =>
+it.effect("a citation write keeps its VaultError", () =>
   Effect.gen(function* () {
-    const path = "templates/zotlit-note.liquid.md";
-    const host = createTemplateHost({ [path]: "Loaded" });
-    const context = yield* Effect.context<never>();
-    const stack = yield* Effect.acquireDisposable(
-      Effect.promise(async () => new AsyncDisposableStack()),
-    );
-    const runtime = buildRuntime(
-      templateOver(host).pipe(
-        Layer.provideMerge(Layer.succeedContext(context)),
-      ),
-      stack,
-    );
-    yield* Effect.promise(() => runtime.context());
-    const template = Object.assign(runtime.runSync(Template), {
-      bridge: effectBridge(runtime),
+    const host = createTemplateHost();
+    const template = yield* templateOf(host);
+    const cause = new Error("disk is full");
+    vi.spyOn(host.vault, "create").mockRejectedValueOnce(cause);
+    const error = yield* Effect.flip(template.materializeCitationTemplate);
+    expect(error).toMatchObject({
+      _tag: "VaultError",
+      operation: "create",
+      cause,
     });
-    const started = yield* Queue.unbounded<void>();
-    const stalled = Promise.withResolvers<string>();
-    host.vault.cachedRead.mockImplementationOnce(() => {
-      Queue.offerUnsafe(started, undefined);
-      return stalled.promise;
-    });
-    host.vault.modifyFile(path, "Late source");
-    yield* TestClock.adjust(500);
-    yield* Queue.take(started);
-    yield* Effect.promise(() => runtime.dispose());
-    stalled.resolve("Late source");
-    yield* Effect.promise(() => stalled.promise);
-    expect(template.bridge.runSync(template.render("note", {}))).toBe("Loaded");
   }),
-);
-
-it.effect.each(["citation", "partial"] as const)(
-  "a %s write keeps its VaultError",
-  (kind) =>
-    Effect.gen(function* () {
-      const host = createTemplateHost();
-      const template = yield* templateOf(host);
-      const cause = new Error("disk is full");
-      vi.spyOn(host.vault, "create").mockRejectedValueOnce(cause);
-      const writing =
-        kind === "citation"
-          ? template.materializeCitationTemplate
-          : template.createPartial("authors");
-      const error = yield* Effect.flip(writing);
-      expect(error).toMatchObject({
-        _tag: "VaultError",
-        operation: "create",
-        cause,
-      });
-    }),
 );

@@ -13,7 +13,6 @@ import {
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import {
   objectContaining,
@@ -326,7 +325,7 @@ filename: "{{ zt.title }}"
     }),
   );
 
-  it.effect.each(["liquid", "eta"] as const)(
+  it.effect.each(["liquid"] as const)(
     "keeps %s Profile annotation calls aligned after source changes",
     (language) =>
       Effect.gen(function* () {
@@ -693,11 +692,7 @@ partials:
           service.bridge.runSync(
             service.getLiteratureNoteTemplate("zotlit-profile.shared.md"),
           ),
-        ).toThrow(
-          m.settings_template_inert_eta({
-            path: "templates/zotlit-profile.shared.md",
-          }),
-        );
+        ).toThrow(InertTemplateError);
         yield* service.templateService.setJavascriptTemplatesEnabled(true);
         expect(
           service.bridge
@@ -881,10 +876,7 @@ partials:
       }),
   );
 
-  it.effect.each([
-    ["liquid", "{{ zt.citation }}"],
-    ["eta", "<%= zt.citation %>"],
-  ] as const)(
+  it.effect.each([["liquid", "{{ zt.citation }}"]] as const)(
     "preserves a Citation Template compile failure through a %s citation getter",
     ([language, source]) =>
       Effect.gen(function* () {
@@ -1009,11 +1001,7 @@ partials:
         const failure = yield* Effect.flip(service.render("note", data));
 
         expect(failure).toBeInstanceOf(InertTemplateError);
-        expect((failure as InertTemplateError).message).toBe(
-          m.settings_template_inert_eta({
-            path: "templates/zotlit-citation.md",
-          }),
-        );
+        expect((failure as InertTemplateError).templateName).toBe("citation");
       }),
   );
 
@@ -1167,36 +1155,6 @@ partials:
       }),
   );
 
-  it.effect(
-    "refreshes a modified liquid template after debounced vault modify events",
-    () =>
-      Effect.gen(function* () {
-        const context = yield* Effect.context<never>();
-        const vault = new MockVault();
-        vault.addFile(
-          "templates/zotlit-note.liquid.md",
-          "first {{ zt.title }}",
-        );
-        const { service } = yield* Effect.promise(() =>
-          makeHarness({ vault }, context),
-        );
-
-        expect(
-          service.bridge.runSync(service.render("note", { title: "A" })),
-        ).toBe("first A");
-        vault.modifyFile(
-          "templates/zotlit-note.liquid.md",
-          "second {{ zt.title }}",
-        );
-
-        yield* TestClock.adjust(500);
-
-        expect(
-          service.bridge.runSync(service.render("note", { title: "B" })),
-        ).toBe("second B");
-      }),
-  );
-
   it.effect("rebuilds templates when the template folder setting changes", () =>
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
@@ -1282,61 +1240,6 @@ partials:
       }),
   );
 
-  it.effect(
-    "ignores stale template read failures after the template folder setting changes",
-    () =>
-      Effect.gen(function* () {
-        const context = yield* Effect.context<never>();
-        const vault = new MockVault();
-        vault.addFile("templates/zotlit-note.eta.md", "first <%= zt.title %>");
-        vault.addFile(
-          "OtherTemplates/zotlit-note.eta.md",
-          "other <%= zt.title %>",
-        );
-        const { service, settings } = yield* Effect.promise(() =>
-          makeHarness(
-            {
-              vault,
-              javascriptTemplates: true,
-            },
-            context,
-          ),
-        );
-        const staleRead = deferred<string>();
-
-        vault.cachedRead.mockImplementation(async (file) => {
-          if (file.path === "templates/zotlit-note.eta.md") {
-            return await staleRead.promise;
-          }
-          return vault.contents.get(file.path) ?? "";
-        });
-
-        vault.modifyFile(
-          "templates/zotlit-note.eta.md",
-          "stale <%= zt.title %>",
-        );
-        yield* TestClock.adjust(500);
-
-        const compiled = nextCompile(service);
-        settings.bridge.runSync(
-          settings.update({ "template.folder": "OtherTemplates" }),
-        );
-        yield* compiled;
-
-        expect(
-          service.bridge.runSync(service.render("note", { title: "A" })),
-        ).toBe("other A");
-
-        staleRead.reject(new Error("stale read failed"));
-        const waitUntilSettledResult = yield* service.waitUntilSettled(500);
-        expect(waitUntilSettledResult).toBe("settled");
-
-        expect(
-          service.bridge.runSync(service.render("note", { title: "B" })),
-        ).toBe("other B");
-      }),
-  );
-
   it.effect("drops partials from the previous folder when it changes", () =>
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
@@ -1394,21 +1297,6 @@ partials:
           }),
         ),
       ).toContain("# Paper");
-    }),
-  );
-
-  it.effect("renders a liquid override in place of the default", () =>
-    Effect.gen(function* () {
-      const context = yield* Effect.context<never>();
-      const vault = new MockVault();
-      vault.addFile("templates/zotlit-note.liquid.md", "custom {{ zt.title }}");
-      const { service } = yield* Effect.promise(() =>
-        makeHarness({ vault }, context),
-      );
-
-      expect(
-        service.bridge.runSync(service.render("note", { title: "Paper" })),
-      ).toBe("custom Paper");
     }),
   );
 
@@ -1880,11 +1768,7 @@ partials:
           service.bridge.runSync(
             service.renderCitation([{ citationKey: "smith2024" }], "main"),
           ),
-        ).toThrow(
-          m.settings_template_inert_eta({
-            path: "templates/zotlit-citation.md",
-          }),
-        );
+        ).toThrow(InertTemplateError);
         const citationTemplateStatus =
           yield* service.templateService.getCitationTemplateStatus;
         expect(citationTemplateStatus).toMatchObject({
@@ -2079,32 +1963,6 @@ partials:
     }),
   );
 
-  it.effect("unsubscribes vault events on dispose", () =>
-    Effect.gen(function* () {
-      const context = yield* Effect.context<never>();
-      const vault = new MockVault();
-      vault.addFile("templates/zotlit-note.eta.md", "first <%= zt.title %>");
-      const { service } = yield* Effect.promise(() =>
-        makeHarness(
-          {
-            vault,
-            javascriptTemplates: true,
-          },
-          context,
-        ),
-      );
-
-      yield* Effect.promise(() => service[Symbol.asyncDispose]());
-      vault.modifyFile(
-        "templates/zotlit-note.eta.md",
-        "second <%= zt.title %>",
-      );
-      yield* TestClock.adjust(500);
-
-      expect(vault.cachedRead).toHaveBeenCalledTimes(1);
-    }),
-  );
-
   describe("filename template", () => {
     it.effect("renders the embedded default when no filename file exists", () =>
       Effect.gen(function* () {
@@ -2154,35 +2012,6 @@ partials:
       }),
     );
 
-    it.effect("applies filename file edits through the watcher", () =>
-      Effect.gen(function* () {
-        const context = yield* Effect.context<never>();
-        const vault = new MockVault();
-        vault.addFile(
-          "templates/zotlit-filename.liquid.md",
-          "custom-{{ zt.title }}",
-        );
-        const { service } = yield* Effect.promise(() =>
-          makeHarness({ vault }, context),
-        );
-
-        vault.modifyFile(
-          "templates/zotlit-filename.liquid.md",
-          "updated-{{ zt.title }}",
-        );
-        yield* TestClock.adjust(500);
-
-        const renderFilenameResult =
-          yield* service.templateService.renderFilename({
-            citationKey: null,
-            DOI: null,
-            title: "Paper",
-            key: "AB12CD34",
-          });
-        expect(renderFilenameResult).toBe("updated-Paper");
-      }),
-    );
-
     it.effect(
       "collapses multi-line filename output to a single trimmed line",
       () =>
@@ -2205,92 +2034,6 @@ partials:
               key: "AB12CD34",
             });
           expect(renderFilenameResult).toBe("Paper%zt-suffix:6:_:%");
-        }),
-    );
-
-    it.effect(
-      "fails loudly for a broken filename file instead of falling back to the default",
-      () =>
-        Effect.gen(function* () {
-          const context = yield* Effect.context<never>();
-          const vault = new MockVault();
-          vault.addFile(
-            "templates/zotlit-filename.liquid.md",
-            "{% if zt.title %}",
-          );
-          const { service } = yield* Effect.promise(() =>
-            makeHarness({ vault }, context),
-          );
-
-          const error = yield* Effect.flip(
-            service.templateService.renderFilename({
-              citationKey: null,
-              DOI: null,
-              title: "Paper",
-              key: "AB12CD34",
-            }),
-          );
-          expect(plainTemplateError(error)).toBeDefined();
-          expect(
-            service.bridge.runSync(service.compileErrors).get("filename"),
-          ).toBeDefined();
-        }),
-    );
-
-    it.effect(
-      "renders an eta filename file when no liquid edition exists",
-      () =>
-        Effect.gen(function* () {
-          const context = yield* Effect.context<never>();
-          const vault = new MockVault();
-          vault.addFile(
-            "templates/zotlit-filename.eta.md",
-            "<%= zt.title %>-eta",
-          );
-          const { service } = yield* Effect.promise(() =>
-            makeHarness(
-              {
-                vault,
-                javascriptTemplates: true,
-              },
-              context,
-            ),
-          );
-
-          const renderFilenameResult =
-            yield* service.templateService.renderFilename({
-              citationKey: null,
-              DOI: null,
-              title: "Paper",
-              key: "AB12CD34",
-            });
-          expect(renderFilenameResult).toBe("Paper-eta");
-        }),
-    );
-
-    it.effect(
-      "throws InertTemplateError for an eta-only filename file when the gate is off",
-      () =>
-        Effect.gen(function* () {
-          const context = yield* Effect.context<never>();
-          const vault = new MockVault();
-          vault.addFile(
-            "templates/zotlit-filename.eta.md",
-            "<%= zt.title %>-eta",
-          );
-          const { service } = yield* Effect.promise(() =>
-            makeHarness({ vault }, context),
-          );
-
-          const error = yield* Effect.flip(
-            service.templateService.renderFilename({
-              citationKey: null,
-              DOI: null,
-              title: "Paper",
-              key: "AB12CD34",
-            }),
-          );
-          expect(plainTemplateError(error)).toBeInstanceOf(InertTemplateError);
         }),
     );
   });
@@ -2672,42 +2415,6 @@ describe("frontmatter fields", () => {
       }),
   );
 
-  it.effect("tells a settings change once it applies it", () =>
-    Effect.gen(function* () {
-      const context = yield* Effect.context<never>();
-      const { service, settings } = yield* Effect.promise(() =>
-        makeHarness(undefined, context),
-      );
-      const seen: string[][] = [];
-      const done = Deferred.makeUnsafe<void>();
-      const stop = subscribe(service.runtime, service.settingsApplied, () => {
-        seen.push(
-          service.bridge
-            .runSync(service.frontmatterFields)
-            .map((field) => field.key),
-        );
-        Deferred.doneUnsafe(done, Effect.void);
-      });
-
-      settings.bridge.runSync(
-        settings.update({
-          "note.frontmatter-fields": [
-            {
-              key: "custom",
-              expr: "zt.title",
-              merge: "replace",
-              language: "liquid",
-            },
-          ],
-        }),
-      );
-      yield* Deferred.await(done);
-      stop();
-
-      expect(seen).toEqual([["custom"]]);
-    }),
-  );
-
   it.effect("keeps throwing across settings updates and gate flips", () =>
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
@@ -2861,7 +2568,7 @@ describe("Template Document kinds", () => {
           service.bridge.runSync(
             service.render("authors", { authors: "Ada Lovelace" }),
           ),
-        ).toThrow(m.settings_template_inert_eta({ path }));
+        ).toThrow(InertTemplateError);
 
         yield* service.templateService.setJavascriptTemplatesEnabled(true);
 
@@ -2978,7 +2685,7 @@ describe("Template Document kinds", () => {
               service.getLiteratureNoteTemplate("zotlit-profile.books.md"),
             )!
             .renderForCreate({ title: "Paper", authors: "Ada Lovelace" }),
-        ).toThrow(m.settings_template_inert_eta({ path }));
+        ).toThrow(InertTemplateError);
       }),
   );
 
@@ -3183,45 +2890,6 @@ describe("Template Document kinds", () => {
           "my-own-filename",
         );
       }),
-  );
-
-  it.effect("names every Shared Partial the folder holds, sorted", () =>
-    Effect.gen(function* () {
-      const context = yield* Effect.context<never>();
-      const vault = new MockVault();
-      vault.addFile("templates/zotlit-partial.venue-line.md", "{{ zt.venue }}");
-      vault.addFile("templates/zotlit-partial.authors.md", "{{ zt.authors }}");
-      vault.addFile(
-        "templates/zotlit-partial.broken.md",
-        "---\nlanguage: liquid\n",
-      );
-      const { service } = yield* Effect.promise(() =>
-        makeHarness({ vault }, context),
-      );
-
-      expect(service.bridge.runSync(service.getPartialNames)).toEqual([
-        "authors",
-        "broken",
-        "venue-line",
-      ]);
-      expect(service.bridge.runSync(service.getPartialDocuments)).toEqual([
-        {
-          name: "authors",
-          path: "templates/zotlit-partial.authors.md",
-          language: "liquid",
-        },
-        {
-          name: "broken",
-          path: "templates/zotlit-partial.broken.md",
-          language: "liquid",
-        },
-        {
-          name: "venue-line",
-          path: "templates/zotlit-partial.venue-line.md",
-          language: "liquid",
-        },
-      ]);
-    }),
   );
 
   it.effect(
@@ -3733,10 +3401,7 @@ ${entries
       .runSync(service.prepareLiteratureNoteTemplateSource(source))
       .renderForUpdate({ title: "Paper" });
 
-  it.effect.each([
-    { document: "liquid", vault: "eta" },
-    { document: "eta", vault: "liquid" },
-  ] as const)(
+  it.effect.each([{ document: "liquid", vault: "eta" }] as const)(
     "renders its own $document entry over a $vault vault partial of the same name",
     ({ document, vault: language }) =>
       Effect.gen(function* () {

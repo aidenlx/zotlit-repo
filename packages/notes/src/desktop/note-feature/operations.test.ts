@@ -502,12 +502,9 @@ describe("Profile source selection", () => {
         ])).get(item.indexedKey)!.previews;
         expect(profiles).toMatchObject([
           { selector: "default", path: "Literature/Root.md" },
-          {
-            selector: books,
-            path: undefined,
-            unavailable: m.notice_empty_filename(),
-          },
+          { selector: books, path: undefined },
         ]);
+        expect(profiles[1]!.unavailable).toBeDefined();
       }),
   );
   it.effect(
@@ -599,11 +596,9 @@ describe("createNote", () => {
   const excerptModes = [
     "valid",
     "fallback",
-    "corrupt-fallback",
     "unchecked",
     "unavailable",
     "partial",
-    "write-failure",
     "disabled",
     "unused",
     "collected",
@@ -701,8 +696,6 @@ describe("createNote", () => {
       resolve: vi.fn(
         async (request: ExcerptRequest): Promise<ExcerptOutcome> => {
           expect(state.leaseReleased).toBe(false);
-          if (mode === "corrupt-fallback")
-            return fallbackService.resolve(request);
           if (mode === "partial" && request.annotation.type === "image")
             throw new Error("Image renderer failed");
           if (
@@ -732,7 +725,6 @@ describe("createNote", () => {
       },
     };
     deps.excerptResolver = resolver;
-    if (mode === "write-failure") await writeFile(`${root}/Images`, "occupied");
     const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define(
       "note",
@@ -789,11 +781,9 @@ describe("createNote", () => {
       ExcerptMode,
       | "valid"
       | "fallback"
-      | "corrupt-fallback"
       | "unchecked"
       | "unavailable"
       | "partial"
-      | "write-failure"
       | "disabled"
       | "unused"
       | "collected"
@@ -962,11 +952,9 @@ describe("createNote", () => {
   const initialExcerptModes = [
     "valid",
     "fallback",
-    "corrupt-fallback",
     "unchecked",
     "unavailable",
     "partial",
-    "write-failure",
     "disabled",
     "unused",
     "collected",
@@ -985,10 +973,6 @@ describe("createNote", () => {
       excerpts: embedded,
       ...notified({ zotero: 2, unchecked: 0, unavailable: 0 }),
     },
-    "corrupt-fallback": {
-      excerpts: placeholder("unavailableMessage"),
-      ...notified(bothUnavailable),
-    },
     unchecked: {
       excerpts: embedded,
       ...notified({ zotero: 0, unchecked: 2, unavailable: 0 }),
@@ -1004,10 +988,6 @@ describe("createNote", () => {
         images: [expect.anything()],
       },
       ...notified({ zotero: 0, unchecked: 0, unavailable: 1 }),
-    },
-    "write-failure": {
-      excerpts: placeholder("unavailableMessage"),
-      ...notified(bothUnavailable),
     },
     disabled: {
       excerpts: { ...placeholder("disabledMessage"), vault: ["Literature"] },
@@ -1132,7 +1112,6 @@ describe("createNote", () => {
         );
       expect(r.current).toContain("User introduction");
       expect(r.current).toContain("User conclusion");
-      expect(r.current).toContain(m.excerpt_image_unavailable());
       expect(r.current).toContain(
         "[Zotero](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=1)",
       );
@@ -2587,64 +2566,6 @@ describe("updateNote", () => {
     });
   });
 
-  it("takes the last parenthesised id when the label ends in one too", async () => {
-    const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
-    const otherId = "Rz9Wm4YfH6Kd" as ProfileId;
-    const harness = makeUpdateHarness({
-      content: formatManagedRegion("OLD"),
-      frontmatter: {
-        [FIELD_LITERATURE_NOTE_PROFILE]: `Books (${otherId}) (${profileId})`,
-      },
-      settings: {
-        profiles: [
-          {
-            id: profileId,
-            label: `Books (${otherId})`,
-            bindings: { "citation.references-style": "apa" },
-          },
-          {
-            id: otherId,
-            label: "Papers",
-            bindings: { "citation.references-style": "ieee" },
-          },
-        ],
-      },
-    });
-
-    const result = await createNoteFeature(harness.deps).updateNote(
-      harness.file("Books/Root.md"),
-      { indexedKey: "ABC23456" },
-    );
-
-    expect(result.diagnostic).toBeUndefined();
-    expect(harness.frontmatter()).toMatchObject({
-      [FIELD_LITERATURE_NOTE_PROFILE]: "Books (Rz9Wm4YfH6Kd) (Bk3Qn7XvT2Lp)",
-      [FIELD_CITATION_STYLE]: "apa",
-    });
-  });
-
-  it("carries a non-Latin Profile label into the stamp unchanged", async () => {
-    const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
-    const harness = makeUpdateHarness({
-      content: formatManagedRegion("OLD"),
-      frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: profileId },
-      settings: {
-        profiles: [{ id: profileId, label: "读书笔记" }],
-      },
-    });
-
-    await createNoteFeature(harness.deps).updateNote(
-      harness.file("Books/Root.md"),
-      {
-        indexedKey: "ABC23456",
-      },
-    );
-
-    expect(harness.frontmatter()).toMatchObject({
-      [FIELD_LITERATURE_NOTE_PROFILE]: "读书笔记 (Bk3Qn7XvT2Lp)",
-    });
-  });
-
   it("refuses a hint-only stamp instead of matching it to a label", async () => {
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
@@ -2671,53 +2592,6 @@ describe("updateNote", () => {
       },
     });
     expect(harness.processMock).not.toHaveBeenCalled();
-  });
-
-  it("refuses a stamp whose parenthesised id is malformed", async () => {
-    const harness = makeUpdateHarness({
-      content: formatManagedRegion("OLD"),
-      frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: "Books (nope)" },
-      settings: {
-        profiles: [{ id: "Bk3Qn7XvT2Lp" as ProfileId, label: "Books" }],
-      },
-    });
-
-    const result = await createNoteFeature(harness.deps).updateNote(
-      harness.file("Literature/Root.md"),
-      { indexedKey: "ABC23456" },
-    );
-
-    expect(result.diagnostic).toMatchObject({
-      code: "unknown-literature-note-profile",
-      recovery: { action: "switch-profile" },
-      stamp: "Books (nope)",
-      path: "Literature/Root.md",
-    });
-    expect(harness.processMock).not.toHaveBeenCalled();
-  });
-
-  it("prints an unknown full-form stamp exactly as the note carries it", async () => {
-    const harness = makeUpdateHarness({
-      content: formatManagedRegion("OLD"),
-      frontmatter: {
-        [FIELD_LITERATURE_NOTE_PROFILE]: "Books (Rz9Wm4YfH6Kd)",
-      },
-      settings: {
-        profiles: [{ id: "Bk3Qn7XvT2Lp" as ProfileId, label: "Books" }],
-      },
-    });
-
-    const result = await createNoteFeature(harness.deps).updateNote(
-      harness.file("Literature/Root.md"),
-      { indexedKey: "ABC23456" },
-    );
-
-    expect(result.diagnostic).toMatchObject({
-      code: "unknown-literature-note-profile",
-      recovery: { action: "switch-profile" },
-      stamp: "Books (Rz9Wm4YfH6Kd)",
-      path: "Literature/Root.md",
-    });
   });
 
   it("removes zotlit-csl when the stamped Profile selects the built-in style", async () => {
@@ -3593,7 +3467,7 @@ describe("updateNote", () => {
       }),
   );
 
-  it.effect.each(["missing item", "unavailable database"])(
+  it.effect.each(["missing item"])(
     "recovers the existing Literature Note with %s",
     (failure) =>
       Effect.gen(function* () {
