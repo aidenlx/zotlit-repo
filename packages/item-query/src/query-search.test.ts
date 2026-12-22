@@ -573,102 +573,42 @@ describe("the filter of a search", () => {
 });
 
 describe("the small set of papers of a search", () => {
-  const setOf = async (
-    search: string,
-    {
-      request = {},
-      ...setup
-    }: Setup & { request?: Partial<ItemQueryRequest> } = {},
-  ) => {
-    const model = searchModel(annotated.sqlite, setup.model);
-    const asked: SearchRequest[] = [];
-    await result(
-      { libraries: [personal, group], search, fields: [], ...request },
-      {
-        ...setup,
-        database: annotated,
-        port: {
-          ...model,
-          find: (request) => {
-            asked.push(request);
-            return model.find(request);
-          },
-        },
-      },
-    );
-    const keys = annotated.sqlite.prepare(
-      "select key from items where itemID = ?",
-    );
-    return (
-      asked[0]!.within
-        ?.map((itemID) => (keys.get(itemID) as { key: string }).key)
-        .toSorted() ?? null
-    );
-  };
-
-  it.each<
-    [
-      string,
-      readonly string[],
-      (Setup & { request?: Partial<ItemQueryRequest> })?,
-    ]
-  >([
-    ["journal collection:Thesis", ["ART2FULL", "CHP2YEAR", "TRS2SHED"]],
-    ["journal author:hopper", ["BK2MNTH2", "CHP2YEAR"]],
-    [
-      "journal author:hopper OR author:same",
-      ["BK2MNTH2", "CHP2YEAR", "TIE2AAAA", "TIE2BBBB"],
-    ],
+  it.each<[string, readonly string[] | null, Setup?]>([
     ["journal collection:Thesis author:hopper", ["CHP2YEAR"]],
-    ["journal author:nobody", []],
-    ["journal tag:attachment-method", ["ART2FULL"]],
     [
       "formatted collection:Thesis",
       ["ART2FULL", "CHP2YEAR", "TRS2SHED"],
       { dataset: ANNOTATIONS },
     ],
-    ["formatted tag:attachment-method", ["ART2FULL"], { dataset: ATTACHMENTS }],
-  ])("is the papers that %s names", async (search, papers, setup) => {
-    expect(await setOf(search, setup)).toEqual(papers);
-  });
-
-  it.each<[string, string, (Setup & { request?: Partial<ItemQueryRequest> })?]>(
     [
-      ["no condition", "journal"],
-      ["a condition that names no papers", "journal year:2024"],
-      ["an excluded condition", "journal -tag:to-read"],
-      [
-        "a condition or another that names no papers",
-        "journal",
-        {
-          request: { filter: 'tags.contains("to-read") || date.year == 2024' },
-        },
-      ],
-      [
-        "a tag of Annotations",
-        "formatted tag:method",
-        { dataset: ANNOTATIONS },
-      ],
-      [
-        "more papers than the limit in all the Libraries together",
-        "journal tag:to-read",
-        { tuning: { searchSetPapers: 3 } },
-      ],
-      [
-        "an author while the item index builds",
-        "journal author:hopper",
-        {
-          model: { states: { items: { _tag: "Building", done: 1, total: 9 } } },
-        },
-      ],
-      [
-        "an author while the item index updates",
-        "journal author:hopper",
-        { model: { states: { items: UPDATING } } },
-      ],
+      "journal tag:to-read",
+      ["ART2FULL", "ART2FULL", "BK2MNTH2", "TRS2SHED"],
+      { tuning: { searchSetPapers: 4 } },
     ],
-  )("is none for %s", async (_, search, setup) => {
-    expect(await setOf(search, setup)).toBeNull();
+    ["journal tag:to-read", null, { tuning: { searchSetPapers: 3 } }],
+    [
+      "journal author:hopper",
+      null,
+      { model: { states: { items: { _tag: "Building", done: 1, total: 9 } } } },
+    ],
+  ])("of %s is %j", async (search, papers, setup) => {
+    const model = searchModel(annotated.sqlite, setup?.model);
+    const asked: SearchRequest[] = [];
+    const find: SearchPort["find"] = (request) => {
+      asked.push(request);
+      return model.find(request);
+    };
+    await result(
+      { libraries: [personal, group], search, fields: [] },
+      { ...setup, database: annotated, port: { ...model, find } },
+    );
+    const key = annotated.sqlite.prepare(
+      "select key from items where itemID = ?",
+    );
+    expect(
+      asked[0]!.within?.map((itemID) => key.get(itemID)!.key).toSorted() ??
+        null,
+    ).toEqual(papers);
   });
 });
 

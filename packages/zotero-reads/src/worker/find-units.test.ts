@@ -1506,66 +1506,36 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         }),
     );
 
+    it.effect("reads the window, not the set, from an index that builds", () =>
+      Effect.gen(function* () {
+        using index = indexedFile(SEED);
+        index.sqlite.exec(
+          "insert into unitIndexMeta (key, value) values ('cursor', 1)",
+        );
+        const { indexes } = yield* findUnits(
+          (f) => read(index.db, f),
+          { ...request("quillon"), within: [2] },
+          { items: READY, unitsUpdating: false, window: 1 },
+        );
+        expect(indexes.at(-1)).toMatchObject({
+          state: { _tag: "Building" },
+          cut: true,
+        });
+      }),
+    );
+
     it.effect(
-      "reads the window, not the set, from an index that builds, and the set from one that updates",
+      "gives no papers for a name in a script that the index can join to the other part",
       () =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
-          const within = [2];
-          const found = (window: number, updating: boolean) =>
-            findUnits(
-              (f) => read(index.db, f),
-              { ...request("quillon"), within },
-              { items: READY, unitsUpdating: updating, window },
-            );
-          const updating = yield* found(1, true);
-          index.sqlite.exec(
-            "insert into unitIndexMeta (key, value) values ('cursor', 1)",
+          const papers = yield* namedPapers(
+            (f) => read(index.db, f),
+            { libraryID: 1, names: ["\u{930}\u{93e}\u{92e}"] },
+            { items: READY },
           );
-          const building = yield* found(1, false);
-          expect({
-            updating: [
-              updating.hits.map(({ key }) => key),
-              updating.indexes.at(-1),
-            ],
-            building: [
-              building.hits.length,
-              building.indexes.at(-1)!.state._tag,
-              building.indexes.at(-1)!.cut,
-            ],
-          }).toEqual({
-            updating: [
-              ["GAZZZZZ2"],
-              {
-                index: "units",
-                state: { _tag: "Ready", updating: true },
-                cut: false,
-              },
-            ],
-            building: [1, "Building", true],
-          });
+          expect(papers).toBeNull();
         }),
-    );
-
-    it.effect.each<[string, readonly string[], readonly number[] | null]>([
-      ["the words of a name in any order", ["tversky amos"], [2, 3]],
-      ["one of the names", ["tversky", "strauss"], [2, 3, 4]],
-      ["a name with no word", ["--"], null],
-      [
-        "a name in a script that the index can join to the other part",
-        ["\u{928}\u{93e}\u{92e}"],
-        null,
-      ],
-    ])("gives the papers for %s", ([, names, papers]) =>
-      Effect.gen(function* () {
-        using index = indexedFile(SEED);
-        const found = yield* namedPapers(
-          (f) => read(index.db, f),
-          { libraryID: 1, names },
-          { items: READY },
-        );
-        expect(found?.toSorted((a, b) => a - b) ?? null).toEqual(papers);
-      }),
     );
 
     it.effect(

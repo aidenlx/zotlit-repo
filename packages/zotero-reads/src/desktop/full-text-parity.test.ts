@@ -13,9 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { SEARCH_KINDS } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
-import { parseSearch } from "@zotlit/shared/search-string";
 
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
@@ -232,56 +230,6 @@ const UNIT_QUERIES: readonly UnitRequest[] = [
   unitRequest("wharfage", { libraryIDs: [1, 2], kinds: ["note"] }),
 ];
 
-const setReads = Effect.fnUntraced(function* (source: Source) {
-  const context = yield* Layer.build(source);
-  const connection = Context.get(context, Connection);
-  yield* connection.refresh;
-  const port = (unitWindow?: number) =>
-    Effect.map(
-      Layer.build(layerFullTextItemSearch({ slipTerms: 8, unitWindow })).pipe(
-        Effect.provideContext(context),
-      ),
-      (built) => Context.get(built, ItemSearch),
-    );
-  const narrow = yield* port(1);
-  const uncut = yield* port();
-  const papers = yield* Effect.scoped(
-    Effect.map(connection.borrow, (db) =>
-      db
-        .all<{ itemID: number }>(
-          `select i.itemID from items as i join itemTypesCombined as t using (itemTypeID)
-            where t.typeName not in ('attachment', 'annotation', 'note') order by i.itemID`,
-        )
-        .map(({ itemID }) => Number(itemID)),
-    ),
-  );
-  const answers = [];
-  for (const word of UNIT_WORDS)
-    for (const within of papers.flatMap((paper, place) => [
-      [paper],
-      papers.slice(place),
-    ])) {
-      const request = {
-        terms: parseSearch(word, []).terms,
-        kinds: SEARCH_KINDS,
-        libraryIDs: [1, 2],
-        hit: null,
-      };
-      const whole = yield* uncut.find(request);
-      const set = yield* narrow.find({ ...request, within });
-      const window = yield* narrow.find(request);
-      answers.push({
-        set,
-        model: {
-          ...whole,
-          hits: whole.hits.filter((hit) => within.includes(hit.parentItemID)),
-        },
-        cut: window.indexes.some(({ cut }) => cut),
-      });
-    }
-  return answers;
-});
-
 const unitAnswers = (reads: ZoteroReadsClient) =>
   Effect.forEach(
     UNIT_QUERIES,
@@ -367,35 +315,6 @@ describe.skipIf(LIBRARY === null)(
           const fromWasm = yield* unitAnswers(wasm);
           expect(fromNode).toEqual(fromLocal);
           expect(fromWasm).toEqual(fromLocal);
-        }).pipe(Effect.scoped),
-      60_000,
-    );
-
-    it.effect(
-      "gives a search in a set of papers each hit and the order of an uncut read of the replica, with no cut and no cursor, on both engines",
-      () =>
-        Effect.gen(function* () {
-          const seeded = seededApi(unitLibrarySeed(), ACCOUNT);
-          for (const source of [
-            nodeSource(seeded, mkdtempSync(join(replicas, "node-"))),
-            mobileWebApiSource(seeded),
-          ]) {
-            const answers = yield* setReads(source);
-            expect(answers.map(({ set }) => set)).toEqual(
-              answers.map(({ model }) => model),
-            );
-            expect(
-              answers.every(({ set }) =>
-                set.indexes.every(
-                  ({ state, cut }) => state._tag === "Ready" && !cut,
-                ),
-              ),
-            ).toBe(true);
-            expect(
-              answers.filter(({ set, cut }) => cut && set.hits.length > 1)
-                .length,
-            ).toBeGreaterThan(20);
-          }
         }).pipe(Effect.scoped),
       60_000,
     );

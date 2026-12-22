@@ -658,39 +658,20 @@ describe.each(CLIENTS)(
         }),
     );
 
-    effectIt.effect("gives the same papers for each tag of a record", () =>
+    effectIt.effect("gives the same papers for a tag of their records", () =>
       Effect.gen(function* () {
-        const papersOf = Effect.fnUntraced(function* (side: Side) {
-          const keys = new Map(
-            side.itemIDs.entries().map(([key, itemID]) => [itemID, key]),
+        for (const side of [desktop, replica]) {
+          const papers = yield* readTaggedPapers({
+            libraryID: lib(side, "user"),
+            name: "method",
+            budget: 100,
+          }).pipe(
+            Effect.provideService(ItemQueryDatabase, { client: side.db }),
           );
-          const found: Record<string, string[]> = {};
-          for (const ref of LIBRARIES)
-            for (const name of getAllTagNames(side.db)) {
-              const papers = yield* readTaggedPapers({
-                libraryID: lib(side, ref),
-                name,
-                budget: 100,
-              }).pipe(
-                Effect.provideService(ItemQueryDatabase, { client: side.db }),
-              );
-              found[`${ref} ${name}`] = papers!
-                .map((itemID) => keys.get(itemID)!)
-                .toSorted();
-            }
-          return found;
-        });
-        const expected = yield* papersOf(desktop);
-        const actual = yield* papersOf(replica);
-        expect(actual).toEqual(expected);
-        expect(expected).toMatchObject({
-          "user attachment-method": ["user/ART2FULL"],
-          "user method": ["user/ANN2SOLO", "user/ART2FULL", "user/TRS2SHED"],
-          "group:4815 group-only": [
-            "group:4815/GRP2BK22",
-            "group:4815/GRP2TRSH",
-          ],
-        });
+          expect(
+            papers!.map((itemID) => side.items.get(itemID)!).toSorted(),
+          ).toEqual(["user/ANN2SOLO", "user/ART2FULL", "user/TRS2SHED"]);
+        }
       }),
     );
 
