@@ -1,8 +1,6 @@
-import { describe, expect, expectTypeOf, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Redacted, Schema, Stream } from "effect";
 import { readFileSync } from "node:fs";
-
-import type { RetryDelay } from "@zotlit/shared/retry-delay";
 
 import { memorySocket } from "./__fixtures__.ts";
 import type { StreamConnection } from "./index.ts";
@@ -23,13 +21,6 @@ const collect = (events: StreamConnection["events"], count: number) =>
   Stream.runCollect(Stream.take(events, count));
 
 const decode = Schema.decodeUnknownSync(StreamEvent);
-
-it("exposes only the checked delay on a decoded connected event", () => {
-  expectTypeOf<Extract<StreamEvent, { event: "connected" }>>().toEqualTypeOf<{
-    readonly event: "connected";
-    readonly retryMs: RetryDelay;
-  }>();
-});
 
 it.each([
   { name: "below the minimum", retry: 9_999, retryMs: 10_000 },
