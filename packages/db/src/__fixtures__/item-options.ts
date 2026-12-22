@@ -1,7 +1,9 @@
 import type { ItemFields, JournalArticleFields } from "@zotlit/zotero-types";
 
-import { itemBaseFields, resolveVenue } from "./lib/zt-venue.ts";
-import type { BaseItem, Creator, Item } from "./queries/items.ts";
+import { itemBaseFields } from "./item.ts";
+
+import { resolveVenue } from "#lib/zt-venue.ts";
+import type { BaseItem, Creator, Item } from "#queries/items.ts";
 
 type FieldsOf<TType extends ItemFields["itemType"]> = Omit<
   Extract<ItemFields, { itemType: TType }>,

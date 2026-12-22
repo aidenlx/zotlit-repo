@@ -9,7 +9,7 @@ import { describe, expect } from "vitest";
 import { buildNoteContextFromSource } from "@zotlit/db";
 import type { NoteResolvers } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase, readLibraries } from "@zotlit/db/item-query";
 import { anyOf, stringMatching } from "@zotlit/shared/__fixtures__/matchers";

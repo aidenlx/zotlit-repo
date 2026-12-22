@@ -30,7 +30,7 @@ import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-i
 import { USER_LIBRARY_ID } from "@zotlit/db";
 import type { Item, Library } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";

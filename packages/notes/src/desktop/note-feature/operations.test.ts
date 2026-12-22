@@ -44,11 +44,13 @@ import type {
   ExcerptOutcome,
   ExcerptRequest,
 } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
-import { itemBaseFields, resolveVenue } from "@zotlit/db";
-import type { BaseItem, Item, NoteTemplateContext } from "@zotlit/db";
+import { resolveVenue } from "@zotlit/db";
+import type { Item, NoteTemplateContext } from "@zotlit/db";
 import { createFixtureSchema, rowInstant } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
+import type { BaseItem } from "@zotlit/db/__fixtures__/internals";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { itemBaseFields } from "@zotlit/db/item-fixture";
 import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";

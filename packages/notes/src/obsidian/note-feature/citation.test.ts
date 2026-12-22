@@ -2,13 +2,10 @@ import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { describe, expect, vi } from "vitest";
 
-import {
-  citekeysToCiteTemplateData,
-  itemBaseFields,
-  resolveVenue,
-} from "@zotlit/db";
+import { citekeysToCiteTemplateData, resolveVenue } from "@zotlit/db";
 import type { CiteRef, Item } from "@zotlit/db";
 import { rowInstant } from "@zotlit/db-testing";
+import { itemBaseFields } from "@zotlit/db/item-fixture";
 import { inlineCitation } from "@zotlit/templates";
 import { TemplateFacade } from "@zotlit/templates/facade";
 import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";

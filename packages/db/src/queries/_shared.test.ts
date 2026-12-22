@@ -10,7 +10,7 @@ import { sql } from "@zotlit/sqlite";
 
 import { readByKeys } from "./_shared.ts";
 
-import { createClient } from "#desktop/node-client.ts";
+import { createClient } from "#desktop/__fixtures__/client.ts";
 
 let db: NodeDatabaseClient;
 beforeEach(() => {

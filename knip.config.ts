@@ -1,7 +1,7 @@
 import { compile } from "@tailwindcss/node";
 import type { KnipConfig } from "knip";
 
-const config: KnipConfig = {
+const config = {
   include: ["files", "exports", "types", "enumMembers"],
   asyncCompilers: {
     css: async (text: string, path: string) => {
@@ -26,6 +26,8 @@ const config: KnipConfig = {
     // Stubs that a test or a browser trial loads in place of the real modules.
     "packages/annotations/src/__fixtures__/excerpt-image/renderer-{hash,host}.ts":
       ["exports"],
+    // workerd loads the worker, and its test imports the Vitest stand-in by an alias.
+    "packages/sqlite/src/__fixtures__/workerd/{worker,vitest}.ts": ["exports"],
   },
   workspaces: {
     ".": {
@@ -38,8 +40,8 @@ const config: KnipConfig = {
     },
     "apps/obsidian": {
       entry: [
-        "src/zt-main.ts",
-        "src/services/*/worker.ts",
+        "src/zt-main.ts!",
+        "src/services/*/worker.ts!",
         "scripts/**/*.ts",
         "vitest.*.ts",
         "vitest.setup.js",
@@ -63,6 +65,7 @@ const config: KnipConfig = {
       includeEntryExports: true,
     },
     "packages/zotero-reads": {
+      entry: ["scripts/*.ts!"],
       includeEntryExports: true,
     },
     "packages/plugin-services": {
@@ -101,8 +104,8 @@ const config: KnipConfig = {
     },
     "apps/zotero": {
       entry: [
-        "src/bootstrap.ts",
-        "src/main.ts",
+        "src/bootstrap.ts!",
+        "src/main.ts!",
         "scripts/**/*.ts",
         "vite.config.ts",
         "vite.serve.config.ts",
@@ -111,7 +114,8 @@ const config: KnipConfig = {
       vite: false,
     },
     "packages/db": {
-      entry: ["scripts/*.ts"],
+      entry: ["scripts/*.ts!"],
+      includeEntryExports: true,
     },
     "packages/pdf-reader": {
       entry: [
@@ -134,9 +138,10 @@ const config: KnipConfig = {
         "src/__fixtures__/workerd/worker.ts",
         "src/__fixtures__/workerd/vitest.ts",
       ],
+      includeEntryExports: true,
     },
     "apps/cloud-replica": {
-      entry: ["src/index.ts", "src/__fixtures__/worker.ts", "scripts/*.ts"],
+      entry: ["src/index.ts!", "src/__fixtures__/worker.ts", "scripts/*.ts"],
     },
     "packages/page-store": {
       entry: [
@@ -165,6 +170,19 @@ const config: KnipConfig = {
       ],
     },
   },
-};
+} satisfies KnipConfig;
 
-export default config;
+// `knip --production` finds what only a test reads. It starts at the entries that
+// end in `!` (the products and their maintainer tools) and at the package exports,
+// without the Vitest entries and the test-only packages below.
+export default ({ production }: { production?: boolean }): KnipConfig =>
+  production
+    ? {
+        ...config,
+        ignoreWorkspaces: [
+          ...config.ignoreWorkspaces,
+          "packages/{cloud-testing,db-testing,e2e,scripts}",
+        ],
+        vitest: { entry: ["**/*.{test,bench}.ts", "**/__fixtures__{/**,.ts}"] },
+      }
+    : config;

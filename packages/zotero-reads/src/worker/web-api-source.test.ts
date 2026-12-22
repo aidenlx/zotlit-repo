@@ -36,7 +36,7 @@ import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-captur
 import { browserScheduler } from "@zotlit/plugin-kernel/browser-scheduler.ts";
 import { anyOf, stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
-import type { SqliteWasm, SqliteWasmDatabase } from "@zotlit/sqlite/wasm";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
 import {
   crossOriginFetch,
   FakeZoteroApi,
@@ -1339,7 +1339,7 @@ describe("the Web API source", () => {
       Effect.gen(function* () {
         const api = seeded();
         const engine = yield* Effect.promise(() => loadMemoryEngine());
-        const opened: SqliteWasmDatabase[] = [];
+        const opened: ReturnType<SqliteWasm["open"]>[] = [];
         const counted: SqliteWasm = {
           ...engine,
           open: (options) => {

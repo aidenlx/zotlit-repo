@@ -24,7 +24,7 @@ import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-i
 import { USER_LIBRARY_ID } from "@zotlit/db";
 import type { ChildNote, Library, Note } from "@zotlit/db";
 import { createFixtureSchema, rowInstant } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";

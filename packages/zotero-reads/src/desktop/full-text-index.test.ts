@@ -19,8 +19,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect } from "vitest";
 
-import { getIndexedItemsByID } from "@zotlit/db";
-import { UNIT_INDEX_VERSION } from "@zotlit/db/search";
+import { UNIT_INDEX_VERSION } from "@zotlit/db/__fixtures__/internals";
+import { readLastActivity } from "@zotlit/db/__fixtures__/library-reads";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { layerWebApiFetch } from "@zotlit/web-library/fake-zotero-api";
 import type {
@@ -1380,7 +1380,7 @@ describe.skipIf(LIBRARY === null)(
                 activity: number | null;
               }>("select itemID, key, activity from itemIndexItems");
               const fresh = new Map(
-                getIndexedItemsByID(
+                readLastActivity(
                   db,
                   stored.map((row) => Number(row.itemID)),
                 ).map((item) => [item.key, item.lastActivity]),

@@ -159,15 +159,6 @@ export const childNotes = query<
   ["parentItemIDs", "itemIDs"],
 );
 
-export type CitekeyByItemKeyRow = { citekey: SqlValue | null };
-export const citekeyByItemKey = query<
-  { libraryID: number; key: string },
-  CitekeyByItemKeyRow
->(
-  "select v.value as citekey\nfrom items as i\njoin itemData as t on t.itemID = i.itemID\njoin itemDataValues as v on v.valueID = t.valueID\nwhere i.libraryID = ? and i.key = ?\n  and t.fieldID in (select fieldID from fieldsCombined where fieldName = 'citationKey')\n  and not exists (select 1 from deletedItems as d where d.itemID = i.itemID)\nlimit 1",
-  ["libraryID", "key"],
-);
-
 export type CitekeyWindowRow = {
   itemID: number;
   libraryID: number;
@@ -180,21 +171,6 @@ export const citekeyWindow = query<
 >(
   "select t.itemID, i.libraryID, i.key, v.value as citekey\nfrom itemData as t\njoin items as i on i.itemID = t.itemID\njoin itemDataValues as v on v.valueID = t.valueID\nwhere t.itemID > ? and t.itemID <= ?\n  and v.value <> ''\n  and not exists (select 1 from deletedItems as d where d.itemID = t.itemID)\n  and +t.fieldID = (select fieldID from fieldsCombined where fieldName = 'citationKey')\norder by t.itemID",
   ["afterItemID", "throughItemID"],
-);
-
-export type CitekeysByLibraryRow = {
-  itemID: number;
-  libraryID: number;
-  key: string;
-  citekey: SqlValue;
-  groupID: number | null;
-};
-export const citekeysByLibrary = query<
-  { libraryID: number },
-  CitekeysByLibraryRow
->(
-  "select i.itemID, i.libraryID, i.key, v.value as citekey,\n  (select groupID from groups where libraryID = i.libraryID) as groupID\nfrom itemData as t\njoin items as i on i.itemID = t.itemID\njoin itemDataValues as v on v.valueID = t.valueID\nwhere i.libraryID = ? and v.value <> ''\n  and t.fieldID in (select fieldID from fieldsCombined where fieldName = 'citationKey')\n  and not exists (select 1 from deletedItems as d where d.itemID = i.itemID)\norder by t.itemID",
-  ["libraryID"],
 );
 
 export type CollectionIDRow = { collectionID: number };
@@ -223,12 +199,6 @@ export const indexedItemCount = query<void, IndexedItemCountRow>(
   [],
 );
 
-export type IndexedItemIDsRow = { itemID: number };
-export const indexedItemIDs = query<{ libraryID: number }, IndexedItemIDsRow>(
-  "select i.itemID\nfrom items as i\njoin itemTypes as t on t.itemTypeID = i.itemTypeID\nwhere i.libraryID = ?\n  and t.typeName not in ('attachment', 'note', 'annotation')\n  and not exists (select 1 from deletedItems as d where d.itemID = i.itemID)\norder by i.dateModified desc",
-  ["libraryID"],
-);
-
 export type IndexedItemIDsByCollectionRow = { itemID: number };
 export const indexedItemIDsByCollection = query<
   { libraryID: number; collectionKey: string },
@@ -249,24 +219,6 @@ export const indexedItemRows = query<
 >(
   "select i.itemID, i.key, i.dateModified\nfrom items as i\njoin itemTypes as t on t.itemTypeID = i.itemTypeID\nwhere +i.libraryID = ? and i.itemID >= ? and i.itemID < ?\n  and t.typeName not in ('attachment', 'note', 'annotation')\n  and not exists (select 1 from deletedItems as d where d.itemID = i.itemID)\norder by i.itemID",
   ["libraryID", "from", "to"],
-);
-
-export type ItemDisplayInfoRow = {
-  key: string;
-  primaryCreatorType: string | null;
-  fields: JsonText<{ name: string; value: unknown }[]>;
-  creators: JsonText<
-    {
-      firstName: string | null;
-      lastName: string | null;
-      creatorType: string;
-      fieldMode: CreatorFieldMode;
-    }[]
-  >;
-};
-export const itemDisplayInfo = query<{ itemID: number }, ItemDisplayInfoRow>(
-  "select i.key,\n  (select c.creatorType from itemTypeCreatorTypes as p\n    join creatorTypes as c on c.creatorTypeID = p.creatorTypeID\n    where p.itemTypeID = i.itemTypeID and p.primaryField = 1 limit 1) as primaryCreatorType,\n  (select json_group_array(json_object('name', f.fieldName,\n      'value', case typeof(v.value) when 'integer' then cast(v.value as text) else v.value end))\n    from itemData as t\n    cross join fieldsCombined as f on f.fieldID = t.fieldID\n    left join itemDataValues as v on v.valueID = t.valueID\n    where t.itemID = i.itemID and f.fieldName in ('title', 'citationKey', 'date')) as fields,\n  (select json_group_array(json_object('firstName', p.firstName, 'lastName', p.lastName,\n      'creatorType', coalesce(r.creatorType, ''), 'fieldMode', coalesce(p.fieldMode, 0))\n      order by c.orderIndex)\n    from itemCreators as c\n    left join creators as p on p.creatorID = c.creatorID\n    left join creatorTypes as r on r.creatorTypeID = c.creatorTypeID\n    where c.itemID = i.itemID) as creators\nfrom items as i\nwhere i.itemID = ?\n  and not exists (select 1 from deletedItems as d where d.itemID = i.itemID)",
-  ["itemID"],
 );
 
 export type ItemDisplayRefsRow = {

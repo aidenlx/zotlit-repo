@@ -6,20 +6,18 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { Item, ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
-import {
-  getIndexedItemsByID,
-  getItemsByID,
-  parseItemDate,
-  readDatabaseLayout,
-} from "@zotlit/db";
+import { getItemsByID, parseItemDate, readDatabaseLayout } from "@zotlit/db";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import type { ScenarioLayout } from "@zotlit/db-testing/scenario";
+import {
+  writePendingSearchRecords,
+  writeSearchRecords,
+} from "@zotlit/db/__fixtures__/internals";
+import { readLastActivity } from "@zotlit/db/__fixtures__/library-reads";
 import { connectClient } from "@zotlit/db/client/node";
 import {
   followLocalSearchIndex,
   writeLocalSearchStep,
-  writePendingSearchRecords,
-  writeSearchRecords,
 } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { FIELD_ALIASES } from "@zotlit/zotero-types";
@@ -114,7 +112,7 @@ function readerDifferences(
   ).filter((item) => !outOfScope.has(placeOf(item)));
   const recordAt = new Map(records.map((record) => [placeOf(record), record]));
   const activityOf = new Map(
-    getIndexedItemsByID(
+    readLastActivity(
       source,
       items.map((item) => item.itemID),
     ).map((item) => [item.itemID, item.lastActivity]),

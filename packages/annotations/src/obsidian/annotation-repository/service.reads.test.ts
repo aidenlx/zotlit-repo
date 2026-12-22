@@ -3,7 +3,7 @@ import { Deferred, Effect, Fiber } from "effect";
 import { expect } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import {
   annotationItem,
   annotationPage,

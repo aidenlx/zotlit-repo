@@ -17,11 +17,14 @@ import type {
   ReplicaCheckOptions,
   ReplicaRule,
 } from "./__fixtures__/replica-invariants.ts";
-import { LINKS, replicaViolations } from "./__fixtures__/replica-invariants.ts";
+import {
+  BUILD_TABLES,
+  LINKS,
+  replicaViolations,
+} from "./__fixtures__/replica-invariants.ts";
 import { writeRecords } from "./__fixtures__/write-records.ts";
 import { createReplica } from "./create.ts";
 import { upsertGroupLibrary } from "./libraries.ts";
-import { BUILD_TABLES } from "./sync-tables.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 

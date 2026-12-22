@@ -312,15 +312,6 @@ export const itemCount = query<void, ItemCountRow>(
   [],
 );
 
-export type ItemOfKeyRow = { itemID: number };
-export const itemOfKey = query<
-  { libraryID: number; key: string },
-  ItemOfKeyRow
->("select itemID from items where libraryID = ? and key = ?", [
-  "libraryID",
-  "key",
-]);
-
 export type ItemsToRemoveRow = { id: number; key: string };
 export const itemsToRemove = query<
   { libraryID: number; keys: string },
@@ -336,12 +327,6 @@ export const joinReleasedCollections = query<
 >(
   "update collections set parentCollectionID = (\n  select p.collectionID from collections as p where p.libraryID = ? and p.key = j.value ->> 1)\nfrom json_each(?) as j\nwhere collections.collectionID = (\n  select c.collectionID from collections as c where c.libraryID = ? and c.key = j.value ->> 0)",
   ["libraryID", "rows", "libraryID"],
-);
-
-export type KeyOfItemRow = { libraryID: number; key: string };
-export const keyOfItem = query<{ itemID: number }, KeyOfItemRow>(
-  "select libraryID, key from items where itemID = ?",
-  ["itemID"],
 );
 
 export type LibraryKeysRow = { present: number };

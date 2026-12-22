@@ -57,11 +57,6 @@ export const ITEM_QUERY_LAYOUT = {
   groups: ["groupID", "libraryID", "name"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
-export const OPTIONAL_LAYOUT_COLUMNS = {
-  items: ["clientVersion"],
-  libraries: ["clientVersion"],
-} as const satisfies Readonly<Record<string, readonly string[]>>;
-
 export const ZOTERO_CORE_TABLES = ["items", "libraries"] as const;
 
 export class NotZoteroDatabaseError extends Error {
@@ -119,21 +114,19 @@ export function describeLayoutGaps(missing: readonly LayoutGap[]): string {
     .join(", ");
 }
 
-/** @internal The columns of each table and view of the copy. It must run on a file that is no Zotero database, so no layout checks it. */
+/** The columns of each table and view of the copy. It must run on a file that is no Zotero database, so no layout checks it. */
 export const layoutColumns = sql<LayoutColumnRow>`select m.name as "table", c.name as "column"
   from sqlite_schema as m join pragma_table_info(m.name) as c where m.type in ('table', 'view')`;
 
-/** @internal The `userdata` and `compatibility` stamps of the copy. */
+/** The `userdata` and `compatibility` stamps of the copy. */
 export const layoutVersions = sql<LayoutVersionRow>`select schema, version from version
   where schema in ('userdata', 'compatibility')`;
 
-/** @internal */
 export interface LayoutColumnRow {
   table: string;
   column: string;
 }
 
-/** @internal */
 export interface LayoutVersionRow {
   schema: string;
   version: number;
@@ -142,14 +135,14 @@ export interface LayoutVersionRow {
 const layouts = new WeakMap<ZoteroDatabase, DatabaseLayout>();
 const stamps = new WeakMap<ZoteroDatabase, LayoutVersions>();
 
-/** @internal The layout already read for `client`, if any. */
+/** The layout already read for `client`, if any. */
 export function knownLayout(
   client: ZoteroDatabase,
 ): DatabaseLayout | undefined {
   return layouts.get(client);
 }
 
-/** @internal The columns of the copy, by table. */
+/** The columns of the copy, by table. */
 export function columnsByTable(
   rows: readonly LayoutColumnRow[],
 ): ReadonlyMap<string, ReadonlySet<string>> {
@@ -161,7 +154,7 @@ export function columnsByTable(
   );
 }
 
-/** @internal Whether the copy has a `version` table to read the stamps from. */
+/** Whether the copy has a `version` table to read the stamps from. */
 export function hasVersionStamps(
   columns: ReadonlyMap<string, ReadonlySet<string>>,
 ): boolean {
@@ -170,7 +163,7 @@ export function hasVersionStamps(
 }
 
 /**
- * @internal Keep the layout of `client` from the rows of its two statements
+ * Keep the layout of `client` from the rows of its two statements
  * and log its stamps. Call it once for each copy, after
  * {@link knownLayout} gave nothing.
  */

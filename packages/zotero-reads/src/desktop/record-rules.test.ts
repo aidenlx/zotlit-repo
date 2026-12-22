@@ -5,11 +5,9 @@ import { describe, expect, it } from "vitest";
 import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { parseItemDate } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
+import { writePendingSearchRecords } from "@zotlit/db/__fixtures__/internals";
 import { connectClient } from "@zotlit/db/client/node";
-import {
-  followLocalSearchIndex,
-  writePendingSearchRecords,
-} from "@zotlit/db/search";
+import { followLocalSearchIndex } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";

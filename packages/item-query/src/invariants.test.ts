@@ -13,9 +13,9 @@ import {
   seedBulkAttachments,
 } from "@zotlit/db-testing/scenario";
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
+import { ITEM_QUERY_READERS } from "@zotlit/db/__fixtures__/internals";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
-import { ITEM_QUERY_READERS } from "@zotlit/db/item-query";
 
 import { searchModel } from "./__fixtures__/search-model.ts";
 import type { Run, RunEvent, RunOptions } from "./__fixtures__/test-helpers.ts";
