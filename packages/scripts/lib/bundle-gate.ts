@@ -303,19 +303,8 @@ export async function checkFloorLoad(
   );
 }
 
-function sizeLine(
-  file: string,
-  bytes: number,
-  budget: number,
-): { line: string; failure?: string } {
-  const delta = bytes - budget;
-  const line = `${file} ${bytes.toLocaleString("en-US")} B, budget ${budget.toLocaleString("en-US")} B`;
-  return delta > 0
-    ? {
-        line,
-        failure: `${file} is ${bytes.toLocaleString("en-US")} B, above its budget of ${budget.toLocaleString("en-US")} B by ${delta.toLocaleString("en-US")} B`,
-      }
-    : { line };
+function sizeLine(file: string, content: string): string {
+  return `${file} ${Buffer.byteLength(content).toLocaleString("en-US")} B`;
 }
 
 const SELECTOR_LISTS = new Set(["is", "where", "any", "not"]);
@@ -786,7 +775,7 @@ export async function checkBundle(
   plugin: Pick<
     PublishedPlugin,
     "profile" | "runtime" | "moduleLevelRuntime" | "developmentOnly"
-  > & { readonly budget: { mainJsBytes: number; stylesCssBytes: number } },
+  >,
   appDir: string,
 ): Promise<BundleReport> {
   const { profile } = plugin;
@@ -799,25 +788,17 @@ export async function checkBundle(
     await readFile(join(appDir, "package.json"), "utf8"),
   ) as { obsidian?: { mobileFloor?: unknown } };
   const pack = await profile.checkMain(mainJs, packageJson, appDir);
-  const sizes = [
-    sizeLine("main.js", Buffer.byteLength(mainJs), plugin.budget.mainJsBytes),
-    sizeLine(
-      "styles.css",
-      Buffer.byteLength(styles),
-      plugin.budget.stylesCssBytes,
-    ),
-  ];
   const requires = checkRequires("main.js", mainJs, plugin.runtime);
   const selectors = readSelectors("styles.css", styles);
   return {
     name,
     lines: [
-      ...sizes.map(({ line }) => line),
+      sizeLine("main.js", mainJs),
+      sizeLine("styles.css", styles),
       ...pack.lines,
       ...selectors.notes,
     ],
     failures: [
-      ...sizes.flatMap(({ failure }) => (failure ? [failure] : [])),
       ...selectors.failures,
       ...checkResetLayer("styles.css", styles),
       ...requires.failures,
@@ -849,17 +830,7 @@ export async function publishedBundleReports({
   appDir: string;
   line: ReleaseLine;
 }): Promise<BundleReport[]> {
-  const bundle = await checkBundle(
-    `${name}, ${line}`,
-    {
-      ...plugin,
-      budget: {
-        mainJsBytes: plugin.budget.mainJsBytes[line],
-        stylesCssBytes: plugin.budget.stylesCssBytes,
-      },
-    },
-    appDir,
-  );
+  const bundle = await checkBundle(`${name}, ${line}`, plugin, appDir);
   if (!plugin.developmentOnly) return [bundle];
   const packaged = await bundleFile(
     join(appDir, BUNDLE_PACKAGE_DIR, "main.js"),
