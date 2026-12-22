@@ -6,7 +6,7 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { getBaseFieldTable } from "./_base-fields.ts";
 import type { Item } from "./items.ts";
-import { searchHitItems } from "./sql/queries.gen.ts";
+import { searchHitItems } from "./sql/searchHitItems.sql";
 
 import {
   EMPTY_ITEM_BASE_FIELDS,

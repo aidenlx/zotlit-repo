@@ -3,15 +3,13 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
 import type { ZoteroVocabulary } from "@zotlit/zotero-types/vocabulary";
 
-import {
-  vocabularyNames,
-  writeBaseFields,
-  writeCombinedItemType,
-  writeCreatorTypes,
-  writeFields,
-  writeItemType,
-  writeItemTypeCreators,
-} from "./sql/queries.gen.ts";
+import { vocabularyNames } from "./sql/vocabularyNames.sql";
+import { writeBaseFields } from "./sql/writeBaseFields.sql";
+import { writeCombinedItemType } from "./sql/writeCombinedItemType.sql";
+import { writeCreatorTypes } from "./sql/writeCreatorTypes.sql";
+import { writeFields } from "./sql/writeFields.sql";
+import { writeItemType } from "./sql/writeItemType.sql";
+import { writeItemTypeCreators } from "./sql/writeItemTypeCreators.sql";
 export function writeVocabulary(
   db: ZoteroDatabase,
   vocabulary: ZoteroVocabulary = ZOTERO_VOCABULARY,

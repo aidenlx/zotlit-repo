@@ -8,11 +8,9 @@ import { tagIDOf } from "./child-candidates.ts";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readItemIDs, readRows } from "./database.ts";
 import { ITEM_ID_WINDOW_SIZE, itemIdWindow } from "./scan-page.ts";
-import {
-  libraryRowCount,
-  maxItemID,
-  textSweepWindow,
-} from "./sql/queries.gen.ts";
+import { libraryRowCount } from "./sql/libraryRowCount.sql";
+import { maxItemID } from "./sql/maxItemID.sql";
+import { textSweepWindow } from "./sql/textSweepWindow.sql";
 
 import { jsonList } from "#queries/_shared.ts";
 

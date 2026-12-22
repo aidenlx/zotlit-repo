@@ -13,7 +13,7 @@
   },
   "scripts": {
     "lint": "oxlint",
-    "check:local-index": "node scripts/check-local-index.ts",
+    "check:local-index": "node --import @zotlit/config/sql-register scripts/check-local-index.ts",
     "test": "vitest run",
     "test:large-libraries": "cross-env ZOTLIT_TEST_LARGE_LIBRARIES=required vitest run src/worker/replica-driver-wasm.test.ts",
     "generate:machine-table": "node scripts/generate-machine-table.ts && oxfmt src/worker/web-api-machine.table.md"

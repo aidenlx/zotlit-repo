@@ -8,7 +8,7 @@ A Worker script for ZotLit Cloud. It exports the Durable Object class `Replica`:
 - `src/lifecycle.ts`: `step()` is the only function that changes the lifecycle of an object. Change the lifecycle there, add its row to `lifecycle.test.ts`, and run `interleaving.test.ts`.
 - `src/replica.ts`: the object, which runs the effects of its lifecycle one at a time, in order.
 - `src/limits.ts`: each limit, with the Cloudflare limit or the measurement that it comes from. A limit that bounds the memory of a sync is a share of `BUDGET_BYTES`.
-- `scripts/perf.ts`: measures the syncs of a workload case in workerd: `node apps/cloud-replica/scripts/perf.ts [case]`.
+- `scripts/perf.ts`: measures the syncs of a workload case in workerd: `node --import ./packages/config/sql-register.ts apps/cloud-replica/scripts/perf.ts [case]`.
 
 Before you change a slice, an alarm, a wait for a write, a query's stop or an erase, read [`docs/sync-and-query.md`](docs/sync-and-query.md): workerd and Cloudflare behave there in ways that the code does not show.
 

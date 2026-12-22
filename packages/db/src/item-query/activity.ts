@@ -5,7 +5,7 @@ import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readRows } from "./database.ts";
 import { HYDRATE_CHUNK_SIZE } from "./hydrate-chunk.ts";
-import { activitySignals } from "./sql/queries.gen.ts";
+import { activitySignals } from "./sql/activitySignals.sql";
 
 import { jsonList } from "#queries/_shared.ts";
 

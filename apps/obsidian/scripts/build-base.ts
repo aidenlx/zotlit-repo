@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { join, resolve } from "node:path";
 import type { PluginOption } from "vite";
 
+import { sqlPlugin } from "@zotlit/config/sql-module";
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import { parseDocsSiteUrl } from "@zotlit/scripts/docs-site-url";
 import { parseMinElectronVersion } from "@zotlit/scripts/obsidian-manifest";
@@ -69,6 +70,7 @@ export function pluginBuildBase(
     },
     external: HOST_MODULES,
     rendererPlugins: [
+      sqlPlugin(),
       effectEntry("renderer", { scopes: pluginCode }),
       effectEntryCheck("renderer"),
       rendererSqlCheck(packageRoot),

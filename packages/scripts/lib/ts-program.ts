@@ -1,4 +1,4 @@
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type {
   FileReference,
   PathKey,
@@ -7,7 +7,7 @@ import type {
 } from "tsrs/ast";
 import { SyntaxKind } from "tsrs/ast";
 import { createFileSystemLayer } from "tsrs/fs";
-import type { AnyAPIRequestGenerator, Checker, Program } from "tsrs/sync";
+import type { AnyAPIRequestGenerator, Checker } from "tsrs/sync";
 import { API, DiagnosticCategory } from "tsrs/sync";
 
 import { regex } from "@zotlit/config/regex";
@@ -48,53 +48,68 @@ const LIB_FILE = /[/\\]lib\.[\w.]+\.d\.ts$/u;
 const TYPE_NOT_FOUND = 2688;
 const QUOTED_NAME = regex("'(?<name>[^']+)'");
 
-export function openSession(cwd: string): TsSession {
-  const api = new API({ cwd });
+export function openSession(
+  cwd: string,
+  contentMappers: readonly string[] = [],
+): TsSession {
+  const api = new API({ cwd, runExternalCode: contentMappers.length > 0 });
   return {
     program: (rootFiles, compilerOptions, overlay) =>
-      createProgram(api, cwd, { rootFiles, compilerOptions, overlay }),
+      createProgram(api, cwd, {
+        rootFiles,
+        compilerOptions,
+        contentMappers,
+        overlay,
+      }),
     [Symbol.dispose]: () => api.close(),
   };
 }
 
 export function withSession<T>(
   cwd: string,
-  session: TsSession | undefined,
+  {
+    session,
+    contentMappers,
+  }: {
+    readonly session?: TsSession;
+    readonly contentMappers?: readonly string[];
+  },
   use: (session: TsSession) => T,
 ): T {
   if (session) return use(session);
-  using own = openSession(cwd);
+  using own = openSession(cwd, contentMappers);
   return use(own);
 }
 
 interface ProgramRequest {
   readonly rootFiles: readonly string[];
   readonly compilerOptions: Readonly<Record<string, unknown>>;
+  readonly contentMappers: readonly string[];
   readonly overlay: Readonly<Record<string, string>> | undefined;
 }
 
 function createProgram(
   api: API,
   cwd: string,
-  { rootFiles, compilerOptions, overlay }: ProgramRequest,
+  { rootFiles, compilerOptions, contentMappers, overlay }: ProgramRequest,
 ): TsProgram {
-  // Raw `lib` and `target` strings crash the compiler when they reach
-  // createProgram; parseJsonConfigFileContent turns them into its values.
-  const parsed = api.parseJsonConfigFileContent(
-    { files: rootFiles, compilerOptions },
-    { configDirectory: cwd },
-  );
-  const snapshot = overlay
-    ? api.createSnapshot({
-        fileSystem: createFileSystemLayer(Object.entries(overlay)),
-        createPrograms: [
-          { rootFiles: parsed.fileNames, compilerOptions: parsed.options },
-        ],
-      })
-    : undefined;
-  const program: Program =
-    snapshot?.operation.createdPrograms[0] ??
-    api.createProgram(parsed.fileNames, parsed.options);
+  // Only a project of a config file can have content mappers.
+  const config = join(cwd, "tsconfig.program.json");
+  const snapshot = api.createSnapshot({
+    fileSystem: createFileSystemLayer([
+      ...Object.entries(overlay ?? {}),
+      [
+        config,
+        JSON.stringify({
+          files: rootFiles,
+          compilerOptions,
+          contentMappers: contentMappers.map((name) => ({ package: name })),
+        }),
+      ],
+    ]),
+    openProjects: [config],
+  });
+  const { program, checker } = snapshot.getConfiguredProject(config)!;
   const files = new Set(
     program.getSourceFileNames().map((file) => resolve(file)),
   );
@@ -166,7 +181,7 @@ function createProgram(
   const diagnostics = new Map<string, TsDiagnostic[]>();
   return {
     files,
-    checker: program.getProject().checker,
+    checker,
     isDefaultLibrary: (path) =>
       program.getSourceFileMetadataByPath(path)?.isDefaultLibrary === true,
     sourceFile,
@@ -213,8 +228,7 @@ function createProgram(
         );
     },
     [Symbol.dispose]: () => {
-      program.dispose();
-      snapshot?.dispose();
+      snapshot.dispose();
     },
   };
 }

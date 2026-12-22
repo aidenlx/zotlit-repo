@@ -15,6 +15,7 @@
     "./__fixtures__/internals": "./src/__fixtures__/internals.ts",
     "./__fixtures__/library-reads": "./src/__fixtures__/library-reads.ts",
     "./client/node": "./src/desktop/node-client.ts",
+    "./domain": "./src/domain.ts",
     "./item-fixture": "./src/__fixtures__/item.ts",
     "./item-options-fixture": "./src/__fixtures__/item-options.ts",
     "./item-query": "./src/item-query/index.ts",
@@ -36,7 +37,6 @@
   },
   "scripts": {
     "generate:contract": "node scripts/generate-contract.ts && oxfmt src/contract/generated",
-    "generate:queries": "node scripts/generate-queries.ts",
     "lint": "oxlint",
     "test": "vitest run"
   },
@@ -54,15 +54,24 @@
     "@sqlite.org/sqlite-wasm": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
-    "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "ajv": "catalog:",
     "oxlint": "catalog:",
     "reylo": "catalog:",
     "tsrs": "catalog:",
-    "vitest": "catalog:",
-    "yargs": "catalog:"
+    "vitest": "catalog:"
+  },
+  "typescript": {
+    "contentMapper": {
+      "exec": [
+        "node",
+        "scripts/sql/mapper.mjs"
+      ],
+      "extensions": [
+        ".sql"
+      ]
+    }
   },
   "zotlit": {
     "layer": "worker"

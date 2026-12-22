@@ -1,4 +1,4 @@
-import { matchesSearchTerm } from "@zotlit/item-query";
+import { matchesSearchTerm } from "@zotlit/item-query/field-search-terms";
 
 interface ChooserRowBase {
   label: string;

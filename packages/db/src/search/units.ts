@@ -4,15 +4,13 @@ import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
 import { UNIT_DDL } from "./ddl.ts";
-import {
-  endUnitBuild,
-  nextItemRange,
-  tablePresent,
-  unitBuildCursor,
-  unitIndexMeta,
-  unitsFollowChanges,
-  writeUnitIndexMeta,
-} from "./sql/queries.gen.ts";
+import { endUnitBuild } from "./sql/endUnitBuild.sql";
+import { nextItemRange } from "./sql/nextItemRange.sql";
+import { tablePresent } from "./sql/tablePresent.sql";
+import { unitBuildCursor } from "./sql/unitBuildCursor.sql";
+import { unitIndexMeta } from "./sql/unitIndexMeta.sql";
+import { unitsFollowChanges } from "./sql/unitsFollowChanges.sql";
+import { writeUnitIndexMeta } from "./sql/writeUnitIndexMeta.sql";
 
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 

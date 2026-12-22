@@ -1,4 +1,4 @@
-import { annotationColorsForName } from "@zotlit/db";
+import { annotationColorsForName } from "@zotlit/db/domain";
 import type { ExpressionNode } from "@zotlit/filter-expression";
 import { searchFold } from "@zotlit/shared/search-fold";
 

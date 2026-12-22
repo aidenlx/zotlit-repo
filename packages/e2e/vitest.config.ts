@@ -1,11 +1,14 @@
 import { join } from "node:path";
 import { defineConfig } from "vitest/config";
 
+import { sqlPlugin } from "@zotlit/config/sql-module";
+
 import { pageTransform } from "./page-transform.ts";
 import { e2eResultsDir } from "./src/results-dir.ts";
 import TimedSequencer from "./src/timed-sequencer.ts";
 
 export default defineConfig({
+  plugins: [sqlPlugin()],
   oxc: pageTransform,
   test: {
     projects: [

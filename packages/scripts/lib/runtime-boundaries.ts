@@ -1,5 +1,7 @@
 import type { ModuleBoundary } from "./runtime-check.ts";
 
+export const CONTENT_MAPPERS = ["./packages/db"];
+
 export const MODULE_BOUNDARIES: readonly ModuleBoundary[] = [
   {
     scope: ["packages/library-view/src/*/library/**/*.{ts,tsx}"],
