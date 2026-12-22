@@ -9,7 +9,7 @@ interface nsILoginManager {
     origin: string;
     httpRealm: string;
   }): Promise<nsILoginInfo[]>;
-  /** Firefox 140 only. */
+  /** Firefox 140 (Zotero 9 and 10) only. */
   removeLogin?(login: nsILoginInfo): void;
   /** Firefox 153 (Zotero 11) only. */
   removeLoginAsync?(login: nsILoginInfo): Promise<void>;

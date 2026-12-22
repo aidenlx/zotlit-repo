@@ -125,8 +125,8 @@ function paintIcon(button: Element, state: DatabaseIconState): void {
   button.setAttribute("data-l10n-id", tooltip);
 }
 
-// Zotero 11 has one sidenav for each library tab, and a window can have none.
-// Only the first tab of a window keeps the element ids.
+// Zotero 11 gives each library tab its own sidenav, and only the first tab
+// of a window keeps the element ids.
 function librarySidenavs(window: Window): Element[] {
   const views = (window as _ZoteroTypes.MainWindow).ZoteroPane?.libraryViews;
   const sidenavs = views

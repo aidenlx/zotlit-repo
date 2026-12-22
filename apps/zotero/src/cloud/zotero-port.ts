@@ -31,8 +31,6 @@ async function realmLogins(realm: string): Promise<nsILoginInfo[]> {
   });
 }
 
-// Firefox 140 of Zotero 9 and 10 has only removeLogin, and Firefox 153 of
-// Zotero 11 has only removeLoginAsync.
 async function removeStoredLogin(login: nsILoginInfo): Promise<void> {
   const { logins } = Services;
   if (logins.removeLoginAsync) await logins.removeLoginAsync(login);

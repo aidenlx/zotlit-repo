@@ -24,16 +24,13 @@ import { $ } from "zx";
 
 const execFileAsync = promisify(execFile);
 
-/** The Zotero release that the Fixture template comes from, and the default Paired Zotero. */
 export const PINNED_ZOTERO_VERSION = "10.0.8";
-/** The pinned release of each Zotero major version that a paired run can use. */
 export const PAIRED_ZOTERO_RELEASES: Readonly<Record<string, string>> = {
   "10": PINNED_ZOTERO_VERSION,
   "11": "11.0",
 };
 export const PINNED_BETTER_BIBTEX_VERSION = "9.0.81";
 
-/** The major version of the Paired Zotero. Unset, it is the one of {@link PINNED_ZOTERO_VERSION}. */
 export const PAIRED_ZOTERO_ENV = "ZOTLIT_PAIRED_ZOTERO";
 
 export const ZOTERO_APP_ENV = "ZOTERO_APP";
@@ -52,7 +49,6 @@ export const BETTER_BIBTEX_PREFS = [
   'user_pref("extensions.zotero.translators.better-bibtex.resetKeyOnChange", false);',
 ] as const;
 
-/** The Zotero release of this run: the one that {@link PAIRED_ZOTERO_ENV} selects. */
 export function pairedZoteroVersion(
   env: NodeJS.ProcessEnv = process.env,
 ): string {

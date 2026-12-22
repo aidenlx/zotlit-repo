@@ -225,7 +225,6 @@ function pressDialogButton(answer: DialogAnswer): string {
     const deny = buttons.defaultButton;
     const alwaysAllow = deny === "cancel" ? "extra1" : "cancel";
     const name = { allow: "accept", "always-allow": alwaysAllow, deny }[${JSON.stringify(answer)}];
-    // A Zotero dialog over RDP: the Obsidian page helpers do not reach it.
     buttons.getButton(name).click();
   })()`;
 }
@@ -250,7 +249,7 @@ export async function clickAuthorizationDialog(
   if (!clicked) throw new Error("No authorization dialog was open to click");
 }
 
-/** Closes the dialog and returns the answer that this Zotero takes from it: Zotero 10 allows always, and Zotero 11 denies. */
+/** Returns the answer that Zotero takes: a closed dialog counts as its cancel button. */
 export async function dismissAuthorizationDialog(
   rdp: ZoteroRdp,
 ): Promise<Exclude<DialogAnswer, "allow">> {
