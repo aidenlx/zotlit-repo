@@ -1,5 +1,3 @@
-// Product code reads each of these inside this package. The tests of other
-// packages read them here, so the index files hold only what products read.
 export { ITEM_QUERY_READERS, type StatementRun } from "#item-query/database.ts";
 export { INDEXED_FIELD_NAMES } from "#queries/index-items.ts";
 export type { BaseItem } from "#queries/items.ts";

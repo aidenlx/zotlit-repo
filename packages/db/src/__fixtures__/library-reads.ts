@@ -10,9 +10,6 @@ import {
 import type { Item } from "#queries/items.ts";
 import { getItemsByID } from "#queries/items.ts";
 
-// Whole-Library reads for tests, made of the functions that product code calls.
-// Product code reads a Library in windows of Item IDs.
-
 export function readLibraryItemIDs(
   db: ZoteroDatabase,
   libraryID: number,
@@ -40,8 +37,7 @@ export function readLibraryCitekeys(
   }).filter((row) => row.libraryID === libraryID);
 }
 
-/** The Last Activity that the library itself gives for each item, to compare with a stored one. */
-export function readLastActivity(
+export function computeLastActivity(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
 ): { itemID: number; key: string; lastActivity: number | null }[] {

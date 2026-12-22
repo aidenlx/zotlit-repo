@@ -95,8 +95,8 @@ const WARNING = regex(
 );
 const SCAN_LINE = regex("^-- @scan (?<table>\\w+): ", "gmu");
 
-/** Their size does not follow the number of items: the field names, and one row for each Library. */
-const SMALL_TABLES = new Set(["fieldsCombined", "libraries"]);
+/** Zotero's field names, and one row for each Library. */
+const TABLES_NOT_GROWING_WITH_ITEMS = new Set(["fieldsCombined", "libraries"]);
 
 const errors: string[] = [];
 const scans = new Set<string>();
@@ -110,7 +110,8 @@ function reylo(directory: string, layout: string, args: readonly string[]) {
   for (const line of stderr.split("\n")) {
     const table = WARNING.exec(line)?.groups.table;
     if (table) {
-      if (!SMALL_TABLES.has(table)) scans.add(`${line.split(":")[0]} ${table}`);
+      if (!TABLES_NOT_GROWING_WITH_ITEMS.has(table))
+        scans.add(`${line.split(":")[0]} ${table}`);
     } else if (status !== 0 || line.includes(": warning: ")) errors.push(line);
   }
   if (status !== 0)

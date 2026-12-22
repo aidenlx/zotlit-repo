@@ -42,17 +42,20 @@ interface JsonSchema {
   readonly anyOf?: readonly JsonSchema[];
 }
 
-/** Gives the column or the JSON property at `path` its named type, when a `@type` line names one. */
-type Domain = (path: string, type: string) => string;
+type ApplyNamedType = (path: string, type: string) => string;
 
-function jsonType(schema: JsonSchema, path: string, domain: Domain): string {
+function jsonType(
+  schema: JsonSchema,
+  path: string,
+  domain: ApplyNamedType,
+): string {
   return domain(path, plainJsonType(schema, path, domain));
 }
 
 function plainJsonType(
   schema: JsonSchema,
   path: string,
-  domain: Domain,
+  domain: ApplyNamedType,
 ): string {
   const of = (inner: JsonSchema) => plainJsonType(inner, path, domain);
   if (schema.anyOf) return schema.anyOf.map(of).join(" | ");
@@ -81,7 +84,7 @@ function plainJsonType(
   }
 }
 
-function valueType(type: Type, path: string, domain: Domain): string {
+function valueType(type: Type, path: string, domain: ApplyNamedType): string {
   const declared =
     "label" in type ? DECLARED[String(type.label).toUpperCase()] : undefined;
   if (declared) return declared;
@@ -140,7 +143,7 @@ function namedTypes({ file, raw }: QueryEntry) {
     names.set(path, type);
   }
   const unused = new Set(names.keys());
-  const domain: Domain = (path, type) => {
+  const domain: ApplyNamedType = (path, type) => {
     const name = names.get(path);
     if (!name) return type;
     unused.delete(path);

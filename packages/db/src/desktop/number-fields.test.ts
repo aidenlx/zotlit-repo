@@ -12,7 +12,7 @@ import type { ScenarioItemName } from "@zotlit/db-testing/scenario";
 import type { NodeDatabaseClient } from "./node-client.ts";
 import { connectClient } from "./node-client.ts";
 
-import { readLastActivity } from "#__fixtures__/library-reads.ts";
+import { computeLastActivity } from "#__fixtures__/library-reads.ts";
 import {
   ItemQueryDatabase,
   readAnnotationScanPage,
@@ -238,7 +238,7 @@ describe("number fields on the Node client", () => {
 
   it("reads the last activity of an indexed Item as a number", () => {
     using scenario = openScenario();
-    const items = readLastActivity(scenario.db, [
+    const items = computeLastActivity(scenario.db, [
       itemID(scenario, "fullDateArticle"),
     ]);
     expect(findBigInt(items)).toBeUndefined();

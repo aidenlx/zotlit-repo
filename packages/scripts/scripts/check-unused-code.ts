@@ -16,8 +16,10 @@ type Row = { file: string; files?: { name: string }[] } & Partial<
 
 const SOURCE_STYLESHEETS = "{apps,packages}/*/src/**/*.css";
 
-// The packages where a test is no reader of an export.
-const PRODUCT_READ_PACKAGES = ["packages/db", "packages/sqlite"] as const;
+const PACKAGES_WHERE_TESTS_ARE_NO_READERS = [
+  "packages/db",
+  "packages/sqlite",
+] as const;
 
 async function knip(args: readonly string[] = []): Promise<Row[]> {
   const { stdout } = await $({
@@ -50,14 +52,16 @@ const [rows, productRows, hidden] = await Promise.all([
   knip(),
   knip([
     "--production",
-    ...PRODUCT_READ_PACKAGES.flatMap((path) => ["--workspace", path]),
+    ...PACKAGES_WHERE_TESTS_ARE_NO_READERS.flatMap((path) => [
+      "--workspace",
+      path,
+    ]),
   ]),
-  // knip leaves an export with one of these tags out of its report.
   $({
     cwd: root,
     quiet: true,
     nothrow: true,
-  })`git grep --untracked -nE ${"@(internal|public|beta|alias)([^[:alnum:]_/-]|$)"} -- ${PRODUCT_READ_PACKAGES.map((path) => `${path}/src/*.ts`)}`,
+  })`git grep --untracked -nE ${"@(internal|public|beta|alias)([^[:alnum:]_/-]|$)"} -- ${PACKAGES_WHERE_TESTS_ARE_NO_READERS.map((path) => `${path}/src/*.ts`)}`,
 ]);
 
 const noReader = symbolsOf(rows);

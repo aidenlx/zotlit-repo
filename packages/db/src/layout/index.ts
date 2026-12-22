@@ -114,7 +114,7 @@ export function describeLayoutGaps(missing: readonly LayoutGap[]): string {
     .join(", ");
 }
 
-/** The columns of each table and view of the copy. It must run on a file that is no Zotero database, so no layout checks it. */
+/** Not a `.sql` file: it also runs on a file that is no Zotero database. */
 export const layoutColumns = sql<LayoutColumnRow>`select m.name as "table", c.name as "column"
   from sqlite_schema as m join pragma_table_info(m.name) as c where m.type in ('table', 'view')`;
 

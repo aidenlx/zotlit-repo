@@ -13,7 +13,7 @@ import {
   writePendingSearchRecords,
   writeSearchRecords,
 } from "@zotlit/db/__fixtures__/internals";
-import { readLastActivity } from "@zotlit/db/__fixtures__/library-reads";
+import { computeLastActivity } from "@zotlit/db/__fixtures__/library-reads";
 import { connectClient } from "@zotlit/db/client/node";
 import {
   followLocalSearchIndex,
@@ -112,7 +112,7 @@ function readerDifferences(
   ).filter((item) => !outOfScope.has(placeOf(item)));
   const recordAt = new Map(records.map((record) => [placeOf(record), record]));
   const activityOf = new Map(
-    readLastActivity(
+    computeLastActivity(
       source,
       items.map((item) => item.itemID),
     ).map((item) => [item.itemID, item.lastActivity]),

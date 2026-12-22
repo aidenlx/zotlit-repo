@@ -130,12 +130,15 @@ tester.run("keyed-reads", keyedReads, {
       errors: [{ messageId: "keyed" }],
     },
     {
-      // the tag search once ran this for each matching tag
       code: 'for (const { tagID, name } of kept) if ((yield* readRows("tag-use", tagUse({ tagID, libraryIDs }))).length > 0) used.push(name);',
       errors: [{ messageId: "keyed" }],
     },
     {
       code: "for (let at = 0; at < ids.length; at++) db.get(note({ itemID: ids[at] }));",
+      errors: [{ messageId: "keyed" }],
+    },
+    {
+      code: "for (let at = 0; at < ids.length; at += 1) db.get(note({ itemID: ids[at] }));",
       errors: [{ messageId: "keyed" }],
     },
   ],

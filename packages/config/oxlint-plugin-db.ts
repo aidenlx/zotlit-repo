@@ -247,10 +247,12 @@ const PER_ITEM = new Set([
 ]);
 
 function stepsByOne(loop: AstNode): boolean {
-  return fieldOf(loop, "update")?.type === "UpdateExpression";
+  const update = fieldOf(loop, "update");
+  if (update?.type === "UpdateExpression") return true;
+  const step = update && fieldOf(update, "right");
+  return step?.type === "Literal" && "value" in step && step.value === 1;
 }
 
-/** A `while` loop, and a `for` loop that adds a page size, read windows of a table and not one key. */
 function runsPerItem(node: AstNode): boolean {
   let child = node;
   for (let parent = node.parent; parent; parent = parent.parent) {

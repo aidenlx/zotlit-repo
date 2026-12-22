@@ -26,7 +26,7 @@ const config = {
     // Stubs that a test or a browser trial loads in place of the real modules.
     "packages/annotations/src/__fixtures__/excerpt-image/renderer-{hash,host}.ts":
       ["exports"],
-    // workerd loads the worker, and its test imports the Vitest stand-in by an alias.
+    // workerd loads the worker, and its test aliases "vitest" to the stand-in.
     "packages/sqlite/src/__fixtures__/workerd/{worker,vitest}.ts": ["exports"],
   },
   workspaces: {
@@ -172,9 +172,8 @@ const config = {
   },
 } satisfies KnipConfig;
 
-// `knip --production` finds what only a test reads. It starts at the entries that
-// end in `!` (the products and their maintainer tools) and at the package exports,
-// without the Vitest entries and the test-only packages below.
+// With `--production`, knip starts only at package exports and at entries that
+// end in `!`, and it leaves out the files that `vitest.entry` names.
 export default ({ production }: { production?: boolean }): KnipConfig =>
   production
     ? {

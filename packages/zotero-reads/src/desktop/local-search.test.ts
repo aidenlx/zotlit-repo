@@ -46,7 +46,7 @@ import {
   writePendingSearchRecords,
 } from "@zotlit/db/__fixtures__/internals";
 import {
-  readLastActivity,
+  computeLastActivity,
   readLibraryItemIDs,
 } from "@zotlit/db/__fixtures__/library-reads";
 import { connectClient } from "@zotlit/db/client/node";
@@ -1365,7 +1365,7 @@ function moveToGroup(zotero: Zotero, itemID: number) {
 function readerActivity(zotero: Zotero): Map<string, number> {
   const db = connectClient(zotero.db);
   return new Map(
-    readLastActivity(db, readLibraryItemIDs(db, 1)).map((item) => [
+    computeLastActivity(db, readLibraryItemIDs(db, 1)).map((item) => [
       item.key,
       item.lastActivity ?? 0,
     ]),
