@@ -15,8 +15,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 import {
+  fetchItemFacets,
+  fetchNoteSource,
   getAnnotationsByKey,
-  getAnnotationsByParent,
+  getAnnotationsByParents,
   getAttachmentsByParents,
   getCollectionIDByKey,
   getCollectionNodesByLibrary,
@@ -27,9 +29,7 @@ import {
   getNoteItemIDsByLibrary,
   getNoteRefsByItemIDs,
   parseAnnotationPosition,
-  getRelatedKeysByItemID,
   getSchemaVersions,
-  getItemTags,
 } from "@zotlit/db";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import {
@@ -196,7 +196,7 @@ function readIndexedItemSemantics(fixtureLayout: FixtureLayout): string {
     .flatMap(({ libraryID }) => indexedItems(db, libraryID))
     .map((item) => ({
       ...item,
-      tags: getItemTags(db, item.itemID).map(({ tag, type }) => ({
+      tags: itemTags(db, item.itemID).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
@@ -206,6 +206,9 @@ function readIndexedItemSemantics(fixtureLayout: FixtureLayout): string {
     }));
   return JSON.stringify(items);
 }
+
+const itemTags = (db: NodeDatabaseClient, itemID: number) =>
+  fetchItemFacets(db, [{ itemID }]).get(itemID)!.tags;
 
 async function digest(path: string): Promise<string> {
   return createHash("sha256")
@@ -547,7 +550,7 @@ describe("the generated Zotero database", () => {
     using db = openClient();
 
     expect(
-      getItemTags(db, 1).map(({ tag, type }) => ({
+      itemTags(db, 1).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
@@ -557,11 +560,15 @@ describe("the generated Zotero database", () => {
     ]);
   });
 
-  it("reads reciprocal related Items through the public relation query", () => {
+  it("reads reciprocal related Items through the note source", () => {
     using db = openClient();
+    const relatedKeys = (itemID: number) =>
+      fetchNoteSource(db, getItemsByID(db, [itemID])[0]!).relatedItems.map(
+        ({ key }) => key,
+      );
 
-    expect(getRelatedKeysByItemID(db, 1)).toEqual(["EEEE5555"]);
-    expect(getRelatedKeysByItemID(db, 5)).toEqual(["AAAAAAAA"]);
+    expect(relatedKeys(1)).toEqual(["EEEE5555"]);
+    expect(relatedKeys(5)).toEqual(["AAAAAAAA"]);
   });
 
   it("reads multiple creator roles and a single-field name in Zotero order", () => {
@@ -1529,7 +1536,7 @@ describe("a Stress Build", () => {
       ],
     });
     expect(
-      getItemTags(db, synthetic.itemID).map(({ tag, type }) => ({
+      itemTags(db, synthetic.itemID).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
@@ -1655,10 +1662,10 @@ describe("a one-Library Stress Build", () => {
     const attachments = getAttachmentsByParents(db, [paper.itemID]);
     expect(attachments).toHaveLength(1);
     expect(attachments[0]!.contentType).toBe("application/pdf");
-    expect(getItemTags(db, paper.itemID).map(({ tag }) => tag.name)).toContain(
+    expect(itemTags(db, paper.itemID).map(({ tag }) => tag.name)).toContain(
       "stress-dominant",
     );
-    const marks = getAnnotationsByParent(db, attachments[0]!.itemID);
+    const marks = getAnnotationsByParents(db, [attachments[0]!.itemID]);
     expect(marks).toHaveLength(61);
     expect(marks.every((mark) => mark.tags.includes("stress-many-marks"))).toBe(
       true,
@@ -1668,7 +1675,7 @@ describe("a one-Library Stress Build", () => {
   it("gives rare, common, and dominant Tags", () => {
     using db = openClientAt(libraryLayout.databasePath);
     const tags = synthetic(db).flatMap(({ itemID }) =>
-      getItemTags(db, itemID).map(({ tag }) => tag.name),
+      itemTags(db, itemID).map(({ tag }) => tag.name),
     );
     expect(countBy(tags)).toEqual({
       "stress-rare": 2,
@@ -1842,7 +1849,7 @@ describe("a two-Library Stress Build", () => {
   it("gives the group Library rare, common, and dominant Tags", () => {
     using db = openClientAt(bothLayout.databasePath);
     const tags = synthetic(db, GROUP_LIBRARY_ID).flatMap(({ itemID }) =>
-      getItemTags(db, itemID).map(({ tag }) => tag.name),
+      itemTags(db, itemID).map(({ tag }) => tag.name),
     );
     expect(countBy(tags)).toEqual({
       "stress-rare": 1,

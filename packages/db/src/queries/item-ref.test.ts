@@ -4,11 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 
-import {
-  getItemDisplayRefByID,
-  getItemDisplayRefsByIDs,
-  getItemRefByID,
-} from "./item-ref.ts";
+import { getItemDisplayRefByID, getItemDisplayRefsByIDs } from "./item-ref.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
@@ -24,32 +20,6 @@ beforeEach(() => {
 
 afterEach(() => {
   sqlite.close();
-});
-
-describe("getItemRefByID", () => {
-  it("resolves a user-library item to its key and library, no scope needed", () => {
-    expect(getItemRefByID(db, 1)).toEqual({
-      itemID: 1,
-      key: "USER1",
-      libraryID: USER_LIBRARY_ID,
-      groupID: null,
-      indexedKey: "USER1",
-    });
-  });
-
-  it("attaches the group id and indexed key for a group-library item", () => {
-    expect(getItemRefByID(db, 7)).toEqual({
-      itemID: 7,
-      key: "GRP1",
-      libraryID: 2,
-      groupID: 17,
-      indexedKey: "GRP1g17",
-    });
-  });
-
-  it("returns null for an unknown item id", () => {
-    expect(getItemRefByID(db, 9999)).toBeNull();
-  });
 });
 
 describe("getItemDisplayRefByID", () => {

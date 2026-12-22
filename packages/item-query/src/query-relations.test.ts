@@ -315,6 +315,102 @@ it.each([
   expect(exit.value.rows!.map((row) => row.indexedKey)).toEqual(keys);
 });
 
+it.each(["attachments", "annotations", "notes"] as const)(
+  "gives for a test of an empty %s list the papers that the whole list gives, with children that Zotero hides",
+  async (relation) => {
+    using source = openScenarioDatabase(connectClient, { annotations: true });
+    const { sqlite } = source;
+    const itemID = (key: string) =>
+      (
+        sqlite
+          .prepare("select itemID from items where key = ? and libraryID = 1")
+          .get(key) as { itemID: number }
+      ).itemID;
+    const add = (key: string, type: string) =>
+      Number(
+        sqlite
+          .prepare(
+            "insert into items (itemTypeID, libraryID, key) select itemTypeID, 1, ? from itemTypesCombined where typeName = ?",
+          )
+          .run(key, type).lastInsertRowid,
+      );
+    const attach = (key: string, parent: number, linkMode: number) => {
+      const id = add(key, "attachment");
+      sqlite
+        .prepare(
+          "insert into itemAttachments (itemID, parentItemID, linkMode, contentType) values (?, ?, ?, 'application/pdf')",
+        )
+        .run(id, parent, linkMode);
+      return id;
+    };
+    const annotate = (key: string, parent: number) => {
+      const id = add(key, "annotation");
+      sqlite
+        .prepare(
+          "insert into itemAnnotations (itemID, parentItemID, type, sortIndex, position, isExternal) values (?, ?, 1, '0', '{}', 0)",
+        )
+        .run(id, parent);
+      return id;
+    };
+    const trash = (id: number) =>
+      sqlite.prepare("insert into deletedItems (itemID) values (?)").run(id);
+    const file = attach("PDF9TRSH", itemID("TIE2AAAA"), 0);
+    annotate("ANN9FILE", file);
+    trash(file);
+    trash(annotate("ANN9TRSH", attach("PDF9LIVE", itemID("TIE2BBBB"), 0)));
+    const embeddedImage = 4;
+    attach("IMG9EMBD", itemID("TIE2CCCC"), embeddedImage);
+    const note = add("NTE9TRSH", "note");
+    sqlite
+      .prepare(
+        "insert into itemNotes (itemID, parentItemID, note) values (?, ?, '')",
+      )
+      .run(note, itemID("CHP2YEAR"));
+    trash(note);
+    const query = async (request: { filter?: string; fields: string[] }) => {
+      const { exit } = await runEffect(
+        collectQuery(ITEMS, {
+          libraries: Object.values(SCENARIO_LIBRARIES),
+          sort: [],
+          ...request,
+        }),
+        { client: source.db },
+      );
+      if (exit._tag === "Failure") throw Cause.squash(exit.cause);
+      return exit.value.rows!;
+    };
+    const lengths = (await query({ fields: [`${relation}.length`] })).map(
+      (row) =>
+        [row.indexedKey, row.values[`${relation}.length`] as number] as const,
+    );
+    const papers = (keep: (length: number) => boolean) =>
+      lengths.flatMap(([key, length]) => (keep(length) ? [key] : []));
+    const present = papers((length) => length > 0);
+    const absent = papers((length) => length === 0);
+    expect(present).toContain("ART2FULL");
+    expect(absent).toContain("CHP2YEAR");
+    for (const [filter, expected] of [
+      [`${relation}.length > 0`, present],
+      [`${relation}.length >= 1`, present],
+      [`${relation}.length != 0`, present],
+      [`!${relation}.isEmpty()`, present],
+      [`${relation}.isEmpty()`, absent],
+      [`${relation}.length == 0`, absent],
+      [`${relation}.length <= 0`, absent],
+      [`${relation}.length < 1`, absent],
+      [`!${relation}`, absent],
+      [
+        `!${relation}.isEmpty() && ${relation}.length > 1`,
+        papers((length) => length > 1),
+      ],
+    ] as const)
+      expect(
+        (await query({ filter, fields: [] })).map((row) => row.indexedKey),
+        filter,
+      ).toEqual(expected);
+  },
+);
+
 it("lists the number of marks on each file", async () => {
   const { exit } = await runEffect(
     collectQuery(ATTACHMENTS, {

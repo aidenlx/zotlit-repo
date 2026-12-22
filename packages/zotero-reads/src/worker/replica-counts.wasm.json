@@ -93,7 +93,7 @@
   "seed 1000 / note source": {
     "compiled": 6,
     "statements": 6,
-    "misses": 30,
+    "misses": 27,
     "writes": 0,
     "changes": 0,
     "longestRun": 6,
@@ -138,7 +138,7 @@
   "seed 1000 / attachment by key": {
     "compiled": 1,
     "statements": 1,
-    "misses": 11,
+    "misses": 9,
     "writes": 0,
     "changes": 0,
     "longestRun": 1,
@@ -290,7 +290,7 @@
   "seed 2000 / note source": {
     "compiled": 6,
     "statements": 6,
-    "misses": 30,
+    "misses": 27,
     "writes": 0,
     "changes": 0,
     "longestRun": 6,
@@ -335,7 +335,7 @@
   "seed 2000 / attachment by key": {
     "compiled": 1,
     "statements": 1,
-    "misses": 11,
+    "misses": 9,
     "writes": 0,
     "changes": 0,
     "longestRun": 1,

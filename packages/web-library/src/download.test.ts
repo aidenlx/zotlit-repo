@@ -23,7 +23,7 @@ import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { describe, expect, vi } from "vitest";
 
-import { getAttachmentFile, getLibraryByGroupID } from "@zotlit/db";
+import { getAttachmentFile, getLibraries } from "@zotlit/db";
 import {
   closeState,
   createReplica,
@@ -3466,7 +3466,10 @@ describe("the file of an attachment", () => {
   ) => {
     const { db } = harness.replica;
     const libraryID =
-      library === "user" ? 1 : getLibraryByGroupID(db, library)?.libraryID;
+      library === "user"
+        ? 1
+        : getLibraries(db).find(({ groupID }) => groupID === library)
+            ?.libraryID;
     return libraryID === undefined
       ? undefined
       : getAttachmentFile(db, libraryID, key);

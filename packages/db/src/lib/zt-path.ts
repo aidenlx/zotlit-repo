@@ -77,7 +77,7 @@ export function resolveAnnotCachePath(
 }
 
 export function attachmentAbsPath(
-  attachment: Attachment,
+  attachment: Pick<Attachment, "path" | "linkMode" | "key">,
   ctx: AttachmentPathContext,
 ): string | null {
   if (ctx.dataDir === null) return null;

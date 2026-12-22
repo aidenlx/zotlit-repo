@@ -35,7 +35,7 @@ import { getAnnotViewAttachments } from "#queries/annot-view.ts";
 import {
   getAnnotationParentKeys,
   getAnnotationsByKey,
-  getAnnotationsByParent,
+  getAnnotationsByParents,
 } from "#queries/annotations.ts";
 import {
   getAttachmentByKey,
@@ -241,8 +241,9 @@ function readAll(side: Side): unknown {
       indexedRows: indexedRows(side, ref),
       annotations: getAnnotationsByKey(side.db, annotations, id),
       annotationParents: getAnnotationParentKeys(side.db, annotations, id),
-      annotationsByParent: idsOf(side, ref, ITEM_TYPE("attachment")).flatMap(
-        (attachment) => getAnnotationsByParent(side.db, attachment),
+      annotationsByParent: getAnnotationsByParents(
+        side.db,
+        idsOf(side, ref, ITEM_TYPE("attachment")),
       ),
       attachments: getAttachmentsByKey(
         side.db,
@@ -398,8 +399,9 @@ describe.each(CLIENTS)(
       );
       expectSame(
         (side) =>
-          idsOf(side, ref, ITEM_TYPE("attachment")).flatMap((id) =>
-            getAnnotationsByParent(side.db, id),
+          getAnnotationsByParents(
+            side.db,
+            idsOf(side, ref, ITEM_TYPE("attachment")),
           ),
         count,
       );

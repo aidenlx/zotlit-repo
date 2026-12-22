@@ -1,12 +1,11 @@
 import { it } from "@effect/vitest";
-import { DateTime, Effect, Fiber, Option, Stream } from "effect";
+import { Effect, Fiber, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { TExternalFile, TFile } from "obsidian";
 import { expect } from "vitest";
 
-import type { AttachmentWithParentKey } from "@zotlit/db";
+import type { AttachmentPathEntry } from "@zotlit/db";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import type { OperatingSystem } from "@zotlit/shared/platform";
 
 import type { ResolverHarnessOptions } from "./__fixtures__.ts";
@@ -652,8 +651,6 @@ it("answers pending, and builds nothing, once its runtime is released", async ()
   expect(() => bridge.runSync(service.warm)).not.toThrow();
 });
 
-const ADDED = toInstant(DateTime.makeUnsafe("2025-02-04T12:00:00Z"));
-
 function linkedAttachment({
   itemID,
   key,
@@ -666,20 +663,16 @@ function linkedAttachment({
   parentIndexedKey: string | null;
   path: string;
   groupID?: number | null;
-}): AttachmentWithParentKey {
+}): AttachmentPathEntry {
   return {
     itemID,
-    libraryID: groupID === null ? 1 : 2,
     groupID,
     key,
     indexedKey: groupID === null ? key : `${key}g${groupID}`,
     parentIndexedKey,
-    parentItemID: itemID - 1,
     path,
     contentType: "application/pdf",
     linkMode: 2,
-    dateAdded: ADDED,
-    dateModified: ADDED,
   };
 }
 

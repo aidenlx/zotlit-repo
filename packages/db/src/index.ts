@@ -1,10 +1,6 @@
 export { hydrationReadBytes } from "./queries/hydration-bytes.ts";
 export type { ZoteroDatabase, ZoteroWriteDatabase } from "./client/database.ts";
-export {
-  getLibraries,
-  getLibraryByGroupID,
-  type Library,
-} from "./queries/libraries.ts";
+export { getLibraries, type Library } from "./queries/libraries.ts";
 export {
   changedItemsSince,
   type ItemChangeMark,
@@ -13,6 +9,7 @@ export {
   getItemsByID,
   getItemTypeByKey,
   getItemsByKey,
+  getWorkLabelSources,
   itemHydrationSizes,
   type Creator,
   type Item,
@@ -39,7 +36,6 @@ export {
 export {
   getItemDisplayRefByID,
   getItemDisplayRefsByIDs,
-  getItemRefByID,
   type ItemRef,
 } from "./queries/item-ref.ts";
 export {
@@ -52,23 +48,26 @@ export {
   type ParsedAnnotationSubpath,
 } from "./lib/zt-annot-anchor.ts";
 export {
-  resolveIndexedKeyLibrary,
+  resolveIndexedKeyLibraries,
   resolveIndexedKeyLibraryIn,
 } from "./lib/zt-key.ts";
 export { USER_LIBRARY_ID } from "./lib/constants.ts";
 export {
+  getAnnotationLockFacts,
   getAnnotationsByKey,
   getAnnotationParentKeys,
-  getAnnotationsByParent,
+  getAnnotationsByParents,
+  getReaderTargetKeys,
+  type AnnotationLockFacts,
 } from "./queries/annotations.ts";
 export {
-  getAttachmentByItemId,
   getAttachmentFile,
-  getAttachmentPage,
+  getAttachmentPathPage,
   getAttachmentByKey,
+  getAttachmentsByIDs,
   getAttachmentsByKey,
   getAttachmentsByParents,
-  type AttachmentWithParentKey,
+  type AttachmentPathEntry,
 } from "./queries/attachments.ts";
 export {
   getChildNotesByParentIDs,
@@ -82,14 +81,8 @@ export {
   getLastItemID,
   type LibraryCitekey,
 } from "./queries/citekey.ts";
+export { getAllTagNames, getLibraryTagNames } from "./queries/tags.ts";
 export {
-  getAllTagNames,
-  getLibraryTagNames,
-  getItemTags,
-} from "./queries/tags.ts";
-export { getRelatedKeysByItemID } from "./queries/item-relations.ts";
-export {
-  getItemCollections,
   toTemplateCollection,
   type TemplateCollection,
 } from "./lib/zt-collection.ts";
@@ -201,9 +194,7 @@ export {
   buildAnnotationsTemplateData,
   buildNoteContextFromSource,
   fetchAnnotationSources,
-  fetchAnnotationsTemplateData,
   fetchAttachmentSources,
-  fetchNoteContext,
   fetchItemFacets,
   fetchNoteSource,
   type AnnotationParent,
