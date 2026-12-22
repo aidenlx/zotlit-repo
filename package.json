@@ -59,13 +59,8 @@
   "devDependencies": {
     "@effect/tsgo": "catalog:",
     "@electron/asar": "^4.2.0",
-    "@eslint/js": "^10.0.1",
-    "@eslint/json": "^2.0.1",
     "@tailwindcss/node": "catalog:",
     "@types/node": "catalog:",
-    "cross-env": "catalog:",
-    "eslint": "^10.8.0",
-    "eslint-plugin-obsidianmd": "^0.5.1",
     "knip": "6.42.1",
     "lefthook": "^2.1.1",
     "obsidian": "catalog:",
@@ -73,9 +68,7 @@
     "oxlint": "catalog:",
     "sharp": "^0.35.2",
     "tsrs": "catalog:",
-    "turbo": "^2.11.13",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "^8.65.0"
+    "turbo": "^2.11.13"
   },
   "packageManager": "pnpm@12.3.4"
 }
