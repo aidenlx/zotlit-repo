@@ -37,7 +37,6 @@
   },
   "scripts": {
     "generate:contract": "node scripts/generate-contract.ts && oxfmt src/contract/generated",
-    "generate:queries": "node scripts/generate-queries.ts",
     "lint": "oxlint",
     "test": "vitest run"
   },
@@ -55,15 +54,13 @@
     "@sqlite.org/sqlite-wasm": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
-    "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "ajv": "catalog:",
     "oxlint": "catalog:",
     "reylo": "catalog:",
     "tsrs": "catalog:",
-    "vitest": "catalog:",
-    "yargs": "catalog:"
+    "vitest": "catalog:"
   },
   "typescript": {
     "contentMapper": {

@@ -25,10 +25,6 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
       task: "@zotlit/zotero-types#generate:vocabulary",
       paths: ["packages/zotero-types/src/vocabulary.ts"],
     },
-    {
-      task: "@zotlit/db#generate:queries",
-      paths: ["packages/db/src/search/sql"],
-    },
   ],
   [
     {
