@@ -1,11 +1,4 @@
-import type { ZoteroReads } from "#contract/rpc.ts";
-import type {
-  UnitHit,
-  UnitIndexState,
-  UnitSearchAnswer,
-} from "#contract/unit-search.ts";
 import { Array as Arr, Effect } from "effect";
-import type { Rpc, RpcGroup } from "effect/rpc";
 
 import type {
   ItemWindowRow,
@@ -19,7 +12,6 @@ import {
   itemWindowRanks,
   itemWindowRows,
   readUnitIndexMeta,
-  UNIT_RANKED_PER_HIT,
   unitBuildProgress,
   unitMarks,
   unitMatch,
@@ -27,7 +19,6 @@ import {
   unitTermText,
   unitTextLengths,
   unitTokens,
-  unitWindow,
   unitWindowRanks,
   unitWindowRows,
 } from "@zotlit/db/search";
@@ -48,23 +39,11 @@ import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-categor
 
 import type { ReadWith } from "./item-scan.ts";
 
-import { UNIT_KINDS } from "#contract/unit-search.ts";
-
-export type UnitSearchRequest = Rpc.Payload<
-  Rpc.ExtractTag<RpcGroup.Rpcs<typeof ZoteroReads>, "SearchUnits">
->;
-
-export interface UnitSearchOptions {
-  readonly window?: number;
-}
-
 const TURN_TERM_CHARACTERS = 100_000;
 
 const TURN_UNITS = 200;
 
 const WINDOW_UNITS_PER_TURN = 250;
-
-const READY: UnitIndexState = { _tag: "Ready" };
 
 const NO_RANKS: UnitWindowRanks = { more: false, ranks: [] };
 
@@ -72,20 +51,6 @@ const turnOf =
   <E>(readWith: ReadWith<E>): ReadWith<E> =>
   (f) =>
     Effect.andThen(Effect.yieldNow, readWith(f));
-
-const readUnitIndexState = Effect.fnUntraced(function* <E>(turn: ReadWith<E>) {
-  const meta = yield* turn(readUnitIndexMeta);
-  const state: UnitIndexState =
-    meta._tag === "ready"
-      ? READY
-      : {
-          _tag: "Building",
-          ...(yield* turn((db) =>
-            unitBuildProgress(db, meta._tag === "building" ? meta.cursor : 0),
-          )),
-        };
-  return { meta, state };
-});
 
 const marksInTurns = Effect.fnUntraced(function* <E>(
   turn: ReadWith<E>,
@@ -114,53 +79,6 @@ const marksInTurns = Effect.fnUntraced(function* <E>(
   for (const group of groups)
     marks.push(...(yield* turn((db) => unitMarks(db, group, query))));
   return marks;
-});
-
-export const searchUnits = Effect.fnUntraced(function* <E>(
-  readWith: ReadWith<E>,
-  request: UnitSearchRequest,
-  { window = UNIT_WINDOW }: UnitSearchOptions = {},
-) {
-  const turn = turnOf(readWith);
-  const { meta, state } = yield* readUnitIndexState(turn);
-  const answer = (
-    hits: readonly UnitHit[],
-    cut: boolean,
-  ): UnitSearchAnswer => ({
-    hits,
-    state,
-    cut,
-  });
-  const libraryIDs = [...new Set(request.libraryIDs)];
-  if (meta._tag === "outdated" || request.limit <= 0 || libraryIDs.length === 0)
-    return answer([], false);
-  const tokens = yield* turn((db) =>
-    unitTokens(db, request.terms.flat().map(unitTermText)),
-  );
-  const query = unitQuery(request.terms, tokens, request.kinds);
-  if (query === null) return answer([], false);
-  const match = unitMatch(query);
-  const read = (take: number) =>
-    turn((db) =>
-      unitWindow(db, { match, libraryIDs, limit: request.limit, window, take }),
-    );
-  const first = yield* read(
-    Math.min(window, request.limit * UNIT_RANKED_PER_HIT),
-  );
-  const found =
-    first.rows.length < request.limit && first.ranked < first.seen
-      ? yield* read(window)
-      : first;
-  const marks = yield* marksInTurns(turn, found.rows, query);
-  const hits = found.rows.map((row, index): UnitHit => ({
-    ...row,
-    ranges: Object.fromEntries(
-      marks[index]!.fields.flatMap(({ field, ranges }) =>
-        ranges.length === 0 ? [] : [[field, ranges]],
-      ),
-    ),
-  }));
-  return answer(hits, query.cut || found.more);
 });
 
 export interface FindOptions {
@@ -246,7 +164,7 @@ export const findUnits = <E>(
 ): Effect.Effect<FoundUnits> => {
   const turn = turnOf(readWith);
   const libraryIDs = [...new Set(request.libraryIDs)];
-  const unitKinds = UNIT_KINDS.filter((kind) => request.kinds.includes(kind));
+  const unitKinds = request.kinds.filter((kind) => kind !== "item");
 
   const itemHits = (tokens: readonly (readonly SearchToken[])[]) =>
     Effect.gen(function* () {
@@ -295,7 +213,19 @@ export const findUnits = <E>(
 
   const unitHits = (tokens: readonly (readonly SearchToken[])[]) =>
     Effect.gen(function* () {
-      const { meta, state } = yield* readUnitIndexState(turn);
+      const meta = yield* turn(readUnitIndexMeta);
+      const state: SearchIndexState =
+        meta._tag === "ready"
+          ? { _tag: "Ready", updating: unitsUpdating }
+          : {
+              _tag: "Building",
+              ...(yield* turn((db) =>
+                unitBuildProgress(
+                  db,
+                  meta._tag === "building" ? meta.cursor : 0,
+                ),
+              )),
+            };
       const query = unitQuery(request.terms, tokens, unitKinds);
       const match =
         meta._tag === "outdated" || query === null || libraryIDs.length === 0
@@ -329,10 +259,7 @@ export const findUnits = <E>(
         indexes: [
           {
             index: "units",
-            state:
-              state._tag === "Ready"
-                ? { _tag: "Ready", updating: unitsUpdating }
-                : state,
+            state,
             cut: (query?.cut ?? false) || ranked.more || moved.more,
             ...(query?.longPhrase && { longPhrase: true }),
             ...(query?.droppedTerms && { droppedTerms: true }),

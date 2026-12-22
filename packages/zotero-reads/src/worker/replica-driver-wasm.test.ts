@@ -30,7 +30,6 @@ import {
   ITEMS,
 } from "@zotlit/item-query";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
-import { parseSearch } from "@zotlit/shared/search-string";
 
 import { Connection } from "./connection.ts";
 import { ItemSearch, layerFullTextItemSearch } from "./item-search.ts";
@@ -374,15 +373,6 @@ const sizeCases = (count: number) => {
         withinBudget();
         for (const query of queriesOf(papers))
           yield* search.search({ libraryIDs: [1], query, limit: 50 });
-        withinBudget();
-        const unitSearch = (query: string) =>
-          search.searchUnits({
-            terms: parseSearch(query, []).terms,
-            libraryIDs: [1],
-            limit: 50,
-          });
-        expect((yield* unitSearch("drabe")).hits).toHaveLength(50);
-        for (const query of queriesOf(papers)) yield* unitSearch(query);
         withinBudget();
         const withSearch = <A, E>(
           run: Effect.Effect<A, E, ItemQueryDatabase>,

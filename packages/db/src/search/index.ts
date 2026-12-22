@@ -24,14 +24,12 @@ export {
 } from "./units.ts";
 export {
   readUnitIndexMeta,
-  UNIT_RANKED_PER_HIT,
   UNIT_WEIGHTS,
   unitBuildProgress,
   unitMatch,
   unitQuery,
   unitTermText,
   unitTokens,
-  unitWindow,
   unitWindowRanks,
   unitWindowRows,
   type UnitColumn,
@@ -42,9 +40,7 @@ export {
   type UnitRank,
   type UnitRow,
   type UnitTerm,
-  type UnitWindow,
   type UnitWindowRanks,
-  type UnitWindowRequest,
 } from "./unit-search.ts";
 export {
   hitHolds,
