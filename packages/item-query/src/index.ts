@@ -96,7 +96,7 @@ export {
   type QueryStop,
 } from "./query-stop.ts";
 export { WORK_UNIT_NS, workLimitFor } from "./work-budget.ts";
-export { ItemQueryTuning } from "./tuning.ts";
+export { ItemQueryTuning, PRODUCTION_TUNING } from "./tuning.ts";
 export { LITERAL_BYTES } from "./literal-limit.ts";
 export { MAX_SEARCH_TEXT_LENGTH } from "./text-limit.ts";
 export {
