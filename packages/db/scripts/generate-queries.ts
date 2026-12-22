@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
-import { globSync, mkdtempDisposableSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { globSync, mkdtempDisposableSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
+import { regex } from "@zotlit/config/regex";
 import { openLayoutDatabase } from "@zotlit/db-testing/scenario";
 
 import { REPLICA_INDEX_DDL, REPLICA_TABLE_DDL } from "../src/replica/schema.ts";
@@ -88,39 +89,75 @@ const files = Object.fromEntries(
   Object.entries(LAYOUTS).map(([name, build]) => [name, build()]),
 );
 
-let failed = false;
+const WARNING = regex(
+  " warning: SQLite reads every row of (?<table>\\w+)",
+  "u",
+);
+const SCAN_LINE = regex("^-- @scan (?<table>\\w+): ", "gmu");
+
+/** Their size does not follow the number of items: the field names, and one row for each Library. */
+const SMALL_TABLES = new Set(["fieldsCombined", "libraries"]);
+
+const errors: string[] = [];
+const scans = new Set<string>();
+
+function reylo(directory: string, layout: string, args: readonly string[]) {
+  const { status, stderr } = spawnSync(
+    join(root, "node_modules/.bin/reylo"),
+    args,
+    { cwd: root, encoding: "utf8", maxBuffer: 2 ** 28 },
+  );
+  for (const line of stderr.split("\n")) {
+    const table = WARNING.exec(line)?.groups.table;
+    if (table) {
+      if (!SMALL_TABLES.has(table)) scans.add(`${line.split(":")[0]} ${table}`);
+    } else if (status !== 0 || line.includes(": warning: ")) errors.push(line);
+  }
+  if (status !== 0)
+    errors.push(`${directory}: a statement does not fit the layout ${layout}`);
+  return status === 0;
+}
+
 for (const [directory, layouts] of Object.entries(DIRECTORIES)) {
   if (only !== undefined && directory !== `src/${only}/sql`) continue;
-  if (globSync(join(root, directory, "*.sql")).length === 0) continue;
-  for (const [index, layout] of layouts.entries()) {
-    const url = `sqlite:${files[layout]}`;
-    const last = index === layouts.length - 1;
-    try {
-      execFileSync(
-        join(root, "node_modules/.bin/reylo"),
-        last
-          ? [
-              "generate",
-              directory,
-              "--url",
-              url,
-              "--",
-              "node",
-              "scripts/query-module.ts",
-            ]
-          : ["analyze", directory, "--url", url],
-        {
-          cwd: root,
-          stdio: ["ignore", last ? "inherit" : "ignore", "inherit"],
-        },
-      );
-    } catch {
-      console.error(
-        `${directory}: a statement does not fit the layout ${layout}`,
-      );
-      failed = true;
-      break;
+  const sources = globSync(`${directory}/*.sql`, { cwd: root });
+  if (sources.length === 0) continue;
+  const fits = layouts.every((layout, index) => {
+    const url = ["--url", `sqlite:${files[layout]}`];
+    return reylo(
+      directory,
+      layout,
+      index === layouts.length - 1
+        ? [
+            "generate",
+            directory,
+            ...url,
+            "--",
+            "node",
+            "scripts/query-module.ts",
+          ]
+        : ["analyze", directory, ...url],
+    );
+  });
+  if (!fits) continue;
+  for (const file of sources)
+    for (const { groups } of readFileSync(join(root, file), "utf8").matchAll(
+      SCAN_LINE,
+    )) {
+      const table = groups!["table"]!;
+      if (!scans.delete(`${file} ${table}`))
+        errors.push(
+          `${file}: @scan names ${table}, but no layout reads all of it. Remove the line.`,
+        );
     }
-  }
 }
-if (failed) process.exitCode = 1;
+for (const scan of scans) {
+  const [file, table] = scan.split(" ");
+  errors.push(
+    `${file}: on one of the layouts SQLite reads every row of ${table}, which grows with the library. Start at an indexed column (packages/db/policies/query-authoring.md), or add "-- @scan ${table}: <why one full read is right here>".`,
+  );
+}
+if (errors.length > 0) {
+  console.error(errors.join("\n"));
+  process.exitCode = 1;
+}

@@ -571,7 +571,7 @@ export const unpublishableLibraries = query<
 );
 
 export type VocabularyNamesRow = {
-  kind: SqlValue;
+  kind: string;
   name: string | null;
   id: number;
 };
