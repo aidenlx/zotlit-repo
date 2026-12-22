@@ -697,7 +697,8 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   ) =>
     Effect.gen(function* () {
       yield* closeQuietly(writer, why);
-      yield* logWarning(`The replica opens its file again after ${why}`, {
+      yield* logWarning("The replica opens its file again", {
+        after: why,
         problem: problem.message,
       });
       yield* openFile(writer);
