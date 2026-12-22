@@ -27,13 +27,15 @@ export function getAnnotationParentKeys(
   });
 }
 
-export function getAnnotationsByParent(
+export function getAnnotationsByParents(
   db: ZoteroDatabase,
-  parentItemID: number,
+  parentItemIDs: readonly number[],
 ): Annotation[] {
-  return db
-    .all(annotations({ parentItemID, libraryID: null, keys: "[]" }))
-    .map(toAnnotation);
+  return readByKeys(db, parentItemIDs, {
+    statement: (list) =>
+      annotations({ parentItemIDs: list, libraryID: null, keys: "[]" }),
+    keyOf: (row) => row.parentItemID,
+  }).map(toAnnotation);
 }
 
 export function getAnnotationsByKey(
@@ -43,7 +45,7 @@ export function getAnnotationsByKey(
 ): Annotation[] {
   return readByKeys(db, keys, {
     statement: (list) =>
-      annotations({ parentItemID: null, libraryID, keys: list }),
+      annotations({ parentItemIDs: "[]", libraryID, keys: list }),
     keyOf: (row) => row.key,
   }).map(toAnnotation);
 }

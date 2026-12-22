@@ -6,7 +6,7 @@ import { sql } from "@zotlit/sqlite";
 import { Count, Md5 } from "@zotlit/zotero-api";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { fieldText, jsonList, readByKeys } from "./_shared.ts";
+import { fieldText, readByKeys } from "./_shared.ts";
 import type { AttachmentsRow } from "./sql/queries.gen.ts";
 import { attachmentPathPage, attachments } from "./sql/queries.gen.ts";
 
@@ -83,14 +83,14 @@ export function getAttachmentPathPage(
   }));
 }
 
-export function getAttachmentByItemId(
+export function getAttachmentsByIDs(
   db: ZoteroDatabase,
-  itemID: number,
-): Attachment | null {
-  const row = db.get(
-    attachments({ ...NO_ATTACHMENTS, itemIDs: jsonList([itemID]) }),
-  );
-  return row ? toAttachment(row) : null;
+  itemIDs: readonly number[],
+): Attachment[] {
+  return readByKeys(db, itemIDs, {
+    statement: (list) => attachments({ ...NO_ATTACHMENTS, itemIDs: list }),
+    keyOf: (row) => row.itemID,
+  }).map(toAttachment);
 }
 
 const isMd5 = Schema.is(Md5);

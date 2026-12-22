@@ -2,7 +2,6 @@
 -- resolves to the null of the first source.
 -- @type type: AnnotationType
 -- @type tags.type: TagType
--- @nullable parentItemID
 -- @nullable libraryID
 select
   a.itemID, i.key, i.libraryID, i.dateAdded, i.dateModified,
@@ -20,7 +19,8 @@ join items as i on i.itemID = a.itemID
 join items as p on p.itemID = a.parentItemID
 left join groupItems as g on g.itemID = a.itemID
 where a.itemID in (
-    select itemID from itemAnnotations where parentItemID = :parentItemID
+    select itemID from itemAnnotations
+    where parentItemID in (select value from json_each(:parentItemIDs))
     union all
     select itemID from items
     where libraryID = :libraryID and key in (select value from json_each(:keys)))

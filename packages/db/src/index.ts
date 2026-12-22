@@ -56,15 +56,15 @@ export {
   getAnnotationLockFacts,
   getAnnotationsByKey,
   getAnnotationParentKeys,
-  getAnnotationsByParent,
+  getAnnotationsByParents,
   getReaderTargetKeys,
   type AnnotationLockFacts,
 } from "./queries/annotations.ts";
 export {
-  getAttachmentByItemId,
   getAttachmentFile,
   getAttachmentPathPage,
   getAttachmentByKey,
+  getAttachmentsByIDs,
   getAttachmentsByKey,
   getAttachmentsByParents,
   type AttachmentPathEntry,
@@ -81,14 +81,8 @@ export {
   getLastItemID,
   type LibraryCitekey,
 } from "./queries/citekey.ts";
+export { getAllTagNames, getLibraryTagNames } from "./queries/tags.ts";
 export {
-  getAllTagNames,
-  getLibraryTagNames,
-  getItemTags,
-} from "./queries/tags.ts";
-export { getRelatedKeysByItemID } from "./queries/item-relations.ts";
-export {
-  getItemCollections,
   toTemplateCollection,
   type TemplateCollection,
 } from "./lib/zt-collection.ts";
@@ -200,9 +194,7 @@ export {
   buildAnnotationsTemplateData,
   buildNoteContextFromSource,
   fetchAnnotationSources,
-  fetchAnnotationsTemplateData,
   fetchAttachmentSources,
-  fetchNoteContext,
   fetchItemFacets,
   fetchNoteSource,
   type AnnotationParent,

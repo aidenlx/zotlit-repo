@@ -80,11 +80,11 @@ export type AnnotationsRow = {
   tags: JsonText<{ name: string; type: TagType }[]>;
 };
 export const annotations = query<
-  { parentItemID: number | null; libraryID: number | null; keys: string },
+  { parentItemIDs: string; libraryID: number | null; keys: string },
   AnnotationsRow
 >(
-  "select\n  a.itemID, i.key, i.libraryID, i.dateAdded, i.dateModified,\n  (select groupID from groups where libraryID = i.libraryID) as groupID,\n  coalesce((select clientVersion from items where itemID = a.itemID), 0) as version,\n  a.type, a.text, a.comment, a.color, a.pageLabel, a.sortIndex, a.position,\n  a.authorName, a.isExternal,\n  g.createdByUserID, a.parentItemID, p.key as parentKey,\n  (select json_group_array(json_object('name', t.name, 'type', it.type))\n    from itemTags as it join tags as t on t.tagID = it.tagID\n    where it.itemID = a.itemID) as tags\nfrom (select null as clientVersion)\ncross join itemAnnotations as a\njoin items as i on i.itemID = a.itemID\njoin items as p on p.itemID = a.parentItemID\nleft join groupItems as g on g.itemID = a.itemID\nwhere a.itemID in (\n    select itemID from itemAnnotations where parentItemID = ?\n    union all\n    select itemID from items\n    where libraryID = ? and key in (select value from json_each(?)))\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.sortIndex",
-  ["parentItemID", "libraryID", "keys"],
+  "select\n  a.itemID, i.key, i.libraryID, i.dateAdded, i.dateModified,\n  (select groupID from groups where libraryID = i.libraryID) as groupID,\n  coalesce((select clientVersion from items where itemID = a.itemID), 0) as version,\n  a.type, a.text, a.comment, a.color, a.pageLabel, a.sortIndex, a.position,\n  a.authorName, a.isExternal,\n  g.createdByUserID, a.parentItemID, p.key as parentKey,\n  (select json_group_array(json_object('name', t.name, 'type', it.type))\n    from itemTags as it join tags as t on t.tagID = it.tagID\n    where it.itemID = a.itemID) as tags\nfrom (select null as clientVersion)\ncross join itemAnnotations as a\njoin items as i on i.itemID = a.itemID\njoin items as p on p.itemID = a.parentItemID\nleft join groupItems as g on g.itemID = a.itemID\nwhere a.itemID in (\n    select itemID from itemAnnotations\n    where parentItemID in (select value from json_each(?))\n    union all\n    select itemID from items\n    where libraryID = ? and key in (select value from json_each(?)))\n  and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\norder by a.sortIndex",
+  ["parentItemIDs", "libraryID", "keys"],
 );
 
 export type AttachmentPathPageRow = {

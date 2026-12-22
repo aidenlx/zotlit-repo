@@ -13,15 +13,13 @@ import {
   buildNoteContextFromSource,
   fetchAnnotationSources,
   fetchAttachmentSources,
-  fetchAnnotationsTemplateData,
-  fetchNoteContext,
   fetchNoteSource,
 } from "./note-context.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
-import { getAnnotationsByParent } from "#queries/annotations.ts";
-import { getAttachmentByItemId } from "#queries/attachments.ts";
+import { getAnnotationsByParents } from "#queries/annotations.ts";
+import { getAttachmentsByIDs } from "#queries/attachments.ts";
 import { getItemsByKey } from "#queries/items.ts";
 
 let sqlite: DatabaseSync;
@@ -65,20 +63,21 @@ const noteResolvers: NoteResolvers = {
   }),
 };
 
-describe("fetchNoteContext", () => {
+describe("fetchNoteSource", () => {
   it("reads tags and collections from the database on each call", () => {
     const [main] = getItemsByKey(db, ["MAIN0001"], {
       libraryID: USER_LIBRARY_ID,
     });
-    const options = { resolvers: noteResolvers, username: "sample-reader" };
-    const before = fetchNoteContext(db, main!, options);
+    const read = () =>
+      buildNoteContextFromSource(fetchNoteSource(db, main!), noteResolvers);
+    const before = read();
     expect(before.tags.map(String)).toEqual(["zt"]);
     expect(before.collections.map(String)).toEqual(["Reading"]);
 
     sqlite.exec("delete from itemTags where itemID = 1");
     sqlite.exec("delete from collectionItems where itemID = 1");
 
-    const ctx = fetchNoteContext(db, main!, options);
+    const ctx = read();
 
     expect(ctx.tags).toEqual([]);
     expect(ctx.collections).toEqual([]);
@@ -139,8 +138,8 @@ describe("fetchAnnotationSources + buildAnnotationsTemplateData", () => {
     sqlite.exec(
       "insert into settings (setting, key, value) values ('account', 'username', 'fromdb')",
     );
-    const [nonStandalone] = getAnnotationsByParent(db, 10);
-    const [standalone] = getAnnotationsByParent(db, 20);
+    const [nonStandalone] = getAnnotationsByParents(db, [10]);
+    const [standalone] = getAnnotationsByParents(db, [20]);
 
     const sources = fetchAnnotationSources(
       db,
@@ -173,10 +172,7 @@ describe("fetchAttachmentSources + buildAnnotationParents", () => {
     sqlite.exec(
       "insert into settings (setting, key, value) values ('account', 'username', 'fromdb')",
     );
-    const attachments = [
-      getAttachmentByItemId(db, 10)!,
-      getAttachmentByItemId(db, 20)!,
-    ];
+    const attachments = getAttachmentsByIDs(db, [10, 20]);
 
     const sources = fetchAttachmentSources(db, attachments, {});
     const parents = buildAnnotationParents(
@@ -196,13 +192,17 @@ describe("fetchAttachmentSources + buildAnnotationParents", () => {
   });
 });
 
-describe("fetchAnnotationsTemplateData", () => {
-  it("links the parent item to Zotero, and gives it no note path or note link", () => {
-    const annotations = getAnnotationsByParent(db, 10);
+const templateData = (annotations: readonly Annotation[]) =>
+  buildAnnotationsTemplateData(
+    fetchAnnotationSources(db, annotations, {}),
+    annotationResolvers,
+  );
 
-    const result = fetchAnnotationsTemplateData(db, annotations, {
-      resolvers: annotationResolvers,
-    });
+describe("buildAnnotationsTemplateData", () => {
+  it("links the parent item to Zotero, and gives it no note path or note link", () => {
+    const annotations = getAnnotationsByParents(db, [10]);
+
+    const result = templateData(annotations);
 
     const [first] = [...result.values()];
     expect(first!.parentItem!.authorsShort).toBe("short:MAIN0001");
@@ -215,7 +215,7 @@ describe("fetchAnnotationsTemplateData", () => {
   });
 
   it("omits an annotation whose parent attachment can't be resolved", () => {
-    const [resolvable] = getAnnotationsByParent(db, 10);
+    const [resolvable] = getAnnotationsByParents(db, [10]);
     const orphan: Annotation = {
       ...resolvable!,
       key: "ORPHAN01",
@@ -223,17 +223,13 @@ describe("fetchAnnotationsTemplateData", () => {
       parentItemID: 9999,
     };
 
-    const result = fetchAnnotationsTemplateData(db, [resolvable!, orphan], {
-      resolvers: annotationResolvers,
-    });
+    const result = templateData([resolvable!, orphan]);
 
     expect([...result.keys()]).toEqual(["ANNO0001"]);
   });
 
   it("returns an empty map for empty input", () => {
-    expect(
-      fetchAnnotationsTemplateData(db, [], { resolvers: annotationResolvers }),
-    ).toEqual(new Map());
+    expect(templateData([])).toEqual(new Map());
   });
 });
 

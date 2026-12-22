@@ -36,13 +36,6 @@ export function getItemTagsByIDs(
   );
 }
 
-export function getItemTags(
-  db: ZoteroDatabase,
-  itemID: number,
-): readonly ItemTag[] {
-  return getTagsByItemIDs(db, [itemID]);
-}
-
 export function getAllTagNames(db: ZoteroDatabase): string[] {
   return namesInOrder(db.all(tagNames()));
 }

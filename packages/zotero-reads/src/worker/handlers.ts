@@ -36,10 +36,10 @@ import {
   getAccountUserID,
   getAnnotationLockFacts,
   getAnnotationsByKey,
-  getAnnotationsByParent,
+  getAnnotationsByParents,
   getAnnotViewAttachments,
   getAttachmentAnnotationCount,
-  getAttachmentByItemId,
+  getAttachmentsByIDs,
   getAttachmentByKey,
   getAttachmentFile,
   getAttachmentPathPage,
@@ -148,6 +148,14 @@ function sliced<I, O>(
     Stream.mapEffect((slice) => read(client, (c) => query(c, slice))),
   );
 }
+
+const attachmentRows = (
+  client: ZoteroDatabase,
+  indexedKeys: readonly string[],
+) =>
+  rowsByIndexedKey(keyTargets(client, indexedKeys), (libraryID, keys) =>
+    getAttachmentsByKey(client, libraryID, keys),
+  );
 
 const noAdapter = (job: { readonly id: string }) =>
   cannotFail(
@@ -513,42 +521,29 @@ export function handlersLayer(options: HandlersOptions) {
         AnnotationsOfAttachments: ({ attachmentKeys, snapshot }) =>
           withClient(snapshot, (client) => {
             const accountUserID = getAccountUserID(client);
-            const attachments = attachmentKeys.map((attachmentKey) => {
-              const [library] = resolveIndexedKeyLibraries(client, [
+            const attachments = attachmentRows(client, attachmentKeys);
+            const ids = [...attachments.values()].map(({ itemID }) => itemID);
+            if (budget !== undefined)
+              admitRead(
+                hydrationReadBytes(client, {
+                  kind: "attachment-annotations",
+                  ids,
+                }),
+              );
+            const annotations = Map.groupBy(
+              getAnnotationsByParents(client, ids),
+              (annotation) => annotation.parentItemID,
+            );
+            return attachmentKeys.map((attachmentKey) => {
+              const attachment = attachments.get(attachmentKey) ?? null;
+              return {
                 attachmentKey,
-              ]);
-              const attachment = library
-                ? getAttachmentByKey(client, library.key, library.libraryID)
-                : null;
-              return { attachmentKey, attachment };
+                attachment,
+                annotations:
+                  (attachment && annotations.get(attachment.itemID)) ?? [],
+                accountUserID,
+              };
             });
-            if (budget !== undefined) {
-              const unique = new Map<number, number>();
-              for (const { attachment } of attachments)
-                if (attachment)
-                  unique.set(
-                    attachment.itemID,
-                    (unique.get(attachment.itemID) ?? 0) + 1,
-                  );
-              let bytes = 0;
-              for (const [id, copies] of unique) {
-                bytes +=
-                  copies *
-                  hydrationReadBytes(client, {
-                    kind: "attachment-annotations",
-                    ids: [id],
-                  });
-                admitRead(bytes);
-              }
-            }
-            return attachments.map(({ attachmentKey, attachment }) => ({
-              attachmentKey,
-              attachment,
-              annotations: attachment
-                ? getAnnotationsByParent(client, attachment.itemID)
-                : [],
-              accountUserID,
-            }));
           }),
 
         AnnotationLockFacts: ({ attachmentKeys, snapshot }) =>
@@ -758,18 +753,15 @@ export function handlersLayer(options: HandlersOptions) {
 
         AttachmentsAt: ({ itemID, snapshot }) =>
           withClient(snapshot, (client) => {
-            const attachment = getAttachmentByItemId(client, itemID);
-            return attachment
-              ? [attachment]
+            const attachment = getAttachmentsByIDs(client, [itemID]);
+            return attachment.length > 0
+              ? attachment
               : getAttachmentsByParents(client, [itemID]);
           }),
 
         AttachmentSources: (payload) =>
           withClient(payload.snapshot, (client) => {
-            const found = rowsByIndexedKey(
-              keyTargets(client, payload.attachmentKeys),
-              (libraryID, keys) => getAttachmentsByKey(client, libraryID, keys),
-            );
+            const found = attachmentRows(client, payload.attachmentKeys);
             const attachments = payload.attachmentKeys.flatMap(
               (key) => found.get(key) ?? [],
             );
