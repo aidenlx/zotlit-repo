@@ -482,6 +482,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
+      '@types/yargs':
+        specifier: 'catalog:'
+        version: 17.0.35
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../../packages/scripts
@@ -500,6 +503,9 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
 
   apps/obsidian:
     dependencies:
@@ -2858,6 +2864,9 @@ importers:
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
       zx:
         specifier: 'catalog:'
         version: 8.8.5
@@ -2985,9 +2994,6 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
-      yargs:
-        specifier: 'catalog:'
-        version: 18.1.0
 
   packages/search-tokenizer:
     devDependencies:

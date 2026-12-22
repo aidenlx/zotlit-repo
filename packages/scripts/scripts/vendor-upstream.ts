@@ -6,7 +6,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { getWorkspaceRoot } from "#package-roots";
 import {
@@ -68,20 +69,37 @@ ${Object.entries(SOURCES)
   .join("\n")}`;
 
 const {
-  values: { check, checkout: checkoutOption, help },
-  positionals: [name, ref = "HEAD"],
-} = parseArgs({
-  allowPositionals: true,
-  options: {
-    check: { type: "boolean" },
-    checkout: { type: "string" },
-    help: { type: "boolean" },
-  },
-});
-if (help) {
-  console.log(`${USAGE}\n\n${REFERENCE}`);
-  process.exit(0);
-}
+  check,
+  checkout: checkoutOption,
+  source: name,
+  ref,
+} = await yargs(hideBin(process.argv))
+  .command("$0 [source] [ref]", "copy a source, or check each copy")
+  .usage(USAGE)
+  .positional("source", {
+    type: "string",
+    describe: "the source to copy, from the list below",
+  })
+  .positional("ref", {
+    type: "string",
+    default: "HEAD",
+    describe: "the commit, branch or tag of the source",
+  })
+  .option("check", {
+    type: "boolean",
+    describe: "check each copy, and copy nothing",
+  })
+  .option("checkout", {
+    type: "string",
+    requiresArg: true,
+    describe: "the local checkout to read the source from",
+  })
+  .epilogue(REFERENCE)
+  .wrap(null)
+  .parserConfiguration({ "duplicate-arguments-array": false })
+  .strict()
+  .version(false)
+  .parse();
 if (check && name === undefined && checkoutOption === undefined) {
   try {
     await checkVendoredTrees(workspaceRoot, SOURCES);

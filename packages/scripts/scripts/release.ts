@@ -11,6 +11,7 @@ import * as p from "@clack/prompts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { prerelease } from "semver";
+import { hideBin } from "yargs/helpers";
 import { $ } from "zx";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
@@ -19,7 +20,7 @@ import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 import { parseManifest as parseObsidianManifest } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
 import { phonePass, repositoryInputs } from "#phone-pass";
-import { parseReleaseArgs, RELEASE_USAGE } from "#release/args";
+import { releaseArgs } from "#release/args";
 import {
   bumpOptions,
   lineConflict,
@@ -41,11 +42,7 @@ import { siteChangelog } from "#release/site-changelog";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 import { siteCheckout } from "#site-checkout";
 
-const flags = parseReleaseArgs(process.argv.slice(2));
-if (flags.help) {
-  console.log(RELEASE_USAGE);
-  process.exit(0);
-}
+const flags = await releaseArgs(hideBin(process.argv)).parse();
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 
