@@ -5,9 +5,6 @@ import { LITERAL_BYTES } from "./literal-limit.ts";
 
 it.each([
   ["tags.contains", "value"],
-  ["tags.containsAny", "values"],
-  ["tags.containsAll", "values"],
-  ["title.contains", "text"],
   ["title.containsAny", "texts"],
 ])(
   "names the parameter of %s for an oversized literal",

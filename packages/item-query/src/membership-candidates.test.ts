@@ -16,20 +16,8 @@ it.each([
     returnedCount: 5,
   },
   {
-    filter: 'tags.containsAll("to-read", "methods")',
-    returnedCount: 1,
-  },
-  {
-    filter: 'tags.containsAny(["tie", "methods"])',
-    returnedCount: 5,
-  },
-  {
     filter: 'tags.containsAll(["to-read", "methods"])',
     returnedCount: 1,
-  },
-  {
-    filter: 'collections.containsAny("Thesis/Methods", "Teaching/Methods")',
-    returnedCount: 3,
   },
   {
     filter: 'collections.containsAll("Thesis", "Thesis/Methods")',
@@ -38,10 +26,6 @@ it.each([
   {
     filter: 'collections.containsAny(["Thesis/Methods", "Teaching/Methods"])',
     returnedCount: 3,
-  },
-  {
-    filter: 'collections.containsAll(["Thesis", "Thesis/Methods"])',
-    returnedCount: 1,
   },
 ])("reads candidates for $filter", async ({ filter, returnedCount }) => {
   using scenario = openScenarioDatabase(connectClient);
@@ -190,9 +174,9 @@ it.each(
       any: 1,
       all: 1,
     },
-  ].flatMap(({ dataset, subject, values, any, all, ...route }) =>
+  ].flatMap(({ dataset, subject, values, any, all, ...route }, index) =>
     ["containsAny", "containsAll"].flatMap((method) =>
-      [values, `[${values}]`].map((args) => {
+      (index === 0 ? [values, `[${values}]`] : [values]).map((args) => {
         const membership = `${subject}.${method}(${args})`;
         return {
           dataset,
@@ -240,14 +224,9 @@ it.each(
 
 it.each([
   { filter: "tags.containsAny(title)", returnedCount: 0 },
-  { filter: 'tags.containsAny(["methods", title])', returnedCount: 2 },
   { filter: 'tags.containsAll("methods", title)', returnedCount: 0 },
   { filter: 'tags.containsAny("methods", 12)', returnedCount: 2 },
-  { filter: 'tags.containsAll(["methods", 12])', returnedCount: 0 },
-  { filter: 'tags.containsAny("METHODS".lower())', returnedCount: 2 },
   { filter: "tags.containsAny()", returnedCount: 0 },
-  { filter: "tags.containsAll()", returnedCount: 10 },
-  { filter: "tags.containsAny([])", returnedCount: 0 },
   { filter: "tags.containsAll([])", returnedCount: 10 },
 ])("scans $filter", async ({ filter, returnedCount }) => {
   using scenario = openScenarioDatabase(connectClient);

@@ -10,7 +10,6 @@
     "packages/e2e/src/query-cli.e2e.ts": 9,
     "packages/e2e/src/query-view.e2e.ts": 6,
     "packages/e2e/src/walkthrough.e2e.ts": 1,
-    "packages/item-query/src/query-stop.test.ts": 2,
     "packages/scripts/lib/android-emulator.test.ts": 1,
     "packages/scripts/lib/device-slot.test.ts": 3,
     "packages/scripts/lib/memory-gate.test.ts": 2,

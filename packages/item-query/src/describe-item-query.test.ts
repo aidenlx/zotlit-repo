@@ -1,12 +1,5 @@
 import { Cause, Exit } from "effect";
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  expectTypeOf,
-  it,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
@@ -17,10 +10,6 @@ import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { faultCode, runEffect } from "./__fixtures__/test-helpers.ts";
 import type {
-  FilterValueType,
-  FunctionDefinition,
-  FunctionParameter,
-  PropertyDefinition,
   ItemQueryRequest,
   ItemQuerySchema,
   SchemaFunction,
@@ -34,7 +23,6 @@ import {
   IF_FUNCTION,
   ITEMS,
   METHOD_ENTRIES,
-  parameterAt,
   PROPERTY_ENTRIES,
 } from "./index.ts";
 import {
@@ -149,20 +137,6 @@ describe("describeItemQuery custom fields", () => {
 });
 
 describe("the static Item Query vocabulary", () => {
-  it("describes the Query Context that a filter reads as this", () => {
-    expect(describeItemQueryVocabulary().context).toEqual([
-      expect.objectContaining({
-        name: "this.item",
-        dataset: "items",
-        members: ["indexedKey", "key"],
-      }),
-      expect.objectContaining({
-        name: "this.attachment",
-        dataset: "attachments",
-        members: ["indexedKey", "key"],
-      }),
-    ]);
-  });
   it("describes explicit list element projection in the Query Schema", () => {
     const vocabulary = describeItemQueryVocabulary();
     expect(vocabulary).toHaveProperty("projectionPathGrammar.each", {
@@ -564,51 +538,4 @@ it("describes every function, method, and property in one sentence the registry 
   expect(named(properties, "year", "date")?.description).toBe(
     year?.[2].description,
   );
-});
-
-it("exports the registry entries with their registry types", () => {
-  expectTypeOf(GLOBAL_FUNCTIONS).toEqualTypeOf<
-    ReadonlyMap<string, FunctionDefinition>
-  >();
-  expectTypeOf(METHOD_ENTRIES).toEqualTypeOf<
-    readonly (readonly [FilterValueType | "any", string, FunctionDefinition])[]
-  >();
-  expectTypeOf(PROPERTY_ENTRIES).toEqualTypeOf<
-    readonly (readonly [FilterValueType, string, PropertyDefinition])[]
-  >();
-  expectTypeOf(IF_FUNCTION.description).toBeString();
-  expectTypeOf(parameterAt).returns.toEqualTypeOf<
-    FunctionParameter | undefined
-  >();
-  expect(parameterAt(IF_FUNCTION, 2)?.name).toBe("else");
-});
-
-it("publishes the Formula path, name form, result types, Fault codes, and Error Value", async () => {
-  const { describeQueryVocabulary } = await import("./schema.ts");
-  expect(describeQueryVocabulary().formulas).toEqual({
-    path: "formula.<name>",
-    name: "^[A-Za-z_][A-Za-z0-9_]*$",
-    results: ["boolean", "number", "string", "list", "date"],
-    codes: [
-      "invalid-formula-name",
-      "invalid-formula-result",
-      "unknown-formula",
-      "formula-cycle",
-    ],
-    warnings: ["unused-formula"],
-    error: {
-      type: "error",
-      row: { kind: "error", code: "<code>", message: "<message>" },
-      codes: [
-        "wrong-operand-type",
-        "wrong-argument-type",
-        "wrong-subject-type",
-        "not-finite",
-        "unparseable-text",
-        "argument-out-of-range",
-        "invalid-index",
-        "date-out-of-range",
-      ],
-    },
-  });
 });

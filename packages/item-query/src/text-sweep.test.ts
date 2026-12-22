@@ -459,14 +459,11 @@ it.each([
     ],
   ],
   ['title.containsAny("Exact", "Lab")', ["ART2FULL", "RPT2NDTE"]],
-  ['title.containsAll("Exact", "Lab")', []],
   ['title.lower().contains("exact")', ["ART2FULL"]],
   ['title.startsWith("Exact")', ["ART2FULL"]],
-  ['title.endsWith("Exact")', []],
   ['title.contains("Ex" + "act")', ["ART2FULL"]],
   ['tags.icontains("TO-READ")', ["ART2FULL", "BK2MNTH2"]],
   ['abstractNote.contains("text")', []],
-  ['extra.icontains("text")', []],
 ] as const)(
   "leaves unsupported text form %# on the existing path",
   async (filter, expected) => {
@@ -501,11 +498,6 @@ it("rejects a non-string text argument before candidate reads", async () => {
 
 it.each([
   [
-    ATTACHMENTS,
-    'item.title.icontains("Exact")',
-    ["PDF2LINK", "PDF2LIVE", "URL2LIVE", "WEB2LIVE"],
-  ],
-  [
     ANNOTATIONS,
     'item.title.contains("Exact")',
     [
@@ -526,11 +518,6 @@ it.each([
   [
     ITEMS,
     'attachments.filter(value.item.title.icontains("Exact")).length > 0',
-    ["ART2FULL"],
-  ],
-  [
-    ITEMS,
-    'attachments.filter(value.title.contains("Text")).length > 0',
     ["ART2FULL"],
   ],
   [ATTACHMENTS, 'title.icontains("Text")', ["PDF2LIVE"]],

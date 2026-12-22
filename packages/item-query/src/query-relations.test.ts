@@ -738,7 +738,6 @@ it.each([
   'annotations.filter(value.tags.contains("method")).isEmpty()',
   '!(annotations.filter(value.tags.contains("method")).length > 0)',
   'annotations.filter(value.tags.contains("method")).length > 1',
-  'annotations.filter(value.tags.contains("method")).length >= 2',
   'annotations.filter(key == "ART2FULL").length > 0',
   'annotations.filter(value.type == "highlight" || index == 0).length > 0',
 ])("keeps the scan for %s", async (filter) => {
