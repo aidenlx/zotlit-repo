@@ -6,11 +6,12 @@ import { Transferable } from "effect/workers";
 
 import type {
   Annotation,
+  AnnotationLockFacts,
   AnnotationSources,
   AnnotViewAttachment,
   Attachment,
   AttachmentFile,
-  AttachmentWithParentKey,
+  AttachmentPathEntry,
   ChildNote,
   Creator,
   getItemDisplayRefByID,
@@ -191,12 +192,18 @@ export const AttachmentSchema = Schema.Struct({
 });
 type _Attachment = Expect<Equals<typeof AttachmentSchema.Type, Attachment>>;
 
-export const AttachmentWithParentKeySchema = Schema.Struct({
-  ...AttachmentSchema.fields,
+export const AttachmentPathEntrySchema = Schema.Struct({
+  itemID: Schema.Int,
+  groupID: Schema.NullOr(Schema.Int),
+  key: Schema.String,
+  indexedKey: Schema.String,
+  path: Schema.NullOr(Schema.String),
+  contentType: Schema.NullOr(Schema.String),
+  linkMode: rawInt<AttachmentPathEntry["linkMode"]>(),
   parentIndexedKey: Schema.NullOr(Schema.String),
 });
-type _AttachmentWithParentKey = Expect<
-  Equals<typeof AttachmentWithParentKeySchema.Type, AttachmentWithParentKey>
+type _AttachmentPathEntry = Expect<
+  Equals<typeof AttachmentPathEntrySchema.Type, AttachmentPathEntry>
 >;
 
 export const AttachmentFileSchema = Schema.Struct({
@@ -241,6 +248,17 @@ export const AnnotationSchema = Schema.Struct({
   parentKey: Schema.String,
 });
 type _Annotation = Expect<Equals<typeof AnnotationSchema.Type, Annotation>>;
+
+export const AnnotationLockFactsSchema = Schema.Struct({
+  attachmentKey: Schema.String,
+  indexedKey: Schema.String,
+  isExternal: Schema.Boolean,
+  groupID: Schema.NullOr(Schema.Int),
+  createdByUserID: Schema.NullOr(Schema.Int),
+});
+type _AnnotationLockFacts = Expect<
+  Equals<typeof AnnotationLockFactsSchema.Type, AnnotationLockFacts>
+>;
 
 export const ChildNoteSchema = Schema.Struct({
   groupID: Schema.NullOr(Schema.Int),
@@ -636,14 +654,6 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.ReadonlyMap(Schema.String, ItemSchema),
     error: ReadError,
   }),
-  Rpc.make("ItemFamily", {
-    payload: { itemID: Schema.Int, ...snapshot },
-    success: Schema.Struct({
-      relatedItems: Schema.Array(ItemSchema),
-      childNotes: Schema.Array(ChildNoteSchema),
-    }),
-    error: ReadError,
-  }),
   Rpc.make("NoteSource", {
     payload: {
       itemID: Schema.Int,
@@ -676,15 +686,6 @@ export class ZoteroReads extends RpcGroup.make(
     success: AnnotationSourcesSchema,
     error: ReadError,
   }),
-  Rpc.make("AnnotationsOfAttachment", {
-    payload: { attachmentKey: Schema.String, ...snapshot },
-    success: Schema.Struct({
-      attachment: Schema.NullOr(AttachmentSchema),
-      annotations: Schema.Array(AnnotationSchema),
-      accountUserID: Schema.NullOr(Schema.Int),
-    }),
-    error: ReadError,
-  }),
   Rpc.make("AnnotationsOfAttachments", {
     payload: { attachmentKeys: Schema.Array(Schema.String), ...snapshot },
     success: Schema.Array(
@@ -695,6 +696,14 @@ export class ZoteroReads extends RpcGroup.make(
         accountUserID: Schema.NullOr(Schema.Int),
       }),
     ),
+    error: ReadError,
+  }),
+  Rpc.make("AnnotationLockFacts", {
+    payload: { attachmentKeys: Schema.Array(Schema.String), ...snapshot },
+    success: Schema.Struct({
+      annotations: Schema.Array(AnnotationLockFactsSchema),
+      accountUserID: Schema.NullOr(Schema.Int),
+    }),
     error: ReadError,
   }),
   Rpc.make("AttachmentsOf", {
@@ -732,7 +741,7 @@ export class ZoteroReads extends RpcGroup.make(
   }),
   Rpc.make("AttachmentPathIndex", {
     payload: snapshot,
-    success: Schema.Array(AttachmentWithParentKeySchema),
+    success: Schema.Array(AttachmentPathEntrySchema),
     error: ReadError,
     stream: true,
   }),

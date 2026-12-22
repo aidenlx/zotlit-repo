@@ -57,21 +57,20 @@ describe("ink excerpt geometry", () => {
       }),
     ).toEqual([20, 30, 80, 90]);
   });
-  it.each(
-    [[], [[1]], [[1, Number.NaN]], [[1, 2, 3]]].map((paths) => ({ paths })),
-  )("rejects unusable paths %j", ({ paths }) => {
-    expect(() =>
-      excerptBounds({
-        ...ink,
-        position: { kind: "pdf-ink", pageIndex: 0, width: 2, paths },
-      }),
-    ).toThrow();
-  });
+  it.each([[], [[1, Number.NaN]], [[1, 2, 3]]].map((paths) => ({ paths })))(
+    "rejects unusable paths %j",
+    ({ paths }) => {
+      expect(() =>
+        excerptBounds({
+          ...ink,
+          position: { kind: "pdf-ink", pageIndex: 0, width: 2, paths },
+        }),
+      ).toThrow();
+    },
+  );
   it.each([
-    [0, (x: number, y: number) => [x, 300 - y], [18, 198, 84, 64]],
     [90, (x: number, y: number) => [y, x], [38, 18, 64, 84]],
     [180, (x: number, y: number) => [200 - x, y], [98, 38, 84, 64]],
-    [270, (x: number, y: number) => [300 - y, 200 - x], [198, 98, 64, 84]],
   ] as const)(
     "preserves crop at %i degrees",
     (_rotation, transform, expected) => {

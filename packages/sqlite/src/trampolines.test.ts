@@ -3,8 +3,9 @@ import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
 import { collectTrampolines } from "./collect-trampolines.ts";
+import { MissingTrampolineError } from "./errors.ts";
 import { trampolinesFrom } from "./wasm-callbacks.ts";
-import { loadSqliteWasm, MissingTrampolineError } from "./wasm.ts";
+import { loadSqliteWasm } from "./wasm.ts";
 
 const require = createRequire(import.meta.url);
 const wasm = readFileSync(

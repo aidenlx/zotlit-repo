@@ -3,7 +3,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { fetchNoteContext, getItemsByKey, USER_LIBRARY_ID } from "@zotlit/db";
+import {
+  buildNoteContextFromSource,
+  fetchNoteSource,
+  getItemsByKey,
+  USER_LIBRARY_ID,
+} from "@zotlit/db";
 import type {
   Annotation,
   Attachment,
@@ -11,7 +16,7 @@ import type {
   NoteResolvers,
 } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import { inertPlaceholderReason } from "@zotlit/db/template-data";
 
@@ -307,7 +312,7 @@ describe("buildInertNoteResolvers", () => {
   });
 });
 
-describe("buildInertNoteResolvers over a real fetchNoteContext tree", () => {
+describe("buildInertNoteResolvers over a real note context", () => {
   const MAIN_KEY = "FULL0001";
   const MAIN_NOTE_PATH = "Literature/Full Context Study.md";
   const CHILD_NOTE_KEY = "NOTE9999";
@@ -411,10 +416,10 @@ describe("buildInertNoteResolvers over a real fetchNoteContext tree", () => {
     });
     expect(main).toBeDefined();
 
-    const ctx = fetchNoteContext(client, main!, {
+    const ctx = buildNoteContextFromSource(
+      fetchNoteSource(client, main!, { username: null }),
       resolvers,
-      username: null,
-    });
+    );
 
     expect(ctx.notePath).toBe(MAIN_NOTE_PATH);
     expect(ctx.noteLink()).toContain(MAIN_NOTE_PATH);

@@ -10,8 +10,7 @@ select
       limit 1)
     else a.path end as path,
   i.key, i.libraryID, i.dateAdded, i.dateModified,
-  (select groupID from groups where libraryID = i.libraryID) as groupID,
-  (select key from items where itemID = a.parentItemID) as parentKey
+  (select groupID from groups where libraryID = i.libraryID) as groupID
 from itemAttachments as a
 join items as i on i.itemID = a.itemID
 where a.itemID in (

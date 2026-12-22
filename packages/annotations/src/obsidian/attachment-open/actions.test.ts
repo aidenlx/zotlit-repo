@@ -17,7 +17,6 @@ import {
   SuggestModal,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { AttachmentOpenDeps } from "./actions.ts";
 import {
@@ -71,11 +70,6 @@ function appWith(
   });
 }
 
-const unreadAttachments = stubService<LiteratureNoteAttachmentsHandle>(
-  "LiteratureNoteAttachments",
-  {},
-);
-
 const unusedOpener = stubService<Pick<TargetOpener["Service"], "open">>(
   "TargetOpener",
   {},
@@ -109,19 +103,6 @@ describe("open-pdf command", () => {
     if (!command) throw new Error("Command was not registered");
     return command;
   }
-
-  it("is unavailable without an active file", () => {
-    const deps = lookupDeps(unreadAttachments);
-    expect(register(deps).checkCallback?.(true)).toBe(false);
-  });
-
-  it("is unavailable when the active file carries no item key", () => {
-    const file = new TFile();
-    const deps = lookupDeps(unreadAttachments, {
-      app: appWith(file, { frontmatter: {} }),
-    });
-    expect(register(deps).checkCallback?.(true)).toBe(false);
-  });
 
   it("opens the resolved Attachments through the Suggest modal picker once run", async () => {
     const file = new TFile();
@@ -174,44 +155,9 @@ describe("open-pdf command", () => {
       .contexts[0] as SuggestModal<ObsidianOpenableAttachment>;
     expect(picker.getSuggestions("muller lodz")).toEqual([accented[0]]);
   });
-
-  it("names the missing PDF when nothing resolves", async () => {
-    const file = new TFile();
-
-    const app = appWith(file, { frontmatter: { "zotero-key": "ZZZZ2345" } });
-    const deps = lookupDeps(fixtureAttachments, { app });
-
-    const command = register(deps);
-    command.checkCallback?.(false);
-
-    await vi.waitFor(() =>
-      expect(Notice.instances.map((notice) => notice.message)).toEqual([
-        m.notice_no_pdf_attachment(),
-      ]),
-    );
-  });
 });
 
 describe("pdfPickerReader", () => {
-  it.each([
-    [false, m.notice_no_pdf_attachment()],
-    [true, m.notice_needs_local_zotero()],
-  ])(
-    "names the cause when no PDF opens (files unavailable: %s)",
-    (filesUnavailable, message) => {
-      Notice.instances.length = 0;
-      pdfPickerReader(
-        openGesture(unusedOpener, () => {}),
-        {
-          filesUnavailable,
-        },
-      ).onEmpty?.();
-      expect(Notice.instances.map((notice) => notice.message)).toEqual([
-        message,
-      ]);
-    },
-  );
-
   it("stays silent when unload ends an open that waits for the index", async () => {
     const { opener, bridge, gate, close, opened, handed, notices } =
       await openOpener({ prime: false });

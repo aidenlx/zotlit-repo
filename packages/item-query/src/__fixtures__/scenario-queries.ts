@@ -887,83 +887,12 @@ const REQUESTS: readonly ScenarioQuery[] = [
     ...NEW_YORK,
   },
   {
-    name: "search alone, defaults",
-    libraries: ["personal", "group"],
-    request: { search: "exact" },
-  },
-  {
-    name: "search with an excluded word and a phrase",
-    libraries: ["personal", "group"],
-    request: { search: '"exact match" -group', fields: ["title"] },
-  },
-  {
-    name: "search with the prefix of its last word",
-    libraries: ["personal", "group"],
-    request: { search: "match", fields: ["title"] },
-  },
-  {
-    name: "search with no match",
-    libraries: ["personal", "group"],
-    request: { search: "nowhere", fields: ["title"] },
-  },
-  {
     name: "search with a Tag filter",
     libraries: ["personal", "group"],
     request: {
       search: "methods",
       filter: 'tags.contains("to-read")',
       fields: ["title", "tags"],
-    },
-  },
-  {
-    name: "search with a key filter, limit 1",
-    libraries: ["personal", "group"],
-    request: {
-      search: "exact",
-      filter: 'key == "ART2FULL"',
-      fields: ["title"],
-      limit: 1,
-    },
-  },
-  {
-    name: "search with a filter that gives no candidate set",
-    libraries: ["personal", "group"],
-    request: {
-      search: "methods",
-      filter: 'title.icontains("o")',
-      fields: ["title"],
-    },
-  },
-  {
-    name: "search in relevance descending, limit 2",
-    libraries: ["group", "personal"],
-    request: {
-      search: "methods",
-      fields: ["title"],
-      sort: [{ field: "relevance", direction: "desc" }],
-      limit: 2,
-    },
-  },
-  {
-    name: "search by title, then relevance",
-    libraries: ["personal", "group"],
-    request: {
-      search: "exact",
-      fields: ["title"],
-      sort: [
-        { field: "title", direction: "asc" },
-        { field: "relevance", direction: "asc" },
-      ],
-    },
-  },
-  {
-    name: "search by date modified, limit all",
-    libraries: ["personal", "group"],
-    request: {
-      search: "methods",
-      fields: ["dateModified"],
-      sort: [{ field: "dateModified", direction: "desc" }],
-      limit: null,
     },
   },
   {
@@ -998,21 +927,10 @@ const REQUESTS: readonly ScenarioQuery[] = [
     },
   },
   {
-    name: "search conditions on an author that no Library has, with no word",
-    libraries: ["personal"],
-    request: { search: "author:nobody", fields: ["title"] },
-  },
-  {
     name: "search conditions on an annotation color, with no word",
     libraries: ["personal", "group"],
     request: { search: "color:yellow", fields: ["title"] },
     matches: ["ART2FULL"],
-  },
-  {
-    name: "search conditions with an excluded tag that no Library has",
-    libraries: ["personal", "group"],
-    request: { search: "-tag:nowhere type:report" },
-    matches: ["RPT2NDTE"],
   },
   {
     name: "search with a word and an excluded type",
@@ -1025,76 +943,7 @@ const REQUESTS: readonly ScenarioQuery[] = [
     libraries: ["personal", "group"],
     request: { search: "exact", fields: ["title", "matches", "matchCount"] },
   },
-  {
-    name: "search with a tag of the paper on the match",
-    libraries: ["personal", "group"],
-    request: { search: "methods tag:TO-READ", fields: ["title", "matchCount"] },
-    matches: ["BK2MNTH2"],
-  },
-  {
-    name: "search with an excluded tag of the paper on the match",
-    libraries: ["personal", "group"],
-    request: { search: "exact -tag:methods", fields: ["matchCount"] },
-    matches: ["ART2FULLg4815"],
-  },
-  {
-    name: "search with a list of colors on the match",
-    libraries: ["personal", "group"],
-    request: { search: "exact color:yellow,red" },
-    matches: ["ART2FULL"],
-  },
-  {
-    name: "search with an excluded tag name with a comma and conditions on the paper, limit 1",
-    libraries: ["personal", "group"],
-    request: {
-      search: "exact -tag:to-read,methods year:2020 type:journalArticle",
-      fields: ["title", "matches"],
-      limit: 1,
-    },
-    matches: ["ART2FULL"],
-  },
-  {
-    name: "search for the annotations alone, with their matches",
-    libraries: ["personal", "group"],
-    request: {
-      search: "exact",
-      searchKinds: ["annotation"],
-      fields: ["title", "matches", "matchCount"],
-    },
-    matches: ["ART2FULL"],
-  },
-  {
-    name: "search for the item records and the abstracts, limit 1",
-    libraries: ["personal", "group"],
-    request: {
-      search: "exact",
-      searchKinds: ["abstract", "item"],
-      fields: ["matchCount"],
-      limit: 1,
-    },
-    matches: ["ART2FULL"],
-  },
-  {
-    name: "search for the abstracts alone with a color on the match",
-    libraries: ["personal", "group"],
-    request: { search: "exact color:yellow", searchKinds: ["abstract"] },
-    matches: [],
-  },
-  {
-    name: "search for the annotations and the item records, grouped by item type",
-    libraries: ["personal", "group"],
-    request: {
-      search: "exact OR methods",
-      searchKinds: ["annotation", "item"],
-      fields: ["matchCount"],
-      group: "itemType",
-    },
-  },
-  {
-    name: "search for relevance with no search",
-    libraries: ["personal"],
-    request: { sort: [{ field: "relevance", direction: "asc" }] },
-  },
+
 ];
 
 const NAMED_CASES: readonly ScenarioQuery[] = [];

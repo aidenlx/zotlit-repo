@@ -9,8 +9,6 @@ interface CropMeasurement {
   height: number;
   pngBytes: number;
   webpBytes: number;
-  pngMs: number;
-  webpMs: number;
 }
 
 export interface EncodeReport {
@@ -150,32 +148,20 @@ async function measure(
 ): Promise<CropMeasurement> {
   const element = crop(kind);
   const signal = new AbortController().signal;
-  let pngBytes = 0;
-  let webpBytes = 0;
-  let pngMs = Number.POSITIVE_INFINITY;
-  let webpMs = Number.POSITIVE_INFINITY;
-  for (let run = 0; run < 5; run++) {
-    let started = performance.now();
-    const png = await toBlob(element, "image/png");
-    pngMs = Math.min(pngMs, performance.now() - started);
-    pngBytes = png.size;
-    started = performance.now();
-    const webp = await encodeExcerptImage(element, signal);
-    webpMs = Math.min(webpMs, performance.now() - started);
-    webpBytes = webp.bytes.byteLength;
-    check(
-      webp.format.format === "webp" && usableExcerptWebp(webp.bytes),
-      `Lossless WebP encoding failed for the ${kind} crop`,
-    );
-  }
+  const png = await toBlob(element, "image/png");
+  const pngBytes = png.size;
+  const webp = await encodeExcerptImage(element, signal);
+  const webpBytes = webp.bytes.byteLength;
+  check(
+    webp.format.format === "webp" && usableExcerptWebp(webp.bytes),
+    `Lossless WebP encoding failed for the ${kind} crop`,
+  );
   return {
     crop: kind,
     width: element.width,
     height: element.height,
     pngBytes,
     webpBytes,
-    pngMs: Math.round(pngMs * 100) / 100,
-    webpMs: Math.round(webpMs * 100) / 100,
   };
 }
 

@@ -68,6 +68,10 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
       task: "@zotlit/item-query#generate:schema",
       paths: ["packages/item-query/generated"],
     },
+    {
+      task: "@zotlit/scripts#generate:sample-items",
+      paths: ["packages/notes/src/core/template-preview/samples/generated"],
+    },
   ],
 ];
 
@@ -89,7 +93,7 @@ export async function checkGenerated({
   ).trim();
   if (stale) {
     throw new Error(
-      `Regenerated output differs from the commit. Commit these files:\n${stale}`,
+      `Regenerated output differs from the commit. A generator owns these files: change its source, then commit the output that this check wrote.\n${stale}`,
     );
   }
 }

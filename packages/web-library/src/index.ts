@@ -1,16 +1,13 @@
 export {
   closeSteps,
   deltaSteps,
-  readSyncStatus,
   replicaLocale,
   storedAccountUserID,
   type AppliedLibrary,
   type ApplyStep,
   type BuiltLibrary,
-  type DeltaOptions,
   type DeltaSync,
   type RemoteLibrary,
-  type SyncLibraryStatus,
 } from "@zotlit/db/replica";
 export {
   makeRequestPause,

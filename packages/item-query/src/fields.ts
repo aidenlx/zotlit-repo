@@ -2,16 +2,19 @@ import {
   creatorFieldModeToName,
   creatorTypePriority,
   parseItemDate,
+  parseOriginalDate,
   tagTypeToName,
 } from "@zotlit/db";
+import type { ItemDate } from "@zotlit/db";
 import type {
   ActivitySignals,
+  ChildRelation,
   HydratedCreator,
   HydratedItem,
   HydrateRelation,
   ScanRow,
 } from "@zotlit/db/item-query";
-import { ZOTERO_DATE_FIELDS } from "@zotlit/zotero-types";
+import { FIELD_ALIASES, ZOTERO_DATE_FIELDS } from "@zotlit/zotero-types";
 import { FIELD_LABELS } from "@zotlit/zotero-types/field-labels";
 
 import type { QueryAnnotation } from "./annotation-fields.ts";
@@ -53,6 +56,7 @@ export interface QueryItem {
   readonly groupID: number | null;
   readonly hydrated: HydratedItem;
   readonly activity?: ActivitySignals;
+  readonly nonEmpty?: ReadonlyMap<ChildRelation, ReadonlySet<number>>;
   readonly customFieldNames: readonly string[];
   readonly attachments?: readonly QueryAttachment[];
   readonly annotations?: readonly QueryAnnotation[];
@@ -80,6 +84,7 @@ export interface FieldNeeds {
   readonly custom?: readonly string[] | "all";
   readonly relations?: readonly HydrateRelation[];
   readonly activity?: true;
+  readonly nonEmpty?: readonly ChildRelation[];
   readonly attachments?: readonly AttachmentNeeds[];
   readonly annotations?: readonly AnnotationNeeds[];
   readonly notes?: readonly NoteNeeds[];
@@ -173,11 +178,15 @@ function zoteroField(name: string): FieldDefinition {
       filter: { type: "string", read },
     };
   }
+  const parse =
+    (FIELD_ALIASES[name] ?? name) === "originalDate"
+      ? parseOriginalDate
+      : parseItemDate;
   return {
     shape: DATE_SHAPE,
     needs: () => ({ builtIn }),
-    read: (item) => dateValue(read(item)),
-    sortKey: (item) => firstDay(dateValue(read(item)) as ProjectionJson),
+    read: (item) => dateValue(parse(read(item))),
+    sortKey: (item) => firstDay(dateValue(parse(read(item))) as ProjectionJson),
     valueSortKey: firstDay,
     filter: {
       type: "date",
@@ -185,7 +194,7 @@ function zoteroField(name: string): FieldDefinition {
         const raw = read(item);
         if (!raw) return null;
         work?.charge(WORK_UNITS.parseTemporal + raw.length);
-        return fromItemDate(parseItemDate(raw), work);
+        return fromItemDate(parse(raw), work);
       },
     },
   };
@@ -218,8 +227,7 @@ function isDateField(name: string): boolean {
   return dateFields.includes(name);
 }
 
-function dateValue(raw: string | null): ProjectionValue {
-  const date = parseItemDate(raw);
+function dateValue(date: ItemDate | null): ProjectionValue {
   if (!date) return null;
   return {
     kind: date.kind,
@@ -714,6 +722,34 @@ export function filterField(name: string): FilterField | undefined {
   return definitionFilter(definition);
 }
 
+const CHILD_RELATIONS: readonly ChildRelation[] = [
+  "attachments",
+  "annotations",
+  "notes",
+];
+
+const UNLOADED_ELEMENT = null;
+
+function emptinessField(name: string): FilterField | undefined {
+  const field = filterField(name);
+  const relation = CHILD_RELATIONS.find((relation) => relation === name);
+  if (!relation || !field?.filterable) return undefined;
+  return {
+    ...field,
+    needs: { nonEmpty: [relation] },
+    value: {
+      type: "list",
+      read: (item) => {
+        const list = item[relation];
+        const some = list
+          ? list.length > 0
+          : item.nonEmpty?.get(relation)?.has(item.scan.itemID);
+        return some ? [UNLOADED_ELEMENT] : [];
+      },
+    },
+  };
+}
+
 export function customFilterValue(name: string): {
   value: FilterValueDefinition;
   needs: FieldNeeds;
@@ -729,6 +765,7 @@ export function customFilterValue(name: string): {
 
 export const itemFilterRegistry: FilterRegistry<QueryItem, FieldNeeds> = {
   field: filterField,
+  emptinessField,
   custom: customFilterValue,
   longForms: LONG_FORMS.items,
 };

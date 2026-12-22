@@ -193,7 +193,7 @@ export type AnnotationRepositoryEvent =
 
 export interface AnnotationRepositoryCoreDeps {
   bridge: Pick<EffectBridge, "runSync" | "runPromiseExit">;
-  db: Pick<ZoteroReads["Service"], "snapshot" | "events" | "refresh">;
+  db: Pick<ZoteroReads["Service"], "reads" | "snapshot" | "events" | "refresh">;
   queryClient: Pick<
     QueryClients["Service"],
     "client" | "invalidate" | "keysUnder" | "peek" | "read"

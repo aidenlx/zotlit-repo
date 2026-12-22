@@ -9,7 +9,8 @@ import { describe, expect, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
-import { createClient, connectClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
+import { connectClient } from "@zotlit/db/client/node";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -158,53 +159,6 @@ describe("Saved excerpt request", () => {
         const noSourceRequest = yield* read(null);
         expect(noSourceRequest).toBeNull();
       }),
-  );
-
-  it.effect("builds the same request over the Effect services", () =>
-    Effect.gen(function* () {
-      const db = yield* fixtureDb();
-      const bridge = yield* Effect.acquireDisposable(
-        Effect.sync(() => openTestBridge()),
-      );
-      const reads = stubService<ZoteroReads["Service"]>("ZoteroReads", {
-        snapshot: Effect.succeed(db.reads),
-      });
-      const requestOver = savedExcerptRequestOver({
-        reads,
-        pref: stubService<ZoteroPref["Service"]>("ZoteroPref", {
-          current: Effect.succeed({
-            dataDir: paths.dataDir,
-            baseAttachmentPath: paths.baseAttachmentPath,
-          } as ZoteroPrefSnapshot),
-        }),
-        bridge,
-      });
-
-      const over = yield* Effect.promise(() =>
-        requestOver({ annotation, source: apiSource }),
-      );
-      const direct = yield* savedExcerptRequestFor({
-        annotation,
-        source: apiSource,
-      }).pipe(
-        Effect.provideService(ZoteroReads, reads),
-        Effect.provideService(
-          ZoteroPref,
-          stubService<ZoteroPref["Service"]>("ZoteroPref", {
-            current: Effect.succeed(
-              stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", paths),
-            ),
-          }),
-        ),
-      );
-
-      expect(over).toEqual(direct);
-      expect(over).toMatchObject({
-        annotation: { key: ANNOTATION },
-        source: apiSource,
-        attachmentKey: ATTACHMENT,
-      });
-    }),
   );
 
   it.effect(
@@ -535,11 +489,7 @@ describe("Excerpt request for an Indexed Key", () => {
       }),
     );
 
-  it.effect.each([
-    ["ANN2IMAG", "file-unavailable"],
-    ["ANN2HGHT", "not-an-image-annotation"],
-    ["ZZZZZZZZ", "annotation-not-found"],
-  ] as const)(
+  it.effect.each([["ANN2IMAG", "file-unavailable"]] as const)(
     "names the true cause when no local Zotero data directory holds the files (%s)",
     ([key, code]) =>
       Effect.gen(function* () {

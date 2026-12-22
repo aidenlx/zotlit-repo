@@ -1,3 +1,4 @@
+-- @scan itemCreators: Zotero has no index on creatorID, and the read stops at the first use
 select ic.creatorID
 from itemCreators as ic
 join items as i on i.itemID = ic.itemID

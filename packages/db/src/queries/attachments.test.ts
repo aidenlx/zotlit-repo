@@ -10,7 +10,7 @@ import {
 
 import {
   getAttachmentFile,
-  getAttachmentPage,
+  getAttachmentPathPage,
   getAttachmentByKey,
   getAttachmentsByKey,
   getAttachmentsByParents,
@@ -210,8 +210,8 @@ describe("getAttachmentFile", () => {
   });
 });
 
-describe("getAttachmentPage", () => {
-  it("pairs every live attachment with its parent Item's Indexed Key, and a standalone one with null", () => {
+describe("getAttachmentPathPage", () => {
+  it("pairs every live attachment that names a file with its parent Item's Indexed Key, and a standalone one with null", () => {
     sqlite.exec(`
       insert into libraries (libraryID, type) values (2, 'group');
       insert into groups (groupID, libraryID, name)
@@ -225,7 +225,7 @@ describe("getAttachmentPage", () => {
     `);
 
     expect(
-      getAttachmentPage(db, { afterItemID: 0, limit: 100 }).map(
+      getAttachmentPathPage(db, { afterItemID: 0, limit: 100 }).map(
         (attachment) => [
           attachment.indexedKey,
           attachment.parentIndexedKey,
@@ -237,7 +237,6 @@ describe("getAttachmentPage", () => {
       ["ATTA2", "PARA", "/abs/path/book.epub"],
       ["ATTB1", "PARB", null],
       ["ATTOTHERg4200309", "PAROTHERg4200309", "storage:other-lib.pdf"],
-      ["URLATTCH", "PARURL", "https://example.com/article"],
       ["STANDALN", null, "storage:loose.pdf"],
     ]);
   });
@@ -248,12 +247,12 @@ describe("getAttachmentPage", () => {
       insert into groups (groupID, libraryID, name)
         values (4200309, 2, 'Shared Reading');
     `);
-    const first = getAttachmentPage(db, { afterItemID: 0, limit: 2 });
-    const second = getAttachmentPage(db, {
+    const first = getAttachmentPathPage(db, { afterItemID: 0, limit: 2 });
+    const second = getAttachmentPathPage(db, {
       afterItemID: first.at(-1)!.itemID,
       limit: 2,
     });
-    const rest = getAttachmentPage(db, {
+    const rest = getAttachmentPathPage(db, {
       afterItemID: second.at(-1)!.itemID,
       limit: 2,
     });
@@ -275,11 +274,8 @@ describe("getAttachmentPage", () => {
         [201, "ATTB1", "PARB"],
         [301, "ATTOTHERg4200309", "PAROTHERg4200309"],
       ],
-      [[401, "URLATTCH", "PARURL"]],
+      [],
     ]);
-    expect(
-      getAttachmentPage(db, { afterItemID: rest.at(-1)!.itemID, limit: 2 }),
-    ).toEqual([]);
   });
 });
 

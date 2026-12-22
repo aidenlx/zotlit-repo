@@ -397,10 +397,6 @@ export function readReplicaCommit(db: ZoteroDatabase): ReplicaCommit {
   };
 }
 
-export function readSyncStatus(db: ZoteroDatabase): SyncLibraryStatus[] {
-  return [...readReplicaCommit(db).libraries];
-}
-
 function* commitPass(
   db: ZoteroDatabase,
   {

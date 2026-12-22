@@ -9,8 +9,6 @@ import {
   readLayoutStamps,
 } from "#layout/index.ts";
 
-export type { LayoutGap, LayoutVersions } from "#layout/index.ts";
-
 export class ItemQueryLayoutError extends Schema.TaggedError<
   ItemQueryLayoutError,
   { readonly brand: unique symbol }

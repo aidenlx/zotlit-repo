@@ -1,23 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
-import { formatIndexedKey } from "@zotlit/zotero-types/keys";
-
-import { fieldText } from "./_shared.ts";
-import {
-  citekeyByItemKey,
-  citekeysByLibrary,
-  citekeyWindow,
-  lastItemID,
-} from "./sql/queries.gen.ts";
-
-export function getCitekeyByItemKey(
-  db: ZoteroDatabase,
-  libraryID: number,
-  key: string,
-): string | null {
-  const row = db.get(citekeyByItemKey({ libraryID, key }));
-  return row ? fieldText(row.citekey) : null;
-}
+import { citekeyWindow, lastItemID } from "./sql/queries.gen.ts";
 
 export interface CitekeyRow {
   itemID: number;
@@ -37,19 +20,6 @@ export function getCitekeyWindow(
   return db
     .all(citekeyWindow(window))
     .map((row) => ({ ...row, citekey: String(row.citekey) }));
-}
-
-export function getCitekeysByLibrary(
-  db: ZoteroDatabase,
-  libraryID: number,
-): LibraryCitekey[] {
-  return db
-    .all(citekeysByLibrary({ libraryID }))
-    .map(({ groupID, ...row }) => ({
-      ...row,
-      indexedKey: formatIndexedKey(row.key, groupID),
-      citekey: String(row.citekey),
-    }));
 }
 
 export function getLastItemID(db: ZoteroDatabase): number {

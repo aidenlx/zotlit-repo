@@ -4,11 +4,7 @@ import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
 import { createMissingKeyIndex } from "./index-tables.ts";
-import {
-  anyIndexedItem,
-  indexedItemCount,
-  pendingItemCount,
-} from "./sql/queries.gen.ts";
+import { indexedItemCount, pendingItemCount } from "./sql/queries.gen.ts";
 import { writeUnits } from "./units.ts";
 
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
@@ -154,10 +150,6 @@ function writeRecords(db: ZoteroDatabase): void {
 function writeBatch(db: ZoteroDatabase): void {
   writeRecords(db);
   writeUnits(db, batch);
-}
-
-export function hasSearchRecords(db: ZoteroDatabase): boolean {
-  return db.get(anyIndexedItem()) !== undefined;
 }
 
 export const countIndexedItems = (db: ZoteroDatabase): number =>

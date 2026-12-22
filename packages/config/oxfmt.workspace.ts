@@ -21,6 +21,6 @@ export default defineConfig({
     "packages/pdf-structure/src/vendor/*.js",
     "packages/zotero-types/zotero-schema/**",
     "packages/zotero-compat/zotero-client/**",
-    "packages/notes/src/core/template-preview/samples/*.json",
+    "packages/notes/src/core/template-preview/samples/generated/*.json",
   ],
 });

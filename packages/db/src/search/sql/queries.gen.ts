@@ -3,12 +3,6 @@
 import type { SqlValue } from "@zotlit/sqlite";
 import { query } from "@zotlit/sqlite";
 
-export type AnyIndexedItemRow = { present: number };
-export const anyIndexedItem = query<void, AnyIndexedItemRow>(
-  "select 1 as present from itemIndexItems limit 1",
-  [],
-);
-
 export type ChangedBehindMarkRow = { changed: number };
 export const changedBehindMark = query<void, ChangedBehindMarkRow>(
   "select 1 as changed\nfrom itemIndexItems as k\ncross join items as i on i.itemID = k.itemID\nwhere k.modified is not i.dateModified\nunion all\nselect 1 from items as i\nwhere +i.libraryID in (select libraryID from libraries where type in ('user', 'group'))\n  and i.itemTypeID not in (select itemTypeID from itemTypesCombined where typeName in ('attachment', 'note', 'annotation'))\n  and i.itemID not in (select itemID from deletedItems)\n  and i.itemID not in (select itemID from itemIndexItems)\n  and i.itemID not in (select itemID from itemIndexPending)\nlimit 1",

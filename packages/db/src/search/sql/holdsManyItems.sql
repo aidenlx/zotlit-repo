@@ -1,3 +1,4 @@
+-- @scan items: the count of all items
 -- The libraries of the list hold more than one eighth of the items. A pass over
 -- all items reads that many in the time of one read through the index.
 select exists (

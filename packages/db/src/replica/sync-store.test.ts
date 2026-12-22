@@ -32,7 +32,7 @@ import {
   appendInbox,
   beginLibraryPass,
   deltaSteps,
-  readSyncStatus,
+  readReplicaCommit,
   removeLibrarySteps,
   replaceStagedSettings,
   ReplicaLanguageMismatch,
@@ -612,7 +612,7 @@ describe("the later sync of a replica", () => {
       expect(
         db.get(sql`select version from libraries where libraryID = 1`),
       ).toEqual({ version: 3 });
-      expect(readSyncStatus(db)[0]!.retained).toEqual({
+      expect(readReplicaCommit(db).libraries[0]!.retained).toEqual({
         deferred: 2,
         skipped: 1,
       });

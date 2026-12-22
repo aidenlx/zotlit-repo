@@ -9,7 +9,7 @@ import { describe, expect } from "vitest";
 import { buildNoteContextFromSource } from "@zotlit/db";
 import type { NoteResolvers } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase, readLibraries } from "@zotlit/db/item-query";
 import { anyOf, stringMatching } from "@zotlit/shared/__fixtures__/matchers";
@@ -260,6 +260,29 @@ const ATTACHMENT_FILES_SEED = `
         insert into deletedItems (itemID, dateDeleted) values (11, '2024-01-01 00:00:00');
 `;
 
+const LOCK_FACTS_SEED = `
+        update itemAnnotations set isExternal = 1 where itemID = 101;
+        insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+          values (11, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'TRSA2345'),
+                 (102, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'ANNT2347'),
+                 (103, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'ANNT2348'),
+                 (301, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 2, 'GRPATTCH'),
+                 (302, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 2, 'GRPANNT2'),
+                 (303, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 2, 'GRPANNT3');
+        insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path)
+          values (11, 1, 0, 'application/pdf', 'storage:old.pdf'),
+                 (301, 300, 0, 'application/pdf', 'storage:group.pdf');
+        insert into itemAnnotations (itemID, parentItemID, type, sortIndex, position, isExternal)
+          values (102, 10, 1, '00000|000003|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}', 1),
+                 (103, 11, 1, '00000|000001|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}', 1),
+                 (302, 301, 1, '00000|000001|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}', 0),
+                 (303, 301, 1, '00000|000002|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}', 0);
+        insert into users (userID, name) values (7, 'colleague');
+        insert into groupItems (itemID, createdByUserID) values (302, 7);
+        insert into deletedItems (itemID, dateDeleted)
+          values (11, '2024-01-01 00:00:00'), (102, '2024-01-01 00:00:00');
+`;
+
 const webApiSource: ReadsSource = {
   name: "web-api",
   withReads: (extra, body, options) =>
@@ -484,32 +507,6 @@ function describeReadOperations(source: ReadsSource) {
         }),
     );
 
-    it.effect("ItemFamily returns related items and child notes", () =>
-      Effect.gen(function* () {
-        const [family, unknown, main] = yield* withSource("", (reads, id) =>
-          Effect.all(
-            [
-              reads.ItemFamily({ itemID: id("MAIN2345") }),
-              reads.ItemFamily({ itemID: 999 }),
-              Effect.succeed(id("MAIN2345")),
-            ],
-            { concurrency: 1 },
-          ),
-        );
-        expect(family.relatedItems.map((item) => item.key).sort()).toEqual([
-          "RELA2345",
-          "RELB2345",
-        ]);
-        expect(family.childNotes).toMatchObject([
-          { key: "NTE22345", title: noteTitle, parentItemID: main },
-        ]);
-        expect(Schema.is(Instant)(family.childNotes[0]!.dateModified)).toBe(
-          true,
-        );
-        expect(unknown).toEqual({ relatedItems: [], childNotes: [] });
-      }),
-    );
-
     it.effect(
       "NoteSource returns a bundle the renderer builds into the note context",
       () =>
@@ -649,30 +646,68 @@ function describeReadOperations(source: ReadsSource) {
     );
 
     it.effect(
-      "AnnotationsOfAttachment returns the attachment's annotations and the account user",
+      "AnnotationsOfAttachments answers each key with its attachment, its annotations and the account user",
       () =>
         Effect.gen(function* () {
           const [found, unknown] = yield* withSource("", (reads) =>
-            Effect.all(
-              [
-                reads.AnnotationsOfAttachment({ attachmentKey: "ATCH2345" }),
-                reads.AnnotationsOfAttachment({ attachmentKey: "MISS2345" }),
-              ],
-              { concurrency: 1 },
-            ),
+            reads.AnnotationsOfAttachments({
+              attachmentKeys: ["ATCH2345", "MISS2345"],
+            }),
           );
-          expect(found.attachment).toMatchObject({
+          expect(found!.attachment).toMatchObject({
             key: "ATCH2345",
             contentType: "application/pdf",
           });
-          expect(found.annotations.map((a) => [a.key, a.type])).toEqual([
+          expect(found!.annotations.map((a) => [a.key, a.type])).toEqual([
             ["ANNT2345", 1],
             ["ANNT2346", 3],
           ]);
-          expect(found.accountUserID).toBe(42);
+          expect(found!.accountUserID).toBe(42);
           expect(unknown).toEqual({
+            attachmentKey: "MISS2345",
             attachment: null,
             annotations: [],
+            accountUserID: 42,
+          });
+        }),
+    );
+
+    it.effect(
+      "AnnotationLockFacts gives the live annotations that are external or name their creator",
+      () =>
+        Effect.gen(function* () {
+          const found = yield* withSource(LOCK_FACTS_SEED, (reads) =>
+            reads.AnnotationLockFacts({
+              attachmentKeys: [
+                "ATCH2345",
+                "TRSA2345",
+                "GRPATTCHg900",
+                "MISS2345",
+              ],
+            }),
+          );
+          expect(found).toEqual({
+            annotations: [
+              // Zotero does not sync an external annotation.
+              ...(web
+                ? []
+                : [
+                    {
+                      attachmentKey: "ATCH2345",
+                      indexedKey: "ANNT2346",
+                      isExternal: true,
+                      groupID: null,
+                      createdByUserID: null,
+                    },
+                  ]),
+              {
+                attachmentKey: "GRPATTCHg900",
+                indexedKey: "GRPANNT2g900",
+                isExternal: false,
+                groupID: 900,
+                createdByUserID: 7,
+              },
+            ],
             accountUserID: 42,
           });
         }),

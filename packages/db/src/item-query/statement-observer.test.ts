@@ -9,7 +9,7 @@ import {
 } from "@zotlit/db-testing/scenario";
 
 import { scenarioDatabase } from "./__fixtures__/scenario-database.ts";
-import type { StatementRun } from "./index.ts";
+import type { StatementRun } from "./database.ts";
 import {
   ItemQueryDatabase,
   ItemQueryStatementObserver,

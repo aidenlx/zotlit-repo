@@ -34,20 +34,26 @@ import { isDeepStrictEqual } from "node:util";
 import { afterAll } from "vitest";
 
 import type { ZoteroWriteDatabase } from "@zotlit/db";
-import { getIndexedItemsByID, readDatabaseLayout } from "@zotlit/db";
+import { readDatabaseLayout } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import {
   openScenarioDatabase,
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
+import {
+  UNIT_RANGE,
+  writePendingSearchRecords,
+} from "@zotlit/db/__fixtures__/internals";
+import {
+  computeLastActivity,
+  readLibraryItemIDs,
+} from "@zotlit/db/__fixtures__/library-reads";
 import { connectClient } from "@zotlit/db/client/node";
 import type { LocalSearchFollow } from "@zotlit/db/search";
 import {
   followLocalSearchIndex,
-  UNIT_RANGE,
   writeLocalSearchStep,
   writeLocalUnitStep,
-  writePendingSearchRecords,
 } from "@zotlit/db/search";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
@@ -1336,12 +1342,9 @@ function moveToGroup(zotero: Zotero, itemID: number) {
 }
 
 function readerActivity(zotero: Zotero): Map<string, number> {
-  const itemIDs = zotero.db
-    .prepare("select itemID from items where libraryID = 1")
-    .all()
-    .map((row) => Number(row.itemID));
+  const db = connectClient(zotero.db);
   return new Map(
-    getIndexedItemsByID(connectClient(zotero.db), itemIDs).map((item) => [
+    computeLastActivity(db, readLibraryItemIDs(db, 1)).map((item) => [
       item.key,
       item.lastActivity ?? 0,
     ]),

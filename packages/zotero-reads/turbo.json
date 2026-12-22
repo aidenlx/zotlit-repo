@@ -21,6 +21,7 @@
       "dependsOn": [
         "@zotlit/db#generate:queries",
         "@zotlit/filter-expression#generate:parser",
+        "@zotlit/zotero-compat#generate:client-data",
         "@zotlit/zotero-types#generate:csl",
         "@zotlit/zotero-types#generate:field-labels",
         "@zotlit/zotero-types#generate:fields",

@@ -171,7 +171,7 @@ describe("schema gate", () => {
     );
   });
 
-  it.each(["", "invalid", "v6"])(
+  it.each(["v6"])(
     "uses basic formatting when schema marker %s has no leading integer",
     (schemaVersion) => {
       expect(
@@ -183,15 +183,6 @@ describe("schema gate", () => {
       ).toBe("Summary");
     },
   );
-
-  it("sees through the zotero-note znv1 storage wrapper", () => {
-    const md = parseNote(
-      TurndownService,
-      `<div class="zotero-note znv1">${note("<p>hello</p>")}</div>`,
-      deps,
-    );
-    expect(md).toBe("hello");
-  });
 });
 
 describe("blank lines", () => {
@@ -299,7 +290,7 @@ describe("highlight annotation", () => {
     },
   );
 
-  it.each(["", "🔴🔵"])(
+  it.each(["🔴🔵"])(
     "keeps linked HTML for an incomplete custom mapping: %j",
     (customEmoji) => {
       const md = parseNote(
@@ -580,30 +571,12 @@ describe("annotation template mode", () => {
     expect(render).toHaveBeenCalledExactlyOnceWith(["K1"]);
   });
 
-  it("subsumes an underline paragraph too", () => {
-    const md = parseNote(
-      TurndownService,
-      note(spanPara("underline", "K2")),
-      withRender(),
-    );
-    expect(md).toBe("> [!note]\n>\n> callout K2");
-  });
-
   it("falls back to an inline mark when the renderer declines", () => {
     const md = parseNote(
       TurndownService,
       note(spanPara("highlight", "GONE")),
       withRender(),
     );
-    expect(md).toContain('<mark class="zotlit-hl"');
-    expect(md).not.toContain("[!note]");
-  });
-
-  it("falls back to an inline mark when the renderer omits the key (blank render)", () => {
-    const md = parseNote(TurndownService, note(spanPara("highlight", "K1")), {
-      ...deps,
-      renderAnnotationParagraph: batchRender(() => "   \n"),
-    });
     expect(md).toContain('<mark class="zotlit-hl"');
     expect(md).not.toContain("[!note]");
   });

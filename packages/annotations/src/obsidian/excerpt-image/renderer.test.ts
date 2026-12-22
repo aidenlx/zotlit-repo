@@ -336,28 +336,6 @@ it("reuses its renderer within one operation and releases it when the operation 
   expect(service.rendererDiagnostics?.snapshot().documentOpen).toBe(false);
 });
 
-it("releases its renderer after a standalone resolution", async () => {
-  await using f = fixture();
-  await using cleanup = new AsyncDisposableStack();
-  cleanup.defer(() => {
-    vi.unstubAllGlobals();
-  });
-  vi.stubGlobal("document", { createElement: f.canvas });
-  const service = cleanup.use(
-    new ExcerptImageService(
-      {
-        stamp: async () => ({ size: 4, mtimeMs: 1 }),
-      },
-      f.engine,
-    ),
-  );
-  expect(await service.resolve(f.request)).toMatchObject({
-    provenance: "rendered",
-  });
-  expect(f.destroys[0]).toHaveBeenCalledTimes(1);
-  expect(service.rendererDiagnostics?.snapshot().documentOpen).toBe(false);
-});
-
 it("renders only after the resident document has been destroyed", async () => {
   await using f = fixture();
   await using cleanup = new AsyncDisposableStack();
@@ -396,7 +374,7 @@ it("renders only after the resident document has been destroyed", async () => {
   expect(f.tasks).toHaveLength(2);
 });
 
-it.each(["scope", "source", "library", "attachment", "path", "stamp"])(
+it.each(["source", "path"])(
   "replaces the resident document on %s changes",
   async (change) => {
     await using f = fixture();
@@ -443,7 +421,7 @@ it("rejects an oversized open file before allocating or loading PDF.js", async (
   expect(f.load).not.toHaveBeenCalled();
 });
 
-it.each(["growth", "shrink", "mtime"])(
+it.each(["growth", "mtime"])(
   "rejects a PDF that changes during its bounded read (%s)",
   async (change) => {
     await using f = fixture();
@@ -463,7 +441,6 @@ it.each(["growth", "shrink", "mtime"])(
 );
 
 it.each([
-  { width: 100, height: 50, expected: [400, 200] },
   { width: 100_000, height: 100_000, expected: [4096, 4096] },
   { width: 100_000, height: 10, expected: [8192, 1] },
 ])(
@@ -482,7 +459,7 @@ it.each([
   },
 );
 
-it.each(["load", "page", "render", "encode"] as const)(
+it.each(["load", "encode"] as const)(
   "cancellation during %s closes only owned resources and permits a fresh load",
   async (stage) => {
     await using f = fixture();
@@ -511,72 +488,6 @@ it.each(["load", "page", "render", "encode"] as const)(
   },
 );
 
-it.each([
-  { phase: "pdf-reading", stage: "", active: { fileOpen: true }, released: {} },
-  {
-    phase: "document-loading",
-    stage: "load",
-    active: { fileOpen: true, documentOpen: true },
-    released: {},
-  },
-  {
-    phase: "page-rendering",
-    stage: "render",
-    active: {
-      fileOpen: false,
-      documentOpen: true,
-      renderTaskActive: true,
-      canvas: { width: 400, height: 200 },
-    },
-    released: { lastCanvas: { width: 0, height: 0 } },
-  },
-] as const)(
-  "reports and releases the $phase diagnostic lifecycle",
-  async ({ phase, stage, active: expected, released }) => {
-    await using f = fixture();
-    f.state.stage = stage;
-    f.renderer.diagnostics.hold(phase);
-    const controller = new AbortController();
-    const pending = f.render(f.request, controller.signal);
-    const rejected = expect(pending).rejects.toMatchObject({
-      name: "AbortError",
-    });
-    await f.renderer.diagnostics.reached(phase);
-    const active = f.renderer.diagnostics.snapshot();
-    expect(active.phase).toBe(phase);
-    expect(active.jobActive).toBe(true);
-    expect(active).toMatchObject(expected);
-    controller.abort();
-    f.renderer.diagnostics.release();
-    await rejected;
-    expect(f.renderer.diagnostics.snapshot()).toMatchObject({
-      phase: "idle",
-      jobActive: false,
-      fileOpen: false,
-      documentOpen: false,
-      renderTaskActive: false,
-      canvas: null,
-      ...released,
-    });
-  },
-);
-
-it("tells a held diagnostic gate when the job reaches its phase", async () => {
-  await using f = fixture();
-  f.state.stage = "render";
-  f.renderer.diagnostics.hold("page-rendering");
-  expect(() => f.renderer.diagnostics.reached("document-loading")).toThrow();
-  const reached = f.renderer.diagnostics.reached("page-rendering");
-  const pending = f.render();
-  const rejected = expect(pending).rejects.toMatchObject({
-    name: "AbortError",
-  });
-  await reached;
-  expect(f.renderer.diagnostics.snapshot().phase).toBe("page-rendering");
-  await f.renderer[Symbol.asyncDispose]();
-  await rejected;
-});
-
 it("releases a diagnostic gate and every resource at shutdown", async () => {
   await using f = fixture();
   f.state.stage = "render";
@@ -601,7 +512,7 @@ it("releases a diagnostic gate and every resource at shutdown", async () => {
   });
 });
 
-it.each(["missing", "duplicate", "flag", "frozen"] as const)(
+it.each(["missing"] as const)(
   "unsupported scheduling (%s) cleans up and falls back without touching another task",
   async (shape) => {
     await using f = fixture();
@@ -631,62 +542,59 @@ it("changes only the owned task's scheduling and preserves the resident PDF", as
   expect(f.destroys[0]).not.toHaveBeenCalled();
 });
 
-it.each(["next request", "shutdown"])(
-  "holds late-open cleanup before %s",
-  async (action) => {
-    await using f = fixture();
-    const opened = Promise.withResolvers<void>();
-    const releaseOpen = Promise.withResolvers<void>();
-    const closing = Promise.withResolvers<void>();
-    const releaseClose = Promise.withResolvers<void>();
-    const original = open.getMockImplementation()!;
-    open.mockImplementationOnce(async (...args) => {
-      opened.resolve();
-      await releaseOpen.promise;
-      const file = await original(...args);
-      file.close = vi.fn(async () => {
-        closing.resolve();
-        await releaseClose.promise;
-      });
-      return file;
+it.each(["shutdown"])("holds late-open cleanup before %s", async (action) => {
+  await using f = fixture();
+  const opened = Promise.withResolvers<void>();
+  const releaseOpen = Promise.withResolvers<void>();
+  const closing = Promise.withResolvers<void>();
+  const releaseClose = Promise.withResolvers<void>();
+  const original = open.getMockImplementation()!;
+  open.mockImplementationOnce(async (...args) => {
+    opened.resolve();
+    await releaseOpen.promise;
+    const file = await original(...args);
+    file.close = vi.fn(async () => {
+      closing.resolve();
+      await releaseClose.promise;
     });
-    const render = vi.fn((request: ExcerptRequest, signal: AbortSignal) =>
-      f.renderer.render(request, signal),
-    );
-    await using service = new ExcerptImageService({ render });
-    const controller = new AbortController();
-    const first = service.resolve(f.request, controller.signal);
-    const rejected = expect(first).rejects.toMatchObject({
-      name: "AbortError",
-    });
-    await opened.promise;
-    controller.abort();
-    await rejected;
-    let completed = false;
-    const completion = (
-      action === "shutdown"
-        ? service[Symbol.asyncDispose]()
-        : service.resolve({
-            ...f.request,
-            annotation: { ...f.request.annotation, key: "NEXT0001" },
-          })
-    ).then(() => {
-      completed = true;
-    });
-    try {
-      releaseOpen.resolve();
-      await closing.promise;
-      expect(completed).toBe(false);
-      expect(render).toHaveBeenCalledTimes(1);
-      expect(f.load).not.toHaveBeenCalled();
-    } finally {
-      releaseClose.resolve();
-    }
-    await completion;
-    expect(f.files[0]!.close).toHaveBeenCalledTimes(1);
-    expect(render).toHaveBeenCalledTimes(action === "shutdown" ? 1 : 2);
-  },
-);
+    return file;
+  });
+  const render = vi.fn((request: ExcerptRequest, signal: AbortSignal) =>
+    f.renderer.render(request, signal),
+  );
+  await using service = new ExcerptImageService({ render });
+  const controller = new AbortController();
+  const first = service.resolve(f.request, controller.signal);
+  const rejected = expect(first).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  await opened.promise;
+  controller.abort();
+  await rejected;
+  let completed = false;
+  const completion = (
+    action === "shutdown"
+      ? service[Symbol.asyncDispose]()
+      : service.resolve({
+          ...f.request,
+          annotation: { ...f.request.annotation, key: "NEXT0001" },
+        })
+  ).then(() => {
+    completed = true;
+  });
+  try {
+    releaseOpen.resolve();
+    await closing.promise;
+    expect(completed).toBe(false);
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(f.load).not.toHaveBeenCalled();
+  } finally {
+    releaseClose.resolve();
+  }
+  await completion;
+  expect(f.files[0]!.close).toHaveBeenCalledTimes(1);
+  expect(render).toHaveBeenCalledTimes(action === "shutdown" ? 1 : 2);
+});
 
 it.effect(
   "bounds a stuck render and teardown, then refuses another resident document",

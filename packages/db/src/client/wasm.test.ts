@@ -11,6 +11,10 @@ import {
 } from "@zotlit/db-testing/scenario";
 import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
+import {
+  readLibraryCitekeys,
+  readLibraryItems,
+} from "#__fixtures__/library-reads.ts";
 import { connectClient } from "#desktop/node-client.ts";
 import {
   ItemQueryDatabase,
@@ -22,9 +26,7 @@ import {
   readItemNotes,
   readScanPage,
 } from "#item-query/index.ts";
-import { getCitekeysByLibrary } from "#queries/citekey.ts";
-import { getIndexedItemsByLibrary } from "#queries/index-items.ts";
-import { getItemDisplayInfoByID } from "#queries/item-ref.ts";
+import { getItemDisplayRefByID } from "#queries/item-ref.ts";
 import { getLibraries } from "#queries/libraries.ts";
 
 const driverRequire = createRequire(
@@ -45,9 +47,9 @@ function readAll(db: ZoteroDatabase, articleID: number) {
   const scan = { libraryID: personal.libraryID };
   return {
     libraries: getLibraries(db),
-    indexed: getIndexedItemsByLibrary(db, personal.libraryID),
-    citekeys: getCitekeysByLibrary(db, personal.libraryID),
-    display: getItemDisplayInfoByID(db, articleID),
+    items: readLibraryItems(db, personal.libraryID),
+    citekeys: readLibraryCitekeys(db, personal.libraryID),
+    display: getItemDisplayRefByID(db, articleID),
     scan: run(readScanPage(scan)),
     attachments: run(readAttachmentScanPage(scan)),
     annotations: run(readAnnotationScanPage(scan)),

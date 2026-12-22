@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect } from "vitest";
 
-import { getIndexedItemsByID } from "@zotlit/db";
+import { computeLastActivity } from "@zotlit/db/__fixtures__/library-reads";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { layerWebApiFetch } from "@zotlit/web-library/fake-zotero-api";
 import type {
@@ -687,6 +687,63 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it.effect(
+      "clears an old item index in bounded steps: one key index, the texts or the records in each step",
+      () =>
+        Effect.gen(function* () {
+          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
+          const directory = mkdtempSync(join(replicas, "clear-parts-"));
+          yield* Effect.scoped(
+            Effect.flatMap(
+              openReplica(seeded, recordedDriver(directory).driver),
+              (replica) => replica.connection.refresh,
+            ),
+          );
+          changeFile(
+            directory,
+            "update itemIndexMeta set value = 0 where key = 'tokenizer'",
+          );
+          const parts: {
+            keyIndexes: number;
+            texts: number;
+            records: number;
+          }[] = [];
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { driver, served } = servedDriver(directory);
+              const count = (text: string) =>
+                Number(served().db.get<{ n: number }>(text)!.n);
+              const read = Effect.sync(() =>
+                parts.push({
+                  keyIndexes: count(
+                    "select count(*) as n from sqlite_master where type = 'index' and tbl_name = 'itemIndexItems' and sql is not null",
+                  ),
+                  texts: count("select count(*) as n from itemIndex"),
+                  records: count("select count(*) as n from itemIndexItems"),
+                }),
+              );
+              const replica = yield* openReplica(seeded, driver, {
+                syncOnOpen: false,
+                betweenSlices: read,
+              });
+              yield* read;
+              yield* replica.connection.refresh;
+            }),
+          );
+          const dropped = parts.slice(1).map((now, step) => {
+            const before = parts[step]!;
+            return (
+              Math.max(before.keyIndexes - now.keyIndexes, 0) +
+              Number(before.texts > 0 && now.texts === 0) +
+              Number(before.records > 0 && now.records === 0)
+            );
+          });
+          expect(dropped.filter((count) => count > 0)).toEqual([
+            1, 1, 1, 1, 1, 1,
+          ]);
+        }),
+    );
+
+    it.effect(
       "goes on with the item index from its queue after a close in the middle of its build, and keeps the changes of a sync that edits, trashes and deletes items while the queue holds items",
       () =>
         Effect.gen(function* () {
@@ -1026,7 +1083,7 @@ describe.skipIf(LIBRARY === null)(
                 activity: number | null;
               }>("select itemID, key, activity from itemIndexItems");
               const fresh = new Map(
-                getIndexedItemsByID(
+                computeLastActivity(
                   db,
                   stored.map((row) => Number(row.itemID)),
                 ).map((item) => [item.key, item.lastActivity]),

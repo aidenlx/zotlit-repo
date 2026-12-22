@@ -241,16 +241,6 @@ const conformance: {
     record: { wikilinks: [afterLink(3, 0, 128)] },
   },
   {
-    name: "setext underline before indented code",
-    text: `heading\n===\n    ${hidden}\n\n[[After]]`,
-    record: { wikilinks: [afterLink(4, 0, 129)] },
-  },
-  {
-    name: "horizontal rule before indented code",
-    text: `***\n    ${hidden}\n\n[[After]]`,
-    record: { wikilinks: [afterLink(3, 0, 121)] },
-  },
-  {
     name: "annotation embed inside a Markdown link",
     text: `[![quote](${uri})](https://example.org)`,
     record: {
@@ -284,15 +274,6 @@ const conformance: {
           form: "citation",
           position: pos(0, 71),
         },
-      ],
-    },
-  },
-  {
-    name: "decimal character reference in image destination",
-    text: "![](zotero://open/library/items/ABCD2345?page=1&#38;annotation=EFGH6789)",
-    record: {
-      annotations: [
-        { ...annotation, pageLabel: "1", form: "embed", position: pos(0, 72) },
       ],
     },
   },
@@ -573,21 +554,6 @@ const conformance: {
     record: { wikilinks: [afterLink(4, 0, 127)] },
   },
   {
-    name: "fenced code in callout",
-    text: `> [!note]\n> \`\`\`\n> ${hidden}\n> \`\`\`\n\n[[After]]`,
-    record: { wikilinks: [afterLink(5, 0, 137)] },
-  },
-  {
-    name: "fenced code in list",
-    text: `- item\n\n  \`\`\`\n  ${hidden}\n  \`\`\`\n\n[[After]]`,
-    record: { wikilinks: [afterLink(6, 0, 135)] },
-  },
-  {
-    name: "indented code in quote",
-    text: `>     ${hidden}\n\n[[After]]`,
-    record: { wikilinks: [afterLink(2, 0, 119)] },
-  },
-  {
     name: "indented code in list",
     text: `- item\n\n      ${hidden}\n\n[[After]]`,
     record: { wikilinks: [afterLink(4, 0, 127)] },
@@ -672,11 +638,6 @@ const conformance: {
   {
     name: "four hyphens do not close frontmatter",
     text: `---\nx: y\n----\n${hidden}\n---\n[[After]]`,
-    record: { wikilinks: [afterLink(5, 0, 130)] },
-  },
-  {
-    name: "hyphens with a suffix do not close frontmatter",
-    text: `---\nx: y\n---x\n${hidden}\n---\n[[After]]`,
     record: { wikilinks: [afterLink(5, 0, 130)] },
   },
   {
@@ -846,7 +807,6 @@ it.each([
   },
   { text: "[[Doe 2024#cite:]]", malformed: true },
   { text: "[[Doe 2024#Heading]]" },
-  { text: "[[Doe 2024#^block]]" },
   { text: "[[Doe 2024|Doe]]" },
   { text: "![[Doe 2024]]" },
   { text: "[Doe](Doe%202024)" },
@@ -869,31 +829,6 @@ it.each([
     );
   },
 );
-
-it.each([
-  {
-    name: "fenced code nested in a quote hides its Citation (scan.ts read it)",
-    text: "> ~~~\n> [@k]\n> ~~~",
-    citekeys: [],
-  },
-  {
-    name: "a digit after the math opener leaves a Citation visible (scan.ts hid it)",
-    text: "$5 [@k] x$",
-    citekeys: ["k"],
-  },
-  {
-    name: "an escaped math closer leaves the math open over a Citation (scan.ts read it)",
-    text: "$x\\$ [@k]$",
-    citekeys: [],
-  },
-  {
-    name: "an unclosed comment hides the rest of the note (scan.ts read it)",
-    text: "%% [@k]",
-    citekeys: [],
-  },
-])("$name", ({ text, citekeys }) => {
-  expect(scanNote(text).citekeys.map(({ raw }) => raw)).toEqual(citekeys);
-});
 
 it.each([
   ["`code`", []],

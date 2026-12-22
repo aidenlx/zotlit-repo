@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { AttachmentResolution } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 
 import type { ViewerRouting } from "./viewer.ts";
-import { registerViewerRouting, routedViewState, viewerOf } from "./viewer.ts";
+import { routedViewState, viewerOf } from "./viewer.ts";
 
 const READER = "zotlit-pdf";
 const ZOTERO_PDF = "attachments/rougier-2014.pdf";
@@ -119,30 +119,5 @@ describe("routedViewState", () => {
       ),
     ).toBe(markdown);
     expect(asked).toEqual([]);
-  });
-});
-
-describe("registerViewerRouting", () => {
-  class Leaf {
-    readonly shown: ViewState[] = [];
-    async setViewState(viewState: ViewState): Promise<void> {
-      this.shown.push(viewState);
-    }
-  }
-
-  it("routes each request of a host's leaves while registered, and stops when disposed", async () => {
-    const leaf = new Leaf();
-    {
-      using _routing = registerViewerRouting(Leaf.prototype, routing());
-      await leaf.setViewState(pdfOf(ZOTERO_PDF));
-      await leaf.setViewState(pdfOf(OTHER_PDF));
-    }
-    await leaf.setViewState(pdfOf(ZOTERO_PDF));
-
-    expect(leaf.shown.map((state) => state.type)).toEqual([
-      READER,
-      "pdf",
-      "pdf",
-    ]);
   });
 });

@@ -4,12 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 
-import {
-  getItemDisplayInfoByID,
-  getItemDisplayRefByID,
-  getItemDisplayRefsByIDs,
-  getItemRefByID,
-} from "./item-ref.ts";
+import { getItemDisplayRefByID, getItemDisplayRefsByIDs } from "./item-ref.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
@@ -25,32 +20,6 @@ beforeEach(() => {
 
 afterEach(() => {
   sqlite.close();
-});
-
-describe("getItemRefByID", () => {
-  it("resolves a user-library item to its key and library, no scope needed", () => {
-    expect(getItemRefByID(db, 1)).toEqual({
-      itemID: 1,
-      key: "USER1",
-      libraryID: USER_LIBRARY_ID,
-      groupID: null,
-      indexedKey: "USER1",
-    });
-  });
-
-  it("attaches the group id and indexed key for a group-library item", () => {
-    expect(getItemRefByID(db, 7)).toEqual({
-      itemID: 7,
-      key: "GRP1",
-      libraryID: 2,
-      groupID: 17,
-      indexedKey: "GRP1g17",
-    });
-  });
-
-  it("returns null for an unknown item id", () => {
-    expect(getItemRefByID(db, 9999)).toBeNull();
-  });
 });
 
 describe("getItemDisplayRefByID", () => {
@@ -98,81 +67,6 @@ describe("getItemDisplayRefsByIDs", () => {
     expect([...refs.keys()].toSorted((a, b) => a - b)).toEqual([1, 6, 7]);
     for (const itemID of [1, 6, 7])
       expect(refs.get(itemID)).toEqual(getItemDisplayRefByID(db, itemID));
-  });
-});
-
-describe("getItemDisplayInfoByID", () => {
-  it("returns creator roles and the primary creator type", () => {
-    expect(getItemDisplayInfoByID(db, 1)).toEqual({
-      key: "USER1",
-      fields: {
-        title: "Alpha kernels",
-        citationKey: "doe2024alpha",
-        date: "2024-02-03 February 3, 2024",
-      },
-      primaryCreatorType: "author",
-      creators: [
-        {
-          firstName: "Jane",
-          lastName: "Doe",
-          fieldMode: 0,
-          creatorType: "author",
-        },
-        {
-          firstName: "Richard",
-          lastName: "Roe",
-          fieldMode: 0,
-          creatorType: "translator",
-        },
-        {
-          firstName: "Alice",
-          lastName: "Poe",
-          fieldMode: 0,
-          creatorType: "translator",
-        },
-      ],
-    });
-  });
-
-  it("returns null fields for an item without title, date, or creators", () => {
-    expect(getItemDisplayInfoByID(db, 6)).toEqual({
-      key: "USER2",
-      fields: {
-        title: null,
-        citationKey: null,
-        date: null,
-      },
-      primaryCreatorType: "author",
-      creators: [],
-    });
-  });
-
-  it("returns a raw year-only date and organization creator", () => {
-    expect(getItemDisplayInfoByID(db, 7)).toEqual({
-      key: "GRP1",
-      fields: {
-        title: "Group paper",
-        citationKey: "group2025paper",
-        date: "2025-00-00 2025",
-      },
-      primaryCreatorType: "author",
-      creators: [
-        {
-          firstName: null,
-          lastName: "Research Group",
-          fieldMode: 1,
-          creatorType: "author",
-        },
-      ],
-    });
-  });
-
-  it("returns null for a deleted item", () => {
-    expect(getItemDisplayInfoByID(db, 2)).toBeNull();
-  });
-
-  it("returns null for an unknown item id", () => {
-    expect(getItemDisplayInfoByID(db, 9999)).toBeNull();
   });
 });
 

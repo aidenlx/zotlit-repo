@@ -35,8 +35,10 @@ describe("the date fields", () => {
     expect(ZOTERO_DATE_FIELDS).toEqual([
       "date",
       "filingDate",
+      "originalDate",
       "dateDecided",
       "issueDate",
+      "priorityDate",
       "dateEnacted",
     ]);
   });

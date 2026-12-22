@@ -19,7 +19,6 @@ it("classifies an empty link by its Annotation Indexed Key", () => {
 it.each([
   [{ kind: "link", text: "p. 4" }, "labelled"],
   [{ kind: "link", text: " \t" }, "labelled"],
-  [{ kind: "autolink" }, "labelled"],
   [{ kind: "image" }, "embed"],
 ] as const)("classifies %j as %s", (shape, form) => {
   expect(

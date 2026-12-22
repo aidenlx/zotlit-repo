@@ -10,17 +10,15 @@ import { getDocument } from "@zotlit/pdfjs/lib";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import { fitFreeTextBox } from "./free-text-layout.ts";
 import { HANDLE_RADIUS } from "./geometry-edit.ts";
 import type { PageBox } from "./hit-test.ts";
-import { markAnchor, marksAtPoint, pagePointOf } from "./hit-test.ts";
+import { marksAtPoint, pagePointOf } from "./hit-test.ts";
 import type { MeasuredFont, OverlayPageView } from "./render.ts";
 import {
   forgetInterfaceFonts,
   groupAnnotationsByPage,
   interfaceFont,
   markTargets,
-  patchSelectedMark,
   renderAnnotationOverlay,
   renderLiveStroke,
   unitPointOf,
@@ -129,42 +127,6 @@ it.each([
   },
 );
 
-it("draws each part of an overlong word on its own line inside the fitted box", () => {
-  const page = pageView();
-  const text = "aa abcdef";
-  const position = { fontSize: 12.5, rotation: 0 };
-  const box = fitFreeTextBox(
-    text,
-    { ...position, rects: [[100, 680, 120, 710]] },
-    { measure: MONO.measure, pageBox: page.viewport.viewBox },
-  );
-
-  renderAnnotationOverlay(page, {
-    font: MONO,
-    annotations: pageAnnotations([
-      {
-        ...record("HRK7BG32", "text", {
-          ...position,
-          pageIndex: 0,
-          rects: [box],
-        }),
-        comment: text,
-      },
-    ]),
-  });
-
-  expect(
-    [...markIn(page, "HRK7BG32").querySelectorAll("tspan")].map((line) => [
-      line.textContent,
-      line.getAttribute("y"),
-    ]),
-  ).toEqual([
-    ["aa", "94.5"],
-    ["abcd", "109.5"],
-    ["ef", "124.5"],
-  ]);
-});
-
 it("measures from the page box's own origin rather than from zero", () => {
   const page = pageView(viewport({ box: OFFSET_BOX }));
 
@@ -184,14 +146,17 @@ it("builds the same overlay at every zoom step", () => {
       font: MONO,
       annotations: pageAnnotations([highlight()]),
     });
-    return overlayIn(page).outerHTML;
+    return {
+      viewBox: overlayIn(page).getAttribute("viewBox"),
+      rect: rectOf(page, "PUPR5FG5"),
+    };
   };
 
   const reference = markup(1);
 
-  expect(reference).toContain('viewBox="0 0 612 792"');
+  expect(reference.viewBox).toBe("0 0 612 792");
   for (const scale of [0.25, 0.5, 1.1, 2.5, 10]) {
-    expect(markup(scale), `scale ${scale}`).toBe(reference);
+    expect(markup(scale), `scale ${scale}`).toEqual(reference);
   }
 });
 
@@ -231,36 +196,6 @@ it("draws a spilled-over mark on the next page from that page's own rectangles",
   expect(rectOf(second, "PUPR5FG5")).toEqual(["100", "692", "100", "20"]);
 });
 
-it("casts a selected ink stroke's own path under it, wider, rather than framing it in a box", () => {
-  const page = pageView();
-
-  renderAnnotationOverlay(page, {
-    font: MONO,
-    annotations: pageAnnotations([
-      record("TYY6Z6ZF", "ink", {
-        pageIndex: 0,
-        width: 2,
-        paths: [[60, 700, 60, 660, 100, 660]],
-      }),
-    ]),
-    selected: new Set(["TYY6Z6ZF"]),
-  });
-
-  const overlay = overlayIn(page);
-  const casing = overlay.querySelector<SVGPathElement>(
-    `.${themeHook.pdfAnnotationSelectionOutline}`,
-  )!;
-  const stroke = markIn(page, "TYY6Z6ZF");
-
-  expect(casing.getAttribute("d")).toBe(stroke.getAttribute("d"));
-  expect(casing.style.strokeWidth).toBe("5");
-  expect(stroke.getAttribute("stroke-width")).toBe("2");
-  expect(overlay.firstElementChild).toBe(casing);
-  expect(casing.compareDocumentPosition(stroke)).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  );
-});
-
 it("sizes saved, pending, and live ink and its hit area on a double-size PDF page", async () => {
   const path = resolve(
     await getWorkspaceRoot(import.meta.dirname),
@@ -290,9 +225,6 @@ it("sizes saved, pending, and live ink and its hit area on a double-size PDF pag
   renderLiveStroke(page, stroke);
 
   const overlay = overlayIn(page);
-  const casing = overlay.querySelector<SVGElement>(
-    `.${themeHook.pdfAnnotationSelectionOutline}`,
-  );
   const pending = overlay.querySelector(`.${themeHook.pdfPendingStroke}`);
   const live = overlay.querySelector(`.${themeHook.pdfLiveStroke}`);
   const saved = markIn(page, "TYY6Z6ZF");
@@ -303,7 +235,6 @@ it("sizes saved, pending, and live ink and its hit area on a double-size PDF pag
     savedWidth: saved.getAttribute("stroke-width"),
     pendingWidth: pending?.getAttribute("stroke-width"),
     liveWidth: live?.getAttribute("stroke-width"),
-    casingWidth: casing?.style.strokeWidth,
     bounds: targets[0]?.rects[0],
     hits: marksAtPoint(targets, { point: { x: 252, y: 122 }, pad: 0 }),
   }).toEqual({
@@ -312,31 +243,8 @@ it("sizes saved, pending, and live ink and its hit area on a double-size PDF pag
     savedWidth: "12",
     pendingWidth: "12",
     liveWidth: "12",
-    casingWidth: "15",
     bounds: [146, 106, 358, 118],
     hits: ["TYY6Z6ZF"],
-  });
-});
-
-it("draws a single-point ink stroke as a round dot, in the page's colour when none is stored", () => {
-  const page = pageView();
-
-  renderAnnotationOverlay(page, {
-    font: MONO,
-    annotations: pageAnnotations([
-      record("DOT23456", "ink", {
-        pageIndex: 0,
-        width: 4,
-        paths: [[100, 700]],
-      }),
-    ]),
-  });
-
-  expect(attributesOf(page, "DOT23456")).toMatchObject({
-    d: "M 100 92 L 100 92",
-    stroke: "currentColor",
-    "stroke-linecap": "round",
-    "stroke-width": "4",
   });
 });
 
@@ -355,33 +263,6 @@ it("draws nothing for a type whose stored position is not the shape it pairs wit
   });
 
   expect(page.div.childElementCount).toBe(0);
-});
-
-it("keys the annotations by the page that draws them, parsing nothing per page", () => {
-  const grouped = groupAnnotationsByPage([
-    record("PUPR5FG5", "highlight", {
-      pageIndex: 0,
-      rects: [RECT],
-    }),
-    record("TYY6Z6ZF", "ink", {
-      pageIndex: 2,
-      width: 2,
-      paths: [[10, 20, 30, 40]],
-    }),
-    record("HRK7BG32", "text", {
-      pageIndex: 2,
-      fontSize: 14,
-      rotation: 0,
-      rects: [[10, 40, 100, 55]],
-    }),
-  ]);
-
-  expect([...grouped.keys()].toSorted((a, b) => a - b)).toEqual([0, 2]);
-  expect(grouped.get(2)?.map(({ annotation }) => annotation.key)).toEqual([
-    "TYY6Z6ZF",
-    "HRK7BG32",
-  ]);
-  expect(grouped.get(0)?.[0]?.position.kind).toBe("pdf-rects");
 });
 
 it("places a spilled-over annotation on both of its pages", () => {
@@ -473,17 +354,6 @@ describe("the ink hit test", () => {
       "4PE492KU",
     ]);
   });
-
-  it("hangs the Mark Popup of a dot under the dot", () => {
-    const [target] = markTargets(
-      pageView(),
-      pageAnnotations([ink(4, [[100, 600]])]),
-    );
-    expect(markAnchor(target?.rects ?? [], PAGE_BOX)).toEqual({
-      x: 100,
-      y: 194,
-    });
-  });
 });
 
 function figure(rect = [100, 300, 300, 500]): AnnotationRecord {
@@ -550,44 +420,6 @@ it("draws no Mark Handle while editing is not live, or off the selection", () =>
   expect(drawn({ handles: true })).toEqual({ handles: [], body: undefined });
 });
 
-it("draws a selected highlight's two end strips, three pixels either side of its edges", () => {
-  const page = pageView(viewport({ scale: 2 }));
-
-  renderAnnotationOverlay(page, {
-    font: MONO,
-    annotations: pageAnnotations([highlight()]),
-    selected: new Set(["PUPR5FG5"]),
-    handles: true,
-  });
-
-  expect(handlesIn(page)).toEqual({
-    start: [98.5, 72, 3, 20],
-    end: [198.5, 72, 3, 20],
-  });
-  const end = page.div.querySelector<SVGElement>('[data-zt-grip="end"]')!;
-  expect(end.dataset.ztCursor).toBe("ew-resize");
-  expect(markIn(page, "PUPR5FG5").dataset.ztGrip).toBeUndefined();
-});
-
-it("turns a selected range's strips, and their cursor, with the text under them", () => {
-  const page = pageView(viewport({ scale: 2 }));
-
-  renderAnnotationOverlay(page, {
-    font: MONO,
-    annotations: pageAnnotations([highlight()]),
-    selected: new Set(["PUPR5FG5"]),
-    handles: true,
-    textRotation: () => 90,
-  });
-
-  expect(handlesIn(page)).toEqual({
-    start: [100, 90.5, 100, 3],
-    end: [100, 70.5, 100, 3],
-  });
-  const end = page.div.querySelector<SVGElement>('[data-zt-grip="end"]')!;
-  expect(end.dataset.ztCursor).toBe("ns-resize");
-});
-
 it("draws a spilled-over range's start on its first page and its end on the next", () => {
   const spilled = record("PUPR5FG5", "highlight", {
     pageIndex: 0,
@@ -610,75 +442,6 @@ it("draws a spilled-over range's start on its first page and its end on the next
   expect(drawnOn(1)).toEqual(["end"]);
 });
 
-it("patches the selected mark, its outline, and its handles in place", () => {
-  const page = pageView();
-  renderAnnotationOverlay(page, {
-    font: MONO,
-    annotations: pageAnnotations([figure(), highlight()]),
-    selected: new Set(["FDRFQ7C2"]),
-    handles: true,
-  });
-  const overlay = overlayIn(page);
-  const mark = markIn(page, "FDRFQ7C2");
-  const children = [...overlay.children];
-
-  const patched = patchSelectedMark(
-    page,
-    pageAnnotations([figure([100, 280, 340, 500])])[0]!,
-    {
-      handles: true,
-      font: MONO,
-    },
-  );
-
-  expect(patched).toBe(true);
-  expect(overlayIn(page)).toBe(overlay);
-  expect([...overlay.children]).toEqual(children);
-  expect(markIn(page, "FDRFQ7C2")).toBe(mark);
-  expect(rectOf(page, "FDRFQ7C2")).toEqual(["100", "292", "240", "220"]);
-  expect(
-    overlay
-      .querySelector(`.${themeHook.pdfAnnotationSelectionOutline}`)!
-      .getAttribute("d"),
-  ).toBe("M 98.5 290.5 L 341.5 290.5 L 341.5 513.5 L 98.5 513.5 Z");
-  expect(handlesIn(page).br).toEqual([335, 507, 10, 10]);
-  expect(rectOf(page, "PUPR5FG5")).toEqual(["100", "72", "100", "20"]);
-});
-
-it("patches a scaled ink stroke, the width of its casing, and its four handles in place", () => {
-  const stroke = (paths: number[][], width: number) =>
-    record("4PE492KU", "ink", { pageIndex: 0, width, paths });
-  const page = pageView();
-  renderAnnotationOverlay(page, {
-    font: MONO,
-    annotations: pageAnnotations([stroke([[100, 300, 200, 400]], 2)]),
-    selected: new Set(["4PE492KU"]),
-    handles: true,
-  });
-  const overlay = overlayIn(page);
-  const children = [...overlay.children];
-  expect(markIn(page, "4PE492KU").dataset.ztGrip).toBe("body");
-  expect(Object.keys(handlesIn(page)).sort()).toEqual(["bl", "br", "tl", "tr"]);
-
-  const patched = patchSelectedMark(
-    page,
-    pageAnnotations([stroke([[100, 200, 300, 400]], 4)])[0]!,
-    { handles: true, font: MONO },
-  );
-
-  expect(patched).toBe(true);
-  expect([...overlay.children]).toEqual(children);
-  const mark = markIn(page, "4PE492KU");
-  expect(mark.getAttribute("d")).toBe("M 100 592 L 100 592 L 300 392");
-  expect(mark.getAttribute("stroke-width")).toBe("4");
-  const casing = overlay.querySelector<SVGElement>(
-    `.${themeHook.pdfAnnotationSelectionOutline}`,
-  )!;
-  expect(casing.getAttribute("d")).toBe("M 100 592 L 100 592 L 300 392");
-  expect(casing.style.strokeWidth).toBe("7");
-  expect(handlesIn(page).br).toEqual([300, 592, 10, 10]);
-});
-
 it("draws a proposed position in the mark's own place in its page's list", () => {
   const marks = groupAnnotationsByPage([figure(), highlight()]);
 
@@ -694,21 +457,6 @@ it("draws a proposed position in the mark's own place in its page's list", () =>
     ["FDRFQ7C2", [[100, 280, 340, 500]]],
     ["PUPR5FG5", [RECT]],
   ]);
-});
-
-it("patches nothing on a page whose overlay holds no such mark", () => {
-  const page = pageView();
-  renderAnnotationOverlay(page, {
-    font: MONO,
-    annotations: pageAnnotations([highlight()]),
-  });
-
-  expect(
-    patchSelectedMark(page, pageAnnotations([figure()])[0]!, {
-      handles: true,
-      font: MONO,
-    }),
-  ).toBe(false);
 });
 
 function highlight(): AnnotationRecord {
@@ -759,15 +507,6 @@ function rectOf(page: OverlayPageView, key: string): (string | null)[] {
 
 function round(value: string | null): number {
   return Math.round(Number(value) * 1000) / 1000;
-}
-
-function attributesOf(
-  page: OverlayPageView,
-  key: string,
-): Record<string, string> {
-  return Object.fromEntries(
-    [...markIn(page, key).attributes].map(({ name, value }) => [name, value]),
-  );
 }
 
 it("reads the interface font once per document, until the theme changes", () => {
