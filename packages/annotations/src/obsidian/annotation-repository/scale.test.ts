@@ -90,7 +90,7 @@ function seedAttachments(
     const suffix = `${ALPHABET[Math.floor(i / ALPHABET.length)]}${ALPHABET[i % ALPHABET.length]}`;
     const attachment = { itemID: 1000 + i, key: `MANYAT${suffix}` };
     const annotation = { itemID: 2000 + i, key: `MANYAN${suffix}` };
-    client.$client.exec(
+    client.sqlite.exec(
       `insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
          values
            (${attachment.itemID}, 2, '2025-02-04 12:00:00', '2025-02-04 12:00:00', 1, '${attachment.key}'),

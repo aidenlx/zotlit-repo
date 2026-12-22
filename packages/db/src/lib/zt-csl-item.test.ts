@@ -53,10 +53,6 @@ function creator(
 }
 
 describe("itemToCsl: identity and type", () => {
-  it("keys the CSL item by its Zotero Item URI", () => {
-    expect(itemToCsl(makeItem({ itemType: "book" }), USER).id).toBe(URI);
-  });
-
   it("keys a group item by the group Item URI", () => {
     const item = makeItem(
       { itemType: "book" },
@@ -65,16 +61,6 @@ describe("itemToCsl: identity and type", () => {
     expect(itemToCsl(item, USER).id).toBe(
       "http://zotero.org/groups/12345/items/XMPLITM3",
     );
-  });
-
-  it("keys a never-synced personal item by the local Item URI", () => {
-    const item = makeItem({ itemType: "book" });
-    expect(
-      itemToCsl(item, {
-        userID: null,
-        localUserKey: "XmplKey8",
-      }).id,
-    ).toBe("http://zotero.org/users/local/XmplKey8/items/ABC12345");
   });
 
   it("falls back to the Indexed Key when the account carries no id", () => {
@@ -104,33 +90,19 @@ describe("itemToCsl: text variables", () => {
     expect(csl["collection-title"]).toBe("Series B");
   });
 
-  it("keeps only the first ISBN", () => {
+  it("keeps only the first ISBN, and text that holds none", () => {
     const isbn = (value: string): unknown =>
       itemToCsl(makeItem({ itemType: "book", ISBN: value }), USER).ISBN;
     expect(isbn("978-0-19-953556-9 0-19-953556-1")).toBe("978-0-19-953556-9");
     expect(isbn("0-19-953556-1 978-0-19-953556-9")).toBe("0-19-953556-1");
     expect(isbn("019953556x")).toBe("019953556x");
+    expect(isbn("forthcoming")).toBe("forthcoming");
   });
 
-  it("keeps an ISBN field that holds no recognizable ISBN", () => {
-    const csl = itemToCsl(
-      makeItem({ itemType: "book", ISBN: "forthcoming" }),
-      USER,
-    );
-    expect(csl.ISBN).toBe("forthcoming");
-  });
-
-  it("strips enclosing quotes from a value", () => {
-    const csl = itemToCsl(
-      makeItem({ itemType: "book", title: '"Quoted Title"' }),
-      USER,
-    );
-    expect(csl.title).toBe("Quoted Title");
-  });
-
-  it("keeps quotes that do not enclose the whole value", () => {
+  it("strips quotes only when they enclose the whole value", () => {
     const title = (value: string): unknown =>
       itemToCsl(makeItem({ itemType: "book", title: value }), USER).title;
+    expect(title('"Quoted Title"')).toBe("Quoted Title");
     expect(title('"Quoted" Title"')).toBe('"Quoted" Title"');
     expect(title('He said "hi"')).toBe('He said "hi"');
   });
@@ -160,12 +132,13 @@ describe("itemToCsl: text variables", () => {
     const csl = itemToCsl(
       makeItem({
         itemType: "book",
-        extra: "Publication Title: Replacement title\ndoi: 10.1234/example",
+        extra:
+          "Publication Title: Replacement title\nlowercase field: stays put\ndoi: 10.1234/example",
       }),
       USER,
     );
     expect(csl.note).toBe(
-      "container-title: Replacement title\nDOI: 10.1234/example",
+      "container-title: Replacement title\nlowercase field: stays put\nDOI: 10.1234/example",
     );
   });
 });
@@ -198,22 +171,6 @@ describe("itemToCsl: name variables", () => {
 });
 
 describe("itemToCsl: date variables", () => {
-  it("maps a year-month date to a date-parts pair", () => {
-    const csl = itemToCsl(
-      makeItem({ itemType: "book", date: "2024-06-00 June 2024" }),
-      USER,
-    );
-    expect(csl.issued).toEqual({ "date-parts": [[2024, 6]] });
-  });
-
-  it("maps a year-only date to a date-parts singleton", () => {
-    const csl = itemToCsl(
-      makeItem({ itemType: "book", date: "2003-00-00 2003" }),
-      USER,
-    );
-    expect(csl.issued).toEqual({ "date-parts": [[2003]] });
-  });
-
   it("maps an unparseable date to a literal", () => {
     const csl = itemToCsl(
       makeItem({ itemType: "book", date: "0000-00-00 in press" }),

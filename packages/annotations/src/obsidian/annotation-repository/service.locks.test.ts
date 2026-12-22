@@ -853,7 +853,7 @@ it.effect(
       const sent = requests.length;
 
       const synced = yield* nextChangeOf(service);
-      client.$client.exec(
+      client.sqlite.exec(
         `insert into settings (setting, key, value) values ('account', 'userID', ${ME});`,
       );
       dbEvents.emit("changed");
@@ -935,7 +935,7 @@ it.effect(
         kind: "stepped",
         restoredAsCreator: { count: 2 },
       });
-      client.$client.exec(
+      client.sqlite.exec(
         `insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
        values (80, 4, '2026-09-26 12:00:00', '2026-09-26 12:00:00', 2, 'MADE2345'),
               (81, 4, '2026-09-26 12:00:00', '2026-09-26 12:00:00', 2, 'MADE2346');

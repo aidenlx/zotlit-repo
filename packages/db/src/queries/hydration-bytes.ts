@@ -1,7 +1,8 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
 
-import { defineQuery } from "./_shared.ts";
+import { sql } from "@zotlit/sqlite";
+
+import { jsonList } from "./_shared.ts";
 
 type Source =
   | {
@@ -14,54 +15,43 @@ type Source =
       readonly ids: readonly number[];
     };
 
-const sizeQuery = defineQuery<{ entries: string; libraryID: number }>()((
-  db,
-  { placeholder },
-  { kind }: { kind: Source["kind"] },
-) => {
+const ANNOTATION_FIELDS = [
+  "text",
+  "comment",
+  "position",
+  "sortIndex",
+  "color",
+  "pageLabel",
+  "authorName",
+];
+
+export function hydrationReadBytes(db: ZoteroDatabase, source: Source): number {
+  const { kind } = source;
   const annotations =
     kind === "attachment-annotations" || kind === "annotation-keys";
-  const table = sql.identifier(annotations ? "itemAnnotations" : "itemNotes");
   const fields = annotations
-    ? [
-        "text",
-        "comment",
-        "position",
-        "sortIndex",
-        "color",
-        "pageLabel",
-        "authorName",
-      ]
+    ? ANNOTATION_FIELDS
     : kind === "note-bodies"
       ? ["title", "note"]
       : ["title"];
   const bytes = fields.map(
-    (field) =>
-      sql`coalesce(length(cast(h.${sql.identifier(field)} as blob)),0)`,
+    (field) => `coalesce(length(cast(h.${field} as blob)), 0)`,
   );
-  const entries = sql`(select value from json_each(${placeholder("entries")}))`;
-  const selected =
-    kind === "note-bodies" || kind === "annotation-keys"
-      ? sql`i.libraryID=${placeholder("libraryID")} and i.key in ${entries}`
-      : sql`h.${sql.identifier(kind === "note-refs" ? "itemID" : "parentItemID")} in ${entries}`;
   const tags = annotations
-    ? sql`+ (select coalesce(sum(512 + 16*coalesce(length(cast(t.name as blob)),0)),0)
-      from itemTags it join tags t on t.tagID=it.tagID where it.itemID=h.itemID)`
+    ? sql`+ (select coalesce(sum(512 + 16 * coalesce(length(cast(t.name as blob)), 0)), 0)
+      from itemTags as it join tags as t on t.tagID = it.tagID where it.itemID = h.itemID)`
     : sql``;
-  return db
-    .select({
-      n: sql<number>`coalesce(sum(2048 + 16*(${sql.join(bytes, sql`+`)}) ${tags}),0)`,
-    })
-    .from(sql`${table} h join items i on i.itemID=h.itemID`)
-    .where(
-      sql`${selected} ${kind === "note-refs" ? sql`` : sql`and not exists (select 1 from deletedItems d where d.itemID=i.itemID)`}`,
-    );
-});
-
-export function hydrationReadBytes(db: ZoteroDatabase, source: Source): number {
-  const row = sizeQuery.prepared(db, { kind: source.kind }).get({
-    entries: JSON.stringify("keys" in source ? source.keys : source.ids),
-    libraryID: "libraryID" in source ? source.libraryID : 0,
-  });
-  return Number(row!.n);
+  const selected =
+    "keys" in source
+      ? sql`i.libraryID = ${source.libraryID} and i.key in (select value from json_each(${jsonList(source.keys)}))`
+      : sql`h.${sql.raw(kind === "note-refs" ? "itemID" : "parentItemID")} in (select value from json_each(${jsonList(source.ids)}))`;
+  const live =
+    kind === "note-refs"
+      ? sql``
+      : sql`and not exists (select 1 from deletedItems as d where d.itemID = i.itemID)`;
+  return db.get<{ bytes: number }>(
+    sql`select coalesce(sum(2048 + 16 * (${sql.raw(bytes.join(" + "))}) ${tags}), 0) as bytes
+    from ${sql.raw(annotations ? "itemAnnotations" : "itemNotes")} as h join items as i on i.itemID = h.itemID
+    where ${selected} ${live}`,
+  )!.bytes;
 }

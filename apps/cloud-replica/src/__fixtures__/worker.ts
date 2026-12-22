@@ -5,9 +5,8 @@ import { TestClock } from "effect/testing";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { ItemQueryStatementObserver } from "@zotlit/db/item-query";
 import { ItemQueryTuning } from "@zotlit/item-query";
-import { openWasmClient } from "@zotlit/db/client/wasm";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
+import { sqliteWasmTrampolines } from "@zotlit/sqlite/trampolines";
 import type { RowStore } from "@zotlit/page-store";
 import { openPageStore } from "@zotlit/page-store";
 import { durableObjectRowStore } from "@zotlit/page-store/durable-object";
@@ -683,7 +682,7 @@ export class TestReplica extends Replica {
     });
     try {
       for (const file of files) {
-        const database = openWasmClient(engine, { file });
+        const database = engine.open({ file });
         try {
           read(file, database.db);
         } finally {

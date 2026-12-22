@@ -907,7 +907,7 @@ async function createFixture(options?: {
   [Symbol.asyncDispose](): Promise<void>;
 }> {
   const client = createClient(":memory:");
-  const sqlite = client.$client;
+  const sqlite = client.sqlite;
   const writeCalls: string[] = [];
   try {
     seed(sqlite);

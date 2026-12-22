@@ -19,7 +19,7 @@ import { ITEM_QUERY_READERS } from "@zotlit/db/item-query";
 
 import { searchModel } from "./__fixtures__/search-model.ts";
 import type { Run, RunEvent, RunOptions } from "./__fixtures__/test-helpers.ts";
-import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { boundValue, runEffect } from "./__fixtures__/test-helpers.ts";
 import type { CandidateFallback } from "./candidate-plan.ts";
 import { CANDIDATE_FALLBACKS } from "./candidate-plan.ts";
 import type { ItemQueryRequest, QueryResult } from "./index.ts";
@@ -1060,16 +1060,13 @@ describe("the Item IDs one statement covers", () => {
           ? [event.statement]
           : [],
       );
-      for (const { reader, params } of windows) {
-        const { afterItemID, throughItemID } = params as {
-          afterItemID?: number;
-          throughItemID?: number;
-        };
+      for (const window of windows) {
+        const { reader } = window;
+        const afterItemID = boundValue(window, "itemID > ?") as number;
+        const throughItemID = boundValue(window, "itemID <= ?") as number;
         expect(typeof afterItemID, reader).toBe("number");
         expect(typeof throughItemID, reader).toBe("number");
-        expect(throughItemID! - afterItemID!, reader).toBeLessThanOrEqual(
-          2_000,
-        );
+        expect(throughItemID - afterItemID, reader).toBeLessThanOrEqual(2_000);
       }
     },
   );

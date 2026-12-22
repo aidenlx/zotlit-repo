@@ -1,11 +1,19 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
 
 import type { SearchGroup } from "@zotlit/shared/search-string";
+import { sql } from "@zotlit/sqlite";
 
 import type { HitCondition } from "./hit-condition.ts";
 import { hitHolds } from "./hit-condition.ts";
 import { childTypes } from "./records.ts";
+import {
+  countMetaTables,
+  unitBuildCounts,
+  unitIndexState,
+  unitRanksBetween,
+  unitRanksIn,
+  unitsUnderPapers,
+} from "./sql/queries.gen.ts";
 import type { SearchToken } from "./statements.ts";
 import {
   UNIT_PHRASE_TOKENS,
@@ -24,13 +32,6 @@ export interface UnitTerm {
   readonly quoted: boolean;
   readonly excluded: boolean;
 }
-
-export const UNIT_WEIGHTS: Readonly<Record<UnitColumn, number>> = {
-  text: 2,
-  comment: 3,
-  abstract: 1,
-  note: 2,
-};
 
 const UNIT_COLUMNS = [
   "text",
@@ -177,21 +178,6 @@ export interface UnitRow {
   readonly score: number;
 }
 
-const BM25 = sql.raw(
-  `bm25(unitIndex, ${UNIT_COLUMNS.map((column) => UNIT_WEIGHTS[column]).join(", ")})`,
-);
-
-const VISIBLE_UNITS = sql`from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
-        left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
-        left join itemAttachments as a on a.itemID = n.parentItemID
-        left join itemNotes as o on s.kind = 'note' and o.itemID = i.itemID
-        cross join items as p on p.itemID = case s.kind when 'annotation' then a.parentItemID when 'note' then o.parentItemID else i.itemID end
-        cross join itemTypesCombined as t on t.itemTypeID = p.itemTypeID
-        where t.typeName not in (${childTypes})
-          and i.itemID not in (select itemID from deletedItems)
-          and p.itemID not in (select itemID from deletedItems)
-          and (s.kind <> 'annotation' or a.itemID not in (select itemID from deletedItems))`;
-
 export interface UnitRank {
   readonly unitID: number;
   readonly rank: number;
@@ -216,18 +202,10 @@ export function unitWindowRanks(
     readonly above?: number | undefined;
   },
 ): UnitWindowRanks {
-  const rows = db.all<{ unitID: number; rank: number }>(
-    sql`select rowid as unitID, ${BM25} as rank from unitIndex
-      where unitIndex match ${match} and rowid < ${below} and rowid > ${above}
-      order by rowid desc limit ${window + 1}`,
-  );
-  return {
-    more: rows.length > window,
-    ranks: rows.slice(0, window).map(({ unitID, rank }) => ({
-      unitID: Number(unitID),
-      rank,
-    })),
-  };
+  const rows = db.all(
+    unitRanksBetween({ match, below, above, limit: window + 1 }),
+  ) as UnitRank[];
+  return { more: rows.length > window, ranks: rows.slice(0, window) };
 }
 
 export function unitsOfPapers(
@@ -235,22 +213,10 @@ export function unitsOfPapers(
   paperIDs: readonly number[],
 ): number[] {
   return db
-    .all<{ unitID: number }>(
-      sql`with p as materialized (select value as itemID from json_each(${JSON.stringify(paperIDs)})),
-          m as (
-            select itemID from p
-            union all
-            select o.itemID from p cross join itemNotes as o on o.parentItemID = p.itemID
-            union all
-            select n.itemID from p cross join itemAttachments as a on a.parentItemID = p.itemID
-              cross join itemAnnotations as n on n.parentItemID = a.itemID
-          )
-        select u.unitID from m cross join unitIndexUnits as u on u.itemID = m.itemID`,
-    )
-    .map(({ unitID }) => Number(unitID));
+    .all(unitsUnderPapers({ paperIDs: JSON.stringify(paperIDs) }))
+    .map(({ unitID }) => unitID);
 }
 
-/** The + keeps the list out of the full-text query: as its constraint, SQLite runs the full-text query one time for each unit. */
 export function unitSetRanks(
   db: ZoteroDatabase,
   {
@@ -259,13 +225,14 @@ export function unitSetRanks(
   }: { readonly match: string; readonly unitIDs: readonly number[] },
 ): UnitRank[] {
   if (unitIDs.length === 0) return [];
-  return db
-    .all<UnitRank>(
-      sql`select rowid as unitID, ${BM25} as rank from unitIndex
-        where unitIndex match ${match} and rowid >= ${Math.min(...unitIDs)} and rowid <= ${Math.max(...unitIDs)}
-          and +rowid in (select value from json_each(${JSON.stringify(unitIDs)}))`,
-    )
-    .map(({ unitID, rank }) => ({ unitID: Number(unitID), rank }));
+  return db.all(
+    unitRanksIn({
+      match,
+      first: Math.min(...unitIDs),
+      last: Math.max(...unitIDs),
+      unitIDs: JSON.stringify(unitIDs),
+    }),
+  ) as UnitRank[];
 }
 
 export function unitWindowRows(
@@ -290,19 +257,20 @@ export function unitWindowRows(
           cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = u.libraryID
         )
         select s.unitID, s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID
-        ${VISIBLE_UNITS}
+        from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
+        left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
+        left join itemAttachments as a on a.itemID = n.parentItemID
+        left join itemNotes as o on s.kind = 'note' and o.itemID = i.itemID
+        cross join items as p on p.itemID = case s.kind when 'annotation' then a.parentItemID when 'note' then o.parentItemID else i.itemID end
+        cross join itemTypesCombined as t on t.itemTypeID = p.itemTypeID
+        where t.typeName not in (${childTypes})
+          and i.itemID not in (select itemID from deletedItems)
+          and p.itemID not in (select itemID from deletedItems)
+          and (s.kind <> 'annotation' or a.itemID not in (select itemID from deletedItems))
           and ${hitHolds(hit, { unit: sql`s.itemID`, attachment: sql`a.itemID`, paper: sql`p.itemID`, color: sql`n.color` })}
         order by s.place`,
     )
-    .map((row) => ({
-      kind: row.kind,
-      key: row.key,
-      itemID: Number(row.itemID),
-      attachmentID: row.attachmentID === null ? null : Number(row.attachmentID),
-      parentItemID: Number(row.parentItemID),
-      libraryID: Number(row.libraryID),
-      score: -rankOf.get(Number(row.unitID))!,
-    }));
+    .map(({ unitID, ...row }) => ({ ...row, score: -rankOf.get(unitID)! }));
 }
 
 export type UnitRange = [start: number, end: number];
@@ -312,30 +280,16 @@ export type UnitIndexMeta =
   | { readonly _tag: "building"; readonly cursor: number }
   | { readonly _tag: "ready" };
 
-const numberOrNull = (value: number | null): number | null =>
-  value === null ? null : Number(value);
-
 export function readUnitIndexMeta(db: ZoteroDatabase): UnitIndexMeta {
-  const tables = db.all(
-    sql`select name from sqlite_master where type = 'table' and name in ('unitIndexMeta', 'itemIndexMeta')`,
-  );
-  if (tables.length < 2) return { _tag: "outdated" };
-  const row = db.get<
-    Record<"version" | "tokenizer" | "items" | "cursor", number | null>
-  >(
-    sql`select (select value from unitIndexMeta where key = 'version') as version,
-      (select value from unitIndexMeta where key = 'tokenizer') as tokenizer,
-      (select value from itemIndexMeta where key = 'tokenizer') as items,
-      (select value from unitIndexMeta where key = 'cursor') as cursor`,
-  )!;
-  const tokenizer = numberOrNull(row.tokenizer);
+  if (db.get(countMetaTables())!.count < 2) return { _tag: "outdated" };
+  const { version, tokenizer, itemTokenizer, cursor } =
+    db.get(unitIndexState())!;
   if (
-    numberOrNull(row.version) !== UNIT_INDEX_VERSION ||
+    version !== UNIT_INDEX_VERSION ||
     tokenizer === null ||
-    tokenizer !== numberOrNull(row.items)
+    tokenizer !== itemTokenizer
   )
     return { _tag: "outdated" };
-  const cursor = numberOrNull(row.cursor);
   return cursor === null ? { _tag: "ready" } : { _tag: "building", cursor };
 }
 
@@ -343,9 +297,5 @@ export function unitBuildProgress(
   db: ZoteroDatabase,
   cursor: number,
 ): { readonly done: number; readonly total: number } {
-  const row = db.get<{ done: number; total: number }>(
-    sql`select (select count(*) from items where itemID <= ${cursor}) as done,
-      (select count(*) from items) as total`,
-  )!;
-  return { done: Number(row.done), total: Number(row.total) };
+  return db.get(unitBuildCounts({ cursor }))!;
 }

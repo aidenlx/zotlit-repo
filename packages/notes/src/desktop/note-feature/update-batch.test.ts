@@ -193,8 +193,8 @@ let db: NodeDatabaseClient;
 
 function seedDatabase(): NodeDatabaseClient {
   const client = createClient(":memory:");
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     insert into libraries (libraryID, type) values
       (${USER_LIBRARY_ID}, 'user'), (${GROUP_LIBRARY.libraryID}, 'group');
     insert into groups (groupID, libraryID, name) values
@@ -216,7 +216,7 @@ function itemsIn(byLibrary: ReadonlyMap<number, number>): void {
     )
       .replace("T", " ")
       .slice(0, 19);
-    db.$client.exec(`
+    db.sqlite.exec(`
       insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
         values (${itemID}, 1, '${modified}', '${modified}', ${libraryID}, 'ITEM${itemID}');
       insert into itemDataValues (valueID, value) values (${itemID}, 'Item ${itemID}');
@@ -226,7 +226,7 @@ function itemsIn(byLibrary: ReadonlyMap<number, number>): void {
 }
 
 function collectionHolds(libraryID: number, itemIDs: readonly number[]): void {
-  db.$client.exec(`
+  db.sqlite.exec(`
     delete from collections where libraryID = ${libraryID};
     insert into collections (collectionID, collectionName, libraryID, key)
       values (200, 'Shared', ${libraryID}, '${COLLECTION}');
@@ -451,7 +451,7 @@ beforeEach(() => {
   chooseProfile.mockReset();
   currentScope = scopeOf([PERSONAL_LIBRARY]);
   caseResources = new AsyncDisposableStack();
-  db = caseResources.adopt(seedDatabase(), (client) => client.$client.close());
+  db = caseResources.adopt(seedDatabase(), (client) => client.sqlite.close());
   return () => caseResources.disposeAsync();
 });
 
@@ -2344,7 +2344,7 @@ describe("runBatchUpdateAll", () => {
       () =>
         Effect.gen(function* () {
           collectionHolds(GROUP_LIBRARY.libraryID, []);
-          db.$client.exec(
+          db.sqlite.exec(
             `delete from collections where libraryID = ${USER_LIBRARY_ID}`,
           );
 

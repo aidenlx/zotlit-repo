@@ -127,8 +127,8 @@ async function openFixture(mode: string, library: LibrarySourceKind = "file") {
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(`${parent}/vault-`);
   const client = createClient(":memory:");
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     insert into libraries (libraryID, type) values (1, 'user');
     ${library === "file" ? "insert into settings (setting,key,value) values ('localAPI','serverID','SERVER000001');" : ""}
     insert into items (itemID,itemTypeID,dateAdded,dateModified,libraryID,key) values
@@ -315,7 +315,7 @@ async function openFixture(mode: string, library: LibrarySourceKind = "file") {
     },
     async close() {
       await zoteroReads[Symbol.asyncDispose]();
-      client.$client.close();
+      client.sqlite.close();
       await rm(root, { recursive: true, force: true });
     },
   };

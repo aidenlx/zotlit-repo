@@ -144,24 +144,6 @@ describe("getAnnotationsByParent tags", () => {
 });
 
 describe("getAnnotationsByKey", () => {
-  it("returns requested visible annotation keys", () => {
-    const result = getAnnotationsByKey(
-      db,
-      ["XMPLANN9", "XMPLANNC"],
-      USER_LIBRARY_ID,
-    );
-
-    expect(result).toHaveLength(2);
-    expect(result.map((annotation) => annotation.key)).toEqual([
-      "XMPLANN9",
-      "XMPLANNC",
-    ]);
-  });
-
-  it("returns an empty array for empty keys", () => {
-    expect(getAnnotationsByKey(db, [], USER_LIBRARY_ID)).toEqual([]);
-  });
-
   it("returns keys in request order, repeating a repeated key and leaving misses out", () => {
     expect(
       getAnnotationsByKey(

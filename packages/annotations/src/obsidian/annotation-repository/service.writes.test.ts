@@ -240,7 +240,7 @@ it.effect(
       ).toBe("#ff6666");
       yield* Effect.promise(() => sending.promise);
       serverID = "Zzzz11119999";
-      client.$client.exec(
+      client.sqlite.exec(
         `update settings set value = '${serverID}' where setting = 'localAPI' and key = 'serverID'`,
       );
       dbEvents.emit("changed");
@@ -1586,7 +1586,7 @@ it.effect.each([
         return acquire();
       });
       if (switched) {
-        client.$client.exec(
+        client.sqlite.exec(
           "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",
         );
       }
@@ -1632,10 +1632,10 @@ it.effect("rejects verification from an old database generation", () =>
         }),
     );
     const oldClient = createClient(":memory:");
-    stack.defer(() => oldClient.$client.close());
-    createFixtureSchema(oldClient.$client);
-    oldClient.$client.exec(FIXTURE_ROWS);
-    oldClient.$client.exec(`
+    stack.defer(() => oldClient.sqlite.close());
+    createFixtureSchema(oldClient.sqlite);
+    oldClient.sqlite.exec(FIXTURE_ROWS);
+    oldClient.sqlite.exec(`
     insert into version (schema, version) values ('userdata', 129), ('compatibility', 9);
     insert into libraries (libraryID, type, clientVersion) values (1, 'user', 37);
     insert into settings (setting, key, value) values ('localAPI', 'serverID', '${SERVER_ID}');
@@ -1654,7 +1654,7 @@ it.effect("rejects verification from an old database generation", () =>
     reply.resolve(writeAccepted(38));
     yield* Effect.promise(() => verification.promise);
 
-    client.$client.exec(
+    client.sqlite.exec(
       "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",
     );
     dbEvents.emit("changed");
@@ -1820,7 +1820,7 @@ it.effect.each([false, true])(
         kind: "created",
         annotationKey: MADE.key,
       });
-      client.$client.exec(
+      client.sqlite.exec(
         "update libraries set clientVersion = 43 where libraryID = 1",
       );
       dbEvents.emit("changed");

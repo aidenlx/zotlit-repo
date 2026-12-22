@@ -69,6 +69,29 @@ export interface Run<A, E> {
   events: RunEvent[];
 }
 
+/** The value of the parameter that ends `term` in the text of a statement, such as `itemID > ?`. */
+export function boundValue(
+  { statement: { text, values } }: StatementRun,
+  term: string,
+): unknown {
+  const at = text.indexOf(term);
+  return at < 0
+    ? undefined
+    : values[text.slice(0, at + term.length).split("?").length - 2];
+}
+
+/** The list of a term such as `itemID in`, when the statement has the term. */
+export function boundList(
+  run: StatementRun,
+  column: string,
+): number[] | undefined {
+  const list = boundValue(
+    run,
+    `${column} in (select value from json_each(?`,
+  );
+  return list === undefined ? undefined : (JSON.parse(list as string) as number[]);
+}
+
 export const TEST_NOW = "2024-07-15T12:00:00Z";
 
 export async function runEffect<A, E>(

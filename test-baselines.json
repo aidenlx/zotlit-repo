@@ -11,7 +11,7 @@
     "packages/annotations/src/core/excerpt-image/encode.browser-test.ts": 4,
     "packages/annotations/src/core/excerpt-image/queue-chromium.browser-test.ts": 8,
     "packages/citations/src/worker/citation-index/scan-note-scaling.test.ts": 2,
-    "packages/drizzle-sqlite-wasm/src/__fixtures__/workerd/worker.ts": 2,
+    "packages/sqlite/src/__fixtures__/workerd/worker.ts": 2,
     "packages/e2e/src/account.e2e.ts": 1,
     "packages/e2e/src/annotations.e2e.ts": 2,
     "packages/e2e/src/citation-index.e2e.ts": 17,

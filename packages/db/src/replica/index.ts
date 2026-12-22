@@ -22,13 +22,13 @@ export {
 export {
   drain,
   emptyReport,
-  hasTable,
   ReplicaWriter,
   type WaveReport,
   type WriterMode,
   type WriterOptions,
 } from "./writer.ts";
 export { WAVE_SIZE, waves } from "./wave.ts";
+export { hasTable } from "#search/index-tables.ts";
 export { closeBuild, closeState, MEMBER_RANGE, SEARCH_RANGE } from "./close.ts";
 export {
   appendInbox,

@@ -1,43 +1,16 @@
-import { and, eq, notExists } from "drizzle-orm";
 import { Effect } from "effect";
 
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
-import { defineStatement } from "./database.ts";
-
-import { collections, deletedCollections } from "#drizzle/schema.ts";
+import { readRows } from "./database.ts";
+import { liveCollections } from "./sql/queries.gen.ts";
 
 export type CollectionPaths = ReadonlyMap<number, readonly string[]>;
-
-const liveCollectionsStatement = defineStatement<{ libraryID: number }>(
-  "collection-paths",
-)((db, { placeholder }) =>
-  db
-    .select({
-      collectionID: collections.collectionID,
-      name: collections.collectionName,
-      parentID: collections.parentCollectionID,
-    })
-    .from(collections)
-    .where(
-      and(
-        eq(collections.libraryID, placeholder("libraryID")),
-        notExists(
-          db
-            .select({ collectionID: deletedCollections.collectionID })
-            .from(deletedCollections)
-            .where(
-              eq(deletedCollections.collectionID, collections.collectionID),
-            ),
-        ),
-      ),
-    ),
-);
 
 export function readCollectionPaths(library: {
   libraryID: number;
 }): Effect.Effect<CollectionPaths, ItemQueryReaderError, ItemQueryDatabase> {
   return Effect.gen(function* () {
-    const rows = yield* liveCollectionsStatement.all(library);
+    const rows = yield* readRows("collection-paths", liveCollections(library));
     return yield* Effect.sync(() => {
       const nodes = new Map(rows.map((row) => [row.collectionID, row]));
       const paths = new Map<number, readonly string[] | null>();

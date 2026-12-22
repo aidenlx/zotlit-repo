@@ -23,7 +23,7 @@ import {
   getNotesByKey,
 } from "@zotlit/db";
 import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
-import { ItemQueryDatabase } from "@zotlit/db/item-query";
+import { checkDatabaseLayout, ItemQueryDatabase } from "@zotlit/db/item-query";
 import { WAVE_SIZE } from "@zotlit/db/replica";
 import { collectQuery, consumeQuery, ITEMS } from "@zotlit/item-query";
 import {
@@ -320,6 +320,8 @@ function measureLibrary(
               OPEN_STATEMENTS,
             );
             const db = yield* store.borrow;
+            // A client reads its layout once. Count it here, not in the first Item Query below.
+            checkDatabaseLayout(db);
             expect(getLibraries(db)).toHaveLength(1);
             return db;
           }),

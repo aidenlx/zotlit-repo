@@ -2,8 +2,9 @@ import { expect, it } from "vitest";
 
 import { djb2a } from "@zotlit/protocol";
 
+import { UNIT_DDL } from "./ddl.ts";
 import { UNIT_PREFIX_LENGTHS } from "./unit-limits.ts";
-import { UNIT_DDL, UNIT_INDEX_VERSION } from "./units.ts";
+import { UNIT_INDEX_VERSION } from "./units.ts";
 
 it("moves the unit index version with each change of the tables of the unit index, such as its prefix lengths", () => {
   expect(

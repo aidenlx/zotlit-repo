@@ -4,7 +4,6 @@ import { describe, expect } from "vitest";
 
 import { getItemsByKey } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
-import { openWasmClient } from "@zotlit/db/client/wasm";
 import { closeState } from "@zotlit/db/replica";
 import { replicaViolations } from "@zotlit/db/replica/invariants";
 import type { ReplicaCheckOptions } from "@zotlit/db/replica/invariants";
@@ -143,7 +142,7 @@ const staging = (
 ) =>
   Effect.sync(() =>
     REPLICA_FILES.filter((file) => sqlite.has(file)).flatMap((file) => {
-      using client = openWasmClient(sqlite, { file });
+      using client = sqlite.open({ file });
       return replicaViolations(client.db, options);
     }),
   );
@@ -564,7 +563,7 @@ describe("a language rebuild stopped inside its close", () => {
         stopping = false;
         expect(
           (() => {
-            using client = openWasmClient(sqlite, { file: REPLICA_FILES[1] });
+            using client = sqlite.open({ file: REPLICA_FILES[1] });
             return closeState(client.db);
           })(),
         ).toBe("started");
@@ -641,7 +640,7 @@ describe("a language rebuild stopped inside its download", () => {
             .slice(from)
             .flatMap((request) => request.query.itemKey?.split(",") ?? []);
         const rows = (file: string) => {
-          using client = openWasmClient(kept.engine, { file });
+          using client = kept.engine.open({ file });
           return client.db.all<{ key: string; version: number }>(
             "select key, version from items order by key",
           );
@@ -694,7 +693,7 @@ describe("a language rebuild stopped inside its download", () => {
         );
         yield* Context.get(context, Connection).refresh;
         yield* Scope.close(scope, Exit.void);
-        using client = openWasmClient(fresh.engine, { file: REPLICA_FILES[0] });
+        using client = fresh.engine.open({ file: REPLICA_FILES[0] });
         expect(rebuilt).toEqual(
           client.db.all("select key, version from items order by key"),
         );
@@ -750,7 +749,7 @@ describe("a first build stopped after each commit of its close (D38)", () => {
 
   const facts = ({ sqlite }: SearchWorld) =>
     Effect.sync(() => {
-      using client = openWasmClient(sqlite, { file: REPLICA_FILE });
+      using client = sqlite.open({ file: REPLICA_FILE });
       const { db } = client;
       const search = db.get<{ n: number }>(
         "select count(*) as n from sqlite_schema where name = 'itemIndexItems'",

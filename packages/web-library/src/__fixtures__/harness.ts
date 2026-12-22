@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql } from "@zotlit/sqlite";
 import { Effect, Redacted } from "effect";
 
 import type { ZoteroWriteDatabase } from "@zotlit/db";

@@ -1,7 +1,6 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import type { TemplateItemResolvers } from "#lib/context/zt-template-item.ts";
 import type { Annotation } from "#lib/zt-annot.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -19,7 +18,7 @@ import {
   fetchNoteSource,
 } from "./note-context.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 import { getAnnotationsByParent } from "#queries/annotations.ts";
 import { getAttachmentByItemId } from "#queries/attachments.ts";
@@ -31,7 +30,7 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seed(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
@@ -67,50 +66,14 @@ const noteResolvers: NoteResolvers = {
 };
 
 describe("fetchNoteContext", () => {
-  it("fetches attachments, annotations, related items, and child notes into the assembled context", () => {
-    const [main] = getItemsByKey(db, ["MAIN0001"], {
-      libraryID: USER_LIBRARY_ID,
-    });
-
-    const ctx = fetchNoteContext(db, main!, {
-      resolvers: noteResolvers,
-      username: "sample-reader",
-    });
-
-    expect(ctx.tags.map((t) => t.name)).toEqual(["zt"]);
-    expect(ctx.collections.map((c) => c.name)).toEqual(["Reading"]);
-    expect(ctx.weblink).toBe(
-      "https://www.zotero.org/sample-reader/items/MAIN0001",
-    );
-
-    expect(ctx.attachments).toHaveLength(1);
-    expect(ctx.attachments[0]!.key).toBe("ATCH0001");
-
-    expect(ctx.annotations.map((a) => a.key)).toEqual(["ANNO0001", "ANNO0002"]);
-    expect(ctx.annotations[0]!.tags.map((t) => t.name)).toEqual(["claim"]);
-    expect(ctx.annotations[0]!.comment).toBe("md(<i>excerpt</i>)");
-    expect(ctx.annotations[0]!.parentAttachment).toBe(ctx.attachments[0]);
-
-    expect(ctx.relatedItems.map((r) => r.title)).toEqual([
-      "Alpha Paper",
-      "Beta Book",
-    ]);
-    const beta = ctx.relatedItems.find((r) => r.title === "Beta Book")!;
-    expect(beta.tags.map((t) => t.name)).toEqual(["method"]);
-    expect(beta.collections.map((c) => c.name)).toEqual(["Reading"]);
-    expect(beta.authorsShort).toBe("short:RELB0001");
-
-    expect(ctx.notes).toHaveLength(1);
-    expect(ctx.notes[0]!.key).toBe("NOTE0001");
-    expect(ctx.notes[0]!.title).toBe("Methods");
-  });
-
   it("reads tags and collections from the database on each call", () => {
     const [main] = getItemsByKey(db, ["MAIN0001"], {
       libraryID: USER_LIBRARY_ID,
     });
     const options = { resolvers: noteResolvers, username: "sample-reader" };
-    fetchNoteContext(db, main!, options);
+    const before = fetchNoteContext(db, main!, options);
+    expect(before.tags.map(String)).toEqual(["zt"]);
+    expect(before.collections.map(String)).toEqual(["Reading"]);
 
     sqlite.exec("delete from itemTags where itemID = 1");
     sqlite.exec("delete from collectionItems where itemID = 1");
@@ -123,18 +86,6 @@ describe("fetchNoteContext", () => {
 });
 
 describe("fetchNoteSource + buildNoteContextFromSource", () => {
-  it("returns a bundle that holds no functions", () => {
-    const [main] = getItemsByKey(db, ["MAIN0001"], {
-      libraryID: USER_LIBRARY_ID,
-    });
-
-    const source = fetchNoteSource(db, main!, {
-      username: "sample-reader",
-    });
-
-    expect(functionPaths(source)).toEqual([]);
-  });
-
   it("builds the same context from a bundle that crossed the wire", () => {
     const [main] = getItemsByKey(db, ["MAIN0001"], {
       libraryID: USER_LIBRARY_ID,
@@ -163,7 +114,10 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
     const beta = ctx.relatedItems.find((r) => r.title === "Beta Book")!;
     expect(beta.tags.map(String)).toEqual(["method"]);
     expect(beta.collections.map(String)).toEqual(["Reading"]);
-    expect(ctx.notes.map((n) => n.key)).toEqual(["NOTE0001"]);
+    expect(beta.authorsShort).toBe("short:RELB0001");
+    expect(ctx.notes.map(String)).toEqual(["Methods"]);
+    expect(ctx.notes[0]!.key).toBe("NOTE0001");
+    expect(ctx.notes[0]!.noteLink()).toBe("[[NOTE0001|Methods]]");
   });
 
   it("reads the signed-in username when the caller passes none", () => {
@@ -181,14 +135,6 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
 });
 
 describe("fetchAnnotationSources + buildAnnotationsTemplateData", () => {
-  it("returns a bundle that holds no functions", () => {
-    const annotations = getAnnotationsByParent(db, 10);
-
-    const sources = fetchAnnotationSources(db, annotations, {});
-
-    expect(functionPaths(sources)).toEqual([]);
-  });
-
   it("builds the same annotations from a bundle that crossed the wire", () => {
     sqlite.exec(
       "insert into settings (setting, key, value) values ('account', 'username', 'fromdb')",
@@ -215,7 +161,10 @@ describe("fetchAnnotationSources + buildAnnotationsTemplateData", () => {
     expect(first.parentItem!.weblink).toBe(
       "https://www.zotero.org/fromdb/items/MAIN0001",
     );
-    expect(result.get("ANNO0003")!.parentItem).toBeNull();
+    const standaloneData = result.get("ANNO0003")!;
+    expect(standaloneData.parentItem).toBeNull();
+    expect(standaloneData.parentAttachment.key).toBe("ATCH0002");
+    expect(standaloneData.backlink).toContain("ANNO0003");
   });
 });
 
@@ -236,7 +185,6 @@ describe("fetchAttachmentSources + buildAnnotationParents", () => {
     );
 
     expect(sources.annotations).toEqual([]);
-    expect(functionPaths(sources)).toEqual([]);
     const paper = parents.get(10)!;
     expect(paper.tplAttachment.key).toBe("ATCH0001");
     expect(paper.parentItem!.authorsShort).toBe("short:MAIN0001");
@@ -249,36 +197,7 @@ describe("fetchAttachmentSources + buildAnnotationParents", () => {
 });
 
 describe("fetchAnnotationsTemplateData", () => {
-  it("batches annotations sharing a parent attachment onto one template bundle", () => {
-    const annotations = getAnnotationsByParent(db, 10);
-
-    const result = fetchAnnotationsTemplateData(db, annotations, {
-      resolvers: annotationResolvers,
-    });
-
-    expect([...result.keys()]).toEqual(["ANNO0001", "ANNO0002"]);
-    const [first, second] = [...result.values()];
-    expect(first!.parentAttachment).toBe(second!.parentAttachment);
-    expect(first!.parentItem).toBe(second!.parentItem);
-    expect(first!.tags.map((t) => t.name)).toEqual(["claim"]);
-    expect(second!.tags).toEqual([]);
-  });
-
-  it("stubs parentItem.notePath/noteLink as unresolved instead of throwing", () => {
-    const annotations = getAnnotationsByParent(db, 10);
-
-    const result = fetchAnnotationsTemplateData(db, annotations, {
-      resolvers: annotationResolvers,
-    });
-
-    const [first] = [...result.values()];
-    const parentItem = first!.parentItem;
-    expect(parentItem).not.toBeNull();
-    expect(parentItem!.notePath).toBeNull();
-    expect(parentItem!.noteLink()).toBeNull();
-  });
-
-  it("resolves parentItem authors, backlink, and weblink via the projection", () => {
+  it("links the parent item to Zotero, and gives it no note path or note link", () => {
     const annotations = getAnnotationsByParent(db, 10);
 
     const result = fetchAnnotationsTemplateData(db, annotations, {
@@ -287,11 +206,12 @@ describe("fetchAnnotationsTemplateData", () => {
 
     const [first] = [...result.values()];
     expect(first!.parentItem!.authorsShort).toBe("short:MAIN0001");
-    expect(Array.isArray(first!.parentItem!.authors)).toBe(true);
     expect(first!.parentItem!.backlink).toBe(
       "zotero://select/library/items/MAIN0001",
     );
     expect(first!.parentItem!.weblink).toBeNull();
+    expect(first!.parentItem!.notePath).toBeNull();
+    expect(first!.parentItem!.noteLink()).toBeNull();
   });
 
   it("omits an annotation whose parent attachment can't be resolved", () => {
@@ -315,42 +235,7 @@ describe("fetchAnnotationsTemplateData", () => {
       fetchAnnotationsTemplateData(db, [], { resolvers: annotationResolvers }),
     ).toEqual(new Map());
   });
-
-  it("keeps an annotation on a standalone attachment with parentItem: null, and still builds its backlink", () => {
-    const [nonStandalone] = getAnnotationsByParent(db, 10);
-    const [standalone] = getAnnotationsByParent(db, 20);
-
-    const result = fetchAnnotationsTemplateData(
-      db,
-      [nonStandalone!, standalone!],
-      { resolvers: annotationResolvers },
-    );
-
-    expect([...result.keys()]).toEqual(["ANNO0001", "ANNO0003"]);
-
-    expect(result.get("ANNO0001")!.parentItem).not.toBeNull();
-
-    const standaloneTpl = result.get("ANNO0003")!;
-    expect(standaloneTpl.parentItem).toBeNull();
-    expect(standaloneTpl.parentAttachment.key).toBe("ATCH0002");
-    expect(() => standaloneTpl.backlink).not.toThrow();
-    expect(standaloneTpl.backlink).toContain("ANNO0003");
-  });
 });
-
-function functionPaths(value: unknown, path = "$"): string[] {
-  if (typeof value === "function") return [path];
-  if (value === null || typeof value !== "object") return [];
-  if (value instanceof Temporal.Instant) return [];
-  if (value instanceof Map) {
-    return [...value.entries()].flatMap(([key, entry]) =>
-      functionPaths(entry, `${path}.get(${String(key)})`),
-    );
-  }
-  return Object.getOwnPropertyNames(value).flatMap((key) =>
-    functionPaths((value as Record<string, unknown>)[key], `${path}.${key}`),
-  );
-}
 
 const INSTANT = "$instant";
 

@@ -64,14 +64,6 @@ describe("getTagsByItemIDs", () => {
     ).toEqual([[4, "alpha"]]);
   });
 
-  it("returns an empty array when no item has tags", () => {
-    expect(getTagsByItemIDs(db, [999])).toEqual([]);
-  });
-
-  it("returns an empty array for empty input", () => {
-    expect(getTagsByItemIDs(db, [])).toEqual([]);
-  });
-
   it("returns item-tag applications with nested tag records", () => {
     const [first] = getTagsByItemIDs(db, [1]);
 

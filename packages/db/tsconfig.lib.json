@@ -6,6 +6,6 @@
     "isolatedDeclarations": false,
     "types": ["node-24"]
   },
-  "include": ["./src/**/*.ts", "./drizzle/**/*.ts"],
+  "include": ["./src/**/*.ts"],
   "exclude": ["./node_modules", "./src/**/*.test.ts"]
 }

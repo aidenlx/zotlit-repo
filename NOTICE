@@ -223,7 +223,6 @@ bundled code. A package that ships no licence file takes it from licences/,
 for the version that licences/manifest.json names:
 
   licences/sqlite-wasm-LICENSE.md — @sqlite.org/sqlite-wasm (Apache-2.0)
-  licences/drizzle-orm-LICENSE    — drizzle-orm (Apache-2.0)
 
 The worker.mjs of the Cloud Replica Build (apps/cloud-replica/scripts/pack.ts)
 starts with the same generated licences. The build also holds this NOTICE, the

@@ -28,7 +28,7 @@ const DOC_GLOBS = [
   "skills/*/SKILL.md",
   "**/DESIGN.md",
   "**/models/MANIFEST.md",
-  "packages/db/drizzle/ZOTERO_MIGRATION.md",
+  "packages/db/ZOTERO_SCHEMA.md",
   ".github/*.md",
 ];
 

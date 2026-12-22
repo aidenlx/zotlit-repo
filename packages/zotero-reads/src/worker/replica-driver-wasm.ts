@@ -1,5 +1,4 @@
-import { openWasmClient } from "@zotlit/db/client/wasm";
-import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
 
 import type { ReplicaDriver, ReplicaHandle } from "./replica-driver.ts";
 import { replicaPragmas } from "./replica-driver.ts";
@@ -22,13 +21,10 @@ export function wasmReplicaDriver(
     open: (file): ReplicaHandle => {
       let statements = 0;
       let counting = true;
-      const database = openWasmClient(engine, {
+      const database = engine.open({
         file,
-        jit: true,
-        logger: {
-          logQuery: () => {
-            if (counting) statements++;
-          },
+        observe: () => {
+          if (counting) statements++;
         },
       });
       try {
