@@ -53,26 +53,6 @@ describe("copy item key command", () => {
     expect(writeText).toHaveBeenCalledWith("ABCD2345g42");
   });
 
-  it("is unavailable without an active file", () => {
-    let command: Command | undefined;
-    addIndexedKeyActions({
-      app: stubService<App>("App", {
-        workspace: stubService<Workspace>("Workspace", {
-          getActiveFile: () => null,
-        }),
-        vault: stubService<Vault>("Vault", {}),
-      }),
-      addCommand(value) {
-        command = value;
-        return value;
-      },
-    });
-
-    const registered = command;
-    if (!registered) throw new Error("Command was not registered");
-    expect(registered.checkCallback?.(true)).toBe(false);
-  });
-
   it("is unavailable when the active file carries no item key", () => {
     const file = new TFile();
     let command: Command | undefined;

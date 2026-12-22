@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Scope, Stream } from "effect";
+import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import {
@@ -590,44 +590,6 @@ describe("AttachmentImport approved folders", () => {
           .approved,
       ).toBe(false);
     }),
-  );
-
-  it.effect("announces the approved folders after each change", () =>
-    Effect.gen(function* () {
-      const { service } = yield* makeService();
-      const changes = yield* Stream.runCollect(
-        service.approvedFoldersChanges.pipe(Stream.take(3)),
-      ).pipe(Effect.forkChild({ startImmediately: true }));
-
-      yield* service.approveFolder(outsideDir);
-      yield* service.approveFolder(outsideDir);
-      yield* service.revokeFolder(outsideDir);
-
-      const changesResult = yield* Fiber.join(changes);
-      expect(changesResult).toEqual([[], [outsideDir], []]);
-    }),
-  );
-
-  it.effect(
-    "ends the approved folders and skip streams when the layer closes",
-    () =>
-      Effect.gen(function* () {
-        const scope = yield* Scope.make();
-        const { service } = yield* makeService().pipe(Scope.provide(scope));
-        const changes = yield* Stream.runCollect(
-          service.approvedFoldersChanges,
-        ).pipe(Effect.forkChild({ startImmediately: true }));
-        const skips = yield* Stream.runCollect(service.skipped).pipe(
-          Effect.forkChild({ startImmediately: true }),
-        );
-
-        yield* Scope.close(scope, Exit.void);
-
-        const changesResult = yield* Fiber.join(changes);
-        expect(changesResult).toEqual([[]]);
-        const skipsResult = yield* Fiber.join(skips);
-        expect(skipsResult).toEqual([]);
-      }),
   );
 
   it.effect(

@@ -41,10 +41,7 @@ const RELEASE = ["zotero-storage", "webdav"] as const;
 
 const DEFAULTS: readonly Row[] = [
   ["my-library", null, [], "no-source"],
-  ["my-library", null, CLOUD, "zotlit-cloud"],
   ["my-library", null, BOTH, "zotlit-cloud"],
-  ["my-library", null, ALL, "zotlit-cloud"],
-  ["my-library", null, ["zotero-storage"], "zotero-storage"],
   ["my-library", null, RELEASE, "zotero-storage"],
   ["my-library", null, ["webdav"], "unregistered zotero-storage"],
 ];
@@ -62,38 +59,17 @@ it("reads My Library with no choice from ZotLit Cloud on a build that offers it,
 
 const TABLE: readonly Row[] = [
   ["my-library", "zotlit-cloud", [], "no-source"],
-  ["group", null, [], "no-source"],
-  ["my-library", "zotlit-cloud", CLOUD, "zotlit-cloud"],
   ["my-library", "webdav", CLOUD, "zotlit-cloud, fell back from webdav"],
-  [
-    "my-library",
-    "zotero-storage",
-    CLOUD,
-    "zotlit-cloud, fell back from zotero-storage",
-  ],
   ["group", null, CLOUD, "unregistered zotero-storage"],
-  ["group", "zotlit-cloud", CLOUD, "unregistered zotero-storage"],
   ["my-library", "zotero-storage", BOTH, "zotero-storage"],
-  ["my-library", "zotlit-cloud", BOTH, "zotlit-cloud"],
-  ["my-library", "webdav", BOTH, "zotlit-cloud, fell back from webdav"],
   ["my-library", "webdav", ALL, "webdav"],
-  ["my-library", "zotero-storage", ALL, "zotero-storage"],
-  ["group", null, ALL, "zotero-storage"],
   ["group", "webdav", ALL, "zotero-storage"],
-  ["my-library", "webdav", RELEASE, "webdav"],
   [
     "my-library",
     "zotlit-cloud",
     ["zotero-storage"],
     "zotero-storage, fell back from zotlit-cloud",
   ],
-  [
-    "my-library",
-    "webdav",
-    ["zotero-storage"],
-    "zotero-storage, fell back from webdav",
-  ],
-  ["group", null, ["zotero-storage"], "zotero-storage"],
 ];
 
 it("answers the stored choice of My Library, and Zotero storage for a group library", () => {

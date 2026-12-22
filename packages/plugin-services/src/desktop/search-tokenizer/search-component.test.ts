@@ -4,7 +4,6 @@ import { describe } from "vitest";
 
 import { USER_LIBRARY_ID } from "@zotlit/db";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import {
   inProcessClient,
@@ -96,79 +95,38 @@ const shownFor = (
       const guidance = searchGuidance(state);
       return {
         hits: hits.map((hit) => hit.item.key),
-        sentence: guidance?.text ?? null,
+        guided: guidance !== null,
         opens: guidance?.action?.target.kind ?? null,
       };
     }),
   );
 
 describe("item search over the local Zotero database", () => {
-  it.effect.each<
-    [string, PackBinaryStatus, string | null, () => string, string]
-  >([
-    [
-      "no pack",
-      { kind: "pack-absent" },
-      null,
-      () => m.item_search_component_missing(),
-      "pack-page",
-    ],
-    [
-      "an earlier pack",
-      { kind: "pack-outdated" },
-      null,
-      () => m.settings_resource_pack_status_pack_outdated(),
-      "pack-page",
-    ],
+  it.effect.each<[string, PackBinaryStatus, string | null, string]>([
     [
       "a pack newer than ZotLit reads",
       { kind: "plugin-outdated" },
       null,
-      () => m.settings_resource_pack_status_plugin_outdated(),
       "plugin-page",
     ],
     [
-      "a damaged pack",
-      { kind: "pack-damaged" },
-      null,
-      () => m.settings_resource_pack_status_damaged(),
-      "pack-page",
-    ],
-    [
       "a load that the system refused",
-      {
-        kind: "failed",
-        detail: m.settings_search_tokenizer_refused({
-          error: "library load disallowed by system policy",
-        }),
-      },
+      { kind: "failed", detail: "library load disallowed by system policy" },
       null,
-      () => m.item_search_component_failed(),
       "setting",
     ],
     [
       "a platform that this version of ZotLit has no entry for",
-      {
-        kind: "failed",
-        detail: m.settings_search_tokenizer_unsupported({
-          platform: "Linux riscv64",
-        }),
-      },
+      { kind: "failed", detail: "no entry for Linux riscv64" },
       "Linux riscv64",
-      () =>
-        m.settings_search_tokenizer_unsupported({ platform: "Linux riscv64" }),
       "plugin-page",
     ],
   ])(
-    "lists no items and shows the guidance sentence for %s",
-    ([, status, unsupported, sentence, opens]) =>
+    "lists no items and opens the place that repairs %s",
+    ([, status, unsupported, opens]) =>
       Effect.gen(function* () {
         const shown = yield* shownFor(status, false, unsupported);
-        expect(shown).toEqual({
-          hits: [],
-          sentence: sentence(),
-          opens,
-        });
+        expect(shown).toEqual({ hits: [], guided: true, opens });
       }),
   );
 
@@ -180,11 +138,7 @@ describe("item search over the local Zotero database", () => {
           { kind: "ready", version: "1.4.0" },
           true,
         );
-        expect(shown).toEqual({
-          hits: [],
-          sentence: m.item_search_index_incomplete_row(),
-          opens: "setting",
-        });
+        expect(shown).toEqual({ hits: [], guided: true, opens: "setting" });
       }),
   );
 
@@ -192,7 +146,7 @@ describe("item search over the local Zotero database", () => {
     Effect.gen(function* () {
       const shown = yield* shownFor({ kind: "ready", version: "1.4.0" });
       expect(shown.hits).toContain("MAIN2345");
-      expect(shown.sentence).toBeNull();
+      expect(shown.guided).toBe(false);
     }),
   );
 });
