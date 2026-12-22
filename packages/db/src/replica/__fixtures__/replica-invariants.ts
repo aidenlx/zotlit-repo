@@ -1,13 +1,13 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
+import { sql } from "@zotlit/sqlite";
 
 import { djb2a } from "@zotlit/protocol";
 
 import { zoteroActivity } from "#queries/index-items.ts";
 import type { RemoteLibrary } from "#replica/sync-store.ts";
-import { unlisted } from "#replica/sync-store.ts";
 import { BUILD_TABLES } from "#replica/sync-tables.ts";
-import { hasTable, list } from "#replica/writer.ts";
+import { list } from "#replica/writer.ts";
+import { hasTable } from "#search/index-tables.ts";
 
 export type ReplicaRule =
   | "pass-has-target"
@@ -74,16 +74,16 @@ function orphans(db: ZoteroDatabase): ReplicaViolation[] {
   const links = LINKS.filter(([table]) => hasTable(db, table));
   if (links.length === 0) return [];
   return db
-    .all<{ key: string }>(
-      sql.join(
+    .all(
+      sql<{ key: string }>`${sql.join(
         links.map(
           ([table, column, parent, key]) =>
             sql`select ${`${table}.${column}=`} || c.${sql.identifier(column)} as key
               from ${sql.identifier(table)} as c where c.${sql.identifier(column)} is not null
               and not exists (select 1 from ${sql.identifier(parent)} as p where p.${sql.identifier(key)} = c.${sql.identifier(column)})`,
         ),
-        sql` union all `,
-      ),
+        " union all ",
+      )}`,
     )
     .map((row) => ({ rule: "row-has-parent", library: null, key: row.key }));
 }
@@ -135,7 +135,9 @@ export function replicaViolations(
               and a.username = (select cast(value as text) from settings where setting = 'account' and key = 'username')
           union all select 'pass-is-listed', libraryType, remoteID, null
             from replicaSyncLibraries l where ${downloaded} and state in ('downloading', 'complete')
-              and ${unlisted(listed ?? [], sql`l.libraryType`, sql`l.remoteID`)}
+              and not exists (
+                select 1 from json_each(${JSON.stringify((listed ?? []).map(({ type, id }) => [type, id]))}) as j
+                where j.value ->> 0 = l.libraryType and j.value ->> 1 = l.remoteID)
           union all select 'value-has-one-link', null, null, v.valueID
             from itemDataValues v where (select count(*) from itemData d where d.valueID = v.valueID) != 1
           union all select 'creator-has-one-link', null, null, c.creatorID
@@ -174,7 +176,7 @@ export function replicaViolations(
         library:
           libraryType === null
             ? null
-            : { type: libraryType, id: Number(remoteID) },
+            : { type: libraryType, id: remoteID! },
         ...(key === null ? {} : { key: String(key) }),
       })),
     ...orphans(db),

@@ -94,8 +94,8 @@ function fakeWorkers(
       const context = yield* Layer.build(
         layerRcRef(() => {
           const client = createClient(":memory:");
-          createFixtureSchema(client.$client);
-          client.$client.exec(
+          createFixtureSchema(client.sqlite);
+          client.sqlite.exec(
             `insert into libraries (libraryID, type, version, clientVersion) values (1, 'user', ${n}, 0)`,
           );
           return nodeClient(client);

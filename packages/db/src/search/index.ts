@@ -25,7 +25,6 @@ export {
 export {
   readUnitIndexMeta,
   UNIT_RANKED_PER_HIT,
-  UNIT_WEIGHTS,
   unitBuildProgress,
   unitMatch,
   unitQuery,

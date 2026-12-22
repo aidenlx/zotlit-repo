@@ -1,6 +1,20 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
 
+import { sql } from "@zotlit/sqlite";
+
+import {
+  KEY_INDEX_DDL,
+  KEY_INDEXES,
+  SEARCH_TABLE_DDL,
+  TABLE_DDL,
+} from "./ddl.ts";
+import {
+  itemIndexMeta,
+  itemKeyIndexes,
+  replicaItemIndexState,
+  tablePresent,
+  writeItemIndexMeta,
+} from "./sql/queries.gen.ts";
 import { createUnitIndex } from "./units.ts";
 
 const SEARCH_INDEX_VERSION = 1;
@@ -29,52 +43,8 @@ export function searchSizes(budgetMiB: number): SearchSizes {
   };
 }
 
-const SEARCH_TABLE_DDL: readonly string[] = [
-  `create virtual table itemIndex using fts5(
-    title, shortTitle, creators, venue, year, tokenize = 'zotlit', prefix = '1 2')`,
-  `create virtual table itemIndexTerms using fts5vocab(itemIndex, row)`,
-  `create table itemIndexItems (
-    itemID integer primary key,
-    libraryID integer not null,
-    key text not null,
-    citationKey text not null,
-    modified text not null,
-    activity integer)`,
-  `create table itemIndexMeta (
-    key text primary key,
-    value integer not null) without rowid`,
-];
-
-const KEY_INDEXES = {
-  itemIndexItemKeys: "(key)",
-  itemIndexCitationKeys: "(citationKey)",
-  itemIndexModified: "(modified desc, key)",
-  itemIndexActivity: "(activity desc, key, libraryID)",
-} as const;
-
-export const KEY_INDEX_DDL: readonly string[] = Object.entries(KEY_INDEXES).map(
-  ([name, columns]) =>
-    `create index if not exists ${name} on itemIndexItems ${columns}`,
-);
-
-const TABLE_DDL: readonly string[] = [
-  ...SEARCH_TABLE_DDL,
-  `create table itemIndexPending (itemID integer primary key)`,
-];
-
-function storedVersions(db: ZoteroDatabase): Map<string, number> {
-  const present = db.get(
-    sql`select 1 from sqlite_master where type = 'table' and name = 'itemIndexMeta'`,
-  );
-  if (present === undefined) return new Map();
-  return new Map(
-    db
-      .all<{ key: string; value: number }>(
-        sql`select key, value from itemIndexMeta`,
-      )
-      .map((row) => [row.key, Number(row.value)]),
-  );
-}
+export const hasTable = (db: ZoteroDatabase, name: string): boolean =>
+  db.get(tablePresent({ name })) !== undefined;
 
 function dropIndex(db: ZoteroDatabase): void {
   for (const table of [...SEARCH_INDEX_TABLES].reverse())
@@ -85,18 +55,28 @@ export function isSearchIndexCurrent(
   db: ZoteroDatabase,
   tokenizerVersion: number,
 ): boolean {
-  const stored = storedVersions(db);
+  if (!hasTable(db, "itemIndexMeta")) return false;
+  const stored = new Map(
+    db.all(itemIndexMeta()).map(({ key, value }) => [key, value]),
+  );
   return (
     stored.get("index") === SEARCH_INDEX_VERSION &&
     stored.get("tokenizer") === tokenizerVersion
   );
 }
 
+export function writeItemIndexValues(
+  db: ZoteroDatabase,
+  values: Readonly<Record<string, number>>,
+): void {
+  db.run(writeItemIndexMeta({ values: JSON.stringify(values) }));
+}
+
 function recordVersions(db: ZoteroDatabase, tokenizerVersion: number): void {
-  db.run(
-    sql`insert into itemIndexMeta (key, value)
-      values ('index', ${SEARCH_INDEX_VERSION}), ('tokenizer', ${tokenizerVersion})`,
-  );
+  writeItemIndexValues(db, {
+    index: SEARCH_INDEX_VERSION,
+    tokenizer: tokenizerVersion,
+  });
 }
 
 export type ReplicaItemIndex = "current" | "queued" | "stale";
@@ -105,13 +85,14 @@ export function storedReplicaItemIndex(
   db: ZoteroDatabase,
   tokenizerVersion: number,
 ): ReplicaItemIndex {
-  const row = db.get<{ current: number; queued: number }>(
-    sql`select coalesce((select value from itemIndexMeta where key = 'index') = ${SEARCH_INDEX_VERSION}
-        and (select value from itemIndexMeta where key = 'tokenizer') = ${tokenizerVersion}, 0) as current,
-      exists (select 1 from sqlite_master where type = 'table' and name = 'itemIndexPending') as queued`,
+  const row = db.get(
+    replicaItemIndexState({
+      version: SEARCH_INDEX_VERSION,
+      tokenizer: tokenizerVersion,
+    }),
   )!;
-  if (Number(row.current) !== 1) return "stale";
-  return Number(row.queued) === 1 ? "queued" : "current";
+  if (row.current !== 1) return "stale";
+  return row.queued === 1 ? "queued" : "current";
 }
 
 export function createSearchIndex(
@@ -119,7 +100,7 @@ export function createSearchIndex(
   tokenizerVersion: number,
 ): void {
   dropIndex(db);
-  for (const statement of TABLE_DDL) db.run(sql.raw(statement));
+  for (const statement of TABLE_DDL) db.run(statement);
   recordVersions(db, tokenizerVersion);
   createUnitIndex(db, tokenizerVersion);
 }
@@ -128,27 +109,24 @@ export function createReplicaSearchTables(
   db: ZoteroDatabase,
   tokenizerVersion: number,
 ): void {
-  for (const statement of SEARCH_TABLE_DDL) db.run(sql.raw(statement));
+  for (const statement of SEARCH_TABLE_DDL) db.run(statement);
   recordVersions(db, tokenizerVersion);
   createUnitIndex(db, tokenizerVersion);
 }
 
+const presentKeyIndexes = (db: ZoteroDatabase) =>
+  db.all(itemKeyIndexes()).map(({ name }) => name!);
+
 export function dropReplicaItemKeyIndex(db: ZoteroDatabase): boolean {
-  const present = db.get<{ name: string }>(
-    sql`select name from sqlite_master where type = 'index'
-      and name in (${sql.join(
-        Object.keys(KEY_INDEXES).map((name) => sql`${name}`),
-        sql`, `,
-      )}) limit 1`,
-  );
+  const present = presentKeyIndexes(db).find((name) => name in KEY_INDEXES);
   if (present === undefined) return false;
-  db.run(sql`drop index ${sql.identifier(present.name)}`);
+  db.run(sql`drop index ${sql.identifier(present)}`);
   return true;
 }
 
 export function emptyReplicaItemTexts(db: ZoteroDatabase): void {
-  db.run(sql`drop table itemIndex`);
-  db.run(sql.raw(SEARCH_TABLE_DDL[0]!));
+  db.run("drop table itemIndex");
+  db.run(SEARCH_TABLE_DDL[0]!);
 }
 
 export function createQueuedReplicaItemIndex(
@@ -156,21 +134,14 @@ export function createQueuedReplicaItemIndex(
   tokenizerVersion: number,
 ): void {
   dropIndex(db);
-  for (const statement of [...TABLE_DDL, ...KEY_INDEX_DDL])
-    db.run(sql.raw(statement));
+  for (const statement of [...TABLE_DDL, ...KEY_INDEX_DDL]) db.run(statement);
   recordVersions(db, tokenizerVersion);
 }
 
 const SORT_CACHE_KIB = 1024;
 
 const missingKeyIndex = (db: ZoteroDatabase): number => {
-  const present = new Set(
-    db
-      .all<{ name: string }>(
-        sql`select name from sqlite_master where type = 'index' and tbl_name = 'itemIndexItems'`,
-      )
-      .map(({ name }) => name),
-  );
+  const present = new Set(presentKeyIndexes(db));
   return Object.keys(KEY_INDEXES).findIndex((name) => !present.has(name));
 };
 
@@ -180,14 +151,12 @@ export const hasKeyIndexes = (db: ZoteroDatabase): boolean =>
 export function createMissingKeyIndex(db: ZoteroDatabase): boolean {
   const missing = missingKeyIndex(db);
   if (missing === -1) return false;
-  const cache = Number(
-    db.get<{ cache_size: number }>(sql`pragma cache_size`)?.cache_size,
-  );
-  db.run(sql.raw(`pragma cache_size = -${SORT_CACHE_KIB}`));
+  const { cache_size } = db.get<{ cache_size: number }>("pragma cache_size")!;
+  db.run(`pragma cache_size = -${SORT_CACHE_KIB}`);
   try {
-    db.run(sql.raw(KEY_INDEX_DDL[missing]!));
+    db.run(KEY_INDEX_DDL[missing]!);
   } finally {
-    db.run(sql.raw(`pragma cache_size = ${cache}`));
+    db.run(`pragma cache_size = ${cache_size}`);
   }
   return true;
 }

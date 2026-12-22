@@ -16,7 +16,7 @@ it.skipIf(!testElectron)(
     const result = await runInElectron({
       entry: fileURLToPath(
         new URL(
-          "../../../packages/drizzle-sqlite-wasm/src/opfs-capacity.browser-test.ts",
+          "../../../packages/sqlite/src/opfs-capacity.browser-test.ts",
           import.meta.url,
         ),
       ),

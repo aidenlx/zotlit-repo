@@ -18,7 +18,8 @@ import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 
-import { checkLayout, readerStatementSQL } from "./database.ts";
+import { readerStatementTexts } from "./__fixtures__/reader-statements.ts";
+import { checkLayout } from "./database.ts";
 import {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
@@ -127,8 +128,10 @@ function columnsRead(sqlite: DatabaseSync, sql: string): string[] {
 
 describe("ITEM_QUERY_LAYOUT", () => {
   it("lists every table and column that a reader statement reads", () => {
-    using scenario = openScenarioDatabase(connectClient);
-    const statements = readerStatementSQL(scenario.db);
+    using scenario = openScenarioDatabase(connectClient, {
+      annotations: true,
+    });
+    const statements = readerStatementTexts(scenario);
     const listed = new Set(
       [
         ...Object.entries(ITEM_QUERY_LAYOUT),

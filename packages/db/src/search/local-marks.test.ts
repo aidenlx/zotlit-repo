@@ -1,13 +1,11 @@
-import { sql } from "drizzle-orm";
-import { SQLiteDialect } from "drizzle-orm/sqlite-core";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+
+import { sql } from "@zotlit/sqlite";
 
 import { compareChangeMarks } from "./local-marks.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-
-const dialect = new SQLiteDialect();
 
 const counters = (libraries: number, version: number) => ({
   counters: Array.from({ length: libraries }, (_, n): [number, number] => [
@@ -38,9 +36,7 @@ describe("compareChangeMarks", () => {
           counters(libraries, 1),
           counters(libraries, 2),
         ).moved!;
-        return dialect.sqlToQuery(
-          sql`select i.itemID from ${source} where ${filter}`,
-        ).sql;
+        return sql`select i.itemID from ${source} where ${filter}`.text;
       };
 
       expect(text(32)).toBe(text(1));

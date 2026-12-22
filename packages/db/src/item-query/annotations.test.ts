@@ -3,7 +3,7 @@ import { Effect } from "effect";
 
 import { SCENARIO_LIBRARIES } from "@zotlit/db-testing/scenario";
 
-import { scenarioDatabase } from "./__fixtures__.ts";
+import { scenarioDatabase } from "./__fixtures__/scenario-database.ts";
 import {
   ItemQueryDatabase,
   readAnnotationScanPage,

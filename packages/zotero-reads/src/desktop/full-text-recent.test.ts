@@ -91,12 +91,8 @@ function recentSearch(usedPerGroup: number) {
   sqlite.exec(matchRuleSeed(MATCH_RULE_PAPERS));
   sqlite.exec(groupSeed());
   let groupReads = 0;
-  const db = connectClient(sqlite, {
-    logger: {
-      logQuery: (query) => {
-        if (/\bgroups\b/u.test(query)) groupReads++;
-      },
-    },
+  const db = connectClient(sqlite, ({ text: query }) => {
+    if (/\bgroups\b/u.test(query)) groupReads++;
   });
   followLocalSearchIndex(db, searchSource(db));
   while (db.transaction((tx) => writePendingSearchRecords(tx, 500)) > 0);
@@ -414,12 +410,8 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       createFixtureSchema(sqlite);
       sqlite.exec(CHILD_SEED);
       const statements: string[] = [];
-      const db = connectClient(sqlite, {
-        logger: {
-          logQuery: (query) => {
-            if (query.includes("from itemIndexItems")) statements.push(query);
-          },
-        },
+      const db = connectClient(sqlite, ({ text: query }) => {
+        if (query.includes("from itemIndexItems")) statements.push(query);
       });
       followLocalSearchIndex(db, searchSource(db));
       while (db.transaction((tx) => writePendingSearchRecords(tx, 500)) > 0);

@@ -1,5 +1,4 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -10,7 +9,7 @@ import {
   getAttachmentAnnotationCount,
 } from "./annot-view.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 
 const INSERTS = `
   insert into libraries (libraryID, type) values (1, 'user');
@@ -41,7 +40,7 @@ beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   createFixtureSchema(sqlite);
   sqlite.exec(INSERTS);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {

@@ -1,16 +1,11 @@
 import type { CreatorFieldMode } from "#lib/zt-creator.ts";
-import { and, asc, eq, gt, lte, max, notExists, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
-import { defineStatement, unindexed } from "./database.ts";
+import { readRows } from "./database.ts";
+import { creatorNames, creatorUse, maxCreatorID } from "./sql/queries.gen.ts";
 
-import {
-  creators,
-  deletedItems,
-  itemCreators,
-  items,
-} from "#drizzle/schema.ts";
+import { jsonList } from "#queries/_shared.ts";
 
 /** SQLite fails a LIKE pattern longer than 50,000 bytes. */
 const MAX_WORD_LENGTH = 1_000;
@@ -29,72 +24,10 @@ export interface NamedCreators {
   readonly named: (creator: CreatorName) => boolean;
 }
 
-const maxCreatorIDStatement = defineStatement<Record<string, never>>(
-  "max-creator-id",
-)((db) => db.select({ creatorID: max(creators.creatorID) }).from(creators));
-
-const creatorWindowStatement = defineStatement<{
-  afterCreatorID: number;
-  throughCreatorID: number;
-  words: string;
-}>("creator-names")((db, { placeholder }) =>
-  db
-    .select({
-      creatorID: creators.creatorID,
-      firstName: creators.firstName,
-      lastName: creators.lastName,
-      fieldMode: creators.fieldMode,
-    })
-    .from(creators)
-    .where(
-      and(
-        gt(creators.creatorID, placeholder("afterCreatorID")),
-        lte(creators.creatorID, placeholder("throughCreatorID")),
-        sql`(octet_length(${creators.firstName}) <> length(${creators.firstName})
-          or octet_length(${creators.lastName}) <> length(${creators.lastName})
-          or exists (select 1 from json_each(${placeholder("words")}) as value
-            where not exists (select 1 from json_each(value.value) as word
-              where not (${creators.firstName} like '%' || word.value || '%'
-                or ${creators.lastName} like '%' || word.value || '%'))))`,
-      ),
-    )
-    .orderBy(asc(creators.creatorID)),
-);
-
-const creatorUseStatement = defineStatement<{
-  creatorIDs: string;
-  libraryIDs: string;
-}>("creator-use")((db, { placeholder }) =>
-  db
-    .select({ creatorID: itemCreators.creatorID })
-    .from(itemCreators)
-    .innerJoin(items, eq(items.itemID, itemCreators.itemID))
-    .where(
-      and(
-        sql`${itemCreators.creatorID} in (select value from json_each(${placeholder("creatorIDs")}))`,
-        sql`${unindexed(items.libraryID)} in (select value from json_each(${placeholder("libraryIDs")}))`,
-        notExists(
-          db
-            .select({ itemID: deletedItems.itemID })
-            .from(deletedItems)
-            .where(eq(deletedItems.itemID, items.itemID)),
-        ),
-      ),
-    )
-    .limit(1),
-);
-
 const readMaxCreatorID = Effect.map(
-  maxCreatorIDStatement.all({}),
+  readRows("max-creator-id", maxCreatorID()),
   (rows) => rows[0]?.creatorID ?? 0,
 );
-
-function readCreatorUse(creatorIDs: readonly number[], libraryIDs: string) {
-  return creatorUseStatement.all({
-    creatorIDs: JSON.stringify(creatorIDs),
-    libraryIDs,
-  });
-}
 
 /**
  * For each value, whether an item of one of the Libraries that is not in the trash has a creator that `named` finds. The creators are read in windows of `pageSize` creator IDs, and SQL gives `named` only a creator whose name has a character outside ASCII or holds the `words` of a value.
@@ -111,25 +44,26 @@ export function readNamedCreators(
         : [words.filter((word) => word.length <= MAX_WORD_LENGTH)],
     ),
   );
-  const libraryIDs = JSON.stringify(
-    libraries.map(({ libraryID }) => libraryID),
-  );
+  const libraryIDs = jsonList(libraries.map(({ libraryID }) => libraryID));
   return Effect.gen(function* () {
     const found = values.map(({ named }) => ({
       named,
       creatorIDs: [] as number[],
     }));
-    const maxCreatorID = yield* readMaxCreatorID;
+    const lastCreatorID = yield* readMaxCreatorID;
     for (
       let afterCreatorID = 0;
-      afterCreatorID < maxCreatorID;
+      afterCreatorID < lastCreatorID;
       afterCreatorID += pageSize
     ) {
-      const window = yield* creatorWindowStatement.all({
-        afterCreatorID,
-        throughCreatorID: afterCreatorID + pageSize,
-        words,
-      });
+      const window = yield* readRows(
+        "creator-names",
+        creatorNames({
+          afterCreatorID,
+          throughCreatorID: afterCreatorID + pageSize,
+          words,
+        }),
+      );
       yield* Effect.sync(() => {
         for (const row of window) {
           const creator: CreatorName = {
@@ -146,7 +80,10 @@ export function readNamedCreators(
     for (const { creatorIDs } of found)
       used.push(
         creatorIDs.length > 0 &&
-          (yield* readCreatorUse(creatorIDs, libraryIDs)).length > 0,
+          (yield* readRows(
+            "creator-use",
+            creatorUse({ creatorIDs: jsonList(creatorIDs), libraryIDs }),
+          )).length > 0,
       );
     return used;
   });

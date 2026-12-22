@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -6,6 +5,7 @@ import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
+import { sql } from "@zotlit/sqlite";
 import type {
   Collection as WebApiCollection,
   Creator as WebApiCreator,
@@ -2534,7 +2534,7 @@ describe("applying records", () => {
     });
     sqlite.prepare = prepare;
     const purges = [...statements].filter((source) =>
-      /^delete from (?:itemDataValues|creators|tags) /.test(source),
+      /^delete from (?:itemDataValues|creators|tags)\s/.test(source),
     );
     expect(purges.length).toBe(3);
     const correlatedScans = [...statements].filter((source) => {

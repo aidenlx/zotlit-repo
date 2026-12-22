@@ -70,9 +70,9 @@ async function setupFixture(
   await writeFile(join(dataDir, "storage/SNAP2345/snapshot.png"), bluePng);
 
   const client = createClient(":memory:");
-  stack.defer(() => client.$client.close());
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  stack.defer(() => client.sqlite.close());
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     insert into libraries (libraryID,type) values (1,'user');
     insert into items (itemID,itemTypeID,dateAdded,dateModified,libraryID,key) values
       (1,1,'2025-01-01 00:00:00','2025-01-01 00:00:00',1,'RUGIER24'),
@@ -90,7 +90,7 @@ async function setupFixture(
       (5,1,'Quoted once',''),
       (6,1,'Quoted twice','');
   `);
-  const statement = client.$client.prepare(
+  const statement = client.sqlite.prepare(
     "update itemNotes set note=? where itemID=?",
   );
   statement.run(childNoteHtml, 5);

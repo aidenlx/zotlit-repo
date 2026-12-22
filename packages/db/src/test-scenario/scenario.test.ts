@@ -287,7 +287,7 @@ describe("scenario seed", () => {
     ]);
 
     const memberships = (
-      db.$client
+      db.sqlite
         .prepare(
           "select collectionID from collectionItems where itemID = ? and collectionID not in (select collectionID from deletedCollections)",
         )

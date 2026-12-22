@@ -21,10 +21,8 @@ export default defineConfig({
                 group: [
                   "@zotlit/db",
                   "@zotlit/db/**",
-                  "@zotlit/drizzle-sqlite-wasm",
-                  "@zotlit/drizzle-sqlite-wasm/**",
-                  "drizzle-orm",
-                  "drizzle-orm/**",
+                  "@zotlit/sqlite",
+                  "@zotlit/sqlite/**",
                   "@sqlite.org/sqlite-wasm",
                   "@sqlite.org/sqlite-wasm/**",
                 ],

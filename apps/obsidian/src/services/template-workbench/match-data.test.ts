@@ -43,9 +43,9 @@ function itemMatchesOf(
 
 async function openMatchData(stack: AsyncDisposableStack) {
   const client = createClient(":memory:");
-  stack.defer(() => client.$client.close());
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  stack.defer(() => client.sqlite.close());
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     insert into libraries (libraryID,type) values (1,'user'), (2,'group');
     insert into groups (groupID,libraryID,name) values (118,2,'Team');
     insert into itemTypes (itemTypeID,typeName) values (1,'book');

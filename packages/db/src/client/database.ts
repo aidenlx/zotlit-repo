@@ -1,21 +1,6 @@
-import type { relations } from "#drizzle/relations.ts";
-import type { SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core";
+import type { SqliteDatabase } from "@zotlit/sqlite";
 
-type DrizzleZoteroDatabase = SQLiteAsyncDatabase<
-  "sync",
-  unknown,
-  typeof relations
->;
-
-export type ZoteroDatabase = Omit<
-  DrizzleZoteroDatabase,
-  "$client" | "transaction"
->;
+export type ZoteroDatabase = Omit<SqliteDatabase, "transaction">;
 
 /** The client of a writer, which also opens transactions. */
-export type ZoteroWriteDatabase = DrizzleZoteroDatabase;
-
-/** The client inside `ZoteroWriteDatabase.transaction`, which rolls back when its callback throws. */
-export type ZoteroTransaction = Parameters<
-  Parameters<ZoteroWriteDatabase["transaction"]>[0]
->[0];
+export type ZoteroWriteDatabase = SqliteDatabase;

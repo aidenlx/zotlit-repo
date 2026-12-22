@@ -58,9 +58,9 @@ function fixtureOpener(extra: (open: number) => string | null = () => "") {
     const sql = extra(id);
     if (sql === null) throw new Error(`source #${id} is not readable`);
     const client: NodeDatabaseClient = createClient(":memory:", {
-      connection: { allowExtension: true },
+      allowExtension: true,
     });
-    const sqlite = client.$client;
+    const sqlite = client.sqlite;
     withSearchTokenizer(sqlite);
     createFixtureSchema(sqlite);
     sqlite.exec(SEED);
@@ -982,9 +982,9 @@ function describeReadOperations(source: ReadsSource) {
           );
 
           const direct = createClient(":memory:");
-          using _direct = { [Symbol.dispose]: () => direct.$client.close() };
-          createFixtureSchema(direct.$client);
-          direct.$client.exec(SEED);
+          using _direct = { [Symbol.dispose]: () => direct.sqlite.close() };
+          createFixtureSchema(direct.sqlite);
+          direct.sqlite.exec(SEED);
           expect(snapshot).toEqual(
             web
               ? replicaExport

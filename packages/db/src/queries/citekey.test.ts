@@ -1,9 +1,9 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
+import type { Sql } from "@zotlit/sqlite";
 
 import {
   getCitekeyByItemKey,
@@ -13,7 +13,7 @@ import {
   getLastItemID,
 } from "./citekey.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 
 let sqlite: DatabaseSync;
@@ -22,7 +22,7 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seedFixture(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
@@ -194,21 +194,13 @@ describe("getCitekeyWindow", () => {
     );
   });
   it("range-scans the itemData primary key without an ORDER BY sort", () => {
-    const queries: { sql: string; params: unknown[] }[] = [];
-    db = drizzle({
-      client: sqlite,
-      relations,
-      logger: {
-        logQuery(sql, params) {
-          queries.push({ sql, params });
-        },
-      },
-    });
+    const statements: Sql[] = [];
+    db = connectClient(sqlite, (statement) => statements.push(statement));
     getCitekeyWindow(db, { afterItemID: 0, throughItemID: 9 });
-    const query = queries[0]!;
+    const { text, values } = statements[0]!;
     const details = sqlite
-      .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
-      .all(...(query.params as (string | number)[]))
+      .prepare(`EXPLAIN QUERY PLAN ${text}`)
+      .all(...values)
       .map((row) => row.detail)
       .join("\n");
     expect(details).toContain(

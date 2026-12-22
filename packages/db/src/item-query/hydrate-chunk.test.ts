@@ -342,7 +342,7 @@ describe("readHydrateChunk", () => {
 
   it("binds the Item IDs of a chunk as one JSON list in each statement", () => {
     using scenario = openScenarioDatabase(connectClient);
-    const params: Record<string, unknown>[] = [];
+    const values: (readonly unknown[])[] = [];
     const ids = [
       itemID(scenario, "fullDateArticle"),
       itemID(scenario, "yearMonthBook"),
@@ -362,20 +362,14 @@ describe("readHydrateChunk", () => {
         });
       }).pipe(
         Effect.provideService(ItemQueryStatementObserver, (run) => {
-          if (run.reader === "hydrate-chunk") params.push(run.params);
+          if (run.reader === "hydrate-chunk") values.push(run.statement.values);
         }),
       ),
     );
 
-    expect(params).toHaveLength(4);
-    for (const bound of params)
-      expect(JSON.parse(String(bound.itemIDs))).toEqual(ids);
-    expect(params.map((bound) => Object.keys(bound).toSorted())).toEqual([
-      ["fieldIDs", "itemIDs"],
-      ["itemIDs"],
-      ["itemIDs"],
-      ["itemIDs"],
-    ]);
+    expect(values.map((bound) => bound.length)).toEqual([2, 1, 1, 1]);
+    for (const [itemIDs] of values)
+      expect(JSON.parse(String(itemIDs))).toEqual(ids);
   });
 
   it("gives Items one shared empty custom-field map when no custom field is read", () => {

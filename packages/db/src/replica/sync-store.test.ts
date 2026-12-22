@@ -1,9 +1,9 @@
-import { sql } from "drizzle-orm";
 import type { StatementSync } from "node:sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 
 import { countStatements } from "@zotlit/db-testing";
+import { sql } from "@zotlit/sqlite";
 import type {
   Collection as WebApiCollection,
   Group as WebApiGroup,

@@ -292,7 +292,7 @@ it.effect("says a database switch hid an Annotation's drafts", () =>
     prefEvents.emit("resolved-changed");
     yield* lost;
     serverID = "Zzzz11119999";
-    client.$client.exec(
+    client.sqlite.exec(
       `update settings set value = '${serverID}' where setting = 'localAPI' and key = 'serverID'`,
     );
     dbEvents.emit("changed");
@@ -341,7 +341,7 @@ it.effect("hides an old database draft and cancels its save schedule", () =>
     prefEvents.emit("resolved-changed");
     yield* lost;
     serverID = "Zzzz11119999";
-    client.$client.exec(
+    client.sqlite.exec(
       `update settings set value = '${serverID}' where setting = 'localAPI' and key = 'serverID'`,
     );
     dbEvents.emit("changed");
@@ -380,7 +380,7 @@ it.effect("hides an offline draft after a different database is accepted", () =>
     prefEvents.emit("resolved-changed");
     yield* unavailable;
 
-    client.$client.exec(
+    client.sqlite.exec(
       "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",
     );
     dbEvents.emit("changed");
@@ -1115,7 +1115,7 @@ it.effect(
       const lost = yield* nextChangeOf(service);
       prefEvents.emit("resolved-changed");
       yield* lost;
-      client.$client.exec(`
+      client.sqlite.exec(`
     update libraries set clientVersion = 38 where libraryID = 1;
     update itemAnnotations set comment = 'Changed in Zotero' where itemID = 48;
     update items set clientVersion = 38 where itemID = 48;
@@ -1408,7 +1408,7 @@ it.effect(
       const lost = yield* nextChangeOf(service);
       prefEvents.emit("resolved-changed");
       yield* lost;
-      client.$client.exec(`
+      client.sqlite.exec(`
       update libraries set clientVersion = 38 where libraryID = 1;
       delete from itemAnnotations where itemID = 48;
       delete from items where itemID = 48;
@@ -1856,7 +1856,7 @@ it.effect(
       const { service, client } = yield* Effect.promise(() =>
         setup(stack, zotero.answers, { key: REMEMBERED_KEY }),
       );
-      client.$client.exec(`
+      client.sqlite.exec(`
     insert into tags (tagID, name) values (991, 'review'), (992, 'nlp'), (993, 'todo');
     insert into itemTags (itemID, tagID, type) values (48, 991, 0), (48, 992, 1), (48, 993, 0);
   `);
@@ -2518,7 +2518,7 @@ it.effect("hides an old database's tag draft when the database switches", () =>
     prefEvents.emit("resolved-changed");
     yield* lost;
     serverID = "Zzzz11119999";
-    client.$client.exec(
+    client.sqlite.exec(
       `update settings set value = '${serverID}' where setting = 'localAPI' and key = 'serverID'`,
     );
     dbEvents.emit("changed");

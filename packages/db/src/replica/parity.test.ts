@@ -1,13 +1,13 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { it as effectIt } from "@effect/vitest";
-import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { WebApiLibraryExport } from "@zotlit/db-testing/web-api";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { sql } from "@zotlit/sqlite";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 import type { ParityPair, ReplicaClient } from "./__fixtures__/parity.ts";
 import {
@@ -20,7 +20,6 @@ import {
 } from "./__fixtures__/parity.ts";
 import type { WaveReport } from "./writer.ts";
 
-import { relations } from "#drizzle/relations.ts";
 import {
   ItemQueryDatabase,
   readActivitySignals,
@@ -191,7 +190,6 @@ const CLIENTS: readonly [string, () => ReplicaClient][] = [
     () => {
       const database = sqliteWasm.open({
         file: `/replica-${++wasmFiles}.sqlite`,
-        relations,
       });
       return { db: database.db, close: () => database.close() };
     },

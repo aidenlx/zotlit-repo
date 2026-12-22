@@ -1,7 +1,5 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { Effect } from "effect";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -12,7 +10,9 @@ import {
   openScenarioDatabase,
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import type { Sql } from "@zotlit/sqlite";
+import { sql } from "@zotlit/sqlite";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 import {
   ItemQueryDatabase,
@@ -23,9 +23,7 @@ import {
   readLibraryRowCount,
 } from "./index.ts";
 
-import { openWasmClient } from "#client/wasm.ts";
 import { connectClient } from "#desktop/node-client.ts";
-import { relations } from "#drizzle/relations.ts";
 import {
   openNodeReplica,
   openParityPair,
@@ -306,7 +304,7 @@ describe.each(["node:sqlite", "sqlite-wasm"] as const)(
   "readCandidateSet for a field value stored as text, INTEGER and REAL, on %s",
   (engine) => {
     const driverRequire = createRequire(
-      createRequire(import.meta.url).resolve("@zotlit/drizzle-sqlite-wasm"),
+      createRequire(import.meta.url).resolve("@zotlit/sqlite"),
     );
     const sqliteWasm = loadSqliteWasm({
       wasm: readFileSync(
@@ -316,7 +314,7 @@ describe.each(["node:sqlite", "sqlite-wasm"] as const)(
     });
     let files = 0;
     const openWasm = async () =>
-      openWasmClient(await sqliteWasm, { file: `/typed-${++files}.sqlite` });
+      (await sqliteWasm).open({ file: `/typed-${++files}.sqlite` });
 
     const sources = {
       "the Zotero database": async () => {
@@ -424,15 +422,9 @@ describe.each(["node:sqlite", "sqlite-wasm"] as const)(
 
 it("seeks each form of a field value on the unique value index of the Zotero database", () => {
   using scenario = openScenarioDatabase(connectClient);
-  const queries: { sql: string; params: unknown[] }[] = [];
-  scenario.db = drizzle({
-    client: scenario.sqlite,
-    relations,
-    logger: {
-      logQuery(sql, params) {
-        queries.push({ sql, params });
-      },
-    },
+  const statements: Sql[] = [];
+  scenario.db = connectClient(scenario.sqlite, (statement) => {
+    statements.push(statement);
   });
   const vocabulary = runOk(scenario, readFieldVocabulary);
   runOk(
@@ -447,10 +439,10 @@ it("seeks each form of a field value on the unique value index of the Zotero dat
       limit: 100,
     }),
   );
-  const query = queries.at(-1)!;
+  const statement = statements.at(-1)!;
   const details = scenario.sqlite
-    .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
-    .all(...(query.params as (string | number | bigint | null)[]))
+    .prepare(`EXPLAIN QUERY PLAN ${statement.text}`)
+    .all(...statement.values)
     .map((row) => String(row.detail));
   const unique = scenario.sqlite
     .prepare("PRAGMA index_list(itemDataValues)")
@@ -459,11 +451,11 @@ it("seeks each form of a field value on the unique value index of the Zotero dat
   expect(details.slice(0, 7)).toEqual([
     "MULTI-INDEX OR",
     "INDEX 1",
-    `SEARCH itemDataValues USING COVERING INDEX ${String(unique.name)} (value=?)`,
+    `SEARCH v USING COVERING INDEX ${String(unique.name)} (value=?)`,
     "INDEX 2",
-    `SEARCH itemDataValues USING COVERING INDEX ${String(unique.name)} (value=?)`,
+    `SEARCH v USING COVERING INDEX ${String(unique.name)} (value=?)`,
     "INDEX 3",
-    `SEARCH itemDataValues USING COVERING INDEX ${String(unique.name)} (value=?)`,
+    `SEARCH v USING COVERING INDEX ${String(unique.name)} (value=?)`,
   ]);
 });
 
@@ -552,15 +544,9 @@ describe("readCandidateSet for Collections", () => {
 
 it("reads a text window on the itemData primary key without a temporary B-tree", () => {
   using scenario = openScenarioDatabase(connectClient);
-  const queries: { sql: string; params: unknown[] }[] = [];
-  scenario.db = drizzle({
-    client: scenario.sqlite,
-    relations,
-    logger: {
-      logQuery(sql, params) {
-        queries.push({ sql, params });
-      },
-    },
+  const statements: Sql[] = [];
+  scenario.db = connectClient(scenario.sqlite, (statement) => {
+    statements.push(statement);
   });
   const vocabulary = runOk(scenario, readFieldVocabulary);
   const ids = runOk(
@@ -577,10 +563,10 @@ it("reads a text window on the itemData primary key without a temporary B-tree",
     }),
   );
   expect(keysOf(scenario, ids)).toEqual(["ART2FULL"]);
-  const query = queries.at(-1)!;
+  const statement = statements.at(-1)!;
   const details = scenario.sqlite
-    .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
-    .all(...(query.params as (string | number)[]))
+    .prepare(`EXPLAIN QUERY PLAN ${statement.text}`)
+    .all(...statement.values)
     .map((row) => String(row.detail));
   expect(details.join("\n")).not.toContain("TEMP B-TREE");
   const primary = scenario.sqlite
@@ -588,11 +574,9 @@ it("reads a text window on the itemData primary key without a temporary B-tree",
     .all()
     .find((row) => row.origin === "pk")!;
   expect(details[0]).toBe(
-    `SEARCH itemData USING INDEX ${String(primary.name)} (itemID>? AND itemID<?)`,
+    `SEARCH d USING INDEX ${String(primary.name)} (itemID>? AND itemID<?)`,
   );
   const tables = details.filter((detail) => detail.startsWith("SEARCH "));
-  expect(tables[1]).toContain(
-    "SEARCH itemDataValues USING INTEGER PRIMARY KEY",
-  );
-  expect(tables[2]).toContain("SEARCH items USING INTEGER PRIMARY KEY");
+  expect(tables[1]).toContain("SEARCH v USING INTEGER PRIMARY KEY");
+  expect(tables[2]).toContain("SEARCH i USING INTEGER PRIMARY KEY");
 });

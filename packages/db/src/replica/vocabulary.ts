@@ -1,9 +1,17 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
 
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
 import type { ZoteroVocabulary } from "@zotlit/zotero-types/vocabulary";
 
+import {
+  vocabularyNames,
+  writeBaseFields,
+  writeCombinedItemType,
+  writeCreatorTypes,
+  writeFields,
+  writeItemType,
+  writeItemTypeCreators,
+} from "./sql/queries.gen.ts";
 export function writeVocabulary(
   db: ZoteroDatabase,
   vocabulary: ZoteroVocabulary = ZOTERO_VOCABULARY,
@@ -22,38 +30,36 @@ export function writeVocabulary(
       }
     }
   }
-  for (const [name, id] of fieldIDs) {
-    db.run(
-      sql`insert into fieldsCombined (fieldID, fieldName, label, fieldFormatID, custom) values (${id}, ${name}, null, null, 0)`,
-    );
-  }
-  for (const [name, id] of creatorTypeIDs) {
-    db.run(
-      sql`insert into creatorTypes (creatorTypeID, creatorType) values (${id}, ${name})`,
-    );
-  }
+  db.run(writeFields({ rows: JSON.stringify([...fieldIDs]) }));
+  db.run(writeCreatorTypes({ rows: JSON.stringify([...creatorTypeIDs]) }));
   for (const [
     index,
     { itemType, fields, creatorTypes },
   ] of vocabulary.itemTypes.entries()) {
     const itemTypeID = index + 1;
+    db.run(writeItemType({ itemTypeID, name: itemType }));
+    db.run(writeCombinedItemType({ itemTypeID, name: itemType }));
     db.run(
-      sql`insert into itemTypes (itemTypeID, typeName, templateItemTypeID, display) values (${itemTypeID}, ${itemType}, null, 1)`,
+      writeBaseFields({
+        itemTypeID,
+        rows: JSON.stringify(
+          fields.flatMap(({ field, baseField }) =>
+            baseField ? [[fieldIDs.get(baseField), fieldIDs.get(field)]] : [],
+          ),
+        ),
+      }),
     );
     db.run(
-      sql`insert into itemTypesCombined (itemTypeID, typeName, display, custom) values (${itemTypeID}, ${itemType}, 1, 0)`,
+      writeItemTypeCreators({
+        itemTypeID,
+        rows: JSON.stringify(
+          creatorTypes.map(({ creatorType, primary }) => [
+            creatorTypeIDs.get(creatorType),
+            primary ? 1 : 0,
+          ]),
+        ),
+      }),
     );
-    for (const { field, baseField } of fields) {
-      if (!baseField) continue;
-      db.run(
-        sql`insert into baseFieldMappingsCombined (itemTypeID, baseFieldID, fieldID) values (${itemTypeID}, ${fieldIDs.get(baseField)!}, ${fieldIDs.get(field)!})`,
-      );
-    }
-    for (const { creatorType, primary } of creatorTypes) {
-      db.run(
-        sql`insert into itemTypeCreatorTypes (itemTypeID, creatorTypeID, primaryField) values (${itemTypeID}, ${creatorTypeIDs.get(creatorType)!}, ${primary ? 1 : 0})`,
-      );
-    }
   }
 }
 
@@ -80,23 +86,12 @@ export function readVocabulary(
 ): ReplicaVocabulary {
   const known = vocabularies.get(db);
   if (known) return known;
-  const ids = (rows: { name: string; id: number }[]) =>
-    new Map(rows.map((row) => [row.name, Number(row.id)]));
-  const itemTypeIDs = ids(
-    db.all(
-      sql`select typeName as name, itemTypeID as id from itemTypesCombined where custom = 0`,
-    ),
-  );
-  const fieldIDs = ids(
-    db.all(
-      sql`select fieldName as name, fieldID as id from fieldsCombined where custom = 0`,
-    ),
-  );
-  const creatorTypeIDs = ids(
-    db.all(
-      sql`select creatorType as name, creatorTypeID as id from creatorTypes`,
-    ),
-  );
+  const names = Map.groupBy(db.all(vocabularyNames()), ({ kind }) => kind);
+  const idsOf = (kind: "itemType" | "field" | "creatorType") =>
+    new Map(names.get(kind)?.map(({ name, id }) => [name, id]));
+  const itemTypeIDs = idsOf("itemType");
+  const fieldIDs = idsOf("field");
+  const creatorTypeIDs = idsOf("creatorType");
 
   const typeCreators = new Map<
     string,

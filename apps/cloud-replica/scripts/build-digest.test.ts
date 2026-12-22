@@ -108,7 +108,11 @@ describe("the build digest of the Cloud Replica Worker", () => {
   });
 
   test.each([
-    ["a licence text of licences/", "licences/drizzle-orm-LICENSE", appended],
+    [
+      "a licence text of licences/",
+      "licences/sqlite-wasm-LICENSE.md",
+      appended,
+    ],
     ["the root NOTICE", "NOTICE", appended],
     [
       "the header that worker-notices.ts writes",

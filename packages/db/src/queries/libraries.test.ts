@@ -1,5 +1,4 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -9,7 +8,6 @@ import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { getLibraries, getLibraryByGroupID } from "./libraries.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { relations } from "#drizzle/relations.ts";
 
 const SEED = `
   insert into libraries (libraryID, type) values (1, 'user'), (4, 'group'), (5, 'group');
@@ -27,7 +25,7 @@ describe("libraries queries", () => {
       "insert into version (schema, version) values ('userdata', 129), ('compatibility', 9)",
     );
     sqlite.exec(SEED);
-    db = drizzle({ client: sqlite, relations });
+    db = connectClient(sqlite);
   });
 
   afterEach(() => {

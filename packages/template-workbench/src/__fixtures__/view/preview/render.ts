@@ -128,7 +128,7 @@ Personal conclusion.
 
 export async function createRenderFixture(options: { existing?: string; javascript?: boolean; wikilinks?: boolean; defaultStyle?: string; partials?: Record<string, string> } = {}) {
   const client = createClient(":memory:");
-  const sqlite = client.$client;
+  const sqlite = client.sqlite;
   createFixtureSchema(sqlite);
   sqlite.exec(`
     insert into libraries (libraryID, type, editable, filesEditable) values (1, 'user', 1, 1);

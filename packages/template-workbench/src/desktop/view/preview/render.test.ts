@@ -590,7 +590,7 @@ Body render <%= (globalThis.${BODY_RENDERS} = (globalThis.${BODY_RENDERS} ?? 0) 
 describe("Citation Preview rendering", () => {
   it("reads a real Item from the database, not from the snapshot it was chosen with", async () => {
     await using fixture = await createRenderFixture();
-    fixture.client.$client.exec(
+    fixture.client.sqlite.exec(
       "update itemDataValues set value = 'Readable figures' where valueID = 1;",
     );
 

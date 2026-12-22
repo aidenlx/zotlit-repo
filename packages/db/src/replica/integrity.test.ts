@@ -1,5 +1,4 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
@@ -7,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import type { WebApiLibraryExport } from "@zotlit/db-testing/web-api";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { sql } from "@zotlit/sqlite";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 import { isSingleFieldCreator } from "@zotlit/zotero-api";
 import type { Item as WebApiItem } from "@zotlit/zotero-api";
 
@@ -24,7 +24,6 @@ import { upsertGroupLibrary } from "./libraries.ts";
 import { BUILD_TABLES } from "./sync-tables.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { relations } from "#drizzle/relations.ts";
 
 const require = createRequire(import.meta.url);
 const sqliteWasm = await loadSqliteWasm({
@@ -40,7 +39,6 @@ const CLIENTS: readonly [string, () => ReplicaClient][] = [
     () => {
       const database = sqliteWasm.open({
         file: `/integrity-${++wasmFiles}.sqlite`,
-        relations,
       });
       return { db: database.db, close: () => database.close() };
     },

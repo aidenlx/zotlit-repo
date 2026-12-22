@@ -1,45 +1,10 @@
-import { and, asc, eq, gt, notExists, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
-import { defineStatement, unindexed } from "./database.ts";
+import { readRows } from "./database.ts";
+import { tagPage, tagUse } from "./sql/queries.gen.ts";
 
-import { deletedItems, items, itemTags, tags } from "#drizzle/schema.ts";
-
-const tagPageStatement = defineStatement<{
-  afterTagID: number;
-  limit: number;
-}>("tag-names")((db, { placeholder }) =>
-  db
-    .select({ tagID: tags.tagID, name: tags.name })
-    .from(tags)
-    .where(gt(tags.tagID, placeholder("afterTagID")))
-    .orderBy(asc(tags.tagID))
-    .limit(placeholder("limit")),
-);
-
-const tagUseStatement = defineStatement<{
-  tagID: number;
-  libraryIDs: string;
-}>("tag-use")((db, { placeholder }) =>
-  db
-    .select({ itemID: itemTags.itemID })
-    .from(itemTags)
-    .innerJoin(items, eq(items.itemID, itemTags.itemID))
-    .where(
-      and(
-        eq(itemTags.tagID, placeholder("tagID")),
-        sql`${unindexed(items.libraryID)} in (select value from json_each(${placeholder("libraryIDs")}))`,
-        notExists(
-          db
-            .select({ itemID: deletedItems.itemID })
-            .from(deletedItems)
-            .where(eq(deletedItems.itemID, items.itemID)),
-        ),
-      ),
-    )
-    .limit(1),
-);
+import { jsonList } from "#queries/_shared.ts";
 
 /** The tag names that `matches` keeps and that an item of one of the Libraries has. The names are read in pages of `pageSize` tag IDs. */
 export function readUsedTagNames(
@@ -47,15 +12,16 @@ export function readUsedTagNames(
   matches: (name: string) => boolean,
   pageSize: number,
 ): Effect.Effect<string[], ItemQueryReaderError, ItemQueryDatabase> {
-  const libraryIDs = JSON.stringify(
-    libraries.map(({ libraryID }) => libraryID),
-  );
+  const libraryIDs = jsonList(libraries.map(({ libraryID }) => libraryID));
   return Effect.gen(function* () {
     const kept: { tagID: number; name: string }[] = [];
     let afterTagID = Number.MIN_SAFE_INTEGER;
     let full = true;
     while (full) {
-      const page = yield* tagPageStatement.all({ afterTagID, limit: pageSize });
+      const page = yield* readRows(
+        "tag-names",
+        tagPage({ afterTagID, limit: pageSize }),
+      );
       kept.push(
         ...(yield* Effect.sync(() => page.filter(({ name }) => matches(name)))),
       );
@@ -64,7 +30,9 @@ export function readUsedTagNames(
     }
     const used: string[] = [];
     for (const { tagID, name } of kept)
-      if ((yield* tagUseStatement.all({ tagID, libraryIDs })).length > 0)
+      if (
+        (yield* readRows("tag-use", tagUse({ tagID, libraryIDs }))).length > 0
+      )
         used.push(name);
     return used;
   });

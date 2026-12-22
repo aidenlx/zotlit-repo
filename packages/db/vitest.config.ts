@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 import { testDefaults } from "@zotlit/config/vitest";
 
 const driverRequire = createRequire(
-  createRequire(import.meta.url).resolve("@zotlit/drizzle-sqlite-wasm"),
+  createRequire(import.meta.url).resolve("@zotlit/sqlite"),
 );
 const sqliteWasmBrowserBuild = join(
   dirname(driverRequire.resolve("@sqlite.org/sqlite-wasm")),

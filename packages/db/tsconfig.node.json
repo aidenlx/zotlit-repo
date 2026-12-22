@@ -7,6 +7,6 @@
     "isolatedDeclarations": false,
     "types": ["node"]
   },
-  "include": ["./scripts/**/*.ts", "drizzle.config.js"],
+  "include": ["./scripts/**/*.ts"],
   "exclude": ["./node_modules", "./src/**/*"]
 }
