@@ -38,6 +38,7 @@ export function fetchRange(
   },
 ): Promise<Response> {
   return unlessStalled((stalled) =>
+    // oxlint-disable-next-line obsidianmd/no-restricted-globals -- requestUrl gives no stream and takes no signal
     fetch(url, {
       headers: { Range: `bytes=${offset}-${offset + length - 1}` },
       cache: "no-store",

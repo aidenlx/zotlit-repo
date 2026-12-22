@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseSync, Visitor } from "oxc-parser";
 import { defineConfig } from "oxlint";
 
@@ -102,6 +103,17 @@ const envReadExceptions = [
 
 const envDeclared = envDeclaredOverride(envReadExceptions);
 
+/** The code of the plugins and the Companion: no test, no tool and no copied file. */
+const shippedCode = {
+  files: ["**/src/**/*.{ts,tsx,js}"],
+  excludeFiles: [
+    ...testSupportFiles,
+    "**/packages/{cloud-testing,config,db-testing,e2e,electron-renderer}/**",
+    "**/packages/pdf-structure/src/vendor/**",
+    "**/src/generated/**",
+  ],
+};
+
 const repoLayer = defineConfig({
   jsPlugins: [
     jsPlugin("oxlint-plugin-build.ts"),
@@ -181,6 +193,19 @@ const repoLayer = defineConfig({
       excludeFiles: testSupportFiles,
       jsPlugins: [jsPlugin("oxlint-plugin-logging.ts")],
       rules: { "zotlit-logging/constant-log-message": "error" },
+    },
+    {
+      ...shippedCode,
+      jsPlugins: [
+        fileURLToPath(import.meta.resolve("eslint-plugin-no-unsanitized")),
+      ],
+      rules: {
+        "no-unsanitized/method": "error",
+        "no-unsanitized/property": "error",
+        "no-useless-assignment": "error",
+        "preserve-caught-error": "error",
+        "typescript/restrict-plus-operands": "error",
+      },
     },
     {
       files: [

@@ -283,6 +283,76 @@ export const pluginTestImports = restrictImports(runtimeImports, {
   allow: testAllowances,
 });
 
+const OBSIDIAN_GUIDELINE_RULES: DummyRuleMap = {
+  // zotlit-runtime/no-node-builtin checks Node imports by runtime zone.
+  "obsidianmd/no-nodejs-modules": "off",
+  "obsidianmd/rule-custom-message": [
+    "error",
+    {
+      "no-console": {
+        messages: {
+          "Unexpected console statement. Only these console methods are allowed: warn, error, debug.":
+            "Avoid unnecessary logging to console. See https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines#Avoid+unnecessary+logging+to+console",
+        },
+        options: [{ allow: ["warn", "error", "debug"] }],
+      },
+      "no-new-func": {
+        messages: {
+          "The Function constructor is eval":
+            "Using the `Function` constructor is dangerous because it executes arbitrary code, similar to `eval()`",
+        },
+      },
+    },
+  ],
+  "obsidianmd/commands/no-command-in-command-id": "error",
+  "obsidianmd/commands/no-command-in-command-name": "error",
+  "obsidianmd/commands/no-default-hotkeys": "error",
+  "obsidianmd/commands/no-plugin-id-in-command-id": "error",
+  "obsidianmd/commands/no-plugin-name-in-command-name": "error",
+  "obsidianmd/settings-tab/no-manual-html-headings": "error",
+  "obsidianmd/settings-tab/no-problematic-settings-headings": "error",
+  "obsidianmd/settings-tab/require-display": "error",
+  "obsidianmd/settings-tab/prefer-setting-definitions": "error",
+  "obsidianmd/settings-tab/prefer-update-over-display": "error",
+  "obsidianmd/settings-tab/no-deprecated-display": "error",
+  "obsidianmd/vault/iterate": "error",
+  "obsidianmd/detach-leaves": "error",
+  "obsidianmd/editor-drop-paste": "error",
+  "obsidianmd/hardcoded-config-path": "error",
+  "obsidianmd/no-forbidden-elements": "error",
+  "obsidianmd/no-global-this": "error",
+  "obsidianmd/no-restricted-globals": "error",
+  "obsidianmd/no-save-data": "error",
+  "obsidianmd/no-sample-code": "error",
+  "obsidianmd/no-tfile-tfolder-cast": "error",
+  "obsidianmd/no-static-styles-assignment": "error",
+  "obsidianmd/object-assign": "error",
+  "obsidianmd/platform": "error",
+  "obsidianmd/prefer-get-language": "error",
+  "obsidianmd/prefer-abstract-input-suggest": "error",
+  "obsidianmd/prefer-file-manager-trash-file": "error",
+  "obsidianmd/prefer-window-timers": "error",
+  "obsidianmd/prefer-active-doc": "off",
+  "obsidianmd/regex-lookbehind": ["error", { isDesktopOnly: false }],
+  "obsidianmd/sample-names": "error",
+};
+
+/** Obsidian's guideline rules check the code that ships, not tests. */
+export function obsidianGuidelines(): OxlintOverride {
+  return {
+    files: ["src/**"],
+    excludeFiles: [
+      "src/**/*.test.{ts,tsx}",
+      "src/**/*.bench.ts",
+      "src/**/*.browser-test.ts",
+      "src/**/__fixtures__/**",
+      "src/**/__fixtures__.ts",
+      "src/**/__mocks__/**",
+    ],
+    rules: OBSIDIAN_GUIDELINE_RULES,
+  };
+}
+
 export function pluginCodeOverrides({
   testAllow = [],
   services = ["src/services/**"],
@@ -304,70 +374,7 @@ export function pluginCodeOverrides({
         ],
       },
     },
-    {
-      // Obsidian's guideline rules check the code that ships, not tests.
-      files: ["src/**"],
-      excludeFiles: [
-        "src/**/*.test.{ts,tsx}",
-        "src/**/*.bench.ts",
-        "src/**/*.browser-test.ts",
-        "src/**/__fixtures__/**",
-        "src/**/__fixtures__.ts",
-        "src/**/__mocks__/**",
-      ],
-      rules: {
-        // zotlit-runtime/no-node-builtin checks Node imports by runtime zone.
-        "obsidianmd/no-nodejs-modules": "off",
-        "obsidianmd/rule-custom-message": [
-          "error",
-          {
-            "no-console": {
-              messages: {
-                "Unexpected console statement. Only these console methods are allowed: warn, error, debug.":
-                  "Avoid unnecessary logging to console. See https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines#Avoid+unnecessary+logging+to+console",
-              },
-              options: [{ allow: ["warn", "error", "debug"] }],
-            },
-            "no-new-func": {
-              messages: {
-                "The Function constructor is eval":
-                  "Using the `Function` constructor is dangerous because it executes arbitrary code, similar to `eval()`",
-              },
-            },
-          },
-        ],
-        "obsidianmd/commands/no-command-in-command-id": "error",
-        "obsidianmd/commands/no-command-in-command-name": "error",
-        "obsidianmd/commands/no-default-hotkeys": "error",
-        "obsidianmd/commands/no-plugin-id-in-command-id": "error",
-        "obsidianmd/commands/no-plugin-name-in-command-name": "error",
-        "obsidianmd/settings-tab/no-manual-html-headings": "error",
-        "obsidianmd/settings-tab/no-problematic-settings-headings": "error",
-        "obsidianmd/settings-tab/require-display": "error",
-        "obsidianmd/settings-tab/prefer-setting-definitions": "error",
-        "obsidianmd/settings-tab/prefer-update-over-display": "error",
-        "obsidianmd/settings-tab/no-deprecated-display": "error",
-        "obsidianmd/vault/iterate": "error",
-        "obsidianmd/detach-leaves": "error",
-        "obsidianmd/editor-drop-paste": "error",
-        "obsidianmd/hardcoded-config-path": "error",
-        "obsidianmd/no-forbidden-elements": "error",
-        "obsidianmd/no-global-this": "error",
-        "obsidianmd/no-restricted-globals": "error",
-        "obsidianmd/no-save-data": "error",
-        "obsidianmd/no-sample-code": "error",
-        "obsidianmd/no-tfile-tfolder-cast": "error",
-        "obsidianmd/no-static-styles-assignment": "error",
-        "obsidianmd/object-assign": "error",
-        "obsidianmd/platform": "error",
-        "obsidianmd/prefer-get-language": "error",
-        "obsidianmd/prefer-abstract-input-suggest": "error",
-        "obsidianmd/prefer-window-timers": "error",
-        "obsidianmd/prefer-active-doc": "off",
-        "obsidianmd/regex-lookbehind": ["error", { isDesktopOnly: false }],
-        "obsidianmd/sample-names": "error",
-      },
-    },
+    obsidianGuidelines(),
     {
       files: ["src/**"],
       rules: { "zotlit-services/worker-rpc": "error" },
