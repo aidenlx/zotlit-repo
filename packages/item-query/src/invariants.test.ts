@@ -1040,6 +1040,8 @@ describe("the Items one statement reads", () => {
 const WINDOWED_READER = /^(?!recent-).*(?:scan-page|row-count)$/;
 
 describe("the newest papers that match", () => {
+  const CHUNK = 250;
+  const PAPERS_OF_OTHER_LIBRARIES = 12;
   const frequent = `tags.contains("${BULK_FIFTH_TAG}")`;
   it.each<{
     name: string;
@@ -1050,14 +1052,14 @@ describe("the newest papers that match", () => {
     {
       name: "stop the read at the rows of the limit, and give a lower bound",
       request: { filter: frequent, countMode: "at-least" },
-      counted: { matchedCount: 50, matchedAtLeast: true },
-      papersRead: [250],
+      counted: { matchedCount: 47, matchedAtLeast: true },
+      papersRead: [CHUNK - PAPERS_OF_OTHER_LIBRARIES],
     },
     {
       name: "leave the read to the candidate set when few papers match",
       request: { filter: 'key == "BLK22222"', countMode: "at-least" },
       counted: { matchedCount: 1 },
-      papersRead: [250, 1],
+      papersRead: [CHUNK - PAPERS_OF_OTHER_LIBRARIES, 1],
     },
     {
       name: "are all counted for a caller that asks for the exact number",
