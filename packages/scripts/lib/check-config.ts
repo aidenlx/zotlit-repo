@@ -10,7 +10,7 @@ import {
   secretTestFiles,
 } from "@zotlit/config/secret-lists";
 
-import { MODULE_BOUNDARIES } from "#runtime-boundaries";
+import { CONTENT_MAPPERS, MODULE_BOUNDARIES } from "#runtime-boundaries";
 import { BUILT_ROOTS } from "#shell/plugins";
 import { defineConfig } from "#zotlit-check";
 
@@ -25,7 +25,7 @@ export default defineConfig({
     files: (rows ?? []).map(({ app, entry }) => `${app}/${entry}`),
   })),
   boundaries: MODULE_BOUNDARIES,
-  contentMappers: ["./packages/db"],
+  contentMappers: CONTENT_MAPPERS,
   ignore: IGNORE_PATTERNS_FROM_ROOT,
   secrets: [
     {
