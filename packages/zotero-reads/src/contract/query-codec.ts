@@ -1,7 +1,7 @@
 import { Predicate, Schema, SchemaGetter } from "effect";
 
-import { nameDictionary } from "@zotlit/item-query/name-dictionary";
-import type { NameDictionary } from "@zotlit/item-query/name-dictionary";
+import { nameDictionary } from "@zotlit/item-query";
+import type { NameDictionary } from "@zotlit/item-query";
 import { DELIMITED_FORMATS } from "@zotlit/shared/delimited";
 
 import { libraryScopeWire } from "./library-scope.ts";

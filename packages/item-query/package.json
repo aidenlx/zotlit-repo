@@ -12,7 +12,6 @@
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
     "./field-search-terms": "./src/field-search-terms.ts",
-    "./name-dictionary": "./src/name-dictionary.ts",
     "./library-page": "./src/__fixtures__/library-page.ts",
     "./rate-sweep": "./src/__fixtures__/rate-sweep.ts",
     "./cost-search": "./src/__fixtures__/cost-search.ts",
