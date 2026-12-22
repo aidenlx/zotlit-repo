@@ -36,16 +36,18 @@ export class ItemQueryDatabaseError extends Schema.TaggedError<
   }
 }
 
-export const sortOperation = <A>(read: () => A) =>
-  Effect.try({
-    try: read,
-    catch: (cause) =>
-      ItemQueryDatabaseError.make({
-        query: "order Item Query matches",
-        params: [],
-        cause,
-      }),
-  });
+export const sortOperation = Effect.fnUntraced(function* <A>(read: () => A) {
+  const after = yield* ItemQueryAfterStatement;
+  const failure = (cause: unknown) =>
+    ItemQueryDatabaseError.make({
+      query: "order Item Query matches",
+      params: [],
+      cause,
+    });
+  const result = yield* Effect.try({ try: read, catch: failure });
+  yield* Effect.mapError(after, failure);
+  return result;
+});
 
 export class ItemQueryDatabase extends Context.Service<
   ItemQueryDatabase,

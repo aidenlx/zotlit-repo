@@ -14,9 +14,6 @@ const WAL_REFUSAL =
   "the page store does not hold a WAL file: set journal_mode to truncate, delete, persist or memory";
 const WAL_FORMAT = 2;
 const SPILLED_JOURNAL = "-spill";
-const DERIVED_SUFFIXES = ["-journal", "-wal", "-shm", SPILLED_JOURNAL] as const;
-const derivedNameRefusal = (name: string) =>
-  `the page store does not open ${name}: SQLite gives the names that end in -journal, -wal or -shm to the files of another database, and the page store gives the names that end in -spill to the bytes of a journal; choose another name for the database`;
 
 const FALLBACK_METHODS = [
   "$xRandomness",
@@ -25,11 +22,6 @@ const FALLBACK_METHODS = [
   "$xCurrentTimeInt64",
   "$xGetLastError",
 ] as const;
-
-const SHARED = 1;
-const RESERVED = 2;
-const PENDING = 3;
-const EXCLUSIVE = 4;
 
 export interface PageStoreOptions {
   readonly chunkSize?: number;
@@ -72,17 +64,10 @@ export class PageStoreSettingsMismatch extends Error {
   }
 }
 
-interface Lock {
-  readers: number;
-  writer: Handle | undefined;
-}
-
 interface Handle {
   readonly name: string;
   readonly body: FileBody;
-  readonly lock: Lock;
   readonly deleteOnClose: boolean;
-  level: number;
 }
 
 export function openPageStore(
@@ -132,21 +117,12 @@ function installVfs(
   const stored = new Map<string, StoredFile>();
   const memory = new Map<string, FileBody>();
   const handles = new Map<number, Handle>();
-  const locks = new Map<string, Lock>();
   let temporary = 0;
 
   const nameAt = (pointer: number) =>
     (pointer === 0 ? null : wasm.cstrToJs(pointer)) ??
     `temporary-${++temporary}`;
   const handle = (pointer: number) => handles.get(pointer)!;
-  const setsWal = (args: number) => {
-    const [, name, value] = wasm.cArgvToJs(3, args) ?? [];
-    return (
-      name?.toLowerCase() === "journal_mode" &&
-      !!value &&
-      "wal".startsWith(value.toLowerCase())
-    );
-  };
   const writesWalFormat = (body: FileBody, src: Uint8Array, offset: number) =>
     body instanceof StoredFile &&
     offset === 0 &&
@@ -184,17 +160,6 @@ function installVfs(
     body.truncate(0);
     return memory.delete(path);
   };
-  const lockOf = (name: string) => {
-    let lock = locks.get(name);
-    if (!lock) locks.set(name, (lock = { readers: 0, writer: undefined }));
-    return lock;
-  };
-  const unlock = (open: Handle, level: number) => {
-    const { lock } = open;
-    if (open.level >= RESERVED && level < RESERVED) lock.writer = undefined;
-    if (open.level >= SHARED && level < SHARED) lock.readers--;
-    open.level = level;
-  };
 
   const io = new capi.sqlite3_io_methods();
   const vfs = new capi.sqlite3_vfs();
@@ -212,7 +177,6 @@ function installVfs(
       methods: {
         xClose(file) {
           const open = handle(file);
-          unlock(open, 0);
           handles.delete(file);
           try {
             if (open.deleteOnClose) dropMemory(open.name);
@@ -257,39 +221,13 @@ function installVfs(
           wasm.poke64(out, BigInt(handle(file).body.size));
           return 0;
         },
-        xLock(file, level) {
-          const open = handle(file);
-          const { lock } = open;
-          if (open.level >= level) return 0;
-          if (level === SHARED) {
-            if (lock.writer && lock.writer.level >= PENDING)
-              return capi.SQLITE_BUSY;
-            lock.readers++;
-            open.level = SHARED;
-            return 0;
-          }
-          if (lock.writer && lock.writer !== open) return capi.SQLITE_BUSY;
-          lock.writer = open;
-          if (level === EXCLUSIVE && lock.readers > 1) {
-            open.level = PENDING;
-            return capi.SQLITE_BUSY;
-          }
-          open.level = level;
+        xLock: () => 0,
+        xUnlock: () => 0,
+        xCheckReservedLock(_file, out) {
+          wasm.poke32(out, 0);
           return 0;
         },
-        xUnlock(file, level) {
-          unlock(handle(file), level);
-          return 0;
-        },
-        xCheckReservedLock(file, out) {
-          wasm.poke32(out, handle(file).lock.writer ? 1 : 0);
-          return 0;
-        },
-        xFileControl(file, op, args) {
-          if (op === capi.SQLITE_FCNTL_PRAGMA && setsWal(args)) {
-            wasm.pokePtr(args, wasm.allocCString(WAL_REFUSAL, false));
-            return capi.SQLITE_ERROR;
-          }
+        xFileControl(file, op) {
           if (op !== capi.SQLITE_FCNTL_COMMIT_PHASETWO)
             return capi.SQLITE_NOTFOUND;
           try {
@@ -314,12 +252,6 @@ function installVfs(
             const create = (flags & capi.SQLITE_OPEN_CREATE) !== 0;
             let body: FileBody | undefined;
             if ((flags & capi.SQLITE_OPEN_MAIN_DB) !== 0 && !deleteOnClose) {
-              if (DERIVED_SUFFIXES.some((suffix) => path.endsWith(suffix)))
-                return failed(
-                  "xOpen",
-                  new Error(derivedNameRefusal(path)),
-                  capi.SQLITE_CANTOPEN,
-                );
               body = storedFile(path, create);
             } else {
               body = memory.get(path);
@@ -339,9 +271,7 @@ function installVfs(
             handles.set(file, {
               name: path,
               body,
-              lock: lockOf(path),
               deleteOnClose,
-              level: 0,
             });
             const opened = new capi.sqlite3_file(file);
             opened.$pMethods = io.pointer;

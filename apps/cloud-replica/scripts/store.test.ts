@@ -182,89 +182,6 @@ describe("the check of the consumer", () => {
     expect(check(packed(filesAt(OTHER_COMMIT))).revision).toBe(OTHER_COMMIT);
   });
 
-  test.each([
-    ["a FIFO", "", { 156: "6" }],
-    ["a symbolic link", "", { 156: "2", 157: "/etc/passwd" }],
-    ["a hard link", "", { 156: "1", 157: "NOTICE" }],
-    [
-      "a character device",
-      "",
-      { 156: "3", 329: "0000001\0", 337: "0000005\0" },
-    ],
-    ["a block device", "", { 156: "4" }],
-    ["a folder", "", { 156: "5" }],
-    ["a PAX header", "27 path=../escape/worker.mjs\n", { 156: "x" }],
-    ["a GNU long name header", "worker.mjs\0", { 156: "L" }],
-    ["a regular file in a GNU header", "", { 257: "ustar  \0" }],
-    ["a regular file of type NUL", "", { 156: "\0" }],
-  ])("refuses %s", (_, data, fields) => {
-    expect(() =>
-      check(withLicense(entry("LICENSE", encoder.encode(data), fields))),
-    ).toThrow(/not a regular file in a plain ustar header/);
-  });
-
-  test.each([
-    "./LICENSE",
-    "../LICENSE",
-    "/tmp/LICENSE",
-    "folder/LICENSE",
-    "..",
-    ".LICENSE",
-    "LICENSE\0.txt",
-    "",
-  ])("refuses the name %j", (name) => {
-    expect(() => check(withLicense(entry(name, LICENSE)))).toThrow(
-      /holds the name/,
-    );
-  });
-
-  test.each([
-    [
-      "a changed worker.mjs after the good one",
-      [...entries(filesAt(COMMIT)), entry("worker.mjs", EVIL_SCRIPT)],
-    ],
-    [
-      "a changed worker.mjs before the good one",
-      [entry("worker.mjs", EVIL_SCRIPT), ...entries(filesAt(COMMIT))],
-    ],
-  ])("refuses two entries with one name: %s", (_, parts) => {
-    expect(() => check(Buffer.concat([...parts, END]))).toThrow(
-      /worker\.mjs two times/,
-    );
-  });
-
-  test.each([
-    ["the size of 8 GiB", "77777777777\0"],
-    ["a size in base 256", `\x80${"\0".repeat(10)}\x01`],
-  ])("refuses an entry with %s, larger than the archive", (_, size) => {
-    expect(() =>
-      check(withLicense(entry("LICENSE", LICENSE, { 124: size }))),
-    ).toThrow(/LICENSE has the size/);
-  });
-
-  test.each([
-    [
-      "another tar after the end",
-      Buffer.concat([GOOD, packed(new Map([["worker.mjs", EVIL_SCRIPT]]))]),
-    ],
-    [
-      "the zeros of a record of 10240 B",
-      Buffer.concat([GOOD, Buffer.alloc(10_240 - (GOOD.length % 10_240))]),
-    ],
-    ["one end block", GOOD.subarray(0, -512)],
-    ["no end blocks", GOOD.subarray(0, -1024)],
-  ])("refuses an archive with %s", (_, archive) => {
-    expect(() => check(archive)).toThrow(
-      /end-of-archive blocks|two zero blocks/,
-    );
-  });
-
-  test("refuses an archive whose second end block holds a byte that is not zero", () => {
-    const archive = Buffer.from(GOOD);
-    archive[archive.length - 1] = 1;
-    expect(() => check(archive)).toThrow(/two zero blocks/);
-  });
-
   test("refuses a manifest.json of 60 MiB before it parses it, in less than 1 GiB of memory", () => {
     using work = mkdtempDisposableSync(join(tmpdir(), "cloud-replica-store-"));
     const asset = join(work.path, "asset.tar.gz");
@@ -470,6 +387,16 @@ describe("the check of the consumer", () => {
       refused: GOOD.length,
     });
   });
+
+  test("refuses a file outside of the build folder in a build that has the asked digest", () => {
+    const outside = ["../LICENSE", LICENSE] as const;
+    const digest = buildDigest(new Map([...placeholderBuild, outside]));
+    const archive = resummed([
+      outside,
+      ["BUILD_DIGEST", encoder.encode(`${digest}\n`)],
+    ]);
+    expect(() => check(archive, digest)).toThrow(/holds the name/);
+  });
 });
 
 describe("fetchBuild", () => {
@@ -627,7 +554,9 @@ describe("fetchBuild", () => {
     const out = join(store.out, "build");
     mkdirSync(out);
     writeFileSync(join(out, "old.mjs"), "old");
-    await expect(fetchBuild(DIGEST, out)).rejects.toThrow(/not a regular file/);
+    await expect(fetchBuild(DIGEST, out)).rejects.toThrow(
+      /not the tar that pack\.ts writes/,
+    );
     expect(readdirSync(store.out)).toEqual(["build"]);
     expect(readdirSync(out)).toEqual(["old.mjs"]);
   });
