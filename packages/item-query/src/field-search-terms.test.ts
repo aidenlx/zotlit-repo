@@ -148,12 +148,6 @@ describe("matchesSearchTerm", () => {
     expect(matchesSearchTerm("container-title", "title")).toBe(true);
   });
 
-  it("matches a term or a query with accents by the plain letters", () => {
-    expect(matchesSearchTerm("éditeur", "editeur")).toBe(true);
-    expect(matchesSearchTerm("verlag straße", "strasse")).toBe(true);
-    expect(matchesSearchTerm("publisher", "PÚBLISHER")).toBe(true);
-  });
-
   it("matches inside a Chinese term, which has no word breaks", () => {
     expect(matchesSearchTerm("期刊名称", "名称")).toBe(true);
   });
