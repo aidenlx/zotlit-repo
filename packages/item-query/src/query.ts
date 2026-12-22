@@ -399,7 +399,7 @@ function consumeDatasetQuery<A, E, R>(
       (summary) =>
         Effect.flatMap(markWithoutRows(summary, vocabulary), (answer) => {
           const begun = begin(answer);
-          return work?.apart?.(begun) ?? begun;
+          return work?.uncounted?.(begun) ?? begun;
         }),
     );
   });
