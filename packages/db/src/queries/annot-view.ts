@@ -2,7 +2,8 @@ import type { ZoteroDatabase } from "#client/database.ts";
 
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { annotationCount, annotViewAttachments } from "./sql/queries.gen.ts";
+import { annotationCount } from "./sql/annotationCount.sql";
+import { annotViewAttachments } from "./sql/annotViewAttachments.sql";
 
 export interface AnnotViewAttachment {
   itemID: number;

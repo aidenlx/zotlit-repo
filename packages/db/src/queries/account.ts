@@ -2,7 +2,7 @@ import type { ZoteroDatabase } from "#client/database.ts";
 
 import { logLibrary } from "@zotlit/shared/logging";
 
-import { settings } from "./sql/queries.gen.ts";
+import { settings } from "./sql/settings.sql";
 
 export interface ZoteroUserIdentity {
   userID: number | null;

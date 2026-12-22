@@ -19,7 +19,7 @@ import {
 } from "#item-query/index.ts";
 import * as queries from "#item-query/sql/queries.gen.ts";
 
-import { libraries } from "#queries/sql/queries.gen.ts";
+import { libraries } from "#queries/sql/libraries.sql";
 
 const ITEM_LEAVES: Record<SeekCandidateLeaf["kind"], SeekCandidateLeaf> = {
   tag: { kind: "tag", value: "to-read" },
