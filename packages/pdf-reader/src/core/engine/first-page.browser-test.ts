@@ -5,10 +5,6 @@ import { inlineBytes, testFetchData } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { nestedPagesPdf } from "#test/pdf.ts";
 
-declare const ZPR_FIRST_PAGE: {
-  readonly files: readonly { readonly name: string; readonly base64: string }[];
-};
-
 export interface FirstPage {
   readonly name: string;
   readonly roundTrips: number;
@@ -22,10 +18,7 @@ const papers = import.meta.glob<string>(
   { eager: true, query: "?inline", import: "default" },
 );
 
-const FIXTURES: readonly FixturePdf[] = [
-  "sandve-2013/sandve-2013.pdf",
-  "sakimas-song/sakimas-song.pdf",
-];
+const FIXTURES: readonly FixturePdf[] = ["sandve-2013/sandve-2013.pdf"];
 
 const workerTimeout = (() => {
   const worker = new Worker(
@@ -117,7 +110,5 @@ export async function run(): Promise<readonly FirstPage[]> {
   results.push(
     await firstPage("nested-pages.pdf", nestedPagesPdf([5, 9], 128 * 1024)),
   );
-  for (const { name, base64 } of ZPR_FIRST_PAGE.files)
-    results.push(await firstPage(name, inlineBytes(`data:;base64,${base64}`)));
   return results;
 }

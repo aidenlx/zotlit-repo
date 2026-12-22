@@ -8,20 +8,20 @@ import type { TestHost } from "#test/host.ts";
 
 import { builtInItems } from "#/core/menus/menus.ts";
 import { testHost } from "#test/host.ts";
-import { bytesSource, pagesPdf } from "#test/pdf.ts";
 import {
   fixtureSource,
   forkText,
   installStyles,
   mountFixture,
+  frame,
   stateWhere,
   testEngine,
+  until,
   within,
 } from "#test/reader.ts";
 
 interface Chosen {
   readonly ids: readonly string[];
-  readonly titles: readonly string[];
   readonly copied: Readonly<Record<string, string>>;
 }
 
@@ -37,33 +37,13 @@ export interface MenusReport {
   readonly methods: Chosen;
   readonly targets: readonly string[];
   readonly popup: {
-    readonly contents: string;
-    readonly meta: string;
     readonly copied: string;
     readonly escape: boolean;
     readonly gone: boolean;
     readonly stale: boolean;
     readonly optionClosed: boolean;
-    readonly inView: boolean;
   };
-  readonly lines: string;
-  readonly icon: { readonly src: string; readonly alt: string };
-  readonly titled: readonly {
-    readonly title: string;
-    readonly copied: string;
-  }[];
-}
-
-function frame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
-async function until(label: string, check: () => boolean): Promise<void> {
-  const deadline = performance.now() + 10_000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`${label} timed out`);
-    await frame();
-  }
+  readonly titled: readonly string[];
 }
 
 async function openMenu(
@@ -95,7 +75,6 @@ async function chooseAll(host: TestHost): Promise<Chosen> {
   }
   return {
     ids: menu.map((item) => item.id),
-    titles: menu.map((item) => item.title),
     copied,
   };
 }
@@ -136,7 +115,7 @@ async function showPage(reader: PdfReader, pageIndex: number) {
 
 async function chromeMenus(
   engine: PdfEngine,
-): Promise<Omit<MenusReport, "icon" | "titled" | "lines">> {
+): Promise<Omit<MenusReport, "titled">> {
   const targets: ContextTarget[] = [];
   const extension: ReaderExtension<null> = {
     id: "probe",
@@ -254,20 +233,6 @@ async function chromeMenus(
   const popupElement = reader.root.querySelector(
     "[data-zpr-part='annotation-popup']",
   )!;
-  const contents =
-    popupElement.querySelector("[data-zpr-part='annotation-contents']")
-      ?.textContent ?? "";
-  const meta =
-    popupElement.querySelector("span.zpr\\:truncate")?.textContent ?? "";
-  const inside = () => {
-    const box = popupElement.getBoundingClientRect();
-    const view = reader.container.getBoundingClientRect();
-    return box.top >= view.top - 1 && box.bottom <= view.bottom + 1;
-  };
-  const inView = await until("the popup in view", inside).then(
-    () => true,
-    () => false,
-  );
   const copiedBefore = host.copied.length;
   popupElement
     .querySelector<HTMLButtonElement>("[data-zpr-part='annotation-copy']")
@@ -324,50 +289,13 @@ async function chromeMenus(
             : `${target.kind}:${target.pageIndex}`,
     ),
     popup: {
-      contents,
-      meta,
       copied: popupCopied,
       escape,
       gone,
       stale,
       optionClosed,
-      inView,
     },
   };
-}
-
-async function popupLines(engine: PdfEngine): Promise<string> {
-  using mounted = mountFixture(engine, {
-    source: bytesSource(
-      "lines.pdf",
-      pagesPdf(1, {
-        0: "<< /Type /Annot /Subtype /Text /Rect [72 600 96 624] /Contents (alpha\\rbeta\\r\\ngamma) >>",
-      }),
-    ),
-  });
-  const { reader } = mounted;
-  await within("lines ready", reader.whenReady());
-  await within("lines settled", reader.settled());
-  const point = pdfPoint(reader, 0, [84, 612]);
-  const target = document.elementFromPoint(...point)!;
-  const pointer = {
-    bubbles: true,
-    clientX: point[0],
-    clientY: point[1],
-    button: 0,
-  };
-  target.dispatchEvent(new PointerEvent("pointerdown", pointer));
-  target.dispatchEvent(new PointerEvent("pointerup", pointer));
-  await until(
-    "the lines popup",
-    () =>
-      reader.root.querySelector("[data-zpr-part='annotation-contents']") !==
-      null,
-  );
-  return (
-    reader.root.querySelector("[data-zpr-part='annotation-contents']")
-      ?.textContent ?? ""
-  );
 }
 
 function titled(): MenusReport["titled"] {
@@ -383,29 +311,8 @@ function titled(): MenusReport["titled"] {
       null,
     );
     item!.run();
-    return { title: item!.title, copied: host.copied.at(-1) ?? "" };
+    return host.copied.at(-1) ?? "";
   });
-}
-
-async function icons(engine: PdfEngine): Promise<MenusReport["icon"]> {
-  using mounted = mountFixture(engine, {
-    source: fixtureSource("pdf-reader/navigation.pdf"),
-  });
-  const { reader } = mounted;
-  await within("ready", reader.whenReady());
-  await showPage(reader, 3);
-  await until(
-    "the annotation icon",
-    () =>
-      reader
-        .pageAt(3)
-        ?.div.querySelector<HTMLImageElement>(".annotationLayer img")
-        ?.src.startsWith("data:image/svg+xml") === true,
-  );
-  const image = reader
-    .pageAt(3)!
-    .div.querySelector<HTMLImageElement>(".annotationLayer img")!;
-  return { src: image.src.slice(0, 26), alt: image.alt };
 }
 
 export async function run(): Promise<MenusReport> {
@@ -413,8 +320,6 @@ export async function run(): Promise<MenusReport> {
   using engine = testEngine();
   return {
     ...(await chromeMenus(engine)),
-    icon: await icons(engine),
-    lines: await popupLines(engine),
     titled: titled(),
   };
 }

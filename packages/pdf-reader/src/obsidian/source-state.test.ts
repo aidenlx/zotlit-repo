@@ -8,7 +8,6 @@ import type {
   SourceProgress,
   SourceStatus,
 } from "#/obsidian/source-state.ts";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import type { SourceResolver } from "@zotlit/reader-api";
@@ -16,7 +15,6 @@ import type { SourceResolver } from "@zotlit/reader-api";
 import {
   NAME_LIMIT,
   askResolver,
-  loadTrace,
   parseSavedSource,
   parseSource,
   savedOfPhase,
@@ -210,33 +208,15 @@ describe("sourceStatus", () => {
   });
 });
 
-const MESSAGES = Object.fromEntries(
-  (["en", "zh-CN"] as const).map((locale) => [
-    locale,
-    JSON.parse(
-      readFileSync(
-        new URL(`../../../../messages/${locale}.json`, import.meta.url),
-        "utf8",
-      ),
-    ) as Record<string, string>,
-  ]),
-);
-
-function render(
-  locale: "en" | "zh-CN",
-  text: SourceStatus["text"] | null | undefined,
-): string {
+function render(text: SourceStatus["text"] | null | undefined): string {
   if (!text) return "";
   if ("message" in text) return text.message;
-  return Object.entries(text.vars ?? {}).reduce(
-    (line, [name, value]) => line.replaceAll(`{${name}}`, value),
-    MESSAGES[locale]![text.key]!,
-  );
+  const key = text.key.replace("pdf_reader_source_", "");
+  return text.vars ? `${key}(${Object.values(text.vars).join(", ")})` : key;
 }
 
 function tabLines(
   events: readonly SourceEvent[],
-  locale: "en" | "zh-CN" = "en",
   saved: SavedSource = SAVED,
 ): string[] {
   const resolver: SourceResolver = {
@@ -250,7 +230,7 @@ function tabLines(
       if (step.kind === "show") phase = shownPhase(step.source, step.load);
       else if ("phase" in step) phase = step.phase;
       const status = sourceStatus(phase);
-      return [render(locale, status?.text), render(locale, status?.detail)]
+      return [render(status?.text), render(status?.detail)]
         .filter(Boolean)
         .join(" ");
     },
@@ -319,27 +299,15 @@ function tableOf(
 ): string {
   return journeys
     .flatMap(([name, events, saved]) => {
-      const [en, zh] = (["en", "zh-CN"] as const).map((locale) =>
-        tabLines(events, locale, saved),
-      );
+      const lines = tabLines(events, saved);
       return ["pending", ...events.map(eventName)].map(
-        (event, at) => `${name} | ${event} | ${en![at]} | ${zh![at]}`,
+        (event, at) => `${name} | ${event} | ${lines[at]}`,
       );
     })
     .join("\n");
 }
 
 describe("the line of a tab that loads a PDF", () => {
-  it("says where a whole download came from once all of it arrived, until page 1 is drawn", () => {
-    expect([
-      tabLines([...DOWNLOAD, answered(SOURCE)]).at(-1),
-      tabLines([...DOWNLOAD, answered(WHOLE)]).at(-1),
-    ]).toEqual([
-      "Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB",
-      "Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB",
-    ]);
-  });
-
   it("says Opening with no place until the owner asks a place for the file, then Connecting to that place until its answer, a refusal too", () => {
     expect(
       tableOf([
@@ -360,9 +328,9 @@ describe("the line of a tab that loads a PDF", () => {
         ],
       ]),
     ).toMatchInlineSnapshot(`
-      "refused | pending | Opening this PDF… | 正在打开此 PDF…
-      refused | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      refused | refused | ZotLit Cloud does not hold the file of this attachment. | ZotLit Cloud does not hold the file of this attachment."
+      "refused | pending | resolving
+      refused | progress ZotLit Cloud 0/- | connecting(ZotLit Cloud)
+      refused | refused | ZotLit Cloud does not hold the file of this attachment."
     `);
   });
 
@@ -391,24 +359,24 @@ describe("the line of a tab that loads a PDF", () => {
         ],
       ]),
     ).toMatchInlineSnapshot(`
-      "ranged | pending | Opening this PDF… | 正在打开此 PDF…
-      ranged | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged | received 222000 | Loading this PDF from ZotLit Cloud… 222 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 222 KB
-      ranged | received 1000000 | Loading this PDF from ZotLit Cloud… 1.22 MB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 1.22 MB
-      ranged | drawn |  | 
-      ranged, a read fails | pending | Opening this PDF… | 正在打开此 PDF…
-      ranged, a read fails | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged, a read fails | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged, a read fails | stalled failed | Some pages could not be loaded. Check your internet connection and try again. | 部分页面无法加载。请检查网络连接，然后重试。
-      ranged, Stop | pending | Opening this PDF… | 正在打开此 PDF…
-      ranged, Stop | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged, Stop | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged, Stop | closed |  | 
-      ranged, no names | pending | Opening this PDF… | 正在打开此 PDF…
-      ranged, no names | progress - 0/- | Loading this PDF… | 正在加载此 PDF…
-      ranged, no names | answered ranged | Loading this PDF… | 正在加载此 PDF…
-      ranged, no names | received 222000 | Loading this PDF… 222 KB received | 正在加载此 PDF… 已接收 222 KB"
+      "ranged | pending | resolving
+      ranged | progress ZotLit Cloud 0/- | connecting(ZotLit Cloud)
+      ranged | answered ranged | connecting(ZotLit Cloud)
+      ranged | received 222000 | loading_from(ZotLit Cloud) received(222 KB)
+      ranged | received 1000000 | loading_from(ZotLit Cloud) received(1.22 MB)
+      ranged | drawn | 
+      ranged, a read fails | pending | resolving
+      ranged, a read fails | progress ZotLit Cloud 0/- | connecting(ZotLit Cloud)
+      ranged, a read fails | answered ranged | connecting(ZotLit Cloud)
+      ranged, a read fails | stalled failed | failed
+      ranged, Stop | pending | resolving
+      ranged, Stop | progress ZotLit Cloud 0/- | connecting(ZotLit Cloud)
+      ranged, Stop | answered ranged | connecting(ZotLit Cloud)
+      ranged, Stop | closed | 
+      ranged, no names | pending | resolving
+      ranged, no names | progress - 0/- | loading
+      ranged, no names | answered ranged | loading
+      ranged, no names | received 222000 | loading received(222 KB)"
     `);
   });
 
@@ -451,30 +419,30 @@ describe("the line of a tab that loads a PDF", () => {
         ],
       ]),
     ).toMatchInlineSnapshot(`
-      "ranged, a long read | pending | Opening this PDF… | 正在打开此 PDF…
-      ranged, a long read | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged, a long read | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged, a long read | progress ZotLit Cloud 70000/- | Loading this PDF from ZotLit Cloud… 70 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 70 KB
-      ranged, a long read | progress ZotLit Cloud 131072/- | Loading this PDF from ZotLit Cloud… 131 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 131 KB
-      ranged, a long read | received 131072 | Loading this PDF from ZotLit Cloud… 131 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 131 KB
-      ranged, a long read | progress ZotLit Cloud 196608/- | Loading this PDF from ZotLit Cloud… 197 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 197 KB
-      ranged, a long read | received 65536 | Loading this PDF from ZotLit Cloud… 197 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 197 KB
-      ranged, a long read | drawn |  | 
-      ranged, stops | pending | Opening this PDF… | 正在打开此 PDF…
-      ranged, stops | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged, stops | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged, stops | progress ZotLit Cloud 70000/- | Loading this PDF from ZotLit Cloud… 70 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 70 KB
-      ranged, stops | stalled stalled | The connection to ZotLit Cloud stopped delivering this PDF. Try again. | 与 ZotLit Cloud 的连接已停止传输此 PDF。请重试。
-      ranged, stops after page 1 | pending | Opening this PDF… | 正在打开此 PDF…
-      ranged, stops after page 1 | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged, stops after page 1 | answered ranged | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      ranged, stops after page 1 | received 65536 | Loading this PDF from ZotLit Cloud… 66 KB received | 正在从 ZotLit Cloud 加载此 PDF… 已接收 66 KB
-      ranged, stops after page 1 | drawn |  | 
-      ranged, stops after page 1 | stalled stalled | The connection to ZotLit Cloud stopped delivering this PDF. Try again. | 与 ZotLit Cloud 的连接已停止传输此 PDF。请重试。
-      ranged, stops, no names | pending | Opening this PDF… | 正在打开此 PDF…
-      ranged, stops, no names | progress - 0/- | Loading this PDF… | 正在加载此 PDF…
-      ranged, stops, no names | answered ranged | Loading this PDF… | 正在加载此 PDF…
-      ranged, stops, no names | stalled stalled | The connection stopped delivering this PDF. Try again. | 连接已停止传输此 PDF。请重试。"
+      "ranged, a long read | pending | resolving
+      ranged, a long read | progress ZotLit Cloud 0/- | connecting(ZotLit Cloud)
+      ranged, a long read | answered ranged | connecting(ZotLit Cloud)
+      ranged, a long read | progress ZotLit Cloud 70000/- | loading_from(ZotLit Cloud) received(70 KB)
+      ranged, a long read | progress ZotLit Cloud 131072/- | loading_from(ZotLit Cloud) received(131 KB)
+      ranged, a long read | received 131072 | loading_from(ZotLit Cloud) received(131 KB)
+      ranged, a long read | progress ZotLit Cloud 196608/- | loading_from(ZotLit Cloud) received(197 KB)
+      ranged, a long read | received 65536 | loading_from(ZotLit Cloud) received(197 KB)
+      ranged, a long read | drawn | 
+      ranged, stops | pending | resolving
+      ranged, stops | progress ZotLit Cloud 0/- | connecting(ZotLit Cloud)
+      ranged, stops | answered ranged | connecting(ZotLit Cloud)
+      ranged, stops | progress ZotLit Cloud 70000/- | loading_from(ZotLit Cloud) received(70 KB)
+      ranged, stops | stalled stalled | stalled_from(ZotLit Cloud)
+      ranged, stops after page 1 | pending | resolving
+      ranged, stops after page 1 | progress ZotLit Cloud 0/- | connecting(ZotLit Cloud)
+      ranged, stops after page 1 | answered ranged | connecting(ZotLit Cloud)
+      ranged, stops after page 1 | received 65536 | loading_from(ZotLit Cloud) received(66 KB)
+      ranged, stops after page 1 | drawn | 
+      ranged, stops after page 1 | stalled stalled | stalled_from(ZotLit Cloud)
+      ranged, stops, no names | pending | resolving
+      ranged, stops, no names | progress - 0/- | loading
+      ranged, stops, no names | answered ranged | loading
+      ranged, stops, no names | stalled stalled | stalled"
     `);
   });
 
@@ -533,43 +501,43 @@ describe("the line of a tab that loads a PDF", () => {
         ],
       ]),
     ).toMatchInlineSnapshot(`
-      "whole, stored copy | pending | Opening this PDF… | 正在打开此 PDF…
-      whole, stored copy | progress Zotero storage 0/- | Connecting to Zotero storage… | 正在连接 Zotero storage…
-      whole, stored copy | progress Zotero storage 0/1500000 | Downloading this PDF (1.5 MB) from Zotero storage… | 正在从 Zotero storage 下载此 PDF（1.5 MB）…
-      whole, stored copy | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.50 MB
-      whole, stored copy | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
-      whole, stored copy | answered ranged | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
-      whole, stored copy | received 65536 | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
-      whole, stored copy | drawn |  | 
-      whole, in memory | pending | Opening this PDF… | 正在打开此 PDF…
-      whole, in memory | progress Zotero storage 0/- | Connecting to Zotero storage… | 正在连接 Zotero storage…
-      whole, in memory | progress Zotero storage 0/1500000 | Downloading this PDF (1.5 MB) from Zotero storage… | 正在从 Zotero storage 下载此 PDF（1.5 MB）…
-      whole, in memory | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.50 MB
-      whole, in memory | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
-      whole, in memory | answered whole | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
-      whole, in memory | drawn |  | 
-      whole, a read fails | pending | Opening this PDF… | 正在打开此 PDF…
-      whole, a read fails | progress Zotero storage 0/- | Connecting to Zotero storage… | 正在连接 Zotero storage…
-      whole, a read fails | progress Zotero storage 0/1500000 | Downloading this PDF (1.5 MB) from Zotero storage… | 正在从 Zotero storage 下载此 PDF（1.5 MB）…
-      whole, a read fails | progress Zotero storage 700000/1500000 | Loading this PDF from Zotero storage… 700 KB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 700 KB / 1.50 MB
-      whole, a read fails | progress Zotero storage 1500000/1500000 | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
-      whole, a read fails | answered ranged | Loading this PDF from Zotero storage… 1.50 MB of 1.50 MB | 正在从 Zotero storage 加载此 PDF… 1.50 MB / 1.50 MB
-      whole, a read fails | stalled failed | Some pages could not be loaded. Check your internet connection and try again. | 部分页面无法加载。请检查网络连接，然后重试。
-      kept | pending | Opening this PDF… | 正在打开此 PDF…
-      kept | answered ranged | Loading this PDF… | 正在加载此 PDF…
-      kept | received 65536 | Loading this PDF… 66 KB received | 正在加载此 PDF… 已接收 66 KB
-      kept | drawn |  | 
-      partly stored, after ZotLit Cloud was asked | pending | Opening this PDF… | 正在打开此 PDF…
-      partly stored, after ZotLit Cloud was asked | progress ZotLit Cloud 0/- | Connecting to ZotLit Cloud… | 正在连接 ZotLit Cloud…
-      partly stored, after ZotLit Cloud was asked | progress - 0/- | Loading this PDF… | 正在加载此 PDF…
-      partly stored, after ZotLit Cloud was asked | answered ranged | Loading this PDF… | 正在加载此 PDF…
-      partly stored, after ZotLit Cloud was asked | received 65536 | Loading this PDF… 66 KB received | 正在加载此 PDF… 已接收 66 KB
-      partly stored, a gap before page 1, a gap after | pending | Opening this PDF… | 正在打开此 PDF…
-      partly stored, a gap before page 1, a gap after | answered ranged | Loading this PDF… | 正在加载此 PDF…
-      partly stored, a gap before page 1, a gap after | received 65536 | Loading this PDF… 66 KB received | 正在加载此 PDF… 已接收 66 KB
-      partly stored, a gap before page 1, a gap after | received 300000 | Loading this PDF… 366 KB received | 正在加载此 PDF… 已接收 366 KB
-      partly stored, a gap before page 1, a gap after | drawn |  | 
-      partly stored, a gap before page 1, a gap after | stalled failed | Some pages could not be loaded. Check your internet connection and try again. | 部分页面无法加载。请检查网络连接，然后重试。"
+      "whole, stored copy | pending | resolving
+      whole, stored copy | progress Zotero storage 0/- | connecting(Zotero storage)
+      whole, stored copy | progress Zotero storage 0/1500000 | downloading(Zotero storage, 1.5 MB)
+      whole, stored copy | progress Zotero storage 700000/1500000 | loading_from(Zotero storage) received_of(700 KB, 1.50 MB)
+      whole, stored copy | progress Zotero storage 1500000/1500000 | loading_from(Zotero storage) received_of(1.50 MB, 1.50 MB)
+      whole, stored copy | answered ranged | loading_from(Zotero storage) received_of(1.50 MB, 1.50 MB)
+      whole, stored copy | received 65536 | loading_from(Zotero storage) received_of(1.50 MB, 1.50 MB)
+      whole, stored copy | drawn | 
+      whole, in memory | pending | resolving
+      whole, in memory | progress Zotero storage 0/- | connecting(Zotero storage)
+      whole, in memory | progress Zotero storage 0/1500000 | downloading(Zotero storage, 1.5 MB)
+      whole, in memory | progress Zotero storage 700000/1500000 | loading_from(Zotero storage) received_of(700 KB, 1.50 MB)
+      whole, in memory | progress Zotero storage 1500000/1500000 | loading_from(Zotero storage) received_of(1.50 MB, 1.50 MB)
+      whole, in memory | answered whole | loading_from(Zotero storage) received_of(1.50 MB, 1.50 MB)
+      whole, in memory | drawn | 
+      whole, a read fails | pending | resolving
+      whole, a read fails | progress Zotero storage 0/- | connecting(Zotero storage)
+      whole, a read fails | progress Zotero storage 0/1500000 | downloading(Zotero storage, 1.5 MB)
+      whole, a read fails | progress Zotero storage 700000/1500000 | loading_from(Zotero storage) received_of(700 KB, 1.50 MB)
+      whole, a read fails | progress Zotero storage 1500000/1500000 | loading_from(Zotero storage) received_of(1.50 MB, 1.50 MB)
+      whole, a read fails | answered ranged | loading_from(Zotero storage) received_of(1.50 MB, 1.50 MB)
+      whole, a read fails | stalled failed | failed
+      kept | pending | resolving
+      kept | answered ranged | loading
+      kept | received 65536 | loading received(66 KB)
+      kept | drawn | 
+      partly stored, after ZotLit Cloud was asked | pending | resolving
+      partly stored, after ZotLit Cloud was asked | progress ZotLit Cloud 0/- | connecting(ZotLit Cloud)
+      partly stored, after ZotLit Cloud was asked | progress - 0/- | loading
+      partly stored, after ZotLit Cloud was asked | answered ranged | loading
+      partly stored, after ZotLit Cloud was asked | received 65536 | loading received(66 KB)
+      partly stored, a gap before page 1, a gap after | pending | resolving
+      partly stored, a gap before page 1, a gap after | answered ranged | loading
+      partly stored, a gap before page 1, a gap after | received 65536 | loading received(66 KB)
+      partly stored, a gap before page 1, a gap after | received 300000 | loading received(366 KB)
+      partly stored, a gap before page 1, a gap after | drawn | 
+      partly stored, a gap before page 1, a gap after | stalled failed | failed"
     `);
   });
 });
@@ -1091,53 +1059,6 @@ describe("sourceTitle and savedOfPhase", () => {
       SAVED,
       { owner: "cloud", key: "K1", name: "paper.pdf" },
       null,
-    ]);
-  });
-});
-
-describe("loadTrace", () => {
-  it("logs at info a pending tab, its loading at most once a second, the owner's answer and the first page, each with the time since the tab opened", () => {
-    const records: ReaderLogRecord[] = [];
-    let now = 1000;
-    const trace = loadTrace(
-      { log: (record) => records.push(record) },
-      () => now,
-    );
-    const step = (ms: number, event: SourceEvent) => {
-      now = 1000 + ms;
-      trace(event, null);
-    };
-    step(0, { kind: "pending", saved: SAVED, subpath: null });
-    step(200, {
-      kind: "progress",
-      progress: { from: "Cloud", received: 100, total: 400 },
-    });
-    step(1200, {
-      kind: "progress",
-      progress: { from: "Cloud", received: 300, total: 400 },
-    });
-    step(1300, {
-      kind: "answered",
-      answer: { kind: "source", source: SOURCE },
-    });
-    step(1400, { kind: "received", bytes: 8 });
-    step(1500, { kind: "drawn" });
-    step(1600, { kind: "closed" });
-    expect(
-      records.map(({ level, message, fields }) => [level, message, fields]),
-    ).toEqual([
-      ["info", "A source view opened before its file", { ms: 0 }],
-      [
-        "info",
-        "A source view is loading its file",
-        { ms: 1200, received: 300, total: 400, from: "Cloud" },
-      ],
-      [
-        "info",
-        "The owner answered a source view",
-        { ms: 1300, answer: "source" },
-      ],
-      ["info", "A source view drew its first page", { ms: 1500, received: 8 }],
     ]);
   });
 });

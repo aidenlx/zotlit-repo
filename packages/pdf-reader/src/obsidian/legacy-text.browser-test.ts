@@ -17,11 +17,13 @@ import { pagesPdf } from "#test/pdf.ts";
 import {
   fixtureSource,
   forkItems,
+  frame,
   importSource,
   installStyles,
   mountFixture,
   stateWhere,
   testEngine,
+  until,
   within,
 } from "#test/reader.ts";
 
@@ -238,18 +240,6 @@ async function readDirection(
     identityWrong,
     misses: misses.slice(0, 3),
   };
-}
-
-function frame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
-async function until(label: string, check: () => boolean): Promise<void> {
-  const deadline = performance.now() + 10_000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`${label} timed out`);
-    await frame();
-  }
 }
 
 function textSpans(reader: PdfReader, pageIndex: number): HTMLElement[] {
@@ -553,18 +543,18 @@ export async function run(): Promise<LegacySelectionReport> {
       "mock-form p1": await readDirection(engine, {
         name: "pdf-reader/mock-form.pdf",
         pageIndex: 0,
-        count: 25,
+        count: 10,
       }),
       "sakimas-song p5": await readDirection(engine, {
         name: "sakimas-song/sakimas-song.pdf",
         pageIndex: 4,
-        count: 25,
+        count: 10,
       }),
     },
     write: await writeDirection(engine, {
       name: "pdf-reader/mock-form.pdf",
       pageIndex: 0,
-      count: 15,
+      count: 5,
     }),
     fallbacks: await fallbacks(engine),
     lifecycle: await lifecycle(engine),

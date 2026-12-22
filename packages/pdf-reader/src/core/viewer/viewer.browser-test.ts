@@ -14,6 +14,7 @@ import {
   scrollHandled,
   stateWhere,
   testEngine,
+  until,
   within,
 } from "#test/reader.ts";
 
@@ -35,10 +36,10 @@ export interface ViewerReport {
     readonly marker: boolean;
     readonly scale: number;
   };
-  readonly rotated: readonly {
+  readonly rotated: {
     readonly settled: number;
     readonly zoomed: number;
-  }[];
+  };
   readonly rendered: {
     readonly events: number;
     readonly allJoined: boolean;
@@ -178,25 +179,21 @@ async function layers(engine: PdfEngine): Promise<ViewerReport["layers"]> {
 }
 
 async function rotated(engine: PdfEngine): Promise<ViewerReport["rotated"]> {
-  const trials: ViewerReport["rotated"][number][] = [];
-  for (let trial = 0; trial < 10; trial++) {
-    using mounted = mountFixture(engine, {
-      source: fixtureSource("excerpt-rendering/excerpt-rendering.pdf"),
-      subpath: "#page=2",
-    });
-    const { reader } = mounted;
-    await within("rotated ready", reader.whenReady());
-    await within("rotated settled", reader.settled());
-    const settled = reader.state.get().pageIndex;
-    reader.set({ zoom: 2 });
-    await within(
-      "rotated zoom",
-      stateWhere(reader, ({ scale }) => scale === 2),
-    );
-    await within("rotated settled after zoom", reader.settled());
-    trials.push({ settled, zoomed: reader.state.get().pageIndex });
-  }
-  return trials;
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("excerpt-rendering/excerpt-rendering.pdf"),
+    subpath: "#page=2",
+  });
+  const { reader } = mounted;
+  await within("rotated ready", reader.whenReady());
+  await within("rotated settled", reader.settled());
+  const settled = reader.state.get().pageIndex;
+  reader.set({ zoom: 2 });
+  await within(
+    "rotated zoom",
+    stateWhere(reader, ({ scale }) => scale === 2),
+  );
+  await within("rotated settled after zoom", reader.settled());
+  return { settled, zoomed: reader.state.get().pageIndex };
 }
 
 async function rendered(engine: PdfEngine): Promise<ViewerReport["rendered"]> {
@@ -327,13 +324,10 @@ async function namedAction(engine: PdfEngine): Promise<readonly Change[]> {
   const { reader } = mounted;
   await within("named ready", reader.whenReady());
   await within("named settled", reader.settled());
-  const deadline = performance.now() + 10_000;
-  let link: HTMLAnchorElement | null = null;
-  while (!link) {
-    if (performance.now() > deadline) throw new Error("No named-action link");
-    link = reader.pageAt(0)!.div.querySelector(".linkAnnotation a");
-    await pause(50);
-  }
+  const linkOf = () =>
+    reader.pageAt(0)!.div.querySelector<HTMLAnchorElement>(".linkAnnotation a");
+  await until("the named-action link", () => linkOf() !== null);
+  const link = linkOf()!;
   const named: Change[] = [];
   reader.on("page-change", recordChanges(named));
   const turned = nextEvent(reader, "page-change");

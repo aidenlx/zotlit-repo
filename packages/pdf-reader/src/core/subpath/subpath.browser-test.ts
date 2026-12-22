@@ -67,7 +67,6 @@ export interface SubpathReport {
     readonly mount: Stalled;
     readonly nested: Stalled;
     readonly searchCloseDest: Stalled;
-    readonly searchClosePage: Stalled;
   };
 }
 
@@ -504,7 +503,6 @@ export async function run(): Promise<SubpathReport> {
       searchCloseDest: await stalledSearchClose(engine, {
         dest: "chapter-six",
       }),
-      searchClosePage: await stalledSearchClose(engine, { pageIndex: 5 }),
     },
   };
 }

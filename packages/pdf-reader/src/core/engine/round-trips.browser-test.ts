@@ -1,6 +1,6 @@
-import { layoutPdf } from "#/core/engine/open-timeline.browser-test.ts";
 import { createPdfEngine } from "#/core/index.ts";
 import { testFetchData } from "#test/data.ts";
+import { layoutPdf } from "#test/layout-pdf.ts";
 
 export interface RoundTrips {
   readonly headAndTailTogether: boolean;

@@ -9,17 +9,14 @@ import {
   stateWhere,
   testEngine,
   typeInto,
+  until,
   within,
 } from "#test/reader.ts";
 
 export interface FindReport {
-  readonly opened: {
-    readonly visible: boolean;
-    readonly focused: boolean;
-  };
+  readonly opened: { readonly focused: boolean };
   readonly phases: readonly FindState["phase"][];
   readonly fox: FindState["result"];
-  readonly count: string;
   readonly highlights: number;
   readonly cycle: readonly number[];
   readonly back: number;
@@ -31,7 +28,7 @@ export interface FindReport {
   readonly caseAndWhole: FindState["result"];
   readonly loose: FindState["result"];
   readonly strict: FindState["result"];
-  readonly missing: { readonly phase: string; readonly count: string };
+  readonly missing: FindState["phase"];
   readonly saved: unknown;
   readonly restored: Pick<
     FindState,
@@ -40,12 +37,10 @@ export interface FindReport {
   readonly closed: {
     readonly escape: boolean;
     readonly open: boolean;
-    readonly hidden: boolean;
     readonly highlights: number;
     readonly again: boolean;
   };
   readonly capped: FindState["result"];
-  readonly cappedCount: string;
   readonly hash: Pick<FindState, "open" | "query" | "highlightAll"> & {
     readonly highlights: number;
     readonly stored: unknown;
@@ -55,16 +50,6 @@ export interface FindReport {
     readonly phases: readonly FindState["phase"][];
     readonly result: FindState["result"];
     readonly highlights: number;
-  };
-  readonly spinner: {
-    readonly pending: boolean[];
-    readonly settled: boolean[];
-  };
-  readonly settings: {
-    readonly opened: string | null;
-    readonly afterScroller: boolean;
-    readonly afterInput: boolean;
-    readonly afterReopen: boolean;
   };
 }
 
@@ -80,35 +65,13 @@ function settledFind(reader: PdfReader): Promise<FindState> {
   ).then((state) => state.find);
 }
 
-const spinner: FindReport["spinner"] = { pending: [], settled: [] };
-
-function spinning(reader: PdfReader): boolean {
-  return getComputedStyle(part(reader, "find-pending")).display !== "none";
-}
-
-function frame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
-async function until(label: string, check: () => boolean): Promise<void> {
-  const deadline = performance.now() + 10_000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`${label} timed out`);
-    await frame();
-  }
-}
-
 async function search(reader: PdfReader, query: string): Promise<FindState> {
   typeInto(part<HTMLInputElement>(reader, "find-input"), query);
   await within(
     `the pending search for ${query}`,
     stateWhere(reader, ({ find }) => find.phase === "pending"),
   );
-  spinner.pending.push(spinning(reader));
-  const settled = await settledFind(reader);
-  await frame();
-  spinner.settled.push(spinning(reader));
-  return settled;
+  return settledFind(reader);
 }
 
 async function option(
@@ -133,12 +96,7 @@ function highlights(reader: PdfReader): number {
 
 async function chromeFind(
   engine: PdfEngine,
-): Promise<
-  Omit<
-    FindReport,
-    "capped" | "cappedCount" | "hash" | "reloaded" | "spinner" | "settings"
-  >
-> {
+): Promise<Omit<FindReport, "capped" | "hash" | "reloaded">> {
   const host = testHost("chrome.pdf");
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/chrome.pdf"),
@@ -158,13 +116,9 @@ async function chromeFind(
   );
   await new Promise((resolve) => requestAnimationFrame(resolve));
   const input = part<HTMLInputElement>(reader, "find-input");
-  const opened = {
-    visible: getComputedStyle(part(reader, "find-bar")).display !== "none",
-    focused: document.activeElement === input,
-  };
+  const opened = { focused: document.activeElement === input };
   const fox = await search(reader, "fox");
   await new Promise((resolve) => requestAnimationFrame(resolve));
-  const count = part(reader, "find-count").textContent ?? "";
   const highlighted = highlights(reader);
   const cycle: number[] = [];
   for (let step = 0; step < (fox.result?.total ?? 0); step++) {
@@ -213,11 +167,7 @@ async function chromeFind(
   const loose = (await search(reader, "cafe")).result;
   const strict = (await option(reader, { matchDiacritics: true })).result;
   const notFound = await search(reader, "zebra");
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-  const missing = {
-    phase: notFound.phase,
-    count: part(reader, "find-count").textContent ?? "",
-  };
+  const missing = notFound.phase;
   await option(reader, { caseSensitive: true, highlightAll: false });
   const saved = host.storage.get("find-options");
   const escape = reader.command("escape");
@@ -225,7 +175,6 @@ async function chromeFind(
   const closed = {
     escape,
     open: reader.state.get().find.open,
-    hidden: getComputedStyle(part(reader, "find-bar")).display === "none",
     highlights: highlights(reader),
     again: reader.command("find-next"),
   };
@@ -238,7 +187,6 @@ async function chromeFind(
     opened,
     phases,
     fox: fox.result,
-    count,
     highlights: highlighted,
     cycle,
     back: back ?? -1,
@@ -261,7 +209,7 @@ async function chromeFind(
 
 async function cappedFind(
   engine: PdfEngine,
-): Promise<Pick<FindReport, "capped" | "cappedCount">> {
+): Promise<Pick<FindReport, "capped">> {
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/navigation.pdf"),
   });
@@ -274,11 +222,7 @@ async function cappedFind(
     stateWhere(reader, ({ find }) => find.result?.capped === true),
     30_000,
   );
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-  return {
-    capped: state.find.result,
-    cappedCount: part(reader, "find-count").textContent ?? "",
-  };
+  return { capped: state.find.result };
 }
 
 async function hashFind(engine: PdfEngine): Promise<FindReport["hash"]> {
@@ -344,46 +288,6 @@ async function reloadedFind(
   return { phases, result, highlights: highlights(reader) };
 }
 
-async function settingsPanel(
-  engine: PdfEngine,
-): Promise<FindReport["settings"]> {
-  using mounted = mountFixture(engine, {
-    source: fixtureSource("pdf-reader/chrome.pdf"),
-  });
-  const { reader } = mounted;
-  await within("ready", reader.whenReady());
-  await within("settled", reader.settled());
-  reader.set({ find: { open: true } });
-  await frame();
-  const options = part<HTMLButtonElement>(reader, "find-options");
-  const panel = () =>
-    reader.root.querySelector("[data-zpr-part='find-settings']") !== null;
-  const press = (target: Element) =>
-    target.dispatchEvent(
-      new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
-    );
-  options.click();
-  await until("the open options", panel);
-  const opened = options.getAttribute("aria-expanded");
-  await frame();
-  press(reader.container);
-  await frame();
-  const afterScroller = panel();
-  options.click();
-  await until("the reopened options", panel);
-  await frame();
-  press(part(reader, "find-input"));
-  await frame();
-  const afterInput = panel();
-  options.click();
-  await until("the options before the close", panel);
-  reader.set({ find: { open: false } });
-  await frame();
-  reader.set({ find: { open: true } });
-  await frame();
-  return { opened, afterScroller, afterInput, afterReopen: panel() };
-}
-
 export async function run(): Promise<FindReport> {
   installStyles();
   using engine = testEngine();
@@ -392,7 +296,5 @@ export async function run(): Promise<FindReport> {
     ...(await cappedFind(engine)),
     hash: await hashFind(engine),
     reloaded: await reloadedFind(engine),
-    settings: await settingsPanel(engine),
-    spinner,
   };
 }

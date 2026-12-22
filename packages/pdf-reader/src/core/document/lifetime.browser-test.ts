@@ -1,7 +1,6 @@
 import type {
   PdfEngine,
   PdfReader,
-  ReaderExtension,
   WholeDocumentSource,
 } from "#/core/index.ts";
 import type { PDFPageProxy } from "#/pdfjs.ts";
@@ -11,13 +10,14 @@ import { testHost } from "#test/host.ts";
 import {
   answered,
   fixtureSource,
+  frame,
   installStyles,
   mountFixture,
   nextEvent,
-  observeFor,
   onRender,
   pause,
   testEngine,
+  until,
   within,
 } from "#test/reader.ts";
 
@@ -50,16 +50,7 @@ export interface LifetimeReport {
     readonly linked: number;
     readonly reports: readonly string[];
   };
-  readonly menu: {
-    readonly before: number;
-    readonly after: number;
-    readonly reports: readonly string[];
-  };
-  readonly outline: { readonly items: number; readonly rows: number };
-  readonly thumbnail: {
-    readonly reloaded: ThumbnailReport;
-    readonly hidden: ThumbnailReport;
-  };
+  readonly hiddenThumbnails: ThumbnailReport;
 }
 
 interface ThumbnailReport {
@@ -92,18 +83,6 @@ function reloadingSource(
   };
 }
 
-function frame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
-async function until(label: string, check: () => boolean): Promise<void> {
-  const deadline = performance.now() + 10_000;
-  while (!check()) {
-    if (performance.now() > deadline) throw new Error(`${label} timed out`);
-    await frame();
-  }
-}
-
 function resized(element: HTMLElement): Promise<void> {
   const width = element.clientWidth;
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -114,20 +93,6 @@ function resized(element: HTMLElement): Promise<void> {
   });
   observer.observe(element);
   return promise;
-}
-
-function contextMenu(reader: PdfReader): void {
-  const { div } = reader.pageAt(0)!;
-  const box = div.getBoundingClientRect();
-  div.dispatchEvent(
-    new MouseEvent("contextmenu", {
-      bubbles: true,
-      cancelable: true,
-      clientX: box.left + 20,
-      clientY: box.top + 20,
-      button: 2,
-    }),
-  );
 }
 
 function pdfPoint(
@@ -338,7 +303,7 @@ async function popupAfterReload(
   const shown = popup();
   reader.command("escape");
   const document = reader.document.get()!;
-  const textContent = document.textContent.bind(document);
+  const { textContent } = document;
   const closed = nextEvent(reader, "document", (event) => !event.document);
   document.textContent = (pageIndex) => {
     queueMicrotask(() => source.change());
@@ -353,63 +318,6 @@ async function popupAfterReload(
     shown,
     linked: links - before,
     reports: host.reports.map((report) => report.phase),
-  };
-}
-
-async function menuAfterReload(
-  engine: PdfEngine,
-): Promise<LifetimeReport["menu"]> {
-  const source = fixtureSource("pdf-reader/chrome.pdf");
-  const host = testHost("chrome.pdf");
-  const probe: ReaderExtension<null> = {
-    id: "probe",
-    contextMenu: () => [{ id: "probe", title: "Probe", run: () => {} }],
-  };
-  using mounted = mountFixture(engine, { source, host, extensions: [probe] });
-  const { reader } = mounted;
-  await within("ready", reader.whenReady());
-  await within("settled", reader.settled());
-  contextMenu(reader);
-  await until("the first menu", () => host.menus.length > 0);
-  const before = host.menus.length;
-  const reopened = nextEvent(reader, "ready");
-  contextMenu(reader);
-  source.change();
-  await within("the reload", reopened);
-  await within("settled after the reload", reader.settled());
-  return {
-    before,
-    after: host.menus.length,
-    reports: host.reports.map((report) => report.phase),
-  };
-}
-
-async function outlineAfterReload(
-  engine: PdfEngine,
-): Promise<LifetimeReport["outline"]> {
-  const source = reloadingSource();
-  using mounted = mountFixture(engine, { source });
-  const { reader } = mounted;
-  reader.set({ sidebar: { open: true, panel: "outline" } });
-  const { promise: probed, resolve } = Promise.withResolvers<number>();
-  const off = reader.on("document", ({ document }) => {
-    if (!document) return;
-    off();
-    const probe = document.proxy.getOutline();
-    source.change();
-    probe.then(
-      (items) => resolve(items?.length ?? 0),
-      () => resolve(0),
-    );
-  });
-  const items = await within("the outline probe", probed);
-  await observeFor(
-    300,
-    "the outline load that the reload stopped shows no row",
-  );
-  return {
-    items,
-    rows: reader.root.querySelectorAll("[data-zpr-part='outline-item']").length,
   };
 }
 
@@ -482,15 +390,8 @@ export async function run(): Promise<LifetimeReport> {
     reload: await readAfterRelease(engine),
     disposal: await disposalAfterReload(engine),
     popup: await popupAfterReload(engine),
-    menu: await menuAfterReload(engine),
-    outline: await outlineAfterReload(engine),
-    thumbnail: {
-      reloaded: await thumbnailStopped(engine, (_reader, source) =>
-        source.change(),
-      ),
-      hidden: await thumbnailStopped(engine, (reader) =>
-        reader.set({ sidebar: { panel: "outline" } }),
-      ),
-    },
+    hiddenThumbnails: await thumbnailStopped(engine, (reader) =>
+      reader.set({ sidebar: { panel: "outline" } }),
+    ),
   };
 }

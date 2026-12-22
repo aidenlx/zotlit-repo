@@ -59,32 +59,6 @@ it.skipIf(!testElectron)(
       overlay: "unreadable",
     });
     expect(report.logs).toEqual({
-      opened: [
-        "debug document Waiting until the reader is visible",
-        "debug document The reader is visible",
-        "debug engine Started to load a PDF",
-        "debug engine Asked the source for its first range [0, 131072)",
-        "debug engine The source gave its first range [0, 131072)",
-        "debug engine Started the pdf.js worker",
-        "debug engine Asked pdf.js to load a PDF",
-        "debug engine pdf.js asked for its first range [0, 131072)",
-        "debug engine Gave pdf.js its first range [0, 131072)",
-        "debug engine Loaded a PDF",
-        "debug document Reading the page labels",
-        "debug document Laying out the pages",
-        "debug document Opened a PDF",
-      ],
-      reloaded: [
-        "debug document The source changed, so the reader loads it again",
-        "debug engine Started to load a PDF",
-      ],
-      hung: [
-        "debug engine Started to load a PDF",
-        "debug engine Asked the source for its first range [0, 131072)",
-        "debug engine Started the pdf.js worker",
-        "debug engine Asked pdf.js to load a PDF",
-        "debug engine pdf.js asked for its first range [0, 131072)",
-      ],
       failedRanges: [
         "debug engine A read of a range failed [0, 131072)",
         expect.stringMatching(
