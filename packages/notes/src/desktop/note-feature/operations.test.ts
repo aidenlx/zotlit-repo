@@ -73,6 +73,7 @@ import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/va
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
   anyOf,
+  anyString,
   objectContaining,
   stringContaining,
 } from "@zotlit/shared/__fixtures__/matchers";
@@ -502,9 +503,12 @@ describe("Profile source selection", () => {
         ])).get(item.indexedKey)!.previews;
         expect(profiles).toMatchObject([
           { selector: "default", path: "Literature/Root.md" },
-          { selector: books, path: undefined },
+          {
+            selector: books,
+            path: undefined,
+            unavailable: anyString,
+          },
         ]);
-        expect(profiles[1]!.unavailable).toBeDefined();
       }),
   );
   it.effect(

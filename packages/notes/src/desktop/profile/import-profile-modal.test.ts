@@ -18,6 +18,7 @@ import {
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { anything } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { ImportProfileDeps } from "./import-profile-modal.ts";
@@ -204,6 +205,37 @@ it("keeps a partial the reader leaves alone and replaces the one they approve", 
     includeMatch: true,
     replacePartials: ["authors"],
   });
+});
+
+it("previews a conflicting partial with the reader's keep-or-replace choice", async () => {
+  const f = fixture();
+  Object.assign(f.plan, {
+    previewSource: ({ replacePartials = [] }: { replacePartials?: string[] }) =>
+      replacePartials.includes("authors")
+        ? "Bundled authors preview"
+        : "Local authors preview",
+  });
+  const previewNote = vi.fn<NonNullable<ImportProfileDeps["previewNote"]>>(
+    async (_profile, source) => draft({ body: source }),
+  );
+  f.deps.previewNote = previewNote;
+
+  f.modal.onOpen();
+  await f.prepareImport.mock.results.at(-1)!.value;
+  await vi.waitFor(() =>
+    expect(previewNote).toHaveBeenLastCalledWith(
+      anything(),
+      "Local authors preview",
+    ),
+  );
+  replaceToggle(f.modal.contentEl, "authors").toggle(true);
+  await f.prepareImport.mock.results.at(-1)!.value;
+  await vi.waitFor(() =>
+    expect(previewNote).toHaveBeenLastCalledWith(
+      anything(),
+      "Bundled authors preview",
+    ),
+  );
 });
 
 const incomingMatch = 'library == "group:987654"';

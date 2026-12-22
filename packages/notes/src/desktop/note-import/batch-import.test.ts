@@ -35,7 +35,7 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
+import { anyOf, anyString } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessReadsService,
@@ -671,7 +671,9 @@ describe("classify through the NoteRefs stream", () => {
     });
 
     expect(progress).toEqual([3]);
-    expect(manifest.options.notFound).toHaveLength(1);
+    expect(manifest.options.notFound).toEqual([
+      { itemID: 3, label: anyString },
+    ]);
     expect(result).toMatchObject({ created: 2, failed: 0 });
     expect(importNote).toHaveBeenCalledTimes(2);
     const [classify, ...loads] = recorded.calls;

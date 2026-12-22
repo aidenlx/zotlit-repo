@@ -42,6 +42,23 @@ async function openTemplate(
   return { template, dispose: () => stack.disposeAsync() };
 }
 
+it.effect("renders the main and the alt Citation Variant", () =>
+  Effect.promise(async () => {
+    const handle = await openTemplate((refs, variant) =>
+      variant === "alt"
+        ? `@${refs[0]!.citationKey}`
+        : `[@${refs[0]!.citationKey}]`,
+    );
+    try {
+      const refs = [{ citationKey: "smith2024" }];
+      expect(handle.template.renderCitation(refs, "main")).toBe("[@smith2024]");
+      expect(handle.template.renderCitation(refs, "alt")).toBe("@smith2024");
+    } finally {
+      await handle.dispose();
+    }
+  }),
+);
+
 it.effect(
   "answers an inert Citation Template with its message and throws other failures",
   () =>

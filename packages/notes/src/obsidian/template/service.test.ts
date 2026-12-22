@@ -1240,6 +1240,61 @@ partials:
       }),
   );
 
+  it.effect(
+    "ignores stale template read failures after the template folder setting changes",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const vault = new MockVault();
+        vault.addFile("templates/zotlit-note.eta.md", "first <%= zt.title %>");
+        vault.addFile(
+          "OtherTemplates/zotlit-note.eta.md",
+          "other <%= zt.title %>",
+        );
+        const { service, settings } = yield* Effect.promise(() =>
+          makeHarness(
+            {
+              vault,
+              javascriptTemplates: true,
+            },
+            context,
+          ),
+        );
+        const staleRead = deferred<string>();
+
+        vault.cachedRead.mockImplementation(async (file) => {
+          if (file.path === "templates/zotlit-note.eta.md") {
+            return await staleRead.promise;
+          }
+          return vault.contents.get(file.path) ?? "";
+        });
+
+        vault.modifyFile(
+          "templates/zotlit-note.eta.md",
+          "stale <%= zt.title %>",
+        );
+        yield* TestClock.adjust(500);
+
+        const compiled = nextCompile(service);
+        settings.bridge.runSync(
+          settings.update({ "template.folder": "OtherTemplates" }),
+        );
+        yield* compiled;
+
+        expect(
+          service.bridge.runSync(service.render("note", { title: "A" })),
+        ).toBe("other A");
+
+        staleRead.reject(new Error("stale read failed"));
+        const waitUntilSettledResult = yield* service.waitUntilSettled(500);
+        expect(waitUntilSettledResult).toBe("settled");
+
+        expect(
+          service.bridge.runSync(service.render("note", { title: "B" })),
+        ).toBe("other B");
+      }),
+  );
+
   it.effect("drops partials from the previous folder when it changes", () =>
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
@@ -3401,7 +3456,10 @@ ${entries
       .runSync(service.prepareLiteratureNoteTemplateSource(source))
       .renderForUpdate({ title: "Paper" });
 
-  it.effect.each([{ document: "liquid", vault: "eta" }] as const)(
+  it.effect.each([
+    { document: "liquid", vault: "eta" },
+    { document: "eta", vault: "liquid" },
+  ] as const)(
     "renders its own $document entry over a $vault vault partial of the same name",
     ({ document, vault: language }) =>
       Effect.gen(function* () {

@@ -1,3 +1,4 @@
+import type { NoteFeatureSources } from "#__fixtures__/note-feature/note-feature.ts";
 import type {
   BatchModalOptions,
   BatchProfileChoice,
@@ -32,6 +33,8 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
+import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
@@ -43,6 +46,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { AttachmentImportBatch } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -79,7 +83,7 @@ import type {
   CreationProfileSelection,
   UpdateResult,
 } from "./operations.ts";
-import { NoteFeature } from "./service.ts";
+import { layerNoteFeature, NoteFeature } from "./service.ts";
 import type {
   BatchUpdateOptions,
   BatchUpdatePorts,
@@ -95,6 +99,7 @@ import {
 } from "./update-batch.ts";
 import { batchUpdateNotices } from "./update-single.ts";
 
+import { noteFeatureServices } from "#__fixtures__/note-feature/note-feature.ts";
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
@@ -732,6 +737,101 @@ describe("a write that rejects", () => {
   );
 
   it.effect(
+    "halts the run when the Note Feature's own render meets an inert template",
+    () =>
+      Effect.gen(function* () {
+        const inert = InertTemplateError.make({ message: "Inert message" });
+        const deps = makeDeps("ready", undefined, (deps) => {
+          const host = createObsidianHost();
+          const sources = stubService<NoteFeatureSources>(
+            "NoteFeatureSources",
+            {
+              get profile() {
+                return deps.profile;
+              },
+              noteIndex: {
+                whenIndexed: () => deps.noteIndex.whenIndexed(),
+                getNotesByItemKey: (key) =>
+                  deps.noteIndex.getNotesByItemKey(key),
+                getImportedNoteByNoteKey: () => [],
+              },
+              zoteroReads: {
+                reads: deps.zoteroReads.reads,
+                snapshot: deps.zoteroReads.snapshot,
+              },
+              template: stubService<NoteFeatureSources["template"]>(
+                "Template",
+                {
+                  renderFilename: () => "New",
+                  frontmatterFields: [],
+                  render: () => {
+                    throw inert;
+                  },
+                },
+              ),
+              app: { ...host.app, fileManager: new MemoryFileManager() },
+              get settings() {
+                return deps.settings;
+              },
+              zoteroPref: { dataDir: "", baseAttachmentPath: null },
+              attachmentImport: {
+                prepare: () =>
+                  Effect.succeed(
+                    stubService<AttachmentImportBatch>("AttachmentBatch", {
+                      decide: () => {
+                        throw new Error("This case copies no attachment.");
+                      },
+                      resolveLink: () => () => "",
+                      discard: Effect.void,
+                    }),
+                  ),
+              },
+            },
+          );
+          return layerNoteFeature.pipe(
+            Layer.provide(noteFeatureServices(sources)),
+          );
+        });
+        itemsIn(
+          new Map([
+            [1, USER_LIBRARY_ID],
+            [2, USER_LIBRARY_ID],
+          ]),
+        );
+        const onItemSettled = vi.fn();
+
+        yield* runBatchUpdate(deps, [1, 2]);
+        const modal = openedModals.at(-1)!;
+        yield* Effect.promise(() =>
+          modal.onClassify({
+            onProgress: vi.fn(),
+            signal: new AbortController().signal,
+          }),
+        );
+        const run = modal.onRun({
+          onItemSettled,
+          stop: Deferred.makeUnsafe<void>(),
+        });
+
+        const error: unknown = yield* Effect.promise(() =>
+          run.then(
+            () => expect.unreachable("the run halts"),
+            (reason: unknown) => reason,
+          ),
+        );
+        expect(error).toBe(inert);
+        expect(error).toMatchObject({ _tag: "InertTemplateError" });
+        expect(onItemSettled).not.toHaveBeenCalledWith(
+          expect.objectContaining({ status: "failed" }),
+        );
+        const { runFailed } = modal.text;
+        expect(
+          typeof runFailed === "function" ? runFailed(error) : runFailed,
+        ).toBe("Inert message");
+      }),
+  );
+
+  it.effect(
     "reports any other rejection as the row's failure, with its message",
     () =>
       Effect.gen(function* () {
@@ -1103,6 +1203,28 @@ describe("one item without additional Profiles", () => {
       }).pipe(Effect.provide(layer), Effect.exit);
 
       expect(exit).toEqual(Exit.succeed({ outcome: "single-update" }));
+      expect(notices).toHaveLength(1);
+    }),
+  );
+
+  it.effect("ends the run after the toast of a create that dies", () =>
+    Effect.gen(function* () {
+      const defect = new Error("create died");
+      const { layer, opened, notices } = oneItemServices({
+        createNote: () => cannotFail("The test makes the create die", defect),
+      });
+      const ports: BatchUpdatePorts = {
+        notices: batchUpdateNotices(stubService<App>("App", {})),
+        bridge: stubService<BatchUpdatePorts["bridge"]>("EffectBridge", {}),
+        view: stubService<BatchUpdatePorts["view"]>("NoteImportView", {}),
+      };
+
+      const exit = yield* runBatchUpdateEffect(ports, [1], {
+        scope: "full",
+      }).pipe(Effect.provide(layer), Effect.exit);
+
+      expect(exit).toEqual(Exit.succeed({ outcome: "single-update" }));
+      expect(opened).toEqual([]);
       expect(notices).toHaveLength(1);
     }),
   );
