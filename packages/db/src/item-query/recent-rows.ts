@@ -1,11 +1,17 @@
-import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
-import { defineStatement } from "./database.ts";
+import { readRows } from "./database.ts";
 import { SCAN_PAGE_SIZE } from "./scan-page.ts";
+import {
+  recentRowCount,
+  recentTopRows,
+  recentUsedRows,
+} from "./sql/queries.gen.ts";
+
+import { jsonList } from "#queries/_shared.ts";
 
 export interface RecentRow {
   readonly itemID: number;
@@ -14,46 +20,18 @@ export interface RecentRow {
   readonly activity: number | null;
 }
 
-const columns = () => ({
-  itemID: sql<number>`d.itemID`.mapWith(Number),
-  libraryID: sql<number>`d.libraryID`.mapWith(Number),
-  key: sql<string>`d.key`,
-  activity: sql<number | null>`d.activity`.mapWith(Number),
-});
-
-const topRows = defineStatement<{ libraryIDs: string; limit: number }>(
-  "recent-top-rows",
-  { readsSearchRows: true },
-)((db, { placeholder }) =>
-  db
-    .select(columns())
-    .from(sql`itemIndexItems as d`)
-    .where(
-      sql`d.libraryID in (select value from json_each(${placeholder("libraryIDs")}))`,
-    )
-    .orderBy(sql`d.activity desc`, sql`d.key`)
-    .limit(placeholder("limit")),
-);
-
 export function readRecentTopRows(page: {
   readonly libraryIDs: readonly number[];
   readonly limit: number;
 }): Effect.Effect<RecentRow[], ItemQueryReaderError, ItemQueryDatabase> {
-  return topRows.all({
-    libraryIDs: JSON.stringify(page.libraryIDs),
-    limit: page.limit,
-  });
+  return readRows(
+    "recent-top-rows",
+    recentTopRows({
+      libraryIDs: jsonList(page.libraryIDs),
+      limit: page.limit,
+    }),
+  );
 }
-
-const usedRows = defineStatement<{ keys: string }>("recent-used-rows", {
-  readsSearchRows: true,
-})((db, { placeholder }) =>
-  db
-    .select(columns())
-    .from(
-      sql`json_each(${placeholder("keys")}) as j cross join itemIndexItems as d on d.key = j.value ->> 1 and d.libraryID = j.value ->> 0`,
-    ),
-);
 
 export function readRecentUsedRows(
   keys: readonly { readonly libraryID: number; readonly key: string }[],
@@ -66,27 +44,22 @@ export function readRecentUsedRows(
       ),
     );
   if (keys.length === 0) return Effect.succeed([]);
-  return usedRows.all({
-    keys: JSON.stringify(keys.map(({ libraryID, key }) => [libraryID, key])),
-  });
+  return readRows(
+    "recent-used-rows",
+    recentUsedRows({
+      keys: JSON.stringify(keys.map(({ libraryID, key }) => [libraryID, key])),
+    }),
+  );
 }
-
-const rowCount = defineStatement<{ libraryIDs: string }>("recent-row-count", {
-  readsSearchRows: true,
-})((db, { placeholder }) =>
-  db
-    .select({ rows: sql<number>`count(*)`.mapWith(Number) })
-    .from(sql`itemIndexItems as d`)
-    .where(
-      sql`d.libraryID in (select value from json_each(${placeholder("libraryIDs")}))`,
-    ),
-);
 
 export function readRecentRowCount(
   libraryIDs: readonly number[],
 ): Effect.Effect<number, ItemQueryReaderError, ItemQueryDatabase> {
   return Effect.map(
-    rowCount.all({ libraryIDs: JSON.stringify(libraryIDs) }),
+    readRows(
+      "recent-row-count",
+      recentRowCount({ libraryIDs: jsonList(libraryIDs) }),
+    ),
     (rows) => rows[0]?.rows ?? 0,
   );
 }

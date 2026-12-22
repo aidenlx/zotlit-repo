@@ -78,41 +78,8 @@ function anchorsFor(
   return anchors;
 }
 
-describe("annotation type", () => {
-  it("resolves the raw type int to its literal name", () => {
-    expect(makeTemplateData({ type: 1 }).type).toBe("highlight");
-    expect(makeTemplateData({ type: 5 }).type).toBe("underline");
-  });
-});
-
-describe("indexedKey", () => {
-  it("passes through the bare indexedKey for the personal library", () => {
-    const result = makeTemplateData({
-      key: "ANNO0001",
-      indexedKey: "ANNO0001",
-      groupID: null,
-    });
-
-    expect(result.indexedKey).toBe("ANNO0001");
-  });
-
-  it("passes through the scoped indexedKey for a group library", () => {
-    const result = makeTemplateData({
-      key: "ANNO0001",
-      indexedKey: "ANNO0001g42",
-      groupID: 42,
-    });
-
-    expect(result.indexedKey).toBe("ANNO0001g42");
-  });
-});
-
 describe("fileLink", () => {
-  it("anchors to the annotation's page and to the annotation itself", () => {
-    expect(anchorsFor()).toEqual([{ page: 42, annotation: "ANNO0001" }]);
-  });
-
-  it("names a group library's annotation by its scoped Indexed Key", () => {
+  it("anchors to the page and to the scoped Indexed Key of the annotation", () => {
     expect(anchorsFor({ groupID: 12, indexedKey: "ANNO0001g12" })).toEqual([
       { page: 42, annotation: "ANNO0001g12" },
     ]);
@@ -120,34 +87,18 @@ describe("fileLink", () => {
 
   it("anchors nothing for a position that carries no page", () => {
     expect(anchorsFor({ position: {} })).toEqual([undefined]);
-  });
-
-  it("hands a template's own alias and subpath straight to the helper", () => {
-    const data = makeTemplateData(
-      undefined,
-      () => (alias, subpath) => `${alias ?? ""}|${subpath ?? ""}`,
-    );
-
-    expect(data.fileLink("Open the PDF", "#page=3")).toBe(
-      "Open the PDF|#page=3",
-    );
+    expect(makeTemplateData({ position: {} }).page).toBeNull();
   });
 });
 
 describe("withAnnotationCitation", () => {
-  it("renders the citation lazily, only when a template reads it", () => {
+  it("lists the citation, and renders it only when a template reads it", () => {
     const render = vi.fn(() => "[@doe2020, p. 42]");
     const root = withAnnotationCitation(makeTemplateData(), render);
 
+    expect(Object.keys(root)).toContain("citation");
     expect(render).not.toHaveBeenCalled();
     expect(root.citation).toBe("[@doe2020, p. 42]");
     expect(render).toHaveBeenCalledOnce();
-  });
-
-  it("exposes citation as an enumerable own field", () => {
-    const root = withAnnotationCitation(makeTemplateData(), () => null);
-
-    expect(Object.keys(root)).toContain("citation");
-    expect({ ...root }.citation).toBeNull();
   });
 });

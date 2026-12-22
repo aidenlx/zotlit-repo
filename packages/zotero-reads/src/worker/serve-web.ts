@@ -2,8 +2,8 @@ import type { WebWorkerInit } from "#contract/web-worker-rpc.ts";
 import { Effect } from "effect";
 
 import { searchSizes } from "@zotlit/db/search";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
 
 import { toDbUnavailable } from "./connection.ts";
 import { layerFullTextItemSearch } from "./item-search.ts";

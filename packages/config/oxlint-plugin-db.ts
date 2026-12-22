@@ -8,48 +8,6 @@ const WRAPPERS = new Set([
   "ParenthesizedExpression",
 ]);
 
-function isPreparedCall(node: AstNode): boolean {
-  const { callee } = node;
-  return (
-    callee?.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.property?.type === "Identifier" &&
-    callee.property.name === "prepared"
-  );
-}
-
-export const inlinePrepared: Rule = {
-  meta: {
-    type: "problem",
-    docs: {
-      description:
-        "Require the statement of query.prepared(db) to run in the same expression, not to be kept in a binding.",
-    },
-    messages: {
-      hoisted:
-        "Run the statement where you take it: `query.prepared(db).all(params)`. `.prepared(db)` builds the query again each call, and the connection hands back the statement it compiled for that SQL text (packages/db/src/queries/_shared.ts).",
-    },
-    schema: [],
-  },
-  create(context) {
-    return {
-      CallExpression(node) {
-        const call: unknown = node;
-        if (!isAstNode(call) || !isPreparedCall(call)) return;
-        let child: AstNode = call;
-        let parent = call.parent;
-        while (parent && WRAPPERS.has(parent.type)) {
-          child = parent;
-          parent = parent.parent;
-        }
-        if (parent?.type === "MemberExpression" && parent.object === child)
-          return;
-        context.report({ node, messageId: "hoisted" });
-      },
-    };
-  },
-};
-
 type Fields = Readonly<Record<string, unknown>>;
 
 function fieldOf(node: unknown, key: string): AstNode | undefined {
@@ -167,10 +125,10 @@ export const noDomainCast: Rule = {
     type: "problem",
     docs: {
       description:
-        "Reject a type assertion or an sql<T> type argument that names a key type of a Zotero integer domain outside its src/lib/zt-*.ts module.",
+        "Reject a type assertion that names a key type of a Zotero integer domain outside its src/lib/zt-*.ts module.",
     },
     messages: {
-      cast: "Type the column with integer().$type<{{type}}>() in drizzle/schema.ts and read {{type}} from it; a cast to {{type}} hides a wrong column type (packages/db/policies/integer-domains.md).",
+      cast: "Give the column its type with a line `-- @type <column>: {{type}}` in the .sql file, or in the row type of its sql tag, and read {{type}} from the row; a cast to {{type}} hides a wrong column type (packages/db/policies/integer-domains.md).",
     },
     schema: [
       {
@@ -191,15 +149,6 @@ export const noDomainCast: Rule = {
       },
       TSTypeAssertion(node) {
         const type = namedTypeIn(fieldOf(node, "typeAnnotation"), types);
-        if (type) context.report({ node, messageId: "cast", data: { type } });
-      },
-      TaggedTemplateExpression(node) {
-        const tag = fieldOf(node, "tag");
-        if (tag?.type !== "Identifier" || tag.name !== "sql") return;
-        const type = namedTypeIn(
-          fieldOf(node, "typeArguments") ?? fieldOf(node, "typeParameters"),
-          types,
-        );
         if (type) context.report({ node, messageId: "cast", data: { type } });
       },
     };
@@ -225,18 +174,28 @@ function calledMethod(node: AstNode): string | undefined {
   return typeof name === "string" ? name : undefined;
 }
 
-const RUNS = new Set(["all", "get", "run", "values"]);
+const CLIENTS = new Set(["client", "db", "tx"]);
+const RUNS = new Set(["all", "get", "run"]);
+
+function runsStatement(node: AstNode): boolean {
+  const client = fieldOf(fieldOf(node, "callee"), "object");
+  return (
+    RUNS.has(calledMethod(node) ?? "") &&
+    client?.type === "Identifier" &&
+    CLIENTS.has(String(client.name))
+  );
+}
 
 export const itemQueryStatement: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Reject an Item Query read that runs SQL on the client itself instead of through defineStatement.",
+        "Reject an Item Query read that runs SQL on the client itself instead of through readRows.",
     },
     messages: {
       direct:
-        "Define this statement with defineStatement in src/item-query/database.ts and name its reader. defineStatement adds the statement observer, the ItemQueryDatabaseError mapping and the layout check.",
+        "Run this statement with readRows(reader, statement) of src/item-query/database.ts and name its reader. readRows adds the statement observer, the ItemQueryDatabaseError mapping and the layout check.",
     },
     schema: [],
   },
@@ -256,17 +215,7 @@ export const itemQueryStatement: Rule = {
       },
       CallExpression(node) {
         const call: unknown = node;
-        if (!isAstNode(call)) return;
-        const method = calledMethod(call);
-        if (method === undefined) return;
-        const args = listOf(call, "arguments");
-        if (
-          method === "prepare" ||
-          method === "prepared" ||
-          (RUNS.has(method) &&
-            ((args.length === 0 && method !== "values") ||
-              args[0]?.type === "TaggedTemplateExpression"))
-        )
+        if (isAstNode(call) && runsStatement(call))
           context.report({ node, messageId: "direct" });
       },
     };
@@ -317,12 +266,11 @@ export const keyedReads: Rule = {
   meta: {
     type: "problem",
     docs: {
-      description:
-        "Reject a query that binds an id or key list with inArray, or that runs a prepared statement once for each id.",
+      description: "Reject a query that runs once for each id or key.",
     },
     messages: {
       keyed:
-        "Read a list of ids or keys with defineKeyedQuery from src/queries/_shared.ts. It binds the list as one JSON parameter, so a list of any size runs one statement and stays under the SQLite variable limit.",
+        "Read a list of ids or keys in one statement: `in (select value from json_each(:keys))` through readByKeys (packages/db/src/queries/_shared.ts). A list of any size is one parameter, so it stays under the SQLite variable limit.",
     },
     schema: [],
   },
@@ -330,17 +278,7 @@ export const keyedReads: Rule = {
     return {
       CallExpression(node) {
         const call: unknown = node;
-        if (!isAstNode(call)) return;
-        const callee = fieldOf(call, "callee");
-        if (callee?.type === "Identifier" && callee.name === "inArray") {
-          const list = unwrap(listOf(call, "arguments")[1]);
-          const literal =
-            list?.type === "ArrayExpression" &&
-            listOf(list, "elements").every((item) => item.type === "Literal");
-          if (list && !literal) context.report({ node, messageId: "keyed" });
-          return;
-        }
-        if (isPreparedCall(call) && runsPerItem(call))
+        if (isAstNode(call) && runsStatement(call) && runsPerItem(call))
           context.report({ node, messageId: "keyed" });
       },
     };
@@ -394,7 +332,6 @@ export const accountUserID: Rule = {
 export default {
   meta: { name: "zotlit-db" },
   rules: {
-    "inline-prepared": inlinePrepared,
     "private-domain-map": privateDomainMap,
     "no-domain-cast": noDomainCast,
     "item-query-statement": itemQueryStatement,

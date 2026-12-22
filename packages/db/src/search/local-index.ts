@@ -1,12 +1,14 @@
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
 import type { DatabaseLayout } from "#layout/index.ts";
-import { sql } from "drizzle-orm";
 
+import { sql } from "@zotlit/sqlite";
 import { instantToSql } from "@zotlit/zotero-compat";
 
+import { LOCAL_INDEX_SOURCE_DDL } from "./ddl.ts";
 import {
   createSearchIndex,
   hasKeyIndexes,
+  hasTable,
   isSearchIndexCurrent,
 } from "./index-tables.ts";
 import type { RowChange, RowMark } from "./local-fingerprints.ts";
@@ -16,11 +18,23 @@ import { compareChangeMarks, readChangeMark } from "./local-marks.ts";
 import { inScope } from "./local-scope.ts";
 import {
   childTypes,
+  countIndexedItems,
   countPendingSearchRecords,
   renewSearchFieldSnapshot,
   writePendingSearchRecords,
   writeSearchRecords,
 } from "./records.ts";
+import type { LocalSearchRecordsRow } from "./sql/queries.gen.ts";
+import {
+  clearSourceUnfinished,
+  indexSource,
+  localSearchRecords,
+  markSourceChanges,
+  markSourceUnfinished,
+  queueEveryItem,
+  requeueEveryItem,
+  writeIndexSource,
+} from "./sql/queries.gen.ts";
 import {
   createUnitIndex,
   isUnitIndexCurrent,
@@ -97,17 +111,8 @@ const movedItems = ({ source, filter }: MovedItems) =>
     where itemID is not null`;
 
 function storedSource(db: ZoteroDatabase): Map<string, string> {
-  const present = db.get(
-    sql`select 1 from sqlite_master where type = 'table' and name = 'itemIndexSource'`,
-  );
-  if (present === undefined) return new Map();
-  return new Map(
-    db
-      .all<{ key: string; value: string }>(
-        sql`select key, value from itemIndexSource`,
-      )
-      .map((row) => [row.key, row.value]),
-  );
+  if (!hasTable(db, "itemIndexSource")) return new Map();
+  return new Map(db.all(indexSource()).map(({ key, value }) => [key, value]));
 }
 
 function changedItems({
@@ -131,7 +136,7 @@ function changedItems({
         cross join items as i on i.itemID = k.itemID
         where k.activity is not ${zoteroActivity(sql.raw("i"))}`,
     );
-  return sql.join(parts, sql` union `);
+  return sql.join(parts, " union ");
 }
 
 function rebuild(
@@ -141,17 +146,16 @@ function rebuild(
 ): LocalSearchFollow {
   db.transaction((tx) => {
     createSearchIndex(tx, source.tokenizerVersion);
-    tx.run(sql`drop table if exists itemIndexSource`);
+    tx.run("drop table if exists itemIndexSource");
+    tx.run(LOCAL_INDEX_SOURCE_DDL);
     tx.run(
-      sql`create table itemIndexSource (key text primary key, value text not null) without rowid`,
+      writeIndexSource({
+        directory: source.directory,
+        file: source.file,
+        changes: mark,
+      }),
     );
-    tx.run(
-      sql`insert into itemIndexSource (key, value)
-        values ('directory', ${source.directory}), ('file', ${source.file}), ('changes', ${mark})`,
-    );
-    tx.run(
-      sql`insert into itemIndexPending (itemID) select i.itemID from items as i where ${inScope}`,
-    );
+    tx.run(queueEveryItem());
   });
   return {
     _tag: "build",
@@ -160,13 +164,6 @@ function rebuild(
   };
 }
 
-const countOf = (db: ZoteroDatabase, table: string) =>
-  Number(
-    db.get<{ count: number }>(
-      sql`select count(*) as count from ${sql.identifier(table)}`,
-    )?.count ?? 0,
-  );
-
 export function followLocalSearchIndex(
   db: ZoteroWriteDatabase,
   source: LocalSearchSource,
@@ -174,7 +171,7 @@ export function followLocalSearchIndex(
 ): LocalSearchFollow {
   renewSearchFieldSnapshot(db);
   db.run(
-    sql`create temp table if not exists localSearchChanges (itemID integer primary key)`,
+    "create temp table if not exists localSearchChanges (itemID integer primary key)",
   );
   const stored = storedSource(db);
   const changes = stored.get("changes");
@@ -199,26 +196,22 @@ export function followLocalSearchIndex(
   const building = countPendingSearchRecords(db) > 0 || !hasKeyIndexes(db);
   if (backwards && building) return rebuild(db, source, mark);
   const unfinished = stored.has("unfinished");
-  db.run(sql`delete from temp.localSearchChanges`);
+  db.run("delete from temp.localSearchChanges");
   if (backwards || building) {
     db.transaction((tx) => {
       tx.run(
         backwards
-          ? sql`insert or ignore into itemIndexPending (itemID)
-              select i.itemID from items as i where ${inScope}
-              union select itemID from itemIndexItems`
+          ? requeueEveryItem()
           : sql`insert or ignore into itemIndexPending (itemID) ${changedItems({ move, rows, unfinished })}`,
       );
       if (backwards) restartUnitBuild(tx);
-      tx.run(
-        sql`update itemIndexSource set value = ${mark} where key = 'changes'`,
-      );
-      tx.run(sql`delete from itemIndexSource where key = 'unfinished'`);
+      tx.run(markSourceChanges({ changes: mark }));
+      tx.run(clearSourceUnfinished());
     });
     const pending = countPendingSearchRecords(db);
     return {
       _tag: "build",
-      done: backwards ? 0 : countOf(db, "itemIndexItems"),
+      done: backwards ? 0 : countIndexedItems(db),
       pending,
     };
   }
@@ -227,7 +220,9 @@ export function followLocalSearchIndex(
   );
   return {
     _tag: "update",
-    changes: countOf(db, "localSearchChanges"),
+    changes: db.get<{ count: number }>(
+      "select count(*) as count from temp.localSearchChanges",
+    )!.count,
     mark: mark === changes ? null : mark,
     units: unitBuildRuns(db),
   };
@@ -242,7 +237,7 @@ function writeLocalSearchChanges(
     .all<{ itemID: number }>(
       sql`select itemID from temp.localSearchChanges order by itemID limit ${batchRows}`,
     )
-    .map((row) => Number(row.itemID));
+    .map(({ itemID }) => itemID);
   if (ids.length === 0 && (follow.changes > 0 || follow.mark === null))
     return 0;
   return db.transaction(
@@ -251,22 +246,16 @@ function writeLocalSearchChanges(
       tx.run(
         sql`delete from temp.localSearchChanges where itemID in (select value from json_each(${JSON.stringify(ids)}))`,
       );
-      if (
-        tx.get(sql`select 1 from temp.localSearchChanges limit 1`) !== undefined
-      )
-        tx.run(
-          sql`insert or ignore into itemIndexSource (key, value) values ('unfinished', '')`,
-        );
+      if (tx.get("select 1 from temp.localSearchChanges limit 1") !== undefined)
+        tx.run(markSourceUnfinished());
       else {
-        tx.run(sql`delete from itemIndexSource where key = 'unfinished'`);
+        tx.run(clearSourceUnfinished());
         if (follow.mark !== null)
-          tx.run(
-            sql`update itemIndexSource set value = ${follow.mark} where key = 'changes'`,
-          );
+          tx.run(markSourceChanges({ changes: follow.mark }));
       }
       return ids.length;
     },
-    { behavior: "immediate" },
+    { immediate: true },
   );
 }
 
@@ -279,42 +268,16 @@ export function writeLocalSearchStep(
   if (follow._tag === "update")
     return writeLocalSearchChanges(db, follow, batchRows);
   return db.transaction((tx) => writePendingSearchRecords(tx, batchRows), {
-    behavior: "immediate",
+    immediate: true,
   });
 }
 
 export function writeLocalUnitStep(db: ZoteroWriteDatabase): number {
-  return db.transaction((tx) => writeUnitStep(tx), { behavior: "immediate" });
-}
-
-interface LocalSearchRecord {
-  readonly itemID: number;
-  readonly libraryID: number;
-  readonly key: string;
-  readonly citationKey: string;
-  readonly modified: string;
-  readonly activity: number | null;
-  readonly title: string;
-  readonly shortTitle: string;
-  readonly creators: string;
-  readonly venue: string;
-  readonly year: string;
+  return db.transaction((tx) => writeUnitStep(tx), { immediate: true });
 }
 
 export function readLocalSearchRecords(
   db: ZoteroDatabase,
-): LocalSearchRecord[] {
-  return db
-    .all<LocalSearchRecord>(
-      sql`select d.itemID, d.libraryID, d.key, d.citationKey, d.modified, d.activity,
-        s.title, s.shortTitle, s.creators, s.venue, s.year
-        from itemIndexItems as d join itemIndex as s on s.rowid = d.itemID
-        order by d.itemID`,
-    )
-    .map((row) => ({
-      ...row,
-      itemID: Number(row.itemID),
-      libraryID: Number(row.libraryID),
-      activity: row.activity === null ? null : Number(row.activity),
-    }));
+): LocalSearchRecordsRow[] {
+  return db.all(localSearchRecords());
 }

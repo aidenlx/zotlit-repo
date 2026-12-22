@@ -15,8 +15,6 @@ import {
 import { FetchHttpClient } from "effect/http";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
 import {
   heldRowStore,
   openPageStore,
@@ -32,6 +30,8 @@ import {
 } from "@zotlit/query-views/worker/item-query/contract.ts";
 import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
+import { sqliteWasmTrampolines } from "@zotlit/sqlite/trampolines";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";

@@ -1,5 +1,5 @@
-import type { SQL } from "drizzle-orm";
-import { sql } from "drizzle-orm";
+import type { Sql } from "@zotlit/sqlite";
+import { sql } from "@zotlit/sqlite";
 
 export interface HitCondition {
   /** The hit is an annotation of one of these colors (hex, lower case); null when no condition names a color. */
@@ -14,13 +14,13 @@ export interface HitCondition {
 
 export interface HitColumns {
   /** The item ID of the hit. */
-  readonly unit: SQL;
+  readonly unit: Sql;
   /** The item ID of the attachment of an annotation hit, null for any other hit; null when no hit of the statement has one. */
-  readonly attachment: SQL | null;
+  readonly attachment: Sql | null;
   /** The item ID of its paper. */
-  readonly paper: SQL;
+  readonly paper: Sql;
   /** The color of an annotation hit, null for any other hit; null when no hit of the statement is an annotation. */
-  readonly color: SQL | null;
+  readonly color: Sql | null;
 }
 
 const listed = (values: readonly string[]) =>
@@ -31,13 +31,13 @@ const tagged = (
   { unit, attachment, paper }: HitColumns,
 ) =>
   sql`exists (select 1 from itemTags as ht cross join tags as hn on hn.tagID = ht.tagID
-    where ht.itemID in (${sql.join(attachment === null ? [unit, paper] : [unit, attachment, paper], sql`, `)}) and hn.name in ${listed(names)})`;
+    where ht.itemID in (${sql.join(attachment === null ? [unit, paper] : [unit, attachment, paper])}) and hn.name in ${listed(names)})`;
 
 /** The test of the hit condition on one hit, for the statement that joins the window to its units. */
-export function hitHolds(hit: HitCondition | null, at: HitColumns): SQL {
+export function hitHolds(hit: HitCondition | null, at: HitColumns): Sql {
   if (hit === null) return sql`1`;
   const { color } = at;
-  const tests: SQL[] = [
+  const tests: Sql[] = [
     ...(hit.colors === null
       ? []
       : [color === null ? sql`0` : sql`${color} in ${listed(hit.colors)}`]),
@@ -47,5 +47,5 @@ export function hitHolds(hit: HitCondition | null, at: HitColumns): SQL {
     ...hit.tags.map((names) => tagged(names, at)),
     ...(hit.notTags.length === 0 ? [] : [sql`not ${tagged(hit.notTags, at)}`]),
   ];
-  return tests.length === 0 ? sql`1` : sql.join(tests, sql` and `);
+  return tests.length === 0 ? sql`1` : sql.join(tests, " and ");
 }

@@ -1,5 +1,4 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
 
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
 
@@ -9,6 +8,13 @@ import {
   REPLICA_TABLE_DDL,
   REPLICA_TABLE_INDEX_DDL,
 } from "./schema.ts";
+import {
+  createUserLibrary,
+  writeAccount,
+  writeCharsets,
+  writeLocalUserKey,
+  writeSchemaVersions,
+} from "./sql/queries.gen.ts";
 import { BUILD_DDL, SYNC_DDL } from "./sync-tables.ts";
 import { writeVocabulary } from "./vocabulary.ts";
 
@@ -27,24 +33,18 @@ export function createReplica(
   { randomBytes = defaultRandomBytes }: CreateReplicaOptions = {},
 ): void {
   for (const statement of [...REPLICA_TABLE_DDL, ...REPLICA_TABLE_INDEX_DDL])
-    db.run(sql.raw(statement));
-  for (const [schema, version] of Object.entries({
-    ...REPLICA_SCHEMA_VERSIONS,
-    globalSchema: ZOTERO_VOCABULARY.version,
-  })) {
-    db.run(
-      sql`insert into version (schema, version) values (${schema}, ${version})`,
-    );
-  }
-  writeVocabulary(db);
-  for (const [charsetID, charset] of REPLICA_CHARSETS) {
-    db.run(
-      sql`insert into charsets (charsetID, charset) values (${charsetID}, ${charset})`,
-    );
-  }
+    db.run(statement);
   db.run(
-    sql`insert into libraries (libraryID, type, editable, filesEditable) values (${USER_LIBRARY_ID}, 'user', 0, 0)`,
+    writeSchemaVersions({
+      versions: JSON.stringify({
+        ...REPLICA_SCHEMA_VERSIONS,
+        globalSchema: ZOTERO_VOCABULARY.version,
+      }),
+    }),
   );
+  writeVocabulary(db);
+  db.run(writeCharsets({ rows: JSON.stringify(REPLICA_CHARSETS) }));
+  db.run(createUserLibrary({ libraryID: USER_LIBRARY_ID }));
   const bytes = randomBytes(LOCAL_USER_KEY_LENGTH);
   const key =
     LOCAL_USER_KEY_PREFIX +
@@ -52,11 +52,8 @@ export function createReplica(
       bytes,
       (byte) => LOCAL_USER_KEY_ALPHABET[byte % LOCAL_USER_KEY_ALPHABET.length],
     ).join("");
-  db.run(
-    sql`insert into settings (setting, key, value) values ('account', 'localUserKey', ${key})`,
-  );
-  for (const statement of [...SYNC_DDL, ...BUILD_DDL])
-    db.run(sql.raw(statement));
+  db.run(writeLocalUserKey({ key }));
+  for (const statement of [...SYNC_DDL, ...BUILD_DDL]) db.run(statement);
 }
 
 function defaultRandomBytes(length: number): Uint8Array {
@@ -72,12 +69,5 @@ export function writeReplicaAccount(
   db: ZoteroDatabase,
   { userID, username }: ReplicaAccount,
 ): void {
-  for (const [key, value] of [
-    ["userID", userID],
-    ["username", username],
-  ] as const) {
-    db.run(
-      sql`insert into settings (setting, key, value) values ('account', ${key}, ${value}) on conflict (setting, key) do update set value = excluded.value`,
-    );
-  }
+  db.run(writeAccount({ userID, username }));
 }

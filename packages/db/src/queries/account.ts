@@ -2,7 +2,7 @@ import type { ZoteroDatabase } from "#client/database.ts";
 
 import { logLibrary } from "@zotlit/shared/logging";
 
-import { defineQuery } from "./_shared.ts";
+import { settings } from "./sql/queries.gen.ts";
 
 export interface ZoteroUserIdentity {
   userID: number | null;
@@ -16,47 +16,26 @@ export interface ZoteroDatabaseIdentity {
   serverID: string | null;
 }
 
-const identityQuery = defineQuery<void>()((db) =>
-  db.query.settings.findMany({
-    columns: { key: true, value: true },
-    where: {
-      setting: "account",
-      key: { in: ["userID", "localUserKey", "username"] },
-    },
-  }),
-);
-
-const userIDQuery = defineQuery<void>()((db) =>
-  db.query.settings.findMany({
-    columns: { value: true },
-    where: { setting: "account", key: "userID" },
-    limit: 1,
-  }),
-);
-
-const localApiIdentityQuery = defineQuery<void>()((db) =>
-  db.query.settings.findMany({
-    columns: { value: true },
-    where: { setting: "localAPI", key: "serverID" },
-    limit: 1,
-  }),
-);
-
 export function getZoteroIdentity(db: ZoteroDatabase): ZoteroUserIdentity {
-  return zoteroIdentityOf(identityQuery.prepared(db).all());
+  return zoteroIdentityOf(db.all(settings({ setting: "account" })));
 }
 
-export function zoteroIdentityOf(
-  rows: readonly { readonly key: string | null; readonly value: unknown }[],
-): ZoteroUserIdentity {
-  const text = (key: string): string | null => {
-    const value = rows.find((row) => row.key === key)?.value;
-    return typeof value === "string" && value !== "" ? value : null;
-  };
-  const resolvedUserID = parseUserID(
-    rows.find((row) => row.key === "userID")?.value,
-  );
-  const localUserKey = text("localUserKey");
+interface Setting {
+  readonly key: string | null;
+  readonly value: unknown;
+}
+
+const valueOf = (rows: readonly Setting[], key: string): unknown =>
+  rows.find((row) => row.key === key)?.value;
+
+function textOf(rows: readonly Setting[], key: string): string | null {
+  const value = valueOf(rows, key);
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+export function zoteroIdentityOf(rows: readonly Setting[]): ZoteroUserIdentity {
+  const resolvedUserID = parseUserID(valueOf(rows, "userID"));
+  const localUserKey = textOf(rows, "localUserKey");
   if (resolvedUserID == null && localUserKey == null)
     logLibrary({
       level: "warn",
@@ -67,12 +46,14 @@ export function zoteroIdentityOf(
   return {
     userID: resolvedUserID,
     localUserKey,
-    username: text("username"),
+    username: textOf(rows, "username"),
   };
 }
 
 export function getAccountUserID(db: ZoteroDatabase): number | null {
-  return parseUserID(userIDQuery.prepared(db).all()[0]?.value);
+  return parseUserID(
+    valueOf(db.all(settings({ setting: "account" })), "userID"),
+  );
 }
 
 function parseUserID(raw: unknown): number | null {
@@ -84,10 +65,9 @@ export function getZoteroDatabaseIdentity(
   db: ZoteroDatabase,
 ): ZoteroDatabaseIdentity {
   const { userID, localUserKey } = getZoteroIdentity(db);
-  const value = localApiIdentityQuery.prepared(db).all()[0]?.value;
   return {
     userID,
     localUserKey,
-    serverID: typeof value === "string" && value !== "" ? value : null,
+    serverID: textOf(db.all(settings({ setting: "localAPI" })), "serverID"),
   };
 }

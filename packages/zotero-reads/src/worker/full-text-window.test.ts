@@ -328,12 +328,8 @@ const plansOf = (
   createFixtureSchema(sqlite);
   sqlite.exec(SEED);
   const statements: string[] = [];
-  const db = connectClient(sqlite, {
-    logger: {
-      logQuery: (query) => {
-        if (kept(query)) statements.push(query);
-      },
-    },
+  const db = connectClient(sqlite, ({ text: query }) => {
+    if (kept(query)) statements.push(query);
   });
   followLocalSearchIndex(db, searchSource(db));
   while (db.transaction((tx) => writePendingSearchRecords(tx, 500)) > 0);

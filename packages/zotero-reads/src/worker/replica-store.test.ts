@@ -2,8 +2,8 @@ import type { ReplicaPlace } from "#__fixtures__/replica-store-suite.ts";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
 
 import { wasmReplicaDriver } from "./replica-driver-wasm.ts";
 

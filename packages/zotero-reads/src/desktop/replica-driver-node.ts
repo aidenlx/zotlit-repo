@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { nodeConnection } from "@zotlit/db/client/node";
+import { connectClient } from "@zotlit/db/client/node";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
@@ -54,15 +54,9 @@ export function nodeReplicaDriver(
       }
       let statements = 0;
       let counting = true;
-      const connection = nodeConnection(sqlite, {
-        jit: true,
-        logger: {
-          logQuery: () => {
-            if (counting) statements++;
-          },
-        },
+      let database = connectClient(sqlite, () => {
+        if (counting) statements++;
       });
-      let database = connection.client();
       const run = (text: string) => {
         database.run(text);
       };
@@ -105,7 +99,7 @@ export function nodeReplicaDriver(
             throw new Error("The write-ahead log of the replica stayed in use");
         },
         renew: () => {
-          database = connection.client();
+          database = database.renew();
           return database;
         },
         releaseStatements: () => undefined,

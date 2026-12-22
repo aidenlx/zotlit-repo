@@ -1,13 +1,9 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type {
-  DatabaseLayout,
-  LayoutColumnRow,
-  LayoutVersionRow,
-} from "#layout/index.ts";
-import type { QueryOperators } from "#queries/_shared.ts";
-import type { AnyColumn, Query, SQL } from "drizzle-orm";
-import { fillPlaceholders, sql } from "drizzle-orm";
+import type { DatabaseLayout } from "#layout/index.ts";
 import { Context, Effect, Schema } from "effect";
+
+import type { Sql } from "@zotlit/sqlite";
+import { QueryError, sql } from "@zotlit/sqlite";
 
 import type { ItemQueryLayoutError } from "./layout.ts";
 import { layoutErrorOf } from "./layout.ts";
@@ -16,12 +12,11 @@ import {
   columnsByTable,
   hasVersionStamps,
   knownLayout,
+  layoutColumns,
+  layoutVersions,
   readLayoutStamps,
   recordLayout,
-  selectLayoutColumns,
-  selectLayoutVersions,
 } from "#layout/index.ts";
-import { defineQuery } from "#queries/_shared.ts";
 
 export class ItemQueryDatabaseError extends Schema.TaggedError<
   ItemQueryDatabaseError,
@@ -35,6 +30,13 @@ export class ItemQueryDatabaseError extends Schema.TaggedError<
     return `Failed query: ${this.query}\nparams: ${JSON.stringify(this.params, (_, value: unknown) => (typeof value === "bigint" ? String(value) : value))}`;
   }
 }
+
+const databaseError = ({ text, values }: Sql, cause: unknown) =>
+  ItemQueryDatabaseError.make({
+    query: text,
+    params: values,
+    cause: cause instanceof QueryError ? cause.cause : cause,
+  });
 
 export const sortOperation = Effect.fnUntraced(function* <A>(read: () => A) {
   const after = yield* ItemQueryAfterStatement;
@@ -85,17 +87,17 @@ export const readDatabaseState: Effect.Effect<
     number = ++clientsSeen;
     clientNumbers.set(client, number);
   }
-  const query =
-    "select (select data_version from pragma_data_version) as version, total_changes() as changes";
+  const statement = sql<{
+    version: number;
+    changes: number;
+  }>`select (select data_version from pragma_data_version) as version, total_changes() as changes`;
   const state = yield* Effect.try({
     try: () => {
-      const row = client.get<{ version: number; changes: number }>(
-        sql.raw(query),
-      );
+      const row = client.get(statement);
       if (!row) throw new Error("SQLite returned no state of the database");
       return row;
     },
-    catch: (cause) => ItemQueryDatabaseError.make({ query, params: [], cause }),
+    catch: (cause) => databaseError(statement, cause),
   });
   return `${number}:${state.version}:${state.changes}`;
 });
@@ -152,7 +154,7 @@ export type ItemQueryReader = (typeof ITEM_QUERY_READERS)[number];
 
 export interface StatementRun {
   readonly reader: ItemQueryReader;
-  readonly params: Readonly<Record<string, unknown>>;
+  readonly statement: Sql;
   readonly rows: readonly unknown[];
 }
 
@@ -173,135 +175,52 @@ export const ItemQueryAfterStatement = Context.Reference<
   Effect.Effect<void, ItemQueryStopped>
 >("@zotlit/db/ItemQueryAfterStatement", { defaultValue: () => Effect.void });
 
-export interface Statement<TParams, TRow> {
-  all(
-    params: TParams,
-  ): Effect.Effect<TRow[], ItemQueryReaderError, ItemQueryDatabase>;
-}
+const asRead = <Row>(row: Row): Row => row;
 
-interface UncheckedStatement<TParams, TRow> {
-  all(
-    params: TParams,
-  ): Effect.Effect<TRow[], ItemQueryDatabaseError, ItemQueryDatabase>;
-  readonly sql: (client: ZoteroDatabase) => string;
-}
-
-interface Builder<TRow> {
-  toSQL(): Query;
-  prepare(): { all(params?: Record<string, unknown>): TRow[] };
-}
-
-const readerStatements: {
-  readonly reader: ItemQueryReader;
-  readonly sql: (client: ZoteroDatabase) => string;
-}[] = [];
-
-/**
- * @internal The SQL text of every reader statement defined so far. The layout
- * manifest test compiles each one; load the reader modules first.
- */
-export function readerStatementSQL(client: ZoteroDatabase): string[] {
-  return readerStatements.map((statement) => statement.sql(client));
-}
-
-/**
- * @internal Every reader statement defined so far, with its SQL text. The plan
- * test reads it; load the reader modules first.
- */
-export function readerStatementsOf(client: ZoteroDatabase): {
-  readonly reader: ItemQueryReader;
-  readonly sql: string;
-}[] {
-  return readerStatements.map((statement) => ({
-    ...statement,
-    sql: statement.sql(client),
-  }));
-}
-
-export function unindexed(column: AnyColumn): SQL {
-  return sql`+${column}`;
-}
-
-export type IdSlot = `id${number}`;
-
-export function idSlots(size: number): {
-  readonly names: readonly IdSlot[];
-  readonly bind: (itemIDs: readonly number[]) => Record<IdSlot, number | null>;
-} {
-  const names = Array.from({ length: size }, (_, i) => `id${i}` as const);
-  return {
-    names,
-    bind: (itemIDs) =>
-      Object.fromEntries(names.map((slot, i) => [slot, itemIDs[i] ?? null])),
-  };
-}
-
-type Build<TParams, TRow> = (
-  db: ZoteroDatabase,
-  operators: QueryOperators<TParams>,
-) => Builder<TRow>;
-
-export function defineStatement<TParams extends Record<string, unknown>>(
+function runStatement<Row, Result>(
   reader: ItemQueryReader,
-  { readsSearchRows = false }: { readonly readsSearchRows?: boolean } = {},
-): <TRow>(build: Build<TParams, TRow>) => Statement<TParams, TRow> {
-  return <TRow>(build: Build<TParams, TRow>) => {
-    const statement = uncheckedStatement<TParams, TRow>(reader, build);
-    if (!readsSearchRows) readerStatements.push({ reader, sql: statement.sql });
-    return {
-      all: (params) => Effect.andThen(checkLayout, statement.all(params)),
-    };
-  };
-}
-
-function uncheckedStatement<TParams extends Record<string, unknown>, TRow>(
-  reader: ItemQueryReader,
-  build: Build<TParams, TRow>,
-): UncheckedStatement<TParams, TRow> {
-  const query = defineQuery<TParams>()(build);
-  const failure = (client: ZoteroDatabase, params: TParams, cause: unknown) => {
-    const { sql, params: slots } = query(client).toSQL();
-    return ItemQueryDatabaseError.make({
-      query: sql,
-      params: fillPlaceholders(slots, params),
-      cause,
+  statement: Sql<Row>,
+  toRow: (row: Row) => Result,
+): Effect.Effect<Result[], ItemQueryDatabaseError, ItemQueryDatabase> {
+  const failure = (cause: unknown) => databaseError(statement, cause);
+  return Effect.gen(function* () {
+    const client = yield* itemQueryClient;
+    const observe = yield* ItemQueryStatementObserver;
+    const after = yield* ItemQueryAfterStatement;
+    const rows = yield* Effect.try({
+      try: () => client.all(statement).map((row) => toRow(row)),
+      catch: failure,
     });
-  };
-  return {
-    sql: (client) => query(client).toSQL().sql,
-    all: (params) =>
-      Effect.gen(function* () {
-        const client = yield* itemQueryClient;
-        const observe = yield* ItemQueryStatementObserver;
-        const after = yield* ItemQueryAfterStatement;
-        return yield* Effect.suspend(() => {
-          let rows: TRow[];
-          try {
-            rows = (
-              query.prepared(client) as ReturnType<Builder<TRow>["prepare"]>
-            ).all(params);
-          } catch (cause) {
-            return Effect.fail(failure(client, params, cause));
-          }
-          observe({ reader, params, rows });
-          return after.pipe(
-            Effect.mapError((cause) => failure(client, params, cause)),
-            Effect.as(rows),
-          );
-        });
-      }),
-  };
+    observe({ reader, statement, rows });
+    yield* Effect.mapError(after, failure);
+    return rows;
+  });
 }
 
-const columnsStatement = uncheckedStatement<
-  Record<string, never>,
-  LayoutColumnRow
->("layout", selectLayoutColumns);
+export function readRows<Row>(
+  reader: ItemQueryReader,
+  statement: Sql<Row>,
+): Effect.Effect<Row[], ItemQueryReaderError, ItemQueryDatabase>;
+export function readRows<Row, Result>(
+  reader: ItemQueryReader,
+  statement: Sql<Row>,
+  toRow: (row: Row) => Result,
+): Effect.Effect<Result[], ItemQueryReaderError, ItemQueryDatabase>;
+export function readRows<Row>(
+  reader: ItemQueryReader,
+  statement: Sql<Row>,
+  toRow: (row: Row) => unknown = asRead,
+): Effect.Effect<unknown[], ItemQueryReaderError, ItemQueryDatabase> {
+  return Effect.andThen(checkLayout, runStatement(reader, statement, toRow));
+}
 
-const versionsStatement = uncheckedStatement<
-  Record<string, never>,
-  LayoutVersionRow
->("layout", selectLayoutVersions);
+export const readItemIDs = (
+  reader: ItemQueryReader,
+  statement: Sql<{ itemID: number }>,
+) =>
+  Effect.map(readRows(reader, statement), (rows) =>
+    rows.map((row) => row.itemID),
+  );
 
 export const readLayout: Effect.Effect<
   DatabaseLayout,
@@ -311,10 +230,10 @@ export const readLayout: Effect.Effect<
   const client = yield* itemQueryClient;
   const known = knownLayout(client);
   if (known) return known;
-  const all = yield* columnsStatement.all({});
+  const all = yield* runStatement("layout", layoutColumns, asRead);
   const columns = columnsByTable(all);
   const versionRows = hasVersionStamps(columns)
-    ? yield* versionsStatement.all({})
+    ? yield* runStatement("layout", layoutVersions, asRead)
     : [];
   return recordLayout(client, columns, versionRows);
 });

@@ -56,10 +56,10 @@ type Images = Partial<Pick<ExcerptImageFixture, "operation" | "resolve">>;
 const seeded = Effect.gen(function* () {
   const client = yield* Effect.acquireRelease(
     Effect.sync(() => createClient(":memory:")),
-    (db) => Effect.sync(() => db.$client.close()),
+    (db) => Effect.sync(() => db.sqlite.close()),
   );
-  createFixtureSchema(client.$client);
-  client.$client.exec(SEED);
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(SEED);
   const service = yield* Effect.acquireDisposable(
     Effect.sync(() => inProcessReadsService(sharedClientOpener(client))),
   );

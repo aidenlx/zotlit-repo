@@ -1,5 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
+
+import { sql } from "@zotlit/sqlite";
 
 import type { SearchToken } from "./statements.ts";
 import type { UnitKind, UnitQuery, UnitRange } from "./unit-search.ts";
@@ -100,7 +101,7 @@ export function unitTextLengths(
         sql`${unitTexts(units)}
           select unit, sum(length(text)) as length from f where field <> 'pageLabel' group by unit`,
       )
-      .map(({ unit, length }) => [Number(unit), Number(length)]),
+      .map(({ unit, length }) => [unit, length]),
   );
   return units.map((_, unit) => lengths.get(unit) ?? 0);
 }

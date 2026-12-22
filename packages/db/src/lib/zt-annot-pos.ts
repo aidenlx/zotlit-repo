@@ -1,5 +1,13 @@
-import type { AnnotationPositionRaw } from "#drizzle/schema.ts";
 import { Option, Schema, SchemaGetter } from "effect";
+
+export interface AnnotationPositionRaw {
+  type?: string;
+  [k: string]: unknown;
+}
+
+export function readRawPosition(text: string): AnnotationPositionRaw {
+  return JSON.parse(text) as AnnotationPositionRaw;
+}
 
 const RectSchema = Schema.mutable(
   Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite]),

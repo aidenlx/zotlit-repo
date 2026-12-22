@@ -1,11 +1,10 @@
-import { sql } from "drizzle-orm";
+import { sql } from "@zotlit/sqlite";
 
-import { describeDriverConformance } from "@zotlit/db-testing/conformance";
-import { openWasmClient } from "@zotlit/db/client/wasm";
+import { describeDriverConformance } from "@zotlit/sqlite/__fixtures__/conformance";
 import { createReplica } from "@zotlit/db/replica";
-import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import { sqliteWasmTrampolines } from "@zotlit/drizzle-sqlite-wasm/trampolines";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
+import { sqliteWasmTrampolines } from "@zotlit/sqlite/trampolines";
 
 import type { DurableObjectSqlStorage } from "#durable-object.ts";
 import { durableObjectRowStore } from "#durable-object.ts";
@@ -201,7 +200,7 @@ export class PageStoreObject {
   async #build(): Promise<BuildOutcome> {
     const pages = openPageStore(this.#rows());
     using engine = await this.#engine(pages);
-    using database = openWasmClient(engine, { file: "replica.sqlite" });
+    using database = engine.open({ file: "replica.sqlite" });
     database.exec(REPLICA_PRAGMAS);
     pages.takeCounters();
     this.#writes = { chunks: 0, newChunks: 0, repeatedInCommit: 0, facts: 0 };

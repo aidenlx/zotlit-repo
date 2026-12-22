@@ -51,8 +51,8 @@ afterEach(async () => {
 
 function reads(works: readonly SeededWork[] = []) {
   const client = createClient(":memory:");
-  createFixtureSchema(client.$client);
-  client.$client.exec(seedWorksSql(works));
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(seedWorksSql(works));
   const service = inProcessReadsService(sharedClientOpener(client));
   let state: "ready" | "degraded" = "ready";
   let served = false;
@@ -85,17 +85,17 @@ function reads(works: readonly SeededWork[] = []) {
     },
     acquireRead: () => service.acquireRead(),
     holds(next: readonly SeededWork[]) {
-      client.$client.exec(`${CLEAR_WORKS_SQL}\n${worksSql(next)}`);
+      client.sqlite.exec(`${CLEAR_WORKS_SQL}\n${worksSql(next)}`);
     },
     lock() {
-      client.$client.exec("alter table items rename to lockedItems");
+      client.sqlite.exec("alter table items rename to lockedItems");
     },
     unlock() {
-      client.$client.exec("alter table lockedItems rename to items");
+      client.sqlite.exec("alter table lockedItems rename to items");
     },
     async [Symbol.asyncDispose]() {
       await service[Symbol.asyncDispose]();
-      client.$client.close();
+      client.sqlite.close();
     },
   };
   opened.push(stub);

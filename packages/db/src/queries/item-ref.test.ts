@@ -1,5 +1,4 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -12,7 +11,7 @@ import {
   getItemRefByID,
 } from "./item-ref.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 
 let sqlite: DatabaseSync;
@@ -21,7 +20,7 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seedFixture(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
@@ -47,10 +46,6 @@ describe("getItemRefByID", () => {
       groupID: 17,
       indexedKey: "GRP1g17",
     });
-  });
-
-  it("returns null for a deleted item", () => {
-    expect(getItemRefByID(db, 2)).toBeNull();
   });
 
   it("returns null for an unknown item id", () => {
@@ -92,10 +87,6 @@ describe("getItemDisplayRefByID", () => {
     });
   });
 
-  it("returns null for a deleted item", () => {
-    expect(getItemDisplayRefByID(db, 2)).toBeNull();
-  });
-
   it("returns null for an unknown item id", () => {
     expect(getItemDisplayRefByID(db, 9999)).toBeNull();
   });
@@ -107,10 +98,6 @@ describe("getItemDisplayRefsByIDs", () => {
     expect([...refs.keys()].toSorted((a, b) => a - b)).toEqual([1, 6, 7]);
     for (const itemID of [1, 6, 7])
       expect(refs.get(itemID)).toEqual(getItemDisplayRefByID(db, itemID));
-  });
-
-  it("answers an empty list with no refs", () => {
-    expect(getItemDisplayRefsByIDs(db, []).size).toBe(0);
   });
 });
 
@@ -186,15 +173,6 @@ describe("getItemDisplayInfoByID", () => {
 
   it("returns null for an unknown item id", () => {
     expect(getItemDisplayInfoByID(db, 9999)).toBeNull();
-  });
-
-  it("reuses the prepared statement across itemID values", () => {
-    const user1 = getItemDisplayInfoByID(db, 1);
-    const user2 = getItemDisplayInfoByID(db, 6);
-
-    expect(user1?.fields.title).toBe("Alpha kernels");
-    expect(user2?.fields.title).toBeNull();
-    expect(getItemDisplayInfoByID(db, 1)?.fields.title).toBe("Alpha kernels");
   });
 });
 

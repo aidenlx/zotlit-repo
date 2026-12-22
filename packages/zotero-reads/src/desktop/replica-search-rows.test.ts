@@ -250,7 +250,7 @@ const matched = (db: ZoteroDatabase, query: string) =>
     .map((row) => row.key);
 
 const searchRows = (db: ZoteroDatabase) =>
-  db.all(
+  db.all<Record<string, unknown>>(
     "select d.key, s.title, s.shortTitle, s.creators, s.venue, s.year from itemIndexItems as d join itemIndex as s on s.rowid = d.itemID order by d.key",
   );
 

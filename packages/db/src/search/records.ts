@@ -1,8 +1,14 @@
-import type { ZoteroDatabase, ZoteroTransaction } from "#client/database.ts";
-import type { SQL } from "drizzle-orm";
-import { sql } from "drizzle-orm";
+import type { ZoteroDatabase } from "#client/database.ts";
+
+import type { Sql } from "@zotlit/sqlite";
+import { sql } from "@zotlit/sqlite";
 
 import { createMissingKeyIndex } from "./index-tables.ts";
+import {
+  anyIndexedItem,
+  indexedItemCount,
+  pendingItemCount,
+} from "./sql/queries.gen.ts";
 import { writeUnits } from "./units.ts";
 
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
@@ -17,12 +23,12 @@ export const childTypes = sql.raw(
 );
 
 export function renewSearchFieldSnapshot(db: ZoteroDatabase): void {
-  db.run(sql`create temp table if not exists searchFieldNames (
+  db.run(`create temp table if not exists searchFieldNames (
     itemTypeID integer not null,
     name text not null,
     fieldID integer not null,
     primary key (itemTypeID, name, fieldID)) without rowid`);
-  db.run(sql`delete from temp.searchFieldNames`);
+  db.run("delete from temp.searchFieldNames");
   db.run(sql`insert or ignore into temp.searchFieldNames
     select m.itemTypeID, b.fieldName, m.fieldID from baseFieldMappingsCombined as m
     join fieldsCombined as b on b.fieldID = m.baseFieldID
@@ -33,12 +39,12 @@ export function renewSearchFieldSnapshot(db: ZoteroDatabase): void {
     and not exists (select 1 from temp.searchFieldNames as x
       where x.itemTypeID = t.itemTypeID and x.fieldID = f.fieldID)`);
   db.run(
-    sql`create temp table if not exists searchBatch (itemID integer primary key)`,
+    "create temp table if not exists searchBatch (itemID integer primary key)",
   );
   db.run(
-    sql`create temp table if not exists searchNamed (itemID integer primary key)`,
+    "create temp table if not exists searchNamed (itemID integer primary key)",
   );
-  db.run(sql`create temp table if not exists searchRecords (
+  db.run(`create temp table if not exists searchRecords (
     itemID integer primary key,
     libraryID, key, modified, title, shortTitle, creators, venue, year, citationKey, activity)`);
 }
@@ -46,7 +52,7 @@ export function renewSearchFieldSnapshot(db: ZoteroDatabase): void {
 function startBatch(db: ZoteroDatabase): void {
   if (
     db.get(
-      sql`select 1 from sqlite_temp_master where type = 'table' and name = 'searchFieldNames'`,
+      "select 1 from sqlite_temp_master where type = 'table' and name = 'searchFieldNames'",
     ) === undefined
   )
     renewSearchFieldSnapshot(db);
@@ -67,18 +73,18 @@ const RECORD_BYTES_PER_ROW = sql.raw("1024.0");
 
 const CREATOR_BYTES = sql.raw("32");
 
-const recordBytes = (itemID: SQL) =>
+const recordBytes = (itemID: Sql) =>
   sql`((select coalesce(sum(coalesce(octet_length(c.firstName), 0) + coalesce(octet_length(c.lastName), 0) + ${CREATOR_BYTES}), 0)
       from itemCreators as ic cross join creators as c on c.creatorID = ic.creatorID where ic.itemID = ${itemID})
     + (select coalesce(sum(octet_length(v.value)), 0)
       from itemData as d cross join itemDataValues as v on v.valueID = d.valueID
       where d.itemID = ${itemID} and +d.fieldID in (select fieldID from temp.searchFieldNames)))`;
 
-const rowsOf = (itemID: SQL) =>
+const rowsOf = (itemID: Sql) =>
   sql`max(1, ${recordBytes(itemID)} / ${RECORD_BYTES_PER_ROW})`;
 
-function takeBatch(db: ZoteroDatabase, queue: SQL, rows: number): number {
-  db.run(sql`delete from temp.searchBatch`);
+function takeBatch(db: ZoteroDatabase, queue: Sql, rows: number): number {
+  db.run("delete from temp.searchBatch");
   db.run(sql`with recursive taken (itemID, spent, count) as (
       select f.itemID, ${rowsOf(sql`f.itemID`)}, 1 from (select itemID from ${queue} order by itemID limit 1) as f
       union all
@@ -87,15 +93,13 @@ function takeBatch(db: ZoteroDatabase, queue: SQL, rows: number): number {
         on q.itemID = (select min(itemID) from ${queue} where itemID > t.itemID)
       where t.spent < ${rows} and t.count < ${rows})
     insert into temp.searchBatch select itemID from taken`);
-  return Number(
-    db.get<{ count: number }>(
-      sql`select count(*) as count from temp.searchBatch`,
-    )?.count ?? 0,
-  );
+  return db.get<{ count: number }>(
+    "select count(*) as count from temp.searchBatch",
+  )!.count;
 }
 
 function writeRecords(db: ZoteroDatabase): void {
-  db.run(sql`delete from temp.searchRecords`);
+  db.run("delete from temp.searchRecords");
   db.run(sql`insert into temp.searchRecords
     select r.itemID, r.libraryID, r.key, r.modified, r.title, r.shortTitle,
       coalesce((select group_concat(zot_name(c.firstName, c.lastName, c.fieldMode, r.language), '; ' order by ic.orderIndex)
@@ -153,26 +157,24 @@ function writeBatch(db: ZoteroDatabase): void {
 }
 
 export function hasSearchRecords(db: ZoteroDatabase): boolean {
-  return db.get(sql`select 1 from itemIndexItems limit 1`) !== undefined;
+  return db.get(anyIndexedItem()) !== undefined;
 }
 
-export function countPendingSearchRecords(db: ZoteroDatabase): number {
-  return Number(
-    db.get<{ count: number }>(
-      sql`select count(*) as count from itemIndexPending`,
-    )?.count ?? 0,
-  );
-}
+export const countIndexedItems = (db: ZoteroDatabase): number =>
+  db.get(indexedItemCount())!.count;
+
+export const countPendingSearchRecords = (db: ZoteroDatabase): number =>
+  db.get(pendingItemCount())!.count;
 
 const named = sql.raw("temp.searchNamed");
 
 export function writeSearchRecords(
-  db: ZoteroTransaction,
+  db: ZoteroDatabase,
   itemIDs: readonly number[],
 ): void {
   if (itemIDs.length === 0) return;
   startBatch(db);
-  db.run(sql`delete from temp.searchNamed`);
+  db.run("delete from temp.searchNamed");
   db.run(
     sql`insert into temp.searchNamed select value from json_each(${JSON.stringify(itemIDs)})`,
   );
@@ -185,7 +187,7 @@ export function writeSearchRecords(
 const pending = sql.raw("itemIndexPending");
 
 function writePending(
-  db: ZoteroTransaction,
+  db: ZoteroDatabase,
   rows: number,
   write: (db: ZoteroDatabase) => void,
 ): number {
@@ -197,14 +199,14 @@ function writePending(
 }
 
 export function writePendingSearchRecords(
-  db: ZoteroTransaction,
+  db: ZoteroDatabase,
   rows: number,
 ): number {
   return writePending(db, rows, writeBatch);
 }
 
 export function writePendingItemRecords(
-  db: ZoteroTransaction,
+  db: ZoteroDatabase,
   rows: number,
 ): number {
   return writePending(db, rows, writeRecords);

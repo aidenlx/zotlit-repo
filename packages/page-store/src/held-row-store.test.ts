@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
-import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 import { heldRowStore, memoryRowStore, openPageStore } from "#index.ts";
 

@@ -1,13 +1,12 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { countStatements, createFixtureSchema } from "@zotlit/db-testing";
 
-import { collectionNodesByLibraryQuery } from "./collections.ts";
+import { getCollectionNodesByLibrary } from "./collections.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { getItemCollections } from "#lib/zt-collection.ts";
 
 let sqlite: DatabaseSync;
@@ -16,18 +15,16 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seed(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
   sqlite.close();
 });
 
-describe("collectionNodesByLibraryQuery", () => {
+describe("getCollectionNodesByLibrary", () => {
   it("returns only non-trashed nodes in the library", () => {
-    const ids = collectionNodesByLibraryQuery
-      .prepared(db)
-      .all({ libraryID: 1 })
+    const ids = getCollectionNodesByLibrary(db, 1)
       .map((row) => row.collectionID)
       .toSorted((a, b) => a - b);
 

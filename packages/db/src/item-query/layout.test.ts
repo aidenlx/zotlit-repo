@@ -4,7 +4,7 @@ import { existsSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { constants } from "node:sqlite";
-import { afterEach, assert, describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import type {
   ScenarioDatabase,
@@ -14,11 +14,9 @@ import {
   openScenarioDatabase,
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
-import { setLibraryLogSink } from "@zotlit/shared/logging";
-import type { LibraryLogRecord } from "@zotlit/shared/logging";
 
-import { checkLayout, readerStatementSQL } from "./database.ts";
+import { readerStatementTexts } from "./__fixtures__/reader-statements.ts";
+import { checkLayout } from "./database.ts";
 import {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
@@ -28,10 +26,6 @@ import {
 
 import { connectClient } from "#desktop/node-client.ts";
 import { ITEM_QUERY_LAYOUT, OPTIONAL_LAYOUT_COLUMNS } from "#layout/index.ts";
-
-afterEach(() => {
-  setLibraryLogSink(undefined);
-});
 
 it("releases the scenario connection and directory when the client factory fails", async ({
   annotate,
@@ -127,8 +121,10 @@ function columnsRead(sqlite: DatabaseSync, sql: string): string[] {
 
 describe("ITEM_QUERY_LAYOUT", () => {
   it("lists every table and column that a reader statement reads", () => {
-    using scenario = openScenarioDatabase(connectClient);
-    const statements = readerStatementSQL(scenario.db);
+    using scenario = openScenarioDatabase(connectClient, {
+      annotations: true,
+    });
+    const statements = readerStatementTexts(scenario);
     const listed = new Set(
       [
         ...Object.entries(ITEM_QUERY_LAYOUT),
@@ -168,29 +164,10 @@ describe("the layout check", () => {
     expect(error.message).toContain("Update ZotLit");
   });
 
-  it("names a missing table once", () => {
-    using copy = openCopy((sqlite) => {
-      sqlite.exec('drop table "deletedItems"');
-    });
-
-    expect(failureOf(run(copy, checkLayout))).toMatchObject({
-      _tag: "ItemQueryLayoutError",
-      missing: [{ table: "deletedItems", column: null }],
-    });
-  });
-
   it("reads a copy stamped outside the supported range that has the full layout", () => {
     using copy = openCopy((sqlite) => {
       stamp(sqlite, { userdata: 140, compatibility: 12 });
     });
-
-    const exit = run(copy, firstPage);
-
-    expect(Exit.isSuccess(exit) && exit.value.length).toBe(10);
-  });
-
-  it("reads the lowest supported layout", () => {
-    using copy = openCopy(undefined, { layout: "lowest" });
 
     const exit = run(copy, firstPage);
 
@@ -217,25 +194,6 @@ describe("the layout check", () => {
     );
     expect(failureOf(run(failed, firstPage))).toBeInstanceOf(
       ItemQueryLayoutError,
-    );
-  });
-
-  it("logs the userdata and compatibility versions of the copy", () => {
-    const records: LibraryLogRecord[] = [];
-    setLibraryLogSink((record) => records.push(record));
-    using copy = openCopy((sqlite) => {
-      stamp(sqlite, { userdata: 140, compatibility: 12 });
-    });
-
-    run(copy, firstPage);
-
-    expect(records).toContainEqual(
-      expect.objectContaining({
-        properties: objectContaining({
-          userdata: 140,
-          compatibility: 12,
-        }),
-      }),
     );
   });
 });

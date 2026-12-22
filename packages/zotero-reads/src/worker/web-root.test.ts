@@ -2,9 +2,9 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { fillMissing } from "@zotlit/plugin-kernel/worker/fills.ts";
 import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 const require = createRequire(import.meta.url);
 const wasm = await readFile(
@@ -17,7 +17,7 @@ const restoreCaptureStackTrace = () =>
 afterEach(restoreCaptureStackTrace);
 
 describe("the Web Worker root on Safari 18.6", () => {
-  it("gives a DrizzleQueryError for a failed query where Error.captureStackTrace is missing", async () => {
+  it("gives a QueryError for a failed query where Error.captureStackTrace is missing", async () => {
     Reflect.deleteProperty(Error, "captureStackTrace");
     await fillMissing(globalThis, ZOTLIT_FLOOR, { floor: () => {} });
     const engine = await loadSqliteWasm({ wasm, storage: "memory" });
@@ -31,7 +31,7 @@ describe("the Web Worker root on Safari 18.6", () => {
     engine.close();
     restoreCaptureStackTrace();
     expect(failure).toMatchObject({
-      name: "DrizzleQueryError",
+      name: "QueryError",
       cause: { code: "SQLITE_ERROR" },
     });
   });

@@ -1,7 +1,7 @@
-import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
+import { sql } from "@zotlit/sqlite";
 
 import type { Item } from "./items.ts";
 import { getItemsByID } from "./items.ts";

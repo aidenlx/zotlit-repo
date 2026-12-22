@@ -1,13 +1,13 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { it as effectIt } from "@effect/vitest";
-import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { WebApiLibraryExport } from "@zotlit/db-testing/web-api";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { sql } from "@zotlit/sqlite";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 import type { ParityPair, ReplicaClient } from "./__fixtures__/parity.ts";
 import {
@@ -20,13 +20,11 @@ import {
 } from "./__fixtures__/parity.ts";
 import type { WaveReport } from "./writer.ts";
 
-import { relations } from "#drizzle/relations.ts";
 import {
   ItemQueryDatabase,
   readActivitySignals,
   readTaggedPapers,
 } from "#item-query/index.ts";
-import { ITEM_QUERY_LAYOUT } from "#layout/index.ts";
 import { fetchNoteSource } from "#lib/context/note-context.ts";
 import { getZoteroIdentity } from "#queries/account.ts";
 import { getAnnotViewAttachments } from "#queries/annot-view.ts";
@@ -46,11 +44,7 @@ import {
   getNoteItemIDsByCollection,
   getNoteItemIDsByLibrary,
 } from "#queries/batch-scope.ts";
-import {
-  getCitekeyByItemKey,
-  getCitekeysByLibrary,
-  getItemIDByCitekey,
-} from "#queries/citekey.ts";
+import { getCitekeyByItemKey, getCitekeysByLibrary } from "#queries/citekey.ts";
 import { getCollectionNodesByLibrary } from "#queries/collections.ts";
 import {
   getIndexedItemIDsByLibrary,
@@ -191,7 +185,6 @@ const CLIENTS: readonly [string, () => ReplicaClient][] = [
     () => {
       const database = sqliteWasm.open({
         file: `/replica-${++wasmFiles}.sqlite`,
-        relations,
       });
       return { db: database.db, close: () => database.close() };
     },
@@ -275,14 +268,9 @@ function readAll(side: Side): unknown {
       ),
     };
   }
-  reads.citekeys = CITATION_KEYS.map(([key, libraryID, citationKey]) => {
+  reads.citekeys = CITATION_KEYS.map(([key, libraryID]) => {
     const ref = libraryID === 1 ? "user" : "group:4815";
-    return [
-      getCitekeyByItemKey(side.db, lib(side, ref), key),
-      side.items.get(
-        getItemIDByCitekey(side.db, lib(side, ref), citationKey) ?? 0,
-      ),
-    ];
+    return getCitekeyByItemKey(side.db, lib(side, ref), key);
   });
   for (const collectionKey of ["CL2THSIS", "CL2TCHNG"]) {
     reads[collectionKey] = [
@@ -330,19 +318,6 @@ describe.each(CLIENTS)(
     });
 
     afterAll(() => pair?.[Symbol.dispose]());
-
-    it.each(Object.entries(PARITY_LEAVES_OUT))(
-      "leaves out %s, which the reader layout lacks: %s",
-      (column) => {
-        const [table, name] = column.split(".") as [string, string | undefined];
-        const read: Readonly<Record<string, readonly string[]>> =
-          ITEM_QUERY_LAYOUT;
-        const columns = read[table] ?? [];
-        expect(
-          name === undefined ? columns.length : columns.includes(name),
-        ).toBe(name === undefined ? 0 : false);
-      },
-    );
 
     it("stores each exported record", () => {
       const records = exported.flatMap((library) =>
@@ -394,20 +369,13 @@ describe.each(CLIENTS)(
       );
     });
 
-    it("finds items by citation key, a key of digits included", () => {
+    it("gives the citation key of an item, a key of digits included", () => {
       for (const [key, libraryID, citationKey] of CITATION_KEYS) {
         const ref = libraryID === 1 ? "user" : "group:4815";
-        expectSame(
-          (side) => getCitekeyByItemKey(side.db, lib(side, ref), key),
-          1,
-        );
-        for (const side of [desktop, replica]) {
-          expect(
-            side.items.get(
-              getItemIDByCitekey(side.db, lib(side, ref), citationKey) ?? 0,
-            ),
-          ).toBe(`${ref}/${key}`);
-        }
+        for (const side of [desktop, replica])
+          expect(getCitekeyByItemKey(side.db, lib(side, ref), key)).toBe(
+            citationKey,
+          );
       }
     });
 

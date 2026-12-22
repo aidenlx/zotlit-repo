@@ -1,8 +1,8 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { onlineReadLimits } from "@zotlit/shared/worker-memory";
+import { sql } from "@zotlit/sqlite";
 
 import { itemQueryClient, sortOperation } from "./database.ts";
 

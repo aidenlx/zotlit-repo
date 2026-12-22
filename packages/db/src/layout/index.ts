@@ -1,10 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { inArray, sql } from "drizzle-orm";
 
 import { logLibrary } from "@zotlit/shared/logging";
-
-import { version } from "#drizzle/schema.ts";
-import { defineQuery } from "#queries/_shared.ts";
+import { sql } from "@zotlit/sqlite";
 
 export const ITEM_QUERY_LAYOUT = {
   items: [
@@ -122,38 +119,25 @@ export function describeLayoutGaps(missing: readonly LayoutGap[]): string {
     .join(", ");
 }
 
-/** @internal The columns of each table and view of the copy. */
-export const selectLayoutColumns = (db: ZoteroDatabase) =>
-  db
-    .select({
-      table: sql<string>`m.name`,
-      column: sql<string>`c.name`,
-    })
-    .from(
-      sql`sqlite_schema as m join pragma_table_info(m.name) as c where m.type in ('table', 'view')`,
-    );
+/** @internal The columns of each table and view of the copy. It must run on a file that is no Zotero database, so no layout checks it. */
+export const layoutColumns = sql<LayoutColumnRow>`select m.name as "table", c.name as "column"
+  from sqlite_schema as m join pragma_table_info(m.name) as c where m.type in ('table', 'view')`;
 
 /** @internal The `userdata` and `compatibility` stamps of the copy. */
-export const selectLayoutVersions = (db: ZoteroDatabase) =>
-  db
-    .select({ schema: version.schema, version: version.version })
-    .from(version)
-    .where(inArray(version.schema, ["userdata", "compatibility"]));
+export const layoutVersions = sql<LayoutVersionRow>`select schema, version from version
+  where schema in ('userdata', 'compatibility')`;
 
-/** @internal A row of {@link selectLayoutColumns}. */
+/** @internal */
 export interface LayoutColumnRow {
   table: string;
   column: string;
 }
 
-/** @internal A row of {@link selectLayoutVersions}. */
+/** @internal */
 export interface LayoutVersionRow {
   schema: string;
   version: number;
 }
-
-const columnsQuery = defineQuery<void>()(selectLayoutColumns);
-const versionsQuery = defineQuery<void>()(selectLayoutVersions);
 
 const layouts = new WeakMap<ZoteroDatabase, DatabaseLayout>();
 const stamps = new WeakMap<ZoteroDatabase, LayoutVersions>();
@@ -248,9 +232,9 @@ export function readLayoutStamps(client: ZoteroDatabase): LayoutVersions {
 export function readDatabaseLayout(client: ZoteroDatabase): DatabaseLayout {
   const known = knownLayout(client);
   if (known) return known;
-  const columns = columnsByTable(columnsQuery.prepared(client).all());
+  const columns = columnsByTable(client.all(layoutColumns));
   const versionRows = hasVersionStamps(columns)
-    ? versionsQuery.prepared(client).all()
+    ? client.all(layoutVersions)
     : [];
   return recordLayout(client, columns, versionRows);
 }

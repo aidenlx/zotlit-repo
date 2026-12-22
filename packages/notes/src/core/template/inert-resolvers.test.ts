@@ -380,7 +380,7 @@ describe("buildInertNoteResolvers over a real fetchNoteContext tree", () => {
 
   it("browses the full tree read-only and resolves both real and inert values correctly", () => {
     const client = createClient(":memory:");
-    seedFullContext(client.$client);
+    seedFullContext(client.sqlite);
 
     const noteIndex = {
       getNotesByItemKey: (indexedKey: string) =>
@@ -434,6 +434,6 @@ describe("buildInertNoteResolvers over a real fetchNoteContext tree", () => {
 
     fullyWalk(ctx, new WeakSet());
 
-    client.$client.close();
+    client.sqlite.close();
   });
 });
