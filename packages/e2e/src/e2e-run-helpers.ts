@@ -42,6 +42,7 @@ export async function openProfilesSettings(
     | "settings_page_citations"
     | "settings_page_profiles"
     | "settings_page_advanced"
+    | "settings_page_mcp"
     | "settings_page_zotero",
 ) {
   await obRun(

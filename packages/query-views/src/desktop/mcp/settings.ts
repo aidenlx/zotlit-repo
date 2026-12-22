@@ -20,9 +20,9 @@ class ClipboardWriteFailed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ClipboardWriteFailed", { cause: Schema.Defect() }) {}
 
-export const mcpEnabledChanges = PluginSettings.useSync((settings) =>
+export const mcpPortChanges = PluginSettings.useSync((settings) =>
   settings.changes.pipe(
-    Stream.map((current) => current["mcp.enabled"]),
+    Stream.map((current) => current["mcp.port"]),
     Stream.changes,
     Stream.drop(1),
   ),
@@ -64,7 +64,6 @@ export const layerLocalMcp = Layer.effectDiscard(
                 "The local MCP server did not start",
                 error,
               ).pipe(
-                Effect.andThen(settings.update({ "mcp.enabled": false })),
                 Effect.andThen(
                   notifier.show(m.settings_mcp_failed({ port: String(port) })),
                 ),
@@ -129,7 +128,6 @@ export function mcpPage({
           control: {
             type: "number",
             key: "mcp.port",
-            disabled: enabled,
             min: 1024,
             max: 65535,
             step: 1,
