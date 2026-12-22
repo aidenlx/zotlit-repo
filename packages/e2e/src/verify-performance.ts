@@ -45,7 +45,6 @@ if (
     "The performance run requires all cases in its desktop files to execute and pass.",
   );
 }
-// ADR 0080 measures the backfill on an idle machine: wait until the Run Container is gone and the 1-minute load is under 6.
 const runs = [
   "ps",
   "--all",

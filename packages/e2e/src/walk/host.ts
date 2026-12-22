@@ -9,6 +9,8 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
@@ -70,7 +72,8 @@ const HELP = String.raw`Walk the plugin the way a user does, and record each ste
   mise run walk steps                 print the step lines so far
   mise run walk stop                  end the session, let the run finish, and print the evidence folder
   mise run walk report <pr> [<dir>]  publish the steps, shots and recording of the last session (or <dir>/walk) as
-                                      artifacts of a pull request, and post their links as a comment;
+                                      artifacts of a pull request, and post their links as a comment; the repository
+                                      is public, so they are public too;
                                       it refuses a walk whose copied files are not those of the PR head
                                       (--other-source posts it with a warning); --dry-run writes report-1.md and
                                       uploads nothing
@@ -145,16 +148,15 @@ function guest(
   );
 }
 
-async function start(args: string[]): Promise<void> {
-  const allowed = new Set(["--paired", "--ask-permission", "--android"]);
-  const [unknown] = args.filter((arg) => !allowed.has(arg));
-  if (unknown !== undefined)
-    throw new Error(
-      `start takes only --paired, --ask-permission or --android, not ${unknown}. See mise run walk help.`,
-    );
-  const paired = args.includes("--paired");
-  const askPermission = args.includes("--ask-permission");
-  const android = args.includes("--android");
+async function start({
+  paired,
+  askPermission,
+  android,
+}: {
+  paired: boolean;
+  askPermission: boolean;
+  android: boolean;
+}): Promise<void> {
   if (paired && android)
     throw new Error(
       "--android cannot be used with --paired: an Android walk runs on this Mac with no Zotero. Use mise run walk start --android, or mise run walk start --paired for Zotero.",
@@ -372,9 +374,17 @@ async function stop(): Promise<void> {
   console.log(`Evidence: ${join(current.results, "walk")}`);
 }
 
-async function report(args: string[]): Promise<void> {
-  const [number, dir] = args.filter((arg) => !arg.startsWith("--"));
-  const pr = Number(number);
+async function report({
+  pr,
+  dir,
+  dryRun,
+  otherSource,
+}: {
+  pr: number;
+  dir: string | undefined;
+  dryRun: boolean;
+  otherSource: boolean;
+}): Promise<void> {
   if (!Number.isInteger(pr) || pr < 1)
     throw new Error(
       "Give the pull request number: mise run walk report <number> [<session folder>] [--dry-run] [--other-source]",
@@ -384,18 +394,76 @@ async function report(args: string[]): Promise<void> {
       root,
       pr,
       walkDir: dir === undefined ? latestSession(root) : resolve(dir, "walk"),
-      dryRun: args.includes("--dry-run"),
-      otherSource: args.includes("--other-source"),
+      dryRun,
+      otherSource,
     }),
   );
+}
+
+async function runSessionCommand(argv: readonly string[]): Promise<void> {
+  await yargs([...argv])
+    .scriptName("mise run walk")
+    .command(
+      "start",
+      "start Obsidian and open a walk session",
+      (y) =>
+        y
+          .option("paired", {
+            type: "boolean",
+            default: false,
+            describe: "also start Zotero",
+          })
+          .option("ask-permission", {
+            type: "boolean",
+            default: false,
+            describe: "with --paired: start with no saved edit permission",
+          })
+          .option("android", {
+            type: "boolean",
+            default: false,
+            describe: "start Obsidian on the Android emulator",
+          }),
+      (options) => start(options),
+    )
+    .command("stop", "end the session", {}, stop)
+    .command(
+      "report <pr> [dir]",
+      "publish a walk session on a pull request",
+      (y) =>
+        y
+          .positional("pr", {
+            type: "number",
+            demandOption: true,
+            describe: "the pull request number",
+          })
+          .positional("dir", {
+            type: "string",
+            describe: "the session folder; defaults to the last session",
+          })
+          .option("dry-run", {
+            type: "boolean",
+            default: false,
+            describe: "write report-1.md and upload nothing",
+          })
+          .option("other-source", {
+            type: "boolean",
+            default: false,
+            describe: "post a walk whose files are not those of the PR head",
+          }),
+      ({ pr, dir, dryRun, otherSource }) =>
+        report({ pr, dir, dryRun, otherSource }),
+    )
+    .strict()
+    .version(false)
+    .fail(false)
+    .parse();
 }
 
 async function main(argv: string[]): Promise<void> {
   if (argv.length === 0 || ["help", "--help", "-h"].includes(argv[0]!))
     console.log(HELP);
-  else if (argv[0] === "start") await start(argv.slice(1));
-  else if (argv[0] === "stop") await stop();
-  else if (argv[0] === "report") await report(argv.slice(1));
+  else if (["start", "stop", "report"].includes(argv[0]!))
+    await runSessionCommand(argv);
   else {
     const current = readCurrent();
     const secret = argv.indexOf("--secret");
@@ -447,7 +515,7 @@ async function main(argv: string[]): Promise<void> {
 }
 
 try {
-  await main(process.argv.slice(2));
+  await main(hideBin(process.argv));
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode =

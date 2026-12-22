@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Segment } from "./match-snippet.ts";
-import { matchSnippet } from "./match-snippet.ts";
+import { fromFirstMatch, matchSnippet } from "./match-snippet.ts";
 
 const SMALL =
   "Co-citation in the Scientific Literature: A New Measure of the Relationship between Two Documents";
@@ -83,5 +83,33 @@ describe("matchSnippet", () => {
       .map(({ text }) => text)
       .join("");
     expect(snippet).toBe(`${"𝒜".repeat(19)}…`);
+  });
+});
+
+describe("fromFirstMatch", () => {
+  const PROTOCOL =
+    "Zebrafish larvae number 1 respond to the stimulus within the expected time, as the protocol says.";
+
+  it("starts a text at a word shortly before its first match, with … where it cuts", () => {
+    expect(shown(fromFirstMatch(PROTOCOL, [at(PROTOCOL, "protocol")]))).toBe(
+      "…as the [protocol] says.",
+    );
+  });
+
+  it("shows a text whole when its first match is near its start, or when it has no match", () => {
+    expect(shown(fromFirstMatch(SMALL, [at(SMALL, "Scientific")]))).toBe(
+      "Co-citation in the [Scientific] Literature: A New Measure of the Relationship between Two Documents",
+    );
+    expect(shown(fromFirstMatch(SMALL, []))).toBe(SMALL);
+  });
+
+  it("starts a text with no space before its match at a character, and a long word at the match", () => {
+    const title =
+      "社会科学研究における東京大学の歴史と大学改革についての長い題名の論文";
+    expect(shown(fromFirstMatch(title, [at(title, "論文")]))).toBe(
+      "…の長い題名の[論文]",
+    );
+    const long = `${"x".repeat(40)}word`;
+    expect(shown(fromFirstMatch(long, [[40, 44]]))).toBe("…[word]");
   });
 });

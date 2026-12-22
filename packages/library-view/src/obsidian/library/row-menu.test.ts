@@ -32,7 +32,7 @@ const titlesOf = ({
 };
 
 const ITEM_MENU_CONTRACT =
-  "Other plugins add their entries to the row menu through zotlit:item-menu, by this event name, these section ids and these payload keys (ADR 0074). A change breaks their entries: keep this shape, or raise a new event beside it.";
+  "Other plugins add their entries to the row menu through zotlit:item-menu, by this event name, these section ids and these payload keys. A change breaks their entries: keep this shape, or raise a new event beside it.";
 
 const raisedEvents = () => {
   const raised: { name: string; sections: string[]; info: unknown }[] = [];

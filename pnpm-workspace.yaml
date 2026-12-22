@@ -21,7 +21,7 @@ allowBuilds:
   workerd: true
 
 catalog:
-  "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/3c1518d319e53934aebe70527c755be670eb1fe7.tgz"
+  "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz"
   "@stryker-mutator/core": 10.2.0
   "@stryker-mutator/vitest-runner": 10.2.0
   "@noble/hashes": ^2.4.0
@@ -114,18 +114,20 @@ catalog:
   zx: ^8.8.5
 
 overrides:
+  # Obsidian and the Workbench editors must share one copy of each CodeMirror class.
   "@codemirror/autocomplete": 6.20.3
   "@codemirror/language": 6.12.3
   "@codemirror/lint": 6.9.5
   "@codemirror/state": 6.7.6
   "@codemirror/view": 6.43.13
+  # A security patch that ajv does not ask for yet.
   "ajv>fast-uri": "^3.1.5"
-  "postcss>nanoid": "^3.3.17"
 
 minimumReleaseAge: 1440
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: true
 minimumReleaseAgeExclude:
   - "@zotlit/*"
+  # A security update of hono, and the review rules of a release, land on their first day.
   - hono
   - eslint-plugin-obsidianmd

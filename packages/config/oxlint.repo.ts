@@ -65,7 +65,6 @@ export function integerDomainTypes(): string[] {
     );
 }
 
-/** The modules that read Obsidian's private embedRegistry and replaceCode, each with a fallback for a missing member (ADR 0068). */
 const guardedPrivateMemberModules = [
   "**/packages/query-views/src/obsidian/query-view/obsidian-private/embed-registry.ts",
   "**/packages/query-views/src/obsidian/query-view/block-write.ts",
@@ -189,6 +188,22 @@ const repoLayer = defineConfig({
         "**/scripts/lib/shell/embedded-worker.ts",
       ],
       rules: { "zotlit-build/strict-execution-order": "error" },
+    },
+    {
+      files: ["**/*.{ts,tsx,mts,js,mjs,cjs}"],
+      excludeFiles: [
+        ...testSupportFiles,
+        // They run where no package is installed: a sparse checkout, a workflow with no install step, an installed skill, or before the install.
+        "**/scripts/store.ts",
+        "**/scripts/models.ts",
+        "**/skills/**",
+        "**/packages/config/memory-guard.ts",
+        // They read the command line as a whole: one passes it on, one records it.
+        "**/scripts/mutation-command.ts",
+        "**/lib/desktop-slot.ts",
+      ],
+      jsPlugins: [jsPlugin("oxlint-plugin-arguments.ts")],
+      rules: { "zotlit-arguments/yargs": "error" },
     },
     {
       // Each API that one module owns: the rule names its owners.

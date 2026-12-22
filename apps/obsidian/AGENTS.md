@@ -7,13 +7,11 @@ ZotLit's desktop and Mobile Obsidian host. Feature code lives in packages; this 
 - `src/services/citations/`, `notes/`, and `template-workbench/` hold tests across feature packages.
 - `src/obsidian/` holds the app code that loads on Mobile.
 
-Read [Services](policies/services.md) for services/features; use `/obsidian-settings` for settings pages.
+Use `/obsidian-settings` for settings pages.
 
 ## UI and runtime
 
 For UI changes, run `/obsidian-css`; for rendered behavior, use `/obsidian-debug`.
-
-The PDF Annotation Marks and Creation Toolbar use vanilla DOM; the Mark Popup has one Preact root on Obsidian's popover ([ADR 0085](docs/adr/0085-pdf-annotation-marks-and-creation-toolbar-are-vanilla-dom.md), [ADR 0065](docs/adr/0065-the-mark-popup-is-one-preact-root-on-obsidians-popover.md)).
 
 ## Commands
 
@@ -23,8 +21,8 @@ The PDF Annotation Marks and Creation Toolbar use vanilla DOM; the Mark Popup ha
 
 For a `zotlit:*` command, read `packages/obsidian-kit/src/cli-command.ts` and `worker/cli-params.ts`; `packages/query-views/src/worker/item-query/decode.ts` shows parameter decoding. CLI guide sources live beside their handlers.
 
-For a CLI schema or downloadable resource, read `packages/template-workbench/src/core/cli/schema.ts`, [ADR 0019](../../docs/adr/0019-runtime-assets-ship-on-a-parallel-resource-release.md), and `packages/scripts/lib/shell/templates/.github/workflows/plugin-release.yml` for the pinned Resource Release contract.
+For a CLI schema or downloadable resource, read `packages/template-workbench/src/core/cli/schema.ts` and `packages/scripts/lib/shell/templates/.github/workflows/plugin-release.yml` for the pinned Resource Release contract.
 
 ## Tests and private APIs
 
-Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/index.d.ts`; update the mock separately.
+Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/index.d.ts`.

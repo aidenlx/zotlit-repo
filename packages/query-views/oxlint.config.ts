@@ -21,7 +21,7 @@ const SERVICES = ["src/*/item-query/**"];
 const zoteroLocalApi = {
   group: ["**/zotero-local-api/**", "**/annotation-repository/**"],
   message:
-    "The Annotation Suggester searches the database only, so it works with Zotero closed (ADR 0069). Search through searchAnnotations in src/desktop/annotation-suggest/annotation-search.ts, which runs a Query View on the Item Index.",
+    "The Annotation Suggester searches the database only, so it works with Zotero closed. Search through searchAnnotations in src/desktop/annotation-suggest/annotation-search.ts, which runs a Query View on the Item Index.",
 };
 
 const jobImports = restrictImports(runtimeImports, {

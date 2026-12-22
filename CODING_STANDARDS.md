@@ -4,25 +4,19 @@ Judgment calls that no check enforces. A review of a diff that touches these pat
 
 ## Policies
 
-- [CLI help](policies/cli-help.md)
 - [CLI + skill pair](policies/cli-skill-pair.md)
 - [Fixture pages](policies/fixture-pages.md)
 - [:has() selectors](policies/has-selectors.md)
 - [Host state](policies/host-state.md)
-- [IME input](policies/ime-input.md)
-- [Input validation](policies/input-validation.md)
 - [Lint plugins](policies/lint-plugins.md)
 - [Logging](policies/logging.md)
 - [Observability](policies/observability.md)
-- [Package and workspace roots](policies/package-roots.md)
-- [Provided capabilities](policies/provided-capabilities.md)
 - [Resource disposal](policies/resource-disposal.md)
 - [Search text](policies/search-text.md)
 - [Tautological tests](policies/tautological-tests.md)
 - [Test timing](policies/test-timing.md)
 - [Testing strategy](policies/testing-strategy.md)
 - [UI testing](policies/ui-testing.md)
-- [Vocabulary](policies/vocabulary.md)
 
 ## Obsidian integration
 

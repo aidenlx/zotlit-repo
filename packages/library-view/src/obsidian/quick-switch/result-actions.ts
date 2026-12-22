@@ -1,11 +1,11 @@
 import type { ItemActionsDeps } from "#obsidian/library/item-actions.ts";
-import { Effect, Option } from "effect";
+import { Option } from "effect";
 import type { Modifier, PaneType } from "obsidian";
 
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import type { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
+import { openNoteOrShow } from "@zotlit/query-views/obsidian/search-view/open-paper.ts";
 
 import { openItemPdf } from "#obsidian/library/item-actions.ts";
 
@@ -94,19 +94,3 @@ export function resultEffect(
       return ShowInLibrary.use((library) => library.show(indexedKey));
   }
 }
-
-const openNoteOrShow = Effect.fnUntraced(function* (
-  navigation: Pick<LiteratureNoteNavigation["Service"], "open">,
-  indexedKey: string,
-  pane: PaneType | boolean,
-) {
-  const index = yield* NoteIndex;
-  yield* index.whenIndexed;
-  const [note] = yield* index.getNotesByItemKey(indexedKey);
-  const branch = note ? "open-note" : "show-in-library";
-  yield* Effect.logDebug("The quick switcher chose how to open a paper").pipe(
-    Effect.annotateLogs({ branch, indexedKey }),
-  );
-  if (note) return yield* navigation.open(note, pane);
-  yield* (yield* ShowInLibrary).show(indexedKey);
-});

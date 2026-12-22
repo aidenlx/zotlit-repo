@@ -15,7 +15,7 @@ type ContentTypeKeys<T> = Extract<
 
 type TemplateMetadata = NonNullable<AnnotationRecord["templateMetadata"]>;
 
-it("names an Annotation and its Attachment by Indexed Key, with no numeric item ID and no content type of the parent (ADR 0033)", () => {
+it("names an Annotation and its Attachment by Indexed Key, with no numeric item ID and no content type of the parent", () => {
   expectTypeOf<NumericKeys<AnnotationRecord>>().toEqualTypeOf<"version">();
   expectTypeOf<NumericKeys<TemplateMetadata>>().toBeNever();
   expectTypeOf<ContentTypeKeys<AnnotationRecord>>().toBeNever();

@@ -2,7 +2,9 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { format, parseArgs } from "node:util";
+import { format } from "node:util";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import {
   packageRoot,
@@ -19,26 +21,109 @@ import {
   startBenchServer,
 } from "./server.ts";
 
-const { values: args } = parseArgs({
-  options: {
-    label: { type: "string" },
-    runs: { type: "string", default: "3" },
-    items: { type: "string", default: "50000" },
-    changed: { type: "string", default: "5000" },
-    daily: { type: "string", default: "100" },
-    cases: { type: "string", default: "" },
-    target: { type: "string", default: "ios" },
-    host: { type: "string" },
-    port: { type: "string", default: "8765" },
-    vault: { type: "string", default: "Test" },
-    "vault-id": { type: "string" },
-    "keep-serving": { type: "boolean", default: false },
-    matrix: { type: "string", default: "perceived" },
-    profiles: { type: "string", default: "small" },
-    scale: { type: "string", default: "1" },
-    "interact-ops": { type: "string" },
-  },
-});
+const args = await yargs(hideBin(process.argv))
+  .usage(
+    "$0 [options]\n\nRun the replica benchmark in the test vault of a phone or of desktop Obsidian.",
+  )
+  .options({
+    label: {
+      type: "string",
+      requiresArg: true,
+      describe: "the name of the result file; defaults to the Git branch",
+    },
+    runs: {
+      type: "string",
+      default: "3",
+      requiresArg: true,
+      describe: "the number of runs of each case",
+    },
+    items: {
+      type: "string",
+      default: "50000",
+      requiresArg: true,
+      describe:
+        "the numbers of items, separated by commas; one number with --matrix apply",
+    },
+    changed: {
+      type: "string",
+      default: "5000",
+      requiresArg: true,
+      describe: "with --matrix apply: the number of changed items",
+    },
+    daily: {
+      type: "string",
+      default: "100",
+      requiresArg: true,
+      describe: "with --matrix apply: the number of items in a daily change",
+    },
+    cases: {
+      type: "string",
+      default: "",
+      requiresArg: true,
+      describe: "the cases to run, separated by commas; empty runs each case",
+    },
+    target: {
+      type: "string",
+      default: "ios",
+      requiresArg: true,
+      describe: "ios, desktop, or none to only serve",
+    },
+    host: {
+      type: "string",
+      requiresArg: true,
+      describe: "the address of this Mac; defaults to the address of en0",
+    },
+    port: {
+      type: "string",
+      default: "8765",
+      requiresArg: true,
+      describe: "the control port",
+    },
+    vault: {
+      type: "string",
+      default: "Test",
+      requiresArg: true,
+      describe: "the name of the test vault",
+    },
+    "vault-id": {
+      type: "string",
+      requiresArg: true,
+      describe: "the ID of the vault; --target desktop needs it",
+    },
+    "keep-serving": {
+      type: "boolean",
+      default: false,
+      describe: "serve until Ctrl-C after the runs",
+    },
+    matrix: {
+      type: "string",
+      default: "perceived",
+      requiresArg: true,
+      describe: "perceived, common, apply or workloads",
+    },
+    profiles: {
+      type: "string",
+      default: "small",
+      requiresArg: true,
+      describe: "with --matrix workloads: the library profiles",
+    },
+    scale: {
+      type: "string",
+      default: "1",
+      requiresArg: true,
+      describe: "with --matrix workloads: the scale of the profiles",
+    },
+    "interact-ops": {
+      type: "string",
+      requiresArg: true,
+      describe: "the interactive operations to run, separated by commas",
+    },
+  })
+  .parserConfiguration({ "duplicate-arguments-array": false })
+  .strict()
+  .demandCommand(0, 0)
+  .version(false)
+  .parse();
 const label =
   args.label ??
   execFileSync(

@@ -32,6 +32,7 @@
     "@types/adm-zip": "^0.5.7",
     "@types/node": "catalog:",
     "@types/semver": "^7.7.1",
+    "@types/yargs": "catalog:",
     "@zotlit/brand": "workspace:*",
     "@zotlit/config": "workspace:*",
     "@zotlit/obsidian-i18n": "workspace:*",
@@ -44,7 +45,8 @@
     "tinyglobby": "^0.2.16",
     "tsrs": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yargs": "catalog:"
   },
   "zotero": {
     "id": "zotlit@aidenlx.site",

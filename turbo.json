@@ -138,7 +138,6 @@
       "outputLogs": "errors-only"
     },
     "//#lint:agent-guides": {
-      "cache": false,
       "outputLogs": "errors-only"
     },
     "//#lint:design": {

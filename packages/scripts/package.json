@@ -268,6 +268,7 @@
     "@pnpm/find-workspace-dir": "catalog:",
     "jsonc-parser": "catalog:",
     "yaml": "catalog:",
+    "yargs": "catalog:",
     "zx": "catalog:"
   },
   "devDependencies": {
@@ -311,8 +312,7 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.65.0",
     "vite": "catalog:",
-    "vitest": "catalog:",
-    "yargs": "catalog:"
+    "vitest": "catalog:"
   },
   "peerDependencies": {
     "@inlang/paraglide-js": "^2.24.1",

@@ -2,6 +2,8 @@
 
 import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import {
   compareWithBaseline,
@@ -15,6 +17,19 @@ import {
   exampleNameProblems,
 } from "#public-copy";
 
+const { writeBaseline } = await yargs(hideBin(process.argv))
+  .usage(
+    "$0 [--write-baseline]\n\nFail when a message key has no reader or the public copy breaks a naming rule.",
+  )
+  .option("write-baseline", {
+    type: "boolean",
+    default: false,
+    describe: "write the keys that have no reader into unused-messages.json",
+  })
+  .strict()
+  .demandCommand(0, 0)
+  .version(false)
+  .parse();
 const root = await getWorkspaceRoot(import.meta.dirname);
 const baselinePath = join(import.meta.dirname, "../unused-messages.json");
 
@@ -60,7 +75,7 @@ if (copyProblems.length > 0) {
   process.exitCode = 1;
 }
 
-if (process.argv.includes("--write-baseline")) {
+if (writeBaseline) {
   writeFileSync(baselinePath, `${JSON.stringify(unused, null, 2)}\n`);
   console.log(
     `Wrote ${unused.length} keys to ${relative(root, baselinePath)}.`,

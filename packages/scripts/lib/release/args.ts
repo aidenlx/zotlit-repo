@@ -1,38 +1,34 @@
-import { parseArgs } from "node:util";
+import type { Options } from "yargs";
+import yargs from "yargs";
 
 import { BUMP_KINDS, STABLE_ONLY_BUMPS } from "./bump.ts";
 import type { Product } from "./lines.ts";
 import { RELEASE_BASES } from "./prepare.ts";
 
-interface ReleaseOption {
-  type: "string" | "boolean";
-  short?: string;
-  default?: string | boolean;
-  value?: string;
-  help: string;
-}
-
 const BUMP = "<bump|version>";
 
-const OPTIONS = {
-  obsidian: { type: "string", value: BUMP, help: "ZotLit" },
-  zotero: { type: "string", value: BUMP, help: "the Zotero add-on" },
-  reader: { type: "string", value: BUMP, help: "the Reader" },
-  resources: { type: "string", value: BUMP, help: "the Resource Pack" },
-  base: {
+const APP_OPTIONS = {
+  obsidian: {
     type: "string",
-    value: RELEASE_BASES.join("|"),
-    default: "next",
-    help: "the branch that the Release PR targets",
+    requiresArg: true,
+    describe: `${BUMP} of ZotLit`,
   },
-  "dry-run": {
-    type: "boolean",
-    default: false,
-    help: "stop after the local commit; the PR body is in .scratch/release-pr.md",
+  zotero: {
+    type: "string",
+    requiresArg: true,
+    describe: `${BUMP} of the Zotero add-on`,
   },
-  help: { type: "boolean", short: "h", help: "print this help" },
-} as const satisfies Record<Product, ReleaseOption> &
-  Record<string, ReleaseOption>;
+  reader: {
+    type: "string",
+    requiresArg: true,
+    describe: `${BUMP} of the Reader`,
+  },
+  resources: {
+    type: "string",
+    requiresArg: true,
+    describe: `${BUMP} of the Resource Pack`,
+  },
+} as const satisfies Record<Product, Options>;
 
 export const RELEASE_EXAMPLES = [
   ["--obsidian prerelease --zotero prerelease", "the next beta"],
@@ -46,39 +42,41 @@ export const RELEASE_EXAMPLES = [
   ],
 ] as const;
 
-function columns(rows: readonly (readonly [string, string])[]): string {
-  const width = Math.max(...rows.map(([left]) => left.length));
-  return rows
-    .map(([left, right]) => `  ${left.padEnd(width)}  ${right}`)
-    .join("\n");
-}
-
-const optionRows = Object.entries<ReleaseOption>(OPTIONS).map(
-  ([name, option]): [string, string] => [
-    `${option.short ? `-${option.short}, ` : ""}--${name}${option.value ? ` ${option.value}` : ""}`,
-    `${option.help}${option.default === undefined ? "" : ` (default: ${option.default})`}`,
-  ],
-);
-
-export const RELEASE_USAGE = `Usage: pnpm release [options]
+export const releaseArgs = (args: readonly string[]) =>
+  yargs([...args])
+    .scriptName("pnpm release")
+    .usage(
+      `Usage: $0 [options]
 
 Bump the named apps, commit on a local release branch, push it and open the
-Release PR. With no app named, the script asks for each.
-
-Options:
-${columns(optionRows)}
-
-${BUMP} is a version greater than the current one, or a bump:
+Release PR. With no app named, the script asks for each.`,
+    )
+    .options(APP_OPTIONS)
+    .option("base", {
+      type: "string",
+      default: "next",
+      requiresArg: true,
+      describe: `the branch that the Release PR targets: ${RELEASE_BASES.join(" or ")}`,
+    })
+    .option("dry-run", {
+      type: "boolean",
+      default: false,
+      describe:
+        "stop after the local commit; the PR body is in .scratch/release-pr.md",
+    })
+    .example(RELEASE_EXAMPLES.map(([flags, gives]) => [`$0 ${flags}`, gives]))
+    .epilogue(
+      `${BUMP} is a version greater than the current one, or a bump:
 ${BUMP_KINDS.join(", ")}.
 A current pre-release version does not offer ${STABLE_ONLY_BUMPS.join(" and ")}.
 
-Examples:
-${columns(RELEASE_EXAMPLES.map(([args, gives]) => [`pnpm release ${args}`, gives]))}
-
 When a step before the push fails, the script deletes its release branch and
 returns to the base. When the push or the pull request fails, the error prints
-the commands that finish the release and the commands that start it again.`;
-
-export function parseReleaseArgs(args: readonly string[]) {
-  return parseArgs({ args: [...args], options: OPTIONS }).values;
-}
+the commands that finish the release and the commands that start it again.`,
+    )
+    .alias("h", "help")
+    .wrap(null)
+    .parserConfiguration({ "duplicate-arguments-array": false })
+    .strict()
+    .demandCommand(0, 0)
+    .version(false);

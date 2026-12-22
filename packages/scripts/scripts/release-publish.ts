@@ -39,7 +39,13 @@ const standInOf = (plugin: PublishedPluginName) =>
 
 const epilogue = `Steps of obsidian, reader and resources: build, pack, npm, registry, shell, check, commit, push, source tag. Steps of zotero: build, release zt-<version>, update manifests, update channel, source tag. Each step skips what an earlier run finished, so a run that failed half way is run again as it is.
 
-A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH} or origin/stable: a beta or a stable version. A stable hotfix cut from a release tag publishes from a commit that neither branch has: its version is a patch of the latest stable release, greater than it, and HEAD descends from that release's tag. Credentials:
+A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH} or origin/stable: a beta or a stable version. A stable hotfix cut from a release tag publishes from a commit that neither branch has: its version is a patch of the latest stable release, greater than it, and HEAD descends from that release's tag. While origin/stable holds no promoted release, make a hotfix in these steps:
+  1. wt switch --create hotfix/<v> --base <tag of the latest stable release>, and commit the fix.
+  2. Set the version in apps/obsidian/package.json (and apps/zotero/package.json when the Companion ships too) and the root manifest.json, add it to the root versions.json, run pnpm install --lockfile-only, and commit "chore: release obsidian@<v>".
+  3. Run pnpm verify --release, then this command with --dry-run, then without it, for each product.
+  4. Bring the fix and the versions.json entry to next in a pull request, and the changelog entry to stable and next of zotlit-site.
+
+Credentials:
   npm             trusted publishing in GitHub Actions (provenance); elsewhere the npm login
   publish repos   RELEASE_REPO_TOKEN when set; elsewhere the Git and gh login
   source tags     the remote origin of this checkout
@@ -126,11 +132,16 @@ say(
     : "release.yml runs the release gate before this: pnpm verify --release.",
 );
 
-await withVersion(appPackage, argv.version, async () => {
-  const productInfo = PRODUCTS[product];
-  if ("plugin" in productInfo) await obsidianPlugin(productInfo.plugin);
-  else await zotero();
-});
+try {
+  await withVersion(appPackage, argv.version, async () => {
+    const productInfo = PRODUCTS[product];
+    if ("plugin" in productInfo) await obsidianPlugin(productInfo.plugin);
+    else await zotero();
+  });
+} catch (error) {
+  if (!dryRun) console.error(recovery());
+  throw error;
+}
 
 say(
   `\nThe commands of the outward steps${dryRun ? " that a real run executes" : ""}:`,
@@ -140,6 +151,20 @@ if (source.ok && source.hotfix) {
   say(
     "\nA stable hotfix cut from a tag publishes from this machine. Open its changelog entry as a pull request to stable of zotlit-site, and bring it to next of zotlit-site. Bring the fix to next in a pull request of its own.",
   );
+}
+
+function recovery(): string {
+  const productInfo = PRODUCTS[product];
+  const lines = [
+    `\nThe publish of ${product} ${version} stopped at the last step above. Run the same publish again, because each step skips what an earlier run finished: re-run the failed job, start release.yml on the branch that holds ${version}, or run pnpm release:publish ${product} again on this commit.`,
+  ];
+  if ("plugin" in productInfo) {
+    const { bundlePackage } = PUBLISHED_PLUGINS[productInfo.plugin];
+    lines.push(
+      `When npm has ${bundlePackage}@${version} and the fix changes the bundle, release a new version: npm never replaces a published one. Then mark the one that no release uses: npm deprecate ${bundlePackage}@${version} "Not released"`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
 }
 
 async function checkSource(): Promise<
