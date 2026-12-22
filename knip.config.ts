@@ -1,8 +1,15 @@
 import { compile } from "@tailwindcss/node";
 import type { KnipConfig } from "knip";
 
+import { sqlModule } from "./packages/config/sql-module.ts";
+
 const config = {
   include: ["files", "exports", "types", "enumMembers"],
+  compilers: {
+    // The mapper gives a JSON column the type JsonText.
+    sql: (_text: string, path: string) =>
+      `${sqlModule(path)}import type { JsonText } from "@zotlit/sqlite";`,
+  },
   asyncCompilers: {
     css: async (text: string, path: string) => {
       const dependencies: string[] = [];
