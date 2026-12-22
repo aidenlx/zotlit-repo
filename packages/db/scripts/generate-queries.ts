@@ -10,6 +10,7 @@ import { hideBin } from "yargs/helpers";
 import { regex } from "@zotlit/config/regex";
 import { openLayoutDatabase } from "@zotlit/db-testing/scenario";
 
+import { PAGE_INDEX_DDL, PDF_TEXT_DDL } from "../src/pdf-text/ddl.ts";
 import { REPLICA_INDEX_DDL, REPLICA_TABLE_DDL } from "../src/replica/schema.ts";
 import {
   BUILD_ACTIVITY_DDL,
@@ -36,15 +37,16 @@ const { directory: only } = await yargs(hideBin(process.argv))
   .version(false)
   .parse();
 
+/** The Search Tokenizer is a native library; the names and types are the same without it. */
+const withoutTokenizer = (statement: string) =>
+  statement.replace("tokenize = 'zotlit'", "tokenize = 'unicode61'");
+
 const SEARCH = [
   ...TABLE_DDL,
   ...KEY_INDEX_DDL,
   LOCAL_INDEX_SOURCE_DDL,
   ...UNIT_DDL,
-].map((statement) =>
-  // The Search Tokenizer is a native library; the names and types are the same without it.
-  statement.replace("tokenize = 'zotlit'", "tokenize = 'unicode61'"),
-);
+].map(withoutTokenizer);
 
 /** The last layout of a list gives the types: it has the columns that an older one lacks. */
 const LAYOUTS = {
@@ -61,6 +63,12 @@ const LAYOUTS = {
     ]),
   "zotero-10": () =>
     layoutFile("zotero-10", openLayoutDatabase("highest"), SEARCH),
+  "pdf-text": () =>
+    layoutFile(
+      "pdf-text",
+      new DatabaseSync(":memory:"),
+      [...PDF_TEXT_DDL, ...PAGE_INDEX_DDL].map(withoutTokenizer),
+    ),
 };
 
 const EVERY_LAYOUT = ["zotero-9", "replica", "zotero-10"] as const;
@@ -70,6 +78,7 @@ const DIRECTORIES: Readonly<Record<string, readonly (keyof typeof LAYOUTS)[]>> =
     "src/queries/sql": EVERY_LAYOUT,
     "src/item-query/sql": EVERY_LAYOUT,
     "src/search/sql": EVERY_LAYOUT,
+    "src/pdf-text/sql": ["pdf-text"],
     "src/replica/sql": ["replica"],
   };
 
@@ -103,6 +112,7 @@ const TABLES_NOT_GROWING_WITH_ITEMS = new Set([
   "itemTypes",
   "itemTypesCombined",
   "libraries",
+  "pdfTextMeta",
   "replicaSyncLibraries",
   "unitIndexMeta",
 ]);

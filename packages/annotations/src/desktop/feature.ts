@@ -14,6 +14,7 @@ import {
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import type { FeatureContext } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { advancedPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/advanced.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import {
   openWithSystem,
@@ -29,6 +30,7 @@ import {
 } from "./excerpt-image/prepare.ts";
 import { layerAnnotationImageCli } from "./excerpt-image/register-cli.ts";
 import { layerExcerptRevalidation } from "./excerpt-image/revalidation.ts";
+import { layerPdfTextReading } from "./pdf-text/reading.ts";
 
 import { addAttachmentOpenActions } from "#obsidian/attachment-open/actions.ts";
 import { bindLiteratureNoteAttachments } from "#obsidian/attachment-open/handle.ts";
@@ -43,6 +45,7 @@ import { ExcerptReaders } from "#obsidian/excerpt-image/reader-borrow.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { openExcerptStore } from "#obsidian/excerpt-image/store.ts";
 import { annotations as obsidianAnnotations } from "#obsidian/feature.ts";
+import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 
 export const literatureNoteAttachmentsOf = ({
@@ -104,6 +107,14 @@ export const annotations = extendFeature(obsidianAnnotations, {
       },
       layerExcerptPreparation,
     ),
+    serviceGroup(
+      "PdfTextReading",
+      {
+        provides: [PdfTextReading],
+        requires: [AttachmentResolver, ReaderConnection, ZoteroReads],
+      },
+      layerPdfTextReading,
+    ),
   ],
   registrations: [
     registration("AnnotationImageCli", layerAnnotationImageCli),
@@ -121,6 +132,7 @@ export const annotations = extendFeature(obsidianAnnotations, {
       excerptImage: read(ExcerptImageService),
       excerptDisplay: read(ExcerptDisplays),
       targetOpener: read(TargetOpener),
+      pdfTextReading: read(PdfTextReading),
       literatureNoteAttachments: literatureNoteAttachmentsOf(ctx),
     };
   },

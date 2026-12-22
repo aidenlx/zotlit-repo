@@ -40,7 +40,7 @@ import type {
   SearchRequest,
   UnitMarks,
 } from "@zotlit/item-query";
-import { foundNothing, SEARCH_KINDS } from "@zotlit/item-query";
+import { foundNothing, PAGE_KIND, SEARCH_KINDS } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 import type { ReadWith } from "./item-scan.ts";
@@ -169,13 +169,13 @@ const failedFor =
       next: {},
     }));
 
+const KIND_ORDER: readonly SearchKind[] = SEARCH_KINDS;
+
 const relevance =
   (libraryPlace: ReadonlyMap<number, number>) =>
   (a: Ranked, b: Ranked): number => {
     if (a.hit.kind !== b.hit.kind)
-      return (
-        SEARCH_KINDS.indexOf(a.hit.kind) - SEARCH_KINDS.indexOf(b.hit.kind)
-      );
+      return KIND_ORDER.indexOf(a.hit.kind) - KIND_ORDER.indexOf(b.hit.kind);
     if (a.score !== b.score) return b.score - a.score;
     if (a.hit.key !== b.hit.key) return a.hit.key < b.hit.key ? -1 : 1;
     return (
@@ -196,7 +196,9 @@ export const findUnits = <E>(
 ): Effect.Effect<FoundUnits> => {
   const turn = turnOf(readWith);
   const libraryIDs = [...new Set(request.libraryIDs)];
-  const unitKinds = request.kinds.filter((kind) => kind !== "item");
+  const unitKinds = request.kinds.filter(
+    (kind) => kind !== "item" && kind !== PAGE_KIND,
+  );
 
   const itemHits = (tokens: readonly (readonly SearchToken[])[]) =>
     Effect.gen(function* () {

@@ -41,6 +41,7 @@ import {
   viewerHash,
 } from "#/core/subpath/apply.ts";
 import { parseSubpath } from "#/core/subpath/parse.ts";
+import { findQuote } from "#/core/subpath/quote.ts";
 import { Motion } from "#/core/viewer/motion.ts";
 import { isPainted } from "#/core/viewer/viewer.ts";
 
@@ -587,6 +588,14 @@ export class Navigation {
       if (!links.loaded(target.pageIndex)) return;
       highlight.painted?.clear();
       const range = links.forkRange(view, target.range);
+      highlight.painted = range ? paintText(view, range) : null;
+      this.#reveal(highlight);
+      return;
+    }
+    if (target.kind === "quote") {
+      highlight.painted?.clear();
+      const items = view._textHighlighter.textContentItemsStr ?? [];
+      const range = findQuote(items, target.quote, target.before);
       highlight.painted = range ? paintText(view, range) : null;
       this.#reveal(highlight);
       return;

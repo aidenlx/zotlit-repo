@@ -62,7 +62,17 @@ async function setup() {
     const asked = answerHitsRequest(papers);
     return readAnswer(ask, papers, asked && (await run(asked)));
   };
-  return { run, answer, [Symbol.asyncDispose]: () => owned.disposeAsync() };
+  const more = async (request: QueryViewRequest) => {
+    const read = await run(request);
+    const asked = answerHitsRequest(read);
+    return { result: read, annotations: asked && (await run(asked)) };
+  };
+  return {
+    run,
+    answer,
+    more,
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
 }
 
 describe.skipIf(FIXTURE_LIBRARY === null)(
@@ -144,7 +154,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       const next = withMoreHits(shown, {
         paper: paper.key,
         asked,
-        result: await h.run(asked),
+        ...(await h.more(asked)),
       });
       const more = next.papers.find(({ key }) => key === "ART2FULL")!;
       expect(more.hits).toHaveLength(5);
@@ -177,7 +187,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       const next = withMoreHits(shown, {
         paper: paper.key,
         asked,
-        result: await h.run(asked),
+        ...(await h.more(asked)),
       });
       const more = next.papers.find(({ key }) => key === "ART2FULL")!;
       expect(more.hits.map(({ key }) => key)).toEqual([

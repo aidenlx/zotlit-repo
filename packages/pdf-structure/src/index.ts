@@ -7,6 +7,8 @@ export type {
 export { structureChars } from "#chars.ts";
 export type { PageLabelSource, PreviousAnnotation } from "#page-label.ts";
 export { alignPageLabel, extractPageLabels } from "#page-label.ts";
+export type { PrintedLine } from "#printed-lines.ts";
+export { printedLines } from "#printed-lines.ts";
 export type { PdfPageSource } from "#session.ts";
 export { PdfTextStructure } from "#session.ts";
 export type {

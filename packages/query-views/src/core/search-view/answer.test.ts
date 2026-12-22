@@ -1,6 +1,7 @@
 import type {
   QueryViewResult,
   QueryViewRow,
+  QueryViewValue,
 } from "#worker/item-query/query-view.ts";
 import { describe, expect, it } from "vitest";
 
@@ -126,25 +127,49 @@ describe("the two reads of one answer", () => {
 });
 
 describe("Show more", () => {
-  it("adds the annotations that the paper does not list yet, and stops only when the read had fewer than it asked for", () => {
+  const page = (pageIndex: number, pageLabel: string) => ({
+    ...match(["page", "PDF22222", "page"], "attention", [[0, 9]]),
+    pageIndex,
+    pageLabel,
+  });
+
+  it("lists the pages of the PDFs after the first hits, one time each, and stops at the count of the paper", () => {
     const shown = readAnswer(ASK, result([GROUP_PAPER]), ANNOTATIONS);
     const paper = shown.papers[0]!;
-    const rows = [
-      ANNOTATIONS.rows![0]!,
-      annotation("ANNMORE2g7", { text: "Attention selects", comment: "" }),
-    ];
-    const after = (limit: number) =>
+    const after = (pages: readonly ReturnType<typeof page>[]) =>
       withMoreHits(shown, {
         paper: paper.key,
-        asked: { ...moreHitsRequest(shown, paper), limit },
-        result: result(rows),
+        asked: moreHitsRequest(shown, paper),
+        result: result([
+          {
+            ...GROUP_PAPER,
+            values: {
+              matchCount: 5,
+              matches: [
+                ...(GROUP_PAPER.values.matches as readonly QueryViewValue[]),
+                ...pages,
+              ],
+            },
+          },
+        ]),
+        annotations: ANNOTATIONS,
       }).papers[0]!;
-    expect(after(rows.length).hits.map(({ key }) => key)).toEqual([
-      "ANNTEXT2g7",
-      "ANNCMNT2g7",
-      "ANNMORE2g7",
-    ]);
-    expect(after(rows.length)).toMatchObject({ listed: 4, exhausted: false });
-    expect(after(rows.length + 1)).toMatchObject({ exhausted: true });
+    expect(after([page(6, "31")])).toMatchObject({
+      listed: 4,
+      exhausted: false,
+      hits: [
+        { key: "ANNTEXT2g7" },
+        { key: "ANNCMNT2g7" },
+        {
+          kind: "page",
+          attachmentKey: "PDF22222g7",
+          pageIndex: 6,
+          pageLabel: "31",
+        },
+      ],
+    });
+    const whole = after([page(6, "31"), page(6, "31")]);
+    expect(whole).toMatchObject({ listed: 5, exhausted: true });
+    expect(whole.hits).toHaveLength(3);
   });
 });

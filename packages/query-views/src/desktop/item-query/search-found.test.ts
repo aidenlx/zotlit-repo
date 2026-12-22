@@ -585,7 +585,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const row = (
             name: string,
             indexes: string,
-            cells: Readonly<Record<SearchKind, string>>,
+            cells: Readonly<Record<(typeof SEARCH_KINDS)[number], string>>,
           ) => ({ row: name, indexes, all: cells, alone: cells });
           expect(Object.keys(ROWS).map((name) => table.get(name))).toEqual([
             row("Ready, not cut", "items Ready, units Ready", same("5 exact")),

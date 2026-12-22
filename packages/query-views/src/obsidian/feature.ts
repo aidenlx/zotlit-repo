@@ -1,4 +1,9 @@
+import { Effect, Option } from "effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { citationsPageSlots } from "@zotlit/citations/obsidian/citation-index/settings-page.ts";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -84,6 +89,13 @@ export const queryViews = defineFeature({
       navigation: read(LiteratureNoteNavigation),
       paperMenu: (paper) => bridge.runSync(menus.menu(paper, menuHost)),
       openSetting: (row) => revealSetting(app, manifest.id, row),
+      pdfTexts: Option.match(read(Effect.serviceOption(PdfTextReading)), {
+        onNone: () => Atom.make(null),
+        onSome: ({ changes }) =>
+          Atom.map(Atom.make(changes), (result) =>
+            Option.getOrNull(AsyncResult.value(result)),
+          ),
+      }),
     });
     return {
       fileMenu: { "query-file": queryFileFileMenu(app) },

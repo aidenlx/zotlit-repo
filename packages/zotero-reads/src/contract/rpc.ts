@@ -472,6 +472,8 @@ export const FileReadsConfigSchema = Schema.Struct({
         library: Schema.String,
         version: Schema.Int,
         path: Schema.String,
+        /** The file of the PDF Text store. All vaults of the device share it. */
+        pdfTextPath: Schema.optionalKey(Schema.String),
       }),
     ),
   ),
@@ -593,6 +595,44 @@ const CitationLookupAnswerSchema = Schema.Struct({
 type _CitationLookupAnswer = Expect<
   Equals<typeof CitationLookupAnswerSchema.Type, CitationLookupWireAnswer>
 >;
+
+const PdfAttachmentSchema = Schema.Struct({
+  itemID: Schema.Int,
+  libraryID: Schema.Int,
+  key: Schema.String,
+});
+
+const HeldTextSchema = Schema.Struct({
+  size: Schema.Int,
+  /** The time of the last change of the file that the text comes from, in whole milliseconds. */
+  modified: Schema.Int,
+  /** False for a PDF with no text, such as a scan, and for one that the Reader cannot open. */
+  searchable: Schema.Boolean,
+});
+
+export const LibraryPdfSchema = Schema.Struct({
+  ...PdfAttachmentSchema.fields,
+  indexedKey: Schema.String,
+  /** The text that the store has for the PDF, or null. */
+  held: Schema.NullOr(HeldTextSchema),
+});
+export type LibraryPdf = typeof LibraryPdfSchema.Type;
+
+export const PdfTextFileSchema = Schema.Struct({
+  ...PdfAttachmentSchema.fields,
+  size: Schema.Int,
+  modified: Schema.Int,
+  md5: Schema.String,
+});
+export type PdfTextFile = typeof PdfTextFileSchema.Type;
+
+/** The record of a PDF. With no part, the Reader cannot open the PDF. */
+export const PdfTextRecordSchema = Schema.Struct({
+  parts: Schema.Array(Schema.String),
+  pageCount: Schema.Int,
+  textPages: Schema.Int,
+});
+export type PdfTextRecord = typeof PdfTextRecordSchema.Type;
 
 export class ZoteroReads extends RpcGroup.make(
   Rpc.make("CancelItemQuery", {
@@ -788,6 +828,24 @@ export class ZoteroReads extends RpcGroup.make(
       SearchIndexIncomplete,
       SearchComponentMissing,
     ]),
+  }),
+  /** Each PDF that has a paper, the annotated ones first and then the newest. Null: this source keeps no PDF text. The store forgets the PDFs that the library no longer has. */
+  Rpc.make("LibraryPdfs", {
+    success: Schema.NullOr(Schema.Array(LibraryPdfSchema)),
+    error: DbUnavailable,
+  }),
+  /** Gives a PDF its text: that of the record, or without one that of a stored record of the same bytes. Null: the store has no record of these bytes. */
+  Rpc.make("KeepPdfText", {
+    payload: {
+      file: PdfTextFileSchema,
+      record: Schema.optionalKey(PdfTextRecordSchema),
+    },
+    success: Schema.NullOr(HeldTextSchema),
+    error: DbUnavailable,
+  }),
+  /** Tells how many of the PDFs that a search can read have their text. */
+  Rpc.make("PdfTextProgress", {
+    payload: { done: Schema.Int, total: Schema.Int },
   }),
   Rpc.make("DatabaseIdentity", {
     payload: snapshot,

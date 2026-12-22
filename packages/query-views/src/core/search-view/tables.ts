@@ -12,6 +12,11 @@ export const HIT_KINDS = [
     chip: () => m.search_view_kind_abstracts(),
     name: () => m.search_view_hit_abstract(),
   },
+  {
+    kind: "page",
+    chip: () => m.search_view_kind_pages(),
+    name: () => m.search_view_hit_page(),
+  },
 ] as const satisfies readonly {
   readonly kind: Exclude<SearchKind, "item">;
   readonly chip: () => string;
@@ -20,11 +25,17 @@ export const HIT_KINDS = [
 
 export type HitKind = (typeof HIT_KINDS)[number]["kind"];
 
-/** The kinds that a search of the view reads: the kinds that it shows. A note is not yet a hit of the view, so a search reads no note. */
-export const SHOWN_KINDS = [
-  "item",
-  ...HIT_KINDS.map(({ kind }) => kind),
-] as const satisfies readonly SearchKind[];
+/** The kinds that a search of the view reads: the kinds that it shows. A note is not yet a hit of the view, so a search reads no note. With `pages` false, the library keeps no text of its PDFs. */
+export function readKinds(
+  asked: readonly HitKind[],
+  pages: boolean,
+): readonly SearchKind[] {
+  const readable = (kind: HitKind) => pages || kind !== "page";
+  const chosen = asked.filter(readable);
+  return chosen.length > 0
+    ? chosen
+    : ["item", ...HIT_KINDS.map(({ kind }) => kind).filter(readable)];
+}
 
 export const hitKind = (kind: HitKind) =>
   HIT_KINDS.find((entry) => entry.kind === kind)!;

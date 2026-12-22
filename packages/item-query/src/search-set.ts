@@ -120,7 +120,7 @@ const deeper = (
         };
   });
 
-const unitOf = (hit: SearchHit) => `${hit.kind} ${hit.itemID}`;
+const unitOf = (hit: SearchHit) => `${hit.kind} ${hit.itemID} ${hit.pageIndex}`;
 
 const unread = (known: readonly SearchHit[], found: readonly SearchHit[]) => {
   const seen = new Set(known.map(unitOf));

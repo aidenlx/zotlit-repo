@@ -24,6 +24,11 @@ export function localSearchPath(folder: string): string {
   return join(folder, SEARCH_FILE);
 }
 
+/** The text of the PDFs of the device: each vault reads and writes the same file. */
+export function pdfTextPath(userData: string): string {
+  return join(userData, "zotlit", "pdf-text.sqlite");
+}
+
 const VaultRegistry = Schema.fromJsonString(
   Schema.Struct({
     vaults: Schema.Record(

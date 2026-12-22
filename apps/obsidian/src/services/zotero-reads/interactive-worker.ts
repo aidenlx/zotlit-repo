@@ -2,6 +2,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 
 import { queryJobRunner } from "@zotlit/query-views/desktop/item-query/job.ts";
 import { layerLocalItemSearch } from "@zotlit/zotero-reads/desktop/local-search.ts";
+import { layerPdfTexts } from "@zotlit/zotero-reads/desktop/pdf-texts.ts";
 import { prepareRead } from "@zotlit/zotero-reads/desktop/read-source.ts";
 import { snapshotVerifier } from "@zotlit/zotero-reads/desktop/snapshot-integrity.ts";
 import { snapshotRevision } from "@zotlit/zotero-reads/desktop/snapshot-revision.ts";
@@ -30,4 +31,5 @@ serveZoteroReads(self, {
   },
   fileSystem: NodeFileSystem.layer,
   itemSearch: layerLocalItemSearch,
+  pdfTexts: layerPdfTexts,
 });

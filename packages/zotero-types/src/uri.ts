@@ -19,6 +19,14 @@ export function attachmentOpenUri(key: string, groupID: number | null): string {
   return `zotero://open/${libraryPath(groupID)}/items/${key}`;
 }
 
+/** `page` counts from 1. */
+export const pdfPageOpenUri = (
+  key: string,
+  groupID: number | null,
+  page: number,
+): string =>
+  `zotero://open-pdf/${libraryPath(groupID)}/items/${key}?page=${page}`;
+
 export function annotationOpenUri({
   attachmentKey,
   annotationKey,

@@ -335,6 +335,7 @@ export function answerView(
       onFormulaFault: "leave-out",
       sort: view.sort,
       limit: view.limit ?? null,
+      matchesShown: view.matchesShown,
       context: view.context,
       libraries: available.map(({ libraryID, selector }) => ({
         libraryID,

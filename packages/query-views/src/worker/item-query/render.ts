@@ -202,6 +202,7 @@ type Unavailable = Extract<
 const INDEX_NAMES: Readonly<Record<SearchIndexCoverage["index"], string>> = {
   items: "the paper index",
   units: "the annotation, note and abstract index",
+  pages: "the index of the PDF pages",
 };
 
 const UNAVAILABLE: Readonly<Record<Unavailable["reason"], string>> = {

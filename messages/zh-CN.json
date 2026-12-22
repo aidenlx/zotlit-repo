@@ -761,8 +761,10 @@
   "search_view_sort_title": "标题，A 到 Z",
   "search_view_kind_annotations": "标注",
   "search_view_kind_abstracts": "摘要",
+  "search_view_kind_pages": "PDF 正文",
   "search_view_hit_annotation": "标注",
   "search_view_hit_abstract": "摘要",
+  "search_view_hit_page": "PDF 正文",
   "search_view_hit_match": "匹配",
   "search_view_hit_name": "{kind}，{page}",
   "search_view_page": "第 {page} 页",
@@ -817,6 +819,20 @@
       "selectors": ["doneFormatted"],
       "match": {
         "doneFormatted=*": "正在为文库建立索引：{doneFormatted} / {totalFormatted}。结果仍可能变化。"
+      }
+    }
+  ],
+  "search_view_reading_pdfs": [
+    {
+      "declarations": [
+        "input done",
+        "input total",
+        "local doneFormatted = done: number",
+        "local totalFormatted = total: number"
+      ],
+      "selectors": ["doneFormatted"],
+      "match": {
+        "doneFormatted=*": "正在读取 PDF：{doneFormatted} / {totalFormatted}，可能还会出现更多匹配。"
       }
     }
   ],
@@ -896,6 +912,50 @@
   "search_view_nothing_hint": "请检查拼写，或删去一个词或条件。",
   "search_view_search_all_kinds": "搜索所有类型",
   "search_view_help_intro": "在 Zotero 文库的标题、标注和摘要中查找词语。",
+  "search_view_help_intro_pdfs": "在 Zotero 文库的标题、标注、摘要和 PDF 正文中查找词语。",
+  "search_view_pdfs_need_reader": "要在 PDF 正文中查找词语，请安装并启用 ZotLit Reader 插件。",
+  "search_view_pdfs_searchable": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "可以搜索 1 个 PDF 的正文。",
+        "category=*": "可以搜索 {formatted} 个 PDF 的正文。"
+      }
+    }
+  ],
+  "search_view_pdfs_no_text": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "1 个 PDF 没有文字，例如扫描件。",
+        "category=*": "{formatted} 个 PDF 没有文字，例如扫描件。"
+      }
+    }
+  ],
+  "search_view_pdfs_missing": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "1 个 PDF 不在这台电脑上。",
+        "category=*": "{formatted} 个 PDF 不在这台电脑上。"
+      }
+    }
+  ],
   "search_view_help_phrase": "完整短语",
   "search_view_help_exclude": "去掉含有某个词的匹配",
   "search_view_help_author": "某位作者的文献",

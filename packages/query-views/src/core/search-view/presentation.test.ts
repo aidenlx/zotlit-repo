@@ -248,9 +248,10 @@ describe("kindCounts", () => {
       unitsRead: SearchIndexCoverage,
       found: NonNullable<QuerySearch["found"]>,
     ) =>
-      kindCounts(shown({ search: searchOf([items(), unitsRead], found) })).map(
-        ({ count, atLeast }) => [count, atLeast],
-      );
+      kindCounts(
+        shown({ search: searchOf([items(), unitsRead], found) }),
+        false,
+      ).map(({ count, atLeast }) => [count, atLeast]);
     expect({
       whole: row(units(), { annotation: exact(16), abstract: exact(0) }),
       "a full window": row(CUT, {

@@ -398,6 +398,29 @@ export const notes = query<{ libraryID: number; keys: string }, NotesRow>(
   ["libraryID", "keys"],
 );
 
+export type PagesOfPapersRow = { itemID: number; pages: SqlValue | null };
+export const pagesOfPapers = query<{ itemIDs: string }, PagesOfPapersRow>(
+  "select a.itemID, v.value as pages from json_each(?) as j\ncross join itemAttachments as a on a.itemID = j.value\ncross join itemData as d on d.itemID = a.parentItemID\n  and d.fieldID = (select fieldID from fieldsCombined where fieldName = 'pages')\ncross join itemDataValues as v on v.valueID = d.valueID",
+  ["itemIDs"],
+);
+
+export type PdfAttachmentsRow = {
+  itemID: number;
+  libraryID: number;
+  key: string;
+  groupID: number | null;
+};
+export const pdfAttachments = query<void, PdfAttachmentsRow>(
+  "select a.itemID, i.libraryID, i.key,\n  (select groupID from groups where libraryID = i.libraryID) as groupID\nfrom itemAttachments as a\njoin items as i on i.itemID = a.itemID\nwhere a.contentType = 'application/pdf' and a.linkMode <> 3 and a.parentItemID is not null\n  and not exists (select 1 from deletedItems as d where d.itemID in (a.itemID, a.parentItemID))\norder by exists (select 1 from itemAnnotations as n where n.parentItemID = a.itemID) desc,\n  i.dateAdded desc, a.itemID desc",
+  [],
+);
+
+export type PdfsOfPapersRow = { itemID: number };
+export const pdfsOfPapers = query<{ paperIDs: string }, PdfsOfPapersRow>(
+  "select a.itemID from json_each(?) as p\ncross join itemAttachments as a on a.parentItemID = p.value\nwhere a.contentType = 'application/pdf'",
+  ["paperIDs"],
+);
+
 export type ReaderTargetRow = {
   key: string;
   parentKey: string | null;

@@ -20,6 +20,7 @@ export const ATTACHMENTS: QueryDataset = {
   defaultSort: [{ field: "dateModified", direction: "desc" }],
   tieBreakers: [],
   searchKinds: ["annotation"],
+  namedSearchKinds: [],
   get names() {
     return [
       ...ATTACHMENT_FIELDS.keys(),

@@ -691,8 +691,10 @@
   "search_view_sort_title": "Title, A to Z",
   "search_view_kind_annotations": "Annotations",
   "search_view_kind_abstracts": "Abstracts",
+  "search_view_kind_pages": "PDF pages",
   "search_view_hit_annotation": "Annotation",
   "search_view_hit_abstract": "Abstract",
+  "search_view_hit_page": "PDF page",
   "search_view_hit_match": "Match",
   "search_view_hit_name": "{kind}, {page}",
   "search_view_page": "p. {page}",
@@ -752,6 +754,20 @@
       "selectors": ["doneFormatted"],
       "match": {
         "doneFormatted=*": "Indexing your library: {doneFormatted} of {totalFormatted}. Results can still change."
+      }
+    }
+  ],
+  "search_view_reading_pdfs": [
+    {
+      "declarations": [
+        "input done",
+        "input total",
+        "local doneFormatted = done: number",
+        "local totalFormatted = total: number"
+      ],
+      "selectors": ["doneFormatted"],
+      "match": {
+        "doneFormatted=*": "Reading your PDFs: {doneFormatted} of {totalFormatted}. More matches can still come."
       }
     }
   ],
@@ -853,6 +869,50 @@
   "search_view_nothing_hint": "Check the spelling, or remove a word or a condition.",
   "search_view_search_all_kinds": "Search all kinds",
   "search_view_help_intro": "Find words in the titles, annotations and abstracts of your Zotero library.",
+  "search_view_help_intro_pdfs": "Find words in the titles, annotations, abstracts and PDFs of your Zotero library.",
+  "search_view_pdfs_need_reader": "To find words in your PDFs, install and turn on the plugin ZotLit Reader.",
+  "search_view_pdfs_searchable": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "You can search the text of 1 PDF.",
+        "category=*": "You can search the text of {formatted} PDFs."
+      }
+    }
+  ],
+  "search_view_pdfs_no_text": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "1 PDF has no text, such as a scan.",
+        "category=*": "{formatted} PDFs have no text, such as scans."
+      }
+    }
+  ],
+  "search_view_pdfs_missing": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "1 PDF is not on this computer.",
+        "category=*": "{formatted} PDFs are not on this computer."
+      }
+    }
+  ],
   "search_view_help_phrase": "an exact phrase",
   "search_view_help_exclude": "leave out the matches that have a word",
   "search_view_help_author": "papers by an author",

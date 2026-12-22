@@ -10,6 +10,7 @@ import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import {
   localSearchPath,
+  pdfTextPath,
   replicaFolder,
 } from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
@@ -113,17 +114,14 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const tokenizer = yield* SearchTokenizer;
   yield* reapReadClones().pipe(Effect.forkScoped);
+  const userData = requireElectronRemote().app.getPath("userData");
   const searchIndexOf = Effect.map(tokenizer.library, (library) =>
     library === null
       ? null
       : {
           ...library,
-          path: localSearchPath(
-            replicaFolder(
-              requireElectronRemote().app.getPath("userData"),
-              appId,
-            ),
-          ),
+          path: localSearchPath(replicaFolder(userData, appId)),
+          pdfTextPath: pdfTextPath(userData),
         },
   );
   const searchIndexOfResult = yield* searchIndexOf;

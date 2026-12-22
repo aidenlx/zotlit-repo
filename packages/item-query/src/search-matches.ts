@@ -37,6 +37,8 @@ type RowMatch = {
   readonly key: string;
   readonly field: SearchField;
   readonly pageLabel?: string;
+  /** For a page: its place in the PDF. */
+  readonly pageIndex?: number;
   /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut. */
   readonly snippet: string;
   /** UTF-16 offsets in the snippet. */
@@ -55,6 +57,7 @@ export const FIELD_ORDER: Readonly<Record<SearchKind, readonly SearchField[]>> =
     annotation: ["comment", "text"],
     note: ["note"],
     abstract: ["abstract"],
+    page: ["page"],
   };
 
 const NO_MARKS: UnitMarks = { pageLabel: null, fields: [] };
@@ -66,12 +69,11 @@ const splitsPair = (text: string, at: number) =>
   isHighSurrogate(text.charCodeAt(at - 1)) &&
   isLowSurrogate(text.charCodeAt(at));
 
-function snippetOf({
-  text,
-  ranges,
-}: Pick<FieldMarks, "text" | "ranges">): Pick<RowMatch, "snippet" | "ranges"> {
+function snippetOf(
+  { text, ranges }: Pick<FieldMarks, "text" | "ranges">,
+  first = ranges[0]?.[0] ?? 0,
+): Pick<RowMatch, "snippet" | "ranges"> {
   if (text.length <= SNIPPET_LENGTH) return { snippet: text, ranges };
-  const first = ranges[0]?.[0] ?? 0;
   const from = Math.min(
     Math.max(first - SNIPPET_LEAD, 0),
     text.length - SNIPPET_LENGTH,
@@ -92,6 +94,25 @@ function snippetOf({
         : [];
     }),
   };
+}
+
+/** The start of the first range of the snippet that shows the most marked text: the words of a search are often far apart on a page. */
+function densestStart(ranges: readonly MatchRange[]): number | undefined {
+  const marked = (from: number) =>
+    ranges.reduce(
+      (sum, [start, end]) =>
+        start >= from && end <= from + SNIPPET_LENGTH - SNIPPET_LEAD
+          ? sum + end - start
+          : sum,
+      0,
+    );
+  let best: { readonly start: number; readonly marked: number } | undefined;
+  for (const [start] of ranges) {
+    const found = marked(start);
+    if (best === undefined || found > best.marked)
+      best = { start, marked: found };
+  }
+  return best?.start;
 }
 
 const LINE_BREAKS = /\s*\n\s*/g;
@@ -134,7 +155,21 @@ function collapseLineBreaks({
   };
 }
 
-function rowMatch(hit: SearchHit, { pageLabel, fields }: UnitMarks): RowMatch {
+function snippetOfField(marks: FieldMarks) {
+  switch (marks.field) {
+    case "note":
+      return snippetOf(collapseLineBreaks(marks));
+    case "page":
+      return snippetOf(marks, densestStart(marks.ranges));
+    default:
+      return snippetOf(marks);
+  }
+}
+
+function rowMatch(
+  hit: SearchHit,
+  { pageLabel, pageIndex = hit.pageIndex, fields }: UnitMarks,
+): RowMatch {
   const order = FIELD_ORDER[hit.kind];
   const own = order.flatMap((field) =>
     fields.filter((marks) => marks.field === field),
@@ -144,27 +179,22 @@ function rowMatch(hit: SearchHit, { pageLabel, fields }: UnitMarks): RowMatch {
     kind: hit.kind,
     key: hit.key,
     field: chosen?.field ?? order[0]!,
-    ...(hit.kind === "annotation" && pageLabel !== null && pageLabel !== ""
-      ? { pageLabel }
-      : {}),
-    ...(chosen
-      ? snippetOf(chosen.field === "note" ? collapseLineBreaks(chosen) : chosen)
-      : { snippet: "", ranges: [] }),
+    ...(pageLabel !== null && pageLabel !== "" ? { pageLabel } : {}),
+    ...(pageIndex !== undefined && { pageIndex }),
+    ...(chosen ? snippetOfField(chosen) : { snippet: "", ranges: [] }),
   };
 }
 
 /**
- * The search values of each row of a delivered chunk: the count of its hits, and its first {@link MATCHES_SHOWN} hits with their marks when `withMatches`. One marks() call reads the texts of the shown hits of the chunk.
+ * The search values of each row of a delivered chunk: the count of its hits, and its first `shownHits` hits with their marks. One marks() call reads the texts of the shown hits of the chunk.
  */
 export const readRowSearches = Effect.fnUntraced(function* (
   search: SearchSet,
   itemIDs: readonly number[],
-  withMatches: boolean,
+  shownHits: number,
 ) {
   const rows = itemIDs.map((itemID) => search.rows.get(itemID));
-  const shown = rows.map((row) =>
-    withMatches ? (row?.hits.slice(0, MATCHES_SHOWN) ?? []) : [],
-  );
+  const shown = rows.map((row) => row?.hits.slice(0, shownHits) ?? []);
   const units = shown.flat();
   const port = yield* ItemQuerySearch;
   const marks =
@@ -172,11 +202,12 @@ export const readRowSearches = Effect.fnUntraced(function* (
       ? []
       : yield* port.marks({
           terms: search.request.terms,
-          units: units.map(({ kind, itemID, key, libraryID }) => ({
+          units: units.map(({ kind, itemID, key, libraryID, pageIndex }) => ({
             kind,
             itemID,
             key,
             libraryID,
+            ...(pageIndex !== undefined && { pageIndex }),
           })),
         });
   return yield* Effect.sync(() => {

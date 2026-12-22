@@ -14,6 +14,7 @@ import { workerChannelClient } from "@zotlit/zotero-reads/__fixtures__/worker-ch
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { snapshotRevision } from "@zotlit/zotero-reads/desktop/snapshot-revision.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
+import { layerNoPdfTexts } from "@zotlit/zotero-reads/worker/pdf-texts.ts";
 
 import { queryJobRunner } from "./job.ts";
 
@@ -56,6 +57,7 @@ describe("the answer stream over the Worker channel", () => {
             connection: () => layerRcRef(memoryOpener(() => "").open),
             fileSystem: NodeFileSystem.layer,
             itemSearch: () => layerFixtureItemSearch,
+            pdfTexts: () => layerNoPdfTexts,
             handlers: {
               snapshotRevision,
               queryJobs: {

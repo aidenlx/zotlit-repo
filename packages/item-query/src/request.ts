@@ -82,6 +82,8 @@ export interface ItemQueryRequest {
   readonly sort?: readonly SortSpec[] | undefined;
   readonly group?: string | undefined;
   readonly limit?: number | null | undefined;
+  /** The most matches in the field matches of a row. The default is {@link MATCHES_SHOWN}. */
+  readonly matchesShown?: number | undefined;
   readonly context?: QueryContext | undefined;
   readonly formulas?: Readonly<Record<string, string>> | undefined;
   readonly onFormulaFault?: FormulaFaultPolicy | undefined;
@@ -252,6 +254,16 @@ function searchFault(text: string, found: SearchProblem): PlainFault {
   }
 }
 
+const searchedKinds = (
+  { searchKinds, namedSearchKinds }: QueryDataset,
+  asked: readonly SearchKind[] | undefined,
+): readonly SearchKind[] =>
+  asked === undefined
+    ? searchKinds
+    : [...searchKinds, ...namedSearchKinds].filter((kind) =>
+        asked.includes(kind),
+      );
+
 function searchKindsFault(
   dataset: QueryDataset,
   kinds: readonly SearchKind[],
@@ -260,7 +272,11 @@ function searchKindsFault(
   const index =
     read === null || read.terms.length === 0
       ? null
-      : kinds.findIndex((kind) => !dataset.searchKinds.includes(kind));
+      : kinds.findIndex(
+          (kind) =>
+            !dataset.searchKinds.includes(kind) &&
+            !dataset.namedSearchKinds.includes(kind),
+        );
   if (index === -1 && kinds.length > 0) return null;
   return {
     ...(index !== null && index >= 0 && { index }),
@@ -673,9 +689,7 @@ export function planRequest(
         withHit(
           search,
           [filter, conditions],
-          dataset.searchKinds.filter(
-            (kind) => request.searchKinds?.includes(kind) ?? true,
-          ),
+          searchedKinds(dataset, request.searchKinds),
         ),
     };
   });

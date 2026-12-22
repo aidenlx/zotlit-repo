@@ -31,6 +31,14 @@ export type Hit =
       readonly pageIndex: number | null;
       readonly attachmentKey: string;
     }
+  | {
+      readonly kind: "page";
+      readonly key: string;
+      readonly text: Marked;
+      readonly pageLabel: string | null;
+      readonly pageIndex: number;
+      readonly attachmentKey: string;
+    }
   | { readonly kind: "abstract"; readonly key: string; readonly text: Marked }
   | { readonly kind: "match"; readonly key: string; readonly text: Marked };
 

@@ -106,10 +106,9 @@ const failedOf = (
     : outcome;
 
 const answerOf = Effect.fn("SearchView.answer")(function* (
-  ask: Ask,
-  pages: Parameters<typeof papersRequest>[1],
+  request: QueryViewRequest,
 ) {
-  const papers = yield* run(papersRequest(ask, pages));
+  const papers = yield* run(request);
   if (papers.kind !== "result") return failedOf(papers);
   const asked = answerHitsRequest(papers.result);
   if (asked === null)
@@ -126,14 +125,21 @@ const answerOf = Effect.fn("SearchView.answer")(function* (
 const answerFor = Effect.fn("SearchView.ask")(function* (
   ask: Ask,
   opened: Opened | null,
+  readsPdfs: boolean,
 ) {
-  const read = yield* answerOf(ask, { pages: opened?.pages ?? 1 });
+  const read = yield* answerOf(
+    papersRequest(ask, { pages: opened?.pages ?? 1, readsPdfs }),
+  );
   if (read.kind !== "read") return read;
   let shown = readAnswer(ask, read.papers, read.hits);
-  for (const more of opened ? hitsToReopen(shown, opened) : []) {
-    const outcome = yield* run(more.asked);
-    if (outcome.kind !== "result") return failedOf(outcome);
-    shown = withMoreHits(shown, { ...more, result: outcome.result });
+  for (const more of opened ? hitsToReopen(shown, opened, readsPdfs) : []) {
+    const outcome = yield* answerOf(more.asked);
+    if (outcome.kind !== "read") return outcome;
+    shown = withMoreHits(shown, {
+      ...more,
+      result: outcome.papers,
+      annotations: outcome.hits,
+    });
   }
   return { kind: "answer", shown } satisfies Answer;
 });
@@ -154,10 +160,12 @@ const withReading = (
  * read of the old one. A signal of new data asks the same Ask again once the
  * reads in flight end, and reads again the papers and the hits that the person
  * opened; Show more of the person stops that read and starts it again after.
+ * `readsPdfs` tells whether the library keeps the text of its PDFs.
  */
 export function makeSearchRunner(
   registry: ViewRegistryHandle,
   tasks: Pick<ViewRunner, "run">,
+  readsPdfs: () => boolean,
 ): SearchRunner {
   const state = Atom.make<SearchViewState>(EMPTY);
   const extending = Atom.make<Extending>(NO_EXTENDING);
@@ -235,7 +243,7 @@ export function makeSearchRunner(
     }
     asking = next;
     answers.run(
-      answerFor(next, opened).pipe(
+      answerFor(next, opened, readsPdfs()).pipe(
         Effect.flatMap((outcome) => Effect.sync(() => land(next, outcome))),
         withLogCategory("search-view"),
       ),
@@ -275,21 +283,22 @@ export function makeSearchRunner(
       const current = registry.get(extending);
       if (current.ask === ask && current.hits.get(paper.key) === "loading")
         return;
-      const asked = moreHitsRequest(shown, paper);
+      const asked = moreHitsRequest(shown, paper, { readsPdfs: readsPdfs() });
       read(ask, (now) => ({
         ...now,
         hits: withReading(now.hits, paper.key, "loading"),
       }));
       extension(
         ask,
-        Effect.flatMap(run(asked), (outcome) =>
+        Effect.flatMap(answerOf(asked), (outcome) =>
           Effect.sync(() => {
-            if (outcome.kind === "result")
+            if (outcome.kind === "read")
               extend(ask, (from) =>
                 withMoreHits(from, {
                   paper: paper.key,
                   asked,
-                  result: outcome.result,
+                  result: outcome.papers,
+                  annotations: outcome.hits,
                 }),
               );
             settle(ask, (now) => ({
@@ -314,17 +323,19 @@ export function makeSearchRunner(
       const page = Math.ceil(shown.papers.length / PAPERS_PAGE);
       extension(
         ask,
-        Effect.flatMap(answerOf(ask, { page }), (outcome) =>
-          Effect.sync(() => {
-            if (outcome.kind === "read")
-              extend(ask, (from) =>
-                withMorePapers(from, outcome.papers, outcome.hits),
-              );
-            settle(ask, (now) => ({
-              ...now,
-              papers: outcome.kind === "failed" ? "failed" : null,
-            }));
-          }),
+        Effect.flatMap(
+          answerOf(papersRequest(ask, { page, readsPdfs: readsPdfs() })),
+          (outcome) =>
+            Effect.sync(() => {
+              if (outcome.kind === "read")
+                extend(ask, (from) =>
+                  withMorePapers(from, outcome.papers, outcome.hits),
+                );
+              settle(ask, (now) => ({
+                ...now,
+                papers: outcome.kind === "failed" ? "failed" : null,
+              }));
+            }),
         ),
       );
     },

@@ -8,16 +8,20 @@ type AnnotationHit = Extract<Hit, { kind: "annotation" }>;
 
 /** What a screen reader hears before the text of a hit: its kind, the name of its color and its page. */
 export function hitName(hit: Hit): string {
+  const onPage = (kind: string, pageLabel: string | null) =>
+    pageLabel === null
+      ? kind
+      : m.search_view_hit_name({ kind, page: pageText(pageLabel) });
   switch (hit.kind) {
-    case "annotation": {
-      const kind =
+    case "annotation":
+      return onPage(
         hit.color === null
           ? m.search_view_hit_annotation()
-          : m.search_view_hit_color({ color: annotationColorLabel(hit.color) });
-      return hit.pageLabel === null
-        ? kind
-        : m.search_view_hit_name({ kind, page: pageText(hit.pageLabel) });
-    }
+          : m.search_view_hit_color({ color: annotationColorLabel(hit.color) }),
+        hit.pageLabel,
+      );
+    case "page":
+      return onPage(m.search_view_hit_page(), hit.pageLabel);
     case "abstract":
       return m.search_view_hit_abstract();
     case "match":
@@ -30,11 +34,35 @@ export function hitLabel(hit: Hit): string | null {
   switch (hit.kind) {
     case "annotation":
       return hit.pageLabel === null ? null : pageText(hit.pageLabel);
+    case "page":
+      return hit.pageLabel === null
+        ? m.search_view_hit_page()
+        : pageText(hit.pageLabel);
     case "abstract":
       return m.search_view_hit_abstract();
     case "match":
       return m.search_view_hit_match();
   }
+}
+
+const PAGE_BREAK = "\n";
+const QUOTE_LEAD = 60;
+
+/** The words of a page hit to mark in the PDF: from its first match to its last one on that page, with the text in front of them. */
+export function pageQuote({ text, ranges }: Marked): {
+  readonly quote: string;
+  readonly before: string;
+} {
+  const first = ranges[0];
+  if (first === undefined) return { quote: "", before: "" };
+  const from = text.lastIndexOf(PAGE_BREAK, first[0]) + 1;
+  const at = text.indexOf(PAGE_BREAK, first[0]);
+  const to = at === -1 ? text.length : at;
+  const end = ranges.findLast(([, rangeEnd]) => rangeEnd <= to)?.[1] ?? to;
+  return {
+    quote: text.slice(first[0], end),
+    before: text.slice(Math.max(from, first[0] - QUOTE_LEAD), first[0]),
+  };
 }
 
 interface AnnotationLines {

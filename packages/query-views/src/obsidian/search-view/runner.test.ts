@@ -58,7 +58,7 @@ async function setup() {
   );
   const registry = makeViewRegistry(context, { idleTTL: 0 });
   const tasks = makeViewRunner(registry);
-  const runner = makeSearchRunner(registry, tasks);
+  const runner = makeSearchRunner(registry, tasks, () => false);
   const states: SearchViewState[] = [];
   const unsubscribe = registry.subscribe(runner.state, (state) =>
     states.push(state),
@@ -121,14 +121,13 @@ const paper = (
   },
 });
 
-const annotation = (key: string, matched = false): QueryViewRow => ({
+const annotation = (key: string): QueryViewRow => ({
   indexedKey: key,
   values: {
     text: "attention",
     comment: "",
     color: "#ffd400",
     "attachment.indexedKey": "PDF22222",
-    ...(matched && { matches: [match("annotation", key)] }),
   },
 });
 
@@ -138,6 +137,18 @@ const hitKeys = (state: SearchViewState, paperKey: string) =>
     : (state.shown?.papers
         .find(({ key }) => key === paperKey)
         ?.hits.map(({ key }) => key) ?? []);
+
+/** Answers the two reads of a Show more, the first of which is read `at`. */
+async function answerMore(
+  { queries }: Awaited<ReturnType<typeof setup>>,
+  at: number,
+  annotations: readonly string[],
+) {
+  (await queries.nth(at)).answer(answered([paper("PAPERAAA", annotations, 5)]));
+  (await queries.nth(at + 1)).answer(
+    answered(annotations.map((key) => annotation(key))),
+  );
+}
 
 describe("the reads of the Search View", () => {
   it("shows the rows of the newest text once both of its reads end, and stops the read of an older text", async () => {
@@ -222,13 +233,23 @@ describe("Show more", () => {
     const moreOfFirst = await h.queries.nth(2);
     const moreOfSecond = await h.queries.nth(3);
     expect(moreOfFirst.request).toMatchObject({
-      from: "annotations",
+      from: "items",
       search: "attention",
-      filter: 'item.indexedKey == "PAPERAAA"',
+      filter: 'indexedKey == "PAPERAAA"',
     });
     expect(h.extending().hits.get("PAPERAAA")).toBe("loading");
-    moreOfSecond.answer(answered([annotation("ANNBBBB2", true)]));
-    moreOfFirst.answer(answered([annotation("ANNAAAA2", true)]));
+    moreOfSecond.answer(
+      answered([paper("PAPERBBB", ["ANNBBBB1", "ANNBBBB2"], 5)]),
+    );
+    (await h.queries.nth(4)).answer(
+      answered([annotation("ANNBBBB1"), annotation("ANNBBBB2")]),
+    );
+    moreOfFirst.answer(
+      answered([paper("PAPERAAA", ["ANNAAAA1", "ANNAAAA2"], 5)]),
+    );
+    (await h.queries.nth(5)).answer(
+      answered([annotation("ANNAAAA1"), annotation("ANNAAAA2")]),
+    );
     await vi.waitFor(() =>
       expect(hitKeys(h.state(), "PAPERAAA")).toEqual(["ANNAAAA1", "ANNAAAA2"]),
     );
@@ -265,37 +286,29 @@ describe("a signal that asks the same search again", () => {
     const state = h.state();
     if (state._tag !== "Answered") throw new Error("no rows");
     h.runner.moreHits(state.shown.papers[0]!);
-    return h.queries.nth(2);
+    await h.queries.nth(2);
   };
 
   it("reads again the hits that Show more listed before the rows change", async () => {
     await using h = await setup();
-    (await answeredWithMore(h)).answer(
-      answered([annotation("ANNAAAA2", true), annotation("ANNAAAA3", true)]),
-    );
+    await answeredWithMore(h);
+    await answerMore(h, 2, ["ANNAAAA1", "ANNAAAA2", "ANNAAAA3"]);
     await vi.waitFor(() =>
       expect(hitKeys(h.state(), "PAPERAAA")).toHaveLength(3),
     );
     const before = h.states.length;
 
     h.runner.again();
-    const papers = await h.queries.nth(3);
+    const papers = await h.queries.nth(4);
     expect(papers.request).toMatchObject({ from: "items", limit: 30 });
     papers.answer(answered([paper("PAPERAAA", ["ANNAAAA1"], 5)]));
-    (await h.queries.nth(4)).answer(answered([annotation("ANNAAAA1")]));
-    const more = await h.queries.nth(5);
+    (await h.queries.nth(5)).answer(answered([annotation("ANNAAAA1")]));
+    const more = await h.queries.nth(6);
     expect(more.request).toMatchObject({
-      from: "annotations",
-      filter: 'item.indexedKey == "PAPERAAA"',
-      limit: 3,
+      filter: 'indexedKey == "PAPERAAA"',
+      matchesShown: 3,
     });
-    more.answer(
-      answered([
-        annotation("ANNAAAA1", true),
-        annotation("ANNAAAA2", true),
-        annotation("ANNAAAA3", true),
-      ]),
-    );
+    await answerMore(h, 6, ["ANNAAAA1", "ANNAAAA2", "ANNAAAA3"]);
     await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
     expect(hitKeys(h.state(), "PAPERAAA")).toEqual([
       "ANNAAAA1",
@@ -335,14 +348,12 @@ describe("a signal that asks the same search again", () => {
 
   it("waits for a Show more that reads, and then keeps its hits", async () => {
     await using h = await setup();
-    const more = await answeredWithMore(h);
+    await answeredWithMore(h);
     h.runner.again();
     expect(h.queries.reads).toHaveLength(3);
-    more.answer(answered([annotation("ANNAAAA2", true)]));
-    const papers = await h.queries.nth(3);
-    papers.answer(answered([paper("PAPERAAA", ["ANNAAAA1"], 5)]));
-    (await h.queries.nth(4)).answer(answered([annotation("ANNAAAA1")]));
-    expect((await h.queries.nth(5)).request).toMatchObject({ limit: 2 });
+    await answerMore(h, 2, ["ANNAAAA1", "ANNAAAA2"]);
+    await answerMore(h, 4, ["ANNAAAA1"]);
+    expect((await h.queries.nth(6)).request).toMatchObject({ matchesShown: 2 });
   });
 
   it("stops for a Show more of the person, and asks again after it", async () => {
@@ -359,11 +370,11 @@ describe("a signal that asks the same search again", () => {
     if (state._tag === "Empty" || !state.shown) throw new Error("no rows");
     h.runner.moreHits(state.shown.papers[0]!);
     expect(reread.interrupted).toBe(true);
-    (await h.queries.nth(3)).answer(answered([annotation("ANNAAAA2", true)]));
+    await answerMore(h, 3, ["ANNAAAA1", "ANNAAAA2"]);
     await vi.waitFor(() =>
       expect(hitKeys(h.state(), "PAPERAAA")).toEqual(["ANNAAAA1", "ANNAAAA2"]),
     );
-    const again = await h.queries.nth(4);
+    const again = await h.queries.nth(5);
     expect(again.request).toMatchObject({ from: "items", search: "attention" });
   });
 });

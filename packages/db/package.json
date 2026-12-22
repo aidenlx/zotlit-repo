@@ -19,6 +19,7 @@
     "./item-options-fixture": "./src/__fixtures__/item-options.ts",
     "./item-query": "./src/item-query/index.ts",
     "./path": "./src/lib/zt-path.ts",
+    "./pdf-text": "./src/pdf-text/index.ts",
     "./replica": "./src/replica/index.ts",
     "./replica/parity-pair": "./src/replica/__fixtures__/parity.ts",
     "./replica/invariants": "./src/replica/__fixtures__/replica-invariants.ts",

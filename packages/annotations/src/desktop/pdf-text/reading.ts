@@ -1,0 +1,243 @@
+import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
+import type { Scope } from "effect";
+import {
+  Clock,
+  Effect,
+  Layer,
+  Queue,
+  Schema,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+import { createHash } from "node:crypto";
+import type { FileHandle } from "node:fs/promises";
+import { open } from "node:fs/promises";
+
+import { encodePdfText } from "@zotlit/db/pdf-text";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
+import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
+import type { DocumentSource, ReaderApi } from "@zotlit/reader-api";
+import { changed } from "@zotlit/zotero-reads/client/events.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import type {
+  LibraryPdf,
+  PdfTextRecord,
+} from "@zotlit/zotero-reads/contract/rpc.ts";
+
+import { readPdfText } from "#core/pdf-text/read.ts";
+import { readerPageSourceOnce } from "#obsidian/pdf-annotation-editor/text-structure.ts";
+import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
+import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
+
+const HASH_BYTES = 2 ** 20;
+
+/** A search that is open answers again at each publication. */
+const PUBLISH_EVERY_MS = 3_000;
+
+const INDEX_WAIT = "1 minute";
+
+type Outcome = "searchable" | "noText" | "missing" | "unread";
+
+class PdfUnread extends Schema.TaggedError<
+  PdfUnread,
+  { readonly brand: unique symbol }
+>()("PdfUnread", {
+  reason: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+const reasonOf = (cause: unknown): string =>
+  typeof cause === "object" &&
+  cause !== null &&
+  "reason" in cause &&
+  typeof cause.reason === "string"
+    ? cause.reason
+    : "failed";
+
+const attempt = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => PdfUnread.make({ reason: reasonOf(cause), cause }),
+  });
+
+/** The reasons of the Reader for a PDF that it can never open. */
+const CLOSED_PDF: ReadonlySet<string> = new Set([
+  "invalid",
+  "password-required",
+  "too-large",
+]);
+
+const NO_TEXT: PdfTextRecord = { parts: [], pageCount: 0, textPages: 0 };
+
+const outcomeOf = (held: LibraryPdf["held"]): Outcome =>
+  held === null ? "unread" : held.searchable ? "searchable" : "noText";
+
+const md5Of = Effect.fnUntraced(function* (file: FileHandle) {
+  const hash = createHash("md5");
+  const buffer = new Uint8Array(HASH_BYTES);
+  for (;;) {
+    const { bytesRead } = yield* attempt(() =>
+      file.read(buffer, 0, HASH_BYTES),
+    );
+    if (bytesRead === 0) return hash.digest("hex");
+    hash.update(buffer.subarray(0, bytesRead));
+  }
+});
+
+const sourceOf = (
+  file: FileHandle,
+  { key, size }: { readonly key: string; readonly size: number },
+): DocumentSource => ({
+  kind: "ranged",
+  key,
+  name: key,
+  size,
+  read: async (offset, length) => {
+    const buffer = new Uint8Array(length);
+    const { bytesRead } = await file.read(buffer, 0, length, offset);
+    return buffer.subarray(0, bytesRead);
+  },
+});
+
+const extract = Effect.fnUntraced(function* (
+  api: ReaderApi,
+  source: DocumentSource,
+): Effect.fn.Return<PdfTextRecord, PdfUnread, Scope.Scope> {
+  const document_ = yield* Effect.acquireDisposable(
+    attempt((signal) => api.loadDocument(source, { signal })),
+  );
+  const { pages, ...text } = yield* attempt((signal) =>
+    readPdfText(readerPageSourceOnce(document_), async () => {
+      signal.throwIfAborted();
+      await yieldToMain();
+    }),
+  );
+  return {
+    parts: encodePdfText({ ...text, pages }),
+    pageCount: pages.length,
+    textPages: pages.filter((page) => page.text.trim() !== "").length,
+  };
+});
+
+export const layerPdfTextReading = Layer.effect(
+  PdfTextReading,
+  Effect.gen(function* () {
+    const { reads, ...zotero } = yield* ZoteroReads;
+    const connection = yield* ReaderConnection;
+    const files = yield* AttachmentResolver;
+    const state = yield* SubscriptionRef.make<PdfTextState | null>(null);
+    const relist = yield* Queue.sliding<void>(1);
+    /** The PDFs whose file this session looked at. */
+    const settled = new Map<string, Outcome>();
+
+    const keep = Effect.fnUntraced(function* (api: ReaderApi, pdf: LibraryPdf) {
+      const { itemID, libraryID, key, indexedKey, held } = pdf;
+      const place = yield* files.lookup(indexedKey, { wait: INDEX_WAIT });
+      if (place.kind !== "resolved") return "missing";
+      const file = yield* Effect.acquireRelease(
+        attempt(() => open(place.absolutePath)),
+        (opened) => Effect.promise(() => opened.close()),
+      ).pipe(Effect.orElseSucceed(() => null));
+      if (file === null) return held === null ? "missing" : outcomeOf(held);
+      const stat = yield* attempt(() => file.stat());
+      const size = stat.size;
+      const modified = Math.trunc(stat.mtimeMs);
+      if (held?.size === size && held.modified === modified)
+        return outcomeOf(held);
+      const md5 = yield* md5Of(file);
+      const known = { itemID, libraryID, key, size, modified, md5 };
+      const found = yield* reads.KeepPdfText({ file: known });
+      if (found !== null) return outcomeOf(found);
+      const record = yield* extract(
+        api,
+        sourceOf(file, { key: indexedKey, size }),
+      ).pipe(
+        Effect.catchIf(
+          ({ reason }) => CLOSED_PDF.has(reason),
+          () => Effect.succeed(NO_TEXT),
+        ),
+      );
+      const kept = yield* reads.KeepPdfText({ file: known, record });
+      return outcomeOf(kept);
+    }, Effect.scoped);
+
+    const pass = Effect.fnUntraced(function* (api: ReaderApi | null) {
+      const pdfs = yield* reads.LibraryPdfs();
+      if (pdfs === null) {
+        yield* SubscriptionRef.set(state, null);
+        return;
+      }
+      const outcomes = new Map(
+        pdfs.map(({ indexedKey, held }) => [indexedKey, outcomeOf(held)]),
+      );
+      const publish = Effect.gen(function* () {
+        const count = { searchable: 0, noText: 0, missing: 0, unread: 0 };
+        for (const outcome of outcomes.values()) count[outcome]++;
+        const total = pdfs.length;
+        yield* reads.PdfTextProgress({
+          done: api === null ? total : total - count.unread,
+          total,
+        });
+        yield* SubscriptionRef.set(state, { reader: api !== null, ...count });
+        published = yield* Clock.currentTimeMillis;
+      });
+      let published = 0;
+      yield* publish;
+      if (api === null) return;
+      for (const pdf of pdfs) {
+        const before = settled.get(pdf.indexedKey);
+        const outcome =
+          before === undefined || before === "missing"
+            ? yield* keep(api, pdf).pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("The text of a PDF could not be read").pipe(
+                    Effect.annotateLogs({
+                      attachmentKey: pdf.indexedKey,
+                      problem: error.message,
+                      error,
+                    }),
+                    Effect.as<Outcome>("noText"),
+                  ),
+                ),
+              )
+            : before;
+        settled.set(pdf.indexedKey, outcome);
+        outcomes.set(pdf.indexedKey, outcome);
+        if ((yield* Clock.currentTimeMillis) - published >= PUBLISH_EVERY_MS)
+          yield* publish;
+        if ((yield* Queue.size(relist)) > 0) break;
+      }
+      yield* publish;
+    });
+
+    yield* forkEach(changed(zotero), () => Queue.offer(relist, undefined));
+    yield* connection.changes.pipe(
+      Stream.map((reader) =>
+        reader.status === "connected" ? reader.api : null,
+      ),
+      Stream.changes,
+      Stream.switchMap((api) =>
+        Stream.fromEffect(
+          pass(api).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning(
+                "The PDFs of the library could not be listed",
+              ).pipe(Effect.annotateLogs({ problem: error.message, error })),
+            ),
+            Effect.andThen(Queue.take(relist)),
+            Effect.forever,
+          ),
+        ),
+      ),
+      Stream.runDrain,
+      Effect.forkScoped,
+    );
+
+    return PdfTextReading.of({
+      current: SubscriptionRef.get(state),
+      changes: SubscriptionRef.changes(state),
+    });
+  }).pipe(withLogCategory("pdf-text")),
+);

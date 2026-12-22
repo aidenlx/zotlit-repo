@@ -5,7 +5,11 @@ import { Context } from "effect";
 import type { PaneType } from "obsidian";
 
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
-import { annotationOpenUri, attachmentOpenUri } from "@zotlit/zotero-types/uri";
+import {
+  annotationOpenUri,
+  attachmentOpenUri,
+  pdfPageOpenUri,
+} from "@zotlit/zotero-types/uri";
 
 export type OpenTarget =
   | { readonly kind: "attachment"; readonly attachmentKey: string }
@@ -15,6 +19,15 @@ export type OpenTarget =
       readonly annotationKey: string;
       readonly pageIndex: number | null;
       readonly pageLabel: string | null;
+    }
+  | {
+      readonly kind: "page";
+      readonly attachmentKey: string;
+      readonly pageIndex: number;
+      /** The words that the Reader marks on the page. */
+      readonly quote: string;
+      /** The text in front of the quote, for a page that has the quote two times. */
+      readonly before: string;
     };
 
 export type OpenOutcome =
@@ -57,6 +70,12 @@ export function zoteroUri(target: OpenTarget): string | null {
   if (!attachment) return null;
   if (target.kind === "attachment")
     return attachmentOpenUri(attachment.key, attachment.groupID);
+  if (target.kind === "page")
+    return pdfPageOpenUri(
+      attachment.key,
+      attachment.groupID,
+      target.pageIndex + 1,
+    );
   const annotation = parseIndexedKey(target.annotationKey);
   if (!annotation) return null;
   return annotationOpenUri({

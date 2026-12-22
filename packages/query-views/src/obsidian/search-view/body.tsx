@@ -167,7 +167,8 @@ function KindRow({
   const labelId = useUniqueId();
   const row = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState(false);
-  const counts = kindCounts(shown);
+  const readsPdfs = useAtomValue(surface.pdfTexts) !== null;
+  const counts = kindCounts(shown, readsPdfs);
   useLayoutEffect(() => {
     const el = row.current;
     if (el) setOver(el.scrollWidth > el.clientWidth);
