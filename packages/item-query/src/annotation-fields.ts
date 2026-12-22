@@ -17,8 +17,8 @@ import {
 } from "./annotation-position.ts";
 import type { QueryAttachment } from "./attachment-fields.ts";
 import type { AttachmentNeeds } from "./attachment-hydration.ts";
-import { compareStrings } from "./collation.ts";
 import type { SortableField } from "./dataset.ts";
+import { sortedField, scanDate } from "./field-read.ts";
 import type {
   FieldDefinition as ItemFieldDefinition,
   QueryItem,
@@ -26,7 +26,6 @@ import type {
   ValueShape,
 } from "./fields.ts";
 import { ACTIVITY_FIELDS, BUILT_IN_NAMES } from "./fields.ts";
-import { timestamp } from "./filter-dates.ts";
 import type { FilterRegistry } from "./filter-plan.ts";
 import type { FilterValue } from "./filter-values.ts";
 import { keyField, indexedKeyField } from "./key-fields.ts";
@@ -37,6 +36,8 @@ import { attachmentVocabulary } from "./record-vocabularies.ts";
 import { itemVocabulary } from "./record-vocabularies.ts";
 import type { ProjectionValue } from "./request.ts";
 import { LONG_FORMS } from "./short-forms.ts";
+import type { WorkMeter } from "./work-budget.ts";
+import { WORK_UNITS } from "./work-budget.ts";
 
 type FieldDefinition = ItemFieldDefinition<QueryAnnotation, AnnotationNeeds>;
 
@@ -71,7 +72,7 @@ const DETAILS: AnnotationNeeds = { details: true };
 const field = (
   shape: ValueShape,
   needs: AnnotationNeeds,
-  read: (item: QueryAnnotation) => ProjectionValue,
+  read: (item: QueryAnnotation, work?: WorkMeter) => ProjectionValue,
 ): FieldDefinition => ({
   shape,
   needs: () => needs,
@@ -80,7 +81,8 @@ const field = (
     ? {
         filter: {
           type: shape.kind === "list" ? ("list" as const) : shape.type,
-          read: (item: QueryAnnotation) => read(item) as FilterValue,
+          read: (item: QueryAnnotation, work?: WorkMeter) =>
+            read(item, work) as FilterValue,
         },
       }
     : {}),
@@ -115,20 +117,27 @@ export const ANNOTATION_FIELDS = new Map<string, FieldDefinition>([
   ),
   [
     "colorName",
-    field(string, DETAILS, ({ annotation: { details } }) =>
-      details ? annotationColorToName(details.color) : null,
-    ),
+    field(string, DETAILS, ({ annotation: { details } }, work) => {
+      if (!details?.color) return null;
+      work?.charge(WORK_UNITS.call + details.color.length * 4);
+      return annotationColorToName(details.color);
+    }),
   ],
   [
     "pageIndex",
-    field(number, DETAILS, ({ annotation: { details } }) =>
-      details ? annotationPageIndex(details) : null,
-    ),
+    field(number, DETAILS, ({ annotation: { details } }, work) => {
+      if (!details) return null;
+      work?.charge(
+        WORK_UNITS.parsePosition +
+          details.position.length * WORK_UNITS.positionUnit,
+      );
+      return annotationPageIndex(details);
+    }),
   ],
   [
     "tags",
-    field({ kind: "list", element: string }, { tags: true }, (item) =>
-      (item.annotation.tags ?? []).toSorted(compareStrings),
+    field({ kind: "list", element: string }, { tags: true }, (item, work) =>
+      sortedField(item.annotation.tags ?? [], work),
     ),
   ],
   ["sortIndex", field(string, {}, (item) => item.scan.sortIndex)],
@@ -234,10 +243,7 @@ for (const name of ["dateAdded", "dateModified"] as const) {
     ...definition,
     filter: {
       type: "date",
-      read: (item) =>
-        item.scan[name] === null
-          ? null
-          : timestamp(Temporal.Instant.fromEpochMilliseconds(item.scan[name])),
+      read: (item, work) => scanDate(item.scan[name], work),
     },
     sortKey: (item) => item.scan[name],
   });

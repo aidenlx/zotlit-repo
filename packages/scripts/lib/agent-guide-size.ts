@@ -9,11 +9,6 @@ export const SKILL_LIMIT = 1200;
 
 export const SKILL_CEILINGS: Readonly<Record<string, number>> = {};
 
-export const UPSTREAM_SKILLS: ReadonlySet<string> = new Set([
-  "codebase-design",
-  "grilling",
-]);
-
 export interface SkillLockEntry {
   computedHash?: string;
 }
@@ -22,18 +17,19 @@ export function coversSkill(
   name: string,
   lock: Readonly<Record<string, SkillLockEntry>>,
 ): boolean {
-  if (UPSTREAM_SKILLS.has(name)) return false;
   const entry = lock[name];
   return !entry || !entry.computedHash;
 }
 
-export const BLOCK_START = regex(
-  "^<!--\\s*(?:BEGIN:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):start)\\s*-->$",
-);
+const BLOCK_START_PATTERN =
+  "^<!--\\s*(?:BEGIN:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):start)\\s*-->$";
+export const BLOCK_START: ReturnType<typeof regex<typeof BLOCK_START_PATTERN>> =
+  regex(BLOCK_START_PATTERN);
 const WHITESPACE = regex("\\s+");
-export const BLOCK_END = regex(
-  "^<!--\\s*(?:END:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):end)\\s*-->$",
-);
+const BLOCK_END_PATTERN =
+  "^<!--\\s*(?:END:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):end)\\s*-->$";
+export const BLOCK_END: ReturnType<typeof regex<typeof BLOCK_END_PATTERN>> =
+  regex(BLOCK_END_PATTERN);
 
 export function countGuide(text: string): GuideCount {
   let open:

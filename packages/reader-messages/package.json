@@ -21,7 +21,7 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/plugin-messages": "workspace:*",
     "oxlint": "catalog:",
-    "typescript": "catalog:"
+    "tsrs": "catalog:"
   },
   "zotlit": {
     "layer": "host-free"

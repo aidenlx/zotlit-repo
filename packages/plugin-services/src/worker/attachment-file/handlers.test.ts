@@ -1,23 +1,24 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { RpcClient, RpcServer } from "effect/rpc";
 
 import { makeInMemoryRpcProtocols } from "@zotlit/plugin-kernel/worker/effect-rpc-in-process.ts";
 
 import { layerAttachmentStoreHandlers } from "./handlers.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
-import { Md5 } from "./source.ts";
 
+import { fileFor } from "#__fixtures__/attachment-file.ts";
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { storeOverClient } from "#core/attachment-file/worker-host.ts";
 
-const file = { md5: Schema.decodeSync(Md5)("e".repeat(32)), size: 32 };
 const owner = {
   attachmentKey: "ABCD2345",
   itemKey: "WXYZ6789",
   name: "Paper.pdf",
 };
 const bytes = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+
+const file = fileFor(bytes);
 
 const inProcessStore = Effect.gen(function* () {
   const protocols = yield* makeInMemoryRpcProtocols;
@@ -46,18 +47,16 @@ describe("the attachment store over RPC", () => {
       yield* store.write(file, 0, bytes.slice(0, 16));
       const whole = yield* store.read(file, 0, 32);
       const found = yield* store.find(owner.attachmentKey);
-      const kept = yield* store.usage([owner.itemKey]);
-      const whileOpen = yield* store.evict(
-        { kind: "clear" },
-        { keptItems: [], open: [] },
-      );
+      yield* store.setKept(owner.itemKey, true);
+      const kept = yield* store.usage;
+      const items = yield* store.keptItems;
+      expect(items).toEqual([owner.itemKey]);
+      yield* store.setKept(owner.itemKey, false);
+      const whileOpen = yield* store.evict({ kind: "clear" }, { open: [] });
       yield* store.close(file);
-      const evicted = yield* store.evict(
-        { kind: "clear" },
-        { keptItems: [], open: [] },
-      );
+      const evicted = yield* store.evict({ kind: "clear" }, { open: [] });
       yield* store.open(file, owner);
-      yield* store.write(file, 0, bytes);
+      yield* store.write(file, 0, bytes.slice(0, 16));
       yield* store.drop(file);
       const dropped = yield* store.find(owner.attachmentKey);
       expect(before).toEqual(Option.none());
@@ -86,13 +85,14 @@ describe("the attachment store over RPC", () => {
         const part = yield* store.begin(file, owner);
         yield* store.stage(part, 0, bytes);
         const staged = yield* store.read(file, 0, 32);
-        const counted = yield* store.usage([owner.itemKey]);
+        yield* store.setKept(owner.itemKey, true);
+        const counted = yield* store.usage;
         yield* store.commit(part);
         const committed = yield* store.read(file, 0, 32);
         const other = yield* store.begin(file, owner);
         yield* store.stage(other, 0, bytes.slice(0, 16));
         yield* store.discard(other);
-        const after = yield* store.usage([owner.itemKey]);
+        const after = yield* store.usage;
         expect({ staged, counted, committed, after }).toEqual({
           staged: Option.none(),
           counted: { kept: 32, notKept: 0 },

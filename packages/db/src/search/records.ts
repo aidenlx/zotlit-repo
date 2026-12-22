@@ -2,7 +2,7 @@ import type { ZoteroDatabase, ZoteroTransaction } from "#client/database.ts";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
-import { finishSearchIndex } from "./index-tables.ts";
+import { createMissingKeyIndex } from "./index-tables.ts";
 import { writeUnits } from "./units.ts";
 
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
@@ -191,8 +191,8 @@ function writePending(
 ): number {
   startBatch(db);
   const taken = takeBatch(db, pending, rows);
-  if (taken > 0) write(db);
-  finishSearchIndex(db);
+  if (taken === 0) return createMissingKeyIndex(db) ? 1 : 0;
+  write(db);
   return taken;
 }
 

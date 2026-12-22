@@ -36,10 +36,8 @@ import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-fil
 import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import {
-  KEPT_ITEMS_KEY,
   rangesToKeep,
   storedPresence,
-  wholeKeptItemsOf,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import type { WebDavRoot } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import {
@@ -106,7 +104,10 @@ import type { KeepOnDeviceShape } from "./keep-on-device.ts";
 import { keepFileMenu, keepStopOf } from "./keep-on-device.ts";
 import { stopNotice } from "./stop-notice.ts";
 
-const OLD_MD5 = Schema.decodeSync(Md5)("c".repeat(32));
+const KEPT_OLD = bytesOf(40, 9);
+const OLD_MD5 = Schema.decodeSync(Md5)(
+  createHash("md5").update(KEPT_OLD).digest("hex"),
+);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -170,8 +171,8 @@ it.effect(
       yield* stateWhen(keep, isKeptItem);
       expect({
         whole: yield* isWhole(t.store, FIRST),
-        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
-      }).toEqual({ whole: true, device: [ITEM] });
+        keptItems: yield* t.store.keptItems,
+      }).toEqual({ whole: true, keptItems: [ITEM] });
     }),
 );
 
@@ -198,23 +199,20 @@ it.effect("keeps a PDF that Zotero adds to a kept item later", () =>
 );
 
 it.effect(
-  "holds the kept set in a device key, and downloads again what the system cleared from the store",
+  "restores the kept items from the store even when device storage is empty",
   () =>
     Effect.gen(function* () {
       const { r2 } = serveR2(fileOf);
       const folder = memoryStoreFolder();
-      const device = new MemoryDeviceStorage();
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const t = yield* keepWith({ folder, device });
+          const t = yield* keepWith({ folder });
           yield* keepToEnd(t);
         }),
       );
-      const saved = device.loadLocalStorage(KEPT_ITEMS_KEY);
       const before = r2.asked.length;
-      folder.clear();
-
-      const restarted = yield* keepWith({ folder, device });
+      const restarted = yield* keepWith({ folder });
+      const saved = yield* restarted.store.keptItems;
       const keep = someKeep(restarted.keep);
       yield* keep.fill;
 
@@ -223,11 +221,50 @@ it.effect(
         again: r2.asked.length - before,
         whole: yield* isWhole(restarted.store, FIRST),
         state: (yield* keep.watch(ITEM)).kind,
-      }).toEqual({ saved: [ITEM], again: 5, whole: true, state: "kept" });
+      }).toEqual({ saved: [ITEM], again: 0, whole: true, state: "kept" });
     }),
 );
 
-it.effect("resumes from the ranges the store already holds", () =>
+it.effect("retries a failed inventory read before keeping another item", () =>
+  Effect.gen(function* () {
+    serveR2(fileOf);
+    const folder = memoryStoreFolder();
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const t = yield* keepWith({ folder });
+        yield* keepToEnd(t);
+      }),
+    );
+    let reads = 0;
+    const t = yield* keepWith({
+      folder,
+      store: (store) => ({
+        ...store,
+        keptItems: Effect.suspend(() => {
+          reads += 1;
+          if (reads > 1) return store.keptItems;
+          return Effect.fail(StoreFailed.make({ message: "Read refused" }));
+        }),
+      }),
+    });
+    const keep = someKeep(t.keep);
+    yield* keep.send("NEXT2345", "keep");
+    const cleared = yield* t.store.evict({ kind: "clear" }, { open: [] });
+    expect({
+      reads,
+      saved: yield* t.store.keptItems,
+      whole: yield* isWhole(t.store, FIRST),
+      freed: cleared.freed,
+    }).toEqual({
+      reads: 2,
+      saved: [ITEM, "NEXT2345"],
+      whole: true,
+      freed: 0,
+    });
+  }),
+);
+
+it.effect("downloads unverified ranges again", () =>
   Effect.gen(function* () {
     const { r2 } = serveR2(fileOf);
     const t = yield* keepWith();
@@ -243,6 +280,8 @@ it.effect("resumes from the ranges the store already holds", () =>
 
     expect({ asked: r2.asked, whole: yield* isWhole(t.store, FIRST) }).toEqual({
       asked: [
+        `${FIRST} bytes=0-7`,
+        `${FIRST} bytes=8-15`,
         `${FIRST} bytes=16-23`,
         `${FIRST} bytes=24-31`,
         `${FIRST} bytes=32-39`,
@@ -274,7 +313,7 @@ it.effect("has at most two ranges of a file in flight", () =>
 );
 
 it.effect(
-  "stops a download at Cancel, leaves the item unkept, and a later keep reads only the rest",
+  "stops a download at Cancel, leaves the item unkept, and a later keep downloads all ranges again",
   () =>
     Effect.gen(function* () {
       const { r2, reopen } = serveR2(fileOf);
@@ -293,7 +332,7 @@ it.effect(
       reopen();
       r2.holdFrom = Number.POSITIVE_INFINITY;
       const unkept = {
-        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        keptItems: yield* t.store.keptItems,
         hidden: progress.hidden,
       };
       const asked = r2.asked.length;
@@ -309,7 +348,7 @@ it.effect(
       }).toEqual({
         running: "downloading",
         cancel: m.modal_cancel(),
-        unkept: { device: null, hidden: true },
+        unkept: { keptItems: [], hidden: true },
         notices: [
           m.keep_notice_downloading(),
           m.keep_notice_cancelled(),
@@ -317,6 +356,8 @@ it.effect(
           m.keep_notice_done({ count: 1 }),
         ],
         resumed: [
+          `${FIRST} bytes=0-7`,
+          `${FIRST} bytes=8-15`,
           `${FIRST} bytes=16-23`,
           `${FIRST} bytes=24-31`,
           `${FIRST} bytes=32-39`,
@@ -683,7 +724,8 @@ it.effect(
   "shows each whole percent once while two ranges of a file arrive in pieces, and 100 only when the store holds the file",
   () =>
     Effect.gen(function* () {
-      const file = { ...fileOf(FIRST), bytes: bytesOf(3000, 3) };
+      const bytes = bytesOf(3000, 3);
+      const file = { ...fileOf(FIRST), bytes, md5: md5Of(bytes) };
       const { r2 } = serveR2(() => file);
       r2.pieceBytes = 10;
       const t = yield* keepWith({
@@ -883,12 +925,12 @@ it.effect(
       const downloaded = {
         state: yield* keep.watch(ITEM),
         notices: titles(t.notifier),
-        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        keptItems: yield* t.store.keptItems,
         whole: yield* isWhole(t.store, FIRST),
       };
       const evicted = yield* t.store.evict(
         { kind: "fit", limit: 0 },
-        { keptItems: [], open: [] },
+        { open: [] },
       );
 
       expect({ downloaded, freed: evicted.freed }).toEqual({
@@ -898,7 +940,7 @@ it.effect(
             m.keep_notice_downloading(),
             m.keep_notice_done({ count: 1 }),
           ],
-          device: null,
+          keptItems: [],
           whole: true,
         },
         freed: FILES[FIRST]!.bytes.byteLength,
@@ -920,12 +962,12 @@ it.effect(
       expect({
         state: yield* keep.watch(ITEM),
         found: Option.isSome(found),
-        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        keptItems: yield* t.store.keptItems,
         menu: yield* rowsOf(keep),
       }).toEqual({
         state: { kind: "cloud", held: "none" },
         found: false,
-        device: null,
+        keptItems: [],
         menu: [DOWNLOAD_ROW, KEEP_ROW],
       });
     }),
@@ -945,7 +987,7 @@ it.effect(
         state: yield* keep.watch(ITEM),
         notice: titles(t.notifier).at(-1),
         whole: yield* isWhole(t.store, FIRST),
-        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        keptItems: yield* t.store.keptItems,
       };
       t.open.length = 0;
       yield* keep.send(ITEM, "remove");
@@ -960,7 +1002,7 @@ it.effect(
           state: { kind: "downloaded" },
           notice: m.keep_notice_remove_open(),
           whole: true,
-          device: null,
+          keptItems: [],
         },
         closed: { kind: "cloud", held: "none" },
         found: false,
@@ -1020,7 +1062,7 @@ it.effect(
         stopped,
         after: yield* keep.watch(ITEM),
         whole: yield* isWhole(t.store, FIRST),
-        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        keptItems: yield* t.store.keptItems,
       }).toEqual({
         stopped: {
           kind: "stopped",
@@ -1030,7 +1072,7 @@ it.effect(
         },
         after: { kind: "downloaded" },
         whole: true,
-        device: null,
+        keptItems: [],
       });
     }),
 );
@@ -1053,14 +1095,44 @@ it.effect(
         running,
         state: yield* keep.watch(ITEM),
         found: Option.isSome(found),
-        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        keptItems: yield* t.store.keptItems,
         menu: yield* rowsOf(keep),
       }).toEqual({
         running: [stopRow(40), REMOVE_ROW, KEPT_ROW],
         state: { kind: "cloud", held: "none" },
         found: false,
-        device: null,
+        keptItems: [],
         menu: [DOWNLOAD_ROW, KEEP_ROW],
+      });
+    }),
+);
+
+it.effect.each(["keep", "unkeep"] as const)(
+  "shows a failed %s and leaves the previous state in place",
+  (command) =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWith({
+        store: (store) => ({
+          ...store,
+          setKept: (key, keep) =>
+            keep === (command === "keep")
+              ? Effect.fail(StoreFailed.make({ message: "Write refused" }))
+              : store.setKept(key, keep),
+        }),
+      });
+      const keep = someKeep(t.keep);
+      if (command === "unkeep") yield* keepToEnd(t);
+      const before = yield* keep.watch(ITEM);
+      yield* keep.send(ITEM, command);
+      expect({
+        state: yield* keep.watch(ITEM),
+        saved: yield* t.store.keptItems,
+        notice: titles(t.notifier).at(-1),
+      }).toEqual({
+        state: before,
+        saved: command === "keep" ? [] : [ITEM],
+        notice: m.keep_stop_store_failed(),
       });
     }),
 );
@@ -1071,26 +1143,26 @@ it.effect(
     Effect.gen(function* () {
       const { r2 } = serveR2(fileOf);
       r2.holdFrom = 0;
-      const saves = { gate: null as Deferred.Deferred<void> | null };
+      const saving = yield* Deferred.make<void>();
+      const gate = yield* Deferred.make<void>();
       const t = yield* keepWith({
-        deviceStorage: (storage) => ({
-          ...storage,
-          save: (key, value) => {
-            const gate = saves.gate;
-            saves.gate = null;
-            return gate === null
-              ? storage.save(key, value)
-              : Deferred.await(gate).pipe(
-                  Effect.andThen(storage.save(key, value)),
-                );
-          },
+        store: (store) => ({
+          ...store,
+          setKept: (key, kept) =>
+            Effect.gen(function* () {
+              if (kept) {
+                yield* Deferred.succeed(saving, undefined);
+                yield* Deferred.await(gate);
+              }
+              yield* store.setKept(key, kept);
+            }),
         }),
       });
       const keep = someKeep(t.keep);
-      const gate = yield* Deferred.make<void>();
-      saves.gate = gate;
       const keeping = yield* Effect.forkChild(keep.send(ITEM, "keep"));
-      yield* until(() => expect(saves.gate, "the keep saves").toBeNull());
+      yield* Deferred.await(saving);
+      const pending = yield* keep.watch(ITEM);
+      expect(pending.kind).toBe("cloud");
       const stopping = yield* Effect.forkChild(keep.send(ITEM, "stop"), {
         startImmediately: true,
       });
@@ -1100,8 +1172,8 @@ it.effect(
 
       expect({
         state: (yield* keep.watch(ITEM)).kind,
-        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
-      }).toEqual({ state: "cloud", device: null });
+        keptItems: yield* t.store.keptItems,
+      }).toEqual({ state: "cloud", keptItems: [] });
     }),
 );
 
@@ -1203,10 +1275,7 @@ it.effect(
       const t = yield* keepWith({ folder });
       const keep = someKeep(t.keep);
       yield* keepToEnd(t);
-      const cleared = yield* t.store.evict(
-        { kind: "clear" },
-        { keptItems: [ITEM], open: [] },
-      );
+      const cleared = yield* t.store.evict({ kind: "clear" }, { open: [] });
       expect({
         state: yield* stateOf(keep),
         freed: cleared.freed,
@@ -1307,14 +1376,10 @@ it.effect(
       const keep = someKeep(t.keep);
       yield* keepToEnd(t, GROUP_ITEM);
       const found = yield* t.store.find(FIRST);
-      const usage = yield* t.store.usage([
-        ...Option.getOrThrow(
-          wholeKeptItemsOf(t.device.loadLocalStorage(KEPT_ITEMS_KEY)),
-        ),
-      ]);
+      const usage = yield* t.store.usage;
       expect({
         status: yield* keep.watch(GROUP_ITEM),
-        kept: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        kept: yield* t.store.keptItems,
         downloads,
         r2: r2.asked,
         owner: Option.map(found, ({ owner }) => owner),
@@ -1350,12 +1415,12 @@ it.effect("removes the files of a group item at Remove from this device", () =>
       state: yield* keep.watch(GROUP_ITEM),
       found: Option.isSome(found),
       notice: titles(t.notifier).at(-1),
-      device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+      keptItems: yield* t.store.keptItems,
     }).toEqual({
       state: { kind: "cloud", held: "none" },
       found: false,
       notice: m.keep_notice_done({ count: 1 }),
-      device: null,
+      keptItems: [],
     });
   }),
 );
@@ -1374,7 +1439,7 @@ it.effect(
       yield* keepToEnd(t, GROUP_ITEM);
       expect({
         status: yield* keep.watch(GROUP_ITEM),
-        kept: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        kept: yield* t.store.keptItems,
         downloads,
         outcome: noticeText(t.notifier.notices.at(-1)!.messages.at(-1)!),
       }).toEqual({
@@ -1711,7 +1776,7 @@ it.effect(
         }),
       }).toEqual({
         zotlitCloud: [null, 10, 20, 30, 40, 50, 60, 70, 80, 90, 97, 100],
-        resumed: [null, 40, 50, 60, 70, 80, 90, 97, 100],
+        resumed: [null, 10, 20, 30, 40, 50, 60, 70, 80, 90, 97, 100],
         zoteroStorage: [null, 97, 100],
         webdav: [null, 40, 80, 99, 100],
       });
@@ -1723,7 +1788,6 @@ const OFFLINE_LOCATION = {
   reason: { kind: "offline" },
 } as const;
 
-const KEPT_OLD = bytesOf(40, 9);
 const KEPT_OLD_FILE = { md5: OLD_MD5, size: KEPT_OLD.byteLength };
 
 type KeepSource = "zotlit-cloud" | "zotero-storage" | "webdav";
@@ -1795,6 +1859,7 @@ const keepStored = (
       name: "A.pdf",
     });
     yield* t.store.write(file, 0, bytes);
+    if (named === null) t.library.files.delete(FIRST);
     if (named === "current")
       t.library.files.set(FIRST, {
         md5,
@@ -1814,44 +1879,32 @@ const keepStored = (
         ),
         whole: yield* isWhole(t.store, FIRST),
         old: Option.isSome(old),
-        usage: yield* t.store.usage([ITEM]),
+        usage: yield* t.store.usage,
       },
     };
   });
 
 it.effect.each(KEEP_SOURCES)(
-  "takes a whole stored file of %s as done with no request while the online library names its md5 or names none",
+  "skips a download from %s only with a matching current digest",
   (kind) =>
     Effect.gen(function* () {
       const same = yield* keepStored(kind, {
         stored: "current",
         named: "current",
       });
-      const unnamed = yield* keepStored(kind, { stored: "old", named: null });
-      expect({
-        same: [same.sent, same.seen],
-        unnamed: [unnamed.sent, unnamed.seen],
-      }).toEqual({
-        same: [
-          0,
-          {
-            status: KEPT,
-            stored: Option.some("current"),
-            whole: true,
-            old: false,
-            usage: { kept: same.size, notKept: 0 },
-          },
-        ],
-        unnamed: [
-          0,
-          {
-            status: KEPT,
-            stored: Option.some(OLD_MD5),
-            whole: true,
-            old: true,
-            usage: { kept: KEPT_OLD.byteLength, notKept: 0 },
-          },
-        ],
+      const unnamed = yield* keepStored(kind, {
+        stored: "current",
+        named: null,
+      });
+      expect(same.sent).toBe(0);
+      expect(unnamed.sent).toBeGreaterThan(0);
+      expect(unnamed.seen).toEqual(same.seen);
+      expect(same.seen).toEqual({
+        status: KEPT,
+        stored: Option.some("current"),
+        whole: true,
+        old: false,
+        usage: { kept: same.size, notKept: 0 },
       });
     }),
 );
@@ -1876,7 +1929,7 @@ it.effect.each(KEEP_SOURCES)(
 );
 
 it.effect.each(KEEP_SOURCES)(
-  "keeps the older whole file as the kept copy when %s cannot be reached for the newer one",
+  "reports a stopped download when %s cannot be reached for the newer file",
   (kind) =>
     Effect.gen(function* () {
       const { seen } = yield* keepStored(kind, {
@@ -1885,7 +1938,12 @@ it.effect.each(KEEP_SOURCES)(
         online: false,
       });
       expect(seen).toEqual({
-        status: KEPT,
+        status: {
+          kind: "stopped",
+          kept: true,
+          held: "whole",
+          reason: STOPPED_BY[kind]["offline-at-start"],
+        },
         stored: Option.some(OLD_MD5),
         whole: true,
         old: true,
@@ -1934,7 +1992,7 @@ const heldOld = (store: AttachmentStore["Service"]) =>
       stored: Option.map(found, ({ file }) => file.md5),
       whole: yield* isWhole(store, FIRST),
       old: Option.isSome(old),
-      usage: yield* store.usage([ITEM]),
+      usage: yield* store.usage,
     };
   });
 
@@ -1943,7 +2001,7 @@ it.effect.each(
     SOURCE_FAILURES.map((failure) => [kind, failure] as const),
   ),
 )(
-  "keeps the older whole file of a kept paper when the newer one from %s fails as %s, and logs why",
+  "keeps the older whole file of a kept paper when the newer one from %s fails as %s, and reports why",
   ([kind, failure]) =>
     Effect.gen(function* () {
       const log: string[] = [];
@@ -1978,15 +2036,22 @@ it.effect.each(
           ),
       }).toEqual({
         status:
-          failure === "waits-until-stopped" ? { kind: "downloaded" } : KEPT,
+          failure === "waits-until-stopped"
+            ? { kind: "downloaded" }
+            : {
+                kind: "stopped",
+                kept: true,
+                held: "whole",
+                reason: STOPPED_BY[kind][failure],
+              },
         stored: Option.some(OLD_MD5),
         whole: true,
         old: true,
-        usage: { kept: KEPT_OLD.byteLength + newerBytes, notKept: 0 },
-        stages:
+        usage:
           failure === "waits-until-stopped"
-            ? ["locate"]
-            : ["locate", STOPPED_BY[kind][failure]],
+            ? { kept: 0, notKept: KEPT_OLD.byteLength }
+            : { kept: KEPT_OLD.byteLength + newerBytes, notKept: 0 },
+        stages: ["locate"],
       });
     }),
 );
@@ -2011,7 +2076,12 @@ it.effect(
         status: yield* someKeep(t.keep).watch(ITEM),
         ...(yield* heldOld(t.store)),
       }).toEqual({
-        status: KEPT,
+        status: {
+          kind: "stopped",
+          kept: true,
+          held: "whole",
+          reason: "webdav-offline",
+        },
         stored: Option.some(OLD_MD5),
         whole: true,
         old: true,

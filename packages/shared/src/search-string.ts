@@ -550,8 +550,12 @@ function readText<Name extends string>(
 export function parseSearch<const Name extends string>(
   text: string,
   names: readonly Name[],
+  onPart?: (part: SearchPart) => void,
 ): ParsedSearch<Name> {
-  const { groups, loneOrs, unsupported } = readText(text, names);
+  const { items, groups, loneOrs, unsupported } = readText(text, names);
+  if (onPart)
+    for (const { from, to } of items)
+      onPart({ text: text.slice(from, to), from, to });
   return {
     terms: groups.flatMap((group) => ("words" in group ? [group.words] : [])),
     tokens: groups.flatMap((group) =>

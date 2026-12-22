@@ -2,19 +2,26 @@ import type { Redacted } from "effect";
 import { Clock, Duration, Effect, Equal, Queue, Stream } from "effect";
 import type { Socket } from "effect/socket";
 
+import type { RetryDelay } from "@zotlit/shared/retry-delay";
+import { retryDelayMs, sleepForRetry } from "@zotlit/shared/retry-delay";
 import type {
   InvalidStreamEvent,
   StreamCloseReason,
   StreamConnection,
   StreamEvent,
 } from "@zotlit/zotero-api";
-import { connectStream, StreamClosed, topicLibrary } from "@zotlit/zotero-api";
+import {
+  connectStream,
+  STREAM_RETRY_MS,
+  StreamClosed,
+  topicLibrary,
+} from "@zotlit/zotero-api";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import type { StreamSignal } from "./schedule.ts";
 
-export const FIRST_RETRY = Duration.seconds(10);
-export const LONGEST_RETRY = Duration.minutes(10);
+export const FIRST_RETRY = STREAM_RETRY_MS.minimum;
+export const LONGEST_RETRY = Duration.millis(STREAM_RETRY_MS.maximum);
 export const RATE_LIMIT_WAIT = Duration.minutes(1);
 
 export type LibraryVersion = Pick<
@@ -51,16 +58,18 @@ const changesNothing = (
 
 const delayAfter = (
   reason: StreamCloseReason,
-  retryMs: number,
+  retryMs: RetryDelay,
   failures: number,
 ) => {
   const backoff = Math.min(
     retryMs * 2 ** (failures - 1),
     Duration.toMillis(LONGEST_RETRY),
   );
-  return reason === "rateLimited"
-    ? Math.max(backoff, Duration.toMillis(RATE_LIMIT_WAIT))
-    : backoff;
+  return retryDelayMs(
+    reason === "rateLimited"
+      ? Math.max(backoff, Duration.toMillis(RATE_LIMIT_WAIT))
+      : backoff,
+  );
 };
 
 const session = (key: Redacted.Redacted<string>, ports: LibraryStreamPorts) =>
@@ -68,7 +77,7 @@ const session = (key: Redacted.Redacted<string>, ports: LibraryStreamPorts) =>
     Effect.gen(function* () {
       const emit = (signal: StreamSignal) =>
         Effect.asVoid(Queue.offer(queue, signal));
-      let retryMs = Duration.toMillis(FIRST_RETRY);
+      let retryMs = FIRST_RETRY;
       let failures = 0;
       let subscribed = false;
       let subscribedAt = 0;
@@ -76,7 +85,7 @@ const session = (key: Redacted.Redacted<string>, ports: LibraryStreamPorts) =>
         Effect.gen(function* () {
           switch (event.event) {
             case "connected":
-              retryMs = event.retry;
+              retryMs = event.retryMs;
               return yield* send({
                 action: "createSubscriptions",
                 subscriptions: [{ apiKey: key }],
@@ -141,7 +150,7 @@ const session = (key: Redacted.Redacted<string>, ports: LibraryStreamPorts) =>
             (count) => seen._tag === "None" || count > seen.value,
           );
         }
-        yield* Effect.sleep(delayAfter(reason, retryMs, failures));
+        yield* sleepForRetry(delayAfter(reason, retryMs, failures));
         yield* waitFor(ports.active, (on) => on);
       }
     }),

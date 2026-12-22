@@ -1399,7 +1399,6 @@
   "notice_open_mobile_key_settings_action": "打开密钥设置",
   "notice_open_mobile_rate_limited": "Zotero 要求 ZotLit 稍候。请稍后重试。",
   "notice_open_mobile_file_changed": "此文件已在 Zotero 中更改。请在在线文库同步后重试。",
-  "notice_open_mobile_older_copy": "正在显示此设备上保存的 PDF 副本，因为无法加载 Zotero 中的较新版本。",
   "notice_open_mobile_webdav_setup": "请在“设置 → ZotLit → Zotero”中填写 WebDAV 服务器的地址、用户名和密码，才能从中打开文件。",
   "notice_open_mobile_webdav_refused": "你的 WebDAV 服务器拒绝了此用户名和密码。请在“设置 → ZotLit → Zotero”中检查，它们应与 Zotero 使用的相同。",
   "notice_open_mobile_webdav_refused_address": "另请确认地址是最终地址；如果服务器使用 https，请以 https:// 开头。",
@@ -1465,7 +1464,6 @@
   "settings_attachment_space_usage": "保留：{kept}。其他已下载的 PDF：{notKept}，上限 {limit}。",
   "settings_attachment_space_reading": "正在读取此设备上的文件…",
   "settings_attachment_space_unavailable": "ZotLit 目前无法在此设备上保存文件，因此每次打开 PDF 时都会重新下载。",
-  "settings_attachment_space_kept_unreadable": "ZotLit 无法读取此设备上保留的条目列表，因此不会移除任何文件。",
   "settings_attachment_space_limit_name": "其他已下载 PDF 的空间上限",
   "settings_attachment_space_limit_desc": "每次打开 PDF 后，ZotLit 会从最久未打开的开始移除其他已下载的 PDF，直到它们不超过此空间。默认为 {size}。保留的 PDF 不计入。停止下载时，该条目也会取消保留。",
   "settings_attachment_space_clear_name": "清除其他已下载的 PDF",
@@ -1870,7 +1868,11 @@
     "prefs_cloud_failed_expired": "登录代码已过期。请重试以获取新代码。",
     "prefs_cloud_failed_plan": "Zotero 文件同步需要订阅方案。订阅方案后即可连接 Zotero。",
     "prefs_cloud_failed": "无法设置 ZotLit Cloud 文件同步。请重试。",
+    "prefs_cloud_failed_mint_unknown": "Zotero 无法确认 ZotLit Cloud 是否已创建连接。您的文件同步设置没有改变。请查看 ZotLit 账户页面的 Connected Zotero apps。如果此 Zotero 有新连接，请先移除它，然后重试。",
     "prefs_cloud_failed_not_saved": "ZotLit Cloud 已为此 Zotero 创建连接，但 Zotero 无法保存其密码，因此您的文件同步设置没有改变。该连接列在您 ZotLit 账户页面的 Connected Zotero apps 下。请在那里移除它，然后重试。",
+    "prefs_cloud_account_checked": {
+      "label": "我已检查账户"
+    },
     "prefs_cloud_account": {
       "label": "打开账户页面"
     },
@@ -2222,6 +2224,7 @@
   "annot_view_save_name_characters": "文件名不能包含以下字符：* \" \\ / < > : | ?",
   "annot_view_save_name_taken": "{file} 已存在。",
   "annot_view_save_failed": "未能保存查询文件。",
+  "annot_view_save_search_too_long": "请将搜索内容缩短到 {limit} 个字符以内，再另存为查询文件。",
   "annot_view_attachment_locked_reader": "此附件由 Zotero 阅读器选择",
   "annot_view_attachment_label": "{name} ({count})",
   "annot_view_attachment_unnamed": "未命名附件",
@@ -2442,6 +2445,7 @@
   "modal_online_data_remove_index_title": "移除 {id} 的搜索索引？",
   "modal_online_data_remove_index_content": "ZotLit 将删除已移除的仓库在此设备上留下的本地 Zotero 数据库搜索索引。您的 Zotero 文库不会改变。",
   "online_library_read_large_record": "这条记录过大，无法从在线文库读取。",
+  "online_library_read_large_request": "这次请求过大，在线文库无法处理。",
   "online_library_read_queue_full": "在线文库正忙。请在当前读取完成后重试。",
   "online_library_read_too_large": "在线文库的结果过大。请减少选择的条目或缩小查询范围。",
   "command_sync_online_library_name": "同步 Zotero 在线文库",
@@ -3202,6 +3206,8 @@
   "pdf_reader_error_unreadable": "无法读取此文件。",
   "pdf_reader_error_invalid": "此文件不是有效的 PDF。",
   "pdf_reader_error_too_large": "此 PDF 过大，无法在此设备上安全打开。仍要加载可能导致 Obsidian 关闭。",
+  "pdf_reader_error_changed": "此 PDF 已更改或移动。请重新打开以阅读当前版本。",
+  "pdf_reader_open_again": "重新打开",
   "pdf_reader_load_anyway": "仍要加载",
   "pdf_reader_error_password_cancelled": "此 PDF 需要密码，因此未打开。",
   "pdf_reader_error_engine_disposed": "PDF 阅读器已停止。请重新打开此文件。",

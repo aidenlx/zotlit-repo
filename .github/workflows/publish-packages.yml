@@ -1,10 +1,25 @@
 name: Publish packages
 
 on:
+  push:
+    branches: [next]
+    paths:
+      - packages/config/**
+      - packages/scripts/**
+      - packages/shared/**
+      - .github/workflows/publish-packages.yml
   workflow_dispatch:
     inputs:
+      scripts-only:
+        description: Publish only @zotlit/scripts
+        type: boolean
+        default: false
+      shared-only:
+        description: Publish only @zotlit/shared
+        type: boolean
+        default: false
       dry-run:
-        description: Pack and check both packages without publishing them
+        description: Pack and check selected packages without publishing them
         type: boolean
         default: true
 
@@ -12,42 +27,73 @@ permissions:
   contents: read
 
 jobs:
-  publish:
-    name: Publish @zotlit/config and @zotlit/scripts
+  pack:
+    if: github.ref == 'refs/heads/next'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: read
-      id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-workspace
 
-      - name: Pack packages
-        run: |
-          mkdir -p packages-tarballs
-          pnpm --filter @zotlit/config pack --pack-destination "$PWD/packages-tarballs"
-          pnpm --filter @zotlit/scripts pack --pack-destination "$PWD/packages-tarballs"
-
-      - name: Publish @zotlit/config
+      - name: Verify packed consumers and select artifacts
         env:
-          DRY_RUN: ${{ inputs.dry-run }}
+          SCRIPTS_ONLY: ${{ inputs.scripts-only }}
+          SHARED_ONLY: ${{ inputs.shared-only }}
+          CHECKED_TARBALL_DIR: ${{ runner.temp }}/checked
         run: |
-          tarball=$(ls ./packages-tarballs/zotlit-config-*.tgz)
-          if [ "$DRY_RUN" = "true" ]; then
-            npm publish "$tarball" --dry-run --provenance --access public
+          if [[ "$SHARED_ONLY" == true && "$SCRIPTS_ONLY" == true ]]; then
+            echo "::error::Choose only one package filter"
+            exit 1
+          fi
+          node packages/scripts/scripts/check-shared-packages.ts --output "$CHECKED_TARBALL_DIR"
+          mkdir packages-tarballs
+          if [[ "$SHARED_ONLY" == true ]]; then
+            cp "$CHECKED_TARBALL_DIR/shared.tgz" packages-tarballs/
+          elif [[ "$SCRIPTS_ONLY" == true ]]; then
+            cp "$CHECKED_TARBALL_DIR/scripts.tgz" packages-tarballs/
           else
-            npm publish "$tarball" --provenance --access public
+            cp "$CHECKED_TARBALL_DIR"/{config,scripts,shared}.tgz packages-tarballs/
           fi
 
-      - name: Publish @zotlit/scripts
-        env:
-          DRY_RUN: ${{ inputs.dry-run }}
-        run: |
-          tarball=$(ls ./packages-tarballs/zotlit-scripts-*.tgz)
-          if [ "$DRY_RUN" = "true" ]; then
-            npm publish "$tarball" --dry-run --provenance --access public
-          else
-            npm publish "$tarball" --provenance --access public
-          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' || inputs.dry-run == false
+        with:
+          name: packages
+          path: packages-tarballs/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: pack
+    if: github.event_name == 'push' || inputs.dry-run == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: packages
+          path: packages-tarballs
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const fs = require("node:fs");
+            const origin = "https://packages.zotlit.com";
+            const token = await core.getIDToken(origin);
+            for (const file of fs.readdirSync("packages-tarballs")) {
+              const body = fs.readFileSync("packages-tarballs/" + file);
+              const url = origin + "/" + file.slice(0, -4) + "/" + context.sha + ".tgz";
+              const result = await fetch(url, {
+                method: "PUT", redirect: "error", body,
+                headers: { Authorization: "Bearer " + token },
+              });
+              if (![201, 412].includes(result.status)) throw Error(url + " HTTP " + result.status);
+              const stored = await fetch(url, { redirect: "error" });
+              if (!stored.ok || !body.equals(Buffer.from(await stored.arrayBuffer())))
+                throw Error("Published bytes differ at " + url);
+              core.info(url);
+            }

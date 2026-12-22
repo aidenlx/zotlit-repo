@@ -70,13 +70,17 @@ export function storeOverClient(
       yield* call((rpc) => rpc.Drop({ file }));
     }),
     evict: Effect.fn("AttachmentStore.evict")(function* (goal, guard) {
-      return yield* call((rpc) =>
-        rpc.Evict({ goal, keptItems: guard.keptItems, open: guard.open }),
-      );
+      return yield* call((rpc) => rpc.Evict({ goal, open: guard.open }));
     }),
-    usage: Effect.fn("AttachmentStore.usage")(function* (keptItems) {
-      return yield* call((rpc) => rpc.Usage({ keptItems }));
-    }),
+    setKept: Effect.fn("AttachmentStore.setKept")((indexedKey, kept) =>
+      call((rpc) => rpc.SetKept({ indexedKey, kept })),
+    ),
+    keptItems: call((rpc) => rpc.KeptItems()).pipe(
+      Effect.withSpan("AttachmentStore.keptItems"),
+    ),
+    usage: call((rpc) => rpc.Usage()).pipe(
+      Effect.withSpan("AttachmentStore.usage"),
+    ),
     holdings: call((rpc) => rpc.Holdings()).pipe(
       Effect.withSpan("AttachmentStore.holdings"),
     ),

@@ -1,4 +1,4 @@
-import type { Copy, ReplicaStatus, SyncRequest } from "#interface.ts";
+import type { Copy, ReplicaStatus, SyncCommand } from "#interface.ts";
 import type {
   Lifecycle,
   LifecycleEffect,
@@ -6,6 +6,7 @@ import type {
   Outcome,
   Saved,
 } from "#lifecycle.ts";
+import { Redacted } from "effect";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -20,8 +21,11 @@ import {
 type Life = Lifecycle<string>;
 type Effects = readonly LifecycleEffect<string>[];
 
-const FIRST: SyncRequest = { userID: 7, apiKey: "first key" };
-const SECOND: SyncRequest = { userID: 7, apiKey: "second key" };
+const FIRST: SyncCommand = { userID: 7, apiKey: Redacted.make("first key") };
+const SECOND: SyncCommand = {
+  userID: 7,
+  apiKey: Redacted.make("second key"),
+};
 const STAMP = 1234;
 const COPY: Copy = {
   libraries: [{ library: { type: "user", id: 7 }, version: 12 }],
@@ -33,16 +37,20 @@ const READY: Outcome = { state: "ready", copy: COPY };
 const REFUSED: Outcome = { state: "refused", reason: "Forbidden", copy: COPY };
 
 const idle: Life = { phase: "idle", lastOutcome: READY };
-const waiting: Life = { phase: "waiting", lastOutcome: READY, request: FIRST };
+const waiting: Life = {
+  phase: "waiting",
+  lastOutcome: READY,
+  wakeup: { type: "start-sync", request: FIRST },
+};
 const syncing: Life = {
   phase: "syncing",
   lastOutcome: READY,
   alarmWaiter: "alarm",
 };
 const between: Life = {
-  phase: "syncing",
+  phase: "waiting",
   lastOutcome: READY,
-  alarmWaiter: null,
+  wakeup: { type: "open-slice" },
 };
 const stopping: Life = {
   phase: "stopping",
@@ -59,7 +67,6 @@ const save = (outcome: Outcome | null, started: boolean) =>
   ({ type: "save", saved: { outcome, started } }) as const;
 const answer = (...waiters: string[]) => ({ type: "answer", waiters }) as const;
 const SET_ALARM = { type: "set-alarm" } as const;
-const SET_ALARM_IF_LOST = { type: "set-alarm-if-lost" } as const;
 const OPEN_SLICE = { type: "open-slice" } as const;
 const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
@@ -124,16 +131,14 @@ describe("the lifecycle of a Replica", () => {
         "idle, sync: save the request, set the alarm, answer",
         idle,
         sync,
-        { phase: "waiting", lastOutcome: READY, request: SECOND },
+        {
+          phase: "waiting",
+          lastOutcome: READY,
+          wakeup: { type: "start-sync", request: SECOND },
+        },
         [save(READY, true), SET_ALARM, answer("later sync")],
       ],
-      [
-        "waiting, sync: join, and set the alarm again when it is lost",
-        waiting,
-        sync,
-        waiting,
-        [SET_ALARM_IF_LOST, answer("later sync")],
-      ],
+      ["waiting, sync: join", waiting, sync, waiting, [answer("later sync")]],
       ["syncing, sync: join", syncing, sync, syncing, [answer("later sync")]],
       [
         "stopping, sync: start after the erase",
@@ -220,7 +225,7 @@ describe("the lifecycle of a Replica", () => {
       ],
       [
         "waiting for a first sync, alarm: start it with no copy",
-        { phase: "waiting", lastOutcome: null, request: FIRST },
+        { ...waiting, lastOutcome: null },
         alarm,
         { phase: "syncing", lastOutcome: null, alarmWaiter: "later alarm" },
         [{ type: "start-sync", request: FIRST, before: null }],
@@ -232,7 +237,7 @@ describe("the lifecycle of a Replica", () => {
         "syncing between two slices, alarm: open the next slice",
         between,
         alarm,
-        { ...between, alarmWaiter: "later alarm" },
+        { ...syncing, alarmWaiter: "later alarm" },
         [OPEN_SLICE],
       ],
       [
@@ -248,11 +253,11 @@ describe("the lifecycle of a Replica", () => {
       ["stopping, sliced", stopping, sliced, stopping, []],
       ["erasing, sliced", erasing, sliced, erasing, []],
       [
-        "syncing between two slices, sync: join, and set the alarm again when it is lost",
+        "syncing between two slices, sync: join",
         between,
         sync,
         between,
-        [SET_ALARM_IF_LOST, answer("later sync")],
+        [answer("later sync")],
       ],
       [
         "syncing between two slices, erase: stop the sync",
@@ -300,7 +305,7 @@ describe("the lifecycle of a Replica", () => {
         "erasing with a sync asked for, erased: start it, then answer each caller",
         erasing,
         erased,
-        { phase: "waiting", lastOutcome: null, request: FIRST },
+        { ...waiting, lastOutcome: null },
         [save(null, true), SET_ALARM, answer("erase", "sync")],
       ],
     ]),
@@ -319,9 +324,9 @@ describe("the lifecycle of a Replica", () => {
       ],
       [
         "waiting after a stop, copy-lost: save no copy, keep the request",
-        { phase: "waiting", lastOutcome: STOPPED_WITH_COPY, request: FIRST },
+        { ...waiting, lastOutcome: STOPPED_WITH_COPY },
         copyLost,
-        { phase: "waiting", lastOutcome: STOPPED_NO_COPY, request: FIRST },
+        { ...waiting, lastOutcome: STOPPED_NO_COPY },
         [save(STOPPED_NO_COPY, true)],
       ],
       [
@@ -447,9 +452,7 @@ describe("the lifecycle of a Replica", () => {
   });
 
   test("an outdated object syncs with no copy", () => {
-    expect(
-      step({ phase: "waiting", lastOutcome: OUTDATED, request: FIRST }, alarm),
-    ).toEqual({
+    expect(step({ ...waiting, lastOutcome: OUTDATED }, alarm)).toEqual({
       life: {
         phase: "syncing",
         lastOutcome: OUTDATED,
@@ -464,7 +467,7 @@ describe("the lifecycle of a Replica", () => {
     [idle, READY],
     [{ phase: "idle", lastOutcome: OUTDATED }, OUTDATED],
     [
-      { phase: "waiting", lastOutcome: OUTDATED, request: FIRST },
+      { ...waiting, lastOutcome: OUTDATED },
       { state: "syncing", progress: null, copy: null },
     ],
     [waiting, { state: "syncing", progress: null, copy: COPY }],

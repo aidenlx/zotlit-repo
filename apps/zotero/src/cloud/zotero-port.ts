@@ -10,6 +10,7 @@ const LOGIN_ORIGIN = "chrome://zotero";
 // of the plaintext realm of Zotero 9 into it, so a removal covers both.
 const LOGIN_REALM = "Zotero Storage Server";
 const ENCRYPTED_REALM = "Zotero Storage Server (encrypted)";
+const ACCOUNT_CHECK_PREF = "extensions.zotlit.cloud-account-check";
 const RECORD_PREF = "extensions.zotlit.cloud-file-sync";
 
 const PATCH_KEYS = [
@@ -21,13 +22,13 @@ const PATCH_KEYS = [
   "verified",
 ] as const;
 
-const sync = (): ZoteroSync => Zotero.Sync as ZoteroSync;
+const sync = (): ZoteroSync => Zotero.Sync;
 
 async function realmLogins(realm: string): Promise<nsILoginInfo[]> {
-  return (await Services.logins.searchLoginsAsync({
+  return await Services.logins.searchLoginsAsync({
     origin: LOGIN_ORIGIN,
     httpRealm: realm,
-  })) as nsILoginInfo[];
+  });
 }
 
 async function removeLogin(username: string): Promise<void> {
@@ -75,6 +76,8 @@ export const zoteroFileSyncPort: ZoteroFileSyncPort = {
         zoteroStoragePrefs.set(`sync.storage.${key}`, value);
     }
   },
+  accountCheckPending: () => prefs.get<boolean>(ACCOUNT_CHECK_PREF) === true,
+  setAccountCheckPending: (value) => prefs.set(ACCOUNT_CHECK_PREF, value),
   readRecord: () => prefs.get<string>(RECORD_PREF) ?? "",
   saveRecord: (json) => prefs.set(RECORD_PREF, json),
   async addLogin(login) {

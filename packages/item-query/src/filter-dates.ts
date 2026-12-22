@@ -2,6 +2,8 @@ import { regex } from "@zotlit/config/regex";
 import type { ItemDate } from "@zotlit/db";
 
 import type { QueryClock } from "./query-clock.ts";
+import type { WorkMeter } from "./work-budget.ts";
+import { WORK_UNITS } from "./work-budget.ts";
 
 export type DatePrecision = "year" | "month" | "day";
 
@@ -46,24 +48,30 @@ export function dateOnly(date: DateValue, clock: QueryClock): CalendarDate {
 }
 
 function dayOf(instant: Temporal.Instant, clock: QueryClock) {
+  clock.work?.charge(WORK_UNITS.date);
   return instant.toZonedDateTimeISO(clock.timeZone).toPlainDate();
 }
 
-export function fromItemDate(date: ItemDate | null): CalendarDate | null {
+export function fromItemDate(
+  date: ItemDate | null,
+  work?: WorkMeter,
+): CalendarDate | null {
   if (!date) return null;
   switch (date.kind) {
     case "date":
       return calendarDate(date.value, "day");
     case "yearMonth":
+      work?.charge(WORK_UNITS.date);
       return calendarDate(date.value.toPlainDate({ day: 1 }), "month");
     case "year":
-      return yearDate(date.year);
+      return yearDate(date.year, work);
     case "text":
-      return date.year === null ? null : yearDate(date.year);
+      return date.year === null ? null : yearDate(date.year, work);
   }
 }
 
-function yearDate(year: number): CalendarDate {
+function yearDate(year: number, work?: WorkMeter): CalendarDate {
+  work?.charge(WORK_UNITS.date);
   return calendarDate(
     Temporal.PlainDate.from({ year, month: 1, day: 1 }),
     "year",
@@ -73,16 +81,22 @@ function yearDate(year: number): CalendarDate {
 const SQL_DATE_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:[0-5]\d$/;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-export function fromAccessDate(raw: string | null): DateValue | null {
+export function fromAccessDate(
+  raw: string | null,
+  work?: WorkMeter,
+): DateValue | null {
   if (raw === null) return null;
   try {
     if (SQL_DATE_TIME.test(raw)) {
+      work?.charge(WORK_UNITS.parseTemporal);
       return timestamp(Temporal.Instant.from(`${raw.replace(" ", "T")}Z`));
     }
     if (ISO_DAY.test(raw)) {
+      work?.charge(WORK_UNITS.parseTemporal);
       return calendarDate(Temporal.PlainDate.from(raw), "day");
     }
-  } catch {
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
     // An impossible date, such as 2021-02-30.
   }
   return null;
@@ -99,9 +113,12 @@ const COMPACT_DAY = regex(
 
 export function parseDate(text: string, clock: QueryClock): DateValue | null {
   try {
+    clock.work?.charge(WORK_UNITS.formatToken);
     const dateTime = DATE_TIME.exec(text);
     if (dateTime) {
+      clock.work?.charge(text.length);
       const iso = text.replace(" ", "T");
+      clock.work?.charge(WORK_UNITS.date);
       return timestamp(
         dateTime.groups.offset === undefined
           ? Temporal.PlainDateTime.from(iso, { overflow: "reject" })
@@ -111,15 +128,18 @@ export function parseDate(text: string, clock: QueryClock): DateValue | null {
       );
     }
     if (ISO_DAY.test(text)) {
+      clock.work?.charge(WORK_UNITS.date);
       return calendarDate(Temporal.PlainDate.from(text), "day");
     }
     if (YEAR_MONTH.test(text)) {
+      clock.work?.charge(WORK_UNITS.date);
       return calendarDate(
         Temporal.PlainYearMonth.from(text).toPlainDate({ day: 1 }),
         "month",
       );
     }
-    if (YEAR.test(text)) return yearDate(Number(text));
+    if (YEAR.test(text)) return yearDate(Number(text), clock.work);
+    clock.work?.charge(WORK_UNITS.formatToken);
     const compact = COMPACT_DAY.exec(text);
     if (compact) {
       const { year, month, day, hour, minute } = compact.groups;
@@ -129,11 +149,13 @@ export function parseDate(text: string, clock: QueryClock): DateValue | null {
         day: Number(day),
       };
       if (hour === undefined || minute === undefined) {
+        clock.work?.charge(WORK_UNITS.date);
         return calendarDate(
           Temporal.PlainDate.from(fields, { overflow: "reject" }),
           "day",
         );
       }
+      clock.work?.charge(WORK_UNITS.date);
       return timestamp(
         Temporal.PlainDateTime.from(
           { ...fields, hour: Number(hour), minute: Number(minute) },
@@ -143,7 +165,8 @@ export function parseDate(text: string, clock: QueryClock): DateValue | null {
           .toInstant(),
       );
     }
-  } catch {
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
     // An impossible date, such as 2020-13-01.
   }
   return null;
@@ -153,16 +176,22 @@ const DURATION_SHORTHAND = regex(
   "^(?<count>-?\\d+) ?(?<unit>[smhdwMy]|(?:second|minute|hour|day|week|month|year)s?)$",
 );
 
-export function parseDuration(text: string): DurationValue | null {
+export function parseDuration(
+  text: string,
+  work?: WorkMeter,
+): DurationValue | null {
+  work?.charge(WORK_UNITS.formatToken);
   const match = DURATION_SHORTHAND.exec(text);
   try {
+    work?.charge(WORK_UNITS.date);
     const duration = match
       ? Temporal.Duration.from({
           [shorthandUnit(match.groups.unit)]: Number(match.groups.count),
         })
       : Temporal.Duration.from(text);
-    return { type: "duration", duration: foldWeeks(duration) };
-  } catch {
+    return { type: "duration", duration: foldWeeks(duration, work) };
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
     return null;
   }
 }
@@ -187,8 +216,12 @@ function shorthandUnit(
   }
 }
 
-function foldWeeks(duration: Temporal.Duration): Temporal.Duration {
+function foldWeeks(
+  duration: Temporal.Duration,
+  work?: WorkMeter,
+): Temporal.Duration {
   if (duration.weeks === 0) return duration;
+  work?.charge(WORK_UNITS.date);
   return duration.with({ weeks: 0, days: duration.days + duration.weeks * 7 });
 }
 
@@ -199,11 +232,13 @@ function dayInterval(
   const { first, precision } = dateOnly(date, clock);
   switch (precision) {
     case "year":
+      clock.work?.charge(2 * WORK_UNITS.date);
       return [
         dayKey(first.with({ month: 1, day: 1 })),
         dayKey(first.with({ month: 12, day: 31 })),
       ];
     case "month":
+      clock.work?.charge(2 * WORK_UNITS.date);
       return [
         dayKey(first.with({ day: 1 })),
         dayKey(first.with({ day: first.daysInMonth })),
@@ -269,13 +304,19 @@ export function compareStarts(
   b: DateValue,
   clock: QueryClock,
 ): number {
+  clock.work?.charge(WORK_UNITS.date);
   return Temporal.Instant.compare(
     startOf(a, clock).toInstant(),
     startOf(b, clock).toInstant(),
   );
 }
 
-export function durationsEqual(a: DurationValue, b: DurationValue): boolean {
+export function durationsEqual(
+  a: DurationValue,
+  b: DurationValue,
+  work?: WorkMeter,
+): boolean {
+  work?.charge(2 * WORK_UNITS.date);
   return a.duration.toString() === b.duration.toString();
 }
 
@@ -286,10 +327,13 @@ export function addDuration(
 ): DateValue | null {
   try {
     if (date.precision !== "instant" && !hasTimeOfDay(duration)) {
+      clock.work?.charge(WORK_UNITS.date);
       return calendarDate(date.first.add(duration), date.precision);
     }
+    clock.work?.charge(WORK_UNITS.date);
     return timestamp(startOf(date, clock).add(duration).toInstant());
-  } catch {
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
     return null;
   }
 }
@@ -306,6 +350,7 @@ function hasTimeOfDay(duration: Temporal.Duration): boolean {
 }
 
 function startOf(date: DateValue, clock: QueryClock): Temporal.ZonedDateTime {
+  clock.work?.charge(WORK_UNITS.date);
   return date.precision === "instant"
     ? date.instant.toZonedDateTimeISO(clock.timeZone)
     : date.first.toZonedDateTime(clock.timeZone);
@@ -341,6 +386,7 @@ export function datePart(
 }
 
 export function timeOfDay(date: DateValue, clock: QueryClock): string {
+  clock.work?.charge(WORK_UNITS.date);
   return startOf(date, clock)
     .toPlainTime()
     .toString({ smallestUnit: "second" });
@@ -354,7 +400,11 @@ export function formatDate(
   clock: QueryClock,
 ): string {
   const start = startOf(date, clock);
-  const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+  const pad = (value: number, width = 2) => {
+    clock.work?.charge(WORK_UNITS.formatToken);
+    return String(value).padStart(width, "0");
+  };
+  clock.work?.charge(pattern.length);
   return pattern.replaceAll(FORMAT_TOKENS, (token) => {
     switch (token) {
       case "YYYY":
@@ -384,6 +434,7 @@ const INSTANT_UNITS = [
 
 export function relativeDate(date: DateValue, clock: QueryClock): string {
   if (date.precision !== "instant") {
+    clock.work?.charge(WORK_UNITS.date);
     const days = today(clock).first.until(date.first, {
       largestUnit: "day",
     }).days;
@@ -413,15 +464,20 @@ function words(unit: string, count: number, past: boolean): string {
   return past ? `${label} ago` : `in ${label}`;
 }
 
-export function dateText(date: DateValue): string {
+export function dateText(date: DateValue, work?: WorkMeter): string {
   switch (date.precision) {
     case "instant":
+      work?.charge(WORK_UNITS.date);
       return date.instant.toString();
-    case "year":
+    case "year": {
+      work?.charge(WORK_UNITS.formatToken);
       return String(date.first.year).padStart(4, "0");
+    }
     case "month":
+      work?.charge(WORK_UNITS.date);
       return date.first.toPlainYearMonth().toString();
     case "day":
+      work?.charge(WORK_UNITS.date);
       return date.first.toString();
   }
 }

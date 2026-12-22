@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { nodeGlobals, promiseBridge } from "@zotlit/config/oxlint";
+import baseConfig, { dateAdapter, promiseBridge } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -20,17 +20,11 @@ export default defineConfig({
     ...pluginCodeOverrides({
       services: ["src/**"],
     }),
-    {
-      // Date adapter: Obsidian's YAML frontmatter can hand in a Date.
-      files: [
-        "src/core/note-index/frontmatter-date.ts",
-        "src/core/note-index/frontmatter-date.test.ts",
-      ],
-      rules: {
-        "effecttsgo/global-date": "off",
-        "no-restricted-globals": ["error", nodeGlobals],
-      },
-    },
+    // Obsidian's YAML frontmatter can hand in a Date.
+    dateAdapter([
+      "src/core/note-index/frontmatter-date.ts",
+      "src/core/note-index/frontmatter-date.test.ts",
+    ]),
     {
       // The page client of the attachment store spawns its Worker for RpcClient.
       files: ["src/core/attachment-file/worker-host.ts"],

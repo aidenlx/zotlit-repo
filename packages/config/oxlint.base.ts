@@ -118,6 +118,21 @@ export function nodeAllowed(files: string[]): OxlintOverride {
 
 export const dateTypes = { types: { Date: dateFix } };
 
+/**
+ * A Date adapter: a module that converts the Date a library takes or gives.
+ * It may use Date, and `no-restricted-globals` bans only the Node globals in it, whatever the file's own list was.
+ */
+export function dateAdapter(files: string[]): OxlintOverride {
+  return {
+    files,
+    rules: {
+      "effecttsgo/global-date": "off",
+      "no-restricted-globals": ["error", nodeGlobals],
+      "typescript/no-restricted-types": "off",
+    },
+  };
+}
+
 export const datePattern = {
   group: ["date-fns", "date-fns/**", "dayjs", "dayjs/**"],
   message: dateFix,
@@ -222,6 +237,7 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/effect-succeed-with-undefined": "error",
   "effecttsgo/effect-succeed-with-void": "error",
   "effecttsgo/effect-try-without-catch": "error",
+  "effecttsgo/empty-schema-struct-in-tool": "error",
   "effecttsgo/error-payload-shadows-name": "error",
   "effecttsgo/experimental-api-usage": "error",
   "effecttsgo/extends-native-error": "error",
@@ -312,6 +328,8 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/obsolete-match-import": "error",
   "effecttsgo/obsolete-schema-import": "error",
   "effecttsgo/on-exit-failure-to-on-error": "error",
+  "effecttsgo/option-match-boolean-to-predicate": "error",
+  "effecttsgo/option-match-to-combinator": "error",
   "effecttsgo/option-match-to-from-option": "error",
   "effecttsgo/outdated-api": "error",
   "effecttsgo/overridden-schema-constructor": "error",
@@ -523,6 +541,7 @@ const baseConfig = defineConfig({
     "zotlit-messages/no-message-in-cli": "error",
     "zotlit-types/no-chained-type-assertions": "error",
     "zotlit-types/no-report-text-cast": "error",
+    "zotlit-types/no-retry-delay-cast": "error",
     "react/refs": "error",
     "react/immutability": "error",
     "react/set-state-in-effect": "error",
@@ -672,7 +691,6 @@ const baseConfig = defineConfig({
           "search-tokenizer",
           "electron-renderer",
           "zotero-compat",
-          "paraglide-vite",
           "obsidian-i18n",
           "ui",
           "resource-pack",

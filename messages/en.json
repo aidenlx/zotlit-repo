@@ -915,6 +915,7 @@
   "annot_view_save_name_characters": "A file name cannot contain any of these characters: * \" \\ / < > : | ?",
   "annot_view_save_name_taken": "{file} already exists.",
   "annot_view_save_failed": "The query file was not saved.",
+  "annot_view_save_search_too_long": "Shorten the search to {limit} characters or fewer to save it as a query file.",
   "annot_view_attachment_locked_reader": "The Zotero reader chooses this attachment",
   "annot_view_attachment_label": "{name} ({count})",
   "annot_view_attachment_unnamed": "Untitled attachment",
@@ -1224,6 +1225,7 @@
   "modal_online_data_remove_index_title": "Remove the search index of {id}?",
   "modal_online_data_remove_index_content": "ZotLit deletes the search index of the local Zotero database that a removed vault left on this device. Your Zotero library does not change.",
   "online_library_read_large_record": "This record is too large to read from the online library.",
+  "online_library_read_large_request": "This request is too large for the online library.",
   "online_library_read_queue_full": "The online library is busy. Try again when the current read finishes.",
   "online_library_read_too_large": "This online library result is too large. Select fewer items or narrow the query.",
   "command_sync_online_library_name": "Sync Zotero online library",
@@ -1878,7 +1880,6 @@
   "notice_open_mobile_key_settings_action": "Open key settings",
   "notice_open_mobile_rate_limited": "Zotero asked ZotLit to wait. Try again later.",
   "notice_open_mobile_file_changed": "This file changed in Zotero. Try again after the online library syncs.",
-  "notice_open_mobile_older_copy": "Showing the copy of this PDF saved on this device, because the newer version in Zotero could not be loaded.",
   "notice_open_mobile_webdav_setup": "Add the address, user name and password of your WebDAV server in Settings → ZotLit → Zotero to open files from it.",
   "notice_open_mobile_webdav_refused": "Your WebDAV server refused the user name and password. Check them in Settings → ZotLit → Zotero; they are the ones that Zotero uses.",
   "notice_open_mobile_webdav_refused_address": "Also check that the address is the final one, with https:// if your server uses it.",
@@ -1949,7 +1950,6 @@
   "settings_attachment_space_usage": "Kept: {kept}. Other downloaded PDFs: {notKept} of {limit}.",
   "settings_attachment_space_reading": "Reading the files on this device…",
   "settings_attachment_space_unavailable": "ZotLit cannot save files on this device now, so it downloads a PDF each time you open it.",
-  "settings_attachment_space_kept_unreadable": "ZotLit cannot read the list of kept items on this device, so it removes no files.",
   "settings_attachment_space_limit_name": "Space for other downloaded PDFs",
   "settings_attachment_space_limit_desc": "After you open a PDF, ZotLit removes other downloaded PDFs, opened longest ago first, until they fit in this space. The default is {size}. Kept PDFs do not count. When you stop the download of an item, it is no longer kept.",
   "settings_attachment_space_clear_name": "Clear other downloaded PDFs",
@@ -2797,7 +2797,11 @@
     "prefs_cloud_failed_expired": "The sign-in code expired. Try again to get a new code.",
     "prefs_cloud_failed_plan": "Zotero file sync comes with a plan. Get a plan to connect Zotero.",
     "prefs_cloud_failed": "Couldn't set up file sync with ZotLit Cloud. Try again.",
+    "prefs_cloud_failed_mint_unknown": "Zotero couldn't confirm whether ZotLit Cloud created a connection. Your file sync settings are unchanged. Check Connected Zotero apps on your ZotLit account page. If a new connection appears for this Zotero, remove it before you try again.",
     "prefs_cloud_failed_not_saved": "ZotLit Cloud made a connection for this Zotero, but Zotero couldn't save its password, so your file sync settings are unchanged. The connection is listed under Connected Zotero apps on your ZotLit account page. Remove it there, then try again.",
+    "prefs_cloud_account_checked": {
+      "label": "I checked my account"
+    },
     "prefs_cloud_account": {
       "label": "Open account page"
     },
@@ -3304,6 +3308,8 @@
   "pdf_reader_error_unreadable": "The file cannot be read.",
   "pdf_reader_error_invalid": "The file is not a valid PDF.",
   "pdf_reader_error_too_large": "This PDF is too large to open safely on this device. Loading it anyway may close Obsidian.",
+  "pdf_reader_error_changed": "This PDF changed or moved. Open it again to read the current version.",
+  "pdf_reader_open_again": "Open again",
   "pdf_reader_load_anyway": "Load anyway",
   "pdf_reader_error_password_cancelled": "The PDF stays closed because it needs a password.",
   "pdf_reader_error_engine_disposed": "The PDF reader stopped. Open the file again.",

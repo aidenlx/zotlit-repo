@@ -39,6 +39,7 @@ export {
   connectStream,
   InvalidStreamEvent,
   STREAM_ORIGIN,
+  STREAM_RETRY_MS,
   StreamCloseReasons,
   StreamClosed,
   StreamCommand,

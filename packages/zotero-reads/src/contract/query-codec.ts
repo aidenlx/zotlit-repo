@@ -51,6 +51,7 @@ export const DecodedQuery = Schema.Struct({
       }),
     ),
   ),
+  output: Schema.optionalKey(Schema.String),
   format: Schema.Literals(QUERY_EXPORT_FORMATS),
   id: Schema.optionalKey(Schema.String),
   context: Schema.optionalKey(

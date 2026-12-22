@@ -29,7 +29,7 @@ function restoredReader(itemID: number) {
   const internal = {
     _state: {
       selectedAnnotationIDs,
-    } satisfies Partial<ReaderState> as ReaderState,
+    } satisfies Partial<ReaderState>,
     _updateState(this: InternalReader, state: Partial<ReaderState>) {
       Object.assign(this._state, state);
     },
@@ -81,12 +81,7 @@ it("hooks a restored reader on its tab load event, which comes with no add or se
   const restored = restoredReader(22);
   readers.push(restored.instance);
 
-  await observer?.notify(
-    TAB_LOAD as _ZoteroTypes.Notifier.Event,
-    "tab",
-    ["reader-tab"],
-    {},
-  );
+  await observer?.notify(TAB_LOAD, "tab", ["reader-tab"], {});
   await vi.waitFor(() => {
     restored.select("A7", "A3");
     expect(sent).toEqual([

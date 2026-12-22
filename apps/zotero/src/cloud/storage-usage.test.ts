@@ -205,6 +205,27 @@ describe("readStorageUsage", () => {
       vi.useRealTimers();
     });
 
+    it.each(["headers", "body"])(
+      "settles at the deadline when the %s ignore cancellation",
+      async (stall) => {
+        vi.useFakeTimers();
+        const aborter = new AbortController();
+        const settled = vi.fn();
+        void readStorageUsage(port("pw-5e21"), {
+          fetch: async () =>
+            stall === "headers"
+              ? new Promise<Response>(() => {})
+              : new Response(new ReadableStream(), { status: 207 }),
+          aborter,
+        }).then(settled);
+        await vi.advanceTimersByTimeAsync(CLOUD_REQUEST_DEADLINE_MS - 1);
+        expect(settled).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(aborter.signal.aborted).toBe(true);
+        expect(settled).toHaveBeenCalledWith({ _tag: "Failed" });
+      },
+    );
+
     const silent: StorageHttp["fetch"] = (_url, init) =>
       new Promise((_resolve, reject) => {
         init.signal?.addEventListener("abort", () => {

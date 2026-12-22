@@ -30,8 +30,8 @@ it("warns about an unknown Collection path and suggests its exact case", async (
     },
   ]);
   expect(exit.value.warnings[0]!.suggestions[0]).toBe("Thesis");
-  expect(exit.value.warnings[0]!.hint).toContain(
-    "zotlit:query-values kind=collections",
+  expect(exit.value.warnings[0]!.hint).toBe(
+    "Collection paths are case-sensitive. Each selected Library has its own paths.",
   );
 });
 

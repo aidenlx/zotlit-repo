@@ -19,7 +19,7 @@
         "!lib/shell/__fixtures__/**",
         "!lib/release/{args,bump,credentials,forward-port,github,local-registry,obsidian,outward,plan,prepare,publish-repo,registry,site-changelog,source,tarball,workflow,zotero}.ts",
         "!lib/affected-base.ts",
-        "!lib/agent-*.ts",
+        "!lib/agent-guide-policy.ts",
         "!lib/ai-attribution.ts",
         "!lib/commit-tree.ts",
         "!lib/e2e-*.ts",
@@ -45,7 +45,8 @@
         "$TURBO_ROOT$/apps/zotero/scripts/release-host-notes.eta",
         "$TURBO_ROOT$/apps/*/turbo.json",
         "$TURBO_ROOT$/pnpm-workspace.yaml",
-        "$TURBO_ROOT$/packages/*/turbo.json"
+        "$TURBO_ROOT$/packages/*/turbo.json",
+        "$TURBO_ROOT$/project.inlang/settings.json"
       ]
     }
   }

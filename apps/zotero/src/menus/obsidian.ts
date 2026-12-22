@@ -303,5 +303,6 @@ export function readerTopLevelItem(
     logger.debug("reader has no itemID");
     return null;
   }
-  return Zotero.Items.get(reader.itemID).topLevelItem;
+  const attachment = Zotero.Items.get(reader.itemID);
+  return attachment === false ? null : attachment.topLevelItem;
 }

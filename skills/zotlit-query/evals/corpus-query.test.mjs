@@ -1,53 +1,22 @@
+import { Context, Effect, Exit, Layer, Scope } from "effect";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { pathToFileURL } from "node:url";
 
-import { validate } from "./check.mjs";
-
-const repo = resolve(import.meta.dirname, "../../..");
-const requireScripts = createRequire(
-  join(repo, "packages/scripts/package.json"),
-);
-const { buildFixture, getFixtureLayout } = await import(
-  pathToFileURL(requireScripts.resolve("@zotlit/scripts/fixture")).href
-);
-const requireQuery = createRequire(
-  join(repo, "packages/item-query/package.json"),
-);
-const requirePlugin = createRequire(
-  join(repo, "packages/query-views/package.json"),
-);
-const { Context, Effect, Exit, Layer, Scope } = await import(
-  pathToFileURL(requireQuery.resolve("effect")).href
-);
-const { connectClient, createClient } = await import(
-  pathToFileURL(requireQuery.resolve("@zotlit/db/client/node")).href
-);
-const { followLocalSearchIndex, writeLocalSearchStep, writeLocalUnitStep } =
-  await import(pathToFileURL(requireQuery.resolve("@zotlit/db/search")).href);
-const readsModule = (path) =>
-  import(pathToFileURL(join(repo, "packages/zotero-reads/src", path)).href);
-const { FIXTURE_LIBRARY, searchSource, withSearchTokenizer } =
-  await readsModule("__fixtures__/full-text-search.ts");
-const { nodeClient } = await readsModule("desktop/node-client.ts");
-const { layerRcRef } = await readsModule("worker/connection.ts");
-const { ItemSearch, layerFullTextItemSearch } = await readsModule(
-  "worker/item-search.ts",
-);
-const { attachmentAbsPath } = await import(
-  pathToFileURL(requireQuery.resolve("@zotlit/db/path")).href
-);
-const { ItemQueryDatabase } = await import(
-  pathToFileURL(requireQuery.resolve("@zotlit/db/item-query")).href
-);
-const {
+import { connectClient, createClient } from "@zotlit/db/client/node";
+import { ItemQueryDatabase } from "@zotlit/db/item-query";
+import { attachmentAbsPath } from "@zotlit/db/path";
+import {
+  followLocalSearchIndex,
+  writeLocalSearchStep,
+  writeLocalUnitStep,
+} from "@zotlit/db/search";
+import {
   listQueryValues,
   collectQuery,
   ITEMS,
@@ -55,9 +24,23 @@ const {
   ANNOTATIONS,
   AttachmentFileResolver,
   ItemQuerySearch,
-} = await import(
-  pathToFileURL(requirePlugin.resolve("@zotlit/item-query")).href
-);
+} from "@zotlit/item-query";
+import { buildFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
+import {
+  FIXTURE_LIBRARY,
+  searchSource,
+  withSearchTokenizer,
+} from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
+import { nodeClient } from "@zotlit/zotero-reads/desktop/node-client.ts";
+import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
+import {
+  ItemSearch,
+  layerFullTextItemSearch,
+} from "@zotlit/zotero-reads/worker/item-search.ts";
+
+import { validate } from "./check.mjs";
+
+const repo = resolve(import.meta.dirname, "../../..");
 const oracle = JSON.parse(
   await readFile(new URL("./oracle.json", import.meta.url), "utf8"),
 );
@@ -78,7 +61,7 @@ async function indexedCopy(root) {
   const shared = Object.create(searchClient, {
     $client: { value: { close() {} } },
   });
-  const scope = Effect.runSync(Scope.make());
+  const scope = Scope.makeUnsafe();
   const context = await Effect.runPromise(
     Layer.buildWithScope(
       layerFullTextItemSearch({ slipTerms: 8 }).pipe(

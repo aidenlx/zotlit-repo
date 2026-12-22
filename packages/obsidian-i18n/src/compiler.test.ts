@@ -1,10 +1,9 @@
 import { loadProjectFromDirectory } from "@inlang/sdk";
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { readFile, readdir, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { API, formatDiagnostics } from "tsrs/sync";
 import { createServer } from "vite";
 import { describe, expect, test, vi } from "vitest";
 
@@ -39,7 +38,6 @@ import {
 } from "./test-fixtures.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
-const execFileAsync = promisify(execFile);
 const TARGET_LOCALE_PREFIXES = ["notice_pack_"];
 
 describe("writeOutput", () => {
@@ -1139,7 +1137,6 @@ async function typecheckGeneratedOutput(
   outputDirectory: string,
   { include = [] }: { include?: readonly string[] } = {},
 ): Promise<void> {
-  const configPath = join(outputDirectory, "tsconfig.json");
   await writeFile(
     join(outputDirectory, "locale-catalog-check.ts"),
     [
@@ -1151,9 +1148,9 @@ async function typecheckGeneratedOutput(
       ``,
     ].join("\n"),
   );
-  await writeFile(
-    configPath,
-    `${JSON.stringify(
+  const api = new API({ cwd: packageRoot });
+  try {
+    const parsed = api.parseJsonConfigFileContent(
       {
         compilerOptions: {
           strict: true,
@@ -1179,27 +1176,19 @@ async function typecheckGeneratedOutput(
           ...include,
         ],
       },
-      null,
-      2,
-    )}\n`,
-  );
-  try {
-    await execFileAsync(process.execPath, [
-      resolve(packageRoot, "node_modules", "typescript", "bin", "tsc"),
-      "--project",
-      configPath,
-    ]);
-  } catch (error) {
-    const processError = error as Error & {
-      stdout?: string;
-      stderr?: string;
-    };
-    throw new Error(
-      [processError.message, processError.stdout, processError.stderr]
-        .filter(Boolean)
-        .join("\n"),
-      { cause: error },
+      { configDirectory: outputDirectory },
     );
+    const program = api.createProgram(parsed.fileNames, parsed.options);
+    const diagnostics = [
+      ...parsed.errors,
+      ...program.getGlobalDiagnostics(),
+      ...program.getSyntacticDiagnostics(),
+      ...program.getSemanticDiagnostics(),
+    ];
+    if (diagnostics.length > 0)
+      throw new Error(formatDiagnostics(diagnostics, program));
+  } finally {
+    api.close();
   }
 }
 

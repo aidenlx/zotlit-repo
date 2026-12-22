@@ -36,6 +36,7 @@ it.skipIf(!testElectron)(
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     });
 
+    expect(report.large).toEqual({ requests: [], opened: 0, status: "ready" });
     expect(report.version).toBe("5.3.34");
     expect(report.read["mock-form p1"]).toMatchObject({
       obsidianItems: 243,

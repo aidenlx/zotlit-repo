@@ -1,23 +1,24 @@
 import { Effect, Result, Schema } from "effect";
 
-import { regex } from "@zotlit/config/regex";
 import type {
   ItemQueryDatabase,
   ItemQueryReaderError,
 } from "@zotlit/db/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
-import type { UnsupportedSearchForm } from "@zotlit/shared/search-string";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import { customFieldError } from "./custom-field-uses.ts";
 import type { QueryDataset } from "./dataset.ts";
-import type { Diagnostic } from "./diagnose.ts";
+import type { Diagnostic, ExpressionWarning } from "./diagnose.ts";
 import type { ItemQueryErrorCode } from "./error.ts";
 import { isItemQueryError, ItemQueryError } from "./error.ts";
 import type { ItemQueryFault, PlainFault } from "./fault.ts";
 import type { FieldNeeds, QueryItem, SortKey } from "./fields.ts";
 import type { FilterPlan } from "./filter-plan.ts";
 import type {
+  FORMULA_FAULT,
   FormulaFaultPolicy,
+  FormulaSourceCheck,
   PlannedColumn,
   PlannedFormula,
 } from "./formulas.ts";
@@ -40,7 +41,7 @@ import type {
   SearchText,
 } from "./search-conditions.ts";
 import { readSearch, resolveSearch } from "./search-conditions.ts";
-import { isSearchColumn, SEARCH_COLUMN_PREDICATES } from "./search-matches.ts";
+import { isSearchColumn } from "./search-matches.ts";
 import type { QuerySearch, SearchKind } from "./search.ts";
 
 export interface TargetLibrary {
@@ -86,7 +87,9 @@ export interface ItemQueryRequest {
   readonly onFormulaFault?: FormulaFaultPolicy | undefined;
 }
 
-export type FormulaDiagnostics = NameDictionary<Diagnostic<ItemQueryErrorCode>>;
+export type FormulaDiagnostics = NameDictionary<
+  Diagnostic<ItemQueryErrorCode> & { readonly [FORMULA_FAULT]: ItemQueryFault }
+>;
 
 export interface QueryContext {
   readonly item?: string | undefined;
@@ -150,13 +153,10 @@ export type QueryResult = QueryMetadata &
   );
 
 export interface QueryMetadata {
-  readonly warnings: readonly Diagnostic<
-    | "never-true"
-    | "always-true"
-    | "key-outside-target-libraries"
-    | "unknown-collection"
-    | "unused-formula"
-  >[];
+  readonly warnings: readonly (
+    | ExpressionWarning
+    | Diagnostic<"unused-formula">
+  )[];
   readonly formulaDiagnostics?: FormulaDiagnostics;
   readonly query: ItemQuery;
   /** The parts that the engine read from the search text, and the state of each index that the search read. A cut index did not give each match of the whole search. */
@@ -231,113 +231,24 @@ const RELEVANCE_ORDER: readonly SortSpec[] = [
   { field: RELEVANCE, direction: "asc" },
 ];
 
-export const SEARCH_FORMS: Readonly<
-  Record<
-    UnsupportedSearchForm,
-    { readonly says: string; readonly action: string }
-  >
-> = {
-  "word-or-condition": {
-    says: "joins a word and a condition with OR",
-    action:
-      "Join only words, such as memory OR attention, or only conditions of one key, such as tag:a OR tag:b. For a word or a condition, do one search for the word and one search for the condition.",
-  },
-  "two-keys": {
-    says: "joins conditions of two keys with OR",
-    action:
-      "Join conditions of one key, such as tag:a OR tag:b. Write an or of two keys in the filter.",
-  },
-  "excluded-in-or": {
-    says: "has a - in an OR",
-    action:
-      "Remove the -, or exclude the term apart from the OR, such as memory OR attention -survey.",
-  },
-  "more-in-parentheses": {
-    says: "has parentheses with an OR, and the parentheses hold more than the terms of that OR",
-    action:
-      "Put in parentheses only the words or the conditions that OR joins, such as (memory OR attention) author:Posner.",
-  },
-  "nested-parentheses": {
-    says: "has parentheses with an OR in other parentheses with an OR",
-    action: "Write one level of parentheses, such as (a OR b OR c).",
-  },
-  "excluded-parentheses": {
-    says: "has a - before a parenthesis",
-    action:
-      "Put a - before each word to exclude, such as -memory -attention. The search then removes each match that has one of these words.",
-  },
-};
-
-const KEY_BEFORE_PARENTHESES = regex(
-  '^(?<key>(?<minus>[-－]?)[^\\s:：()（）]+[:：])[(（](?<inside>[^-－\\s()（）"][^\\s()（）"]*(?:\\s+OR\\s+[^-－\\s()（）"][^\\s()（）"]*)+)[)）]',
-  "u",
-);
-const OR_BETWEEN = /\s+OR\s+/u;
-
-export function keyBeforeEach(rest: string): string | undefined {
-  const { key, minus, inside } =
-    KEY_BEFORE_PARENTHESES.exec(rest)?.groups ?? {};
-  if (key === undefined || inside === undefined) return undefined;
-  const join = minus === "" ? " OR " : " ";
-  return inside
-    .split(OR_BETWEEN)
-    .map((value) => key + value)
-    .join(join);
-}
-
 function searchFault(text: string, found: SearchProblem): PlainFault {
-  const quoted = JSON.stringify(text);
+  const base = {
+    kind: "plain",
+    code: "invalid-search",
+    reason: ["search", text, found],
+  } as const;
   switch (found.problem) {
-    case "no-word": {
-      const fault = (message: string, action: string): PlainFault => ({
-        kind: "plain",
-        code: "invalid-search",
-        message,
-        action,
-      });
-      const findOne =
-        "Give a word, such as climate, or a condition, such as author:Posner, or omit the search.";
-      if (text.trim() === "") return fault("The search is empty.", findOne);
-      if (found.excluded && found.conditions)
-        return fault(
-          `The search ${quoted} has a - before each word. A word to exclude needs a word to find, and the conditions alone do not count.`,
-          'Give a word to find, such as climate -model, or exclude the word in a filter, such as !title.icontains("model").',
-        );
-      return found.excluded
-        ? fault(
-            `The search ${quoted} has a - before each word, so it only excludes words.`,
-            "Give at least one word without - before it, such as climate -model, or omit the search.",
-          )
-        : fault(
-            `The search ${quoted} has no word with a letter or a number, and no condition.`,
-            findOne,
-          );
-    }
+    case "no-word":
+      return { ...base, indexAdvice: "search" };
     case "year":
+      return base;
+    case "form":
       return {
-        kind: "plain",
-        code: "invalid-search",
-        message: `year:${found.value} is not a year or a span of years.`,
-        action: "Write the year as 2019, 2015..2019, 2015.. or ..1990.",
+        ...base,
+        indexAdvice: "or",
+        form: found.part.kind,
+        at: { from: found.part.from, to: found.part.to },
       };
-    case "form": {
-      const { kind, text: part, from, to } = found.part;
-      const { says, action } = SEARCH_FORMS[kind];
-      const written =
-        kind === "word-or-condition"
-          ? keyBeforeEach(text.slice(from))
-          : undefined;
-      return {
-        kind: "plain",
-        code: "invalid-search",
-        at: { from, to },
-        form: kind,
-        message: `The part ${JSON.stringify(part)} of the search ${says}.`,
-        action: written
-          ? `Write ${written}, with the key before each value.`
-          : action,
-      };
-    }
   }
 }
 
@@ -346,43 +257,26 @@ function searchKindsFault(
   kinds: readonly SearchKind[],
   read: SearchText | null,
 ): { readonly fault: PlainFault; readonly index?: number } | null {
-  const fault = (message: string, action: string): PlainFault => ({
-    kind: "plain",
-    code: "invalid-search",
-    message,
-    action,
-  });
-  const known = dataset.searchKinds;
-  const listed = (joint: "and" | "or") =>
-    known.length === 1
-      ? known[0]!
-      : `${known.slice(0, -1).join(", ")} ${joint} ${known.at(-1)}`;
-  if (read === null || read.terms.length === 0)
-    return {
-      fault: fault(
-        `searchKinds names the kinds of units that the words of a search match, and ${read ? "the search has only conditions" : "the request has no search"}.`,
-        read
-          ? "Give a word in the search, or omit searchKinds."
-          : "Give a search with a word, or omit searchKinds.",
-      ),
-    };
-  if (kinds.length === 0)
-    return {
-      fault: fault(
-        "searchKinds is empty, so the search reads no unit.",
-        `Name ${listed("or")} in searchKinds, or omit searchKinds to read each kind.`,
-      ),
-    };
-  const index = kinds.findIndex((kind) => !known.includes(kind));
-  return index === -1
-    ? null
-    : {
+  const index =
+    read === null || read.terms.length === 0
+      ? null
+      : kinds.findIndex((kind) => !dataset.searchKinds.includes(kind));
+  if (index === -1 && kinds.length > 0) return null;
+  return {
+    ...(index !== null && index >= 0 && { index }),
+    fault: {
+      kind: "plain",
+      code: "invalid-search",
+      indexAdvice: "search",
+      reason: [
+        "search-kinds",
+        { family: dataset.family, searchKinds: dataset.searchKinds },
+        !!read,
         index,
-        fault: fault(
-          `${dataset.family} searches ${listed("and")} units, and searchKinds[${index}] is ${JSON.stringify(kinds[index])}.`,
-          `Name only ${listed("or")} in searchKinds, or omit searchKinds.`,
-        ),
-      };
+        index === null ? null : (kinds[index] ?? null),
+      ],
+    },
+  };
 }
 
 function joinFilters<Item, Needs>(
@@ -424,6 +318,299 @@ function withHit(
   };
 }
 
+function parseRequest(
+  dataset: QueryDataset,
+  request: Omit<ItemQueryRequest, "libraries">,
+  {
+    indexed,
+    sourceCheck,
+  }: { indexed: boolean; sourceCheck?: FormulaSourceCheck | undefined },
+) {
+  let context: QueryContext | undefined;
+  for (const member of ["item", "attachment"] as const) {
+    const key = request.context?.[member];
+    if (key === undefined) continue;
+    const parsed = parseIndexedKey(key);
+    if (!parsed || (parsed.groupID !== null && parsed.groupID <= 0)) {
+      return ItemQueryError.make({
+        dataset,
+        location: { argument: "context", path: `context.${member}` },
+        fault: {
+          kind: "plain",
+          code: "invalid-context",
+          reason: ["context-key", member, key],
+        },
+      });
+    }
+    context = { ...context, [member]: key };
+  }
+
+  let read: SearchText | null = null;
+  if (request.search !== undefined) {
+    const found = readSearch(request.search);
+    if ("problem" in found) {
+      const fault = searchFault(request.search, found);
+      return ItemQueryError.make({
+        dataset,
+        location: {
+          argument: "search",
+          ...(fault.at && { span: fault.at }),
+        },
+        argumentText: request.search,
+        fault,
+      });
+    }
+    read = found;
+  }
+  const words = indexed && read !== null && read.terms.length > 0;
+  if (request.searchKinds !== undefined) {
+    const found = searchKindsFault(dataset, request.searchKinds, read);
+    if (found)
+      return ItemQueryError.make({
+        dataset,
+        location: {
+          argument: "searchKinds",
+          ...(found.index !== undefined && {
+            index: found.index,
+            path: `searchKinds[${found.index}]`,
+          }),
+        },
+        argumentText: JSON.stringify(request.searchKinds),
+        fault: found.fault,
+      });
+  }
+
+  const fields = request.fields ?? dataset.defaultFields;
+  const formulas = planFormulas(dataset, {
+    formulas: request.formulas,
+    filter: request.filter,
+    fields,
+    context,
+    policy: request.onFormulaFault ?? "fail",
+    sourceCheck,
+  });
+  if (isItemQueryError(formulas)) return formulas;
+
+  let filter: FilterPlan<never, unknown> | null = null;
+  if (request.filter !== undefined) {
+    const planned = dataset.planFilter(request.filter, context, {
+      formula: formulas.resolve,
+      match: words ? "lift" : "no-search",
+    });
+    if ("kind" in planned) {
+      if (planned.kind === "reads-faulted-formula")
+        return formulas.filterFailure(planned);
+      return ItemQueryError.make({
+        dataset,
+        context,
+        fault: planned,
+        location: {
+          argument: "filter",
+          span:
+            planned.kind === "syntax"
+              ? { from: planned.fault.from, to: planned.fault.to }
+              : planned.at,
+        },
+        argumentText: request.filter,
+      });
+    }
+    filter = planned;
+  }
+
+  const paths: PlannedPath<never, unknown>[] = [];
+  const columns: PlannedColumn[] = [];
+  for (const [index, text] of fields.entries()) {
+    const formula = formulas.column(index);
+    if (isItemQueryError(formula)) return formula;
+    if (formula === "left-out") continue;
+    if (formula !== null) {
+      columns.push(formula);
+      continue;
+    }
+    if (isSearchColumn(text)) {
+      if (!words) {
+        return ItemQueryError.make({
+          dataset,
+          location: { argument: "fields", index, path: `fields[${index}]` },
+          argumentText: JSON.stringify(fields),
+          fault: {
+            kind: "plain",
+            code: "matches-without-search",
+            indexAdvice: "fields",
+            reason: ["search-field", text, !!read],
+          },
+        });
+      }
+      columns.push({ kind: "search", field: text });
+      continue;
+    }
+    const path = planPath(text, dataset.resolvePath);
+    if ("kind" in path) {
+      return ItemQueryError.make({
+        dataset,
+        fault: path,
+        location: { argument: "fields", index, path: `fields[${index}]` },
+        argumentText: JSON.stringify(fields),
+      });
+    }
+    paths.push(path);
+    columns.push({ kind: "path", path });
+  }
+
+  let group: PlannedGroup<never, unknown> | null = null;
+  if (request.group !== undefined) {
+    const text = request.group;
+    const fail = (fault: ItemQueryFault) =>
+      ItemQueryError.make({
+        dataset,
+        fault,
+        location: { argument: "group" },
+        argumentText: text,
+      });
+    const byFormula = formulaOrderFault("invalid-group", text);
+    if (byFormula) return fail(byFormula);
+    const path = planPath(text, dataset.resolvePath);
+    if ("kind" in path) return fail(path);
+    if (!canGroup(path.shape, path.each))
+      return fail({
+        kind: "group",
+        problem:
+          path.each > 1
+            ? "each"
+            : path.each === 0 && path.shape.kind === "list"
+              ? "list"
+              : "scalar",
+        name: text,
+        at: { from: 0, to: text.length },
+      });
+    group = { ...path, values: groupValues(path) };
+  }
+
+  const sort = request.sort ?? (words ? RELEVANCE_ORDER : dataset.defaultSort);
+  const sorts: PlannedSort<never, unknown>[] = [];
+  for (const [index, { field, direction }] of sort.entries()) {
+    const byFormula = formulaOrderFault("unsortable-field", field);
+    if (byFormula) {
+      return ItemQueryError.make({
+        dataset,
+        location: { argument: "sort", index, path: `sort[${index}].field` },
+        argumentText: JSON.stringify(sort),
+        fault: byFormula,
+      });
+    }
+    if (field === RELEVANCE) {
+      if (!words) {
+        return ItemQueryError.make({
+          dataset,
+          location: { argument: "sort", index, path: `sort[${index}].field` },
+          argumentText: JSON.stringify(sort),
+          fault: {
+            kind: "plain",
+            code: "relevance-without-search",
+            indexAdvice: "sort",
+            reason: ["relevance", !!read],
+          },
+        });
+      }
+      sorts.push({ kind: "relevance", direction });
+      continue;
+    }
+    const sortable = dataset.sortable(field);
+    if (!sortable) {
+      return ItemQueryError.make({
+        dataset,
+        location: { argument: "sort", index, path: `sort[${index}].field` },
+        argumentText: JSON.stringify(sort),
+        fault: {
+          kind: "unknown",
+          role: "sortable-field",
+          name: field,
+          at: { from: 0, to: field.length },
+        },
+      });
+    }
+    sorts.push({ kind: "field", direction, ...sortable });
+  }
+  const tieBreakers = dataset.tieBreakers.filter(
+    (tie) => !sort.some(({ field }) => field === tie.field),
+  );
+  for (const { field, direction } of tieBreakers) {
+    sorts.push({ kind: "field", direction, ...dataset.sortable(field)! });
+  }
+
+  const limit = request.limit ?? null;
+  if (limit !== null && !(Number.isSafeInteger(limit) && limit > 0)) {
+    return ItemQueryError.make({
+      dataset,
+      location: { argument: "limit" },
+      fault: {
+        kind: "plain",
+        code: "invalid-limit",
+        reason: ["limit", limit],
+      },
+    });
+  }
+
+  const planned = formulas.finish();
+  const normalized = sort.map(({ field, direction }) => ({
+    field,
+    direction,
+  }));
+  return {
+    dataset,
+    query: {
+      filter: request.filter ?? null,
+      ...(read && { search: read.text }),
+      fields: [...fields],
+      sort: normalized,
+      limit,
+      ...(request.group === undefined ? {} : { group: request.group }),
+      ...(context === undefined ? {} : { context }),
+      ...(request.formulas === undefined
+        ? {}
+        : { formulas: { ...request.formulas } }),
+    },
+    read,
+    context,
+    filter,
+    paths,
+    formulas: planned.planned,
+    unusedFormulas: planned.unused,
+    formulaDiagnostics: planned.diagnostics,
+    columns,
+    group,
+    groupNeeds: group ? [group.needs] : [],
+    order: [...normalized, ...tieBreakers],
+    sorts,
+  };
+}
+
+export function checkQuery(
+  dataset: QueryDataset,
+  query: Omit<ItemQueryRequest, "libraries"> & {
+    customFields?: readonly string[] | undefined;
+  },
+  indexed: boolean,
+) {
+  const parsed = parseRequest(dataset, query, { indexed });
+  if (isItemQueryError(parsed)) return parsed;
+  if (
+    parsed.read &&
+    ((!indexed && parsed.read.terms.length > 0) || parsed.read.hints.length > 0)
+  )
+    return ItemQueryError.make({
+      dataset,
+      location: { argument: "search" },
+      fault: {
+        kind: "plain",
+        code: "invalid-search",
+        indexAdvice: "search",
+        reason: ["conditions"],
+      },
+    });
+  return customFieldError(parsed, query.customFields ?? []);
+}
+
 export function planRequest(
   dataset: QueryDataset,
   request: ItemQueryRequest,
@@ -434,6 +621,7 @@ export function planRequest(
   ItemQueryDatabase
 > {
   return Effect.gen(function* () {
+    const sourceCheck = yield* sources.formulaSourceCheck(request);
     const libraryIDs = request.libraries.map((library) => library.libraryID);
     const repeated = libraryIDs.findIndex(
       (libraryID, index) => libraryIDs.indexOf(libraryID) !== index,
@@ -445,251 +633,17 @@ export function planRequest(
         fault: {
           kind: "plain",
           code: "duplicate-library",
-          message: `The request names the Library with the local ID ${libraryIDs[repeated]} twice.`,
-          action: "Name each Target Library once.",
+          reason: ["duplicate-library", libraryIDs[repeated]!],
         },
       });
     }
 
-    let context: QueryContext | undefined;
-    for (const member of ["item", "attachment"] as const) {
-      const key = request.context?.[member];
-      if (key === undefined) continue;
-      const parsed = parseIndexedKey(key);
-      if (!parsed || (parsed.groupID !== null && parsed.groupID <= 0)) {
-        return yield* ItemQueryError.make({
-          dataset,
-          location: { argument: "context", path: `context.${member}` },
-          fault: {
-            kind: "plain",
-            code: "invalid-context",
-            message: `this.${member} names ${JSON.stringify(key)}, which is not an Indexed Key.`,
-            action:
-              'Bind an Indexed Key: a Zotero Key such as "ABCD2345", with g<groupID> after it for a group Library.',
-          },
-        });
-      }
-      context = { ...context, [member]: key };
-    }
-
-    let read: SearchText | null = null;
-    if (request.search !== undefined) {
-      const found = readSearch(request.search);
-      if ("problem" in found) {
-        const fault = searchFault(request.search, found);
-        return yield* ItemQueryError.make({
-          dataset,
-          location: {
-            argument: "search",
-            ...(fault.at && { span: fault.at }),
-          },
-          argumentText: request.search,
-          fault,
-        });
-      }
-      read = found;
-    }
-    const words = read !== null && read.terms.length > 0;
-    if (request.searchKinds !== undefined) {
-      const found = searchKindsFault(dataset, request.searchKinds, read);
-      if (found)
-        return yield* ItemQueryError.make({
-          dataset,
-          location: {
-            argument: "searchKinds",
-            ...(found.index !== undefined && {
-              index: found.index,
-              path: `searchKinds[${found.index}]`,
-            }),
-          },
-          argumentText: JSON.stringify(request.searchKinds),
-          fault: found.fault,
-        });
-    }
-
-    const fields = request.fields ?? dataset.defaultFields;
-    const sourceCheck = yield* sources.formulaSourceCheck(request);
-    const formulas = planFormulas(dataset, {
-      formulas: request.formulas,
-      filter: request.filter,
-      fields,
-      context,
-      policy: request.onFormulaFault ?? "fail",
+    const parsed = parseRequest(dataset, request, {
+      indexed: true,
       sourceCheck,
     });
-    if (isItemQueryError(formulas)) return yield* formulas;
-
-    let filter: FilterPlan<never, unknown> | null = null;
-    if (request.filter !== undefined) {
-      const planned = dataset.planFilter(request.filter, context, {
-        formula: formulas.resolve,
-        match: words ? "lift" : "no-search",
-      });
-      if ("kind" in planned) {
-        if (planned.kind === "reads-faulted-formula")
-          return yield* formulas.filterFailure(planned);
-        return yield* ItemQueryError.make({
-          dataset,
-          context,
-          fault: planned,
-          location: {
-            argument: "filter",
-            span:
-              planned.kind === "syntax"
-                ? { from: planned.fault.from, to: planned.fault.to }
-                : planned.at,
-          },
-          argumentText: request.filter,
-        });
-      }
-      filter = planned;
-    }
-
-    const paths: PlannedPath<never, unknown>[] = [];
-    const columns: PlannedColumn[] = [];
-    for (const [index, text] of fields.entries()) {
-      const formula = formulas.column(index);
-      if (isItemQueryError(formula)) return yield* formula;
-      if (formula === "left-out") continue;
-      if (formula !== null) {
-        columns.push(formula);
-        continue;
-      }
-      if (isSearchColumn(text)) {
-        if (!words) {
-          return yield* ItemQueryError.make({
-            dataset,
-            location: { argument: "fields", index, path: `fields[${index}]` },
-            argumentText: JSON.stringify(fields),
-            fault: {
-              kind: "plain",
-              code: "matches-without-search",
-              message: read
-                ? `${text} ${SEARCH_COLUMN_PREDICATES[text]}, and the search has only conditions.`
-                : `${text} ${SEARCH_COLUMN_PREDICATES[text]}, and the request has no search.`,
-              action: read
-                ? `Give a word in the search, or remove ${text} from the fields.`
-                : `Give a search, or remove ${text} from the fields.`,
-            },
-          });
-        }
-        columns.push({ kind: "search", field: text });
-        continue;
-      }
-      const path = planPath(text, dataset.resolvePath);
-      if ("kind" in path) {
-        return yield* ItemQueryError.make({
-          dataset,
-          fault: path,
-          location: { argument: "fields", index, path: `fields[${index}]` },
-          argumentText: JSON.stringify(fields),
-        });
-      }
-      paths.push(path);
-      columns.push({ kind: "path", path });
-    }
-
-    let group: PlannedGroup<never, unknown> | null = null;
-    if (request.group !== undefined) {
-      const text = request.group;
-      const fail = (fault: ItemQueryFault) =>
-        ItemQueryError.make({
-          dataset,
-          fault,
-          location: { argument: "group" },
-          argumentText: text,
-        });
-      const byFormula = formulaOrderFault("invalid-group", text);
-      if (byFormula) return yield* fail(byFormula);
-      const path = planPath(text, dataset.resolvePath);
-      if ("kind" in path) return yield* fail(path);
-      if (!canGroup(path.shape, path.each))
-        return yield* fail({
-          kind: "group",
-          problem:
-            path.each > 1
-              ? "each"
-              : path.each === 0 && path.shape.kind === "list"
-                ? "list"
-                : "scalar",
-          name: text,
-          at: { from: 0, to: text.length },
-        });
-      group = { ...path, values: groupValues(path) };
-    }
-
-    const sort =
-      request.sort ?? (words ? RELEVANCE_ORDER : dataset.defaultSort);
-    const sorts: PlannedSort<never, unknown>[] = [];
-    for (const [index, { field, direction }] of sort.entries()) {
-      const byFormula = formulaOrderFault("unsortable-field", field);
-      if (byFormula) {
-        return yield* ItemQueryError.make({
-          dataset,
-          location: { argument: "sort", index, path: `sort[${index}].field` },
-          argumentText: JSON.stringify(sort),
-          fault: byFormula,
-        });
-      }
-      if (field === RELEVANCE) {
-        if (!words) {
-          return yield* ItemQueryError.make({
-            dataset,
-            location: { argument: "sort", index, path: `sort[${index}].field` },
-            argumentText: JSON.stringify(sort),
-            fault: {
-              kind: "plain",
-              code: "relevance-without-search",
-              message: read
-                ? "relevance puts the rows in the order of how well they match the words of the search, and the search has only conditions."
-                : "relevance puts the rows in the order of how well they match the search, and the request has no search.",
-              action: read
-                ? "Give a word in the search, or sort by another field, such as dateModified."
-                : "Give a search, or sort by another field, such as dateModified.",
-            },
-          });
-        }
-        sorts.push({ kind: "relevance", direction });
-        continue;
-      }
-      const sortable = dataset.sortable(field);
-      if (!sortable) {
-        return yield* ItemQueryError.make({
-          dataset,
-          location: { argument: "sort", index, path: `sort[${index}].field` },
-          argumentText: JSON.stringify(sort),
-          fault: {
-            kind: "unknown",
-            role: "sortable-field",
-            name: field,
-            at: { from: 0, to: field.length },
-          },
-        });
-      }
-      sorts.push({ kind: "field", direction, ...sortable });
-    }
-    const tieBreakers = dataset.tieBreakers.filter(
-      (tie) => !sort.some(({ field }) => field === tie.field),
-    );
-    for (const { field, direction } of tieBreakers) {
-      sorts.push({ kind: "field", direction, ...dataset.sortable(field)! });
-    }
-
-    const limit = request.limit ?? null;
-    if (limit !== null && !(Number.isSafeInteger(limit) && limit > 0)) {
-      return yield* ItemQueryError.make({
-        dataset,
-        location: { argument: "limit" },
-        fault: {
-          kind: "plain",
-          code: "invalid-limit",
-          message: `The limit ${limit} is not a positive integer.`,
-          action:
-            "Use a positive integer, or omit the limit to get every match.",
-        },
-      });
-    }
-
+    if (isItemQueryError(parsed)) return yield* parsed;
+    const { read, context, filter, ...plan } = parsed;
     const search =
       read &&
       (yield* resolveSearch(
@@ -710,25 +664,8 @@ export function planRequest(
       conditions = planned;
     }
 
-    const planned = formulas.finish();
-    const normalized = sort.map(({ field, direction }) => ({
-      field,
-      direction,
-    }));
     return {
-      dataset,
-      query: {
-        filter: request.filter ?? null,
-        ...(search && { search: search.text }),
-        fields: [...fields],
-        sort: normalized,
-        limit,
-        ...(request.group === undefined ? {} : { group: request.group }),
-        ...(context === undefined ? {} : { context }),
-        ...(request.formulas === undefined
-          ? {}
-          : { formulas: { ...request.formulas } }),
-      },
+      ...plan,
       filter: joinFilters(filter, conditions),
       requestFilter: filter,
       search:
@@ -740,15 +677,6 @@ export function planRequest(
             (kind) => request.searchKinds?.includes(kind) ?? true,
           ),
         ),
-      paths,
-      formulas: planned.planned,
-      unusedFormulas: planned.unused,
-      formulaDiagnostics: planned.diagnostics,
-      columns,
-      group,
-      groupNeeds: group ? [group.needs] : [],
-      order: [...normalized, ...tieBreakers],
-      sorts,
     };
   });
 }

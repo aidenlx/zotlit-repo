@@ -1,12 +1,6 @@
 ---
 name: obsidian-asar-extract
-description: |
-  Extract and format Obsidian's runtime source (app.js and siblings) from an Obsidian
-  `.asar` archive into `node_modules/.ob-rev-<version>/` so it can be grepped and read for
-  reverse engineering. Use this whenever you need to inspect Obsidian internals, look up a
-  minified export, hook an undocumented API, read Obsidian's own `app.css` stylesheet
-  (a theme variable's value, such as `--text-faint`, for a contrast check) — anytime the analysis needs a readable
-  `app.js` or `app.css` and it isn't extracted yet.
+description: Extract Obsidian's own app.js and app.css from an .asar archive into node_modules/.ob-rev-<version>/. Use when a task must read Obsidian internals, an undocumented API or the value of a theme variable.
 ---
 
 # Extract Obsidian source for reverse engineering

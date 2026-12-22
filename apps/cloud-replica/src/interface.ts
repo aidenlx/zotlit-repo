@@ -1,9 +1,15 @@
 import { Schema } from "effect";
 
-import type { Diagnostic } from "@zotlit/query-views/worker/item-query/contract.ts";
+import type { Diagnostic } from "@zotlit/item-query";
+import {
+  QUERY_ID_FORM,
+  QUERY_ID_MAX_LENGTH,
+} from "@zotlit/query-views/worker/item-query/contract.ts";
 
-export const CLI_ARGUMENTS_SHAPE =
-  "The arguments must be an object that maps each parameter name to a text value.";
+export const QUERY_CAPABILITIES = { wordSearch: "none" } as const;
+
+import { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/render.ts";
+export { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/render.ts";
 
 /**
  * The arguments of a ZotLit Query CLI command, flag name to value, as `obsidian zotlit:query` takes them (ADR 0071).
@@ -21,6 +27,23 @@ export type CliArguments = typeof CliArguments.Type;
  * A defect of the query code answers `ok: false` with an {@link InternalErrorDiagnostic}: no read rejects.
  */
 export type CliAnswer = string;
+
+export const QUERY_ID_RULE = `The id of a read must be ${QUERY_ID_FORM}.`;
+
+/**
+ * The id that the caller gives to a read (`query`, `values`, `schema`), so that `cancel` names that read. One read at a time holds an id.
+ */
+export const QueryId = Schema.String.annotate({ message: QUERY_ID_RULE }).check(
+  Schema.isPattern(/^[\w.-]+$/, { message: QUERY_ID_RULE }),
+  Schema.isMaxLength(QUERY_ID_MAX_LENGTH, { message: QUERY_ID_RULE }),
+);
+
+/**
+ * The answer of `cancel`. `stopping`: a read with this id runs; it stops at its next pause and answers `query-time-limit`. `not-running`: no read with this id runs, and nothing changes. `invalid-request`: the id does not have the form of {@link QueryId}.
+ */
+export type CancelAnswer =
+  | { readonly state: "stopping" | "not-running" }
+  | { readonly state: "invalid-request"; readonly reason: string };
 
 export const SYNC_REQUEST_RULES = {
   userID:
@@ -43,11 +66,14 @@ export const SyncRequest = Schema.Struct({
       Schema.isGreaterThan(0, { message: SYNC_REQUEST_RULES.userID }),
     )
     .annotateKey({ messageMissingKey: SYNC_REQUEST_RULES.userID }),
-  apiKey: Schema.String.annotate({ message: SYNC_REQUEST_RULES.apiKey })
-    .check(Schema.isNonEmpty({ message: SYNC_REQUEST_RULES.apiKey }))
-    .annotateKey({ messageMissingKey: SYNC_REQUEST_RULES.apiKey }),
+  apiKey: Schema.RedactedFromValue(
+    Schema.String.annotate({ message: SYNC_REQUEST_RULES.apiKey }).check(
+      Schema.isNonEmpty({ message: SYNC_REQUEST_RULES.apiKey }),
+    ),
+  ).annotateKey({ messageMissingKey: SYNC_REQUEST_RULES.apiKey }),
 }).annotate({ message: SYNC_REQUEST_SHAPE });
-export type SyncRequest = typeof SyncRequest.Type;
+export type SyncRequest = typeof SyncRequest.Encoded;
+export type SyncCommand = typeof SyncRequest.Type;
 
 /**
  * The answer of `sync` to a request that does not have the shape of {@link SyncRequest}. The object does not change.
@@ -117,7 +143,6 @@ type WithoutCopy<S> = S extends { readonly copy: Copy }
 /** The status of an object that holds no copy: no sync ran, the first sync runs, the last sync was refused or failed and left no copy that a reader can open, the store lost the copy, an update of ZotLit changed the format of the copy, or an erase runs. */
 export type NoCopyStatus = WithoutCopy<ReplicaStatus>;
 
-/** The diagnostic of a read on an object with no copy. `replica` is the answer of `status()` that says why. */
 export interface NoCopyDiagnostic extends Diagnostic {
   readonly code: "source-unavailable";
   readonly replica: NoCopyStatus;
@@ -139,12 +164,19 @@ export interface ReplicaMethods {
   /** Starts a sync in the alarm of the object, or joins the sync that runs, and answers the state. A new sync answers after its alarm is set. During an erase, `sync` answers after the erase, and the sync starts then. */
   sync(request: SyncRequest): Promise<ReplicaStatus | InvalidSyncRequest>;
   status(): Promise<ReplicaStatus>;
-  /** `zotlit:query` on the copy. A query starts no sync and does not wait for the end of a sync. When the object holds a copy, the query waits until the steps of the lifecycle that came before it have run. */
-  query(args: CliArguments): Promise<CliAnswer>;
-  /** `zotlit:query-values` on the copy. */
-  values(args: CliArguments): Promise<CliAnswer>;
-  /** `zotlit:query-schema`. */
-  schema(args: CliArguments): Promise<CliAnswer>;
+  /**
+   * `zotlit:query` on the copy. A query starts no sync and does not wait for the end of a sync. When the object holds a copy, the query waits until the steps of the lifecycle that came before it have run.
+   * `id` ({@link QueryId}) names the read for `cancel`. An id that another running read holds answers `query-id-in-use`, and an id of another form answers `invalid-argument`.
+   */
+  query(args: CliArguments, id?: string): Promise<CliAnswer>;
+  /** `zotlit:query-values` on the copy. `id` as in `query`. */
+  values(args: CliArguments, id?: string): Promise<CliAnswer>;
+  /** `zotlit:query-schema`. `id` as in `query`. */
+  schema(args: CliArguments, id?: string): Promise<CliAnswer>;
+  /**
+   * Stops the read with this id at its next pause, and answers at once: the read answers `query-time-limit`. The clock of the object does not stop a read, because on Cloudflare it moves only by the length of a pause, so the caller calls `cancel` when its own limit for the read is reached (`QUERY_TIME_LIMIT_MS` after its call), and does not wait for the answer of the read.
+   */
+  cancel(id: string): Promise<CancelAnswer>;
   /** `zotlit:query-guide`. */
   guide(args: CliArguments): Promise<CliAnswer>;
   /** Removes the copy and each row of the object. It stops a sync that runs, and waits for each read that started before it. */

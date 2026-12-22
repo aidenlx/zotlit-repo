@@ -1,21 +1,25 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { typescriptVersion } from "tsrs";
+import type { InterfaceDeclaration } from "tsrs/ast";
+import { isInterfaceDeclaration } from "tsrs/ast";
+import type { Program } from "tsrs/sync";
+import { API } from "tsrs/sync";
+
 import type {
   ContractIR,
   ContractReference,
   ContractRootIR,
   RuntimeContractIR,
-} from "#contract/ir.ts";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { Project, ts } from "ts-morph";
-
-import { FIELD_ALIASES } from "@zotlit/zotero-types";
-import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
-
-import type { ContractRoot } from "../src/contract/roots.ts";
+} from "@zotlit/shared/template-contract";
+import type { ContractRoot } from "@zotlit/shared/template-contract";
 import {
   CONTRACT_VERSION,
   templateSlotsForRoot,
-} from "../src/contract/roots.ts";
+} from "@zotlit/shared/template-contract";
+import { FIELD_ALIASES } from "@zotlit/zotero-types";
+import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
+
 import { ZT_FIELD_ALIASES } from "../src/lib/context/zt-field-aliases.ts";
 import { CHILD_ITEM_TYPES } from "../src/lib/item-types.ts";
 import {
@@ -71,39 +75,17 @@ interface ZoteroSchema {
 
 const CHILD_ITEM_TYPE_NAMES: ReadonlySet<string> = new Set(CHILD_ITEM_TYPES);
 
-const project = new Project({ tsConfigFilePath: "tsconfig.lib.json" });
+const SRC_DIR = resolve("src");
+const TSCONFIG = resolve("tsconfig.lib.json");
 
-if (
-  !project
-    .getSourceFiles()
-    .some((file) => file.getInterface(TEMPLATE_ITEM_BASE_DATA) !== undefined)
-) {
-  throw new Error(
-    `Contract generation requires an interface named ${TEMPLATE_ITEM_BASE_DATA}, which no longer exists`,
-  );
-}
-
-const extractor = new ContractExtractor(resolve("src"));
-
-const roots: Partial<Record<ContractRoot, ContractRootIR>> = {};
-for (const root of EMITTED_ROOTS) {
-  const { module, type, references } = ROOT_DECLARATIONS[root];
-  const declaration = project
-    .getSourceFileOrThrow(module)
-    .getInterfaceOrThrow(type);
-  roots[root] = {
-    type: extractor.addRoot(declaration),
-    templates: templateSlotsForRoot(root),
-    references,
-  };
-}
+const { roots, types } = extractContract();
 
 const ir: ContractIR = {
   $comment: BANNER,
   contractVersion: CONTRACT_VERSION,
   roots,
   itemTypes: extractItemTypes(zoteroSchema),
-  types: extractor.types,
+  types,
 };
 
 if (
@@ -130,8 +112,55 @@ for (const root of EMITTED_ROOTS) {
 console.log(
   `Contract v${CONTRACT_VERSION}: ${EMITTED_ROOTS.join(", ")} from ${
     Object.keys(ir.types).length
-  } types (TypeScript ${ts.version}).`,
+  } types (TypeScript ${typescriptVersion}).`,
 );
+
+function extractContract(): Pick<ContractIR, "roots" | "types"> {
+  using api = new API({ cwd: process.cwd() });
+  const project = api
+    .createSnapshot({ openProjects: [TSCONFIG] })
+    .getConfiguredProject(TSCONFIG);
+  if (!project) throw new Error(`TypeScript opened no project for ${TSCONFIG}`);
+  const { program } = project;
+
+  if (
+    !program
+      .getSourceFileNames()
+      .filter((name) => name.startsWith(SRC_DIR))
+      .some((name) => findInterface(program, name, TEMPLATE_ITEM_BASE_DATA))
+  ) {
+    throw new Error(
+      `Contract generation requires an interface named ${TEMPLATE_ITEM_BASE_DATA}, which no longer exists`,
+    );
+  }
+
+  const extractor = new ContractExtractor(SRC_DIR, project);
+  const roots: Partial<Record<ContractRoot, ContractRootIR>> = {};
+  for (const root of EMITTED_ROOTS) {
+    const { module, type, references } = ROOT_DECLARATIONS[root];
+    const declaration = findInterface(program, resolve(module), type);
+    if (!declaration) {
+      throw new Error(`Contract root ${type} is not an interface of ${module}`);
+    }
+    roots[root] = {
+      type: extractor.addRoot(declaration),
+      templates: templateSlotsForRoot(root),
+      references,
+    };
+  }
+  return { roots, types: extractor.types };
+}
+
+function findInterface(
+  program: Program,
+  file: string,
+  name: string,
+): InterfaceDeclaration | undefined {
+  return program
+    .getSourceFile(file)
+    ?.statements.filter(isInterfaceDeclaration)
+    .find((statement) => statement.name.text === name);
+}
 
 function writeJson(name: string, value: unknown): Promise<void> {
   return writeFile(join(OUT_DIR, name), `${JSON.stringify(value, null, 2)}\n`);

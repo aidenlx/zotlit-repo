@@ -3,7 +3,18 @@ import { configure, reset } from "@logtape/logtape";
 import { Redacted } from "effect";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { CLOUD_REQUEST_DEADLINE_MS } from "@zotlit/shared/cloud-request";
 
 import type { Fetch } from "./cloud-api.ts";
 import {
@@ -92,11 +103,14 @@ function run(fetchFn: Fetch, controller = new AbortController()) {
     clientVersion: "2.3.0",
     credentialName: "Zotero on lab-mac",
     fetch: fetchFn,
+    newController: () => new AbortController(),
     sleep: async (ms) => {
       sleeps.push(ms);
-      clock += ms;
+      if (vi.isFakeTimers())
+        await new Promise<void>((resolve) => setTimeout(resolve, ms));
+      else clock += ms;
     },
-    now: () => clock,
+    now: () => (vi.isFakeTimers() ? Date.now() : clock),
     openPage: (url) => opened.push(url),
     signal: controller.signal,
   };
@@ -125,6 +139,123 @@ afterAll(async () => {
 });
 beforeEach(() => {
   logs.length = 0;
+});
+
+describe("sign-in deadlines", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const approved = (expires_in: number) =>
+    server(
+      [{ status: 200, body: tokenAnswer }],
+      { status: 201, body: credential },
+      { ...codeAnswer, expires_in },
+    );
+
+  it.each(["headers", "body"] as const)(
+    "limits every request that stalls at the %s",
+    async (stall) => {
+      const trace = approved(30);
+      expect((await run(trace.fetchFn).result)?.username).toBe(credential.id);
+      vi.useFakeTimers();
+      for (const [index, target] of trace.sent.entries()) {
+        for (const seconds of [6, 30]) {
+          const { fetchFn } = approved(seconds);
+          const requests: AbortSignal[] = [];
+          const flow = run(async (url, init) => {
+            if (url !== target.url) return fetchFn(url, init);
+            requests.push(init.signal);
+            if (stall === "headers") return new Promise<Response>(() => {});
+            return new Response(new ReadableStream());
+          });
+          const initial = index === 0;
+          const mint = target.url.endsWith("/webdav_credentials");
+          const started = initial ? 0 : 5000;
+          const budget = initial
+            ? CLOUD_REQUEST_DEADLINE_MS
+            : Math.min(CLOUD_REQUEST_DEADLINE_MS, seconds * 1000 - started);
+          await vi.advanceTimersByTimeAsync(started + budget - 1);
+          expect(requests[0]?.aborted, target.url).toBe(false);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(requests[0]?.aborted, target.url).toBe(true);
+          await vi.runAllTimersAsync();
+          expect(flow.last()).toEqual({
+            _tag: "Failed",
+            reason: initial ? "offline" : mint ? "mint-unknown" : "expired",
+          });
+          expect(paneView(flow.last())).toMatchObject({
+            idle: !mint,
+            failure: { account: mint, checkAccount: mint },
+          });
+          expect(await flow.result).toBeUndefined();
+          expect(requests).toHaveLength(1);
+        }
+      }
+    },
+  );
+
+  it("ignores an approval at expiry even when the timer has not fired", async () => {
+    vi.useFakeTimers();
+    const { fetchFn, sent } = approved(6);
+    const flow = run(async (url, init) => {
+      const response = await fetchFn(url, init);
+      if (url.endsWith("/oauth2/token")) vi.setSystemTime(Date.now() + 1000);
+      return response;
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await flow.result).toBeUndefined();
+    expect(flow.last()).toEqual({ _tag: "Failed", reason: "expired" });
+    expect(sent).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("retries a timed-out poll with a fresh signal and the longer interval", async () => {
+    vi.useFakeTimers();
+    const { fetchFn } = approved(60);
+    const polls: AbortSignal[] = [];
+    const flow = run(async (url, init) => {
+      if (url.endsWith("/oauth2/token")) {
+        polls.push(init.signal);
+        if (polls.length === 1) return new Response(new ReadableStream());
+      }
+      return fetchFn(url, init);
+    });
+    await vi.advanceTimersByTimeAsync(
+      5000 + CLOUD_REQUEST_DEADLINE_MS + 10_000,
+    );
+    expect((await flow.result)?.username).toBe(credential.id);
+    expect(polls.map((signal) => signal.aborted)).toEqual([true, false]);
+    expect(flow.sleeps).toEqual([5000, 10_000]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels an active request and removes its timer even if the body stays open", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const started = Promise.withResolvers<AbortSignal>();
+    const flow = run(async (_url, init) => {
+      started.resolve(init.signal);
+      return new Response(new ReadableStream());
+    }, controller);
+    const active = await started.promise;
+    flow.dispatch({ _tag: "Cancel" });
+    controller.abort();
+    expect(await flow.result).toBeUndefined();
+    expect(active.aborted).toBe(true);
+    expect(flow.last()).toEqual({ _tag: "Idle" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("ends at expiry when the next poll would start too late", async () => {
+    vi.useFakeTimers();
+    const { fetchFn, sent } = approved(3);
+    const flow = run(fetchFn);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(flow.last()).toEqual({ _tag: "Failed", reason: "expired" });
+    expect(sent).toHaveLength(1);
+    await flow.result;
+  });
 });
 
 describe("signing in with the device flow", () => {
@@ -274,6 +405,34 @@ describe("signing in with the device flow", () => {
     expect(flow.last()).toEqual({ _tag: "Failed", reason });
     expect(sent.some((s) => s.url.includes("/webdav_credentials"))).toBe(false);
   });
+
+  it.each([201, 502, 504])(
+    "requires an account check before another attempt after HTTP %i with no credential",
+    async (status) => {
+      const { fetchFn, sent } = server([{ status: 200, body: tokenAnswer }], {
+        status,
+        body: undefined,
+      });
+      const flow = run(fetchFn);
+      expect(await flow.result).toBeUndefined();
+      expect(
+        sent.filter(({ url }) => url.endsWith("/webdav_credentials")),
+      ).toHaveLength(1);
+      expect(flow.last()).toEqual({ _tag: "Failed", reason: "mint-unknown" });
+      expect(paneView(flow.last())).toMatchObject({
+        idle: false,
+        failure: { account: true, checkAccount: true },
+      });
+      const start = { _tag: "Start", otherServer: undefined } as const;
+      expect(flow.dispatch(start)._tag).toBe("Failed");
+      expect(flow.dispatch({ _tag: "Failed", reason: "failed" })).toEqual({
+        _tag: "Failed",
+        reason: "mint-unknown",
+      });
+      expect(flow.dispatch({ _tag: "AccountChecked" })._tag).toBe("Idle");
+      expect(flow.dispatch(start)._tag).toBe("Requesting");
+    },
+  );
 
   it("ends as plan-required when the account has no plan", async () => {
     const { fetchFn } = server([{ status: 200, body: tokenAnswer }], {
@@ -478,6 +637,7 @@ describe("what the pane shows", () => {
           text: "zotlit-prefs-cloud-failed-offline",
           pricing: false,
           account: false,
+          checkAccount: false,
         },
       },
     ],
@@ -490,6 +650,7 @@ describe("what the pane shows", () => {
           text: "zotlit-prefs-cloud-failed-plan",
           pricing: true,
           account: false,
+          checkAccount: false,
         },
       },
     ],
@@ -502,6 +663,7 @@ describe("what the pane shows", () => {
           text: "zotlit-prefs-cloud-failed-not-saved",
           pricing: false,
           account: true,
+          checkAccount: false,
         },
       },
     ],
@@ -570,14 +732,13 @@ describe("decoding the answers of ZotLit Cloud", () => {
     });
   });
 
-  it("reads the credential, its id as the user name, and refuses a credential with no password", () => {
+  it("reads the credential and flags an uncertain connection if its password is missing", () => {
     expect(decodeMint(201, credential)).toMatchObject({
       _tag: "Minted",
       login: { username: "wd_8f2k" },
     });
     expect(decodeMint(201, { ...credential, password: undefined })).toEqual({
-      _tag: "Failed",
-      reason: "failed",
+      _tag: "Unknown",
     });
   });
 

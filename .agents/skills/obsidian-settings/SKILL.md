@@ -1,15 +1,6 @@
 ---
 name: obsidian-settings
-description: |
-  Write declarative settings for Obsidian plugins with the getSettingDefinitions() API.
-  Use when creating or editing a PluginSettingTab, adding settings controls (toggle, text, number,
-  dropdown, slider, file, folder, color, secret), building settings groups/lists/sub-pages, wiring
-  conditional visibility or validation, or touching ZotLit's setting tab, or a feature package's
-  settings page or rows. Also use when opening the settings modal from code, deep-linking to a
-  settings sub-page, or revealing/highlighting one setting row. Also use when the user mentions
-  "setting tab", "plugin settings", "getSettingDefinitions", "SettingControl",
-  "SettingDefinitionItem", "app.setting", or "openTabById", even if they don't explicitly ask for
-  this skill.
+description: Declarative settings of an Obsidian plugin with getSettingDefinitions(). Use when adding or changing a setting, a settings page or its validation and visibility, or when code opens the settings modal, a sub-page or one row.
 ---
 
 # Obsidian settings
@@ -20,8 +11,8 @@ description: |
   for `SettingTab`, `PluginSettingTab`, `SettingDefinitionItem`, `SettingControl` and
   `SettingPage`. Its comments say when each callback runs, what it persists and what
   `update()` and `refreshDomState()` refresh.
-- **Private API.** [`obsidian-ex.d.ts`](../../../packages/obsidian-kit/src/typings/obsidian-ex.d.ts)
-  declares `app.setting` and the `id` of a definition, a group and a page.
+- **Private API.** [`typings/index.d.ts`](../../../packages/obsidian-kit/src/typings/index.d.ts)
+  loads the declarations of `app.setting` and the `id` of a definition, a group and a page.
 - **Runtime behavior.** When the typings and the minimum Obsidian version (`minAppVersion` in
   `manifest.json`) differ, the `app.js` of the minimum version decides. Read it with
   `/obsidian-asar-extract`.

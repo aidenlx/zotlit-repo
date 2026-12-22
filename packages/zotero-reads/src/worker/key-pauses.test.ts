@@ -3,6 +3,8 @@ import { Effect, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { retryDelayMs } from "@zotlit/shared/retry-delay";
+
 import { makeKeyPauses } from "./key-pauses.ts";
 
 const ADDRESS = "https://api.zotero.org";
@@ -27,13 +29,14 @@ describe("the key pauses of the Web API source", () => {
         expect(secondPause).toBe(0);
         expect(pauses.size()).toBe(0);
 
-        const extend = yield* first.extend(60_000);
-        expect(extend).toBe(60_000);
+        yield* TestClock.adjust("5 seconds");
+        const extend = yield* first.extend(retryDelayMs(60_000));
+        expect(extend).toBe(65_000);
         expect(pauses.size()).toBe(1);
         const secondAfterExtend = yield* second.until;
         expect(secondAfterExtend).toBe(0);
         const firstExtended = yield* first.until;
-        expect(firstExtended).toBe(60_000);
+        expect(firstExtended).toBe(65_000);
 
         yield* TestClock.adjust("60 seconds");
         const firstExpired = yield* first.until;

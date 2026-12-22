@@ -1,6 +1,7 @@
 import type { ReplicaWorker } from "#__fixtures__/miniflare.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { expectDescription } from "@zotlit/query-views/__fixtures__/item-query/operational-diagnostic.ts";
 import type { WorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
@@ -102,6 +103,7 @@ describe("each read answers a JSON envelope", () => {
         ok: false,
         diagnostic: { code: "invalid-argument" },
       });
+      expectDescription(envelope.diagnostic);
       expect(JSON.stringify(envelope)).not.toContain("SECRET-VALUE");
     },
   );
@@ -125,6 +127,7 @@ describe("each read answers a JSON envelope", () => {
       ok: false,
       diagnostic: { code: "internal-error" },
     });
+    expectDescription(envelope.diagnostic);
     expect(JSON.stringify(envelope)).not.toContain("SECRET-TEXT");
     expect(worker.logs.join("\n")).toContain(
       "ZotLit Query failed with an internal error",

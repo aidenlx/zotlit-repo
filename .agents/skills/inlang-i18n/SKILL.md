@@ -1,6 +1,6 @@
 ---
 name: inlang-i18n
-description: "Word and define ZotLit UI messages in the Inlang Message Format and consume them through the generated JSON Language Pack facade. Use when editing messages/*.json, wording a command name, label or notice, adding interpolation or variants, changing locale resolution, or working with m.* calls."
+description: Word and define ZotLit UI messages in messages/*.json and read them through m.* calls. Use when adding or rewording a command name, label or notice, adding an input or a variant, or changing locale resolution.
 ---
 
 # Inlang messages + JSON Language Packs
@@ -99,33 +99,7 @@ Declarations run in source order:
 Matching is evaluated in source order. Use literal matches where needed and
 `*` as the catch-all.
 
-### Formatter examples
-
-```json
-{
-  "price": [
-    {
-      "declarations": [
-        "input amount",
-        "input currency",
-        "local formatted = amount: number style=currency currency=$currency"
-      ],
-      "match": { "formatted=*": "Price: {formatted}" }
-    }
-  ],
-  "event_date": [
-    {
-      "declarations": [
-        "input date",
-        "local formatted = date: datetime dateStyle=long timeZone=UTC"
-      ],
-      "match": { "formatted=*": "Date: {formatted}" }
-    }
-  ]
-}
-```
-
-Use an explicit `timeZone` when output must be stable across environments.
+The formatters in use are `plural`, `number` and `datetime`: `rg 'local .*: (number|datetime)' messages/en.json` finds examples. Give `datetime` an explicit `timeZone` when the output must be the same in every environment.
 
 ## Locale behavior
 

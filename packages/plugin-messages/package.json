@@ -20,7 +20,7 @@
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
     "oxlint": "catalog:",
-    "typescript": "catalog:"
+    "tsrs": "catalog:"
   },
   "zotlit": {
     "layer": "host-free"

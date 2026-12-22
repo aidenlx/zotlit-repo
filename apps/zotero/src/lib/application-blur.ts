@@ -36,7 +36,7 @@ export function registerApplicationBlur(callback: () => void): Disposable {
   };
 
   for (const win of Services.wm.getEnumerator(null)) {
-    attach(win as Window);
+    attach(win);
   }
 
   windowMediatorListener = {

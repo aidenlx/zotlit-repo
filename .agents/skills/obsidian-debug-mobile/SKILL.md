@@ -1,11 +1,6 @@
 ---
 name: obsidian-debug-mobile
-description: |
-  Drive Obsidian on a phone or an Android emulator from the Mac: evaluate code in the page,
-  install a plugin build or the Resource Pack, put files in the vault, serve files to the phone,
-  send the app to the background, start it again, and read start-up time and memory. Use for any
-  check of the plugin on Android or iOS (the Pixel 7a, the iPhone, an emulator), or when a task
-  says "verify on the phone".
+description: Drive Obsidian on a phone or an Android emulator from the Mac. Use to check the plugin on Android or iOS, to install a build or put files there, or to measure start-up time and memory.
 ---
 
 # Obsidian on a phone

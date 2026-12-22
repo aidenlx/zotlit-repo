@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "target": "ESNext",
     "noEmit": false,
     "outDir": "dist",
     "rootDir": ".",
@@ -9,7 +10,6 @@
   },
   "include": [],
   "files": [
-    "./boundary-imports.ts",
     "./env-schema.ts",
     "./memory-gate.ts",
     "./memory-guard.ts",

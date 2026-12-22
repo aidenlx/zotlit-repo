@@ -9,6 +9,8 @@ The repository vendored the Zotero schema and the type definitions of Zotero's p
 
 ## Consequences
 
-- `packages/pdfjs-dist/tsconfig.json` covers `types/`, because the scanner lints the whole repository with type information and reports an error for each declaration file outside a TypeScript project.
+- The former PDF.js type workspace tsconfig covers `types/`, because the scanner lints the whole repository with type information and reports an error for each declaration file outside a TypeScript project.
 - A copied file keeps the path that it has in its source, unless the `renames` field gives it another path. The check and the drift step treat it the same in both cases.
-- A copy from a ZotLit repository follows the `next` branch of its source. A pull request that changes a copied file lands in its source alone, and each target repository brings the waiting changes in one refresh pull request. The drift step of `vendor-upstream.ts --check` passes with a notice while the oldest source change that a copy lacks is younger than 72 hours, and fails after that. The `skipDrift` field of a source turns this step off: a stable line sets it, and so do the copies of lint and repository tooling in the other ZotLit repositories (ZotLit Home ADR 0015).
+- A copy from a ZotLit repository follows the `next` branch of its source. A pull request that changes a copied file lands in its source alone, and each target repository brings the waiting changes in one refresh pull request. The drift step of `vendor-upstream.ts --check` passes with a notice while the oldest source change that a copy lacks is younger than 72 hours, and fails after that. The `skipDrift` field of a source turns this step off: a stable line sets it, and so do the copies of lint and repository tooling in the other ZotLit repositories.
+
+The Companion now owns its consumed host type subset in `packages/zotero-types/src/typings/README.md`; the external sandbox dependency and its PDF.js declaration copy have been removed.

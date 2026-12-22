@@ -4,7 +4,6 @@ import type { DummyRuleMap, OxlintOverride } from "oxlint";
 
 import { obsidianHostClasses } from "./oxlint-host-classes.ts";
 import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
-import { secretAtSource } from "./oxlint-secrets.ts";
 import { testRules } from "./oxlint-test-rules.ts";
 import {
   baseImports,
@@ -387,7 +386,6 @@ export function pluginCodeOverrides({
         "zotlit-css/ui-root": "error",
       },
     },
-    secretAtSource,
     {
       files: ["src/**"],
       rules: { "zotlit-logging/effect-logging-only": "error" },

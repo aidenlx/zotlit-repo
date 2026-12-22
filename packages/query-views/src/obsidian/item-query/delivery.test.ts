@@ -150,7 +150,6 @@ describe("inline delivery", () => {
         expect(error).toEqual(
           DeliveryFailure.make({
             code: "result-too-large",
-            message: `The JSON response exceeds the inline limit of ${INLINE_MAX_BYTES} bytes.`,
           }),
         );
         expect(read()).toBe(INLINE_MAX_BYTES / CHUNK + 1);
@@ -247,7 +246,7 @@ describe("the answer stream", () => {
       Effect.gen(function* () {
         const { measurements, observer } = observed();
         const failure = QueryFailed.make({
-          diagnostic: diagnostic("database-error", "The query failed."),
+          diagnostic: diagnostic("database-error"),
           measurement: MEASUREMENT,
         });
         const error = yield* Effect.flip(
@@ -275,7 +274,6 @@ describe("file delivery", () => {
         expect(error).toEqual(
           DeliveryFailure.make({
             code: "export-unavailable",
-            message: "This device cannot write an export file.",
           }),
         );
         expect(started).toBe(0);
@@ -315,7 +313,7 @@ describe("file delivery", () => {
   );
 
   it.effect(
-    "answers output-error with the message of the port, and keeps the failure of the document as its own",
+    "answers output-error without the message of the port, and keeps the failure of the document as its own",
     () =>
       Effect.gen(function* () {
         const refusing: ExportFiles = {
@@ -330,7 +328,6 @@ describe("file delivery", () => {
         expect(error).toEqual(
           DeliveryFailure.make({
             code: "output-error",
-            message: "EEXIST: file already exists",
           }),
         );
         const { files } = collecting();

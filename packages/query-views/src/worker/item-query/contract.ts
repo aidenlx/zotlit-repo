@@ -1,6 +1,7 @@
+import { Schema } from "effect";
+
 import type {
   DecodeFault,
-  Diagnostic as QueryDiagnostic,
   ItemQueryError,
   QuerySearch,
   QuerySummary,
@@ -8,17 +9,32 @@ import type {
   SchemaCustomField,
   SortSpec,
 } from "@zotlit/item-query";
-import { renderDiagnostic } from "@zotlit/item-query";
 import {
   INVALID_ARGUMENT_HINT,
   SOURCE_UNAVAILABLE_HINT,
-  createRenderedCliDiagnostics,
 } from "@zotlit/obsidian-kit/worker/cli-diagnostic.ts";
 import type { SchemaAsset } from "@zotlit/template-workbench/worker/cli/schema-asset.ts";
 import type { WorkbenchIdentity } from "@zotlit/template-workbench/worker/cli/workbench-identity.ts";
+import {
+  librarySelectorSchema,
+  selectorKey,
+} from "@zotlit/zotero-reads/contract/library-scope.ts";
+import type { LibrarySelector } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { QUERY_EXPORT_FORMATS } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
+import type { Reply, AdapterDiagnosticCode, FailureFacts } from "./render.ts";
+import {
+  describe,
+  problem,
+  quote,
+  line,
+  serializeReply,
+  LIMIT_HINTS,
+} from "./render.ts";
+export { DESCRIPTIONS, INLINE_MAX_BYTES } from "./render.ts";
+export type { AdapterDiagnosticCode } from "./render.ts";
+import { HOST } from "./advice.ts";
 import contractVersion from "./contract-version.json" with { type: "json" };
 import type { SearchWarningCode } from "./search-warnings.ts";
 
@@ -41,7 +57,7 @@ export const DEFAULT_CLI_LIMIT = 100;
 export const QUERY_OUTPUT_FORMATS = QUERY_EXPORT_FORMATS;
 export type QueryOutputFormat = (typeof QUERY_OUTPUT_FORMATS)[number];
 export const QUERY_ID_MAX_LENGTH = 128;
-export const INLINE_MAX_BYTES = 1024 * 1024;
+export const LOCAL_QUERY_TIME_LIMIT_MS = 25_000;
 export const QUERY_ID_FORM = `1 to ${QUERY_ID_MAX_LENGTH} ASCII letters, digits, ., _, or -`;
 
 export function queryCancelledText(id: string): string {
@@ -49,14 +65,16 @@ export function queryCancelledText(id: string): string {
 }
 
 export const DIAGNOSTIC_HINTS = {
+  "online-request-too-large": "Shorten the query or request fewer fields.",
   "online-read-busy":
     "Wait for the current online library read to finish, then retry.",
   "online-record-too-large":
     "Exclude this record from the online library request.",
   "online-result-too-large":
     "Narrow the query with a filter or a limit, or request fewer fields.",
-  "result-too-large":
-    "Run the query with output=<absolute-path> to write the complete response to a new JSON file, or reduce the fields or limit.",
+  "result-too-large": HOST.index.largeResult,
+  "query-memory-limit": LIMIT_HINTS.memory,
+  "query-time-limit": LIMIT_HINTS.time,
   "export-unavailable":
     "Run the query again without output and format to get the answer inline, and reduce the fields or the limit until the answer fits the inline limit.",
   "output-error":
@@ -72,7 +90,7 @@ export const DIAGNOSTIC_HINTS = {
     "Run the command again; if it fails again, ask the user to check the plugin log.",
   "unsupported-database-layout":
     "Ask the user to update ZotLit: this ZotLit version cannot read the way their Zotero version stores its data. Running the command again gives the same result until then.",
-} as const satisfies Record<string, string>;
+} as const satisfies Record<AdapterDiagnosticCode, string>;
 
 export const RESULT_TOO_LARGE_HINTS = {
   [QUERY_VALUES_COMMAND]:
@@ -81,48 +99,79 @@ export const RESULT_TOO_LARGE_HINTS = {
     "Run zotlit:query-schema with from=<items|attachments|annotations> to describe one Query Dataset.",
 } as const satisfies Partial<Record<QueryCliCommand, string>>;
 
-type AdapterDiagnosticCode = keyof typeof DIAGNOSTIC_HINTS;
-
-export interface Diagnostic extends QueryDiagnostic<
+export interface Diagnostic extends Reply<
   AdapterDiagnosticCode | ItemQueryError["code"]
 > {
   details?: { parameter: string };
 }
 
-const base = createRenderedCliDiagnostics<
-  typeof DIAGNOSTIC_HINTS,
-  Diagnostic["details"]
->(DIAGNOSTIC_HINTS, "invalid-argument");
-
 export function diagnostic(
   code: AdapterDiagnosticCode,
-  message: string,
-  details?: Diagnostic["details"],
+  facts: FailureFacts = {},
 ): Diagnostic {
-  return base.diagnostic(code, message, details);
+  const message = line("adapter", code, facts);
+  const parameter = code === "export-unavailable" ? "output" : facts.parameter;
+  return {
+    ...problem(code, message),
+    ...(parameter && { details: { parameter } }),
+  };
 }
 
-export function deliveryDiagnostic(
-  code: "result-too-large" | "output-error" | "export-unavailable",
-  message: string,
-  commandName: QueryCliCommand,
-): Diagnostic {
-  if (code === "export-unavailable")
-    return diagnostic(code, message, { parameter: "output" });
-  const hint =
-    code === "result-too-large" &&
-    Object.hasOwn(RESULT_TOO_LARGE_HINTS, commandName)
-      ? RESULT_TOO_LARGE_HINTS[
-          commandName as keyof typeof RESULT_TOO_LARGE_HINTS
-        ]
+export function firstRepeat(
+  selectors: readonly LibrarySelector[],
+): string | undefined {
+  const seen = new Set<string>();
+  for (const selector of selectors) {
+    const key = selectorKey(selector);
+    if (seen.has(key)) return key;
+    seen.add(key);
+  }
+  return undefined;
+}
+
+const selectors = Schema.is(Schema.Array(librarySelectorSchema));
+
+export function rejectionDiagnostic({
+  parameter,
+  issue,
+  received,
+}: DecodeFault): Diagnostic {
+  const index = issue?.keys?.[0];
+  const raw = received?.find(([key]) => key === parameter)?.[1];
+  const expected = issue?.allowed ?? [];
+  const duplicate =
+    parameter === "library" && selectors(issue?.input)
+      ? firstRepeat(issue.input)
       : undefined;
-  return hint === undefined
-    ? diagnostic(code, message)
-    : renderDiagnostic({ ...diagnostic(code, message), hint });
-}
-
-export function rejectionDiagnostic(rejection: DecodeFault): Diagnostic {
-  return base.rejectionDiagnostic(rejection);
+  const message = duplicate
+    ? line("duplicate-selector", quote(duplicate))
+    : line("argument", {
+        parameter: quote(parameter),
+        path: quote(issue?.path ?? parameter),
+        unknown: !issue || issue.expected === "never",
+        empty: !!issue?.span,
+        ...(raw !== undefined && { value: quote(raw) }),
+        allowed: expected.map(quote),
+      });
+  return {
+    details: { parameter },
+    ...describe(
+      {
+        code: "invalid-argument",
+        severity: "error",
+        suggestions: [],
+        location: {
+          argument: parameter,
+          ...(issue && { path: issue.path }),
+          ...(typeof index === "number" && { index }),
+          ...(issue?.span && { span: issue.span }),
+        },
+        found: issue?.received ?? "",
+        expected,
+      },
+      message,
+    ),
+  };
 }
 
 export interface QueryIdentity {
@@ -153,7 +202,7 @@ export type EnvelopeTail =
       truncated: boolean;
       values: readonly LibraryValues[];
     }
-  | { ok: false; diagnostic: Diagnostic }
+  | { ok: false; diagnostic: Diagnostic | Reply<"internal-error"> }
   | {
       ok: true;
       identity: QueryIdentity;
@@ -163,10 +212,9 @@ export type EnvelopeTail =
       totalCount?: number;
       groups?: readonly QueryGroup[];
       truncated: boolean;
-      warnings: readonly (
-        | QuerySummary["warnings"][number]
-        | QueryDiagnostic<SearchWarningCode>
-      )[];
+      warnings: readonly Reply<
+        QuerySummary["warnings"][number]["code"] | SearchWarningCode
+      >[];
       search?: QuerySearch;
       rows?: readonly { indexedKey: string; values: object }[];
       file?: { path: string; bytes: number; format: QueryOutputFormat };
@@ -204,17 +252,35 @@ export function envelope(command: QueryCliCommand, tail: EnvelopeTail): string {
   return serialize(command, tail);
 }
 
+export type ReceiptSummary = {
+  readonly ok: true;
+  readonly warnings?: Extract<EnvelopeTail, { warnings: unknown }>["warnings"];
+};
+
 export function fileReceipt(
   command: QueryCliCommand,
-  summary: { readonly ok: true } & Readonly<Record<string, unknown>>,
+  summary: ReceiptSummary,
   file: { path: string; bytes: number; format: QueryOutputFormat },
 ): string {
   return serialize(command, { ...summary, file });
 }
 
-function serialize(command: QueryCliCommand, tail: object): string {
+function serialize(
+  command: QueryCliCommand,
+  tail: EnvelopeTail | ReceiptSummary,
+): string {
+  const body = !tail.ok
+    ? {
+        ok: false,
+        diagnostic: serializeReply<Diagnostic["code"] | "internal-error">(
+          tail.diagnostic,
+        ),
+      }
+    : "warnings" in tail && tail.warnings
+      ? { ...tail, warnings: tail.warnings.map(serializeReply) }
+      : tail;
   return JSON.stringify(
-    { contractVersion: CONTRACT_VERSION, command, ...tail },
+    { contractVersion: CONTRACT_VERSION, command, ...body },
     null,
     2,
   );
@@ -222,7 +288,7 @@ function serialize(command: QueryCliCommand, tail: object): string {
 
 export function failure(
   command: QueryCliCommand,
-  diagnostic: Diagnostic,
+  diagnostic: Diagnostic | Reply<"internal-error">,
 ): string {
   return envelope(command, { ok: false, diagnostic });
 }
@@ -233,10 +299,6 @@ export function queryIdInUseFailure(
 ): string {
   return failure(
     command,
-    diagnostic(
-      "query-id-in-use",
-      `A query with the id '${id}' is running in this vault.`,
-      { parameter: "id" },
-    ),
+    diagnostic("query-id-in-use", { id: quote(id), parameter: "id" }),
   );
 }

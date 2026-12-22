@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type {
   FakeFile,
   FakeZoteroConnection,
-} from "@zotlit/cloud-contract/fake";
+} from "@zotlit/cloud-testing/fake";
 
 import type {
   AccountRefusal,

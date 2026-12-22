@@ -18,7 +18,8 @@
     "./vocabulary": "./src/vocabulary.ts",
     "./schema.json": "./zotero-schema/schema.json",
     "./fixtures/item-to-csl.json": "./fixtures/item-to-csl.json",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./host": "./src/typings/index.d.ts"
   },
   "scripts": {
     "generate:fields": "node scripts/generate-fields.ts && oxlint --fix src/fields.ts && oxfmt src/fields.ts",
@@ -34,7 +35,7 @@
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   },
   "zotlit": {

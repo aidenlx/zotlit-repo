@@ -1,6 +1,6 @@
 {
   "name": "@zotlit/scripts",
-  "version": "0.2.1",
+  "version": "0.6.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -9,21 +9,25 @@
   },
   "files": [
     "LICENSE",
-    "lib/agent-guide-size.ts",
-    "lib/ai-attribution.ts",
-    "lib/commit-tree.ts",
-    "lib/package-exports.ts",
-    "lib/package-roots.ts",
-    "lib/prepare.ts",
-    "lib/read-config.ts",
-    "lib/test-gates.ts",
-    "lib/vendor-upstream.ts",
-    "scripts/ai-attribution.ts",
-    "scripts/commit-tree.ts",
-    "scripts/design-warnings.ts",
-    "scripts/prepare.ts",
-    "scripts/vendor-upstream.ts",
-    "dist/**/*.js"
+    "fast-glob-wasm/fast_glob.wasm",
+    "dist/**/*.js",
+    "dist/lib/agent-docs.d.ts",
+    "dist/lib/agent-guide-size.d.ts",
+    "dist/lib/ai-attribution.d.ts",
+    "dist/lib/commit-tree.d.ts",
+    "dist/lib/mutation.d.ts",
+    "dist/lib/package-exports.d.ts",
+    "dist/lib/package-roots.d.ts",
+    "dist/lib/paraglide-vite.d.ts",
+    "dist/lib/pr-artifact.d.ts",
+    "dist/lib/prepare.d.ts",
+    "dist/lib/read-config.d.ts",
+    "dist/lib/runtime-check.d.ts",
+    "dist/lib/secret-rules.d.ts",
+    "dist/lib/test-gates.d.ts",
+    "dist/lib/ts-program.d.ts",
+    "dist/lib/vendor-upstream.d.ts",
+    "dist/lib/zotlit-check.d.ts"
   ],
   "type": "module",
   "imports": {
@@ -40,8 +44,6 @@
     "#runtime-table": "./lib/runtime-table.ts",
     "#scope-walk": "./lib/scope-walk.ts",
     "#agent-docs": "./lib/agent-docs.ts",
-    "#agent-doc-refs": "./lib/agent-doc-refs.ts",
-    "#agent-doc-structure": "./lib/agent-doc-structure.ts",
     "#generated-artifacts": "./lib/generated-artifacts.ts",
     "#site-checkout": "./lib/site-checkout.ts",
     "#agent-guide-size": "./lib/agent-guide-size.ts",
@@ -100,7 +102,11 @@
     "#prepare": "./lib/prepare.ts",
     "#try-build": "./lib/try-build.ts",
     "#vendor-sources": "./vendor-sources.ts",
-    "#vendor-upstream": "./lib/vendor-upstream.ts"
+    "#vendor-upstream": "./lib/vendor-upstream.ts",
+    "#agent-guide-policy": "./lib/agent-guide-policy.ts",
+    "#zotlit-check": "./lib/zotlit-check.ts",
+    "#fast-glob.wasm": "./fast-glob-wasm/fast_glob.wasm",
+    "#fast-glob-wasm": "./lib/fast-glob-wasm.ts"
   },
   "exports": {
     "./android-emulator": "./lib/android-emulator.ts",
@@ -116,6 +122,8 @@
     "./fixture/spec": "./lib/fixture/spec.ts",
     "./memory-admission": "./lib/memory-admission.ts",
     "./obsidian-cli": "./lib/obsidian-cli.ts",
+    "./bin/obsidian-cli": "./scripts/obsidian-cli.ts",
+    "./bin/obsidian-vault": "./scripts/obsidian-vault.ts",
     "./obsidian-cdp": "./lib/obsidian-cdp.ts",
     "./worker-notices": "./lib/shell/worker-notices.ts",
     "./docs-site-url": "./lib/docs-site-url.ts",
@@ -123,6 +131,8 @@
     "./obsidian-manifest": "./lib/obsidian-manifest.ts",
     "./obsidian-runtime": "./lib/obsidian-runtime.ts",
     "./package-roots": "./lib/package-roots.ts",
+    "./agent-docs": "./lib/agent-docs.ts",
+    "./pr-artifact": "./lib/pr-artifact.ts",
     "./phone-pass": "./lib/phone-pass.ts",
     "./zotero-rdp": "./lib/zotero-rdp.ts",
     "./dev-vault": "./lib/dev-vault.ts",
@@ -141,11 +151,15 @@
     "./shell/floor-syntax": "./lib/shell/floor-syntax.ts",
     "./shell/host-build": "./lib/shell/host-build.ts",
     "./shell/plugins": "./lib/shell/plugins.ts",
-    "./shell/worker-loads": "./lib/shell/worker-loads.ts"
+    "./shell/worker-loads": "./lib/shell/worker-loads.ts",
+    "./zotlit-check": "./lib/zotlit-check.ts",
+    "./mutation": "./lib/mutation.ts",
+    "./paraglide-vite": "./lib/paraglide-vite.ts"
   },
   "publishConfig": {
     "bin": {
       "zotlit-ai-attribution": "./dist/scripts/ai-attribution.js",
+      "zotlit-check": "./dist/scripts/zotlit-check.js",
       "zotlit-commit-tree": "./dist/scripts/commit-tree.js",
       "zotlit-design-warnings": "./dist/scripts/design-warnings.js",
       "zotlit-prepare": "./dist/scripts/prepare.js",
@@ -153,64 +167,93 @@
     },
     "imports": {
       "#ai-attribution": {
-        "types": "./lib/ai-attribution.ts",
+        "types": "./dist/lib/ai-attribution.d.ts",
         "default": "./dist/lib/ai-attribution.js"
       },
       "#commit-tree": {
-        "types": "./lib/commit-tree.ts",
+        "types": "./dist/lib/commit-tree.d.ts",
         "default": "./dist/lib/commit-tree.js"
       },
       "#package-roots": {
-        "types": "./lib/package-roots.ts",
+        "types": "./dist/lib/package-roots.d.ts",
         "default": "./dist/lib/package-roots.js"
       },
       "#prepare": {
-        "types": "./lib/prepare.ts",
+        "types": "./dist/lib/prepare.d.ts",
         "default": "./dist/lib/prepare.js"
       },
       "#vendor-upstream": {
-        "types": "./lib/vendor-upstream.ts",
+        "types": "./dist/lib/vendor-upstream.d.ts",
         "default": "./dist/lib/vendor-upstream.js"
-      }
+      },
+      "#zotlit-check": {
+        "types": "./dist/lib/zotlit-check.d.ts",
+        "default": "./dist/lib/zotlit-check.js"
+      },
+      "#fast-glob.wasm": "./fast-glob-wasm/fast_glob.wasm"
     },
     "exports": {
+      "./agent-docs": {
+        "types": "./dist/lib/agent-docs.d.ts",
+        "default": "./dist/lib/agent-docs.js"
+      },
       "./agent-guide-size": {
-        "types": "./lib/agent-guide-size.ts",
+        "types": "./dist/lib/agent-guide-size.d.ts",
         "default": "./dist/lib/agent-guide-size.js"
       },
       "./ai-attribution": {
-        "types": "./lib/ai-attribution.ts",
+        "types": "./dist/lib/ai-attribution.d.ts",
         "default": "./dist/lib/ai-attribution.js"
       },
       "./commit-tree": {
-        "types": "./lib/commit-tree.ts",
+        "types": "./dist/lib/commit-tree.d.ts",
         "default": "./dist/lib/commit-tree.js"
       },
       "./package-exports": {
-        "types": "./lib/package-exports.ts",
+        "types": "./dist/lib/package-exports.d.ts",
         "default": "./dist/lib/package-exports.js"
       },
       "./package-roots": {
-        "types": "./lib/package-roots.ts",
+        "types": "./dist/lib/package-roots.d.ts",
         "default": "./dist/lib/package-roots.js"
       },
+      "./pr-artifact": {
+        "types": "./dist/lib/pr-artifact.d.ts",
+        "default": "./dist/lib/pr-artifact.js"
+      },
       "./prepare": {
-        "types": "./lib/prepare.ts",
+        "types": "./dist/lib/prepare.d.ts",
         "default": "./dist/lib/prepare.js"
       },
       "./read-config": {
-        "types": "./lib/read-config.ts",
+        "types": "./dist/lib/read-config.d.ts",
         "default": "./dist/lib/read-config.js"
       },
+      "./runtime-check": {
+        "types": "./dist/lib/runtime-check.d.ts",
+        "default": "./dist/lib/runtime-check.js"
+      },
       "./test-gates": {
-        "types": "./lib/test-gates.ts",
+        "types": "./dist/lib/test-gates.d.ts",
         "default": "./dist/lib/test-gates.js"
       },
       "./vendor-upstream": {
-        "types": "./lib/vendor-upstream.ts",
+        "types": "./dist/lib/vendor-upstream.d.ts",
         "default": "./dist/lib/vendor-upstream.js"
       },
-      "./package.json": "./package.json"
+      "./zotlit-check": {
+        "types": "./dist/lib/zotlit-check.d.ts",
+        "default": "./dist/lib/zotlit-check.js"
+      },
+      "./package.json": "./package.json",
+      "./mutation": {
+        "types": "./dist/lib/mutation.d.ts",
+        "default": "./dist/lib/mutation.js"
+      },
+      "./paraglide-vite": {
+        "types": "./dist/lib/paraglide-vite.d.ts",
+        "default": "./dist/lib/paraglide-vite.js"
+      }
     }
   },
   "scripts": {
@@ -218,11 +261,11 @@
     "fixture": "node scripts/fixture.ts",
     "test": "vitest run",
     "build:package": "tsrs -p tsconfig.build.json",
-    "prepack": "tsrs -p tsconfig.build.json"
+    "prepack": "tsrs -p tsconfig.build.json",
+    "build:fast-glob-wasm": "node scripts/fast-glob-wasm.ts"
   },
   "dependencies": {
     "@pnpm/find-workspace-dir": "catalog:",
-    "@zotlit/config": "workspace:*",
     "jsonc-parser": "catalog:",
     "yaml": "catalog:",
     "zx": "catalog:"
@@ -230,13 +273,19 @@
   "devDependencies": {
     "@clack/prompts": "^0.11.0",
     "@effect/vitest": "catalog:",
+    "@eslint/json": "^2.0.1",
     "@hono/node-server": "catalog:",
+    "@inlang/paraglide-js": "^2.24.1",
+    "@inlang/plugin-message-format": "catalog:",
     "@sqlite.org/sqlite-wasm": "catalog:",
+    "@stryker-mutator/core": "catalog:",
+    "@stryker-mutator/vitest-runner": "catalog:",
     "@tailwindcss/node": "catalog:",
     "@tailwindcss/oxide": "4.3.0",
     "@types/node": "catalog:",
     "@types/semver": "^7.7.1",
     "@types/yargs": "catalog:",
+    "@zotlit/config": "workspace:*",
     "@zotlit/db": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/plugin-kernel": "workspace:*",
@@ -250,14 +299,48 @@
     "core-js": "catalog:",
     "core-js-compat": "catalog:",
     "effect": "catalog:",
+    "electron": "catalog:",
+    "eslint": "^10.8.0",
+    "eslint-plugin-obsidianmd": "^0.5.1",
     "get-port": "^7.2.0",
     "hono": "catalog:",
     "lightningcss": "catalog:",
     "oxc-parser": "catalog:",
     "semver": "^7.8.0",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.65.0",
     "vite": "catalog:",
     "vitest": "catalog:",
     "yargs": "catalog:"
+  },
+  "peerDependencies": {
+    "@inlang/paraglide-js": "^2.24.1",
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.2.0",
+    "@zotlit/config": "*",
+    "effect": "^4.2.0",
+    "tsrs": "^7.1.0",
+    "vite": ">=8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "tsrs": {
+      "optional": true
+    },
+    "@stryker-mutator/core": {
+      "optional": true
+    },
+    "@stryker-mutator/vitest-runner": {
+      "optional": true
+    },
+    "effect": {
+      "optional": true
+    },
+    "@inlang/paraglide-js": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    }
   }
 }

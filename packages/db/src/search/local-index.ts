@@ -6,7 +6,7 @@ import { instantToSql } from "@zotlit/zotero-compat";
 
 import {
   createSearchIndex,
-  finishSearchIndex,
+  hasKeyIndexes,
   isSearchIndexCurrent,
 } from "./index-tables.ts";
 import type { RowChange, RowMark } from "./local-fingerprints.ts";
@@ -152,7 +152,6 @@ function rebuild(
     tx.run(
       sql`insert into itemIndexPending (itemID) select i.itemID from items as i where ${inScope}`,
     );
-    finishSearchIndex(tx);
   });
   return {
     _tag: "build",
@@ -197,7 +196,7 @@ export function followLocalSearchIndex(
   const move = compareChangeMarks(db, before, now);
   const backwards = move.retreat === "every-item";
   const rows = rowChange(before, rowMark.kept);
-  const building = countPendingSearchRecords(db) > 0;
+  const building = countPendingSearchRecords(db) > 0 || !hasKeyIndexes(db);
   if (backwards && building) return rebuild(db, source, mark);
   const unfinished = stored.has("unfinished");
   db.run(sql`delete from temp.localSearchChanges`);
@@ -271,6 +270,7 @@ function writeLocalSearchChanges(
   );
 }
 
+/** Writes one batch of records or, after the last batch of a build, one key index. Returns 0 when nothing is left. */
 export function writeLocalSearchStep(
   db: ZoteroWriteDatabase,
   follow: LocalSearchFollow,

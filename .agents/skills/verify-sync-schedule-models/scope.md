@@ -13,7 +13,7 @@ The checks are exhaustive only inside these bounds:
 - **The times of the stream in SyncSchedule.** The stream of SyncSchedule can connect again at once after a close. Its count of changes is free there; LibraryStream bounds it.
 - **The length of a sync.** A sync ends at the moment it starts or any number of steps later, as a success or a failure. A real sync takes seconds to minutes.
 - **Same-moment races.** A fiber that wakes at a step (a timer, the loop, the recovery fiber) acts before an outside event of the same moment: a sync that ends, the user, the stream. In the runtime, a sync that ends in the same millisecond as a timer can come first.
-- **The retry of the server.** LibraryStream takes 10 s as the `retry` of `connected`, the `retryTime` of zotero-stream-server and the same as `FIRST_RETRY`. A server that sends a smaller retry makes more connections than ConnectBound.
+- **The retry of the server.** LibraryStream uses the shortest possible wait. The decoder of `connected` in `packages/zotero-api/src/stream.ts` limits `retry` to 10 s through 10 minutes. The model uses the minimum of 10 s, the same as `FIRST_RETRY`. The zero-retry control removes this minimum.
 
 ## What the models assume
 

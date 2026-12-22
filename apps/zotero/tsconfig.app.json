@@ -8,13 +8,13 @@
     "isolatedDeclarations": false,
     "lib": [
       "es2025",
-      "esnext.error",
-      "esnext.array",
+      "es2026.error",
+      "es2026.array",
       "esnext.disposable",
       "esnext.temporal",
       "DOM"
     ],
-    "types": ["zotero-types/entries/sandbox"]
+    "types": ["@zotlit/zotero-types/host", "node"]
   },
   "include": ["./src/**/*.ts", "./src/types/**/*.d.ts"],
   "exclude": ["./node_modules", "./dist", "./dist-dev"]

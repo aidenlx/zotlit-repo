@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -37,6 +38,7 @@ const SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
 const encoder = new TextEncoder();
 const realFetch = globalThis.fetch;
 const MANIFEST: Manifest = {
+  wordSearch: "none",
   mainModule: "worker.mjs",
   modules: [
     { name: "worker.mjs", type: "esm" },
@@ -146,7 +148,29 @@ function seeded(seed: number) {
   };
 }
 
+function checkMode(wordSearch: unknown) {
+  const manifest = encoder.encode(JSON.stringify({ ...MANIFEST, wordSearch }));
+  const digest = buildDigest(
+    new Map([...placeholderBuild, ["manifest.json", manifest]]),
+  );
+  return check(
+    resummed([
+      ["manifest.json", manifest],
+      ["BUILD_DIGEST", encoder.encode(`${digest}\n`)],
+    ]),
+    digest,
+  );
+}
+
 describe("the check of the consumer", () => {
+  test.each(["none", "index", undefined])("reads wordSearch %s", (mode) => {
+    expect(checkMode(mode).manifest.wordSearch).toBe(mode ?? "none");
+  });
+
+  test.each(["other", null, 42])("refuses wordSearch %s", (mode) => {
+    expect(() => checkMode(mode)).toThrow(/wordSearch/);
+  });
+
   test("takes the tar that pack.ts writes and gives its files", () => {
     const build = check(GOOD);
     expect(build.revision).toBe(COMMIT);
@@ -505,6 +529,84 @@ describe("fetchBuild", () => {
     );
     expect(contents(written)).toEqual(contents(withSums(filesAt(COMMIT))));
   });
+
+  function fetchCli(path: string, out: string) {
+    const preload = join(path, "download.mjs");
+    writeFileSync(
+      preload,
+      `globalThis.fetch = async () => new Response(Buffer.from("${gzipSync(GOOD).toString("base64")}", "base64"));`,
+    );
+    return spawnSync(
+      process.execPath,
+      [
+        "--import",
+        preload,
+        join(import.meta.dirname, "store.ts"),
+        "fetch",
+        DIGEST,
+        "--out",
+        out,
+      ],
+      { encoding: "utf8", cwd: path },
+    );
+  }
+
+  test("the CLI suggests another folder when asked to replace its working directory", () => {
+    using store = withStore(null);
+    const result = fetchCli(store.path, ".");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("--out . is");
+    expect(result.stderr).toContain(
+      "holds the folder that the command runs in",
+    );
+    expect(result.stderr).toContain("Give a new folder");
+  });
+
+  const canWriteReadOnly =
+    process.platform === "win32" || process.getuid?.() === 0;
+  test.skipIf(canWriteReadOnly)(
+    "the CLI names the operation, target and next step for an unwritable output folder",
+    () => {
+      using store = withStore(null);
+      const out = join(store.out, "build");
+      mkdirSync(out, { mode: 0o555 });
+      const result = fetchCli(store.path, out);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("EACCES");
+      expect(result.stderr).toContain(`replace --out ${out}`);
+      expect(result.stderr).toContain("Choose a writable folder");
+      expect(readdirSync(store.out)).toEqual(["build"]);
+    },
+  );
+
+  test.skipIf(canWriteReadOnly)(
+    "the CLI distinguishes a failed cleanup after the new build is in place",
+    () => {
+      using store = withStore(null);
+      const out = join(store.out, "build");
+      const locked = join(out, "locked");
+      mkdirSync(locked, { recursive: true });
+      writeFileSync(join(locked, "old"), "old");
+      chmodSync(locked, 0o555);
+      try {
+        const result = fetchCli(store.path, out);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(
+          `remove temporary files for --out ${out}`,
+        );
+        expect(result.stderr).toContain("Check the build and the permissions");
+        expect(readFileSync(join(out, "REVISION"), "utf8")).toBe(`${COMMIT}\n`);
+      } finally {
+        const work = readdirSync(store.out).find((name) =>
+          name.startsWith(".cloud-replica-"),
+        );
+        chmodSync(
+          work ? join(store.out, work, "old", "locked") : locked,
+          0o755,
+        );
+      }
+    },
+  );
 
   test("replaces the files of an old --out", async () => {
     using store = withStore(gzipSync(GOOD));

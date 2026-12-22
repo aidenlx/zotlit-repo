@@ -1,11 +1,6 @@
 ---
 name: obsidian-debug
-description: |
-  Drive the running Obsidian instance to verify plugin changes — build, reload, eval, screenshot.
-  Use after editing plugin UI or behavior to confirm the change works in the real app, when
-  debugging why something looks wrong at runtime, or when another skill says "verify in Obsidian."
-  Also use when the user asks to test, check, run, or screenshot the plugin, or to inspect
-  desktop Obsidian with CDP or the Obsidian of an e2e journey's Run Container.
+description: Drive the running desktop Obsidian to build, reload, evaluate and screenshot the plugin. Use to check a plugin change in the real app, to find why something looks wrong at runtime, or to inspect the Obsidian of an e2e journey's Run Container.
 ---
 
 # Debug Loop
@@ -84,8 +79,8 @@ Confirm the vault: `--code 'app.vault.adapter.basePath'` must print the Developm
 4. **Probe** — `obsidian-cli.ts --no-throttle --code '…' vault=<id>` with `getComputedStyle(el)` /
    `el.getBoundingClientRect()` to assert what rendered. It is the only way to catch a state that
    expires on its own — a flash class is gone by the time the capture lands. Keep a secret out of
-   `--code` and `--js`: Obsidian writes the code of each `eval` to its `obsidian.log`, which put an
-   API key in that log on 2026-12-11. Read a secret in the page with `app.secretStorage.getSecret(<id>)`.
+   `--code` and `--js`: Obsidian writes the code of each `eval` to its `obsidian.log`.
+   Read a secret in the page with `app.secretStorage.getSecret(<id>)`.
 5. **Screenshot** — `--no-throttle --shot <file> --selector <css>` for the surface under test, or
    `dev:screenshot path=<abs>` (absolute path required) for the whole window. Save inside the
    workspace. Answer a colour question — a fade, a blend, a border — with `--sample`, not by eye.

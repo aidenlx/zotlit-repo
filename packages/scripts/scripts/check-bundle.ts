@@ -75,8 +75,7 @@ function rootSheets() {
 }
 
 function testElectron(): string {
-  const binary =
-    process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron(workspaceRoot);
+  const binary = process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron();
   if (!binary || !existsSync(binary))
     throw new Error(`The style recalculation measure has ${ELECTRON_MISSING}`);
   return binary;

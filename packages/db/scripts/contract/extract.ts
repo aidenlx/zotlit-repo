@@ -1,4 +1,48 @@
 import type {
+  InterfaceDeclaration,
+  JSDoc,
+  JSDocTag,
+  Node,
+  TypeNode,
+} from "tsrs/ast";
+import {
+  getTextOfJSDocComment,
+  isArrayTypeNode,
+  isConditionalTypeNode,
+  isIndexedAccessTypeNode,
+  isIndexSignatureDeclaration,
+  isInterfaceDeclaration,
+  isIntersectionTypeNode,
+  isLiteralTypeNode,
+  isNumericLiteral,
+  isParenthesizedTypeNode,
+  isPropertySignatureDeclaration,
+  isSignatureDeclaration,
+  isStringLiteral,
+  isTypeAliasDeclaration,
+  isTypeOperatorNode,
+  isTypeReferenceNode,
+  isUnionTypeNode,
+} from "tsrs/ast";
+import { SyntaxKind } from "tsrs/ast";
+import type {
+  Checker,
+  NodeHandle,
+  Project,
+  Signature,
+  Type,
+  Symbol as TypeSymbol,
+} from "tsrs/sync";
+import {
+  IndexKind,
+  SignatureKind,
+  SymbolFlags,
+  TypeFlags,
+  TypeFormatFlags,
+} from "tsrs/sync";
+
+import { regex } from "@zotlit/config/regex";
+import type {
   ContractAdditionalMembers,
   ContractExample,
   ContractLiteral,
@@ -8,18 +52,7 @@ import type {
   ContractRef,
   ContractStringified,
   ContractType,
-} from "#contract/ir.ts";
-import type {
-  InterfaceDeclaration,
-  JSDoc,
-  JSDocTag,
-  Signature,
-  Symbol as TypeSymbol,
-  Type,
-} from "ts-morph";
-import { Node } from "ts-morph";
-
-import { regex } from "@zotlit/config/regex";
+} from "@zotlit/shared/template-contract";
 
 const TEMPORAL_LIB = "lib.esnext.temporal.d.ts";
 
@@ -40,6 +73,13 @@ const EXAMPLE_FENCE = regex(
   "s",
 );
 
+const TYPE_TEXT_FLAGS =
+  TypeFormatFlags.UseTypeOfFunction |
+  TypeFormatFlags.NoTruncation |
+  TypeFormatFlags.UseFullyQualifiedType |
+  TypeFormatFlags.WriteTypeArgumentsOfSignature |
+  TypeFormatFlags.UseAliasDefinedOutsideCurrentScope;
+
 const WALKING: ContractNamedType = { kind: "object", members: [] };
 
 interface NamedType {
@@ -47,13 +87,27 @@ interface NamedType {
   declaration: Node;
 }
 
+/** The type arguments of an alias being expanded, by type parameter name. */
+type Substitution = ReadonlyMap<string, WrittenArgument>;
+
+interface WrittenArgument {
+  node: TypeNode;
+  substitution: Substitution;
+}
+
+const NO_SUBSTITUTION: Substitution = new Map();
+
 export class ContractExtractor {
   readonly #srcDir: string;
+  readonly #project: Project;
+  readonly #checker: Checker;
   readonly #types = new Map<string, ContractNamedType>();
   readonly #registered = new Map<string, string>();
 
-  constructor(srcDir: string) {
+  constructor(srcDir: string, project: Project) {
     this.#srcDir = srcDir;
+    this.#project = project;
+    this.#checker = project.checker;
   }
 
   get types(): Record<string, ContractNamedType> {
@@ -61,19 +115,30 @@ export class ContractExtractor {
   }
 
   addRoot(declaration: InterfaceDeclaration): string {
-    return this.#register(declaration.getType(), {
-      name: declaration.getName(),
+    return this.#register(this.#checker.getTypeAtLocation(declaration), {
+      name: declaration.name.text,
       declaration,
     }).name;
   }
 
-  #register(type: Type, named: NamedType): ContractRef {
-    const identity = type.getText();
+  #text(type: Type): string {
+    return this.#checker.typeToString(type, undefined, TYPE_TEXT_FLAGS);
+  }
+
+  #resolve(handle: NodeHandle | undefined): Node | undefined {
+    return handle?.resolve(this.#project);
+  }
+
+  #register(type: Type, named: NamedType, written?: TypeNode): ContractRef {
+    const identity = this.#text(type);
     const registered = this.#registered.get(named.name);
     if (registered === undefined) {
       this.#registered.set(named.name, identity);
       this.#types.set(named.name, WALKING);
-      this.#types.set(named.name, this.#define(type, named.declaration));
+      this.#types.set(
+        named.name,
+        this.#define(type, named.declaration, written),
+      );
     } else if (registered !== identity) {
       throw new Error(
         `Two contract types claim the name ${named.name}: ${registered} and ${identity}`,
@@ -82,15 +147,26 @@ export class ContractExtractor {
     return { kind: "ref", name: named.name };
   }
 
-  #define(type: Type, declaration: Node): ContractNamedType {
+  #define(
+    type: Type,
+    declaration: Node,
+    written: TypeNode | undefined,
+  ): ContractNamedType {
     const description = jsDocOf(declaration);
-    if (type.isUnion()) {
+    if (isUnion(type)) {
       return {
         kind: "union",
         description,
         options:
           declaredLiteralOptions(declaration) ??
-          this.#options(type, declaration),
+          this.#options(
+            type,
+            declaration,
+            written ??
+              (isTypeAliasDeclaration(declaration)
+                ? declaration.type
+                : undefined),
+          ),
       };
     }
     const { members, additional } = this.#object(type, declaration);
@@ -100,26 +176,31 @@ export class ContractExtractor {
   #object(type: Type, location: Node): ContractObject {
     return {
       kind: "object",
-      members: type
-        .getProperties()
-        .filter((property) => property.getName() !== DROPPED_MEMBER)
+      members: this.#checker
+        .getPropertiesOfType(type)
+        .filter((property) => property.name !== DROPPED_MEMBER)
         .map((property) => this.#member(property, location)),
       additional: this.#additional(type, location),
     };
   }
 
   #member(property: TypeSymbol, location: Node): ContractMember {
-    const name = property.getName();
-    const declaration = property.getValueDeclaration();
-    const type = property.getTypeAtLocation(location);
+    const { name } = property;
+    const declaration = this.#resolve(property.valueDeclaration);
+    const type = this.#checker.getTypeOfSymbolAtLocation(property, location);
     return {
       name,
       description: jsDocOf(declaration),
-      optional: property.isOptional() || carriesUndefined(type),
+      optional:
+        (property.flags & SymbolFlags.Optional) !== 0 || carriesUndefined(type),
       type: this.#memberType({
         name,
         type,
         location,
+        written:
+          declaration && isPropertySignatureDeclaration(declaration)
+            ? declaration.type
+            : undefined,
         filter: filterOf(declaration, name),
         inert: inertOf(declaration, name),
       }),
@@ -127,22 +208,28 @@ export class ContractExtractor {
     };
   }
 
+  #callSignatures(type: Type): readonly Signature[] {
+    return this.#checker.getSignaturesOfType(type, SignatureKind.Call);
+  }
+
   #memberType({
     name,
     type,
     location,
+    written,
     filter,
     inert,
   }: {
     name: string;
     type: Type;
     location: Node;
+    written: TypeNode | undefined;
     filter: string | undefined;
     inert: true | undefined;
   }): ContractType {
-    const options = type.isUnion() ? type.getUnionTypes() : [type];
+    const options = isUnion(type) ? this.#unionTypes(type, written) : [type];
     const callable = options.filter(
-      (option) => option.getCallSignatures().length > 0,
+      (option) => this.#callSignatures(option).length > 0,
     );
     if (callable.length === 0) {
       if (filter) {
@@ -155,102 +242,228 @@ export class ContractExtractor {
           `@${INERT_TAG} on a member that is no contract helper: ${name}`,
         );
       }
-      return this.#walk(type, location);
+      return this.#walk(type, location, written);
     }
     if (callable.length > 1) {
       throw new Error(
-        `A contract helper has multiple callable options in its union: ${type.getText()}`,
+        `A contract helper has multiple callable options in its union: ${this.#text(type)}`,
       );
     }
-    const signatures = callable[0]!.getCallSignatures();
+    const signatures = this.#callSignatures(callable[0]!);
     if (signatures.length > 1) {
       throw new Error(
-        `A contract helper has multiple overload signatures: ${type.getText()}`,
+        `A contract helper has multiple overload signatures: ${this.#text(type)}`,
       );
     }
     const [signature] = signatures;
+    const signatureDeclaration = this.#resolve(signature!.declaration);
     const helper: ContractType = {
       kind: "helper",
       name,
-      signature: renderSignature(signature!),
+      signature: this.#renderSignature(signature!),
       filter,
       inert,
-      value: this.#walk(signature!.getReturnType(), location),
+      value: this.#walk(
+        this.#checker.getReturnTypeOfSignature(signature!),
+        location,
+        signatureDeclaration && isSignatureDeclaration(signatureDeclaration)
+          ? signatureDeclaration.type
+          : undefined,
+      ),
     };
     const values = options
       .filter(
         (option) =>
-          !option.isUndefined() && option.getCallSignatures().length === 0,
+          !hasFlag(option, TypeFlags.Undefined) &&
+          this.#callSignatures(option).length === 0,
       )
-      .map((option) => this.#walk(option, location));
+      .map((option) =>
+        this.#walk(option, location, this.#writtenOption(option, written)),
+      );
     if (values.length === 0) return helper;
     return { kind: "union", options: [helper, ...sortNullsLast(values)] };
   }
 
-  #walk(type: Type, location: Node): ContractType {
-    if (type.isStringLiteral()) {
-      return { kind: "literal", value: type.getLiteralValue() as string };
+  #walk(type: Type, location: Node, written?: TypeNode): ContractType {
+    if (hasFlag(type, TypeFlags.StringLiteral)) {
+      return { kind: "literal", value: literalValue(type) as string };
     }
-    if (type.isNumberLiteral()) {
-      return { kind: "literal", value: type.getLiteralValue() as number };
+    if (hasFlag(type, TypeFlags.NumberLiteral)) {
+      return { kind: "literal", value: literalValue(type) as number };
     }
-    if (type.isBooleanLiteral()) {
-      return { kind: "literal", value: type.getText() === "true" };
+    if (hasFlag(type, TypeFlags.BooleanLiteral)) {
+      return { kind: "literal", value: literalValue(type) as boolean };
     }
-    if (type.isString()) return { kind: "primitive", type: "string" };
-    if (type.isNumber()) return { kind: "primitive", type: "number" };
-    if (type.isBoolean()) return { kind: "primitive", type: "boolean" };
-    if (type.isNull()) return { kind: "primitive", type: "null" };
-    if (type.isAny() || type.isUnknown()) return { kind: "unknown" };
-    if (type.isArray()) {
-      const items = this.#walk(type.getArrayElementTypeOrThrow(), location);
-      return { kind: "array", items };
+    if (hasFlag(type, TypeFlags.String)) {
+      return { kind: "primitive", type: "string" };
+    }
+    if (hasFlag(type, TypeFlags.Number)) {
+      return { kind: "primitive", type: "number" };
+    }
+    if (hasFlag(type, TypeFlags.Boolean)) {
+      return { kind: "primitive", type: "boolean" };
+    }
+    if (hasFlag(type, TypeFlags.Null))
+      return { kind: "primitive", type: "null" };
+    if (hasFlag(type, TypeFlags.AnyOrUnknown)) return { kind: "unknown" };
+    if (this.#checker.isArrayType(type) && type.isTypeReference()) {
+      const [element] = this.#checker.getTypeArguments(type);
+      return {
+        kind: "array",
+        items: this.#walk(element!, location, writtenElement(written)),
+      };
     }
 
-    const stringified = temporalOf(type);
+    const stringified = this.#temporalOf(type);
     if (stringified) return stringified;
 
-    if (type.getCallSignatures().length > 0) {
+    if (this.#callSignatures(type).length > 0) {
       throw new Error(
-        `A function is only a contract helper as a direct member: ${type.getText()}`,
+        `A function is only a contract helper as a direct member: ${this.#text(type)}`,
       );
     }
 
     const named = this.#nameOf(type);
-    if (named) return this.#register(type, named);
+    if (named) return this.#register(type, named, written);
 
-    if (type.isUnion()) {
-      const options = this.#options(type, location);
+    if (isUnion(type)) {
+      const options = this.#options(type, location, written);
       return options.length === 1 ? options[0]! : { kind: "union", options };
     }
-    if (type.isObject() || type.isIntersection()) {
-      const values = type.getStringIndexType();
-      if (values && type.getProperties().length === 0) {
+    if (hasFlag(type, TypeFlags.Object | TypeFlags.Intersection)) {
+      const values = this.#stringIndexType(type);
+      if (values && this.#checker.getPropertiesOfType(type).length === 0) {
         return { kind: "record", values: this.#walk(values, location) };
       }
       return this.#object(type, location);
     }
-    throw new Error(`Unsupported contract type: ${type.getText()}`);
+    throw new Error(`Unsupported contract type: ${this.#text(type)}`);
   }
 
-  #options(type: Type, location: Node): ContractType[] {
-    const options = type
-      .getUnionTypes()
-      .filter((option) => !option.isUndefined())
-      .map((option) => this.#walk(option, location));
+  #options(type: Type, location: Node, written?: TypeNode): ContractType[] {
+    const options = this.#unionTypes(type, written)
+      .filter((option) => !hasFlag(option, TypeFlags.Undefined))
+      .map((option) =>
+        this.#walk(option, location, this.#writtenOption(option, written)),
+      );
     return sortNullsLast(options);
+  }
+
+  // TypeScript 7 orders the members of a union by a sorted key. Where a type
+  // node exists, the contract lists them as the source writes them; see
+  // ADR 0015 for the shapes that it follows.
+  #unionTypes(type: Type, written: TypeNode | undefined): readonly Type[] {
+    const types = unionTypes(type) ?? [];
+    const order = written
+      ? this.#writtenOrder(written, NO_SUBSTITUTION, new Set())
+      : [];
+    const rank = (option: Type): number => {
+      const index = order.indexOf(typeKey(option));
+      return index === -1 ? order.length : index;
+    };
+    return types.toSorted((a, b) => rank(a) - rank(b));
+  }
+
+  /** The member of a written union whose type is this option. */
+  #writtenOption(
+    option: Type,
+    written: TypeNode | undefined,
+  ): TypeNode | undefined {
+    if (!written) return undefined;
+    return unionMembers(written).find(
+      (member) => this.#checker.getTypeFromTypeNode(member).id === option.id,
+    );
+  }
+
+  #writtenOrder(
+    node: TypeNode,
+    substitution: Substitution,
+    expanding: Set<string>,
+  ): string[] {
+    const order = (child: TypeNode): string[] =>
+      this.#writtenOrder(child, substitution, expanding);
+    if (isUnionTypeNode(node) || isIntersectionTypeNode(node)) {
+      return node.types.flatMap(order);
+    }
+    if (isParenthesizedTypeNode(node)) return order(node.type);
+    if (isConditionalTypeNode(node)) {
+      return [...order(node.trueType), ...order(node.falseType)];
+    }
+    if (isTypeOperatorNode(node) && node.operator === SyntaxKind.KeyOfKeyword) {
+      return this.#checker
+        .getPropertiesOfType(this.#checker.getTypeFromTypeNode(node.type))
+        .flatMap(({ name }) => propertyKeys(name));
+    }
+    if (isIndexedAccessTypeNode(node)) {
+      const object = this.#checker.getTypeFromTypeNode(node.objectType);
+      return this.#checker.getPropertiesOfType(object).flatMap((property) => {
+        const declaration = this.#resolve(property.valueDeclaration);
+        return declaration &&
+          isPropertySignatureDeclaration(declaration) &&
+          declaration.type
+          ? this.#writtenOrder(declaration.type, NO_SUBSTITUTION, expanding)
+          : constituentKeys(this.#checker.getTypeOfSymbol(property));
+      });
+    }
+    if (isTypeReferenceNode(node)) {
+      const expanded = this.#referenceOrder(node, substitution, expanding);
+      if (expanded) return expanded;
+    }
+    return constituentKeys(this.#checker.getTypeFromTypeNode(node));
+  }
+
+  /** Expands a reference to a type parameter or a type alias. */
+  #referenceOrder(
+    node: TypeNode & { typeName: Node; typeArguments?: readonly TypeNode[] },
+    substitution: Substitution,
+    expanding: Set<string>,
+  ): string[] | undefined {
+    let symbol = this.#checker.getSymbolAtLocation(node.typeName);
+    if (!symbol) return undefined;
+    if ((symbol.flags & SymbolFlags.TypeParameter) !== 0) {
+      const argument = substitution.get(symbol.name);
+      return argument
+        ? this.#writtenOrder(argument.node, argument.substitution, expanding)
+        : undefined;
+    }
+    if ((symbol.flags & SymbolFlags.Alias) !== 0) {
+      symbol = this.#checker.getAliasedSymbol(symbol);
+    }
+    const declaration = this.#resolve(symbol.declarations[0]);
+    if (!declaration || !isTypeAliasDeclaration(declaration)) return undefined;
+    const key = `${declaration.getSourceFile().fileName}:${declaration.pos}`;
+    if (expanding.has(key)) return undefined;
+    const parameters = declaration.typeParameters ?? [];
+    const inner = new Map(
+      parameters.flatMap((parameter, index) => {
+        const argument = node.typeArguments?.[index] ?? parameter.defaultType;
+        return argument
+          ? [[parameter.name.text, { node: argument, substitution }] as const]
+          : [];
+      }),
+    );
+    expanding.add(key);
+    try {
+      return this.#writtenOrder(declaration.type, inner, expanding);
+    } finally {
+      expanding.delete(key);
+    }
+  }
+
+  #stringIndexType(type: Type): Type | undefined {
+    return this.#checker.getIndexTypeOfType(type, IndexKind.String);
   }
 
   #additional(
     type: Type,
     location: Node,
   ): ContractAdditionalMembers | undefined {
-    const values = type.getStringIndexType();
+    const values = this.#stringIndexType(type);
     if (!values) return undefined;
     return {
-      description: indexSignatureDoc(type),
+      description: this.#indexSignatureDoc(type),
       type: this.#walk(values, location),
-      schema: extendsInterface(type, TEMPLATE_ITEM_BASE_DATA)
+      schema: this.#extendsInterface(type, TEMPLATE_ITEM_BASE_DATA)
         ? "item-fields"
         : "open",
     };
@@ -258,37 +471,179 @@ export class ContractExtractor {
 
   #nameOf(type: Type): NamedType | undefined {
     const symbol = type.getAliasSymbol() ?? type.getSymbol();
-    const name = symbol?.getName();
-    const declaration = symbol?.getDeclarations()[0];
-    if (!name || name.startsWith("__") || !declaration) return undefined;
-    return declaration.getSourceFile().getFilePath().startsWith(this.#srcDir)
+    const name = symbol?.name;
+    if (!name || name.startsWith("__")) return undefined;
+    const declaration = this.#resolve(symbol.declarations[0]);
+    if (!declaration) return undefined;
+    return declaration.getSourceFile().fileName.startsWith(this.#srcDir)
       ? { name, declaration }
       : undefined;
   }
+
+  #interfacesOf(type: Type): InterfaceDeclaration[] {
+    return (type.getSymbol()?.declarations ?? [])
+      .map((handle) => this.#resolve(handle))
+      .filter((declaration) => declaration !== undefined)
+      .filter(isInterfaceDeclaration);
+  }
+
+  #baseTypes(declaration: InterfaceDeclaration): readonly Type[] {
+    const symbol = this.#checker.getSymbolAtLocation(declaration.name);
+    if (!symbol) return [];
+    const declared = this.#checker.getDeclaredTypeOfSymbol(symbol);
+    return declared.isClassOrInterface()
+      ? this.#checker.getBaseTypes(declared)
+      : [];
+  }
+
+  #extendsInterface(type: Type, name: string): boolean {
+    for (const declaration of this.#interfacesOf(type)) {
+      if (declaration.name.text === name) return true;
+      for (const base of this.#baseTypes(declaration)) {
+        if (this.#extendsInterface(base, name)) return true;
+      }
+    }
+    return false;
+  }
+
+  #indexSignatureDoc(type: Type): string | undefined {
+    for (const declaration of this.#interfacesOf(type)) {
+      const found = this.#interfaceIndexSignatureDoc(declaration);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  #interfaceIndexSignatureDoc(
+    declaration: InterfaceDeclaration,
+  ): string | undefined {
+    const own = declaration.members.find(isIndexSignatureDeclaration);
+    if (own) return jsDocOf(own);
+    for (const base of this.#baseTypes(declaration)) {
+      for (const baseDeclaration of this.#interfacesOf(base)) {
+        const found = this.#interfaceIndexSignatureDoc(baseDeclaration);
+        if (found) return found;
+      }
+    }
+    return undefined;
+  }
+
+  #temporalOf(type: Type): ContractStringified | undefined {
+    const symbol = type.getSymbol();
+    const declaration = this.#resolve(symbol?.declarations[0]);
+    if (
+      !symbol ||
+      !declaration?.getSourceFile().fileName.endsWith(TEMPORAL_LIB)
+    ) {
+      return undefined;
+    }
+    return { kind: "stringified", type: `Temporal.${symbol.name}` };
+  }
+
+  #renderSignature(signature: Signature): string {
+    const declaration = this.#resolve(signature.declaration);
+    if (!declaration || !isSignatureDeclaration(declaration)) {
+      throw new Error(
+        `Unsupported helper signature: ${declaration?.getText() ?? "<none>"}`,
+      );
+    }
+    const parameters = declaration.parameters.map((parameter) => {
+      const optional = parameter.questionToken ? "?" : "";
+      const type =
+        parameter.type?.getText() ??
+        this.#text(this.#checker.getTypeAtLocation(parameter));
+      return `${parameter.name.getText()}${optional}: ${type}`;
+    });
+    const returns =
+      declaration.type?.getText() ??
+      this.#text(this.#checker.getReturnTypeOfSignature(signature));
+    return `(${parameters.join(", ")}) => ${returns}`;
+  }
+}
+
+function hasFlag(type: Type, flag: TypeFlags): boolean {
+  return (type.flags & flag) !== 0;
+}
+
+function isUnion(type: Type): boolean {
+  return hasFlag(type, TypeFlags.Union);
+}
+
+function unionTypes(type: Type): readonly Type[] | undefined {
+  return type.isUnionType() ? type.getTypes() : undefined;
+}
+
+function unionMembers(node: TypeNode): TypeNode[] {
+  if (isUnionTypeNode(node)) return node.types.flatMap(unionMembers);
+  if (isParenthesizedTypeNode(node)) return unionMembers(node.type);
+  return [node];
+}
+
+/** The element type node of a written array: `T[]`, `readonly T[]` or `Array<T>`. */
+function writtenElement(node: TypeNode | undefined): TypeNode | undefined {
+  if (!node) return undefined;
+  if (isParenthesizedTypeNode(node)) return writtenElement(node.type);
+  if (isArrayTypeNode(node)) return node.elementType;
+  if (
+    isTypeOperatorNode(node) &&
+    node.operator === SyntaxKind.ReadonlyKeyword
+  ) {
+    return writtenElement(node.type);
+  }
+  if (
+    isTypeReferenceNode(node) &&
+    ["Array", "ReadonlyArray"].includes(node.typeName.getText()) &&
+    node.typeArguments?.length === 1
+  ) {
+    return node.typeArguments[0];
+  }
+  return undefined;
+}
+
+function propertyKeys(name: string): string[] {
+  const keys = [literalKey(name)];
+  if (String(Number(name)) === name) keys.push(literalKey(Number(name)));
+  return keys;
+}
+
+function constituentKeys(type: Type): string[] {
+  return (unionTypes(type) ?? [type]).map(typeKey);
+}
+
+function typeKey(type: Type): string {
+  return type.isLiteralType() ? literalKey(type.value) : `id:${type.id}`;
+}
+
+function literalKey(value: string | number | boolean | bigint): string {
+  return `${typeof value}:${String(value)}`;
+}
+
+function literalValue(type: Type): string | number | boolean | bigint {
+  if (!type.isLiteralType()) {
+    throw new Error(`Expected a literal type, found flags ${type.flags}`);
+  }
+  return type.value;
 }
 
 function declaredLiteralOptions(
   declaration: Node,
 ): ContractLiteral[] | undefined {
-  if (!Node.isTypeAliasDeclaration(declaration)) return undefined;
-  const union = declaration.getTypeNode();
-  if (!Node.isUnionTypeNode(union)) return undefined;
-  const text = declaration.getSourceFile().getFullText();
+  if (!isTypeAliasDeclaration(declaration)) return undefined;
+  const union = declaration.type;
+  if (!isUnionTypeNode(union)) return undefined;
+  const { text } = declaration.getSourceFile();
   const options: ContractLiteral[] = [];
   let cursor = union.getFullStart();
-  for (const member of union.getTypeNodes()) {
-    if (!Node.isLiteralTypeNode(member)) return undefined;
-    const literal = member.getLiteral();
-    if (!Node.isStringLiteral(literal) && !Node.isNumericLiteral(literal)) {
-      return undefined;
-    }
+  for (const member of union.types) {
+    if (!isLiteralTypeNode(member)) return undefined;
+    const { literal } = member;
+    let value: string | number;
+    if (isStringLiteral(literal)) value = literal.text;
+    else if (isNumericLiteral(literal)) value = Number(literal.text);
+    else return undefined;
     const description = blockDocIn(text.slice(cursor, member.getStart()));
     cursor = member.getEnd();
-    options.push({
-      kind: "literal",
-      value: literal.getLiteralValue(),
-      description,
-    });
+    options.push({ kind: "literal", value, description });
   }
   return options;
 }
@@ -317,35 +672,30 @@ function sortNullsLast(options: ContractType[]): ContractType[] {
   return [...options.filter((option) => !isNullOption(option)), ...nulls];
 }
 
-function extendsInterface(type: Type, name: string): boolean {
-  for (const declaration of type.getSymbol()?.getDeclarations() ?? []) {
-    if (!Node.isInterfaceDeclaration(declaration)) continue;
-    if (declaration.getName() === name) return true;
-    for (const base of declaration.getBaseDeclarations()) {
-      if (extendsInterface(base.getType(), name)) return true;
-    }
-  }
-  return false;
-}
-
 function carriesUndefined(type: Type): boolean {
   return (
-    type.isUndefined() || type.getUnionTypes().some((o) => o.isUndefined())
+    hasFlag(type, TypeFlags.Undefined) ||
+    (unionTypes(type) ?? []).some((o) => hasFlag(o, TypeFlags.Undefined))
   );
 }
 
 function docOf(declaration: Node | undefined): JSDoc | undefined {
-  if (!declaration || !Node.isJSDocable(declaration)) return undefined;
-  return declaration.getJsDocs().at(-1);
+  return declaration?.jsDoc?.at(-1);
 }
 
 function jsDocOf(declaration: Node | undefined): string | undefined {
-  return docOf(declaration)?.getCommentText()?.trim() || undefined;
+  return (
+    getTextOfJSDocComment(docOf(declaration)?.comment)?.trim() || undefined
+  );
 }
 
 function tagsOf(declaration: Node | undefined, name: string): JSDocTag[] {
-  const tags = docOf(declaration)?.getTags() ?? [];
-  return tags.filter((tag) => tag.getTagName() === name);
+  const tags = docOf(declaration)?.tags ?? [];
+  return tags.filter((tag) => tag.tagName.text === name);
+}
+
+function tagText(tag: JSDocTag): string {
+  return getTextOfJSDocComment(tag.comment)?.trim() ?? "";
 }
 
 function singleTagContent(
@@ -358,7 +708,7 @@ function singleTagContent(
   if (tags.length > 1) {
     throw new Error(`Member ${member} declares more than one @${tagName}`);
   }
-  return tags[0]!.getCommentText()?.trim() ?? "";
+  return tagText(tags[0]!);
 }
 
 function filterOf(
@@ -396,7 +746,7 @@ function examplesOf(
   const tags = tagsOf(declaration, "example");
   if (tags.length === 0) return undefined;
   return tags.map((tag) => {
-    const text = tag.getCommentText()?.trim() ?? "";
+    const text = tagText(tag);
     const groups = EXAMPLE_FENCE.exec(text)?.groups;
     if (!groups || groups.code.includes(FENCE)) {
       throw new Error(
@@ -405,55 +755,4 @@ function examplesOf(
     }
     return { lang: groups.lang || undefined, code: groups.code };
   });
-}
-
-function indexSignatureDoc(type: Type): string | undefined {
-  for (const declaration of type.getSymbol()?.getDeclarations() ?? []) {
-    if (!Node.isInterfaceDeclaration(declaration)) continue;
-    const found = interfaceIndexSignatureDoc(declaration);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-function interfaceIndexSignatureDoc(
-  declaration: InterfaceDeclaration,
-): string | undefined {
-  const own = declaration.getIndexSignatures()[0];
-  if (own) return jsDocOf(own);
-  for (const base of declaration.getBaseDeclarations()) {
-    if (!Node.isInterfaceDeclaration(base)) continue;
-    const found = interfaceIndexSignatureDoc(base);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-function temporalOf(type: Type): ContractStringified | undefined {
-  const symbol = type.getSymbol();
-  const declaration = symbol?.getDeclarations()[0];
-  if (
-    !symbol ||
-    !declaration?.getSourceFile().getFilePath().endsWith(TEMPORAL_LIB)
-  ) {
-    return undefined;
-  }
-  return { kind: "stringified", type: `Temporal.${symbol.getName()}` };
-}
-
-function renderSignature(signature: Signature): string {
-  const declaration = signature.getDeclaration();
-  if (!Node.isSignaturedDeclaration(declaration)) {
-    throw new Error(`Unsupported helper signature: ${declaration.getText()}`);
-  }
-  const parameters = declaration.getParameters().map((parameter) => {
-    const optional = parameter.hasQuestionToken() ? "?" : "";
-    const type =
-      parameter.getTypeNode()?.getText() ?? parameter.getType().getText();
-    return `${parameter.getName()}${optional}: ${type}`;
-  });
-  const returns =
-    declaration.getReturnTypeNode()?.getText() ??
-    signature.getReturnType().getText();
-  return `(${parameters.join(", ")}) => ${returns}`;
 }

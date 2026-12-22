@@ -1,7 +1,8 @@
 import { Effect, FileSystem, Stream } from "effect";
 
-import { renderDiagnostic } from "@zotlit/item-query";
+import type { QueryStop } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
+import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type {
   AnswerTarget,
   DeliveryFailure,
@@ -15,7 +16,6 @@ import {
   QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
-  deliveryDiagnostic,
   diagnostic,
   failure,
   rejectionDiagnostic,
@@ -28,29 +28,32 @@ import {
 } from "@zotlit/query-views/worker/item-query/decode.ts";
 import {
   decodeGuideArguments,
-  renderGuide,
+  guideFor,
 } from "@zotlit/query-views/worker/item-query/guide.ts";
 import { makeQueryJobRunner } from "@zotlit/query-views/worker/item-query/job.ts";
+import {
+  queryRejection,
+  replayInline,
+} from "@zotlit/query-views/worker/item-query/recovery.ts";
+import { problem, line } from "@zotlit/query-views/worker/item-query/render.ts";
 import type { QueryCommand } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
+import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import type { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import type {
-  CliAnswer,
-  CliArguments,
-  NoCopyDiagnostic,
-  NoCopyStatus,
-} from "./interface.ts";
+import type { CliAnswer, CliArguments, NoCopyStatus } from "./interface.ts";
+import { QUERY_CAPABILITIES } from "./interface.ts";
 
 export interface AnswerSource {
   readonly connection: Connection["Service"];
   readonly budgetBytes: number;
+  readonly stop: () => QueryStop;
   readonly pluginVersion: string;
 }
 
-const runner = makeQueryJobRunner({ meter: {} });
+const renderGuide = guideFor(QUERY_CAPABILITIES);
 let jobs = 0;
 const decodeQuery = queryDecoder(() => true);
 const NO_VAULT = { name: "", path: "" };
@@ -59,9 +62,10 @@ const noFileSystem = FileSystem.layerNoop({});
 
 function answerJob(
   command: QueryCommand,
-  { connection, budgetBytes }: AnswerSource,
+  { connection, budgetBytes, stop }: AnswerSource,
   target: AnswerTarget = { kind: "inline" },
 ): Effect.Effect<CliAnswer> {
+  const runner = makeQueryJobRunner({ meter: {}, stop, ...QUERY_CAPABILITIES });
   const answer = Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* connection.borrow;
@@ -106,57 +110,46 @@ function replyFailure(command: QueryCliCommand) {
   ): Effect.Effect<CliAnswer> =>
     reply.pipe(
       Effect.catchTags({
-        DbUnavailable: (error) =>
-          Effect.succeed(
-            failure(command, diagnostic("source-unavailable", error.message)),
-          ),
+        DbUnavailable: () =>
+          Effect.succeed(failure(command, diagnostic("source-unavailable"))),
         QueryFailed: (error) =>
           Effect.succeed(failure(command, error.diagnostic)),
-        DeliveryFailure: ({ code, message }) =>
-          Effect.succeed(
-            failure(command, deliveryDiagnostic(code, message, command)),
-          ),
+        DeliveryFailure: ({ code }) =>
+          Effect.succeed(failure(command, diagnostic(code))),
       }),
     );
 }
 
-const NO_COPY_HINT =
-  "Read diagnostic.replica for the state of the copy. When no sync runs, call sync with a Zotero API key that can read the library. When status() gives ready, run the command again.";
-
-function noCopyMessage(replica: NoCopyStatus): string {
-  switch (replica.state) {
-    case "never-synced":
-      return "The replica holds no copy of the library: no sync ran.";
-    case "syncing":
-      return "The replica holds no copy of the library yet: the first sync runs.";
-    case "refused":
-      return `The replica holds no copy of the library: Zotero refused the key of the last sync. ${replica.reason}`;
-    case "failed":
-    case "outdated":
-      return `The replica holds no copy of the library. ${replica.reason}`;
-  }
+export function replicaFailure(
+  command: QueryCliCommand,
+  code:
+    | "internal-error"
+    | "invalid-argument"
+    | "invalid-id"
+    | "query-id-in-use",
+): CliAnswer {
+  const diagnostic = problem(
+    code === "invalid-id" ? "invalid-argument" : code,
+    line("replica", code),
+  );
+  return failure(command, diagnostic);
 }
 
 export function noCopyAnswer(
   command: QueryCliCommand,
-  replica: NoCopyStatus,
+  status: NoCopyStatus,
 ): CliAnswer {
-  const value: NoCopyDiagnostic = {
-    ...renderDiagnostic({
-      code: "source-unavailable",
-      message: noCopyMessage(replica),
-      hint: NO_COPY_HINT,
-    }),
+  const replica = "reason" in status ? { state: status.state } : status;
+  const value = {
+    ...problem("source-unavailable", line("no-copy", status.state)),
     replica,
   };
   return failure(command, value);
 }
 
-type Rejection = Parameters<typeof rejectionDiagnostic>[0];
-
 function decoded<A>(
   command: QueryCliCommand,
-  decode: Effect.Effect<A, Rejection>,
+  decode: Effect.Effect<A, CliRejection>,
   answer: (request: A) => Effect.Effect<CliAnswer>,
 ): Effect.Effect<CliAnswer> {
   return decode.pipe(
@@ -169,15 +162,27 @@ function decoded<A>(
 }
 
 export const answerCli = {
-  query: (args: CliArguments, source: AnswerSource) =>
-    decoded(QUERY_COMMAND, decodeQuery(cliInput(args)), (request) => {
-      const { query, target } = answerTarget(request);
-      return answerJob(
+  query: (args: CliArguments, source: AnswerSource) => {
+    const run = (query: DecodedQuery) =>
+      answerJob(
         { schema: false, dataset: query.from, command: QUERY_COMMAND, query },
         source,
-        target,
+        answerTarget(query),
       );
-    }),
+    return decodeQuery(cliInput(args)).pipe(
+      Effect.matchEffect({
+        onFailure: (rejection) =>
+          Effect.map(
+            queryRejection(rejection, QUERY_CAPABILITIES.wordSearch, {
+              decodeQuery,
+              replay: replayInline(run),
+            }),
+            (diagnostic) => failure(QUERY_COMMAND, diagnostic),
+          ),
+        onSuccess: run,
+      }),
+    );
+  },
   values: (args: CliArguments, source: AnswerSource) =>
     decoded(QUERY_VALUES_COMMAND, decodeValues(cliInput(args)), (values) =>
       answerJob(
@@ -203,7 +208,7 @@ export const answerCli = {
   guide: (args: CliArguments) =>
     decoded(
       QUERY_GUIDE_COMMAND,
-      decodeGuideArguments(cliInput(args)),
+      decodeGuideArguments(cliInput(args), QUERY_CAPABILITIES.wordSearch),
       (topic) => Effect.succeed(renderGuide(topic)),
     ),
 };

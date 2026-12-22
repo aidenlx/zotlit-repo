@@ -4,7 +4,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "rootDir": ".",
-    "types": ["node", "vite/client"],
+    "types": ["node", "vite/client", "@zotlit/obsidian-kit/ambient"],
     "plugins": [
       {
         "name": "@effect/language-service",
@@ -12,11 +12,6 @@
       }
     ]
   },
-  "include": [
-    "./src/**/*.ts",
-    "./src/**/*.tsx",
-    "./test/**/*.ts",
-    "../obsidian-kit/src/typings/*.d.ts"
-  ],
+  "include": ["./src/**/*.ts", "./src/**/*.tsx", "./test/**/*.ts"],
   "exclude": ["./node_modules", "./dist/**/*"]
 }

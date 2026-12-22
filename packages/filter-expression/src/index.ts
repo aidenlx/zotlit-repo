@@ -18,6 +18,8 @@ export function parseExpression(input: string): ParseExpressionResult {
 }
 
 export {
+  BINARY_OPERATORS,
+  UNARY_OPERATORS,
   isIdentifierName,
   isMemberName,
   MAX_SYNTAX_TREE_DEPTH,

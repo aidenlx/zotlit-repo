@@ -1,3 +1,4 @@
+import { dirname, relative, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 import { regex } from "@zotlit/config/regex";
@@ -7,7 +8,11 @@ import {
   constOf,
   declaredName,
   definitionOf,
+  findWorkspaceRoot,
+  importOf,
   isWindowMember,
+  readTestBaselines,
+  TEST_BASELINES_FILE,
   resolveSource,
 } from "./oxlint-ast.ts";
 import { isBoundaryAdapter } from "./oxlint-boundary-adapters.ts";
@@ -63,6 +68,19 @@ function inClassListContains(node: Node): boolean {
 
 const RULE_TESTER_MODULE = "oxlint/plugins-dev";
 const RULE_TESTER = "RuleTester";
+
+const BASELINE_SCHEMA: NonNullable<Rule["meta"]>["schema"] = [
+  {
+    type: "object",
+    properties: {
+      baseline: {
+        type: "object",
+        additionalProperties: { type: "integer", minimum: 1 },
+      },
+    },
+    additionalProperties: false,
+  },
+];
 
 export const noClassAssertion: Rule = {
   meta: {
@@ -1067,14 +1085,16 @@ export const noFixedWait: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects, in a test case, a hook, a helper of the file or a page callback of obRun, obRunUntil or readQueryViewUntil, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises), of a sleep that a module of the repository exports (delay of @zotlit/shared/async, sleep of zx, pause of the pdf-reader test helpers), of the global sleep of Obsidian (sleep with no binding, or sleep on window, activeWindow, globalThis or self) or of a helper of the file that returns one, and a counted microtask flush or frame: an await of Promise.resolve() or of one requestAnimationFrame beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it, and one frame passes, since the next frame is a browser event; a frame requested inside a frame counts frames. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers. A page callback that tests a delay of the product or watches a window in which nothing may happen calls page.observeFor.",
+        "Rejects, in a test case, a hook, a helper of the file or a page callback of obRun, obRunUntil or readQueryViewUntil, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises), of page.waitForTimeout of Playwright, of a sleep that a module of the repository exports (delay of @zotlit/shared/async, sleep of zx, pause of the pdf-reader test helpers), of the global sleep of Obsidian (sleep with no binding, or sleep on window, activeWindow, globalThis or self) or of a helper of the file that returns one, and a counted microtask flush or frame: an await of Promise.resolve() or of one requestAnimationFrame beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it, and one frame passes, since the next frame is a browser event; a frame requested inside a frame counts frames. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers. A page callback that tests a delay of the product or watches a window in which nothing may happen calls page.observeFor.",
     },
-    schema: [],
     messages: {
-      wait: "Await the signal of the operation (its promise, an event, a Deferred or a callback of the fake), or poll the asserted value with vi.waitFor, expect.poll, obRunUntil or page.until; a fixed sleep, a counted microtask flush or counted frames pass or fail by timing (policies/test-timing.md).",
+      wait: "Await the signal of the operation (its promise, an event, a Deferred or a callback of the fake), or poll the asserted value with vi.waitFor, expect.poll, obRunUntil or page.until; a fixed sleep, a counted microtask flush or counted frames pass or fail by timing (policies/test-timing.md). Fixed waits in this file: {{count}}; the baseline allows {{allowed}}.",
+      stale: `Fixed waits in this file: {{count}}. Its entry for zotlit-tests/no-fixed-wait in ${TEST_BASELINES_FILE} at the workspace root allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.`,
     },
+    schema: BASELINE_SCHEMA,
   },
   create(context) {
+    const baseline = baselineFor(context, "zotlit-tests/no-fixed-wait");
     const timerImports = new Set<string>();
     let fakeTimers = false;
     const waits: AnyNode[] = [];
@@ -1174,6 +1194,11 @@ export const noFixedWait: Rule = {
       )
         return "timer";
       if (isWindowMember(callee, "sleep")) return "timer";
+      if (
+        callee.type === "MemberExpression" &&
+        staticName(callee) === "waitForTimeout"
+      )
+        return "timer";
       if (
         callee.type === "MemberExpression" &&
         callee.object.type === "Identifier" &&
@@ -1304,7 +1329,8 @@ export const noFixedWait: Rule = {
       AwaitExpression(node) {
         waits.push(node);
       },
-      "Program:exit"() {
+      "Program:exit"(program) {
+        const found: { node: AnyNode }[] = [];
         for (const node of waits) {
           if (node.type !== "AwaitExpression") continue;
           const kind = waitKind(node.argument);
@@ -1314,8 +1340,11 @@ export const noFixedWait: Rule = {
             kind === "timer"
               ? !fakeTimers && holder !== "poll"
               : holder === "counted" || afterFlush(node);
-          if (fixed) context.report({ node, messageId: "wait" });
+          if (fixed) found.push({ node });
         }
+        ratchet(context, { program, found, baseline }, ({ node }, data) =>
+          context.report({ node, messageId: "wait", data }),
+        );
       },
     };
   },
@@ -1797,11 +1826,11 @@ export const noMutationObserver: Rule = {
 };
 
 const mountedUiPackage =
-  /^(?:react-dom(?:\/.*)?|preact(?:\/.*)?|@testing-library\/.+)$/;
+  /^(?:react-dom(?:\/.*)?|preact(?:\/.*)?|preact-render-to-string(?:\/.*)?|react-test-renderer(?:\/.*)?|@testing-library\/.+)$/;
 const primitiveWorkspace = /(?:^|[\\/])packages[\\/](?:ui|obsidian-kit)[\\/]/;
 
 function importsMountingApi(source: string): boolean {
-  return source !== "react-dom/server" && mountedUiPackage.test(source);
+  return mountedUiPackage.test(source);
 }
 
 export const noMountedViewTest: Rule = {
@@ -1809,23 +1838,26 @@ export const noMountedViewTest: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects mounting React or Preact components in test files and test fixtures outside packages/ui and packages/obsidian-kit.",
+        "Rejects mounting or rendering React or Preact components in test files and test fixtures outside packages/ui and packages/obsidian-kit, also to an HTML string with react-dom/server or preact-render-to-string.",
     },
     messages: {
       mountedView:
-        "Keep feature views out of simulated DOM: test presentation decisions and store/atom transitions in Node, and prove UI wiring and host behavior in @zotlit/e2e. Mounted component tests belong only in packages/ui and packages/obsidian-kit (policies/ui-testing.md).",
+        "A unit test does not render a view: what a view shows is in its declaration. Test the choice that the view shows through the typed value of the function or store below it, prove a user task in a journey, or delete the test. Rendered component tests belong only in packages/ui and packages/obsidian-kit. Imports that render in this file: {{count}}; the baseline allows {{allowed}}.",
+      stale: `Imports that render in this file: {{count}}. Its entry for zotlit-tests/no-mounted-view-test in ${TEST_BASELINES_FILE} at the workspace root allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.`,
     },
-    schema: [],
+    schema: BASELINE_SCHEMA,
   },
   create(context) {
     if (primitiveWorkspace.test(context.filename)) return {};
+    const baseline = baselineFor(context, "zotlit-tests/no-mounted-view-test");
+    const found: { node: AnyNode }[] = [];
     return {
       ImportDeclaration(node) {
         if (
           typeof node.source.value === "string" &&
           importsMountingApi(node.source.value)
         )
-          context.report({ node, messageId: "mountedView" });
+          found.push({ node });
       },
       ImportExpression(node) {
         if (
@@ -1833,7 +1865,493 @@ export const noMountedViewTest: Rule = {
           typeof node.source.value === "string" &&
           importsMountingApi(node.source.value)
         )
-          context.report({ node, messageId: "mountedView" });
+          found.push({ node });
+      },
+      "Program:exit"(program) {
+        ratchet(context, { program, found, baseline }, ({ node }, data) =>
+          context.report({ node, messageId: "mountedView", data }),
+        );
+      },
+    };
+  },
+};
+
+const CLOCK_OBJECTS = new Set(["Date", "performance", "process", "Temporal"]);
+const PROCESS_CLOCKS = new Set([
+  "hrtime",
+  "cpuUsage",
+  "threadCpuUsage",
+  "resourceUsage",
+]);
+const FAKE_TIMER_CLOCKS = new Set([
+  "Date.now",
+  "new Date()",
+  "performance.now",
+  "process.hrtime",
+]);
+const EXCEPTION = /^\s*real-clock:/u;
+const EXCEPTION_FORM = regex(
+  "^\\s*real-clock:\\s*\\S.*?,\\s*until (?<until>\\d{4}-\\d{2}-\\d{2}),\\s*approved by Aiden\\s*$",
+  "u",
+);
+const workspaceRoots = new Map<string, string>();
+
+function workspacePath(filename: string): string {
+  const folder = dirname(filename);
+  let root = workspaceRoots.get(folder);
+  if (root === undefined) {
+    root = findWorkspaceRoot(folder);
+    workspaceRoots.set(folder, root);
+  }
+  return relative(root, filename).split(sep).join("/");
+}
+
+function baselineFor(
+  context: Context,
+  rule: string,
+): Readonly<Record<string, number>> {
+  const option = (
+    context.options[0] as { baseline?: Record<string, number> } | undefined
+  )?.baseline;
+  if (option !== undefined) return option;
+  return (
+    readTestBaselines(findWorkspaceRoot(dirname(context.filename)))[rule] ?? {}
+  );
+}
+
+function isItemQuery(source: string, importer: string): boolean {
+  return (
+    source === "@zotlit/item-query" ||
+    source.startsWith("@zotlit/item-query/") ||
+    resolveSource(source, importer).includes("/item-query/src/")
+  );
+}
+
+export const noRealClock: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects, in a test file or a test fixture, a read of a real clock: Date.now, new Date() with no argument, performance.now, process.hrtime, process.cpuUsage, process.threadCpuUsage, process.resourceUsage and Temporal.Now (except timeZoneId), as a global, a member of globalThis, window or self, or an import of node:perf_hooks or node:process, and a call of deadlineStop of @zotlit/item-query with no clock argument. A local object of the same name is a fake and passes, as do a clock that the file replaces with vi.spyOn and, in a file that calls vi.useFakeTimers, Date, performance.now and process.hrtime. A file may keep the count of reads that its entry in test-baselines.json at the workspace root (or the baseline option) allows; a file with fewer reads than its entry fails until the entry goes down. A read with the comment `real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above passes until that date.",
+    },
+    messages: {
+      read: "{{what}} reads the real clock, so the test passes or fails by the load of the machine (real-clock reads in this file: {{count}}; the baseline allows {{allowed}}). Inject a clock or use TestClock, count steps (the work units that @zotlit/item-query charges to its QueryStop), wait on a completion signal, or move CPU timing to a *.bench.ts, which CI does not run. Only a read that Aiden approved stays, with the comment `// real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above.",
+      stale: `Real-clock reads in this file: {{count}}. Its entry for zotlit-tests/no-real-clock in ${TEST_BASELINES_FILE} at the workspace root allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.`,
+      exception:
+        "Write a real-clock exception as `// real-clock: <reason>, until YYYY-MM-DD, approved by Aiden`, on the line of the read or the line above it.",
+      expired:
+        "This real-clock exception ended on {{until}}. Remove the clock read, or get a new date approved by Aiden.",
+    },
+    schema: BASELINE_SCHEMA,
+  },
+  create(context) {
+    const baseline = baselineFor(context, "zotlit-tests/no-real-clock");
+    let fakeTimers = false;
+    const spied = new Set<string>();
+    const reads: { node: AnyNode; what: string }[] = [];
+    function clockObject(node: AnyNode): string | undefined {
+      if (node.type === "MemberExpression")
+        return [...CLOCK_OBJECTS].find(
+          (name) =>
+            isWindowMember(node, name) &&
+            node.object.type === "Identifier" &&
+            definitionOf(context, node.object) === undefined,
+        );
+      if (node.type !== "Identifier" || !CLOCK_OBJECTS.has(node.name))
+        return undefined;
+      const definition = definitionOf(context, node);
+      if (definition === undefined) return node.name;
+      const imported = importOf(definition);
+      const module = imported?.source.replace(/^node:/u, "");
+      return (node.name === "performance" &&
+        module === "perf_hooks" &&
+        imported?.name === "performance") ||
+        (node.name === "process" &&
+          module === "process" &&
+          (imported?.name === "default" || imported?.name === "*"))
+        ? node.name
+        : undefined;
+    }
+    function clockOf(node: AnyNode): string | undefined {
+      if (node.type !== "MemberExpression") return undefined;
+      const name = staticName(node);
+      if (name === undefined) return undefined;
+      const owner = node.object;
+      if (name === "now") {
+        const clock = clockObject(owner);
+        if (clock === "Date" || clock === "performance") return `${clock}.now`;
+      }
+      if (PROCESS_CLOCKS.has(name) && clockObject(owner) === "process")
+        return `process.${name}`;
+      return name !== "timeZoneId" &&
+        owner.type === "MemberExpression" &&
+        staticName(owner) === "Now" &&
+        clockObject(owner.object) === "Temporal"
+        ? `Temporal.Now.${name}`
+        : undefined;
+    }
+    return {
+      MemberExpression(node) {
+        const what = clockOf(node);
+        const { parent } = node;
+        if (
+          what !== undefined &&
+          !(parent.type === "AssignmentExpression" && parent.left === node)
+        )
+          reads.push({ node, what });
+      },
+      NewExpression(node) {
+        if (node.arguments.length === 0 && clockObject(node.callee) === "Date")
+          reads.push({ node, what: "new Date()" });
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        if (callee.type === "MemberExpression" && rootName(callee) === "vi") {
+          const method = staticName(callee);
+          if (method === "useFakeTimers") fakeTimers = true;
+          const [target, member] = node.arguments;
+          if (
+            method === "spyOn" &&
+            target &&
+            member?.type === "Literal" &&
+            typeof member.value === "string"
+          ) {
+            const owner =
+              target.type === "MemberExpression" &&
+              staticName(target) === "Now" &&
+              clockObject(target.object) === "Temporal"
+                ? "Temporal.Now"
+                : clockObject(target);
+            if (owner !== undefined) spied.add(`${owner}.${member.value}`);
+          }
+        }
+        if (callee.type !== "Identifier" || node.arguments.length >= 2) return;
+        const imported = importOf(definitionOf(context, callee));
+        if (
+          imported?.name === "deadlineStop" &&
+          isItemQuery(imported.source, context.filename)
+        )
+          reads.push({
+            node,
+            what: "deadlineStop with no clock argument",
+          });
+      },
+      "Program:exit"(program) {
+        const exceptions = context.sourceCode
+          .getAllComments()
+          .filter((comment) => EXCEPTION.test(comment.value));
+        const reported = new Set<unknown>();
+        const today = Temporal.Now.plainDateISO();
+        const counted = reads.filter(({ node, what }) => {
+          if (spied.has(what) || (fakeTimers && FAKE_TIMER_CLOCKS.has(what)))
+            return false;
+          const { line } = node.loc.start;
+          const comment = exceptions.find(
+            ({ loc }) => loc.end.line === line - 1 || loc.start.line === line,
+          );
+          if (comment === undefined) return true;
+          if (reported.has(comment)) return false;
+          reported.add(comment);
+          const until = EXCEPTION_FORM.exec(comment.value)?.groups.until;
+          let end: Temporal.PlainDate | undefined;
+          try {
+            end =
+              until === undefined
+                ? undefined
+                : Temporal.PlainDate.from(until, { overflow: "reject" });
+          } catch {
+            end = undefined;
+          }
+          if (end === undefined)
+            context.report({ loc: comment.loc, messageId: "exception" });
+          else if (Temporal.PlainDate.compare(end, today) < 0)
+            context.report({
+              loc: comment.loc,
+              messageId: "expired",
+              data: { until: end.toString() },
+            });
+          return false;
+        });
+        ratchet(
+          context,
+          { program, found: counted, baseline },
+          ({ node, what }, data) =>
+            context.report({
+              node,
+              messageId: "read",
+              data: { ...data, what },
+            }),
+        );
+      },
+    };
+  },
+};
+
+type Surface = "text" | "style" | "layout";
+
+const MESSAGES_MODULE =
+  /(?:^|[/#])(?:paraglide\/messages\.js|messages\.ts|m\.ts|m)$/u;
+const RENDER_MODULES = new Set([
+  "react-dom/server",
+  "react-dom/server.browser",
+  "react-dom/server.node",
+  "react-dom/server.edge",
+  "preact-render-to-string",
+]);
+const SURFACE_MEMBERS = new Map<string, Surface>([
+  ["textContent", "text"],
+  ["innerText", "text"],
+  ["innerHTML", "text"],
+  ["outerHTML", "text"],
+  ["className", "style"],
+  ["classList", "style"],
+  ["style", "style"],
+  ["offsetWidth", "layout"],
+  ["offsetHeight", "layout"],
+  ["offsetTop", "layout"],
+  ["offsetLeft", "layout"],
+  ["clientWidth", "layout"],
+  ["clientHeight", "layout"],
+]);
+const SURFACE_CALLS = new Map<string, Surface>([
+  ["textContent", "text"],
+  ["innerText", "text"],
+  ["innerHTML", "text"],
+  ["allTextContents", "text"],
+  ["allInnerTexts", "text"],
+  ["getByText", "text"],
+  ["getComputedStyle", "style"],
+  ["getBoundingClientRect", "layout"],
+  ["getClientRects", "layout"],
+  ["boundingBox", "layout"],
+]);
+const SURFACE_MATCHERS = new Map<string, Surface>([
+  ["toHaveText", "text"],
+  ["toContainText", "text"],
+  ["toHaveTextContent", "text"],
+  ["toHaveClass", "style"],
+  ["toHaveCSS", "style"],
+  ["toHaveStyle", "style"],
+  ["toHaveScreenshot", "layout"],
+  ["toMatchAriaSnapshot", "layout"],
+]);
+const SURFACE_ATTRIBUTES = new Map<string, Surface>([
+  ["class", "style"],
+  ["style", "style"],
+]);
+const ELEMENT_LOCATORS = new Set([
+  "getByRole",
+  "getByLabel",
+  "getByPlaceholder",
+  "getByAltText",
+  "getByTitle",
+  "getByTestId",
+  "locator",
+  "querySelector",
+  "querySelectorAll",
+  "closest",
+]);
+
+interface Ratchet<T> {
+  readonly program: AnyNode;
+  readonly found: readonly T[];
+  readonly baseline: Readonly<Record<string, number>>;
+}
+
+function ratchet<T extends { readonly node: AnyNode }>(
+  context: Context,
+  { program, found, baseline }: Ratchet<T>,
+  over: (item: T, data: { count: string; allowed: string }) => void,
+): void {
+  const allowed = baseline[workspacePath(context.filename)] ?? 0;
+  const data = { count: String(found.length), allowed: String(allowed) };
+  if (found.length > allowed) for (const item of found) over(item, data);
+  else if (found.length < allowed)
+    context.report({ node: program, messageId: "stale", data });
+}
+
+export const noUiSurfaceAssertion: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects, in a test file, a test fixture or a journey, an assertion on what the declarative UI already states: its text (a call of m from a message module, textContent, innerText, innerHTML, outerHTML, the Playwright text reads, getByText, an HTML string of react-dom/server or preact-render-to-string, and the matchers toHaveText, toContainText and toHaveTextContent), its style (className, classList, a CSS property or getPropertyValue of style, getComputedStyle, the class or style attribute, and the matchers toHaveClass, toHaveCSS and toHaveStyle) and its layout (getBoundingClientRect, getClientRects, boundingBox, the offset and client sizes, and the matchers toHaveScreenshot and toMatchAriaSnapshot). A value reaches an assertion when it is inside an expect call or in the initializer of a const that an assertion reads. A value in the arguments of a call that finds an element (getByRole, getByLabel, getByPlaceholder, getByAltText, getByTitle, getByTestId, locator, querySelector, querySelectorAll or closest) locates and passes. A file may keep the count that its entry in test-baselines.json at the workspace root (or the baseline option) allows; a file with fewer than its entry fails until the entry goes down.",
+    },
+    messages: {
+      surface:
+        "This assertion checks the {{surface}} of the UI, which the view already declares, so the test only repeats the view and must change with each edit of it (assertions on the UI surface in this file: {{count}}; the baseline allows {{allowed}}). Assert the outcome of the task: the data that it writes, the state that it reaches, the navigation, the action that it sends or the error that it reports. Test a choice of the view (which message, which control) through the typed value of the function or store below the view. If the test checks nothing else, delete it.",
+      stale: `Assertions on the UI surface in this file: {{count}}. Its entry for zotlit-tests/no-ui-surface-assertion in ${TEST_BASELINES_FILE} at the workspace root allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.`,
+    },
+    schema: BASELINE_SCHEMA,
+  },
+  create(context) {
+    const baseline = baselineFor(
+      context,
+      "zotlit-tests/no-ui-surface-assertion",
+    );
+    const found = new Map<AnyNode, Surface>();
+    const reaches = new Map<AnyNode, boolean>();
+
+    function isMessages(node: AnyNode): boolean {
+      if (node.type !== "Identifier") return false;
+      const imported = importOf(definitionOf(context, node));
+      return imported !== undefined && MESSAGES_MODULE.test(imported.source);
+    }
+    function isRender(node: AnyNode): boolean {
+      if (node.type !== "Identifier") return false;
+      const imported = importOf(definitionOf(context, node));
+      return imported !== undefined && RENDER_MODULES.has(imported.source);
+    }
+    function locatesElement(call: AnyNode, argument: AnyNode): boolean {
+      if (call.type !== "CallExpression" || call.callee === argument)
+        return false;
+      const { callee } = call;
+      const name =
+        callee.type === "MemberExpression"
+          ? staticName(callee)
+          : callee.type === "Identifier"
+            ? callee.name
+            : undefined;
+      return name !== undefined && ELEMENT_LOCATORS.has(name);
+    }
+    function isFunction(node: AnyNode): boolean {
+      return (
+        node.type === "ArrowFunctionExpression" ||
+        node.type === "FunctionExpression" ||
+        node.type === "FunctionDeclaration"
+      );
+    }
+    function flowsIntoExpect(node: AnyNode, seen: Set<AnyNode>): boolean {
+      for (
+        let from: AnyNode = node, at = node.parent;
+        at;
+        from = at, at = at.parent
+      ) {
+        if (at.type === "CallExpression") {
+          if (isExpectChain(context, at.callee)) return true;
+          if (locatesElement(at, from)) return false;
+        } else if (at.type === "VariableDeclarator" && at.init === from) {
+          if (seen.has(at)) return false;
+          seen.add(at);
+          return context.sourceCode
+            .getDeclaredVariables(at)
+            .some((variable) =>
+              variable.references.some(
+                (reference) =>
+                  !reference.init &&
+                  flowsIntoExpect(reference.identifier, seen),
+              ),
+            );
+        } else if (at.type === "ReturnStatement") {
+          let fn = at.parent as AnyNode | null;
+          while (fn && !isFunction(fn)) fn = fn.parent;
+          if (!fn) return false;
+          at = fn;
+        } else if (isFunction(at)) {
+          if (
+            at.type !== "ArrowFunctionExpression" ||
+            at.body !== from ||
+            from.type === "BlockStatement"
+          )
+            return false;
+        } else if (at.type === "Program") return false;
+      }
+      return false;
+    }
+    function readsDeclaredStyle(node: AnyNode): boolean {
+      const outer = node.parent;
+      if (outer?.type !== "MemberExpression" || outer.object !== node)
+        return false;
+      const property = staticName(outer);
+      const call = outer.parent;
+      return call?.type === "CallExpression" && call.callee === outer
+        ? property === "getPropertyValue"
+        : property !== undefined;
+    }
+    function check(node: AnyNode, surface: Surface): void {
+      if (found.has(node)) return;
+      let result = reaches.get(node);
+      if (result === undefined) {
+        result = flowsIntoExpect(node, new Set());
+        reaches.set(node, result);
+      }
+      if (result) found.set(node, surface);
+    }
+
+    return {
+      MemberExpression(node) {
+        const name = staticName(node);
+        const surface =
+          name === undefined ? undefined : SURFACE_MEMBERS.get(name);
+        const { parent } = node;
+        if (
+          surface === undefined ||
+          (parent.type === "CallExpression" && parent.callee === node) ||
+          (parent.type === "AssignmentExpression" && parent.left === node) ||
+          (name === "style" && !readsDeclaredStyle(node))
+        )
+          return;
+        check(node, surface);
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        if (callee.type === "MemberExpression") {
+          const name = staticName(callee);
+          if (name === undefined) return;
+          if (isExpectChain(context, callee)) {
+            const matcher = SURFACE_MATCHERS.get(name);
+            const [first] = node.arguments;
+            const attribute =
+              name === "toHaveAttribute" &&
+              first?.type === "Literal" &&
+              typeof first.value === "string"
+                ? SURFACE_ATTRIBUTES.get(first.value)
+                : undefined;
+            const surface = matcher ?? attribute;
+            if (surface !== undefined) found.set(node, surface);
+            return;
+          }
+          if (isMessages(callee.object)) {
+            check(node, "text");
+            return;
+          }
+          const [first] = node.arguments;
+          if (
+            name === "getAttribute" &&
+            first?.type === "Literal" &&
+            typeof first.value === "string" &&
+            SURFACE_ATTRIBUTES.has(first.value)
+          ) {
+            check(node, "style");
+            return;
+          }
+          const surface = SURFACE_CALLS.get(name);
+          if (surface !== undefined) check(node, surface);
+          return;
+        }
+        if (callee.type !== "Identifier") return;
+        if (isRender(callee)) check(node, "text");
+        else if (
+          callee.name === "getComputedStyle" &&
+          definitionOf(context, callee) === undefined
+        )
+          check(node, "style");
+      },
+      "Program:exit"(program) {
+        ratchet(
+          context,
+          {
+            program,
+            found: [...found].map(([node, surface]) => ({ node, surface })),
+            baseline,
+          },
+          ({ node, surface }, data) =>
+            context.report({
+              node,
+              messageId: "surface",
+              data: { ...data, surface },
+            }),
+        );
       },
     };
   },
@@ -1848,6 +2366,7 @@ export default {
     "no-class-assertion": noClassAssertion,
     "no-markup-assertion": noMarkupAssertion,
     "no-mounted-view-test": noMountedViewTest,
+    "no-ui-surface-assertion": noUiSurfaceAssertion,
     "no-mutation-observer": noMutationObserver,
     "no-source-text": noSourceText,
     "no-internal-mock": noInternalMock,
@@ -1859,5 +2378,6 @@ export default {
     "no-raw-menu-item": noRawMenuItem,
     "no-raw-window-focus": noRawWindowFocus,
     "no-test-output": noTestOutput,
+    "no-real-clock": noRealClock,
   },
 };

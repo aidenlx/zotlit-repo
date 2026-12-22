@@ -10,14 +10,17 @@
   },
   "exports": {
     "./*": "./src/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./ambient": {
+      "types": "./src/typings/build-env.d.ts"
+    }
   },
   "scripts": {
     "lint": "oxlint",
     "test": "vitest run"
   },
   "dependencies": {
-    "@zotlit/cloud-contract": "workspace:*",
+    "@zotlit/cloud-contract": "catalog:",
     "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/plugin-messages": "workspace:*",
@@ -34,7 +37,7 @@
     "@zotlit/config": "workspace:*",
     "obsidian": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

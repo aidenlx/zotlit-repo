@@ -43,6 +43,7 @@ Derived files include (non-exhaustive):
   packages/db/src/lib/zt-note-mark.ts   — note markup handling
   packages/search-tokenizer/src/record.rs — creator name formatting and the
                                           languageToISO6391 algorithm
+  packages/zotero-types/src/typings/    — consumed Zotero host API declarations
   packages/zotero-types/src/keys.ts     — object key validation
   packages/zotero-types/src/uri.ts      — zotero:// link building
   packages/zotero-types/src/date.ts     — Zotero.Date.isMultipart
@@ -178,29 +179,12 @@ Mozilla PDF.js (https://github.com/mozilla/pdf.js), based on PDF.js v6.5.438:
 
 =========================================================================
 
-This project contains two unmodified upstream copies. Each folder's
+This project contains an unmodified upstream schema copy. Its folder's
 provenance.json records the upstream commit.
 
   packages/zotero-types/zotero-schema/schema.json
     from zotero/zotero-schema — https://github.com/zotero/zotero-schema
     Copyright (C) Corporation for Digital Scholarship
-
-  packages/pdfjs-dist/types/
-    type definitions generated from Zotero's fork of PDF.js, from
-    zotero-plugin-dev/zotero-pdfjs-types —
-    https://github.com/zotero-plugin-dev/zotero-pdfjs-types
-    PDF.js is licensed under the Apache License, Version 2.0.
-
-=========================================================================
-
-This project contains an unmodified copy of the ZotLit Cloud api contract.
-packages/cloud-contract/zotlit-cloud/provenance.json records the source
-commit.
-
-  packages/cloud-contract/zotlit-cloud/packages/contract/
-    Copyright (c) 2026 aidenlx
-    Licensed under the MIT License. A copy of the License is in
-    packages/cloud-contract/zotlit-cloud/packages/contract/LICENSE.
 
 =========================================================================
 

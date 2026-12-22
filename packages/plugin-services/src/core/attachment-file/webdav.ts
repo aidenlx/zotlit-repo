@@ -240,7 +240,12 @@ function answersRange(
   const told = PROP_RANGE.exec(response.headers["content-range"]?.trim() ?? "");
   if (told === null) return false;
   const end = Number(told[1]);
-  return end === bytes - 1 && end === Math.min(PROP_BYTES, Number(told[2])) - 1;
+  const total = Number(told[2]);
+  return (
+    Number.isSafeInteger(total) &&
+    end === bytes - 1 &&
+    end === Math.min(PROP_BYTES, total) - 1
+  );
 }
 
 export function stepsOf(range: ByteRange, step: number): readonly ByteRange[] {
@@ -353,7 +358,7 @@ interface ZipFile {
 }
 
 type Got =
-  | { readonly kind: "bytes"; readonly bytes: Bytes; readonly whole: boolean }
+  | { readonly kind: "bytes"; readonly bytes: Bytes }
   | { readonly kind: "reason"; readonly reason: WebDavReason };
 
 export function makeWebDav(
@@ -421,21 +426,30 @@ export function makeWebDav(
           );
         }
         const bytes = yield* bodyOf(response);
-        if (bytes.byteLength !== range.end - range.start)
+        const count = response.headers["content-length"];
+        if (
+          bytes.byteLength !== range.end - range.start ||
+          (count !== undefined && count !== String(bytes.byteLength))
+        )
           return yield* failed(
             "failed",
             "The WebDAV server sent another length than its range",
           );
-        return { kind: "bytes", bytes, whole: false };
+        return { kind: "bytes", bytes };
       }
       case 200: {
+        if (range !== null || response.headers["content-range"] !== undefined)
+          return yield* failed(
+            "failed",
+            "The WebDAV server did not answer the requested range",
+          );
         const bytes = yield* bodyOf(response);
         if (bytes.byteLength !== size)
           return yield* failed(
             "changed",
             "The ZIP on the WebDAV server changed during the read",
           );
-        return { kind: "bytes", bytes, whole: true };
+        return { kind: "bytes", bytes };
       }
       case 401:
       case 403:
@@ -459,9 +473,7 @@ export function makeWebDav(
     Effect.flatMap(getPart(zip, range), (got) =>
       got.kind === "reason"
         ? Effect.fail(asReadFailure(got.reason))
-        : Effect.succeed(
-            got.whole ? got.bytes.subarray(range.start, range.end) : got.bytes,
-          ),
+        : Effect.succeed(got.bytes),
     );
 
   const downloadOf =
@@ -589,6 +601,19 @@ export function makeWebDav(
         Effect.annotateLogs({ status: propAnswer.status }),
       );
       const propBytes = yield* bodyOf(propAnswer);
+      const ranged = answersRange(propAnswer, propBytes.byteLength);
+      const propLength = propAnswer.headers["content-length"];
+      if (
+        (propAnswer.status === 206 && !ranged) ||
+        (propLength !== undefined &&
+          propLength !== String(propBytes.byteLength)) ||
+        (propAnswer.status === 200 &&
+          propAnswer.headers["content-range"] !== undefined)
+      )
+        return yield* failed(
+          "failed",
+          "The WebDAV server returned an invalid .prop range",
+        );
       const said = propOf(new TextDecoder().decode(propBytes));
       if (said === null) return unavailable({ kind: "unreadable-zip" });
       if (said.md5 !== null && said.md5 !== file.md5)
@@ -606,7 +631,6 @@ export function makeWebDav(
           size: null,
           limit: WHOLE_FILE_LIMIT,
         });
-      const ranged = answersRange(propAnswer, propBytes.byteLength);
       if (!ranged && size > WHOLE_FILE_LIMIT)
         return unavailable({ kind: "no-range", size, limit: WHOLE_FILE_LIMIT });
 
@@ -617,9 +641,7 @@ export function makeWebDav(
         ranged ? { start: tailStart, end: size } : null,
       );
       if (tail.kind === "reason") return unavailable(tail.reason);
-      if (tail.whole && size > WHOLE_FILE_LIMIT)
-        return unavailable({ kind: "no-range", size, limit: WHOLE_FILE_LIMIT });
-      const held = { start: tail.whole ? 0 : tailStart, bytes: tail.bytes };
+      const held = { start: tailStart, bytes: tail.bytes };
       const plan = zipPlanOf(held.bytes, size, WEBDAV_FILE_LIMIT);
       yield* Effect.logDebug("The ZIP on the WebDAV server was read").pipe(
         Effect.annotateLogs({

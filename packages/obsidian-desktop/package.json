@@ -27,11 +27,12 @@
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
     "@zotlit/config": "workspace:*",
+    "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "electron": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   },
   "zotlit": {

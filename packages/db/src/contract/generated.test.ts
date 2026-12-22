@@ -2,6 +2,10 @@ import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, it } from "vitest";
 
 import { anyOf, stringMatching } from "@zotlit/shared/__fixtures__/matchers";
+import {
+  CONTRACT_VERSION,
+  templateSlotsForRoot,
+} from "@zotlit/shared/template-contract";
 
 import annotationSchema from "./generated/annotation.schema.json";
 import citationSchema from "./generated/citation.schema.json";
@@ -9,7 +13,6 @@ import filenameSchema from "./generated/filename.schema.json";
 import ir from "./generated/ir.json";
 import runtimeIr from "./generated/ir.runtime.json";
 import noteSchema from "./generated/note.schema.json";
-import { CONTRACT_VERSION, templateSlotsForRoot } from "./roots.ts";
 
 const schemas = {
   note: noteSchema,
@@ -371,6 +374,45 @@ describe("docs data", () => {
       if (typeof node.description !== "string") continue;
       expect(node.description).not.toMatch(/@example|@ztFilter/);
     }
+  });
+
+  it("lists union members in source order, through aliases and keyed lookups", () => {
+    const optionsOf = (owner: keyof typeof ir.types, member: string) => {
+      const { members } = ir.types[owner] as {
+        members: {
+          name: string;
+          type: { options?: { name?: string; value?: unknown }[] };
+        }[];
+      };
+      const found = members.find(({ name }) => name === member);
+      return found?.type.options?.map(
+        (option) => option.name ?? option.value ?? null,
+      );
+    };
+    expect(optionsOf("TemplateTag", "type")).toEqual([
+      "manual",
+      "auto",
+      "unknown",
+    ]);
+    expect(optionsOf("TemplateParentItemData", "date")).toEqual([
+      "ItemDateYMD",
+      "ItemDateYearMonth",
+      "ItemDateYear",
+      "ItemDateText",
+      null,
+    ]);
+    expect(optionsOf("TemplateAnnotation", "colorName")).toEqual([
+      "yellow",
+      "red",
+      "green",
+      "blue",
+      "purple",
+      "magenta",
+      "orange",
+      "gray",
+      "plum",
+      null,
+    ]);
   });
 
   it("keeps docs-only fields out of the JSON Schemas", () => {

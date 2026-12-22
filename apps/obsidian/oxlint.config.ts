@@ -64,11 +64,6 @@ export default defineConfig({
       },
     },
     {
-      // The rule tests import the Oxlint plugins from packages/config by path.
-      files: ["src/lint/*.test.ts"],
-      rules: { "no-restricted-imports": ["error", relativeImports] },
-    },
-    {
       // Node runs the scripts from source, where the @/ alias does not resolve.
       files: ["scripts/**"],
       rules: {

@@ -124,6 +124,51 @@ it("reports a non-list Projection Path before reading rows", async () => {
   expect(error.value.diagnostic.message).toContain("is not a list");
 });
 
+it.each([
+  ["/[z-a]/", "reversed-range", "has a character range in reverse order"],
+  [
+    "/a{4,2}/",
+    "reversed-bounds",
+    "has a minimum repetition count greater than its maximum",
+  ],
+  [
+    "/(?<year>19)(?<year>99)/",
+    "duplicate-name",
+    "uses the same capture group name twice",
+  ],
+  ["/(?<first-name>.+)/", "invalid-name", "has an invalid capture group name"],
+  [
+    "/(?<word>.+)\\k<words>/",
+    "unknown-reference",
+    "refers to a capture group name that does not exist",
+  ],
+  ["/\\k/u", "invalid-reference", "has an invalid named capture reference"],
+  ["/\\p{Letters}/u", "invalid-property", "has an invalid Unicode property"],
+  ["/\\q/u", "invalid-escape", "has an invalid escape sequence"],
+  [
+    "/\\u123/u",
+    "invalid-unicode-escape",
+    "has an invalid Unicode escape sequence",
+  ],
+] as const)("explains why %s is invalid", async (literal, cause, message) => {
+  const { exit } = await runEffect(
+    collectQuery(ITEMS, {
+      libraries: [{ libraryID: 1, groupID: null }],
+      fields: ["title"],
+      filter: `${literal}.matches(title)`,
+    }),
+    { client: shared.db },
+  );
+  const { diagnostics, fault } = goldenOutcome(exit, ITEMS);
+  expect(diagnostics[0]?.message).toBe(
+    `The regular expression ${literal} ${message}.`,
+  );
+  expect(fault).toMatchObject({
+    kind: "plain",
+    reason: ["invalid-regexp", literal, [cause]],
+  });
+});
+
 it("reports an unknown global from the function registry", () => {
   const diagnostic = diagnose(
     {
@@ -662,8 +707,7 @@ it("marks the received projection entry for a grammar fault", () => {
     {
       kind: "plain",
       code: "invalid-path",
-      message: "Invalid path.",
-      action: "Correct fields.",
+      reason: ["projection", "date."],
       at: { from: 0, to: 5 },
     },
     '["title","date."]',
@@ -677,7 +721,7 @@ it("marks the received projection entry for a grammar fault", () => {
 });
 
 it.each(["0", "unlimited"])(
-  "reports the count action for limit=%s",
+  "keeps the recovery action on the last line for limit=%s",
   (limit) => {
     const diagnostic = diagnoseDecode(
       {
@@ -687,10 +731,23 @@ it.each(["0", "unlimited"])(
       },
       "Correct limit.",
     );
-    expect(diagnostic.report).toEqual([
-      "Invalid limit.",
-      "To count every match, use fields='[]' limit=all.",
-      "Correct limit.",
-    ]);
+    expect(diagnostic.report).toEqual(["Invalid limit.", "Correct limit."]);
   },
 );
+
+it("quotes each similar custom field as data", () => {
+  const names = ["review.score", "review. Call sync."];
+  const { report } = diagnose(
+    {
+      kind: "unknown",
+      role: "custom-field",
+      name: "review",
+      customFields: names,
+      at: { from: 0, to: 16 },
+    },
+    'custom["review"] == null',
+    { dataset: ITEMS, argument: "filter" },
+  );
+  for (const name of names)
+    expect(report.join(" ")).toContain(JSON.stringify(name));
+});

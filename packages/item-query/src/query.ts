@@ -1,6 +1,11 @@
-import { Effect, Schema } from "effect";
+import { Cause, Effect, Predicate, Result, Schema } from "effect";
 
-import { ItemQueryDatabase, sortOperation } from "@zotlit/db/item-query";
+import {
+  ItemQueryAfterStatement,
+  ItemQueryDatabase,
+  readLibraries,
+  sortOperation,
+} from "@zotlit/db/item-query";
 import type {
   ItemQueryDatabaseError,
   ItemQueryLayoutError,
@@ -18,10 +23,15 @@ import { diagnoseUnusedFormula, diagnoseWarning } from "./diagnose.ts";
 import type { ItemQueryError } from "./error.ts";
 import { consumeDataset } from "./execution.ts";
 import type { FilterPlan } from "./filter-plan.ts";
-import { indexedKeyWarnings } from "./indexed-key-selection.ts";
+import {
+  indexedKeyWarnings,
+  keyLibrarySelector,
+} from "./indexed-key-selection.ts";
 import { readQueryClock } from "./query-clock.ts";
 import type { QuerySources } from "./query-sources.ts";
 import { openQuerySources } from "./query-sources.ts";
+import type { QueryStop } from "./query-stop.ts";
+import { ItemQueryStop, ItemQueryTimeLimit } from "./query-stop.ts";
 import type {
   ItemQueryRequest,
   QueryResult,
@@ -33,6 +43,8 @@ import type {
 import { planRequest } from "./request.ts";
 import { markWithoutRows, searchAnswer } from "./search-conditions.ts";
 import { readSearchSet } from "./search-set.ts";
+import { ItemQueryTuning } from "./tuning.ts";
+import { ItemQueryMemoryLimit } from "./value-limits.ts";
 
 export interface QuerySummary extends QueryMetadata {
   readonly groups?: Iterable<Omit<QueryGroup, "rows">> & {
@@ -57,10 +69,19 @@ const expressionWarnings = Effect.fnUntraced(function* (
     warning: Parameters<typeof diagnoseWarning>[2];
   },
 ) {
+  const keys = indexedKeyWarnings(expression.root, dataset.id, libraries);
+  const available =
+    keys.length > 0
+      ? new Set(
+          (yield* readLibraries).map((row) => keyLibrarySelector(row.groupID)),
+        )
+      : undefined;
   return [
     ...expression.warnings,
     ...(yield* collectionWarnings(expression.root, libraries, sources)),
-    ...indexedKeyWarnings(expression.root, dataset.id, libraries),
+    ...keys.map((key) =>
+      available?.has(key.library) ? key : { ...key, include: null },
+    ),
   ]
     .sort((a, b) => a.at.from - b.at.from)
     .map((fault) => diagnoseWarning(fault, source, warning));
@@ -198,6 +219,8 @@ export function collectQuery(
   | ItemQueryError
   | ItemQueryLayoutError
   | ItemQueryDatabaseError
+  | ItemQueryTimeLimit
+  | ItemQueryMemoryLimit
   | ItemQueryResultTooLarge,
   ItemQueryDatabase
 > {
@@ -241,14 +264,70 @@ export function consumeQuery<A, E, R>(
   begin: (summary: QuerySummary) => Effect.Effect<QueryConsumer<A, E, R>, E, R>,
 ): Effect.Effect<
   A,
-  ItemQueryError | ItemQueryLayoutError | ItemQueryDatabaseError | E,
+  | ItemQueryError
+  | ItemQueryLayoutError
+  | ItemQueryDatabaseError
+  | ItemQueryTimeLimit
+  | ItemQueryMemoryLimit
+  | E,
   ItemQueryDatabase | R
 > {
+  return withQueryStop((work) =>
+    consumeDatasetQuery(dataset, request, { begin, work }).pipe(
+      Effect.mapError((error) =>
+        Predicate.isTagged(error, "ItemQueryDatabaseError") &&
+        Predicate.hasProperty(error, "cause") &&
+        Schema.is(ItemQueryMemoryLimit)(error.cause)
+          ? error.cause
+          : error,
+      ),
+      Effect.catchCauseIf(
+        (cause) => {
+          const defect = Cause.findDefect(cause);
+          return (
+            Result.isSuccess(defect) &&
+            Schema.is(ItemQueryMemoryLimit)(defect.success)
+          );
+        },
+        () => Effect.fail(ItemQueryMemoryLimit.make({})),
+      ),
+    ),
+  );
+}
+
+export function withQueryStop<A, E, R>(
+  read: (work: QueryStop | undefined) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ItemQueryTimeLimit, R> {
+  return Effect.gen(function* () {
+    const stop = (yield* ItemQueryStop)?.();
+    return yield* stop === undefined
+      ? read(undefined)
+      : stopAt(stop, read(stop));
+  });
+}
+
+function consumeDatasetQuery<A, E, R>(
+  dataset: QueryDataset,
+  request: ItemQueryRequest,
+  {
+    begin,
+    work,
+  }: {
+    readonly begin: (
+      summary: QuerySummary,
+    ) => Effect.Effect<QueryConsumer<A, E, R>, E, R>;
+    readonly work: QueryStop | undefined;
+  },
+) {
   return Effect.gen(function* () {
     const sources = yield* openQuerySources;
     const plan = yield* planRequest(dataset, request, sources);
     const { query, sorts } = plan;
-    const clock = yield* readQueryClock;
+    const { valueLimits } = yield* ItemQueryTuning;
+    const clock = {
+      ...(yield* readQueryClock),
+      work: { charge: work?.charge ?? (() => {}), valueLimits },
+    };
     const engine = datasetEngine(dataset);
     const words =
       plan.search !== null && plan.search.terms.length > 0 ? plan.search : null;
@@ -267,6 +346,7 @@ export function consumeQuery<A, E, R>(
     return yield* consumeDataset(
       {
         ...run,
+        betweenRows: work?.betweenRows,
         dataset: engine,
         search,
         searchAnswer:
@@ -319,4 +399,32 @@ export function consumeQuery<A, E, R>(
       (summary) => Effect.flatMap(markWithoutRows(summary, vocabulary), begin),
     );
   });
+}
+
+function stopAt<A, E, R>(
+  stop: QueryStop,
+  run: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ItemQueryTimeLimit, R> {
+  const stopped = ItemQueryTimeLimit.make({ limitMs: stop.limitMs });
+  return run.pipe(
+    Effect.provideService(ItemQueryAfterStatement, stop.afterStatement),
+    Effect.mapError((error) => (stoppedIn(error) ? stopped : error)),
+    Effect.catchCauseIf(diedStopped, () => Effect.fail(stopped)),
+  );
+}
+
+function diedStopped<E>(cause: Cause.Cause<E>): boolean {
+  const defect = Cause.findDefect(cause);
+  return (
+    Result.isSuccess(defect) &&
+    Predicate.isTagged(defect.success, "ItemQueryStopped")
+  );
+}
+
+function stoppedIn(error: unknown): boolean {
+  return (
+    Predicate.isTagged(error, "ItemQueryDatabaseError") &&
+    Predicate.hasProperty(error, "cause") &&
+    Predicate.isTagged(error.cause, "ItemQueryStopped")
+  );
 }

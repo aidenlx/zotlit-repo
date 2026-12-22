@@ -3,7 +3,7 @@ import { it as effect } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { readDatabaseLayout } from "@zotlit/db";
@@ -13,11 +13,13 @@ import type { WasmDatabaseClient } from "@zotlit/db/client/wasm";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import type { LocalSearchFollow, LocalSearchSource } from "@zotlit/db/search";
 import {
+  createReplicaSearchTables,
   followLocalSearchIndex,
   localSearchPragmas,
   searchSizes,
   writeLocalSearchStep,
 } from "@zotlit/db/search";
+import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import type { ItemQueryRequest, QueryDataset } from "@zotlit/item-query";
 import {
@@ -39,9 +41,10 @@ import {
   REPLICA_TEMP_CACHE_BYTES,
   SEARCH_BUDGET_MIB,
 } from "./replica-driver.ts";
+import { replicaStoreStamp } from "./replica-store.ts";
 
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
-import { searchIndexSettled } from "#__fixtures__/search-index.ts";
+import { searchIndexCurrent } from "#__fixtures__/search-index.ts";
 import {
   syntheticApi,
   syntheticLibrary,
@@ -164,6 +167,7 @@ const TEMP_STORE_MEMORY = 2;
 const FILE_TEMP_CAP = searchSizes(SEARCH_BUDGET_MIB).cacheKiB * 1024 + 2 * MiB;
 const INDEXED_SYNC_CAP = 6.5 * MiB;
 const PENDING_SYNC_CAP = 5.75 * MiB;
+const OTHER_TOKENIZER_VERSION = 0;
 const LONG_AUTHORS_CAP = 6 * MiB;
 
 const capOf = (db: Pick<ZoteroDatabase, "get">, fileCap: number): number => {
@@ -177,6 +181,7 @@ const capOf = (db: Pick<ZoteroDatabase, "get">, fileCap: number): number => {
   );
 };
 const UPDATED = 5_000;
+const REPLICA_SETUP_LIMIT = 300_000;
 const LARGE_LIBRARIES = ((value) => {
   if (value === undefined || value === "") return false;
   if (value === "required") return true;
@@ -191,7 +196,8 @@ const replicaOf = (papers: readonly SyntheticPaper[], annotated: boolean) =>
   Effect.gen(function* () {
     const kept = synced.get(`${papers.length} ${annotated}`);
     if (kept) return kept;
-    synced.clear();
+    for (const key of synced.keys())
+      if (!key.startsWith(`${papers.length} `)) synced.delete(key);
     const searchEngine = yield* Effect.promise(() => loadSearchEngine());
     const engine = keptEngine(searchEngine);
     yield* Effect.scoped(
@@ -210,20 +216,50 @@ const replicaOf = (papers: readonly SyntheticPaper[], annotated: boolean) =>
     return bytes;
   });
 
+// The search tables of a replica with full text after a new Search
+// Tokenizer: the open of the file finds another tokenizer version, so the
+// sync builds the item index and the unit index of the whole library again in
+// the same file. The mark is the stamp of a complete file with full text, as
+// encodeMark of replica-store.ts writes it.
+const giveOtherTokenizer = (engine: SqliteWasm) => {
+  const driver = wasmReplicaDriver(engine, { tokenizerVersion: 1 });
+  const handle = driver.open(REPLICA_FILE);
+  try {
+    handle.db.transaction((tx) =>
+      createReplicaSearchTables(tx, OTHER_TOKENIZER_VERSION),
+    );
+    handle.exec(
+      `pragma user_version = ${replicaStoreStamp(driver.fullText) * 2 + 1}`,
+    );
+  } finally {
+    handle.close();
+  }
+};
+
+// With no other tokenizer, the store opens no file, so its first sync downloads
+// the library and builds the index in the same apply. A test replica from the
+// source with no full text does not help there: its stamp is not the stamp of a
+// replica with full text, so the store deletes it.
 const replicaWithoutIndex = (
   papers: readonly SyntheticPaper[],
   fileCap: number,
-  annotated = false,
+  {
+    annotated = false,
+    otherTokenizer = false,
+  }: { readonly annotated?: boolean; readonly otherTokenizer?: boolean } = {},
 ) =>
   Effect.gen(function* () {
-    const replica = yield* replicaOf(papers, annotated);
     const seeded = syntheticApi(papers, ACCOUNT, { annotated });
     const searchEngine = yield* Effect.promise(() => loadSearchEngine());
     const fresh = keptEngine(searchEngine);
     const engine = loaded!;
-    {
-      using database = fresh.engine.open({ file: REPLICA_FILE });
-      database.import(replica);
+    if (otherTokenizer) {
+      const replica = yield* replicaOf(papers, annotated);
+      {
+        using database = fresh.engine.open({ file: REPLICA_FILE });
+        database.import(replica);
+      }
+      giveOtherTokenizer(fresh.engine);
     }
     const context = yield* Layer.build(
       Layer.provideMerge(
@@ -263,7 +299,7 @@ const replicaWithoutIndex = (
       expect(found.map((hit) => hit.item.key)).toEqual([last.key]);
     });
     const search = Context.get(context, ItemSearch);
-    const built = searchIndexSettled(search);
+    const built = searchIndexCurrent(search);
     return {
       engine,
       connection: Context.get(context, Connection),
@@ -289,6 +325,11 @@ const sizeCases = (count: number) => {
   let generated: readonly SyntheticPaper[] | undefined;
   const library = () => (generated ??= syntheticLibrary(count));
 
+  beforeAll(
+    () => Effect.runPromise(Effect.asVoid(replicaOf(library(), false))),
+    REPLICA_SETUP_LIMIT,
+  );
+
   effect.effect(
     `builds the index of a replica that has none, answers queries and applies a sync that changes ${UPDATED} indexed items across the library`,
     () =>
@@ -302,7 +343,9 @@ const sizeCases = (count: number) => {
           revise,
           revised,
           withinBudget,
-        } = yield* replicaWithoutIndex(papers, INDEXED_SYNC_CAP, true);
+        } = yield* replicaWithoutIndex(papers, INDEXED_SYNC_CAP, {
+          annotated: true,
+        });
         heapPeak(engine);
         yield* built;
         yield* connection.refresh;
@@ -438,12 +481,16 @@ const sizeCases = (count: number) => {
   );
 
   effect.effect(
-    "applies a sync while the index of the whole library is pending",
+    "applies a sync that starts while the replica builds the index of the whole library again",
     () =>
       Effect.gen(function* () {
-        const { engine, built, revise, revised, withinBudget } =
-          yield* replicaWithoutIndex(library(), PENDING_SYNC_CAP);
+        const { engine, search, built, revise, revised, withinBudget } =
+          yield* replicaWithoutIndex(library(), PENDING_SYNC_CAP, {
+            otherTokenizer: true,
+          });
         heapPeak(engine);
+        const before = yield* search.status;
+        expect(before._tag).toBe("Building");
         yield* revise;
         withinBudget();
         yield* built;

@@ -9,9 +9,7 @@ import type {
   FileOwner,
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
-import { Effect, Exit, Option, Schema } from "effect";
-
-import { INDEXED_KEY_RE, parseIndexedKey } from "@zotlit/zotero-types/keys";
+import { Effect, Exit } from "effect";
 
 import type { StoreBackedSourceOptions } from "./stored-source.ts";
 import { storeBackedSource } from "./stored-source.ts";
@@ -22,50 +20,6 @@ import {
   presentBytes,
   StoreFailed,
 } from "#worker/attachment-file/store.ts";
-
-/**
- * Keep on this device: the items whose PDF files stay whole in the attachment
- * store of this vault on this device.
- *
- * - The kept set holds top-level items by their Indexed Key, not files: each
- *   PDF of a kept item is kept, also one that Zotero adds to it later. An item
- *   of My Library is its item key, as the set held before group libraries.
- * - It is a device key of the vault (`app.saveLocalStorage`), so Obsidian Sync
- *   carries none of it to another device, and a store that the system cleared
- *   still knows what to download again. Eviction reads the kept set from
- *   this key at each call; the store keeps no copy of it.
- */
-export const KEPT_ITEMS_KEY = "zotlit-kept-items";
-
-export const KeptItem = Schema.String.check(
-  Schema.isPattern(INDEXED_KEY_RE),
-).pipe(Schema.brand("KeptItem"));
-export type KeptItem = typeof KeptItem.Type;
-
-export const KeptItems = Schema.Array(KeptItem);
-
-const decodeKept = Schema.decodeUnknownOption(KeptItems);
-const isKeptItem = Schema.is(KeptItem);
-
-export function keptItemsOf(raw: unknown): ReadonlySet<KeptItem> {
-  return new Set(Array.isArray(raw) ? raw.filter(isKeptItem) : []);
-}
-
-/**
- * The kept set as eviction reads it, as the item keys that the owner records
- * of the store name: `None` when the device key holds a value that does not
- * decode as a whole, because then no file can be shown to be not kept. A
- * missing key is an empty set.
- */
-export function wholeKeptItemsOf(
-  raw: unknown,
-): Option.Option<ReadonlySet<string>> {
-  if (raw === null || raw === undefined) return Option.some(new Set());
-  return Option.map(
-    decodeKept(raw),
-    (items) => new Set(items.map((item) => parseIndexedKey(item)!.key)),
-  );
-}
 
 export type KeepStop =
   | "signed-out"
@@ -216,13 +170,17 @@ export const writeWholeFile = Effect.fnUntraced(function* (
   options: {
     readonly store: AttachmentStore["Service"];
     readonly source: WholeSource;
+    readonly reuse: boolean;
     readonly owner: FileOwner;
   },
   onWritten: (offset: number) => Effect.Effect<void> = () => Effect.void,
 ): Effect.fn.Return<PresenceMap, StoreFailed | SourceReadFailed> {
   const { store, source, owner } = options;
   const before = yield* storedPresence(store, source, owner);
-  if (missingRanges(before, { start: 0, end: source.size }).length === 0)
+  if (
+    options.reuse &&
+    missingRanges(before, { start: 0, end: source.size }).length === 0
+  )
     return before;
   yield* Effect.acquireUseRelease(
     store.begin(source, owner),
@@ -269,15 +227,6 @@ export const KEEP_OPTIONS: KeepOptions = {
   concurrentRanges: KEEP_CONCURRENT_RANGES,
 };
 
-/**
- * Makes `file` whole in the store and reports each step. It reads the ranges
- * the store lacks through the store-backed source that a page read uses, so
- * the store stays the one record of what is present and the one writer of it.
- * It resumes from what the store holds. Before it ends, each range it read has
- * reached the store, also when a read failed; a cancel leaves the ranges in
- * flight. It fails with `StoreFailed` when the store still lacks a byte after
- * the last read.
- */
 export const fillFile = Effect.fnUntraced(function* (
   options: StoreBackedSourceOptions & { readonly owner: FileOwner },
   report: (event: DownloadEvent) => Effect.Effect<void>,

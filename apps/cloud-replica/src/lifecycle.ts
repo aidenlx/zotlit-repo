@@ -1,4 +1,4 @@
-import type { Copy, ReplicaStatus, SyncRequest } from "./interface.ts";
+import type { Copy, ReplicaStatus, SyncCommand } from "./interface.ts";
 
 export type Outcome = Extract<
   ReplicaStatus,
@@ -10,33 +10,37 @@ export interface Saved {
   readonly started: boolean;
 }
 
+export type Wakeup =
+  | { readonly type: "start-sync"; readonly request: SyncCommand }
+  | { readonly type: "open-slice" };
+
 export type Lifecycle<Waiter> =
   | { readonly phase: "idle"; readonly lastOutcome: Outcome | null }
   | {
       readonly phase: "waiting";
       readonly lastOutcome: Outcome | null;
-      readonly request: SyncRequest;
+      readonly wakeup: Wakeup;
     }
   | {
       readonly phase: "syncing";
       readonly lastOutcome: Outcome | null;
-      readonly alarmWaiter: Waiter | null;
+      readonly alarmWaiter: Waiter;
     }
   | {
       readonly phase: "stopping";
-      readonly syncAfterErase: SyncRequest | null;
+      readonly syncAfterErase: SyncCommand | null;
       readonly waiters: readonly Waiter[];
     }
   | {
       readonly phase: "erasing";
-      readonly syncAfterErase: SyncRequest | null;
+      readonly syncAfterErase: SyncCommand | null;
       readonly waiters: readonly Waiter[];
     };
 
 export type LifecycleEvent<Waiter> =
   | {
       readonly type: "sync";
-      readonly request: SyncRequest;
+      readonly request: SyncCommand;
       readonly waiter: Waiter;
     }
   | { readonly type: "erase"; readonly waiter: Waiter }
@@ -49,10 +53,9 @@ export type LifecycleEvent<Waiter> =
 export type LifecycleEffect<Waiter> =
   | { readonly type: "save"; readonly saved: Saved }
   | { readonly type: "set-alarm" }
-  | { readonly type: "set-alarm-if-lost" }
   | {
       readonly type: "start-sync";
-      readonly request: SyncRequest;
+      readonly request: SyncCommand;
       readonly before: Copy | null;
     }
   | { readonly type: "open-slice" }
@@ -98,11 +101,6 @@ const answer = <Waiter>(
   type: "answer",
   waiters,
 });
-const waitersOf = <Waiter>(waiter: Waiter | null): Waiter[] =>
-  waiter === null ? [] : [waiter];
-const SET_ALARM = { type: "set-alarm" } as const;
-const SET_ALARM_IF_LOST = { type: "set-alarm-if-lost" } as const;
-const OPEN_SLICE = { type: "open-slice" } as const;
 const CLOSE_SOURCE = { type: "close-source" } as const;
 const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
@@ -152,27 +150,36 @@ export function step<Waiter>(
   }
 }
 
+function waitForAlarm<Waiter>(
+  lastOutcome: Outcome | null,
+  wakeup: Wakeup,
+  waiters: readonly Waiter[],
+): Step<Waiter> {
+  return {
+    life: { phase: "waiting", lastOutcome, wakeup },
+    effects: [
+      ...(wakeup.type === "start-sync"
+        ? [save<Waiter>(lastOutcome, true)]
+        : []),
+      { type: "set-alarm" },
+      answer(...waiters),
+    ],
+  };
+}
+
 function onSync<Waiter>(
   life: Lifecycle<Waiter>,
-  request: SyncRequest,
+  request: SyncCommand,
   waiter: Waiter,
 ): Step<Waiter> {
   switch (life.phase) {
     case "idle":
-      return {
-        life: { phase: "waiting", lastOutcome: life.lastOutcome, request },
-        effects: [save(life.lastOutcome, true), SET_ALARM, answer(waiter)],
-      };
+      return waitForAlarm(life.lastOutcome, { type: "start-sync", request }, [
+        waiter,
+      ]);
     case "waiting":
-      return { life, effects: [SET_ALARM_IF_LOST, answer(waiter)] };
     case "syncing":
-      return {
-        life,
-        effects:
-          life.alarmWaiter === null
-            ? [SET_ALARM_IF_LOST, answer(waiter)]
-            : [answer(waiter)],
-      };
+      return { life, effects: [answer(waiter)] };
     case "stopping":
     case "erasing":
       return {
@@ -186,6 +193,13 @@ function onSync<Waiter>(
   }
 }
 
+function runningSync<Waiter>(life: Lifecycle<Waiter>): boolean {
+  return (
+    life.phase === "syncing" ||
+    (life.phase === "waiting" && life.wakeup.type === "open-slice")
+  );
+}
+
 function onErase<Waiter>(
   life: Lifecycle<Waiter>,
   waiter: Waiter,
@@ -193,16 +207,18 @@ function onErase<Waiter>(
   switch (life.phase) {
     case "idle":
     case "waiting":
-      return {
-        life: { phase: "erasing", syncAfterErase: null, waiters: [waiter] },
-        effects: [CLOSE_SOURCE, DELETE_ALL],
-      };
     case "syncing":
+      if (!runningSync(life))
+        return {
+          life: { phase: "erasing", syncAfterErase: null, waiters: [waiter] },
+          effects: [CLOSE_SOURCE, DELETE_ALL],
+        };
       return {
         life: {
           phase: "stopping",
           syncAfterErase: null,
-          waiters: [...waitersOf(life.alarmWaiter), waiter],
+          waiters:
+            life.phase === "syncing" ? [life.alarmWaiter, waiter] : [waiter],
         },
         effects: [STOP_SYNC],
       };
@@ -223,53 +239,40 @@ function onAlarm<Waiter>(
   life: Lifecycle<Waiter>,
   waiter: Waiter,
 ): Step<Waiter> {
-  if (life.phase === "syncing" && life.alarmWaiter === null)
-    return { life: { ...life, alarmWaiter: waiter }, effects: [OPEN_SLICE] };
   if (life.phase !== "waiting") return { life, effects: [answer(waiter)] };
+  const { wakeup, lastOutcome } = life;
   return {
-    life: {
-      phase: "syncing",
-      lastOutcome: life.lastOutcome,
-      alarmWaiter: waiter,
-    },
+    life: { phase: "syncing", lastOutcome, alarmWaiter: waiter },
     effects: [
-      {
-        type: "start-sync",
-        request: life.request,
-        before: life.lastOutcome?.copy ?? null,
-      },
+      wakeup.type === "start-sync"
+        ? { ...wakeup, before: lastOutcome?.copy ?? null }
+        : wakeup,
     ],
   };
 }
 
 function onSliced<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
-  if (life.phase !== "syncing" || life.alarmWaiter === null)
-    return { life, effects: [] };
-  return {
-    life: { ...life, alarmWaiter: null },
-    effects: [SET_ALARM, answer(life.alarmWaiter)],
-  };
+  if (life.phase !== "syncing") return { life, effects: [] };
+  return waitForAlarm(life.lastOutcome, { type: "open-slice" }, [
+    life.alarmWaiter,
+  ]);
 }
 
 function onSynced<Waiter>(
   life: Lifecycle<Waiter>,
   outcome: Outcome,
 ): Step<Waiter> {
-  switch (life.phase) {
-    case "syncing":
-      return {
-        life: { phase: "idle", lastOutcome: outcome },
-        effects: [
-          save(outcome, false),
-          CLOSE_SOURCE,
-          answer(...waitersOf(life.alarmWaiter)),
-        ],
-      };
-    case "stopping":
-      return { life: { ...life, phase: "erasing" }, effects: [DELETE_ALL] };
-    default:
-      return { life, effects: [] };
-  }
+  if (life.phase === "stopping")
+    return { life: { ...life, phase: "erasing" }, effects: [DELETE_ALL] };
+  if (!runningSync(life)) return { life, effects: [] };
+  return {
+    life: { phase: "idle", lastOutcome: outcome },
+    effects: [
+      save(outcome, false),
+      CLOSE_SOURCE,
+      answer(...(life.phase === "syncing" ? [life.alarmWaiter] : [])),
+    ],
+  };
 }
 
 function onErased<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
@@ -279,10 +282,11 @@ function onErased<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {
       life: { phase: "idle", lastOutcome: null },
       effects: [answer(...life.waiters)],
     };
-  return {
-    life: { phase: "waiting", lastOutcome: null, request: life.syncAfterErase },
-    effects: [save(null, true), SET_ALARM, answer(...life.waiters)],
-  };
+  return waitForAlarm(
+    null,
+    { type: "start-sync", request: life.syncAfterErase },
+    life.waiters,
+  );
 }
 
 function onCopyLost<Waiter>(life: Lifecycle<Waiter>): Step<Waiter> {

@@ -52,7 +52,7 @@ const KEY_SHAPE = stringMatching(/^[0-9A-Za-z]{32}$/);
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
 
-  beforeAll(restorePairedFixture, 120000);
+  beforeAll(() => restorePairedFixture(), 120000);
 
   it("starts with Better BibTeX answering, as a Zotero that has finished starting does", async () => {
     const reply = await zoteroFetch(api, "/better-bibtex/json-rpc", {

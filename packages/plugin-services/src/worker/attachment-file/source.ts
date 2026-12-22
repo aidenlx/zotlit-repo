@@ -9,6 +9,14 @@ export interface FileIdentity {
   readonly size: number;
 }
 
+export const matchesLibrary = (
+  file: FileIdentity,
+  named: { readonly md5: Md5; readonly size: number | null } | null,
+) =>
+  named !== null &&
+  named.md5 === file.md5 &&
+  (named.size === null || named.size === file.size);
+
 export class SourceReadFailed extends Schema.TaggedError<
   SourceReadFailed,
   { readonly brand: unique symbol }

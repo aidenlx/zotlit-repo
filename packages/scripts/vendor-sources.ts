@@ -1,9 +1,6 @@
 import type { VendoredSource } from "#vendor-upstream";
 
-import { driftSkip } from "#drift-skip";
 import { daySuffixes } from "#vendor-upstream";
-
-const skipDrift = driftSkip(import.meta.dirname);
 
 export const SOURCES: Readonly<Record<string, VendoredSource>> = {
   "zotero-schema": {
@@ -28,19 +25,5 @@ export const SOURCES: Readonly<Record<string, VendoredSource>> = {
       },
     },
     next: "Finish the update with pnpm --filter @zotlit/zotero-compat update-client <commit>: it regenerates the client data, lists the ports to compare and runs the tests.",
-  },
-  "pdfjs-dist": {
-    repository: "zotero-plugin-dev/zotero-pdfjs-types",
-    dest: "packages/pdfjs-dist",
-    paths: ["types"],
-    next: "Check the Companion types: pnpm lint:files apps/zotero.",
-  },
-  "cloud-contract": {
-    repository: "aidenlx/zotlit-cloud",
-    checkout: "zotlit-cloud",
-    ...(skipDrift !== undefined && { skipDrift }),
-    dest: "packages/cloud-contract/zotlit-cloud",
-    paths: ["packages/contract/LICENSE", "packages/contract/src"],
-    next: "Check the contract: turbo run test --filter=@zotlit/cloud-contract, then pnpm lint.",
   },
 };

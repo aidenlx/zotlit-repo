@@ -1,0 +1,13 @@
+import "./assets.d.ts";
+import "./globals.d.ts";
+import "./workspace.d.ts";
+import "./vault.d.ts";
+import "./metadata.d.ts";
+import "./embeds.d.ts";
+import "./graph.d.ts";
+import "./app.d.ts";
+import "./settings.d.ts";
+import "./editor.d.ts";
+import "./menus.d.ts";
+import "./suggestions.d.ts";
+import "./codemirror-ex.d.ts";

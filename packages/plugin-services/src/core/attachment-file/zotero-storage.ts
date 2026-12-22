@@ -6,9 +6,15 @@ import type {
 import { md5 } from "@noble/hashes/legacy.js";
 import { Clock, Effect, Redacted, Ref } from "effect";
 import { Hex } from "effect/encoding";
-import type { HttpClientError, HttpClientResponse } from "effect/http";
+import type { HttpClientError } from "effect/http";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import type { RetryDelay } from "@zotlit/shared/retry-delay";
+import {
+  decodeRetryResponse,
+  retryAt,
+  retryDelayMs,
+} from "@zotlit/shared/retry-delay";
 import { makeClient, ZoteroWebApi } from "@zotlit/zotero-api";
 
 import type { SourceReason } from "./file-sync.ts";
@@ -103,16 +109,10 @@ function fileAddressOf(body: string): FileAddress | null {
 /** The status of the file host for an address that has expired (measured on 2026-12-11). */
 const EXPIRED = 410;
 
-const RATE_LIMIT_PAUSE_SECONDS = 30;
+const RATE_LIMIT_PAUSE = retryDelayMs(30_000);
 
 const failed = (reason: SourceReadFailed["reason"], message: string) =>
   SourceReadFailed.make({ reason, message });
-
-function wholeSeconds(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const seconds = Number(value);
-  return Number.isInteger(seconds) && seconds >= 0 ? seconds : undefined;
-}
 
 const failureWithoutAddress = (
   error: HttpClientError.HttpClientError,
@@ -146,9 +146,9 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
 ) {
   const http = yield* HttpClient.HttpClient;
   const pausedUntil = yield* Ref.make(0);
-  const pauseFor = (seconds: number) =>
+  const pauseFor = (delay: RetryDelay) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      Ref.update(pausedUntil, (until) => Math.max(until, now + seconds * 1000)),
+      Ref.update(pausedUntil, (until) => Math.max(until, retryAt(now, delay))),
     );
   const paused = Effect.zipWith(
     Ref.get(pausedUntil),
@@ -179,18 +179,6 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
       Effect.provideService(HttpClient.HttpClient, http),
     );
 
-  const heed = (response: HttpClientResponse.HttpClientResponse) =>
-    Effect.gen(function* () {
-      const backoff = wholeSeconds(response.headers["backoff"]);
-      if (backoff !== undefined) yield* pauseFor(backoff);
-      const retryAfter = wholeSeconds(response.headers["retry-after"]);
-      if (response.status === 429)
-        yield* pauseFor(retryAfter ?? RATE_LIMIT_PAUSE_SECONDS);
-      if (response.status === 503 && retryAfter !== undefined)
-        yield* pauseFor(retryAfter);
-      return retryAfter;
-    });
-
   const addressOf = Effect.fnUntraced(function* (
     access: WebApiAccess,
     attachment: ZoteroStorageAttachment,
@@ -208,9 +196,11 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         responseMode: "response-only",
       })
       .pipe(
-        Effect.mapError((error) =>
-          failureWithoutAddress(error, "The request for the file address"),
-        ),
+        Effect.mapBoth({
+          onSuccess: (raw) => ({ ...decodeRetryResponse(raw), text: raw.text }),
+          onFailure: (error) =>
+            failureWithoutAddress(error, "The request for the file address"),
+        }),
         Effect.result,
       );
     if (sent._tag === "Failure") {
@@ -219,7 +209,12 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
       return yield* sent.failure;
     }
     const response = sent.success;
-    const retryAfter = yield* heed(response);
+    const { backoffMs, retryAfterMs } = response;
+    if (backoffMs !== undefined) yield* pauseFor(backoffMs);
+    if (response.status === 429)
+      yield* pauseFor(retryAfterMs ?? RATE_LIMIT_PAUSE);
+    if (response.status === 503 && retryAfterMs !== undefined)
+      yield* pauseFor(retryAfterMs);
     yield* Effect.logDebug(
       "Zotero answered the request for a file address",
     ).pipe(Effect.annotateLogs({ status: response.status }));
@@ -248,7 +243,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
       case 429:
         return { kind: "unavailable", reason: { kind: "rate-limited" } };
       default:
-        if (response.status === 503 && retryAfter !== undefined)
+        if (response.status === 503 && retryAfterMs !== undefined)
           return { kind: "unavailable", reason: { kind: "rate-limited" } };
         return yield* failed(
           "failed",

@@ -23,9 +23,7 @@ export function textSweepPattern(text: string): string | null {
     else if (!pattern.endsWith("%")) pattern += "%";
   }
   if (!pattern.endsWith("%")) pattern += "%";
-  return pattern === "%" || new TextEncoder().encode(pattern).length > 50_000
-    ? null
-    : pattern;
+  return pattern === "%" ? null : pattern;
 }
 
 export function lowerTextSweep(

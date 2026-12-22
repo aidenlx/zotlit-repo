@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { configIncludes, stylesheetSources } from "./plugin-package-lists.ts";
+import { stylesheetSources } from "./plugin-package-lists.ts";
 
 const scratch = await mkdtemp(join(tmpdir(), "zt-plugin-package-lists-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
@@ -28,19 +28,6 @@ describe("stylesheetSources", () => {
     expect(await stylesheetSources(path)).toEqual([
       join(scratch, "../packages/annotations/src"),
       join(scratch, "../packages/citations/src"),
-    ]);
-  });
-});
-
-describe("configIncludes", () => {
-  it("reads a JSONC config with comments and a one-line include list", async () => {
-    const path = await scratchFile(
-      "tsconfig.review.json",
-      '{\n  // the review program\n  "include": ["./src", "../../packages/notes/src"],\n}\n',
-    );
-    expect(configIncludes(path)).toEqual([
-      join(scratch, "src"),
-      join(scratch, "../../packages/notes/src"),
     ]);
   });
 });

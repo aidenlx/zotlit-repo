@@ -75,6 +75,8 @@ function refusal(
   from: WorkspacePackage,
   to: WorkspacePackage,
 ): string | undefined {
+  if (from.name === "@zotlit/zotero-types" && to.name !== "@zotlit/config")
+    return "Keep the key parser independent of its consumers. Move the integration into the package that uses it.";
   if (from.name === "@zotlit/zotero-compat" && to.name !== "@zotlit/config")
     return "@zotlit/zotero-compat depends on no ZotLit package other than @zotlit/config: it is the standalone record of the values that the Zotero client computes, and the importer of @zotlit/db/replica calls it.";
   if (from.name === "@zotlit/annotations" && to.feature)

@@ -21,7 +21,7 @@ interface ContractNames {
   readonly itemTypes: Readonly<Record<string, readonly string[]>>;
 }
 
-// The path format of templateFieldPaths in zotlit-site src/lib/template-contract/field-paths.ts, rebuilt from ir.json (ADR 0009).
+// The path format of templateFieldPaths in zotlit-site src/lib/template-contract/field-paths.ts, rebuilt from ir.json.
 export function templateFieldNames(ir: ContractNames): string[] {
   return [
     ...Object.entries(ir.types).flatMap(([name, type]) => {
@@ -54,7 +54,7 @@ interface QueryVocabulary {
   readonly types: readonly string[];
 }
 
-// referenceNames of zotlit-site src/lib/query-functions/reference.ts, copied by ADR 0009.
+// A copy of referenceNames in zotlit-site src/lib/query-functions/reference.ts.
 export function queryFunctionNames(vocabulary: QueryVocabulary): string[] {
   const receivers = ["any", ...vocabulary.types];
   return [
