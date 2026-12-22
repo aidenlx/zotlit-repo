@@ -112,20 +112,6 @@ export const sameAsk = (a: Ask, b: Ask) =>
   a.kinds.length === b.kinds.length &&
   a.kinds.every((kind) => b.kinds.includes(kind));
 
-/** The first rows do not know the state of the PDF pages: while ZotLit reads the PDFs, the line of the answer before stays, so that it does not go and come back at each key. */
-function withReadingPdfs(shown: Shown, before: Shown | null): Shown {
-  const reading = before?.search?.indexes.find(
-    ({ index, state }) => index === "pages" && state._tag === "Building",
-  );
-  const { search } = shown;
-  return reading === undefined || search === null
-    ? shown
-    : {
-        ...shown,
-        search: { ...search, indexes: [...search.indexes, reading] },
-      };
-}
-
 export function searchViewStep(
   state: SearchViewState,
   event: SearchViewEvent,
@@ -137,11 +123,7 @@ export function searchViewStep(
         : { _tag: "Asking", ask: event.ask, shown: shownOf(state) };
     case "Previewed":
       return state._tag === "Asking" && state.ask === event.shown.ask
-        ? {
-            ...state,
-            shown: withReadingPdfs(event.shown, state.shown),
-            previewed: true,
-          }
+        ? { ...state, shown: event.shown, previewed: true }
         : state;
     case "Answered":
       return state._tag === "Asking" && state.ask === event.shown.ask

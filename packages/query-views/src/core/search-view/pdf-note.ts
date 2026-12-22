@@ -19,6 +19,15 @@ export function pdfNote(pdfs: PdfTextState | null): PdfNote | null {
     : null;
 }
 
+/** The progress while ZotLit reads the PDFs of the library: many minutes for a large one. */
+export function pdfReading(
+  pdfs: PdfTextState | null,
+): { readonly done: number; readonly total: number } | null {
+  if (!pdfs?.reader || pdfs.unread === 0) return null;
+  const done = pdfs.searchable + pdfs.noText + pdfs.missing;
+  return { done, total: done + pdfs.unread };
+}
+
 export const pdfNoteText = ({
   needsReader,
   searchable,

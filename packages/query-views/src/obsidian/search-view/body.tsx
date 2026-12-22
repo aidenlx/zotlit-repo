@@ -22,6 +22,7 @@ import { Help, NothingFound, Papers } from "./results.tsx";
 import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
 
+import { pdfReading } from "#core/search-view/pdf-note.ts";
 import {
   countedShown,
   countText,
@@ -342,7 +343,23 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
       <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
         <List surface={surface} state={state} />
       </div>
+      <PdfReading surface={surface} />
       <LiveRegion state={state} />
     </div>
+  );
+}
+
+/** Stands below the list, so that no row moves when the reading starts or ends. */
+function PdfReading({ surface }: { surface: SearchSurface }) {
+  const reading = pdfReading(useAtomValue(surface.pdfTexts));
+  return (
+    reading && (
+      <p
+        className="zt:m-0 zt:shrink-0 zt:border-t zt:border-(--background-modifier-border) zt:px-(--zt-sv-edge) zt:py-(--size-4-2) zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)"
+        data-search-reading=""
+      >
+        {m.search_view_reading_pdfs(reading)}
+      </p>
+    )
   );
 }

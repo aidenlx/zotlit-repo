@@ -30,12 +30,6 @@ type Unavailable = Extract<SearchIndexState, { _tag: "Unavailable" }>;
 export type IndexLine =
   | { readonly _tag: "Unavailable"; readonly reason: Unavailable["reason"] }
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }
-  /** ZotLit reads the PDFs of the library: many minutes for a large one, so the rows and their counts are shown as they are. */
-  | {
-      readonly _tag: "ReadingPdfs";
-      readonly done: number;
-      readonly total: number;
-    }
   | { readonly _tag: "Updating" }
   | { readonly _tag: "Cut"; readonly cut: ShownCut };
 
@@ -78,7 +72,6 @@ export function indexLine(
   const pages = indexes.find(({ index }) => index === "pages")?.state;
   if (pages?._tag === "Unavailable" && states.length === 0)
     return { _tag: "Unavailable", reason: pages.reason };
-  if (pages?._tag === "Building") return { ...pages, _tag: "ReadingPdfs" };
   const cut = cutOf(indexes, terms);
   // The best pages are the ones that a person wants, and the + of their count says that there are more.
   return cut === null || cut.cause === "pages" ? null : { _tag: "Cut", cut };
@@ -117,8 +110,6 @@ export function indexLineText(line: IndexLine): string {
         done: line.done,
         total: line.total,
       });
-    case "ReadingPdfs":
-      return m.search_view_reading_pdfs({ done: line.done, total: line.total });
     case "Updating":
       return m.search_view_index_updating();
     case "Cut":
