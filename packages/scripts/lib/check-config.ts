@@ -25,6 +25,7 @@ export default defineConfig({
     files: (rows ?? []).map(({ app, entry }) => `${app}/${entry}`),
   })),
   boundaries: MODULE_BOUNDARIES,
+  contentMappers: ["./packages/db"],
   ignore: IGNORE_PATTERNS_FROM_ROOT,
   secrets: [
     {
