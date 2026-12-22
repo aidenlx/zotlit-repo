@@ -534,6 +534,24 @@ it.effect(
     }),
 );
 
+it.effect(
+  "keeps a paper after a restart when the first keep met a full disk",
+  () =>
+    Effect.gen(function* () {
+      const base = memoryStoreFolder();
+      const { folder, faults } = disk(base);
+      const store = yield* makeFileStore(folder);
+      yield* download(store, a, shared);
+      faults.quota = base.bytes();
+      yield* Effect.flip(store.setKept(a.itemKey, true));
+      faults.quota = Infinity;
+      yield* store.setKept(a.itemKey, true);
+      const restarted = yield* makeFileStore(base.snapshotAfterCrash());
+      const kept = yield* restarted.keptItems;
+      expect(kept).toEqual([a.itemKey]);
+    }),
+);
+
 const seedsAcrossFailurePoints = Array.from(
   { length: 28 },
   (_, i) => 31028 + 65 * i,

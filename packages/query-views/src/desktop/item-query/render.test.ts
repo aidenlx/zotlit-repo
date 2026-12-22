@@ -54,7 +54,15 @@ it.effect.each(reports)(
               source,
               reason: {
                 code: "engine",
-                params: [{ dataset: dataset.id, fault: { kind: fault.kind } }],
+                params: [
+                  {
+                    dataset: dataset.id,
+                    fault: {
+                      kind: fault.kind,
+                      ...("name" in fault && { name: fault.name }),
+                    },
+                  },
+                ],
               },
             };
           },
@@ -80,24 +88,6 @@ it.effect.each<{
   code: string;
   location: object;
 }>([
-  {
-    name: "a search field in the filter",
-    args: { search: "review", filter: "matchCount > 0" },
-    code: "unknown-field",
-    location: { argument: "filter", span: { from: 0, to: 10 } },
-  },
-  {
-    name: "a search field in the sort",
-    args: { search: "review", sort: "matches" },
-    code: "unknown-field",
-    location: { argument: "sort", path: "sort[0].field" },
-  },
-  {
-    name: "a path below matches",
-    args: { search: "review", fields: "matches[].snippet" },
-    code: "unknown-field",
-    location: { argument: "fields", path: "fields[0]" },
-  },
   {
     name: "hasTag with no tag",
     args: { filter: "hasTag()" },

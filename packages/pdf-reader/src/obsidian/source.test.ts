@@ -276,6 +276,12 @@ async function rangedOf(source: ReturnType<typeof vaultSource>) {
   return picked;
 }
 
+async function wholeOf(source: ReturnType<typeof vaultSource>) {
+  const picked = await source.pick(signal, { large: false });
+  if (picked.kind === "ranged") throw new Error("expected a whole source");
+  return picked;
+}
+
 const boundaries = [RANGE_READ_FROM, WHOLE_READ_LIMIT].flatMap((size) => [
   size - 1,
   size,
@@ -387,6 +393,35 @@ describe("whole reads on Obsidian Mobile", () => {
       }
     },
   );
+
+  it("starts the whole read of a reload only after the read before it ends", async () => {
+    const { app, file, readBinary } = await mobileVault(BYTES.length);
+    const source = vaultSource(app, file, noRanges);
+    const other = await mobileVault(BYTES.length);
+    const otherPdf = await wholeOf(
+      vaultSource(other.app, other.file, noRanges),
+    );
+    const started = Promise.withResolvers<void>();
+    const bytes = Promise.withResolvers<ArrayBuffer>();
+    readBinary.mockImplementationOnce(() => {
+      started.resolve();
+      return bytes.promise;
+    });
+    const closed = new AbortController();
+    const opened = await wholeOf(source);
+    const first = opened.read(closed.signal);
+    await started.promise;
+
+    closed.abort();
+    const reloaded = await wholeOf(source);
+    const second = reloaded.read(signal);
+    await otherPdf.read(signal);
+    expect(readBinary).toHaveBeenCalledTimes(1);
+
+    bytes.resolve(BYTES.slice().buffer);
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    expect(await second).toEqual(BYTES);
+  });
 
   it("reports an inaccessible file as unreadable before picking a source", async () => {
     const { app, file, readBinary } = vault(await vaultFile(), {

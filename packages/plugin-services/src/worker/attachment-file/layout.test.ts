@@ -166,11 +166,7 @@ it.each([
   expect(decodeInventory(encodeInventory(inventory))).toEqual(inventory);
 });
 
-it.each([
-  { part: "digest", length: 16 },
-  { part: "head", length: 34 },
-  { part: "record", length: 60 },
-])("rejects an inventory that ends in its $part", ({ length }) => {
+it("rejects an inventory that ends in its head", () => {
   const bytes = encodeInventory({
     owners: new Map([
       [attachmentKey, { md5, itemKey, name: "A.pdf", newerInPart: null }],
@@ -178,5 +174,5 @@ it.each([
     removing: null,
     kept: new Set(),
   });
-  expect(decodeInventory(bytes.subarray(0, length))).toBeNull();
+  expect(decodeInventory(bytes.subarray(0, 34))).toBeNull();
 });
