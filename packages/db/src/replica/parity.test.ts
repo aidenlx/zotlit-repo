@@ -21,7 +21,11 @@ import {
 import type { WaveReport } from "./writer.ts";
 
 import { relations } from "#drizzle/relations.ts";
-import { ItemQueryDatabase, readActivitySignals } from "#item-query/index.ts";
+import {
+  ItemQueryDatabase,
+  readActivitySignals,
+  readTaggedPapers,
+} from "#item-query/index.ts";
 import { ITEM_QUERY_LAYOUT } from "#layout/index.ts";
 import { fetchNoteSource } from "#lib/context/note-context.ts";
 import { getZoteroIdentity } from "#queries/account.ts";
@@ -652,6 +656,23 @@ describe.each(CLIENTS)(
             ),
           ).toHaveLength(withChildren);
         }),
+    );
+
+    effectIt.effect("gives the same papers for a tag of their records", () =>
+      Effect.gen(function* () {
+        for (const side of [desktop, replica]) {
+          const papers = yield* readTaggedPapers({
+            libraryID: lib(side, "user"),
+            name: "method",
+            budget: 100,
+          }).pipe(
+            Effect.provideService(ItemQueryDatabase, { client: side.db }),
+          );
+          expect(
+            papers!.map((itemID) => side.items.get(itemID)!).toSorted(),
+          ).toEqual(["user/ANN2SOLO", "user/ART2FULL", "user/TRS2SHED"]);
+        }
+      }),
     );
 
     it("gives the same relations", () => {

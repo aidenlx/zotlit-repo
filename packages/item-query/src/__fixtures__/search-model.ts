@@ -342,7 +342,7 @@ export function searchModel(
   { window = WINDOW, states = {} }: SearchModelOptions = {},
 ): SearchPort {
   const read = (
-    { terms, kinds, libraryIDs, hit }: SearchRequest,
+    { terms, kinds, libraryIDs, hit, within }: SearchRequest,
     cursor?: SearchCursor,
   ): FoundUnits => {
     const matches = matcher(terms);
@@ -379,8 +379,12 @@ export function searchModel(
               matches(unit),
           )
           .sort((a, b) => b.itemID - a.itemID);
-        const read = found.slice(0, window);
-        const more = found.length > window;
+        const papers =
+          state._tag === "Ready" && within ? new Set(within) : null;
+        const read = papers
+          ? found.filter((unit) => papers.has(unit.parentItemID))
+          : found.slice(0, window);
+        const more = !papers && found.length > window;
         const next: SearchCursor =
           !more
             ? {}
@@ -422,6 +426,24 @@ export function searchModel(
   return {
     find: (request) => Effect.sync(() => read(request)),
     findNext: (request, cursor) => Effect.sync(() => read(request, cursor)),
+    namedPapers: ({ libraryID, names }) =>
+      Effect.sync(() => {
+        const state = states.items ?? { _tag: "Ready", updating: false };
+        if (state._tag !== "Ready" || state.updating) return null;
+        const typed = names.map(searchTokens);
+        if (typed.some((name) => name.length === 0)) return null;
+        return readSearchUnits(sqlite).flatMap((unit) => {
+          const words = new Set(
+            unit.fields
+              .find(({ field }) => field === "creators")
+              ?.tokens.map(({ term }) => term),
+          );
+          return unit.libraryID === libraryID &&
+            typed.some((name) => name.every((word) => words.has(word)))
+            ? [unit.itemID]
+            : [];
+        });
+      }),
     marks: ({ terms, units: requested }) =>
       Effect.sync(() => {
         const { positive } = phrasesOf(terms);
