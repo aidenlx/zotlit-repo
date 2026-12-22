@@ -83,6 +83,18 @@ const RIVERS = {
   textPages: 3,
 };
 
+const NUMBERED = {
+  ...RIVERS,
+  parts: encodePdfText({
+    source: "text-layer",
+    pages: [
+      ["102", "A glacier melts."],
+      ["103", "The moraine stays."],
+      ["104", "The valley is wide."],
+    ].map((lines) => printedPage(lines)),
+  }),
+};
+
 const pagesFor = Effect.fnUntraced(function* (words: string) {
   const texts = yield* PdfTexts;
   const request = findRequest(words, { kinds: ["page"] });
@@ -98,6 +110,18 @@ const pagesFor = Effect.fnUntraced(function* (words: string) {
     ),
   }));
 });
+
+const memoryStore = () => {
+  const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
+  loadSearchTokenizer(sqlite, LIBRARY!);
+  const db = connectClient(sqlite);
+  openPdfTextStore(db, 1);
+  return { db, [Symbol.dispose]: () => sqlite.close() };
+};
+
+const plainParts = (parts: readonly string[]) =>
+  parts.map((part) => Buffer.from(part));
+const asPlain = (part: Uint8Array) => Buffer.from(part).toString();
 
 let stores = 0;
 
@@ -137,6 +161,71 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       Effect.provide(layerWindow(SEED)),
     ),
   );
+
+  it.effect(
+    "shows the number that a page prints, not the one of the pages field",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "numbered"), NUMBERED);
+
+        const [found] = yield* pagesFor("moraine");
+        expect(found).toMatchObject({ pageIndex: 1, pageLabel: "103" });
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
+    "asks for a PDF again whose text is of an earlier version of the extraction, and finds the new text only",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      const file = pdf(11, "PDF00001", "rivers");
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(file, RIVERS);
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
+      using sqlite = new DatabaseSync(join(root, `${store}.sqlite`));
+      sqlite.exec("update pdfText set version = version - 1");
+
+      const read = yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        const [listed] = (yield* texts.library)!;
+        const known = yield* texts.keep(file, undefined);
+        yield* texts.keep(file, NUMBERED);
+        const earlier = yield* pagesFor("delta");
+        const found = yield* pagesFor("glacier");
+        return { held: listed!.held, known, earlier, found: found.length };
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
+      expect(read).toEqual({ held: null, known: null, earlier: [], found: 1 });
+    }),
+  );
+
+  it("gives a page to the attachments of the library that is open, not to those of another with the same file", () => {
+    using store = memoryStore();
+    const { db } = store;
+    const record = { ...RIVERS, parts: plainParts(RIVERS.parts) };
+    keepPdfText(
+      db,
+      { ...pdf(11, "PDF00001", "rivers"), sourceID: "/one.sqlite" },
+      record,
+    );
+    keepPdfText(
+      db,
+      { ...pdf(12, "PDF00002", "rivers"), sourceID: "/other.sqlite" },
+      record,
+    );
+    for (const _ of settleTexts(db, asPlain));
+
+    const { rows } = matchingPages(db, "/other.sqlite", {
+      match: "delta",
+      limit: 10,
+      attachmentIDs: null,
+    });
+    expect(rows.map(({ itemID }) => itemID)).toEqual([12]);
+  });
 
   it.effect(
     "gives two papers with the same bytes one text, and forgets it when a window no longer has their PDFs",
@@ -206,10 +295,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it("has each page in the index after two windows index the same text at one time", () => {
-    using sqlite = new DatabaseSync(":memory:", { allowExtension: true });
-    loadSearchTokenizer(sqlite, LIBRARY!);
-    const db = connectClient(sqlite);
-    openPdfTextStore(db, 1);
+    using store = memoryStore();
+    const { db } = store;
     const pageCount = 450;
     const pages = Array.from({ length: pageCount }, (_, page) =>
       printedPage([
@@ -221,17 +308,13 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       db,
       { ...pdf(11, "PDF00001", "rivers"), sourceID },
       {
-        parts: encodePdfText({ source: "text-layer", pages }).map((part) =>
-          Buffer.from(part),
-        ),
+        parts: plainParts(encodePdfText({ source: "text-layer", pages })),
         pageCount,
         textPages: pageCount,
       },
     );
 
-    const windows = [0, 0].map(() =>
-      settleTexts(db, (part) => Buffer.from(part).toString()),
-    );
+    const windows = [0, 0].map(() => settleTexts(db, asPlain));
     for (const _ of [1, 2, 3]) windows[0]!.next();
     while (windows.map((steps) => steps.next()).some(({ done }) => !done));
 

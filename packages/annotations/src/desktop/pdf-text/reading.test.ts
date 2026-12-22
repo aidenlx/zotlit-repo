@@ -2,7 +2,7 @@ import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, PubSub, Stream } from "effect";
 import { createHash } from "node:crypto";
-import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -177,6 +177,7 @@ const readingFixture = Effect.fnUntraced(function* ({
   return {
     root,
     library,
+    kept: () => files.get(library.source),
     waitFor,
     isRead: (words: string) =>
       waitFor(
@@ -190,21 +191,52 @@ const readingFixture = Effect.fnUntraced(function* ({
 });
 
 describe("the reading of the PDFs", () => {
-  it.effect("reads a file again that has new bytes at the same path", () =>
-    Effect.gen(function* () {
-      const { root, library, isRead, refreshed } = yield* readingFixture();
-      yield* Effect.promise(() => writeFile(join(root, FILE), "old words"));
-      yield* refreshed;
-      yield* isRead("old words");
+  it.effect(
+    "reads a file again that has a new time and the same size, or a new size and the same time",
+    () =>
+      Effect.gen(function* () {
+        const { root, library, isRead, refreshed } = yield* readingFixture();
+        const path = join(root, FILE);
+        const replaced = Effect.fnUntraced(function* (
+          words: string,
+          seconds: number,
+        ) {
+          yield* Effect.promise(async () => {
+            await writeFile(path, words);
+            await utimes(path, seconds, seconds);
+          });
+          yield* refreshed;
+          yield* isRead(words);
+        });
+        yield* replaced("old words", 1000);
+        yield* replaced("new words", 2000);
+        yield* replaced("more new words", 2000);
 
-      yield* Effect.promise(() =>
-        writeFile(join(root, FILE), "other new words"),
-      );
-      yield* refreshed;
-      yield* isRead("other new words");
+        expect(library.opened).toBe(3);
+      }),
+  );
 
-      expect(library.opened).toBe(2);
-    }),
+  it.effect(
+    "reads a PDF that differs from an earlier one only after its first MiB",
+    () =>
+      Effect.gen(function* () {
+        const { root, library, kept, waitFor, refreshed } =
+          yield* readingFixture();
+        const start = "x".repeat(2 ** 20);
+        for (const end of ["one", "another"]) {
+          yield* Effect.promise(() =>
+            writeFile(join(root, FILE), `${start}${end}`),
+          );
+          yield* refreshed;
+          yield* waitFor(
+            (state) =>
+              state._tag === "Done" &&
+              kept()?.size === start.length + end.length,
+          );
+        }
+
+        expect(library.opened).toBe(2);
+      }),
   );
 
   it.effect(

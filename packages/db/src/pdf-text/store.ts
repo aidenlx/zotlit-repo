@@ -14,6 +14,7 @@ import { decodePages, PDF_TEXT_VERSION } from "./record.ts";
 import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
+import { expirePages } from "./sql/expirePages.sql";
 import { expireRules } from "./sql/expireRules.sql";
 import { expireUnusedText } from "./sql/expireUnusedText.sql";
 import { filesOf } from "./sql/filesOf.sql";
@@ -160,6 +161,8 @@ export function keepPdfText(
         textPages,
       }),
     )!;
+    // The pages of an earlier extraction can have the rules of this version.
+    tx.run(expirePages({ textID }));
     tx.run(clearParts({ textID }));
     for (const [part, data] of parts.entries())
       tx.run(writePart({ textID, part, data }));
