@@ -65,7 +65,7 @@ jobs:
       - name: Pack the Cloud Replica Build
         id: pack
         run: |
-          node apps/cloud-replica/scripts/pack.ts --out "$RUNNER_TEMP/cloud-replica" | tee -a "$GITHUB_STEP_SUMMARY"
+          node --import ./packages/config/sql-register.ts apps/cloud-replica/scripts/pack.ts --out "$RUNNER_TEMP/cloud-replica" | tee -a "$GITHUB_STEP_SUMMARY"
           file=$(ls "$RUNNER_TEMP"/cloud-replica/cloud-replica-*.tar.gz)
           digest=${file##*/cloud-replica-}
           echo "digest=${digest%.tar.gz}" >> "$GITHUB_OUTPUT"

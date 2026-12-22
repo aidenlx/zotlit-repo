@@ -3,7 +3,7 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
-import { largestItemID } from "./sql/queries.gen.ts";
+import { largestItemID } from "./sql/largestItemID.sql";
 import { goneUnitSources } from "./units.ts";
 
 type ItemRows = readonly [last: number, count: number, mixed: number];

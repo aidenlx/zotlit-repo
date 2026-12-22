@@ -14,6 +14,9 @@ import baseConfig, {
 
 export * from "./oxlint.base.ts";
 
+// The type-aware linter starts the content mapper of the `.sql` files only with this switch.
+process.env["TSRS_LINT_RUN_EXTERNAL_CODE"] ??= "1";
+
 export function packageRuntimeFiles(name: string, entry: string): string[] {
   const directory = join(import.meta.dirname, "..", name);
   const files = new Set<string>();

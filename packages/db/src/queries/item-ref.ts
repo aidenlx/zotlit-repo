@@ -4,7 +4,7 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { fieldText, readByKeys } from "./_shared.ts";
 import type { Item } from "./items.ts";
-import { itemDisplayRefs } from "./sql/queries.gen.ts";
+import { itemDisplayRefs } from "./sql/itemDisplayRefs.sql";
 
 export type ItemRef = Pick<
   Item,

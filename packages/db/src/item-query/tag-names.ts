@@ -2,7 +2,8 @@ import { Effect } from "effect";
 
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readRows } from "./database.ts";
-import { tagPage, tagUse } from "./sql/queries.gen.ts";
+import { tagPage } from "./sql/tagPage.sql";
+import { tagUse } from "./sql/tagUse.sql";
 
 import { jsonList } from "#queries/_shared.ts";
 

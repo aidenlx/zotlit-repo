@@ -8,13 +8,11 @@ import {
   writeItemIndexValues,
 } from "./index-tables.ts";
 import { countIndexedItems } from "./records.ts";
-import {
-  endItemQueue,
-  itemIndexMetaValue,
-  nextItemRange,
-  queueItemRange,
-  replicaSearchCounts,
-} from "./sql/queries.gen.ts";
+import { endItemQueue } from "./sql/endItemQueue.sql";
+import { itemIndexMetaValue } from "./sql/itemIndexMetaValue.sql";
+import { nextItemRange } from "./sql/nextItemRange.sql";
+import { queueItemRange } from "./sql/queueItemRange.sql";
+import { replicaSearchCounts } from "./sql/replicaSearchCounts.sql";
 
 const QUEUE_RANGE = 5000;
 

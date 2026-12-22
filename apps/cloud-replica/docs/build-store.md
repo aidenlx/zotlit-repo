@@ -4,7 +4,7 @@ ZotLit Cloud deploys this script as a Worker of its own and holds none of its so
 
 ## Pack
 
-`node apps/cloud-replica/scripts/pack.ts --out <folder>` writes `cloud-replica-<digest>.tar.gz`. It needs the Tokenizer Build: run `node packages/search-tokenizer/scripts/tokenizer-build.ts` first.
+`node --import ./packages/config/sql-register.ts apps/cloud-replica/scripts/pack.ts --out <folder>` writes `cloud-replica-<digest>.tar.gz`. It needs the Tokenizer Build: run `node packages/search-tokenizer/scripts/tokenizer-build.ts` first.
 
 The **build digest** is the SHA-256 of the build with a placeholder in place of the commit. So each input that changes a byte of the build changes the digest, with no list of inputs, and a push that changes no other byte stores no new asset. The version in `apps/obsidian/package.json` is such an input. Two packs of one tree must give the same bytes.
 

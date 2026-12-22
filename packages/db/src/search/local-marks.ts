@@ -4,11 +4,9 @@ import type { DatabaseLayout } from "#layout/index.ts";
 import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
-import {
-  changedBehindMark,
-  holdsManyItems,
-  latestClientDate,
-} from "./sql/queries.gen.ts";
+import { changedBehindMark } from "./sql/changedBehindMark.sql";
+import { holdsManyItems } from "./sql/holdsManyItems.sql";
+import { latestClientDate } from "./sql/latestClientDate.sql";
 
 interface CounterMark {
   readonly counters: readonly (readonly [number, number])[];

@@ -1,7 +1,8 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
 import { jsonList } from "./_shared.ts";
-import { baseFieldAliases, baseFields } from "./sql/queries.gen.ts";
+import { baseFieldAliases } from "./sql/baseFieldAliases.sql";
+import { baseFields } from "./sql/baseFields.sql";
 
 export interface BaseFieldTable<TName extends string> {
   readonly fieldIDs: readonly number[];

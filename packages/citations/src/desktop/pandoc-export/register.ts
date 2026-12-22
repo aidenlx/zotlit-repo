@@ -7,8 +7,8 @@ import { Cause, Effect, FileSystem, Option, Schema } from "effect";
 import { basename, join } from "node:path";
 import type { App, Plugin, TFile } from "obsidian";
 
-import { USER_LIBRARY_ID } from "@zotlit/db";
 import type { Library } from "@zotlit/db";
+import { USER_LIBRARY_ID } from "@zotlit/db/domain";
 import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import type { ClosableModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
