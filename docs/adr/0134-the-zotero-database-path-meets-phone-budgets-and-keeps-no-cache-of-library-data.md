@@ -12,7 +12,7 @@ A researcher opens ZotLit on a phone with a library of 1,000 to 100,000 Items. E
 - **Bounded turns.** Each statement reads a bounded window in its own Worker turn. One statement over the whole Library stops the phone Worker for more than 100 ms (#704).
 - **No cache of library data.** A read keeps library data only while a surface holds it or work uses it. A cost is removed at its cause; a cache is the last resort and needs the word of the maintainer.
 - **Two accepted exceptions.**
-  - **The citation answer cache.** A Held Read of Citation Lookup answers and of Document Citation Text expires five minutes after its last observer leaves ([ADR 0060](0060-held-reads-are-realized-on-tanstack-query-core.md), [ADR 0125](0125-citation-index-maps-stay-in-the-worker-and-publish-requested-answers.md)). The editor and graph render hooks stay synchronous by reading these view-owned answers.
+  - **The citation answer cache.** A Held Read of Citation Lookup answers and of Document Citation Text expires five minutes after its last observer leaves ([ADR 0060](0060-held-reads-are-realized-on-tanstack-query-core.md)). The editor and graph render hooks stay synchronous by reading these view-owned answers.
   - **The scan reuse of #437.** The Item Query text sweep keeps the last completed answer of each library revision, within one 32nd of the Worker memory budget (`packages/item-query/src/text-sweep.ts`). A revision that moves no longer matches the kept answer, so the next query scans again, and the byte limit evicts old entries. A saved query does not scan the library again after a commit that leaves its library unchanged.
 
 ## Considered options
