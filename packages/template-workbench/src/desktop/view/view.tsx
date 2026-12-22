@@ -1928,6 +1928,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     return joinOnView(this.#runner.run, this.#restoreDefault());
   }
   #restoreDefault() {
+    const path = this.registry.get(defaultProfilePathAtom);
     return templateWorkbenchAction(
       "restore-default",
       restoreDefaultDocument({
@@ -1935,7 +1936,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
           {
             title: m.settings_profile_document_restore_title(),
             content: m.settings_profile_document_restore_desc({
-              path: this.registry.get(defaultProfilePathAtom),
+              path,
             }),
             action: m.settings_profile_document_restore_action(),
             destructive: true,
@@ -1953,6 +1954,14 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
           active: true,
         }),
         restore: Profile.use((profile) => profile.restoreDefault),
+        reopen: Effect.gen({ self: this }, function* () {
+          if (!(yield* (yield* Vault).getFileByPath(path))) return;
+          yield* setLeafState(this.leaf, {
+            type: TEMPLATE_WORKBENCH_VIEW_TYPE,
+            state: { file: path, defaultDraft: false },
+            active: true,
+          });
+        }),
         source: Profile.use((profile) => profile.getSource("default")),
         applySource: (source) => this.setViewData(source, true),
       }),
