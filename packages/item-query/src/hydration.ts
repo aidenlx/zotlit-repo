@@ -1,8 +1,13 @@
 import { Effect } from "effect";
 
-import { readActivitySignals, readHydrateChunk } from "@zotlit/db/item-query";
+import {
+  readActivitySignals,
+  readHydrateChunk,
+  readNonEmptyRelation,
+} from "@zotlit/db/item-query";
 import type {
   ActivitySignals,
+  ChildRelation,
   CollectionPaths,
   HydratedItem,
   HydrateRelation,
@@ -29,6 +34,7 @@ interface ItemOwn {
   readonly lastUse?: number;
   readonly hydrated: HydratedItem;
   readonly activity?: ActivitySignals;
+  readonly nonEmpty: ReadonlyMap<ChildRelation, ReadonlySet<number>>;
   readonly customFieldNames: readonly string[];
 }
 interface ItemLinks {
@@ -68,6 +74,11 @@ export const ITEM_LOADING: LoadingDescriptor<
     const relations: HydrateRelation[] = [
       ...new Set(needs.flatMap((need) => need.relations ?? [])),
     ];
+    const testedWithoutLoading = new Set(
+      needs
+        .flatMap((need) => need.nonEmpty ?? [])
+        .filter((relation) => !needs.some((need) => need[relation])),
+    );
     let collectionPaths: CollectionPaths | undefined;
     if (relations.includes("collections")) {
       const paths = new Map<number, readonly string[]>();
@@ -92,10 +103,19 @@ export const ITEM_LOADING: LoadingDescriptor<
         const signals = activity
           ? yield* readActivitySignals(chunk.map((row) => row.itemID))
           : null;
+        const nonEmpty = new Map<ChildRelation, ReadonlySet<number>>();
+        for (const relation of testedWithoutLoading) {
+          const papers = yield* readNonEmptyRelation(
+            relation,
+            chunk.map((row) => row.itemID),
+          );
+          nonEmpty.set(relation, papers);
+        }
         return chunk.map((row, index) => ({
           lastUse: uses?.[formatIndexedKey(row.key, libraryAt(index).groupID)],
           hydrated: loaded?.get(row.itemID) ?? NOTHING_HYDRATED,
           ...(signals && { activity: signals.get(row.itemID) }),
+          nonEmpty,
           customFieldNames: vocabulary?.customFieldNames ?? [],
         }));
       }),

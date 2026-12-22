@@ -631,10 +631,18 @@ const PLAN_PATHS: readonly {
   },
   {
     name: "an unlimited scan that reads Child Notes",
-    request: { filter: "notes.isEmpty()", fields: [], limit: null },
+    request: { filter: "notes.length < 2", fields: [], limit: null },
     reads: {
       "scan-page": [500, 500, 500, 500, 500, 100],
       "item-notes": Array<number>(11).fill(0),
+    },
+  },
+  {
+    name: "an unlimited scan that only asks if a paper has a Child Note",
+    request: { filter: "notes.isEmpty()", fields: [], limit: null },
+    reads: {
+      "scan-page": [500, 500, 500, 500, 500, 100],
+      "nonempty-relation": [0, 0, 0, 0, 0, 0],
     },
   },
   {
