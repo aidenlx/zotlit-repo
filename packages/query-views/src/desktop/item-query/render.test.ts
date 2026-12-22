@@ -4,7 +4,12 @@ import { Effect } from "effect";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
-import { ANNOTATIONS, collectQuery, ITEMS } from "@zotlit/item-query";
+import {
+  ANNOTATIONS,
+  collectQuery,
+  ITEMS,
+  LITERAL_BYTES,
+} from "@zotlit/item-query";
 import type { ItemQueryRequest } from "@zotlit/item-query";
 import reports from "@zotlit/item-query/diagnostic-reports.json" with { type: "json" };
 
@@ -16,8 +21,8 @@ import {
 } from "#worker/item-query/render.ts";
 
 it.effect.each(reports)(
-  "preserves the reason for $name",
-  ({ request, report, ...setup }) =>
+  "keeps the code, the place and the fault of $name",
+  ({ request, ...setup }) =>
     Effect.gen(function* () {
       const db = yield* Effect.acquireDisposable(
         Effect.sync(() =>
@@ -32,7 +37,7 @@ it.effect.each(reports)(
             "update fieldsCombined set fieldName = ? where fieldName = 'review.status'",
           )
           .run(setup.customFieldName);
-      const result = yield* collectQuery(
+      const { reply, source, reason } = yield* collectQuery(
         setup.dataset === "annotations" ? ANNOTATIONS : ITEMS,
         {
           libraries: [{ libraryID: 1, groupID: null }],
@@ -43,43 +48,102 @@ it.effect.each(reports)(
         Effect.match({
           onFailure: (error) => {
             assert(error._tag === "ItemQueryError");
-            return engineReply(error);
+            const { dataset, fault, diagnostic: source } = error;
+            return {
+              reply: engineReply(error),
+              source,
+              reason: {
+                code: "engine",
+                params: [{ dataset: dataset.id, fault: { kind: fault.kind } }],
+              },
+            };
           },
-          onSuccess: ({ warnings }) => warningReply(warnings[0]!),
+          onSuccess: ({ warnings }) => {
+            const source = warnings[0]!;
+            return {
+              reply: warningReply(source),
+              source,
+              reason: { code: "warning", params: [{ code: source.code }] },
+            };
+          },
         }),
       );
-      expect(serializeReply(result).message).toBe(report[0]);
+      expect(reply.message).toMatchObject(reason);
+      const { code, location } = source;
+      expect(serializeReply(reply)).toMatchObject({ code, location });
     }),
 );
 
-it.effect.each([
-  [
-    { search: "review", filter: "matchCount > 0" },
-    /matchCount.*only in fields/u,
-  ],
-  [{ search: "review", sort: "matches" }, /matches.*only in fields/u],
-  [{ search: "review", fields: "matches[].snippet" }, /matches.*whole/u],
-  [{ filter: "hasTag()" }, /hasTag.*quotes/u],
-  [{ search: "review", filter: "match.tags.contains(2)" }, /match.*quotes/u],
-  [{ filter: `title == "${"a".repeat(4097)}"` }, /4096 UTF-8 bytes/u],
-  [{ formulas: '{"n":"1"}', sort: "formula.n" }, /cannot sort by formula.n/u],
-  [{ formulas: '{"n":"1"}', group: "formula.n" }, /cannot group by formula.n/u],
-] as const)("explains the failed rule %#", ([args, reason]) =>
+it.effect.each<{
+  name: string;
+  args: Record<string, string>;
+  code: string;
+  location: object;
+}>([
+  {
+    name: "a search field in the filter",
+    args: { search: "review", filter: "matchCount > 0" },
+    code: "unknown-field",
+    location: { argument: "filter", span: { from: 0, to: 10 } },
+  },
+  {
+    name: "a search field in the sort",
+    args: { search: "review", sort: "matches" },
+    code: "unknown-field",
+    location: { argument: "sort", path: "sort[0].field" },
+  },
+  {
+    name: "a path below matches",
+    args: { search: "review", fields: "matches[].snippet" },
+    code: "unknown-field",
+    location: { argument: "fields", path: "fields[0]" },
+  },
+  {
+    name: "hasTag with no tag",
+    args: { filter: "hasTag()" },
+    code: "invalid-filter",
+    location: { argument: "filter", span: { from: 0, to: 8 } },
+  },
+  {
+    name: "a condition on match with a number",
+    args: { search: "review", filter: "match.tags.contains(2)" },
+    code: "invalid-filter",
+    location: { argument: "filter", span: { from: 20, to: 21 } },
+  },
+  {
+    name: "a text over the literal limit",
+    args: { filter: `title == "${"a".repeat(LITERAL_BYTES + 1)}"` },
+    code: "invalid-filter",
+    location: { argument: "filter", span: { from: 9, to: LITERAL_BYTES + 12 } },
+  },
+  {
+    name: "a sort by a Formula",
+    args: { formulas: '{"n":"1"}', sort: "formula.n" },
+    code: "unsortable-field",
+    location: { argument: "sort", path: "sort[0].field" },
+  },
+  {
+    name: "a group by a Formula",
+    args: { formulas: '{"n":"1"}', group: "formula.n" },
+    code: "invalid-group",
+    location: { argument: "group", span: { from: 0, to: 9 } },
+  },
+])("gives the code and the place of $name", ({ args, code, location }) =>
   Effect.gen(function* () {
     const db = yield* Effect.acquireDisposable(
       Effect.sync(() => openScenarioDatabase(connectClient)),
     );
     const run = yield* searchCli(db.db);
     const text = yield* run(args);
-    const { diagnostic } = JSON.parse(text) as {
-      diagnostic: { message: string };
-    };
-    expect(diagnostic.message).toMatch(reason);
+    expect(JSON.parse(text)).toMatchObject({
+      ok: false,
+      diagnostic: { code, location },
+    });
   }),
 );
 
 it.effect.each(["index", "none"] as const)(
-  "names the formula without blaming the filter on %s",
+  "warns about the formula and not about the filter on %s",
   (wordSearch) =>
     Effect.gen(function* () {
       const db = yield* Effect.acquireDisposable(
@@ -91,14 +155,14 @@ it.effect.each(["index", "none"] as const)(
         fields: "formula.n",
         formulas: JSON.stringify({ n: 'date.year != "2014"' }),
       });
-      const answer = JSON.parse(text) as {
-        returnedCount: number;
-        warnings: { message: string; report: string[] }[];
-      };
-      expect(answer.returnedCount).toBe(0);
-      const warning = answer.warnings[0]!;
-      expect(warning.message).toMatch(/^In formula\.n: .*always true/u);
-      expect(warning.report[0]).toBe(warning.message);
-      expect(warning.report.join(" ")).not.toContain("selects every");
+      expect(JSON.parse(text)).toMatchObject({
+        returnedCount: 0,
+        warnings: [
+          {
+            code: "always-true",
+            location: { argument: "formulas", path: "n" },
+          },
+        ],
+      });
     }),
 );
