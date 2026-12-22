@@ -80,7 +80,8 @@ export function indexLine(
     return { _tag: "Unavailable", reason: pages.reason };
   if (pages?._tag === "Building") return { ...pages, _tag: "ReadingPdfs" };
   const cut = cutOf(indexes, terms);
-  return cut && { _tag: "Cut", cut };
+  // The best pages are the ones that a person wants, and the + of their count says that there are more.
+  return cut === null || cut.cause === "pages" ? null : { _tag: "Cut", cut };
 }
 
 const termCount = (shown: Shown) => shown.search?.terms.flat().length ?? 0;

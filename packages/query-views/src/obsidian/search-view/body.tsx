@@ -1,7 +1,8 @@
 import type { SearchViewState, Shown } from "#core/search-view/model.ts";
+import type { HitKind } from "#core/search-view/tables.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { Menu } from "obsidian";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
@@ -9,7 +10,6 @@ import {
   focusBackOnHide,
   showMenuAtButton,
 } from "@zotlit/obsidian-kit/menu.ts";
-import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -156,6 +156,33 @@ const CHIP = cn(
 );
 /* oxlint-enable zotlit-css/native-control-layout */
 
+const KINDS = cn(
+  "zt:col-start-1 zt:row-start-1 zt:flex zt:flex-wrap zt:content-start zt:gap-(--size-4-1) zt:[.is-phone_&]:gap-y-(--size-4-3)",
+);
+
+/** As wide as a count gets: the engine counts the matches of a few thousand places. */
+const WIDEST_COUNT = 8888;
+
+function ChipContent({
+  kind,
+  pressed,
+  count,
+}: {
+  kind: HitKind;
+  pressed: boolean;
+  count: string | null;
+}) {
+  return (
+    <>
+      {pressed && <Icon name="check" size={10} strokeWidth={3.5} />}
+      <span>{hitKind(kind).chip()}</span>
+      {count !== null && (
+        <span className="zt:text-(--text-muted) zt:tabular-nums">{count}</span>
+      )}
+    </>
+  );
+}
+
 function KindRow({
   surface,
   shown,
@@ -165,61 +192,57 @@ function KindRow({
 }) {
   const { kinds } = useAtomValue(surface.asked);
   const labelId = useUniqueId();
-  const row = useRef<HTMLDivElement>(null);
-  const [over, setOver] = useState(false);
   const readsPdfs = useAtomValue(surface.pdfTexts) !== null;
   const counts = kindCounts(shown, readsPdfs);
-  useLayoutEffect(() => {
-    const el = row.current;
-    if (el) setOver(el.scrollWidth > el.clientWidth);
-  }, [shown, kinds]);
-  useLayoutEffect(() => {
-    const el = row.current;
-    if (!el) return;
-    const observed = observeResize(el, [el], () =>
-      setOver(el.scrollWidth > el.clientWidth),
-    );
-    return () => observed[Symbol.dispose]();
-  }, []);
   return (
-    <div
-      ref={row}
-      role="group"
-      aria-labelledby={labelId}
-      data-over={over ? "" : undefined}
-      className="zt:flex zt:flex-nowrap zt:gap-(--size-4-1) zt:overflow-x-auto zt:[scrollbar-width:none] zt:[.is-phone_&]:-my-1 zt:[.is-phone_&]:py-1 zt:data-over:pe-6 zt:data-over:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] zt:rtl:data-over:[mask-image:linear-gradient(to_left,#000_calc(100%-28px),transparent)]"
-      data-search-kinds=""
-    >
-      <span id={labelId} hidden>
-        {m.search_view_kinds_label()}
-      </span>
-      {counts.map(({ kind, count, atLeast }) => {
-        const pressed = kinds.includes(kind);
-        return (
-          <button
-            key={kind}
-            type="button"
-            className={CHIP}
-            aria-pressed={pressed}
-            data-search-kind={kind}
-            onClick={() =>
-              surface.change({
-                kinds: pressed
-                  ? kinds.filter((each) => each !== kind)
-                  : [...kinds, kind],
-              })
-            }
-          >
-            {pressed && <Icon name="check" size={10} strokeWidth={3.5} />}
-            <span>{hitKind(kind).chip()}</span>
-            {count !== null && (
-              <span className="zt:text-(--text-muted) zt:tabular-nums">
-                {countText(count, atLeast)}
-              </span>
-            )}
-          </button>
-        );
-      })}
+    <div className="zt:grid">
+      {/* Keeps the height of the widest chips, so that the list does not move when a count arrives. */}
+      <div aria-hidden className={cn(KINDS, "zt:invisible")}>
+        {counts.map(({ kind }) => (
+          <span key={kind} className={CHIP}>
+            <ChipContent
+              kind={kind}
+              pressed
+              count={countText(WIDEST_COUNT, true)}
+            />
+          </span>
+        ))}
+      </div>
+      <div
+        role="group"
+        aria-labelledby={labelId}
+        className={KINDS}
+        data-search-kinds=""
+      >
+        <span id={labelId} hidden>
+          {m.search_view_kinds_label()}
+        </span>
+        {counts.map(({ kind, count, atLeast }) => {
+          const pressed = kinds.includes(kind);
+          return (
+            <button
+              key={kind}
+              type="button"
+              className={CHIP}
+              aria-pressed={pressed}
+              data-search-kind={kind}
+              onClick={() =>
+                surface.change({
+                  kinds: pressed
+                    ? kinds.filter((each) => each !== kind)
+                    : [...kinds, kind],
+                })
+              }
+            >
+              <ChipContent
+                kind={kind}
+                pressed={pressed}
+                count={count === null ? null : countText(count, atLeast)}
+              />
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

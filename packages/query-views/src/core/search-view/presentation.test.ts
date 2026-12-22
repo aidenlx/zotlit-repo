@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 
 import type { Paper, SearchViewState, Shown } from "./model.ts";
+import { searchViewStep } from "./model.ts";
 import {
   fieldLine,
   indexLine,
@@ -111,13 +112,25 @@ describe("indexLine", () => {
       "updating and building": BUILDING,
       "building and unavailable": UNAVAILABLE,
       "reading PDFs": { ...BUILDING, _tag: "ReadingPdfs" },
-      "more PDF pages": { _tag: "Cut", cut: { cause: "pages" } },
+      "more PDF pages": null,
       "no PDF search": null,
     });
   });
 });
 
 describe("listShown and fieldLine", () => {
+  it("keeps the line of the PDFs that ZotLit reads while the first rows of the next text wait for the pages", () => {
+    const before = answered(
+      shown({ search: searchOf([items(), pages(BUILDING)]) }),
+    );
+    const ask = { ...shown().ask, text: "memory b" };
+    const previewed = searchViewStep(
+      searchViewStep(before, { _tag: "Asked", ask }),
+      { _tag: "Previewed", shown: shown({ ask, search: searchOf([items()]) }) },
+    );
+    expect(fieldLine(previewed)).toEqual(fieldLine(before));
+  });
+
   it("says that nothing matches only for an answer that each index read whole, and keeps the last answer, marked stale, after a failed text", () => {
     const seen = (state: SearchViewState) => {
       const list = listShown(state);
