@@ -1485,11 +1485,25 @@ describe("where a Profile document is repaired", () => {
       path: ["filename"],
     },
     {
+      name: "a contract below 1",
+      from: "contract: 2",
+      to: "contract: 0",
+      message: "",
+      path: ["contract"],
+    },
+    {
       name: "a fractional contract",
       from: "contract: 2",
       to: "contract: 1.5",
       message: "",
       path: ["contract"],
+    },
+    {
+      name: "a blank id",
+      from: "id: invalid",
+      to: "id: '  '",
+      message: "",
+      path: ["id"],
     },
   ])("refuses $name at its manifest node", ({ from, to, message, path }) => {
     const source = blockDocument(

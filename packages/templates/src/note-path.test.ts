@@ -49,6 +49,12 @@ describe("truncateToByteLimit", () => {
     expect(truncateToByteLimit("a😀b", 5)).toBe("a😀");
   });
 
+  it("handles CJK characters (3 bytes each)", () => {
+    expect(truncateToByteLimit("漢字テスト", 9)).toBe("漢字テ");
+    expect(truncateToByteLimit("漢字テスト", 10)).toBe("漢字テ");
+    expect(truncateToByteLimit("漢字テスト", 12)).toBe("漢字テス");
+  });
+
   it("strips trailing dots/spaces exposed by truncation", () => {
     expect(truncateToByteLimit("abc...xyz", 6)).toBe("abc");
     expect(truncateToByteLimit("abc   xyz", 6)).toBe("abc");
