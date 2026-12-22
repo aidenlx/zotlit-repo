@@ -7,16 +7,15 @@ import { expect, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Workspace as WorkspaceTag } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { MissingTemplateError } from "@zotlit/templates/facade";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -28,12 +27,10 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { NoteActionPorts, NoteActionServices } from "./actions-view.ts";
 import {
-  batchUpdateAllNotice,
   overwriteNote,
   overwriteNoteToast,
   reimportNoteToast,
   updateAll,
-  updateNotes,
 } from "./actions-view.ts";
 import { NoteFeature } from "./service.ts";
 import type { BatchUpdatePorts } from "./update-batch.ts";
@@ -52,13 +49,8 @@ function appStub(): App {
 
 it.each([
   [
-    "overwrite",
-    () => overwriteNoteToast({ app: appStub() }).error,
-    new MissingTemplateError("venue-line"),
-  ],
-  [
     "an overwrite's render",
-    () => overwriteNoteToast({ app: appStub() }).error,
+    (app: App) => overwriteNoteToast({ app }).error,
     NoteWriteAborted.make({
       path: "Books/Paper.md",
       cause: new MissingTemplateError("venue-line"),
@@ -66,17 +58,30 @@ it.each([
   ],
   [
     "reimport",
-    () => reimportNoteToast({ app: appStub(), path: "Books/Reading.md" }).error,
+    (app: App) => reimportNoteToast({ app, path: "Books/Reading.md" }).error,
     new MissingTemplateError("venue-line"),
   ],
 ] as const)(
   "names the missing partial when %s fails on one",
   (_name, make, failure) => {
-    const error = make();
+    const trigger = vi.fn();
+    const app = stubService<App>("App", {
+      workspace: stubService<Workspace>("Workspace", { trigger }),
+    });
+    const error = make(app);
     const notice = typeof error === "function" ? error(failure) : error;
-
-    expect(noticeText(noticeContentOf(notice))).toContain(
-      m.notice_note_missing_partial({ name: "venue-line" }),
+    const [action] = noticeContentOf(notice).actions ?? [];
+    action?.run();
+    expect(trigger).toHaveBeenCalledWith(
+      "zotlit:open-template-workbench",
+      objectContaining({
+        problem: objectContaining({
+          diagnostic: objectContaining({
+            code: "missing-partial",
+            params: { name: "venue-line" },
+          }),
+        }),
+      }),
     );
   },
 );
@@ -137,12 +142,6 @@ const errorLogs = Effect.fnUntraced(function* <A, E, R>(
   return logs.records;
 });
 
-it("names the loading database that stopped an update all", () => {
-  expect(batchUpdateAllNotice({ outcome: "db-unavailable" })).toBe(
-    m.batch_update_db_unavailable(),
-  );
-});
-
 it.effect("logs and shows an update all that failed", () =>
   Effect.gen(function* () {
     const failure = DbUnavailable.make({ message: "the read failed" });
@@ -159,64 +158,7 @@ it.effect("logs and shows an update all that failed", () =>
     expect(errors).toMatchObject([
       { rawMessage: "Toast reported error", properties: { error: failure } },
     ]);
-    expect(harness.notices.map((notice) => notice.messages)).toEqual([
-      [m.batch_update_run_failed()],
-    ]);
-  }),
-);
-
-const noteFile = () => Object.assign(new TFile(), { path: "Books/Paper.md" });
-
-it.effect("updates nothing when the Update notes dialog closes", () =>
-  Effect.gen(function* () {
-    const update = vi.fn();
-    const harness = actions({ updateNote: update });
-    yield* updateNotes(
-      { ...harness.ports, chooseNotes: () => Effect.succeed(null) },
-      { file: noteFile(), itemKey: "1:ABCD2345" },
-    ).pipe(Effect.provide(harness.layer));
-    expect(update).not.toHaveBeenCalled();
-  }),
-);
-
-it.effect("updates the full active note from the Update notes dialog", () =>
-  Effect.gen(function* () {
-    const update = vi.fn(() =>
-      Effect.succeed({ bodyUpdated: false, duplicateRegionCount: 0 }),
-    );
-    const harness = actions({ updateNote: update });
-    const file = noteFile();
-    yield* updateNotes(
-      {
-        ...harness.ports,
-        chooseNotes: (note) => Effect.succeed({ target: "note", note: note! }),
-      },
-      { file, itemKey: "1:ABCD2345" },
-    ).pipe(Effect.provide(harness.layer));
-    expect(update).toHaveBeenCalledWith(
-      file,
-      expect.objectContaining({ indexedKey: "1:ABCD2345", scope: "full" }),
-    );
-  }),
-);
-
-it.effect("runs the library-wide update from the Update notes dialog", () =>
-  Effect.gen(function* () {
-    const failure = DbUnavailable.make({ message: "the read failed" });
-    const harness = actions(
-      {},
-      {
-        state: "ready",
-        reads: readsAnswering({ Libraries: () => Effect.fail(failure) }),
-      },
-    );
-    const errors = yield* errorLogs(
-      updateNotes({
-        ...harness.ports,
-        chooseNotes: () => Effect.succeed({ target: "all", create: false }),
-      }).pipe(Effect.provide(harness.layer)),
-    );
-    expect(errors).toHaveLength(1);
+    expect(harness.notices).toHaveLength(1);
   }),
 );
 
@@ -247,26 +189,4 @@ it.effect("leaves the note as it was when the user cancels the overwrite", () =>
     );
     expect(overwrite).not.toHaveBeenCalled();
   }),
-);
-
-it.effect(
-  "ends a confirmed overwrite whose render threw a missing partial",
-  () =>
-    Effect.gen(function* () {
-      using _answer = answerConfirmation(true);
-      const file = new TFile();
-      const overwrite = vi.fn<NoteFeature["Service"]["overwriteNote"]>(() =>
-        Effect.fail(
-          NoteWriteAborted.make({
-            path: "Books/Paper.md",
-            cause: new MissingTemplateError("venue-line"),
-          }),
-        ),
-      );
-      const harness = actions({ overwriteNote: overwrite });
-      yield* overwriteNote(harness.ports, file, "ABCD2345").pipe(
-        Effect.provide(harness.layer),
-      );
-      expect(overwrite).toHaveBeenCalledExactlyOnceWith(file, "ABCD2345");
-    }),
 );

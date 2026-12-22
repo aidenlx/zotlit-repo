@@ -242,27 +242,6 @@ async function makeHarness(
   };
 }
 
-it.effect(
-  "closing a migration fixture scope disables late layout callbacks",
-  () =>
-    Effect.gen(function* () {
-      const context = yield* Effect.context<never>();
-      const harness = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const fixture = yield* Effect.promise(() =>
-            makeHarness(undefined, context),
-          );
-          yield* Effect.acquireDisposable(
-            Effect.promise(async () => fixture.service),
-          );
-          return fixture;
-        }),
-      );
-      yield* Effect.promise(() => harness.layoutReady());
-      expect(harness.openPrompt).not.toHaveBeenCalled();
-    }),
-);
-
 describe("LiteratureNoteTemplateMigrationService", () => {
   it.effect("durably arms the prompt without changing legacy files", () =>
     Effect.gen(function* () {

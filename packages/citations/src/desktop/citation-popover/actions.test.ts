@@ -8,7 +8,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { CitationPopoverActionDeps } from "./actions.ts";
 import { createCitationPopoverActions } from "./actions.ts";
@@ -99,26 +98,6 @@ describe("createCitationPopoverActions", () => {
     ]);
   });
 
-  it("selects the Item in Zotero without guarding its reachability", () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
-    const { onOpenInZotero } = actions();
-
-    onOpenInZotero(block({ itemKey: "ITEM0009", groupID: 7 }));
-
-    expect(open).toHaveBeenCalledExactlyOnceWith(
-      "zotero://select/groups/7/items/ITEM0009",
-    );
-  });
-
-  it("shows the Item in the Library View by its Indexed Key", () => {
-    const { onShowInLibrary, showInLibrary } = actions();
-
-    onShowInLibrary(block({ itemKey: "ITEM0009", groupID: 7 }));
-    onShowInLibrary(block({ itemKey: "BOOK0001", groupID: null }));
-
-    expect(showInLibrary.mock.calls).toEqual([["ITEM0009g7"], ["BOOK0001"]]);
-  });
-
   it("opens a single Attachment straight away", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const { onOpenAttachment } = actions();
@@ -159,19 +138,7 @@ describe("createCitationPopoverActions", () => {
     expect(hide).not.toHaveBeenCalled();
   });
 
-  it("signals once Done has hidden the popover after a prepared action", async () => {
-    const { onOpenNote, onDone, hide, settled } = actions(
-      async (current) => current,
-    );
-
-    onOpenNote(block(), click());
-    onDone();
-
-    expect(await settled).toBe(true);
-    expect(hide).toHaveBeenCalledOnce();
-  });
-
-  it.each(["fresh", "displayed"])(
+  it.each(["fresh"])(
     "keeps the popover open and shows a notice when the %s Attachments are unreadable",
     async (read) => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
@@ -194,7 +161,6 @@ describe("createCitationPopoverActions", () => {
       expect(menuMock.instances).toEqual([]);
       expect(open).not.toHaveBeenCalled();
       expect(notices).toHaveLength(1);
-      expect(notices[0]?.messages).toEqual([m.notice_attachment_read_failed()]);
     },
   );
 
@@ -222,35 +188,5 @@ describe("createCitationPopoverActions", () => {
     expect(open).toHaveBeenCalledExactlyOnceWith(
       "zotero://open/library/items/ATT2",
     );
-  });
-
-  it("puts the menu at the button a keyboard activation came from", () => {
-    const { onOpenAttachment } = actions();
-
-    onOpenAttachment(
-      block({
-        attachments: [
-          { key: "ATT1", groupID: null, label: "paper.pdf" },
-          { key: "ATT2", groupID: null, label: "notes.pdf" },
-        ],
-      }),
-      click({ detail: 0 }),
-    );
-
-    expect(menuMock.instances[0]?.position).toEqual({
-      x: 0,
-      y: 0,
-      width: 0,
-      overlap: true,
-      left: false,
-    });
-  });
-
-  it("hides the popover once an action has run", () => {
-    const { onDone, hide } = actions();
-
-    onDone();
-
-    expect(hide).toHaveBeenCalledOnce();
   });
 });

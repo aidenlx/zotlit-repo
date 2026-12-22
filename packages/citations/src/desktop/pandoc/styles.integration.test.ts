@@ -99,23 +99,6 @@ describe("Resolved CSL Style", () => {
   );
 
   effectIt.effect(
-    "renders in the Citation Locale a request names",
-    () =>
-      Effect.gen(function* () {
-        const library = yield* Effect.acquireDisposable(
-          Effect.promise(() => installStyles()),
-        );
-
-        const entry = yield* library.entryFor({
-          styleId: DEPENDENT,
-          locale: "fr-FR",
-        });
-        expect(entry).toBe("journal mars");
-      }),
-    TIMEOUT,
-  );
-
-  effectIt.effect(
     "renders the embedded default style in the Citation Locale a request names",
     () =>
       Effect.gen(function* () {

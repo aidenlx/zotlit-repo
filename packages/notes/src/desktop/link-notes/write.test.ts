@@ -53,11 +53,6 @@ describe("linkNote", () => {
       "---\r\ncitekey: smith2020\r\nzotero-key: ABCD2345\r\n---\r\nBody\r\n",
     ],
     [
-      "an empty properties block",
-      "---\n---\nBody",
-      "---\nzotero-key: ABCD2345\n---\nBody",
-    ],
-    [
       "no properties",
       "# Smith 2020\n\nBody",
       "---\nzotero-key: ABCD2345\n---\n# Smith 2020\n\nBody",

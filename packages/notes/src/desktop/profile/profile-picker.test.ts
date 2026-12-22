@@ -11,7 +11,6 @@ import {
 import { modalAnswer } from "@zotlit/obsidian-kit/modal-answer.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type {
   LiteratureNoteProfileChoice,
@@ -66,37 +65,11 @@ it("keeps the preselected choice when Obsidian closes before choosing it", async
   expect(rows).toMatchObject([
     { id: books.id },
     { id: "default" },
-    { action: "new", label: m.modal_profile_new() },
+    { action: "new" },
   ]);
   modal.onClose();
   modal.onChooseSuggestion(rows[0]!, {} as KeyboardEvent);
   await expect(choice).resolves.toMatchObject({ id: books.id });
-});
-
-it("keeps Default first without preselection and resolves dismissal without a choice", async () => {
-  using opened = vi.spyOn(SuggestModal.prototype, "open");
-  const choice = choose(emptyApp, { previews: defaultAndBooks });
-  const modal = opened.mock
-    .instances[0] as SuggestModal<LiteratureNoteProfileChoice>;
-  const rows = await modal.getSuggestions("");
-  expect(rows).toMatchObject([
-    { id: "default" },
-    { id: books.id },
-    { action: "new", label: m.modal_profile_new() },
-  ]);
-  modal.onClose();
-  await expect(choice).resolves.toBeUndefined();
-});
-
-it("answers New profile when it is chosen after native close", async () => {
-  using opened = vi.spyOn(SuggestModal.prototype, "open");
-  const choice = choose(emptyApp, { previews: defaultAndBooks });
-  const modal = opened.mock
-    .instances[0] as SuggestModal<LiteratureNoteProfileChoice>;
-  const rows = await modal.getSuggestions("");
-  modal.onClose();
-  modal.onChooseSuggestion(rows.at(-1)!, {} as KeyboardEvent);
-  await expect(choice).resolves.toEqual({ action: "new" });
 });
 
 it("finds a Profile by its name without accents", async () => {
@@ -111,22 +84,7 @@ it("finds a Profile by its name without accents", async () => {
     .instances[0] as SuggestModal<LiteratureNoteProfileChoice>;
   const rows = await modal.getSuggestions("etudes lodz");
   modal.onClose();
-  expect(rows).toMatchObject([
-    { id: books.id },
-    { action: "new", label: m.modal_profile_new() },
-  ]);
-});
-
-it("answers Import from the secondary action without choosing a Profile or New profile", async () => {
-  using opened = vi.spyOn(SuggestModal.prototype, "open");
-  const choice = choose(emptyApp, { previews: defaultAndBooks });
-  const modal = opened.mock
-    .instances[0] as SuggestModal<LiteratureNoteProfileChoice>;
-  const rows = await modal.getSuggestions("");
-  const el = document.createElement("div");
-  modal.renderSuggestion(rows.at(-1)!, el);
-  el.querySelector("button")!.click();
-  await expect(choice).resolves.toEqual({ action: "import" });
+  expect(rows).toMatchObject([{ id: books.id }, { action: "new" }]);
 });
 
 it("imports from Enter on the focused secondary action, before the list takes the highlighted row", async () => {

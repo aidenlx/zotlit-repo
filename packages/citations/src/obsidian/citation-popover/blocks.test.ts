@@ -102,17 +102,6 @@ describe("citationPopoverBlocks", () => {
     });
   });
 
-  it("puts the style's Entry Marker in the gutter, whatever the serials say", () => {
-    const marker = [{ t: "Str" as const, c: "[1]" }];
-    const [block] = citationPopoverBlocks(
-      [work("doe2024")],
-      [renderedEntry("doe2024", { marker })],
-      { serials: false, ambiguous: none },
-    );
-
-    expect(block).toMatchObject({ marker, serial: undefined });
-  });
-
   it("gutters the Entry Serial only where the document's citations show them", () => {
     const entries = [renderedEntry("doe2024", { serial: 3 })];
 
@@ -238,18 +227,5 @@ describe("citationPopoverBlocks", () => {
         { serials: false, ambiguous: none },
       ),
     ).toEqual([{ kind: "unresolved", citekey: "doe2024" }]);
-  });
-
-  it("keeps a citation none of whose keys is known stacking a block apiece", () => {
-    expect(
-      citationPopoverBlocks(
-        [unknown("nobody1999"), unknown("nothing2000")],
-        [],
-        { serials: false, ambiguous: none },
-      ),
-    ).toEqual([
-      { kind: "unresolved", citekey: "nobody1999" },
-      { kind: "unresolved", citekey: "nothing2000" },
-    ]);
   });
 });

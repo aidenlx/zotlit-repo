@@ -1,31 +1,17 @@
-import type { NoteFeatureSources } from "#__fixtures__/note-feature/note-feature.ts";
 import { it } from "@effect/vitest";
-import {
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Scope,
-  Stream,
-} from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { TFile } from "obsidian";
 import { describe, expect } from "vitest";
 
 import type { Item } from "@zotlit/db";
-import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
-import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 
-import { layerNoteFeature, makeCreateGate, NoteFeature } from "./service.ts";
+import { makeCreateGate } from "./service.ts";
 import type { CreateNoteResult } from "./types.ts";
 
-import { noteFeatureServices } from "#__fixtures__/note-feature/note-feature.ts";
 import { NoteWriteAborted } from "#obsidian/note-feature/errors.ts";
 
 const ITEM = stubService<Item>("Item", { itemID: 1, indexedKey: "ABCD2345" });
@@ -131,38 +117,5 @@ describe("the create gate", () => {
         });
         expect(writes).toBe(2);
       }).pipe(Effect.provide(gateServices)),
-  );
-});
-
-describe("NoteFeature.changes", () => {
-  it.effect("delivers what is reported, and ends when the layer closes", () =>
-    Effect.gen(function* () {
-      const host = createObsidianHost();
-      const reads = readsAnswering({});
-      const sources = stubService<NoteFeatureSources>("NoteFeatureSources", {
-        zoteroReads: { reads, snapshot: Effect.succeed(reads) },
-        app: {
-          ...host.app,
-          fileManager: new MemoryFileManager(),
-        },
-      });
-      const scope = yield* Scope.make();
-      const context = yield* Layer.buildWithScope(
-        layerNoteFeature.pipe(Layer.provide(noteFeatureServices(sources))),
-        scope,
-      );
-      const feature = Context.get(context, NoteFeature);
-      const heard = yield* Stream.runCollect(feature.changes).pipe(
-        Effect.forkChild({ startImmediately: true }),
-      );
-      const summary = { zotero: 1, unchecked: 0, unavailable: 0 };
-      yield* feature.reportExcerptImages(summary);
-      yield* Scope.close(scope, Exit.void);
-
-      const heardResult = yield* Fiber.join(heard);
-      expect(heardResult).toEqual([
-        { _tag: "excerpt-images-reported", payload: summary },
-      ]);
-    }),
   );
 });

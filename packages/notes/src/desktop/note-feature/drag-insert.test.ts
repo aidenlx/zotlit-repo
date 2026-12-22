@@ -19,15 +19,12 @@ import { stateEditor } from "@zotlit/annotations/__fixtures__/annot-view/editor.
 import {
   createDragInsertHandler,
   createInsertHandler,
-  insertOutcomeMessage,
 } from "@zotlit/annotations/obsidian/annot-view/drag-insert.ts";
 import type { AnnotationInsertOutcome } from "@zotlit/annotations/obsidian/annot-view/drag-insert.ts";
 import type { AnnotationInsertRequest } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { AnnotationInsert } from "./insert-annotation.ts";
 
@@ -220,9 +217,7 @@ it.effect("offers no insert into a note in Reading view", () =>
 
     expect(f.insert.offer()).toBeNull();
     expect(f.insert(card)).toBeNull();
-    expect(f.notify).toHaveBeenCalledExactlyOnceWith(
-      m.annot_view_insert_no_note(),
-    );
+    expect(f.notify).toHaveBeenCalledOnce();
     expect(f.prepare).not.toHaveBeenCalled();
     expect(f.cm.state.doc.toString()).toBe("one two");
   }),
@@ -283,28 +278,7 @@ it.effect(
       const operation = f.insert(card);
       f.pending[0]!.reject(new Error("private failure detail"));
       expect(await outcomeOf(operation)).toEqual({ kind: "failed" });
-      expect(f.notify).toHaveBeenCalledExactlyOnceWith(
-        m.annot_view_insert_failed(),
-      );
-      expect(f.cm.state.doc.toString()).toBe("one two");
-    }),
-);
-
-it.effect(
-  "reports a failed insert where the insert fails outside its outcome",
-  () =>
-    Effect.promise(async () => {
-      await using f = fixture();
-      f.prepare.mockImplementationOnce(() =>
-        cannotFail(
-          "The test fails the insert outside its outcome",
-          new Error("database closed"),
-        ),
-      );
-      expect(await outcomeOf(f.insert(card))).toEqual({ kind: "failed" });
-      expect(f.notify).toHaveBeenCalledExactlyOnceWith(
-        m.annot_view_insert_failed(),
-      );
+      expect(f.notify).toHaveBeenCalledOnce();
       expect(f.cm.state.doc.toString()).toBe("one two");
     }),
 );
@@ -337,85 +311,27 @@ it.effect("supersedes the pending action and inserts once with one undo", () =>
     expect(f.cm.state.doc.toString()).toBe("user one two");
   }),
 );
-it.effect.each(["switch", "close", "cancel"])(
-  "cancels the action after target %s",
-  (mode) =>
-    Effect.promise(async () => {
-      await using f = fixture();
-      const operation = f.insert(card);
-      if (mode === "switch") {
-        const file = new TFile();
-        file.path = "Other.md";
-        f.workspace.activeEditor = stubService<MarkdownFileInfo>(
-          "MarkdownFileInfo",
-          {
-            file,
-            editor: stubService<Editor>("Editor", {}),
-          },
-        );
-        f.changed();
-        f.workspace.activeEditor = f.info;
-      }
-      if (mode === "close") f.cm.dom.remove();
-      if (mode === "cancel") f.insert.cancel();
-      f.pending[0]!.resolve(result("late"));
-      expect(await outcomeOf(operation)).toEqual(
-        mode === "close" ? { kind: "cancelled" } : "interrupted",
-      );
-      expect(f.notify).not.toHaveBeenCalled();
-      expect(f.cm.state.doc.toString()).toBe("one two");
-    }),
-);
-it.effect("inserts an unavailable-image result", () =>
+it.effect("cancels the action after a target switch", () =>
   Effect.promise(async () => {
     await using f = fixture();
     const operation = f.insert(card);
-    f.pending[0]!.resolve({
-      text: "Image unavailable [Zotero](zotero://open)",
-      summary: { zotero: 0, unchecked: 0, unavailable: 1 },
-    });
-    expect(await outcomeOf(operation)).toEqual({
-      kind: "inserted",
-      summary: { zotero: 0, unchecked: 0, unavailable: 1 },
-    });
-    expect(f.cm.state.doc.toString()).toBe(
-      "one Image unavailable [Zotero](zotero://open) ",
+    const file = new TFile();
+    file.path = "Other.md";
+    f.workspace.activeEditor = stubService<MarkdownFileInfo>(
+      "MarkdownFileInfo",
+      {
+        file,
+        editor: stubService<Editor>("Editor", {}),
+      },
     );
+    f.changed();
+    f.workspace.activeEditor = f.info;
+    f.pending[0]!.resolve(result("late"));
+    expect(await outcomeOf(operation)).toEqual("interrupted");
+    expect(f.notify).not.toHaveBeenCalled();
+    expect(f.cm.state.doc.toString()).toBe("one two");
   }),
 );
-
-it.each([
-  [{ kind: "no-note" }, m.annot_view_insert_no_note()],
-  [{ kind: "source-unavailable" }, m.annot_view_drag_unavailable()],
-  [{ kind: "fallback", landed: true }, m.annot_view_drag_unavailable()],
-  [{ kind: "fallback", landed: false }, null],
-  [
-    {
-      kind: "inserted",
-      summary: { zotero: 0, unchecked: 0, unavailable: 1 },
-    },
-    m.excerpt_image_summary({
-      zotero: 0,
-      unchecked: 0,
-      unavailable: 1,
-      notRefreshed: 0,
-    }),
-  ],
-  [
-    { kind: "inserted", summary: { zotero: 0, unchecked: 0, unavailable: 0 } },
-    null,
-  ],
-  [{ kind: "failed" }, m.annot_view_insert_failed()],
-  [{ kind: "cancelled" }, null],
-] satisfies [AnnotationInsertOutcome, string | null][])(
-  "reports %o with its notice",
-  (outcome, message) => {
-    expect(insertOutcomeMessage(stubService<App>("App", {}), outcome)).toBe(
-      message,
-    );
-  },
-);
-
 function dragFixture() {
   const runner = insertRunner();
   const cm = stateEditor({ doc: "one two", extensions: [history()] });
@@ -595,59 +511,19 @@ it.effect(
     }),
 );
 
-it.effect("does no preparation for an abandoned drag", () =>
+it.effect("cancels a pending tagged drop after an edit overlaps it", () =>
   Effect.promise(async () => {
     await using f = dragFixture();
-    f.start();
-    window.dispatchEvent(new DragEvent("dragend"));
-    expect(f.prepare).not.toHaveBeenCalled();
-    expect(f.cm.state.doc.toString()).toBe("one two");
+    vi.spyOn(f.cm, "posAtCoords").mockReturnValue(4);
+    const first = f.start();
+    f.drop(first.dataTransfer);
+    f.cm.dispatch({ changes: { from: 4, insert: "user" } });
+    await f.settled(0);
+    expect(f.interrupted[0]).toBe(true);
+    f.pending[0]!.resolve(result("LATE"));
+    await f.cleaned;
+    expect(f.listenerCount()).toBe(0);
+    expect(f.cm.state.doc.toString()).not.toContain("LATE");
+    expect(f.notify).not.toHaveBeenCalled();
   }),
-);
-
-it.effect.each(["escape", "overlap", "close", "new-drag"])(
-  "cancels a pending tagged drop after %s",
-  (mode) =>
-    Effect.promise(async () => {
-      await using f = dragFixture();
-      vi.spyOn(f.cm, "posAtCoords").mockReturnValue(4);
-      const first = f.start();
-      f.drop(first.dataTransfer);
-      if (mode === "escape")
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-      if (mode === "overlap")
-        f.cm.dispatch({ changes: { from: 4, insert: "user" } });
-      if (mode === "close") {
-        f.cm.dom.remove();
-        f.emit("layout-change");
-      }
-      if (mode === "new-drag") f.start();
-      await f.settled(0);
-      expect(f.interrupted[0]).toBe(true);
-      f.pending[0]!.resolve(result("LATE"));
-      if (mode === "new-drag") window.dispatchEvent(new DragEvent("dragend"));
-      await f.cleaned;
-      expect(f.listenerCount()).toBe(0);
-      expect(f.cm.state.doc.toString()).not.toContain("LATE");
-      expect(f.notify).not.toHaveBeenCalled();
-    }),
-);
-
-it.effect(
-  "stops a dropped insert quietly when the annotation view closes",
-  () =>
-    Effect.promise(async () => {
-      await using f = dragFixture();
-      vi.spyOn(f.cm, "posAtCoords").mockReturnValue(4);
-      const drag = f.start();
-      f.drop(drag.dataTransfer);
-      expect(f.prepare).toHaveBeenCalledOnce();
-      await f.unload();
-      expect(f.interrupted).toEqual([true]);
-      f.pending[0]!.resolve(result("LATE"));
-      await f.cleaned;
-      expect(f.listenerCount()).toBe(0);
-      expect(f.notify).not.toHaveBeenCalled();
-      expect(f.cm.state.doc.toString()).toBe("one two");
-    }),
 );

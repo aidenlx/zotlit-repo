@@ -57,9 +57,7 @@ The desktop checks: `pnpm e2e --project=desktop src/walkthrough.e2e.ts -t 'expor
 exports from the installed pack, and
 `pnpm e2e --project=desktop src/walkthrough.e2e.ts -t 'Resource Pack'` covers
 the preview hint, the row and its button with no pack, and the preview after
-the pack comes back. The unit suites
-`packages/citations/src/obsidian/pandoc/engine-settings-row.test.ts`,
-`packages/citations/src/desktop/references/References.test.ts` and
-`apps/obsidian/src/services/citations/pandoc-export-register.test.ts` cover the
-row, the banners and the export notice. Each refusal of the pack is in ZotLit's
+the pack comes back. The unit suite
+`apps/obsidian/src/services/citations/pandoc-export-register.test.ts` covers the
+export notice. Each refusal of the pack is in ZotLit's
 log under `pandoc` → `engine`, with its reason.

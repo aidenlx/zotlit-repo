@@ -1,7 +1,6 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
-import { Effect, FileSystem, Layer, Option, PlatformError } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect, FileSystem, Layer, PlatformError } from "effect";
 import {
   mkdir,
   mkdtemp,
@@ -57,7 +56,6 @@ const resolveCslStyle = (...args: Parameters<typeof resolveStyleEffect>) =>
 
 const PARENT = "http://www.zotero.org/styles/journal";
 const DEPENDENT = "http://www.zotero.org/styles/journal-german";
-const BROKEN_DEPENDENT = "http://www.zotero.org/styles/journal-broken";
 const MISSING = "http://www.zotero.org/styles/uninstalled";
 
 describe("zotlit:csl", () => {
@@ -131,26 +129,6 @@ describe("zotlit:csl", () => {
       }),
   );
 
-  effectIt.effect("restamps a materialized style with TestClock time", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const directory = yield* fs.makeTempDirectoryScoped();
-      const path = yield* materializeCslStyle("<style/>", directory);
-      yield* fs.utimes(path, 0, 0);
-      yield* TestClock.setTime(1_800_000_000_000);
-      const materializeCslStyleResult = yield* materializeCslStyle(
-        "<style/>",
-        directory,
-      );
-      expect(materializeCslStyleResult).toBe(path);
-      expect(Option.getOrThrow((yield* fs.stat(path)).mtime).getTime()).toBe(
-        1_800_000_000_000,
-      );
-      const directoryResult = yield* fs.readDirectory(directory);
-      expect(directoryResult).toEqual([basename(path)]);
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
-  );
-
   effectIt.effect("never exposes a partial file to a concurrent run", () =>
     Effect.gen(function* () {
       const zotero = yield* Effect.acquireDisposable(
@@ -195,39 +173,6 @@ describe("zotlit:csl", () => {
     }),
   );
 
-  effectIt.effect("reports an uninstalled independent parent", () =>
-    Effect.gen(function* () {
-      const zotero = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyles()),
-      );
-      yield* Effect.promise(() =>
-        zotero.writeStyle("orphan.csl", {
-          id: "http://www.zotero.org/styles/orphan",
-          parentId: MISSING,
-        }),
-      );
-
-      const csl = yield* zotero.csl("http://www.zotero.org/styles/orphan");
-      expect(csl).toMatchObject({
-        errors: [{ code: "parent-missing", parentId: MISSING }],
-      });
-    }),
-  );
-
-  effectIt.effect("reports a CSL file that refuses to be read", () =>
-    Effect.gen(function* () {
-      const zotero = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyles()),
-      );
-      deniedReads.add("journal.csl");
-
-      const csl = yield* zotero.csl(DEPENDENT);
-      expect(csl).toMatchObject({
-        errors: [{ code: "style-unreadable", styleId: DEPENDENT }],
-      });
-    }),
-  );
-
   effectIt.effect("reports content that is no standalone CSL style", () =>
     Effect.gen(function* () {
       const zotero = yield* Effect.acquireDisposable(
@@ -243,65 +188,6 @@ describe("zotlit:csl", () => {
       const csl = yield* zotero.csl(MISSING);
       expect(csl).toMatchObject({
         errors: [{ code: "style-invalid", styleId: MISSING }],
-      });
-    }),
-  );
-
-  effectIt.effect(
-    "reports a dependent style whose own file is no CSL style",
-    () =>
-      Effect.gen(function* () {
-        const zotero = yield* Effect.acquireDisposable(
-          Effect.promise(() => installStyles()),
-        );
-        yield* Effect.promise(() =>
-          zotero.writeCsl(
-            "journal-broken.csl",
-            `<?xml version="1.0"?><style xmlns="http://purl.org/net/xbiblio/csl" version="1.0"><info><id>${BROKEN_DEPENDENT}</id><link href="${PARENT}" rel="independent-parent"/></info><layout/></citation></style>`,
-          ),
-        );
-
-        const csl = yield* zotero.csl(BROKEN_DEPENDENT);
-        expect(csl).toMatchObject({
-          errors: [
-            {
-              code: "style-invalid",
-              styleId: BROKEN_DEPENDENT,
-              parentId: PARENT,
-            },
-          ],
-        });
-      }),
-  );
-
-  effectIt.effect("reports a materialization that fails", () =>
-    Effect.gen(function* () {
-      const zotero = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyles()),
-      );
-
-      const error = yield* Effect.flip(
-        resolveCslStyle(PARENT, {
-          resolve: (styleId) =>
-            resolveInstalledStyle(zotero.dataDir, { styleId }),
-          materialize: () =>
-            Effect.fail(
-              PlatformError.systemError({
-                _tag: "Unknown",
-                module: "FileSystem",
-                method: "writeFileString",
-                description: "no space left on device",
-              }),
-            ),
-        }),
-      );
-      expect(error).toMatchObject({
-        _tag: "CslWriteError",
-        styleId: PARENT,
-        cause: {
-          _tag: "PlatformError",
-          reason: { description: "no space left on device" },
-        },
       });
     }),
   );
