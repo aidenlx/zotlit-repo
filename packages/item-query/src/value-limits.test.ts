@@ -2,12 +2,20 @@ import { expect, it } from "vitest";
 
 import { workItem } from "./__fixtures__/work-cases.ts";
 import { evaluate } from "./filter-evaluate.ts";
-import { methodOf } from "./filter-functions.ts";
+import {
+  GLOBAL_FUNCTIONS,
+  METHOD_ENTRIES,
+  methodOf,
+} from "./filter-functions.ts";
 import { planFilter } from "./filter-plan.ts";
 import type { FilterValue } from "./filter-values.ts";
 import { joinText } from "./filter-values.ts";
 import { formulaValue } from "./formulas.ts";
-import { ItemQueryMemoryLimit, valueLimits } from "./value-limits.ts";
+import {
+  GROWTH_OPERATIONS,
+  ItemQueryMemoryLimit,
+  valueLimits,
+} from "./value-limits.ts";
 
 const clock = (elements: number, bytes: number) => ({
   now: Temporal.Instant.from("2024-07-15T12:00:00Z"),
@@ -35,6 +43,34 @@ const cases = [
   ["list + list", "tags + tags", [3, 16]],
   ["text + text", "key + key", [1, 30]],
 ] as const;
+
+it("classifies every list and text builder in the registry", () => {
+  const bounded = [
+    "number.toFixed",
+    "string.trim",
+    "string.reverse",
+    "string.slice",
+    "list.reverse",
+    "list.slice",
+    "list.sort",
+    "list.unique",
+    "list.filter",
+    "date.time",
+    "date.relative",
+    "date.format",
+  ];
+  const builders = [
+    ...GLOBAL_FUNCTIONS.values(),
+    ...METHOD_ENTRIES.map(([, , definition]) => definition),
+  ]
+    .filter(({ returns }) => returns === "list" || returns === "string")
+    .map(({ rateKey }) => rateKey);
+  const growing = new Set([...cases.map(([key]) => key), "formula list"]);
+  expect(growing).toEqual(new Set(GROWTH_OPERATIONS));
+  expect(new Set(builders)).toEqual(
+    new Set([...bounded, ...[...growing].filter((key) => key.includes("."))]),
+  );
+});
 
 it.each(cases)(
   "%s checks one result of %s",
