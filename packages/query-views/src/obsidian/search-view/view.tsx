@@ -37,6 +37,7 @@ import { itemSelectUri } from "@zotlit/zotero-types/uri";
 import { SearchViewBody } from "./body.tsx";
 import { openPaper } from "./open-paper.ts";
 import type { PaperMenuItem } from "./paper-menu.ts";
+import { searchesPdfs } from "./pdf-note.ts";
 import type { SearchRunner } from "./runner.ts";
 import { makeSearchRunner } from "./runner.ts";
 import { askState, FIRST_ASK, savedAsk } from "./saved.ts";
@@ -161,10 +162,8 @@ export class SearchView extends ItemView {
     const { registry } = this.#deps;
     const release = registry.mount(this.#asked);
     const tasks = makeViewRunner(registry);
-    const runner = makeSearchRunner(
-      registry,
-      tasks,
-      () => registry.get(this.#deps.pdfTexts) !== null,
+    const runner = makeSearchRunner(registry, tasks, () =>
+      searchesPdfs(registry.get(this.#deps.pdfTexts)),
     );
     const session: Session = {
       tasks,

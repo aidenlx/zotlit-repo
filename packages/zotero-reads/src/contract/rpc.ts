@@ -841,6 +841,11 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.NullOr(HeldTextSchema),
     error: DbUnavailable,
   }),
+  /** For a time with no ZotLit Reader. True: the store has a text to search. The call makes no store. Null: this source keeps no PDF text. */
+  Rpc.make("StoredPdfTexts", {
+    success: Schema.NullOr(Schema.Boolean),
+    error: DbUnavailable,
+  }),
   /** A search says that the page index is building until `done` is `total`. */
   Rpc.make("PdfTextProgress", {
     payload: { done: Schema.Int, total: Schema.Int },

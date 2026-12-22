@@ -18,7 +18,7 @@ import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
 import { failureLine } from "./failure-line.ts";
 import { indexLineRow } from "./index-settings.ts";
-import { pdfReading } from "./pdf-note.ts";
+import { pdfFooter, pdfFooterText, searchesPdfs } from "./pdf-note.ts";
 import { Help, NothingFound, Papers } from "./results.tsx";
 import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
@@ -194,7 +194,7 @@ function KindRow({
 }) {
   const { kinds } = useAtomValue(surface.asked);
   const labelId = useUniqueId();
-  const readsPdfs = useAtomValue(surface.pdfTexts) !== null;
+  const readsPdfs = searchesPdfs(useAtomValue(surface.pdfTexts));
   const chips = kindCounts(shown, readsPdfs).map(
     ({ kind, count, atLeast }) => ({
       kind,
@@ -336,22 +336,31 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
       <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
         <List surface={surface} state={state} />
       </div>
-      <PdfReading surface={surface} />
+      <PdfFooter
+        surface={surface}
+        listsMatches={showsKinds(state) && listShown(state)._tag === "Rows"}
+      />
       <LiveRegion state={state} />
     </div>
   );
 }
 
 /** Stands below the list, so that no row moves when the reading starts or ends. */
-function PdfReading({ surface }: { surface: SearchSurface }) {
-  const reading = pdfReading(useAtomValue(surface.pdfTexts));
+function PdfFooter({
+  surface,
+  listsMatches,
+}: {
+  surface: SearchSurface;
+  listsMatches: boolean;
+}) {
+  const footer = pdfFooter(useAtomValue(surface.pdfTexts), listsMatches);
   return (
-    reading && (
+    footer && (
       <p
         className="zt:m-0 zt:shrink-0 zt:border-t zt:border-(--background-modifier-border) zt:px-(--zt-sv-edge) zt:py-(--size-4-2) zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)"
-        data-search-reading=""
+        data-search-footer={footer._tag}
       >
-        {m.search_view_reading_pdfs(reading)}
+        {pdfFooterText(footer)}
       </p>
     )
   );

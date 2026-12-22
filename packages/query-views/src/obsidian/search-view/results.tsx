@@ -21,7 +21,7 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
-import { pdfNote, pdfNoteText } from "./pdf-note.ts";
+import { pdfNoteText, searchesPdfs } from "./pdf-note.ts";
 import type { Extending, Reading } from "./runner.ts";
 import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
@@ -496,21 +496,22 @@ const HELP = [
 ] as const;
 
 function PdfNote({ surface }: { surface: SearchSurface }) {
-  const note = pdfNote(useAtomValue(surface.pdfTexts));
+  const pdfs = useAtomValue(surface.pdfTexts);
+  const text = pdfNoteText(pdfs);
   return (
-    note && (
+    text !== null && (
       <p
         className="zt:m-0 zt:mt-(--size-4-2)"
-        data-search-pdfs={note.needsReader ? "needs-reader" : ""}
+        data-search-pdfs={pdfs?._tag ?? ""}
       >
-        {pdfNoteText(note)}
+        {text}
       </p>
     )
   );
 }
 
 export function Help({ surface }: { surface: SearchSurface }) {
-  const readsPdfs = useAtomValue(surface.pdfTexts) !== null;
+  const readsPdfs = searchesPdfs(useAtomValue(surface.pdfTexts));
   return (
     <div className={MESSAGE} data-search-help="">
       <p className="zt:m-0">

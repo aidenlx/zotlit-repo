@@ -872,6 +872,7 @@
   "search_view_help_intro": "Find words in the titles, annotations and abstracts of your Zotero library.",
   "search_view_help_intro_pdfs": "Find words in the titles, annotations, abstracts and PDFs of your Zotero library.",
   "search_view_pdfs_need_reader": "To find words in your PDFs, install and turn on the plugin ZotLit Reader.",
+  "search_view_pdfs_need_reader_for_new": "You can search the PDFs that ZotLit read before. To search the others too, install and turn on the plugin ZotLit Reader.",
   "search_view_pdfs_searchable": [
     {
       "declarations": [

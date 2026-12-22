@@ -25,8 +25,9 @@ import type {
 
 import { layerPdfTextReading } from "./reading.ts";
 
-import { fakePdfEngine, layerReaderLoading } from "#__fixtures__/pdf-engine.ts";
+import { fakePdfEngine, fakeReaderApi } from "#__fixtures__/pdf-engine.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
+import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
 
 const PDF = {
   itemID: 11,
@@ -38,7 +39,7 @@ const FILE = "paper.pdf";
 
 const md5 = (words: string) => createHash("md5").update(words).digest("hex");
 
-const onePage: HeadlessDocument = stubService<HeadlessDocument>("PDF", {
+const onePage = {
   proxy: stubService<DocumentProxy>("PDF proxy", {
     numPages: 1,
     getPageLabels: async () => null,
@@ -66,50 +67,73 @@ const onePage: HeadlessDocument = stubService<HeadlessDocument>("PDF", {
       }),
       cleanup: () => true,
     }),
+  current: () => true,
   [Symbol.asyncDispose]: async () => {},
-});
+} satisfies Partial<HeadlessDocument>;
 
-const readingFixture = Effect.fnUntraced(function* () {
+const pageFails = async () => {
+  throw new Error("The page is broken");
+};
+
+const readingFixture = Effect.fnUntraced(function* ({
+  withReader = true,
+  page = {},
+}: {
+  readonly withReader?: boolean;
+  readonly page?: Partial<HeadlessDocument>;
+} = {}) {
   const root = yield* Effect.acquireRelease(
     Effect.promise(() => mkdtemp(join(tmpdir(), "zotlit-reading-"))),
     (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
   );
   const events = yield* PubSub.unbounded<ZoteroReadsEvent>();
-  const library = { source: root, texts: new Set<string>(), opened: 0 };
+  const library = { source: root, opened: 0, calls: new Set<string>() };
+  const texts = new Map<string, boolean>();
   const files = new Map<string, PdfTextFile>();
+  const heldText = () => {
+    const file = files.get(library.source);
+    return file === undefined
+      ? null
+      : {
+          size: file.size,
+          modifiedMs: file.modifiedMs,
+          searchable: texts.get(file.md5)!,
+        };
+  };
+  const answer = <A>(call: string, run: () => A) =>
+    Effect.sync(() => {
+      library.calls.add(call);
+      return run();
+    });
   const reads = stubService<ZoteroReadsApi>("reads", {
+    StoredPdfTexts: (() =>
+      answer(
+        "StoredPdfTexts",
+        () => files.size > 0,
+      )) as ZoteroReadsApi["StoredPdfTexts"],
     LibraryPdfs: (() =>
-      Effect.sync((): LibraryPdf[] => {
-        const file = files.get(library.source);
-        return [
-          {
-            ...PDF,
-            held: file
-              ? {
-                  size: file.size,
-                  modifiedMs: file.modifiedMs,
-                  searchable: true,
-                }
-              : null,
-          },
-        ];
-      })) as ZoteroReadsApi["LibraryPdfs"],
+      answer("LibraryPdfs", (): LibraryPdf[] => [
+        { ...PDF, held: heldText() },
+      ])) as ZoteroReadsApi["LibraryPdfs"],
     KeepPdfText: (({
       file,
       record,
     }: Parameters<ZoteroReadsApi["KeepPdfText"]>[0]) =>
-      Effect.sync(() => {
-        if (record !== undefined) library.texts.add(file.md5);
-        if (!library.texts.has(file.md5)) return null;
+      answer("KeepPdfText", () => {
+        if (record !== undefined) texts.set(file.md5, record.textPages > 0);
+        if (!texts.has(file.md5)) return null;
         files.set(library.source, file);
-        return {
-          size: file.size,
-          modifiedMs: file.modifiedMs,
-          searchable: true,
-        };
+        return heldText();
       })) as ZoteroReadsApi["KeepPdfText"],
-    PdfTextProgress: () => Effect.void,
+    PdfTextProgress: () => answer("PdfTextProgress", () => {}),
   });
+  const api = fakeReaderApi(
+    fakePdfEngine(async () => {
+      library.opened++;
+      return stubService<HeadlessDocument>("PDF", { ...onePage, ...page });
+    }),
+  );
+  let connect = () => {};
   const context = yield* Layer.build(
     layerPdfTextReading.pipe(
       Layer.provide([
@@ -135,36 +159,37 @@ const readingFixture = Effect.fnUntraced(function* () {
             resolutionsChanged: Stream.never,
           }),
         ),
-        layerReaderLoading(
-          fakePdfEngine(async () => {
-            library.opened++;
-            return onePage;
-          }),
-        ),
+        layerReaderConnection((handlers) => {
+          connect = () => handlers.onAccept(api);
+          if (withReader) connect();
+          return () => {};
+        }),
       ]),
     ),
   );
   const reading = yield* PdfTextReading.pipe(Effect.provideContext(context));
-  const statesUntil = (done: (state: PdfTextState) => boolean) =>
+  const waitFor = (done: (state: PdfTextState) => boolean) =>
     reading.changes.pipe(
       Stream.filter((state) => state !== null),
-      Stream.takeUntil((state) => done(state)),
-      Stream.runCollect,
-    );
-  const isRead = (words: string) =>
-    statesUntil(
-      ({ searchable }) =>
-        searchable === 1 && files.get(library.source)?.md5 === md5(words),
+      Stream.filter((state) => done(state)),
+      Stream.runHead,
     );
   return {
     root,
     library,
-    isRead,
+    waitFor,
+    isRead: (words: string) =>
+      waitFor(
+        (state) =>
+          state._tag === "Done" &&
+          files.get(library.source)?.md5 === md5(words),
+      ),
+    connectReader: Effect.sync(() => connect()),
     refreshed: PubSub.publish(events, { _tag: "changed" }),
   };
 });
 
-describe("the reading of the PDFs after a change in one session", () => {
+describe("the reading of the PDFs", () => {
   it.effect("reads a file again that has new bytes at the same path", () =>
     Effect.gen(function* () {
       const { root, library, isRead, refreshed } = yield* readingFixture();
@@ -203,5 +228,49 @@ describe("the reading of the PDFs after a change in one session", () => {
 
         expect(library.opened).toBe(1);
       }),
+  );
+
+  it.effect(
+    "opens a PDF with a broken page one time, but one that closed with the Reader again",
+    () =>
+      Effect.gen(function* () {
+        const openedTwice = Effect.fnUntraced(function* (current: boolean) {
+          const { root, library, waitFor, refreshed } = yield* readingFixture({
+            page: { page: pageFails, current: () => current },
+          });
+          const listed = waitFor(
+            (state) =>
+              state._tag === "Done" &&
+              state.noText === 1 &&
+              library.calls.has("LibraryPdfs"),
+          );
+          yield* Effect.promise(() => writeFile(join(root, FILE), "words"));
+          yield* refreshed;
+          yield* listed;
+          library.calls.clear();
+          yield* refreshed;
+          yield* listed;
+          return library.opened;
+        });
+        const broken = yield* openedTwice(true);
+        const closed = yield* openedTwice(false);
+        expect({ broken, closed }).toEqual({ broken: 1, closed: 2 });
+      }),
+  );
+
+  it.effect("lists no PDF before ZotLit Reader connects", () =>
+    Effect.gen(function* () {
+      const { root, library, waitFor, isRead, connectReader, refreshed } =
+        yield* readingFixture({ withReader: false });
+      yield* Effect.promise(() => writeFile(join(root, FILE), "words"));
+      yield* waitFor((state) => state._tag === "NoReader");
+      yield* refreshed;
+      yield* Effect.yieldNow;
+      expect([...library.calls]).toEqual(["StoredPdfTexts"]);
+
+      yield* connectReader;
+      yield* isRead("words");
+      expect(library.opened).toBe(1);
+    }),
   );
 });

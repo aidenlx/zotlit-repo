@@ -915,6 +915,7 @@
   "search_view_help_intro": "在 Zotero 文库的标题、标注和摘要中查找词语。",
   "search_view_help_intro_pdfs": "在 Zotero 文库的标题、标注、摘要和 PDF 正文中查找词语。",
   "search_view_pdfs_need_reader": "要在 PDF 正文中查找词语，请安装并启用 ZotLit Reader 插件。",
+  "search_view_pdfs_need_reader_for_new": "你可以搜索 ZotLit 之前读取过的 PDF。要搜索其他 PDF，请安装并启用 ZotLit Reader 插件。",
   "search_view_pdfs_searchable": [
     {
       "declarations": [

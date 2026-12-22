@@ -1,7 +1,7 @@
 import type { PdfTextFile } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -167,6 +167,41 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       }).pipe(Effect.provide(layerWindow(seedWorksSql([]), store)));
       const later = yield* forgotten;
       expect(later).toEqual({ library: [], text: null });
+    }),
+  );
+
+  it.effect(
+    "makes no store for a search with no Reader, and finds the texts of an earlier reading",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      const search = Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        const stored = yield* texts.stored;
+        const { hits, indexes } = yield* texts.find(
+          findRequest("delta", { kinds: ["page"] }),
+        );
+        return { stored, hits: hits.length, state: indexes[0]!.state };
+      });
+      const before = yield* search.pipe(
+        Effect.provide(layerWindow(SEED, store)),
+      );
+      expect(before).toMatchObject({ stored: false, hits: 0 });
+      expect(before.state._tag).toBe("Unavailable");
+      expect(existsSync(join(root, `${store}.sqlite`))).toBe(false);
+
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "rivers"), RIVERS);
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
+      const after = yield* search.pipe(
+        Effect.provide(layerWindow(SEED, store)),
+      );
+      expect(after).toEqual({
+        stored: true,
+        hits: 1,
+        state: { _tag: "Ready", updating: false },
+      });
     }),
   );
 

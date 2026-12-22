@@ -8,7 +8,7 @@ import type {
 } from "#contract/rpc.ts";
 import type { PdfTextProgress, PdfTextsLayer } from "#worker/pdf-texts.ts";
 import { Array as Arr, Effect, Layer, Scope, Semaphore } from "effect";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
@@ -23,6 +23,7 @@ import {
 import { connectClient } from "@zotlit/db/client/node";
 import type { PageMarks } from "@zotlit/db/pdf-text";
 import {
+  hasSearchableText,
   syncAttachments,
   settleTexts,
   keepKnownFile,
@@ -42,6 +43,7 @@ import {
 import { UNIT_WINDOW } from "@zotlit/db/search/limits";
 import type {
   MarksRequest,
+  SearchIndexState,
   SearchRequest,
   UnitMarks,
 } from "@zotlit/item-query";
@@ -93,6 +95,16 @@ function openStore(config: FileReadsConfig): Store | null {
   }
 }
 
+/** "listing": the reading of the PDFs has no count yet. */
+type Reading = "none" | "listing" | PdfTextProgress;
+
+function pagesState(reading: Reading): SearchIndexState {
+  if (reading === "listing") return { _tag: "Ready", updating: true };
+  return reading === "none" || reading.done >= reading.total
+    ? { _tag: "Ready", updating: false }
+    : { _tag: "Building", ...reading };
+}
+
 const labelOf = (
   { printed, fallback, pageIndex, pageCount }: PageMarks,
   field: string | undefined,
@@ -111,13 +123,13 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       const indexing = yield* Semaphore.make(1);
       let config = initial;
       let opened: Store | null = null;
-      let progress: PdfTextProgress | null = null;
+      let reading: Reading = "none";
       let listedSourceID: string | null = null;
 
       const close = Effect.sync(() => {
         opened?.sqlite.close();
         opened = null;
-        progress = null;
+        if (reading !== "none") reading = "listing";
         listedSourceID = null;
       });
       yield* Effect.addFinalizer(() => close);
@@ -125,6 +137,11 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       const store = Effect.try({
         try: () => (opened ??= config && openStore(config)),
         catch: toDbUnavailable,
+      });
+
+      const madeStore = Effect.suspend(() => {
+        const path = config?.searchIndex?.pdfTextPath;
+        return path && existsSync(path) ? store : Effect.succeed(null);
       });
 
       // After a change of the config, the connection still gives the old database for a time.
@@ -160,7 +177,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       });
 
       const find = Effect.fnUntraced(function* (request: SearchRequest) {
-        const held = yield* store;
+        const held = yield* madeStore;
         const { kinds, within, libraryIDs, hit } = request;
         if (held === null)
           return foundNothing(kinds, { _tag: "Unavailable", reason: "index" });
@@ -206,10 +223,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           indexes: [
             {
               index: "pages" as const,
-              state:
-                progress !== null && progress.done < progress.total
-                  ? { _tag: "Building" as const, ...progress }
-                  : { _tag: "Ready" as const, updating: progress === null },
+              state: pagesState(reading),
               cut: hasMore || (query?.cut ?? false),
               ...(query?.longPhrase && { longPhrase: true as const }),
               ...(query?.droppedTerms && { droppedTerms: true as const }),
@@ -223,7 +237,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         terms,
         units,
       }: MarksRequest) {
-        const held = yield* store;
+        const held = yield* madeStore;
         const query = held && (yield* queryOf(held, terms));
         if (held === null || query === null)
           return units.map(() => NO_PAGE_MARKS);
@@ -267,6 +281,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
 
       return PdfTexts.of({
         library: Effect.gen(function* () {
+          if (reading === "none") reading = "listing";
           const held = yield* store;
           if (held === null) return null;
           const client = yield* connection.borrow;
@@ -292,6 +307,17 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             held: texts[at]!,
           }));
         }).pipe(Effect.scoped, Effect.withSpan("PdfTexts.library")),
+        stored: Effect.gen(function* () {
+          reading = "none";
+          if (!config?.searchIndex?.pdfTextPath) return null;
+          const held = yield* madeStore;
+          if (held === null) return false;
+          // A new version of ZotLit can ask for a new index.
+          yield* index(held);
+          const client = yield* connection.borrow;
+          const sourceID = yield* sourceIDOf(client);
+          return yield* onStore(held, (db) => hasSearchableText(db, sourceID));
+        }).pipe(Effect.scoped, Effect.withSpan("PdfTexts.stored")),
         keep: Effect.fn("PdfTexts.keep")(function* (
           given: PdfTextFile,
           record: PdfTextRecord | undefined,
@@ -315,7 +341,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         }),
         progress: Effect.fn("PdfTexts.progress")((next: PdfTextProgress) =>
           Effect.sync(() => {
-            progress = next;
+            reading = next;
           }),
         ),
         find: Effect.fn("PdfTexts.find")((request: SearchRequest) =>

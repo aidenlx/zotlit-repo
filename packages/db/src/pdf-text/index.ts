@@ -5,6 +5,7 @@ export type { PdfText, PdfTextPage } from "./record.ts";
 export { DROPPED_HYPHEN, encodePdfText } from "./record.ts";
 export type { HeldText } from "./store.ts";
 export {
+  hasSearchableText,
   syncAttachments,
   settleTexts,
   keepKnownFile,

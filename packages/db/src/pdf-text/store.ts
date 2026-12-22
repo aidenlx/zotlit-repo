@@ -19,6 +19,7 @@ import { expireUnusedText } from "./sql/expireUnusedText.sql";
 import { filesOf } from "./sql/filesOf.sql";
 import { forgetFiles } from "./sql/forgetFiles.sql";
 import { forgetText } from "./sql/forgetText.sql";
+import { hasText } from "./sql/hasText.sql";
 import { indexPage } from "./sql/indexPage.sql";
 import { keepRules } from "./sql/keepRules.sql";
 import { partsOf } from "./sql/partsOf.sql";
@@ -51,11 +52,11 @@ export interface PdfFile extends PdfAttachment, FileStamp {
 }
 
 export interface HeldText extends FileStamp {
-  /** False for a file with no text layer, and for a file that the Reader cannot open. */
+  /** False for a file with no text layer, and for a file that the Reader cannot read. */
   readonly searchable: boolean;
 }
 
-/** No part: the Reader cannot open the file. */
+/** No part: the Reader cannot read the file. */
 export interface StoredRecord {
   /** Each part is raw deflate: a phone reads it with DecompressionStream("deflate-raw"). */
   readonly parts: readonly Uint8Array[];
@@ -114,6 +115,11 @@ export function syncAttachments(
     return held;
   });
 }
+
+export const hasSearchableText = (
+  db: ZoteroDatabase,
+  sourceID: string,
+): boolean => db.get(hasText({ sourceID }))!.found > 0;
 
 function keepFile(db: ZoteroDatabase, file: PdfFile, textID: number): void {
   db.run(writeFile({ ...file, textID }));

@@ -677,6 +677,7 @@ export function handlersLayer(options: HandlersOptions) {
         SearchIndexStatus: () => itemSearch.status,
 
         LibraryPdfs: () => pdfTexts.library,
+        StoredPdfTexts: () => pdfTexts.stored,
         KeepPdfText: ({ file, record }) => pdfTexts.keep(file, record),
         PdfTextProgress: pdfTexts.progress,
 
