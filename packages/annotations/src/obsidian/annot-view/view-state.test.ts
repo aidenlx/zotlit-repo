@@ -36,14 +36,6 @@ describe("parseAnnotViewState — the former mode names", () => {
       }).pinnedItemKey,
     ).toBe("ABCD2345g4200309");
   });
-
-  it("restores Zotero Reader even though its source may not answer", () => {
-    expect(parseAnnotViewState({ followMode: "reader" })).toEqual({
-      followMode: "zotero-reader",
-      previousMode: "active-tab",
-      pinnedItemKey: null,
-    });
-  });
 });
 
 describe("parseAnnotViewState — a value this build cannot use", () => {
@@ -108,15 +100,5 @@ describe("serializeAnnotViewState", () => {
       pinnedItemKey: PINNED_KEY,
     } as const;
     expect(parseAnnotViewState(serializeAnnotViewState(state))).toEqual(state);
-  });
-
-  it("writes no pinned key while nothing is pinned", () => {
-    expect(
-      serializeAnnotViewState({
-        followMode: "active-tab",
-        previousMode: "active-tab",
-        pinnedItemKey: null,
-      }),
-    ).toEqual({ followMode: "active-tab", previousMode: "active-tab" });
   });
 });

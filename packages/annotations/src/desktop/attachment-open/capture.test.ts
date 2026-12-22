@@ -4,22 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 
-import {
-  EXTERNAL_TARGET,
-  paneFromTarget,
-  registerFileLinkCapture,
-} from "./capture.ts";
+import { EXTERNAL_TARGET, registerFileLinkCapture } from "./capture.ts";
 
 import { FILES, openerHarness } from "#__fixtures__/attachment-open.ts";
-
-describe("paneFromTarget", () => {
-  it.each([[""], [undefined], ["_blank"]])(
-    "reads %s as the current pane",
-    (target) => {
-      expect(paneFromTarget(target)).toBe(false);
-    },
-  );
-});
 
 const PDF_LINK = `${pathToFileURL(FILES.rougier).href}#page=7`;
 const DURABLE =

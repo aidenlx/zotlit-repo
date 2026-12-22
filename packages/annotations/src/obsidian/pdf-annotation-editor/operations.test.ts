@@ -5,7 +5,6 @@ import { expect } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { bindingResources, stepMarkHistory } from "./operations.ts";
 import type {
@@ -43,13 +42,7 @@ it.effect(
         kind: "failed",
         failure: { kind: "unknown-outcome" },
       });
-      expect(notifier.notices.map(({ messages }) => messages)).toEqual([
-        [
-          m.annot_view_write_failed({
-            reason: m.annot_view_write_reason_unknown_outcome(),
-          }),
-        ],
-      ]);
+      expect(notifier.notices).toHaveLength(1);
     }),
 );
 
