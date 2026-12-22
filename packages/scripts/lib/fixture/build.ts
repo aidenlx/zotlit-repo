@@ -5,7 +5,7 @@ import type { SQLInputValue } from "node:sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
-import { formatAnnotationSubpath, USER_LIBRARY_ID } from "@zotlit/db";
+import { formatAnnotationSubpath, USER_LIBRARY_ID } from "@zotlit/db/domain";
 import type { FrontmatterField } from "@zotlit/templates/constants";
 import {
   DEFAULT_ANNOTATION_ETA,

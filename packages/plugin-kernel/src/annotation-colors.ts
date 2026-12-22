@@ -1,5 +1,5 @@
-import { annotationColorToName } from "@zotlit/db";
 import type { AnnotationColorName } from "@zotlit/db";
+import { annotationColorToName } from "@zotlit/db/domain";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 export const ANNOTATION_COLORS: readonly string[] = [

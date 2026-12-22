@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { webkit } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { parseItemDate } from "@zotlit/db";
+import { parseItemDate } from "@zotlit/db/domain";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { MAX_LEASE_MS } from "@zotlit/scripts/desktop-slot";

@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { isChildItemFields } from "@zotlit/db";
 import type { Creator } from "@zotlit/db";
+import { isChildItemFields } from "@zotlit/db/domain";
 import { makeItem } from "@zotlit/db/item-options-fixture";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 

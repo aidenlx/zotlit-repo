@@ -16,7 +16,6 @@ import type {
 import type { Mutation, QueryKey } from "@tanstack/query-core";
 import type { Effect } from "effect";
 
-import { tagTypeToName } from "@zotlit/db";
 import type {
   Annotation,
   AnnotationPosition,
@@ -26,6 +25,7 @@ import type {
   TemplateTag,
   ZoteroDatabaseIdentity,
 } from "@zotlit/db";
+import { tagTypeToName } from "@zotlit/db/domain";
 import type { LegacyPortError } from "@zotlit/obsidian-kit/legacy-port.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";

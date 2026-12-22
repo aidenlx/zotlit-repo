@@ -1,5 +1,5 @@
-import { creatorTypePriority, parseItemDate } from "@zotlit/db";
 import type { Creator, Item } from "@zotlit/db";
+import { creatorTypePriority, parseItemDate } from "@zotlit/db/domain";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 
