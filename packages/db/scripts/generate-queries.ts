@@ -89,14 +89,56 @@ const files = Object.fromEntries(
   Object.entries(LAYOUTS).map(([name, build]) => [name, build()]),
 );
 
-const WARNING = regex(
-  " warning: SQLite reads every row of (?<table>\\w+)",
-  "u",
-);
+const MESSAGE_START = regex("^(?=\\S+\\.sql:\\d)", "mu");
 const SCAN_LINE = regex("^-- @scan (?<table>\\w+): ", "gmu");
 
-/** Zotero's field names, and one row for each Library. */
-const TABLES_NOT_GROWING_WITH_ITEMS = new Set(["fieldsCombined", "libraries"]);
+/** Zotero's vocabularies, one row for each Library, and the state of an index or a sync. */
+const TABLES_NOT_GROWING_WITH_ITEMS = new Set([
+  "baseFieldMappingsCombined",
+  "creatorTypes",
+  "fieldsCombined",
+  "groups",
+  "itemIndexMeta",
+  "itemIndexSource",
+  "itemTypes",
+  "itemTypesCombined",
+  "libraries",
+  "replicaSyncLibraries",
+  "unitIndexMeta",
+]);
+
+/**
+ * The tables that `sql` reads from one end to the other. The compiled program gives
+ * the table, where a query plan gives an alias. After an indexed `max`, a `Goto`
+ * leaves the loop before the step to a second row; a left join has one that goes back.
+ */
+function fullReads(database: DatabaseSync, sql: string): string[] {
+  const program = database.prepare(`explain ${sql}`).all() as {
+    opcode: string;
+    p1: number;
+    p2: number;
+  }[];
+  const starts = new Set<number>();
+  const full = new Set<number>();
+  for (const [at, { opcode, p1 }] of program.entries()) {
+    if (opcode === "Rewind" || opcode === "Last") starts.add(p1);
+    const before = program[at - 1];
+    const leaves = before?.opcode === "Goto" && before.p2 > at;
+    const steps = opcode === "Next" || opcode === "Prev";
+    if (opcode === "Count" || (steps && starts.has(p1) && !leaves))
+      full.add(p1);
+  }
+  const tableAt = database.prepare(
+    "select tbl_name as name from sqlite_schema where rootpage = ?",
+  );
+  return program
+    .filter(
+      ({ opcode, p1 }) =>
+        (opcode === "OpenRead" || opcode === "OpenWrite") && full.has(p1),
+    )
+    .flatMap(({ p2 }) => tableAt.all(p2) as { name: string }[])
+    .map(({ name }) => name);
+}
 
 const errors: string[] = [];
 const scans = new Set<string>();
@@ -107,15 +149,13 @@ function reylo(directory: string, layout: string, args: readonly string[]) {
     args,
     { cwd: root, encoding: "utf8", maxBuffer: 2 ** 28 },
   );
-  for (const line of stderr.split("\n")) {
-    const table = WARNING.exec(line)?.groups.table;
-    if (table) {
-      if (!TABLES_NOT_GROWING_WITH_ITEMS.has(table))
-        scans.add(`${line.split(":")[0]} ${table}`);
-    } else if (status !== 0 || line.includes(": warning: ")) errors.push(line);
-  }
   if (status !== 0)
-    errors.push(`${directory}: a statement does not fit the layout ${layout}`);
+    errors.push(
+      ...stderr
+        .split(MESSAGE_START)
+        .filter((message) => !message.includes(": warning: ")),
+      `${directory}: a statement does not fit the layout ${layout}`,
+    );
   return status === 0;
 }
 
@@ -141,6 +181,16 @@ for (const [directory, layouts] of Object.entries(DIRECTORIES)) {
     );
   });
   if (!fits) continue;
+  for (const layout of layouts) {
+    using database = new DatabaseSync(files[layout]!, { readOnly: true });
+    for (const file of sources)
+      for (const table of fullReads(
+        database,
+        readFileSync(join(root, file), "utf8"),
+      ))
+        if (!TABLES_NOT_GROWING_WITH_ITEMS.has(table))
+          scans.add(`${file} ${table}`);
+  }
   for (const file of sources)
     for (const { groups } of readFileSync(join(root, file), "utf8").matchAll(
       SCAN_LINE,

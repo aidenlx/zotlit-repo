@@ -1,3 +1,4 @@
+-- @scan items: the marks are the maximum of each Library, and Zotero has no index on them
 -- `clientVersion` is a column of Zotero 10. On Zotero 9 the natural join has no
 -- common column, and the name is the 0 of the second source.
 select i.libraryID, max(i.version) as version, max(clientVersion) as clientVersion,
