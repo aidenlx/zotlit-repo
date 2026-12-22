@@ -21,6 +21,9 @@ describe.skipIf(!reachable)("Local MCP server", () => {
   it("lets an AI program search the library, also after ZotLit restarts", async () => {
     const { vaultId, m } = run;
     const copied = async (rowName: string) => {
+      await obRun(vaultId, () => {
+        (require("electron") as typeof import("electron")).clipboard.clear();
+      });
       await pressSettingRowAction(vaultId, {
         rowName,
         actionLabel: m.settings_mcp_copy(),
@@ -31,10 +34,6 @@ describe.skipIf(!reachable)("Local MCP server", () => {
         { what: `the text that ${rowName} copies` },
       );
     };
-    const clearClipboard = () =>
-      obRun(vaultId, () => {
-        (require("electron") as typeof import("electron")).clipboard.clear();
-      });
 
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(() => obRun(vaultId, ({ app }) => app.setting.close()));
@@ -51,11 +50,8 @@ describe.skipIf(!reachable)("Local MCP server", () => {
       },
       { rowName: m.settings_mcp_enabled_name() },
     );
-    await clearClipboard();
     const url = await copied(m.settings_mcp_address_name());
-    await clearClipboard();
     const token = await copied(m.settings_mcp_token_name());
-    await clearClipboard();
 
     const search = async () => {
       const response = await fetch(url, {

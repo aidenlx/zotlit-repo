@@ -83,6 +83,7 @@ export function mcpPage({
 }: SettingTabContext): SettingDefinitionItem<SettingsKey>[] {
   const settings = tab.sync(PluginSettings);
   const enabled = () => tab.sync(settings.current)["mcp.enabled"];
+  const url = () => mcpUrl(tab.sync(settings.current)["mcp.port"]);
   const copyRow = (
     row: { id: string; name: string; desc: string },
     copied: string,
@@ -141,11 +142,10 @@ export function mcpPage({
           {
             id: "settings_mcp_address",
             name: m.settings_mcp_address_name(),
-            desc: mcpUrl(tab.sync(settings.current)["mcp.port"]),
+            desc: url(),
           },
           m.settings_mcp_address_copied(),
-          (clipboard) =>
-            clipboard.writeText(mcpUrl(tab.sync(settings.current)["mcp.port"])),
+          (clipboard) => clipboard.writeText(url()),
         ),
         copyRow(
           {
