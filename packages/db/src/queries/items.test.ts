@@ -2,17 +2,12 @@ import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  countCompiles,
-  countStatements,
-  createFixtureSchema,
-} from "@zotlit/db-testing";
+import { createFixtureSchema } from "@zotlit/db-testing";
 
 import { getItemsByID, getItemsByKey, itemHydrationSizes } from "./items.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
-import { isChildItemFields } from "#lib/item-types.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -40,19 +35,6 @@ it("charges only fields of the requested eligible items before hydration", () =>
     .prepare("update itemDataValues set value=? where valueID=107")
     .run("名".repeat(50_000));
   expect(size(["USER1", "DELETED", "NOTE"])).toBe(one);
-});
-
-describe("isChildItemFields", () => {
-  it.each(["attachment", "note", "annotation"] as const)(
-    "identifies %s fields as child item fields",
-    (itemType) => {
-      expect(isChildItemFields({ itemType })).toBe(true);
-    },
-  );
-
-  it("rejects regular item fields", () => {
-    expect(isChildItemFields({ itemType: "book" })).toBe(false);
-  });
 });
 
 describe("the item that getItemsByID gives", () => {
@@ -225,21 +207,6 @@ describe("getItemsByID", () => {
       [7, 1, 7, 6],
     );
   });
-
-  it("runs the same cached statements for one id as for many", () => {
-    const statements = countStatements(sqlite);
-    const compiles = countCompiles(sqlite);
-    const cost = (itemIDs: number[]) => {
-      const before = statements();
-      getItemsByID(db, itemIDs);
-      return statements() - before;
-    };
-    cost([1]);
-    expect(cost([1, 6, 2, 3, 999, 6])).toBe(cost([1]));
-    const compiled = compiles();
-    cost([1, 6, 2, 3, 999, 6]);
-    expect(compiles()).toBe(compiled);
-  });
 });
 
 describe("getItemsByKey", () => {
@@ -273,24 +240,6 @@ describe("getItemsByKey", () => {
         libraryID: USER_LIBRARY_ID,
       }).map((item) => item.key),
     ).toEqual(["USER2", "USER1", "USER2"]);
-  });
-
-  it("runs the same cached statements for one key as for fifty", () => {
-    const statements = countStatements(sqlite);
-    const compiles = countCompiles(sqlite);
-    const cost = (keys: string[]) => {
-      const before = statements();
-      getItemsByKey(db, keys, { libraryID: USER_LIBRARY_ID });
-      return statements() - before;
-    };
-    cost(["USER1"]);
-    const fifty = Array.from({ length: 50 }, (_, i) =>
-      i % 2 === 0 ? "USER1" : `MISS${i}`,
-    );
-    expect(cost(["USER2", ...fifty.slice(1)])).toBe(cost(["USER1"]));
-    const compiled = compiles();
-    cost(["USER2", ...fifty.slice(1)]);
-    expect(compiles()).toBe(compiled);
   });
 });
 

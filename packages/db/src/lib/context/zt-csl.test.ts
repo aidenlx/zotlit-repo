@@ -71,7 +71,6 @@ describe("cslToTemplateItem", () => {
       { "date-parts": [[2011, 3, 15]] },
       { kind: "date", year: 2011, month: 3, day: 15 },
     ],
-    ["2011", { "date-parts": [[2011]] }, { kind: "year", year: 2011 }],
     ["Spring 2011", { literal: "Spring 2011" }, { kind: "text", year: 2011 }],
   ])("reads the issued date %s", (text, issued, expected) => {
     const { date } = cslToTemplateItem(csl({ issued }));

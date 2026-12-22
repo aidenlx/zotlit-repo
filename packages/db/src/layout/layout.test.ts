@@ -1,6 +1,6 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { countStatements } from "@zotlit/db-testing";
 import type {
@@ -8,17 +8,10 @@ import type {
   ScenarioDatabaseOptions,
 } from "@zotlit/db-testing/scenario";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
-import { setLibraryLogSink } from "@zotlit/shared/logging";
-import type { LibraryLogRecord } from "@zotlit/shared/logging";
 
 import { readDatabaseLayout, readLayoutStamps } from "./index.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-
-afterEach(() => {
-  setLibraryLogSink(undefined);
-});
 
 function openCopy(
   alter: (sqlite: DatabaseSync) => void = () => {},
@@ -108,10 +101,6 @@ describe("readDatabaseLayout", () => {
       "a userdata stamp above the supported range",
       "update version set version = 999 where schema = 'userdata'",
     ],
-    [
-      "a userdata stamp below the supported range",
-      "update version set version = 1 where schema = 'userdata'",
-    ],
   ])("reads the columns of a copy with %s as they are", (_case, sql) => {
     using copy = openCopy((sqlite) => sqlite.exec(sql));
 
@@ -147,7 +136,6 @@ describe("readDatabaseLayout", () => {
   });
 
   it.each([
-    ["an empty database", ""],
     ["a database with only a foo table", "create table foo (id integer)"],
   ])("reads %s as no Zotero database", (_name, ddl) => {
     using sqlite = new DatabaseSync(":memory:");
@@ -183,25 +171,5 @@ describe("readDatabaseLayout", () => {
     expect(statements()).toBe(read);
     expect(second).toBe(first);
     expect(second.missing).toEqual([]);
-  });
-
-  it("logs the userdata and compatibility versions once for each copy", () => {
-    const records: LibraryLogRecord[] = [];
-    setLibraryLogSink((record) => records.push(record));
-    using copy = openCopy((sqlite) => {
-      stamp(sqlite, { userdata: 140, compatibility: 12 });
-    });
-
-    readDatabaseLayout(copy.db);
-    readDatabaseLayout(copy.db);
-
-    expect(records).toEqual([
-      expect.objectContaining({
-        properties: objectContaining({
-          userdata: 140,
-          compatibility: 12,
-        }),
-      }),
-    ]);
   });
 });

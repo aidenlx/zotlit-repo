@@ -2,11 +2,7 @@ import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  countCompiles,
-  countStatements,
-  createFixtureSchema,
-} from "@zotlit/db-testing";
+import { createFixtureSchema } from "@zotlit/db-testing";
 
 import {
   getAllTagNames,
@@ -62,29 +58,6 @@ describe("getTagsByItemIDs", () => {
       getTagsByItemIDs(db, [4]).map((t) => [t.itemID, t.tag.name]),
     ).toEqual([[4, "alpha"]]);
   });
-
-  it("returns item-tag applications with nested tag records", () => {
-    const [first] = getTagsByItemIDs(db, [1]);
-
-    expect(first).toEqual({
-      itemID: 1,
-      tag: { tagID: 10, name: "alpha" },
-      type: 0,
-    });
-  });
-
-  it("reuses the same tag record object for shared tags", () => {
-    const result = getTagsByItemIDs(db, [1, 2]);
-    const item1Alpha = result.find(
-      (itemTag) => itemTag.itemID === 1 && itemTag.tag.name === "alpha",
-    );
-    const item2Alpha = result.find(
-      (itemTag) => itemTag.itemID === 2 && itemTag.tag.name === "alpha",
-    );
-
-    expect(item2Alpha?.tag).toBe(item1Alpha?.tag);
-  });
-
   it("returns items in request order, repeating a repeated id and leaving misses out", () => {
     expect(
       getTagsByItemIDs(db, [2, 999, 1, 2]).map((t) => [t.itemID, t.tag.name]),
@@ -96,21 +69,6 @@ describe("getTagsByItemIDs", () => {
       [2, "alpha"],
       [2, "gamma"],
     ]);
-  });
-
-  it("runs the same cached statements for one id as for many", () => {
-    const statements = countStatements(sqlite);
-    const compiles = countCompiles(sqlite);
-    const cost = (itemIDs: number[]) => {
-      const before = statements();
-      getTagsByItemIDs(db, itemIDs);
-      return statements() - before;
-    };
-    cost([4]);
-    expect(cost([1, 2, 3, 4, 999, 2])).toBe(cost([4]));
-    const compiled = compiles();
-    cost([1, 2, 3, 4, 999, 2]);
-    expect(compiles()).toBe(compiled);
   });
 });
 

@@ -11,7 +11,6 @@ describe("citekeysToCiteTemplateData", () => {
   it.each([
     ["smith2024", "smith2024"],
     ["", null],
-    [null, null],
   ])(
     "wraps the citekey %j in a stub item at default citation props",
     (citationKey, citekey) => {

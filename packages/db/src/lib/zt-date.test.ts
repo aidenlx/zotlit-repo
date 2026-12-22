@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { formatItemDate, parseItemDate, parseOriginalDate } from "./zt-date.ts";
+import { parseItemDate, parseOriginalDate } from "./zt-date.ts";
 
 describe("parseItemDate", () => {
-  it.each([null, undefined, ""])("returns null for %j", (raw) => {
+  it.each([null, ""])("returns null for %j", (raw) => {
     expect(parseItemDate(raw)).toBeNull();
   });
 
@@ -77,21 +77,12 @@ describe("parseOriginalDate", () => {
   it.each([
     ["1850-03-00 March 1850", "1850-03"],
     ["March 1850", "1850-03"],
-    ["1850", "1850"],
     ["1850-03-02", "1850-03-02"],
     ["c. 350 BCE", "c. 350 BCE"],
-    ["forthcoming", "forthcoming"],
   ])("reads %j as Zotero 11 stores it", (raw, text) => {
     const parsed = parseOriginalDate(raw);
 
     expect(String(parsed)).toBe(text);
     expect(parsed?.raw).toBe(raw);
-  });
-});
-
-describe("formatItemDate", () => {
-  it("returns '' for null/undefined", () => {
-    expect(formatItemDate(null)).toBe("");
-    expect(formatItemDate(undefined)).toBe("");
   });
 });

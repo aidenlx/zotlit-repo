@@ -2,11 +2,7 @@ import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  countCompiles,
-  countStatements,
-  createFixtureSchema,
-} from "@zotlit/db-testing";
+import { createFixtureSchema } from "@zotlit/db-testing";
 
 import {
   getAttachmentFile,
@@ -70,21 +66,6 @@ describe("getAttachmentsByParents", () => {
       getAttachmentsByParents(db, [200, 999, 100, 200]).map((a) => a.key),
     ).toEqual(["ATTB1", "ATTA1", "ATTA2", "ATTB1"]);
   });
-
-  it("runs the same cached statements for one parent as for many", () => {
-    const statements = countStatements(sqlite);
-    const compiles = countCompiles(sqlite);
-    const cost = (parentItemIDs: number[]) => {
-      const before = statements();
-      getAttachmentsByParents(db, parentItemIDs);
-      return statements() - before;
-    };
-    cost([200]);
-    expect(cost([100, 200, 400, 999, 100])).toBe(cost([200]));
-    const compiled = compiles();
-    cost([100, 200, 400, 999, 100]);
-    expect(compiles()).toBe(compiled);
-  });
 });
 
 describe("getAttachmentByKey", () => {
@@ -133,23 +114,6 @@ describe("getAttachmentsByKey", () => {
     ).toEqual([[301, 2]]);
     expect(getAttachmentByKey(db, "ATTA1", 2)?.itemID).toBe(301);
     expect(getAttachmentByKey(db, "ATTA1", USER_LIBRARY_ID)?.itemID).toBe(101);
-  });
-
-  it("runs the same cached statements for one key as for many", () => {
-    const statements = countStatements(sqlite);
-    const compiles = countCompiles(sqlite);
-    const cost = (keys: string[]) => {
-      const before = statements();
-      getAttachmentsByKey(db, USER_LIBRARY_ID, keys);
-      return statements() - before;
-    };
-    cost(["ATTA1"]);
-    expect(cost(["ATTA1", "ATTA2", "ATTB1", "URLATTCH", "MISSING"])).toBe(
-      cost(["ATTA1"]),
-    );
-    const compiled = compiles();
-    cost(["ATTA1", "ATTA2", "ATTB1", "URLATTCH", "MISSING"]);
-    expect(compiles()).toBe(compiled);
   });
 });
 

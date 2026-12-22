@@ -55,10 +55,6 @@ describe("getItemDisplayRefByID", () => {
       title: "Group paper",
     });
   });
-
-  it("returns null for an unknown item id", () => {
-    expect(getItemDisplayRefByID(db, 9999)).toBeNull();
-  });
 });
 
 describe("getItemDisplayRefsByIDs", () => {

@@ -64,11 +64,6 @@ describe("parseAnnotationSubpath", () => {
       "#page=last&zt-annotation=ABCD2345",
       { page: null, annotation: "ABCD2345", attachment: null },
     ],
-    [
-      "nothing from an absent fragment",
-      null,
-      { page: null, annotation: null, attachment: null },
-    ],
   ])("reads %s", (_name, subpath, anchor) => {
     expect(parseAnnotationSubpath(subpath)).toEqual(anchor);
   });

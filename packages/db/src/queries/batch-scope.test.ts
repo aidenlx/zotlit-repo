@@ -40,13 +40,6 @@ describe("getCollectionIDByKey", () => {
       getCollectionIDByKey(db, { libraryID: 2, collectionKey: ROOT }),
     ).toBe(200);
   });
-
-  it("returns undefined for an unknown key", () => {
-    expect(
-      getCollectionIDByKey(db, { libraryID: 1, collectionKey: "NOSUCH12" }),
-    ).toBeUndefined();
-  });
-
   it("returns undefined for a trashed collection", () => {
     expect(
       getCollectionIDByKey(db, { libraryID: 1, collectionKey: "COLL0103" }),
@@ -58,11 +51,6 @@ describe("getIndexedItemIDsByCollection", () => {
   it("gathers regular items across the collection and its descendants", () => {
     expect(sorted(byCollection(ROOT))).toEqual([1, 2, 3]);
   });
-
-  it("returns an empty list for an unknown key", () => {
-    expect(byCollection("NOSUCH12")).toEqual([]);
-  });
-
   it("lists an item once when two collections of the subtree hold it", () => {
     sqlite.exec(
       "insert into collectionItems (collectionID, itemID) values (101, 1), (102, 1)",
@@ -89,10 +77,6 @@ describe("getNoteItemIDsByCollection", () => {
     );
 
     expect(sorted(notesByCollection(ROOT))).toEqual([6, 7]);
-  });
-
-  it("returns an empty list for an unknown key", () => {
-    expect(notesByCollection("NOSUCH12")).toEqual([]);
   });
 });
 

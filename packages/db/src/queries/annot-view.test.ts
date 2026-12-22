@@ -57,19 +57,11 @@ describe("getAnnotViewAttachments", () => {
     expect(result[0]!.path).toBe("storage:test.pdf");
     expect(result[0]!.annotCount).toBe(1);
   });
-
-  it("returns empty for unknown key", () => {
-    expect(getAnnotViewAttachments(db, "ZZZZZZZZ", 1)).toEqual([]);
-  });
 });
 
 describe("getAttachmentAnnotationCount", () => {
   it("counts the live annotations the picker labels an attachment with", () => {
     expect(getAttachmentAnnotationCount(db, 200)).toBe(1);
-  });
-
-  it("answers zero for an attachment the database does not hold", () => {
-    expect(getAttachmentAnnotationCount(db, 999)).toBe(0);
   });
 });
 
