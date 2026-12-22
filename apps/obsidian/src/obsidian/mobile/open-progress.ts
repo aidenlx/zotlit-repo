@@ -107,6 +107,7 @@ export interface OpenEntry {
   staleTabs: readonly WorkspaceLeaf[];
   stop: (() => void) | null;
   md5: string | null;
+  before: string | null;
   readonly trace: OpenTrace;
 }
 
@@ -166,6 +167,7 @@ export function makeOpens(now: () => number) {
         staleTabs: [],
         stop: null,
         md5: null,
+        before: null,
         trace: {
           openId: ++opens,
           via,

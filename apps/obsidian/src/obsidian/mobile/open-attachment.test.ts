@@ -130,6 +130,7 @@ import {
   refusalNotice,
   SOURCE_OWNER,
 } from "./open-attachment.ts";
+import type { OpenState } from "./open-progress.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type PdfReader = NonNullable<ReturnType<ReaderApi["readerOf"]>>;
@@ -634,6 +635,13 @@ const webDavAccountOf = (secrets: ReadonlyMap<string, string> = new Map()) =>
 
 const OTHER_ITEM_KEY = "OTHR2345";
 
+const ASKING_CLOUD: OpenState = {
+  kind: "fetching",
+  from: "zotlit-cloud",
+  received: 0,
+  total: null,
+};
+
 function standOf(stand: Stand) {
   const notifier = testNotifier();
   const opened: { source: DocumentSource; options: unknown }[] = [];
@@ -708,6 +716,7 @@ function standOf(stand: Stand) {
         return now.view;
       },
       history,
+      isDeferred: false,
       getViewState: () => now.state,
       getEphemeralState: () => now.eState,
       setEphemeralState: (eState: unknown) => {
@@ -3638,7 +3647,7 @@ it.effect(
           pendings: t.pendings.length,
           locates: t.locates.length,
         }).toEqual({
-          opening: "asked",
+          opening: "fetching",
           waits: 1,
           ends: [
             ["opened", true],
@@ -3855,7 +3864,7 @@ it.effect(
         expect({
           rows: [yield* failedRead(), yield* failedRead()],
           ends: endsOf(logs.records),
-        }).toEqual({ rows: ["asked", null], ends: [["failed", "failed"]] });
+        }).toEqual({ rows: ["fetching", null], ends: [["failed", "failed"]] });
       }).pipe(Effect.provide(t.layer));
     }),
 );
@@ -4472,7 +4481,7 @@ it.effect(
           notices: titlesOf(t.notifier),
           after: opens.itemState(ITEM_KEY),
         }).toEqual({
-          meanwhile: { state: { kind: "asked" }, tabs: 0 },
+          meanwhile: { state: ASKING_CLOUD, tabs: 0 },
           tabs: 1,
           pendingTabs: 0,
           notices: [],
@@ -4554,7 +4563,7 @@ it.effect(
           tabs: t.tabs.leaves.length,
         }).toEqual({
           first: "refused",
-          during: { paper: { kind: "asked" }, via: "retry" },
+          during: { paper: ASKING_CLOUD, via: "retry" },
           second: "refused",
           notices: 2,
           tabs: 0,
@@ -4686,7 +4695,7 @@ it.effect.each([
 );
 
 it.effect(
-  "stops both restored tabs of a PDF from the Library View once a tap on the paper joined their loads",
+  "shows on the paper the loads of two restored tabs once a tap joined them, stops both and closes both tabs from the Library View, and keeps a restored tab that loads nothing",
   () =>
     Effect.gen(function* () {
       servePdf();
@@ -4694,9 +4703,19 @@ it.effect(
       const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
       return yield* Effect.gen(function* () {
         const { opens, openItem, stop } = yield* MobileOpens;
+        const hidden = t.addTab(ATTACHMENT_KEY, false).leaf;
+        Object.assign(hidden, { isDeferred: true });
         const tabs = [restoredTab(t), restoredTab(t)];
+        let told: OpenState | null = null;
+        opens.subscribeItem(ITEM_KEY, () => {
+          told = opens.itemState(ITEM_KEY);
+        });
+        yield* until(
+          () => opens.ofAttachment(ATTACHMENT_KEY)?.state.kind === "fetching",
+        );
         openItem(ITEM_KEY, false);
         yield* until(() => opens.ofItem(ITEM_KEY)?.trace.via === "restore");
+        const joined = told;
         stop(ITEM_KEY);
         yield* Deferred.succeed(gate, undefined);
         const sources = yield* Effect.forEach(
@@ -4704,7 +4723,11 @@ it.effect(
           ({ source }) => Effect.promise(() => source),
           { concurrency: 1 },
         );
-        expect(sources).toEqual([undefined, undefined]);
+        expect({ joined, sources, tabs: t.tabs.leaves }).toEqual({
+          joined: ASKING_CLOUD,
+          sources: [undefined, undefined],
+          tabs: [hidden],
+        });
       }).pipe(Effect.provide(t.layer));
     }),
 );
@@ -4723,15 +4746,17 @@ const locatedAs = ({ md5, size }: FileIdentity): Effect.Effect<FileLocation> =>
       : located,
   );
 
+interface OldPdfInTab {
+  readonly t: ReturnType<typeof standOf>;
+  readonly pdf: ReplacedPdf;
+  readonly leaf: WorkspaceLeaf;
+  readonly mobile: MobileOpensShape;
+  readonly tapAgain: Effect.Effect<void>;
+  readonly observed: () => unknown;
+}
+
 const withOldPdfInTab = <A, E>(
-  then: (scene: {
-    readonly t: ReturnType<typeof standOf>;
-    readonly pdf: ReplacedPdf;
-    readonly leaf: WorkspaceLeaf;
-    readonly mobile: MobileOpensShape;
-    readonly tapAgain: Effect.Effect<void>;
-    readonly observed: () => unknown;
-  }) => Effect.Effect<A, E>,
+  then: (scene: OldPdfInTab) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
     servePdf();
@@ -4741,6 +4766,7 @@ const withOldPdfInTab = <A, E>(
       readerMinor: OPEN_PENDING_SINCE_MINOR,
       changes: Stream.make("connected"),
       readerResolvesPendingTabs: true,
+      origin: "library-view",
       locate: () => Effect.suspend(() => pdf.answer),
       get replicaFile() {
         return pdf.named;
@@ -4749,11 +4775,12 @@ const withOldPdfInTab = <A, E>(
     return yield* Effect.gen(function* () {
       const mobile = yield* MobileOpens;
       const tapAgain = Effect.gen(function* () {
+        t.inLibraryView();
         mobile.openItem(ITEM_KEY, false);
         yield* until(() => mobile.opens.itemState(ITEM_KEY) === null);
       });
       yield* tapAgain;
-      const [leaf] = t.tabs.leaves;
+      const [leaf] = pdfTabsOf(t);
       if (leaf === undefined) return expect.fail("No tab shows the PDF");
       leaf.setEphemeralState(PLACE);
       return yield* then({
@@ -4763,10 +4790,11 @@ const withOldPdfInTab = <A, E>(
         mobile,
         tapAgain,
         observed: () => ({
-          sameTab: isDeepStrictEqual(t.tabs.leaves, [leaf]),
+          sameTab: isDeepStrictEqual(pdfTabsOf(t), [leaf]),
           inFront: t.tabs.current === leaf,
           place: leaf.getEphemeralState() as unknown,
           loads: t.given.length,
+          size: (t.given.at(-1) as FileIdentity | undefined)?.size,
           notices: titlesOf(t.notifier),
         }),
       });
@@ -4792,8 +4820,8 @@ it.effect(
             reads: [[0, PDF.byteLength]],
           }),
         }).toEqual({
-          before: { ...tab, loads: 1 },
-          after: { ...tab, loads: 2 },
+          before: { ...tab, loads: 1, size: OLD_FILE.size },
+          after: { ...tab, loads: 2, size: FILE.size },
           read: [PDF],
         });
       }),
@@ -4822,31 +4850,41 @@ it.effect.each([
           sameTab: true,
           inFront: true,
           place: PLACE,
-          loads: 1,
+          loads: 2,
+          size: OLD_FILE.size,
           notices,
         });
       }),
     ),
 );
 
-it.effect(
-  "opens no tab again when the person closes the tab of a replaced PDF while ZotLit asks for the new file",
-  () =>
-    withOldPdfInTab(({ t, pdf, leaf, mobile }) =>
+it.effect.each([
+  ["closes the tab", ({ leaf }: OldPdfInTab) => leaf.detach()],
+  [
+    "stops the load in the Library View",
+    ({ mobile }: OldPdfInTab) => mobile.stop(ITEM_KEY),
+  ],
+] as const)(
+  "shows the load of a replaced PDF while ZotLit asks for the new file, and ends it with its tab when the person %s",
+  ([, act]) =>
+    withOldPdfInTab((scene) =>
       Effect.gen(function* () {
+        const { t, pdf, mobile } = scene;
         const gate = yield* Deferred.make<void>();
         pdf.named = FILE;
         pdf.answer = Effect.andThen(Deferred.await(gate), locatedAs(FILE));
         const asked = t.locates.length;
         mobile.openItem(ITEM_KEY, false);
         yield* until(() => t.locates.length > asked);
-        leaf.detach();
+        const asking = mobile.opens.itemState(ITEM_KEY)?.kind;
+        act(scene);
         yield* Deferred.succeed(gate, undefined);
         yield* until(() => mobile.opens.itemState(ITEM_KEY) === null);
-        expect({ tabs: t.tabs.leaves, loads: t.given.length }).toEqual({
-          tabs: [],
-          loads: 1,
-        });
+        expect({
+          asking,
+          tabs: pdfTabsOf(t),
+          loads: t.given.length,
+        }).toEqual({ asking: "fetching", tabs: [], loads: 1 });
       }),
     ),
 );
@@ -5476,7 +5514,7 @@ it.effect.each([
 );
 
 it.effect(
-  "tells the Reader that the open was stopped, and keeps the tab, after Try again in a refused tab and a Stop in the Library View",
+  "tells the Reader that the open was stopped, and closes the tab, after Try again in a refused tab and a Stop in the Library View",
   () =>
     Effect.gen(function* () {
       servePdf();
@@ -5515,7 +5553,7 @@ it.effect(
         });
         const expected = {
           answer: "stopped",
-          tabs: 1,
+          tabs: 0,
           notices: [m.notice_open_mobile_not_in_cloud()],
           screen: "the Library View",
         };
