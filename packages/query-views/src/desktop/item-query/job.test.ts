@@ -415,7 +415,7 @@ describe("the Query Job runner", () => {
       vi.spyOn(performance, "now").mockImplementation(() => now);
       yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()));
       return yield* answerOf(
-        runner.answer(jobOf({ filter, fields: "key", limit: "2" }), {
+        runner.answer(jobOf({ filter, fields: "title", limit: "2" }), {
           client: scenario.db,
           identity: Effect.succeed(MARKER),
         }),
