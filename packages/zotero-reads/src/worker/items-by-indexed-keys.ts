@@ -26,7 +26,6 @@ interface KeyTarget {
   readonly key: string;
 }
 
-/** Where each Indexed Key points, without the ones that name no Library. */
 export function keyTargets(
   client: ZoteroDatabase,
   indexedKeys: readonly string[],
@@ -37,7 +36,6 @@ export function keyTargets(
   );
 }
 
-/** The row of each target that has one, by its Indexed Key, from one read for each Library. */
 export function rowsByIndexedKey<Row extends { readonly key: string }>(
   targets: readonly KeyTarget[],
   read: (libraryID: number, keys: string[]) => readonly Row[],

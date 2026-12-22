@@ -50,7 +50,7 @@ export function getAnnotationsByKey(
   }).map(toAnnotation);
 }
 
-/** What decides whether a user can edit an annotation. The rule is `lockOf` of `@zotlit/annotations`. */
+/** The facts that `lockOf` of `@zotlit/annotations` decides on. */
 export interface AnnotationLockFacts extends Pick<
   Annotation,
   "indexedKey" | "isExternal" | "groupID" | "createdByUserID"
@@ -80,7 +80,6 @@ export function getAnnotationLockFacts(
     }));
 }
 
-/** What an "open in the reader" request names, by Indexed Key. */
 export interface ReaderTargetKeys {
   attachmentKey: string;
   itemKey: string | null;

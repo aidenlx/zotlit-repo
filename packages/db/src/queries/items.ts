@@ -126,7 +126,6 @@ export function getItemsByKey(
   return toItems(db, rows);
 }
 
-/** What a short name of a paper is made from. */
 export interface WorkLabelSource extends Pick<
   BaseItem,
   "libraryID" | "creators" | "primaryCreatorType"

@@ -543,7 +543,7 @@ const readFromLocalApi = Effect.fnUntraced(function* (
   const [result] = yield* Effect.all(
     [
       core.localApi.listAnnotations(attachmentKey),
-      readLocks(core, [attachmentKey]),
+      updateLocks(core, [attachmentKey]),
     ],
     { concurrency: "unbounded" },
   );
@@ -552,8 +552,7 @@ const readFromLocalApi = Effect.fnUntraced(function* (
   return { source, annotations: result.value.map(fromLocalApi) };
 });
 
-/** Reads the locks of `attachmentKeys`, and gives the keys of those whose locks moved. */
-const readLocks = Effect.fnUntraced(function* (
+const updateLocks = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKeys: readonly string[],
 ) {
@@ -612,7 +611,8 @@ const refreshLocks = Effect.fnUntraced(function* (core: CoreState) {
       core.publishedLists.get(attachmentKey)?.source.kind !== "zotero-db",
   );
   if (held.length === 0) return;
-  for (const attachmentKey of yield* readLocks(core, held)) {
+  const movedKeys = yield* updateLocks(core, held);
+  for (const attachmentKey of movedKeys) {
     yield* Effect.logDebug(
       "A database refresh moved the locks of an Attachment",
     ).pipe(Effect.annotateLogs({ attachmentKey }));

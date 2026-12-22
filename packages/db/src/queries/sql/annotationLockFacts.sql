@@ -1,4 +1,4 @@
--- An annotation without either fact is most of a Library and can have no lock, so it is not in the answer.
+-- An annotation with neither fact can have no lock.
 select t.key as attachmentKey, i.key, a.isExternal, g.createdByUserID,
   (select groupID from groups where libraryID = t.libraryID) as groupID
 from items as t

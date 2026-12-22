@@ -62,7 +62,6 @@ export function getAttachmentByKey(
   return getAttachmentsByKey(db, libraryID, [key])[0] ?? null;
 }
 
-/** What the file of an attachment is found by, for the attachments that name one. */
 export interface AttachmentPathEntry extends Pick<
   Attachment,
   "itemID" | "groupID" | "key" | "indexedKey" | "path" | "contentType"

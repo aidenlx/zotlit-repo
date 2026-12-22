@@ -260,7 +260,6 @@ const ATTACHMENT_FILES_SEED = `
         insert into deletedItems (itemID, dateDeleted) values (11, '2024-01-01 00:00:00');
 `;
 
-/** An external annotation, one of another group member, one of nobody, and external ones in the trash. */
 const LOCK_FACTS_SEED = `
         update itemAnnotations set isExternal = 1 where itemID = 101;
         insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
