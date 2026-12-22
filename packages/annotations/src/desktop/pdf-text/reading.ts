@@ -212,7 +212,11 @@ export const layerPdfTextReading = Layer.effect(
       yield* publish;
     });
 
-    yield* forkEach(changed(zotero), () => Queue.offer(relist, undefined));
+    // A file that Zotero downloads changes no path, and a new PDF has no path before the resolver reads the library again.
+    yield* forkEach(
+      Stream.merge(changed(zotero), files.resolutionsChanged),
+      () => Queue.offer(relist, undefined),
+    );
     yield* connection.changes.pipe(
       Stream.map((reader) =>
         reader.status === "connected" ? reader.api : null,

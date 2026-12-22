@@ -14,6 +14,7 @@
     "./__fixtures__/client": "./src/desktop/__fixtures__/client.ts",
     "./__fixtures__/internals": "./src/__fixtures__/internals.ts",
     "./__fixtures__/library-reads": "./src/__fixtures__/library-reads.ts",
+    "./__fixtures__/pdf-page": "./src/__fixtures__/pdf-page.ts",
     "./client/node": "./src/desktop/node-client.ts",
     "./item-fixture": "./src/__fixtures__/item.ts",
     "./item-options-fixture": "./src/__fixtures__/item-options.ts",

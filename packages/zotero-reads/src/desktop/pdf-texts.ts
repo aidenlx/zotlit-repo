@@ -13,7 +13,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
-import type { ZoteroWriteDatabase } from "@zotlit/db";
+import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import {
   getPagesOfPapers,
   getPapersOfHits,
@@ -24,7 +24,7 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { PageMarks } from "@zotlit/db/pdf-text";
 import {
   followAttachments,
-  indexTexts,
+  settleTexts,
   keepKnownFile,
   keepPdfText,
   labelFromField,
@@ -73,12 +73,10 @@ const inflate = (data: Uint8Array): string =>
 interface Store {
   readonly sqlite: DatabaseSync;
   readonly db: ZoteroWriteDatabase;
-  /** The path of the Zotero database: the store holds the files of each one. */
-  readonly source: string;
 }
 
 function openStore(config: FileReadsConfig): Store | null {
-  const { searchIndex, databasePath } = config;
+  const { searchIndex } = config;
   if (!searchIndex?.pdfTextPath) return null;
   mkdirSync(dirname(searchIndex.pdfTextPath), { recursive: true });
   const sqlite = new DatabaseSync(searchIndex.pdfTextPath, {
@@ -90,7 +88,7 @@ function openStore(config: FileReadsConfig): Store | null {
     sqlite.exec(PRAGMAS);
     const db = connectClient(sqlite);
     openPdfTextStore(db, searchIndex.version);
-    return { sqlite, db, source: databasePath };
+    return { sqlite, db };
   } catch (cause) {
     sqlite.close();
     throw cause;
@@ -116,11 +114,14 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       let config = initial;
       let opened: Store | null = null;
       let progress: PdfTextProgress | null = null;
+      /** The source of the last list of PDFs, which the files to keep are from. */
+      let listed: string | null = null;
 
       const close = Effect.sync(() => {
         opened?.sqlite.close();
         opened = null;
         progress = null;
+        listed = null;
       });
       yield* Effect.addFinalizer(() => close);
 
@@ -129,6 +130,14 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         catch: toDbUnavailable,
       });
 
+      // After a change of the config, the connection still gives the old database for a time.
+      const sourceOf = (client: ZoteroDatabase) =>
+        Effect.map(connection.identity(client), (identity) =>
+          identity.kind === "file"
+            ? (identity.databasePath ?? "")
+            : identity.id,
+        );
+
       const onStore = <A>({ db }: Store, use: (db: ZoteroWriteDatabase) => A) =>
         Effect.andThen(
           Effect.yieldNow,
@@ -136,7 +145,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         );
 
       const index = Effect.fnUntraced(function* (held: Store) {
-        const steps = indexTexts(held.db, inflate);
+        const steps = settleTexts(held.db, inflate);
         while (
           held.sqlite.isOpen &&
           !(yield* onStore(held, () => steps.next())).done
@@ -160,6 +169,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           return foundNothing(kinds, { _tag: "Unavailable", reason: "index" });
         const query = yield* queryOf(held, request.terms);
         const client = yield* connection.borrow;
+        const source = yield* sourceOf(client);
         const files =
           within === undefined
             ? null
@@ -167,7 +177,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const { more, rows } = yield* onStore(held, (db) =>
           query === null
             ? { more: false, rows: [] }
-            : matchingPages(db, held.source, {
+            : matchingPages(db, source, {
                 match: unitMatch(query),
                 limit: UNIT_WINDOW,
                 within: files,
@@ -221,6 +231,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         if (held === null || query === null)
           return units.map(() => NO_PAGE_MARKS);
         const client = yield* connection.borrow;
+        const source = yield* sourceOf(client);
         const fields = yield* read(client, (c) =>
           getPagesOfPapers(
             c,
@@ -231,7 +242,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           Arr.chunksOf(units, MARK_PAGES_PER_TURN),
           (turn) =>
             onStore(held, (db) =>
-              pageMarks(db, held.source, {
+              pageMarks(db, source, {
                 pages: turn.map(({ itemID, pageIndex = 0 }) => ({
                   itemID,
                   pageIndex,
@@ -262,10 +273,12 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           const held = yield* store;
           if (held === null) return null;
           const client = yield* connection.borrow;
+          const source = yield* sourceOf(client);
           const pdfs = yield* read(client, getPdfAttachments);
           const texts = yield* onStore(held, (db) =>
-            followAttachments(db, held.source, pdfs),
+            followAttachments(db, source, pdfs),
           );
+          listed = source;
           yield* index(held).pipe(
             Effect.catch((error) =>
               Effect.logWarning(
@@ -287,8 +300,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           record: PdfTextRecord | undefined,
         ) {
           const held = yield* store;
-          if (held === null) return null;
-          const file = { ...given, source: held.source };
+          if (held === null || listed === null) return null;
+          const file = { ...given, source: listed };
           if (record !== undefined) {
             const parts = yield* Effect.forEach(
               record.parts,
@@ -298,9 +311,10 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             yield* onStore(held, (db) =>
               keepPdfText(db, file, { ...record, parts }),
             );
-            yield* index(held);
           }
-          return yield* onStore(held, (db) => keepKnownFile(db, file));
+          const text = yield* onStore(held, (db) => keepKnownFile(db, file));
+          yield* index(held);
+          return text;
         }),
         progress: Effect.fn("PdfTexts.progress")((next: PdfTextProgress) =>
           Effect.sync(() => {

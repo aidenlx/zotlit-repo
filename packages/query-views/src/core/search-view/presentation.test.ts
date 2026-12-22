@@ -29,6 +29,9 @@ const units = (
   state: SearchIndexCoverage["state"] = READY,
   over: Partial<SearchIndexCoverage> = {},
 ): SearchIndexCoverage => ({ index: "units", state, cut: false, ...over });
+const pages = (
+  state: SearchIndexCoverage["state"] = READY,
+): SearchIndexCoverage => ({ index: "pages", state, cut: false });
 const CUT = units(READY, { cut: true });
 const DROPPED = units(READY, { cut: true, droppedTerms: true });
 const DROPPED_CUT = { cause: "terms", terms: 17, limit: 16 };
@@ -97,6 +100,9 @@ describe("indexLine", () => {
       "updating and cut": line(items(UPDATING), CUT),
       "updating and building": line(items(UPDATING), units(BUILDING)),
       "building and unavailable": line(items(BUILDING), units(UNAVAILABLE)),
+      "reading PDFs": line(items(), units(), pages(BUILDING)),
+      "more PDF pages": line(items(), units(), { ...pages(), cut: true }),
+      "no PDF search": line(items(), units(), pages(UNAVAILABLE)),
     }).toEqual({
       ready: null,
       cut: { _tag: "Cut", cut: { cause: "matches" } },
@@ -104,6 +110,9 @@ describe("indexLine", () => {
       "updating and cut": { _tag: "Updating" },
       "updating and building": BUILDING,
       "building and unavailable": UNAVAILABLE,
+      "reading PDFs": { ...BUILDING, _tag: "ReadingPdfs" },
+      "more PDF pages": { _tag: "Cut", cut: { cause: "pages" } },
+      "no PDF search": null,
     });
   });
 });

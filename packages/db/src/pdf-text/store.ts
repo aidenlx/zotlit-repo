@@ -16,8 +16,8 @@ import {
   clearPages,
   clearParts,
   expireRules,
+  expireUnusedText,
   filesOf,
-  fileText,
   forgetFiles,
   forgetText,
   indexPage,
@@ -91,22 +91,7 @@ export function openPdfTextStore(
   });
 }
 
-function clearIndex(db: ZoteroDatabase, textID: number): void {
-  db.run(clearPageIndex({ textID }));
-  db.run(clearPages({ textID }));
-}
-
-function forgetUnused(db: ZoteroDatabase, textIDs: readonly number[]): void {
-  for (const { textID } of db.all(
-    unusedTexts({ textIDs: JSON.stringify(textIDs) }),
-  )) {
-    clearIndex(db, textID);
-    db.run(clearParts({ textID }));
-    db.run(forgetText({ textID }));
-  }
-}
-
-/** Forgets the files of attachments that the source no longer has, and gives the text that the store has for each attachment: null for one that it must read. */
+/** Forgets the files of attachments that the source no longer has (`settleTexts` then forgets their texts), and gives the text that the store has for each attachment: null for one that it must read. */
 export function followAttachments(
   db: ZoteroWriteDatabase,
   source: string,
@@ -129,26 +114,15 @@ export function followAttachments(
         : null;
     });
     if (files.size > 0)
-      forgetUnused(
-        tx,
-        tx
-          .all(
-            forgetFiles({
-              source,
-              itemIDs: JSON.stringify([...files.keys()]),
-            }),
-          )
-          .map(({ textID }) => textID),
+      tx.run(
+        forgetFiles({ source, itemIDs: JSON.stringify([...files.keys()]) }),
       );
     return held;
   });
 }
 
 function keepFile(db: ZoteroDatabase, file: PdfFile, textID: number): void {
-  const before = db.get(fileText(file));
   db.run(writeFile({ ...file, textID }));
-  if (before !== undefined && before.textID !== textID)
-    forgetUnused(db, [before.textID]);
 }
 
 /** Gives a file the record that the store has for its bytes. Null: the store has no such record. */
@@ -193,22 +167,50 @@ export function keepPdfText(
   });
 }
 
-/** The pages that one step writes into the index, so that a search does not wait for a whole book. */
+/** The pages that one step writes into the index or takes out of it, so that a search does not wait for a whole book. */
 const STEP_PAGES = 100;
 
 const hasOldRules = (db: ZoteroDatabase, textID: number): boolean =>
   (db.get(rulesOf({ textID }))?.rules ?? PAGE_RULES_VERSION) <
   PAGE_RULES_VERSION;
 
+/** Takes some pages of a text out of the index. False: more pages can be there. */
+function clearStep(db: ZoteroDatabase, textID: number): boolean {
+  const pages = db.all(clearPages({ textID, limit: STEP_PAGES }));
+  db.run(
+    clearPageIndex({
+      pageIDs: JSON.stringify(pages.map(({ pageID }) => pageID)),
+    }),
+  );
+  return pages.length < STEP_PAGES;
+}
+
+/** Forgets each text that no file has. A text that gets a file during this work stays, with old rules. */
+function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
+  for (const { textID } of db.all(unusedTexts())) {
+    for (let done = false; !done;) {
+      yield;
+      done = inOneWrite(db, (tx) => {
+        if (tx.get(expireUnusedText({ textID })) === undefined) return true;
+        if (!clearStep(tx, textID)) return false;
+        tx.run(clearParts({ textID }));
+        tx.run(forgetText({ textID }));
+        return true;
+      });
+    }
+  }
+}
+
 /**
- * Indexes the texts that have no page in the index, or pages of older rules.
- * Each step is one transaction. A stop leaves its text marked, and the next
- * run starts that text again.
+ * Forgets the texts that no file has, then indexes the texts that have no page
+ * in the index, or pages of older rules. Each step is one transaction. A stop
+ * leaves its text marked, and the next run starts that text again.
  */
-export function* indexTexts(
+export function* settleTexts(
   db: ZoteroWriteDatabase,
   inflate: (data: Uint8Array) => string,
 ): Generator<void, void> {
+  yield* forgetUnused(db);
   for (;;) {
     const next = db.get(textWithOldRules({ rules: PAGE_RULES_VERSION }));
     if (next === undefined) return;
@@ -219,9 +221,13 @@ export function* indexTexts(
     const furniture = furnitureOf(pages);
     const labels = pageLabels(pages);
     const bodies = pages.map((page, at) => pageBody(page, furniture[at]!));
-    inOneWrite(db, (tx) => {
-      if (hasOldRules(tx, textID)) clearIndex(tx, textID);
-    });
+    for (let done = false; !done;) {
+      yield;
+      done = inOneWrite(
+        db,
+        (tx) => !hasOldRules(tx, textID) || clearStep(tx, textID),
+      );
+    }
     for (let from = 0; from < pages.length; from += STEP_PAGES) {
       yield;
       inOneWrite(db, (tx) => {

@@ -9,7 +9,6 @@ import {
   pageRanks,
   pageRanksIn,
   pagesAt,
-  pageSpans,
   partsAt,
 } from "./sql/queries.gen.ts";
 import type { PdfAttachment } from "./store.ts";
@@ -38,26 +37,17 @@ export function matchingPages(
   }: {
     readonly match: string;
     readonly limit: number;
-    /** Only the files of these attachments, with no limit. */
+    /** Only the files of these attachments. */
     readonly within: readonly number[] | null;
   },
 ): PageMatches {
-  const ranks =
+  const search = { match, limit: limit + 1 };
+  const ranks = db.all(
     within === null
-      ? db.all(pageRanks({ match, limit: limit + 1 }))
-      : db
-          .all(
-            pageRanksIn({
-              match,
-              spans: JSON.stringify(
-                db
-                  .all(pageSpans({ source, itemIDs: JSON.stringify(within) }))
-                  .map(({ first, last }) => [first, last]),
-              ),
-            }),
-          )
-          .toSorted((a, b) => a.rank - b.rank);
-  const best = within === null ? ranks.slice(0, limit) : ranks;
+      ? pageRanks(search)
+      : pageRanksIn({ ...search, source, itemIDs: JSON.stringify(within) }),
+  );
+  const best = ranks.slice(0, limit);
   const wanted = within === null ? null : new Set(within);
   return {
     more: ranks.length > best.length,
@@ -152,7 +142,9 @@ export function pageMarks(
     const { text, own } = texts[at]!;
     const { pageCount } = row;
     const next = own + 1;
-    marks[row.place] = ranges[at]!.some(([start]) => start < next)
+    const onPage =
+      ranges[at]!.length === 0 || ranges[at]!.some(([start]) => start < next);
+    marks[row.place] = onPage
       ? {
           pageIndex: row.pageIndex,
           printed: row.printed,

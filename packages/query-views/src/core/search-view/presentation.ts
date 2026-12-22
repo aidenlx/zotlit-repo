@@ -30,22 +30,34 @@ type Unavailable = Extract<SearchIndexState, { _tag: "Unavailable" }>;
 export type IndexLine =
   | { readonly _tag: "Unavailable"; readonly reason: Unavailable["reason"] }
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }
-  /** ZotLit reads the PDFs of the library: hours for a large one, so the rows and their counts are shown as they are. */
+  /** ZotLit reads the PDFs of the library: many minutes for a large one, so the rows and their counts are shown as they are. */
   | {
       readonly _tag: "ReadingPdfs";
       readonly done: number;
       readonly total: number;
     }
   | { readonly _tag: "Updating" }
-  | { readonly _tag: "Cut"; readonly cut: SearchCut };
+  | { readonly _tag: "Cut"; readonly cut: ShownCut };
+
+/** The search gives the newest matches of the other kinds, but the best PDF pages. */
+type ShownCut = SearchCut | { readonly cause: "pages" };
+
+const byWindow = ({ cause }: ShownCut) =>
+  cause === "matches" || cause === "pages";
 
 /** The cut of the indexes that a search read: a dropped term or a long phrase before a window with more matches, as the Query View says it. */
 function cutOf(
   indexes: readonly SearchIndexCoverage[],
   terms: number,
-): SearchCut | null {
-  const cuts = indexes.flatMap((coverage) => searchCut(coverage, terms) ?? []);
-  return cuts.find(({ cause }) => cause !== "matches") ?? cuts[0] ?? null;
+): ShownCut | null {
+  const cuts = indexes.flatMap((coverage): readonly ShownCut[] => {
+    const cut = searchCut(coverage, terms);
+    if (cut === null) return [];
+    return cut.cause === "matches" && coverage.index === "pages"
+      ? [{ cause: "pages" }]
+      : [cut];
+  });
+  return cuts.find((cut) => !byWindow(cut)) ?? cuts[0] ?? null;
 }
 
 export function indexLine(
@@ -113,7 +125,7 @@ export function indexLineText(line: IndexLine): string {
   }
 }
 
-function cutText(cut: SearchCut): string {
+function cutText(cut: ShownCut): string {
   switch (cut.cause) {
     case "terms":
       return m.search_view_index_cut_terms({
@@ -124,6 +136,8 @@ function cutText(cut: SearchCut): string {
       return m.search_view_index_cut_phrase({ limit: cut.limit });
     case "matches":
       return m.search_view_index_cut();
+    case "pages":
+      return m.search_view_index_cut_pages();
   }
 }
 
@@ -146,7 +160,7 @@ export function atLeast(
 /** The search has more terms or a longer phrase than the index reads, so its rows are those of the part that the index read. */
 const readInPart = (shown: Shown) => {
   const cut = cutOf(shownIndexes(shown), termCount(shown));
-  return cut !== null && cut.cause !== "matches";
+  return cut !== null && !byWindow(cut);
 };
 
 interface KindCount {
@@ -268,7 +282,7 @@ type LiveStatus =
       readonly line: Exclude<IndexLine, { _tag: "Building" }>;
     }
   /** No paper, from a search that the index read in part. */
-  | { readonly _tag: "Cut"; readonly cut: SearchCut }
+  | { readonly _tag: "Cut"; readonly cut: ShownCut }
   /** The papers of the part of the search that the index read. */
   | { readonly _tag: "Part"; readonly papers: Count }
   | {
@@ -362,7 +376,7 @@ type ListShown =
   | {
       readonly _tag: "Cut";
       readonly shown: Shown;
-      readonly cut: SearchCut;
+      readonly cut: ShownCut;
       readonly stale: boolean;
     };
 

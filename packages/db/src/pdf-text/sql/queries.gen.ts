@@ -2,14 +2,18 @@
 
 import { query } from "@zotlit/sqlite";
 
-export const clearPageIndex = query<{ textID: number }, never>(
-  "delete from pageIndex where rowid in (select pageID from pageUnit where textID = ?)",
-  ["textID"],
+export const clearPageIndex = query<{ pageIDs: string }, never>(
+  "delete from pageIndex where rowid in (select value from json_each(?))",
+  ["pageIDs"],
 );
 
-export const clearPages = query<{ textID: number }, never>(
-  "delete from pageUnit where textID = ?",
-  ["textID"],
+export type ClearPagesRow = { pageID: number };
+export const clearPages = query<
+  { textID: number; limit: number },
+  ClearPagesRow
+>(
+  "delete from pageUnit where pageID in (\n  select pageID from pageUnit where textID = ? limit ?)\nreturning pageID",
+  ["textID", "limit"],
 );
 
 export const clearParts = query<{ textID: number }, never>(
@@ -22,10 +26,10 @@ export const expireRules = query<void, never>(
   [],
 );
 
-export type FileTextRow = { textID: number };
-export const fileText = query<{ source: string; itemID: number }, FileTextRow>(
-  "select textID from pdfFile where source = ? and itemID = ?",
-  ["source", "itemID"],
+export type ExpireUnusedTextRow = { textID: number };
+export const expireUnusedText = query<{ textID: number }, ExpireUnusedTextRow>(
+  "update pdfText set rules = 0\nwhere textID = ? and not exists (select 1 from pdfFile as f where f.textID = ?)\nreturning textID",
+  ["textID", "textID"],
 );
 
 export type FilesOfRow = {
@@ -57,12 +61,8 @@ export const filesWithPages = query<
   ["pageIDs", "source"],
 );
 
-export type ForgetFilesRow = { textID: number };
-export const forgetFiles = query<
-  { source: string; itemIDs: string },
-  ForgetFilesRow
->(
-  "delete from pdfFile\nwhere source = ? and itemID in (select value from json_each(?))\nreturning textID",
+export const forgetFiles = query<{ source: string; itemIDs: string }, never>(
+  "delete from pdfFile\nwhere source = ? and itemID in (select value from json_each(?))",
   ["source", "itemIDs"],
 );
 
@@ -89,20 +89,11 @@ export const pageRanks = query<{ match: string; limit: number }, PageRanksRow>(
 
 export type PageRanksInRow = { pageID: number; rank: number };
 export const pageRanksIn = query<
-  { spans: string; match: string },
+  { match: string; source: string; itemIDs: string; limit: number },
   PageRanksInRow
 >(
-  "select i.rowid as pageID, bm25(pageIndex) as rank\nfrom json_each(?) as s cross join pageIndex as i\nwhere pageIndex match ? and i.rowid between s.value ->> 0 and s.value ->> 1",
-  ["spans", "match"],
-);
-
-export type PageSpansRow = { first: number; last: number };
-export const pageSpans = query<
-  { source: string; itemIDs: string },
-  PageSpansRow
->(
-  "select min(u.pageID) as first, max(u.pageID) as last\nfrom pdfFile as f cross join pageUnit as u on u.textID = f.textID\nwhere f.source = ? and f.itemID in (select value from json_each(?))\ngroup by f.textID",
-  ["source", "itemIDs"],
+  "select i.rowid as pageID, bm25(pageIndex) as rank from pageIndex as i\nwhere i.pageIndex match ? and +i.rowid in (\n  select u.pageID from pdfFile as f cross join pageUnit as u on u.textID = f.textID\n  where f.source = ? and f.itemID in (select value from json_each(?)))\norder by rank limit ?",
+  ["match", "source", "itemIDs", "limit"],
 );
 
 export type PagesAtRow = {
@@ -170,9 +161,9 @@ export const textWithOldRules = query<{ rules: number }, TextWithOldRulesRow>(
 );
 
 export type UnusedTextsRow = { textID: number };
-export const unusedTexts = query<{ textIDs: string }, UnusedTextsRow>(
-  "select t.textID from json_each(?) as j cross join pdfText as t on t.textID = j.value\nwhere not exists (select 1 from pdfFile as f where f.textID = t.textID)",
-  ["textIDs"],
+export const unusedTexts = query<void, UnusedTextsRow>(
+  "select textID from pdfText as t\nwhere not exists (select 1 from pdfFile as f where f.textID = t.textID)",
+  [],
 );
 
 export const writeFile = query<
