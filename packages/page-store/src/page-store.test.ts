@@ -307,8 +307,12 @@ describe("a transaction above the spill limit", () => {
   const NOTES = 2000;
   const CHANGE =
     "update notes set body = 'changed ' || id || hex(zeroblob(150))";
-  const setup = async (rows: RowStore, notes = NOTES) => {
-    const loaded = await load(rows, { spillBytes: SPILL });
+  const setup = async (
+    rows: RowStore,
+    notes = NOTES,
+    onFailedCommit?: () => void,
+  ) => {
+    const loaded = await load(rows, { spillBytes: SPILL, onFailedCommit });
     const database = loaded.engine.open({ file: "library.sqlite" });
     database.exec(
       `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -256; create table notes (id integer primary key, body text not null); create index notes_body on notes (body); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${notes}) insert into notes (id, body) select i, (i * 7919 % 100003) || hex(zeroblob(150)) from n`,
@@ -700,7 +704,10 @@ describe("a transaction above the spill limit", () => {
     const run = async (failAt: number) => {
       const memory = memoryRowStore();
       const { rows, state } = failing(memory);
-      const { engine, database } = await setup(rows);
+      let failedCommits = 0;
+      const { engine, database } = await setup(rows, NOTES, () => {
+        failedCommits++;
+      });
       using _engine = engine;
       using _database = database;
       database.exec("pragma temp_store = file; pragma cache_size = 5");
@@ -725,6 +732,7 @@ describe("a transaction above the spill limit", () => {
       return {
         writes,
         answer,
+        failedCommits,
         staged,
         read: read.find(({ id }) => id === 8)?.body.split(" ")[0],
         before: before.find(({ id }) => id === 8)?.body.split(" ")[0],
@@ -733,9 +741,16 @@ describe("a transaction above the spill limit", () => {
     };
 
     const whole = await run(Infinity);
-    expect(whole).toMatchObject({ answer: "ok", read: "again", staged: 0 });
+    expect(whole).toMatchObject({
+      answer: "ok",
+      failedCommits: 0,
+      read: "again",
+      staged: 0,
+    });
+    let last = whole;
     for (let failAt = 1; failAt <= whole.writes; failAt++) {
-      const { answer, staged, read, before, integrity } = await run(failAt);
+      last = await run(failAt);
+      const { answer, staged, read, before, integrity } = last;
       expect({ failAt, answer, read, staged, integrity }).toEqual({
         failAt,
         answer,
@@ -744,6 +759,7 @@ describe("a transaction above the spill limit", () => {
         integrity: "ok",
       });
     }
+    expect(last).toMatchObject({ answer: "error", failedCommits: 1 });
   }, 120_000);
 });
 
