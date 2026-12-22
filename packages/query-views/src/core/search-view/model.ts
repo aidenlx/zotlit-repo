@@ -22,6 +22,7 @@ export type Hit =
   | {
       readonly kind: "annotation";
       readonly key: string;
+      readonly type: string;
       readonly color: string | null;
       readonly colorName: string | null;
       readonly text: Marked;

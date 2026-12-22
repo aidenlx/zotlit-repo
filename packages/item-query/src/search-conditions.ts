@@ -46,6 +46,7 @@ export interface ResolvedCondition extends SearchCondition {
 
 export interface LoweredSearch {
   readonly filter: string | null;
+  readonly annotations: string | null;
   readonly rest: string | null;
 }
 
@@ -433,19 +434,34 @@ function filterParts(
   });
 }
 
+function annotationsFilter(
+  groups: readonly ResolvedCondition[],
+): string | null {
+  const own = groups.filter(
+    ({ key, excluded }) => !excluded && SEARCH_KEY_LEVELS[key] !== "paper",
+  );
+  if (own.length === 0) return null;
+  const meets = own.some(({ key }) => SEARCH_KEY_LEVELS[key] === "annotation")
+    ? []
+    : [anyOf(own.map((condition) => condition.test("")))];
+  return [...filterParts(PLACES.annotations, false, groups), ...meets].join(
+    " && ",
+  );
+}
+
 export function lowerSearch(
   dataset: QueryDataset["id"],
   terms: readonly SearchGroup[],
   conditions: readonly SearchGroup<ResolvedCondition>[],
 ): LoweredSearch {
   const words = terms.length > 0;
-  const parts = filterParts(
-    PLACES[dataset],
-    words,
-    conditions.map(oneCondition),
-  );
+  const place = PLACES[dataset];
+  const groups = conditions.map(oneCondition);
+  const parts = filterParts(place, words, groups);
   return {
     filter: parts.length === 0 ? null : parts.join(" && "),
+    annotations:
+      words || place.annotationsAt === "row" ? null : annotationsFilter(groups),
     rest: words ? terms.map(groupText).join(" ") : null,
   };
 }
@@ -592,7 +608,7 @@ export const markWithoutRows = Effect.fnUntraced(function* <
 });
 
 export const searchAnswer = (
-  { terms, conditions, filter, rest, hints }: ResolvedSearch,
+  { terms, conditions, filter, annotations, rest, hints }: ResolvedSearch,
   indexes: readonly SearchIndexCoverage[],
 ): QuerySearch => ({
   terms,
@@ -608,6 +624,7 @@ export const searchAnswer = (
     ),
   ),
   filter,
+  ...(annotations !== null && { annotations }),
   rest,
   hints,
   indexes,

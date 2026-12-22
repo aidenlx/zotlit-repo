@@ -182,7 +182,11 @@ THE ANSWER
   The answer has search after warnings. It tells how the engine read the
   text: terms (the groups of words), conditions (each with key, value as
   typed, excluded, and unknown when the value does not exist), filter (the
-  Filter Expression of the conditions), rest (the words), hints, and
+  Filter Expression of the conditions), annotations (with no word on Items
+  and Attachments, the filter for from=annotations of the annotations that
+  meet the conditions, at least one color or tag on the annotation itself
+  and not only on its paper; absent with no color or tag that is not
+  excluded), rest (the words), hints, and
   indexes (the state and cut of each index that the search read,
   longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase,
   and droppedTerms when it read only the first ${UNIT_TERMS} words of the search),

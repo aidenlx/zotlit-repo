@@ -63,14 +63,17 @@ import { loadSearchTokenizer } from "./search-tokenizer.ts";
 import { snapshotRevision } from "./snapshot-revision.ts";
 import { layerSource } from "./source.ts";
 
+import {
+  findIn,
+  findJobs,
+  findRequest,
+  findsBuilt,
+} from "#__fixtures__/find-jobs.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import { MATCH_RULE_PAPERS, matchRuleSeed } from "#__fixtures__/match-rules.ts";
 import {
   UNIT_LIBRARY_ITEMS,
-  unitKeys,
   unitLibrarySeed,
-  unitRequest,
-  unitsBuilt,
 } from "#__fixtures__/unit-library.ts";
 import { makeInProcessClient } from "#worker/in-process.ts";
 
@@ -178,6 +181,7 @@ const openReads = (
     return yield* makeInProcessClient({
       snapshotRevision,
       itemSearch: layerLocalItemSearch(config, options),
+      queryJobs: findJobs,
     }).pipe(Effect.provideContext(services));
   });
 
@@ -379,8 +383,8 @@ function herbsIn(path: string): HerbKeys {
 
 const annotationKeys = (reads: ZoteroReadsClient, herb: string) =>
   Effect.map(
-    reads.SearchUnits(unitRequest(herb, { kinds: ["annotation"] })),
-    (answer) => unitKeys(answer).toSorted(),
+    findIn(reads, findRequest(herb, { kinds: ["annotation"] })),
+    ({ hits }) => hits.map(({ key }) => key).toSorted(),
   );
 
 const herbHits = (reads: ZoteroReadsClient) =>
@@ -1904,6 +1908,12 @@ function unitDatabase(): string {
   return path;
 }
 
+const unitsOf = (reads: ZoteroReadsClient, search: string) =>
+  Effect.map(findIn(reads, findRequest(search)), ({ hits, indexes }) => ({
+    keys: hits.map(({ key }) => key),
+    state: indexes[0]!.state,
+  }));
+
 describe.skipIf(LIBRARY === null)(
   `the unit search of the local Zotero database${skip}`,
   () => {
@@ -1919,7 +1929,7 @@ describe.skipIf(LIBRARY === null)(
             path,
           });
           yield* Effect.scoped(
-            Effect.flatMap(openReads(config), (reads) => unitsBuilt(reads)),
+            Effect.flatMap(openReads(config), (reads) => findsBuilt(reads)),
           );
           {
             using index = new DatabaseSync(path, { allowExtension: true });
@@ -1929,17 +1939,17 @@ describe.skipIf(LIBRARY === null)(
             );
           }
           const reads = yield* openReads(config);
-          const building = yield* reads.SearchUnits(unitRequest("quillon"));
-          yield* unitsBuilt(reads);
-          const ready = yield* reads.SearchUnits(unitRequest("quillon"));
+          const building = yield* unitsOf(reads, "quillon");
+          yield* findsBuilt(reads);
+          const ready = yield* unitsOf(reads, "quillon");
           const total = UNIT_LIBRARY_ITEMS + UNIT_FILLER;
           expect(building.state).toMatchObject({ _tag: "Building", total });
           expect(
             building.state._tag === "Building" ? building.state.done : total,
           ).toBeLessThan(total);
-          expect({ keys: unitKeys(ready), state: ready.state }).toEqual({
+          expect(ready).toEqual({
             keys: ["QCMNT222", "QTEXT222", "GAZZZZZ2"],
-            state: { _tag: "Ready" },
+            state: { _tag: "Ready", updating: false },
           });
         }).pipe(Effect.scoped),
     );
@@ -1981,12 +1991,12 @@ describe.skipIf(LIBRARY === null)(
                   reads.SearchItems({ libraryIDs: [1], query: "", limit: 1 }),
                 );
                 yield* Deferred.await(stopped);
-                return (yield* reads.SearchUnits(unitRequest("quillon"))).state;
+                return (yield* unitsOf(reads, "quillon")).state;
               }),
             );
           const progress = [yield* progressAfter(2), yield* progressAfter(1)];
           const reads = yield* openReads(config);
-          yield* unitsBuilt(reads);
+          yield* findsBuilt(reads);
           using index = new DatabaseSync(path, { allowExtension: true });
           loadSearchTokenizer(index, LIBRARY!);
           const total = UNIT_LIBRARY_ITEMS + UNIT_FILLER;
@@ -2022,7 +2032,7 @@ describe.skipIf(LIBRARY === null)(
               path: join(scenario.path, "..", "search.sqlite"),
             }),
           );
-          yield* unitsBuilt(reads);
+          yield* findsBuilt(reads);
           const [paper, other] = articles(zotero, 1);
           const noteID = addNote(zotero, paper!);
           const change = (
@@ -2041,10 +2051,11 @@ describe.skipIf(LIBRARY === null)(
           const found = (word: string) =>
             Effect.gen(function* () {
               yield* reads.Refresh();
-              const answer = yield* reads.SearchUnits(
-                unitRequest(word, { kinds: ["note"] }),
+              const { hits } = yield* findIn(
+                reads,
+                findRequest(word, { kinds: ["note"] }),
               );
-              return answer.hits.map(({ key, parentItemID }) => [
+              return hits.map(({ key, parentItemID }) => [
                 key,
                 keyOf(parentItemID),
               ]);

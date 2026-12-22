@@ -156,6 +156,38 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
   },
 );
 
+const HIDDEN_UNITS: readonly (readonly [
+  label: string,
+  change: string,
+  search: string,
+  hits: readonly string[],
+])[] = [
+  [
+    "an annotation of a trashed PDF, of a trashed paper or of a standalone PDF",
+    "",
+    "zephyr",
+    ["annotation ZEPKEPT2"],
+  ],
+  [
+    "a unit whose item is gone",
+    "delete from items where key = 'ZEPKEPT2'",
+    "zephyr",
+    [],
+  ],
+  [
+    "a unit whose item is in the trash",
+    "insert into deletedItems (itemID) select itemID from items where key = 'ZEPKEPT2'",
+    "zephyr",
+    [],
+  ],
+  [
+    "a child note that is a standalone note now",
+    "update itemNotes set parentItemID = null where itemID = 301",
+    "wharfage",
+    [],
+  ],
+];
+
 describe.skipIf(FIXTURE_LIBRARY === null)(
   `the search of the item record and the units on one index file${skip}`,
   () => {
@@ -366,6 +398,57 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               },
             ],
           });
+        }),
+    );
+
+    it.effect.each([
+      [
+        "of another tokenizer",
+        "update unitIndexMeta set value = 2 where key = 'tokenizer'",
+      ],
+      [
+        "that is missing",
+        "drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
+      ],
+    ] as const)(
+      "answers that the units build, and reads no unit, from a unit index %s",
+      ([, change]) =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          index.sqlite.exec(change);
+          const found = yield* find(index.db, "quillon", {
+            kinds: ["annotation"],
+          });
+          expect(summary(found)).toEqual({
+            hits: [],
+            indexes: [
+              ["units", { _tag: "Building", done: 0, total: SEED_ITEMS }],
+            ],
+          });
+        }),
+    );
+
+    it.effect.each(HIDDEN_UNITS)(
+      "gives no hit for %s",
+      ([, change, search, hits]) =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          index.sqlite.exec(change);
+          const found = yield* find(index.db, search);
+          expect(summary(found).hits).toEqual(hits);
+        }),
+    );
+
+    it.effect(
+      "ranks a unit with the exact word above a unit with a longer word of the prefix",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const found = yield* find(index.db, "monri");
+          expect(summary(found).hits).toEqual([
+            "annotation MEXACT22",
+            "annotation MLNGER22",
+          ]);
         }),
     );
 

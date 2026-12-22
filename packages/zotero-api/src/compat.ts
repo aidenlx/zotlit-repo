@@ -8,14 +8,14 @@ export const supportedVersions = {
   localRead: {
     repo: "zotero",
     minimum: "9.0.0",
-    latest: "10.0.10",
-    why: "the Companion range 9.0 – 10.* (apps/zotero/package.json); server_localAPI.js has no commit in 9.0.0..9.0.6",
+    latest: "05bb142",
+    why: "the Companion range 9.0 – 11.* (apps/zotero/package.json); 05bb142 is 11.0, which has no tag; server_localAPI.js has no commit in 9.0.0..9.0.6",
   },
   localWrite: {
     repo: "zotero",
     minimum: "10.0.0",
-    latest: "10.0.10",
-    why: "writes and Zotero-Server-ID start at 10.0.0 (77f2432, a37a9e7)",
+    latest: "05bb142",
+    why: "writes and Zotero-Server-ID start at 10.0.0 (77f2432, a37a9e7); 05bb142 is 11.0, which has no tag",
   },
   stream: {
     repo: "zotero-stream-server",

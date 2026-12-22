@@ -1,6 +1,6 @@
 # @zotlit/zotero
 
-Companion plugin for Zotero 9 and 10 (Firefox 140 ESR).
+Companion plugin for Zotero 9 and 10 (Firefox 140 ESR) and Zotero 11 (Firefox 153).
 
 Debug live runtime state (notifiers, `Zotero.*` returns, pref reads, HTTP notify dispatch) by evaluating JS in Zotero's parent process over the dev server's RDP port — use the `/zotero-rdp-debug` skill.
 

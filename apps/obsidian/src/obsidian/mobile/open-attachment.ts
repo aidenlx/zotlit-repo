@@ -13,7 +13,7 @@ import {
   Schema,
   Scope,
 } from "effect";
-import type { PaneType, ViewState, WorkspaceLeaf } from "obsidian";
+import type { PaneType, View, ViewState, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
 import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
@@ -459,6 +459,11 @@ interface TrackedOpen extends OpenRequest {
   readonly entry: OpenEntry;
 }
 
+interface ShownTab {
+  readonly tab: WorkspaceLeaf;
+  readonly reader: PdfReader;
+}
+
 interface Watch {
   readonly onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>;
   readonly track: Track;
@@ -619,8 +624,12 @@ export const layerMobileTargetOpener = Layer.effectContext(
         withLogCategory("attachment-open"),
       );
 
-    const servedTo = (entry: OpenEntry, track: Track): ServeRange => {
-      entry.answered = true;
+    const servedTo = (
+      entry: OpenEntry,
+      track: Track,
+      { md5 }: FileIdentity,
+    ): ServeRange => {
+      entry.md5 = md5;
       let asked = 0;
       const failedOnce = new Set<string>();
       const isLastRead = (
@@ -1075,6 +1084,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
         ),
       );
 
+    const namedFile = (attachmentKey: string) =>
+      library.reads
+        .AttachmentFile({ attachmentKey })
+        .pipe(Effect.orElseSucceed(() => null));
+
     const throughStore = (
       file: FileIdentity,
       presence: PresenceMap,
@@ -1146,7 +1160,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           documentSource(
             { key: target.attachmentKey, name, source },
             run,
-            servedTo(entry, track),
+            servedTo(entry, track, source),
           ),
           { pane, ...(subpath ? { subpath } : {}) },
         ),
@@ -1293,12 +1307,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           throughStore(file, presence, network),
         );
       const [{ usable, stored }, named] = yield* Effect.all(
-        [
-          storedOf(attachment.key, onStoreFailed),
-          library.reads
-            .AttachmentFile({ attachmentKey: indexedKey })
-            .pipe(Effect.orElseSucceed(() => null)),
-        ],
+        [storedOf(attachment.key, onStoreFailed), namedFile(indexedKey)],
         { concurrency: 2 },
       );
       const current = Option.filter(stored, ({ file }) =>
@@ -1497,10 +1506,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const showTab = Effect.fnUntraced(function* (
       entry: OpenEntry,
       target: OpenTarget,
-      {
-        tab,
-        reader,
-      }: { readonly tab: WorkspaceLeaf; readonly reader: PdfReader },
+      { tab, reader }: ShownTab,
     ) {
       yield* Effect.ignore(workspace.revealLeaf(tab));
       const subpath = subpathOf(target);
@@ -1509,6 +1515,38 @@ export const layerMobileTargetOpener = Layer.effectContext(
       yield* drawn(entry);
       return { kind: "reader" } satisfies OpenOutcome;
     });
+
+    const shownMd5 = new WeakMap<View, string | null>();
+
+    const showNewFile = Effect.fnUntraced(function* (
+      { entry, target, attachment }: TrackedOpen,
+      shown: ShownTab,
+      api: ReaderApi,
+    ) {
+      const { tab, reader } = shown;
+      yield* Effect.ignore(workspace.revealLeaf(tab));
+      const choice = yield* choose(attachment, target.attachmentKey, {
+        onStoreFailed: withoutStore,
+        track: trackOf(entry, null),
+      });
+      if (api.readerOf(tab.view) !== reader) return yield* Effect.interrupt;
+      if (choice.kind === "refused") yield* notify(choice.refusal, attachment);
+      if (
+        choice.kind === "refused" ||
+        choice.source.md5 === shownMd5.get(tab.view)
+      )
+        return yield* showTab(entry, target, shown);
+      const { type, state } = tab.getViewState();
+      const subpath = subpathOf(target);
+      const place: unknown = subpath ? { subpath } : tab.getEphemeralState();
+      entry.tab = tab;
+      yield* Effect.promise(async () => {
+        await tab.setViewState({ type: "empty" });
+        await tab.setViewState({ type, state }, place);
+      });
+      yield* tabOpened(entry);
+      return { kind: "reader" } satisfies OpenOutcome;
+    }, Effect.scoped);
 
     const openAttachment = (
       { entry, target, pane }: Omit<TrackedOpen, "attachment">,
@@ -1530,8 +1568,12 @@ export const layerMobileTargetOpener = Layer.effectContext(
             );
             for (const tab of tabs) {
               const reader = state.api.readerOf(tab.view);
-              if (reader !== null)
-                return yield* showTab(entry, target, { tab, reader });
+              if (reader === null) continue;
+              const named = yield* namedFile(target.attachmentKey);
+              const md5 = shownMd5.get(tab.view);
+              return named && md5 && named.md5 !== md5
+                ? yield* showNewFile(open, { tab, reader }, state.api)
+                : yield* showTab(entry, target, { tab, reader });
             }
           }
           if (
@@ -1577,7 +1619,8 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const running = opens.ofAttachment(pdf.attachmentKey);
       if (running !== undefined && isRunning(running.state)) {
         opens.step(entry, { kind: "stop" });
-        running.itemKey ??= itemKey;
+        for (const load of opens.allOfAttachment(pdf.attachmentKey))
+          load.itemKey ??= itemKey;
         return yield* join(running);
       }
       opens.link(entry, pdf.attachmentKey);
@@ -1674,7 +1717,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           return documentSource(
             { key, name: choice.name, source: choice.source },
             run,
-            servedTo(entry, track),
+            servedTo(entry, track, choice.source),
           );
         });
         return run(
@@ -1712,9 +1755,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
         const entry =
           running.find(({ tab }) => leaf !== null && tab === leaf) ??
           running.find(
-            ({ tab, answered }) => answered && (tab === null || leaf === null),
+            ({ tab, md5 }) => md5 !== null && (tab === null || leaf === null),
           );
         if (entry === undefined) return;
+        if (host.view !== null) shownMd5.set(host.view, entry.md5);
         if (
           host.view !== null &&
           (entry.trace.via === "restore" || entry.trace.via === "retry")

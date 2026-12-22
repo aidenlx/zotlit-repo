@@ -1,39 +1,35 @@
-import type { UnitQuery } from "#__fixtures__/unit-library.ts";
-import type { ZoteroReadsClient } from "#contract/rpc.ts";
-import type { UnitKind } from "#contract/unit-search.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { describe, expect, it, layer } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import type { FileSystem } from "effect";
-import { Context, Effect, Layer, Stream } from "effect";
+import { Effect, Layer } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
-import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
+import type { SearchKind } from "@zotlit/item-query";
 import { SEARCH_KINDS } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
-import { parseSearch } from "@zotlit/shared/search-string";
 
 import type { Connection } from "./connection.ts";
-import type { QueryJobRunner } from "./handlers.ts";
+import { read } from "./connection.ts";
 import { makeInProcessClient } from "./in-process.ts";
 import type { ItemSearch } from "./item-search.ts";
 import { layerFullTextItemSearch } from "./item-search.ts";
 import { layerAbsentFileSystem } from "./serve-web-api.ts";
-import { searchUnits } from "./unit-search.ts";
+import { findUnits } from "./unit-search.ts";
 
+import {
+  findIn,
+  findJobs,
+  findRequest,
+  findsBuilt,
+} from "#__fixtures__/find-jobs.ts";
 import { indexedFile } from "#__fixtures__/full-text-search.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
-import {
-  UNIT_LIBRARY_ITEMS,
-  unitKeys,
-  unitLibrarySeed,
-  unitRequest,
-  unitsBuilt,
-} from "#__fixtures__/unit-library.ts";
+import { unitLibrarySeed } from "#__fixtures__/unit-library.ts";
 import {
   mobileWebApiSource,
   nodeWebApiSource,
@@ -118,172 +114,70 @@ const SOURCES: readonly UnitSource[] = [
   },
 ];
 
-class UnitReads extends Context.Service<UnitReads, ZoteroReadsClient>()(
-  "zotlit/zotero-reads/UnitReads",
-) {}
+const READY = { _tag: "Ready", updating: false } as const;
 
-const findJobs: QueryJobRunner = {
-  run: (job, { search }) =>
-    Effect.map(
-      search!.find({
-        terms: parseSearch(job.command, []).terms,
-        kinds: SEARCH_KINDS,
-        libraryIDs: [1, 2],
-        hit: null,
-      }),
-      ({ hits, indexes }) => ({
-        command: job.command,
-        hits: hits.map(({ kind, key, libraryID }) => [kind, key, libraryID]),
-        indexes,
-      }),
-    ),
-  answer: () => Stream.empty,
-  cancelled: (job) => ({ command: job.command }),
-};
-
-const unitReads = (source: UnitSource) => {
-  const { itemSearch, connection } = source.layers();
-  return Layer.effect(UnitReads)(
-    Effect.tap(
-      makeInProcessClient({
-        snapshotRevision,
-        itemSearch,
-        queryJobs: findJobs,
-      }),
-      unitsBuilt,
-    ),
-  ).pipe(Layer.provide(connection));
-};
-
-const units = (query: string, options?: UnitQuery) =>
-  Effect.flatMap(Effect.service(UnitReads), (reads) =>
-    reads.SearchUnits(unitRequest(query, options)),
-  );
-
-const keyed = (query: string, options?: UnitQuery) =>
-  Effect.map(units(query, options), (answer) => unitKeys(answer));
-
-for (const source of SOURCES)
-  describe.skipIf(LIBRARY === null)(
-    `the unit search of ${source.name}${skip}`,
-    () => {
-      layer(unitReads(source), { timeout: 60_000 })((it) => {
-        it.effect(
-          "ranks a unit with the exact word above a unit with a longer word of the prefix",
-          () =>
-            Effect.map(keyed("monri"), (found) =>
-              expect(found).toEqual(["MEXACT22", "MLNGER22"]),
-            ),
-        );
-
-        it.effect(
-          "matches a CJK run as a phrase, and gives its range in the abstract",
-          () =>
-            Effect.gen(function* () {
-              const found = yield* units("研究方法");
-              const reversed = yield* keyed("方法研究");
-              expect(
-                found.hits.map(({ key, ranges }) => [key, ranges]),
-              ).toEqual([["GAZZZZZ3", { abstract: [[0, 4]] }]]);
-              expect(reversed).toEqual([]);
-            }),
-        );
-
-        it.effect(
-          "gives no hit for an annotation of a trashed PDF, of a trashed paper, or of a standalone PDF, nor for a library that the request does not name",
-          () =>
-            Effect.gen(function* () {
-              const named = yield* keyed("zephyr");
-              const none = yield* keyed("zephyr", { libraryIDs: [] });
-              const group = yield* keyed("zephyr", { libraryIDs: [2] });
-              const both = yield* keyed("zephyr", { libraryIDs: [2, 1] });
-              expect({ named, none, group, both }).toEqual({
-                named: ["ZEPKEPT2"],
-                none: [],
-                group: ["ZEPGRP22", "GRPPAPR2"],
-                both: ["ZEPKEPT2", "ZEPGRP22", "GRPPAPR2"],
-              });
-            }),
-        );
-
-        it.effect(
-          "finds a word of the text of a child note and gives its range in that text, and no word of a tag or of a link address",
-          () =>
-            Effect.gen(function* () {
-              const dues = yield* units("dues quay");
-              const address = yield* keyed("portolan");
-              expect({
-                dues: dues.hits.map(({ kind, key, ranges }) => [
+describe.skipIf(LIBRARY === null)(
+  `the search port of the query job${skip}`,
+  () => {
+    it.effect.each(SOURCES)(
+      "finds the item records and the units in relevance order in $name",
+      ({ layers }) =>
+        Effect.gen(function* () {
+          const { itemSearch, connection } = layers();
+          const services = yield* Layer.build(connection);
+          const reads = yield* makeInProcessClient({
+            snapshotRevision,
+            itemSearch,
+            queryJobs: findJobs,
+          }).pipe(Effect.provideContext(services));
+          yield* findsBuilt(reads);
+          const answer = (search: string) =>
+            Effect.map(
+              findIn(
+                reads,
+                findRequest(search, {
+                  libraryIDs: [1, 2],
+                  kinds: SEARCH_KINDS,
+                }),
+              ),
+              ({ hits, indexes }) => ({
+                hits: hits.map(({ kind, key, libraryID }) => [
                   kind,
                   key,
-                  ranges,
+                  libraryID,
                 ]),
-                address,
-              }).toEqual({
-                dues: [
-                  [
-                    "note",
-                    "NOTEKEPT",
-                    {
-                      note: [
-                        [17, 21],
-                        [22, 26],
-                      ],
-                    },
-                  ],
-                ],
-                address: [],
-              });
-            }),
-        );
-
-        it.effect(
-          "gives the query job a search port that finds the item records and the units in relevance order",
-          () =>
-            Effect.gen(function* () {
-              const reads = yield* Effect.service(UnitReads);
-              const harbour = yield* reads.ItemQuery({
-                job: { id: "harbour", command: "harbour" },
-              });
-              const quillon = yield* reads.ItemQuery({
-                job: { id: "quillon", command: "quillon" },
-              });
-              const ready = [
-                {
-                  index: "items",
-                  state: { _tag: "Ready", updating: false },
-                  cut: false,
-                },
-                {
-                  index: "units",
-                  state: { _tag: "Ready", updating: false },
-                  cut: false,
-                },
-              ];
-              expect({ harbour, quillon }).toEqual({
-                harbour: {
-                  command: "harbour",
-                  hits: [
-                    ["item", "GRPPAPR2", 2],
-                    ["abstract", "GAZZZZZ4", 1],
-                  ],
-                  indexes: ready,
-                },
-                quillon: {
-                  command: "quillon",
-                  hits: [
-                    ["annotation", "QCMNT222", 1],
-                    ["annotation", "QTEXT222", 1],
-                    ["abstract", "GAZZZZZ2", 1],
-                  ],
-                  indexes: ready,
-                },
-              });
-            }),
-        );
-      });
-    },
-  );
+                indexes,
+              }),
+            );
+          const indexes = [
+            { index: "items", state: READY, cut: false },
+            { index: "units", state: READY, cut: false },
+          ];
+          expect({
+            harbour: yield* answer("harbour"),
+            quillon: yield* answer("quillon"),
+          }).toEqual({
+            harbour: {
+              hits: [
+                ["item", "GRPPAPR2", 2],
+                ["abstract", "GAZZZZZ4", 1],
+              ],
+              indexes,
+            },
+            quillon: {
+              hits: [
+                ["annotation", "QCMNT222", 1],
+                ["annotation", "QTEXT222", 1],
+                ["abstract", "GAZZZZZ2", 1],
+              ],
+              indexes,
+            },
+          });
+        }).pipe(Effect.scoped),
+      60_000,
+    );
+  },
+);
 
 const FUZZ_SEARCHES = 20_000;
 
@@ -349,9 +243,10 @@ const FUZZ_PIECES: readonly ((next: () => number) => string)[] = [
     ]),
 ];
 
-const FUZZ_KINDS: readonly (readonly UnitKind[] | undefined)[] = [
-  undefined,
+const FUZZ_KINDS: readonly (readonly SearchKind[])[] = [
+  SEARCH_KINDS,
   [],
+  ["item"],
   ["annotation"],
   ["abstract"],
   ["abstract", "annotation"],
@@ -365,85 +260,34 @@ function fuzzSearch(next: () => number) {
   const pieces = Array.from({ length: Math.floor(next() * 12) }, () =>
     choose(next, FUZZ_PIECES)(next),
   );
-  const kinds = choose(next, FUZZ_KINDS);
-  return {
-    terms: parseSearch(pieces.join(next() < 0.5 ? " " : ""), []).terms,
+  return findRequest(pieces.join(next() < 0.5 ? " " : ""), {
+    kinds: choose(next, FUZZ_KINDS),
     libraryIDs: choose(next, FUZZ_LIBRARIES),
-    limit: Math.floor(next() * 60),
-    ...(kinds && { kinds }),
-  };
+  });
 }
 
-const unitsIn = (db: ZoteroDatabase, query: string, options?: UnitQuery) =>
-  searchUnits((f) => Effect.sync(() => f(db)), unitRequest(query, options));
-
-describe.skipIf(LIBRARY === null)(
-  `the unit search of one index file${skip}`,
-  () => {
-    it.effect(
-      "answers that the units build, and searches nothing, for a unit index of another tokenizer",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          index.sqlite.exec(
-            "update unitIndexMeta set value = 2 where key = 'tokenizer'",
-          );
-          const answer = yield* unitsIn(index.db, "quillon");
-          expect(answer).toEqual({
-            hits: [],
-            state: { _tag: "Building", done: 0, total: UNIT_LIBRARY_ITEMS },
-            cut: false,
-          });
-        }),
-    );
-
-    it.effect.each([
-      ["is gone", "delete from items where key = 'ZEPKEPT2'"],
-      [
-        "is in the trash",
-        "insert into deletedItems (itemID) select itemID from items where key = 'ZEPKEPT2'",
-      ],
-    ] as const)("gives no hit for a unit whose item %s", ([, change]) =>
+describe.skipIf(LIBRARY === null)(`the search of one index file${skip}`, () => {
+  it.effect(
+    `answers ${FUZZ_SEARCHES} random search strings from ready indexes`,
+    () =>
       Effect.gen(function* () {
         using index = indexedFile(SEED);
-        index.sqlite.exec(change);
-        const answer = yield* unitsIn(index.db, "zephyr");
-        expect(unitKeys(answer)).toEqual([]);
-      }),
-    );
-
-    it.effect(
-      "gives no hit for a child note that is a standalone note now",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          index.sqlite.exec(
-            "update itemNotes set parentItemID = null where itemID = 301",
+        const next = mulberry32(1244);
+        let found = 0;
+        for (let search = 0; search < FUZZ_SEARCHES; search++) {
+          const request = fuzzSearch(next);
+          const { hits, indexes } = yield* findUnits(
+            (f) => read(index.db, f),
+            request,
+            { items: READY, unitsUpdating: false },
           );
-          const answer = yield* unitsIn(index.db, "wharfage");
-          expect(unitKeys(answer)).toEqual([]);
-        }),
-    );
-
-    it.effect(
-      `answers ${FUZZ_SEARCHES} random search strings with no error`,
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          const next = mulberry32(1244);
-          let found = 0;
-          for (let search = 0; search < FUZZ_SEARCHES; search++) {
-            const request = fuzzSearch(next);
-            const answer = yield* searchUnits(
-              (f) => Effect.sync(() => f(index.db)),
-              request,
-            );
-            expect(answer.hits.length).toBeLessThanOrEqual(request.limit);
-            found += answer.hits.length;
-          }
-          expect(found).toBeGreaterThan(0);
-        }),
-      120_000,
-    );
-  },
-);
+          expect(indexes.map(({ state }) => state)).toEqual(
+            indexes.map(() => READY),
+          );
+          found += hits.length;
+        }
+        expect(found).toBeGreaterThan(0);
+      }),
+    120_000,
+  );
+});

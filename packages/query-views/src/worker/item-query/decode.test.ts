@@ -963,13 +963,14 @@ it("keeps decoder prose out of every query report line", () => {
   expect(reply.expected).not.toContain(message);
 });
 
-it.effect("names the unexpected nested sort property", () =>
+it.effect("gives the path of an unexpected nested sort property", () =>
   Effect.gen(function* () {
     const result = yield* decodeQuery({
       sort: '[{"field":"title","direction":"asc","extra":1}]',
     });
     expect(result).toMatchObject({
-      message: stringContaining("sort[0].extra"),
+      code: "invalid-argument",
+      location: { argument: "sort", path: "sort[0].extra" },
     });
   }),
 );
@@ -978,11 +979,15 @@ it.effect.each(["personal", "group:1"])(
   "names the duplicate selector %s",
   (selector) =>
     Effect.gen(function* () {
-      const result = yield* decodeQuery({
-        library: `personal,group:1,${selector}`,
-      });
-      expect(result).toMatchObject({
-        message: `library names "${selector}" twice.`,
+      const rejection = yield* Effect.flip(
+        desktopDecodeQuery(
+          cliInput({ library: `personal,group:1,${selector}` }),
+        ),
+      );
+      expect(decode.rejectionDiagnostic(rejection)).toMatchObject({
+        code: "invalid-argument",
+        details: { parameter: "library" },
+        message: { code: "duplicate-selector", params: [{ value: selector }] },
       });
     }),
 );
