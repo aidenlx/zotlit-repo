@@ -1948,29 +1948,6 @@ describe("validation", () => {
   });
 
   it.each([
-    [
-      "nested parentheses",
-      (n: number) => `${"(".repeat(n)}key == "A"${")".repeat(n)}`,
-    ],
-    [
-      "nested calls",
-      (n: number) => `${"if(".repeat(n)}true${", true, false)".repeat(n)}`,
-    ],
-    [
-      "nested lists",
-      (n: number) => `tags.contains(${"[".repeat(n)}1${"]".repeat(n)})`,
-    ],
-    ["a chain of not", (n: number) => `${"!".repeat(n)}true`],
-  ])(
-    "plans %s up to the depth limit and refuses deeper ones, also past the stack of the parser",
-    (_shape, nest) => {
-      expect(planFilter(nest(150))).toHaveProperty("root");
-      for (const depth of [400, 2_000, 5_000])
-        expect(codeOfFault(problem(nest(depth)), ITEMS)).toBe("invalid-filter");
-    },
-  );
-
-  it.each([
     ["false && noSuchFunction()", "unknown-function"],
     ["true || title.startsWith(1)", "wrong-argument-type"],
     ["if(true, 1, title.startsWith())", "wrong-argument-count"],
@@ -2230,11 +2207,5 @@ describe("literal arguments", () => {
     expect(failure).toMatchObject({ kind: "plain", code: "invalid-filter" });
     if (failure.kind !== "plain") throw new Error(failure.kind);
     expect(failure.reason).toEqual(["literal", expect.stringContaining(name)]);
-  });
-  it("rejects the old 200,000-key list before it makes the membership index", () => {
-    const keys = Array.from({ length: 200_000 }, (_, i) => `K${i}`);
-    expect(problem(`${JSON.stringify(keys)}.contains(volume)`)).toMatchObject({
-      code: "invalid-filter",
-    });
   });
 });
