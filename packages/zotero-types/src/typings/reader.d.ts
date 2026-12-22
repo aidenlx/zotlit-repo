@@ -3,6 +3,14 @@
 declare namespace _ZoteroTypes {
   interface MainWindow extends Window {
     Zotero_Tabs: { selectedID: string };
+    ZoteroPane?: {
+      /** Zotero 11: `xpcom/zoteroPane.js`. */
+      libraryViews?: Iterable<LibraryView>;
+    };
+  }
+  /** Zotero 11: `elements/libraryView.js`. */
+  interface LibraryView extends Element {
+    getElement(id: string): Element | null;
   }
   type CollectionTree = Zotero.CollectionTreeRow;
   interface ReaderInstance {

@@ -1295,6 +1295,27 @@ describe("the search of the answer", () => {
     expect(search.filter).toContain('"To-Read"');
   });
 
+  it.each([
+    ["color:red", ["ANN2GRUPg4815", "ANN2HGHT"]],
+    ["color:red tag:methods", ["ANN2HGHT"]],
+    ["tag:to-read", []],
+    ["tag:method tag:to-read -color:yellow", ["ANN2GRUPg4815"]],
+    ["type:journalArticle -color:red", null],
+    ["exact color:red", null],
+  ])(
+    "gives the annotations that meet each condition, one of them by itself: %j",
+    async (search, expected) => {
+      const { annotations } = (await result(ITEMS, { search })).search!;
+      const met =
+        annotations === undefined
+          ? null
+          : (await result(ANNOTATIONS, { filter: annotations })).rows!.map(
+              ({ indexedKey }) => indexedKey,
+            );
+      expect(met?.toSorted() ?? null).toEqual(expected);
+    },
+  );
+
   it("splits a search with words and conditions into the filter on the row and the rest", async () => {
     const search = await roundTrip(
       ITEMS,

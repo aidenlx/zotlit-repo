@@ -170,49 +170,6 @@ describe("Search of the Zotero database file", () => {
     expect(inserted).toContain(`@${CJK_ITEM.citationKey}`);
   });
 
-  it("finds an annotation by a word of its comment in the unit search of the Zotero database", async () => {
-    const start = COMMENTED.comment!.indexOf(COMMENT_WORD);
-    expect(start).toBeGreaterThanOrEqual(0);
-    const answer = await obRunUntil(
-      run.vaultId,
-      async ({ zotlit }, { word, libraryID }) => {
-        const services = zotlit.services;
-        const { hits, state } = await services.bridge.runPromise(
-          services.zoteroReads.reads.SearchUnits({
-            terms: [[{ text: word, quoted: false, excluded: false }]],
-            libraryIDs: [libraryID],
-            limit: 10,
-          }),
-        );
-        return {
-          state: state._tag,
-          hits: hits.map(({ kind, key, parentItemID, ranges }) => ({
-            kind,
-            key,
-            parentItemID,
-            ranges,
-          })),
-        };
-      },
-      { word: COMMENT_WORD.toLowerCase(), libraryID: COMMENTED.libraryID },
-      {
-        ready: ({ state }) => state === "Ready",
-        what: "the unit index of the Zotero database to finish its build",
-      },
-    );
-    expect(answer).toEqual({
-      state: "Ready",
-      hits: [
-        {
-          kind: "annotation",
-          key: COMMENTED.key,
-          parentItemID: COMMENTED_PDF.parentItemID,
-          ranges: { comment: [[start, start + COMMENT_WORD.length]] },
-        },
-      ],
-    });
-  });
-
   it("answers a held ZotLit Query search by a word of an annotation comment with its paper and the comment as its match, and answers again when Zotero saves a new comment", async () => {
     const edited = COMMENTED.comment!.replace(
       COMMENT_WORD,

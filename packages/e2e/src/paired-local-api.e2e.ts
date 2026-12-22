@@ -506,12 +506,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
       }
     });
 
-    it("grants a one-time key when the dialog's first button is pressed", async () => {
+    it("grants a one-time key when Allow is pressed in the dialog", async () => {
       await resetAuthorizations(rdp);
       const pending = authorize(api, { serverID, appName: APP_NAME });
 
       expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-      await clickAuthorizationDialog(rdp, "accept");
+      await clickAuthorizationDialog(rdp, "allow");
 
       const reply = await pending;
       expect(reply.status).toBe(200);
@@ -519,12 +519,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
       await expect(authorizationCount(rdp)).resolves.toBe(0);
     });
 
-    it("grants Always Allow when the dialog's second button is pressed", async () => {
+    it("grants a remembered key when Always Allow is pressed in the dialog", async () => {
       await resetAuthorizations(rdp);
       const pending = authorize(api, { serverID, appName: APP_NAME });
 
       expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-      await clickAuthorizationDialog(rdp, "cancel");
+      await clickAuthorizationDialog(rdp, "always-allow");
 
       const reply = await pending;
       expect(reply.status).toBe(200);
@@ -532,12 +532,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
       await expect(authorizationCount(rdp)).resolves.toBe(1);
     });
 
-    it("refuses when the dialog's third button is pressed", async () => {
+    it("refuses when Deny is pressed in the dialog", async () => {
       await resetAuthorizations(rdp);
       const pending = authorize(api, { serverID, appName: APP_NAME });
 
       expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-      await clickAuthorizationDialog(rdp, "extra1");
+      await clickAuthorizationDialog(rdp, "deny");
 
       const reply = await pending;
       expect(reply.status).toBe(403);
@@ -545,17 +545,22 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
       await expect(authorizationCount(rdp)).resolves.toBe(0);
     });
 
-    it("grants Always Allow when the dialog is dismissed", async () => {
+    it("grants a remembered key in Zotero 10 and refuses in Zotero 11 when the dialog is dismissed", async () => {
       await resetAuthorizations(rdp);
       const pending = authorize(api, { serverID, appName: APP_NAME });
 
       expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-      await dismissAuthorizationDialog(rdp);
+      const answer = await dismissAuthorizationDialog(rdp);
 
       const reply = await pending;
-      expect(reply.status).toBe(200);
-      expect(reply.body).toEqual({ key: KEY_SHAPE, remember: true });
-      await expect(authorizationCount(rdp)).resolves.toBe(1);
+      expect({ status: reply.status, body: reply.body }).toEqual(
+        answer === "deny"
+          ? { status: 403, body: { denied: true } }
+          : { status: 200, body: { key: KEY_SHAPE, remember: true } },
+      );
+      await expect(authorizationCount(rdp)).resolves.toBe(
+        answer === "deny" ? 0 : 1,
+      );
     });
   });
 

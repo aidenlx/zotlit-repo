@@ -51,7 +51,7 @@
   "zotero": {
     "id": "zotlit@aidenlx.site",
     "strict_min_version": "9.0",
-    "strict_max_version": "10.*",
+    "strict_max_version": "11.*",
     "icon": "@zotlit/brand/zotlit-mark-auto.svg"
   }
 }

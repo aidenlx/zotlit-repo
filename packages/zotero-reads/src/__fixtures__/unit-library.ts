@@ -1,8 +1,7 @@
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
-import type { UnitKind, UnitSearchAnswer } from "#contract/unit-search.ts";
 import { Deferred, Effect, Fiber, Stream } from "effect";
 
-import { parseSearch } from "@zotlit/shared/search-string";
+import type { SearchIndexCoverage } from "@zotlit/item-query";
 
 import { MATCH_RULE_PAPERS, matchRuleSeed } from "./match-rules.ts";
 
@@ -135,28 +134,10 @@ export const MARKED_ANNOTATIONS_SEED = `
     (${MARKED_ANNOTATIONS.repeated}, 101, ${HIGHLIGHT}, '', '歴史歴史', '#ffd400', null, '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
     (${MARKED_ANNOTATIONS.twoFields}, 101, ${HIGHLIGHT}, 'harbour charts', 'tidal notes', '#ffd400', null, '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
 
-export interface UnitQuery {
-  readonly libraryIDs?: readonly number[];
-  readonly limit?: number;
-  readonly kinds?: readonly UnitKind[];
-}
-
-export type UnitRequest = Parameters<ZoteroReadsClient["SearchUnits"]>[0];
-
-export const unitRequest = (
-  query: string,
-  { libraryIDs = [1], limit = 50, kinds }: UnitQuery = {},
-): UnitRequest => ({
-  terms: parseSearch(query, []).terms,
-  libraryIDs,
-  limit,
-  ...(kinds && { kinds }),
-});
-
-export const unitKeys = (answer: UnitSearchAnswer) =>
-  answer.hits.map((hit) => hit.key);
-
-export const unitsBuilt = (reads: ZoteroReadsClient) =>
+export const unitsBuilt = <E>(
+  reads: ZoteroReadsClient,
+  indexes: Effect.Effect<readonly SearchIndexCoverage[], E>,
+) =>
   Effect.gen(function* () {
     for (;;) {
       const subscribed = yield* Deferred.make<void>();
@@ -167,8 +148,13 @@ export const unitsBuilt = (reads: ZoteroReadsClient) =>
         Effect.forkChild({ startImmediately: true }),
       );
       yield* Deferred.await(subscribed);
-      const answer = yield* Effect.result(reads.SearchUnits(unitRequest("")));
-      if (answer._tag === "Success" && answer.success.state._tag === "Ready")
+      const answer = yield* Effect.result(indexes);
+      if (
+        answer._tag === "Success" &&
+        answer.success.some(
+          ({ index, state }) => index === "units" && state._tag === "Ready",
+        )
+      )
         return yield* Fiber.interrupt(changed);
       yield* Fiber.join(changed);
     }
