@@ -26,6 +26,7 @@ import {
   filterFields,
   parseFilterRow,
 } from "@zotlit/template-workbench/core/filter-fields/index.ts";
+import { layerFullTextItemSearch } from "@zotlit/zotero-reads/worker/item-search.ts";
 
 import {
   conditionModel,
@@ -49,6 +50,7 @@ import {
   unitMatcher,
 } from "#__fixtures__/item-query/search-oracle.ts";
 import {
+  answeredResult,
   answeredRows,
   FIXTURE_LIBRARY,
   indexedKeyOf,
@@ -103,6 +105,20 @@ function answerGroups(groups: readonly OracleGroup[]): OracleGroup[] {
   return merged;
 }
 
+const searchesWithConditions = (
+  units: ReturnType<typeof readOracleUnits>,
+  tokens: ReturnType<typeof tokenizer>,
+) =>
+  conditionSearches(
+    searchStrings(units, tokens).map(({ search }) => search),
+    units
+      .filter(({ kind }) => kind === "annotation")
+      .map(({ fields }) =>
+        fields.flat().filter((token) => !/\p{sc=Han}/u.test(token)),
+      ),
+    conditionValues(),
+  );
+
 interface Difference {
   readonly dataset: string;
   readonly search: string;
@@ -131,15 +147,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const trashed = readTrashed(database.sqlite);
           const facts = readConditionFacts(database.sqlite);
           const filters = yield* scenarioFilters;
-          const searches = conditionSearches(
-            searchStrings(units, tokens).map(({ search }) => search),
-            units
-              .filter(({ kind }) => kind === "annotation")
-              .map(({ fields }) =>
-                fields.flat().filter((token) => !/\p{sc=Han}/u.test(token)),
-              ),
-            conditionValues(),
-          );
+          const searches = searchesWithConditions(units, tokens);
           const itemIDOf = new Map(
             (
               database.sqlite.prepare("select itemID from items").all() as {
@@ -375,6 +383,77 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             grouped: true,
             parts: true,
           });
+        }).pipe(Effect.scoped),
+      600_000,
+    );
+
+    it.effect(
+      "gives a search in a small set of papers the rows, the order, the matches and the counts of an uncut read of the whole index, and each other search the answer of the window, for 1,000 random searches with conditions on each dataset",
+      () =>
+        Effect.gen(function* () {
+          using database = openSearchDatabase();
+          database.sqlite.exec(MARKED);
+          const readsWith = (
+            unitWindow: number | undefined,
+            forceScan: boolean,
+          ) =>
+            searchReads(database.db, {
+              itemSearch: layerFullTextItemSearch({ slipTerms: 8, unitWindow }),
+              tuning: { forceScan },
+            });
+          const reads = yield* readsWith(2, false);
+          const uncut = yield* readsWith(undefined, true);
+          const windowed = yield* readsWith(2, true);
+          const searches = searchesWithConditions(
+            readOracleUnits(database.sqlite),
+            tokenizer(database.sqlite),
+          );
+          const differences: Difference[] = [];
+          const counts = { inSet: 0, windowed: 0, deeper: 0 };
+          for (const dataset of [ITEMS, ANNOTATIONS, ATTACHMENTS])
+            for (const { search, words } of searches) {
+              if (words === "") continue;
+              const request = {
+                search,
+                fields: ["matchCount", "matches"],
+                limit: null,
+              };
+              const answer = yield* reads.query(dataset, request);
+              if (Exit.isFailure(answer.exit)) continue;
+              const inSet = answer.asked[0]?.within !== undefined;
+              const window = yield* windowed.query(dataset, request);
+              const model = answeredResult(
+                inSet ? yield* uncut.query(dataset, request) : window,
+              );
+              counts[inSet ? "inSet" : "windowed"]++;
+              if (
+                inSet &&
+                answeredResult(window).search!.indexes.some(({ cut }) => cut)
+              )
+                counts.deeper++;
+              const told = ({ rows, search }: typeof model) => ({
+                rows,
+                indexes: search!.indexes,
+                found: search!.found,
+              });
+              if (
+                JSON.stringify(told(answer.exit.value)) !==
+                JSON.stringify(told(model))
+              )
+                differences.push({
+                  dataset: dataset.id,
+                  search,
+                  filter: null,
+                  engine: told(answer.exit.value),
+                  model: told(model),
+                });
+            }
+          expect(differences.slice(0, 5)).toEqual([]);
+          expect({
+            inSet: counts.inSet > 400,
+            deeper: counts.deeper > 100,
+            windowed: counts.windowed > 400,
+          }).toEqual({ inSet: true, deeper: true, windowed: true });
         }).pipe(Effect.scoped),
       600_000,
     );

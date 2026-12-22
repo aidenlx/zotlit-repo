@@ -36,7 +36,7 @@ type Lowering = <Item>(
   sources: CandidateSources,
 ) => SeekCandidateLeaf | null;
 
-const stringLiteral = <Item>(
+export const stringLiteral = <Item>(
   node: FilterNode<Item> | undefined,
 ): string | null =>
   node?.kind === "literal" && typeof node.value === "string"
@@ -113,7 +113,7 @@ export const LOWERINGS = {
   Lowering
 >;
 
-function allOf<Leaf>(
+export function allOf<Leaf>(
   branches: readonly (CandidatePlan<Leaf> | null)[],
 ): CandidatePlan<Leaf> | null {
   const plans = branches
@@ -198,7 +198,9 @@ export const CANDIDATE_FALLBACKS = [
   "parent-page-budget-exhausted",
 ] as const;
 
-export type CandidateFallback = (typeof CANDIDATE_FALLBACKS)[number];
+export type CandidateFallback =
+  | (typeof CANDIDATE_FALLBACKS)[number]
+  | "names-not-found";
 
 export const readCandidatePlan = Effect.fnUntraced(function* <Leaf>(
   plan: CandidatePlan<Leaf>,

@@ -87,20 +87,12 @@ const result = checkAgentDocs(root, {
       folder: ".agents/skills/verify-zotlit-plugin/features",
       tools: ["mise run walk", "pnpm e2e:mobile"],
     },
+    noAdrs: true,
     noSubmodules: true,
   },
 });
 for (const notice of result.notices) console.error(notice);
 failures.push(...result.failures);
-
-const adrs = await $({
-  cwd: root,
-  quiet: true,
-})`git ls-files --cached --others --exclude-standard -z -- ${":(glob)**/docs/adr/**"}`;
-for (const path of adrs.stdout.split("\0").filter(Boolean))
-  failures.push(
-    `${path} is an ADR. Put the reason in the pull request and enforce the decision in code. Cross-repository decisions belong in ZotLit Home.`,
-  );
 
 const readText = (path: string) => readFileSync(join(root, path), "utf8");
 failures.push(

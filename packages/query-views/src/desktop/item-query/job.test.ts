@@ -18,6 +18,7 @@ import {
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { ItemQueryStatementObserver } from "@zotlit/db/item-query";
 import { deadlineStop, ItemQuerySliceObserver } from "@zotlit/item-query";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import {
@@ -404,6 +405,54 @@ describe("the Query Job runner", () => {
           Effect.provide(testFileSystem),
         );
         expect(answered.summary).toMatchObject({ ok: true });
+      }),
+  );
+
+  const answerWithSlowScans = (filter: string) =>
+    Effect.gen(function* () {
+      const scenario = yield* scenarioOf();
+      let now = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()));
+      return yield* answerOf(
+        runner.answer(jobOf({ filter, fields: "title", limit: "2" }), {
+          client: scenario.db,
+          identity: Effect.succeed(MARKER),
+        }),
+      ).pipe(
+        Effect.provideService(ItemQueryStatementObserver, ({ reader }) => {
+          if (reader === "scan-page") now += 10_000;
+        }),
+        Effect.provide(testFileSystem),
+      );
+    });
+
+  it.effect(
+    "gives the rows, and the suggestions that it checked before the deadline of the query",
+    () =>
+      Effect.gen(function* () {
+        const { summary } = yield* answerWithSlowScans(
+          'title.length > 0 || collections.contains("no such path")',
+        );
+        expect(summary).toMatchObject({
+          returnedCount: 2,
+          warnings: [
+            { code: "unknown-collection", corrections: { length: 1 } },
+          ],
+        });
+      }),
+  );
+
+  it.effect(
+    "checks the suggestions of a query that fails before one deadline",
+    () =>
+      Effect.gen(function* () {
+        const failed = yield* Effect.flip(
+          answerWithSlowScans("title.length > 0 && year > 2015"),
+        );
+        expect(failed).toMatchObject({
+          diagnostic: { code: "unknown-field", corrections: { length: 2 } },
+        });
       }),
   );
 

@@ -16,8 +16,13 @@ import type {
   ItemQueryRequest,
   QueryDataset,
   QueryResult,
+  SearchRequest as PortRequest,
 } from "@zotlit/item-query";
-import { collectQuery, ItemQuerySearch } from "@zotlit/item-query";
+import {
+  collectQuery,
+  ItemQuerySearch,
+  ItemQueryTuning,
+} from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   FIXTURE_LIBRARY,
@@ -31,6 +36,7 @@ import {
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { Connection, layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 import type { QueryJobRunner } from "@zotlit/zotero-reads/worker/handlers.ts";
+import type { ItemSearch } from "@zotlit/zotero-reads/worker/item-search.ts";
 import { layerFullTextItemSearch } from "@zotlit/zotero-reads/worker/item-search.ts";
 import { withItemQueryScheduler } from "@zotlit/zotero-reads/worker/item-scan.ts";
 
@@ -196,6 +202,7 @@ export type SearchRequest = Omit<ItemQueryRequest, "libraries"> &
 
 export interface SearchAnswer {
   readonly exit: Exit.Exit<QueryResult, unknown>;
+  readonly asked: readonly PortRequest[];
 }
 
 export interface SearchReads {
@@ -210,7 +217,9 @@ type ItemIndexState = Effect.Success<
 >;
 
 export interface SearchReadsOptions {
+  readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
   readonly itemIndex?: ItemIndexState;
+  readonly tuning?: Partial<Effect.Success<typeof ItemQueryTuning>>;
 }
 
 const ATTACHMENT_PATHS = { dataDir: "/zotero", baseAttachmentPath: null };
@@ -218,7 +227,7 @@ const VAULT = { name: "Research", path: "/vaults/research" };
 
 export const searchReads = Effect.fnUntraced(function* (
   db: NodeDatabaseClient,
-  { itemIndex }: SearchReadsOptions = {},
+  { itemSearch, itemIndex, tuning }: SearchReadsOptions = {},
 ): Effect.fn.Return<SearchReads, never, Scope.Scope> {
   const pending = new Map<
     string,
@@ -228,6 +237,16 @@ export const searchReads = Effect.fnUntraced(function* (
     run: (job, read) =>
       Effect.gen(function* () {
         const entry = pending.get(job.id)!;
+        const asked: PortRequest[] = [];
+        const search = read.search;
+        const port = search && {
+          ...search,
+          find: (request: PortRequest) =>
+            Effect.suspend(() => {
+              asked.push(request);
+              return search.find(request);
+            }),
+        };
         const exit = yield* Effect.exit(
           collectQuery(entry.dataset, {
             libraries: SCENARIO_SEARCH_LIBRARIES,
@@ -239,11 +258,15 @@ export const searchReads = Effect.fnUntraced(function* (
               libraryRevision: read.libraryRevision,
               ...(read.recentRows && { recentRows: read.recentRows }),
             }),
-            Effect.provideService(ItemQuerySearch, read.search ?? null),
+            Effect.provideService(ItemQuerySearch, port ?? null),
+            Effect.provideService(ItemQueryTuning, {
+              ...(yield* ItemQueryTuning),
+              ...tuning,
+            }),
             withItemQueryScheduler,
           ),
         );
-        entry.answer = { exit };
+        entry.answer = { exit, asked };
         return { command: job.command };
       }),
     answer: () => Stream.empty,
@@ -263,7 +286,7 @@ export const searchReads = Effect.fnUntraced(function* (
         ).pipe(Layer.provide(shared));
   const reads = yield* inProcessClient(connection, {
     queryJobs: runner,
-    itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
+    itemSearch: itemSearch ?? layerFullTextItemSearch({ slipTerms: 8 }),
   });
   let jobs = 0;
   return {
