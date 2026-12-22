@@ -1,18 +1,24 @@
 import { it } from "@effect/vitest";
-import { Effect, Layer, Redacted } from "effect";
-import { createServer, request } from "node:http";
+import { Effect, Exit, Layer, Redacted, Scope } from "effect";
+import { Agent, createServer, request } from "node:http";
 import { expect } from "vitest";
 
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
-import {
-  arrayContaining,
-  objectContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
 
 import { localServer } from "./server.ts";
 
 import { searchService } from "#__fixtures__/item-query/search-cli.ts";
 import { openSearchDatabase } from "#__fixtures__/item-query/search-scenario.ts";
+
+const CURRENT = "2026-07-28";
+const TOOLS = [
+  "zotlit_query",
+  "zotlit_query_values",
+  "zotlit_query_schema",
+  "zotlit_query_guide",
+];
+
+type Headers = Record<string, string | undefined>;
 
 async function freePort() {
   await using server = createServer();
@@ -22,144 +28,178 @@ async function freePort() {
     throw new Error("Expected TCP");
   return address.port;
 }
-const client = (port: number) =>
-  function post(
-    method: string,
-    params: object = {},
-    headers: Record<string, string | undefined> = {},
-  ) {
-    return new Promise<{ status: number | undefined; text: string }>(
-      (resolve, reject) => {
-        const req = request(
-          {
-            hostname: "127.0.0.1",
-            port,
-            path: "/mcp",
-            method: "POST",
-            headers: {
+
+function client(port: number, agent?: Agent) {
+  return (method: string, params: object = {}, headers: Headers = {}) =>
+    Effect.promise(
+      () =>
+        new Promise<{ status: number | undefined; body: unknown }>(
+          (resolve, reject) => {
+            const sent = Object.entries({
               "content-type": "application/json",
               accept: "application/json, text/event-stream",
-              ...("authorization" in headers
-                ? {}
-                : { authorization: "Bearer secret" }),
-              ...Object.fromEntries(
-                Object.entries(headers).filter(([, v]) => v !== undefined),
-              ),
-            },
-          },
-          (res) => {
-            let text = "";
-            res.setEncoding("utf8");
-            res.on("data", (chunk) => {
-              text += chunk;
-            });
-            res.on("end", () => {
-              expect(res.headers["mcp-session-id"]).toBeUndefined();
-              resolve({ status: res.statusCode, text });
-            });
-          },
-        );
-        req.on("error", reject);
-        req.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }));
-      },
-    );
-  };
-it.effect(
-  "serves the fixture only to authorized local clients for the lifetime of the layer",
-  () =>
-    Effect.gen(function* () {
-      const port = yield* Effect.promise(() => freePort());
-      const post = client(port);
-      const db = yield* Effect.acquireDisposable(
-        Effect.sync(openSearchDatabase),
-      );
-      const runs = yield* searchService(db.db);
-      const expected = yield* runs.query(
-        cliInput({ fields: "title", limit: "1" }),
-      );
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* Layer.build(localServer(port, Redacted.make("secret"), runs));
-          const conflict = yield* Effect.flip(
-            Layer.build(localServer(port, Redacted.make("another"), runs)),
-          );
-          expect(conflict).toMatchObject({ _tag: "ServeError" });
-          yield* Effect.promise(async () => {
-            for (const authorization of [undefined, "Bearer wrong"])
-              expect((await post("ping", {}, { authorization })).status).toBe(
-                401,
-              );
-            for (const headers of [
-              { origin: "https://example.org" },
-              { host: "example.org" },
-            ])
-              expect((await post("ping", {}, headers)).status).toBe(403);
-            for (const protocolVersion of ["2025-06-18", "2025-11-25"]) {
-              const response = await post("initialize", {
-                protocolVersion,
-              });
-              expect(JSON.parse(response.text)).toMatchObject({
-                result: { protocolVersion },
-              });
-            }
-            const current = "2026-07-28";
-            const modern = (method: string) =>
-              post(
-                method,
-                {
-                  _meta: {
-                    "io.modelcontextprotocol/protocolVersion": current,
-                    "io.modelcontextprotocol/clientInfo": {
-                      name: "fixture",
-                      version: "1",
-                    },
-                    "io.modelcontextprotocol/clientCapabilities": {},
-                  },
-                },
-                { "mcp-protocol-version": current, "mcp-method": method },
-              );
-            expect((await modern("initialize")).status).toBe(404);
-            expect((await modern("server/discover")).text).toContain(
-              "zotlit-local",
+              authorization: "Bearer secret",
+              ...headers,
+            }).filter(
+              (header): header is [string, string] => header[1] !== undefined,
             );
-            for (const response of [
-              await modern("tools/list"),
-              await post("tools/list", {}, { origin: "http://localhost:1234" }),
-            ]) {
-              expect(JSON.parse(response.text)).toMatchObject({
-                result: {
-                  tools: arrayContaining(
-                    [
-                      "zotlit_query",
-                      "zotlit_query_values",
-                      "zotlit_query_schema",
-                      "zotlit_query_guide",
-                    ].map((name) => objectContaining({ name })),
-                  ),
-                },
-              });
-            }
-            const query = (args: object) =>
-              post("tools/call", {
-                name: "zotlit_query",
-                arguments: args,
-              });
-            const response = await query({ fields: "title", limit: 1 });
-            expect(JSON.parse(response.text)).toMatchObject({
-              result: {
-                isError: false,
-                content: [{ type: "text", text: expected }],
+            const req = request(
+              {
+                hostname: "127.0.0.1",
+                port,
+                path: "/mcp",
+                method: "POST",
+                agent,
+                headers: Object.fromEntries(sent),
               },
-            });
-            expect(response.text).toContain("title");
-            expect(
-              JSON.parse((await query({ output: "invalid" })).text),
-            ).toMatchObject({ result: { isError: true } });
-          });
-        }),
+              (res) => {
+                let text = "";
+                res.setEncoding("utf8");
+                res.on("data", (chunk) => {
+                  text += chunk;
+                });
+                res.on("end", () => {
+                  const body: unknown =
+                    text === "" ? undefined : JSON.parse(text);
+                  resolve({ status: res.statusCode, body });
+                });
+              },
+            );
+            req.on("error", reject);
+            req.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }));
+          },
+        ),
+    );
+}
+
+const fixture = Effect.gen(function* () {
+  const port = yield* Effect.promise(() => freePort());
+  const db = yield* Effect.acquireDisposable(Effect.sync(openSearchDatabase));
+  const runs = yield* searchService(db.db);
+  return { port, runs, token: () => Redacted.make("secret") };
+});
+
+it.effect("answers only a loopback request that has the current token", () =>
+  Effect.gen(function* () {
+    let current = "secret";
+    const options = yield* fixture;
+    yield* Layer.build(
+      localServer({ ...options, token: () => Redacted.make(current) }),
+    );
+    const post = client(options.port);
+    const statuses = (requests: readonly Headers[]) =>
+      Effect.forEach(
+        requests,
+        (headers) =>
+          Effect.map(post("ping", {}, headers), ({ status }) => status),
+        { concurrency: 1 },
       );
-      yield* Effect.promise(async () => {
-        await expect(post("ping")).rejects.toThrow();
+
+    const accepted = yield* statuses([
+      {},
+      { origin: "http://localhost:1234" },
+      { host: `localhost:${options.port}` },
+    ]);
+    expect(accepted).toEqual([200, 200, 200]);
+    const unauthorized = yield* statuses([
+      { authorization: undefined },
+      { authorization: "Bearer wrong!" },
+    ]);
+    expect(unauthorized).toEqual([401, 401]);
+    const refused = yield* statuses([
+      { origin: "https://example.org" },
+      { origin: "null" },
+      { host: "example.org" },
+      { host: `example.org:${options.port}` },
+    ]);
+    expect(refused).toEqual([403, 403, 403, 403]);
+
+    current = "renewed";
+    const renewed = yield* statuses([{}, { authorization: "Bearer renewed" }]);
+    expect(renewed).toEqual([401, 200]);
+  }),
+);
+
+it.effect("runs the read-only tools for current and older clients", () =>
+  Effect.gen(function* () {
+    const options = yield* fixture;
+    yield* Layer.build(localServer(options));
+    const post = client(options.port);
+    const older = (method: string, params?: object) =>
+      post(method, params, { origin: "http://localhost:1234" });
+    const modern = (method: string, params: object = {}, name?: string) =>
+      post(
+        method,
+        {
+          ...params,
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": CURRENT,
+            "io.modelcontextprotocol/clientInfo": {
+              name: "fixture",
+              version: "1",
+            },
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+        {
+          origin: "http://localhost:1234",
+          "mcp-protocol-version": CURRENT,
+          "mcp-method": method,
+          "mcp-name": name,
+        },
+      );
+    for (const protocolVersion of ["2025-06-18", "2025-11-25"]) {
+      const initialized = yield* older("initialize", { protocolVersion });
+      expect(initialized.body).toMatchObject({ result: { protocolVersion } });
+    }
+    const discovered = yield* modern("server/discover");
+    expect(discovered.status).toBe(200);
+
+    const rows = yield* options.runs.query(
+      cliInput({ fields: "title", limit: "1" }),
+    );
+    for (const send of [older, modern]) {
+      const listed = yield* send("tools/list");
+      expect(listed.body).toMatchObject({
+        result: { tools: TOOLS.map((name) => ({ name })) },
       });
-    }).pipe(Effect.scoped),
+      const call = (name: string, args: object) =>
+        Effect.map(
+          send("tools/call", { name, arguments: args }, name),
+          ({ body }) => body,
+        );
+      const answer = yield* call("zotlit_query", { fields: "title", limit: 1 });
+      expect(answer).toMatchObject({
+        result: { isError: false, content: [{ type: "text", text: rows }] },
+      });
+      const guide = yield* call("zotlit_query_guide", {});
+      expect(guide).toMatchObject({ result: { isError: false } });
+      for (const args of [{ filter: "(" }, { output: "/tmp/export.json" }]) {
+        const refused = yield* call("zotlit_query", args);
+        expect(refused).toMatchObject({ result: { isError: true } });
+      }
+    }
+  }),
+);
+
+it.effect("frees its port when it closes with a client connected", () =>
+  Effect.gen(function* () {
+    const options = yield* fixture;
+    const agent = yield* Effect.acquireRelease(
+      Effect.sync(() => new Agent({ keepAlive: true })),
+      (agent) => Effect.sync(() => agent.destroy()),
+    );
+    const post = client(options.port, agent);
+    const scope = yield* Scope.make();
+    yield* Scope.provide(Layer.build(localServer(options)), scope);
+    const before = yield* post("ping");
+    expect(before.status).toBe(200);
+    const taken = yield* Effect.flip(Layer.build(localServer(options)));
+    expect(taken).toMatchObject({ _tag: "ServeError" });
+
+    yield* Scope.close(scope, Exit.void);
+    yield* Layer.build(localServer(options));
+    const after = yield* post("ping");
+    expect(after.status).toBe(200);
+  }),
 );

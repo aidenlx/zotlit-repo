@@ -60,6 +60,7 @@ export type FluentMessages = {
   "zotlit-note-status-refreshed-title": never;
   "zotlit-note-status-refreshing-title": never;
   "zotlit-prefs-cloud-account": never;
+  "zotlit-prefs-cloud-account-checked": never;
   "zotlit-prefs-cloud-cancel": never;
   "zotlit-prefs-cloud-code-intro": never;
   "zotlit-prefs-cloud-copy": never;
@@ -67,6 +68,7 @@ export type FluentMessages = {
   "zotlit-prefs-cloud-failed": never;
   "zotlit-prefs-cloud-failed-denied": never;
   "zotlit-prefs-cloud-failed-expired": never;
+  "zotlit-prefs-cloud-failed-mint-unknown": never;
   "zotlit-prefs-cloud-failed-not-saved": never;
   "zotlit-prefs-cloud-failed-offline": never;
   "zotlit-prefs-cloud-failed-plan": never;

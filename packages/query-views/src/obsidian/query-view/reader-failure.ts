@@ -1,4 +1,4 @@
-import type { DIAGNOSTIC_HINTS } from "#worker/item-query/contract.ts";
+import type { AdapterDiagnosticCode } from "#worker/item-query/contract.ts";
 import type { QueryViewResult } from "#worker/item-query/query-view.ts";
 
 import { regex } from "@zotlit/config/regex";
@@ -13,7 +13,7 @@ export interface LibraryRead {
 }
 
 export type ViewFailureCode =
-  | keyof typeof DIAGNOSTIC_HINTS
+  | AdapterDiagnosticCode
   | ItemQueryErrorCode
   | "query-failed"
   | "vault-filter-nested"
@@ -26,6 +26,7 @@ export type ViewDiagnostic = ReaderDiagnosticSource & {
 };
 
 const FAILURE_MESSAGES = {
+  online_library_read_large_request: m.online_library_read_large_request,
   online_library_read_queue_full: m.online_library_read_queue_full,
   online_library_read_large_record: m.online_library_read_large_record,
   query_view_failure_library_loading: m.query_view_failure_library_loading,
@@ -79,6 +80,8 @@ export function readerFailure(
       return message("query_view_failure_library_not_found");
     case "online-read-busy":
       return message("online_library_read_queue_full");
+    case "online-request-too-large":
+      return message("online_library_read_large_request");
     case "online-record-too-large":
       return message("online_library_read_large_record");
     case "online-result-too-large":
@@ -116,6 +119,8 @@ export function readerFailure(
     case "formula-cycle":
     case "reads-faulted-formula":
     case "unsupported-regexp":
+    case "query-memory-limit":
+    case "query-time-limit":
     case "vault-filter-nested":
     case "vault-filter-mixed":
       return { kind: "query-text" };

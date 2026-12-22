@@ -18,20 +18,12 @@ import {
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
-import {
-  KEPT_ITEMS_KEY,
-  wholeKeptItemsOf,
-} from "#core/attachment-file/keep.ts";
 import { AttachmentStore } from "#worker/attachment-file/store.ts";
 
 export const SPACE_LIMITS = [1e9, 2e9, 5e9, 10e9] as const;
 export type SpaceLimit = (typeof SPACE_LIMITS)[number];
 export const DEFAULT_SPACE_LIMIT: SpaceLimit = 2e9;
 
-/**
- * The limit is a device key of the vault, as the kept set is: Obsidian Sync
- * carries it to no other device, whose space differs.
- */
 export const SPACE_LIMIT_KEY = "zotlit-attachment-space-limit";
 
 const decodeLimit = Schema.decodeUnknownOption(Schema.Literals(SPACE_LIMITS));
@@ -40,19 +32,10 @@ export function spaceLimitOf(raw: unknown): SpaceLimit {
   return Option.getOrElse(decodeLimit(raw), () => DEFAULT_SPACE_LIMIT);
 }
 
-export class KeptItemsUnreadable extends Schema.TaggedError<
-  KeptItemsUnreadable,
-  { readonly brand: unique symbol }
->()("KeptItemsUnreadable", {
-  message: Schema.String,
-  cause: Schema.optionalKey(Schema.Defect()),
-}) {}
-
 export type SpaceView =
   | { readonly kind: "reading" }
   | { readonly kind: "read"; readonly usage: StoreUsage }
-  | { readonly kind: "unavailable"; readonly failure: StoreFailed }
-  | { readonly kind: "kept-unreadable" };
+  | { readonly kind: "unavailable"; readonly failure: StoreFailed };
 
 export interface AttachmentSpaceShape {
   readonly limit: Effect.Effect<SpaceLimit>;
@@ -72,14 +55,12 @@ export interface AttachmentSpaceShape {
    * to no attachment. It fails with no removal when the kept set cannot be
    * read.
    */
-  readonly clear: Effect.Effect<Eviction, StoreFailed | KeptItemsUnreadable>;
+  readonly clear: Effect.Effect<Eviction, StoreFailed>;
   /**
    * Removes each file of the item that is not kept and not in use: the
    * `itemKey` that the owner records of the store name.
    */
-  remove(
-    itemKey: string,
-  ): Effect.Effect<Eviction, StoreFailed | KeptItemsUnreadable>;
+  remove(itemKey: string): Effect.Effect<Eviction, StoreFailed>;
 }
 
 /** The storage of attachment files; `None` in a build with no ZotLit Cloud. */
@@ -88,12 +69,6 @@ export class AttachmentSpace extends Context.Service<
   Option.Option<AttachmentSpaceShape>
 >()("zotlit/attachment-file/AttachmentSpace") {}
 
-/**
- * The storage of attachment files over the store of this vault. `open` gives
- * the attachments that a tab shows now. The kept set and the limit are read
- * from their device keys at each call, so the first eviction after a start
- * and a Keep download in flight see the kept set as the device key holds it.
- */
 export const layerAttachmentSpace = <R>(
   open: Effect.Effect<readonly string[], never, R>,
 ) =>
@@ -107,26 +82,6 @@ export const layerAttachmentSpace = <R>(
       const view = yield* SubscriptionRef.make<SpaceView>({ kind: "reading" });
       yield* Effect.addFinalizer(() => PubSub.shutdown(view.pubsub));
 
-      const keptItems = device.load(KEPT_ITEMS_KEY).pipe(
-        Effect.mapError((cause) =>
-          KeptItemsUnreadable.make({ message: cause.message, cause }),
-        ),
-        Effect.flatMap((raw) =>
-          Option.match(wholeKeptItemsOf(raw), {
-            onNone: () =>
-              Effect.fail(
-                KeptItemsUnreadable.make({
-                  message:
-                    "The kept set does not decode as a list of item keys",
-                }),
-              ),
-            onSome: (items) => Effect.succeed([...items]),
-          }),
-        ),
-        Effect.tapError(() =>
-          SubscriptionRef.set(view, { kind: "kept-unreadable" }),
-        ),
-      );
       const limit = device.load(SPACE_LIMIT_KEY).pipe(
         Effect.map((raw) => spaceLimitOf(raw)),
         Effect.orElseSucceed(() => DEFAULT_SPACE_LIMIT),
@@ -146,10 +101,9 @@ export const layerAttachmentSpace = <R>(
         );
 
       const evictTo = Effect.fnUntraced(function* (goal: EvictionGoal) {
-        const kept = yield* keptItems;
         const tabs = yield* openNow;
         return yield* shown(
-          store.evict(goal, { keptItems: kept, open: tabs }),
+          store.evict(goal, { open: tabs }),
           (eviction) => eviction.usage,
         );
       });
@@ -188,10 +142,7 @@ export const layerAttachmentSpace = <R>(
             Effect.withSpan("AttachmentSpace.view"),
           ),
           changes: SubscriptionRef.changes(view),
-          refresh: keptItems.pipe(
-            Effect.flatMap((kept) =>
-              shown(store.usage(kept), (usage) => usage),
-            ),
+          refresh: shown(store.usage, (usage) => usage).pipe(
             Effect.asVoid,
             Effect.catch((error) =>
               Effect.logWarning("The space in use was not read").pipe(

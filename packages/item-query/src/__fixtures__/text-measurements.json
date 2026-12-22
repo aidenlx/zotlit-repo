@@ -1,0 +1,5904 @@
+{
+  "workUnitNs": 14,
+  "rateTarget": 0.8,
+  "sizes": [
+    10000,
+    100000,
+    1000000
+  ],
+  "hosts": [
+    "node v26.13.1",
+    "workerd 1.20261207.1"
+  ],
+  "classes": [
+    "gc Cn",
+    "gc Co",
+    "gc Lo",
+    "gc So",
+    "ascii Ll",
+    "gc Ll",
+    "ascii Lu",
+    "gc Lu",
+    "gc Mn",
+    "ascii Sm",
+    "gc Sm",
+    "gc No",
+    "ascii Nd",
+    "gc Nd",
+    "gc Mc",
+    "ascii Po",
+    "gc Po",
+    "gc Lm",
+    "gc Nl",
+    "ascii Sk",
+    "gc Sk",
+    "ascii Ps",
+    "gc Ps",
+    "ascii Pe",
+    "gc Pe",
+    "gc Cf",
+    "ascii Pd",
+    "gc Pd",
+    "ascii Sc",
+    "gc Sc",
+    "gc Me",
+    "gc Pi",
+    "gc Pf",
+    "gc Lt",
+    "ascii Pc",
+    "gc Pc",
+    "ascii Zs",
+    "gc Zs",
+    "ascii Cc",
+    "gc Cc",
+    "gc Cs",
+    "gc Zl",
+    "gc Zp",
+    "ascii a",
+    "ascii words",
+    "ascii backtick",
+    "ascii all",
+    "cased Adlam",
+    "cased Armenian",
+    "cased Beria_Erfe",
+    "cased Cherokee",
+    "cased Common",
+    "cased Coptic",
+    "cased Cyrillic",
+    "cased Deseret",
+    "cased Garay",
+    "cased Georgian",
+    "cased Glagolitic",
+    "cased Greek",
+    "cased Inherited",
+    "cased Latin",
+    "cased Medefaidrin",
+    "cased Old_Hungarian",
+    "cased Osage",
+    "cased Vithkuqi",
+    "cased Warang_Citi",
+    "case expands",
+    "U+0130",
+    "U+0390",
+    "U+FB00",
+    "U+1E9E",
+    "U+03A3",
+    "U+0421",
+    "U+0F71",
+    "U+0F73",
+    "U+0F75",
+    "U+0F81",
+    "U+FDFA",
+    "sparse U+00E9",
+    "sparse U+0130",
+    "sparse U+2013",
+    "sparse U+4E2D",
+    "sparse U+20DD",
+    "sparse U+0F73",
+    "sparse U+2057",
+    "sparse U+FDFA",
+    "sparse U+1F600",
+    "mark runs Mn",
+    "mark runs Mc",
+    "mark runs Me",
+    "astral L",
+    "astral M",
+    "astral N",
+    "astral P",
+    "astral S",
+    "emoji sequences",
+    "ZWJ chain",
+    "collator pairs",
+    "collator starters",
+    "U+2C77",
+    "U+023D",
+    "U+1CA3",
+    "U+2081",
+    "U+110D",
+    "U+1F8E",
+    "U+0252",
+    "U+FCC00",
+    "U+2034",
+    "U+2057",
+    "U+208B",
+    "U+272C0",
+    "U+1B35",
+    "U+0A68",
+    "U+161D",
+    "U+1F0B"
+  ],
+  "worst": {
+    "number.toFixed": {
+      "ascii": {
+        "row": "number.toFixed | 1 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 349.3039818711557,
+        "base": 36,
+        "asciiText": 3,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "number.toFixed | 1 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 349.3039818711557,
+        "base": 36,
+        "asciiText": 3,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.time": {
+      "ascii": {
+        "row": "date.time | today() | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 1619.384765625,
+        "base": 206,
+        "asciiText": 8,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "date.time | today() | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 1619.384765625,
+        "base": 206,
+        "asciiText": 8,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.relative": {
+      "ascii": {
+        "row": "date.relative | today() | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 1591.078066914498,
+        "base": 206,
+        "asciiText": 5,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "date.relative | today() | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 1591.078066914498,
+        "base": 206,
+        "asciiText": 5,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "string.contains": {
+      "ascii": {
+        "row": "string.contains | text search | ascii a | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 14051.52224824356,
+        "base": 196,
+        "asciiText": 10000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 256
+      },
+      "mixed": {
+        "row": "string.contains | text search | sparse U+00E9 | 100000",
+        "host": "node v26.13.1",
+        "ns": 169633.33333333334,
+        "base": 1602,
+        "asciiText": 0,
+        "mixedText": 100000,
+        "otherText": 775,
+        "searchText": 256
+      },
+      "other": {
+        "row": "string.contains | text search | astral L | 10000",
+        "host": "node v26.13.1",
+        "ns": 39893.44262295082,
+        "base": 195,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 10000,
+        "searchText": 255
+      },
+      "search": {
+        "row": "string.contains | text search | ascii a | 10000",
+        "host": "node v26.13.1",
+        "ns": 8428.125,
+        "base": 196,
+        "asciiText": 10000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 256
+      },
+      "peak": {
+        "row": "string.contains | text search | astral L | 10000",
+        "host": "node v26.13.1",
+        "ns": 39893.44262295082,
+        "base": 195,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 10000,
+        "searchText": 255
+      }
+    },
+    "string.icontains": {
+      "ascii": {
+        "row": "string.icontains | text search | ascii backtick | 10000",
+        "host": "node v26.13.1",
+        "ns": 119346.9387755102,
+        "base": 196,
+        "asciiText": 10000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 256
+      },
+      "mixed": {
+        "row": "string.icontains | text \"x\" | sparse U+4E2D | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 2454528,
+        "base": 1598,
+        "asciiText": 0,
+        "mixedText": 100000,
+        "otherText": 775,
+        "searchText": 1
+      },
+      "other": {
+        "row": "string.icontains | text search | U+FDFA | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 3999914.6666666665,
+        "base": 192,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 10000,
+        "searchText": 15
+      },
+      "search": {
+        "row": "string.icontains | \"x\" search | U+FDFA | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 11709.75175644028,
+        "base": 36,
+        "asciiText": 1,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 15
+      },
+      "peak": {
+        "row": "string.icontains | \"x\" search | U+FDFA | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 11709.75175644028,
+        "base": 36,
+        "asciiText": 1,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 15
+      }
+    },
+    "string.containsAny": {
+      "ascii": {
+        "row": "string.containsAny | text search | ascii Pc | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 1272715.6363636365,
+        "base": 15665,
+        "asciiText": 2000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 256
+      },
+      "mixed": {
+        "row": "string.containsAny | text \"x\" | sparse U+2057 | 100000",
+        "host": "node v26.13.1",
+        "ns": 339714.28571428574,
+        "base": 1598,
+        "asciiText": 0,
+        "mixedText": 200000,
+        "otherText": 1550,
+        "searchText": 1
+      },
+      "other": {
+        "row": "string.containsAny | text search | astral S | 10000",
+        "host": "node v26.13.1",
+        "ns": 50683.16831683168,
+        "base": 195,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 20000,
+        "searchText": 255
+      },
+      "search": {
+        "row": "string.containsAny | text search | ascii a | 10000",
+        "host": "node v26.13.1",
+        "ns": 8255.813953488372,
+        "base": 196,
+        "asciiText": 20000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 256
+      },
+      "peak": {
+        "row": "string.containsAny | text search | astral S | 10000",
+        "host": "node v26.13.1",
+        "ns": 50683.16831683168,
+        "base": 195,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 20000,
+        "searchText": 255
+      }
+    },
+    "string.containsAll": {
+      "ascii": {
+        "row": "string.containsAll | text search | ascii Pc | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 16148.988819875776,
+        "base": 196,
+        "asciiText": 20000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 256
+      },
+      "mixed": {
+        "row": "string.containsAll | text search | sparse U+0130 | 10000",
+        "host": "node v26.13.1",
+        "ns": 34510.06711409396,
+        "base": 196,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 256
+      },
+      "other": {
+        "row": "string.containsAll | text search | astral L | 10000",
+        "host": "node v26.13.1",
+        "ns": 49266.666666666664,
+        "base": 195,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 20000,
+        "searchText": 255
+      },
+      "search": {
+        "row": "string.containsAll | text search | ascii a | 10000",
+        "host": "node v26.13.1",
+        "ns": 8109.947643979058,
+        "base": 196,
+        "asciiText": 20000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 256
+      },
+      "peak": {
+        "row": "string.containsAll | text search | sparse U+0130 | 10000",
+        "host": "node v26.13.1",
+        "ns": 34510.06711409396,
+        "base": 196,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 256
+      }
+    },
+    "string.replace": {
+      "ascii": {
+        "row": "string.replace | \"x\" /./gu text | ascii Sc | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 624992,
+        "base": 2789,
+        "asciiText": 150001,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "string.replace | \"x\" /\\x01/g text | sparse U+4E2D | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 55900.223602484475,
+        "base": 296,
+        "asciiText": 0,
+        "mixedText": 10002,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.replace | text /./gu second end | gc Zl | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 899993.6,
+        "base": 42441,
+        "asciiText": 0,
+        "mixedText": 40003,
+        "otherText": 40000,
+        "searchText": 0
+      },
+      "search": {
+        "row": "string.replace | \"x\" search \"x\" | U+0F73 | 10000",
+        "host": "node v26.13.1",
+        "ns": 557.373046875,
+        "base": 41,
+        "asciiText": 3,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 124
+      },
+      "peak": {
+        "row": "string.replace | text /./gu second end | gc Zl | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 899993.6,
+        "base": 42441,
+        "asciiText": 0,
+        "mixedText": 40003,
+        "otherText": 40000,
+        "searchText": 0
+      }
+    },
+    "string.split": {
+      "ascii": {
+        "row": "string.split | text search | ascii a | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 100000,
+        "base": 3169,
+        "asciiText": 200000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 256
+      },
+      "mixed": {
+        "row": "string.split | text \"x\" | sparse U+4E2D | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 62111.801242236026,
+        "base": 736,
+        "asciiText": 0,
+        "mixedText": 19923,
+        "otherText": 154,
+        "searchText": 1
+      },
+      "other": {
+        "row": "string.split | text \"x\" | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 37992.06349206349,
+        "base": 736,
+        "asciiText": 0,
+        "mixedText": 19923,
+        "otherText": 154,
+        "searchText": 1
+      },
+      "search": {
+        "row": "string.split | \"x\" search | U+FDFA | 1000000",
+        "host": "node v26.13.1",
+        "ns": 536.3438782902681,
+        "base": 41,
+        "asciiText": 2,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 15
+      },
+      "peak": {
+        "row": "string.split | \"x\" search | U+FDFA | 1000000",
+        "host": "node v26.13.1",
+        "ns": 536.3438782902681,
+        "base": 41,
+        "asciiText": 2,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 15
+      }
+    },
+    "function.list": {
+      "ascii": {
+        "row": "function.list | two | ascii a | 10000",
+        "host": "node v26.13.1",
+        "ns": 2787.444933920705,
+        "base": 356,
+        "asciiText": 20000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "function.list | text | sparse U+2057 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 39702.233250620346,
+        "base": 347,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "other": {
+        "row": "function.list | text | sparse U+1F600 | 10000",
+        "host": "node v26.13.1",
+        "ns": 29419.88950276243,
+        "base": 347,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 304,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "function.list | text | sparse U+2057 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 39702.233250620346,
+        "base": 347,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      }
+    },
+    "list.within": {
+      "ascii": {
+        "row": "list.within | [\"x\"] text | ascii Cc | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 3904.674736431082,
+        "base": 205,
+        "asciiText": 10001,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "list.within | [\"x\"] text | sparse U+2057 | 10000",
+        "host": "node v26.13.1",
+        "ns": 17074.21875,
+        "base": 205,
+        "asciiText": 0,
+        "mixedText": 10001,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.within | many \"x\" | sparse U+1F600 | 10000",
+        "host": "node v26.13.1",
+        "ns": 21725.49019607843,
+        "base": 1605,
+        "asciiText": 0,
+        "mixedText": 10315,
+        "otherText": 152,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.within | [\"x\"] text | sparse U+2057 | 10000",
+        "host": "node v26.13.1",
+        "ns": 17074.21875,
+        "base": 205,
+        "asciiText": 0,
+        "mixedText": 10001,
+        "otherText": 77,
+        "searchText": 0
+      }
+    },
+    "operator.==": {
+      "ascii": {
+        "row": "operator.== | text second end | ascii Sk | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 789477.052631579,
+        "base": 31292,
+        "asciiText": 3000003,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "operator.== | two half equalsEachOfTwo | sparse U+2057 | 10000",
+        "host": "node v26.13.1",
+        "ns": 28935.897435897437,
+        "base": 282,
+        "asciiText": 0,
+        "mixedText": 15000,
+        "otherText": 114,
+        "searchText": 0
+      },
+      "other": {
+        "row": "operator.== | two \"x\" | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 16349.84520123839,
+        "base": 204,
+        "asciiText": 0,
+        "mixedText": 10001,
+        "otherText": 76,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "operator.== | two half equalsEachOfTwo | sparse U+2057 | 10000",
+        "host": "node v26.13.1",
+        "ns": 28935.897435897437,
+        "base": 282,
+        "asciiText": 0,
+        "mixedText": 15000,
+        "otherText": 114,
+        "searchText": 0
+      }
+    },
+    "operator.!=": {
+      "ascii": {
+        "row": "operator.!= | two twoAgain | ascii Nd | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 12640.359550561798,
+        "base": 378,
+        "asciiText": 30000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "operator.!= | two half equalsEachOfTwo | sparse U+0F73 | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 300000,
+        "base": 2391,
+        "asciiText": 0,
+        "mixedText": 150000,
+        "otherText": 1161,
+        "searchText": 0
+      },
+      "other": {
+        "row": "operator.!= | two twoAgain | gc Nd | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 624992,
+        "base": 3190,
+        "asciiText": 0,
+        "mixedText": 300000,
+        "otherText": 300000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "operator.!= | two twoAgain | gc Nd | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 624992,
+        "base": 3190,
+        "asciiText": 0,
+        "mixedText": 300000,
+        "otherText": 300000,
+        "searchText": 0
+      }
+    },
+    "list.containsAll": {
+      "ascii": {
+        "row": "list.containsAll | [\"x\"] two | ascii Nd | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 4295.222178836392,
+        "base": 194,
+        "asciiText": 10000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "list.containsAll | two half equalsEachOfTwo | sparse U+00E9 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 43478.81739130435,
+        "base": 282,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 152,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.containsAll | [\"x\"] text | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 12650.455927051671,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.containsAll | [\"x\"] two | ascii Nd | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 4295.222178836392,
+        "base": 194,
+        "asciiText": 10000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "list.reverse": {
+      "ascii": {
+        "row": "list.reverse | two | ascii Pc | 10000",
+        "host": "node v26.13.1",
+        "ns": 2701.0810810810813,
+        "base": 356,
+        "asciiText": 20000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "list.reverse | two | sparse U+20DD | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 35518.95081967213,
+        "base": 356,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 152,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.reverse | two | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 30379.08496732026,
+        "base": 356,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 152,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.reverse | two | gc Po | 10000",
+        "host": "node v26.13.1",
+        "ns": 35537.5,
+        "base": 356,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 20000,
+        "searchText": 0
+      }
+    },
+    "list.filter": {
+      "ascii": {
+        "row": "list.filter | many \"x\" | ascii Pc | 10000",
+        "host": "node v26.13.1",
+        "ns": 24044.24778761062,
+        "base": 5682,
+        "asciiText": 20000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "list.filter | two \"x\" | sparse U+2057 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 3196500,
+        "base": 31348,
+        "asciiText": 0,
+        "mixedText": 2000000,
+        "otherText": 15500,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.filter | two half equalsEachOfTwo | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 28903.225806451614,
+        "base": 568,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 152,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.filter | two \"x\" | cased Beria_Erfe | 100000",
+        "host": "node v26.13.1",
+        "ns": 321200,
+        "base": 3224,
+        "asciiText": 0,
+        "mixedText": 200000,
+        "otherText": 200000,
+        "searchText": 0
+      }
+    },
+    "list.map": {
+      "ascii": {
+        "row": "list.map | two \"x\" | ascii Nd | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 31055.50310559006,
+        "base": 1662,
+        "asciiText": 100002,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "list.map | two half equalsEachOfTwo | sparse U+0130 | 10000",
+        "host": "node v26.13.1",
+        "ns": 35072.36842105263,
+        "base": 568,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 152,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.map | many \"x\" | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 29472.906403940888,
+        "base": 5526,
+        "asciiText": 0,
+        "mixedText": 10157,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.map | two half equalsEachOfTwo | sparse U+0130 | 10000",
+        "host": "node v26.13.1",
+        "ns": 35072.36842105263,
+        "base": 568,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 152,
+        "searchText": 0
+      }
+    },
+    "list.reduce": {
+      "ascii": {
+        "row": "list.reduce | [\"x\"] \"x\" two | ascii Pc | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 28795.979057591623,
+        "base": 1639,
+        "asciiText": 100002,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "list.reduce | [\"x\"] \"x\" two | sparse U+4E2D | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 17187.2,
+        "base": 233,
+        "asciiText": 0,
+        "mixedText": 10002,
+        "otherText": 76,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.reduce | two \"x\" \"x\" | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 15824.21875,
+        "base": 254,
+        "asciiText": 0,
+        "mixedText": 10002,
+        "otherText": 76,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.reduce | [\"x\"] \"x\" two | ascii Pc | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 28795.979057591623,
+        "base": 1639,
+        "asciiText": 100002,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "operator.<=": {
+      "ascii": {
+        "row": "operator.<= | text second case | ascii Cc | 100000",
+        "host": "node v26.13.1",
+        "ns": 566500,
+        "base": 3176,
+        "asciiText": 200002,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "operator.<= | text second case | sparse U+2057 | 10000",
+        "host": "node v26.13.1",
+        "ns": 237636.36363636365,
+        "base": 364,
+        "asciiText": 0,
+        "mixedText": 20002,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "other": {
+        "row": "operator.<= | text second case | U+0F81 | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 38999808,
+        "base": 3176,
+        "asciiText": 0,
+        "mixedText": 200002,
+        "otherText": 200000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "operator.<= | text second case | U+0F81 | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 38999808,
+        "base": 3176,
+        "asciiText": 0,
+        "mixedText": 200002,
+        "otherText": 200000,
+        "searchText": 0
+      }
+    },
+    "operator.<": {
+      "ascii": {
+        "row": "operator.< | text second case | ascii Cc | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 5500032,
+        "base": 31302,
+        "asciiText": 2000002,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "operator.< | text second case | sparse U+0F73 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 324324.3243243243,
+        "base": 364,
+        "asciiText": 0,
+        "mixedText": 20002,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "other": {
+        "row": "operator.< | text second case | U+0F81 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 4000000,
+        "base": 364,
+        "asciiText": 0,
+        "mixedText": 20002,
+        "otherText": 20000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "operator.< | text second case | U+0F81 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 4000000,
+        "base": 364,
+        "asciiText": 0,
+        "mixedText": 20002,
+        "otherText": 20000,
+        "searchText": 0
+      }
+    },
+    "operator.>": {
+      "ascii": {
+        "row": "operator.> | text second case | ascii Nd | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 58593,
+        "base": 364,
+        "asciiText": 20002,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "operator.> | text second case | sparse U+2057 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 235294.11764705883,
+        "base": 364,
+        "asciiText": 0,
+        "mixedText": 20002,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "other": {
+        "row": "operator.> | text second case | U+0F81 | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 41999872,
+        "base": 3176,
+        "asciiText": 0,
+        "mixedText": 200002,
+        "otherText": 200000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "operator.> | text second case | U+0F81 | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 41999872,
+        "base": 3176,
+        "asciiText": 0,
+        "mixedText": 200002,
+        "otherText": 200000,
+        "searchText": 0
+      }
+    },
+    "operator.[]": {
+      "ascii": {
+        "row": "operator.[] | text second case | ascii Cc | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 6999936,
+        "base": 31286,
+        "asciiText": 7242430,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "operator.[] | \"x\" text | sparse U+0F73 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 7355000,
+        "base": 15661,
+        "asciiText": 0,
+        "mixedText": 3100787,
+        "otherText": 15502,
+        "searchText": 0
+      },
+      "other": {
+        "row": "operator.[] | \"x\" text | gc Cs | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 6000042.666666667,
+        "base": 1598,
+        "asciiText": 0,
+        "mixedText": 699513,
+        "otherText": 100098,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "operator.[] | \"x\" text | gc Cs | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 6000042.666666667,
+        "base": 1598,
+        "asciiText": 0,
+        "mixedText": 699513,
+        "otherText": 100098,
+        "searchText": 0
+      }
+    },
+    "any.toString": {
+      "ascii": {
+        "row": "any.toString | many | ascii a | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 1444437.3333333333,
+        "base": 62532,
+        "asciiText": 2031248,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "any.toString | text | sparse U+0130 | 100000",
+        "host": "node v26.13.1",
+        "ns": 337066.6666666667,
+        "base": 3156,
+        "asciiText": 0,
+        "mixedText": 200000,
+        "otherText": 1550,
+        "searchText": 0
+      },
+      "other": {
+        "row": "any.toString | many | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 29372.41379310345,
+        "base": 820,
+        "asciiText": 0,
+        "mixedText": 20312,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "any.toString | text | sparse U+0130 | 100000",
+        "host": "node v26.13.1",
+        "ns": 337066.6666666667,
+        "base": 3156,
+        "asciiText": 0,
+        "mixedText": 200000,
+        "otherText": 1550,
+        "searchText": 0
+      }
+    },
+    "string.startsWith": {
+      "ascii": {
+        "row": "string.startsWith | text second same | ascii Cc | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 333330.962962963,
+        "base": 3160,
+        "asciiText": 200000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "string.startsWith | text second same | sparse U+20DD | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 59459.80540540541,
+        "base": 348,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.startsWith | \"x\" text | sparse U+1F600 | 10000",
+        "host": "node v26.13.1",
+        "ns": 16273.4375,
+        "base": 192,
+        "asciiText": 0,
+        "mixedText": 10001,
+        "otherText": 152,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "string.startsWith | text second same | sparse U+20DD | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 59459.80540540541,
+        "base": 348,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      }
+    },
+    "string.endsWith": {
+      "ascii": {
+        "row": "string.endsWith | text second end | ascii Zs | 100000",
+        "host": "node v26.13.1",
+        "ns": 306750,
+        "base": 3160,
+        "asciiText": 200002,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "string.endsWith | text second end | sparse U+2057 | 10000",
+        "host": "node v26.13.1",
+        "ns": 59505.747126436785,
+        "base": 348,
+        "asciiText": 0,
+        "mixedText": 20002,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.endsWith | text \"x\" | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 16378.90625,
+        "base": 192,
+        "asciiText": 0,
+        "mixedText": 10001,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "string.endsWith | text second end | sparse U+2057 | 10000",
+        "host": "node v26.13.1",
+        "ns": 59505.747126436785,
+        "base": 348,
+        "asciiText": 0,
+        "mixedText": 20002,
+        "otherText": 154,
+        "searchText": 0
+      }
+    },
+    "string.title": {
+      "ascii": {
+        "row": "string.title | text | ascii Zs | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 1272738.9090909092,
+        "base": 31282,
+        "asciiText": 2000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "string.title | text | sparse U+0130 | 10000",
+        "host": "node v26.13.1",
+        "ns": 51252.42718446602,
+        "base": 2228,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.title | text | gc Zs | 10000",
+        "host": "node v26.13.1",
+        "ns": 82750,
+        "base": 344,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 20000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "string.title | text | sparse U+0130 | 10000",
+        "host": "node v26.13.1",
+        "ns": 51252.42718446602,
+        "base": 2228,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      }
+    },
+    "any.isType": {
+      "mixed": {
+        "row": "any.isType | \"x\" text | sparse U+20DD | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 68323.37888198758,
+        "base": 192,
+        "asciiText": 0,
+        "mixedText": 31078,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "any.isType | text second end | ascii Cc | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 93750,
+        "base": 348,
+        "asciiText": 72430,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "any.isType | \"x\" text | gc Cs | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 6500096,
+        "base": 1598,
+        "asciiText": 0,
+        "mixedText": 699513,
+        "otherText": 100098,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "any.isType | \"x\" text | gc Cs | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 6500096,
+        "base": 1598,
+        "asciiText": 0,
+        "mixedText": 699513,
+        "otherText": 100098,
+        "searchText": 0
+      }
+    },
+    "string.fold": {
+      "mixed": {
+        "row": "string.fold | text | sparse U+0130 | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 20999936,
+        "base": 31282,
+        "asciiText": 0,
+        "mixedText": 2000000,
+        "otherText": 7751,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "string.fold | text | ascii Sk | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 10000000,
+        "base": 31282,
+        "asciiText": 2000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.fold | text | mark runs Me | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 279000064,
+        "base": 15657,
+        "asciiText": 0,
+        "mixedText": 2016393,
+        "otherText": 1983605,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "string.fold | text | mark runs Me | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 279000064,
+        "base": 15657,
+        "asciiText": 0,
+        "mixedText": 2016393,
+        "otherText": 1983605,
+        "searchText": 0
+      }
+    },
+    "list.contains": {
+      "mixed": {
+        "row": "list.contains | two \"x\" | sparse U+0F73 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 18750,
+        "base": 210,
+        "asciiText": 0,
+        "mixedText": 10001,
+        "otherText": 76,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "list.contains | two twoAgain | ascii Ll | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 631578.947368421,
+        "base": 31308,
+        "asciiText": 2000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.contains | [\"x\"] two | mark runs Mn | 1000000",
+        "host": "node v26.13.1",
+        "ns": 2011500,
+        "base": 15662,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 988768,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.contains | two \"x\" | sparse U+0F73 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 18750,
+        "base": 210,
+        "asciiText": 0,
+        "mixedText": 10001,
+        "otherText": 76,
+        "searchText": 0
+      }
+    },
+    "list.icontains": {
+      "mixed": {
+        "row": "list.icontains | [\"x\"] text | sparse U+FDFA | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 218181.81818181818,
+        "base": 205,
+        "asciiText": 0,
+        "mixedText": 10001,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "list.icontains | many \"x\" | ascii backtick | 1000000",
+        "host": "node v26.13.1",
+        "ns": 13141000,
+        "base": 156286,
+        "asciiText": 1000001,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.icontains | two \"x\" | U+FDFA | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 4666624,
+        "base": 210,
+        "asciiText": 0,
+        "mixedText": 10001,
+        "otherText": 10000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.icontains | two \"x\" | U+FDFA | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 4666624,
+        "base": 210,
+        "asciiText": 0,
+        "mixedText": 10001,
+        "otherText": 10000,
+        "searchText": 0
+      }
+    },
+    "list.containsAny": {
+      "mixed": {
+        "row": "list.containsAny | [\"x\"] two | sparse U+4E2D | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 19492.927875243666,
+        "base": 194,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 76,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "list.containsAny | [\"x\"] two | ascii Ll | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 3662.0625,
+        "base": 194,
+        "asciiText": 10000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.containsAny | [\"x\"] text | gc So | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 1999981.7142857143,
+        "base": 15657,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 1000000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.containsAny | [\"x\"] two | sparse U+4E2D | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 19492.927875243666,
+        "base": 194,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 76,
+        "searchText": 0
+      }
+    },
+    "list.slice": {
+      "mixed": {
+        "row": "list.slice | two 1 | sparse U+00E9 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 41198.74157303371,
+        "base": 279,
+        "asciiText": 0,
+        "mixedText": 15000,
+        "otherText": 114,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "list.slice | two 1 | ascii Pc | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 30054.819672131147,
+        "base": 2388,
+        "asciiText": 150000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.slice | many 1 | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 28956.8345323741,
+        "base": 1286,
+        "asciiText": 0,
+        "mixedText": 19936,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.slice | two 1 | sparse U+00E9 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 41198.74157303371,
+        "base": 279,
+        "asciiText": 0,
+        "mixedText": 15000,
+        "otherText": 114,
+        "searchText": 0
+      }
+    },
+    "list.sort": {
+      "mixed": {
+        "row": "list.sort | many | sparse U+20DD | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 201999872,
+        "base": 2910120,
+        "asciiText": 0,
+        "mixedText": 24280704,
+        "otherText": 184324,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "list.sort | many | ascii Cc | 1000000",
+        "host": "node v26.13.1",
+        "ns": 48704000,
+        "base": 1531112,
+        "asciiText": 13248640,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.sort | many | mark runs Me | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 194000128,
+        "base": 236198,
+        "asciiText": 0,
+        "mixedText": 1988704,
+        "otherText": 1956352,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.sort | many | mark runs Me | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 194000128,
+        "base": 236198,
+        "asciiText": 0,
+        "mixedText": 1988704,
+        "otherText": 1956352,
+        "searchText": 0
+      }
+    },
+    "list.named": {
+      "mixed": {
+        "row": "list.named | two \"x\" | sparse U+4E2D | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 500000,
+        "base": 326,
+        "asciiText": 0,
+        "mixedText": 20002,
+        "otherText": 152,
+        "searchText": 1
+      },
+      "ascii": {
+        "row": "list.named | two \"x\" | ascii backtick | 10000",
+        "host": "node v26.13.1",
+        "ns": 115209.30232558139,
+        "base": 326,
+        "asciiText": 20002,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 1
+      },
+      "other": {
+        "row": "list.named | two \"x\" | U+FDFA | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 8999936,
+        "base": 326,
+        "asciiText": 0,
+        "mixedText": 20002,
+        "otherText": 20000,
+        "searchText": 1
+      },
+      "search": {
+        "row": "list.named | [\"x\"] search | U+FDFA | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 21484,
+        "base": 107,
+        "asciiText": 17,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 15
+      },
+      "peak": {
+        "row": "list.named | [\"x\"] search | U+FDFA | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 21484,
+        "base": 107,
+        "asciiText": 17,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 15
+      }
+    },
+    "regexp.matches": {
+      "mixed": {
+        "row": "regexp.matches | /./gu text | sparse U+0F73 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 1719500,
+        "base": 140773,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 7751,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "regexp.matches | /./gu text | ascii Ll | 10000",
+        "host": "node v26.13.1",
+        "ns": 2966.6460778258183,
+        "base": 1609,
+        "asciiText": 10000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "regexp.matches | /\\x01/g text | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 14958.677685950413,
+        "base": 1542,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "regexp.matches | /./gu text | sparse U+0F73 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 1719500,
+        "base": 140773,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 7751,
+        "searchText": 0
+      }
+    },
+    "operator.>=": {
+      "mixed": {
+        "row": "operator.>= | text second case | sparse U+0F73 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 24614000,
+        "base": 31302,
+        "asciiText": 0,
+        "mixedText": 2000002,
+        "otherText": 15502,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "operator.>= | text second case | ascii Cc | 100000",
+        "host": "node v26.13.1",
+        "ns": 550363.6363636364,
+        "base": 3176,
+        "asciiText": 200002,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "operator.>= | text second case | U+0F81 | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 39000064,
+        "base": 3176,
+        "asciiText": 0,
+        "mixedText": 200002,
+        "otherText": 200000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "operator.>= | text second case | U+0F81 | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 39000064,
+        "base": 3176,
+        "asciiText": 0,
+        "mixedText": 200002,
+        "otherText": 200000,
+        "searchText": 0
+      }
+    },
+    "operator.+": {
+      "mixed": {
+        "row": "operator.+ | many \"x\" | sparse U+0130 | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 535716.5714285715,
+        "base": 7898,
+        "asciiText": 0,
+        "mixedText": 203126,
+        "otherText": 1550,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "operator.+ | \"x\" many | ascii Lu | 1000000",
+        "host": "node v26.13.1",
+        "ns": 1126600,
+        "base": 62536,
+        "asciiText": 1000064,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "operator.+ | text \"x\" | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 33067.11409395973,
+        "base": 348,
+        "asciiText": 0,
+        "mixedText": 20002,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "operator.+ | many \"x\" | sparse U+0130 | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 535716.5714285715,
+        "base": 7898,
+        "asciiText": 0,
+        "mixedText": 203126,
+        "otherText": 1550,
+        "searchText": 0
+      }
+    },
+    "operator.!": {
+      "mixed": {
+        "row": "operator.! | text | sparse U+0130 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 19531,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "operator.! | text | ascii Lu | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 351356.54054054053,
+        "base": 15657,
+        "asciiText": 1000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "operator.! | two | sparse U+FDFA | 10000",
+        "host": "node v26.13.1",
+        "ns": 16292.96875,
+        "base": 194,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 76,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "operator.! | text | sparse U+0130 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 19531,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 77,
+        "searchText": 0
+      }
+    },
+    "function.number": {
+      "mixed": {
+        "row": "function.number | two | sparse U+00E9 | 100000",
+        "host": "node v26.13.1",
+        "ns": 169724.1379310345,
+        "base": 1600,
+        "asciiText": 0,
+        "mixedText": 100000,
+        "otherText": 774,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "function.number | text | ascii Nd | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 2749952,
+        "base": 15657,
+        "asciiText": 1000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "function.number | text | gc Zs | 100000",
+        "host": "node v26.13.1",
+        "ns": 281750,
+        "base": 1594,
+        "asciiText": 0,
+        "mixedText": 100000,
+        "otherText": 100000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "function.number | text | ascii Nd | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 2749952,
+        "base": 15657,
+        "asciiText": 1000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "string.repeat": {
+      "mixed": {
+        "row": "string.repeat | text 1 | sparse U+0130 | 10000",
+        "host": "node v26.13.1",
+        "ns": 33651.31578947369,
+        "base": 348,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "string.repeat | text 1 | ascii Ps | 10000",
+        "host": "node v26.13.1",
+        "ns": 3017.010935601458,
+        "base": 348,
+        "asciiText": 20000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.repeat | text 1 | sparse U+1F600 | 10000",
+        "host": "node v26.13.1",
+        "ns": 31551.724137931036,
+        "base": 348,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 304,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "string.repeat | text 1 | sparse U+0130 | 10000",
+        "host": "node v26.13.1",
+        "ns": 33651.31578947369,
+        "base": 348,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      }
+    },
+    "string.reverse": {
+      "mixed": {
+        "row": "string.reverse | text | sparse U+2057 | 10000",
+        "host": "node v26.13.1",
+        "ns": 214227.27272727274,
+        "base": 344,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "string.reverse | text | ascii Ll | 100000",
+        "host": "node v26.13.1",
+        "ns": 1208000,
+        "base": 3156,
+        "asciiText": 200000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.reverse | text | gc Cs | 1000000",
+        "host": "node v26.13.1",
+        "ns": 23556000,
+        "base": 31282,
+        "asciiText": 0,
+        "mixedText": 2000000,
+        "otherText": 2000000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "string.reverse | text | sparse U+2057 | 10000",
+        "host": "node v26.13.1",
+        "ns": 214227.27272727274,
+        "base": 344,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      }
+    },
+    "list.isEmpty": {
+      "mixed": {
+        "row": "list.isEmpty | two | sparse U+4E2D | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 1666645.3333333333,
+        "base": 15662,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 7750,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "list.isEmpty | two | ascii Nd | 1000000",
+        "host": "node v26.13.1",
+        "ns": 269812.5,
+        "base": 15662,
+        "asciiText": 1000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.isEmpty | many | sparse U+1F600 | 10000",
+        "host": "node v26.13.1",
+        "ns": 16835.9375,
+        "base": 659,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 152,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.isEmpty | two | sparse U+4E2D | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 1666645.3333333333,
+        "base": 15662,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 7750,
+        "searchText": 0
+      }
+    },
+    "list.flat": {
+      "mixed": {
+        "row": "list.flat | many | sparse U+00E9 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 229165.33333333334,
+        "base": 1286,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "list.flat | many | ascii Ll | 10000",
+        "host": "node v26.13.1",
+        "ns": 9217.241379310344,
+        "base": 1286,
+        "asciiText": 20000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.flat | many | sparse U+1F600 | 10000",
+        "host": "node v26.13.1",
+        "ns": 31681.564245810056,
+        "base": 1286,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 304,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.flat | many | sparse U+00E9 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 229165.33333333334,
+        "base": 1286,
+        "asciiText": 0,
+        "mixedText": 20000,
+        "otherText": 154,
+        "searchText": 0
+      }
+    },
+    "list.join": {
+      "mixed": {
+        "row": "list.join | [\"x\"] text | sparse U+00E9 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 30445.414519906324,
+        "base": 199,
+        "asciiText": 0,
+        "mixedText": 10002,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "list.join | many \"x\" | ascii Po | 1000000",
+        "host": "node v26.13.1",
+        "ns": 1074000,
+        "base": 62536,
+        "asciiText": 1000064,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.join | many \"x\" | sparse U+1F600 | 10000",
+        "host": "node v26.13.1",
+        "ns": 28183.54430379747,
+        "base": 821,
+        "asciiText": 0,
+        "mixedText": 20157,
+        "otherText": 304,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.join | [\"x\"] text | sparse U+00E9 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 30445.414519906324,
+        "base": 199,
+        "asciiText": 0,
+        "mixedText": 10002,
+        "otherText": 77,
+        "searchText": 0
+      }
+    },
+    "list.unique": {
+      "mixed": {
+        "row": "list.unique | many | sparse U+2057 | 10000",
+        "host": "node v26.13.1",
+        "ns": 1563750,
+        "base": 53756,
+        "asciiText": 0,
+        "mixedText": 570848,
+        "otherText": 4342,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "list.unique | two | ascii Pc | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 39062,
+        "base": 2390,
+        "asciiText": 200000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.unique | many | cased Beria_Erfe | 1000000",
+        "host": "node v26.13.1",
+        "ns": 40010000,
+        "base": 1281232,
+        "asciiText": 0,
+        "mixedText": 14000000,
+        "otherText": 14000000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.unique | many | cased Beria_Erfe | 1000000",
+        "host": "node v26.13.1",
+        "ns": 40010000,
+        "base": 1281232,
+        "asciiText": 0,
+        "mixedText": 14000000,
+        "otherText": 14000000,
+        "searchText": 0
+      }
+    },
+    "date.format": {
+      "mixed": {
+        "row": "date.format | today() text | sparse U+20DD | 100000",
+        "host": "node v26.13.1",
+        "ns": 338071.4285714286,
+        "base": 3334,
+        "asciiText": 0,
+        "mixedText": 200000,
+        "otherText": 1550,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "date.format | today() text | ascii Pc | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 545454.5454545454,
+        "base": 31460,
+        "asciiText": 2000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "date.format | today() text | gc Sm | 1000000",
+        "host": "node v26.13.1",
+        "ns": 4410000,
+        "base": 31460,
+        "asciiText": 0,
+        "mixedText": 2000000,
+        "otherText": 2000000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "date.format | today() text | sparse U+20DD | 100000",
+        "host": "node v26.13.1",
+        "ns": 338071.4285714286,
+        "base": 3334,
+        "asciiText": 0,
+        "mixedText": 200000,
+        "otherText": 1550,
+        "searchText": 0
+      }
+    },
+    "string.length": {
+      "mixed": {
+        "row": "string.length | text | sparse U+0F73 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 1675000,
+        "base": 15657,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 7751,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "string.length | text | ascii Pd | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 4099.428259087183,
+        "base": 188,
+        "asciiText": 10000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.length | text | sparse U+1F600 | 10000",
+        "host": "node v26.13.1",
+        "ns": 16003.90625,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 152,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "string.length | text | sparse U+0F73 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 1675000,
+        "base": 15657,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 7751,
+        "searchText": 0
+      }
+    },
+    "list.length": {
+      "mixed": {
+        "row": "list.length | two | sparse U+2057 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 1614000,
+        "base": 15662,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 7750,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "list.length | two | ascii Sk | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 324324.3243243243,
+        "base": 15662,
+        "asciiText": 1000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "list.length | many | sparse U+1F600 | 10000",
+        "host": "node v26.13.1",
+        "ns": 14459.016393442624,
+        "base": 659,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 152,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "list.length | two | sparse U+2057 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 1614000,
+        "base": 15662,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 7750,
+        "searchText": 0
+      }
+    },
+    "any.isTruthy": {
+      "ascii": {
+        "row": "any.isTruthy | two | ascii Zs | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 333327.51515151514,
+        "base": 15662,
+        "asciiText": 1000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "any.isTruthy | two | sparse U+00E9 | 10000",
+        "host": "node v26.13.1",
+        "ns": 17382.8125,
+        "base": 194,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 76,
+        "searchText": 0
+      },
+      "other": {
+        "row": "any.isTruthy | text | gc Lo | 10000",
+        "host": "node v26.13.1",
+        "ns": 14317.41573033708,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 10000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "any.isTruthy | two | sparse U+00E9 | 10000",
+        "host": "node v26.13.1",
+        "ns": 17382.8125,
+        "base": 194,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 76,
+        "searchText": 0
+      }
+    },
+    "string.isEmpty": {
+      "ascii": {
+        "row": "string.isEmpty | text | ascii Sk | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 33707.62546816479,
+        "base": 1594,
+        "asciiText": 100000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "string.isEmpty | text | sparse U+1F600 | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 1818181.8181818181,
+        "base": 15657,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 15384,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.isEmpty | text | gc Lo | 10000",
+        "host": "node v26.13.1",
+        "ns": 13504.249291784703,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 10000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "string.isEmpty | text | sparse U+1F600 | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 1818181.8181818181,
+        "base": 15657,
+        "asciiText": 0,
+        "mixedText": 1000000,
+        "otherText": 15384,
+        "searchText": 0
+      }
+    },
+    "string.slice": {
+      "ascii": {
+        "row": "string.slice | text 1 | ascii Ll | 10000",
+        "host": "node v26.13.1",
+        "ns": 2935.5057705363206,
+        "base": 348,
+        "asciiText": 19999,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "string.slice | text 1 | sparse U+00E9 | 10000",
+        "host": "node v26.13.1",
+        "ns": 32986.92810457516,
+        "base": 348,
+        "asciiText": 0,
+        "mixedText": 19999,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.slice | text 1 | sparse U+0F73 | 10000",
+        "host": "node v26.13.1",
+        "ns": 28164.634146341465,
+        "base": 348,
+        "asciiText": 0,
+        "mixedText": 19999,
+        "otherText": 154,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "string.slice | text 1 | sparse U+00E9 | 10000",
+        "host": "node v26.13.1",
+        "ns": 32986.92810457516,
+        "base": 348,
+        "asciiText": 0,
+        "mixedText": 19999,
+        "otherText": 154,
+        "searchText": 0
+      }
+    },
+    "function.duration": {
+      "mixed": {
+        "row": "function.duration | text | sparse U+0F73 | 10000",
+        "host": "node v26.13.1",
+        "ns": 33013.51351351351,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "function.duration | text | ascii Nd | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 1666673.7777777778,
+        "base": 15657,
+        "asciiText": 1000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "function.duration | text | sparse U+0F73 | 10000",
+        "host": "node v26.13.1",
+        "ns": 33013.51351351351,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "function.duration | text | sparse U+0F73 | 10000",
+        "host": "node v26.13.1",
+        "ns": 33013.51351351351,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 77,
+        "searchText": 0
+      }
+    },
+    "string.lower": {
+      "mixed": {
+        "row": "string.lower | text | sparse U+0130 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 4060000,
+        "base": 15657,
+        "asciiText": 0,
+        "mixedText": 2007751,
+        "otherText": 15502,
+        "searchText": 0
+      },
+      "ascii": {
+        "row": "string.lower | text | ascii all | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 391312.6956521739,
+        "base": 31282,
+        "asciiText": 2000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.lower | text | case expands | 100000",
+        "host": "node v26.13.1",
+        "ns": 1112800,
+        "base": 3171,
+        "asciiText": 0,
+        "mixedText": 200971,
+        "otherText": 200000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "string.lower | text | case expands | 100000",
+        "host": "node v26.13.1",
+        "ns": 1112800,
+        "base": 3171,
+        "asciiText": 0,
+        "mixedText": 200971,
+        "otherText": 200000,
+        "searchText": 0
+      }
+    },
+    "function.date": {
+      "ascii": {
+        "row": "function.date | text | ascii Zs | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 687504,
+        "base": 15657,
+        "asciiText": 1000000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "function.date | text | sparse U+20DD | 10000",
+        "host": "node v26.13.1",
+        "ns": 17125,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 77,
+        "searchText": 0
+      },
+      "other": {
+        "row": "function.date | text | gc Zs | 10000",
+        "host": "node v26.13.1",
+        "ns": 28360.94674556213,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 10000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "function.date | text | gc Zs | 10000",
+        "host": "node v26.13.1",
+        "ns": 28360.94674556213,
+        "base": 188,
+        "asciiText": 0,
+        "mixedText": 10000,
+        "otherText": 10000,
+        "searchText": 0
+      }
+    },
+    "string.trim": {
+      "ascii": {
+        "row": "string.trim | text | ascii Zs | 100000",
+        "host": "node v26.13.1",
+        "ns": 58370.37037037037,
+        "base": 1594,
+        "asciiText": 100000,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      },
+      "mixed": {
+        "row": "string.trim | text | sparse U+0130 | 1000000",
+        "host": "workerd 1.20261207.1",
+        "ns": 4000000,
+        "base": 31282,
+        "asciiText": 0,
+        "mixedText": 2000000,
+        "otherText": 15502,
+        "searchText": 0
+      },
+      "other": {
+        "row": "string.trim | text | gc Zs | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 236362.47272727272,
+        "base": 1594,
+        "asciiText": 0,
+        "mixedText": 100000,
+        "otherText": 100000,
+        "searchText": 0
+      },
+      "peak": {
+        "row": "string.trim | text | gc Zs | 100000",
+        "host": "workerd 1.20261207.1",
+        "ns": 236362.47272727272,
+        "base": 1594,
+        "asciiText": 0,
+        "mixedText": 100000,
+        "otherText": 100000,
+        "searchText": 0
+      }
+    },
+    "function.min": {
+      "peak": {
+        "row": "function.min | 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 262.807614920291,
+        "base": 32,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "function.max": {
+      "peak": {
+        "row": "function.max | 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 230.67152639717253,
+        "base": 32,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "function.now": {
+      "peak": {
+        "row": "function.now |  | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 163.9171138257792,
+        "base": 178,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "function.today": {
+      "peak": {
+        "row": "function.today |  | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 669.4389625035241,
+        "base": 178,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "function.hasTag": {
+      "peak": {
+        "row": "function.hasTag | \"x\" | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 1986.4690721649486,
+        "base": 289,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "function.hasColor": {
+      "peak": {
+        "row": "function.hasColor | \"x\" | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 479.1089566020314,
+        "base": 98,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "null.isEmpty": {
+      "peak": {
+        "row": "null.isEmpty | null | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 186.08658195132458,
+        "base": 32,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "number.isEmpty": {
+      "peak": {
+        "row": "number.isEmpty | 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 195.49108264255213,
+        "base": 32,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "number.round": {
+      "peak": {
+        "row": "number.round | 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 168.96443185395026,
+        "base": 32,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "number.ceil": {
+      "peak": {
+        "row": "number.ceil | 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 161.6583087700494,
+        "base": 32,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "number.floor": {
+      "peak": {
+        "row": "number.floor | 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 190.4745681872381,
+        "base": 32,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "number.abs": {
+      "peak": {
+        "row": "number.abs | 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 174.3070551169953,
+        "base": 32,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.isEmpty": {
+      "peak": {
+        "row": "date.isEmpty | today() | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 834.5444382336501,
+        "base": 206,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.date": {
+      "peak": {
+        "row": "date.date | today() | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 848.6495668421946,
+        "base": 356,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.year": {
+      "peak": {
+        "row": "date.year | today() | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 840.9172339663203,
+        "base": 206,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.month": {
+      "peak": {
+        "row": "date.month | today() | gc Cn | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 878.8633367511352,
+        "base": 206,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.day": {
+      "peak": {
+        "row": "date.day | today() | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 729.3137531770686,
+        "base": 206,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.hour": {
+      "peak": {
+        "row": "date.hour | today() | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 676.8218376797465,
+        "base": 206,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.minute": {
+      "peak": {
+        "row": "date.minute | today() | gc Cn | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 830.115532985009,
+        "base": 206,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.second": {
+      "peak": {
+        "row": "date.second | today() | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 647.4197436178372,
+        "base": 206,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.millisecond": {
+      "peak": {
+        "row": "date.millisecond | today() | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 796.1214165261383,
+        "base": 206,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "date.timestamp": {
+      "peak": {
+        "row": "date.timestamp | today() | gc Cn | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 1171.875,
+        "base": 206,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "operator.-": {
+      "peak": {
+        "row": "operator.- | 1 1 | gc Cn | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 234.37728884071134,
+        "base": 36,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "operator.*": {
+      "peak": {
+        "row": "operator.* | 1 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 204.58208110109325,
+        "base": 36,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "operator./": {
+      "peak": {
+        "row": "operator./ | 1 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 208.2874332683671,
+        "base": 36,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "operator.%": {
+      "peak": {
+        "row": "operator.% | 1 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 215.6475398539073,
+        "base": 36,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "operator.unary -": {
+      "peak": {
+        "row": "operator.unary - | 1 | gc Cn | 10000",
+        "host": "node v26.13.1",
+        "ns": 102.99804565678407,
+        "base": 32,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "function.if": {
+      "peak": {
+        "row": "function.if | many \"x\" | sparse U+2057 | 10000",
+        "host": "workerd 1.20261207.1",
+        "ns": 1464.85,
+        "base": 639,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "operator.&&": {
+      "peak": {
+        "row": "operator.&& | many \"x\" | sparse U+0F73 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 119016.94915254238,
+        "base": 62536,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    },
+    "operator.||": {
+      "peak": {
+        "row": "operator.|| | \"x\" many | sparse U+0F73 | 1000000",
+        "host": "node v26.13.1",
+        "ns": 119.925,
+        "base": 32,
+        "asciiText": 0,
+        "mixedText": 0,
+        "otherText": 0,
+        "searchText": 0
+      }
+    }
+  },
+  "counts": {
+    "function.if | text \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.if | many \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.if | two \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.if | \"x\" text": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.if | \"x\" many": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.if | \"x\" two": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.if | text second same": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.if | text second case": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.if | text second end": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.if | two twoAgain": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.if | two half equalsEachOfTwo": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.number | text": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "function.number | many": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "function.number | two": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "function.min | 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.max | 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.now | ": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.today | ": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.date | text": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "function.duration | text": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "function.list | text": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "function.list | many": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "function.list | two": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "function.hasTag | \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "function.hasColor | \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "any.toString | text": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "any.toString | many": [
+      2030,
+      0,
+      0,
+      0,
+      0,
+      2030,
+      1200,
+      0
+    ],
+    "any.toString | two": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "any.isType | text \"error\"": [
+      1005,
+      0,
+      0,
+      0,
+      0,
+      1005,
+      600,
+      0
+    ],
+    "any.isType | many \"error\"": [
+      1005,
+      0,
+      0,
+      0,
+      0,
+      1005,
+      600,
+      0
+    ],
+    "any.isType | two \"error\"": [
+      1005,
+      0,
+      0,
+      0,
+      0,
+      1005,
+      600,
+      0
+    ],
+    "any.isType | \"x\" text": [
+      2003,
+      0,
+      0,
+      0,
+      0,
+      2003,
+      1200,
+      0
+    ],
+    "any.isType | text second same": [
+      3002,
+      0,
+      0,
+      0,
+      0,
+      3002,
+      1800,
+      0
+    ],
+    "any.isType | text second case": [
+      3005,
+      0,
+      0,
+      0,
+      0,
+      3005,
+      1800,
+      0
+    ],
+    "any.isType | text second end": [
+      3005,
+      0,
+      0,
+      0,
+      0,
+      3005,
+      1800,
+      0
+    ],
+    "any.isType | two half equalsEachOfTwo": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "any.isTruthy | text": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "any.isTruthy | many": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "any.isTruthy | two": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "null.isEmpty | null": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "number.isEmpty | 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "number.round | 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "number.ceil | 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "number.floor | 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "number.abs | 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "number.toFixed | 1 1": [
+      3,
+      0,
+      0,
+      0,
+      3,
+      0,
+      0,
+      0
+    ],
+    "string.isEmpty | text": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "string.lower | text": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "string.fold | text": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      600,
+      0
+    ],
+    "string.startsWith | text \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "string.startsWith | \"x\" text": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "string.startsWith | text second same": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "string.startsWith | text second case": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "string.startsWith | text second end": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "string.endsWith | text \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "string.endsWith | \"x\" text": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "string.endsWith | text second same": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "string.endsWith | text second case": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "string.endsWith | text second end": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "string.contains | text \"x\"": [
+      1000,
+      0,
+      0,
+      1,
+      0,
+      1000,
+      600,
+      1
+    ],
+    "string.contains | \"x\" search": [
+      1,
+      0,
+      0,
+      256,
+      1,
+      0,
+      0,
+      256
+    ],
+    "string.contains | text search": [
+      1000,
+      0,
+      0,
+      256,
+      0,
+      1000,
+      600,
+      256
+    ],
+    "string.icontains | text \"x\"": [
+      1000,
+      0,
+      0,
+      1,
+      0,
+      1000,
+      600,
+      1
+    ],
+    "string.icontains | \"x\" search": [
+      1,
+      0,
+      0,
+      256,
+      1,
+      0,
+      0,
+      256
+    ],
+    "string.icontains | text search": [
+      1000,
+      0,
+      0,
+      256,
+      0,
+      1000,
+      600,
+      256
+    ],
+    "string.containsAny | text \"x\"": [
+      1000,
+      0,
+      0,
+      1,
+      0,
+      1000,
+      600,
+      1
+    ],
+    "string.containsAny | \"x\" search": [
+      0,
+      0,
+      0,
+      256,
+      0,
+      0,
+      0,
+      256
+    ],
+    "string.containsAny | text search": [
+      1000,
+      0,
+      0,
+      256,
+      0,
+      1000,
+      600,
+      256
+    ],
+    "string.containsAll | text \"x\"": [
+      1000,
+      0,
+      0,
+      1,
+      0,
+      1000,
+      600,
+      1
+    ],
+    "string.containsAll | \"x\" search": [
+      0,
+      0,
+      0,
+      256,
+      0,
+      0,
+      0,
+      256
+    ],
+    "string.containsAll | text search": [
+      1000,
+      0,
+      0,
+      256,
+      0,
+      1000,
+      600,
+      256
+    ],
+    "string.trim | text": [
+      1999,
+      0,
+      0,
+      0,
+      0,
+      1999,
+      1200,
+      0
+    ],
+    "string.title | text": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "string.repeat | text 1": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "string.reverse | text": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "string.slice | text 1": [
+      1999,
+      0,
+      0,
+      0,
+      0,
+      1999,
+      1199,
+      0
+    ],
+    "string.replace | text \"x\" \"x\"": [
+      2000,
+      0,
+      0,
+      1,
+      0,
+      2000,
+      1200,
+      1
+    ],
+    "string.replace | text /\\x01/g \"x\"": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "string.replace | text /./gu \"x\"": [
+      2000,
+      0,
+      0,
+      0,
+      1000,
+      1000,
+      600,
+      0
+    ],
+    "string.replace | \"x\" search \"x\"": [
+      2,
+      0,
+      0,
+      256,
+      2,
+      0,
+      0,
+      256
+    ],
+    "string.replace | \"x\" \"x\" text": [
+      1001,
+      0,
+      0,
+      1,
+      1,
+      1000,
+      600,
+      1
+    ],
+    "string.replace | \"x\" /\\x01/g text": [
+      2,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0
+    ],
+    "string.replace | \"x\" /./gu text": [
+      1001,
+      0,
+      0,
+      0,
+      1,
+      1000,
+      600,
+      0
+    ],
+    "string.replace | text \"x\" second same": [
+      2000,
+      0,
+      0,
+      1,
+      0,
+      2000,
+      1200,
+      1
+    ],
+    "string.replace | text /\\x01/g second same": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "string.replace | text /./gu second same": [
+      1001000,
+      0,
+      0,
+      0,
+      0,
+      1001000,
+      600600,
+      0
+    ],
+    "string.replace | text \"x\" second case": [
+      2002,
+      0,
+      0,
+      1,
+      0,
+      2002,
+      1200,
+      1
+    ],
+    "string.replace | text /\\x01/g second case": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "string.replace | text /./gu second case": [
+      1064,
+      0,
+      0,
+      0,
+      63,
+      1001,
+      600,
+      0
+    ],
+    "string.replace | text \"x\" second end": [
+      2002,
+      0,
+      0,
+      1,
+      0,
+      2002,
+      1200,
+      1
+    ],
+    "string.replace | text /\\x01/g second end": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "string.replace | text /./gu second end": [
+      1064,
+      0,
+      0,
+      0,
+      63,
+      1001,
+      600,
+      0
+    ],
+    "string.replace | text search \"x\"": [
+      2000,
+      0,
+      0,
+      256,
+      0,
+      2000,
+      1200,
+      256
+    ],
+    "string.split | text \"x\"": [
+      2000,
+      0,
+      0,
+      1,
+      0,
+      2000,
+      1200,
+      1
+    ],
+    "string.split | text /\\x01/g": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "string.split | text /./gu": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "string.split | \"x\" search": [
+      2,
+      0,
+      0,
+      256,
+      2,
+      0,
+      0,
+      256
+    ],
+    "string.split | text search": [
+      2000,
+      0,
+      0,
+      256,
+      0,
+      2000,
+      1200,
+      256
+    ],
+    "list.isEmpty | many": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "list.isEmpty | two": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "list.contains | many \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.contains | two \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.contains | [\"x\"] text": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.contains | [\"x\"] many": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.contains | [\"x\"] two": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.contains | two twoAgain": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.contains | two half equalsEachOfTwo": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.icontains | many \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "list.icontains | two \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "list.icontains | [\"x\"] text": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "list.icontains | two half equalsEachOfTwo": [
+      1500,
+      0,
+      0,
+      0,
+      0,
+      1500,
+      900,
+      0
+    ],
+    "list.containsAny | many \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAny | two \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAny | [\"x\"] text": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAny | [\"x\"] many": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAny | [\"x\"] two": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAny | two twoAgain": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAny | two half equalsEachOfTwo": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAll | many \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAll | two \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAll | [\"x\"] text": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAll | [\"x\"] many": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAll | [\"x\"] two": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAll | two twoAgain": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.containsAll | two half equalsEachOfTwo": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "list.flat | many": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "list.flat | two": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "list.join | many \"x\"": [
+      2016,
+      0,
+      0,
+      0,
+      0,
+      2016,
+      1200,
+      0
+    ],
+    "list.join | two \"x\"": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "list.join | [\"x\"] text": [
+      1002,
+      0,
+      0,
+      0,
+      0,
+      1002,
+      600,
+      0
+    ],
+    "list.join | two half equalsEachOfTwo": [
+      3000,
+      0,
+      0,
+      0,
+      0,
+      3000,
+      1800,
+      0
+    ],
+    "list.reverse | many": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "list.reverse | two": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "list.slice | many 1": [
+      1936,
+      0,
+      0,
+      0,
+      0,
+      1936,
+      1161,
+      0
+    ],
+    "list.slice | two 1": [
+      1500,
+      0,
+      0,
+      0,
+      0,
+      1500,
+      900,
+      0
+    ],
+    "list.sort | many": [
+      7536,
+      0,
+      0,
+      0,
+      0,
+      7664,
+      4598,
+      0
+    ],
+    "list.sort | two": [
+      3000,
+      0,
+      0,
+      0,
+      0,
+      3000,
+      1800,
+      0
+    ],
+    "list.unique | many": [
+      360,
+      0,
+      0,
+      0,
+      0,
+      360,
+      216,
+      0
+    ],
+    "list.unique | two": [
+      500,
+      0,
+      0,
+      0,
+      0,
+      500,
+      300,
+      0
+    ],
+    "list.filter | many \"x\"": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "list.filter | two \"x\"": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "list.filter | [\"x\"] text": [
+      2,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0
+    ],
+    "list.filter | [\"x\"] many": [
+      2,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0
+    ],
+    "list.filter | [\"x\"] two": [
+      2,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0
+    ],
+    "list.filter | two twoAgain": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "list.filter | two half equalsEachOfTwo": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "list.map | many \"x\"": [
+      1016,
+      0,
+      0,
+      0,
+      0,
+      1016,
+      600,
+      0
+    ],
+    "list.map | two \"x\"": [
+      1002,
+      0,
+      0,
+      0,
+      0,
+      1002,
+      600,
+      0
+    ],
+    "list.map | [\"x\"] text": [
+      1001,
+      0,
+      0,
+      0,
+      1001,
+      0,
+      0,
+      0
+    ],
+    "list.map | [\"x\"] many": [
+      1001,
+      0,
+      0,
+      0,
+      1001,
+      0,
+      0,
+      0
+    ],
+    "list.map | [\"x\"] two": [
+      1001,
+      0,
+      0,
+      0,
+      1001,
+      0,
+      0,
+      0
+    ],
+    "list.map | two twoAgain": [
+      3000,
+      0,
+      0,
+      0,
+      0,
+      3000,
+      1800,
+      0
+    ],
+    "list.map | two half equalsEachOfTwo": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "list.reduce | many \"x\" \"x\"": [
+      1002,
+      0,
+      0,
+      0,
+      0,
+      1002,
+      600,
+      0
+    ],
+    "list.reduce | two \"x\" \"x\"": [
+      1002,
+      0,
+      0,
+      0,
+      0,
+      1002,
+      600,
+      0
+    ],
+    "list.reduce | [\"x\"] text \"x\"": [
+      1002,
+      0,
+      0,
+      0,
+      1002,
+      0,
+      0,
+      0
+    ],
+    "list.reduce | [\"x\"] many \"x\"": [
+      1002,
+      0,
+      0,
+      0,
+      1002,
+      0,
+      0,
+      0
+    ],
+    "list.reduce | [\"x\"] two \"x\"": [
+      1002,
+      0,
+      0,
+      0,
+      1002,
+      0,
+      0,
+      0
+    ],
+    "list.reduce | [\"x\"] \"x\" text": [
+      1002,
+      0,
+      0,
+      0,
+      0,
+      1002,
+      600,
+      0
+    ],
+    "list.reduce | [\"x\"] \"x\" many": [
+      1002,
+      0,
+      0,
+      0,
+      0,
+      1002,
+      600,
+      0
+    ],
+    "list.reduce | [\"x\"] \"x\" two": [
+      1002,
+      0,
+      0,
+      0,
+      0,
+      1002,
+      600,
+      0
+    ],
+    "list.reduce | [\"x\"] text second same": [
+      2001,
+      0,
+      0,
+      0,
+      0,
+      2001,
+      1200,
+      0
+    ],
+    "list.reduce | [\"x\"] text second case": [
+      2003,
+      0,
+      0,
+      0,
+      0,
+      2003,
+      1200,
+      0
+    ],
+    "list.reduce | [\"x\"] text second end": [
+      2003,
+      0,
+      0,
+      0,
+      0,
+      2003,
+      1200,
+      0
+    ],
+    "list.reduce | two twoAgain \"x\"": [
+      2001,
+      0,
+      0,
+      0,
+      0,
+      2001,
+      1200,
+      0
+    ],
+    "list.reduce | two half \"x\" equalsEachOfTwo": [
+      1501,
+      0,
+      0,
+      0,
+      0,
+      1501,
+      900,
+      0
+    ],
+    "list.named | many \"x\"": [
+      1000,
+      0,
+      0,
+      1,
+      0,
+      1000,
+      600,
+      1
+    ],
+    "list.named | two \"x\"": [
+      1000,
+      0,
+      0,
+      1,
+      0,
+      1000,
+      600,
+      1
+    ],
+    "list.named | [\"x\"] search": [
+      1,
+      0,
+      0,
+      256,
+      1,
+      0,
+      0,
+      256
+    ],
+    "list.within | many \"x\"": [
+      1033,
+      0,
+      0,
+      0,
+      0,
+      1033,
+      600,
+      0
+    ],
+    "list.within | two \"x\"": [
+      1005,
+      0,
+      0,
+      0,
+      0,
+      1005,
+      600,
+      0
+    ],
+    "list.within | [\"x\"] text": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "list.within | two half equalsEachOfTwo": [
+      1500,
+      0,
+      0,
+      0,
+      0,
+      1500,
+      900,
+      0
+    ],
+    "date.isEmpty | today()": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "date.date | today()": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "date.time | today()": [
+      8,
+      0,
+      0,
+      0,
+      8,
+      0,
+      0,
+      0
+    ],
+    "date.format | today() text": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "date.relative | today()": [
+      5,
+      0,
+      0,
+      0,
+      5,
+      0,
+      0,
+      0
+    ],
+    "regexp.matches | /\\x01/g text": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "regexp.matches | /./gu text": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "string.length | text": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "list.length | many": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "list.length | two": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "date.year | today()": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "date.month | today()": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "date.day | today()": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "date.hour | today()": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "date.minute | today()": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "date.second | today()": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "date.millisecond | today()": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "date.timestamp | today()": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.|| | text \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.|| | many \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.|| | two \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.|| | \"x\" text": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.|| | \"x\" many": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.|| | \"x\" two": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.|| | text second same": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.|| | text second case": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.|| | text second end": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.|| | two twoAgain": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.|| | two half equalsEachOfTwo": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.&& | text \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.&& | many \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.&& | two \"x\"": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.&& | \"x\" text": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.&& | \"x\" many": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.&& | \"x\" two": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.&& | text second same": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.&& | text second case": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.&& | text second end": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.&& | two twoAgain": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.&& | two half equalsEachOfTwo": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.== | text \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.== | many \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.== | two \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.== | \"x\" text": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.== | \"x\" many": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.== | \"x\" two": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.== | text second same": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.== | text second case": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.== | text second end": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.== | two twoAgain": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.== | two half equalsEachOfTwo": [
+      1500,
+      0,
+      0,
+      0,
+      0,
+      1500,
+      900,
+      0
+    ],
+    "operator.!= | text \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.!= | many \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.!= | two \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.!= | \"x\" text": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.!= | \"x\" many": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.!= | \"x\" two": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.!= | text second same": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.!= | text second case": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.!= | text second end": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.!= | two twoAgain": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.!= | two half equalsEachOfTwo": [
+      1500,
+      0,
+      0,
+      0,
+      0,
+      1500,
+      900,
+      0
+    ],
+    "operator.<= | text \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.<= | many \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.<= | two \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.<= | \"x\" text": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.<= | \"x\" many": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.<= | \"x\" two": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.<= | text second same": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.<= | text second case": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.<= | text second end": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.<= | two twoAgain": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.<= | two half equalsEachOfTwo": [
+      1500,
+      0,
+      0,
+      0,
+      0,
+      1500,
+      900,
+      0
+    ],
+    "operator.>= | text \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.>= | many \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.>= | two \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.>= | \"x\" text": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.>= | \"x\" many": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.>= | \"x\" two": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.>= | text second same": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.>= | text second case": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.>= | text second end": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.>= | two twoAgain": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.>= | two half equalsEachOfTwo": [
+      1500,
+      0,
+      0,
+      0,
+      0,
+      1500,
+      900,
+      0
+    ],
+    "operator.< | text \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.< | many \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.< | two \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.< | \"x\" text": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.< | \"x\" many": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.< | \"x\" two": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.< | text second same": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.< | text second case": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.< | text second end": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.< | two twoAgain": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.< | two half equalsEachOfTwo": [
+      1500,
+      0,
+      0,
+      0,
+      0,
+      1500,
+      900,
+      0
+    ],
+    "operator.> | text \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.> | many \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.> | two \"x\"": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.> | \"x\" text": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.> | \"x\" many": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.> | \"x\" two": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.> | text second same": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.> | text second case": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.> | text second end": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.> | two twoAgain": [
+      2000,
+      0,
+      0,
+      0,
+      0,
+      2000,
+      1200,
+      0
+    ],
+    "operator.> | two half equalsEachOfTwo": [
+      1500,
+      0,
+      0,
+      0,
+      0,
+      1500,
+      900,
+      0
+    ],
+    "operator.+ | text \"x\"": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.+ | many \"x\"": [
+      2032,
+      0,
+      0,
+      0,
+      0,
+      2032,
+      1200,
+      0
+    ],
+    "operator.+ | two \"x\"": [
+      2004,
+      0,
+      0,
+      0,
+      0,
+      2004,
+      1200,
+      0
+    ],
+    "operator.+ | \"x\" text": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ],
+    "operator.+ | \"x\" many": [
+      2032,
+      0,
+      0,
+      0,
+      0,
+      2032,
+      1200,
+      0
+    ],
+    "operator.+ | \"x\" two": [
+      2004,
+      0,
+      0,
+      0,
+      0,
+      2004,
+      1200,
+      0
+    ],
+    "operator.+ | text second same": [
+      4000,
+      0,
+      0,
+      0,
+      0,
+      4000,
+      2400,
+      0
+    ],
+    "operator.+ | text second case": [
+      4004,
+      0,
+      0,
+      0,
+      0,
+      4004,
+      2400,
+      0
+    ],
+    "operator.+ | text second end": [
+      4004,
+      0,
+      0,
+      0,
+      0,
+      4004,
+      2400,
+      0
+    ],
+    "operator.+ | two twoAgain": [
+      4000,
+      0,
+      0,
+      0,
+      0,
+      4000,
+      2400,
+      0
+    ],
+    "operator.+ | two half equalsEachOfTwo": [
+      3002,
+      0,
+      0,
+      0,
+      0,
+      3002,
+      1800,
+      0
+    ],
+    "operator.- | 1 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.* | 1 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator./ | 1 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.% | 1 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.! | text": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "operator.! | many": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "operator.! | two": [
+      1000,
+      0,
+      0,
+      0,
+      0,
+      1000,
+      600,
+      0
+    ],
+    "operator.unary - | 1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "operator.[] | text 1": [
+      1001,
+      0,
+      0,
+      0,
+      0,
+      1001,
+      600,
+      0
+    ],
+    "operator.[] | text \"x\"": [
+      1004,
+      0,
+      0,
+      0,
+      0,
+      1004,
+      600,
+      0
+    ],
+    "operator.[] | many 1": [
+      1064,
+      0,
+      0,
+      0,
+      0,
+      1064,
+      638,
+      0
+    ],
+    "operator.[] | many \"x\"": [
+      1004,
+      0,
+      0,
+      0,
+      0,
+      1004,
+      600,
+      0
+    ],
+    "operator.[] | two 1": [
+      1500,
+      0,
+      0,
+      0,
+      0,
+      1500,
+      900,
+      0
+    ],
+    "operator.[] | two \"x\"": [
+      1004,
+      0,
+      0,
+      0,
+      0,
+      1004,
+      600,
+      0
+    ],
+    "operator.[] | \"x\" text": [
+      2003,
+      0,
+      0,
+      0,
+      0,
+      2003,
+      1200,
+      0
+    ],
+    "operator.[] | text second same": [
+      3002,
+      0,
+      0,
+      0,
+      0,
+      3002,
+      1800,
+      0
+    ],
+    "operator.[] | text second case": [
+      3005,
+      0,
+      0,
+      0,
+      0,
+      3005,
+      1800,
+      0
+    ],
+    "operator.[] | text second end": [
+      3005,
+      0,
+      0,
+      0,
+      0,
+      3005,
+      1800,
+      0
+    ],
+    "operator.[] | two half equalsEachOfTwo": [
+      2002,
+      0,
+      0,
+      0,
+      0,
+      2002,
+      1200,
+      0
+    ]
+  }
+}

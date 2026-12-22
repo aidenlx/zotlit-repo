@@ -22,14 +22,12 @@ export const REPO_IGNORE_PATTERNS = [
   // Lint test input that breaks the Effect rules on purpose.
   "packages/config/__fixtures__/effect-lint/**",
   // Upstream pdf.js types and the build of the pdf.js fork (provenance.json).
-  "packages/pdfjs-dist/**",
   "packages/pdfjs/dist/**",
 ];
 
 /** The files that a package's oxlint config skips, from the package folder. */
 export const PACKAGE_IGNORE_PATTERNS = {
   // The ZotLit Cloud contract, copied as written (provenance.json).
-  "packages/cloud-contract": ["zotlit-cloud/**"],
   // lezer-generator writes this code.
   "packages/filter-expression": ["src/generated/**"],
   // Generated from messages/*.json.

@@ -13,7 +13,6 @@ import type { QueryCardFocus } from "#obsidian/query-view/card-focus.ts";
 import type { ContextSource } from "#obsidian/query-view/context-hint.ts";
 import type { LibraryRead } from "#obsidian/query-view/reader-failure.ts";
 import type { ViewPlan } from "#obsidian/query-view/view-plan/view-plan.ts";
-import type { Diagnostic } from "#worker/item-query/contract.ts";
 import type {
   QueryViewOutcome,
   QueryViewRow,
@@ -169,6 +168,7 @@ import {
 import { ToolbarButton } from "#obsidian/query-view/toolbar-button.tsx";
 import { ToolbarPopover } from "#obsidian/query-view/toolbar-popover.tsx";
 import { ViewPlanner } from "#obsidian/query-view/view-plan/view-plan.ts";
+import { serializeReply } from "#worker/item-query/render.ts";
 
 export interface QueryViewDeps extends AnnotationsLayoutDeps {
   registry: ViewRegistryHandle;
@@ -930,7 +930,7 @@ export class QueryView extends Component implements HistorySurface {
       case "failed":
         this.#fail(
           run,
-          outcome.diagnostic,
+          serializeReply(outcome.diagnostic),
           formulaIssuesFrom(outcome, plan.request.formulas, this.#library()),
         );
         return;
@@ -983,7 +983,7 @@ export class QueryView extends Component implements HistorySurface {
 
   #fail(
     { view, plan, key, binding }: ViewRun,
-    diagnostic: Diagnostic | QueryViewFailure["diagnostic"],
+    diagnostic: QueryViewFailure["diagnostic"],
     issues: NameDictionary<FormulaIssue>,
   ): void {
     const reader = readerSource(diagnostic, this.#library());

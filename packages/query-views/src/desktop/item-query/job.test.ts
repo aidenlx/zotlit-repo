@@ -18,7 +18,7 @@ import {
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
-import { ItemQuerySliceObserver } from "@zotlit/item-query";
+import { deadlineStop, ItemQuerySliceObserver } from "@zotlit/item-query";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import {
   inProcessClient,
@@ -36,8 +36,12 @@ import { nodeQueryMeter } from "./node-meter.ts";
 
 import { workerQuery } from "#__fixtures__/item-query/worker-query.ts";
 import { makeAttachmentFileResolver } from "#worker/item-query/attachment-files.ts";
-import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
+import {
+  DIAGNOSTIC_HINTS,
+  QUERY_COMMAND,
+} from "#worker/item-query/contract.ts";
 import { answerParts, makeQueryJobRunner } from "#worker/item-query/job.ts";
+import { serializeReply } from "#worker/item-query/render.ts";
 
 const testFileSystem = NodeFileSystem.layer;
 
@@ -360,6 +364,47 @@ describe("the Query Job runner", () => {
       expect(answer.summary).toMatchObject(stamped);
       expect(JSON.parse(answer.text)).toMatchObject(stamped);
     }),
+  );
+
+  it.effect(
+    "answers query-time-limit with its hint when a query passes the time limit of its root",
+    () =>
+      Effect.gen(function* () {
+        const scenario = yield* scenarioOf();
+        const job = jobOf({
+          limit: "1",
+          filter: 'title.repeat(100).split("").sort().length < 0',
+        });
+        const env = { client: scenario.db, identity: Effect.succeed(MARKER) };
+        const stopped = yield* Effect.flip(
+          answerOf(
+            makeQueryJobRunner({
+              meter: {},
+              stop: () => {
+                let now = 0;
+                return deadlineStop(1_000, () => now++);
+              },
+            }).answer(job, env),
+          ).pipe(Effect.provide(testFileSystem)),
+        );
+        expect(stopped).toMatchObject({
+          _tag: "QueryFailed",
+          diagnostic: {
+            code: "query-time-limit",
+            hint: { code: "narrow-query" },
+          },
+        });
+        expect(serializeReply(stopped.diagnostic).hint).toBe(
+          DIAGNOSTIC_HINTS["query-time-limit"],
+        );
+        expect(serializeReply(stopped.diagnostic).message).toContain(
+          "within 1 s",
+        );
+        const answered = yield* answerOf(runner.answer(job, env)).pipe(
+          Effect.provide(testFileSystem),
+        );
+        expect(answered.summary).toMatchObject({ ok: true });
+      }),
   );
 
   it.effect(

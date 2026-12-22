@@ -1,6 +1,5 @@
 import { Effect, Layer, Schema, ScopedRef, Stream } from "effect";
 import type { SettingDefinitionItem } from "obsidian";
-import { Platform } from "obsidian";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -11,63 +10,66 @@ import type {
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import { credential, rotate, tokenControl } from "./credentials.ts";
+import { accessToken, copyToken, renewToken } from "./credentials.ts";
 
-import { mcpPort } from "#obsidian/item-query/mcp-settings.ts";
+import { mcpPort, mcpUrl } from "#obsidian/item-query/mcp-settings.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 
-export const mcpChanges = PluginSettings.use((settings) =>
-  Effect.succeed(
-    settings.changes.pipe(
-      Stream.map((s) => ({
-        enabled: s["mcp.enabled"],
-        port: s["mcp.port"],
-        id: s["mcp.secret-id"],
-      })),
-      Stream.changesWith(
-        (a, b) => a.enabled === b.enabled && a.port === b.port && a.id === b.id,
-      ),
-    ),
+class ClipboardWriteFailed extends Schema.TaggedError<
+  ClipboardWriteFailed,
+  { readonly brand: unique symbol }
+>()("ClipboardWriteFailed", { cause: Schema.Defect() }) {}
+
+export const mcpEnabledChanges = PluginSettings.useSync((settings) =>
+  settings.changes.pipe(
+    Stream.map((current) => current["mcp.enabled"]),
+    Stream.changes,
+    Stream.drop(1),
   ),
 );
 
 export const layerLocalMcp = Layer.effectDiscard(
   Effect.gen(function* () {
-    if (!Platform.isDesktopApp) return;
     const settings = yield* PluginSettings;
     const { app } = yield* PluginHost;
     const runs = yield* QueryService;
-    const notice = yield* Notifier;
-    const listener = yield* ScopedRef.make(() => undefined as void);
-    const changes = yield* mcpChanges;
-    yield* changes.pipe(
+    const notifier = yield* Notifier;
+    const listener = yield* ScopedRef.make((): unknown => undefined);
+    yield* settings.changes.pipe(
+      Stream.map((current) => ({
+        enabled: current["mcp.enabled"],
+        port: current["mcp.port"],
+      })),
+      Stream.changesWith(
+        (a, b) => a.enabled === b.enabled && a.port === b.port,
+      ),
       Stream.runForEach(
-        Effect.fn("LocalMcp.configure")(function* ({ enabled, port, id }) {
-          yield* ScopedRef.set(listener, Effect.void);
-          if (!enabled) return;
-          const access = credential(app.secretStorage, id);
-          if (access._tag === "None") {
-            yield* settings.update(rotate(app.secretStorage, id));
-            return;
-          }
+        Effect.fn("LocalMcp.configure")(function* ({ enabled, port }) {
+          if (!enabled) return yield* ScopedRef.set(listener, Effect.void);
           const { localServer } = yield* Effect.promise(
             () => import("./server.ts"),
           );
           yield* ScopedRef.set(
             listener,
-            Layer.build(localServer(port, access.value, runs)).pipe(
-              Effect.asVoid,
+            Layer.build(
+              localServer({
+                port,
+                token: () => accessToken(app.secretStorage),
+                runs,
+              }),
             ),
           ).pipe(
-            Effect.catch(function () {
-              return settings
-                .update({ "mcp.enabled": false })
-                .pipe(
-                  Effect.andThen(
-                    notice.show(m.settings_mcp_failed({ port: String(port) })),
-                  ),
-                );
-            }),
+            Effect.catch((error) =>
+              Effect.logWarning(
+                "The local MCP server did not start",
+                error,
+              ).pipe(
+                Effect.andThen(settings.update({ "mcp.enabled": false })),
+                Effect.andThen(
+                  notifier.show(m.settings_mcp_failed({ port: String(port) })),
+                ),
+              ),
+            ),
           );
         }),
       ),
@@ -80,11 +82,33 @@ export function mcpPage({
   tab,
   app,
 }: SettingTabContext): SettingDefinitionItem<SettingsKey>[] {
-  if (!Platform.isDesktopApp) return [];
   const settings = tab.sync(PluginSettings);
-  const values = tab.sync(settings.current);
-  const id = values["mcp.secret-id"];
-  const access = credential(app.secretStorage, id);
+  const enabled = () => tab.sync(settings.current)["mcp.enabled"];
+  const copyRow = (
+    row: { id: string; name: string; desc: string },
+    copied: string,
+    copy: (clipboard: Clipboard) => Promise<void>,
+  ): SettingDefinitionItem<SettingsKey> => ({
+    ...row,
+    visible: enabled,
+    render: (setting) => {
+      setting.addButton((button) =>
+        button.setButtonText(m.settings_mcp_copy()).onClick(() => {
+          const { clipboard } = button.buttonEl.win.navigator;
+          void tab.run(
+            Effect.andThen(
+              Effect.tryPromise({
+                try: () => copy(clipboard),
+                catch: (cause) => ClipboardWriteFailed.make({ cause }),
+              }),
+              Notifier.use((notifier) => notifier.show(copied)),
+            ),
+            m.settings_mcp_copy_failed(),
+          );
+        }),
+      );
+    },
+  });
   return [
     {
       type: "page",
@@ -93,45 +117,66 @@ export function mcpPage({
       desc: m.settings_mcp_desc(),
       items: [
         {
-          id: "settings_mcp_enable",
-          name: m.settings_mcp_enable(),
+          id: "settings_mcp_enabled",
+          name: m.settings_mcp_enabled_name(),
+          desc: m.settings_mcp_enabled_desc(),
           control: { type: "toggle", key: "mcp.enabled" },
         },
         {
           id: "settings_mcp_port",
-          name: m.settings_mcp_port(),
-          visible: () => !values["mcp.enabled"],
+          name: m.settings_mcp_port_name(),
+          desc: m.settings_mcp_port_desc(),
           control: {
             type: "number",
             key: "mcp.port",
+            disabled: enabled,
             min: 1024,
             max: 65535,
             step: 1,
-            validate: (v) =>
-              Schema.is(mcpPort)(v) ? undefined : m.settings_mcp_port_error(),
+            validate: (value) =>
+              Schema.is(mcpPort)(value)
+                ? undefined
+                : m.settings_mcp_port_error(),
           },
         },
+        copyRow(
+          {
+            id: "settings_mcp_address",
+            name: m.settings_mcp_address_name(),
+            desc: mcpUrl(tab.sync(settings.current)["mcp.port"]),
+          },
+          m.settings_mcp_address_copied(),
+          (clipboard) =>
+            clipboard.writeText(mcpUrl(tab.sync(settings.current)["mcp.port"])),
+        ),
+        copyRow(
+          {
+            id: "settings_mcp_token",
+            name: m.settings_mcp_token_name(),
+            desc: m.settings_mcp_token_desc(),
+          },
+          m.settings_mcp_token_copied(),
+          (clipboard) => copyToken(app.secretStorage, clipboard),
+        ),
         {
-          id: "settings_mcp_address",
-          name: m.settings_mcp_address(),
-          desc: `http://127.0.0.1:${values["mcp.port"]}/mcp`,
-          render: () => {},
-        },
-        {
-          id: "settings_mcp_token",
-          name: m.settings_mcp_token(),
-          visible: () => values["mcp.enabled"] && access._tag === "Some",
+          id: "settings_mcp_new_token",
+          name: m.settings_mcp_new_token_name(),
+          desc: m.settings_mcp_new_token_desc(),
+          visible: enabled,
           render: (setting) => {
-            if (access._tag === "Some") tokenControl(setting, access.value);
+            setting.addButton((button) =>
+              button
+                .setButtonText(m.settings_mcp_new_token_action())
+                .onClick(() => {
+                  renewToken(app.secretStorage);
+                  void tab.run(
+                    Notifier.use((notifier) =>
+                      notifier.show(m.settings_mcp_new_token_done()),
+                    ),
+                  );
+                }),
+            );
           },
-        },
-        {
-          id: "settings_mcp_new",
-          name: m.settings_mcp_new(),
-          desc: m.settings_mcp_new_desc(),
-          visible: () => values["mcp.enabled"],
-          action: () =>
-            void tab.run(settings.update(rotate(app.secretStorage, id))),
         },
       ],
     },

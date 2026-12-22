@@ -82,6 +82,19 @@ describe("servesRanges", () => {
     expect(served.asked).toEqual(["bytes=0-2047", "bytes=1024-2047"]);
   });
 
+  it("rejects overlapping ranges with different totals even if their bytes agree", async () => {
+    serve(
+      ([start, end]) =>
+        new Response(FILE.slice(start, end), {
+          status: 206,
+          headers: {
+            "Content-Range": `bytes ${start}-${end - 1}/${FILE.length + start}`,
+          },
+        }),
+    );
+    expect(await servesRanges(URL_OF_FILE)).toBe(false);
+  });
+
   it("finds ranges when the server sends the rest of the file after the range, as on Android, reads only the bytes it asks for, and cancels the rest", async () => {
     const bodies: { given: number; cancelled: number }[] = [];
     serve(([start, end]) => {

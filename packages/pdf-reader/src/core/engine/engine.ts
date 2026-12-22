@@ -33,6 +33,14 @@ export interface PdfEngineOptions {
   log?(record: ReaderLogRecord): void;
 }
 
+export interface DocumentBytes {
+  /** A copy from PDF.js can fetch all the missing ranges. */
+  copyWhole(
+    signal: AbortSignal,
+    copy: () => Promise<Uint8Array>,
+  ): Promise<Uint8Array | null>;
+}
+
 export interface WholeDocumentSource {
   readonly kind?: "whole";
   readonly key: string;
@@ -65,9 +73,9 @@ export interface RangedDocumentSource {
 
 export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 
-/** A source whose host reports each change of its bytes, so that the reader loads it again. A ranged source reads its `size` again on each load. */
+/** A notification reloads the source. A "changed" notification asks the reader to show Open again first. */
 export type WatchedSource = DocumentSource & {
-  watch?(onChange: () => void): () => void;
+  watch?(onChange: (reason?: "changed") => void): () => void;
   /**
    * Gives the source that this load reads, when the host chooses how to read
    * the file at each load. It rejects with `PdfLoadError` reason `too-large`
@@ -187,7 +195,15 @@ class SourceTransport extends PDFDataRangeTransport {
         ),
       );
     if (first) line(Effect.logDebug("Asked the source for its first range"));
-    const read = this.#source.read(begin, end - begin, this.#signal);
+    const read = this.#source
+      .read(begin, end - begin, this.#signal)
+      .then((bytes) => {
+        if (bytes.byteLength !== end - begin)
+          throw new Error(
+            "The PDF source returned a different number of bytes",
+          );
+        return bytes;
+      });
     read.then(
       () => {
         if (first) line(Effect.logDebug("The source gave its first range"));
@@ -252,7 +268,11 @@ class SourceTransport extends PDFDataRangeTransport {
       },
       (cause: unknown) => {
         if (!signal.aborted)
-          this.#fail(PdfLoadError.make({ reason: "unreadable", cause }));
+          this.#fail(
+            isPdfLoadError(cause)
+              ? cause
+              : PdfLoadError.make({ reason: "unreadable", cause }),
+          );
       },
     );
   }
@@ -390,7 +410,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     };
 
   const open = (
-    source: DocumentSource,
+    source: DocumentSource & Partial<DocumentBytes>,
     access: {
       readonly password?: Redacted.Redacted<string>;
       readonly ownerDocument?: Document;
@@ -426,7 +446,9 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
           : yield* Effect.tryPromise({
               try: (signal) => source.read(signal),
               catch: (cause) =>
-                PdfLoadError.make({ reason: "unreadable", cause }),
+                isPdfLoadError(cause)
+                  ? cause
+                  : PdfLoadError.make({ reason: "unreadable", cause }),
             });
       const bytes = source.kind === "ranged" ? source.size : data?.byteLength;
       const scriptResult = yield* Effect.promise(() => script);
@@ -473,7 +495,10 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       yield* Effect.logDebug("Loaded a PDF").pipe(
         Effect.annotateLogs({ bytes, pages: proxy.numPages }),
       );
-      const managed = manageDocument(proxy, source.key);
+      const copy = () => proxy.getData();
+      const managed = manageDocument(proxy, source.key, () =>
+        source.copyWhole ? source.copyWhole(reads, copy) : copy(),
+      );
       const retire = () => {
         managed.retire();
         lifetime.abort();
@@ -494,6 +519,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       });
       return {
         ...managed.document,
+        openIn: (viewer) => viewer.open(proxy),
         [Symbol.asyncDispose]: async () => {
           if (!retirements.delete(retire)) return;
           retire();
@@ -506,7 +532,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
             );
           }
         },
-      };
+      } satisfies HeadlessDocument;
     }).pipe(
       Effect.tapError((error) =>
         (error.reason.startsWith("password")

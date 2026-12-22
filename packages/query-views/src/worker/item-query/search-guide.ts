@@ -7,7 +7,7 @@ import {
 } from "@zotlit/db/search/limits";
 import { SEARCH_SCHEMA, SNIPPET_TEXT } from "@zotlit/item-query";
 
-import { INDEX_BUILD_WAIT } from "./search-warnings.ts";
+import type { WordSearch } from "./advice.ts";
 
 import {
   QUERY_COMMAND,
@@ -15,18 +15,6 @@ import {
 } from "#worker/item-query/contract.ts";
 
 export type SearchGuideExample = Readonly<Record<string, string>>;
-
-const examples: SearchGuideExample[] = [];
-
-export const SEARCH_GUIDE_EXAMPLES: readonly SearchGuideExample[] = examples;
-
-function example(args: SearchGuideExample): string {
-  examples.push(args);
-  const parts = Object.entries(args).map(([name, value]) =>
-    /^[\w:-]+$/.test(value) ? `${name}=${value}` : `${name}='${value}'`,
-  );
-  return [`obsidian ${QUERY_COMMAND}`, ...parts].join(" ");
-}
 
 function wrapped(text: string, indent: string): string {
   const lines = [""];
@@ -46,30 +34,48 @@ const LEVELS = {
   "paper-or-annotation": "It tests the paper, its files and the annotation.",
 } as const;
 
-const KEY_LINES = SEARCH_SCHEMA.keys
-  .map(({ forms, description, level, name, values }) =>
-    [
-      `    ${forms.join("  ")}`,
-      wrapped(
-        [
-          description,
-          LEVELS[level],
-          ...(name === "color" && values
-            ? [`The names: ${values.join(", ")}.`]
-            : []),
-        ].join(" "),
-        "        ",
-      ),
-    ].join("\n"),
-  )
-  .join("\n");
+const keyLines = (indexed: boolean) =>
+  SEARCH_SCHEMA.keys
+    .map(({ forms, description, level, name, values }) =>
+      [
+        `    ${(indexed || name !== "collection" ? forms : ["collection:<name>", "collection:Trial"]).join("  ")}`,
+        wrapped(
+          [
+            description,
+            LEVELS[level],
+            ...(name === "color" && values
+              ? [`The names: ${values.join(", ")}.`]
+              : []),
+          ].join(" "),
+          "        ",
+        ),
+      ].join("\n"),
+    )
+    .join("\n");
 
 const MATCH_LINES = wrapped(
   `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the first 3 matches of the row: the match in the record, then the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. On Items, the matches of a paper are its record, its abstract, its child notes and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation, note or abstract), key (the Zotero key of the annotation or the note, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, note, abstract.`,
   "  ",
 );
 
-export const SEARCH_SECTION = `SEARCH
+function section(
+  render: (example: (args: SearchGuideExample) => string) => string,
+) {
+  const examples: SearchGuideExample[] = [];
+
+  function example(args: SearchGuideExample): string {
+    examples.push(args);
+    const parts = Object.entries(args).map(([name, value]) =>
+      /^[\w:-]+$/.test(value) ? `${name}=${value}` : `${name}='${value}'`,
+    );
+    return [`obsidian ${QUERY_COMMAND}`, ...parts].join(" ");
+  }
+
+  return { text: render(example), examples };
+}
+
+export const INDEXED_SEARCH = section(
+  (example) => `SEARCH
 
 DESCRIPTION
   search takes words and conditions, and gives the rows that they match.
@@ -121,7 +127,7 @@ CONDITIONS
   any letter case. A value with a space is in quotes: author:"Ada Lovelace".
   A value with a hyphen needs none: tag:figure-design. An unknown key, and
   a key with no value, are words. The keys:
-${KEY_LINES}
+${keyLines(true)}
   type, year and color take a list with commas that means one of them:
   color:red,yellow. The same key two times: year, type and color mean one
   of them, and tag, author and collection mean all of them. OR joins
@@ -197,14 +203,13 @@ WARNINGS
     Cut: the index has more matches than the search read, so rows can be
       missing. Narrow the search with a second word or a condition. A
       search with more words, or a phrase with more words, than the index
-      reads (WORDS above) is cut too, and its rows can differ: the message
-      tells which part to shorten. limit=all reads one window of the newest
+      reads (WORDS above) is cut too. The message identifies the limit.
+      Shorten the search or phrase. limit=all reads one window of the newest
       ${new Intl.NumberFormat("en").format(UNIT_WINDOW)} matches of each index. With a positive limit, a filter that
       leaves few papers makes the search read more windows of matches, and
       the index can still be cut.
     Builds: ZotLit builds the index now, and the message tells how far
-      (done of total). Run the same call again after ${INDEX_BUILD_WAIT}: the
-      same call gives the full answer when the index is complete.
+      (done of total). Run the search again when the index is complete.
     Updates: the index can lack the latest changes, so a later run can find
       more.
     Cannot read: this device cannot read the index, and the message tells
@@ -221,7 +226,8 @@ WARNINGS
     such paper.
   search-hint tells that the search reads AND and NOT as words, |, || and
     && as punctuation, and an OR with no word on one side as nothing.
-    Follow its hint, or write the logic in the filter.
+    A hint may offer a correction. To require two conditions on the same
+    year, type or color field, join the tests in filter with &&.
 
 ERRORS
   invalid-search: the search is empty, each word has a - before it, a year
@@ -232,7 +238,8 @@ ERRORS
   parentheses in parentheses with an OR (nested-parentheses), or - before
   parentheses (excluded-parentheses). a OR -b is excluded-in-or, and
   a OR b -c is valid. form gives the name in parentheses, location.span
-  marks the form in the search text, and hint gives the form to write.
+  marks the form in the search text. The hint explains the rule when
+  there is no correction.
   matches-without-search and relevance-without-search: matches,
   matchCount or sort=relevance with no word in the search.
 
@@ -258,4 +265,71 @@ VALUES OF A KEY
     ${example({ group: "collections[]", fields: "[]", limit: "1" })}
   Colors: the names are a closed list (CONDITIONS above). The count reads
   each annotation, so it takes some seconds in a large library:
-    ${example({ from: "annotations", group: "colorName", fields: "[]", limit: "1" })}`;
+    ${example({ from: "annotations", group: "colorName", fields: "[]", limit: "1" })}`,
+);
+
+export const CONDITIONS_SEARCH = section(
+  (example) => `SEARCH
+
+DESCRIPTION
+  Use search for conditions only. To find text in a title, use filter
+  with icontains(). It ignores letter case and accents. A request can
+  have both a search and a filter. Each row must match both.
+    ${example({ from: "items", filter: 'title.icontains("model")', fields: "title" })}
+    ${example({ from: "items", search: "type:journalArticle", fields: "title,itemType" })}
+    ${example({ from: "items", search: "year:2000..", filter: 'title.icontains("model")', fields: "title,date.year" })}
+
+CONDITIONS
+  Write key:value. Put a value with spaces in double quotes. Put - before
+  a key to exclude the condition. Use only the keys below and give each
+  key a value.
+${keyLines(false)}
+  Use commas for a list of types, years or colors. A row can match any
+  value in the list. Repeating a year, type or color also matches any
+  of the values. Use OR between conditions on the same key to match
+  either condition. Use filter for other combinations.
+  On Attachments and Annotations, author, year, type and collection test
+  the parent paper. For a tag or collection, use ${QUERY_VALUES_COMMAND}
+  with kind=tags or kind=collections to find the name first.
+  To list authors, see topic=group. It shows the parent path for files
+  and annotations and how to keep the response small.
+
+THE ANSWER
+  Check search.conditions and warnings before you report the rows.
+  For unknown-search-value, check the spelling and the library.
+  If you see search-incomplete, do not report that nothing was found.
+  Use only conditions in search and put text comparisons in filter.
+  For search-hint, check the position of OR and use filter for other logic.`,
+);
+
+export const SEARCH_GUIDE_EXAMPLES: readonly SearchGuideExample[] =
+  INDEXED_SEARCH.examples;
+
+interface SearchGuide {
+  readonly section: string;
+  readonly limit: string;
+  readonly group: string;
+  readonly exportMatches: string;
+}
+
+export const SEARCH_GUIDES = {
+  index: {
+    section: INDEXED_SEARCH.text,
+    limit: `
+  A search reads a window of the newest matches of each index. With a
+  positive limit, it reads more windows while the rows do not pass the
+  limit. With group, these are the rows of all groups together, so a group
+  can have fewer rows than the limit when an index says cut. With
+  limit=all, it reads one window, and search.indexes[].cut is true for an
+  index that has more matches.`,
+    group: ", and with a search each match of its\n  window",
+    exportMatches: ` matches gives one line for each match in its cell, such as
+  [annotation, comment, p. 12] and the snippet; the ranges stay in JSON.`,
+  },
+  none: {
+    section: CONDITIONS_SEARCH.text,
+    limit: "",
+    group: "",
+    exportMatches: "",
+  },
+} satisfies Record<WordSearch, SearchGuide>;

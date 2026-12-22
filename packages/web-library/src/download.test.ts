@@ -1321,29 +1321,67 @@ describe("downloadReplica", () => {
       ),
   );
 
-  it.effect("pauses every request for Backoff", () =>
-    Effect.scoped(
+  it.effect.each([
+    [429, { "Retry-After": "0" }],
+    [503, { "Retry-After": "0" }],
+    [429, { "Retry-After": "0", Backoff: "0" }],
+    [503, { "Retry-After": "0", Backoff: "0" }],
+  ] as const)(
+    "spaces all five attempts after a %i with %j",
+    ([status, headers]) =>
       Effect.gen(function* () {
         const harness = yield* syncHarness();
-        const isTarget = (request: FakeRequest) =>
-          request.path === `${USER}/collections` &&
-          request.query.format === "versions";
-        harness.api.inject({ match: isTarget, backoff: 30 });
-        const stamped = yield* stampedFetch();
-        const signals = logSignals(stamped.mark);
-        const fiber = yield* Effect.forkChild(
-          signals.provide(harness.download(harness.key, stamped.fetch)),
-          { startImmediately: true },
+        const path = `${USER}/settings`;
+        harness.api.inject({
+          match: (request) => request.path === path,
+          times: 5,
+          answer: { status, headers },
+        });
+        const clock = yield* Clock.Clock;
+        const attempts: number[] = [];
+        const report = yield* driven(
+          harness.download(harness.key, (url, init) => {
+            if (url.pathname === path)
+              attempts.push(clock.currentTimeMillisUnsafe());
+            return globalThis.fetch(url, init);
+          }),
         );
-        yield* signals.until("asked for a pause", 1);
-        yield* stamped.waitsExactly("asked for a pause", 1, 30);
-        const report = yield* Fiber.join(fiber);
-        expect(report.libraries.map((library) => library.outcome)).toEqual([
-          "staged",
-          "staged",
-        ]);
-      }),
-    ),
+        expect(attempts).toEqual([0, 10_000, 20_000, 30_000, 40_000]);
+        expect(report.libraries[0]).toMatchObject({
+          outcome: "failed",
+          error: { _tag: "WebApiRateLimited", attempts: 5 },
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    [0, 10],
+    [30, 30],
+  ] as const)(
+    "pauses every request for Backoff of %i seconds",
+    ([backoff, wait]) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          const isTarget = (request: FakeRequest) =>
+            request.path === `${USER}/collections` &&
+            request.query.format === "versions";
+          harness.api.inject({ match: isTarget, backoff });
+          const stamped = yield* stampedFetch();
+          const signals = logSignals(stamped.mark);
+          const fiber = yield* Effect.forkChild(
+            signals.provide(harness.download(harness.key, stamped.fetch)),
+            { startImmediately: true },
+          );
+          yield* signals.until("asked for a pause", 1);
+          yield* stamped.waitsExactly("asked for a pause", 1, wait);
+          const report = yield* Fiber.join(fiber);
+          expect(report.libraries.map((library) => library.outcome)).toEqual([
+            "staged",
+            "staged",
+          ]);
+        }),
+      ),
   );
 
   it.effect("waits for Retry-After on a 429 and retries the request", () =>
@@ -1363,7 +1401,7 @@ describe("downloadReplica", () => {
           { startImmediately: true },
         );
         yield* signals.until("limited the request rate", 1);
-        yield* stamped.waitsExactly("limited the request rate", 1, 7);
+        yield* stamped.waitsExactly("limited the request rate", 1, 10);
         const report = yield* Fiber.join(fiber);
         expect(
           harness.api.requests

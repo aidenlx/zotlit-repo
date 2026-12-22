@@ -9,8 +9,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Node, SourceFile } from "typescript/ast";
-import type { Checker } from "typescript/sync";
+import type { Node, SourceFile } from "tsrs/ast";
+import type { Checker } from "tsrs/sync";
 
 import type { ZoneName } from "@zotlit/config/runtime-zones";
 import { ZONES } from "@zotlit/config/runtime-zones";

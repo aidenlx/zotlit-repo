@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,12 +13,12 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { parseArgs } from "node:util";
 
 import { getWorkspaceRoot } from "#package-roots";
 
-const PACKAGES = ["config", "scripts"] as const;
+const PACKAGES = ["config", "scripts", "shared"] as const;
 type PackageName = (typeof PACKAGES)[number];
 const DIST_GLOB = "dist/**/*.js";
 const REPOSITORY_URL = "git+https://github.com/aidenlx/zotlit-repo.git";
@@ -89,6 +90,8 @@ function mustRun(name: string, command: string, options: Options = {}): Result {
 const normalize = (path: string) => path.replace(/^\.\//u, "");
 const distPathOf = (source: string) =>
   `dist/${source.replace(/\.ts$/u, ".js")}`;
+const declarationOf = (source: string) =>
+  distPathOf(source).replace(/\.js$/u, ".d.ts");
 const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
 const readJson = <T>(path: string) =>
   JSON.parse(readFileSync(path, "utf8")) as T;
@@ -132,15 +135,16 @@ function validateEntries(
     const { types, default: defaults } = record;
     if (typeof types !== "string") fail(`${where} has no types`);
     if (typeof defaults !== "string") fail(`${where} has no default`);
-    const source = normalize(types);
-    if (!shipped.has(source))
-      fail(`${where} types ${types} is not a shipped file`);
-    if (!source.endsWith(".ts"))
-      fail(`${where} types ${types} is not TypeScript`);
+    if (!defaults.startsWith("./dist/") || !defaults.endsWith(".js"))
+      fail(`${where} default must name built JavaScript in dist`);
+    const source = defaults.slice("./dist/".length).replace(/\.js$/u, ".ts");
     if (!buildFiles.has(source))
-      fail(`${where} types ${types} is not in tsconfig.build.json`);
-    if (defaults !== `./${distPathOf(source)}`)
-      fail(`${where} default ${defaults} is not ./${distPathOf(source)}`);
+      fail(`${where} default ${defaults} has no build input`);
+    if (
+      types !== `./${declarationOf(source)}` ||
+      !shipped.has(normalize(types))
+    )
+      fail(`${where} must ship ./${declarationOf(source)} for ${defaults}`);
   }
 }
 
@@ -152,7 +156,8 @@ function validatePackage(
   function bad(message: string): never {
     return fail(`${folder}: ${message}`);
   }
-  if (manifest.license !== "MIT") bad("license must be MIT");
+  const license = folder === "packages/shared" ? "AGPL-3.0-or-later" : "MIT";
+  if (manifest.license !== license) bad(`license must be ${license}`);
   if (manifest.private !== undefined) bad("remove private");
   if (manifest.repository?.url !== REPOSITORY_URL)
     bad(
@@ -161,8 +166,14 @@ function validatePackage(
   if (manifest.repository.directory !== folder)
     bad(`repository.directory must be ${folder}`);
   if (!isFile(join(pkgDir, "LICENSE"))) bad("LICENSE file is missing");
-  if (!readFileSync(join(pkgDir, "LICENSE"), "utf8").startsWith("MIT License"))
-    bad("LICENSE is not MIT");
+  if (
+    !readFileSync(join(pkgDir, "LICENSE"), "utf8")
+      .trimStart()
+      .startsWith(
+        license === "MIT" ? "MIT License" : "GNU AFFERO GENERAL PUBLIC LICENSE",
+      )
+  )
+    bad(`LICENSE does not match ${license}`);
   const files = manifest.files;
   if (files === undefined) bad("package.json has no files list");
   if (new Set(files).size !== files.length) bad("files has a duplicate entry");
@@ -172,10 +183,13 @@ function validatePackage(
   for (const file of shipped) {
     if (file.includes("*")) bad(`files holds glob ${file}`);
     if (file.includes("..")) bad(`files escapes the package: ${file}`);
+    if (file.startsWith("dist/") && file.endsWith(".d.ts")) continue;
     if (!isFile(join(pkgDir, file))) bad(`shipped file ${file} is missing`);
     if (file === "LICENSE") continue;
-    if (!file.endsWith(".ts") && !ASSET.test(file))
-      bad(`shipped file ${file} is not source, config or WebAssembly`);
+    if (!ASSET.test(file))
+      bad(
+        `shipped file ${file} must be a declaration in dist, config or WebAssembly`,
+      );
     if (/(?:__fixtures__|\.test\.|\.spec\.)/u.test(file))
       bad(`files holds a test or fixture: ${file}`);
   }
@@ -203,7 +217,10 @@ function validatePackage(
       )
       .map(normalize),
   );
-  const expected = new Set([...buildFiles, ...assetSources, "LICENSE"]);
+  const declarations = buildFiles
+    .map(declarationOf)
+    .filter((file) => shipped.has(file));
+  const expected = new Set([...declarations, ...assetSources, "LICENSE"]);
   const missing = [...expected].filter((file) => !shipped.has(file));
   const extra = [...shipped].filter((file) => !expected.has(file));
   if (missing.length > 0) bad(`files lacks ${missing.join(", ")}`);
@@ -220,15 +237,20 @@ function validatePackage(
   for (const [key, target] of Object.entries(manifest.exports ?? {})) {
     if (typeof target !== "string") continue;
     const source = normalize(target);
-    if (!source.endsWith(".ts") || !shipped.has(source)) continue;
+    if (!source.endsWith(".ts") || !buildSet.has(source)) continue;
     const entry = publishExports[key];
     if (entry === undefined)
       bad(`publishConfig.exports lacks shipped export ${key}`);
     if (typeof entry !== "object" || entry === null)
       bad(`publishConfig.exports["${key}"] is not a types/default entry`);
     const record = entry as Record<string, unknown>;
-    if (typeof record.types !== "string" || normalize(record.types) !== source)
-      bad(`publishConfig.exports["${key}"] does not map types to ${target}`);
+    if (
+      typeof record.types !== "string" ||
+      normalize(record.types) !== declarationOf(source)
+    )
+      bad(
+        `publishConfig.exports["${key}"] does not map types to ${declarationOf(source)}`,
+      );
     if (record.default !== `./${distPathOf(source)}`)
       bad(
         `publishConfig.exports["${key}"] does not map default to ./${distPathOf(source)}`,
@@ -322,7 +344,8 @@ function inspectTarball({
   if (packedManifest.name !== manifest.name) bad("packed name differs");
   if (packedManifest.version !== manifest.version)
     bad("packed version differs");
-  if (packedManifest.license !== "MIT") bad("packed license differs");
+  if (packedManifest.license !== manifest.license)
+    bad("packed license differs");
   if (packedManifest.private !== undefined) bad("packed manifest has private");
   for (const section of ["exports", "imports", "bin"] as const)
     assert.deepEqual(
@@ -372,9 +395,9 @@ function inspectTarball({
 }
 
 function installedVersion(root: string, from: string, name: string): string {
-  const require = createRequire(join(root, from, "package.json"));
-  return readJson<{ version: string }>(require.resolve(`${name}/package.json`))
-    .version;
+  return readJson<{ version: string }>(
+    join(root, from, "node_modules", name, "package.json"),
+  ).version;
 }
 
 const IMPORT_ALL = `import { existsSync, readFileSync } from "node:fs";
@@ -382,7 +405,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 const require = createRequire(import.meta.url);
-for (const name of ["@zotlit/config", "@zotlit/scripts"]) {
+for (const name of ${JSON.stringify(PACKAGES.map((name) => `@zotlit/${name}`))}) {
   const manifestPath = require.resolve(\`\${name}/package.json\`);
   const dir = dirname(manifestPath);
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
@@ -395,7 +418,7 @@ for (const name of ["@zotlit/config", "@zotlit/scripts"]) {
     for (const [condition, path] of Object.entries(target ?? {}))
       if (typeof path !== "string" || !existsSync(join(dir, path)))
         throw new Error(\`\${name} \${key}: bad \${condition}\`);
-    await import(\`\${name}/\${key.slice(2)}\`);
+    await import(key === "." ? name : \`\${name}/\${key.slice(2)}\`);
   }
   for (const [key, target] of Object.entries(manifest.imports ?? {}))
     for (const [condition, path] of Object.entries(
@@ -438,7 +461,7 @@ function writeConsumer(
       (name) =>
         [name, installedVersion(root, "packages/config", name)] as const,
     ),
-    ...["typescript", "vitest"].map(
+    ...["tsrs", "vitest", "vite", "@inlang/paraglide-js"].map(
       (name) =>
         [name, installedVersion(root, "packages/scripts", name)] as const,
     ),
@@ -456,6 +479,7 @@ function writeConsumer(
         dependencies: {
           "@zotlit/config": configSpec,
           "@zotlit/scripts": spec(tarballs.scripts),
+          "@zotlit/shared": spec(tarballs.shared),
         },
         devDependencies: versions,
       },
@@ -463,10 +487,7 @@ function writeConsumer(
       2,
     )}\n`,
   );
-  writeFileSync(
-    join(consumer, "pnpm-workspace.yaml"),
-    `packages: []\noverrides:\n  "@zotlit/config": ${JSON.stringify(configSpec)}\n`,
-  );
+  writeFileSync(join(consumer, "pnpm-workspace.yaml"), "packages: []\n");
   writeFileSync(join(consumer, ".gitignore"), "node_modules\n");
   mkdirSync(join(consumer, "packages/scripts"), { recursive: true });
   mkdirSync(join(consumer, "src"), { recursive: true });
@@ -640,16 +661,22 @@ async function main(): Promise<void> {
       args: ["import-all.mjs"],
       cwd: consumer,
     });
-    if (
-      !imported.stdout.includes("@zotlit/config:") ||
-      !imported.stdout.includes("@zotlit/scripts:")
-    )
-      fail(`import-all printed: ${imported.stdout}`);
+    for (const name of PACKAGES)
+      if (!imported.stdout.includes(`@zotlit/${name}:`))
+        fail(`import-all printed: ${imported.stdout}`);
     step = "run every bin";
     runBins(consumer, scratch);
+    const {
+      values: { output },
+    } = parseArgs({ options: { output: { type: "string" } } });
+    if (output) {
+      mkdirSync(output, { recursive: true });
+      for (const name of PACKAGES)
+        copyFileSync(tarballs[name], join(output, `${name}.tgz`));
+    }
     rmSync(scratch, { recursive: true, force: true });
     console.log(
-      `shared-packages: @zotlit/config ${versions.config} and @zotlit/scripts ${versions.scripts} pack, install, import every export and run every bin.`,
+      `shared-packages: ${PACKAGES.map((name) => `@zotlit/${name} ${versions[name]}`).join(", ")} pack, install, import every export and run every bin.`,
     );
   } catch (error) {
     console.error(

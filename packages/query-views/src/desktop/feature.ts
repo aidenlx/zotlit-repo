@@ -46,7 +46,7 @@ import { registerAnnotationSuggest } from "./annotation-suggest/register.ts";
 import { layerQueryCli } from "./item-query/cli.ts";
 import { nodeExportFiles } from "./item-query/export-files-node.ts";
 import { layerQueryMeasureCli } from "./item-query/measure.ts";
-import { layerLocalMcp, mcpPage, mcpChanges } from "./mcp/settings.ts";
+import { layerLocalMcp, mcpEnabledChanges, mcpPage } from "./mcp/settings.ts";
 import { registerPdfNote } from "./pdf-note/register.ts";
 import {
   layerLiteratureNoteNavigation,
@@ -146,7 +146,10 @@ export const queryViews = extendFeature(obsidianQueryViews, {
       Layer.effect(PdfTargetReader, pdfReader),
     ),
   ],
-  settingTab: { entries: { "local-mcp": mcpPage }, rebuild: [mcpChanges] },
+  settingTab: {
+    entries: { "local-mcp": mcpPage },
+    rebuild: [mcpEnabledChanges],
+  },
   registrations: [
     registration("LocalMcp", layerLocalMcp),
     registration("QueryCli", layerQueryCli),

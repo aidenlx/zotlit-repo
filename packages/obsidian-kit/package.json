@@ -10,7 +10,13 @@
   "exports": {
     "./vitest": "./vitest.preset.ts",
     "./*": "./src/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./ambient": {
+      "types": "./src/typings/index.d.ts"
+    },
+    "./view-types": {
+      "types": "./src/typings/view-types.d.ts"
+    }
   },
   "scripts": {
     "lint": "oxlint",
@@ -52,7 +58,7 @@
     "obsidian": "catalog:",
     "oxlint": "catalog:",
     "shadcn": "^4.20.1",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
     "yaml": "catalog:"

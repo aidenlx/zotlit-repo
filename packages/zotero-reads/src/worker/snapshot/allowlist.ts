@@ -1,10 +1,10 @@
 import type { ContractRoot } from "@zotlit/db";
+import contractIRJson from "@zotlit/db/contract/ir.json" with { type: "json" };
 import type {
   ContractIR,
   ContractObject,
   ContractType,
-} from "@zotlit/db/contract/ir";
-import contractIRJson from "@zotlit/db/contract/ir.json" with { type: "json" };
+} from "@zotlit/shared/template-contract";
 
 const contractIR = contractIRJson as ContractIR;
 const UNKNOWN_CONTRACT_TYPE: ContractType = { kind: "unknown" };

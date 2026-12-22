@@ -29,6 +29,7 @@ import type {
 } from "./request.ts";
 import type { RowSearch, SearchColumn } from "./search-matches.ts";
 
+export const FORMULA_FAULT = Symbol("formulaFault");
 export const FORMULA_SEGMENT = "formula";
 
 export const FORMULA_NAME = regex("^[A-Za-z_][A-Za-z0-9_]*$");
@@ -377,7 +378,13 @@ export function planFormulas(
             ] as const,
         ),
         ...undefinedColumns,
-      ].map(([name, error]) => [name, error.diagnostic] as const),
+      ].map(
+        ([name, error]) =>
+          [
+            name,
+            { ...error.diagnostic, [FORMULA_FAULT]: error.fault },
+          ] as const,
+      ),
     );
 
   const column: FormulaPlanner["column"] = (index) => {
@@ -462,12 +469,12 @@ function formulaPath(
   return {
     kind: "plain",
     code: "invalid-path",
-    action:
-      typeof name === "string" && FORMULA_NAME.test(name)
-        ? `Read the Formula as ${FORMULA_SEGMENT}.${name}.`
-        : `Read a Formula as ${FORMULA_SEGMENT}.<name>.`,
     at: { from: 0, to: text.length },
-    message: `"${text}" is not a Formula path: fields reads a Formula as ${FORMULA_SEGMENT}.<name>, and a Query Row holds its value under that key.`,
+    reason: [
+      "formula-path",
+      text,
+      typeof name === "string" && FORMULA_NAME.test(name) ? name : null,
+    ],
   };
 }
 
@@ -482,8 +489,7 @@ export function formulaOrderFault(
     kind: "plain",
     code,
     at: { from: 0, to: text.length },
-    message: `A query cannot ${verb} by ${text} yet: it ${verb}s by a field, not by a Formula.`,
-    action: `${verb === "group" ? "Group" : "Sort"} by a field of the Query Dataset.`,
+    reason: ["formula-order", text, verb],
   };
 }
 
@@ -511,6 +517,7 @@ export function projectColumns<Item>(
       case "formula":
         values[`${FORMULA_SEGMENT}.${column.formula.name}`] = formulaValue(
           evaluateFormula(column.formula.plan.root, item, clock),
+          clock.work,
         );
         break;
       case "search":
@@ -521,15 +528,26 @@ export function projectColumns<Item>(
   return values;
 }
 
-export function formulaValue(value: FilterValue): ProjectionValue {
+export function formulaValue(
+  value: FilterValue,
+  work?: QueryClock["work"],
+): ProjectionValue {
+  if (isList(value)) work?.valueLimits?.countList(0)(value);
+  return projectValue(value, work);
+}
+
+function projectValue(
+  value: FilterValue,
+  work: QueryClock["work"],
+): ProjectionValue {
   if (value === null || typeof value !== "object") return value;
-  if (isList(value)) return value.map(formulaValue);
+  if (isList(value)) return value.map((child) => projectValue(child, work));
   if (isDate(value)) return dateObject(value);
   if (isError(value)) {
     return {
       kind: "error",
       code: value.fault.code,
-      message: renderEvaluationFault(value.fault),
+      message: renderEvaluationFault(value.fault, work),
     };
   }
   return null;

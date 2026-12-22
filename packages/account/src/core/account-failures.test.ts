@@ -281,6 +281,33 @@ describe("an api call with no usable token", () => {
   );
 
   it.effect(
+    "shares one refresh between overlapping account reads after expiry",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        yield* accessExpires;
+        const before = cloud.tokenRequests().length;
+        const refresh = yield* gate();
+        cloud.script.token = Effect.andThen(refresh.held, granted);
+
+        const first = yield* Effect.forkChild(service.api.me);
+        yield* refresh.reached;
+        const second = yield* Effect.forkChild(service.api.me, {
+          startImmediately: true,
+        });
+        yield* Deferred.succeed(refresh.release, undefined);
+
+        const reads = yield* Fiber.joinAll([first, second]);
+        assert.deepStrictEqual(
+          reads.map((me) => me.email),
+          [ME.email, ME.email],
+        );
+        assert.lengthOf(cloud.tokenRequests(), before + 1);
+      }),
+  );
+
+  it.effect(
     "fails the call whose refresh answer is lost, and the call that waits behind it sends the same refresh token again and succeeds",
     () =>
       Effect.gen(function* () {
@@ -2495,7 +2522,7 @@ describe("the poll of a sign-in with a code", () => {
     });
 
   it.effect(
-    "waits the Retry-After of a 429 in seconds, longer than the doubled wait, before the next poll",
+    "waits ten seconds before the next poll when a 429 asks for four seconds",
     () =>
       Effect.gen(function* () {
         const { cloud, service } = yield* vault;
@@ -2513,9 +2540,9 @@ describe("the poll of a sign-in with a code", () => {
         cloud.script.me = answers.json(200, ME);
 
         yield* service.signInWithCode;
-        yield* TestClock.adjust(Duration.seconds(5));
+        yield* TestClock.adjust(Duration.seconds(11));
 
-        assert.deepStrictEqual(polls, [1000, 5000]);
+        assert.deepStrictEqual(polls, [1000, 11_000]);
         const state = yield* service.state;
         assert.strictEqual(state._tag, "SignedIn");
       }),
@@ -2592,9 +2619,9 @@ describe("the poll of a sign-in with a code", () => {
         cloud.script.me = answers.json(200, ME);
 
         yield* service.signInWithCode;
-        yield* TestClock.adjust(Duration.seconds(10));
+        yield* TestClock.adjust(Duration.seconds(12));
 
-        assert.deepStrictEqual(polls, [1000, 5000, 6000]);
+        assert.deepStrictEqual(polls, [1000, 11_000, 12_000]);
         const state = yield* service.state;
         assert.strictEqual(state._tag, "SignedIn");
       }),

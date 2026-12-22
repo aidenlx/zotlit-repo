@@ -28,7 +28,9 @@ export function registerAnnotSelectNotify(send: Send): Disposable {
     hook.lastSig = sig;
     const attachmentID = reader.itemID;
     if (typeof attachmentID !== "number") return;
-    const itemID = Zotero.Items.get(attachmentID)?.parentItemID;
+    const attachment = Zotero.Items.get(attachmentID);
+    if (attachment === false) return;
+    const itemID = attachment.parentItemID;
     if (typeof itemID !== "number") return;
     logger.debug("annot selection changed", {
       itemID,
@@ -57,7 +59,9 @@ export function registerAnnotSelectNotify(send: Send): Disposable {
       if (prev?.internal === internal) return;
       if (prev) prev.internal._updateState = prev.original;
 
-      const libraryID = Zotero.Items.get(attachmentID)?.libraryID;
+      const attachment = Zotero.Items.get(attachmentID);
+      if (attachment === false) return;
+      const libraryID = attachment.libraryID;
       if (typeof libraryID !== "number") return;
 
       const original = internal._updateState;

@@ -45,6 +45,8 @@ function scheduled(tasks: readonly string[]): Set<string> {
 const GENERATOR = /^(?:generate(?::.+)?|cf-typegen)$/;
 
 const SCRIPT_ONLY: Record<string, string> = {
+  "@zotlit/item-query#generate:unicode":
+    "Refreshes the checked-in Unicode tables when Node or regexpp changes.",
   "@zotlit/zotero-types#generate:fixture":
     "a package script with no turbo task: it downloads Zotero client sources",
 };

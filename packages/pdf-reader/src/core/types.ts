@@ -96,6 +96,7 @@ export interface FindState {
 
 export type FailureReason =
   | "unreadable"
+  | "changed"
   | "invalid"
   | "too-large"
   | "password-cancelled"

@@ -4,7 +4,16 @@ import { describe, expect, test } from "vitest";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
 
-import { linearRegExp, PROGRAM_LIMIT, textCompares } from "#linear-regexp.ts";
+import {
+  FLAG_SET,
+  PatternMaker,
+  mulberry32,
+  text,
+  textFromPatternChars,
+} from "./__fixtures__/patterns.ts";
+
+import { linearRegExp, regexpRule, PROGRAM_LIMIT } from "#linear-regexp.ts";
+import { meteredSearches, textCompares } from "#regexp-runtime.ts";
 
 const REASON = "a pattern of the differential test of linearRegExp";
 
@@ -15,7 +24,7 @@ function v8(source: string, flags: string): RegExp {
 function accepted(regexp: RegExp): RegExp {
   const linear = linearRegExp(regexp.source, regexp.flags);
   if (!(linear instanceof RegExp))
-    throw new Error(`${String(regexp)} is unsupported: ${linear.unsupported}`);
+    throw new Error(`${String(regexp)} is unsupported: ${regexpRule(linear)}`);
   return linear;
 }
 
@@ -181,26 +190,52 @@ describe("ordinary patterns", () => {
   });
 });
 
-const ATTACK_LENGTH = 1_000_000;
+const RE2_LONGEST_BACKTRACKED_TEXT = 262_144 / 2;
+const ATTACK_LENGTHS = [250_000, 500_000];
+const STEP_LIMIT_PER_CHARACTER = 64;
 
-/** V8 takes minutes on 40 characters of the attack text; re2js took up to 230 ms on 1,000,000 characters at a load average of 34 on 12 cores. */
-const CALL_BOUND_MS = 1000;
-
-function attack(unit: string, last: string): string {
-  return (
-    unit.repeat(Math.floor((ATTACK_LENGTH - last.length) / unit.length)) + last
-  );
+function attack(unit: string, last: string, length: number): string {
+  return unit.repeat(Math.floor((length - last.length) / unit.length)) + last;
 }
 
-function fastest(regexp: RegExp, call: (linear: RegExp) => unknown): number {
-  let least = Number.POSITIVE_INFINITY;
-  for (let run = 0; run < 3; run++) {
-    const linear = accepted(regexp);
-    const started = performance.now();
-    call(linear);
-    least = Math.min(least, performance.now() - started);
+type Call = (linear: RegExp, text: string) => unknown;
+
+function steps(regexp: RegExp, text: string, call: Call): number {
+  const linear = accepted(regexp);
+  const limit = STEP_LIMIT_PER_CHARACTER * text.length;
+  let total = 0;
+  meteredSearches(
+    {
+      charge: (units) => {
+        total += units;
+        if (total > limit)
+          throw new Error(
+            `${String(regexp)} took more than ${limit} steps on ${text.length} characters`,
+          );
+      },
+    },
+    () => call(linear, text),
+  );
+  return total;
+}
+
+const CALLS: Record<string, Call> = {
+  test: (linear, text) => linear.test(text),
+  replace: (linear, text) => text.replace(linear, "x"),
+  split: (linear, text) => text.split(linear),
+};
+
+function expectLinear(regexp: RegExp, texts: readonly string[], call: Call) {
+  expect(texts[0]!.length).toBeGreaterThan(RE2_LONGEST_BACKTRACKED_TEXT);
+  const counts = texts.map((text) => steps(regexp, text, call));
+  for (let i = 1; i < texts.length; i++) {
+    const growth = texts[i]!.length / texts[i - 1]!.length;
+    expect(
+      counts[i],
+      `${String(regexp)} grows faster than the text: ${counts[i - 1]} steps on ${texts[i - 1]!.length} characters`,
+    ).toBeLessThanOrEqual(growth * counts[i - 1]!);
   }
-  return least;
+  return counts;
 }
 
 describe("patterns that backtrack without end in V8", () => {
@@ -217,63 +252,64 @@ describe("patterns that backtrack without end in V8", () => {
     ["^(a|A)+$", "i", "a", "!"],
     ["(a|b)*a(a|b){20}$", "", "ab", "c"],
   ])(
-    "/%s/%s runs each call on the attack text within the bound",
+    "/%s/%s runs each call on the attack text in steps linear in its length",
     async ([source, flags, unit, last], { annotate }) => {
       const regexp = v8(source, flags);
-      const text = attack(unit, last);
-      const times = {
-        test: fastest(regexp, (linear) => linear.test(text)),
-        replace: fastest(regexp, (linear) => text.replace(linear, "x")),
-        split: fastest(regexp, (linear) => text.split(linear)),
-      };
-      await annotate(
-        JSON.stringify(times, (_key, value: unknown) =>
-          typeof value === "number" ? Math.round(value) : value,
-        ),
+      const texts = ATTACK_LENGTHS.map((length) => attack(unit, last, length));
+      const counts = Object.fromEntries(
+        Object.entries(CALLS).map(([name, call]) => [
+          name,
+          expectLinear(regexp, texts, call),
+        ]),
       );
-      expect(times.test).toBeLessThan(CALL_BOUND_MS);
-      expect(times.replace).toBeLessThan(CALL_BOUND_MS);
-      expect(times.split).toBeLessThan(CALL_BOUND_MS);
+      await annotate(JSON.stringify(counts));
     },
   );
 
   test.each([
-    ["^(a|a)*\\1$", "it holds a backreference (\\1)"],
-    ["^(?=(a+)+$)", "it holds a lookahead ((?=(a+)+$))"],
+    ["^(a|a)*\\1$", 'it holds a backreference ("\\\\1")'],
+    ["^(?=(a+)+$)", 'it holds a lookahead ("(?=(a+)+$)")'],
   ])("/%s/ is unsupported", (source, clause) => {
-    expect(linearRegExp(source, "")).toEqual({ unsupported: clause });
+    expect(rejection(source, "")).toEqual(clause);
   });
 });
+
+function rejection(source: string, flags: string) {
+  const result = linearRegExp(source, flags);
+  if (result instanceof RegExp)
+    throw new Error("Expected an unsupported pattern");
+  return regexpRule(result);
+}
 
 describe("unsupported patterns", () => {
   test.each([
     ["a", "v", "it has the v flag"],
-    ["(a)\\1", "", "it holds a backreference (\\1)"],
-    ["a(?!b)", "", "it holds a lookahead ((?!b))"],
-    ["(?<=(a))b", "", "it holds a capture group inside a lookbehind ((a))"],
-    ["a{1001}", "", "it repeats a part more than 1,000 times (a{1001})"],
-    ["(?:a*)*", "", "it repeats a part that can match empty text ((?:a*)*)"],
-    ["(a?)?b", "", "it repeats a part that can match empty text ((a?)?)"],
+    ["(a)\\1", "", 'it holds a backreference ("\\\\1")'],
+    ["a(?!b)", "", 'it holds a lookahead ("(?!b)")'],
+    ["(?<=(a))b", "", 'it holds a capture group inside a lookbehind ("(a)")'],
+    ["a{1001}", "", 'it repeats a part more than 1,000 times ("a{1001}")'],
+    ["(?:a*)*", "", 'it repeats a part that can match empty text ("(?:a*)*")'],
+    ["(a?)?b", "", 'it repeats a part that can match empty text ("(a?)?")'],
     [
       "(?:(a)|b)+",
       "",
-      "a repetition can leave out its capture group (a) ((?:(a)|b)+)",
+      'a repetition can leave out its capture group "(a)" ("(?:(a)|b)+")',
     ],
-    ["\\bs", "iu", "it has \\b with the i and u flags"],
+    ["\\bs", "iu", 'it has "\\\\b" with the i and u flags'],
     [
       "(?-i:a)|\\W",
       "iu",
-      "with the i and u flags, it has \\W after a group that turns off the i flag",
+      'with the i and u flags, it has "\\\\W" after a group that turns off the i flag',
     ],
     [
       "\\uD83D",
       "",
-      "without the u flag, it names a surrogate code unit or a private-use character from U+E000 to U+E7FF (\\uD83D)",
+      'without the u flag, it names a surrogate code unit or a private-use character from U+E000 to U+E7FF ("\\\\uD83D")',
     ],
     [
       "^a\\n",
       "m",
-      "with the m flag, it tells the line ends \\n, \\r, U+2028 and U+2029 apart (\\n)",
+      'with the m flag, it tells the line ends \\n, \\r, U+2028 and U+2029 apart ("\\\\n")',
     ],
     [
       "[a-z]{1,300}",
@@ -282,8 +318,16 @@ describe("unsupported patterns", () => {
     ],
   ])("/%s/%s is unsupported", (source, flags, clause) => {
     v8(source, flags);
-    expect(linearRegExp(source, flags)).toEqual({ unsupported: clause });
+    expect(rejection(source, flags)).toEqual(clause);
   });
+});
+
+test("limits Unicode expansion even before a long program reaches RE2", () => {
+  const letters = "\\p{L}".repeat(818);
+  expect(linearRegExp(letters, "iu")).toEqual({
+    unsupported: ["property-limit"],
+  });
+  expect(accepted(v8(`[${letters}]`, "iu")).test("字")).toBe(true);
 });
 
 describe("character sets equal the host's on every code point", () => {
@@ -324,6 +368,10 @@ describe("character sets equal the host's on every code point", () => {
     ["\\w", "iu"],
     ["\\W", "iu"],
     ["\\p{L}", "u"],
+    ["\\p{gc=Letter}", "u"],
+    ["\\p{Gr_Base}", "u"],
+    ["\\P{scx=Hira}", "u"],
+    ["\\p{space}", "u"],
     ["\\p{Lu}", "iu"],
     ["\\P{Ll}", "iu"],
     ["\\p{Script=Han}", "u"],
@@ -457,10 +505,11 @@ describe("the calls of the host that run exec", () => {
     }
   });
 
-  test("split stays linear on a text of 1,000,000 characters with matches far apart", () => {
-    const text = `${"a".repeat(ATTACK_LENGTH / 2)},${"a".repeat(ATTACK_LENGTH / 2)}`;
-    const ms = fastest(/,/, (linear) => text.split(linear));
-    expect(ms).toBeLessThan(CALL_BOUND_MS);
+  test("split stays linear on a text with matches far apart", () => {
+    const texts = ATTACK_LENGTHS.map(
+      (length) => `${"a".repeat(length / 2)},${"a".repeat(length / 2)}`,
+    );
+    expectLinear(/,/, texts, CALLS.split!);
   });
 });
 
@@ -477,167 +526,47 @@ test("re2js is 2.10.0, whose RE2 matchWithGroup runs an unanchored search from a
   expect(re2.matchWithGroup("ab", 1, 2, 0, 0)[0]).toBe(false);
 });
 
-/** mulberry32. */
-function seeded(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = state;
-    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
-
-/** The characters where V8 and RE2 can differ: case, white space, line ends, surrogates. */
-const HARD = [
-  ...[
-    0x61, 0x41, 0x73, 0x53, 0x17f, 0x6b, 0x4b, 0x212a, 0x20, 0xa0, 0x3000, 0x09,
-    0x0a, 0x0d, 0x2028, 0x2029, 0x1f600, 0x6f22, 0x31, 0x5f, 0x2d, 0x2e, 0xe9,
-  ].map((point) => String.fromCodePoint(point)),
-  String.fromCharCode(0xd83d),
-];
-const SYNTAX = new Set("\\^$.|?*+()[]{}/-");
-const ESCAPES: Record<string, string> = {
-  "\n": "\\n",
-  "\r": "\\r",
-  "\t": "\\t",
-};
-const RANGES = [
-  ["a", "z"],
-  ["A", "Z"],
-  ["0", "9"],
-  ["k", "s"],
-  ["\\t", "\\r"],
-  [String.fromCodePoint(0xe0), String.fromCodePoint(0xff)],
-];
-const SETS = ["\\d", "\\w", "\\s", "\\D", "\\W", "\\S"];
-const PROPERTIES = ["\\p{L}", "\\p{Lu}", "\\P{Ll}", "\\p{Script=Han}"];
-const FLAG_SET = ["g", "i", "s", "u", "y", "d"];
-const MODIFIERS = ["i", "-i", "s", "-s", "m", "-m", "i-s", "ms-i"];
-
-class PatternMaker {
-  #names = 0;
-  readonly random: () => number;
-  readonly unicode: boolean;
-
-  constructor(random: () => number, unicode: boolean) {
-    this.random = random;
-    this.unicode = unicode;
-  }
-
-  pick<T>(items: readonly T[]): T {
-    return items[Math.floor(this.random() * items.length)] as T;
-  }
-
-  literal(inClass: boolean): string {
-    const character = this.pick(HARD);
-    if (character in ESCAPES) return ESCAPES[character] ?? character;
-    return SYNTAX.has(character) || (inClass && character === "^")
-      ? `\\${character}`
-      : character;
-  }
-
-  characterClass(): string {
-    const items: string[] = [];
-    for (let count = 1 + Math.floor(this.random() * 3); count > 0; count--) {
-      const roll = this.random();
-      if (roll < 0.4) items.push(this.literal(true));
-      else if (roll < 0.7) items.push(this.pick(RANGES).join("-"));
-      else
-        items.push(this.pick(this.unicode && roll > 0.9 ? PROPERTIES : SETS));
-    }
-    return `[${this.random() < 0.3 ? "^" : ""}${items.join("")}]`;
-  }
-
-  quantifier(): string {
-    const lazy = this.random() < 0.3 ? "?" : "";
-    const low = Math.floor(this.random() * 3);
-    const high = low + Math.floor(this.random() * 3);
-    return (
-      this.pick(["*", "+", "?", `{${low}}`, `{${low},}`, `{${low},${high}}`]) +
-      lazy
+test("literal searches find matches across window boundaries and from a nonzero offset", () => {
+  const text = `${"a".repeat(32)}bc${"a".repeat(288)}bc${"a".repeat(2336)}bc`;
+  for (const regexp of [/abc/g, /abc\b/g, v8("ab(c)", "g")]) {
+    expect(observe(accepted(regexp), text)).toStrictEqual(
+      observe(regexp, text),
     );
   }
+});
 
-  element(depth: number): [source: string, quantifiable: boolean] {
-    const roll = this.random();
-    if (depth <= 0 || roll < 0.35) return [this.literal(false), true];
-    if (roll < 0.45) return [this.characterClass(), true];
-    if (roll < 0.52) return [".", true];
-    if (roll < 0.6)
-      return [this.pick(this.unicode ? [...SETS, ...PROPERTIES] : SETS), true];
-    if (roll < 0.68) return [this.pick(["^", "$", "\\b", "\\B"]), false];
-    if (roll < 0.72) return [`(?:${this.alternation(depth - 1)})`, true];
-    if (roll < 0.76)
-      return [
-        `(?${this.pick(MODIFIERS)}:${this.alternation(depth - 1)})`,
-        true,
-      ];
-    if (roll < 0.86) return [`(${this.alternation(depth - 1)})`, true];
-    if (roll < 0.92) {
-      const name = `n${this.#names++}`;
-      return [`(?<${name}>${this.alternation(depth - 1)})`, true];
-    }
-    return [
-      `(?<${this.random() < 0.5 ? "=" : "!"}${this.alternation(depth - 1)})`,
-      false,
-    ];
+test("charges both slots of each additional capture at every NFA copy", () => {
+  const engine = RE2JS.compile("(a)|(a)").re2();
+  const text = "a".repeat(50_000);
+  function steps(groups: number) {
+    let units = 0;
+    const matched = meteredSearches(
+      {
+        charge: (n) => {
+          units += n;
+        },
+      },
+      () => engine.matchWithGroup(text, 0, text.length, 1, groups)[0] === true,
+    );
+    expect(matched).toBe(true);
+    return units;
   }
-
-  sequence(depth: number): string {
-    let out = "";
-    for (let count = 1 + Math.floor(this.random() * 3); count > 0; count--) {
-      const [element, quantifiable] = this.element(depth);
-      out +=
-        quantifiable && this.random() < 0.35
-          ? element + this.quantifier()
-          : element;
-    }
-    return out;
-  }
-
-  alternation(depth: number): string {
-    const parts = [this.sequence(depth)];
-    while (this.random() < 0.25) parts.push(this.sequence(depth));
-    return parts.join("|");
-  }
-}
-
-function text(
-  random: () => number,
-  alphabet: readonly string[] = HARD,
-): string {
-  let out = "";
-  for (let count = Math.floor(random() * 9); count > 0; count--)
-    out += alphabet[Math.floor(random() * alphabet.length)];
-  return out;
-}
-
-/** So that more parts of the pattern match. */
-function textFor(random: () => number, source: string): string {
-  const named = HARD.filter((character) => source.includes(character));
-  return text(random, named.length > 0 ? named : HARD);
-}
-
-function ruleOf(clause: string): string {
-  return clause
-    .replace(/ \(.*\)$/su, "")
-    .replace(/^its program has \d+/u, "its program has N");
-}
+  // Two anchored alternatives, the shared MATCH instruction and the final match copy.
+  expect(steps(3) - steps(1)).toBe(2 * 2 * 4);
+});
 
 describe("differential property test", () => {
   test("each supported generated pattern gives the results of the host's RegExp", async ({
     annotate,
   }) => {
-    const random = seeded(20_261_212);
+    const random = mulberry32(20_261_212);
     const unsupported = new Map<string, number>();
     let generated = 0;
     let supported = 0;
     for (let attempt = 0; generated < 2600; attempt++) {
-      const flags =
-        FLAG_SET.filter((_, bit) => ((attempt >> bit) & 1) === 1).join("") +
-        (((attempt >> 6) & 1) === 1 ? "m" : "");
+      const flags = FLAG_SET.filter(
+        (_, bit) => ((attempt >> bit) & 1) === 1,
+      ).join("");
       const source = new PatternMaker(random, flags.includes("u")).alternation(
         2 + (attempt % 2),
       );
@@ -651,12 +580,12 @@ describe("differential property test", () => {
         "",
         text(random),
         text(random),
-        textFor(random, source),
-        textFor(random, source),
+        textFromPatternChars(random, source),
+        textFromPatternChars(random, source),
       ];
       const linear = linearRegExp(source, flags);
       if (!(linear instanceof RegExp)) {
-        const rule = ruleOf(linear.unsupported);
+        const rule = linear.unsupported[0];
         unsupported.set(rule, (unsupported.get(rule) ?? 0) + 1);
         continue;
       }

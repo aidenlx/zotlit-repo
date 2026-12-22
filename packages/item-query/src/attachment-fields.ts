@@ -6,8 +6,8 @@ import type {
 
 import type { QueryAnnotation } from "./annotation-fields.ts";
 import type { AttachmentNeeds } from "./attachment-hydration.ts";
-import { compareStrings } from "./collation.ts";
 import type { SortableField } from "./dataset.ts";
+import { sortedField, scanDate } from "./field-read.ts";
 import type {
   FieldDefinition as ItemFieldDefinition,
   QueryItem,
@@ -15,7 +15,6 @@ import type {
   ValueShape,
 } from "./fields.ts";
 import { ACTIVITY_FIELDS, BUILT_IN_NAMES } from "./fields.ts";
-import { timestamp } from "./filter-dates.ts";
 import type { FilterRegistry } from "./filter-plan.ts";
 import type { FilterValue } from "./filter-values.ts";
 import { keyField, indexedKeyField } from "./key-fields.ts";
@@ -26,6 +25,7 @@ import { annotationVocabulary } from "./record-vocabularies.ts";
 import { itemVocabulary } from "./record-vocabularies.ts";
 import type { ProjectionValue } from "./request.ts";
 import { LONG_FORMS } from "./short-forms.ts";
+import type { WorkMeter } from "./work-budget.ts";
 
 type FieldDefinition = ItemFieldDefinition<QueryAttachment, AttachmentNeeds>;
 
@@ -53,7 +53,7 @@ const DETAILS: AttachmentNeeds = { details: true };
 const field = (
   shape: ValueShape,
   needs: AttachmentNeeds,
-  read: (item: QueryAttachment) => ProjectionValue,
+  read: (item: QueryAttachment, work?: WorkMeter) => ProjectionValue,
 ): FieldDefinition => ({
   shape,
   needs: () => needs,
@@ -62,7 +62,8 @@ const field = (
     ? {
         filter: {
           type: shape.kind === "list" ? ("list" as const) : shape.type,
-          read: (item: QueryAttachment) => read(item) as FilterValue,
+          read: (item: QueryAttachment, work?: WorkMeter) =>
+            read(item, work) as FilterValue,
         },
       }
     : {}),
@@ -149,8 +150,8 @@ export const ATTACHMENT_FIELDS = new Map<string, FieldDefinition>([
   ],
   [
     "tags",
-    field({ kind: "list", element: string }, { tags: true }, (item) =>
-      (item.attachment.tags ?? []).toSorted(compareStrings),
+    field({ kind: "list", element: string }, { tags: true }, (item, work) =>
+      sortedField(item.attachment.tags ?? [], work),
     ),
   ],
   ...(["dateAdded", "dateModified", "lastRead"] as const).map(
@@ -206,10 +207,7 @@ for (const name of ["dateAdded", "dateModified", "lastRead"] as const) {
     ...definition,
     filter: {
       type: "date",
-      read: (item) =>
-        item.scan[name] === null
-          ? null
-          : timestamp(Temporal.Instant.fromEpochMilliseconds(item.scan[name])),
+      read: (item, work) => scanDate(item.scan[name], work),
     },
     sortKey: (item) => item.scan[name],
   });

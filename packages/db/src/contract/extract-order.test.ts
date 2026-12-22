@@ -1,10 +1,14 @@
-import type { ContractNamedType, ContractType } from "#contract/ir.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isInterfaceDeclaration } from "typescript/ast";
-import { API } from "typescript/sync";
+import { isInterfaceDeclaration } from "tsrs/ast";
+import { API } from "tsrs/sync";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type {
+  ContractNamedType,
+  ContractType,
+} from "@zotlit/shared/template-contract";
 
 import { ContractExtractor } from "#scripts/contract/extract.ts";
 

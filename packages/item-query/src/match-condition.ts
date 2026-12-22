@@ -39,7 +39,7 @@ const TAG_METHODS: Readonly<
   containsAny: { example: '"x", "y"', most: Infinity },
 };
 
-const FORMS = [
+export const FORMS = [
   ...Object.entries(COLOR_FIELDS).flatMap(([field, { example }]) =>
     ["==", "!="].map((operator) => `match.${field} ${operator} ${example}`),
   ),
@@ -48,12 +48,10 @@ const FORMS = [
   ),
 ];
 
-export type MatchFault = PlainFault & { readonly at: Span };
-
-const forCustomField = (custom: string | null) =>
-  custom === null
-    ? ""
-    : ` For a custom field with the name ${MATCH}, write ${custom}.`;
+export type MatchFault = PlainFault & {
+  readonly at: Span;
+  readonly indexAdvice: "filter";
+};
 
 export function matchFault(
   kind: "no-search" | "place" | "shape",
@@ -65,27 +63,25 @@ export function matchFault(
       return {
         kind: "plain",
         code: "match-without-search",
+        indexAdvice: "filter",
         at,
-        message:
-          "match is the unit that the search matched, and this query has no search with a word.",
-        action: `Add a word to the search, or remove the condition on match from the filter.${forCustomField(custom)}`,
+        reason: ["match-search", custom],
       };
     case "place":
       return {
         kind: "plain",
         code: "invalid-filter",
+        indexAdvice: "filter",
         at,
-        message:
-          "match stands only as a part of the top-level && of the filter of a query with a search, not in an || or a ! around other parts, a list method or a Formula.",
-        action: `Write the condition on match as its own part, such as match.colorName == "red" && date.year > 2015.${forCustomField(custom)}`,
+        reason: ["match-place", custom],
       };
     case "shape":
       return {
         kind: "plain",
         code: "invalid-filter",
+        indexAdvice: "filter",
         at,
-        message: "The search cannot test this condition on match.",
-        action: `Write one of ${FORMS.slice(0, -1).join(", ")} or ${FORMS.at(-1)}; one part can join tests of match.colorName or match.color with ||.${forCustomField(custom)}`,
+        reason: ["match-shape", custom],
       };
   }
 }
@@ -131,9 +127,9 @@ function unquoted(node: ExpressionNode): MatchFault | null {
 const valueFault = (value: ExpressionNode, example: string): MatchFault => ({
   kind: "plain",
   code: "invalid-filter",
+  indexAdvice: "filter",
   at: { from: value.from, to: value.to },
-  message: "A condition on match needs a value in quotes.",
-  action: `Write the value in quotes, such as ${example}.`,
+  reason: ["match-value", example],
 });
 
 function readsMatchWhole(node: ExpressionNode): boolean {

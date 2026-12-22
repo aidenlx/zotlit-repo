@@ -2,15 +2,14 @@
   "$schema": "https://www.schemastore.org/tsconfig",
   "extends": "./tsconfig.lib.json",
   "compilerOptions": {
-    "types": ["node-24"],
+    "types": [
+      "node-24",
+      "@zotlit/obsidian-kit/ambient",
+      "@zotlit/plugin-services/ambient",
+      "@zotlit/annotations/settings-types"
+    ],
     "allowImportingTsExtensions": true
   },
-  "include": [
-    "./src/**/*.ts",
-    "./src/**/*.tsx",
-    "../obsidian-kit/src/typings/*.d.ts",
-    "../plugin-services/src/typings/*.d.ts",
-    "../annotations/src/obsidian/pdf-annotation-editor/settings.ts"
-  ],
+  "include": ["./src/**/*.ts", "./src/**/*.tsx"],
   "exclude": ["./node_modules"]
 }

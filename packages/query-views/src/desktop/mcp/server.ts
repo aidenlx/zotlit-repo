@@ -1,164 +1,136 @@
 import type { QueryRuns } from "#desktop/item-query/cli.ts";
+import type { QueryCliCommand } from "#worker/item-query/contract.ts";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import type { Redacted } from "effect";
-import { ByteSize, Effect, Layer, Schema } from "effect";
-import { McpProtocol, McpServer } from "effect/ai";
+import { Effect, Layer, Option, Schema } from "effect";
 import {
-  HttpIncomingMessage,
+  Headers,
   HttpRouter,
   HttpServerRequest,
-  HttpServerResponse as Response,
+  HttpServerResponse,
 } from "effect/http";
 import { createServer } from "node:http";
 
+import type { CliCommandHandler } from "@zotlit/obsidian-kit/cli-command.ts";
+import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
+
+import type { ToolHandlers, ToolName } from "./contract/mcp.ts";
+import { mcpServer, serverInstructions } from "./contract/mcp.ts";
 import { authorized } from "./credentials.ts";
-import { queryTools } from "./tools.ts";
 
-const isObject = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
-const protocol = McpProtocol.v2026_07_28;
-const current = protocol.protocolVersion;
-const legacy = ["2025-11-25", "2025-06-18"];
-const versionKey = "io.modelcontextprotocol/protocolVersion";
-const serverInfo = { name: "zotlit-local", version: "1.0.0" };
-const instructions =
-  "Read zotlit_query_guide before querying the local Zotero library. Only inline reads are available.";
+import { guideHandler } from "#desktop/item-query/cli.ts";
+import { MCP_PATH, mcpUrl } from "#obsidian/item-query/mcp-settings.ts";
+import {
+  diagnostic,
+  failure,
+  QUERY_COMMAND,
+  QUERY_GUIDE_COMMAND,
+  QUERY_SCHEMA_COMMAND,
+  QUERY_VALUES_COMMAND,
+} from "#worker/item-query/contract.ts";
 
-function loopback(origin: string) {
+const { layer: mcpLayer, mcpStepOf } = mcpServer({
+  name: "ZotLit",
+  instructions: serverInstructions(
+    "ZotLit searches the Zotero library on this computer with ZotLit Query.",
+  ),
+  wordSearch: "index",
+});
+
+type ToolRuns = Pick<QueryRuns, "query" | "values" | "schema">;
+
+const failureOf = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ ok: Schema.Literal(false) })),
+);
+
+function toolHandlers(runs: ToolRuns): ToolHandlers<never> {
+  const tools: Record<
+    ToolName,
+    { readonly command: QueryCliCommand; readonly run: CliCommandHandler }
+  > = {
+    zotlit_query: {
+      command: QUERY_COMMAND,
+      run: (params) => runs.query(params),
+    },
+    zotlit_query_values: {
+      command: QUERY_VALUES_COMMAND,
+      run: (params) => runs.values(params),
+    },
+    zotlit_query_schema: {
+      command: QUERY_SCHEMA_COMMAND,
+      run: (params) => runs.schema(params),
+    },
+    zotlit_query_guide: { command: QUERY_GUIDE_COMMAND, run: guideHandler },
+  };
+  return {
+    call: (name, args) => {
+      const { command, run } = tools[name];
+      return run(cliInput(args)).pipe(
+        Effect.orElseSucceed(() =>
+          failure(command, diagnostic("database-error")),
+        ),
+        Effect.map((text) => ({
+          isError: Option.isSome(failureOf(text)),
+          texts: [text],
+        })),
+      );
+    },
+  };
+}
+
+function isLoopbackOrigin(origin: string): boolean {
   const url = URL.parse(origin);
   return (
-    url?.origin === origin &&
-    ["http:", "https:"].includes(url.protocol) &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    url !== null && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
   );
 }
 
-function admission(port: number, token: Redacted.Redacted<string>) {
-  return HttpRouter.middleware()((next) =>
+const admission = (port: number, token: () => Redacted.Redacted<string>) =>
+  HttpRouter.middleware((app) =>
     Effect.gen(function* () {
-      const req = yield* HttpServerRequest.HttpServerRequest;
-      const { host, origin } = req.headers;
+      const incoming = yield* HttpServerRequest.HttpServerRequest;
+      const { host, origin, authorization } = incoming.headers;
       if (
         (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) ||
-        (origin !== undefined && !loopback(origin))
+        (origin !== undefined && !isLoopbackOrigin(origin))
       )
-        return Response.empty({ status: 403 });
-      if (!authorized(req.headers, token))
-        return Response.empty({
+        return HttpServerResponse.empty({ status: 403 });
+      if (!authorized(authorization, token()))
+        return HttpServerResponse.empty({
           status: 401,
           headers: { "www-authenticate": "Bearer" },
         });
-      if (req.method !== "POST") return Response.empty({ status: 405 });
-      const body: unknown = yield* req.json.pipe(
-        Effect.provideService(
-          HttpIncomingMessage.MaxBodySize,
-          ByteSize.mebibytes(1),
-        ),
-        Effect.orElseSucceed(() => null),
-      );
-      if (
-        !isObject(body) ||
-        body.jsonrpc !== "2.0" ||
-        typeof body.method !== "string"
-      )
-        return Response.empty({ status: 400 });
-      const { id, method } = body;
-      const params = isObject(body.params) ? body.params : {};
-      const meta = isObject(params._meta) ? params._meta : {};
-      const version = req.headers["mcp-protocol-version"];
-      const modern = version === current || Object.hasOwn(meta, versionKey);
-      const fail = (code: number, message: string, status = 400) =>
-        Response.jsonUnsafe(
-          { jsonrpc: "2.0", id: id ?? null, error: { code, message } },
-          { status },
-        );
-      const reply = (result: unknown) =>
-        Response.jsonUnsafe({ jsonrpc: "2.0", id, result });
-      if (
-        version !== undefined &&
-        version !== current &&
-        !legacy.includes(version)
-      )
-        return fail(-32602, "Unsupported protocol version");
-      if (method === "initialize" && modern)
-        return fail(-32601, "Use server/discover", 404);
-      let forwarded = body;
-      const headers = new Headers({
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
+      // The MCP layer of Effect refuses each Origin that is not in a fixed list.
+      const request = incoming.modify({
+        headers: Headers.remove(incoming.headers, "origin"),
       });
-      if (!modern) {
-        if (id === undefined) return Response.empty({ status: 202 });
-        if (method === "initialize") {
-          const asked = params.protocolVersion;
-          if (typeof asked !== "string")
-            return fail(-32602, "Expected protocolVersion");
-          return reply({
-            protocolVersion: legacy.includes(asked) ? asked : legacy[0],
-            serverInfo,
-            instructions,
-            capabilities: { tools: { listChanged: false } },
-          });
-        }
-        if (method === "ping") return reply({});
-        if (method !== "tools/list" && method !== "tools/call")
-          return fail(-32601, "Method not found", 200);
-        if (method === "tools/call") {
-          if (typeof params.name !== "string" || !/^\w+$/.test(params.name))
-            return fail(-32602, "Invalid tool name");
-          headers.set("mcp-name", params.name);
-        }
-        headers.set("mcp-method", method);
-        headers.set("mcp-protocol-version", current);
-        forwarded = {
-          ...body,
-          params: {
-            ...params,
-            _meta: {
-              ...meta,
-              [versionKey]: current,
-              "io.modelcontextprotocol/clientInfo": {
-                name: "legacy",
-                version: version ?? "2025-06-18",
-              },
-              "io.modelcontextprotocol/clientCapabilities": {},
-            },
-          },
-        };
-      } else {
-        for (const [key, value] of Object.entries(req.headers))
-          if (key.startsWith("mcp-")) headers.set(key, value);
-      }
-      // Forward only protocol headers after checking the original authority and credentials.
-      const encoded = Schema.encodeUnknownOption(
-        Schema.fromJsonString(Schema.Unknown),
-      )(forwarded);
-      if (encoded._tag === "None") return fail(-32600, "Invalid request");
-      const request = new Request(`http://127.0.0.1:${port}/mcp`, {
-        method: "POST",
-        headers,
-        body: encoded.value,
+      if (request.method !== "POST")
+        return HttpServerResponse.empty({ status: 405 });
+      const body = yield* Effect.option(request.json);
+      const step = mcpStepOf(request, body, {
+        endpoint: mcpUrl(port),
       });
+      if (step._tag === "Answer") return step.response;
       return yield* Effect.provideService(
-        next,
+        app,
         HttpServerRequest.HttpServerRequest,
-        HttpServerRequest.fromWeb(request),
+        step.request,
       );
     }),
   ).layer;
-}
 
-export function localServer(
-  port: number,
-  token: Redacted.Redacted<string>,
-  runs: Pick<QueryRuns, "query" | "values" | "schema">,
-) {
-  const routes = McpServer.layerHttpRequestScoped({
-    ...serverInfo,
-    instructions,
-    protocols: [protocol],
-    path: "/mcp",
-    registrations: queryTools(runs),
-  }).pipe(Layer.provide(admission(port, token)));
+export function localServer({
+  port,
+  token,
+  runs,
+}: {
+  readonly port: number;
+  readonly token: () => Redacted.Redacted<string>;
+  readonly runs: ToolRuns;
+}) {
+  const routes = mcpLayer(MCP_PATH, toolHandlers(runs)).pipe(
+    Layer.provide(admission(port, token)),
+  );
   return Layer.effectDiscard(
     Effect.gen(function* () {
       const server = createServer();

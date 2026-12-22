@@ -9,7 +9,11 @@ import {
   loadOxlintConfig,
   oxlintConfigFiles,
 } from "@zotlit/config/oxlint-configs";
-import { testRules } from "@zotlit/config/oxlint-test-rules";
+import {
+  readTestBaselines,
+  TEST_BASELINES_FILE,
+  testRules,
+} from "@zotlit/config/oxlint-test-rules";
 import { regex } from "@zotlit/config/regex";
 import { layersOf } from "@zotlit/config/restrict-imports";
 
@@ -203,6 +207,12 @@ export async function checkTestPolicy(
       }
     }
   }
+  for (const [rule, baseline] of Object.entries(readTestBaselines(root)))
+    for (const file of Object.keys(baseline))
+      if (!tracked.has(file))
+        errors.push(
+          `${TEST_BASELINES_FILE}: ${rule} has an entry for ${file}, which Git does not track. Remove the entry, so that the baseline only goes down.`,
+        );
   const entries = testRuleEntries(root);
   const configs = new Set([
     ...oxlintConfigFiles,

@@ -18,7 +18,7 @@ export {
   signatureText,
   type ParameterText,
   type SignatureShape,
-} from "./signature-text.ts";
+} from "@zotlit/shared/query-signature";
 export {
   GLOBAL_FUNCTIONS,
   IF_FUNCTION,
@@ -87,6 +87,17 @@ export {
   ItemQueryLayoutError,
 } from "@zotlit/db/item-query";
 export { QueryTimeZone } from "./query-clock.ts";
+export { ItemQueryMemoryLimit } from "./value-limits.ts";
+export {
+  deadlineStop,
+  ItemQueryStop,
+  ItemQueryTimeLimit,
+  type QueryStop,
+} from "./query-stop.ts";
+export { WORK_UNIT_NS, workLimitFor } from "./work-budget.ts";
+export { ItemQueryTuning } from "./tuning.ts";
+export { LITERAL_BYTES } from "./literal-limit.ts";
+export { MAX_SEARCH_TEXT_LENGTH } from "./text-limit.ts";
 export {
   collectQuery,
   consumeQuery,
@@ -94,6 +105,7 @@ export {
   admitCollectedQuery,
   ItemQueryResultTooLarge,
   type QuerySummary,
+  withQueryStop,
 } from "./query.ts";
 export { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
 export { planPath } from "./projection.ts";
@@ -125,6 +137,7 @@ export {
   FORMULA_NAME,
   FORMULA_SEGMENT,
   formulaReferences,
+  FORMULA_FAULT,
   type FormulaFaultPolicy,
   type FormulaReference,
 } from "./formulas.ts";
@@ -149,12 +162,20 @@ export {
 } from "./scheduler.ts";
 
 export {
+  COMPARISON,
+  comparisonMessage,
+  faultMessage,
   diagnoseDecode,
+  decodeCorrection,
+  correctedName,
+  shellArgument,
+  indexAdvice,
   renderDiagnostic,
   type DecodeFault,
   type Diagnostic,
   type DiagnosticLocation,
 } from "./diagnose.ts";
+export { checkQuery } from "./request.ts";
 export { nearMatches } from "./near-match.ts";
 export type {
   Fault,

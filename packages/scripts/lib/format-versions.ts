@@ -52,6 +52,11 @@ export const formatVersions: readonly FormatVersion[] = [
     constant: "RECORD_VERSION",
   },
   {
+    name: "Attachment file inventory",
+    file: "packages/plugin-services/src/worker/attachment-file/layout.ts",
+    constant: "RECORD_VERSION",
+  },
+  {
     name: "Account session record",
     file: "packages/account/src/core/session-record.ts",
     constant: "SESSION_RECORD_VERSION",
@@ -63,7 +68,8 @@ export const formatVersions: readonly FormatVersion[] = [
   },
   {
     name: "Template data contract",
-    file: "packages/db/src/contract/roots.ts",
+    file: "packages/shared/src/template-contract/roots.ts",
+    movedFrom: "packages/db/src/contract/roots.ts",
     constant: "CONTRACT_VERSION",
   },
   {

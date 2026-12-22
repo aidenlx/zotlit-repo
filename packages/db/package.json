@@ -14,7 +14,6 @@
     ".": "./src/index.ts",
     "./client/node": "./src/desktop/node-client.ts",
     "./client/wasm": "./src/client/wasm.ts",
-    "./contract/ir": "./src/contract/ir.ts",
     "./item-fixture": "./src/item-fixture.ts",
     "./item-options-fixture": "./src/item-options-fixture.ts",
     "./item-query": "./src/item-query/index.ts",
@@ -60,7 +59,7 @@
     "ajv": "catalog:",
     "drizzle-kit": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   },
   "zotlit": {

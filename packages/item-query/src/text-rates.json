@@ -1,0 +1,514 @@
+{
+  "rates": {
+    "function.if": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "function.number": {
+      "ascii": 0.23,
+      "mixed": 0.14,
+      "other": 0.1,
+      "search": 0.01
+    },
+    "function.min": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "function.max": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "function.now": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "function.today": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "function.date": {
+      "ascii": 0.05,
+      "mixed": 0.14,
+      "other": 0.1,
+      "search": 0.01
+    },
+    "function.duration": {
+      "ascii": 0.14,
+      "mixed": 0.28,
+      "other": 0,
+      "search": 0.01
+    },
+    "function.list": {
+      "ascii": 0.01,
+      "mixed": 0.16,
+      "other": 0,
+      "search": 0.01
+    },
+    "function.hasTag": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "function.hasColor": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "any.toString": {
+      "ascii": 0.04,
+      "mixed": 0.14,
+      "other": 0,
+      "search": 0.01
+    },
+    "any.isType": {
+      "ascii": 0.12,
+      "mixed": 0.2,
+      "other": 4.39,
+      "search": 0.01
+    },
+    "any.isTruthy": {
+      "ascii": 0.02,
+      "mixed": 0.14,
+      "other": 0,
+      "search": 0.01
+    },
+    "null.isEmpty": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "number.isEmpty": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "number.round": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "number.ceil": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "number.floor": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "number.abs": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "number.toFixed": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "string.isEmpty": {
+      "ascii": 0.02,
+      "mixed": 0.15,
+      "other": 0,
+      "search": 0.01
+    },
+    "string.lower": {
+      "ascii": 0.01,
+      "mixed": 0.18,
+      "other": 0.31,
+      "search": 0.01
+    },
+    "string.fold": {
+      "ascii": 0.44,
+      "mixed": 0.93,
+      "other": 11.61,
+      "search": 0.01
+    },
+    "string.startsWith": {
+      "ascii": 0.14,
+      "mixed": 0.25,
+      "other": 0,
+      "search": 0.01
+    },
+    "string.endsWith": {
+      "ascii": 0.13,
+      "mixed": 0.25,
+      "other": 0,
+      "search": 0.01
+    },
+    "string.contains": {
+      "ascii": 0.11,
+      "mixed": 0.14,
+      "other": 0.2,
+      "search": 0.01
+    },
+    "string.icontains": {
+      "ascii": 1.05,
+      "mixed": 2.18,
+      "other": 33.52,
+      "search": 67.24
+    },
+    "string.containsAny": {
+      "ascii": 0.05,
+      "mixed": 0.15,
+      "other": 0.07,
+      "search": 0.01
+    },
+    "string.containsAll": {
+      "ascii": 0.07,
+      "mixed": 0.15,
+      "other": 0.07,
+      "search": 0.01
+    },
+    "string.trim": {
+      "ascii": 0.04,
+      "mixed": 0.17,
+      "other": 0.03,
+      "search": 0.01
+    },
+    "string.title": {
+      "ascii": 0.05,
+      "mixed": 0.12,
+      "other": 0.24,
+      "search": 0.01
+    },
+    "string.repeat": {
+      "ascii": 0.01,
+      "mixed": 0.14,
+      "other": 0,
+      "search": 0.01
+    },
+    "string.reverse": {
+      "ascii": 0.53,
+      "mixed": 0.94,
+      "other": 0.1,
+      "search": 0.01
+    },
+    "string.slice": {
+      "ascii": 0.01,
+      "mixed": 0.13,
+      "other": 0,
+      "search": 0.01
+    },
+    "string.replace": {
+      "ascii": 0.36,
+      "mixed": 0.47,
+      "other": 0.48,
+      "search": 0.07
+    },
+    "string.split": {
+      "ascii": 0.03,
+      "mixed": 0.25,
+      "other": 0,
+      "search": 0.46
+    },
+    "list.isEmpty": {
+      "ascii": 0.01,
+      "mixed": 0.14,
+      "other": 0,
+      "search": 0.01
+    },
+    "list.contains": {
+      "ascii": 0.02,
+      "mixed": 0.15,
+      "other": 0.02,
+      "search": 0.01
+    },
+    "list.icontains": {
+      "ascii": 1.02,
+      "mixed": 1.93,
+      "other": 39.72,
+      "search": 0.01
+    },
+    "list.containsAny": {
+      "ascii": 0.02,
+      "mixed": 0.16,
+      "other": 0.01,
+      "search": 0.01
+    },
+    "list.containsAll": {
+      "ascii": 0.02,
+      "mixed": 0.19,
+      "other": 0,
+      "search": 0.01
+    },
+    "list.flat": {
+      "ascii": 0.01,
+      "mixed": 0.96,
+      "other": 0,
+      "search": 0.01
+    },
+    "list.join": {
+      "ascii": 0.04,
+      "mixed": 0.26,
+      "other": 0,
+      "search": 0.01
+    },
+    "list.reverse": {
+      "ascii": 0.01,
+      "mixed": 0.15,
+      "other": 0,
+      "search": 0.01
+    },
+    "list.slice": {
+      "ascii": 0.01,
+      "mixed": 0.23,
+      "other": 0,
+      "search": 0.01
+    },
+    "list.sort": {
+      "ascii": 0.22,
+      "mixed": 0.63,
+      "other": 8.1,
+      "search": 0.01
+    },
+    "list.unique": {
+      "ascii": 0.01,
+      "mixed": 0.16,
+      "other": 0.01,
+      "search": 0.01
+    },
+    "list.filter": {
+      "ascii": 0.01,
+      "mixed": 0.13,
+      "other": 0,
+      "search": 0.01
+    },
+    "list.map": {
+      "ascii": 0.02,
+      "mixed": 0.13,
+      "other": 0,
+      "search": 0.01
+    },
+    "list.reduce": {
+      "ascii": 0.01,
+      "mixed": 0.14,
+      "other": 0,
+      "search": 0.01
+    },
+    "list.named": {
+      "ascii": 0.5,
+      "mixed": 2.22,
+      "other": 37.95,
+      "search": 120.19
+    },
+    "list.within": {
+      "ascii": 0.02,
+      "mixed": 0.14,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.isEmpty": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.date": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.time": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.format": {
+      "ascii": 0.01,
+      "mixed": 0.14,
+      "other": 0.05,
+      "search": 0.01
+    },
+    "date.relative": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "regexp.matches": {
+      "ascii": 0.01,
+      "mixed": 0.02,
+      "other": 0,
+      "search": 0.01
+    },
+    "string.length": {
+      "ascii": 0.02,
+      "mixed": 0.14,
+      "other": 0,
+      "search": 0.01
+    },
+    "list.length": {
+      "ascii": 0.02,
+      "mixed": 0.13,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.year": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.month": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.day": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.hour": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.minute": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.second": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.millisecond": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "date.timestamp": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "operator.||": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "operator.&&": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "operator.==": {
+      "ascii": 0.02,
+      "mixed": 0.16,
+      "other": 0,
+      "search": 0.01
+    },
+    "operator.!=": {
+      "ascii": 0.03,
+      "mixed": 0.17,
+      "other": 0.01,
+      "search": 0.01
+    },
+    "operator.<=": {
+      "ascii": 0.24,
+      "mixed": 1.05,
+      "other": 16.35,
+      "search": 0.01
+    },
+    "operator.>=": {
+      "ascii": 0.23,
+      "mixed": 1.09,
+      "other": 16.31,
+      "search": 0.01
+    },
+    "operator.<": {
+      "ascii": 0.23,
+      "mixed": 1.43,
+      "other": 16.41,
+      "search": 0.01
+    },
+    "operator.>": {
+      "ascii": 0.25,
+      "mixed": 1.04,
+      "other": 17.7,
+      "search": 0.01
+    },
+    "operator.+": {
+      "ascii": 0.04,
+      "mixed": 0.2,
+      "other": 0,
+      "search": 0.01
+    },
+    "operator.-": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "operator.*": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "operator./": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "operator.%": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "operator.!": {
+      "ascii": 0.02,
+      "mixed": 0.16,
+      "other": 0,
+      "search": 0.01
+    },
+    "operator.unary -": {
+      "ascii": 0.01,
+      "mixed": 0.01,
+      "other": 0,
+      "search": 0.01
+    },
+    "operator.[]": {
+      "ascii": 0.09,
+      "mixed": 0.21,
+      "other": 3.87,
+      "search": 0.01
+    }
+  }
+}

@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { parseSync, Visitor } from "oxc-parser";
 import { defineConfig } from "oxlint";
 
+import { resolveSource } from "./oxlint-ast.ts";
 import baseConfig, {
   envDeclaredOverride,
   jsPlugin,
@@ -10,6 +12,44 @@ import baseConfig, {
 } from "./oxlint.base.ts";
 
 export * from "./oxlint.base.ts";
+
+export function packageRuntimeFiles(name: string, entry: string): string[] {
+  const directory = join(import.meta.dirname, "..", name);
+  const files = new Set<string>();
+  function visit(file: string) {
+    if (files.has(file) || file.endsWith(".json")) return;
+    files.add(file);
+    function follow(name: string) {
+      if (name.startsWith(".") || name.startsWith("#"))
+        visit(resolveSource(name, file));
+    }
+    const parsed = parseSync(file, readFileSync(file, "utf8"));
+    for (const { entries, moduleRequest } of parsed.module.staticImports) {
+      if (entries.length === 0 || entries.some((entry) => !entry.isType))
+        follow(moduleRequest.value);
+    }
+    for (const { entries } of parsed.module.staticExports) {
+      for (const entry of entries)
+        if (!entry.isType && entry.moduleRequest)
+          follow(entry.moduleRequest.value);
+    }
+    if (parsed.module.dynamicImports.length > 0) {
+      new Visitor({
+        ImportExpression({ source }) {
+          if (source.type !== "Literal" || typeof source.value !== "string")
+            throw new Error(
+              `Use a literal import in ${file} so lint can follow it.`,
+            );
+          follow(source.value);
+        },
+      }).visit(parsed.program);
+    }
+  }
+  visit(join(directory, entry));
+  return [...files].map((file) =>
+    relative(directory, file).replaceAll("\\", "/"),
+  );
+}
 
 /** The key type of each Zotero integer domain, as its packages/db/src/lib/zt-*.ts module declares it. */
 export function integerDomainTypes(): string[] {
@@ -31,7 +71,7 @@ const guardedPrivateMemberModules = [
   "**/packages/query-views/src/obsidian/query-view/block-write.ts",
   "**/packages/pdf-reader/src/obsidian/takeover.ts",
   // They declare the members, name them for the rule, or stand in for them in a test.
-  "**/packages/obsidian-kit/src/typings/obsidian-ex.d.ts",
+  "**/packages/obsidian-kit/src/typings/*.d.ts",
   "**/packages/config/oxlint-plugin-private-api.ts",
   "**/packages/pdf-reader/test/**",
 ];
@@ -68,13 +108,16 @@ const repoLayer = defineConfig({
     jsPlugin("oxlint-plugin-build.ts"),
     jsPlugin("oxlint-plugin-db.ts"),
     jsPlugin("oxlint-plugin-popout-windows.ts"),
+    jsPlugin("oxlint-plugin-private-api.ts"),
   ],
   rules: {
+    "zotlit-private/host-type-owner": "error",
     "zotlit-build/no-undeclared-env": "error",
     "zotlit-build/no-app-path": "error",
     "zotlit-db/account-user-id": "error",
     "zotlit-obsidian/no-obsidian-global-at-load": "error",
     "zotlit-obsidian/no-obsidian-sleep": "error",
+    "zotlit-types/no-raw-retry-header": "error",
   },
   overrides: [
     ...(envDeclared === undefined ? [] : [envDeclared]),
@@ -156,7 +199,6 @@ const repoLayer = defineConfig({
       // An Obsidian update can change or remove these private members, so the guarded modules alone read them and a fix knows where to look. A test or its host stands in for them.
       files: ["**/*.{ts,tsx,mts}"],
       excludeFiles: testSupportFiles,
-      jsPlugins: [jsPlugin("oxlint-plugin-private-api.ts")],
       rules: {
         "zotlit-private/guarded-member": [
           "error",

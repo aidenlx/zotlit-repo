@@ -1,6 +1,6 @@
+import Ajv from "ajv";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -342,10 +342,6 @@ for (const projection of ["annotations.length", "annotations[]"]) {
 }
 
 await test("paper count answer schema permits both dataset shapes", async () => {
-  const requireDb = createRequire(
-    new URL("../../../packages/db/package.json", import.meta.url),
-  );
-  const Ajv = requireDb("ajv");
   const accepts = new Ajv({ strict: false }).compile(
     researchSchema(oracle.cases.count_per_paper),
   );

@@ -42,6 +42,7 @@ export interface ChromeActions {
   submitPassword(password: Redacted.Redacted<string>): void;
   cancelPassword(): void;
   loadAnyway(): void;
+  openAgain(): void;
   showMenu(target: ContextTarget, at: MouseEvent | HTMLElement): void;
 }
 

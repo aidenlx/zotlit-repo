@@ -9,7 +9,13 @@
   },
   "exports": {
     "./*": "./src/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./ambient": {
+      "types": "./src/typings/build-env.d.ts"
+    },
+    "./view-types": {
+      "types": "./src/typings/view-types.d.ts"
+    }
   },
   "scripts": {
     "lint": "oxlint",
@@ -56,7 +62,7 @@
     "obsidian": "catalog:",
     "oxlint": "catalog:",
     "preact": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

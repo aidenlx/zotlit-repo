@@ -19,12 +19,12 @@ import type { AnnotationNeeds } from "./annotation-hydration.ts";
 import type { QueryAttachment } from "./attachment-fields.ts";
 import type { AttachmentNeeds } from "./attachment-hydration.ts";
 import { compareStrings } from "./collation.ts";
+import { sortedField, scanDate } from "./field-read.ts";
 import {
   datePart,
   dayKey,
   fromAccessDate,
   fromItemDate,
-  timestamp,
 } from "./filter-dates.ts";
 import type { FilterRegistry } from "./filter-plan.ts";
 import type { FilterValue, FilterValueType } from "./filter-values.ts";
@@ -44,6 +44,8 @@ import { noteVocabulary } from "./record-vocabularies.ts";
 import type { ProjectionValue } from "./request.ts";
 import { LONG_FORMS } from "./short-forms.ts";
 import type { ProjectionJson } from "./value-text.ts";
+import type { WorkMeter } from "./work-budget.ts";
+import { WORK_UNITS } from "./work-budget.ts";
 
 export interface QueryItem {
   readonly scan: ScanRow;
@@ -105,7 +107,7 @@ export interface FieldDefinition<Item = QueryItem, Needs = FieldNeeds> {
 
 export interface FilterValueDefinition<Item = QueryItem> {
   readonly type: Exclude<FilterValueType, "null">;
-  readonly read: (item: Item) => FilterValue;
+  readonly read: (item: Item, work?: WorkMeter) => FilterValue;
 }
 
 const STRING: ValueShape = { kind: "scalar", type: "string" };
@@ -153,10 +155,7 @@ function scanTimestamp(column: "dateAdded" | "dateModified"): FieldDefinition {
     sortKey: (row) => row[column],
     filter: {
       type: "date",
-      read: (item) => {
-        const value = instant(item.scan);
-        return value && timestamp(value);
-      },
+      read: (item, work) => scanDate(item.scan[column], work),
     },
   });
 }
@@ -182,7 +181,12 @@ function zoteroField(name: string): FieldDefinition {
     valueSortKey: firstDay,
     filter: {
       type: "date",
-      read: (item) => fromItemDate(parseItemDate(read(item))),
+      read: (item, work) => {
+        const raw = read(item);
+        if (!raw) return null;
+        work?.charge(WORK_UNITS.parseTemporal + raw.length);
+        return fromItemDate(parseItemDate(raw), work);
+      },
     },
   };
 }
@@ -191,7 +195,8 @@ function accessDateField(
   builtIn: readonly string[],
   read: (item: QueryItem) => string | null,
 ): FieldDefinition {
-  const value = (item: QueryItem) => fromAccessDate(read(item));
+  const value = (item: QueryItem, work?: WorkMeter) =>
+    fromAccessDate(read(item), work);
   return {
     shape: STRING,
     needs: () => ({ builtIn }),
@@ -275,15 +280,42 @@ const CREATOR_SHAPE: ValueShape = {
   },
 };
 
+function readOnce<T>(
+  read: (item: QueryItem, work?: WorkMeter) => readonly T[],
+): (item: QueryItem, work?: WorkMeter) => readonly T[] {
+  const lists = new WeakMap<QueryItem, readonly T[]>();
+  return (item, work) => {
+    let list = lists.get(item);
+    if (list === undefined) {
+      list = read(item, work);
+      lists.set(item, list);
+    }
+    return list;
+  };
+}
+
 const creatorsField: FieldDefinition = {
   shape: { kind: "list", element: CREATOR_SHAPE },
   needs: () => ({ relations: ["creators"] }),
   read: (item) => (item.hydrated.creators ?? []).map(templateCreator),
   filter: {
     type: "list",
-    read: (item) => (item.hydrated.creators ?? []).map(fullName),
+    read: readOnce((item, work) => {
+      const creators = item.hydrated.creators ?? [];
+      work?.charge(creators.length * WORK_UNITS.listElement);
+      return creators.map((creator) => {
+        chargeName(creator, work);
+        return fullName(creator);
+      });
+    }),
   },
 };
+
+function chargeName(creator: HydratedCreator, work?: WorkMeter) {
+  work?.charge(
+    WORK_UNITS.call + creator.firstName.length + creator.lastName.length,
+  );
+}
 
 function isOneFieldName(creator: Pick<HydratedCreator, "fieldMode">): boolean {
   return creatorFieldModeToName(creator.fieldMode) === "nameOnly";
@@ -406,9 +438,14 @@ const firstAuthorField: FieldDefinition = {
   valueSortKey: creatorSortKey,
   filter: {
     type: "record",
-    read: (item) => {
+    read: (item, work) => {
+      work?.charge(
+        WORK_UNITS.call +
+          (item.hydrated.creators?.length ?? 0) * WORK_UNITS.listElement,
+      );
       const creator = firstAuthor(item);
       if (!creator) return null;
+      chargeName(creator, work);
       const value = templateCreator(creator) as Record<string, string | null>;
       return {
         type: "record",
@@ -447,23 +484,37 @@ const tagsField: FieldDefinition = {
       .map((tag) => ({ name: tag.name, type: tagTypeToName(tag.type) })),
   filter: {
     type: "list",
-    read: (item) =>
-      (item.hydrated.tags ?? [])
-        .map((tag) => tag.name)
-        .toSorted(compareStrings),
+    read: readOnce((item, work) => {
+      const tags = item.hydrated.tags ?? [];
+      work?.charge(tags.length * WORK_UNITS.listElement);
+      return sortedField(
+        tags.map((tag) => tag.name),
+        work,
+      );
+    }),
   },
 };
 
-const collectionPaths = (item: QueryItem): string[] =>
-  (item.hydrated.collections ?? [])
-    .map((path) => path.join("/"))
-    .toSorted(compareStrings);
+function collectionPaths(item: QueryItem, work?: WorkMeter): string[] {
+  const collections = item.hydrated.collections ?? [];
+  work?.charge(collections.length * WORK_UNITS.listElement);
+  const paths = collections.map((path) => {
+    if (work) {
+      work.charge(path.length * WORK_UNITS.listElement);
+      let length = 0;
+      for (const part of path) length += part.length + 1;
+      work.charge(length);
+    }
+    return path.join("/");
+  });
+  return sortedField(paths, work);
+}
 
 const collectionsField: FieldDefinition = {
   shape: { kind: "list", element: STRING },
   needs: () => ({ relations: ["collections"] }),
   read: collectionPaths,
-  filter: { type: "list", read: collectionPaths },
+  filter: { type: "list", read: readOnce(collectionPaths) },
 };
 
 const attachmentsField: FieldDefinition = recordField({
@@ -494,11 +545,9 @@ const lastReadField: FieldDefinition = {
   sortKey: lastRead,
   filter: {
     type: "date",
-    read: (item) => {
-      const value = lastRead(item);
-      return value === null
-        ? null
-        : timestamp(Temporal.Instant.fromEpochMilliseconds(value));
+    read: (item, work) => {
+      work?.charge((item.attachments?.length ?? 0) * WORK_UNITS.listElement);
+      return scanDate(lastRead(item), work);
     },
   },
 };
@@ -559,11 +608,9 @@ const lastActivityField: FieldDefinition = {
   sortKey: lastActivityAt,
   filter: {
     type: "date",
-    read: (item) => {
-      const value = lastActivityAt(item);
-      return value === null
-        ? null
-        : timestamp(Temporal.Instant.fromEpochMilliseconds(value));
+    read: (item, work) => {
+      work?.charge(WORK_UNITS.call);
+      return scanDate(lastActivityAt(item), work);
     },
   },
 };
@@ -577,7 +624,10 @@ const lastActivitySourceField: FieldDefinition = {
   read: (item) => lastActivity(item)?.source ?? null,
   filter: {
     type: "string",
-    read: (item) => lastActivity(item)?.source ?? null,
+    read: (item, work) => {
+      work?.charge(WORK_UNITS.call);
+      return lastActivity(item)?.source ?? null;
+    },
   },
 };
 

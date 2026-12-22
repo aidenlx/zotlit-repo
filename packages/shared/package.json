@@ -1,7 +1,22 @@
 {
   "name": "@zotlit/shared",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aidenlx/zotlit-repo.git",
+    "directory": "packages/shared"
+  },
+  "files": [
+    "LICENSE",
+    "dist/**/*.js",
+    "dist/src/machine/machine.d.ts",
+    "dist/src/machine/replay.d.ts",
+    "dist/src/query-signature.d.ts",
+    "dist/src/template-contract.d.ts",
+    "dist/src/template-contract/ir.d.ts",
+    "dist/src/template-contract/roots.d.ts"
+  ],
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -16,27 +31,57 @@
     "./log-formatter": "./src/log-formatter.ts",
     "./logging": "./src/logging.ts",
     "./platform": "./src/platform.ts",
+    "./retry-delay": "./src/retry-delay.ts",
     "./search-fold": "./src/search-fold.ts",
     "./search-string": "./src/search-string.ts",
     "./worker-memory": "./src/worker-memory.ts",
     "./sorted-runs": "./src/sorted-runs.ts",
     "./storage-usage": "./src/storage-usage.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./machine": "./src/machine/machine.ts",
+    "./machine/replay": "./src/machine/replay.ts",
+    "./template-contract": "./src/template-contract.ts",
+    "./query-signature": "./src/query-signature.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      "./machine": {
+        "types": "./dist/src/machine/machine.d.ts",
+        "default": "./dist/src/machine/machine.js"
+      },
+      "./machine/replay": {
+        "types": "./dist/src/machine/replay.d.ts",
+        "default": "./dist/src/machine/replay.js"
+      },
+      "./template-contract": {
+        "types": "./dist/src/template-contract.d.ts",
+        "default": "./dist/src/template-contract.js"
+      },
+      "./query-signature": {
+        "types": "./dist/src/query-signature.d.ts",
+        "default": "./dist/src/query-signature.js"
+      },
+      "./package.json": "./package.json"
+    },
+    "access": "public"
   },
   "scripts": {
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@zotlit/search-tokenizer": "workspace:*",
-    "effect": "catalog:"
+    "test": "vitest run",
+    "prepack": "tsrs -p tsconfig.build.json",
+    "build:package": "tsrs -p tsconfig.build.json"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
+    "@zotlit/search-tokenizer": "workspace:*",
+    "effect": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.0"
   },
   "zotlit": {
     "layer": "worker"

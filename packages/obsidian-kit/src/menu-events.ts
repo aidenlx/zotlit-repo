@@ -1,4 +1,4 @@
-import type { Menu, Workspace } from "obsidian";
+import type { EventRef, Menu, Workspace } from "obsidian";
 
 // oxlint-disable-next-line typescript/no-empty-object-type -- the features fill it by declaration merging
 export interface ZotLitMenuEvents {}
@@ -41,4 +41,14 @@ export function raiseMenu<E extends ZotLitMenuEvent>(
 ): void {
   menu.addSections(event.sections);
   workspace.trigger(event.name, menu, info);
+}
+
+declare module "obsidian" {
+  interface Workspace {
+    on<E extends ZotLitMenuEvent>(
+      name: E,
+      callback: (menu: Menu, info: ZotLitMenuEvents[E]) => unknown,
+      ctx?: unknown,
+    ): EventRef;
+  }
 }

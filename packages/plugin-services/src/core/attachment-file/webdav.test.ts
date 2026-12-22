@@ -333,7 +333,9 @@ describe("makeWebDav", () => {
                 }
               : null,
         });
-        const otherReason = yield* reasonOf(otherRange, attachment(big));
+        const otherReason = yield* Effect.flip(
+          reasonOf(otherRange, attachment(big)),
+        );
         const noRange = {
           kind: "no-range",
           size: over.zip.length,
@@ -344,7 +346,7 @@ describe("makeWebDav", () => {
           over: shape(over.stand.requests),
           same: Buffer.from(file).equals(Buffer.from(PDF)),
           under: shape(under.stand.requests),
-          otherReason,
+          otherReason: otherReason.reason,
           other: shape(otherRange.stand.requests),
         }).toEqual({
           overReason: noRange,
@@ -355,7 +357,7 @@ describe("makeWebDav", () => {
             `HEAD ${KEY}.zip`,
             `GET ${KEY}.zip`,
           ],
-          otherReason: noRange,
+          otherReason: "failed",
           other: [`GET ${KEY}.prop bytes=0-4095`, `HEAD ${KEY}.zip`],
         });
       }),

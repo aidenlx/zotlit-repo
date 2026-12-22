@@ -13,7 +13,7 @@ DOM handlers, component lifetimes and direct leaf edges stay on the Obsidian obj
 ## Test support
 
 - `src/__mocks__/obsidian.ts` is the Vitest stand-in for `obsidian`, and `vitest.setup.js` adds the Obsidian globals. A consumer's Vitest config takes both from `@zotlit/obsidian-kit/vitest` (`obsidianMock`, `obsidianSetupFile`). Extend the mock when code touches a new `obsidian` export.
-- `src/typings/` declares Obsidian's private APIs that the plugin reads (`obsidian-ex.d.ts`, `codemirror-ex.d.ts`); a consumer's tsconfig includes these files.
+- **Change host types:** read [`src/typings/README.md`](src/typings/README.md) for the source/version, credit and consumer entrypoint.
 
 ## Styles
 
@@ -24,3 +24,11 @@ Plugin UI merges classes with `cn`, which `utils.ts` re-exports. The Reader buil
 - **Add a component** when a second feature needs the same look. Model it on [`components/obsidian/icon-button.tsx`](src/components/obsidian/icon-button.tsx): one `cva` per part with each variant named by its job, merged at the call site as `cn(look({ variant }), className)`, and each state a `data-*` attribute. Give it a line in `DESIGN.md` → Components.
 - **Add a token** to `src/theme.css` as an alias of an Obsidian variable.
 - **Audit** the features against `DESIGN.md` with the source-code mode of `npx skills use google-labs-code/stitch-skills --skill 'stitch::extract-design-md'`.
+
+## Host type standards
+
+| Rule                                                                                                                                  | Enforcement                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Keep host augmentations in functional `src/typings/*.d.ts` files; consumers load `index.d.ts`.                                        | `zotlit-private/host-type-owner` in local and CI repo lint; consumer typechecks.            |
+| Feature modules may declare only `Workspace.on` overloads for ZotLit-owned `zotlit:*` events; menu events stay with `menu-events.ts`. | `zotlit-private/host-type-owner` in local and CI repo lint.                                 |
+| Derive only the used subset from the real host source; record its source, version and upstream credit.                                | Source review using `src/typings/README.md`; signatures are checked by consumer typechecks. |

@@ -11,8 +11,8 @@ description: Declarative settings of an Obsidian plugin with getSettingDefinitio
   for `SettingTab`, `PluginSettingTab`, `SettingDefinitionItem`, `SettingControl` and
   `SettingPage`. Its comments say when each callback runs, what it persists and what
   `update()` and `refreshDomState()` refresh.
-- **Private API.** [`obsidian-ex.d.ts`](../../../packages/obsidian-kit/src/typings/obsidian-ex.d.ts)
-  declares `app.setting` and the `id` of a definition, a group and a page.
+- **Private API.** [`typings/index.d.ts`](../../../packages/obsidian-kit/src/typings/index.d.ts)
+  loads the declarations of `app.setting` and the `id` of a definition, a group and a page.
 - **Runtime behavior.** When the typings and the minimum Obsidian version (`minAppVersion` in
   `manifest.json`) differ, the `app.js` of the minimum version decides. Read it with
   `/obsidian-asar-extract`.

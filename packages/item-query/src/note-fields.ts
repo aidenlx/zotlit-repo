@@ -1,5 +1,6 @@
 import type { NoteScanRow } from "@zotlit/db/item-query";
 
+import { scanDate } from "./field-read.ts";
 import type {
   FieldDefinition as ItemFieldDefinition,
   FieldNeeds,
@@ -7,7 +8,6 @@ import type {
   ValueShape,
 } from "./fields.ts";
 import { ACTIVITY_FIELDS, BUILT_IN_NAMES } from "./fields.ts";
-import { timestamp } from "./filter-dates.ts";
 import type { FilterRegistry } from "./filter-plan.ts";
 import { keyField, indexedKeyField } from "./key-fields.ts";
 import { libraryField } from "./library-field.ts";
@@ -15,6 +15,7 @@ import type { NoteNeeds } from "./note-hydration.ts";
 import { liftParentRecord } from "./parent-records.ts";
 import { definitionFilter } from "./record-field.ts";
 import { itemVocabulary } from "./record-vocabularies.ts";
+import type { WorkMeter } from "./work-budget.ts";
 
 type FieldDefinition = ItemFieldDefinition<QueryNote, NoteNeeds>;
 
@@ -52,12 +53,8 @@ export const NOTE_FIELDS = new Map<string, FieldDefinition>([
               : Temporal.Instant.fromEpochMilliseconds(note.scan[name]),
           filter: {
             type: "date" as const,
-            read: (note: QueryNote) =>
-              note.scan[name] === null
-                ? null
-                : timestamp(
-                    Temporal.Instant.fromEpochMilliseconds(note.scan[name]),
-                  ),
+            read: (note: QueryNote, work?: WorkMeter) =>
+              scanDate(note.scan[name], work),
           },
         },
       ] as const,

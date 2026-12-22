@@ -19,6 +19,7 @@ import { layerTestQueryService } from "#__fixtures__/item-query.ts";
 import { registerQueryCli } from "#desktop/item-query/cli.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
+import type { WordSearch } from "#worker/item-query/search-help.ts";
 import { makeQueryJobRunner } from "#worker/item-query/job.ts";
 
 type ItemIndexState = Effect.Success<
@@ -26,15 +27,16 @@ type ItemIndexState = Effect.Success<
 >;
 
 export interface SearchCliOptions {
+  readonly wordSearch?: WordSearch;
   readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
   readonly itemIndex?: ItemIndexState;
 }
 
-export type SearchCli = (params: CliData) => Effect.Effect<string, Error>;
+export type SearchCli = (params: CliData, name?: string) => Effect.Effect<string, Error>;
 
 export const searchService = Effect.fnUntraced(function* (
   db: NodeDatabaseClient,
-  { itemSearch, itemIndex }: SearchCliOptions = {},
+  { itemSearch, itemIndex, wordSearch = "index" }: SearchCliOptions = {},
 ): Effect.fn.Return<QueryService["Service"], never, Scope.Scope> {
   const shared = layerRcRef(sharedClientOpener(db));
   const connection =
@@ -49,7 +51,7 @@ export const searchService = Effect.fnUntraced(function* (
           ),
         ).pipe(Layer.provide(shared));
   const client = inProcessClient(connection, {
-    queryJobs: makeQueryJobRunner({ meter: {} }),
+    queryJobs: makeQueryJobRunner({ meter: {}, wordSearch }),
     itemSearch: itemSearch ?? layerFullTextItemSearch({ slipTerms: 8 }),
   });
   const readsContext = yield* Layer.build(layerZoteroReads(client));
@@ -77,6 +79,5 @@ export const searchCli = Effect.fnUntraced(function* (
   const service = yield* searchService(db, options);
   const { host, command } = fakeCliHost();
   registerQueryCli(host, service);
-  const { handler } = command(QUERY_COMMAND);
-  return (params) => handler(cliInput(params));
+  return (params, name = QUERY_COMMAND) => command(name).handler(cliInput(params));
 });

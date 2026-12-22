@@ -14,7 +14,7 @@ export const answerText = (job: AnswerJob, env: AnswerEnv) =>
           text += piece;
         }),
     }).pipe(
-      queryFailed(job),
+      queryFailed(job,env),
       Effect.map(() => text),
       Effect.catchTag("QueryFailed", ({ diagnostic }) =>
         Effect.succeed(failure(job.command, diagnostic)),

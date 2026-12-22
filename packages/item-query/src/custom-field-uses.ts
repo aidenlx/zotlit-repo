@@ -1,8 +1,11 @@
+import type { ItemQueryErrorLocation } from "./error.ts";
+import { ItemQueryError } from "./error.ts";
 import type { ItemQueryFault, Span } from "./fault.ts";
 import type { FilterPlan } from "./filter-plan.ts";
 import type { FormulaSourceFault } from "./formulas.ts";
+import type { LoadRequest } from "./record-loader.ts";
 
-export interface ExpressionUse {
+interface ExpressionUse {
   readonly name: string;
   readonly bare: boolean;
   readonly deferred?: Extract<ItemQueryFault, { kind: "unknown" }>;
@@ -10,7 +13,7 @@ export interface ExpressionUse {
   readonly at: Span;
 }
 
-export function expressionUse(
+function expressionUse(
   {
     name,
     bare,
@@ -31,14 +34,14 @@ export function expressionUse(
     : { name, bare, deferred, at: { from, to } };
 }
 
-export function isMissing(
+function isMissing(
   { name, deferred, dotted }: Omit<ExpressionUse, "at">,
   known: ReadonlySet<string>,
 ): boolean {
   return Boolean(dotted || deferred || !known.has(name));
 }
 
-export function missingFault(
+function missingFault(
   names: readonly string[],
   { name, bare, deferred, dotted }: Omit<ExpressionUse, "at">,
   at: Span,
@@ -66,4 +69,78 @@ export function missingCustomField(
       return { fault: missingFault(names, read, read.at), at: read.at };
   }
   return null;
+}
+
+interface CustomFieldUse extends Omit<ExpressionUse, "at"> {
+  readonly location: ItemQueryErrorLocation;
+  readonly argumentText?: string;
+}
+
+export function customFieldError(
+  plan: LoadRequest<unknown>,
+  names: readonly string[],
+) {
+  const { dataset, filter, paths, group, formulas = [] } = plan;
+  const known = new Set(names);
+  const expressionUses = (
+    uses: NonNullable<typeof filter>["customFields"],
+    at: Pick<ItemQueryErrorLocation, "argument" | "path">,
+    argumentText: string,
+  ) =>
+    uses.map((use): CustomFieldUse => {
+      const { at: span, ...read } = expressionUse(use, known);
+      return { ...read, location: { ...at, span }, argumentText };
+    });
+  const customFields: CustomFieldUse[] = [
+    ...expressionUses(
+      filter?.customFields ?? [],
+      { argument: "filter" },
+      plan.query.filter ?? "",
+    ),
+    ...paths.flatMap(({ customField: name, text }): CustomFieldUse[] =>
+      name === null
+        ? []
+        : [
+            {
+              name,
+              bare: false,
+              location: {
+                argument: "fields",
+                index: plan.query.fields.indexOf(text),
+                path: `fields[${plan.query.fields.indexOf(text)}]`,
+              },
+              argumentText: JSON.stringify(plan.query.fields),
+            },
+          ],
+    ),
+    ...(group && group.customField !== null
+      ? [
+          {
+            name: group.customField,
+            bare: false,
+            location: {
+              argument: "group" as const,
+              span: { from: 0, to: group.text.length },
+            },
+            argumentText: group.text,
+          },
+        ]
+      : []),
+    ...formulas.flatMap((formula) =>
+      expressionUses(
+        formula.plan.customFields,
+        { argument: "formulas", path: formula.name },
+        formula.text,
+      ),
+    ),
+  ];
+  const missing = customFields.find((use) => isMissing(use, known));
+  if (!missing) return null;
+  const { location, argumentText } = missing;
+  return ItemQueryError.make({
+    dataset,
+    location,
+    ...(argumentText === undefined ? {} : { argumentText }),
+    fault: missingFault(names, missing, location.span ?? { from: 0, to: 0 }),
+  });
 }

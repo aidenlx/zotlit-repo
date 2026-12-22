@@ -59,7 +59,7 @@
     "happy-dom": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

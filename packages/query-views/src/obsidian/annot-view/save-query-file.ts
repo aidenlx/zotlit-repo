@@ -21,7 +21,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { composing } from "@zotlit/ui";
 
 import type { SaveQueryFileInput, SavedRecords } from "./sidebar-query.ts";
-import { savedQueryFileText } from "./sidebar-query.ts";
+import { savedQueryFileText, sidebarSaveRefusal } from "./sidebar-query.ts";
 
 import {
   QUERY_FILE_EXTENSION,
@@ -209,6 +209,11 @@ export function saveSidebarAsQueryFile(
   app: App,
   input: Omit<SaveQueryFileInput, "records">,
 ): Promise<void> {
+  const refusal = sidebarSaveRefusal(input.filter);
+  if (refusal !== null) {
+    new BaseNotice(refusal);
+    return Promise.resolve();
+  }
   return saveQueryFile(app, {
     askRecords: true,
     text: (records) => savedQueryFileText({ ...input, records }),

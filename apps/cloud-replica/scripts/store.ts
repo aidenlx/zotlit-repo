@@ -128,7 +128,10 @@ export async function lookUp(
   }
 }
 
+const WORD_SEARCH = ["index", "none"] as const;
+
 export interface Manifest {
+  readonly wordSearch: (typeof WORD_SEARCH)[number];
   readonly mainModule: string;
   readonly modules: readonly {
     readonly name: string;
@@ -251,12 +254,20 @@ export function checkBuild(asset: Uint8Array, digest: string): CheckedBuild {
     );
   const manifest = JSON.parse(
     files.get("manifest.json")!.toString("utf8"),
-  ) as Manifest;
+  ) as Omit<Manifest, "wordSearch"> & { wordSearch?: unknown };
   if (manifest.mainModule !== MAIN_MODULE)
     throw new Error(
       `manifest.json names the main module ${JSON.stringify(manifest.mainModule)}, and this store.ts puts the placeholder commit back in ${MAIN_MODULE}. Take the store.ts of the commit in REVISION, and run it again.`,
     );
-  return { digest, revision, manifest, files };
+  const wordSearch =
+    manifest.wordSearch === undefined
+      ? "none"
+      : WORD_SEARCH.find((mode) => mode === manifest.wordSearch);
+  if (wordSearch === undefined)
+    throw new Error(
+      "manifest.json has an unknown wordSearch value. Use a build with wordSearch set to none or index.",
+    );
+  return { digest, revision, manifest: { ...manifest, wordSearch }, files };
 }
 
 function replaceableOut(out: string): string {
@@ -442,6 +453,19 @@ if (import.meta.main) {
       );
     const { folder, revision, sha256 } = await fetchBuild(digest, values.out, {
       signal: stop.signal,
+    }).catch((cause: unknown) => {
+      if (!(cause instanceof Error) || !("syscall" in cause)) throw cause;
+      if (cause.syscall === "rename")
+        throw new Error(
+          `Could not replace --out ${values.out}. Choose a writable folder for --out and run the command again.`,
+          { cause },
+        );
+      if (cause.syscall === "rm")
+        throw new Error(
+          `Could not remove temporary files for --out ${values.out}. Check the build and the permissions on the temporary folder named below before retrying.`,
+          { cause },
+        );
+      throw cause;
     });
     console.log(
       `${folder}: the build of ${digest} from ${REPOSITORY} at ${revision}; SHA-256 of the asset ${sha256}`,

@@ -5,6 +5,9 @@
   "description": "Data files for ZotLit: the Pandoc engine for the built-in export and reference formatting, and the search component for item search. ZotLit reads them when the pack is installed.",
   "author": "AidenLx",
   "type": "module",
+  "exports": {
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "build": "node scripts/build.ts",
     "build:dev": "node scripts/build.ts --mode development",
@@ -21,7 +24,7 @@
     "@zotlit/search-tokenizer": "workspace:*",
     "oxlint": "catalog:",
     "pandoc-wasm": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:",
     "yargs": "catalog:"
   },

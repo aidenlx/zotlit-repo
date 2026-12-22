@@ -52,7 +52,7 @@
     "@zotlit/web-library": "workspace:*",
     "effect": "catalog:",
     "obsidian": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
     "yargs": "catalog:",

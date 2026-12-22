@@ -1,8 +1,8 @@
-import { Effect, Fiber, Schema } from "effect";
+import { Effect, Fiber } from "effect";
 
-import { Md5 } from "./source.ts";
 import type { AttachmentStore } from "./store.ts";
 
+import { fileFor } from "#__fixtures__/attachment-file.ts";
 import { connectAttachmentStore } from "#core/attachment-file/worker-host.ts";
 
 declare const __ATTACHMENT_STORE_WORKER__: string;
@@ -13,12 +13,6 @@ const MIB = 1024 * 1024;
 const ROUND_TRIPS = 10;
 const ROOT = "zotlit-attachment-store-test";
 const FOLDER = [ROOT, "vault", "files"];
-const file = { md5: Schema.decodeSync(Md5)("0".repeat(32)), size: SIZE };
-const downloaded = {
-  md5: Schema.decodeSync(Md5)("2".repeat(32)),
-  size: 4 * RANGE,
-};
-const leftover = { md5: Schema.decodeSync(Md5)("1".repeat(32)), size: RANGE };
 const owner = {
   attachmentKey: "ABCD2345",
   itemKey: "WXYZ6789",
@@ -85,10 +79,15 @@ async function removeFolder() {
   }
 }
 
-async function partNames() {
+async function directoryOfStore() {
   let directory = await navigator.storage.getDirectory();
   for (const name of FOLDER)
     directory = await directory.getDirectoryHandle(name, { create: true });
+  return directory;
+}
+
+async function partNames() {
+  const directory = await directoryOfStore();
   const names = await Array.fromAsync(directory.keys());
   return names.filter((name) => name.endsWith(".part"));
 }
@@ -103,10 +102,12 @@ const keyOf = (i: number) =>
         Math.floor(i / KEY_LETTERS.length ** place) % KEY_LETTERS.length
       ],
   ).join("");
-const manyFile = (i: number) => ({
-  md5: Schema.decodeSync(Md5)(`f${i.toString(16).padStart(31, "0")}`),
-  size: 1024,
-});
+const manyBytes = (i: number) => {
+  const bytes = new Uint8Array(1024);
+  new DataView(bytes.buffer).setUint32(0, i);
+  return bytes;
+};
+const manyFile = (i: number) => fileFor(manyBytes(i));
 const manyOwner = (i: number) => ({
   attachmentKey: keyOf(i),
   itemKey: keyOf(i + MANY),
@@ -119,6 +120,9 @@ const equal = (a: Uint8Array, b: Uint8Array) =>
 export async function run(): Promise<unknown> {
   const source = __ATTACHMENT_STORE_WORKER__;
   const bytes = seededBytes();
+  const file = fileFor(bytes);
+  const downloaded = fileFor(bytes.subarray(0, 4 * RANGE));
+  const leftover = fileFor(bytes.subarray(0, RANGE));
   const written = await withStore(source, (store) =>
     Effect.gen(function* () {
       yield* store.open(file, owner);
@@ -145,16 +149,12 @@ export async function run(): Promise<unknown> {
       }
       times.sort((a, b) => a - b);
       yield* store.write(leftover, 0, bytes.slice(0, RANGE));
+      yield* store.setKept(owner.itemKey, true);
       const evicted = yield* Effect.exit(
-        store.evict(
-          { kind: "clear" },
-          { keptItems: [owner.itemKey], open: [] },
-        ),
+        store.evict({ kind: "clear" }, { open: [] }),
       );
-      const whileOpen = yield* store.evict(
-        { kind: "clear" },
-        { keptItems: [], open: [] },
-      );
+      yield* store.setKept(owner.itemKey, false);
+      const whileOpen = yield* store.evict({ kind: "clear" }, { open: [] });
       return {
         presence,
         evictedLeftover: evicted._tag,
@@ -162,6 +162,39 @@ export async function run(): Promise<unknown> {
         equal: whole._tag === "Some" && equal(whole.value, bytes),
         answered,
         medianMs: (times[4]! + times[5]!) / 2,
+      };
+    }),
+  );
+  const renamed = { ...owner, name: `Paper\n${"2".repeat(32)}` };
+  const nameAfterReplace = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      yield* store.setKept(owner.itemKey, true);
+      yield* store.open(file, renamed);
+      yield* store.close(file);
+      yield* store.open(file, manyOwner(0));
+      yield* store.drop(file);
+      const found = yield* store.find(owner.attachmentKey);
+      return found._tag === "Some" ? found.value.owner.name : null;
+    }),
+  );
+  const directory = await directoryOfStore();
+  await directory.getFileHandle(`${owner.attachmentKey}.owner`, {
+    create: true,
+  });
+  const shared = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      const eviction = yield* store.evict(
+        { kind: "fit", limit: 0 },
+        { open: [] },
+      );
+      const usage = yield* store.usage;
+      const read = yield* store.read(file, 0, SIZE);
+      yield* store.setKept(owner.itemKey, false);
+      return {
+        nameAfterReplace,
+        freed: eviction.freed,
+        kept: usage.kept,
+        equal: read._tag === "Some" && equal(read.value, bytes),
       };
     }),
   );
@@ -184,7 +217,7 @@ export async function run(): Promise<unknown> {
     }),
   );
   const leftByCrash = (await partNames()).length;
-  await withStore(source, (store) => store.usage([]));
+  await withStore(source, (store) => store.usage);
   const leftAfterStart = (await partNames()).length;
   await removeFolder();
   const removed = await withStore(source, (store) =>
@@ -196,18 +229,66 @@ export async function run(): Promise<unknown> {
     }),
   );
   await removeFolder();
-  const held = await withStore(source, (first) =>
-    Effect.andThen(
-      Effect.andThen(
-        first.open(leftover, owner),
-        first.write(leftover, 0, bytes.slice(0, RANGE)),
-      ),
-      Effect.promise(() =>
-        withStore(source, (second) =>
-          Effect.flip(second.read(leftover, 0, RANGE)),
+  const held = await withStore(source, (second) =>
+    Effect.gen(function* () {
+      const during = yield* Effect.promise(() =>
+        withStore(source, (first) =>
+          Effect.gen(function* () {
+            yield* first.open(leftover, owner);
+            yield* first.close(leftover);
+            yield* first.usage;
+            yield* second.open(leftover, owner);
+            yield* second.write(leftover, 0, bytes.slice(0, RANGE));
+            const usage = yield* first.usage;
+            const eviction = yield* first.evict(
+              { kind: "clear" },
+              { open: [] },
+            );
+            const read = yield* first.read(leftover, 0, RANGE);
+            return { usage, freed: eviction.freed, read: read._tag };
+          }),
         ),
-      ),
-    ),
+      );
+      const after = yield* second.evict({ kind: "clear" }, { open: [] });
+      const read = yield* second.read(leftover, 0, RANGE);
+      yield* second.close(leftover);
+      const closed = yield* second.evict({ kind: "clear" }, { open: [] });
+      return {
+        during,
+        freed: after.freed,
+        read: read._tag,
+        closed: closed.freed,
+      };
+    }),
+  );
+  await removeFolder();
+  const stopOwnerBeforeOpenReply = `
+    new BroadcastChannel(${JSON.stringify(`zotlit:${FOLDER.join("/")}`)}).onmessage = ({ data }) => {
+      if (data.kind === "call" && data.request.tag === "Open") self.close();
+    };
+  `;
+  const stopped = await withStore(stopOwnerBeforeOpenReply + source, (first) =>
+    Effect.gen(function* () {
+      yield* first.open(leftover, owner);
+      yield* first.write(leftover, 0, bytes.slice(0, RANGE));
+      yield* first.close(leftover);
+      return yield* Effect.promise(() =>
+        withStore(source, (second) =>
+          Effect.gen(function* () {
+            const error = yield* Effect.flip(second.open(leftover, owner));
+            const cleared = yield* second.evict(
+              { kind: "clear" },
+              { open: [] },
+            );
+            return {
+              tag: error._tag,
+              message: error.message,
+              freed: cleared.freed,
+            };
+          }),
+        ),
+      );
+    }),
   );
   await removeFolder();
   await withStore(source, (store) =>
@@ -216,7 +297,7 @@ export async function run(): Promise<unknown> {
       (i) =>
         Effect.gen(function* () {
           yield* store.open(manyFile(i), manyOwner(i));
-          yield* store.write(manyFile(i), 0, bytes.slice(0, 1024));
+          yield* store.write(manyFile(i), 0, manyBytes(i));
           yield* store.close(manyFile(i));
         }),
       { concurrency: 1, discard: true },
@@ -226,13 +307,13 @@ export async function run(): Promise<unknown> {
     Effect.gen(function* () {
       yield* store.find(owner.attachmentKey);
       const start = performance.now();
-      const usage = yield* store.usage([]);
+      const usage = yield* store.usage;
       return { usage, ms: performance.now() - start };
     }),
   );
   const readWhileCounting = await withStore(source, (store) =>
     Effect.gen(function* () {
-      const counting = yield* Effect.forkChild(store.usage([]));
+      const counting = yield* Effect.forkChild(store.usage);
       yield* Effect.yieldNow;
       const read = yield* store.read(manyFile(0), 0, 1024);
       const beforeCount = counting.pollUnsafe() === undefined;
@@ -252,15 +333,11 @@ export async function run(): Promise<unknown> {
     answered: reopened.answered,
     evictedLeftover: reopened.evictedLeftover,
     openFileFreed: reopened.openFileFreed,
+    shared,
     staged: { ...staged, leftByCrash, leftAfterStart },
     removed,
-    held: {
-      errorName: held.errorName,
-      cause:
-        held.cause instanceof Error
-          ? { name: held.cause.name, message: held.cause.message }
-          : held.cause,
-    },
+    held,
+    stopped,
     dead: dead._tag,
     readRoundTripMs: reopened.medianMs,
     many: many.usage,

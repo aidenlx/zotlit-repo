@@ -42,9 +42,16 @@ export default defineConfig({
   jsPlugins: [...pluginCodeJsPlugins, jsPlugin("oxlint-plugin-item-query.ts")],
   rules: {
     ...pluginCodeRules(runtimeImports),
+    "zotlit-item-query/no-reply-cast": "error",
     "zotlit-item-query/no-dataset-branch": "error",
   },
   overrides: [
+    {
+      files: [
+        "src/{worker,obsidian}/item-query/{answer,contract,advice,decode,recovery,render,search-warnings,service,delivery}.ts",
+      ],
+      rules: { "zotlit-item-query/diagnostic-facts": "error" },
+    },
     // the Query View answer encodes each row with JSON.stringify, about twice as fast per row as a Schema encode (200k rows: 65 ms against 125 ms), and the page filter embeds a JSON array of Indexed Keys
     jsonWireText([
       "src/worker/item-query/answer.ts",

@@ -13,7 +13,7 @@ import { Base64Url } from "effect/encoding";
 import { HttpClient } from "effect/http";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
+import { run } from "@zotlit/shared/machine";
 
 import type { AccountApi } from "./api.ts";
 import { makeAccountApi } from "./api.ts";

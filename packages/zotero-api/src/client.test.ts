@@ -1,7 +1,15 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
+import type {
+  HttpApiClient,
+  HttpApiEndpoint,
+  HttpApiGroup,
+} from "effect/http-api";
 
+import type { RetryDelay } from "@zotlit/shared/retry-delay";
+
+import type { BetterBibtex, LocalRead, LocalWrite, WebApi } from "./index.ts";
 import {
   localOrigin,
   makeClient,
@@ -44,7 +52,76 @@ const json = (body: unknown, headers: Record<string, string> = {}) =>
     headers: { "content-type": "application/json", ...headers },
   });
 
+it("exposes no raw retry headers on decoded successes or refusals", () => {
+  type Endpoint = HttpApiGroup.Endpoints<
+    typeof WebApi | typeof LocalRead | typeof LocalWrite | typeof BetterBibtex
+  >;
+  type Success = HttpApiClient.SuccessType<HttpApiEndpoint.Success<Endpoint>>;
+  type Failure = HttpApiEndpoint.Errors<Endpoint>;
+  type HeaderKeys<A> = A extends { readonly headers: infer H }
+    ? keyof H
+    : never;
+  type Keys = Lowercase<HeaderKeys<Success | Failure>>;
+  expectTypeOf<Extract<"backoff" | "retry-after", Keys>>().toBeNever();
+
+  type Limited = Extract<Failure, { body: { _tag: "TooManyRequests" } }>;
+  expectTypeOf<Limited["headers"]>().toEqualTypeOf<{
+    readonly retryAfterMs: RetryDelay | undefined;
+  }>();
+});
+
 describe("the client", () => {
+  it.effect(
+    "keeps only the group count when the response also asks for a pause",
+    () => {
+      const server = serve(() =>
+        json({}, { "total-results": "0", backoff: "0", "retry-after": "5" }),
+      );
+      return server.run(
+        Effect.gen(function* () {
+          const { webApi } = yield* makeClient(ZoteroWebApi, {
+            baseUrl: WEB_API_ORIGIN,
+          });
+          const groups = yield* webApi.groupVersions({
+            params: { userID: 5 },
+            query: { format: "versions" },
+          });
+          expect(groups.headers).toEqual({ "total-results": 0 });
+        }),
+      );
+    },
+  );
+
+  it.effect(
+    "decodes the authorization cooldown before returning a refusal",
+    () => {
+      const server = serve(
+        () =>
+          new Response("Too many", {
+            status: 429,
+            headers: { "retry-after": "0", backoff: "1" },
+          }),
+      );
+      return server.run(
+        Effect.gen(function* () {
+          const { localWrite } = yield* makeClient(ZoteroLocalApi, {
+            baseUrl: localOrigin(23119),
+          });
+          const failure = yield* Effect.flip(
+            localWrite.authorize({
+              headers: { "zotero-server-id": "zotlitserver" },
+              payload: { appName: "ZotLit" },
+            }),
+          );
+          expect(failure).toMatchObject({ body: { _tag: "TooManyRequests" } });
+          expect("headers" in failure && failure.headers).toEqual({
+            retryAfterMs: 10_000,
+          });
+        }),
+      );
+    },
+  );
+
   it.effect(
     "sends no b3 and no traceparent header, which the CORS preflight of api.zotero.org refuses",
     () => {
@@ -159,9 +236,9 @@ describe("the client", () => {
           });
           expect(results.top["last-modified-version"]).toBe(7);
           expect(results.text).toBe('{"AAAAAAAA":3}');
-          expect(results.limited).toMatchObject({
-            body: { _tag: "RateLimited", text: "Too many" },
-            headers: { "retry-after": "5" },
+          expect(results.limited).toEqual({
+            _tag: "RateLimited",
+            text: "Too many",
           });
         }),
       );
@@ -223,15 +300,8 @@ describe("the client", () => {
               "https://api.zotero.org/groups/12/items/NOFILE01/file/view/url",
               "https://api.zotero.org/groups/12/items/AAAAAAAA/file/view/url",
             ]);
-            expect({
-              address: { headers: address.headers, body: address.body },
-              missing,
-              forbidden,
-            }).toEqual({
-              address: {
-                headers: { backoff: "5" },
-                body: "https://files.zotero.net/abc/paper.pdf\n",
-              },
+            expect({ address, missing, forbidden }).toEqual({
+              address: "https://files.zotero.net/abc/paper.pdf\n",
               missing: { _tag: "NotFound", text: "" },
               forbidden: { _tag: "Forbidden", text: "Forbidden" },
             });

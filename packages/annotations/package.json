@@ -9,7 +9,10 @@
   },
   "exports": {
     "./*": "./src/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./settings-types": {
+      "types": "./src/typings/settings-types.d.ts"
+    }
   },
   "scripts": {
     "lint": "oxlint",
@@ -61,7 +64,7 @@
     "happy-dom": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

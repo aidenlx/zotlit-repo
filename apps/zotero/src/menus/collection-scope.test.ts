@@ -25,16 +25,14 @@ function row({
     isGroup: () => kind === "group",
     isLibrary: () => kind === "library" || kind === "group",
     ref: { libraryID, key },
-  } satisfies Partial<Zotero.CollectionTreeRow> as Zotero.CollectionTreeRow;
+  } satisfies Partial<Zotero.CollectionTreeRow>;
 }
 
 function zotero9Context(
   collectionTreeRow: Zotero.CollectionTreeRow | undefined,
 ): LibraryMenuContext {
   return {
-    collectionTreeRow: collectionTreeRow as
-      | _ZoteroTypes.CollectionTree
-      | undefined,
+    collectionTreeRow: collectionTreeRow,
   } satisfies Partial<LibraryMenuContext> as LibraryMenuContext;
 }
 

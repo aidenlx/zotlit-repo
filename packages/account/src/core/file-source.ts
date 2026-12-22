@@ -133,10 +133,15 @@ const bodyInto = Effect.fnUntraced(function* (
 ): Effect.fn.Return<void, SourceReadFailed> {
   const held = yield* BytesHeld;
   const { bytes } = part;
-  const next = chunksOf(body, () => bytes.byteLength - part.filled);
+  const next = chunksOf(body, () =>
+    Math.max(1, bytes.byteLength - part.filled),
+  );
   while (part.filled < bytes.byteLength) {
     const { done, value } = yield* nextChunk(next);
-    if (done) return yield* otherLength;
+    if (done) {
+      part.filled = 0;
+      return yield* otherLength;
+    }
     if (part.filled + value.byteLength > bytes.byteLength) {
       part.filled = 0;
       return yield* otherLength;
@@ -145,6 +150,7 @@ const bodyInto = Effect.fnUntraced(function* (
     part.filled += value.byteLength;
     yield* held(part.filled);
   }
+  if (!(yield* nextChunk(next)).done) return yield* otherLength;
 });
 
 export const openCloudFile = Effect.fnUntraced(function* (
@@ -240,6 +246,9 @@ export const openCloudFile = Effect.fnUntraced(function* (
         "failed",
         `R2 answered ${response.status} "${contentRange}" to bytes=${from}-${end}.`,
       );
+    const count = response.headers["content-length"];
+    if (count !== undefined && count !== String(end - from + 1))
+      return yield* otherLength;
     const etag = response.headers["etag"] ?? null;
     if (part.filled > 0 && etag !== part.etag) {
       part.filled = 0;
@@ -260,6 +269,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
   const keep = Effect.fnUntraced(function* (key: string, part: Part) {
     if (
       part.filled > 0 &&
+      part.filled < part.bytes.byteLength &&
       part.etag !== null &&
       (parts.get(key)?.filled ?? 0) < part.filled
     )

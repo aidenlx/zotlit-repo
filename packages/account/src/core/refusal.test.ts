@@ -27,7 +27,12 @@ describe("the refusal of a cloud answer", () => {
       answer(429, JSON.stringify({ error: "slow_down" }), {
         "retry-after": " 5 ",
       }),
-      { kind: "limit", code: "slow_down", retryAt: 5_000 },
+      { kind: "limit", code: "slow_down", retryAt: 10_000 },
+    ],
+    [
+      "a 503 with a past retry date",
+      answer(503, "", { "retry-after": "Wed, 31 Dec 1969 23:59:59 GMT" }),
+      { kind: "unavailable", code: "TEMPORARILY_UNAVAILABLE", retryAt: 10_000 },
     ],
     [
       "a 503 with a tagged api error",
@@ -53,6 +58,11 @@ describe("the refusal of a cloud answer", () => {
           DateTime.makeUnsafe("2026-10-21T07:28:00Z"),
         ),
       },
+    ],
+    [
+      "a 503 whose Retry-After overflows safe milliseconds",
+      answer(503, "", { "retry-after": "9007199254741" }),
+      { kind: "unavailable", code: "TEMPORARILY_UNAVAILABLE", retryAt: 60_000 },
     ],
     [
       "a 503 whose Retry-After is not a number of seconds",

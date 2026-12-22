@@ -1,6 +1,6 @@
 {
   "name": "@zotlit/config",
-  "version": "0.2.9",
+  "version": "0.4.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -8,41 +8,25 @@
     "directory": "packages/config"
   },
   "files": [
-    "env-schema.ts",
-    "memory-gate.ts",
-    "memory-guard.ts",
-    "memory-host.ts",
-    "oxfmt.base.ts",
-    "oxlint-ast.ts",
-    "oxlint-boundary-adapters.ts",
-    "oxlint-configs.ts",
-    "oxlint-env-reads.ts",
-    "oxlint-host-classes.ts",
-    "oxlint-plugin-boundaries.ts",
-    "oxlint-plugin-classes.ts",
-    "oxlint-plugin-comments.ts",
-    "oxlint-plugin-effect-style.ts",
-    "oxlint-plugin-effect-tests.ts",
-    "oxlint-plugin-errors.ts",
-    "oxlint-plugin-keyboard.ts",
-    "oxlint-plugin-messages.ts",
-    "oxlint-plugin-regex.ts",
-    "oxlint-plugin-runtime.ts",
-    "oxlint-plugin-services.ts",
-    "oxlint-plugin-tests.ts",
-    "oxlint-plugin-types.ts",
-    "oxlint-test-rules.ts",
-    "oxlint.base.ts",
-    "restrict-imports.ts",
-    "runtime-zones.ts",
-    "src/worker/regex.ts",
-    "src/worker/repositories.ts",
+    "dist/**/*.js",
+    "dist/env-schema.d.ts",
+    "dist/memory-gate.d.ts",
+    "dist/memory-guard.d.ts",
+    "dist/memory-host.d.ts",
+    "dist/oxfmt.base.d.ts",
+    "dist/oxlint-ast.d.ts",
+    "dist/oxlint-configs.d.ts",
+    "dist/oxlint-test-rules.d.ts",
+    "dist/oxlint.base.d.ts",
+    "dist/restrict-imports.d.ts",
+    "dist/runtime-zones.d.ts",
+    "dist/src/worker/regex.d.ts",
+    "dist/src/worker/repositories.d.ts",
+    "dist/vitest-memory-gate.d.ts",
+    "dist/vitest.base.d.ts",
     "tsconfig.base.json",
     "tsconfig.node26.json",
-    "vitest-memory-gate.ts",
-    "vitest.base.ts",
-    "LICENSE",
-    "dist/**/*.js"
+    "LICENSE"
   ],
   "type": "module",
   "exports": {
@@ -65,6 +49,7 @@
     "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
     "./oxlint-configs": "./oxlint-configs.ts",
     "./lint-ignores": "./lint-ignores.ts",
+    "./query-diagnostic": "./query-diagnostic.ts",
     "./secret-lists": "./secret-lists.ts",
     "./oxlint-test-rules": "./oxlint-test-rules.ts",
     "./oxlint-rule-docs": "./oxlint-rule-docs.ts",
@@ -76,63 +61,63 @@
       "./tsconfig": "./tsconfig.base.json",
       "./tsconfig.node26": "./tsconfig.node26.json",
       "./oxlint": {
-        "types": "./oxlint.base.ts",
+        "types": "./dist/oxlint.base.d.ts",
         "default": "./dist/oxlint.base.js"
       },
       "./oxfmt": {
-        "types": "./oxfmt.base.ts",
+        "types": "./dist/oxfmt.base.d.ts",
         "default": "./dist/oxfmt.base.js"
       },
       "./vitest": {
-        "types": "./vitest.base.ts",
+        "types": "./dist/vitest.base.d.ts",
         "default": "./dist/vitest.base.js"
       },
       "./memory-gate": {
-        "types": "./memory-gate.ts",
+        "types": "./dist/memory-gate.d.ts",
         "default": "./dist/memory-gate.js"
       },
       "./memory-guard": {
-        "types": "./memory-guard.ts",
+        "types": "./dist/memory-guard.d.ts",
         "default": "./dist/memory-guard.js"
       },
       "./memory-host": {
-        "types": "./memory-host.ts",
+        "types": "./dist/memory-host.d.ts",
         "default": "./dist/memory-host.js"
       },
       "./env-schema": {
-        "types": "./env-schema.ts",
+        "types": "./dist/env-schema.d.ts",
         "default": "./dist/env-schema.js"
       },
       "./regex": {
-        "types": "./src/worker/regex.ts",
+        "types": "./dist/src/worker/regex.d.ts",
         "default": "./dist/src/worker/regex.js"
       },
       "./repositories": {
-        "types": "./src/worker/repositories.ts",
+        "types": "./dist/src/worker/repositories.d.ts",
         "default": "./dist/src/worker/repositories.js"
       },
       "./oxlint-configs": {
-        "types": "./oxlint-configs.ts",
+        "types": "./dist/oxlint-configs.d.ts",
         "default": "./dist/oxlint-configs.js"
       },
       "./oxlint-test-rules": {
-        "types": "./oxlint-test-rules.ts",
+        "types": "./dist/oxlint-test-rules.d.ts",
         "default": "./dist/oxlint-test-rules.js"
       },
       "./restrict-imports": {
-        "types": "./restrict-imports.ts",
+        "types": "./dist/restrict-imports.d.ts",
         "default": "./dist/restrict-imports.js"
       },
       "./runtime-zones": {
-        "types": "./runtime-zones.ts",
+        "types": "./dist/runtime-zones.d.ts",
         "default": "./dist/runtime-zones.js"
       },
       "./oxlint-ast": {
-        "types": "./oxlint-ast.ts",
+        "types": "./dist/oxlint-ast.d.ts",
         "default": "./dist/oxlint-ast.js"
       },
       "./vitest-memory-gate": {
-        "types": "./vitest-memory-gate.ts",
+        "types": "./dist/vitest-memory-gate.d.ts",
         "default": "./dist/vitest-memory-gate.js"
       },
       "./package.json": "./package.json"
@@ -140,8 +125,8 @@
   },
   "scripts": {
     "test": "node --test",
-    "build:package": "tsrs -p tsconfig.build.json",
-    "prepack": "tsrs -p tsconfig.build.json"
+    "build:package": "tsrs -p tsconfig.build.json && tsrs -p tsconfig.declarations.json",
+    "prepack": "tsrs -p tsconfig.build.json && tsrs -p tsconfig.declarations.json"
   },
   "dependencies": {
     "@env-spec/parser": "0.6.4",
@@ -157,7 +142,7 @@
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "postcss": "^8.5.23",
-    "typescript": "catalog:"
+    "tsrs": "catalog:"
   },
   "peerDependencies": {
     "@effect/tsgo": "catalog:",

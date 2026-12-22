@@ -84,11 +84,11 @@ export interface KeyLibraryWarning {
   readonly kind: "key-library";
   readonly key: string;
   readonly library: string;
-  readonly include: string;
+  readonly include: string | null;
   readonly at: Span;
 }
 
-const selector = (groupID: number | null) =>
+export const keyLibrarySelector = (groupID: number | null) =>
   groupID === null ? "personal" : `group:${groupID}`;
 
 export function indexedKeyWarnings<Item>(
@@ -104,13 +104,13 @@ export function indexedKeyWarnings<Item>(
         key &&
         !libraries.some((library) => library.groupID === key.groupID)
       ) {
-        const library = selector(key.groupID);
+        const library = keyLibrarySelector(key.groupID);
         warnings.push({
           kind: "key-library",
           key: key.text,
           library,
           include: [
-            ...libraries.map((target) => selector(target.groupID)),
+            ...libraries.map((target) => keyLibrarySelector(target.groupID)),
             library,
           ].join(","),
           at: key.at,

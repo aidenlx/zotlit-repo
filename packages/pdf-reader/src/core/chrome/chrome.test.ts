@@ -48,6 +48,7 @@ it.skipIf(!testElectron)(
       reloadMessage: "Enter the password below",
     });
 
+    expect(report.changed).toEqual({ reason: "changed", reopened: true });
     expect(report.large).toEqual({
       refused: {
         status: "failed",

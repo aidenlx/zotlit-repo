@@ -19,15 +19,15 @@
         ]
       }
     ],
-    "types": ["node-24"]
+    "types": [
+      "node-24",
+      "@zotlit/obsidian-kit/ambient",
+      "@zotlit/plugin-services/ambient",
+      "@zotlit/plugin-kernel/ambient",
+      "@zotlit/obsidian-kit/view-types"
+    ]
   },
-  "include": [
-    "./src/**/*.ts",
-    "../obsidian-kit/src/typings/*.d.ts",
-    "../plugin-services/src/typings/*.d.ts",
-    "../plugin-kernel/src/typings/*.d.ts",
-    "../obsidian-kit/src/view-atoms.ts"
-  ],
+  "include": ["./src/**/*.ts"],
   "exclude": [
     "./node_modules",
     "./src/**/*.test.ts",

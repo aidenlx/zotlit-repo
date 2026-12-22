@@ -32,17 +32,16 @@ import type { DownloadEvent, FileDownload, KeepOptions } from "./keep.ts";
 import {
   fillFile,
   itemKeep,
-  keptItemsOf,
   QUEUED,
   rangesToKeep,
   stepDownload,
   storedPresence,
-  wholeKeptItemsOf,
   writeWholeFile,
 } from "./keep.ts";
 import type { WebDavRoot } from "./webdav.ts";
 import { makeWebDav } from "./webdav.ts";
 
+import { fileFor } from "#__fixtures__/attachment-file.ts";
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { makeFileStore } from "#worker/attachment-file/file-store.ts";
 import {
@@ -55,47 +54,13 @@ import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
 type Store = AttachmentStore["Service"];
 
 const SIZE = 256;
-const file = { md5: Schema.decodeSync(Md5)("c".repeat(32)), size: SIZE };
 const owner = { attachmentKey: "ABCD2345", itemKey: "WXYZ6789", name: "A.pdf" };
 const BYTES = Uint8Array.from({ length: SIZE }, (_, i) => (i * 5 + 1) & 255);
+const file = fileFor(BYTES);
 const SMALL: KeepOptions = { rangeBytes: 32, concurrentRanges: 2 };
 
 const presence = (...ranges: (readonly [number, number])[]): PresenceMap =>
   presenceOf(ranges.map(([start, end]) => ({ start, end })));
-
-describe("the kept set", () => {
-  it("reads each Indexed Key that a device key holds, and leaves out an entry that is not one", () => {
-    expect([
-      keptItemsOf(["ABCD2345", "WXYZ6789g17"]),
-      keptItemsOf(null),
-      keptItemsOf("ABCD2345"),
-      keptItemsOf(["ABCD2345", "not a key"]),
-    ]).toEqual([
-      new Set(["ABCD2345", "WXYZ6789g17"]),
-      new Set(),
-      new Set(),
-      new Set(["ABCD2345"]),
-    ]);
-  });
-
-  it("gives eviction the item keys of the kept set, and none when the device key holds a value that does not decode as a whole", () => {
-    expect([
-      wholeKeptItemsOf(["ABCD2345", "WXYZ6789g17"]),
-      wholeKeptItemsOf(null),
-      wholeKeptItemsOf([]),
-      wholeKeptItemsOf("ABCD2345"),
-      wholeKeptItemsOf(["ABCD2345", "not a key"]),
-      wholeKeptItemsOf({ ABCD2345: true }),
-    ]).toEqual([
-      Option.some(new Set(["ABCD2345", "WXYZ6789"])),
-      Option.some(new Set()),
-      Option.some(new Set()),
-      Option.none(),
-      Option.none(),
-      Option.none(),
-    ]);
-  });
-});
 
 describe("a download", () => {
   const run = (events: readonly DownloadEvent[], from: FileDownload = QUEUED) =>
@@ -354,10 +319,12 @@ describe("fillFile", () => {
         );
 
         expect(events).toEqual([
-          { kind: "start", done: 64, total: SIZE },
-          { kind: "progress", done: 112 },
-          { kind: "progress", done: 160 },
-          { kind: "progress", done: 208 },
+          { kind: "start", done: 0, total: SIZE },
+          { kind: "progress", done: 48 },
+          { kind: "progress", done: 96 },
+          { kind: "progress", done: 144 },
+          { kind: "progress", done: 192 },
+          { kind: "progress", done: 224 },
           { kind: "progress", done: 256 },
           { kind: "finish" },
         ]);
@@ -365,7 +332,7 @@ describe("fillFile", () => {
   );
 
   it.effect(
-    "reads only what the store lacks, and nothing for a whole file",
+    "downloads all ranges over a partial file and skips a verified file",
     () =>
       Effect.gen(function* () {
         const store = yield* makeFileStore(memoryStoreFolder());
@@ -383,14 +350,8 @@ describe("fillFile", () => {
           whole: yield* whole(store),
           second: again.reads,
         }).toEqual({
-          reads: [
-            [100, 132],
-            [132, 164],
-            [164, 196],
-            [196, 228],
-            [228, 256],
-          ],
-          start: { kind: "start", done: 100, total: SIZE },
+          reads: Array.from({ length: 8 }, (_, i) => [32 * i, 32 * (i + 1)]),
+          start: { kind: "start", done: 0, total: SIZE },
           whole: true,
           second: [],
         });
@@ -489,7 +450,7 @@ describe("fillFile", () => {
   );
 
   it.effect(
-    "keeps the ranges that landed before a cancel, and the next fill reads only the rest",
+    "downloads all ranges again after a cancellation left a partial file",
     () =>
       Effect.gen(function* () {
         const store = yield* makeFileStore(memoryStoreFolder());
@@ -511,34 +472,31 @@ describe("fillFile", () => {
         yield* fill(store, resumed);
 
         expect({ resumed: resumed.reads, whole: yield* whole(store) }).toEqual({
-          resumed: [
-            [128, 160],
-            [160, 192],
-            [192, 224],
-            [224, 256],
-          ],
+          resumed: Array.from({ length: 8 }, (_, i) => [32 * i, 32 * (i + 1)]),
           whole: true,
         });
       }),
   );
 
-  it.effect("stops with the reason of the network and keeps what landed", () =>
-    Effect.gen(function* () {
-      const store = yield* makeFileStore(memoryStoreFolder());
-      const net = yield* network;
-      net.failFrom = 2;
+  it.effect(
+    "stops with the network reason and exposes no unfinished ranges",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeFileStore(memoryStoreFolder());
+        const net = yield* network;
+        net.failFrom = 2;
 
-      const failure = yield* Effect.flip(fill(store, net));
-      const present = yield* store.open(file, owner);
+        const failure = yield* Effect.flip(fill(store, net));
+        const present = yield* store.open(file, owner);
 
-      expect({
-        failure: failure._tag === "SourceReadFailed" && failure.reason,
-        present,
-      }).toEqual({
-        failure: "offline",
-        present: presence([0, 64]),
-      });
-    }),
+        expect({
+          failure: failure._tag === "SourceReadFailed" && failure.reason,
+          present,
+        }).toEqual({
+          failure: "offline",
+          present: presence(),
+        });
+      }),
   );
 
   it.effect(
@@ -646,7 +604,7 @@ describe("writeWholeFile", () => {
     let written = 0;
     const fiber = yield* Effect.forkChild(
       writeWholeFile(
-        { store: wrap(store), source, owner: DAV_OWNER },
+        { store: wrap(store), source, owner: DAV_OWNER, reuse: true },
         (offset) =>
           Effect.andThen(
             Effect.sync(() => {
@@ -665,7 +623,7 @@ describe("writeWholeFile", () => {
     return {
       failed: Exit.isFailure(exit),
       wroteFirst: written > 0,
-      usage: yield* store.usage([]),
+      usage: yield* store.usage,
       presence: yield* storedPresence(store, source, DAV_OWNER),
       tail:
         data.byteLength === named.byteLength &&
@@ -756,22 +714,22 @@ describe("writeWholeFile", () => {
             ),
           { concurrency: 1 },
         );
-        const asBefore = (named: Uint8Array) => ({
+        const asBefore = {
           failed: true,
           wroteFirst: true,
           usage: { kept: 0, notKept: SIZE + TAIL },
-          presence: presence([named.byteLength - TAIL, named.byteLength]),
+          presence: presence(),
           tail: true,
           unchecked: false,
           parts: [],
-        });
+        };
         expect(Object.fromEntries(cases)).toEqual({
-          inflatesPastItsSize: asBefore(head),
-          brokenDeflate: asBefore(file),
-          connectionLost: asBefore(file),
-          storeFull: asBefore(file),
-          otherMd5: asBefore(file),
-          interrupted: asBefore(file),
+          inflatesPastItsSize: asBefore,
+          brokenDeflate: asBefore,
+          connectionLost: asBefore,
+          storeFull: asBefore,
+          otherMd5: asBefore,
+          interrupted: asBefore,
         });
       }),
     60_000,
@@ -851,7 +809,7 @@ describe("a whole download beside the file of its md5", () => {
   });
 
   const write = (store: Store, from: Download, by = GROUP) =>
-    writeWholeFile({ store, source: from.source, owner: by });
+    writeWholeFile({ store, source: from.source, owner: by, reuse: true });
 
   const storeWith = Effect.fnUntraced(function* (
     folder: MemoryStoreFolder,
@@ -875,7 +833,7 @@ describe("a whole download beside the file of its md5", () => {
         ),
         bytes: store.read(file, 0, SIZE),
         presence: presenceIn(store),
-        usage: store.usage([owner.itemKey]),
+        usage: store.usage,
       },
       { concurrency: 1 },
     );
@@ -907,6 +865,7 @@ describe("a whole download beside the file of its md5", () => {
           (how) =>
             Effect.gen(function* () {
               const store = yield* makeFileStore(memoryStoreFolder());
+              yield* store.setKept(owner.itemKey, true);
               const group = yield* download({
                 holdAfter: 0,
                 ...(how === "fails" && { failAt: 1 }),
@@ -937,6 +896,7 @@ describe("a whole download beside the file of its md5", () => {
           (how) =>
             Effect.gen(function* () {
               const store = yield* makeFileStore(memoryStoreFolder());
+              yield* store.setKept(owner.itemKey, true);
               const open = yield* download({
                 holdAfter: 0,
                 ...(how === "fails" && { failAt: 1 }),
@@ -1013,7 +973,7 @@ describe("a whole download beside the file of its md5", () => {
         }).toEqual({
           during: { start: Option.none(), presence: before },
           failure: "changed",
-          after: { presence: before, end: Option.some(BYTES.slice(192)) },
+          after: { presence: before, end: Option.none() },
           filled: Option.some(BYTES),
           afterCrash: {
             bytes: Option.some(BYTES),
@@ -1064,13 +1024,13 @@ describe("a whole download beside the file of its md5", () => {
         );
         const untouched = {
           during: {
-            first: Option.some(BYTES.slice(0, PIECE)),
+            first: Option.none(),
             second: Option.none(),
-            presence: presence([0, PIECE]),
+            presence: presence(),
           },
           failed: true,
-          first: Option.some(BYTES.slice(0, PIECE)),
-          presence: presence([0, PIECE]),
+          first: Option.none(),
+          presence: presence(),
         };
         expect(Object.fromEntries(outcomes)).toEqual({
           stale: untouched,
@@ -1089,13 +1049,13 @@ describe("a whole download beside the file of its md5", () => {
         const crashed = yield* storeWith(folder).pipe(
           Effect.provideService(Scope.Scope, scope),
         );
-        const before = yield* crashed.usage([]);
+        const before = yield* crashed.usage;
         const group = yield* download({ holdAfter: 1 });
         yield* Effect.forkChild(write(crashed, group));
         yield* Deferred.await(group.landed);
         const during = {
           read: yield* crashed.read(file, 0, 2 * PIECE),
-          usage: yield* crashed.usage([]),
+          usage: yield* crashed.usage,
         };
         const parts = Effect.map(
           folder.names,
@@ -1116,7 +1076,7 @@ describe("a whole download beside the file of its md5", () => {
           after: {
             parts: yield* parts,
             read: yield* restarted.read(file, 0, 2 * PIECE),
-            usage: yield* restarted.usage([]),
+            usage: yield* restarted.usage,
           },
         }).toEqual({
           before: { kept: 0, notKept: 0 },
@@ -1141,6 +1101,7 @@ describe("a whole download beside the file of its md5", () => {
       Effect.gen(function* () {
         const folder = memoryStoreFolder();
         const store = yield* storeWith(folder, [0, PIECE]);
+        yield* store.setKept(owner.itemKey, true);
         const before = folder.bytes();
         folder.peak();
         const keep = yield* download();
@@ -1167,6 +1128,7 @@ describe("a whole download beside the file of its md5", () => {
       Effect.gen(function* () {
         const folder = memoryStoreFolder();
         const store = yield* storeWith(folder);
+        yield* store.setKept(owner.itemKey, true);
         const first = yield* download({ holdAfter: 0 });
         const second = yield* download();
         const one = yield* Effect.forkChild(write(store, first));

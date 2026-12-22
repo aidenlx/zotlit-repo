@@ -138,6 +138,7 @@
       "outputLogs": "errors-only"
     },
     "//#lint:agent-guides": {
+      "cache": false,
       "outputLogs": "errors-only"
     },
     "//#lint:design": {
@@ -179,7 +180,8 @@
     "//#review:plugin": {
       "dependsOn": ["//#review:plugin:deps"],
       "inputs": [
-        "eslint.config.js",
+        "packages/scripts/lib/review-eslint.config.js",
+        "packages/scripts/lib/package-roots.ts",
         "manifest.json",
         "packages/config/src/worker/repositories.ts",
         "packages/scripts/lib/plugin-packages.ts",
@@ -220,7 +222,8 @@
     "//#review:reader": {
       "dependsOn": ["//#review:plugin:deps"],
       "inputs": [
-        "eslint.config.js",
+        "packages/scripts/lib/review-eslint.config.js",
+        "packages/scripts/lib/package-roots.ts",
         "packages/config/src/worker/repositories.ts",
         "packages/scripts/lib/plugin-packages.ts",
         "packages/scripts/lib/scanner-eslint.ts",
@@ -249,7 +252,8 @@
     },
     "//#review:manifest": {
       "inputs": [
-        "eslint.config.js",
+        "packages/scripts/lib/review-eslint.config.js",
+        "packages/scripts/lib/package-roots.ts",
         "pnpm-lock.yaml",
         "apps/obsidian/package.json",
         "apps/reader/package.json",

@@ -31,10 +31,11 @@ export function registerActiveReaderNotify(send: Send): Disposable {
     if (attachmentID === lastActiveAttachment) return;
     lastActiveAttachment = attachmentID;
     const attachment = Zotero.Items.get(attachmentID);
-    const itemID = attachment?.parentItemID;
+    if (attachment === false) return;
+    const itemID = attachment.parentItemID;
     if (typeof itemID !== "number") return;
     const selected =
-      typeof attachment?.libraryID === "number"
+      typeof attachment.libraryID === "number"
         ? currentSelection(reader, attachment.libraryID)
         : [];
     logger.debug("active reader changed", {
@@ -91,7 +92,7 @@ export function registerActiveReaderNotify(send: Send): Disposable {
   };
 
   for (const win of Services.wm.getEnumerator("zotero:reader")) {
-    attachReaderWindow(win as ReaderWindow);
+    attachReaderWindow(win);
   }
   for (const win of Zotero.getMainWindows()) {
     attachMainWindow(win);

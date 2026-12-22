@@ -10,16 +10,7 @@ import type { CollectionPaths, FieldVocabulary } from "@zotlit/db/item-query";
 import { searchFold } from "@zotlit/shared/search-fold";
 
 import type { CandidateSources } from "./candidate-plan.ts";
-import type { ExpressionUse } from "./custom-field-uses.ts";
-import {
-  expressionUse,
-  isMissing,
-  missingCustomField,
-  missingFault,
-} from "./custom-field-uses.ts";
-import type { QueryDataset } from "./dataset.ts";
-import type { ItemQueryErrorLocation } from "./error.ts";
-import { ItemQueryError } from "./error.ts";
+import { customFieldError, missingCustomField } from "./custom-field-uses.ts";
 import { fullName } from "./fields.ts";
 import { asciiNameWords, isNamed } from "./filter-functions.ts";
 import type { FormulaSourceCheck } from "./formulas.ts";
@@ -45,7 +36,7 @@ export const openQuerySources = Effect.sync(() => {
   const checkCustomFields = Effect.fnUntraced(function* (
     plan: LoadRequest<unknown>,
   ) {
-    const { dataset, filter, paths, group, formulas = [] } = plan;
+    const { filter, paths, group, formulas = [] } = plan;
     if (
       (filter?.customFields.length ?? 0) === 0 &&
       !formulas.some((formula) => formula.plan.customFields.length > 0) &&
@@ -54,67 +45,8 @@ export const openQuerySources = Effect.sync(() => {
     )
       return;
     const vocabulary = yield* readVocabulary();
-    const known = new Set(vocabulary.customFieldNames);
-    const expressionUses = (
-      uses: NonNullable<typeof filter>["customFields"],
-      at: Pick<ItemQueryErrorLocation, "argument" | "path">,
-      argumentText: string,
-    ) =>
-      uses.map((use): CustomFieldUse => {
-        const { at: span, ...read } = expressionUse(use, known);
-        return { ...read, location: { ...at, span }, argumentText };
-      });
-    const customFields: CustomFieldUse[] = [
-      ...expressionUses(
-        filter?.customFields ?? [],
-        { argument: "filter" },
-        plan.query.filter ?? "",
-      ),
-      ...paths.flatMap(({ customField: name, text }): CustomFieldUse[] =>
-        name === null
-          ? []
-          : [
-              {
-                name,
-                bare: false,
-                location: {
-                  argument: "fields",
-                  index: plan.query.fields.indexOf(text),
-                  path: `fields[${plan.query.fields.indexOf(text)}]`,
-                },
-                argumentText: JSON.stringify(plan.query.fields),
-              },
-            ],
-      ),
-      ...(group && group.customField !== null
-        ? [
-            {
-              name: group.customField,
-              bare: false,
-              location: {
-                argument: "group" as const,
-                span: { from: 0, to: group.text.length },
-              },
-              argumentText: group.text,
-            },
-          ]
-        : []),
-      ...formulas.flatMap((formula) =>
-        expressionUses(
-          formula.plan.customFields,
-          { argument: "formulas", path: formula.name },
-          formula.text,
-        ),
-      ),
-    ];
-    const missing = customFields.find((use) => isMissing(use, known));
-    if (missing) {
-      return yield* unknownCustomField(
-        dataset,
-        vocabulary.customFieldNames,
-        missing,
-      );
-    }
+    const error = customFieldError(plan, vocabulary.customFieldNames);
+    if (error) return yield* error;
   });
   const formulaSourceCheck = Effect.fnUntraced(function* (
     request: Pick<ItemQueryRequest, "formulas" | "onFormulaFault">,
@@ -179,24 +111,3 @@ export const openQuerySources = Effect.sync(() => {
   return sources;
 });
 export type QuerySources = Effect.Success<typeof openQuerySources>;
-
-interface CustomFieldUse extends Omit<ExpressionUse, "at"> {
-  readonly location: ItemQueryErrorLocation;
-  readonly argumentText?: string;
-}
-
-function unknownCustomField(
-  dataset: QueryDataset,
-  names: readonly string[],
-  use: CustomFieldUse,
-): Effect.Effect<never, ItemQueryError> {
-  const { location, argumentText } = use;
-  return Effect.fail(
-    ItemQueryError.make({
-      dataset,
-      location,
-      ...(argumentText === undefined ? {} : { argumentText }),
-      fault: missingFault(names, use, location.span ?? { from: 0, to: 0 }),
-    }),
-  );
-}

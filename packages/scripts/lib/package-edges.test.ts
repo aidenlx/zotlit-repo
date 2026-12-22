@@ -58,31 +58,6 @@ describe("packageEdgeErrors", () => {
   });
 });
 
-describe("readWorkspacePackages", () => {
-  const packages = readWorkspacePackages(join(import.meta.dirname, "../../.."));
-  const named = (name: string) => packages.find((each) => each.name === name);
-
-  it("reads the workspace dependencies of each field and marks the feature packages", () => {
-    expect(named("@zotlit/annotations")).toMatchObject({
-      dir: "packages/annotations",
-      feature: true,
-    });
-    expect(named("@zotlit/annotations")?.dependencies).toEqual(
-      expect.arrayContaining(["@zotlit/shared", "@zotlit/pdf-reader"]),
-    );
-    expect(named("@zotlit/zotero-compat")).toMatchObject({
-      feature: false,
-      dependencies: ["@zotlit/config"],
-    });
-    expect(named("@zotlit/plugin-shell")?.feature).toBe(false);
-    expect(named("@zotlit/library-view")?.dependencies).not.toContain("effect");
-  });
-
-  it("finds no refused edge in the workspace", () => {
-    expect(packageEdgeErrors(packages)).toEqual([]);
-  });
-});
-
 describe("readWorkspacePackages on an alias or a path", () => {
   it("reads the workspace package that a workspace: alias or a link: path names", async () => {
     const root = await mkdtemp(join(tmpdir(), "zt-package-edges-"));

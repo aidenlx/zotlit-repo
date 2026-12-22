@@ -1,4 +1,4 @@
-import type { PdfEngine } from "#/core/index.ts";
+import type { PdfEngine, WatchedSource } from "#/core/index.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
 import type { PDFPageProxy } from "#/pdfjs.ts";
 import type { App } from "obsidian";
@@ -34,10 +34,10 @@ function staticEmbed(
     readonly reports: string[];
     readonly steps: string[];
     readonly loaded?: () => void;
-    readonly size?: number;
+    readonly grownSize?: number;
   },
 ) {
-  const { reports, steps, loaded = () => {}, size } = record;
+  const { reports, steps, loaded = () => {}, grownSize } = record;
   const containerEl = document.createElement("div");
   document.body.append(containerEl);
   const file = Object.assign(new TFile(), {
@@ -45,17 +45,25 @@ function staticEmbed(
     name: "paper.pdf",
     basename: "paper",
   });
-  if (size !== undefined) file.stat = { size, mtime: 0, ctime: 0 };
+  const pdf = pagesPdf(2);
+  file.stat = { size: pdf.byteLength, mtime: 0, ctime: 0 };
+  let diskSize = pdf.byteLength;
   const app = Object.assign({} satisfies Partial<App> as App, {
     vault: {
-      adapter: {},
-      readBinary: async () => pagesPdf(2).slice().buffer,
+      adapter: {
+        stat: async () => {
+          const current = diskSize;
+          diskSize = grownSize ?? current;
+          return { type: "file", size: current, mtime: 0, ctime: 0 };
+        },
+      },
+      readBinary: async () => pdf.slice().buffer,
       on: () => ({}),
       offref: () => {},
     },
   });
   const layer = {
-    vaultSource: (vaultFile: TFile) =>
+    vaultSource: (vaultFile: TFile): WatchedSource =>
       vaultSource(app, vaultFile, async () => false),
     engine: {
       [Symbol.dispose]: () => {},
@@ -144,7 +152,7 @@ export async function run(): Promise<EmbedReport> {
   const tooLarge = staticEmbed(engine, {
     reports: tooLargeReports,
     steps: [],
-    size: 400 * 1024 * 1024,
+    grownSize: 400 * 1024 * 1024,
   });
   await tooLarge.embed.loadFile();
   return {

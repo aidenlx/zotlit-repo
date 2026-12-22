@@ -1,4 +1,3 @@
-import type { Diagnostic } from "#worker/item-query/contract.ts";
 import type {
   QueryViewOutcome,
   QueryViewRequest,
@@ -13,6 +12,7 @@ import type {
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { QueryService } from "#obsidian/item-query/service.ts";
+import { serializeReply } from "#worker/item-query/render.ts";
 
 function matchesRequest(
   items: readonly MatchItem[],
@@ -47,10 +47,11 @@ function readMatches(
 ): BatchMatches {
   if (outcome.kind === "cancelled") return { kind: "failed" };
   if (outcome.kind === "failed")
-    return { kind: "failed", diagnostic: outcome.diagnostic };
-  const faultsByName: Readonly<Record<string, Diagnostic | undefined>> =
-    outcome.result.formulaDiagnostics ?? {};
-  const faults = filters.map((_, index) => faultsByName[`match${index}`]);
+    return { kind: "failed", diagnostic: serializeReply(outcome.diagnostic) };
+  const faults = filters.map((_, index) => {
+    const fault = outcome.result.formulaDiagnostics?.[`match${index}`];
+    return fault && serializeReply(fault);
+  });
   return {
     kind: "result",
     byKey: new Map(

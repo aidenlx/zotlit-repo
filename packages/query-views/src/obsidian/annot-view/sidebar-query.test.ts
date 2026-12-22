@@ -7,6 +7,7 @@ import { Menu as MockMenu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import {
   addSidebarQueryMenu,
   savedQueryFileText,
+  sidebarSaveRefusal,
   sidebarSortOptions,
 } from "./sidebar-query.ts";
 
@@ -100,6 +101,17 @@ function saved(
     ...input,
   });
 }
+
+describe("sidebarSaveRefusal", () => {
+  it("refuses a search that is longer than icontains takes after fold, and saves one that fits", () => {
+    const refusal = (query: string) =>
+      sidebarSaveRefusal({ ...NO_FILTER, query });
+    expect(refusal("a".repeat(256))).toBeNull();
+    expect(refusal("ß".repeat(128))).toBeNull();
+    expect(refusal("a".repeat(257))).toContain("256 characters");
+    expect(refusal("ß".repeat(129))).toContain("256 characters");
+  });
+});
 
 describe("savedQueryFileText", () => {
   it("saves 'This item only' as a filter on the followed Attachment, with the sort, grouping and full filter", () => {

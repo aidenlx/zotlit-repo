@@ -1,25 +1,25 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { typescriptVersion } from "tsrs";
+import type { InterfaceDeclaration } from "tsrs/ast";
+import { isInterfaceDeclaration } from "tsrs/ast";
+import type { Program } from "tsrs/sync";
+import { API } from "tsrs/sync";
+
 import type {
   ContractIR,
   ContractReference,
   ContractRootIR,
   RuntimeContractIR,
-} from "#contract/ir.ts";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { version as typescriptVersion } from "typescript";
-import type { InterfaceDeclaration } from "typescript/ast";
-import { isInterfaceDeclaration } from "typescript/ast";
-import type { Program } from "typescript/sync";
-import { API } from "typescript/sync";
-
-import { FIELD_ALIASES } from "@zotlit/zotero-types";
-import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
-
-import type { ContractRoot } from "../src/contract/roots.ts";
+} from "@zotlit/shared/template-contract";
+import type { ContractRoot } from "@zotlit/shared/template-contract";
 import {
   CONTRACT_VERSION,
   templateSlotsForRoot,
-} from "../src/contract/roots.ts";
+} from "@zotlit/shared/template-contract";
+import { FIELD_ALIASES } from "@zotlit/zotero-types";
+import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
+
 import { ZT_FIELD_ALIASES } from "../src/lib/context/zt-field-aliases.ts";
 import { CHILD_ITEM_TYPES } from "../src/lib/item-types.ts";
 import {

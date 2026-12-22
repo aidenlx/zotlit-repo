@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { EXIT_DEVICE_UNREACHABLE, linkProblem, readDevices } from "../../../../packages/scripts/lib/device-slot.ts";
+import { EXIT_DEVICE_UNREACHABLE, linkProblem, readDevices } from "@zotlit/scripts/device-slot";
 
 export const EXIT_NO_HOLD = 5;
 export const EXIT_UNREACHABLE = EXIT_DEVICE_UNREACHABLE;

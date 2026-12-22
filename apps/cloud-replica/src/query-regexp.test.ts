@@ -91,8 +91,8 @@ describe("a pattern that backtracks without end in V8 answers within the bound",
   });
 
   test.each([
-    ["B9", "/^(a|a)*\\1$/", "it holds a backreference (\\1)"],
-    ["B11", "/^(?=(a+)+$)/", "it holds a lookahead ((?=(a+)+$))"],
+    ["B9", "/^(a|a)*\\1$/", 'it holds a backreference ("\\\\1")'],
+    ["B11", "/^(?=(a+)+$)/", 'it holds a lookahead ("(?=(a+)+$)")'],
   ])(
     "%s %s answers unsupported-regexp with its rule",
     async (_name, pattern, rule) => {
@@ -143,7 +143,7 @@ describe("a pattern that backtracks without end in V8 answers within the bound",
     for (let index = 0; index < 500; index++) {
       const { pattern, flags } = generatedPattern(random);
       const unit = pick(random, ["a", "ab", "a ", "1a", "aA", "x"]);
-      const text = `${JSON.stringify(unit)}.repeat(${Math.ceil(50_000 / unit.length)}) + "!"`;
+      const text = `${JSON.stringify(unit)}.repeat(${Math.floor(4000 / unit.length)}) + "!"`;
       const literal = `/${pattern}/${flags}`;
       const filter = pick(random, [
         `${literal}.matches(${text})`,

@@ -76,9 +76,9 @@ export function liftParentRecord<Item, Needs, Row, ParentNeeds>(options: {
       filter: parent.filter
         ? {
             ...parent.filter,
-            read: (item) => {
+            read: (item, work) => {
               const row = read(item);
-              return row === undefined ? null : parent.filter!.read(row);
+              return row === undefined ? null : parent.filter!.read(row, work);
             },
           }
         : undefined,
@@ -158,9 +158,9 @@ export function liftParentRecord<Item, Needs, Row, ParentNeeds>(options: {
         needs: wrap(custom.needs),
         value: {
           ...custom.value,
-          read: (item) => {
+          read: (item, work) => {
             const row = read(item);
-            return row === undefined ? null : custom.value.read(row);
+            return row === undefined ? null : custom.value.read(row, work);
           },
         },
       };

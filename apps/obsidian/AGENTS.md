@@ -27,4 +27,4 @@ For a CLI schema or downloadable resource, read `packages/template-workbench/src
 
 ## Tests and private APIs
 
-Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/obsidian-ex.d.ts`; update the mock separately.
+Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/index.d.ts`; update the mock separately.

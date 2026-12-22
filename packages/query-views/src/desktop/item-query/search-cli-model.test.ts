@@ -5,6 +5,7 @@ import { Cause, Effect, Exit, Schema } from "effect";
 import type { CliData } from "obsidian";
 
 import type {
+  Diagnostic,
   ItemQueryRequest,
   QueryDataset,
   SortSpec,
@@ -196,9 +197,18 @@ function engineAnswer({ exit }: SearchAnswer) {
       returnedCount,
       truncated,
       search,
-      warnings,
+      warnings: warnings.map(warningFacts),
     }),
   ) as unknown;
+}
+
+function warningFacts({
+  hint: _hint,
+  report: _report,
+  suggestions: _suggestions,
+  ...facts
+}: Diagnostic) {
+  return facts;
 }
 
 interface CliAnswer {
@@ -210,7 +220,7 @@ interface CliAnswer {
   readonly returnedCount: number;
   readonly truncated: boolean;
   readonly search?: unknown;
-  readonly warnings: readonly { readonly code: string }[];
+  readonly warnings: readonly Diagnostic[];
 }
 
 function cliAnswer(text: string) {
@@ -225,7 +235,9 @@ function cliAnswer(text: string) {
       returnedCount,
       truncated,
       search,
-      warnings: answer.warnings.filter(({ code }) => !SEARCH_CODES.has(code)),
+      warnings: answer.warnings
+        .filter(({ code }) => !SEARCH_CODES.has(code))
+        .map(warningFacts),
     }),
   ) as unknown;
 }

@@ -1,5 +1,6 @@
 import AdmZip from "adm-zip";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { glob } from "tinyglobby";
 import type { InlineConfig, LibraryFormats, Plugin } from "vite";
@@ -137,6 +138,7 @@ export function zoteroBuildPlugin({
 }: ZoteroBuildPluginOpts): Plugin {
   const { addonStaging, xpiOutDir, isProd } = env;
   const pkgPath = join(root, "package.json");
+  const require = createRequire(pkgPath);
   const addonSrcDir = join(root, "addon");
   const addonDistDir = join(root, addonStaging);
   const bootstrapEntryPath = resolve(root, bootstrapBundle.entry);
@@ -152,7 +154,7 @@ export function zoteroBuildPlugin({
       await addWatchTree(this.addWatchFile.bind(this), addonSrcDir);
 
       const { zotero } = await readPkg(pkgPath);
-      this.addWatchFile(resolve(root, zotero.icon));
+      this.addWatchFile(require.resolve(zotero.icon));
 
       const result = (await build(
         zoteroSandboxConfig(root, env, bootstrapBundle),
@@ -174,7 +176,7 @@ export function zoteroBuildPlugin({
 
       const iconDest = join(addonDistDir, iconEntryPath(pkg.zotero.icon));
       await mkdir(dirname(iconDest), { recursive: true });
-      await cp(resolve(root, pkg.zotero.icon), iconDest);
+      await cp(require.resolve(pkg.zotero.icon), iconDest);
 
       await writeFile(
         join(addonDistDir, "manifest.json"),

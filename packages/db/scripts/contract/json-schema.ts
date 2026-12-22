@@ -1,3 +1,4 @@
+import { regex } from "@zotlit/config/regex";
 import type {
   ContractIR,
   ContractMember,
@@ -5,11 +6,8 @@ import type {
   ContractReference,
   ContractType,
   ContractUnion,
-} from "#contract/ir.ts";
-
-import { regex } from "@zotlit/config/regex";
-
-import type { ContractRoot } from "../../src/contract/roots.ts";
+} from "@zotlit/shared/template-contract";
+import type { ContractRoot } from "@zotlit/shared/template-contract";
 
 export interface JsonSchema {
   [keyword: string]: unknown;
