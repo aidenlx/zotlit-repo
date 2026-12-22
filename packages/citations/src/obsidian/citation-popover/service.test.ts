@@ -12,7 +12,7 @@ import type {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { testEvents } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import type { CapturedLogs } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";

@@ -1,3 +1,5 @@
+-- @scan itemIndexItems: it compares each indexed item with its source, and stops at the first change
+-- @scan items: it looks for an item that the index lacks, and stops at the first
 select 1 as changed
 from itemIndexItems as k
 cross join items as i on i.itemID = k.itemID

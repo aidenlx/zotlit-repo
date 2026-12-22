@@ -25,7 +25,12 @@ import {
 } from "./index.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { ITEM_QUERY_LAYOUT, OPTIONAL_LAYOUT_COLUMNS } from "#layout/index.ts";
+import { ITEM_QUERY_LAYOUT } from "#layout/index.ts";
+
+const OPTIONAL_LAYOUT_COLUMNS = {
+  items: ["clientVersion"],
+  libraries: ["clientVersion"],
+} as const satisfies Readonly<Record<string, readonly string[]>>;
 
 it("releases the scenario connection and directory when the client factory fails", async ({
   annotate,

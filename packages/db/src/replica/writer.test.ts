@@ -1,3 +1,4 @@
+import type { ZoteroDatabase } from "#client/database.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -21,28 +22,33 @@ import { replicaViolations } from "./__fixtures__/replica-invariants.ts";
 import { installStatementMeter } from "./__fixtures__/statement-meter.ts";
 import { writeRecords } from "./__fixtures__/write-records.ts";
 import { createReplica } from "./create.ts";
-import {
-  findItemID,
-  findItemKey,
-  findLibraryID,
-  upsertGroupLibrary,
-} from "./libraries.ts";
+import { findLibraryID, upsertGroupLibrary } from "./libraries.ts";
 import { REPLICA_INDEX_DDL } from "./schema.ts";
 import { drain, emptyReport, ReplicaWriter } from "./writer.ts";
 
+import { readLibraryItems } from "#__fixtures__/library-reads.ts";
 import { connectClient } from "#desktop/node-client.ts";
 import {
   getAttachmentByKey,
   getAttachmentFile,
   getAttachmentsByKey,
 } from "#queries/attachments.ts";
-import { getItemsByLibrary } from "#queries/items.ts";
 
 const GROUP = golden.group as WebApiGroup;
 const GOLDEN_COLLECTIONS = golden.collections as WebApiCollection[];
 const GOLDEN_ITEMS = golden.items as WebApiItem[];
 
 afterEach(() => setLibraryLogSink(undefined));
+
+function findItemID(
+  db: ZoteroDatabase,
+  libraryID: number,
+  key: string,
+): number | undefined {
+  return db.get<{ itemID: number }>(
+    sql`select itemID from items where libraryID = ${libraryID} and key = ${key}`,
+  )?.itemID;
+}
 
 function openReplica(foreignKeys = false) {
   const { sqlite, db } = openNodeReplica({ foreignKeys });
@@ -238,10 +244,6 @@ describe("records of a real Web API library", () => {
       url: "https://www.zotero.org/support/dev/web_api/v3/basics",
     });
     const attachmentID = findItemID(db, libraryID, "QK48VF5T")!;
-    expect(findItemKey(db, attachmentID)).toEqual({
-      libraryID,
-      key: "QK48VF5T",
-    });
     expect(
       sqlite
         .prepare(
@@ -1809,7 +1811,7 @@ describe("applying records", () => {
     });
     expect(first.pending.map((problem) => problem.key)).toEqual(images);
     expect(getAttachmentsByKey(db, 1, images)).toEqual([]);
-    expect(getItemsByLibrary(db, 1).map((item) => item.key)).toEqual([
+    expect(readLibraryItems(db, 1).map((item) => item.key)).toEqual([
       "PARENT01",
     ]);
     expect(pendingRows(db).map((row) => (row as { key: string }).key)).toEqual(

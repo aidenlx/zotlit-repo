@@ -80,6 +80,7 @@ export function readNamedCreators(
     for (const { creatorIDs } of found)
       used.push(
         creatorIDs.length > 0 &&
+          // oxlint-disable-next-line zotlit-db/keyed-reads -- one read for each creator condition of the search, and the first item ends it
           (yield* readRows(
             "creator-use",
             creatorUse({ creatorIDs: jsonList(creatorIDs), libraryIDs }),

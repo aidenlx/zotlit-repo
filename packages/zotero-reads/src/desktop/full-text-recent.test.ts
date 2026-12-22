@@ -21,13 +21,11 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
-import { getIndexedItemsByID } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
+import { writePendingSearchRecords } from "@zotlit/db/__fixtures__/internals";
+import { computeLastActivity } from "@zotlit/db/__fixtures__/library-reads";
 import { connectClient } from "@zotlit/db/client/node";
-import {
-  followLocalSearchIndex,
-  writePendingSearchRecords,
-} from "@zotlit/db/search";
+import { followLocalSearchIndex } from "@zotlit/db/search";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
@@ -356,7 +354,7 @@ describe("the Last Activity of the reader in the child library", () => {
   it("orders the papers with children as the worked dates say", () => {
     using sqlite = new DatabaseSync(childLibrary(), { readOnly: true });
     const activity = new Map(
-      getIndexedItemsByID(connectClient(sqlite), [1, 2, 3, 4, 5, 6]).map(
+      computeLastActivity(connectClient(sqlite), [1, 2, 3, 4, 5, 6]).map(
         (item) => [item.key, item.lastActivity],
       ),
     );

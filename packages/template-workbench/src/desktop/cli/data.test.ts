@@ -9,7 +9,7 @@ import { describe, expect } from "vitest";
 import { citekeysToCiteTemplateData } from "@zotlit/db";
 import type { ContractRoot } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import annotationSchema from "@zotlit/db/contract/annotation.schema.json";
 import citationSchema from "@zotlit/db/contract/citation.schema.json";
 import filenameSchema from "@zotlit/db/contract/filename.schema.json";

@@ -9,7 +9,6 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import type { BaseFieldTable } from "./_base-fields.ts";
 import { getBaseFieldTable } from "./_base-fields.ts";
 import { fieldText, jsonList, readByKeys } from "./_shared.ts";
-import { getIndexedItemIDsByLibrary } from "./index-items.ts";
 import type { ItemHydrationSizesRow, ItemsRow } from "./sql/queries.gen.ts";
 import {
   itemHydrationSizes as hydrationSizes,
@@ -101,13 +100,6 @@ function toItems(db: ZoteroDatabase, rows: readonly ItemsRow[]): Item[] {
   if (rows.length === 0) return [];
   const baseFieldTable = getBaseFieldTable(db, ITEM_BASE_FIELDS);
   return rows.map((row) => toItem(row, baseFieldTable));
-}
-
-export function getItemsByLibrary(
-  db: ZoteroDatabase,
-  libraryID: number,
-): Item[] {
-  return getItemsByID(db, getIndexedItemIDsByLibrary(db, libraryID));
 }
 
 export function getItemsByID(

@@ -28,7 +28,7 @@ import {
   openNodeReplica,
   openParityPair,
 } from "#replica/__fixtures__/parity.ts";
-import { findLibraryID } from "#replica/index.ts";
+import { findLibraryID } from "#replica/libraries.ts";
 
 function runOk<A, E>(
   scenario: ScenarioDatabase<NodeDatabaseClient>,

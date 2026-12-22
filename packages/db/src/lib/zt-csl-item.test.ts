@@ -5,8 +5,9 @@ import type { ItemFields } from "@zotlit/zotero-types";
 
 import { itemToCsl } from "./zt-csl-item.ts";
 
+import { itemBaseFields } from "#__fixtures__/item.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
-import { itemBaseFields, resolveVenue } from "#lib/zt-venue.ts";
+import { resolveVenue } from "#lib/zt-venue.ts";
 
 const USER = {
   userID: 654321,

@@ -23,7 +23,7 @@ import type { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-i
 import { USER_LIBRARY_ID } from "@zotlit/db";
 import type { ChildNote, Library, Note } from "@zotlit/db";
 import { createFixtureSchema, rowInstant } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";

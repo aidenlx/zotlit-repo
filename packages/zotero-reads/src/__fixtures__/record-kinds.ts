@@ -2,9 +2,10 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 
 import type { ZoteroDatabase } from "@zotlit/db";
-import { INDEXED_FIELD_NAMES } from "@zotlit/db";
+import { INDEXED_FIELD_NAMES } from "@zotlit/db/__fixtures__/internals";
 import { connectClient } from "@zotlit/db/client/node";
-import { createReplica, writeReplicaAccount } from "@zotlit/db/replica";
+import { createReplica } from "@zotlit/db/replica";
+import { writeReplicaAccount } from "@zotlit/db/__fixtures__/internals";
 import {
   buildRecords,
   DESKTOP_PREPARATION,

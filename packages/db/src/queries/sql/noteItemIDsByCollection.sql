@@ -1,3 +1,4 @@
+-- @scan collections: Zotero has no index on the parent, and a library has far fewer collections than items
 with recursive subtree(collectionID) as (
   select collectionID from collections
   where libraryID = :libraryID and key = :collectionKey

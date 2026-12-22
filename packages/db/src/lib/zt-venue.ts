@@ -1,6 +1,3 @@
-import { FIELD_ALIASES } from "@zotlit/zotero-types";
-import type { ItemFields } from "@zotlit/zotero-types";
-
 export const ITEM_BASE_FIELDS = [
   "publicationTitle",
   "publisher",
@@ -34,18 +31,4 @@ export function resolveVenue(baseFields: ItemBaseFields): string | null {
     if (value) return value;
   }
   return null;
-}
-
-export function itemBaseFields(fields: ItemFields): ItemBaseFields {
-  const tracked = new Set<string>(ITEM_BASE_FIELDS);
-  const resolved: Record<ItemBaseFieldName, string | null> = {
-    ...EMPTY_ITEM_BASE_FIELDS,
-  };
-  const entries: [string, unknown][] = Object.entries(fields);
-  for (const [name, value] of entries) {
-    const baseName = FIELD_ALIASES[name] ?? name;
-    if (!tracked.has(baseName) || typeof value !== "string") continue;
-    resolved[baseName as ItemBaseFieldName] = value;
-  }
-  return resolved;
 }

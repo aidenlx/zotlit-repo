@@ -11,7 +11,7 @@ import type {
   NoteResolvers,
 } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import { inertPlaceholderReason } from "@zotlit/db/template-data";
 

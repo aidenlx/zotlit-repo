@@ -8,6 +8,15 @@
 
 SQL with a fixed text is in the `sql/` folder beside its module. After you edit a `.sql` file, run `pnpm --filter @zotlit/db generate:queries [folder]` and commit `queries.gen.ts`. Read the [query policy](policies/query-authoring.md) before you write a statement.
 
+## Enforced rules
+
+| Rule                                                                                                 | Enforced by                                                   |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| One statement reads a list of ids or keys                                                            | `zotlit-db/keyed-reads` in `src/queries` and `src/item-query` |
+| A `.sql` statement reads all of a table that grows with the library only with a `-- @scan` reason    | `pnpm --filter @zotlit/db generate:queries`                   |
+| A generated type is as narrow as the column, and a directive line is one that the generator can read | `pnpm --filter @zotlit/db generate:queries`                   |
+| An export has a reader in product code; a test is no reader                                          | `pnpm lint:unused`                                            |
+
 ## Item fields
 
 Use `FIELD_ALIASES` from `@zotlit/zotero-types` for type-specific → base-field resolution.
@@ -30,7 +39,7 @@ Resolve the Target Libraries from `readLibraries` (`src/item-query/libraries.ts`
 
 ## Layout of a copy
 
-A reader that selects a column some copies lack asks `layout.has(table, column)`, and the column goes in `OPTIONAL_LAYOUT_COLUMNS` (`src/layout/index.ts`). A copy keeps its first layout for the life of its client: a test that changes the layout of a copy reads it again through a new client.
+A reader that selects a column some copies lack asks `layout.has(table, column)`, and the column goes in `OPTIONAL_LAYOUT_COLUMNS` (`src/item-query/layout.test.ts`). A copy keeps its first layout for the life of its client: a test that changes the layout of a copy reads it again through a new client.
 
 ## Web Library Replica
 
