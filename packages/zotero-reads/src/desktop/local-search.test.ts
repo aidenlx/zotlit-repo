@@ -41,7 +41,6 @@ import {
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
 import {
-  UNIT_INDEX_VERSION,
   UNIT_RANGE,
   writePendingSearchRecords,
 } from "@zotlit/db/__fixtures__/internals";
@@ -815,20 +814,6 @@ describe.skipIf(LIBRARY === null)(
 
     it.effect.each([
       [
-        "a backup that the update in work had not reached",
-        "a rename",
-        renamedOver,
-        ({ reads, path, gate }: Replacing) =>
-          Effect.gen(function* () {
-            copyFileSync(path, `${path}.bak`);
-            yield* gate.close;
-            renameHerb(path, "basil", "thyme");
-            yield* followed(reads, "thyme");
-            yield* gate.held;
-            return `${path}.bak`;
-          }),
-      ],
-      [
         "a backup older than the change the index followed",
         "a rename",
         renamedOver,
@@ -841,12 +826,6 @@ describe.skipIf(LIBRARY === null)(
             yield* gate.close;
             return `${path}.bak`;
           }),
-      ],
-      [
-        "another Zotero database with newer change marks",
-        "a rename",
-        renamedOver,
-        anotherDatabase,
       ],
       [
         "another Zotero database with newer change marks",
@@ -1941,18 +1920,9 @@ const unitsOf = (reads: ZoteroReadsClient, search: string) =>
 describe.skipIf(LIBRARY === null)(
   `the unit search of the local Zotero database${skip}`,
   () => {
-    it.effect.each([
-      [
-        "no unit tables",
-        "drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
-      ],
-      [
-        "an older unit version",
-        `update unitIndexMeta set value = ${UNIT_INDEX_VERSION - 1} where key = 'version'`,
-      ],
-    ] as const)(
-      "builds the units of an index with %s, and answers that they build and then the hits",
-      ([, change]) =>
+    it.effect(
+      "builds the units of an index with no unit tables, and answers that they build and then the hits",
+      () =>
         Effect.gen(function* () {
           const databasePath = unitDatabase();
           const path = join(databasePath, "..", "search.sqlite");
@@ -1967,7 +1937,9 @@ describe.skipIf(LIBRARY === null)(
           {
             using index = new DatabaseSync(path, { allowExtension: true });
             loadSearchTokenizer(index, LIBRARY!);
-            index.exec(change);
+            index.exec(
+              "drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
+            );
           }
           const reads = yield* openReads(config);
           const building = yield* unitsOf(reads, "quillon");

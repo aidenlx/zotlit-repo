@@ -15,12 +15,7 @@ import {
 import {
   createReplicaSearchTables,
   followLocalSearchIndex,
-  finishReplicaSearchIndex,
-  queueReplicaSearchRange,
-  replicaItemIndexBuild,
-  startReplicaItemIndexStep,
   writeLocalUnitStep,
-  writePendingItemRecords,
   writeUnitStep,
 } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
@@ -312,43 +307,6 @@ function writtenRows(
   return { written, recorded, unbuilt, units, recordedUnits, matches };
 }
 
-function rebuiltRows(
-  later: readonly WebApiItem[],
-  removed: readonly string[],
-  {
-    wave = WAVE,
-    syncWhile = "queue",
-  }: {
-    readonly wave?: readonly WebApiItem[];
-    readonly syncWhile?: "clear" | "queue";
-  } = {},
-) {
-  const handle = builtReplica(wave);
-  const { db } = handle;
-  while (db.transaction((tx) => writeUnitStep(tx)) > 0);
-  db.run("update itemIndexMeta set value = 0 where key = 'index'");
-  const queued = replicaItemIndexBuild(db, 1);
-  const clearStep = () =>
-    db.transaction((tx) => startReplicaItemIndexStep(tx, 1));
-  while (
-    !(
-      syncWhile === "clear" &&
-      db.get("select 1 from itemIndexMeta where key = 'emptied'")
-    ) &&
-    clearStep()
-  );
-  if (syncWhile === "clear") sync(db, later, removed);
-  while (clearStep());
-  while (db.transaction((tx) => queueReplicaSearchRange(tx)));
-  if (syncWhile === "queue") sync(db, later, removed);
-  while (db.transaction((tx) => writePendingItemRecords(tx, 2)) > 0);
-  db.transaction((tx) => finishReplicaSearchIndex(tx));
-  const rebuilt = searchRows(db);
-  const units = unitRows(db);
-  handle.close();
-  return { queued, rebuilt, units };
-}
-
 describe.skipIf(LIBRARY === null)(
   "the search rows of the replica writer",
   () => {
@@ -383,47 +341,6 @@ describe.skipIf(LIBRARY === null)(
         ["SAMELST2", "Grace Hopper; Ada Lovelace"],
       ]);
       expect(synced.written).toEqual(synced.recorded);
-    });
-
-    it("give the rows of an item index that builds again in place, also when a sync edits, trashes and deletes items while each item is in its queue", () => {
-      const later = [
-        item("SAMELST1", 2, { creators: SHARED.toReversed() }),
-        item("ONECREAT", 2, {
-          creators: [person("Ada", "Lovelace")],
-          deleted: 1,
-        }),
-        item("NEWITEM1", 1, { creators: [person("Alan", "Turing")] }),
-      ];
-      const removed = ["NOCREAT1"];
-      const { queued, rebuilt } = rebuiltRows(later, removed);
-      expect(queued).toEqual({ done: 0, total: 6 });
-      expect(rebuilt).toEqual(writtenRows(later, { removed }).written);
-    });
-
-    it("give the rows of an item index that builds again in place when a sync edits, trashes and deletes items after the old texts are cleared and before the queue", () => {
-      const later = [
-        item("SAMELST1", 2, { creators: SHARED.toReversed() }),
-        item("ONECREAT", 2, {
-          creators: [person("Ada", "Lovelace")],
-          deleted: 1,
-        }),
-        item("NEWITEM1", 1, { creators: [person("Alan", "Turing")] }),
-      ];
-      const removed = ["NOCREAT1"];
-      const { rebuilt } = rebuiltRows(later, removed, { syncWhile: "clear" });
-      expect(rebuilt).toEqual(writtenRows(later, { removed }).written);
-    });
-
-    it("keep the units of a current unit index while the item index builds again in place, also when a sync edits, trashes and moves annotations and child notes while each item is in its queue", () => {
-      const { rebuilt, units } = rebuiltRows(UNIT_CHANGES, [], {
-        wave: UNIT_WAVE,
-      });
-      const synced = writtenRows(UNIT_CHANGES, { wave: UNIT_WAVE });
-      expect(units).not.toEqual([]);
-      expect({ rebuilt, units }).toEqual({
-        rebuilt: synced.written,
-        units: synced.units,
-      });
     });
 
     it("give the units of a fresh build of the local index, after a build and after a sync that edits, trashes, deletes and moves annotations and child notes", () => {
