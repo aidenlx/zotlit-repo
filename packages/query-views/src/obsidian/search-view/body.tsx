@@ -4,6 +4,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Menu } from "obsidian";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { PAGE_KIND } from "@zotlit/item-query";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import {
@@ -196,14 +197,20 @@ function KindRow({
   const counts = kindCounts(shown, readsPdfs);
   return (
     <div className="zt:grid">
-      {/* Keeps the height of the widest chips, so that the list does not move when a count arrives. */}
+      {/* Keeps the height of the row with the widest count of the PDF pages, which comes after the first rows, so that the list does not move. */}
       <div aria-hidden className={cn(KINDS, "zt:invisible")}>
-        {counts.map(({ kind }) => (
+        {counts.map(({ kind, count, atLeast }) => (
           <span key={kind} className={CHIP}>
             <ChipContent
               kind={kind}
-              pressed
-              count={countText(WIDEST_COUNT, true)}
+              pressed={kinds.includes(kind)}
+              count={
+                kind === PAGE_KIND
+                  ? countText(WIDEST_COUNT, true)
+                  : count === null
+                    ? null
+                    : countText(count, atLeast)
+              }
             />
           </span>
         ))}
