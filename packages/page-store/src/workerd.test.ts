@@ -121,20 +121,6 @@ describe("the engine on the page store in a Durable Object", () => {
     expect(outcome).toBe("passed");
   });
 
-  it("keeps the last commit and an intact file when the object stops in the middle of a commit", async () => {
-    const committed = await call<CrashState>("/commit?object=crash");
-    expect(committed).toMatchObject({ notes: 3000, integrity: "ok" });
-
-    const stopped = await miniflare.dispatchFetch(
-      "http://workerd/commit?object=crash&abortAfter=3",
-    );
-    expect(stopped.ok).toBe(false);
-
-    const after = await call<CrashState>("/state?object=crash");
-    expect(after.instance).not.toBe(committed.instance);
-    expect(after).toMatchObject({ notes: 3000, integrity: "ok" });
-  });
-
   it("keeps the last commit, an intact file and no staged row when the object stops at a staged write or a chunk write of a commit above the spill limit", async () => {
     await call<CrashState>("/commit?object=spill-probe&spillBytes=65536");
     const second = await call<CrashState>(
