@@ -8,6 +8,7 @@ import { regex } from "@zotlit/config/regex";
 
 const TYPE_LINE = regex("^-- @type (?<path>[\\w.]+): (?<type>\\w+)$", "gmu");
 const NULLABLE_LINE = regex("^-- @nullable (?<param>\\w+)$", "gmu");
+const DIRECTIVE_LINE = /^\s*--\s*@/u;
 
 const DOMAIN_TYPES: Readonly<Record<string, string>> = {
   AnnotationType: "#lib/zt-annot.ts",
@@ -94,6 +95,18 @@ function valueType(type: Type, path: string, domain: Domain): string {
   }
 }
 
+function checkDirectives({ file, raw }: QueryEntry): void {
+  for (const [index, line] of raw.split("\n").entries())
+    if (
+      DIRECTIVE_LINE.test(line) &&
+      line.search(TYPE_LINE) < 0 &&
+      line.search(NULLABLE_LINE) < 0
+    )
+      throw new Error(
+        `${file}:${index + 1}: cannot read "${line}". Write "-- @type <column>: <type>" or "-- @nullable <parameter>", with one name and no space at the end.`,
+      );
+}
+
 function namedTypes({ file, raw }: QueryEntry) {
   const types = new Map<string, string>();
   for (const { groups } of raw.matchAll(TYPE_LINE)) {
@@ -116,6 +129,7 @@ function namedTypes({ file, raw }: QueryEntry) {
 function moduleOf(query: QueryEntry): string {
   const { file, raw, descriptor, bind } = query;
   const name = basename(file, ".sql");
+  checkDirectives(query);
   const { domain, unused } = namedTypes(query);
   const nullable = new Set(
     [...raw.matchAll(NULLABLE_LINE)].map(({ groups }) => groups!["param"]!),
