@@ -267,6 +267,10 @@ describe("the check of the consumer", () => {
     expect(() => check(archive)).toThrow();
   });
 
+  test("refuses a build of another digest than the asked one", () => {
+    expect(() => check(GOOD, "1".repeat(64))).toThrow();
+  });
+
   test("refuses each change of one byte of the tar, or gives the build with another commit of 40 hex characters", () => {
     const random = seeded(SEED);
     let refused = 0;
