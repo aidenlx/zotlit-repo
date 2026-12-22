@@ -6,7 +6,6 @@ import type {
 import type { ReadCopy } from "#worker/connection.ts";
 import type { ReadWith } from "#worker/item-scan.ts";
 import type { ItemSearchRequest } from "#worker/item-search.ts";
-import type { UnitSearchRequest } from "#worker/unit-search.ts";
 import { Effect, Fiber, Layer, PubSub, Scope, Stream } from "effect";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -45,10 +44,8 @@ import {
   SearchIndexBuilding,
   SearchIndexIncomplete,
 } from "#contract/rpc.ts";
-import { unitSearchUnavailable } from "#contract/unit-search.ts";
 import { Connection, toDbUnavailable } from "#worker/connection.ts";
 import { fullTextSearch } from "#worker/full-text.ts";
-import { withItemQueryScheduler } from "#worker/item-scan.ts";
 import {
   hitsWithItems,
   ItemSearch,
@@ -64,7 +61,6 @@ import {
   namedPapers,
   namesFailed,
   noMarks,
-  searchUnits,
 } from "#worker/unit-search.ts";
 
 type SearchIndexConfig = NonNullable<FileReadsConfig["searchIndex"]>;
@@ -485,30 +481,6 @@ export const layerLocalItemSearch = (
           }),
         );
 
-      const units = (
-        request: UnitSearchRequest,
-        search: SearchIndexConfig,
-        databasePath: string,
-      ) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const ready = yield* onIndex(search, databasePath);
-            if (ready === STALE) return STALE;
-            if (ready === FAILED || ready.incomplete)
-              return unitSearchUnavailable("index");
-            const { copy, open } = ready;
-            return yield* searchUnits(
-              (f) =>
-                Effect.try({
-                  try: () => f(attach(open, copy)),
-                  catch: toDbUnavailable,
-                }),
-              request,
-              { window: unitWindow },
-            );
-          }),
-        ).pipe(withItemQueryScheduler);
-
       const current = <A, E>(attempt: Effect.Effect<A | typeof STALE, E>) =>
         Effect.gen(function* () {
           for (;;) {
@@ -612,14 +584,6 @@ export const layerLocalItemSearch = (
               component: "search-tokenizer",
             });
           return yield* current(fullText(request, search, config.databasePath));
-        }),
-        searchUnits: Effect.fn("ItemSearch.local.searchUnits")(function* (
-          request: UnitSearchRequest,
-        ) {
-          const search = config?.searchIndex ?? null;
-          if (search === null || config === null)
-            return unitSearchUnavailable("search-tokenizer");
-          return yield* current(units(request, search, config.databasePath));
         }),
         find: Effect.fn("ItemSearch.local.find")((request: SearchRequest) =>
           findFrom(request),

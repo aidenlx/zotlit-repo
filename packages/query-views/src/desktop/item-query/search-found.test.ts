@@ -17,10 +17,7 @@ import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseSearch } from "@zotlit/shared/search-string";
 import { FIXTURE_LIBRARY } from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
 import { fileConfig } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
-import {
-  unitLibrarySeed,
-  unitsBuilt,
-} from "@zotlit/zotero-reads/__fixtures__/unit-library.ts";
+import { unitLibrarySeed } from "@zotlit/zotero-reads/__fixtures__/unit-library.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
   FileReadsConfig,
@@ -327,7 +324,7 @@ const opened = (
 ) =>
   Effect.gen(function* () {
     const reads = yield* openLocal(config, options);
-    yield* unitsBuilt(reads);
+    yield* searched(reads, P4);
     yield* indexIs(reads, isReady);
     return reads;
   });
