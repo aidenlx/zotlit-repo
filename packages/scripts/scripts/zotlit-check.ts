@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { dirname, resolve } from "node:path";
-import { parseArgs } from "node:util";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import {
   ConfigError,
@@ -10,15 +11,34 @@ import {
   runCheck,
 } from "#zotlit-check";
 
-function options() {
+async function options() {
   try {
-    return parseArgs({
-      options: {
-        config: { type: "string", default: "zotlit-check.config.ts" },
-        workers: { type: "string" },
-        root: { type: "string" },
-      },
-    }).values;
+    return await yargs(hideBin(process.argv))
+      .scriptName("zotlit-check")
+      .usage("$0 [--config <file>] [--root <folder>] [--workers <count>]")
+      .option("config", {
+        type: "string",
+        default: "zotlit-check.config.ts",
+        requiresArg: true,
+        describe: "the config file",
+      })
+      .option("workers", {
+        type: "string",
+        requiresArg: true,
+        describe:
+          "the number of runtime check workers; wins over ZOTLIT_CHECK_WORKERS",
+      })
+      .option("root", {
+        type: "string",
+        requiresArg: true,
+        describe: "the folder to check; defaults to the folder of the config",
+      })
+      .parserConfiguration({ "duplicate-arguments-array": false })
+      .strict()
+      .demandCommand(0, 0)
+      .version(false)
+      .fail(false)
+      .parse();
   } catch (error) {
     throw new ConfigError(
       `zotlit-check: ${error instanceof Error ? error.message : String(error)}`,
@@ -27,7 +47,7 @@ function options() {
 }
 
 try {
-  const values = options();
+  const values = await options();
   const configPath = resolve(values.config);
   const workers =
     parseWorkers(values.workers, "--workers") ??

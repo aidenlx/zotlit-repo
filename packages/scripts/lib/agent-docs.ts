@@ -301,13 +301,8 @@ function brokenReference(
 }
 
 export interface DocReferenceProblem {
-  readonly key: string;
   readonly message: string;
   readonly candidates: readonly string[];
-}
-
-export function referenceKey(doc: string, target: string): string {
-  return `${doc} -> ${target}`;
 }
 
 export function checkDocReferences(
@@ -336,17 +331,11 @@ export function checkDocReferences(
     const what = reference.kind === "link" ? "link" : "backticked path";
     return [
       {
-        key: referenceKey(doc, reference.target),
         message: `${doc}:${reference.line}: the ${what} ${reference.target} ${broken.reason}.`,
         candidates: broken.candidates,
       },
     ];
   });
-}
-
-export interface AgentDocsBaseline {
-  readonly keys: ReadonlySet<string>;
-  readonly file: string;
 }
 
 export function missingFromWorkTree(
@@ -360,26 +349,6 @@ export function missingFromWorkTree(
         `${path} is tracked but missing from the working tree, so references to it count as broken. Run git rm ${path} to stage the removal, or git restore ${path} to bring it back.`,
     ),
   };
-}
-
-export function compareWithBaseline(
-  problems: readonly DocReferenceProblem[],
-  baseline: AgentDocsBaseline,
-): string[] {
-  const failures = problems
-    .filter(({ key }) => !baseline.keys.has(key))
-    .map(
-      ({ message }) =>
-        `${message} Point it at the tracked file or heading that holds the fact, or remove the reference.`,
-    );
-  const keys = new Set(problems.map(({ key }) => key));
-  for (const key of baseline.keys) {
-    if (!keys.has(key))
-      failures.push(
-        `${key} resolves now or is gone: remove it from DOC_REFERENCE_BASELINE in ${baseline.file}.`,
-      );
-  }
-  return failures;
 }
 
 export const CLAUDE_IMPORT = "@AGENTS.md\n";
@@ -519,11 +488,11 @@ export function checkNoSubmodules(entries: readonly IndexEntry[]): string[] {
   return entries.flatMap(({ mode, path }) => {
     if (path === ".gitmodules")
       return [
-        ".gitmodules: the repository has no submodules (ADR 0082). Vendor upstream files with the vendor-upstream script of @zotlit/scripts.",
+        ".gitmodules: the repository has no submodules. Vendor upstream files with the vendor-upstream script of @zotlit/scripts.",
       ];
     if (mode === "160000")
       return [
-        `${path} is a submodule (ADR 0082): vendor its files with the vendor-upstream script of @zotlit/scripts instead.`,
+        `${path} is a submodule: vendor its files with the vendor-upstream script of @zotlit/scripts instead.`,
       ];
     return [];
   });
@@ -539,7 +508,6 @@ export interface AgentDocsStructure {
 export interface AgentDocsOptions {
   readonly docGlobs: readonly string[];
   readonly pathRoots: readonly string[];
-  readonly baseline?: AgentDocsBaseline;
   readonly includeUntracked?: boolean;
   readonly ignoreLinksOutsideRoot?: boolean;
   readonly lineDirectories?: boolean;
@@ -690,12 +658,10 @@ export function checkAgentDocs(
     ({ candidates }) =>
       !candidates.some((path) => ignored.has(path) || ignored.has(`${path}/`)),
   );
-  const failures = options.baseline
-    ? compareWithBaseline(broken, options.baseline)
-    : broken.map(
-        ({ message }) =>
-          `${message} Point it at the tracked file or heading that holds the fact, or remove the reference.`,
-      );
+  const failures = broken.map(
+    ({ message }) =>
+      `${message} Point it at the tracked file or heading that holds the fact, or remove the reference.`,
+  );
   const structure = options.structure ?? {};
   if (structure.claudeImports)
     failures.push(...checkClaudeImports(present, readText));

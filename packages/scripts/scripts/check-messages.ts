@@ -2,6 +2,8 @@
 
 import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import {
   compareWithBaseline,
@@ -9,8 +11,25 @@ import {
   unusedMessageKeys,
 } from "#message-usage";
 import { getWorkspaceRoot } from "#package-roots";
-import { catalogKeyProblems, companionNameProblems } from "#public-copy";
+import {
+  catalogKeyProblems,
+  companionNameProblems,
+  exampleNameProblems,
+} from "#public-copy";
 
+const { writeBaseline } = await yargs(hideBin(process.argv))
+  .usage(
+    "$0 [--write-baseline]\n\nFail when a message key has no reader or the public copy breaks a naming rule.",
+  )
+  .option("write-baseline", {
+    type: "boolean",
+    default: false,
+    describe: "write the keys that have no reader into unused-messages.json",
+  })
+  .strict()
+  .demandCommand(0, 0)
+  .version(false)
+  .parse();
 const root = await getWorkspaceRoot(import.meta.dirname);
 const baselinePath = join(import.meta.dirname, "../unused-messages.json");
 
@@ -29,12 +48,10 @@ const READS_NO_KEY = [
 ];
 
 const files = globSync(SOURCES, { cwd: root, exclude: READS_NO_KEY });
-const keys = messageKeys(
-  JSON.parse(readFileSync(join(root, "messages/en.json"), "utf8")) as Record<
-    string,
-    unknown
-  >,
-);
+const english = JSON.parse(
+  readFileSync(join(root, "messages/en.json"), "utf8"),
+) as Record<string, unknown>;
+const keys = messageKeys(english);
 const unused = unusedMessageKeys(
   keys,
   files.map((file) => ({
@@ -45,6 +62,7 @@ const unused = unusedMessageKeys(
 
 const copyProblems = [
   ...catalogKeyProblems(keys.map(({ key }) => key)),
+  ...exampleNameProblems(english),
   ...companionNameProblems(
     globSync(PUBLIC_COPY, { cwd: root, exclude: READS_NO_KEY }).map((file) => ({
       path: file,
@@ -57,7 +75,7 @@ if (copyProblems.length > 0) {
   process.exitCode = 1;
 }
 
-if (process.argv.includes("--write-baseline")) {
+if (writeBaseline) {
   writeFileSync(baselinePath, `${JSON.stringify(unused, null, 2)}\n`);
   console.log(
     `Wrote ${unused.length} keys to ${relative(root, baselinePath)}.`,

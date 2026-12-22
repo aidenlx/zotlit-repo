@@ -45,6 +45,10 @@ import { runFeatureHooks } from "@zotlit/plugin-shell/obsidian/runtime.ts";
 import { QUERY_FILE_EXTENSION } from "@zotlit/query-views/core/query-view/query-file.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { QUERY_FILE_VIEW_TYPE } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
+import {
+  SEARCH_VIEW_ICON,
+  SEARCH_VIEW_TYPE,
+} from "@zotlit/query-views/obsidian/search-view/view.tsx";
 
 import { mobileHostBase } from "./__fixtures__/host-base.ts";
 import { mobileFeatures } from "./features.ts";
@@ -278,12 +282,17 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   expect(commands).toContain("insert-citation");
   expect(commands).toContain("open-library-view");
   expect(commands).toContain("note-quick-switcher");
-  expect(ribbons).toEqual([ZOTLIT_MARK_ICON]);
+  expect(commands).toContain("open-search-view");
+  expect(ribbons).toEqual([SEARCH_VIEW_ICON, ZOTLIT_MARK_ICON]);
   expect(editorSuggests).toHaveLength(1);
   expect(menus.fileMenu).toHaveLength(mobileHost.fileMenu.length);
   expect(menus.folderMenu).toHaveLength(mobileHost.folderMenu.length);
   expect(blocks).toEqual([QUERY_FILE_EXTENSION]);
-  expect(views).toEqual([QUERY_FILE_VIEW_TYPE, LIBRARY_VIEW_TYPE]);
+  expect(views).toEqual([
+    QUERY_FILE_VIEW_TYPE,
+    SEARCH_VIEW_TYPE,
+    LIBRARY_VIEW_TYPE,
+  ]);
   expect(extensions).toEqual([QUERY_FILE_EXTENSION]);
   expect(embeds).toEqual([QUERY_FILE_EXTENSION]);
 });

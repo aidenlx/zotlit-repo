@@ -561,12 +561,18 @@ type AttachedReader = Parameters<
 type ReaderStateListener = Parameters<AttachedReader["state"]["subscribe"]>[0];
 
 const drawAtOnce = (extensions: readonly ReaderExtension[], key: string) =>
-  attachAtOnce(extensions, key, "drawn");
+  attachAtOnce(extensions, key, { outcome: "drawn" });
 
 function attachAtOnce(
   extensions: readonly ReaderExtension[],
   key: string,
-  outcome: "drawn" | "waiting" | "failed" | "released",
+  {
+    outcome,
+    leaf = null,
+  }: {
+    readonly outcome: "drawn" | "waiting" | "failed" | "released" | "loading";
+    readonly leaf?: WorkspaceLeaf | null;
+  },
 ) {
   for (const extension of extensions) {
     const listeners: (() => void)[] = [];
@@ -601,7 +607,7 @@ function attachAtOnce(
         Parameters<NonNullable<ReaderExtension["attachSource"]>>[0]["host"]
       >("ReaderSourceContext", {
         source: { key, name: "", owner: SOURCE_OWNER },
-        view: null,
+        view: leaf && stubService<View>("View", { leaf }),
       }),
       subpath: null,
     });
@@ -760,17 +766,15 @@ function standOf(stand: Stand) {
         () => {
           if (signal.aborted) return;
           if (!stand.readerReleases) readers.set(view, shownReader());
-          attachAtOnce(
-            extensions,
-            key,
-            stand.readerReleases
+          attachAtOnce(extensions, key, {
+            outcome: stand.readerReleases
               ? "released"
               : stand.readerFails
                 ? "failed"
                 : stand.readerWaits
                   ? "waiting"
                   : "drawn",
-          );
+          });
         },
         (error: { readonly reason?: unknown }) => {
           answers.push(typeof error.reason === "string" ? error.reason : null);
@@ -4601,6 +4605,99 @@ it.effect(
           revealed: 0,
         });
         yield* Deferred.succeed(gate, undefined);
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+const restoredTab = (t: ReturnType<typeof standOf>) => {
+  const { leaf, signal } = t.addTab(ATTACHMENT_KEY, false);
+  const source = t.resolvers
+    .at(-1)!
+    .resolve(ATTACHMENT_KEY, signal)
+    .then(
+      (source) => {
+        attachAtOnce(t.extensions, ATTACHMENT_KEY, {
+          outcome: "loading",
+          leaf,
+        });
+        return source;
+      },
+      () => undefined,
+    );
+  return { leaf, source };
+};
+
+it.effect.each([
+  ["the first", "before", 0],
+  ["the second", "before", 1],
+  ["the first", "after", 0],
+  ["the second", "after", 1],
+] as const)(
+  "keeps one of two restored tabs of a PDF loading when the user stops %s %s ZotLit Cloud answers",
+  ([, when, at]) =>
+    Effect.gen(function* () {
+      servePdf();
+      const gate = yield* Deferred.make<void>();
+      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      return yield* Effect.gen(function* () {
+        yield* MobileOpens;
+        const tabs = [restoredTab(t), restoredTab(t)] as const;
+        const [stopped, kept] = [tabs[at], tabs[1 - at]!];
+        const answer = Deferred.succeed(gate, undefined);
+        if (when === "after") {
+          yield* answer;
+          yield* Effect.forEach(
+            tabs,
+            ({ source }) => Effect.promise(() => source),
+            { concurrency: 1 },
+          );
+        }
+        t.pressStop(stopped.leaf);
+        yield* answer;
+        const source = yield* Effect.promise(() => kept.source);
+        expect({
+          tabs: t.tabs.leaves,
+          reads: yield* readsOf(source, { reads: [[0, 8]] }),
+        }).toEqual({ tabs: [kept.leaf], reads: [PDF.slice(0, 8)] });
+      }).pipe(Effect.provide(t.layer));
+    }),
+);
+
+it.effect(
+  "shows on the paper no more bytes than its PDF has when two restored tabs download the whole file and a tap joins them",
+  () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const file = pdfAs("Storage 2020.pdf");
+      const t = standOf({
+        device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+        folder: memoryStoreFolder(),
+        sources: [
+          storageSource(file, {
+            download: () => Deferred.await(gate).pipe(Effect.as(file().bytes)),
+          }),
+        ],
+        readerMinor: OPEN_PENDING_SINCE_MINOR,
+        changes: Stream.make("connected"),
+      });
+      return yield* Effect.gen(function* () {
+        const { opens, openItem } = yield* MobileOpens;
+        const tabs = [restoredTab(t), restoredTab(t)];
+        openItem(ITEM_KEY, false);
+        yield* until(() => opens.ofItem(ITEM_KEY)?.trace.via === "restore");
+        const seen: unknown[] = [];
+        opens.subscribeItem(ITEM_KEY, () => {
+          const state = opens.itemState(ITEM_KEY);
+          if (state?.kind === "fetching")
+            seen.push([state.received, state.total]);
+        });
+        yield* Deferred.succeed(gate, undefined);
+        yield* Effect.forEach(
+          tabs,
+          ({ source }) => Effect.promise(() => source),
+          { concurrency: 1 },
+        );
+        expect(seen).toEqual([[PDF.byteLength, PDF.byteLength]]);
       }).pipe(Effect.provide(t.layer));
     }),
 );

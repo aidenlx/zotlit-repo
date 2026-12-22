@@ -1,7 +1,8 @@
 import { Miniflare } from "miniflare";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseArgs } from "node:util";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import type { Cost } from "@zotlit/item-query/cost-search";
 import {
@@ -14,16 +15,34 @@ import { bundleWorker, COMPATIBILITY } from "./bundle.ts";
 
 import { QUERY_WORK_LIMIT } from "#limits.ts";
 
-const {
-  values: { host, out, only, quick },
-} = parseArgs({
-  options: {
-    quick: { type: "boolean" },
-    host: { type: "string" },
-    out: { type: "string" },
-    only: { type: "string" },
-  },
-});
+const { host, out, only, quick } = await yargs(hideBin(process.argv))
+  .usage(
+    "$0 --host <node|workerd> --out <file> [--only <text>] [--quick]\n\nSearch the inputs that cost the most time for each charged unit.",
+  )
+  .option("quick", {
+    type: "boolean",
+    describe: "leave out the largest size of a text",
+  })
+  .option("host", {
+    type: "string",
+    requiresArg: true,
+    describe: "the runtime of the search: node or workerd",
+  })
+  .option("out", {
+    type: "string",
+    requiresArg: true,
+    describe: "the JSON file of the rows",
+  })
+  .option("only", {
+    type: "string",
+    requiresArg: true,
+    describe: "search only the shapes whose name holds this text",
+  })
+  .parserConfiguration({ "duplicate-arguments-array": false })
+  .strict()
+  .demandCommand(0, 0)
+  .version(false)
+  .parse();
 if ((host !== "node" && host !== "workerd") || !out)
   throw new Error("Give --host node|workerd --out <file>.");
 async function worker() {

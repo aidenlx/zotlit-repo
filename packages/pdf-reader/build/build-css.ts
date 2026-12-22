@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const require = createRequire(join(packageRoot, "package.json"));
@@ -14,7 +16,17 @@ const pdfjsDist = join(
   dirname(require.resolve("@zotlit/pdfjs/package.json")),
   "dist",
 );
-const target = resolve(packageRoot, process.argv[2] ?? "src/generated/styles.css");
+const { output } = await yargs(hideBin(process.argv))
+  .command("$0 [output]", "Build the stylesheet of the Reader.")
+  .positional("output", {
+    type: "string",
+    default: "src/generated/styles.css",
+    describe: "the file to write, from the package folder",
+  })
+  .strict()
+  .version(false)
+  .parse();
+const target = resolve(packageRoot, output);
 
 const ROOT: SelectorComponent = { type: "class", name: "zpr-root" };
 const DESCENDANT: SelectorComponent = {

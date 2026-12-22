@@ -3,6 +3,7 @@ import { stringify as stringifyYaml } from "yaml";
 
 import { isFilterTree } from "@zotlit/filter-expression";
 import type { FilterTree } from "@zotlit/filter-expression";
+import { CONTRACT_VERSION } from "@zotlit/shared/template-contract";
 
 import type { FrontmatterField, TemplateLanguage } from "./constants.ts";
 import {
@@ -263,8 +264,6 @@ export function convertLegacyFrontmatterFields(
   );
 }
 
-const SYNTHESIZED_CONTRACT_VERSION = 3;
-
 export function synthesizeLegacyLiteratureNoteTemplate(
   legacy: LegacyLiteratureNoteTemplates,
   manifestOverrides: SynthesizedLiteratureNoteTemplateManifest = {},
@@ -329,7 +328,7 @@ export function synthesizeLegacyLiteratureNoteTemplate(
       description:
         manifestOverrides.description ??
         "Converted from legacy Literature Note Templates.",
-      contract: SYNTHESIZED_CONTRACT_VERSION,
+      contract: CONTRACT_VERSION,
       filename: legacy.filename.source,
       language,
       ...(manifestOverrides.frontmatter === undefined

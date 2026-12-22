@@ -10,6 +10,8 @@ import type {
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 import { $ } from "zx";
 
 import {
@@ -31,6 +33,21 @@ import { BUILT_ROOTS, PUBLISHED_PLUGINS } from "#shell/plugins";
 import { measureStyleRecalc, recalcFailures } from "#style-recalc";
 import { ELECTRON_MISSING, installedElectron } from "#test-electron";
 
+const { styleRecalc } = await yargs(hideBin(process.argv))
+  .scriptName("pnpm check:bundle")
+  .usage(
+    "$0 [--no-style-recalc]\n\nBuild each plugin for release and check its bundle runtime and styles.",
+  )
+  .option("style-recalc", {
+    type: "boolean",
+    default: true,
+    describe:
+      "measure the style recalculation; --no-style-recalc leaves it out",
+  })
+  .strict()
+  .demandCommand(0, 0)
+  .version(false)
+  .parse();
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const plugins = Object.entries<PublishedPlugin>(PUBLISHED_PLUGINS).map(
   ([name, plugin]) => ({ name: name as PublishedPluginName, plugin }),
@@ -190,15 +207,15 @@ reports.push({
   ).flat(),
 });
 reports.push(
-  process.argv.includes("--no-style-recalc")
-    ? {
+  styleRecalc
+    ? await styleRecalcReport()
+    : {
         name: "Style recalculation",
         lines: [
           "not measured (--no-style-recalc): pnpm verify and the Nightly Test Run measure it",
         ],
         failures: [],
-      }
-    : await styleRecalcReport(),
+      },
 );
 
 let failed = false;

@@ -1,5 +1,7 @@
 import type { Menu } from "obsidian";
 
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
+
 export type MenuAlign = "start" | "end";
 
 const ACTIVE_MENU_CLASS = "has-active-menu";
@@ -36,6 +38,28 @@ export function showMenuAtButton(
     { rect: trigger.getBoundingClientRect(), doc: trigger.doc },
     align,
   );
+}
+
+/** After the menu closes on Escape, or with nothing that took the focus, the focus goes to `back`: on Escape also when the focus went elsewhere as the menu closed. Call it before the menu shows. */
+export function focusBackOnHide(menu: Menu, back: HTMLElement): void {
+  const { doc } = back;
+  let escaped = false;
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape") escaped = true;
+  };
+  // Obsidian hides the menu in its own capture listener of the window, before this one runs, so the listener stays until the focus check.
+  doc.win.addEventListener("keydown", onKey, true);
+  menu.onHide(() => {
+    void yieldToMain().then(() => {
+      doc.win.removeEventListener("keydown", onKey, true);
+      const active = doc.activeElement;
+      if (
+        back.isConnected &&
+        (escaped || active === null || active === doc.body)
+      )
+        back.focus();
+    });
+  });
 }
 
 /** Shows a menu from the gesture that opened it: at the pointer for a right-click, and under the trigger for a click or a key, whose clientX and clientY are 0. */

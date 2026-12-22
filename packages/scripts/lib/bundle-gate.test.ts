@@ -41,8 +41,6 @@ async function app(
   return dir;
 }
 
-const budget = { mainJsBytes: 1_000, stylesCssBytes: 10 };
-
 describe("checkBundle", () => {
   it("fails a release bundle that holds the Mobile Fixture setup or API address override", async () => {
     const dir = await app(
@@ -58,7 +56,6 @@ describe("checkBundle", () => {
       "bundled",
       {
         profile: bundledPlugin({ resources: "Language Packs" }),
-        budget,
         runtime: OBSIDIAN_MODULE_ONLY,
         developmentOnly: PUBLISHED_PLUGINS.desktop.developmentOnly,
       },
@@ -70,7 +67,7 @@ describe("checkBundle", () => {
     ]);
   });
 
-  it("holds a bundled plugin to its budgets and its runtime's modules", async () => {
+  it("reports the sizes of a bundled plugin and holds it to its runtime's modules", async () => {
     const dir = await app(
       "bundled",
       {},
@@ -83,17 +80,12 @@ describe("checkBundle", () => {
       "bundled",
       {
         profile: bundledPlugin({ resources: "Language Packs" }),
-        budget,
         runtime: OBSIDIAN_MODULE_ONLY,
       },
       dir,
     );
-    expect(report.lines).toEqual([
-      "main.js 40 B, budget 1,000 B",
-      "styles.css 13 B, budget 10 B",
-    ]);
+    expect(report.lines).toEqual(["main.js 40 B", "styles.css 13 B"]);
     expect(report.failures).toEqual([
-      "styles.css is 13 B, above its budget of 10 B by 3 B",
       'main.js requires "node:fs", which the obsidian module alone does not give',
     ]);
   });
@@ -113,7 +105,6 @@ describe("checkBundle", () => {
       "container",
       {
         profile: CONTAINER_PLUGIN,
-        budget: { mainJsBytes: 100_000, stylesCssBytes: 0 },
         runtime: OBSIDIAN_MODULE_ONLY,
       },
       dir,
@@ -130,7 +121,7 @@ describe("checkBundle", () => {
     );
     const report = await checkBundle(
       "no-pack",
-      { profile: CONTAINER_PLUGIN, budget, runtime: OBSIDIAN_MODULE_ONLY },
+      { profile: CONTAINER_PLUGIN, runtime: OBSIDIAN_MODULE_ONLY },
       dir,
     );
     expect(report.failures).toEqual([
@@ -215,7 +206,6 @@ describe("checkSelectors", () => {
       "costly-sheet",
       {
         profile: bundledPlugin({ resources: "Language Packs" }),
-        budget: { mainJsBytes: 1_000, stylesCssBytes: 1_000 },
         runtime: OBSIDIAN_MODULE_ONLY,
       },
       dir,
@@ -291,7 +281,6 @@ describe("checkResetLayer", () => {
       "late-reset",
       {
         profile: bundledPlugin({ resources: "Language Packs" }),
-        budget: { mainJsBytes: 1_000, stylesCssBytes: 1_000 },
         runtime: OBSIDIAN_MODULE_ONLY,
       },
       dir,
@@ -540,7 +529,6 @@ describe("checkModuleLevelRequires", () => {
     );
     const plugin = {
       profile: bundledPlugin({ resources: "Language Packs" }),
-      budget: { mainJsBytes: 1_000, stylesCssBytes: 10 },
       runtime: RUNTIMES.desktopRenderer,
     };
     expect((await checkBundle("desktop", plugin, dir)).failures).toEqual([]);
@@ -615,7 +603,6 @@ describe("checkFloorLoad", () => {
       "no-floor",
       {
         profile: bundledPlugin({ resources: "Language Packs" }),
-        budget,
         runtime: OBSIDIAN_MODULE_ONLY,
       },
       dir,

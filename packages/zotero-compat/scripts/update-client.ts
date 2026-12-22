@@ -2,6 +2,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { portsToCompare } from "./client-places.ts";
 
@@ -13,13 +15,25 @@ const provenance = join(
   "packages/zotero-compat/zotero-client/provenance.json",
 );
 
-const [ref] = process.argv.slice(2);
-if (ref === undefined) {
-  console.error(
-    "Usage: pnpm --filter @zotlit/zotero-compat update-client <ref>",
-  );
-  process.exit(2);
-}
+const { ref } = await yargs(hideBin(process.argv))
+  .scriptName("pnpm --filter @zotlit/zotero-compat update-client")
+  .command(
+    "$0 <ref>",
+    "Vendor the client files at a commit of zotero/zotero, regenerate the client data, list the ports to compare and run the tests.",
+  )
+  .positional("ref", {
+    type: "string",
+    demandOption: true,
+    describe: "the commit, branch or tag",
+  })
+  .fail((message, _error, parser) => {
+    parser.showHelp();
+    console.error(`\n${message}`);
+    process.exit(2);
+  })
+  .strict()
+  .version(false)
+  .parse();
 
 const run = (command: string, args: readonly string[]): void => {
   execFileSync(command, args, { cwd: root, stdio: "inherit" });

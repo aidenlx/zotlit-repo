@@ -10,7 +10,7 @@ interface JsxNode {
 const JSX = /^JSX/u;
 
 export const VANILLA_DOM =
-  "The Annotation Marks and the Creation Toolbar are vanilla DOM: PDF.js reset() removes the page layers on each zoom and page recycle, so a Preact tree there flickers or leaks its root (apps/obsidian/docs/adr/0085-pdf-annotation-marks-and-creation-toolbar-are-vanilla-dom.md). Patch the DOM, or give the Mark Popup a variant through MarkPopupHost (mark-popup-host.ts), which owns the one Preact root of the reader.";
+  "The Annotation Marks and the Creation Toolbar are vanilla DOM: PDF.js reset() removes the page layers on each zoom and page recycle, so a Preact tree there flickers or leaks its root. Patch the DOM, or give the Mark Popup a variant through MarkPopupHost (mark-popup-host.ts), which owns the one Preact root of the reader.";
 
 export const vanillaDom: Rule = {
   meta: {

@@ -49,7 +49,7 @@ export const noDatasetBranch: Rule = {
     },
     messages: {
       branch:
-        "Read this per-dataset fact from a dataset descriptor (the Query Dataset descriptor in packages/item-query/src/dataset.ts, or DATASETS in packages/query-views/src/obsidian/query-view/datasets.ts) or from a Record keyed by the dataset id, so that TypeScript asks a new dataset for each fact and no code branches on a dataset name (docs/adr/0066-item-query-is-a-deep-module-with-two-operations.md).",
+        "Read this per-dataset fact from a dataset descriptor (the Query Dataset descriptor in packages/item-query/src/dataset.ts, or DATASETS in packages/query-views/src/obsidian/query-view/datasets.ts) or from a Record keyed by the dataset id, so that TypeScript asks a new dataset for each fact and no code branches on a dataset name.",
     },
     schema: [],
   },

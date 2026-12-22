@@ -85,7 +85,7 @@ async function readinessError(
   }
 
   return new Error(
-    `${message}\n\n${diagnosis}\n\nOpen a host vault in Obsidian, then rerun:\n  ${CHECK_COMMAND}\n\nTo select the open host explicitly:\n  ${OBSIDIAN_HOST_VAULT_ENV}=<vault-id-or-folder-name> ${CHECK_COMMAND}`,
+    `${message}\n\n${diagnosis}\n\nOpen a host vault in Obsidian 1.13.4 or later, with Settings → General → Advanced → Command line interface on, then rerun:\n  ${CHECK_COMMAND}\n\nTo select the open host explicitly:\n  ${OBSIDIAN_HOST_VAULT_ENV}=<vault-id-or-folder-name> ${CHECK_COMMAND}`,
   );
 }
 

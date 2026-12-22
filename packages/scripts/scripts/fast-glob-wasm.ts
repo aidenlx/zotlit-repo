@@ -9,7 +9,8 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseArgs } from "node:util";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import {
   FAST_GLOB_CRATE as crate,
@@ -17,9 +18,18 @@ import {
   FAST_GLOB_WASM as committed,
   fastGlobHashes,
 } from "#fast-glob-wasm";
-const { check } = parseArgs({
-  options: { check: { type: "boolean", default: false } },
-}).values;
+
+const { check } = await yargs(hideBin(process.argv))
+  .usage("$0 [--check]\n\nBuild fast_glob.wasm from its crate.")
+  .option("check", {
+    type: "boolean",
+    default: false,
+    describe: "compare the build with the committed file, and write nothing",
+  })
+  .strict()
+  .demandCommand(0, 0)
+  .version(false)
+  .parse();
 
 const target = mkdtempSync(join(tmpdir(), "fast-glob-wasm-"));
 try {

@@ -1,0 +1,307 @@
+import { describe, expect, it } from "vitest";
+
+import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
+
+import type { Paper, SearchViewState, Shown } from "./model.ts";
+import {
+  fieldLine,
+  indexLine,
+  kindCounts,
+  listShown,
+  liveStatus,
+  moreHits,
+} from "./presentation.ts";
+
+import { searchFault } from "#core/search-input/fault.ts";
+
+const READY = { _tag: "Ready", updating: false } as const;
+const UPDATING = { _tag: "Ready", updating: true } as const;
+const BUILDING = { _tag: "Building", done: 4, total: 40 } as const;
+const UNAVAILABLE = {
+  _tag: "Unavailable",
+  reason: "search-tokenizer",
+} as const;
+
+const items = (
+  state: SearchIndexCoverage["state"] = READY,
+): SearchIndexCoverage => ({ index: "items", state, cut: false });
+const units = (
+  state: SearchIndexCoverage["state"] = READY,
+  over: Partial<SearchIndexCoverage> = {},
+): SearchIndexCoverage => ({ index: "units", state, cut: false, ...over });
+const CUT = units(READY, { cut: true });
+const DROPPED = units(READY, { cut: true, droppedTerms: true });
+const DROPPED_CUT = { cause: "terms", terms: 17, limit: 16 };
+
+const searchOf = (
+  indexes: readonly SearchIndexCoverage[],
+  found?: QuerySearch["found"],
+): QuerySearch => ({
+  terms: Array.from({ length: 17 }, (_, at) => [
+    { text: `w${at}`, quoted: false, excluded: false },
+  ]),
+  conditions: [],
+  filter: null,
+  rest: null,
+  hints: [],
+  indexes,
+  ...(found && { found }),
+});
+
+const paper = (over: Partial<Paper> = {}): Paper => ({
+  key: "P",
+  title: { text: "T", ranges: [] },
+  meta: { creators: null, year: null },
+  pdf: false,
+  matchCount: 3,
+  hits: [],
+  listed: 3,
+  exhausted: false,
+  ...over,
+});
+
+const shown = (over: Partial<Shown> = {}): Shown => ({
+  ask: { text: "attention", kinds: [], sort: "relevance" },
+  papers: [paper()],
+  search: searchOf([items(), units()]),
+  matched: 1,
+  more: false,
+  ...over,
+});
+const nothing = (...indexes: readonly SearchIndexCoverage[]) =>
+  shown({ papers: [], matched: 0, search: searchOf(indexes) });
+
+const answered = (of: Shown): SearchViewState => ({
+  _tag: "Answered",
+  ask: of.ask,
+  shown: of,
+});
+const faulted = (of: Shown): SearchViewState => ({
+  _tag: "Faulted",
+  ask: { ...of.ask, text: "year:20x5" },
+  fault: searchFault("year:20x5")!,
+  shown: of,
+});
+
+const exact = (count: number) => ({ count, atLeast: false });
+const orMore = (count: number) => ({ count, atLeast: true });
+
+describe("indexLine", () => {
+  it("gives the most pressing state of the indexes that a search read", () => {
+    const line = (...indexes: readonly SearchIndexCoverage[]) =>
+      indexLine(indexes, 17);
+    expect({
+      ready: line(items(), units()),
+      cut: line(items(), CUT),
+      "read in part and cut": line({ ...items(), cut: true }, DROPPED),
+      "updating and cut": line(items(UPDATING), CUT),
+      "updating and building": line(items(UPDATING), units(BUILDING)),
+      "building and unavailable": line(items(BUILDING), units(UNAVAILABLE)),
+    }).toEqual({
+      ready: null,
+      cut: { _tag: "Cut", cut: { cause: "matches" } },
+      "read in part and cut": { _tag: "Cut", cut: DROPPED_CUT },
+      "updating and cut": { _tag: "Updating" },
+      "updating and building": BUILDING,
+      "building and unavailable": UNAVAILABLE,
+    });
+  });
+});
+
+describe("listShown and fieldLine", () => {
+  it("says that nothing matches only for an answer that each index read whole, and keeps the last answer, marked stale, after a failed text", () => {
+    const seen = (state: SearchViewState) => {
+      const list = listShown(state);
+      return [
+        list._tag,
+        "stale" in list && list.stale,
+        fieldLine(state)?._tag ?? null,
+      ];
+    };
+    const { ask } = shown();
+    expect({
+      "empty field": seen({ _tag: "Empty" }),
+      "first read": seen({ _tag: "Asking", ask, shown: null }),
+      "next read": seen({ _tag: "Asking", ask, shown: shown() }),
+      papers: seen(answered(shown())),
+      "papers of a part": seen(
+        answered(shown({ search: searchOf([items(), DROPPED]) })),
+      ),
+      "no paper": seen(answered(nothing(items(), units()))),
+      "no paper in a part": seen(answered(nothing(items(), DROPPED))),
+      "no paper while an index builds": seen(
+        answered(nothing(items(), units(BUILDING))),
+      ),
+      "failed text after papers": seen(faulted(shown())),
+      "failed read after no paper": seen({
+        _tag: "Unread",
+        ask,
+        code: "database-error",
+        shown: nothing(items(), units()),
+      }),
+    }).toEqual({
+      "empty field": ["Help", false, null],
+      "first read": ["Blank", false, null],
+      "next read": ["Rows", false, null],
+      papers: ["Rows", false, null],
+      "papers of a part": ["Rows", false, "Index"],
+      "no paper": ["NothingFound", false, null],
+      "no paper in a part": ["Cut", false, null],
+      "no paper while an index builds": ["Blank", false, "Index"],
+      "failed text after papers": ["Rows", true, null],
+      "failed read after no paper": ["NothingFound", true, "Failed"],
+    });
+  });
+});
+
+describe("liveStatus", () => {
+  it("gives the outcome of an answer, with a match total only when the view can know it", () => {
+    const counts = {
+      item: exact(2),
+      annotation: exact(239),
+      abstract: exact(0),
+    };
+    const page = (search: QuerySearch) =>
+      liveStatus(answered(shown({ matched: 40, more: true, search })));
+    const whole = (search: QuerySearch) =>
+      liveStatus(answered(shown({ search })));
+    expect({
+      "empty field": liveStatus({ _tag: "Empty" }),
+      "failed text": liveStatus(faulted(shown())),
+      reading: liveStatus({
+        _tag: "Asking",
+        ask: shown().ask,
+        shown: shown(),
+      }),
+      "no paper": liveStatus(answered(nothing(items(), units()))),
+      "no paper in a part": liveStatus(answered(nothing(items(), DROPPED))),
+      "no paper while an index builds": liveStatus(
+        answered(nothing(items(), units(BUILDING))),
+      ),
+      "no paper with an index unavailable": liveStatus(
+        answered(nothing(items(), units(UNAVAILABLE))),
+      ),
+      "each kind counted": page(searchOf([items(), units()], counts)),
+      "a full window": page(searchOf([items(), CUT], counts)),
+      "a full window while the other index builds": page(
+        searchOf([items(BUILDING), CUT], {
+          annotation: orMore(239),
+          abstract: orMore(0),
+        }),
+      ),
+      "a part": page(searchOf([items(), DROPPED])),
+      "a page while an index builds": page(
+        searchOf([items(), units(BUILDING)], { item: exact(2) }),
+      ),
+      "each paper while an index builds": whole(
+        searchOf([items(), units(BUILDING)], { item: exact(2) }),
+      ),
+      "each paper while an index updates": whole(
+        searchOf([items(), units(UPDATING)], { item: exact(2) }),
+      ),
+      "conditions only": liveStatus(
+        answered(
+          shown({
+            ask: { text: "color:red", kinds: [], sort: "relevance" },
+            papers: [paper({ matchCount: 0 })],
+          }),
+        ),
+      ),
+    }).toEqual({
+      "empty field": { _tag: "Silent" },
+      "failed text": { _tag: "Silent" },
+      reading: null,
+      "no paper": { _tag: "Nothing" },
+      "no paper in a part": { _tag: "Cut", cut: DROPPED_CUT },
+      "no paper while an index builds": { _tag: "Building" },
+      "no paper with an index unavailable": {
+        _tag: "Index",
+        line: UNAVAILABLE,
+      },
+      "each kind counted": {
+        _tag: "Found",
+        papers: exact(40),
+        matches: exact(241),
+      },
+      "a full window": {
+        _tag: "Found",
+        papers: orMore(40),
+        matches: orMore(241),
+      },
+      "a full window while the other index builds": {
+        _tag: "Found",
+        papers: exact(40),
+        matches: null,
+      },
+      "a part": { _tag: "Part", papers: exact(40) },
+      "a page while an index builds": {
+        _tag: "Found",
+        papers: exact(40),
+        matches: null,
+      },
+      "each paper while an index builds": {
+        _tag: "Found",
+        papers: exact(1),
+        matches: exact(3),
+      },
+      "each paper while an index updates": {
+        _tag: "Found",
+        papers: exact(1),
+        matches: null,
+      },
+      "conditions only": { _tag: "Found", papers: exact(1), matches: null },
+    });
+  });
+});
+
+describe("kindCounts", () => {
+  it("gives a number only to a kind that the engine counted, and none to 0 or more", () => {
+    const row = (
+      unitsRead: SearchIndexCoverage,
+      found: NonNullable<QuerySearch["found"]>,
+    ) =>
+      kindCounts(shown({ search: searchOf([items(), unitsRead], found) })).map(
+        ({ count, atLeast }) => [count, atLeast],
+      );
+    expect({
+      whole: row(units(), { annotation: exact(16), abstract: exact(0) }),
+      "a full window": row(CUT, {
+        annotation: orMore(40),
+        abstract: orMore(0),
+      }),
+      "not counted": row(units(UPDATING), { item: exact(2) }),
+    }).toEqual({
+      whole: [
+        [16, false],
+        [0, false],
+      ],
+      "a full window": [
+        [40, true],
+        [null, false],
+      ],
+      "not counted": [
+        [null, false],
+        [null, false],
+      ],
+    });
+  });
+});
+
+describe("moreHits", () => {
+  it("offers the matches that a paper does not list yet, one read at a time", () => {
+    expect({
+      "more than one read": moreHits(paper({ matchCount: 44 }), true),
+      "the last read": moreHits(paper({ matchCount: 8 }), true),
+      "each match listed": moreHits(paper({ matchCount: 3 }), false),
+      "no more to read": moreHits(
+        paper({ matchCount: 44, exhausted: true }),
+        false,
+      ),
+    }).toEqual({
+      "more than one read": { show: 20, left: orMore(41) },
+      "the last read": { show: 5, left: null },
+      "each match listed": null,
+      "no more to read": null,
+    });
+  });
+});

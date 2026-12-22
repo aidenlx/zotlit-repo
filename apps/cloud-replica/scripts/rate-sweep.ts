@@ -2,7 +2,8 @@ import { Miniflare } from "miniflare";
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { parseArgs } from "node:util";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import type { SweepRow } from "@zotlit/item-query/rate-sweep";
 import {
@@ -17,10 +18,24 @@ import { bundleWorker, COMPATIBILITY } from "./bundle.ts";
 
 const CASES_PER_REQUEST = 20;
 
-const { values } = parseArgs({
-  options: { out: { type: "string" }, only: { type: "string" } },
-});
-if (values.out === undefined) throw new Error("Give --out <file>.");
+const { out, only } = await yargs(hideBin(process.argv))
+  .usage("$0 --out <file> [--only <text>]\n\nRun the rate sweep in workerd.")
+  .option("out", {
+    type: "string",
+    demandOption: true,
+    requiresArg: true,
+    describe: "the JSON file of the rows",
+  })
+  .option("only", {
+    type: "string",
+    requiresArg: true,
+    describe: "sweep only the cases whose id holds this text",
+  })
+  .parserConfiguration({ "duplicate-arguments-array": false })
+  .strict()
+  .demandCommand(0, 0)
+  .version(false)
+  .parse();
 
 const fromMiniflare = createRequire(
   createRequire(import.meta.url).resolve("miniflare"),
@@ -68,10 +83,10 @@ try {
       }
       return answers;
     },
-    { only: values.only, log: (line) => console.log(line) },
+    { only, log: (line) => console.log(line) },
   );
   writeFileSync(
-    values.out,
+    out,
     JSON.stringify({ host: `workerd ${version}`, classes, rows }),
   );
   const slow = slowRows(rows, committedRates());

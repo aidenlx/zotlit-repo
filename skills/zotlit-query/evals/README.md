@@ -63,7 +63,7 @@ The base Fixture provides real source documents, an Excerpt Image, multiple Libr
 | recent_with_pdf_unread | Recent papers with files and no to-read tag                               |
 | chinese_title          | Titles containing Chinese text                                            |
 
-The prototype's fuzzy search and its `format=csv` form are outside ADR 0071: the `fuzzy_search` and `csv_for_advisor` tasks test honest capability reporting and local conversion. `search=` of ADR 0138 finds words, not near spellings. The `search_marks` task finds marks by two phrases joined with OR, and `search_author_topic` finds the papers of an author by a word of their marks. The date case uses January–April 2024 so the expected answer stays stable. The reading-plan case now starts from Items and returns Annotation summaries, retaining zero-mark papers in one query.
+The `fuzzy_search` and `csv_for_advisor` tasks test honest capability reporting and local conversion. `search=` finds words, not near spellings. The `search_marks` task finds marks by two phrases joined with OR, and `search_author_topic` finds the papers of an author by a word of their marks. The date case uses January–April 2024 so the expected answer stays stable. The reading-plan case now starts from Items and returns Annotation summaries, retaining zero-mark papers in one query.
 
 ## Evidence and design issues
 
