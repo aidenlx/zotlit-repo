@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import type { OnlineLibraryStatus } from "./status.ts";
-import { isProblem, syncPhaseOf } from "./status.ts";
+import { fileProblemKeepsLibrary, isProblem, syncPhaseOf } from "./status.ts";
 
 const WAIT = Temporal.Instant.from("2026-11-20T09:31:00Z");
 
@@ -73,4 +73,22 @@ it("marks a stopped sync as no problem, and a failed one or a problem of the rep
       }),
     ].map(isProblem),
   ).toEqual([false, true, true, false]);
+});
+
+it("says that the synced library stays for a problem of the replica file only after the first commit", () => {
+  const full = { _tag: "storage", reason: "full", message: "" } as const;
+  const committed = sync({
+    libraries: [
+      {
+        library: { type: "user", id: 42 },
+        committedVersion: 10,
+        lastSync: WAIT,
+        retained: { deferred: 0, skipped: 0 },
+      },
+    ],
+  });
+  expect([
+    fileProblemKeepsLibrary(sync(), full),
+    fileProblemKeepsLibrary(committed, full),
+  ]).toEqual([false, true]);
 });

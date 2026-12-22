@@ -351,6 +351,8 @@ it("refuses a record whose key is not a Zotero key", async () => {
 });
 
 it.each([
+  ["colour", { color: "#FFD400" }, "PUPR5FG5 colour #FFD400"],
+  ["sort index", { sortIndex: "1|2|3" }, "PUPR5FG5 sort index 1|2|3"],
   ["parent key", { parentItem: "OTHERPDF" }, "PUPR5FG5 belongs to OTHERPDF"],
   ["position", { position: "not-json" }, "PUPR5FG5 position"],
   ["type-to-position pairing", { type: "ink" }, "PUPR5FG5 is ink, pdf-rects"],

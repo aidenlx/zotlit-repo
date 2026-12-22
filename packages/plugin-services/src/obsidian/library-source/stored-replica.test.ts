@@ -307,7 +307,7 @@ describe("the replica pools of other folders in the origin private file system",
       }),
   );
 
-  it.effect.each(["", "..", "a/../.."])(
+  it.effect.each(["", ".", "..", "a/../.."])(
     "removes nothing for the vault ID %j, which names the zotlit folder, a parent or a dot segment",
     (appId) =>
       Effect.gen(function* () {

@@ -107,6 +107,25 @@ afterEach(async () => {
 });
 
 describe("AttachmentImport", () => {
+  it.effect("returns a file URI link when import is disabled", () =>
+    Effect.gen(function* () {
+      const { service } = yield* makeService({ importEnabled: false });
+      const batch = yield* service.prepare("Notes/A.md");
+      const image = yield* makeFile(cacheDir, "library/ANNOT.png");
+
+      expect(
+        batch.resolveLink({
+          source: batch.decide(image, "annotation-cache"),
+          vaultName: "ANNOT.png",
+        })(),
+      ).toBe(`[ANNOT.png](${pathToFileURL(image).href})`);
+      const flushResult = yield* batch.flush;
+      expect(flushResult).toEqual(NOTHING);
+      const importedResult = yield* imported;
+      expect(importedResult).toEqual({});
+    }),
+  );
+
   it.effect(
     "blocks an absolute linked file outside every root, links it, and counts it",
     () =>
