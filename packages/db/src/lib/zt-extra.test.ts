@@ -3,64 +3,79 @@ import { describe, expect, it } from "vitest";
 import { parseItemExtra } from "./zt-extra.ts";
 
 describe("parseItemExtra", () => {
-  it("returns null for null/undefined/empty/whitespace input", () => {
-    expect(parseItemExtra(null)).toBeNull();
-    expect(parseItemExtra(undefined)).toBeNull();
-    expect(parseItemExtra("")).toBeNull();
-    expect(parseItemExtra("   \n\t  ")).toBeNull();
+  it.each([null, "", "   \n\t  "])("returns null for %j", (raw) => {
+    expect(parseItemExtra(raw)).toBeNull();
   });
 
-  it("keeps the verbatim raw string", () => {
-    const raw = "tex.mendeley-tags: reliability\nsome prose\nDOI: 10.1/x";
-    expect(parseItemExtra(raw)?.raw).toBe(raw);
-  });
+  it("keeps each line in order, blank lines and prose as text rows", () => {
+    const raw = "DOI: 10.1/x\n\nsome free prose\nISBN: 978";
+    const parsed = parseItemExtra(raw)!;
 
-  it("String(result) returns the raw text", () => {
-    const raw = "DOI: 10.1/x\nplain line";
-    expect(String(parseItemExtra(raw))).toBe(raw);
+    expect(parsed.raw).toBe(raw);
+    expect(String(parsed)).toBe(raw);
+    expect(parsed.lines).toEqual([
+      { raw: "DOI: 10.1/x", key: "DOI", value: "10.1/x" },
+      { raw: "", key: null },
+      { raw: "some free prose", key: null },
+      { raw: "ISBN: 978", key: "ISBN", value: "978" },
+    ]);
+    expect(parsed.lines.map(String)).toEqual(raw.split("\n"));
   });
 
   it("keeps toString non-enumerable (clean spread / JSON)", () => {
     const parsed = parseItemExtra("DOI: 10.1/x")!;
     expect(Object.keys(parsed)).not.toContain("toString");
-    expect(parsed.propertyIsEnumerable("toString")).toBe(false);
-    expect(JSON.stringify(parsed)).not.toContain("toString");
+    expect(Object.keys(parsed.lines[0]!)).not.toContain("toString");
   });
 
-  it("gives each line a toString returning its raw text", () => {
-    const raw = "DOI: 10.1/x\n\nsome free prose";
-    const parsed = parseItemExtra(raw)!;
-    expect(parsed.lines.map(String)).toEqual([
-      "DOI: 10.1/x",
-      "",
-      "some free prose",
-    ]);
-    expect(parsed.lines[0]!.propertyIsEnumerable("toString")).toBe(false);
-  });
-
-  it("parses tex.* and dotted/spaced/hyphenated keys", () => {
-    const parsed = parseItemExtra(
-      "tex.mendeley-tags: reliability,transport economics\n" +
-        "Citation Key: smith2024\n" +
-        "Original Date: 1999",
-    )!;
-    expect(parsed.fields).toEqual({
-      "tex.mendeley-tags": "reliability,transport economics",
-      "Citation Key": "smith2024",
-      "Original Date": "1999",
-    });
-  });
-
-  it("splits only on the first delimiter so values keep later colons", () => {
-    const parsed = parseItemExtra("URL: https://x/a:b\ntime: 10:30")!;
-    expect(parsed.fields.URL).toBe("https://x/a:b");
-    expect(parsed.fields.time).toBe("10:30");
-  });
-
-  it("accepts = as a delimiter alongside :", () => {
-    const parsed = parseItemExtra("tex.ids = smith2024\ncitation-key: c")!;
-    expect(parsed.fields["tex.ids"]).toBe("smith2024");
-    expect(parsed.fields["citation-key"]).toBe("c");
+  it.each([
+    [
+      "dotted, hyphenated and spaced keys",
+      "tex.mendeley-tags: reliability,transport economics\nCitation Key: smith2024",
+      {
+        "tex.mendeley-tags": "reliability,transport economics",
+        "Citation Key": "smith2024",
+      },
+    ],
+    [
+      "a value that holds more colons",
+      "URL: https://x/a:b",
+      { URL: "https://x/a:b" },
+    ],
+    ["= as a delimiter", "tex.ids = smith2024", { "tex.ids": "smith2024" }],
+    [
+      "Windows line ends",
+      "DOI: 10.1/x\r\nISBN: 978",
+      {
+        DOI: "10.1/x",
+        ISBN: "978",
+      },
+    ],
+    [
+      "spaces around the key and the value",
+      "DOI  :   10.1/x  ",
+      {
+        DOI: "10.1/x",
+      },
+    ],
+    [
+      "keys that differ in letter case",
+      "DOI: a\ndoi: b",
+      {
+        DOI: "a",
+        doi: "b",
+      },
+    ],
+    [
+      "no pair from a line with no value",
+      "DOI:\nISBN:   \ntitle: real",
+      {
+        title: "real",
+      },
+    ],
+    ["no pair from a line that starts with a space", "  DOI: 10.1/x", {}],
+  ])("reads %s", (_name, raw, fields) => {
+    expect({ ...parseItemExtra(raw)!.fields }).toEqual(fields);
   });
 
   it("first occurrence wins in fields; all occurrences kept in lines", () => {
@@ -68,68 +83,16 @@ describe("parseItemExtra", () => {
       "tex.mendeley-tags: first\ntex.mendeley-tags: second",
     )!;
     expect(parsed.fields["tex.mendeley-tags"]).toBe("first");
-    const values = parsed.lines
-      .filter((line) => line.key === "tex.mendeley-tags")
-      .map((line) => (line.key !== null ? line.value : null));
-    expect(values).toEqual(["first", "second"]);
+    expect(parsed.lines).toMatchObject([
+      { value: "first" },
+      { value: "second" },
+    ]);
   });
 
   it("treats Object prototype names as ordinary keys", () => {
-    const parsed = parseItemExtra(
-      "toString: custom\nconstructor: custom constructor",
-    )!;
-    expect(parsed.fields["toString"]).toBe("custom");
-    expect(parsed.fields["constructor"]).toBe("custom constructor");
-
-    const withoutCollisions = parseItemExtra("DOI: 10.1/x")!;
-    expect("toString" in withoutCollisions.fields).toBe(false);
-    expect("constructor" in withoutCollisions.fields).toBe(false);
-  });
-
-  it("classifies an empty-value line as a text row, not a pair", () => {
-    const parsed = parseItemExtra("DOI:\nISBN:   \ntitle: real")!;
-    expect(parsed.fields).toEqual({ title: "real" });
-    expect(parsed.lines[0]).toEqual({ raw: "DOI:", key: null });
-    expect(parsed.lines[1]).toEqual({ raw: "ISBN:   ", key: null });
-  });
-
-  it("preserves blank lines and interleaved prose in order as text rows", () => {
-    const raw = "DOI: 10.1/x\n\nsome free prose\nISBN: 978";
-    const parsed = parseItemExtra(raw)!;
-    expect(parsed.lines).toEqual([
-      { raw: "DOI: 10.1/x", key: "DOI", value: "10.1/x" },
-      { raw: "", key: null },
-      { raw: "some free prose", key: null },
-      { raw: "ISBN: 978", key: "ISBN", value: "978" },
-    ]);
-  });
-
-  it("splits Windows CRLF line endings the same as LF", () => {
-    const parsed = parseItemExtra("DOI: 10.1/x\r\nISBN: 978")!;
-    expect(parsed.lines).toEqual([
-      { raw: "DOI: 10.1/x", key: "DOI", value: "10.1/x" },
-      { raw: "ISBN: 978", key: "ISBN", value: "978" },
-    ]);
-  });
-
-  it("trims key and value but keeps the row raw verbatim", () => {
-    const parsed = parseItemExtra("DOI  :   10.1/x  ")!;
-    expect(parsed.fields).toEqual({ DOI: "10.1/x" });
-    expect(parsed.lines[0]).toEqual({
-      raw: "DOI  :   10.1/x  ",
-      key: "DOI",
-      value: "10.1/x",
-    });
-  });
-
-  it("treats a leading-whitespace line as a text row (key must start the line)", () => {
-    const parsed = parseItemExtra("  DOI: 10.1/x")!;
-    expect(parsed.fields).toEqual({});
-    expect(parsed.lines[0]).toEqual({ raw: "  DOI: 10.1/x", key: null });
-  });
-
-  it("keys are case-sensitive and never normalized", () => {
-    const parsed = parseItemExtra("DOI: a\ndoi: b")!;
-    expect(parsed.fields).toEqual({ DOI: "a", doi: "b" });
+    expect(parseItemExtra("toString: custom")!.fields["toString"]).toBe(
+      "custom",
+    );
+    expect("toString" in parseItemExtra("DOI: 10.1/x")!.fields).toBe(false);
   });
 });

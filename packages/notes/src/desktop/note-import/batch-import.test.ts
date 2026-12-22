@@ -165,13 +165,13 @@ function seedNotes(
   }: { libraryID?: number; parentItemID?: number | null; key?: string } = {},
 ): void {
   for (const itemID of itemIDs) {
-    db.$client
+    db.sqlite
       .prepare(
         `insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
            values (?, 3, '2024-01-01 10:00:00', '2024-02-03 08:30:00', ?, ?)`,
       )
       .run(itemID, libraryID, key ?? `NOTE${itemID}`);
-    db.$client
+    db.sqlite
       .prepare(
         "insert into itemNotes (itemID, parentItemID, note, title) values (?, ?, ?, ?)",
       )
@@ -189,13 +189,13 @@ function seedCollection(
   libraryID: number,
   itemIDs: readonly number[],
 ): void {
-  db.$client
+  db.sqlite
     .prepare(
       "insert into collections (collectionID, collectionName, libraryID, key) values (100, 'Reading', ?, ?)",
     )
     .run(libraryID, key);
   for (const itemID of itemIDs)
-    db.$client
+    db.sqlite
       .prepare(
         "insert into collectionItems (collectionID, itemID) values (100, ?)",
       )
@@ -671,10 +671,10 @@ beforeEach(() => {
   openedModals.length = 0;
   caseResources = new AsyncDisposableStack();
   db = caseResources.adopt(createClient(":memory:"), (client) =>
-    client.$client.close(),
+    client.sqlite.close(),
   );
-  createFixtureSchema(db.$client);
-  db.$client.exec(BASE_ROWS);
+  createFixtureSchema(db.sqlite);
+  db.sqlite.exec(BASE_ROWS);
   currentScope = scopeOf([PERSONAL_LIBRARY]);
   confirmMock.mockReset();
   return () => caseResources.disposeAsync();
@@ -1328,7 +1328,7 @@ describe("note-mode modal classify + run", () => {
   it("labels a trashed note distinctly from a genuine non-note id", async () => {
     seedNotes([50]);
     seedNotes([60]);
-    db.$client.exec("insert into deletedItems (itemID) values (60)");
+    db.sqlite.exec("insert into deletedItems (itemID) values (60)");
     const { deps, importNote } = makeDeps({});
 
     await importOver(deps).runBatchImport("note", [50, 60, 99]);
@@ -1366,7 +1366,7 @@ describe("note-mode modal classify + run", () => {
     await importOver(deps).runBatchImport("note", [50, 51]);
     const options = openedModals.at(-1)!;
     await options.onClassify(classifyControls());
-    db.$client.exec(
+    db.sqlite.exec(
       "delete from itemNotes where itemID = 50; delete from items where itemID = 50",
     );
     const onItemSettled = vi.fn();
@@ -1509,7 +1509,7 @@ describe("Import child notes (runChildImportByKey)", () => {
   });
 
   it("opens the child-import modal when the key resolves", async () => {
-    db.$client.exec(`
+    db.sqlite.exec(`
       insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
         values (7, 1, '2024-01-01 10:00:00', '2024-01-01 10:00:00', 1, 'ABCD2345');
     `);

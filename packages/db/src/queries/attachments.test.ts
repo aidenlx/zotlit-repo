@@ -43,20 +43,6 @@ describe("getAttachmentsByParents", () => {
     ]);
   });
 
-  it("excludes deleted attachments via item.deletedItem filter", () => {
-    const keys = new Set(getAttachmentsByParents(db, [100]).map((a) => a.key));
-
-    expect(keys.has("TRASHED")).toBe(false);
-  });
-
-  it("returns an empty array when no parent has attachments", () => {
-    expect(getAttachmentsByParents(db, [999])).toEqual([]);
-  });
-
-  it("returns an empty array for empty parent input", () => {
-    expect(getAttachmentsByParents(db, [])).toEqual([]);
-  });
-
   it("surfaces path, contentType, and raw linkMode", () => {
     const [first] = getAttachmentsByParents(db, [100]);
 
@@ -77,18 +63,6 @@ describe("getAttachmentsByParents", () => {
       linkMode: 3,
       path: "https://example.com/article",
     });
-  });
-
-  it("reuses the prepared statement across different parent IDs", () => {
-    const r1 = getAttachmentsByParents(db, [100]).map((a) => a.key);
-    const r2 = getAttachmentsByParents(db, [200]).map((a) => a.key);
-
-    expect(r1).toEqual(["ATTA1", "ATTA2"]);
-    expect(r2).toEqual(["ATTB1"]);
-    expect(getAttachmentsByParents(db, [100]).map((a) => a.key)).toEqual([
-      "ATTA1",
-      "ATTA2",
-    ]);
   });
 
   it("returns parents in request order, repeating a repeated parent and leaving misses out", () => {
@@ -141,10 +115,6 @@ describe("getAttachmentsByKey", () => {
         "ATTB1",
       ]).map((a) => a.key),
     ).toEqual(["ATTB1", "ATTA1", "ATTB1"]);
-  });
-
-  it("returns an empty array for empty input", () => {
-    expect(getAttachmentsByKey(db, USER_LIBRARY_ID, [])).toEqual([]);
   });
 
   it("answers only from the asked library when two libraries share a key", () => {

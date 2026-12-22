@@ -88,3 +88,8 @@ export const BUILD_DDL: readonly string[] = [
     itemID integer not null,
     collectionID integer not null)`,
 ];
+
+export const BUILD_ACTIVITY_DDL: readonly string[] = [
+  "create table replicaBuildActivity (parentItemID integer not null, activity integer not null)",
+  "create table replicaBuildHolders (attachmentID integer not null, activity integer not null)",
+];

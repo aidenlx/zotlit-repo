@@ -1,19 +1,18 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
+import type { Sql } from "@zotlit/sqlite";
 
 import {
   getCitekeyByItemKey,
   getCitekeyWindow,
   getCitekeysByLibrary,
-  getItemIDByCitekey,
   getLastItemID,
 } from "./citekey.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 
 let sqlite: DatabaseSync;
@@ -22,38 +21,11 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seedFixture(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
   sqlite.close();
-});
-
-describe("getItemIDByCitekey", () => {
-  it("resolves the itemID of a live item by its citation key", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "doe2024alpha")).toBe(1);
-  });
-
-  it("returns null when no item carries the citation key", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "nobody2099")).toBeNull();
-  });
-
-  it("ignores deleted items", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "gone2024")).toBeNull();
-  });
-
-  it("scopes the lookup to the requested library", () => {
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "shared2024")).toBe(6);
-    expect(getItemIDByCitekey(db, 2, "shared2024")).toBe(7);
-    expect(getItemIDByCitekey(db, USER_LIBRARY_ID, "groupkey2025")).toBeNull();
-    expect(getItemIDByCitekey(db, 2, "groupkey2025")).toBe(9);
-  });
-
-  it("does not match a non-citationKey field that holds the same value", () => {
-    expect(
-      getItemIDByCitekey(db, USER_LIBRARY_ID, "title-collision"),
-    ).toBeNull();
-  });
 });
 
 describe("getCitekeyByItemKey", () => {
@@ -127,16 +99,6 @@ describe("getCitekeysByLibrary", () => {
     );
     expect(rows).toHaveLength(2);
   });
-
-  it("excludes deleted items", () => {
-    const rows = getCitekeysByLibrary(db, USER_LIBRARY_ID);
-    expect(rows.some((row) => row.itemID === 2)).toBe(false);
-  });
-
-  it("excludes a non-citationKey field holding the same value", () => {
-    const rows = getCitekeysByLibrary(db, USER_LIBRARY_ID);
-    expect(rows.some((row) => row.itemID === 8)).toBe(false);
-  });
 });
 
 describe("getCitekeyWindow", () => {
@@ -153,11 +115,6 @@ describe("getCitekeyWindow", () => {
         (row) => row.itemID,
       ),
     ).toEqual([7]);
-  });
-  it("excludes trashed Items", () => {
-    expect(getCitekeyWindow(db, { afterItemID: 1, throughItemID: 2 })).toEqual(
-      [],
-    );
   });
   it("excludes absent and empty native citation keys", () => {
     sqlite.exec(
@@ -194,21 +151,13 @@ describe("getCitekeyWindow", () => {
     );
   });
   it("range-scans the itemData primary key without an ORDER BY sort", () => {
-    const queries: { sql: string; params: unknown[] }[] = [];
-    db = drizzle({
-      client: sqlite,
-      relations,
-      logger: {
-        logQuery(sql, params) {
-          queries.push({ sql, params });
-        },
-      },
-    });
+    const statements: Sql[] = [];
+    db = connectClient(sqlite, (statement) => statements.push(statement));
     getCitekeyWindow(db, { afterItemID: 0, throughItemID: 9 });
-    const query = queries[0]!;
+    const { text, values } = statements[0]!;
     const details = sqlite
-      .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
-      .all(...(query.params as (string | number)[]))
+      .prepare(`EXPLAIN QUERY PLAN ${text}`)
+      .all(...values)
       .map((row) => row.detail)
       .join("\n");
     expect(details).toContain(

@@ -69,9 +69,9 @@ async function setupFixture(mode = "normal") {
     await writeFile(join(dataDir, "storage", key, "snapshot.png"), redPng);
   }
   const client = createClient(":memory:");
-  stack.defer(() => client.$client.close());
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  stack.defer(() => client.sqlite.close());
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     insert into libraries (libraryID,type) values (1,'user');
     insert into items (itemID,itemTypeID,dateAdded,dateModified,libraryID,key) values
       (1,1,'2025-01-01 00:00:00','2025-01-01 00:00:00',1,'RUGIER24'),
@@ -92,9 +92,7 @@ async function setupFixture(mode = "normal") {
       (4,2,4,'#ff0000','1','{"pageIndex":0,"width":2,"paths":[[1,2,3,4]]}');
     insert into itemNotes (itemID,parentItemID,title,note) values (5,1,'Mixed','');
   `);
-  client.$client
-    .prepare("update itemNotes set note=? where itemID=5")
-    .run(html);
+  client.sqlite.prepare("update itemNotes set note=? where itemID=5").run(html);
   const host = diskImageHost(vaultRoot);
   const app = stubService<App>("App", {
     ...hostAppParts(host.app),
@@ -386,7 +384,7 @@ it.effect.each([
       if (mode === "unavailable" || mode === "unused")
         f.setOutcome({ kind: "unavailable" });
       if (mode === "missing")
-        f.client.$client.exec("delete from itemAnnotations");
+        f.client.sqlite.exec("delete from itemAnnotations");
       yield* f.import();
       const content = yield* Effect.promise(() => f.app.vault.read(f.note()));
       expect(content).toContain("Keep this prose.");

@@ -43,9 +43,9 @@ export async function generateSampleItems(
   using resources = new DisposableStack();
   const client = resources.adopt(
     createClient(options.databasePath, {
-      connection: { readOnly: true },
+      readOnly: true,
     }),
-    (value) => value.$client.close(),
+    (value) => value.sqlite.close(),
   );
 
   const generated: GeneratedSampleItem[] = [];

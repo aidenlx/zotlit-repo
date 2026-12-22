@@ -1,5 +1,4 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
@@ -10,7 +9,7 @@ import {
   SUPPORTED_SCHEMA_VERSIONS,
 } from "./schema-version.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 
 const { userdata, compatibility } = SUPPORTED_SCHEMA_VERSIONS;
 
@@ -25,7 +24,7 @@ function withVersions(
       .prepare("insert into version (schema, version) values (?, ?)")
       .run(schema, version);
   }
-  test(drizzle({ client: sqlite, relations }));
+  test(connectClient(sqlite));
 }
 
 describe("getSchemaVersions", () => {

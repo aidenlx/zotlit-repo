@@ -8,8 +8,6 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { readDatabaseLayout } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { openWasmClient } from "@zotlit/db/client/wasm";
-import type { WasmDatabaseClient } from "@zotlit/db/client/wasm";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import type { LocalSearchFollow, LocalSearchSource } from "@zotlit/db/search";
 import {
@@ -19,8 +17,6 @@ import {
   searchSizes,
   writeLocalSearchStep,
 } from "@zotlit/db/search";
-import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import type { ItemQueryRequest, QueryDataset } from "@zotlit/item-query";
 import {
   ANNOTATIONS,
@@ -30,6 +26,8 @@ import {
   ITEMS,
 } from "@zotlit/item-query";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
+import type { SqliteWasm, SqliteWasmDatabase } from "@zotlit/sqlite/wasm";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 
 import { Connection } from "./connection.ts";
 import { ItemSearch, layerFullTextItemSearch } from "./item-search.ts";
@@ -540,7 +538,7 @@ const LOCAL_SIZES = searchSizes(SEARCH_BUDGET_MIB);
 const LOCAL_PRAGMAS = localSearchPragmas(LOCAL_SIZES.cacheKiB);
 
 function followLocal(
-  index: WasmDatabaseClient,
+  index: SqliteWasmDatabase,
   layout: LocalSearchSource["layout"],
 ): LocalSearchFollow {
   index.exec("attach database 'zotero.sqlite' as zotero");
@@ -570,12 +568,12 @@ const localCases = (count: number) => {
       zotero.exec(matchRuleSeed(syntheticLibrary(count)));
       backup = zotero.export();
     }
-    using index = openWasmClient(sqlite, { file: "search.sqlite" });
+    using index = sqlite.open({ file: "search.sqlite" });
     index.exec(LOCAL_PRAGMAS.index);
     const cap = capOf(index.db, FILE_TEMP_CAP);
     const withinBudget = () => {
       const layout = (() => {
-        using zotero = openWasmClient(sqlite, { file: "zotero.sqlite" });
+        using zotero = sqlite.open({ file: "zotero.sqlite" });
         return readDatabaseLayout(zotero.db);
       })();
       heapPeak(engine);

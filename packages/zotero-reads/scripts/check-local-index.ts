@@ -84,7 +84,7 @@ async function follow(
   using copy = new DatabaseSync(clone, { readOnly: true });
   index.prepare("attach database ? as zotero").run(`file:${clone}?mode=ro`);
   index.exec(PRAGMAS.clone("zotero"));
-  const db = connectClient(index, { jit: true });
+  const db = connectClient(index);
   const next = followLocalSearchIndex(db, {
     tokenizerVersion: 1,
     directory: work,

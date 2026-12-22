@@ -8,7 +8,7 @@ import {
   seedBulkLibrary,
 } from "@zotlit/db-testing/scenario";
 
-import { scenarioDatabase } from "./__fixtures__.ts";
+import { scenarioDatabase } from "./__fixtures__/scenario-database.ts";
 import type { AnnotationScanRow } from "./index.ts";
 import {
   ItemQueryDatabase,

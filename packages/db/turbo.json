@@ -2,6 +2,17 @@
   "$schema": "https://turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
+    "generate:queries": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!src/**/queries.gen.ts",
+        "$TURBO_ROOT$/packages/scripts/lib/fixture/pristine-zotero.sqlite.gz",
+        "$TURBO_ROOT$/oxfmt.config.ts"
+      ],
+      "outputs": ["src/**/queries.gen.ts"],
+      "outputLogs": "errors-only"
+    },
     "generate:contract": {
       "dependsOn": ["transit", "@zotlit/zotero-types#generate:fields"],
       "inputs": [

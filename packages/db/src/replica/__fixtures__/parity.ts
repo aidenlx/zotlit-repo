@@ -1,5 +1,5 @@
 import type { ZoteroWriteDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
+import { sql } from "@zotlit/sqlite";
 import { DatabaseSync } from "node:sqlite";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";

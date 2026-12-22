@@ -1,11 +1,11 @@
 import { it } from "@effect/vitest";
-import { sql } from "drizzle-orm";
 import { Effect, Exit, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { describe, expect } from "vitest";
 
 import { closeState } from "@zotlit/db/replica";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
+import { sql } from "@zotlit/sqlite";
 import type { ItemData, KeyDescription as WebApiKey } from "@zotlit/zotero-api";
 
 import type { FakeLibrary } from "./__fixtures__/fake-zotero-api.ts";

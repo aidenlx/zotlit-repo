@@ -8,30 +8,37 @@ import {
 import { makeItem } from "#item-fixture.ts";
 
 describe("citekeysToCiteTemplateData", () => {
-  it("wraps each citekey in a citekey-only stub item at default citation props", () => {
-    const { items, citations } = citekeysToCiteTemplateData(
-      [{ citationKey: "smith2024" }],
-      "main",
-    );
+  it.each([
+    ["smith2024", "smith2024"],
+    ["", null],
+    [null, null],
+  ])(
+    "wraps the citekey %j in a stub item at default citation props",
+    (citationKey, citekey) => {
+      const { items, citations } = citekeysToCiteTemplateData(
+        [{ citationKey }],
+        "main",
+      );
 
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({
-      citationKey: "smith2024",
-      citekey: "smith2024",
-      itemType: null,
-      title: null,
-      creators: [],
-      date: null,
-    });
-    expect(citations[0]).toMatchObject({
-      locator: null,
-      label: null,
-      labelShort: "p.",
-      suppressAuthor: false,
-      prefix: null,
-      suffix: null,
-    });
-  });
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({
+        citationKey: citekey,
+        citekey,
+        itemType: null,
+        title: null,
+        creators: [],
+        date: null,
+      });
+      expect(citations[0]).toMatchObject({
+        locator: null,
+        label: null,
+        labelShort: "p.",
+        suppressAuthor: false,
+        prefix: null,
+        suffix: null,
+      });
+    },
+  );
 
   it("carries the Citation Variant the caller named onto the root", () => {
     expect(
@@ -41,15 +48,6 @@ describe("citekeysToCiteTemplateData", () => {
       citekeysToCiteTemplateData([{ citationKey: "smith2024" }], "main")
         .variant,
     ).toBe("main");
-  });
-
-  it("carries a null citekey through unchanged (unresolved cite item)", () => {
-    const { items } = citekeysToCiteTemplateData(
-      [{ citationKey: null }],
-      "main",
-    );
-
-    expect(items[0]).toMatchObject({ citationKey: null, citekey: null });
   });
 
   it("keeps citations[i].item identical to items[i] and in order", () => {
@@ -114,34 +112,8 @@ describe("citekeysToCiteTemplateData", () => {
     });
   });
 
-  it("normalizes an empty-string citation key to null", () => {
-    const { items, citations } = citekeysToCiteTemplateData(
-      [{ citationKey: "" }],
-      "main",
-    );
-
-    expect(items[0]).toMatchObject({ citationKey: null, citekey: null });
-    expect(citations[0]?.item).toBe(items[0]);
-  });
-
-  it("falls back to default citation props for a ref missing them (DB-query leg)", () => {
-    const { citations } = citekeysToCiteTemplateData(
-      [{ citationKey: "doe2020" }],
-      "main",
-    );
-
-    expect(citations[0]).toMatchObject({
-      locator: null,
-      label: null,
-      labelShort: "p.",
-      suppressAuthor: false,
-      prefix: null,
-      suffix: null,
-    });
-  });
-
   describe("DB item data (9.2-CSL #03)", () => {
-    it("narrows a full DB item's title/creators/date/containerTitle onto the cite item", () => {
+    it("narrows a full DB item to its citation data, without its library and vault context", () => {
       const item = makeItem({
         itemType: "journalArticle",
         title: "Stated choice methods",
@@ -166,27 +138,17 @@ describe("citekeysToCiteTemplateData", () => {
         family: "Hensher",
         given: "David",
       });
-    });
-
-    it("excludes vault/DB-only context (tags, dates-added/modified, library identity, resolvers) from the narrowed cite item", () => {
-      const item = makeItem({
-        itemType: "journalArticle",
-        title: "Stated choice methods",
-      });
-
-      const { items } = citekeysToCiteTemplateData(
-        [{ citationKey: "Hensher2011", item }],
-        "main",
-      );
-
-      expect(items[0]).not.toHaveProperty("tags");
-      expect(items[0]).not.toHaveProperty("dateAdded");
-      expect(items[0]).not.toHaveProperty("dateModified");
-      expect(items[0]).not.toHaveProperty("libraryID");
-      expect(items[0]).not.toHaveProperty("groupID");
-      expect(items[0]).not.toHaveProperty("notePath");
-      expect(items[0]).not.toHaveProperty("noteLink");
-      expect(items[0]).not.toHaveProperty("collections");
+      for (const name of [
+        "tags",
+        "dateAdded",
+        "dateModified",
+        "libraryID",
+        "groupID",
+        "notePath",
+        "noteLink",
+        "collections",
+      ])
+        expect(items[0]).not.toHaveProperty(name);
     });
 
     it("exposes parsed Extra data from the live DB item", () => {
@@ -279,13 +241,6 @@ describe("resolveCitedItem (three-tier Citation policy)", () => {
       title: null,
       creators: [],
       date: null,
-    });
-  });
-
-  it("carries a null citekey through the stub (unresolvable ref)", () => {
-    expect(resolveCitedItem(undefined, undefined, null)).toMatchObject({
-      citationKey: null,
-      citekey: null,
     });
   });
 });

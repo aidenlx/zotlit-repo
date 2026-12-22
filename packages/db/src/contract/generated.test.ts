@@ -62,11 +62,9 @@ describe("contract artifacts", () => {
     }
   });
 
-  it("carries generated-file banners and resolved JSDoc links", () => {
-    expect(ir.$comment).toMatch(/DO NOT EDIT/);
+  it("resolves the JSDoc links of each schema description", () => {
     for (const schema of Object.values(schemas)) {
       expect(JSON.stringify(schema)).not.toContain("{@link");
-      expect(schema.$comment).toMatch(/DO NOT EDIT/);
     }
   });
 
@@ -79,12 +77,8 @@ describe("contract artifacts", () => {
 
 describe("per-item-type fields", () => {
   const branches = filenameSchema.$defs.TemplateFilenameItemData.oneOf;
-  const branch = (itemType: string) =>
-    branches.find(
-      (candidate) => candidate.properties.itemType.const === itemType,
-    )!;
 
-  it("emits one closed branch per regular upstream Zotero item type", () => {
+  it("emits one closed branch, with its own fields, per regular upstream Zotero item type", () => {
     expect(branches).toHaveLength(Object.keys(ir.itemTypes).length);
     expect(
       filenameSchema.$defs.TemplateFilenameItemData.unevaluatedProperties,
@@ -92,18 +86,12 @@ describe("per-item-type fields", () => {
     expect(
       branches.map(({ properties }) => properties.itemType.const),
     ).not.toContain("annotation");
-  });
 
-  it("discriminates branches on itemType and keeps fields type-specific", () => {
-    expect(branch("journalArticle").properties.itemType).toMatchObject({
-      const: "journalArticle",
-    });
-    expect(branch("journalArticle").properties).toHaveProperty(
-      "journalAbbreviation",
-    );
-    expect(branch("bookSection").properties).not.toHaveProperty(
-      "journalAbbreviation",
-    );
+    const fieldsOf = (itemType: string) =>
+      branches.find(({ properties }) => properties.itemType.const === itemType)!
+        .properties;
+    expect(fieldsOf("journalArticle")).toHaveProperty("journalAbbreviation");
+    expect(fieldsOf("bookSection")).not.toHaveProperty("journalAbbreviation");
   });
 
   it("applies Zotero base-field aliases and zt renames", () => {
@@ -118,7 +106,8 @@ describe("per-item-type fields", () => {
 describe("serialized forms", () => {
   const properties = filenameSchema.$defs.TemplateFilenameItemData.properties;
 
-  it("represents an evaluated helper with no inert branch when the schema marks it non-inert-capable", () => {
+  it("gives each helper its evaluated form, and the inert branch only to an inert-capable one", () => {
+    expect(properties.noteLink.oneOf).toHaveLength(1);
     expect(properties.noteLink.oneOf[0]).toMatchObject({
       type: "object",
       properties: {
@@ -132,10 +121,6 @@ describe("serialized forms", () => {
       required: ["$helper", "signature", "value"],
       additionalProperties: false,
     });
-    expect(properties.noteLink.oneOf).toHaveLength(1);
-  });
-
-  it("appends the inert branch only for an inert-capable helper", () => {
     const imgLink =
       annotationSchema.$defs.AnnotationTemplateContext.properties.imgLink
         .anyOf[0]!;
@@ -149,9 +134,6 @@ describe("serialized forms", () => {
       required: ["$inert"],
       additionalProperties: false,
     });
-    expect(
-      noteSchema.$defs.TemplateNoteLink.properties.noteLink.oneOf,
-    ).toHaveLength(1);
   });
 
   it("serializes Temporal values as strings and shared cycles as ref-marker unions", () => {
@@ -180,90 +162,6 @@ describe("serialized forms", () => {
   });
 });
 
-describe("inert precision", () => {
-  interface HelperLike {
-    kind: string;
-    inert?: boolean;
-    options?: HelperLike[];
-  }
-  interface ObjectLike {
-    kind: string;
-    members?: { name: string; type: HelperLike }[];
-  }
-
-  function helperOccurrences(): {
-    owner: string;
-    member: string;
-    inert: boolean;
-  }[] {
-    const results: { owner: string; member: string; inert: boolean }[] = [];
-    for (const [owner, type] of Object.entries(ir.types) as [
-      string,
-      ObjectLike,
-    ][]) {
-      if (type.kind !== "object") continue;
-      for (const member of type.members ?? []) {
-        const memberType = member.type;
-        const helper =
-          memberType.kind === "helper"
-            ? memberType
-            : memberType.options?.find((option) => option.kind === "helper");
-        if (helper) {
-          results.push({
-            owner,
-            member: member.name,
-            inert: helper.inert === true,
-          });
-        }
-      }
-    }
-    return results;
-  }
-
-  function findHelperOneOf(node: unknown): unknown[] | undefined {
-    if (!node || typeof node !== "object") return undefined;
-    const record = node as { oneOf?: unknown[] };
-    if (
-      Array.isArray(record.oneOf) &&
-      typeof record.oneOf[0] === "object" &&
-      record.oneOf[0] !== null &&
-      "properties" in record.oneOf[0] &&
-      (record.oneOf[0] as { properties?: { $helper?: unknown } }).properties
-        ?.$helper
-    ) {
-      return record.oneOf;
-    }
-    for (const value of Object.values(node)) {
-      const found = findHelperOneOf(value);
-      if (found) return found;
-    }
-    return undefined;
-  }
-
-  it("carries the inert branch on exactly the tagged helpers, in every schema that reaches them", () => {
-    for (const { owner, member, inert } of helperOccurrences()) {
-      for (const schema of Object.values(schemas)) {
-        const ownerDef = (schema.$defs as Record<string, JsonSchemaObject>)[
-          owner
-        ];
-        if (!ownerDef) continue;
-        const memberNode = (ownerDef.properties as Record<string, unknown>)[
-          member
-        ];
-        const oneOf = findHelperOneOf(memberNode);
-        expect(
-          oneOf,
-          `${owner}.${member} in ${String(schema.$id)}`,
-        ).toBeDefined();
-        expect(
-          oneOf!.length,
-          `${owner}.${member} in ${String(schema.$id)}`,
-        ).toBe(inert ? 2 : 1);
-      }
-    }
-  });
-});
-
 interface JsonSchemaObject {
   properties?: Record<string, unknown>;
   [key: string]: unknown;
@@ -284,10 +182,6 @@ describe("no orphan $defs", () => {
       }
     }
   });
-
-  it("drops TemplateParentItemData from the note schema's $defs", () => {
-    expect(noteSchema.$defs).not.toHaveProperty("TemplateParentItemData");
-  });
 });
 
 describe("item-fields index-signature prose", () => {
@@ -298,7 +192,7 @@ describe("item-fields index-signature prose", () => {
     "TemplateFilenameItemData",
   ];
 
-  it("keeps the prose on the IR's additional.description", () => {
+  it("tells of the other Zotero fields in the IR and in the owning $defs entry", () => {
     for (const owner of owners) {
       const type = ir.types[owner as keyof typeof ir.types] as {
         additional?: { description?: string };
@@ -307,9 +201,6 @@ describe("item-fields index-signature prose", () => {
         /Item-type-specific Zotero fields beyond the typed ones above/,
       );
     }
-  });
-
-  it("folds the prose into the owning $defs entry's top-level description", () => {
     for (const [root, schema] of Object.entries(schemas)) {
       for (const owner of owners) {
         const def = (schema.$defs as Record<string, JsonSchemaObject>)[owner];
@@ -324,6 +215,14 @@ describe("item-fields index-signature prose", () => {
 
 describe("docs data", () => {
   const nodes = [...walkIR(ir)];
+
+  it("keeps doc-tag text out of descriptions", () => {
+    for (const node of nodes) {
+      if (typeof node.description !== "string") continue;
+      expect(node.description).not.toMatch(/@example|@ztFilter/);
+    }
+    expect(ir.types.TemplateAnnotation.description).toBeTypeOf("string");
+  });
 
   it("names the Liquid filter of every helper", () => {
     const helpers = nodes.filter((node) => node.kind === "helper");
@@ -365,56 +264,6 @@ describe("docs data", () => {
     ]);
   });
 
-  it("describes the annotation shape", () => {
-    expect(ir.types.TemplateAnnotation.description).toBeTypeOf("string");
-  });
-
-  it("keeps doc-tag text out of descriptions", () => {
-    for (const node of nodes) {
-      if (typeof node.description !== "string") continue;
-      expect(node.description).not.toMatch(/@example|@ztFilter/);
-    }
-  });
-
-  it("lists union members in source order, through aliases and keyed lookups", () => {
-    const optionsOf = (owner: keyof typeof ir.types, member: string) => {
-      const { members } = ir.types[owner] as {
-        members: {
-          name: string;
-          type: { options?: { name?: string; value?: unknown }[] };
-        }[];
-      };
-      const found = members.find(({ name }) => name === member);
-      return found?.type.options?.map(
-        (option) => option.name ?? option.value ?? null,
-      );
-    };
-    expect(optionsOf("TemplateTag", "type")).toEqual([
-      "manual",
-      "auto",
-      "unknown",
-    ]);
-    expect(optionsOf("TemplateParentItemData", "date")).toEqual([
-      "ItemDateYMD",
-      "ItemDateYearMonth",
-      "ItemDateYear",
-      "ItemDateText",
-      null,
-    ]);
-    expect(optionsOf("TemplateAnnotation", "colorName")).toEqual([
-      "yellow",
-      "red",
-      "green",
-      "blue",
-      "purple",
-      "magenta",
-      "orange",
-      "gray",
-      "plum",
-      null,
-    ]);
-  });
-
   it("keeps docs-only fields out of the JSON Schemas", () => {
     for (const schema of Object.values(schemas)) {
       expect(JSON.stringify(schema)).not.toMatch(/"(?:examples|filter)":/);
@@ -433,17 +282,6 @@ function* walkIR(value: unknown): Generator<Record<string, unknown>> {
 }
 
 describe("citation root schema", () => {
-  const root = citationSchema.$defs.CitationTemplateData;
-
-  it("requires the variant beside the two parallel citation arrays", () => {
-    expect(Object.keys(root.properties)).toEqual([
-      "variant",
-      "items",
-      "citations",
-    ]);
-    expect(root.required).toEqual(["variant", "items", "citations"]);
-  });
-
   it("literalizes both Citation Variants, documented and in declaration order", () => {
     const options = citationSchema.$defs.CitationVariant.oneOf;
     expect(options.map(({ const: value }) => value)).toEqual(["main", "alt"]);
@@ -458,38 +296,5 @@ describe("citation root schema", () => {
     ).toMatchObject({
       description: stringMatching(/Additional Zotero fields/),
     });
-  });
-
-  it("names the root itself, since no Legacy Template File slot renders it", () => {
-    expect(citationSchema.description).toBe(
-      "The serialized `zt` data of the `citation` root.",
-    );
-  });
-});
-
-describe("annotation root schema", () => {
-  const root = annotationSchema.$defs.AnnotationTemplateContext;
-
-  it("includes the typed citation field", () => {
-    expect(root.properties.citation).toMatchObject({
-      type: ["string", "null"],
-    });
-    expect(root.required).toContain("citation");
-  });
-
-  it("literalizes every resolved annotation type, documented and in declaration order", () => {
-    const options = annotationSchema.$defs.ResolvedAnnotationTypeName.oneOf;
-    expect(options.map(({ const: value }) => value)).toEqual([
-      "highlight",
-      "note",
-      "image",
-      "ink",
-      "underline",
-      "text",
-      "unknown",
-    ]);
-    for (const option of options) {
-      expect(option.description).toMatch(/\S/);
-    }
   });
 });

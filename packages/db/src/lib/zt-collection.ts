@@ -1,5 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
+
+import { sql } from "@zotlit/sqlite";
 
 import { defineToString } from "./to-string.ts";
 

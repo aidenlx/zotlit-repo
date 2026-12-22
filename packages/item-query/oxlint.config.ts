@@ -36,13 +36,11 @@ const sqlMessage =
   "@zotlit/db owns every SQL statement of ZotLit Query. Add a reader to @zotlit/db/item-query and call it here.";
 const sqlAccess = {
   group: [
-    "drizzle-orm",
-    "drizzle-orm/**",
     "@sqlite.org/**",
     "node:sqlite",
     "better-sqlite3",
-    "@zotlit/drizzle-sqlite-wasm",
-    "@zotlit/drizzle-sqlite-wasm/**",
+    "@zotlit/sqlite",
+    "@zotlit/sqlite/**",
     "@zotlit/db/client/**",
   ],
   message: sqlMessage,

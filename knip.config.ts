@@ -112,8 +112,6 @@ const config: KnipConfig = {
     },
     "packages/db": {
       entry: ["scripts/*.ts"],
-      // The Drizzle config needs a machine-local environment file.
-      drizzle: false,
     },
     "packages/pdf-reader": {
       entry: [
@@ -131,7 +129,7 @@ const config: KnipConfig = {
     "packages/scripts": {
       entry: ["scripts/*.ts"],
     },
-    "packages/drizzle-sqlite-wasm": {
+    "packages/sqlite": {
       entry: [
         "src/__fixtures__/workerd/worker.ts",
         "src/__fixtures__/workerd/vitest.ts",

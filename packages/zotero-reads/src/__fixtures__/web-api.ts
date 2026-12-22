@@ -5,8 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
+import type { SqliteWasm } from "@zotlit/sqlite/wasm";
 import {
   crossOriginFetch,
   FakeZoteroApi,

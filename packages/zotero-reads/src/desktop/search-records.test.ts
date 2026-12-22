@@ -154,12 +154,8 @@ function build(db: ZoteroWriteDatabase): KindRecord[] {
 }
 
 const recording = (sqlite: DatabaseSync, statements: string[]) =>
-  connectClient(sqlite, {
-    logger: {
-      logQuery: (query) => {
-        if (query.startsWith(RECORD_STATEMENT)) statements.push(query);
-      },
-    },
+  connectClient(sqlite, ({ text: query }) => {
+    if (query.startsWith(RECORD_STATEMENT)) statements.push(query);
   });
 
 function replicaRecords(statements: string[] = []) {

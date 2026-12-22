@@ -18,7 +18,11 @@ import {
 } from "@zotlit/shared/__fixtures__/matchers";
 
 import type { RunEvent, RunOptions } from "./__fixtures__/test-helpers.ts";
-import { runEffect } from "./__fixtures__/test-helpers.ts";
+import {
+  boundList,
+  boundValue,
+  runEffect,
+} from "./__fixtures__/test-helpers.ts";
 import { isItemQueryError } from "./error.ts";
 import type {
   ItemQuery,
@@ -93,7 +97,8 @@ function hydrates(
   return events.flatMap((event) =>
     event.type === "statement" &&
     event.statement.reader === "hydrate-chunk" &&
-    "fieldIDs" in event.statement.params === (kind === "fields")
+    (boundList(event.statement, "fieldID") !== undefined) ===
+      (kind === "fields")
       ? [event.statement]
       : [],
   );
@@ -108,12 +113,7 @@ function attachmentReads(events: readonly RunEvent[]): StatementRun[] {
 }
 
 function itemIDsBound(statement: StatementRun): number[] {
-  const { itemIDs } = statement.params;
-  if (typeof itemIDs === "string") return JSON.parse(itemIDs) as number[];
-  return Object.entries(statement.params)
-    .filter(([name]) => /^id\d+$/.test(name))
-    .map(([, param]) => param)
-    .filter((param): param is number => typeof param === "number");
+  return boundList(statement, "itemID")!;
 }
 
 function setField(
@@ -1180,9 +1180,7 @@ describe("collectQuery(ITEMS) sort", () => {
     const itemsRead = (name: string) =>
       hydrates(events, "fields")
         .filter((statement) =>
-          (
-            JSON.parse(statement.params["fieldIDs"] as string) as number[]
-          ).includes(fieldID(name)),
+          boundList(statement, "fieldID")!.includes(fieldID(name)),
         )
         .flatMap(itemIDsBound)
         .toSorted(byNumber);
@@ -2708,7 +2706,8 @@ describe("collectQuery(ITEMS) over several Libraries", () => {
       events.flatMap((event) =>
         event.type === "statement" && event.statement.reader === reader
           ? (event.statement.rows as { key: string }[]).map(
-              (row) => `${String(event.statement.params.libraryID)}/${row.key}`,
+              (row) =>
+                `${String(boundValue(event.statement, "libraryID = ?"))}/${row.key}`,
             )
           : [],
       );

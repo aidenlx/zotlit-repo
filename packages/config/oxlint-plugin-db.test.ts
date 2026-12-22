@@ -3,7 +3,6 @@ import { RuleTester } from "oxlint/plugins-dev";
 
 import {
   accountUserID,
-  inlinePrepared,
   itemQueryStatement,
   keyedReads,
   noDomainCast,
@@ -18,29 +17,6 @@ RuleTester.it = (name, fn) => {
 };
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },
-});
-
-tester.run("inline-prepared", inlinePrepared, {
-  valid: [
-    "const row = attachmentByKeyQuery.prepared(db).all({ libraryID, key })[0];",
-    "return lastItemIDQuery.prepared(db).all()[0]!.itemID;",
-    "rows = (query.prepared(client) as Statement).all(params);",
-    "fn.prepared = prepared;",
-  ],
-  invalid: [
-    {
-      code: "const stmt = itemsQuery.prepared(db);\nconst rows = stmt.all({ libraryID });",
-      errors: [{ messageId: "hoisted" }],
-    },
-    {
-      code: "export const prepared = tagsQuery.prepared(db);",
-      errors: [{ messageId: "hoisted" }],
-    },
-    {
-      code: "run(itemsQuery.prepared(db));",
-      errors: [{ messageId: "hoisted" }],
-    },
-  ],
 });
 
 const DOMAIN = "/repo/packages/db/src/lib/zt-attach.ts";
@@ -92,7 +68,7 @@ tester.run("no-domain-cast", noDomainCast, {
       options: [{ types: ["LinkMode"] }],
     },
     {
-      code: "const id = sql<number>`i.itemID`;",
+      code: "const rows = sql<{ mode: LinkMode }>`select linkMode as mode from itemAttachments`;",
       filename: QUERY,
       options: [{ types: ["LinkMode"] }],
     },
@@ -110,22 +86,15 @@ tester.run("no-domain-cast", noDomainCast, {
       options: [{ types: ["LinkMode"] }],
       errors: [{ messageId: "cast" }],
     },
-    {
-      code: "const mode = sql<LinkMode>`${itemAttachments.linkMode}`;",
-      filename: QUERY,
-      options: [{ types: ["LinkMode"] }],
-      errors: [{ messageId: "cast" }],
-    },
   ],
 });
 
 tester.run("item-query-statement", itemQueryStatement, {
   valid: [
     'import type { ItemQueryDatabase } from "./database.ts";',
-    'import { type ItemQueryDatabase, defineStatement } from "./database.ts";',
-    "const rows = yield* tagsStatement.all({ libraryID });",
+    'import { type ItemQueryDatabase, readRows } from "./database.ts";',
+    'const rows = yield* readRows("item-notes", itemNotes({ itemIDs }));',
     "const path = paths.get(collectionID);",
-    "for (const value of paths.values()) use(value);",
   ],
   invalid: [
     {
@@ -133,15 +102,11 @@ tester.run("item-query-statement", itemQueryStatement, {
       errors: [{ messageId: "direct" }],
     },
     {
-      code: "return db.select().from(items).where(eq(items.libraryID, libraryID)).all();",
-      errors: [{ messageId: "direct" }],
-    },
-    {
       code: "const row = client.get(sql`select max(itemID) as high from items`);",
       errors: [{ messageId: "direct" }],
     },
     {
-      code: "const rows = itemsQuery.prepared(client).all({ libraryID });",
+      code: "const rows = db.all(itemNotes({ itemIDs }));",
       errors: [{ messageId: "direct" }],
     },
   ],
@@ -149,25 +114,16 @@ tester.run("item-query-statement", itemQueryStatement, {
 
 tester.run("keyed-reads", keyedReads, {
   valid: [
-    'db.select().from(libraries).where(inArray(libraries.type, ["user", "group"])).all();',
-    "db.select().from(itemAttachments).where(inArray(itemAttachments.linkMode, [0, 1] as const)).all();",
-    "const row = noteQuery.prepared(db).all({ itemID })[0];",
+    "const rows = db.all(notes({ keys: jsonList(keys) }));",
+    "return keys.map((key) => byKey.get(key));",
   ],
   invalid: [
     {
-      code: "db.select().from(items).where(inArray(items.itemID, itemIDs)).all();",
+      code: "for (const itemID of itemIDs) rows.push(...db.all(note({ itemID })));",
       errors: [{ messageId: "keyed" }],
     },
     {
-      code: "db.select().from(items).where(inArray(items.itemID, [...itemIDs])).all();",
-      errors: [{ messageId: "keyed" }],
-    },
-    {
-      code: "for (const itemID of itemIDs) rows.push(...noteQuery.prepared(db).all({ itemID }));",
-      errors: [{ messageId: "keyed" }],
-    },
-    {
-      code: "return itemIDs.flatMap((itemID) => noteQuery.prepared(db).all({ itemID }));",
+      code: "return itemIDs.flatMap((itemID) => db.all(note({ itemID })));",
       errors: [{ messageId: "keyed" }],
     },
   ],

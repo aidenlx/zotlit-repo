@@ -655,7 +655,7 @@ describe("createNote", () => {
         ),
       ),
     };
-    client.$client.exec(`
+    client.sqlite.exec(`
       insert into itemTypes (itemTypeID, typeName) values (4, 'annotation');
       insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
         (90, ${ATTACHMENT_TYPE_ID}, '2025-01-01 00:00:00', '2025-01-01 00:00:00', 1, 'RGRPDF24'),
@@ -4714,7 +4714,7 @@ afterEach(async () => {
 });
 
 function openDbDeps(stack: AsyncDisposableStack) {
-  const db = stack.adopt(makeDb(), ({ client }) => client.$client.close());
+  const db = stack.adopt(makeDb(), ({ client }) => client.sqlite.close());
   const zoteroReads = stack.use(
     inProcessReadsService(sharedClientOpener(db.client)),
   );
@@ -4727,8 +4727,8 @@ function makeDbDeps() {
 
 function makeDb(): TestDeps["db"] {
   const client = createClient(":memory:");
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     ${seedWorksSql([])}
     insert into libraries (libraryID, type) values (2, 'group');
     insert into groups (groupID, libraryID, name) values (118, 2, 'Team');
@@ -4739,7 +4739,7 @@ function makeDb(): TestDeps["db"] {
 function seedItem(client: NodeDatabaseClient, item: Item): void {
   const { fields } = item;
   const held = `select itemID from items where itemID = ${item.itemID} or (libraryID = ${item.libraryID} and key = '${item.key}')`;
-  client.$client.exec(`
+  client.sqlite.exec(`
     delete from itemDataValues where valueID in (select valueID from itemData where itemID in (${held}));
     delete from itemData where itemID in (${held});
     delete from items where itemID in (${held});
@@ -4757,7 +4757,7 @@ function seedItem(client: NodeDatabaseClient, item: Item): void {
 }
 
 function forgetItem(client: NodeDatabaseClient, key: string): void {
-  client.$client.exec(
+  client.sqlite.exec(
     `delete from items where libraryID = 1 and key = '${key}';`,
   );
 }
@@ -4768,7 +4768,7 @@ function seedRelatedItems(
   related: readonly Item[],
 ): void {
   for (const item of related) seedItem(client, item);
-  client.$client.exec(`
+  client.sqlite.exec(`
     insert or ignore into relationPredicates (predicateID, predicate)
       values (1, 'dc:relation');
     ${related
@@ -4786,7 +4786,7 @@ function seedChildNotes(
   parentItemID: number,
   keys: readonly string[],
 ): void {
-  client.$client.exec(`
+  client.sqlite.exec(`
     insert into itemTypes (itemTypeID, typeName) values (98, 'note');
     ${keys
       .map(

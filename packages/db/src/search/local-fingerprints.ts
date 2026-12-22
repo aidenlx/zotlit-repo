@@ -1,7 +1,9 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { SQL } from "drizzle-orm";
-import { sql } from "drizzle-orm";
 
+import type { Sql } from "@zotlit/sqlite";
+import { sql } from "@zotlit/sqlite";
+
+import { largestItemID } from "./sql/queries.gen.ts";
 import { goneUnitSources } from "./units.ts";
 
 type ItemRows = readonly [last: number, count: number, mixed: number];
@@ -19,7 +21,7 @@ interface KeptRows {
 }
 
 export interface RowChange {
-  readonly removed: readonly SQL[];
+  readonly removed: readonly Sql[];
   readonly childrenMoved: boolean;
 }
 
@@ -43,7 +45,7 @@ interface Fingerprints {
 
 function readFingerprints(
   db: ZoteroDatabase,
-  hashes: SQL,
+  hashes: Sql,
   keptUpTo: number | null,
 ): Fingerprints {
   const row = db.get<{
@@ -60,27 +62,18 @@ function readFingerprints(
             sum(h) filter (where itemID <= ${keptUpTo}) % ${sql.raw(String(MIXED_RANGE))} as keptMixed`
     }
       from (select itemID, ${mixed} as h from (${hashes} limit -1))`,
-  );
-  const all = [Number(row?.count ?? 0), Number(row?.mixed ?? 0)] as const;
+  )!;
+  const all = [row.count, row.mixed ?? 0] as const;
   return {
-    last: Number(row?.last ?? 0),
+    last: row.last ?? 0,
     all,
-    kept:
-      keptUpTo === null
-        ? all
-        : [Number(row?.keptCount ?? 0), Number(row?.keptMixed ?? 0)],
+    kept: keptUpTo === null ? all : [row.keptCount ?? 0, row.keptMixed ?? 0],
   };
 }
 
-const largestItemID = (db: ZoteroDatabase) =>
-  Number(
-    db.get<{ last: number | null }>(sql`select max(itemID) as last from items`)
-      ?.last ?? 0,
-  );
-
 const itemHashes = sql`select itemID, itemID * ${ITEM_FACTOR} & ${WORD} as y from items`;
 
-const pairHashes = (pairs: SQL) =>
+const pairHashes = (pairs: Sql) =>
   sql`select itemID, ((itemID * ${ITEM_FACTOR} & ${WORD}) + (parentItemID * ${PARENT_FACTOR} & ${WORD})) & ${WORD} as y
     from (${pairs})`;
 
@@ -108,7 +101,7 @@ export function readRowMark(
   before: RowMark | null,
 ): { readonly mark: RowMark; readonly kept: KeptRows } {
   const keptUpTo =
-    before !== null && largestItemID(db) > before.rows[0]
+    before !== null && (db.get(largestItemID())!.last ?? 0) > before.rows[0]
       ? before.rows[0]
       : null;
   const items = readFingerprints(db, itemHashes, keptUpTo);
