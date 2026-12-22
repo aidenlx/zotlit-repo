@@ -12,7 +12,6 @@ import {
   unitIndexState,
   unitRanksBetween,
   unitRanksIn,
-  unitsInWindow,
   unitsUnderPapers,
 } from "./sql/queries.gen.ts";
 import type { SearchToken } from "./statements.ts";
@@ -33,8 +32,6 @@ export interface UnitTerm {
   readonly quoted: boolean;
   readonly excluded: boolean;
 }
-
-export const UNIT_RANKED_PER_HIT = 4;
 
 const UNIT_COLUMNS = [
   "text",
@@ -181,44 +178,6 @@ export interface UnitRow {
   readonly score: number;
 }
 
-export interface UnitWindow {
-  readonly seen: number;
-  readonly ranked: number;
-  readonly more: boolean;
-  readonly rows: UnitRow[];
-}
-
-export interface UnitWindowRequest {
-  readonly match: string;
-  readonly libraryIDs: readonly number[];
-  readonly limit: number;
-  readonly window: number;
-  readonly take: number;
-}
-
-export function unitWindow(
-  db: ZoteroDatabase,
-  { match, libraryIDs, limit, window, take }: UnitWindowRequest,
-): UnitWindow {
-  const [counts, ...rows] = db.all(
-    unitsInWindow({
-      match,
-      libraryIDs: JSON.stringify(libraryIDs),
-      limit,
-      window,
-      take,
-    }),
-  );
-  return {
-    seen: counts!.seen!,
-    ranked: counts!.ranked!,
-    more: counts!.more === 1,
-    rows: rows.map(
-      ({ seen: _seen, ranked: _ranked, more: _more, ...row }) => row as UnitRow,
-    ),
-  };
-}
-
 export interface UnitRank {
   readonly unitID: number;
   readonly rank: number;
@@ -236,7 +195,9 @@ export function unitWindowRanks(
     window,
     below = Number.MAX_SAFE_INTEGER,
     above = 0,
-  }: Pick<UnitWindowRequest, "match" | "window"> & {
+  }: {
+    readonly match: string;
+    readonly window: number;
     readonly below?: number | undefined;
     readonly above?: number | undefined;
   },
@@ -282,8 +243,9 @@ export function unitWindowRows(
     hit,
   }: {
     readonly ranks: readonly UnitRank[];
+    readonly libraryIDs: readonly number[];
     readonly hit: HitCondition | null;
-  } & Pick<UnitWindowRequest, "libraryIDs">,
+  },
 ): UnitRow[] {
   const rankOf = new Map(ranks.map(({ unitID, rank }) => [unitID, rank]));
   return db

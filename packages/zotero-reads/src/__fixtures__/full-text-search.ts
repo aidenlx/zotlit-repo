@@ -28,7 +28,6 @@ import {
   marksFailed,
   namedPapers,
   namesFailed,
-  searchUnits,
 } from "#worker/unit-search.ts";
 
 const TOKENIZER_VERSION = 1;
@@ -110,8 +109,6 @@ export const layerFixtureItemSearch: Layer.Layer<
             }),
           ),
         ),
-      searchUnits: (request) =>
-        onUnits((readWith) => searchUnits(readWith, request)),
       find: (request) => findFrom(request),
       findNext: (request, cursor) => findFrom(request, cursor),
       namedPapers: (request) =>

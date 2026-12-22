@@ -340,41 +340,6 @@ export const unitsFollowChanges = query<
   ["version"],
 );
 
-export type UnitsInWindowRow = {
-  kind: string | null;
-  key: string | null;
-  itemID: number | null;
-  attachmentID: number | null;
-  parentItemID: number | null;
-  libraryID: number | null;
-  score: number | null;
-  seen: number | null;
-  ranked: number | null;
-  more: number | null;
-};
-export const unitsInWindow = query<
-  {
-    match: string;
-    window: number;
-    take: number;
-    libraryIDs: string;
-    limit: number;
-  },
-  UnitsInWindowRow
->(
-  "with f as materialized (\n  select rowid as unitID, bm25(unitIndex, 2, 3, 1, 2) as rank from unitIndex\n  where unitIndex match ? order by rowid desc limit ? + 1\n), w as materialized (\n  select unitID, rank from f order by unitID desc limit ?\n), r as materialized (\n  select unitID, rank from w\n  where rank <= ifnull((select rank from w order by rank limit 1 offset ? - 1), rank)\n), s as materialized (\n  select u.kind, u.key, u.itemID, u.libraryID, r.rank\n  from r cross join unitIndexUnits as u on u.unitID = r.unitID\n  cross join json_each(?) as l on l.value = u.libraryID\n  order by r.rank, u.key, l.key limit ?\n)\nselect null as kind, null as key, null as itemID, null as attachmentID, null as parentItemID, null as libraryID,\n  null as score, (select count(*) from w) as seen, (select count(*) from r) as ranked,\n  (select count(*) from f) > ? as more\nunion all\nselect *, null, null, null from (\n  select s.kind, s.key, s.itemID, a.itemID, p.itemID, s.libraryID, -s.rank\n  from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID\n  left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID\n  left join itemAttachments as a on a.itemID = n.parentItemID\n  left join itemNotes as o on s.kind = 'note' and o.itemID = i.itemID\n  cross join items as p on p.itemID = case s.kind when 'annotation' then a.parentItemID when 'note' then o.parentItemID else i.itemID end\n  cross join itemTypesCombined as t on t.itemTypeID = p.itemTypeID\n  where t.typeName not in ('attachment', 'note', 'annotation')\n    and i.itemID not in (select itemID from deletedItems)\n    and p.itemID not in (select itemID from deletedItems)\n    and (s.kind <> 'annotation' or a.itemID not in (select itemID from deletedItems))\n  limit ?)",
-  [
-    "match",
-    "window",
-    "window",
-    "take",
-    "libraryIDs",
-    "window",
-    "window",
-    "limit",
-  ],
-);
-
 export type UnitsUnderPapersRow = { unitID: number };
 export const unitsUnderPapers = query<
   { paperIDs: string },
