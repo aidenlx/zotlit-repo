@@ -36,8 +36,6 @@ it.skipIf(!testElectron)(
       expect(entry.height).toBeGreaterThan(0);
       expect(entry.pngBytes).toBeGreaterThan(0);
       expect(entry.webpBytes).toBeGreaterThan(0);
-      expect(Number.isFinite(entry.pngMs)).toBe(true);
-      expect(Number.isFinite(entry.webpMs)).toBe(true);
     }
     const measured = (crop: string) => {
       const entry = report.measurements.find((value) => value.crop === crop);

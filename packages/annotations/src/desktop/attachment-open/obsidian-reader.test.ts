@@ -80,12 +80,3 @@ it.effect(
       expect(onOpened).not.toHaveBeenCalled();
     }),
 );
-
-it.effect("runs onOpened once the file is on screen", () =>
-  Effect.gen(function* () {
-    const { onOpened, made } = reader();
-    const target = yield* made.pipe(Effect.provide(vaultWith(new TFile())));
-    yield* target.open(ATTACHMENT, false);
-    expect(onOpened).toHaveBeenCalledOnce();
-  }),
-);

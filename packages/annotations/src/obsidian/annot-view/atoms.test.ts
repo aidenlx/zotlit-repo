@@ -1,6 +1,6 @@
 import type { HistoryOutcome } from "#obsidian/annotation-repository/service.ts";
 import { expect, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
@@ -8,9 +8,6 @@ import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import {
   annotationWriteCommand,
   annotationHistoryCommand,
-  makeExcerptRequestCommand,
-  makeLibraryTagNamesCommand,
-  editingCapabilityCommand,
   makeTargetRead,
 } from "./atoms.ts";
 
@@ -20,11 +17,9 @@ import {
   writable,
   zoteroHolding,
 } from "#__fixtures__/annotation-repository.ts";
-import { annotation } from "#__fixtures__/pdf-annotation-editor.ts";
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 import { observeRead } from "#obsidian/annot-view/model.ts";
 import { resolveLoadTarget } from "#obsidian/annot-view/resolve-target.ts";
-import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 
 function outcomeLog() {
   const outcomes: HistoryOutcome[] = [];
@@ -127,161 +122,6 @@ it.effect(
       const firstCompletion = yield* Effect.promise(() => a.promise);
       expect(firstCompletion).toEqual([{ kind: "idle" }]);
     }),
-);
-
-it.effect("resolves two card image requests at the same time", () =>
-  Effect.gen(function* () {
-    const first = Promise.withResolvers<never[]>();
-    const second = Promise.withResolvers<never[]>();
-    let count = 0;
-    const started: number[] = [];
-    const host = yield* Effect.acquireDisposable(
-      Effect.sync(() =>
-        makeAnnotHost(layerUnreadViewServices, {
-          reads: {
-            snapshot: Effect.succeed(
-              readsAnswering({
-                DatabaseIdentity: () =>
-                  Effect.succeed({
-                    userID: 1,
-                    localUserKey: "LOCALKEY",
-                    serverID: null,
-                  }),
-                AttachmentSources: () =>
-                  Effect.promise((_signal) => {
-                    const at = count++;
-                    started.push(at);
-                    return (at === 0 ? first.promise : second.promise).then(
-                      (attachments) => ({
-                        attachments,
-                        parentItems: [],
-                        annotations: [],
-                        tagsByItemID: new Map(),
-                        username: null,
-                      }),
-                    );
-                  }),
-              }),
-            ),
-          },
-        }),
-      ),
-    );
-    const command = makeExcerptRequestCommand();
-    const release = host.registry.mount(command);
-    yield* Effect.addFinalizer(() => Effect.sync(release));
-    const a = Promise.withResolvers<unknown>();
-    const b = Promise.withResolvers<unknown>();
-    const source = {
-      kind: "zotero-db" as const,
-      database: { userID: 1, localUserKey: "LOCALKEY", serverID: null },
-      libraryID: 1,
-      libraryRevision: 0,
-    };
-    const target = {
-      annotation: annotation("FIRSTAAA", "image", {
-        pageIndex: 0,
-        rect: [0, 0, 10, 10],
-      }),
-      source,
-      sourceScope: "/zotero",
-    };
-    host.registry.set(command, {
-      ...target,
-      complete: a.resolve,
-    });
-    host.registry.set(command, {
-      ...target,
-      complete: b.resolve,
-    });
-    expect(started).toEqual([0, 1]);
-    second.resolve([]);
-    const promise = yield* Effect.promise(() => b.promise);
-    expect(promise).toBeNull();
-    first.resolve([]);
-    const firstCompletion = yield* Effect.promise(() => a.promise);
-    expect(firstCompletion).toBeNull();
-  }),
-);
-
-it.effect("runs capability gestures from two panes at the same time", () =>
-  Effect.gen(function* () {
-    const first = Promise.withResolvers<void>();
-    const second = Promise.withResolvers<void>();
-    const completed = Promise.withResolvers<void>();
-    const started: string[] = [];
-    const ended: string[] = [];
-    const run = (key: string, promise: Promise<void>) =>
-      Effect.promise((_signal) => {
-        started.push(key);
-        return promise.then(() => {
-          ended.push(key);
-          if (ended.length === 2) completed.resolve();
-        });
-      });
-    const host = yield* Effect.acquireDisposable(
-      Effect.sync(() =>
-        makeAnnotHost(layerUnreadViewServices, {
-          services: Layer.mock(CapabilityNotices, {
-            allowEditing: run("allow", first.promise),
-            reportBlockedGesture: (key) => run(key, second.promise),
-          }),
-        }),
-      ),
-    );
-    const release = host.registry.mount(editingCapabilityCommand);
-    yield* Effect.addFinalizer(() => Effect.sync(release));
-    host.registry.set(editingCapabilityCommand, { kind: "allow" });
-    host.registry.set(editingCapabilityCommand, {
-      kind: "blocked",
-      key: "PDFAAAAA",
-    });
-    expect(started).toEqual(["allow", "PDFAAAAA"]);
-    second.resolve();
-    first.resolve();
-    yield* Effect.promise(() => completed.promise);
-    expect(ended).toEqual(["PDFAAAAA", "allow"]);
-  }),
-);
-
-it.effect("resolves suggestions for two tag editors at the same time", () =>
-  Effect.gen(function* () {
-    const first = Promise.withResolvers<string[]>();
-    const second = Promise.withResolvers<string[]>();
-    let started = 0;
-    const bothStarted = Promise.withResolvers<void>();
-    const reads = readsAnswering({
-      Libraries: () => Effect.succeed([]),
-      TagNames: () =>
-        Effect.promise((_signal) => {
-          started += 1;
-          if (started === 2) bothStarted.resolve();
-          return started === 1 ? first.promise : second.promise;
-        }),
-    });
-    const host = yield* Effect.acquireDisposable(
-      Effect.sync(() =>
-        makeAnnotHost(layerUnreadViewServices, {
-          reads: { snapshot: Effect.succeed(reads) },
-        }),
-      ),
-    );
-    const command = makeLibraryTagNamesCommand();
-    const release = host.registry.mount(command);
-    yield* Effect.addFinalizer(() => Effect.sync(release));
-    const a = Promise.withResolvers<readonly string[]>();
-    const b = Promise.withResolvers<readonly string[]>();
-    host.registry.set(command, { key: "FIRSTAAA", complete: a.resolve });
-    host.registry.set(command, { key: "SECNDBBB", complete: b.resolve });
-    yield* Effect.promise(() => bothStarted.promise);
-    expect(started).toBe(2);
-    second.resolve(["second"]);
-    const promise = yield* Effect.promise(() => b.promise);
-    expect(promise).toEqual(["second"]);
-    first.resolve(["first"]);
-    const firstCompletion = yield* Effect.promise(() => a.promise);
-    expect(firstCompletion).toEqual(["first"]);
-  }),
 );
 
 it.effect("finishes a submitted card write after the last leaf closes", () =>

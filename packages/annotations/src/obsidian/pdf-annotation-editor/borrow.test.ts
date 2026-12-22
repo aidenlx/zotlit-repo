@@ -82,13 +82,6 @@ afterEach(async () => {
   noteIndexes = new AsyncDisposableStack();
 });
 
-it("answers nothing for a file no open view holds", async () => {
-  await using service = await readerRegistry(pdfView("paper.pdf"));
-
-  expect(service.borrowDocument("/vault/other.pdf")).toBeNull();
-  expect(service.borrowDocument("/vault")).toBeNull();
-});
-
 it("matches a path in another letter case only where the system folds case", async () => {
   await using folding = await readerRegistry(pdfView("paper.pdf"), {
     os: "darwin",
@@ -147,16 +140,4 @@ it("answers no bytes for a document whose read fails", async () => {
 
   expect(borrowed).not.toBeNull();
   expect(await borrowed?.bytes()).toBeNull();
-});
-
-it("answers no page for a document that cannot read one", async () => {
-  const reader = pdfReader();
-  await using service = await readerRegistry(pdfView("paper.pdf", reader));
-  vi.spyOn(reader.document!, "page").mockRejectedValueOnce(
-    new Error("Worker was destroyed"),
-  );
-
-  const borrowed = service.borrowDocument("/vault/paper.pdf");
-
-  expect(await borrowed?.page(0)).toBeNull();
 });

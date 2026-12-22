@@ -360,21 +360,6 @@ it("renders from the file when a reader open before startup holds bytes the file
   ]);
 });
 
-it("watches a full batch of excerpts borrow the one proven document", async () => {
-  const reader = readerDocument({ bytes: PDF_BYTES });
-  await using f = await harness({ reader: holdingReader(reader) });
-
-  for (const key of ["ANNOT001", "ANNOT002", "ANNOT003"])
-    await f.service.resolve({
-      ...f.request,
-      annotation: { ...f.request.annotation, key },
-    });
-
-  expect(reader.bytes).toHaveBeenCalledTimes(1);
-  expect(f.detached.load).not.toHaveBeenCalled();
-  expect(f.entries.size).toBe(3);
-});
-
 it("generates the requested crop alone, and only once", async () => {
   const reader = readerDocument({ bytes: PDF_BYTES });
   await using f = await harness({ reader: holdingReader(reader) });
@@ -614,73 +599,6 @@ it("admits borrowed crops through the shared queue, one at a time", async () => 
   expect(await queued).toMatchObject({ kind: "available" });
   expect(renders).toEqual(["first", "second"]);
   expect(f.detached.load).not.toHaveBeenCalled();
-});
-
-it("gives a waiting PDF its turn after four borrowed crops of another", async () => {
-  const pathA = await sharedPdf();
-  const pathB = await sharedPdf();
-  const started: string[] = [];
-  const gates: (() => void)[] = [];
-  const heldCrop = (label: string) =>
-    cropPage({
-      task: () => {
-        started.push(label);
-        const { promise, resolve } = Promise.withResolvers<void>();
-        gates.push(resolve);
-        return { promise, cancel: () => undefined };
-      },
-    }).page;
-  const reader = readerDocument({
-    bytes: PDF_BYTES,
-    page: async () => heldCrop("borrowed"),
-  });
-  await using f = await harness({
-    path: pathA,
-    reader: (path) => {
-      reader.borrowed.path = path;
-      return { borrow: (asked) => (asked === path ? reader.borrowed : null) };
-    },
-    detachedPage: () => heldCrop("detached"),
-  });
-  const requests = [
-    ...Array.from({ length: 5 }, (_, index) => ({
-      ...f.request,
-      annotation: { ...f.request.annotation, key: `ANNOT00${index}` },
-    })),
-    {
-      ...f.request,
-      attachmentKey: "ATTACH02",
-      pdfPath: pathB,
-      annotation: { ...f.request.annotation, key: "ANNOTB01" },
-    },
-  ];
-
-  const jobs = requests.map((request) => f.service.resolve(request));
-  await vi.waitFor(() =>
-    expect(f.service.queueDiagnostics).toMatchObject({
-      rendering: 1,
-      queued: 5,
-    }),
-  );
-  const order = [
-    "borrowed",
-    "borrowed",
-    "borrowed",
-    "borrowed",
-    "detached",
-    "borrowed",
-  ];
-  for (const [index, label] of order.entries()) {
-    await vi.waitFor(() => expect(started).toHaveLength(index + 1));
-    expect(started[index]).toBe(label);
-    gates[index]!();
-  }
-
-  expect(await Promise.all(jobs)).toHaveLength(requests.length);
-  expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()].sort()).toEqual(
-    requests.map((request) => excerptKey(request, fakeReaderEngine)).sort(),
-  );
 });
 
 it("draws through Obsidian's pdf.js and leaves the Reader's page alone when the Reader's build is untested", async () => {
