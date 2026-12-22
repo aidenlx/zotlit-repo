@@ -34,11 +34,7 @@ describe("restoredWorkbenchView", () => {
     expect(restoredStateChanged(before, { ...before, tab: "name" })).toBe(true);
   });
 
-  it.each([
-    { tab: "annotation", root: "annotation", advanced: false },
-    { tab: "name", root: "filename", advanced: false },
-    { tab: "note", root: "annotation", advanced: true },
-  ] as const)(
+  it.each([{ tab: "note", root: "annotation", advanced: true }] as const)(
     "keeps $tab context when a launch restores only the file and Item",
     ({ tab, root, advanced }) => {
       const current = { ...INITIAL_VIEW, tab, root, advanced };

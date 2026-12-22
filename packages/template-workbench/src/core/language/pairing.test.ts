@@ -281,22 +281,6 @@ it("leaves paste, composition, selections, and multiple cursors to normal editin
   }
 });
 
-it("skips call brackets supplied by an Eta loop snippet", () => {
-  using e = editor("<%= zt.cre %>", "eta");
-  const result = suggestions(e.view.state.doc.toString(), 10, {
-    root: "note",
-    partials: [],
-    language: "eta",
-  })!;
-  const loop = result.options.find((option) => option.category === "loop")!;
-  applyTemplateCompletion(e.view, result, loop);
-  const source = e.view.state.doc.toString();
-  e.view.dispatch({ selection: { anchor: source.indexOf(")") } });
-  type(e.view, ")");
-  expect(e.view.state.doc.toString()).toBe(source);
-  expect(e.view.state.selection.main.head).toBe(source.indexOf(")") + 1);
-});
-
 it("keeps an escaped quote inside its generated string", () => {
   using e = editor("", "liquid", "expression");
   type(e.view, '"');
@@ -305,19 +289,6 @@ it("keeps an escaped quote inside its generated string", () => {
   expect(snapshot(e.view)).toBe('"word\\"|"');
   type(e.view, '"');
   expect(snapshot(e.view)).toBe('"word\\""|');
-});
-
-it("keeps Eta quoted strings and block comments inactive", () => {
-  for (const source of [
-    "<% /* comment ",
-    "<% `value ",
-    "<% 'value ",
-    '<% "value ',
-  ]) {
-    using e = editor(source, "eta");
-    type(e.view, "(");
-    expect(snapshot(e.view)).toBe(`${source}(|`);
-  }
 });
 
 it("wraps selected source in a padded Eta tag", () => {

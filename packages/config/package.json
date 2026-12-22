@@ -140,6 +140,8 @@
     "@shadcn/lint": "0.2.5",
     "@types/node": "catalog:",
     "effect": "catalog:",
+    "eslint-plugin-no-unsanitized": "^4.1.5",
+    "eslint-plugin-obsidianmd": "^0.5.1",
     "jsonc-parser": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",

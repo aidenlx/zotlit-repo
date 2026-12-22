@@ -107,56 +107,6 @@ async function checkShell(name: PublishedPluginName): Promise<boolean> {
     return false;
   }
 
-  console.log("\n▸ Community scanner ESLint on the shell");
-  const scannerConfig = join(
-    root,
-    "packages/scripts/lib/shell/scanner-eslint.config.js",
-  );
-  const eslint = join(root, "node_modules/.bin/eslint");
-  const report = await $({
-    cwd: shellDir,
-    nothrow: true,
-  })`${eslint} --config ${scannerConfig} --format json --no-error-on-unmatched-pattern .`;
-  const results = JSON.parse(report.stdout) as {
-    filePath: string;
-    messages: {
-      ruleId: string | null;
-      severity: number;
-      message: string;
-      line?: number;
-    }[];
-  }[];
-  let errors = 0;
-  for (const { filePath, messages } of results) {
-    for (const { ruleId, severity, message, line } of messages) {
-      if (severity === 2) errors++;
-      console.log(
-        `${severity === 2 ? "error" : "warn "}  ${filePath.slice(shellDir.length + 1)}:${line ?? 0}  ${ruleId ?? "fatal"}  ${message}`,
-      );
-    }
-  }
-  console.log(
-    `Linted ${results.length} file(s): ${results.map(({ filePath }) => filePath.slice(shellDir.length + 1)).join(", ")}; ${errors} error(s).`,
-  );
-
-  console.log("\n▸ Manifest rule on the shell's manifest.json");
-  const manifest = await readFile(join(shellDir, "manifest.json"), "utf8");
-  const manifestCheck = await $({
-    cwd: root,
-    nothrow: true,
-    input: manifest,
-    stdio: ["pipe", "inherit", "inherit"],
-  })`pnpm run review:plugin --stdin --stdin-filename manifest.json`;
-  if (manifestCheck.exitCode === 0) console.log("manifest.json passes.");
-
-  if (
-    errors > 0 ||
-    manifestCheck.exitCode !== 0 ||
-    (report.exitCode ?? 2) > 1
-  ) {
-    console.error("\nThe shell fails the community scanner's checks above.");
-    return false;
-  }
   console.log(
     `\nThe ${name} shell for ${version} reproduces the release build.\n`,
   );

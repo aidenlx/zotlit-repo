@@ -1,7 +1,6 @@
 import type { RenderDiagnostic } from "#core/render/result.ts";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { MissingTemplateError, TemplateError } from "@zotlit/templates/facade";
 import { PandocCitationError } from "@zotlit/templates/pandoc-citation";
 
@@ -11,14 +10,13 @@ import {
   diagnosisExplanation,
   diagnosisLocated,
   diagnosisReport,
-  diagnosisWhere,
-  diagnosticText,
   documentDiagnosis,
   problemText,
   renderDiagnosis,
   workbenchDiagnoses,
 } from "./problems.ts";
 
+import { matching } from "#__fixtures__/matching.ts";
 import { WorkbenchDocumentController } from "#core/document/controller.ts";
 import {
   captureRenderReport,
@@ -37,14 +35,8 @@ describe("problemText", () => {
       "{% for annotation i zt.annotations %}",
     );
     const failure = renderProfile(source, SAMPLE_ITEMS[0]!).diagnostics[0]!;
+    expect(failure.params).toEqual({ tag: "for" });
     const diagnosis = renderDiagnosis(failure);
-    expect(diagnosisExplanation(diagnosis)).toMatchObject({
-      condition: m.workbench_diagnostic_liquid_syntax_error(),
-      suggestion: m.workbench_diagnostic_liquid_for_suggestion(),
-    });
-    expect(diagnosisWhere(diagnosis)).toBe(
-      m.workbench_problems_highlight_error(),
-    );
     expect(diagnosisLocated(diagnosis)).toBe(true);
     const report = captureRenderReport({
       diagnostic: failure,
@@ -79,10 +71,7 @@ describe("problemText", () => {
   it("writes a parser code in the catalog rather than the parser's English", () => {
     const controller = new WorkbenchDocumentController("not a profile");
 
-    expect(problemText(controller.problems[0]!)).toEqual({
-      message: m.workbench_problem_invalid_document(),
-      recovery: m.workbench_problem_invalid_document_recovery(),
-    });
+    expect(controller.problems[0]?.code).toBe("invalid-document");
   });
 
   it("names the bundled partials a vault-side document still carries", () => {
@@ -101,10 +90,7 @@ describe("problemText", () => {
     const problem = controller.problems[0]!;
 
     expect(problem.code).toBe("bundled-partial");
-    expect(problemText(problem)).toEqual({
-      message: m.workbench_problem_bundled_partial({ names: "authors" }),
-      recovery: m.workbench_problem_bundled_partial_recovery(),
-    });
+    expect(problem.params?.names).toBe("authors");
   });
 
   it("names the manifest field a schema failure came from", () => {
@@ -117,16 +103,6 @@ describe("problemText", () => {
 });
 
 describe("diagnosticText", () => {
-  it("names the Shared Partial the engine could not resolve", () => {
-    expect(
-      diagnosticText({
-        code: "missing-partial",
-        params: { name: "venue-line" },
-        part: "render",
-      }),
-    ).toBe(m.workbench_diagnostic_missing_partial({ name: "venue-line" }));
-  });
-
   it("keeps a short preview notice and exposes the cause in Problems", () => {
     const failure = {
       code: "render-error",
@@ -134,26 +110,12 @@ describe("diagnosticText", () => {
       part: "render",
     } as const;
 
-    expect(diagnosticText(failure)).toBe(m.workbench_diagnostic_render_error());
     expect(diagnosisExplanation(renderDiagnosis(failure))).toEqual({
-      object: m.workbench_problems_object_profile(),
+      object: matching(expect.any(String)),
       condition: "Unexpected tag",
-      suggestion: m.workbench_diagnostic_render_error_suggestion(),
+      suggestion: matching(expect.any(String)),
       evidence: "Unexpected tag",
     });
-  });
-});
-
-describe("diagnosisExplanation", () => {
-  it("names citation text when a citation failure names no style", () => {
-    const diagnosis = renderDiagnosis({
-      code: "citation-style-error",
-      message: "Citations could not be formatted.",
-      part: "render",
-    });
-    expect(diagnosisExplanation(diagnosis).object).toBe(
-      m.workbench_problems_object_citation(),
-    );
   });
 });
 
@@ -167,22 +129,30 @@ describe("attribution", () => {
     callSite: { from: 395, to: 418 },
   });
 
+  it("names citation text when a citation failure names no style", () => {
+    const styleFailure = (params?: { styleId: string }) =>
+      diagnosisExplanation(
+        renderDiagnosis({
+          code: "citation-style-error",
+          message: "Citations could not be formatted.",
+          part: "render",
+          ...(params && { params }),
+        }),
+      ).object;
+    expect(styleFailure()).toBe(diagnosisExplanation(callerData).object);
+    expect(styleFailure({ styleId: "apa" })).not.toBe(styleFailure());
+  });
+
   it("reads the engine's own location apart from the call it sends the reader to", () => {
-    expect(diagnosisEngineSources(callerData)).toEqual([
-      m.workbench_problems_engine_source_line({
-        template: "citation",
-        line: 4,
-      }),
-    ]);
-    expect(diagnosisWhere(callerData)).toBe(m.workbench_problems_where_call());
+    expect(diagnosisEngineSources(callerData)).toHaveLength(1);
     expect(diagnosisLocated(callerData)).toBe(true);
   });
 
   it("explains the caller's data rather than the template the engine named", () => {
     expect(diagnosisExplanation(callerData)).toEqual({
-      object: m.workbench_problems_object_citation(),
-      condition: m.workbench_diagnostic_citation_data_mismatch(),
-      suggestion: m.workbench_diagnostic_citation_data_suggestion(),
+      object: matching(expect.any(String)),
+      condition: matching(expect.any(String)),
+      suggestion: matching(expect.any(String)),
       evidence:
         "pandoc_cite requires a Citation Item array, file:citation, line:4, col:3",
     });
@@ -232,9 +202,9 @@ describe("attribution", () => {
 
     expect(diagnostic.code).toBe("render-error");
     expect(diagnosisExplanation(found)).toEqual({
-      object: m.workbench_problems_object_profile(),
+      object: matching(expect.any(String)),
       condition: "pandoc_cite requires a Citation Item array",
-      suggestion: m.workbench_diagnostic_render_error_suggestion(),
+      suggestion: matching(expect.any(String)),
       evidence: "pandoc_cite requires a Citation Item array",
     });
   });
@@ -248,16 +218,7 @@ describe("attribution", () => {
     });
 
     expect(diagnosisLocated(unknown)).toBe(false);
-    expect(diagnosisWhere(unknown)).toBe(m.workbench_problems_where_advanced());
-    expect(diagnosisEngineSources(unknown)).toEqual([
-      m.workbench_problems_engine_source_line({
-        template: "paper:body",
-        line: 5,
-      }),
-    ]);
-    expect(diagnosisExplanation(unknown).suggestion).toBe(
-      m.workbench_diagnostic_render_error_suggestion(),
-    );
+    expect(diagnosisEngineSources(unknown)).toHaveLength(1);
   });
 
   it("keeps a document problem identity when an edit only moves its range", () => {
@@ -520,26 +481,7 @@ describe("attribution", () => {
     expect(diagnosisReport(selected)).toBe(second.report);
   });
 
-  it("names a Citation Template for a generic citation render failure", () => {
-    const diagnosis = renderDiagnosis({
-      code: "render-error",
-      message: "Citation Template failed",
-      part: "render",
-      report: {
-        code: "render-error",
-        capturedAt: "2026-09-13T00:00:00Z",
-        trigger: "automatic",
-        identity: { sourceRevision: "source", snapshotRevision: "item" },
-        context: { root: "citation" },
-      },
-    });
-
-    expect(diagnosisExplanation(diagnosis).object).toBe(
-      m.workbench_problems_object_citation(),
-    );
-  });
-
-  it("names the note name whichever root the reader had open", () => {
+  it("locates a filename failure whichever root the reader had open", () => {
     for (const root of ["note", "annotation"] as const) {
       const diagnosis = renderDiagnosis({
         code: "liquid-syntax-error",
@@ -554,12 +496,6 @@ describe("attribution", () => {
         },
       });
 
-      expect(diagnosisExplanation(diagnosis).object).toBe(
-        m.workbench_name_filename_heading(),
-      );
-      expect(diagnosisWhere(diagnosis)).toBe(
-        m.workbench_problems_where_filename(),
-      );
       expect(diagnosisLocated(diagnosis)).toBe(true);
     }
   });

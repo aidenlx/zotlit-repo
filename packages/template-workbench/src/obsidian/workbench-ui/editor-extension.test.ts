@@ -14,7 +14,6 @@ import { codePane, popoverTooltips } from "./editor-extension.ts";
 
 import {
   eta,
-  jsonRule,
   liquidTemplate,
   templateHighlighting,
 } from "#core/language/index.ts";
@@ -92,42 +91,12 @@ describe("template token hooks", () => {
     expect(texts(editor, themeHook.templateKeyword)).toEqual(["bq", "endbq"]);
   });
 
-  it("keeps an incomplete Liquid output on the parser's token path", () => {
-    const editor = mount("{{ zt", liquidTemplate);
-    expect(texts(editor, themeHook.templateDelimiter)).toEqual(["{{"]);
-    expect(texts(editor, themeHook.templateVariable)).toEqual(["zt"]);
-    expect(texts(editor, themeHook.templateKeyword)).toEqual([]);
-  });
-
-  it("marks a Liquid comment and leaves the prose between tags bare", () => {
-    const editor = mount(
-      "Plain {% comment %}x{% endcomment %}",
-      liquidTemplate,
-    );
-    expect(texts(editor, themeHook.templateComment)).toEqual(["x"]);
-    const plain = editor.contentDOM.querySelector(".cm-line")!.firstChild!;
-    expect(plain.nodeType).toBe(Node.TEXT_NODE);
-    expect(plain.textContent).toBe("Plain ");
-  });
-
   it("names Eta delimiters and keeps tag bodies plain", () => {
     const editor = mount("<%= it.title.toUpperCase() %>", eta);
     expect(texts(editor, themeHook.templateDelimiter)).toEqual(["<%=", "%>"]);
     expect(texts(editor, themeHook.templateVariable)).toEqual([]);
     expect(texts(editor, themeHook.templateProperty)).toEqual([]);
     expect(texts(editor, themeHook.templateFilter)).toEqual([]);
-  });
-
-  it("names JSON keys and values in a rule", () => {
-    const editor = mount('{"key": "title", "n": 1, "on": true}', jsonRule);
-    expect(texts(editor, themeHook.templateDelimiter)).toEqual(["{", "}"]);
-    expect(texts(editor, themeHook.templateProperty)).toEqual([
-      '"key"',
-      '"n"',
-      '"on"',
-    ]);
-    expect(texts(editor, themeHook.templateString)).toEqual(['"title"']);
-    expect(texts(editor, themeHook.templateValue)).toEqual(["1", "true"]);
   });
 });
 

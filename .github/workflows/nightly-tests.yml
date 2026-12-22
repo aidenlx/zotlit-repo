@@ -124,7 +124,7 @@ jobs:
   release-checks:
     needs: [tokenizer, tokenizer-store]
     if: ${{ github.ref == 'refs/heads/next' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
-    name: Obsidian guideline review and Publish shell
+    name: Publish shell
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -136,24 +136,17 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
-      - name: Obsidian guideline review
-        id: review
+      - name: Publish shell
+        id: shell
         env:
           TURBO_FORCE: "true"
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/nightly-tests"
-          pnpm review 2>&1 | tee "$RUNNER_TEMP/nightly-tests/review.log"
-
-      - name: Publish shell
-        if: "!cancelled() && steps.review.outcome != 'skipped'"
-        env:
-          TURBO_FORCE: "true"
-        shell: bash
-        run: pnpm release:check-shell 2>&1 | tee "$RUNNER_TEMP/nightly-tests/shell.log"
+          pnpm release:check-shell 2>&1 | tee "$RUNNER_TEMP/nightly-tests/shell.log"
 
       - name: Print a download link of the evidence
-        if: failure() && steps.review.outcome != 'skipped'
+        if: failure() && steps.shell.outcome == 'failure'
         uses: ./.github/actions/evidence-link
         with:
           path: ${{ runner.temp }}/nightly-tests

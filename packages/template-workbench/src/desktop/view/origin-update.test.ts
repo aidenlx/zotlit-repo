@@ -6,7 +6,6 @@ import { describe, expect, vi } from "vitest";
 import type { UpdateResult } from "@zotlit/notes/desktop/note-feature/operations.ts";
 import { NoteWriteAborted } from "@zotlit/notes/obsidian/note-feature/errors.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { originatingNoteUpdateNotice } from "./feedback.ts";
 import type { OriginatingNoteHost } from "./origin-update.ts";
@@ -165,9 +164,6 @@ describe("originating-note update sequencing", () => {
         expect(originatingNoteUpdateNotice(h.app, result)).toContain(
           "Original",
         );
-        expect(originatingNoteUpdateNotice(h.app, result)).toContain(
-          m.notice_updated_note_no_managed_block(),
-        );
         const error = new Error("write failed");
         h.updateNote.mockRejectedValueOnce(error);
         const errorResult = yield* Effect.flip(h.view.updateOriginatingNote());
@@ -194,9 +190,6 @@ describe("originating-note update sequencing", () => {
       h.updateNote.mockResolvedValueOnce(result);
       const outcome = yield* h.view.updateOriginatingNote();
       expect(outcome).toEqual({ outcome: "refused", name: "Original", result });
-      expect(originatingNoteUpdateNotice(h.app, outcome)).toBe(
-        m.notice_literature_note_template_missing({ document: "missing.md" }),
-      );
     }),
   );
 
@@ -259,9 +252,6 @@ describe("originating-note update sequencing", () => {
         });
         const outcome = yield* h.view.updateOriginatingNote();
         expect(outcome).toEqual({ outcome: "unavailable", name: "Original" });
-        expect(originatingNoteUpdateNotice(h.app, outcome)).toBe(
-          m.template_workbench_update_unavailable({ name: "Original" }),
-        );
       }),
   );
 

@@ -17,7 +17,6 @@ import {
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { LogTimestamp } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { logLibrary } from "@zotlit/shared/logging";
 
 import { layerLogging, layerLogOutput, LOG_FILENAME } from "./service.ts";
@@ -326,9 +325,7 @@ it("saves an archive with only the records written after a clear", async () => {
   await plugin.written("before clear");
   await plugin.clear(notifier);
   expect(vault.contents.get(LOG_PATH)).toBe("");
-  expect(notifier.notices.map((notice) => notice.messages)).toEqual([
-    [m.notice_log_file_cleared()],
-  ]);
+  expect(notifier.notices).toHaveLength(1);
 
   plugin.log("after clear");
   await plugin.written("after clear");

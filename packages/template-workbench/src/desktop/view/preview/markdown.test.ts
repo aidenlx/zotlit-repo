@@ -42,7 +42,7 @@ it("passes managed Markdown whole and unloads each renderer's children when repl
       const [, markdown, target, , owner] = args;
       expect(isDraftMarkdown(target)).toBe(true);
       owner.addChild(new RenderChild());
-      target.textContent = markdown;
+      target.appendChild(document.createElement("p")).textContent = markdown;
     },
   );
   const el = document.createElement("div");
@@ -57,11 +57,18 @@ it("passes managed Markdown whole and unloads each renderer's children when repl
       rendered.resolve,
     );
     await expect(rendered.promise).resolves.toBe(false);
-    expect(el.textContent).toBe(markdown);
+    expect(renderer.render).toHaveBeenLastCalledWith(
+      app,
+      markdown,
+      expect.any(HTMLElement),
+      "notes/current.md",
+      expect.any(Component),
+    );
+    expect(el.querySelector("p")).not.toBeNull();
     expect(el.dataset["zotlitPreviewPending"]).toBeUndefined();
     close();
     expect(unloaded).toHaveBeenCalledTimes(index + 1);
-    expect(el.textContent).toBe("");
+    expect(el.hasChildNodes()).toBe(false);
   }
 });
 

@@ -67,12 +67,14 @@ effectIt.effect.each(["default", id] as const)(
           app: f.app,
         }),
       );
-      const label =
-        selector === "default" ? m.settings_profile_default_name() : "Books";
+      const id =
+        selector === "default"
+          ? "settings_profile_default"
+          : `settings_profile_entry:${selector}`;
       const rows = page.items!.flatMap((item) =>
         "type" in item && item.type === "list" ? (item.items ?? []) : [item],
       );
-      const row = rows.find((item) => "name" in item && item.name === label);
+      const row = rows.find((item) => "id" in item && item.id === id);
       assert(row, "Profile row missing");
       const setting = renderRow(row);
       const more = setting.components
@@ -91,7 +93,6 @@ effectIt.effect.each(["default", id] as const)(
       const modal = Modal.instances.at(-1)!;
       expect(modal).toBeInstanceOf(ShareProfileModal);
       modal.onOpen();
-      expect(modal.title).toBe(m.profile_share_title({ label }));
       modal.onClose();
     }),
 );

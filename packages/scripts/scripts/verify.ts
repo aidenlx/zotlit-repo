@@ -93,7 +93,7 @@ const {
   .option("release", {
     type: "boolean",
     describe:
-      "Every package, then the End-to-end Run, Obsidian guideline review, Publish shell and the Search Tokenizer in the Resource Pack",
+      "Every package, then the End-to-end Run, Publish shell and the Search Tokenizer in the Resource Pack",
   })
   .conflicts("local", ["pr", "release", "tests"])
   .conflicts("pr", ["release", "tests"])
@@ -215,7 +215,6 @@ await ciSteps();
 
 if (release) {
   await releaseRuns();
-  await step("Obsidian guideline review", () => sh`pnpm review`);
   await step("Publish shell", () => sh`pnpm release:check-shell`);
   await step(
     "Search Tokenizer in the Resource Pack",

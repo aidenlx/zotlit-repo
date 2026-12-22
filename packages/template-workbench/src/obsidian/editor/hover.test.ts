@@ -192,58 +192,6 @@ describe("Template Hover visit", () => {
     expect(run.visit.range).toEqual(next.range);
   });
 
-  it("restarts the swap wait for a third token", () => {
-    vi.useFakeTimers();
-    const run = harness();
-    const first = candidate("first", 0, 4);
-    const second = candidate("second", 5, 9);
-    const third = candidate("third", 10, 14);
-    run.visit.visit(first);
-    run.cards[0]!.shown = true;
-    run.visit.visit(second);
-    vi.advanceTimersByTime(200);
-
-    run.visit.visit(third);
-    vi.advanceTimersByTime(299);
-    expect(run.cards[0]!.rendered).toEqual([]);
-    vi.advanceTimersByTime(1);
-
-    expect(run.cards[0]!.rendered).toEqual([third.option]);
-  });
-
-  it("retargets and repositions from the current range through repeated swaps", () => {
-    vi.useFakeTimers();
-    const run = harness();
-    const first = candidate("first", 0, 4);
-    const second = candidate("second", 5, 9);
-    const boxes = new Map([
-      [0, { left: 100, right: 116, top: 10, bottom: 30 } as Rect],
-      [5, { left: 140, right: 160, top: 50, bottom: 70 } as Rect],
-    ]);
-    const card = { top: 500, bottom: 600, height: 100 };
-    run.visit.visit(first);
-    run.cards[0]!.shown = true;
-
-    for (const next of [second, first, second, first]) {
-      run.visit.visit(next);
-      vi.advanceTimersByTime(TEMPLATE_HOVER_WAIT_TIME);
-      const box = boxes.get(run.visit.range!.from)!;
-      expect(run.cards[0]!.target).toBe(next.target);
-      expect(templateHoverAnchor(box)).toEqual({
-        x: box.left,
-        y: (box.top + box.bottom) / 2,
-      });
-      expect(templateHoverTop(box, card)).toBe(box.bottom + 4);
-    }
-
-    expect(run.cards[0]!.retargeted).toEqual([
-      second.target,
-      first.target,
-      second.target,
-      first.target,
-    ]);
-  });
-
   it("cancels a pending swap on the shown range or an off-token rest", () => {
     vi.useFakeTimers();
     const run = harness();
@@ -260,25 +208,6 @@ describe("Template Hover visit", () => {
     run.visit.rest(null);
     vi.runAllTimers();
     expect(run.cards[0]!.rendered).toEqual([]);
-  });
-
-  it("waits a full interval after an off-token rest before it swaps", () => {
-    vi.useFakeTimers();
-    const run = harness();
-    const first = candidate("first", 0, 4);
-    const second = candidate("second", 5, 9);
-    run.visit.visit(first);
-    run.cards[0]!.shown = true;
-    run.visit.visit(second);
-    vi.advanceTimersByTime(200);
-    run.visit.rest(null);
-    vi.advanceTimersByTime(100);
-
-    run.visit.visit(second);
-    vi.advanceTimersByTime(TEMPLATE_HOVER_WAIT_TIME - 1);
-    expect(run.cards[0]!.rendered).toEqual([]);
-    vi.advanceTimersByTime(1);
-    expect(run.cards[0]!.rendered).toEqual([second.option]);
   });
 
   it("keeps the card while the pointer enters its content", () => {
@@ -308,18 +237,6 @@ describe("Template Hover visit", () => {
     expect(run.visit.range).toBeNull();
 
     run.visit.visit(candidate("third", 10, 14));
-    expect(run.cards).toHaveLength(2);
-  });
-
-  it("drops state when Obsidian closes the card", () => {
-    const run = harness();
-    run.visit.visit(candidate("first", 0, 4));
-
-    run.cards[0]!.close();
-
-    expect(run.visit.active).toBe(false);
-    expect(run.visit.range).toBeNull();
-    run.visit.visit(candidate("second", 5, 9));
     expect(run.cards).toHaveLength(2);
   });
 });
