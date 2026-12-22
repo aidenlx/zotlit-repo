@@ -171,7 +171,6 @@ export class ChunkStore {
       });
     } catch (error) {
       for (const index of written) this.#drop(key(file, index));
-      if (ready.length > 0) this.#dropReady(file);
       this.#onFailedCommit(error);
       throw error;
     } finally {
@@ -220,14 +219,6 @@ export class ChunkStore {
       this.#rows.writeStaged(file, { segment, data }),
     );
     return places;
-  }
-
-  #dropReady(file: string): void {
-    try {
-      this.#rows.transaction(() => this.#rows.deleteStaged(file));
-    } catch {
-      return;
-    }
   }
 
   dropSegments(files: readonly string[]): void {
