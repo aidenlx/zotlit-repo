@@ -111,6 +111,26 @@ const plain = (text: string): Segment => ({ text, marked: false });
 const trimmedEnd = (text: string, end: number): number =>
   text.slice(0, end).trimEnd().length;
 
+/** The first word start in from..to, after a space; with no space, the first character when its script has no spaces between words, else the match itself. */
+function wordAfter(text: string, from: number, to: number): number {
+  for (let at = from; at < to; at++)
+    if (isSpace(text[at - 1]) && !isSpace(text[at])) return at;
+  return columns(String.fromCodePoint(text.codePointAt(from)!)) === 2
+    ? from
+    : to;
+}
+
+/**
+ * The text from a word shortly before its first match, with … where it cuts, so that the first line of it shows the match. The whole text when the match starts within twice that context of its start, or when it has no match.
+ */
+export function fromFirstMatch(text: string, ranges: Ranges): Segment[] {
+  const first = mergeRanges(ranges)[0];
+  if (!first || widthOf(text.slice(0, first[0])) <= 2 * CONTEXT)
+    return segmentsOf(text, [0, text.length], ranges);
+  const start = wordAfter(text, backward(text, first[0], CONTEXT), first[0]);
+  return [plain(ELLIPSIS), ...segmentsOf(text, [start, text.length], ranges)];
+}
+
 export function matchSnippet(
   text: string,
   ranges: Ranges,

@@ -12,7 +12,7 @@ import { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/rende
 export { CLI_ARGUMENTS_SHAPE } from "@zotlit/query-views/worker/item-query/render.ts";
 
 /**
- * The arguments of a ZotLit Query CLI command, flag name to value, as `obsidian zotlit:query` takes them (ADR 0071).
+ * The arguments of a ZotLit Query CLI command, flag name to value, as `obsidian zotlit:query` takes them.
  * `query`, `values`, `schema` and `guide` decode their argument with this schema and answer `invalid-argument` for another shape. The message holds no value of the arguments.
  */
 export const CliArguments = Schema.Record(

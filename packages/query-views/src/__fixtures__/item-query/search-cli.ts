@@ -34,10 +34,10 @@ export interface SearchCliOptions {
 
 export type SearchCli = (params: CliData, name?: string) => Effect.Effect<string, Error>;
 
-export const searchCli = Effect.fnUntraced(function* (
+export const searchService = Effect.fnUntraced(function* (
   db: NodeDatabaseClient,
   { itemSearch, itemIndex, wordSearch = "index" }: SearchCliOptions = {},
-): Effect.fn.Return<SearchCli, never, Scope.Scope> {
+): Effect.fn.Return<QueryService["Service"], never, Scope.Scope> {
   const shared = layerRcRef(sharedClientOpener(db));
   const connection =
     itemIndex === undefined
@@ -69,7 +69,14 @@ export const searchCli = Effect.fnUntraced(function* (
       basePath: "/vaults/research",
     }),
   );
-  const service = Context.get(serviceContext, QueryService);
+  return Context.get(serviceContext, QueryService);
+});
+
+export const searchCli = Effect.fnUntraced(function* (
+  db: NodeDatabaseClient,
+  options: SearchCliOptions = {},
+): Effect.fn.Return<SearchCli, never, Scope.Scope> {
+  const service = yield* searchService(db, options);
   const { host, command } = fakeCliHost();
   registerQueryCli(host, service);
   return (params, name = QUERY_COMMAND) => command(name).handler(cliInput(params));

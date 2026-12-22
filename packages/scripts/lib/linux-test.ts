@@ -1,4 +1,5 @@
 import { posix, win32 } from "node:path";
+import yargs from "yargs";
 
 import { EXIT_ADMISSION_BLOCKED } from "@zotlit/config/memory-gate";
 
@@ -6,13 +7,38 @@ import { OBSIDIAN_RUNTIME_VERSION } from "./obsidian-runtime.ts";
 
 export const EXIT_USAGE = 2;
 
-export const LINUX_TEST_HELP = `pnpm test:linux <package folder> <test file>...
+function packageFolder(folder: string): string {
+  const normalized = posix.normalize(folder.replaceAll("\\", "/"));
+  const pkg = normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
+  if (win32.isAbsolute(folder) || pkg === ".." || pkg.startsWith("../"))
+    throw new Error(
+      `The package folder ${folder} is outside the workspace; pass it relative to the workspace root.`,
+    );
+  return pkg;
+}
 
-Runs Vitest files of one package on Linux, in the Run Container image, and exits with the Vitest exit code. Test files are relative to the package folder.
-
-  pnpm test:linux packages/pdf-reader src/core/find/find.test.ts
-
-The guest copies the tracked and unignored worktree files, keeps its Linux node_modules in the volume zotlit-test-linux-<arch>-u<uid> (installed from the Run Container's pnpm store), runs the turbo prerequisites of the test task, and extracts the Obsidian ${OBSIDIAN_RUNTIME_VERSION} runtime from the image once. A file that imports the electron-renderer helper gets an Xvfb display and ZOTLIT_TEST_ELECTRON_PATH; the first such run downloads the pinned Electron into the volume.
+export const linuxTestArgs = (args: readonly string[]) =>
+  yargs([...args])
+    .scriptName("pnpm test:linux")
+    .command(
+      "$0 <package> <files..>",
+      "Runs Vitest files of one package on Linux, in the Run Container image, and exits with the Vitest exit code.",
+    )
+    .positional("package", {
+      type: "string",
+      demandOption: true,
+      coerce: packageFolder,
+      describe: "the package folder, from the workspace root",
+    })
+    .positional("files", {
+      type: "string",
+      array: true,
+      demandOption: true,
+      describe: "the test files, from the package folder",
+    })
+    .example("$0 packages/pdf-reader src/core/find/find.test.ts", "")
+    .epilogue(
+      `The guest copies the tracked and unignored worktree files, keeps its Linux node_modules in the volume zotlit-test-linux-<arch>-u<uid> (installed from the Run Container's pnpm store), runs the turbo prerequisites of the test task, and extracts the Obsidian ${OBSIDIAN_RUNTIME_VERSION} runtime from the image once. A file that imports the electron-renderer helper gets an Xvfb display and ZOTLIT_TEST_ELECTRON_PATH; the first such run downloads the pinned Electron into the volume.
 
 It does not reproduce: the Ubuntu x86_64 runner (the image is Debian, on the host architecture, with other timings); the Electron sandbox (the guest sets ELECTRON_DISABLE_SANDBOX=1); turbo's strict environment, shards and the Memory Gate of pnpm verify --pr; mise, wt and the git history. It takes file paths only, no Vitest options. Run one call at a time: all calls share the volume.
 
@@ -21,37 +47,12 @@ Exit codes:
   1      a test failed
   ${EXIT_USAGE}      usage error
   ${EXIT_ADMISSION_BLOCKED}     less than 15 GB of free disk; run pnpm e2e:gc
-  other  the exit code of Vitest, the guest set-up or docker`;
-
-export type LinuxTestArgs =
-  | { kind: "help" }
-  | { kind: "usage"; message: string }
-  | { kind: "run"; pkg: string; files: string[] };
-
-export function parseLinuxTestArgs(argv: readonly string[]): LinuxTestArgs {
-  if (argv.some((arg) => arg === "--help" || arg === "-h"))
-    return { kind: "help" };
-  const option = argv.find((arg) => arg.startsWith("-"));
-  if (option)
-    return {
-      kind: "usage",
-      message: `${option} is an option; pass a package folder and test file paths only.`,
-    };
-  const [first, ...files] = argv;
-  if (!first || files.length === 0)
-    return {
-      kind: "usage",
-      message: "Pass a package folder and at least one test file.",
-    };
-  const normalized = posix.normalize(first.replaceAll("\\", "/"));
-  const pkg = normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
-  if (win32.isAbsolute(first) || pkg === ".." || pkg.startsWith("../"))
-    return {
-      kind: "usage",
-      message: `The package folder ${first} is outside the workspace; pass it relative to the workspace root.`,
-    };
-  return { kind: "run", pkg, files };
-}
+  other  the exit code of Vitest, the guest set-up or docker`,
+    )
+    .alias("h", "help")
+    .wrap(null)
+    .strict()
+    .version(false);
 
 export function usesElectron(source: string): boolean {
   return source.includes("electron-renderer");

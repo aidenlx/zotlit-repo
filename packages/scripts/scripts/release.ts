@@ -11,6 +11,7 @@ import * as p from "@clack/prompts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { prerelease } from "semver";
+import { hideBin } from "yargs/helpers";
 import { $ } from "zx";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
@@ -19,7 +20,7 @@ import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 import { parseManifest as parseObsidianManifest } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
 import { phonePass, repositoryInputs } from "#phone-pass";
-import { parseReleaseArgs, RELEASE_USAGE } from "#release/args";
+import { releaseArgs } from "#release/args";
 import {
   bumpOptions,
   lineConflict,
@@ -41,11 +42,7 @@ import { siteChangelog } from "#release/site-changelog";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 import { siteCheckout } from "#site-checkout";
 
-const flags = parseReleaseArgs(process.argv.slice(2));
-if (flags.help) {
-  console.log(RELEASE_USAGE);
-  process.exit(0);
-}
+const flags = await releaseArgs(hideBin(process.argv)).parse();
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 
@@ -214,7 +211,7 @@ async function completeRelease(): Promise<void> {
   if (created.exitCode !== 0) stopped("gh pr create", created.stderr, true);
 
   p.outro(
-    `Opened ${created.stdout.trim()}. Its CI and the Release Check run the release gate. After it merges into ${releaseBranch} and the maintainer approves the run in the environment release, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.`,
+    `Opened ${created.stdout.trim()}. Its CI and the Release Check run the release gate. After it merges into ${releaseBranch} and the maintainer approves the run in the environment release, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here. Approve or reject that run soon: later Release runs wait behind it.`,
   );
 }
 
@@ -281,7 +278,6 @@ async function releaseBody(): Promise<string> {
   });
 }
 
-/** The phone pass reports of a ZotLit release that changes search or mobile code, after a reminder of each pass to run (CONTRIBUTING.md, Releasing). The release never stops here. */
 async function phonePassEvidence(): Promise<readonly string[]> {
   const zotlit = bumps.find((b) => b.app.name === "obsidian");
   if (zotlit === undefined) return [];

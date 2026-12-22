@@ -52,7 +52,6 @@ export default defineConfig({
       "src/desktop/cli/check-profile-document.ts",
     ]),
     {
-      // The expression editor reads the Lezer tree of a Filter Expression (ADR 0062).
       files: ["src/core/language/**"],
       rules: {
         "no-restricted-imports": [

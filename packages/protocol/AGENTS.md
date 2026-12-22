@@ -10,9 +10,7 @@ Consumed by both `apps/zotero` (encoder) and `apps/obsidian` (decoder). See `GLO
 
 The two transports evolve under two different policies (see `GLOSSARY.md`).
 
-**Public URI Link** (`obsidian://zotlit/*`, `url.ts`) — unversioned and permanent:
-
-- Declare each handler with `linkHandler` and its `publicLinks` entry, so it decodes with the query bound to its action id. `apps/obsidian/src/released-links.json` holds links that releases made: add the link when a release makes it, and leave each entry as it is. `pnpm lint` refuses a change to an entry that the latest semver release tag holds.
+**Public URI Link** (`obsidian://zotlit/*`, `url.ts`) — unversioned and permanent. `publicLinks` declares each handler, and `apps/obsidian/src/released-links.json` holds the links that releases made.
 
 **Ephemeral HTTP Request** (`POST /notify`, `PUT …`, `notify.ts` + the `*RequestSchema` bodies) — strictly version-matched:
 

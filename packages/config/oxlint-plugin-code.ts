@@ -74,7 +74,7 @@ export const registryProviderPath: ImportPath = {
   name: "@effect/atom-react",
   importNames: ["RegistryProvider"],
   message:
-    "Provide a registry with ViewRegistryProvider or LocalRegistryProvider (@zotlit/obsidian-kit/view-atoms.ts): RegistryProvider makes its registry with React's scheduler, which picks setImmediate in Electron and can starve the renderer (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
+    "Provide a registry with ViewRegistryProvider or LocalRegistryProvider (@zotlit/obsidian-kit/view-atoms.ts): RegistryProvider makes its registry with React's scheduler, which picks setImmediate in Electron and can starve the renderer.",
 };
 
 export const effectWrapperModules: RestrictedModule[] = [

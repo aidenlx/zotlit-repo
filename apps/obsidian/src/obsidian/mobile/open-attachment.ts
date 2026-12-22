@@ -620,6 +620,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
       );
 
     const servedTo = (entry: OpenEntry, track: Track): ServeRange => {
+      entry.answered = true;
       let asked = 0;
       const failedOnce = new Set<string>();
       const isLastRead = (
@@ -1605,7 +1606,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const resolver: SourceResolver = {
       owner: SOURCE_OWNER,
       stop: (key, view) => {
-        const entry = opens.ofAttachment(key);
+        const entry =
+          opens.allOfAttachment(key).find(({ tab }) => tab === view.leaf) ??
+          tabsOpening.get(key);
         if (entry === undefined || !isRunning(entry.state)) {
           bridge.runSync(leave(view.leaf, null));
           return;
@@ -1621,15 +1624,18 @@ export const layerMobileTargetOpener = Layer.effectContext(
           );
         if (tabsOpening.get(key)?.state.kind === "stopped")
           return Promise.reject(stoppedRefusal());
-        const running = opens.ofAttachment(key);
+        const running = opens.allOfAttachment(key);
         const last = opens.lastItemOf(key);
+        const [other] = running;
+        const restores = other
+          ? other.trace.via === "restore"
+          : last === undefined;
         const entry =
-          running !== undefined && isRunning(running.state)
-            ? running
-            : opens.begin(
-                { itemKey: last ?? null, attachmentKey: key },
-                last === undefined ? "restore" : "retry",
-              );
+          running.find(({ stop }) => stop === null) ??
+          opens.begin(
+            { itemKey: other?.itemKey ?? last ?? null, attachmentKey: key },
+            restores ? "restore" : "retry",
+          );
         const tapped = entry.trace.via !== "restore";
         const stopping = new AbortController();
         entry.stop = () => stopping.abort();
@@ -1701,8 +1707,14 @@ export const layerMobileTargetOpener = Layer.effectContext(
       id: "zotlit-open-progress",
       attachSource: ({ reader, host }) => {
         if (host.source.owner !== SOURCE_OWNER) return;
-        const entry = opens.ofAttachment(host.source.key);
-        if (entry === undefined || !isRunning(entry.state)) return;
+        const leaf = host.view?.leaf ?? null;
+        const running = opens.allOfAttachment(host.source.key);
+        const entry =
+          running.find(({ tab }) => leaf !== null && tab === leaf) ??
+          running.find(
+            ({ tab, answered }) => answered && (tab === null || leaf === null),
+          );
+        if (entry === undefined) return;
         if (
           host.view !== null &&
           (entry.trace.via === "restore" || entry.trace.via === "retry")
@@ -1770,8 +1782,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
         );
       },
       stop: (itemKey) => {
-        const entry = opens.ofItem(itemKey);
-        if (entry !== undefined && isRunning(entry.state))
+        for (const entry of opens.allOfItem(itemKey))
           stopOpen(entry, "library-view");
       },
     };

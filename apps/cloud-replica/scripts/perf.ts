@@ -1,11 +1,25 @@
 import { execFileSync } from "node:child_process";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
 import { advanceCase, serveCase, waitForEnd } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 
-const CASE = process.argv[2] ?? "large@1#1/scattered-edits";
+const { case: workloadCase } = await yargs(hideBin(process.argv))
+  .command(
+    "$0 [case]",
+    "Measure the first, later and no-change syncs of a workload case in workerd.",
+  )
+  .positional("case", {
+    type: "string",
+    default: "large@1#1/scattered-edits",
+    describe: "the workload case",
+  })
+  .strict()
+  .version(false)
+  .parse();
 const INSPECTOR_PORT = 9329;
 const GC_BEFORE_SAMPLE = process.env.GC_BEFORE_SAMPLE === "1";
 
@@ -142,7 +156,7 @@ async function heapSampler() {
 const MiB = (bytes: number) => Math.round((bytes / 1024 / 1024) * 10) / 10;
 
 await using server = await startWorkloadServer();
-const served = await serveCase(server, CASE);
+const served = await serveCase(server, workloadCase);
 await using worker = await startReplicaWorker({
   api: served.baseUrl,
   inspectorPort: INSPECTOR_PORT,
@@ -183,13 +197,13 @@ async function measure(name: string) {
 }
 
 await measure("first");
-await advanceCase(server, CASE);
+await advanceCase(server, workloadCase);
 await measure("later");
 await measure("no change");
 heap.stop();
 console.log(
   JSON.stringify(
-    { case: CASE, gcBeforeSample: GC_BEFORE_SAMPLE, results },
+    { case: workloadCase, gcBeforeSample: GC_BEFORE_SAMPLE, results },
     null,
     2,
   ),

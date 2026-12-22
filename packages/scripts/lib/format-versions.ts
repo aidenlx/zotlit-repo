@@ -73,11 +73,6 @@ export const formatVersions: readonly FormatVersion[] = [
     constant: "CONTRACT_VERSION",
   },
   {
-    name: "Synthesized Template Document",
-    file: "packages/templates/src/literature-note-template.ts",
-    constant: "SYNTHESIZED_CONTRACT_VERSION",
-  },
-  {
     name: "Item Index",
     file: "packages/db/src/search/index-tables.ts",
     constant: "SEARCH_INDEX_VERSION",

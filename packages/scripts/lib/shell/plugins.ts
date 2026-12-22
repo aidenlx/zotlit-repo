@@ -1,4 +1,3 @@
-import type { ReleaseLine } from "#release/lines";
 import type { Runtime } from "#runtime-table";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
@@ -31,8 +30,7 @@ export const OBSIDIAN_MODULE_ONLY: Runtime = {
 };
 
 export interface PluginBudget {
-  readonly mainJsBytes: Readonly<Record<ReleaseLine, number>>;
-  readonly stylesCssBytes: number;
+  /** Only the maintainer raises a start-up budget, this one and the next. */
   readonly startupDailyMs?: number;
   readonly startupUpdateMs?: number;
 }
@@ -51,8 +49,6 @@ export const PUBLISHED_PLUGINS = {
     giscus: true,
     changelog: "https://zotlit.com/changelog/",
     budget: {
-      mainJsBytes: { beta: 6_740_000, stable: 6_670_000 },
-      stylesCssBytes: 150_000,
       startupDailyMs: 100,
       startupUpdateMs: 100,
     },
@@ -81,8 +77,6 @@ export const PUBLISHED_PLUGINS = {
     readme: "apps/reader/README.md",
     giscus: false,
     budget: {
-      mainJsBytes: { beta: 1_820_000, stable: 1_820_000 },
-      stylesCssBytes: 300_000,
       startupDailyMs: 30,
       startupUpdateMs: 50,
     },
@@ -96,10 +90,7 @@ export const PUBLISHED_PLUGINS = {
     versions: "apps/resources/versions.json",
     readme: "apps/resources/README.md",
     giscus: false,
-    budget: {
-      mainJsBytes: { beta: 24_300_000, stable: 24_300_000 },
-      stylesCssBytes: 0,
-    },
+    budget: {},
     runtime: OBSIDIAN_MODULE_ONLY,
   },
 } as const satisfies Record<string, PublishedPlugin>;
