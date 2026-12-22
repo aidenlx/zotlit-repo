@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseArgs } from "node:util";
 import { gzipSync } from "node:zlib";
 import { parseSync } from "vite";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { bundledNotice } from "@zotlit/scripts/worker-notices";
 import {
@@ -195,15 +196,20 @@ export async function pack(
 }
 
 if (import.meta.main) {
-  const { values } = parseArgs({
-    options: { out: { type: "string" } },
-    strict: true,
-  });
-  if (values.out === undefined)
-    throw new Error(
-      "Name the folder of the tarball: node apps/cloud-replica/scripts/pack.ts --out <folder>",
-    );
-  const { file, bytes } = await pack(values.out);
+  const { out } = await yargs(hideBin(process.argv))
+    .usage("$0 --out <folder>\n\nBuild the Cloud Replica Build as a tarball.")
+    .option("out", {
+      type: "string",
+      demandOption: true,
+      requiresArg: true,
+      describe: "the folder of the tarball",
+    })
+    .parserConfiguration({ "duplicate-arguments-array": false })
+    .strict()
+    .demandCommand(0, 0)
+    .version(false)
+    .parse();
+  const { file, bytes } = await pack(out);
   const { "sqlite-engine.wasm": engine = 0, ...trampolines } = bytes.wasm;
   console.log(
     `${file}: worker.mjs ${bytes.script} B, sqlite-engine.wasm ${engine} B, ${Object.keys(trampolines).length} trampoline modules ${Object.values(trampolines).reduce((a, b) => a + b, 0)} B, all modules after gzip ${bytes.gzip} B`,

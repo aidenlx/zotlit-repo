@@ -8,6 +8,7 @@ import { envNames } from "./env-schema.ts";
  * header, the PDF engine, a secret-storage record or a token codec.
  */
 export const secretAdapters = [
+  "packages/query-views/src/desktop/mcp/credentials.ts",
   "packages/web-library/src/api-client.ts",
   "packages/plugin-kernel/src/zotero-http.ts",
   "packages/obsidian-kit/src/obsidian-secret-storage.ts",

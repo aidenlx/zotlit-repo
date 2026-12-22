@@ -2,21 +2,51 @@
 import type { PublishedPluginName } from "#shell/plugins";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { parseArgs } from "node:util";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { getWorkspaceRoot } from "#package-roots";
 import { generateShell, lockShell } from "#shell/generate";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
-const { values } = parseArgs({
-  options: {
-    plugin: { type: "string", default: "desktop" },
-    version: { type: "string" },
-    out: { type: "string" },
-    "bundle-tarball": { type: "string" },
-    "no-lock": { type: "boolean", default: false },
-  },
-});
+const values = await yargs(hideBin(process.argv))
+  .usage(
+    "$0 --out <folder> [options]\n\nWrite the publish shell of a plugin into a folder.",
+  )
+  .version(false)
+  .option("plugin", {
+    type: "string",
+    default: "desktop",
+    requiresArg: true,
+    describe: `one of ${Object.keys(PUBLISHED_PLUGINS).join(", ")}`,
+  })
+  .option("version", {
+    type: "string",
+    requiresArg: true,
+    describe: "the plugin version; defaults to the version of its app",
+  })
+  .option("out", {
+    type: "string",
+    requiresArg: true,
+    describe: "the folder to write the shell into",
+  })
+  .option("bundle-tarball", {
+    type: "string",
+    requiresArg: true,
+    describe: "the tarball that the lockfile takes the bundle package from",
+  })
+  .option("no-lock", {
+    type: "boolean",
+    default: false,
+    describe: "write no lockfile",
+  })
+  .parserConfiguration({
+    "boolean-negation": false,
+    "duplicate-arguments-array": false,
+  })
+  .strict()
+  .demandCommand(0, 0)
+  .parse();
 
 if (!(values.plugin in PUBLISHED_PLUGINS)) {
   console.error(

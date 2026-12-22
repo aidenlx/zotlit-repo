@@ -290,23 +290,3 @@ the lead's machine, logged in to npm as the owner of the scope, while the
    package's settings page on npmjs.com, and enable the `Release` workflow
    again with `gh workflow enable Release -R aidenlx/zotlit-repo`. Later
    releases publish from `release.yml`.
-
-### A step failed half way
-
-Every step of `pnpm release:publish` finds what an earlier run did, so the
-first action is to run the same publish again: re-run the failed job, or run
-`release.yml` with `workflow_dispatch` on the branch that holds the version
-(`next` or `stable`). A stable hotfix cut from a tag runs
-`pnpm release:publish` again on its commit.
-
-| Step that failed                     | State                                            | Action                                                                                                                |
-| ------------------------------------ | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `verify`, `build`, `pack`            | nothing published                                | Merge the fix, then run the workflow again.                                                                           |
-| `npm`: other files on npm            | that version is on npm with other content        | npm versions are immutable. Release a new version (`pnpm release`, `prerelease`).                                     |
-| `shell`, `check`                     | the package is on npm; nothing pushed            | Run again. When the fix changes the bundle, release a new version: the version on npm stays as it is.                 |
-| `commit`: the tag names another tree | the tag exists in `aidenlx/zotlit`               | Check that tag by hand. A published version is not made again: release a new version.                                 |
-| shell workflow in `aidenlx/zotlit`   | the tag exists there; the release may be a draft | Re-run that workflow. When the official action stops on the draft it made, delete the draft (not the tag) and re-run. |
-
-A release whose fix needs a new version can leave an orphan `res-<version>`
-or a draft in `aidenlx/zotlit`, and a version on npm that no release uses
-(`npm deprecate` it). Delete the orphan release by hand.

@@ -26,7 +26,8 @@
     "@zotlit/scripts": "workspace:*",
     "oxlint": "catalog:",
     "tsrs": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yargs": "catalog:"
   },
   "zotlit": {
     "layer": "worker"
