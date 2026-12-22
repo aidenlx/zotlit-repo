@@ -117,7 +117,7 @@ export function papersRequest(
     }),
     ...(spec.length > 0 && { sort: spec }),
     limit: PAPERS_PAGE * (page + pages),
-    matchedCount: "at-least",
+    countMode: "at-least",
     ...(page > 0 && { rowsFrom: PAPERS_PAGE * page }),
   };
 }

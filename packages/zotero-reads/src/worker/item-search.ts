@@ -34,7 +34,7 @@ import {
   markUnits,
   marksFailed,
   namedPapers,
-  namesFailed,
+  unreadAsNull,
   newestPapers,
   noMarks,
 } from "./unit-search.ts";
@@ -259,7 +259,7 @@ export const layerFullTextItemSearch = (
             onIndex<readonly number[] | null>(
               () => null,
               (readWith, items) => namedPapers(readWith, request, { items }),
-              namesFailed,
+              unreadAsNull,
             ),
         ),
         newestPapers: Effect.fn("ItemSearch.fullText.newestPapers")(
@@ -267,7 +267,7 @@ export const layerFullTextItemSearch = (
             onIndex(
               () => null,
               (readWith, items) => newestPapers(readWith, request, { items }),
-              namesFailed,
+              unreadAsNull,
             ),
         ),
         marks: Effect.fn("ItemSearch.fullText.marks")((request: MarksRequest) =>

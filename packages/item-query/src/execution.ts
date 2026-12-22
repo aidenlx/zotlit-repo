@@ -90,7 +90,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly sort: readonly SortSpec[];
   readonly libraries: readonly TargetLibrary[];
   readonly uses?: Readonly<Record<string, number>>;
-  readonly countsMatches: boolean;
+  readonly needsExactCount: boolean;
   readonly readScanPage: (page: {
     libraryID: number;
     afterItemID: number;
@@ -323,7 +323,6 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         tuning,
       });
 
-      // The scan leaves out the papers of this walk, so only a candidate set makes the walk of a rare match a loss.
       const takeNewestPapers = Effect.fnUntraced(function* (needed: number) {
         const port = yield* ItemQuerySearch;
         const plans = yield* Effect.forEach(
@@ -331,19 +330,21 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           (library) => planCandidatePass(passOf(library)),
           { concurrency: 1 },
         );
-        const seeks = plans.some((plan) => plan !== null);
-        const { newestPapersPerMatch, newestPapersRead } = tuning;
-        const most = seeks
-          ? Math.min(needed * newestPapersPerMatch, newestPapersRead)
-          : newestPapersRead;
+        const hasCandidateSet = plans.some((plan) => plan !== null);
+        const { newestPapersPerMatch, newestPapersMax } = tuning;
+        const readLimit = hasCandidateSet
+          ? Math.min(needed * newestPapersPerMatch, newestPapersMax)
+          : newestPapersMax;
+        const matchesTooRare = () =>
+          totalCount * newestPapersPerMatch < walked.size;
         const papers =
           port &&
           (yield* port.newestPapers({
             libraryIDs: libraries.map((library) => library.libraryID),
-            limit: most,
+            limit: readLimit,
           }));
-        if (papers === null) return "part";
-        const every = papers.length < most;
+        if (papers === null) return "incomplete";
+        const readsAllPapers = papers.length < readLimit;
         for (const chunk of Arr.chunksOf(papers, hydrateChunkSize)) {
           for (const [index, { libraryID }] of libraries.entries())
             yield* takeRows(
@@ -353,20 +354,19 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
               ),
             );
           for (const { itemID } of chunk) walked.add(itemID);
-          if (every && walked.size === papers.length) break;
-          if (totalCount >= needed) return "enough";
-          if (seeks && totalCount * newestPapersPerMatch < walked.size)
-            return "part";
+          if (readsAllPapers && walked.size === papers.length) break;
+          if (totalCount >= needed) return "limit-reached";
+          if (hasCandidateSet && matchesTooRare()) return "incomplete";
         }
-        return every ? "all" : "part";
+        return readsAllPapers ? "complete" : "incomplete";
       });
 
       const newest =
         !disk && limit !== null && takesNewestPapers(run, tuning)
           ? yield* takeNewestPapers(limit + libraries.length)
-          : "part";
+          : "incomplete";
 
-      for (const [index, library] of newest === "part"
+      for (const [index, library] of newest === "incomplete"
         ? libraries.entries()
         : []) {
         const { libraryID } = library;
@@ -510,7 +510,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const consumer = yield* begin({
         ...metadata(),
         matchedCount: totalCount,
-        ...(newest === "enough" && { matchedAtLeast: true }),
+        ...(newest === "limit-reached" && { matchedAtLeast: true }),
         returnedCount:
           query.group === undefined
             ? returned.length
@@ -610,7 +610,7 @@ function takesNewestPapers<I extends { scan: ScanRow }>(
 ): boolean {
   const [order, ...more] = run.sort;
   return (
-    !run.countsMatches &&
+    !run.needsExactCount &&
     !tuning.forceScan &&
     run.search === null &&
     run.dataset.readsRecentRows === true &&

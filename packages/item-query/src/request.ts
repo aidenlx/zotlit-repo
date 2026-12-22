@@ -82,8 +82,8 @@ export interface ItemQueryRequest {
   readonly sort?: readonly SortSpec[] | undefined;
   readonly group?: string | undefined;
   readonly limit?: number | null | undefined;
-  /** With at-least, the engine can stop when it has the rows of the limit, and matchedCount of the summary is then a lower bound. */
-  readonly matchedCount?: "exact" | "at-least" | undefined;
+  /** With at-least, the engine can stop at the limit; the summary then sets matchedAtLeast. The default is exact. */
+  readonly countMode?: "exact" | "at-least" | undefined;
   readonly context?: QueryContext | undefined;
   readonly formulas?: Readonly<Record<string, string>> | undefined;
   readonly onFormulaFault?: FormulaFaultPolicy | undefined;

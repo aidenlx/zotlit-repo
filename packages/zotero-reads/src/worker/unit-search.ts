@@ -159,7 +159,7 @@ export const marksFailed =
   (error: unknown): Effect.Effect<readonly UnitMarks[]> =>
     Effect.as(warnUnread(error), noMarks(request));
 
-export const namesFailed = (error: unknown): Effect.Effect<null> =>
+export const unreadAsNull = (error: unknown): Effect.Effect<null> =>
   Effect.as(warnUnread(error), null);
 
 const failedFor =
@@ -405,7 +405,7 @@ export const namedPapers = <E>(
     return yield* turn((db) =>
       papersWithCreators(db, { names: tokens, libraryID, limit: UNIT_WINDOW }),
     );
-  }).pipe(Effect.catch((error) => namesFailed(error)));
+  }).pipe(Effect.catch((error) => unreadAsNull(error)));
 };
 
 export const newestPapers = <E>(
@@ -416,7 +416,7 @@ export const newestPapers = <E>(
   items._tag !== "Ready" || items.updating
     ? Effect.succeed(null)
     : turnOf(readWith)((db) => readNewestPapers(db, request)).pipe(
-        Effect.catch((error) => namesFailed(error)),
+        Effect.catch((error) => unreadAsNull(error)),
       );
 
 export const markUnits = <E>(

@@ -1041,13 +1041,13 @@ describe("the newest papers that match", () => {
   }>([
     {
       name: "stop the read at the rows of the limit, and give a lower bound",
-      request: { filter: frequent, matchedCount: "at-least" },
+      request: { filter: frequent, countMode: "at-least" },
       counted: { matchedCount: 50, matchedAtLeast: true },
       papersRead: [250],
     },
     {
       name: "leave the read to the candidate set when few papers match",
-      request: { filter: 'key == "BLK22222"', matchedCount: "at-least" },
+      request: { filter: 'key == "BLK22222"', countMode: "at-least" },
       counted: { matchedCount: 1 },
       papersRead: [250, 1],
     },

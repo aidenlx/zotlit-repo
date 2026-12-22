@@ -225,7 +225,7 @@ export interface SearchPort {
   readonly namedPapers: (
     request: PaperNamesRequest,
   ) => Effect.Effect<readonly number[] | null>;
-  /** The papers in the order of dateModified desc and then key; null when the port cannot say it. Fewer papers than the limit are all papers. */
+  /** In the order dateModified desc, then key. Null when the port cannot answer. Fewer papers than the limit means these are all of them. */
   readonly newestPapers: (
     request: NewestPapersRequest,
   ) => Effect.Effect<readonly Pick<SearchHit, "itemID" | "libraryID">[] | null>;

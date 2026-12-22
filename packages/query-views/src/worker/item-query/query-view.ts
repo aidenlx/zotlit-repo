@@ -26,7 +26,7 @@ export interface QueryViewRequest {
   readonly sort?: readonly SortSpec[];
   readonly group?: string;
   readonly limit?: number | null;
-  readonly matchedCount?: "exact" | "at-least";
+  readonly countMode?: "exact" | "at-least";
   readonly rowsFrom?: number;
   readonly libraries?: LibraryScope;
   readonly context?: QueryContext;

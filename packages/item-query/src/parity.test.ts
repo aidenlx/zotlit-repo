@@ -82,7 +82,7 @@ const PLANS: readonly { name: string; tuning: Tuning }[] = [
     name: "a walk of the newest papers that stops early or gives up",
     tuning: {
       newestPapersPerMatch: 1,
-      newestPapersRead: 5,
+      newestPapersMax: 5,
       hydrateChunkSize: 1,
     },
   },
