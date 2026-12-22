@@ -22,7 +22,6 @@ const SERVICES = [
 
 const NOTE_IDENTITY = "src/core/note-identity.ts";
 
-// A file holds zotero-key or zotero-note-key, never both (ADR 0001).
 const noteIdentityFields = {
   group: ["@zotlit/plugin-kernel/constants*"],
   importNames: ["FIELD_ZOTERO_KEY", "FIELD_ZOTERO_NOTE_KEY"],

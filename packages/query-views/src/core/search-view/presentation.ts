@@ -1,0 +1,404 @@
+import type { SearchFault } from "#core/search-input/fault.ts";
+import type { SearchReading } from "#core/search-input/field.ts";
+import type { Diagnostic } from "#worker/item-query/contract.ts";
+import type { SearchCut } from "#worker/item-query/search-cut.ts";
+
+import type {
+  SearchIndexCoverage,
+  SearchIndexState,
+  SearchKind,
+} from "@zotlit/item-query";
+import {
+  countAtLeast,
+  SEARCH_KINDS,
+  searchHasWords,
+  searchIndexes,
+} from "@zotlit/item-query";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+
+import { MORE_HITS } from "./answer.ts";
+import type { Paper, SearchViewState, Shown } from "./model.ts";
+import { shownOf } from "./model.ts";
+import type { HitKind } from "./tables.ts";
+import { HIT_KINDS } from "./tables.ts";
+
+import { searchCut } from "#worker/item-query/search-cut.ts";
+
+type Unavailable = Extract<SearchIndexState, { _tag: "Unavailable" }>;
+
+export type IndexLine =
+  | { readonly _tag: "Unavailable"; readonly reason: Unavailable["reason"] }
+  | { readonly _tag: "Building"; readonly done: number; readonly total: number }
+  | { readonly _tag: "Updating" }
+  | { readonly _tag: "Cut"; readonly cut: SearchCut };
+
+/** The cut of the indexes that a search read: a dropped term or a long phrase before a window with more matches, as the Query View says it. */
+function cutOf(
+  indexes: readonly SearchIndexCoverage[],
+  terms: number,
+): SearchCut | null {
+  const cuts = indexes.flatMap((coverage) => searchCut(coverage, terms) ?? []);
+  return cuts.find(({ cause }) => cause !== "matches") ?? cuts[0] ?? null;
+}
+
+export function indexLine(
+  indexes: readonly SearchIndexCoverage[],
+  terms: number,
+): IndexLine | null {
+  const states = indexes.map(({ state }) => state);
+  const unavailable = states.find(
+    (state): state is Unavailable => state._tag === "Unavailable",
+  );
+  if (unavailable) return { _tag: "Unavailable", reason: unavailable.reason };
+  const building = states.find((state) => state._tag === "Building");
+  if (building) return building;
+  if (states.some((state) => state._tag === "Ready" && state.updating))
+    return { _tag: "Updating" };
+  const cut = cutOf(indexes, terms);
+  return cut && { _tag: "Cut", cut };
+}
+
+const termCount = (shown: Shown) => shown.search?.terms.flat().length ?? 0;
+
+const lineOf = (shown: Shown | null) =>
+  shown && indexLine(shownIndexes(shown), termCount(shown));
+
+export const unitsBuilding = (indexes: readonly SearchIndexCoverage[]) =>
+  indexes.some(
+    ({ index, state }) => index === "units" && state._tag === "Building",
+  );
+
+export const shownIndexes = (shown: Shown | null) =>
+  shown?.search?.indexes ?? [];
+
+function unavailableText(reason: Unavailable["reason"]): string {
+  switch (reason) {
+    case "search-tokenizer":
+      return m.search_view_index_no_tokenizer();
+    case "sqlite-engine":
+      return m.search_view_index_no_engine();
+    case "index":
+      return m.search_view_index_failed();
+  }
+}
+
+export function indexLineText(line: IndexLine): string {
+  switch (line._tag) {
+    case "Unavailable":
+      return unavailableText(line.reason);
+    case "Building":
+      return m.search_view_index_building({
+        done: line.done,
+        total: line.total,
+      });
+    case "Updating":
+      return m.search_view_index_updating();
+    case "Cut":
+      return cutText(line.cut);
+  }
+}
+
+function cutText(cut: SearchCut): string {
+  switch (cut.cause) {
+    case "terms":
+      return m.search_view_index_cut_terms({
+        terms: cut.terms,
+        limit: cut.limit,
+      });
+    case "phrase":
+      return m.search_view_index_cut_phrase({ limit: cut.limit });
+    case "matches":
+      return m.search_view_index_cut();
+  }
+}
+
+/**
+ * The mark of each count that the view shows of an answer: + (true) when the true number is the count or more. Each index that the count read takes the reading of countAtLeast, the rule of the counts of the engine: + only when each of them is Ready, does not update and is cut by its window alone, and one of them is cut. A count of any other answer has no +: it counts what the view shows, and the line of the index says what that is.
+ */
+export function atLeast(
+  shown: Shown,
+  kinds: readonly SearchKind[] = SEARCH_KINDS,
+): boolean {
+  const read = searchIndexes(kinds);
+  const readings = shownIndexes(shown)
+    .filter(({ index }) => read.includes(index))
+    .map(countAtLeast);
+  return readings.includes(true) && !readings.includes(null);
+}
+
+/** The search has more terms or a longer phrase than the index reads, so its rows are those of the part that the index read. */
+const readInPart = (shown: Shown) => {
+  const cut = cutOf(shownIndexes(shown), termCount(shown));
+  return cut !== null && cut.cause !== "matches";
+};
+
+interface KindCount {
+  readonly kind: HitKind;
+  readonly count: number | null;
+  readonly atLeast: boolean;
+}
+
+/** A kind shows the count that the engine gives, with no number when it gives none, as while its index builds or updates. A count of 0 or more shows no number: the kinds of an index share one window, so another kind can fill it. */
+export function kindCounts(shown: Shown | null): readonly KindCount[] {
+  return HIT_KINDS.map(({ kind }) => {
+    const found = shown?.search?.found?.[kind];
+    return shown === null ||
+      found === undefined ||
+      (found.atLeast && found.count === 0)
+      ? { kind, count: null, atLeast: false }
+      : { kind, count: found.count, atLeast: atLeast(shown, [kind]) };
+  });
+}
+
+const updating = (shown: Shown) =>
+  shownIndexes(shown).some(
+    ({ state }) => state._tag === "Ready" && state.updating,
+  );
+
+/** The matches of an answer: the sum of the counts of its kinds when each index that the search read has one, else the matches of its papers when the view shows each paper; null when it shows only a part of them, or while an index that the search read updates, as the engine counts none then. */
+function matchTotal(shown: Shown): number | null {
+  if (updating(shown)) return null;
+  const counts = shown.search?.found ?? {};
+  const found = Object.values(counts);
+  const counted = shownIndexes(shown).every(({ index }) =>
+    SEARCH_KINDS.some(
+      (kind) =>
+        searchIndexes([kind]).includes(index) && counts[kind] !== undefined,
+    ),
+  );
+  if (found.length > 0 && counted)
+    return found.reduce((sum, { count }) => sum + count, 0);
+  return shown.more
+    ? null
+    : shown.papers.reduce((sum, paper) => sum + paper.matchCount, 0);
+}
+
+export const countText = (count: number, lowerBound: boolean) =>
+  lowerBound
+    ? m.search_view_count_at_least({ count })
+    : m.search_view_count({ count });
+
+interface MoreHits {
+  readonly show: number;
+  /** The matches left, or null when the next read shows each one that the paper counts. */
+  readonly left: Count | null;
+}
+
+export function moreHits(paper: Paper, lowerBound: boolean): MoreHits | null {
+  const left = paper.matchCount - paper.listed;
+  if (paper.exhausted || left <= 0) return null;
+  const show = Math.min(left, MORE_HITS);
+  return {
+    show,
+    left: show === left ? null : { count: left, atLeast: lowerBound },
+  };
+}
+
+export const moreHitsText = ({ show, left }: MoreHits) =>
+  left === null
+    ? m.search_view_show_more({ count: show })
+    : m.search_view_show_more_of({
+        count: show,
+        leftText: countText(left.count, left.atLeast),
+      });
+
+const PAGE_RANGE = /\d\s*[-‐‑‒–—]\s*(?=\d)/gu;
+
+/** After a read of "Show more": the first new row takes the focus, else the last row once the button has left; null while the button stays, as it does while it reads or after it failed. */
+export const focusAfterMore = ({
+  from,
+  count,
+  more,
+}: {
+  readonly from: number;
+  readonly count: number;
+  readonly more: boolean;
+}): number | null =>
+  count > from ? from : more || count === 0 ? null : count - 1;
+
+/** A page label with an en dash in each range of pages. */
+const pageRange = (label: string) =>
+  label.replaceAll(PAGE_RANGE, (found) => `${found[0]}–`);
+
+export const pageText = (label: string) =>
+  m.search_view_page({ page: pageRange(label) });
+
+const indexesReady = (shown: Shown) =>
+  shownIndexes(shown).every(({ state }) => state._tag === "Ready");
+
+interface Count {
+  readonly count: number;
+  readonly atLeast: boolean;
+}
+
+/** What the status for a screen reader says. */
+type LiveStatus =
+  | { readonly _tag: "Silent" }
+  | { readonly _tag: "Nothing" }
+  /** No count: that of a build changes with each slice, and each new text is spoken. */
+  | { readonly _tag: "Building" }
+  | {
+      readonly _tag: "Index";
+      readonly line: Exclude<IndexLine, { _tag: "Building" }>;
+    }
+  /** No paper, from a search that the index read in part. */
+  | { readonly _tag: "Cut"; readonly cut: SearchCut }
+  /** The papers of the part of the search that the index read. */
+  | { readonly _tag: "Part"; readonly papers: Count }
+  | {
+      readonly _tag: "Found";
+      readonly papers: Count;
+      readonly matches: Count | null;
+    };
+
+/** The status of a state: silent while the field is empty or its text failed, which the line under the field says; null while a read runs, so the last answer stays. */
+export function liveStatus(state: SearchViewState): LiveStatus | null {
+  if (state._tag === "Empty" || failed(state)) return { _tag: "Silent" };
+  if (state._tag !== "Answered") return null;
+  const list = listShown(state);
+  switch (list._tag) {
+    case "Help":
+    case "Blank": {
+      const line = lineOf(state.shown);
+      if (line === null) return { _tag: "Nothing" };
+      return line._tag === "Building"
+        ? { _tag: "Building" }
+        : { _tag: "Index", line };
+    }
+    case "NothingFound":
+      return { _tag: "Nothing" };
+    case "Cut":
+      return { _tag: "Cut", cut: list.cut };
+    case "Rows": {
+      const { shown } = list;
+      const mark = atLeast(shown);
+      const papers = { count: shown.matched, atLeast: mark };
+      if (readInPart(shown)) return { _tag: "Part", papers };
+      const matches = searchHasWords(shown.ask.text) ? matchTotal(shown) : null;
+      return {
+        _tag: "Found",
+        papers,
+        matches: matches === null ? null : { count: matches, atLeast: mark },
+      };
+    }
+  }
+}
+
+export function liveText(status: LiveStatus): string {
+  switch (status._tag) {
+    case "Silent":
+      return "";
+    case "Nothing":
+      return m.search_view_live_nothing();
+    case "Building":
+      return m.search_view_live_building();
+    case "Index":
+      return indexLineText(status.line);
+    case "Cut":
+      return m.search_view_live_cut({ reason: cutText(status.cut) });
+    case "Part":
+      return m.search_view_live_part(livePapers(status.papers));
+    case "Found": {
+      const papers = livePapers(status.papers);
+      return status.matches === null
+        ? m.search_view_live_papers(papers)
+        : m.search_view_live_found({
+            ...papers,
+            matches: status.matches.count,
+            matchesText: countText(
+              status.matches.count,
+              status.matches.atLeast,
+            ),
+          });
+    }
+  }
+}
+
+const livePapers = ({ count, atLeast }: Count) => ({
+  papers: count,
+  papersText: countText(count, atLeast),
+});
+
+type ListShown =
+  | { readonly _tag: "Help" }
+  | { readonly _tag: "Blank" }
+  | {
+      readonly _tag: "Rows";
+      readonly shown: Shown;
+      readonly busy: boolean;
+      /** The rows answer a text before this one, which failed. */
+      readonly stale: boolean;
+    }
+  | {
+      readonly _tag: "NothingFound";
+      readonly shown: Shown;
+      /** The answer is of a text before this one, which failed. */
+      readonly stale: boolean;
+    }
+  /** An answer with no paper from a search that the index read in part: the part that it read has no paper, and the rest is unknown. */
+  | {
+      readonly _tag: "Cut";
+      readonly shown: Shown;
+      readonly cut: SearchCut;
+      readonly stale: boolean;
+    };
+
+const failed = (state: SearchViewState) =>
+  state._tag === "Faulted" || state._tag === "Unread";
+
+/** The answer whose counts the kind row shows: none while the rows of a failed text stay. */
+export const countedShown = (state: SearchViewState): Shown | null =>
+  failed(state) ? null : shownOf(state);
+
+/** An answer with no paper says "nothing found" only when each index that the search read is ready; while one builds or is unavailable, its index line is the whole answer. */
+export function listShown(state: SearchViewState): ListShown {
+  if (state._tag === "Empty") return { _tag: "Help" };
+  const { shown } = state;
+  if (shown === null) return { _tag: "Blank" };
+  if (shown.papers.length === 0) {
+    if (!indexesReady(shown)) return { _tag: "Blank" };
+    const cut = cutOf(shownIndexes(shown), termCount(shown));
+    const stale = failed(state);
+    return cut === null
+      ? { _tag: "NothingFound", shown, stale }
+      : { _tag: "Cut", shown, cut, stale };
+  }
+  return {
+    _tag: "Rows",
+    shown,
+    busy: state._tag === "Asking",
+    stale: failed(state),
+  };
+}
+
+export const offersAllKinds = (shown: Shown) => shown.ask.kinds.length > 0;
+
+/** What an answer with no paper says: nothing matches, or the part that the index read has no paper. */
+export const emptyAnswerText = (
+  list: Extract<ListShown, { readonly _tag: "NothingFound" | "Cut" }>,
+) =>
+  list._tag === "Cut"
+    ? { title: m.search_view_cut_nothing(), hint: cutText(list.cut) }
+    : { title: m.search_view_nothing(), hint: m.search_view_nothing_hint() };
+
+export function readingOf(state: SearchViewState): SearchReading | null {
+  const shown = state._tag === "Empty" ? null : state.shown;
+  return shown?.search ? { text: shown.ask.text, search: shown.search } : null;
+}
+
+export const faultOf = (state: SearchViewState): SearchFault | null =>
+  state._tag === "Faulted" ? state.fault : null;
+
+type FieldLine =
+  | { readonly _tag: "Failed"; readonly code: Diagnostic["code"] }
+  | { readonly _tag: "Index"; readonly line: IndexLine };
+
+/** The line under the field: the failure of a read, else the state of the indexes, except a cut that the list already says. */
+export function fieldLine(state: SearchViewState): FieldLine | null {
+  if (state._tag === "Unread") return { _tag: "Failed", code: state.code };
+  const line = lineOf(shownOf(state));
+  if (line === null) return null;
+  return line._tag === "Cut" && listShown(state)._tag === "Cut"
+    ? null
+    : { _tag: "Index", line };
+}
