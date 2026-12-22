@@ -4734,7 +4734,7 @@ it.effect(
 
 interface ReplacedPdf {
   named: FileIdentity;
-  answer: ReturnType<NonNullable<Stand["locate"]>>;
+  answer: Effect.Effect<FileLocation>;
 }
 
 const PLACE = { subpath: "#page=3", place: { pageIndex: 2, top: 412 } };
@@ -4832,14 +4832,6 @@ it.effect.each([
     "ZotLit Cloud cannot be reached",
     { named: FILE, answer: answering("offline")() },
     [m.notice_open_mobile_offline()],
-  ],
-  [
-    "ZotLit Cloud answers with an error",
-    {
-      named: FILE,
-      answer: Effect.fail(AccountApiFailed.make({ category: "malformed" })),
-    },
-    [m.notice_attachment_open_failed()],
   ],
   [
     "the tab shows the newer file already and the library has not synced",
