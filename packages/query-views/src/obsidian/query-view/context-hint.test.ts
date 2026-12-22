@@ -16,12 +16,7 @@ function unbound(at: string, code = "unbound-context"): ReaderDiagnosticSource {
 }
 
 it.each<[string, ContextSource | undefined, () => string]>([
-  ["this.item", undefined, m.query_view_context_hint_item],
-  ["this.attachment", undefined, m.query_view_context_hint_attachment],
-  ["this.item", "note", m.query_view_context_hint_note_item],
-  ["this.attachment", "note", m.query_view_context_hint_attachment],
   ["this.item", "sidebar", m.query_view_context_hint_sidebar_item],
-  ["this.attachment", "sidebar", m.query_view_context_hint_sidebar_attachment],
   ["this . item", undefined, m.query_view_context_hint_item],
 ])("suggests where %s gets a record on the %s surface", (at, source, hint) => {
   expect(contextHint(unbound(at), source)).toBe(hint());

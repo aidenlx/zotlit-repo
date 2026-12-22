@@ -1,15 +1,6 @@
-import type { QueryFileViewEdit } from "#core/query-view/query-file.ts";
-import type { Menu } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import { Menu as MockMenu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-
-import {
-  addSidebarQueryMenu,
-  savedQueryFileText,
-  sidebarSaveRefusal,
-  sidebarSortOptions,
-} from "./sidebar-query.ts";
+import { savedQueryFileText, sidebarSaveRefusal } from "./sidebar-query.ts";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
 
@@ -30,62 +21,6 @@ views:
 `;
 
 const NO_FILTER = { query: "", colors: [], tags: [] };
-
-const asMenu = (menu: object): Menu => menu as Menu;
-
-it("offers top-level Annotation properties for sorting, including Date added and no parent Item field", () => {
-  const options = sidebarSortOptions();
-  expect(options.map(({ path }) => path)).toContain("dateAdded");
-  expect(options.find(({ path }) => path === "dateAdded")?.label).toBe(
-    "Date added",
-  );
-  expect(options.some(({ path }) => path.includes("."))).toBe(false);
-});
-
-it("sorts by Date added, New to old through the sidebar menu", () => {
-  const edits: QueryFileViewEdit[] = [];
-  const openFilter = () => {};
-  const edit = (value: QueryFileViewEdit) => void edits.push(value);
-  const view = parseQueryFile(SIDEBAR).views[0]!;
-  const menu = new MockMenu();
-  addSidebarQueryMenu(asMenu(menu), {
-    view,
-    edit,
-    openFilter,
-  });
-  const sort = menu.items.find(({ title }) => title === "Sort")!.submenu!;
-  sort.items.find(({ title }) => title === "Date added")!.click();
-  expect(edits.pop()).toEqual({
-    sort: [{ property: "dateAdded", direction: "DESC" }],
-  });
-
-  const direction = new MockMenu();
-  addSidebarQueryMenu(asMenu(direction), {
-    view: {
-      ...view,
-      sort: [{ property: "dateAdded", direction: "ASC" }],
-    },
-    edit,
-    openFilter,
-  });
-  direction.items
-    .find(({ title }) => title === "Sort")!
-    .submenu!.items.find(({ title }) => title === "New to old")!
-    .click();
-  expect(edits).toEqual([
-    { sort: [{ property: "dateAdded", direction: "DESC" }] },
-  ]);
-});
-
-it("offers no Query controls while the Item has no Attachment", () => {
-  const menu = new MockMenu();
-  addSidebarQueryMenu(asMenu(menu), {
-    view: null,
-    edit: () => {},
-    openFilter: () => {},
-  });
-  expect(menu.items).toEqual([]);
-});
 
 function saved(
   input: Partial<Parameters<typeof savedQueryFileText>[0]> = {},

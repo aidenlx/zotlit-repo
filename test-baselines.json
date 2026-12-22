@@ -99,13 +99,6 @@
     "packages/obsidian-kit/src/components/select.test.ts": 1,
     "packages/pdf-reader/src/core/document/document.test.ts": 4,
     "packages/plugin-shell/src/obsidian/below-floor.test.ts": 1,
-    "packages/query-views/src/desktop/annot-view/query-state.test.ts": 2,
-    "packages/query-views/src/desktop/annot-view/register.test.ts": 5,
-    "packages/query-views/src/desktop/annotation-suggest/annotation-suggest.test.ts": 2,
-    "packages/query-views/src/desktop/item-query/online-library.test.ts": 2,
-    "packages/query-views/src/obsidian/query-view/reader-failure.test.ts": 3,
-    "packages/query-views/src/obsidian/query-view/view-plan/view-plan.test.ts": 4,
-    "packages/query-views/src/obsidian/query-view/view-properties.test.ts": 2,
     "packages/ui/src/tags-input.test.tsx": 1
   }
 }

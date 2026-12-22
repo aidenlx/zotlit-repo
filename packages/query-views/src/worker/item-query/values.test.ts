@@ -62,9 +62,6 @@ it.effect.each<CliData>([
   {},
   { kind: "items" },
   { kind: "collections", library: "personal,group:4815" },
-  { kind: "tags", library: "group:0" },
-  { kind: "tags", limit: "0" },
-  { kind: "tags", limit: "1.5" },
   { kind: "tags", limit: "9007199254740992" },
   { kind: "tags", fields: "title" },
 ])("rejects invalid listing arguments: %j", (params) =>

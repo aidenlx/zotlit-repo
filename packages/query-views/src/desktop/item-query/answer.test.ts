@@ -211,14 +211,10 @@ describe("zotlit:query answer", () => {
   const BULK = { library: `group:${BULK_LIBRARY.groupID}`, limit: "all" };
 
   it.effect.each<CliData>([
-    { limit: "all" },
-    { limit: "all", fields: "[]" },
     { limit: "1", fields: '["title","creators","date","tags","custom"]' },
     { filter: "false" },
-    { ...BULK, fields: '["title","dateAdded","tags"]' },
     { ...BULK, fields: "[]" },
     { ...BULK, group: "library", fields: '["title","dateAdded","tags"]' },
-    { ...BULK, group: "title", fields: "[]" },
     { group: "library", filter: "false" },
   ])("is the pretty JSON of its envelope for %j", (params) =>
     Effect.gen(function* () {

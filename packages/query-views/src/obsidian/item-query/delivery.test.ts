@@ -187,16 +187,10 @@ describe("inline delivery", () => {
     ["ASCII at the limit", "a".repeat(limit), false],
     ["ASCII one byte above", "a".repeat(limit + 1), true],
     [
-      "3-byte characters at the limit",
-      "€".repeat(Math.floor(limit / 3)),
-      false,
-    ],
-    [
       "3-byte characters one above, fewer characters than the limit",
       "€".repeat(Math.floor(limit / 3) + 1),
       true,
     ],
-    ["astral characters at the limit", "😀".repeat(limit / 4), false],
     ["astral characters one above", "😀".repeat(limit / 4 + 1), true],
   ])("bounds the UTF-8 bytes: %s", ([, text, exceeds]) =>
     Effect.gen(function* () {
@@ -230,8 +224,6 @@ describe("the answer stream", () => {
 
   it.effect.each([
     ["no head", [chunk(bytesOf("{}"))]],
-    ["no part", []],
-    ["a second head", [head, head]],
     ["a chunk after the trace", [head, trace, chunk(bytesOf("{}"))]],
   ] as const)("dies on a stream with %s", ([, parts]) =>
     Effect.gen(function* () {

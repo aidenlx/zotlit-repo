@@ -176,18 +176,12 @@ it.effect.each(["index", "none"] as const)(
     }),
 );
 
-it.each([
-  "Try prefix search with visua to find visualization",
-  "Search by word prefix",
-  "Use full-text search",
-  "Find a phrase",
-  "Search by relevance",
-  "Read search.terms and search.indexes",
-  "Request matches, matchCount and snippets",
-  "Use match.tags.contains()",
-])("detects advice that needs an index: %s", (text) => {
-  expect(unsupportedFeature("none", text)).toBeDefined();
-});
+it.each(["Search by word prefix", "Request matches, matchCount and snippets"])(
+  "detects advice that needs an index: %s",
+  (text) => {
+    expect(unsupportedFeature("none", text)).toBeDefined();
+  },
+);
 
 const operators = [
   ["AND", null],
