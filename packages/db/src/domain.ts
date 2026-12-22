@@ -1,4 +1,4 @@
-/** The Zotero domain with no statement, for a module that reads no database. A Node script loads it with no hook. */
+/** The Zotero domain without the `.sql` statements, so a Node script can import it without `sql-register`. */
 export { creatorTypePriority } from "./lib/context/zt-template-item.ts";
 export { formatAnnotationSubpath } from "./lib/zt-annot-anchor.ts";
 export { parseAnnotationPosition } from "./lib/zt-annot-pos.ts";

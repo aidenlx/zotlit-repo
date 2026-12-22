@@ -6,7 +6,7 @@ import { sqlModule } from "./packages/config/sql-module.ts";
 const config = {
   include: ["files", "exports", "types", "enumMembers"],
   compilers: {
-    // The types of the mapper name JsonText and SqlValue.
+    // Knip does not run the content mapper, whose types import JsonText and SqlValue.
     sql: (_text: string, path: string) =>
       `${sqlModule(path)}import type { JsonText, SqlValue } from "@zotlit/sqlite";`,
   },

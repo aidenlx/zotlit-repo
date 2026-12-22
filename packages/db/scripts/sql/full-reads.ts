@@ -2,7 +2,6 @@ import { DatabaseSync } from "node:sqlite";
 
 import type { Layout } from "./layouts.ts";
 
-/** Zotero's vocabularies, one row for each Library, and the state of an index or a sync. */
 const TABLES_NOT_GROWING_WITH_ITEMS = new Set([
   "baseFieldMappingsCombined",
   "creatorTypes",
@@ -21,9 +20,9 @@ const connections = new Map<string, DatabaseSync>();
 const open = (file: string) => new DatabaseSync(file, { readOnly: true });
 
 /**
- * The growing tables that `sql` reads from one end to the other. The compiled program
- * gives the table, where a query plan gives an alias. After an indexed `max`, a `Goto`
- * leaves the loop before the step to a second row; a left join has one that goes back.
+ * Reads the compiled program, because a query plan gives an alias and not the table.
+ * After an indexed `max`, a `Goto` leaves the loop before the step to a second row; a
+ * left join has a `Goto` that goes back.
  */
 export function fullReads(layout: Layout, sql: string): string[] {
   const database = connections.getOrInsertComputed(layout.file, open);

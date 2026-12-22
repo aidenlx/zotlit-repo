@@ -99,13 +99,13 @@ export type PublishedPluginName = keyof typeof PUBLISHED_PLUGINS;
 
 export const BUNDLE_PACKAGE_DIR = "dist/package";
 
-/** An entry that a separate build bundles to check it. No release holds that bundle. */
 export interface BuiltRoot {
   readonly title: string;
   readonly app: string;
   readonly entry: string;
   readonly zone: ZoneName;
   readonly runtime: Runtime;
+  /** The bundle of a check build, which no release holds. */
   readonly output?: string;
   readonly stylesheet?: string;
 }

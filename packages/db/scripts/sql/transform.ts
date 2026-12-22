@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import { analyze } from "reylo";
 import type { StatementDescriptor } from "reylo/generator";
+import { SpanMapFeature, SpanMapFidelity } from "tsrs/ast";
 
 import { sqlStatement } from "@zotlit/config/sql-module";
 
@@ -21,11 +22,11 @@ const DOMAIN_TYPES: Readonly<
   TagType: { module: "#lib/zt-tag.ts", base: "number" },
 };
 
-const ATOM = 1;
-/** Definition, type definition and implementation, so that an editor opens the `.sql` file. */
-const GO_TO = 8 | 16 | 32;
+const GO_TO =
+  SpanMapFeature.Definition |
+  SpanMapFeature.TypeDefinition |
+  SpanMapFeature.Implementation;
 
-/** The answer to a `transform` request: the TypeScript of a `.sql` file and its findings. */
 export async function transform(file: string, source: string) {
   const layouts = layoutsOf(file);
   const analyses = await Promise.all(
@@ -65,7 +66,7 @@ export async function transform(file: string, source: string) {
         virtual.length,
         statement.start,
         statement.end - statement.start,
-        ATOM,
+        SpanMapFidelity.Atom,
         GO_TO,
       ],
     ],
@@ -119,7 +120,7 @@ function declarationOf(
   const { types, nullable, scans } = readDirectives(source, report);
 
   const imports = new Map<string, Set<string>>();
-  const use = (module: string, type: string) => {
+  const importType = (module: string, type: string) => {
     imports.set(module, (imports.get(module) ?? new Set()).add(type));
     return type;
   };
@@ -148,14 +149,14 @@ function declarationOf(
       );
       return type;
     }
-    use(domain.module, line.type);
+    importType(domain.module, line.type);
     return members.includes("null") ? `${line.type} | null` : line.type;
   };
 
-  use("@zotlit/sqlite", "Sql");
+  importType("@zotlit/sqlite", "Sql");
   const parameters = descriptor.params.map((parameter) => {
     const type = valueType(parameter.type, parameter.name, {
-      use,
+      importType,
       unknown,
       named: (_path, one) => one,
     });
@@ -171,7 +172,11 @@ function declarationOf(
         `the column "${column.name}" has no name. Give it one with \`as\`.`,
         statement,
       );
-    const type = valueType(column.type, column.name, { use, unknown, named });
+    const type = valueType(column.type, column.name, {
+      importType,
+      unknown,
+      named,
+    });
     return `${column.name}: ${named(column.name, type)}${column.nullable ? " | null" : ""}`;
   });
 

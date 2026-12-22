@@ -1,6 +1,5 @@
 import type { ModuleBoundary } from "./runtime-check.ts";
 
-/** The packages, from the workspace root, that give the types of files such as .sql. */
 export const CONTENT_MAPPERS = ["./packages/db"];
 
 export const MODULE_BOUNDARIES: readonly ModuleBoundary[] = [

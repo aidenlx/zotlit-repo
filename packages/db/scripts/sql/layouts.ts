@@ -59,7 +59,6 @@ const EVERY_LAYOUT = ["zotero-9", "replica", "zotero-10"] as const;
 let directory: string | undefined;
 const built = new Map<LayoutName, Layout>();
 
-/** The layouts that the statement of a `.sql` file runs on. Each is built one time, and goes with the process. */
 export function layoutsOf(file: string): Layout[] {
   const names = file.includes("/src/replica/")
     ? (["replica"] as const)

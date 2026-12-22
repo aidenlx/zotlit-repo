@@ -1,7 +1,4 @@
-/**
- * The answers of the mapper on disk. Oxlint starts one mapper for each tsconfig, and
- * only a miss loads Reylo and builds the layouts.
- */
+/** Oxlint starts one mapper for each tsconfig, so the answers stay on disk between processes. */
 import { createHash } from "node:crypto";
 import {
   globSync,
@@ -13,23 +10,23 @@ import {
 import { dirname, join } from "node:path";
 
 const root = join(import.meta.dirname, "../..");
-// In the root folder: a skill links to this package, and Turborepo hashes each file behind the link.
+// Outside this package: Turborepo also hashes its files through the link in skills/node_modules.
 const cache = join(root, "../../node_modules/.cache/zotlit-sql.json");
 
-/** Each file that decides an answer. */
-const rules = createHash("sha256").update(process.version);
+const inputsHash = createHash("sha256").update(process.version);
 for (const input of [
   ...globSync("scripts/sql/*.ts", { cwd: root }).toSorted(),
   "src/replica/schema.ts",
   "src/replica/sync-tables.ts",
   "src/search/ddl.ts",
+  "src/search/unit-limits.ts",
   "../config/sql-module.ts",
   "../db-testing/src/scenario/index.ts",
   "../scripts/lib/fixture/pristine-zotero.sqlite.gz",
   "node_modules/reylo/package.json",
 ])
-  rules.update(readFileSync(join(root, input)));
-const key = rules.digest("hex");
+  inputsHash.update(readFileSync(join(root, input)));
+const key = inputsHash.digest("hex");
 
 interface Cache {
   readonly key: string;

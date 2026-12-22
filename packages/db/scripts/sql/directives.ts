@@ -5,7 +5,6 @@ const NULLABLE_LINE = regex("^-- @nullable (?<name>\\w+)$", "u");
 const SCAN_LINE = regex("^-- @scan (?<name>\\w+): \\S.*$", "u");
 const DIRECTIVE_LINE = /^\s*--\s*@/u;
 
-/** A range of the `.sql` file in UTF-16 units. */
 export interface Range {
   readonly start: number;
   readonly end: number;

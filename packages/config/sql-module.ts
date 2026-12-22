@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 
-/** A string, a quoted name, a comment, or a `:name` parameter. */
-const TOKEN =
+const QUOTED_COMMENT_OR_PARAMETER =
   /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\/|:[A-Za-z_]\w*/gu;
 const HEADER = /^(?:--.*\n)+/u;
 
@@ -12,15 +11,16 @@ export function sqlStatement(source: string): {
   parameters: string[];
 } {
   const parameters: string[] = [];
-  const text = source.replace(HEADER, "").replaceAll(TOKEN, (token) => {
-    if (!token.startsWith(":")) return token;
-    parameters.push(token.slice(1));
-    return "?";
-  });
+  const text = source
+    .replace(HEADER, "")
+    .replaceAll(QUOTED_COMMENT_OR_PARAMETER, (token) => {
+      if (!token.startsWith(":")) return token;
+      parameters.push(token.slice(1));
+      return "?";
+    });
   return { text: text.trim(), parameters };
 }
 
-/** The module of a `.sql` file. Its one export has the name of the file. */
 export function sqlModule(file: string): string {
   const { text, parameters } = sqlStatement(readFileSync(file, "utf8"));
   return `import { query } from "@zotlit/sqlite";

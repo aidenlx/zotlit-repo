@@ -48,7 +48,6 @@ const LIB_FILE = /[/\\]lib\.[\w.]+\.d\.ts$/u;
 const TYPE_NOT_FOUND = 2688;
 const QUOTED_NAME = regex("'(?<name>[^']+)'");
 
-/** `contentMappers` names the packages, from `cwd`, that give a type to files such as .sql; the programs run their code. */
 export function openSession(
   cwd: string,
   contentMappers: readonly string[] = [],
