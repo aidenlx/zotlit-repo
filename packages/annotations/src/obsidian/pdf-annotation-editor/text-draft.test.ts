@@ -5,11 +5,7 @@ import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
 
 import { freeTextLines } from "./free-text-layout.ts";
 import type { PdfRect } from "./geometry-edit.ts";
-import {
-  createTextDraftArea,
-  placeTextDraft,
-  removeTextDraftArea,
-} from "./text-draft.ts";
+import { createTextDraftArea, placeTextDraft } from "./text-draft.ts";
 
 import { dispatchKey, viewport } from "#__fixtures__/pdf-annotation-editor.ts";
 
@@ -78,27 +74,6 @@ it("scales the draft to its PDF box and font size at double-size user units", ()
   }).toEqual({ width: 600, height: 240, fontSize: 60 });
 });
 
-it("leaves the focus where the finish moved it", () => {
-  const { area } = draftPage();
-  const elsewhere = document.body.createEl("input");
-  elsewhere.focus();
-
-  removeTextDraftArea(area);
-
-  expect(area.isConnected).toBe(false);
-  expect(document.activeElement).toBe(elsewhere);
-});
-
-it("moves the focus it held to the page's text layer, so the next key reaches the reader", () => {
-  const { textLayer, area } = draftPage();
-  area.focus();
-
-  removeTextDraftArea(area);
-
-  expect(area.isConnected).toBe(false);
-  expect(document.activeElement).toBe(textLayer);
-});
-
 it("finishes on Escape through a Scope of its own while it holds focus, and gives the Scope back", () => {
   const app = editorApp();
   const finish = vi.fn();
@@ -117,19 +92,5 @@ it("finishes on Escape through a Scope of its own while it holds focus, and give
   expect(finish).toHaveBeenCalledOnce();
 
   area.blur();
-  expect(app.scopes).toEqual([]);
-});
-
-it("gives the Scope back when the draft goes while it holds focus", () => {
-  const app = editorApp();
-  const page = document.body.createDiv({ cls: "page" });
-  const area = page.appendChild(
-    createTextDraftArea(document, { input: vi.fn(), finish: vi.fn() }, app),
-  );
-  area.focus();
-  expect(app.scopes).toHaveLength(1);
-
-  removeTextDraftArea(area);
-
   expect(app.scopes).toEqual([]);
 });

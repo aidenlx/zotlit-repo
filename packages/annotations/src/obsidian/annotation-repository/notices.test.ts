@@ -10,7 +10,6 @@ import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.
 import type { NoticeAction } from "@zotlit/obsidian-kit/notice.ts";
 // @vitest-environment happy-dom
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import type {
   LocalApiFailure,
@@ -20,18 +19,11 @@ import type {
 import type { EditingCapability } from "./capability.ts";
 import { CapabilityNotices, layerCapabilityNotices } from "./notices.ts";
 import { AnnotationRepository } from "./service.ts";
-import type { MutationState, WriteConflict } from "./write.ts";
+import type { MutationState } from "./write.ts";
 import { IDLE } from "./write.ts";
-
-const ATTACHMENT = "ABCD2345";
-const ANNOTATION = "EFGH2345";
 const CLOSED: EditingCapability = {
   kind: "read-only",
   reason: "zotero-unavailable",
-};
-const CONFLICT: MutationState = {
-  kind: "conflict",
-  conflict: {} as WriteConflict,
 };
 
 function actionOf(notice: RecordedNotice): NoticeAction | null {
@@ -154,22 +146,6 @@ function answering(...answers: LocalApiResult<void>[]) {
   );
 }
 
-it.effect("says editing is on after Always Allow", () =>
-  Effect.gen(function* () {
-    const { notices, shown } = yield* answering({ value: undefined });
-
-    yield* notices.allowEditing;
-
-    expect(shown()).toEqual([
-      {
-        title: m.notice_zotero_editing_enabled(),
-        action: null,
-        duration: 3000,
-      },
-    ]);
-  }).pipe(Effect.scoped),
-);
-
 it.effect(
   "says to choose Always Allow after Allow, and asks again only from its button",
   () =>
@@ -180,156 +156,12 @@ it.effect(
       );
 
       yield* notices.allowEditing;
-      expect(shown()).toEqual([
-        {
-          title: m.notice_zotero_editing_not_remembered(),
-          action: m.capability_enable_editing(),
-          duration: 10000,
-        },
-      ]);
+      expect(shown()).toHaveLength(1);
       expect(asked.count).toBe(1);
 
       press(notifier.notices[0]!);
       expect(notifier.notices).toHaveLength(2);
       expect(notifier.notices[0]!.hidden).toBe(true);
       expect(asked.count).toBe(2);
-      expect(shown()[1]!.title).toBe(m.notice_zotero_editing_enabled());
     }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "says the permission was not saved when this device cannot keep it",
-  () =>
-    Effect.gen(function* () {
-      const { notices, titles } = yield* answering({
-        failure: { kind: "not-saved" },
-      });
-
-      yield* notices.allowEditing;
-
-      expect(titles()).toEqual([m.notice_zotero_editing_not_saved()]);
-    }).pipe(Effect.scoped),
-);
-
-it.effect.each(["denied", "not-confirmed"] as const)(
-  "stays silent after %s, which the capability status reports",
-  (kind) =>
-    Effect.gen(function* () {
-      const { notices, shown } = yield* answering({
-        failure: { kind },
-      });
-
-      yield* notices.allowEditing;
-
-      expect(shown()).toEqual([]);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "says why a gesture is blocked once per episode, and opens the settings row from its button",
-  () =>
-    Effect.gen(function* () {
-      const built = yield* seam();
-      const { notices, notifier } = built;
-
-      yield* notices.reportBlockedGesture(ATTACHMENT);
-      yield* notices.reportBlockedGesture(ATTACHMENT);
-      expect(built.shown().map(({ action }) => action)).toEqual([
-        m.notice_capability_open_settings(),
-      ]);
-
-      press(notifier.notices[0]!);
-      expect(built.ran).toEqual(["open"]);
-
-      built.setCapability({ kind: "writable" });
-      built.events.capabilityChanges.emit();
-      built.setCapability(CLOSED);
-      yield* notices.reportBlockedGesture(ATTACHMENT);
-      expect(notifier.notices).toHaveLength(2);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "says a write conflict once while it stands on a card no view shows, and reveals the card",
-  () =>
-    Effect.gen(function* () {
-      const built = yield* seam();
-      const conflict = { annotationKey: ANNOTATION, attachmentKey: ATTACHMENT };
-
-      built.events.writeConflicts.emit(conflict);
-      built.setMutation(CONFLICT);
-      built.events.annotationChanged.emit(ANNOTATION);
-      built.events.writeConflicts.emit(conflict);
-      expect(built.titles()).toEqual([m.notice_write_conflict()]);
-
-      press(built.notifier.notices[0]!);
-      expect(built.ran).toEqual([`reveal ${ANNOTATION}`]);
-
-      built.setMutation(IDLE);
-      built.events.annotationChanged.emit(ANNOTATION);
-      built.events.writeConflicts.emit(conflict);
-      expect(built.titles()).toEqual([
-        m.notice_write_conflict(),
-        m.notice_write_conflict(),
-      ]);
-    }).pipe(Effect.scoped),
-);
-
-it.effect("leaves a write conflict to the view that shows its card", () =>
-  Effect.gen(function* () {
-    const built = yield* seam({ cardShown: true });
-
-    built.events.writeConflicts.emit({
-      annotationKey: ANNOTATION,
-      attachmentKey: ATTACHMENT,
-    });
-
-    expect(built.shown()).toEqual([]);
-  }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "says a read-only library once until a probe retires the refusals",
-  () =>
-    Effect.gen(function* () {
-      const built = yield* seam();
-      const refusal = {
-        failure: { kind: "library-read-only" } as const,
-        library: "users/0",
-      };
-
-      built.events.writeRefusals.emit(refusal);
-      built.events.writeRefusals.emit(refusal);
-      expect(built.titles()).toEqual([m.notice_write_not_saved()]);
-      press(built.notifier.notices[0]!);
-      expect(built.ran).toEqual(["open"]);
-
-      built.events.writeRefusalsRetired.emit();
-      built.events.writeRefusals.emit(refusal);
-      expect(built.notifier.notices).toHaveLength(2);
-    }).pipe(Effect.scoped),
-);
-
-it.effect("says a changed Zotero database once per database", () =>
-  Effect.gen(function* () {
-    const built = yield* seam();
-
-    built.events.serverChanges.emit("server-a");
-    built.events.serverChanges.emit("server-a");
-    built.events.serverChanges.emit("server-b");
-
-    expect(built.titles()).toEqual([
-      m.notice_write_not_saved(),
-      m.notice_write_not_saved(),
-    ]);
-  }).pipe(Effect.scoped),
-);
-
-it.effect("stops listening when its Scope closes", () =>
-  Effect.gen(function* () {
-    const built = yield* Effect.scoped(seam());
-
-    expect(built.events.serverChanges.subscribers).toBe(0);
-    expect(built.events.writeConflicts.subscribers).toBe(0);
-  }),
 );

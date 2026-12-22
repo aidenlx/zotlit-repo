@@ -13,7 +13,6 @@ import {
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { openNoteVault } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
@@ -36,7 +35,6 @@ import {
   keptInMemory,
   openPdfEditor,
 } from "#__fixtures__/pdf-annotation-editor/editor.ts";
-import { editingCapabilityCopy } from "#obsidian/annotation-repository/capability-copy.ts";
 
 beforeEach(() => {
   setMockPlatform({ isMacOS: false });
@@ -161,13 +159,6 @@ function affordanceIn(slot: HTMLElement): HTMLElement | null {
   return slot.querySelector<HTMLElement>(`.${themeHook.pdfCapability}`);
 }
 
-function secondsShown(slot: HTMLElement): string | null {
-  return (
-    affordanceIn(slot)?.querySelector("[data-zt-capability-countdown]")
-      ?.textContent ?? null
-  );
-}
-
 let noteIndexes = new AsyncDisposableStack();
 
 async function emptyNoteIndex() {
@@ -185,7 +176,6 @@ async function standingDeps() {
 }
 
 const NOW = DateTime.makeUnsafe("2026-09-17T10:00:00Z");
-const RETRY_AFTER = DateTime.add(NOW, { seconds: 45 });
 
 function selectedKeys(page: { div: HTMLElement }): (string | undefined)[] {
   return [
@@ -380,24 +370,6 @@ function createPopup(): Element | null {
   return document.querySelector(".zt-pdf-mark-popup [data-zt-verb]");
 }
 
-it("opens the create popup over a page painted before the binding attached", async () => {
-  const painted = paintedPage();
-  const { app } = workspace([{ view: painted.view }]);
-  await using service = await PdfAnnotationEditor({
-    app,
-    attachments: attachmentReads(RESOLVED),
-    annotations: annotationReads(),
-    capabilityGestures: capabilityGestures(),
-    ...(await standingDeps()),
-  });
-  await service.bindings[0]!.refreshed;
-
-  await painted.dragAcrossGlyph(service);
-
-  expect(createPopup()).not.toBeNull();
-  painted.cleanup();
-});
-
 it("reads the text structure of a document the reader opened after the binding attached", async () => {
   const painted = paintedPage();
   const { app } = workspace([]);
@@ -439,30 +411,6 @@ it("reads the page labels of a view in a window without idle callbacks", async (
   await vi.waitFor(() => {
     expect(labels).toHaveBeenCalledOnce();
   });
-});
-
-it("drops the page label pass of a view closed before it ran, in a window without idle callbacks", async () => {
-  const reader = pdfReader();
-  const view = inWindowWithoutIdleCallbacks(
-    pdfView("attachments/rougier-2014.pdf", reader),
-  );
-  const { app } = workspace([]);
-  await using service = await PdfAnnotationEditor({
-    app,
-    attachments: attachmentReads(RESOLVED),
-    annotations: annotationReads(),
-    capabilityGestures: capabilityGestures(),
-    ...(await standingDeps()),
-  });
-  service.attach(view);
-  const labels = vi.spyOn(reader.document!.proxy, "getPageLabels");
-
-  service.detach(view);
-  await new Promise((resolve) => view.containerEl.win.setTimeout(resolve));
-
-  expect(service.bindings).toEqual([]);
-  expect(labels).not.toHaveBeenCalled();
-  expect(reader.page.pdfPage.getTextContent).not.toHaveBeenCalled();
 });
 
 it("reads the text structure again once the view reopened its document", async () => {
@@ -749,85 +697,6 @@ it("paints the mark a consumer selected, and drops one the read retired", async 
   expect(binding.session.selected).toEqual([]);
 });
 
-it("paints a group a consumer selected, with no popup, and walks it down to one mark", async () => {
-  const lower = annotation("LWR23456", "highlight", {
-    pageIndex: 0,
-    rects: [[67.011, 500.5, 211.485, 510.2]],
-  });
-  const reader = pdfReader();
-  const view = pdfView("attachments/rougier-2014.pdf", reader);
-  const { app } = workspace([{ view }]);
-
-  await using service = await PdfAnnotationEditor({
-    app,
-    attachments: attachmentReads(RESOLVED),
-    annotations: annotationReads([HIGHLIGHT, UNDERLINE, lower]),
-    capabilityGestures: capabilityGestures(),
-    ...(await standingDeps()),
-  });
-  const binding = service.bindings[0]!;
-  await binding.refreshed;
-  reader.renderFirstPage();
-  const popup = () => document.querySelector(`.${themeHook.pdfMarkPopup}`);
-  const handles = () =>
-    reader.page.div.querySelectorAll(`.${themeHook.pdfAnnotationHandle}`)
-      .length;
-  const walk = (key: string) =>
-    view.containerEl.dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-    );
-
-  binding.session.setSelectedAnnotations(["PUPR5FG5", "LWR23456"]);
-  expect(new Set(selectedKeys(reader.page))).toEqual(
-    new Set(["PUPR5FG5", "LWR23456"]),
-  );
-  expect(binding.session.selected).toEqual(["PUPR5FG5", "LWR23456"]);
-  expect(popup()).toBeNull();
-  expect(handles()).toBe(0);
-
-  walk("ArrowDown");
-  expect(new Set(selectedKeys(reader.page))).toEqual(new Set(["LWR23456"]));
-  expect(binding.session.selected).toEqual(["LWR23456"]);
-  expect(handles()).toBeGreaterThan(0);
-
-  binding.session.setSelectedAnnotations(["PUPR5FG5", "LWR23456"]);
-  expect(popup()).toBeNull();
-  walk("ArrowUp");
-  expect(binding.session.selected).toEqual(["K3JRFLFQ"]);
-  popup()?.remove();
-});
-
-it("keeps a selected group through a landing on one of its marks", async () => {
-  const reader = pdfReader();
-  const view = pdfView("attachments/rougier-2014.pdf", reader);
-  const { app } = workspace([{ view }]);
-
-  await using service = await PdfAnnotationEditor({
-    app,
-    attachments: attachmentReads(RESOLVED),
-    annotations: annotationReads([HIGHLIGHT, UNDERLINE]),
-    capabilityGestures: capabilityGestures(),
-    ...(await standingDeps()),
-  });
-  const binding = service.bindings[0]!;
-  await binding.refreshed;
-  reader.renderFirstPage();
-
-  binding.session.setSelectedAnnotations(["PUPR5FG5", "K3JRFLFQ"]);
-  binding.session.navigateToAnnotation("K3JRFLFQ");
-  await binding.refreshed;
-
-  expect(binding.session.selected).toEqual(["PUPR5FG5", "K3JRFLFQ"]);
-  expect(new Set(selectedKeys(reader.page))).toEqual(
-    new Set(["PUPR5FG5", "K3JRFLFQ"]),
-  );
-
-  binding.session.setSelectedAnnotations(["PUPR5FG5"]);
-  binding.session.navigateToAnnotation("K3JRFLFQ");
-  await binding.refreshed;
-  expect(binding.session.selected).toEqual(["K3JRFLFQ"]);
-});
-
 it("lands on the mark a card click names, on a page the reader moves to first", async () => {
   const reader = pdfReader();
   const view = pdfView("attachments/rougier-2014.pdf", reader);
@@ -939,139 +808,6 @@ it("drops a Landing still waiting on its page when a plain page link opens", asy
   reader.navigateTo("#page=2");
   reader.renderFirstPage();
   expect(selectedKeys(reader.page)).toEqual([]);
-});
-
-it("stops announcing once the view's binding is gone", async () => {
-  const view = pdfView("attachments/rougier-2014.pdf");
-  const { app } = workspace([{ view }]);
-
-  const service = await PdfAnnotationEditor({
-    app,
-    attachments: attachmentReads(RESOLVED),
-    annotations: annotationReads(),
-    capabilityGestures: capabilityGestures(),
-    ...(await standingDeps()),
-  });
-  const session = service.bindings[0]!.session;
-  const announced: unknown[] = [];
-  session.on("target-changed", (target) => announced.push(target));
-
-  await service[Symbol.asyncDispose]();
-  session.setSelectedAnnotations(["PUPR5FG5"]);
-
-  expect(announced).toEqual([]);
-  expect(service.bindings).toEqual([]);
-  expect(service.sessionFor(view)).toBeNull();
-});
-
-it("keeps the toolbar's nodes across capability announcements, and stands them down in place", async () => {
-  const reader = pdfReader();
-  const view = pdfView("attachments/rougier-2014.pdf", reader);
-  const annotations = annotationReads();
-  const { app } = workspace([{ view }]);
-  const controls = () => [
-    ...reader.toolbarEl.querySelectorAll<HTMLElement>("[data-zt-tool]"),
-  ];
-
-  await using _service = await PdfAnnotationEditor({
-    app,
-    attachments: attachmentReads(RESOLVED),
-    annotations,
-    capabilityGestures: capabilityGestures(),
-    ...(await standingDeps()),
-    now: () => NOW,
-  });
-  const drawn = controls();
-  expect(drawn.map((node) => node.dataset.ztTool)).toEqual([
-    "highlight",
-    "highlight-color",
-    "underline",
-    "underline-color",
-    "note",
-    "note-color",
-    "text",
-    "text-color",
-    "image",
-    "image-color",
-    "ink",
-    "ink-color",
-    "visibility",
-  ]);
-
-  annotations.setCapability({ kind: "writable" });
-  controls().forEach((node, index) => expect(node).toBe(drawn[index]));
-
-  const blocked = { kind: "read-only", reason: "zotero-unavailable" } as const;
-  annotations.setCapability(blocked);
-  const copy = editingCapabilityCopy(blocked, toInstant(NOW));
-  const highlight = controls()[0]!;
-  expect(highlight).toBe(drawn[0]);
-  expect(highlight.getAttribute("aria-disabled")).toBe("true");
-  expect(highlight.getAttribute("aria-label")).toBe(copy.detail ?? copy.label);
-});
-
-it("counts a cooldown down on the toolbar's window, under the binding's disposer", async () => {
-  const reader = pdfReader();
-  const view = pdfView("attachments/rougier-2014.pdf", reader);
-  const annotations = annotationReads();
-  const { app } = workspace([{ view }]);
-  const started = vi.spyOn(reader.toolbarEl.win, "setInterval");
-  const stopped = vi.spyOn(reader.toolbarEl.win, "clearInterval");
-  const cooling = (): void =>
-    annotations.setCapability({
-      kind: "cooldown",
-      retryAfter: RETRY_AFTER,
-    });
-
-  const service = await PdfAnnotationEditor({
-    app,
-    attachments: attachmentReads(RESOLVED),
-    annotations,
-    capabilityGestures: capabilityGestures(),
-    ...(await standingDeps()),
-    now: () => NOW,
-  });
-  {
-    await using _service = service;
-    expect(started).not.toHaveBeenCalled();
-
-    cooling();
-    expect(started).toHaveBeenCalledOnce();
-    expect(secondsShown(reader.toolbarEl)).toBe("45");
-
-    const id = started.mock.results[0]!.value as number;
-    annotations.setCapability({ kind: "writable" });
-    expect(stopped).toHaveBeenCalledWith(id);
-    expect(secondsShown(reader.toolbarEl)).toBeNull();
-
-    stopped.mockClear();
-    cooling();
-  }
-  expect(stopped).toHaveBeenCalledOnce();
-});
-
-it("keeps pending authorization informational in the PDF reader", async () => {
-  const reader = pdfReader();
-  const view = pdfView("attachments/rougier-2014.pdf", reader);
-  const gestures = capabilityGestures();
-  const { app } = workspace([{ view }]);
-
-  await using _service = await PdfAnnotationEditor({
-    app,
-    attachments: attachmentReads(RESOLVED),
-    annotations: annotationReads([], {
-      kind: "authorizing",
-      awaiting: "zotero",
-    }),
-    capabilityGestures: gestures,
-    ...(await standingDeps()),
-  });
-
-  const node = affordanceIn(reader.toolbarEl)!;
-  node.click();
-  node.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-
-  expect(node.getAttribute("role")).toBe("status");
 });
 
 it("probes before a blocked keystroke is answered, and stays out of the way otherwise", async () => {

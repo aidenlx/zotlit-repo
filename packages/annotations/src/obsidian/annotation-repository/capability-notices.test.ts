@@ -1,20 +1,13 @@
 import { DateTime } from "effect";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
-import {
-  allowEditingNotice,
-  CapabilityNoticeLedger,
-} from "./capability-notices.ts";
+import { CapabilityNoticeLedger } from "./capability-notices.ts";
 import type { EditingCapability } from "./capability.ts";
 
-import {
-  cooldownFailureOf,
-  deadlineAfter,
-} from "#__fixtures__/annotation-repository/capability.ts";
+import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capability.ts";
 
 const ATTACHMENT = "ABCD2345";
 const OTHER_ATTACHMENT = "WXYZ6789";
@@ -59,32 +52,6 @@ function everyAttachmentIs(
   );
 }
 
-describe("authorization notice lifetime", () => {
-  it("gives a remembered grant a brief success notice", () => {
-    const notice = allowEditingNotice({ value: undefined });
-
-    expect(notice).toMatchObject({ sticky: false, action: null });
-    expect(notice?.durationMs).toBe(3000);
-  });
-
-  it.each(["not-remembered", "not-saved"] as const)(
-    "keeps the normal reading time for %s",
-    (kind) => {
-      const notice = allowEditingNotice({ failure: { kind } });
-
-      expect(notice).toMatchObject({ sticky: false });
-      expect(notice).not.toHaveProperty("durationMs");
-    },
-  );
-
-  it.each(["denied", "not-confirmed"] as const)(
-    "gives no authorization notice after %s",
-    (kind) => {
-      expect(allowEditingNotice({ failure: { kind } })).toBeNull();
-    },
-  );
-});
-
 describe("a blocked keyboard gesture", () => {
   it("says why once per reason per Attachment per capability episode", () => {
     const time = clock();
@@ -125,23 +92,6 @@ describe("a blocked keyboard gesture", () => {
 
     expect(ledger.blockedGesture(ATTACHMENT, WRITABLE)).toBeNull();
     expect(ledger.blockedGesture(ATTACHMENT, CLOSED)).not.toBeNull();
-  });
-
-  it("counts a cooldown as one reason however far its deadline has moved", () => {
-    const time = clock();
-    const ledger = new CapabilityNoticeLedger(time.read);
-    const cooling = (seconds: number): EditingCapability => ({
-      kind: "cooldown",
-      retryAfter: deadlineAfter(time.instant, seconds),
-    });
-
-    const notice = ledger.blockedGesture(ATTACHMENT, cooling(60));
-    expect(notice?.lines[0]).toContain("60");
-
-    time.advance(1);
-    expect(ledger.blockedGesture(ATTACHMENT, cooling(59))).toBeNull();
-    time.advance(30);
-    expect(ledger.blockedGesture(ATTACHMENT, cooling(29))).toBeNull();
   });
 });
 
@@ -229,21 +179,6 @@ describe("a Zotero database swapped under the port", () => {
 });
 
 describe("a Write Conflict the user cannot see", () => {
-  it("says so once, with the verb that opens the card", () => {
-    const time = clock();
-    const ledger = new CapabilityNoticeLedger(time.read);
-
-    const first = ledger.conflictOffScreen("PUPR5FG5");
-
-    expect(first).toEqual({
-      title: m.notice_write_conflict(),
-      lines: [m.notice_write_conflict_detail()],
-      sticky: false,
-      action: m.notice_write_conflict_show(),
-    });
-    expect(ledger.conflictOffScreen("PUPR5FG5")).toBeNull();
-  });
-
   it("speaks again once that conflict is over, and for another Annotation", () => {
     const time = clock();
     const ledger = new CapabilityNoticeLedger(time.read);

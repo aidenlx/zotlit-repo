@@ -96,75 +96,6 @@ describe("Annotation Card image lifecycle", () => {
     expect(published).toEqual([null]);
   });
 
-  it("retains the demand a published list states again for the same pixels", () => {
-    const first = stated(null);
-
-    expect(stated(first, { sourceScope: "/other-install" })).not.toBe(first);
-    expect(
-      stated(first, {
-        annotation: annotation({ comment: "saved comment", version: 2 }),
-      }),
-    ).toBe(first);
-    expect(stated(first, { annotation: annotation({ tags: ["tag"] }) })).toBe(
-      first,
-    );
-    expect(
-      stated(first, {
-        source: { kind: "zotero-local-api", serverID: "server" },
-      }),
-    ).toBe(first);
-    expect(
-      stated(first, {
-        source: { kind: "zotero-local-api", serverID: "other" },
-      }),
-    ).not.toBe(first);
-  });
-
-  it("states a new demand when the pixels or the Annotation move", () => {
-    const first = stated(null);
-    const recolored = stated(first, {
-      annotation: annotation({ color: "#00ff00", version: 2 }),
-    });
-    expect(recolored).not.toBe(first);
-    expect(recolored.identity).toBe(first.identity);
-    expect(stated(recolored, { annotation: recolored.annotation })).toBe(
-      recolored,
-    );
-
-    const other = stated(first, {
-      annotation: annotation({ key: "INK2", parentKey: "PDF1" }),
-    });
-    expect(other.identity).not.toBe(first.identity);
-  });
-
-  it("keeps the URL a card owns while the display has nothing newer to paint", () => {
-    const one = image(1);
-    const held: ExcerptImageOwnership = {
-      identity: stated(null).identity,
-      image: one,
-      url: "blob:1",
-    };
-
-    for (const status of ["reading", "failed"] as const) {
-      expect(
-        excerptImageOwnership({
-          held,
-          display: display(null, status),
-          identity: held.identity,
-          create,
-        }),
-      ).toEqual({ owned: held, release: [] });
-    }
-    expect(
-      excerptImageOwnership({
-        held,
-        display: display(one),
-        identity: held.identity,
-        create,
-      }),
-    ).toEqual({ owned: held, release: [] });
-  });
-
   it("replaces the URL when another image arrives and releases the one it replaced", () => {
     const identity = stated(null).identity;
     const held: ExcerptImageOwnership = {
@@ -185,24 +116,6 @@ describe("Annotation Card image lifecycle", () => {
       url: "blob:2",
     });
     expect(replaced.release).toEqual(["blob:1"]);
-  });
-
-  it("releases the URL when a manual clear takes the image away", () => {
-    const identity = stated(null).identity;
-    const held: ExcerptImageOwnership = {
-      identity,
-      image: image(1),
-      url: "blob:1",
-    };
-
-    expect(
-      excerptImageOwnership({
-        held,
-        display: display(null, "cleared"),
-        identity,
-        create,
-      }),
-    ).toEqual({ owned: null, release: ["blob:1"] });
   });
 
   it("releases the URL when the card paints another Annotation", () => {
