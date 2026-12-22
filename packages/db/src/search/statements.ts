@@ -164,7 +164,7 @@ export function itemWindowRanks(
   };
 }
 
-/** The matches among the papers. The + has the reason that unitSetRanks gives. */
+/** The + has the reason that unitSetRanks gives. */
 export function itemSetRanks(
   db: ZoteroDatabase,
   {

@@ -309,7 +309,6 @@ export function unitWindowRanks(
   };
 }
 
-/** The search units of the papers: their abstracts, and the notes and the annotations below them. */
 export function unitsOfPapers(
   db: ZoteroDatabase,
   paperIDs: readonly number[],
