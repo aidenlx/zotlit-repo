@@ -263,6 +263,34 @@ it.each([ATTACHMENTS, ANNOTATIONS])(
   20_000,
 );
 
+it.each([
+  { children: 4_000, plan: "candidates", reason: null },
+  { children: 4_001, plan: "scan", reason: "candidate-cap-exceeded" },
+])(
+  "gives the rows of the scan for a parent named by its Indexed Key with $children children",
+  async ({ children, plan, reason }) => {
+    using scenario = openScenarioDatabase(connectClient);
+    seedBulkLibrary(scenario.sqlite, 1);
+    seedBulkAnnotations(scenario.sqlite, children);
+    const query = collectQuery(ANNOTATIONS, {
+      libraries: [BULK_LIBRARY],
+      filter: `item.indexedKey == "${bulkItemKey(0)}g2718"`,
+      fields: [],
+    });
+    const actual = await runQuery(query, { client: scenario.db });
+    expect(planRecords()).toMatchObject([{ plan, reason }]);
+    const scan = await runQuery(query, {
+      client: scenario.db,
+      tuning: { forceScan: true },
+    });
+    expect(actual.exit).toEqual(scan.exit);
+    expect(actual.exit).toMatchObject({
+      _tag: "Success",
+      value: { returnedCount: children },
+    });
+  },
+);
+
 it("keeps other-Library children outside the Parent Record budget", async () => {
   using scenario = openScenarioDatabase(connectClient);
   seedBulkLibrary(scenario.sqlite, 4_000);
