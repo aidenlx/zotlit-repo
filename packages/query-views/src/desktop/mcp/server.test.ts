@@ -1,14 +1,34 @@
 import { it } from "@effect/vitest";
-import { Effect, Exit, Layer, Redacted, Scope } from "effect";
+import {
+  Context,
+  Effect,
+  Equal,
+  Exit,
+  Layer,
+  Redacted,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { Agent, createServer, request } from "node:http";
+import type { App, SecretStorage } from "obsidian";
 import { expect } from "vitest";
 
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import { localServer } from "./server.ts";
+import type { LocalMcpState } from "./service.ts";
+import { layerLocalMcp, LocalMcp } from "./service.ts";
 
 import { searchService } from "#__fixtures__/item-query/search-cli.ts";
 import { openSearchDatabase } from "#__fixtures__/item-query/search-scenario.ts";
+import { mcpUrl } from "#obsidian/item-query/mcp-settings.ts";
+import { QueryService } from "#obsidian/item-query/service.ts";
 
 const CURRENT = "2026-07-28";
 const TOOLS = [
@@ -20,13 +40,21 @@ const TOOLS = [
 
 type Headers = Record<string, string | undefined>;
 
-async function freePort() {
-  await using server = createServer();
+async function heldPort() {
+  const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (address === null || typeof address === "string")
     throw new Error("Expected TCP");
-  return address.port;
+  return {
+    port: address.port,
+    [Symbol.asyncDispose]: () => server[Symbol.asyncDispose](),
+  };
+}
+
+async function freePort() {
+  await using held = await heldPort();
+  return held.port;
 }
 
 function client(port: number, agent?: Agent) {
@@ -201,5 +229,62 @@ it.effect("frees its port when it closes with a client connected", () =>
     yield* Layer.build(localServer(options));
     const after = yield* post("ping");
     expect(after.status).toBe(200);
+  }),
+);
+
+it.effect("serves at the port of the settings and at no other port", () =>
+  Effect.gen(function* () {
+    const { port: first, runs } = yield* fixture;
+    const taken = yield* Effect.acquireDisposable(
+      Effect.promise(() => heldPort()),
+    );
+    const settings = yield* SubscriptionRef.make({
+      "mcp.enabled": true,
+      "mcp.port": first,
+    });
+    const change = (
+      patch: Partial<Pick<Settings, "mcp.enabled" | "mcp.port">>,
+    ) =>
+      SubscriptionRef.update(settings, (current) => ({ ...current, ...patch }));
+    const services = yield* Layer.build(
+      layerLocalMcp.pipe(
+        Layer.provide([
+          Layer.mock(PluginSettings, {
+            changes: Stream.map(SubscriptionRef.changes(settings), (current) =>
+              stubService<Settings>("Settings", current),
+            ),
+          }),
+          testNotifier().layer,
+          Layer.succeed(QueryService, runs),
+          testPluginHost({
+            app: stubService<App>("App", {
+              secretStorage: stubService<SecretStorage>("SecretStorage", {
+                getSecret: () => "secret",
+              }),
+            }),
+          }).layer,
+        ]),
+      ),
+    );
+    const reached = (expected: LocalMcpState) =>
+      Context.get(services, LocalMcp).changes.pipe(
+        Stream.filter((state) => Equal.equals(state, expected)),
+        Stream.runHead,
+      );
+    const post = client(first);
+
+    yield* reached({ kind: "serving", url: mcpUrl(first) });
+    const served = yield* post("ping");
+    expect(served.status).toBe(200);
+
+    yield* change({ "mcp.port": taken.port });
+    yield* reached({ kind: "port-unavailable", port: taken.port });
+    const left = yield* Effect.exit(post("ping"));
+    expect(Exit.isFailure(left)).toBe(true);
+
+    yield* change({ "mcp.port": first });
+    yield* reached({ kind: "serving", url: mcpUrl(first) });
+    yield* change({ "mcp.enabled": false });
+    yield* reached({ kind: "off" });
   }),
 );

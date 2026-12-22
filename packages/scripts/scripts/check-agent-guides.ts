@@ -5,16 +5,11 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { $ } from "zx";
 
-import { affectedBase, DEFAULT_AFFECTED_REF } from "#affected-base";
 import { checkAgentDocs } from "#agent-docs";
 import { checkGlossaryMap, checkPolicyLists } from "#agent-guide-policy";
 import { checkSkill, coversSkill, SKILL_CEILINGS } from "#agent-guide-size";
 import { checkFixturePages } from "#fixture/vault-pages";
 import { getWorkspaceRoot } from "#package-roots";
-
-const DOC_REFERENCE_BASELINE: ReadonlySet<string> = new Set([
-  "apps/obsidian/docs/adr/0087-annotation-drafts-and-pending-writes-stay-in-memory-per-field.md -> ../../../docs/content/docs/how-to/edit-pdf-annotations.mdx",
-]);
 
 const DOC_GLOBS = [
   "**/AGENTS.md",
@@ -86,40 +81,18 @@ for (const { path, name } of skills) {
 const result = checkAgentDocs(root, {
   docGlobs: DOC_GLOBS,
   pathRoots: PATH_ROOTS,
-  baseline: {
-    keys: DOC_REFERENCE_BASELINE,
-    file: "packages/scripts/scripts/check-agent-guides.ts",
-  },
   structure: {
     claudeImports: true,
     featureRecipes: {
       folder: ".agents/skills/verify-zotlit-plugin/features",
       tools: ["mise run walk", "pnpm e2e:mobile"],
     },
+    noAdrs: true,
     noSubmodules: true,
   },
 });
 for (const notice of result.notices) console.error(notice);
 failures.push(...result.failures);
-
-const adrPaths = ":(glob)**/docs/adr/**";
-const git = $({ cwd: root, quiet: true });
-const base = await affectedBase(root);
-if (!base) {
-  const message = `No merge base with ${DEFAULT_AFFECTED_REF}. Fetch the base branch to check committed ADRs.`;
-  if (process.env.GITHUB_ACTIONS === "true") failures.push(message);
-  else console.warn(message);
-}
-const added =
-  await git`git diff --cached ${base ?? "HEAD"} --no-renames --diff-filter=A --name-only -z -- ${adrPaths}`;
-const untracked =
-  await git`git ls-files --others --exclude-standard -z -- ${adrPaths}`;
-for (const path of (added.stdout + untracked.stdout)
-  .split("\0")
-  .filter(Boolean))
-  failures.push(
-    `${path} is a new ADR. Put the reason in the pull request and enforce the decision in code. Cross-repository decisions belong in ZotLit Home.`,
-  );
 
 const readText = (path: string) => readFileSync(join(root, path), "utf8");
 failures.push(
@@ -133,6 +106,6 @@ if (failures.length > 0) {
   process.exitCode = 1;
 } else {
   console.log(
-    `check-agent-guides: ${skills.length} skills, none above its limit or ceiling; ${result.docs} agent docs, no broken link or path outside DOC_REFERENCE_BASELINE.`,
+    `check-agent-guides: ${skills.length} skills, none above its limit or ceiling; ${result.docs} agent docs, no broken link or path.`,
   );
 }
