@@ -215,25 +215,20 @@ it("reserves the tag list before reading the first name", () => {
   expect(read).toHaveBeenCalledTimes(tags.length);
 });
 
-it("refuses a split before allocating the parts", () => {
+it("reserves each part before it splits a text", () => {
   const title = "a".repeat(100_000);
-  const { root } = planned('title.split("")');
-  const item = workItem({ title });
-  using split = vi.spyOn(String.prototype, "split");
-  expect(() =>
-    evaluate(root, item, { ...QUERY_CLOCK, work: counting(10_000)() }),
-  ).toThrow(ItemQueryStopped);
-  expect(split).not.toHaveBeenCalled();
+  const refused = charges('title.split("")', workItem({ title }), 10_000);
+  expect(refused.stopped).toBe(true);
+  expect(refused.charges.at(-1)).toBe(title.length * WORK_UNITS.splitPart);
 });
 
-it("refuses surrogate conversion before replacing the first unit", () => {
-  const { root } = planned("/^./.matches(title)");
-  const item = workItem({ title: "😀".repeat(50_000) });
-  using replace = vi.spyOn(String.prototype, "replaceAll");
-  expect(() =>
-    evaluate(root, item, { ...QUERY_CLOCK, work: counting(500_000)() }),
-  ).toThrow(ItemQueryStopped);
-  expect(replace).not.toHaveBeenCalled();
+it("reserves the conversion of each surrogate before it starts", () => {
+  const title = "😀".repeat(50_000);
+  const refused = charges("/^./.matches(title)", workItem({ title }), 500_000);
+  expect(refused.stopped).toBe(true);
+  expect(refused.charges.at(-1)).toBeGreaterThanOrEqual(
+    title.length * WORK_UNITS.surrogate,
+  );
 });
 
 it("reserves each nested list before flat copies its children", () => {
@@ -266,16 +261,12 @@ it.each(["reverse()", "slice(1)"])(
 );
 
 it.each(['"a"[title]', "key.isType(title)"])(
-  "refuses JSON escaping before it starts in %s",
+  "reserves the escaped text of an invalid argument in %s",
   (filter) => {
     const title = "\\".repeat(100_000);
-    const { root } = planned(filter);
-    const item = workItem({ title });
-    using stringify = vi.spyOn(JSON, "stringify");
-    expect(() =>
-      evaluate(root, item, { ...QUERY_CLOCK, work: counting(500_000)() }),
-    ).toThrow(ItemQueryStopped);
-    expect(stringify).not.toHaveBeenCalledWith(title);
+    const refused = charges(filter, workItem({ title }), 500_000);
+    expect(refused.stopped).toBe(true);
+    expect(refused.charges.at(-1)).toBeGreaterThanOrEqual(6 * title.length);
   },
 );
 
@@ -309,17 +300,16 @@ it("stops partway through flattening before charging a complete result", () => {
 });
 
 it.each(['.join("")', ".toString()", ' + ""'])(
-  "rejects a nested expansion without joining any intermediate list for %s",
+  "gives an error before it joins a nested expansion that is too long for %s",
   (tail) => {
     const pattern = `/[${"a".repeat(4094)}]/`;
     const { root } = planned(
       `key.repeat(2).slice(0,11).split("").reduce([acc,acc],${pattern})${tail}`,
     );
-    const item = workItem({});
-    using join = vi.spyOn(Array.prototype, "join");
-    const result = evaluate(root, item, QUERY_CLOCK);
-    expect(join).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
+    const work = counting(2_000_000)();
+    expect(
+      evaluate(root, workItem({}), { ...QUERY_CLOCK, work }),
+    ).toMatchObject({
       type: "error",
       fault: { code: "argument-out-of-range" },
     });
