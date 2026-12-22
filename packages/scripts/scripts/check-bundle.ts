@@ -36,7 +36,7 @@ import { ELECTRON_MISSING, installedElectron } from "#test-electron";
 const { styleRecalc } = await yargs(hideBin(process.argv))
   .scriptName("pnpm check:bundle")
   .usage(
-    "$0 [--no-style-recalc]\n\nBuild each plugin for release and check its bundle size, runtime and styles.",
+    "$0 [--no-style-recalc]\n\nBuild each plugin for release and check its bundle runtime and styles.",
   )
   .option("style-recalc", {
     type: "boolean",
