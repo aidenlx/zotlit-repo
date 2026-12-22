@@ -15,6 +15,7 @@
     "./__fixtures__/internals": "./src/__fixtures__/internals.ts",
     "./__fixtures__/library-reads": "./src/__fixtures__/library-reads.ts",
     "./client/node": "./src/desktop/node-client.ts",
+    "./domain": "./src/domain.ts",
     "./item-fixture": "./src/__fixtures__/item.ts",
     "./item-options-fixture": "./src/__fixtures__/item-options.ts",
     "./item-query": "./src/item-query/index.ts",
@@ -63,6 +64,17 @@
     "tsrs": "catalog:",
     "vitest": "catalog:",
     "yargs": "catalog:"
+  },
+  "typescript": {
+    "contentMapper": {
+      "exec": [
+        "node",
+        "scripts/sql/mapper.mjs"
+      ],
+      "extensions": [
+        ".sql"
+      ]
+    }
   },
   "zotlit": {
     "layer": "worker"
