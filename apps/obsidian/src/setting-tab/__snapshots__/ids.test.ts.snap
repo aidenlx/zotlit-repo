@@ -182,6 +182,12 @@ settings_pages
     settings_reader_focus_annot_view
     settings_reader_open_file_links
     settings_reader_open_annotation_links
+  settings_page_mcp
+    settings_mcp_enabled
+    settings_mcp_port
+    settings_mcp_address
+    settings_mcp_token
+    settings_mcp_new_token
   settings_page_advanced
     settings_update_notices
     settings_advanced_template_engine

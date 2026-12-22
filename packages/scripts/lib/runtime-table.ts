@@ -45,6 +45,7 @@ const DESKTOP_RENDERER_NODE_MODULES = [
   "node:sqlite",
   "node:stream",
   "node:stream/consumers",
+  "node:stream/promises",
   "node:string_decoder",
   "node:tls",
   "node:url",

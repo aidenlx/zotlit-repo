@@ -12,6 +12,7 @@ import type { FeatureContext } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
 import { annotationTriggerItems } from "./annotation-suggest/settings-row.ts";
 import { layerItemMatchQuery } from "./item-query/item-matches.ts";
+import { mcpSettings } from "./item-query/mcp-settings.ts";
 import { QueryService } from "./item-query/service.ts";
 import { registerQueryBlock } from "./query-view/block.ts";
 import { QueryCardFocus } from "./query-view/card-focus.ts";
@@ -50,6 +51,7 @@ function queryViewDeps(
 
 export const queryViews = defineFeature({
   name: "query views",
+  settings: [mcpSettings],
   services: [
     serviceGroup(
       "ItemMatchQuery",
