@@ -181,7 +181,6 @@ export function itemSetRanks(
     .map(({ itemID, rank }) => ({ itemID: Number(itemID), rank }));
 }
 
-/** The papers whose creators have each word of one of the names, in any order; null when a name has no word, or when more than `limit` papers of all the Libraries match. */
 export function papersWithCreators(
   db: ZoteroDatabase,
   {

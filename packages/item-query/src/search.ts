@@ -152,7 +152,6 @@ export interface SearchRequest {
 
 export interface PaperNamesRequest {
   readonly libraryID: number;
-  /** Names as the user types them. */
   readonly names: readonly string[];
 }
 

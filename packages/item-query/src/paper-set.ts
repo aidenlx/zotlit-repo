@@ -103,7 +103,6 @@ function planPapers(
   ]);
 }
 
-/** The papers that a search can stay within, or null when its conditions name no set of at most searchSetPapers papers. The set can have papers without a row, because the filter and the hit condition still run on each hit. */
 export const readPaperSet = Effect.fnUntraced(function* (
   search: Pick<DatasetSearch, "paperCondition">,
   {

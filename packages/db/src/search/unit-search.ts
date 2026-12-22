@@ -329,7 +329,7 @@ export function unitsOfPapers(
     .map(({ unitID }) => Number(unitID));
 }
 
-/** The matches among the units, which are in the order of their IDs. The + keeps the list out of the full-text query: as its constraint, SQLite runs the full-text query one time for each unit. */
+/** The + keeps the list out of the full-text query: as its constraint, SQLite runs the full-text query one time for each unit. */
 export function unitSetRanks(
   db: ZoteroDatabase,
   {
@@ -341,7 +341,7 @@ export function unitSetRanks(
   return db
     .all<UnitRank>(
       sql`select rowid as unitID, ${BM25} as rank from unitIndex
-        where unitIndex match ${match} and rowid >= ${unitIDs[0]} and rowid <= ${unitIDs.at(-1)}
+        where unitIndex match ${match} and rowid >= ${Math.min(...unitIDs)} and rowid <= ${Math.max(...unitIDs)}
           and +rowid in (select value from json_each(${JSON.stringify(unitIDs)}))`,
     )
     .map(({ unitID, rank }) => ({ unitID: Number(unitID), rank }));

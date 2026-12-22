@@ -33,7 +33,6 @@ const taggedPapersStatement = defineStatement<{
     .limit(placeholder("limit")),
 );
 
-/** The papers of the Library that have the tag, or have it on an attachment, an annotation or a note; a record below no paper stands for itself. Null when more than `budget` records of all the Libraries have the tag. */
 export const readTaggedPapers = Effect.fnUntraced(function* ({
   libraryID,
   name,

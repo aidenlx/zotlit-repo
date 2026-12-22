@@ -15,7 +15,6 @@ export interface Tuning {
   readonly mergeStepSize: number;
   readonly forceScan: boolean;
   readonly searchReadsBelow: number;
-  /** The most papers that a search reads as a set: SearchRequest.within. */
   readonly searchSetPapers: number;
 }
 
