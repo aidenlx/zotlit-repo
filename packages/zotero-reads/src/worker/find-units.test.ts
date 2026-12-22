@@ -440,6 +440,25 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
+      "ranks a match in the comment of an annotation above the same words in the text of another one",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(`${SEED}
+            insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+              (246, 4, ${ADDED}, ${ADDED}, 1, 'CJKTEXT2'), (247, 4, ${ADDED}, ${ADDED}, 1, 'CJKWCMT2');
+            insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
+              (246, ${PDF_OF_PAPER_1}, 1, '研究方法', '', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}'),
+              (247, ${PDF_OF_PAPER_1}, 1, '', '研究方法', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`);
+          const found = yield* find(index.db, "研究方法");
+          expect(summary(found).hits).toEqual([
+            "annotation CJKWCMT2",
+            "annotation CJKTEXT2",
+            "abstract GAZZZZZ3",
+          ]);
+        }),
+    );
+
+    it.effect(
       "ranks a unit with the exact word above a unit with a longer word of the prefix",
       () =>
         Effect.gen(function* () {

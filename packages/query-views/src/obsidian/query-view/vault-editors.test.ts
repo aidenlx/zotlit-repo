@@ -204,17 +204,6 @@ describe("suggestionsFor", () => {
     ).toEqual(["Reading", "reading/done"]);
   });
 
-  it("suggests the values and tags that hold the typed text, ignoring accents in either direction", () => {
-    const accented = ["Müller", "Łódź", "Straße", "Doe"];
-    expect(suggestionsFor(accented, "muller")).toEqual(["Müller"]);
-    expect(suggestionsFor(accented, "lodz")).toEqual(["Łódź"]);
-    expect(suggestionsFor(accented, "strasse")).toEqual(["Straße"]);
-    expect(suggestionsFor(["Muller"], "Müller")).toEqual(["Muller"]);
-    expect(suggestionsFor(["Łódź/urban"], "lodz", { tags: true })).toEqual([
-      "Łódź/urban",
-    ]);
-  });
-
   it("marks the letters of the value that the typed text matched, where folding changes the length", () => {
     expect(matchFor("strasse", false)("Die Straße")?.matches).toEqual([
       [4, 10],

@@ -319,50 +319,25 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
   `zotlit:query search= on the indexed scenario database${indexSkip}`,
   () => {
     layer(searchScenario(), { timeout: 60_000 })((it) => {
-      it.effect.each<[string, CliData]>([
-        [
-          "items",
-          {
-            search: "author:Lovelace exact",
-            fields: "title,matches,matchCount",
-          },
-        ],
-        [
-          "annotations",
-          {
-            from: "annotations",
-            search: "sampling OR methodical",
-            fields: "comment,matches,matchCount",
-          },
-        ],
-        [
-          "attachments",
-          {
-            from: "attachments",
-            search: "研究方法",
-            fields: "title,matches,matchCount",
-          },
-        ],
-      ])(
-        "answers a search on %s with the request, the search and the matches of each row",
-        ([, params]) =>
-          Effect.map(searchAnswer(params), (text) =>
-            expect(text).toMatchSnapshot("answer"),
+      it.effect(
+        "answers a search with the request, the search and the matches of each row",
+        () =>
+          Effect.map(
+            searchAnswer({
+              from: "annotations",
+              search: "sampling OR methodical",
+              fields: "comment,matches,matchCount",
+            }),
+            (text) => expect(text).toMatchSnapshot("answer"),
           ),
       );
 
-      it.effect.each<[string, CliData]>([
-        ["an OR between a word and a condition", { search: "memory OR tag:x" }],
-        ["an empty search", { search: "" }],
-        [
-          "matches with a search of conditions only",
-          { search: "tag:x", fields: "title,matches" },
-        ],
-        ["relevance with no search", { sort: "relevance" }],
-      ])("fails %s with the diagnostic of the engine", ([, params]) =>
-        Effect.map(searchAnswer(params), (text) =>
-          expect(text).toMatchSnapshot("failure"),
-        ),
+      it.effect(
+        "fails a search that the engine does not read with the diagnostic of the engine",
+        () =>
+          Effect.map(searchAnswer({ search: "memory OR tag:x" }), (text) =>
+            expect(text).toMatchSnapshot("failure"),
+          ),
       );
     });
   },

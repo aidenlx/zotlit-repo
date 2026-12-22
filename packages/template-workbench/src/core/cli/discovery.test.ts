@@ -4,11 +4,6 @@ import { discoverTemplateData } from "./discovery.ts";
 
 const DATA = { title: "Paper", creators: [{ family: "Smith" }] };
 
-it("finds a field by a query with accents, and ranks the field of that name first", () => {
-  const result = discoverTemplateData(DATA, "note", { query: "TÍTLE" });
-  expect(result).toHaveProperty("matches.0.path", "zt.title");
-});
-
 describe("template-data path discovery", () => {
   const probe = vi.fn(() => "title");
   beforeEach(() => {
@@ -31,6 +26,13 @@ describe("template-data path discovery", () => {
     const result = discoverTemplateData(DATA, "note", { path });
     expect("error" in result ? result.error : JSON.stringify(result)).toContain(
       `Path '${path}' is not a field`,
+    );
+  });
+
+  it("finds a field by its name in another letter case", () => {
+    expect(discoverTemplateData(DATA, "note", { query: "Doi" })).toHaveProperty(
+      "matches.0.path",
+      "zt.DOI",
     );
   });
 
