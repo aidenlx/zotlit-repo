@@ -65,6 +65,7 @@ export async function startBenchmark(
     new Blob([bytes], { type: "text/javascript" }),
   );
   try {
+    // oxlint-disable-next-line no-unsanitized/method -- the hash check above admits only the benchmark module of this build
     const loaded: unknown = await import(url);
     host.signal.throwIfAborted();
     if (!isBenchmarkModule(loaded)) throw new Error(host.messages.mismatch);

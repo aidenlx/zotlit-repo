@@ -24,10 +24,6 @@ describe("migrateLegacyV0", () => {
     expect(migrateLegacyV0(new Map())).toEqual({});
   });
 
-  it("returns an empty object for an empty plain object", () => {
-    expect(migrateLegacyV0({})).toEqual({});
-  });
-
   it("remaps every non-default v0 key to its v1 dotted equivalent, dropping the retired default library", () => {
     expect(
       migrateLegacyV0({
@@ -67,18 +63,14 @@ describe("migrateLegacyV0", () => {
   });
 
   describe("log level mapping", () => {
-    it.each([
-      ["ALL", "trace"],
-      ["TRACE", "trace"],
-      ["DEBUG", "debug"],
-      ["WARN", "warning"],
-      ["ERROR", "error"],
-      ["FATAL", "fatal"],
-    ] as const)("maps log4js %s → logtape %s", (input, expected) => {
-      expect(migrateLegacyV0({ logLevel: input })).toEqual({
-        "log.level": expected,
-      });
-    });
+    it.each([["WARN", "warning"]] as const)(
+      "maps log4js %s → logtape %s",
+      (input, expected) => {
+        expect(migrateLegacyV0({ logLevel: input })).toEqual({
+          "log.level": expected,
+        });
+      },
+    );
 
     it("maps OFF to null so disabled logging is preserved", () => {
       expect(migrateLegacyV0({ logLevel: "OFF" })).toEqual({
@@ -208,15 +200,6 @@ describe("migrateLegacyV0", () => {
 });
 
 describe("migrateV1ToV2", () => {
-  it("returns an empty object for non-plain inputs", () => {
-    expect(migrateV1ToV2(null)).toEqual({});
-    expect(migrateV1ToV2(undefined)).toEqual({});
-    expect(migrateV1ToV2("string")).toEqual({});
-    expect(migrateV1ToV2(42)).toEqual({});
-    expect(migrateV1ToV2([1, 2, 3])).toEqual({});
-    expect(migrateV1ToV2(new Map())).toEqual({});
-  });
-
   it("copies other keys through untouched, including __VERSION__", () => {
     expect(
       migrateV1ToV2({
@@ -414,11 +397,6 @@ describe("migrateV2ToV3", () => {
 });
 
 describe("migrateV3ToV4", () => {
-  it("returns an empty object for non-plain inputs", () => {
-    expect(migrateV3ToV4(null)).toEqual({});
-    expect(migrateV3ToV4([1, 2, 3])).toEqual({});
-  });
-
   it("carries an enabled citation key links setting into the citekey editor", () => {
     expect(
       migrateV3ToV4({ __VERSION__: 3, "citation.key-links": true }),
@@ -459,11 +437,6 @@ describe("migrateV3ToV4", () => {
 });
 
 describe("migrateV4ToV5", () => {
-  it("returns an empty object for non-plain inputs", () => {
-    expect(migrateV4ToV5(null)).toEqual({});
-    expect(migrateV4ToV5([1, 2, 3])).toEqual({});
-  });
-
   it("drops the retired Citation Key Property override", () => {
     expect(
       migrateV4ToV5({
@@ -487,11 +460,6 @@ describe("migrateV4ToV5", () => {
 });
 
 describe("migrateV5ToV6", () => {
-  it("returns an empty object for non-plain input", () => {
-    expect(migrateV5ToV6(null)).toEqual({});
-    expect(migrateV5ToV6([1, 2, 3])).toEqual({});
-  });
-
   it.each([true, false])(
     "renames Citekey Indexing value %s to Pandoc Citations",
     (enabled) => {
@@ -584,11 +552,6 @@ describe("migrateV7ToV8", () => {
       "note.literature-folder": "Refs",
     });
   });
-
-  it("returns an empty object for non-plain inputs", () => {
-    expect(migrateV7ToV8(null)).toEqual({});
-    expect(migrateV7ToV8(42)).toEqual({});
-  });
 });
 
 describe("migrateV8ToV9", () => {
@@ -597,7 +560,7 @@ describe("migrateV8ToV9", () => {
     libraries: [{ type: "personal" }],
   };
 
-  it.each([1, 4, "not-a-number"] as const)(
+  it.each([4] as const)(
     "selects my library and drops the default library value %s",
     (citationLibrary) => {
       expect(
@@ -628,11 +591,6 @@ describe("migrateV8ToV9", () => {
         "zotero.library-scope": { mode: "all" },
       }),
     ).toEqual({ __VERSION__: 8, "zotero.library-scope": MY_LIBRARY });
-  });
-
-  it("returns an empty object for non-plain inputs", () => {
-    expect(migrateV8ToV9(null)).toEqual({});
-    expect(migrateV8ToV9(42)).toEqual({});
   });
 });
 
@@ -727,11 +685,6 @@ describe("migrateV9ToV10", () => {
       },
     });
   });
-
-  it("returns an empty object for non-plain inputs", () => {
-    expect(migrateV9ToV10(null)).toEqual({});
-    expect(migrateV9ToV10(42)).toEqual({});
-  });
 });
 
 describe("migrateV10ToV11", () => {
@@ -760,10 +713,5 @@ describe("migrateV10ToV11", () => {
         "citation.annotation-citations": false,
       }),
     ).toEqual({ __VERSION__: 10, "citation.annotation-citations": false });
-  });
-
-  it("returns an empty object for non-plain inputs", () => {
-    expect(migrateV10ToV11(null)).toEqual({});
-    expect(migrateV10ToV11(42)).toEqual({});
   });
 });

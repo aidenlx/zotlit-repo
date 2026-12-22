@@ -3,8 +3,10 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { readByKeys } from "./_shared.ts";
-import type { ChildNotesRow, NotesRow } from "./sql/queries.gen.ts";
-import { childNotes, notes } from "./sql/queries.gen.ts";
+import type { ChildNotesRow } from "./sql/childNotes.sql";
+import { childNotes } from "./sql/childNotes.sql";
+import type { NotesRow } from "./sql/notes.sql";
+import { notes } from "./sql/notes.sql";
 
 import { readTimestamp } from "#lib/zt-timestamp.ts";
 

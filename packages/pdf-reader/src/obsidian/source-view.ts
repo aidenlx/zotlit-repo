@@ -55,7 +55,7 @@ export abstract class PdfSourceView extends ItemView {
     readonly text: HTMLElement;
     readonly detail: HTMLElement;
   } | null = null;
-  #revealing: ReturnType<typeof setTimeout> | null = null;
+  #revealing: number | null = null;
   #drawn: (() => void) | null = null;
   #trace: ReturnType<typeof loadTrace> | null = null;
 
@@ -346,7 +346,7 @@ export abstract class PdfSourceView extends ItemView {
         .createEl("button", { text: t("pdf_reader_source_stop") })
         .addEventListener("click", () => this.#stop());
       element.hidden = true;
-      this.#revealing = setTimeout(() => {
+      this.#revealing = window.setTimeout(() => {
         element.hidden = false;
       }, LOADING_SHOWN_AFTER_MS);
     }
@@ -364,7 +364,7 @@ export abstract class PdfSourceView extends ItemView {
   }
 
   #clearStatus(): void {
-    if (this.#revealing !== null) clearTimeout(this.#revealing);
+    if (this.#revealing !== null) window.clearTimeout(this.#revealing);
     this.#revealing = null;
     this.#status?.remove();
     this.#status = null;

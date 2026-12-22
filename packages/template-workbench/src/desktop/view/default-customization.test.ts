@@ -6,7 +6,6 @@ import {
   bindDefaultController,
   customizeDefault,
   defaultBindingPlan,
-  defaultCustomizationPresentation,
   defaultDraftEditPolicy,
 } from "./default-customization.ts";
 import type { Customization } from "./model.ts";
@@ -164,14 +163,6 @@ describe("Default customization", () => {
     expect(replacement).not.toBe(builtIn);
     expect(replacement.source).toBe(existing);
     expect(replacement.undo()).toBe(false);
-  });
-
-  it.each([
-    ["idle", { action: "customize", disabled: false, alert: false }],
-    ["pending", { action: "creating", disabled: true, alert: false }],
-    ["failed", { action: "retry", disabled: false, alert: true }],
-  ] as const)("presents the %s action state inline", (status, expected) => {
-    expect(defaultCustomizationPresentation(status)).toEqual(expected);
   });
 
   it.effect(

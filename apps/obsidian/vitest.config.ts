@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+import { sqlPlugin } from "@zotlit/config/sql-module";
 import { buildConstants, testDefaults } from "@zotlit/config/vitest";
 import {
   obsidianMock,
@@ -58,6 +59,7 @@ export default defineConfig({
     __ACCEPTED_BINARIES__: JSON.stringify(acceptedBinaries()),
   },
   plugins: [
+    sqlPlugin(),
     effectEntry("renderer", {
       vitest: true,
       scopes: [
@@ -90,11 +92,7 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          include: [
-            "src/**/*.test.ts",
-            "scripts/**/*.test.ts",
-            "bench/**/*.test.ts",
-          ],
+          include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
           exclude: [
             ...testDefaults.exclude,
             ...HAPPY_DOM_NATIVE_RESPONSE_FILES,

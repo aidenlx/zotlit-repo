@@ -1,6 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
-import { citekeyWindow, lastItemID } from "./sql/queries.gen.ts";
+import { citekeyWindow } from "./sql/citekeyWindow.sql";
+import { lastItemID } from "./sql/lastItemID.sql";
 
 export interface CitekeyRow {
   itemID: number;

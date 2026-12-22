@@ -12,7 +12,6 @@ import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type {
   CustomizeItem,
@@ -81,7 +80,7 @@ describe("the Customize flow", () => {
         document: "zotlit-profile.books.md",
         path: "templates/zotlit-profile.books.md",
         bindings: {},
-        match: { state: "absent", summary: m.profile_match_absent() },
+        match: { state: "absent", summary: "No match" },
       };
       const local = harness({ profiles: [books] });
 

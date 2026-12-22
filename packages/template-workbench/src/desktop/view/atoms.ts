@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import type { TFile } from "obsidian";
 
 import { listInstalledStylesOrNone } from "@zotlit/citations/desktop/pandoc/installed-styles.ts";
-import { isChildItemFields } from "@zotlit/db";
+import { isChildItemFields } from "@zotlit/db/domain";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { itemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";

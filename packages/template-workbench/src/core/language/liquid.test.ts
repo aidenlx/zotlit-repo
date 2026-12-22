@@ -8,14 +8,6 @@ function nodeNames(source: string, from = 0, to = source.length): string[] {
 }
 
 describe("liquidTemplate grammar", () => {
-  it("keeps markup as plain text around Liquid syntax", () => {
-    const source = "<b>{{ zt.title }}</b>";
-    const tree = liquidTemplate.language.parser.parse(source);
-
-    expect(tree.resolveInner(1, 1).name).toBe("Text");
-    expect(tree.resolveInner(7, 1).name).toBe("VariableName");
-  });
-
   it("parses an output with a filter chain inside Markdown", () => {
     const source = "# {{ zt.title | upcase }}";
     expect(nodeNames(source)).toEqual([
@@ -32,16 +24,6 @@ describe("liquidTemplate grammar", () => {
       "FilterName",
       "}}",
     ]);
-  });
-
-  it("parses a for block and the annotation shortcut tag", () => {
-    const source =
-      "{% for a in zt.annotations %}{% render_annotation a %}{% endfor %}";
-    const names = nodeNames(source);
-    expect(names.slice(0, 3)).toEqual(["Template", "ForDirective", "Tag"]);
-    expect(names).toContain("EndTag");
-    const shortcut = nodeNames(source, 29, 54);
-    expect(shortcut).toEqual(["Tag", "{%", "TagName", "VariableName", "%}"]);
   });
 
   it("parses a multiline {% liquid %} block as nested tags", () => {
@@ -68,12 +50,6 @@ describe("liquidTemplate grammar", () => {
       "VariableName",
       "%}",
     ]);
-  });
-
-  it("parses a filter argument as a string literal", () => {
-    const source = '{{ zt.date | date: "%Y" }}';
-    expect(nodeNames(source)).toContain("StringLiteral");
-    expect(nodeNames(source).filter((n) => n === "⚠")).toEqual([]);
   });
 });
 

@@ -1,21 +1,19 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
 import { REPLICA_INDEX_DDL } from "./schema.ts";
-import {
-  closeActivity,
-  closeIndexedItems,
-  closeItemTexts,
-  closeMembers,
-  deleteSyncMeta,
-  nextMemberRange,
-  nextSearchRange,
-  stageAnnotations,
-  stageHolders,
-  stageNotes,
-  stageReads,
-  syncMetaValue,
-  writeSyncMeta,
-} from "./sql/queries.gen.ts";
+import { closeActivity } from "./sql/closeActivity.sql";
+import { closeIndexedItems } from "./sql/closeIndexedItems.sql";
+import { closeItemTexts } from "./sql/closeItemTexts.sql";
+import { closeMembers } from "./sql/closeMembers.sql";
+import { deleteSyncMeta } from "./sql/deleteSyncMeta.sql";
+import { nextMemberRange } from "./sql/nextMemberRange.sql";
+import { nextSearchRange } from "./sql/nextSearchRange.sql";
+import { stageAnnotations } from "./sql/stageAnnotations.sql";
+import { stageHolders } from "./sql/stageHolders.sql";
+import { stageNotes } from "./sql/stageNotes.sql";
+import { stageReads } from "./sql/stageReads.sql";
+import { syncMetaValue } from "./sql/syncMetaValue.sql";
+import { writeSyncMeta } from "./sql/writeSyncMeta.sql";
 import { BUILD_ACTIVITY_DDL } from "./sync-tables.ts";
 
 import { KEY_INDEX_DDL } from "#search/ddl.ts";

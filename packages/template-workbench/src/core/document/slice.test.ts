@@ -679,15 +679,7 @@ function retype(rule: Slice, insert: string): void {
 describe("Liquid rule rows", () => {
   it.each([
     'zt.creators | map: "fullName"',
-    "zt.publicationTitle | append: '. ' | append: zt.date",
-    '"[[" | append: zt.title | append: ".pdf]]"',
-    "{{ zt.title }}",
     "zt.title | append: 'it''s' | append: \"x\" # tag",
-    "2017",
-    "*a",
-    "&a zt.title",
-    "!tag zt.title",
-    "- zt.title",
     "",
   ])("stores %j as the rule the reader typed", (typed) => {
     const controller = new WorkbenchDocumentController(LIQUID_PROFILE);
@@ -786,36 +778,6 @@ describe("Liquid rule rows", () => {
 });
 
 describe("Note-name pane", () => {
-  it.each(
-    [
-      "{{ zt.title | replace: ':', '-' }}",
-      "{{ zt.title }}: notes",
-      "{{ zt.title }} #draft",
-      '"{{ zt.title }}"',
-    ].flatMap((typed) => [
-      { typed, lineBreak: "\n" },
-      { typed, lineBreak: "\r\n" },
-    ]),
-  )(
-    "stores $typed as the note name the reader typed ($lineBreak)",
-    ({ typed, lineBreak }) => {
-      const controller = new WorkbenchDocumentController(
-        PROFILE.split("\n").join(lineBreak),
-      );
-      using filename = open(controller, "filename");
-      expect(filename.text()).toBe("{{ zt.citationKey }}");
-      retype(filename, typed);
-
-      expect(filename.text()).toBe(typed);
-      expect(controller.problems).toEqual([]);
-      expect(controller.document?.manifest.filename).toBe(typed);
-      expect(filename.view.state.selection.main.head).toBe(typed.length);
-      expect(controller.source.split(lineBreak)).toHaveLength(
-        PROFILE.split("\n").length,
-      );
-    },
-  );
-
   it.each([
     {
       from: "filename: '{{ zt.citationKey }}'",

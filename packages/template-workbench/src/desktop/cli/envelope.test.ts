@@ -11,13 +11,12 @@ import {
 } from "./envelope.ts";
 
 describe("DIAGNOSTIC_HINTS", () => {
-  it.each(Object.entries(DIAGNOSTIC_HINTS))(
-    "%s is non-empty printable ASCII ending with a period",
-    (_code, hint) => {
+  it("holds non-empty printable ASCII ending with a period", () => {
+    for (const hint of Object.values(DIAGNOSTIC_HINTS)) {
       expect(hint).toMatch(/^[\x20-\x7E]+$/);
       expect(hint.endsWith(".")).toBe(true);
-    },
-  );
+    }
+  });
 });
 
 describe("Diagnostic Report", () => {

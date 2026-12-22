@@ -2,7 +2,9 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { ItemTag, Tag } from "#lib/zt-tag.ts";
 
 import { readByKeys } from "./_shared.ts";
-import { itemTags, libraryTagNames, tagNames } from "./sql/queries.gen.ts";
+import { itemTags } from "./sql/itemTags.sql";
+import { libraryTagNames } from "./sql/libraryTagNames.sql";
+import { tagNames } from "./sql/tagNames.sql";
 
 export function getTagsByItemIDs(
   db: ZoteroDatabase,

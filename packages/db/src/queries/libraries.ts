@@ -1,7 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { LibraryType } from "#lib/zt-library.ts";
 
-import { libraries } from "./sql/queries.gen.ts";
+import { libraries } from "./sql/libraries.sql";
 
 export interface Library {
   libraryID: number;

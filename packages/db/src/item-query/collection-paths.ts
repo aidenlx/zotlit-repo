@@ -2,7 +2,7 @@ import { Effect } from "effect";
 
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readRows } from "./database.ts";
-import { liveCollections } from "./sql/queries.gen.ts";
+import { liveCollections } from "./sql/liveCollections.sql";
 
 export type CollectionPaths = ReadonlyMap<number, readonly string[]>;
 

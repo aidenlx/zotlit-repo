@@ -4,11 +4,9 @@ import type { SeekCandidateLeaf } from "./candidate-set.ts";
 import { readUnorderedCandidateSet } from "./candidate-set.ts";
 import { readItemIDs } from "./database.ts";
 import { SCAN_PAGE_SIZE } from "./scan-page.ts";
-import {
-  annotationsOfAttachments,
-  annotationsOfPapers,
-  attachmentsOfPapers,
-} from "./sql/queries.gen.ts";
+import { annotationsOfAttachments } from "./sql/annotationsOfAttachments.sql";
+import { annotationsOfPapers } from "./sql/annotationsOfPapers.sql";
+import { attachmentsOfPapers } from "./sql/attachmentsOfPapers.sql";
 
 import { jsonList } from "#queries/_shared.ts";
 

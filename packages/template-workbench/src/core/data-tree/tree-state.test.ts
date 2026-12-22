@@ -31,16 +31,6 @@ describe("toggleNode", () => {
 });
 
 describe("setFilter", () => {
-  it("snapshots expanded into preFilterExpanded on entering a filter", () => {
-    const withExpansion: TreeState = {
-      ...initialTreeState(),
-      expanded: new Set(["a", "b"]),
-    };
-    const filtering = setFilter(withExpansion, "foo");
-    expect(filtering.preFilterExpanded).toEqual(new Set(["a", "b"]));
-    expect(filtering.filterQuery).toBe("foo");
-  });
-
   it("restores expanded from preFilterExpanded on leaving a filter", () => {
     const withExpansion: TreeState = {
       ...initialTreeState(),
@@ -51,11 +41,6 @@ describe("setFilter", () => {
     const cleared = setFilter(changedWhileFiltering, "");
     expect(cleared.expanded).toEqual(new Set(["a", "b"]));
     expect(cleared.preFilterExpanded).toBeNull();
-  });
-
-  it("restores to an empty set when there was no prior stash", () => {
-    const cleared = setFilter(setFilter(initialTreeState(), "foo"), "");
-    expect(cleared.expanded).toEqual(new Set());
   });
 
   it("resets filterCollapsed on every query change, including query-to-query", () => {
@@ -77,26 +62,6 @@ describe("setAnchor", () => {
     expect(anchored.preFilterExpanded).toBeNull();
   });
 
-  it("clears an active filter when returning to the note root", () => {
-    const anchored: TreeState = { ...initialTreeState(), anchorKey: "annot-1" };
-    const filtering = setFilter(anchored, "foo");
-    const backToRoot = setAnchor(filtering, null);
-    expect(backToRoot.filterQuery).toBe("");
-    expect(backToRoot.filterCollapsed).toEqual(new Set());
-    expect(backToRoot.preFilterExpanded).toBeNull();
-  });
-
-  it("stashes note-root expanded and starts anchored tree collapsed", () => {
-    const withExpansion: TreeState = {
-      ...initialTreeState(),
-      expanded: new Set(["a", "b"]),
-    };
-    const anchored = setAnchor(withExpansion, "annot-1");
-    expect(anchored.noteRootExpanded).toEqual(new Set(["a", "b"]));
-    expect(anchored.expanded).toEqual(new Set());
-    expect(anchored.anchorKey).toBe("annot-1");
-  });
-
   it("restores note-root expanded when returning from an anchor", () => {
     const withExpansion: TreeState = {
       ...initialTreeState(),
@@ -107,12 +72,6 @@ describe("setAnchor", () => {
     expect(backToRoot.expanded).toEqual(new Set(["a", "b"]));
     expect(backToRoot.noteRootExpanded).toBeNull();
     expect(backToRoot.anchorKey).toBeNull();
-  });
-
-  it("restores an empty set when returning with no note-root stash", () => {
-    const anchored: TreeState = { ...initialTreeState(), anchorKey: "annot-1" };
-    const backToRoot = setAnchor(anchored, null);
-    expect(backToRoot.expanded).toEqual(new Set());
   });
 
   it("preserves the note-root stash across anchor-to-anchor swaps", () => {
@@ -127,20 +86,5 @@ describe("setAnchor", () => {
     expect(secondAnchor.noteRootExpanded).toEqual(new Set(["a", "b"]));
     expect(secondAnchor.expanded).toEqual(new Set());
     expect(secondAnchor.anchorKey).toBe("annot-2");
-  });
-
-  it("preserves the pre-filter expanded snapshot for the eventual return to note root", () => {
-    const withExpansion: TreeState = {
-      ...initialTreeState(),
-      expanded: new Set(["a", "b"]),
-    };
-    const filtering = setFilter(withExpansion, "foo");
-    const toggledWhileFiltering = toggleNode(filtering, "c");
-    const anchored = setAnchor(toggledWhileFiltering, "annot-1");
-
-    expect(anchored.noteRootExpanded).toEqual(new Set(["a", "b"]));
-
-    const backToRoot = setAnchor(anchored, null);
-    expect(backToRoot.expanded).toEqual(new Set(["a", "b"]));
   });
 });

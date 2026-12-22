@@ -1,8 +1,15 @@
 import { compile } from "@tailwindcss/node";
 import type { KnipConfig } from "knip";
 
+import { sqlModule } from "./packages/config/sql-module.ts";
+
 const config = {
   include: ["files", "exports", "types", "enumMembers"],
+  compilers: {
+    // Knip does not run the content mapper, whose types import JsonText and SqlValue.
+    sql: (_text: string, path: string) =>
+      `${sqlModule(path)}import type { JsonText, SqlValue } from "@zotlit/sqlite";`,
+  },
   asyncCompilers: {
     css: async (text: string, path: string) => {
       const dependencies: string[] = [];

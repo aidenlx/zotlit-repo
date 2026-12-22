@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { Item, ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
-import { getItemsByID, parseItemDate, readDatabaseLayout } from "@zotlit/db";
+import { getItemsByID, readDatabaseLayout } from "@zotlit/db";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import type { ScenarioLayout } from "@zotlit/db-testing/scenario";
 import {
@@ -15,6 +15,7 @@ import {
 } from "@zotlit/db/__fixtures__/internals";
 import { computeLastActivity } from "@zotlit/db/__fixtures__/library-reads";
 import { connectClient } from "@zotlit/db/client/node";
+import { parseItemDate } from "@zotlit/db/domain";
 import {
   followLocalSearchIndex,
   writeLocalSearchStep,

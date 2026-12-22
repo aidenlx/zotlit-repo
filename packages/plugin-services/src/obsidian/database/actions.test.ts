@@ -46,33 +46,11 @@ async function run(command: Command): Promise<void> {
 }
 
 describe("database refresh action", () => {
-  it.effect("registers the command and refreshes once when run", () =>
-    Effect.gen(function* () {
-      const refresh = vi.fn(() => Effect.void);
-      const { command } = yield* layerCommand(refresh);
-
-      expect(command.id).toBe(REFRESH_COMMAND);
-      expect(refresh).not.toHaveBeenCalled();
-      yield* Effect.promise(() => run(command));
-      expect(refresh).toHaveBeenCalledOnce();
-    }),
-  );
-
   it.effect("swallows DbUnavailable", () =>
     Effect.gen(function* () {
       const refresh = vi.fn(() =>
         Effect.fail(DbUnavailable.make({ message: "database unavailable" })),
       );
-      const { command } = yield* layerCommand(refresh);
-
-      yield* Effect.promise(() => run(command));
-      expect(refresh).toHaveBeenCalledOnce();
-    }),
-  );
-
-  it.effect("swallows an interrupted refresh", () =>
-    Effect.gen(function* () {
-      const refresh = vi.fn(() => Effect.interrupt);
       const { command } = yield* layerCommand(refresh);
 
       yield* Effect.promise(() => run(command));

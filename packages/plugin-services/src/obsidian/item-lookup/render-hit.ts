@@ -248,7 +248,7 @@ const titleMaxCharsIn = oncePerAnswer((_doc: Document, el: HTMLElement) => {
 
 let lastTitleMaxChars = TITLE_MAX_CHARS_FALLBACK;
 
-function readTitleMaxChars(el: HTMLElement): number {
+export function readTitleMaxChars(el: HTMLElement): number {
   if (typeof window === "undefined") return TITLE_MAX_CHARS_FALLBACK;
   if (el.isConnected) lastTitleMaxChars = titleMaxCharsIn(el.ownerDocument, el);
   return lastTitleMaxChars;

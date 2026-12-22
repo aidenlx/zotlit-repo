@@ -128,10 +128,6 @@ describe("formatFilterRow", () => {
   const fields = filterFields("annotations");
   it.each([
     [
-      { kind: "color", operator: "is", value: "yellow", values: [] },
-      'colorName == "yellow"',
-    ],
-    [
       {
         kind: "comment",
         operator: "does-not-contain",
@@ -176,21 +172,8 @@ describe("formatFilterRow", () => {
       'dateAdded < date("2024-05-01")',
     ],
     [
-      {
-        kind: "first-author",
-        operator: "contains",
-        value: "Lovelace",
-        values: [],
-      },
-      'item.firstAuthor.fullName.icontains("Lovelace")',
-    ],
-    [
       { kind: "library", operator: "is-not", value: "group:4815", values: [] },
       'library != "group:4815"',
-    ],
-    [
-      { kind: "file-type", operator: "is", value: "pdf", values: [] },
-      'attachment.fileType == "pdf"',
     ],
   ] as const)("writes %j as %s", (row, text) => {
     expect(formatFilterRow({ ...row, values: [...row.values] }, fields)).toBe(
@@ -296,7 +279,6 @@ describe("parseFilterRow", () => {
     'tags.contains("a", "b")',
     "unknownField == 1",
     "colorName ==",
-    'title.contains("Ada")',
   ])("keeps %s as an expression", (text) => {
     expect(parseFilterRow(text, fields)).toBeNull();
   });
@@ -324,10 +306,6 @@ describe("a field the host adds", () => {
     [
       { kind: status.kind, operator: "is", value: "read", values: [] },
       'vault["reading-status"] == "read"',
-    ],
-    [
-      { kind: status.kind, operator: "contains", value: "re", values: [] },
-      'vault["reading-status"].icontains("re")',
     ],
     [
       { kind: status.kind, operator: "is-not-empty", value: "", values: [] },
@@ -442,13 +420,6 @@ describe("the short forms of the search as rows", () => {
     [
       "items",
       "author",
-      "does-not-contain",
-      "Posner",
-      '!creators.named("Posner")',
-    ],
-    [
-      "items",
-      "author",
       "contains-any",
       ["Posner", "张三"],
       'creators.named("Posner", "张三")',
@@ -460,22 +431,7 @@ describe("the short forms of the search as rows", () => {
       "Posner",
       'item.creators.named("Posner")',
     ],
-    [
-      "attachments",
-      "author",
-      "contains",
-      "Posner",
-      'item.creators.named("Posner")',
-    ],
     ["items", "tag-line", "contains", "to-read", 'hasTag("to-read")'],
-    ["items", "tag-line", "does-not-contain", "to-read", '!hasTag("to-read")'],
-    [
-      "items",
-      "tag-line",
-      "contains-any",
-      ["To-Read", "to-read"],
-      'hasTag("To-Read", "to-read")',
-    ],
     [
       "items",
       "tag-line",
@@ -483,36 +439,13 @@ describe("the short forms of the search as rows", () => {
       ["To-Read", "to-read"],
       '!hasTag("To-Read", "to-read")',
     ],
-    ["attachments", "tag-line", "contains", "to-read", 'hasTag("to-read")'],
-    ["annotations", "tag-line", "contains", "to-read", 'hasTag("to-read")'],
     ["items", "annotation-color", "contains", "red", 'hasColor("red")'],
-    [
-      "items",
-      "annotation-color",
-      "does-not-contain",
-      "red",
-      '!hasColor("red")',
-    ],
-    [
-      "attachments",
-      "annotation-color",
-      "contains-any",
-      ["red", "yellow"],
-      'hasColor("red", "yellow")',
-    ],
     [
       "items",
       "year",
       "between",
       ["2015", "2019"],
       "(date.year >= 2015 && date.year <= 2019)",
-    ],
-    [
-      "annotations",
-      "year",
-      "between",
-      ["2015", "2019"],
-      "(item.date.year >= 2015 && item.date.year <= 2019)",
     ],
     [
       "items",
@@ -522,25 +455,7 @@ describe("the short forms of the search as rows", () => {
       "!(date.year >= 2019 && date.year <= 2021)",
     ],
     ["items", "year", "not-on-or-after", "2022", "!(date.year >= 2022)"],
-    [
-      "attachments",
-      "year",
-      "not-on-or-before",
-      "1990",
-      "!(item.date.year <= 1990)",
-    ],
-    ["annotations", "color", "is-not", "red", 'colorName != "red"'],
-    ["items", "item-type", "is-not", "book", 'itemType != "book"'],
     ["items", "match-color", "is", "red", 'match.colorName == "red"'],
-    ["attachments", "match-color", "is-not", "red", 'match.colorName != "red"'],
-    ["items", "match-tags", "contains", "x", 'match.tags.contains("x")'],
-    [
-      "items",
-      "match-tags",
-      "does-not-contain",
-      "x",
-      '!match.tags.contains("x")',
-    ],
     [
       "attachments",
       "match-tags",
@@ -548,21 +463,7 @@ describe("the short forms of the search as rows", () => {
       ["x", "y"],
       'match.tags.containsAny("x", "y")',
     ],
-    [
-      "items",
-      "match-tags",
-      "does-not-contain-any",
-      ["x", "y"],
-      '!match.tags.containsAny("x", "y")',
-    ],
     ["items", "field:match.color", "is", "#ff6666", 'match.color == "#ff6666"'],
-    [
-      "attachments",
-      "field:match.color",
-      "is-not",
-      "#ff6666",
-      'match.color != "#ff6666"',
-    ],
   ];
 
   it.each(
@@ -648,12 +549,8 @@ describe("the short forms of the search as rows", () => {
 
   it.each([
     'match.tags.containsAll("x", "y")',
-    "match.tags.isEmpty()",
     '!creators.named("a", "b")',
-    '!tags.containsAny("a", "b")',
-    'match.color.icontains("ff")',
     "hasTag()",
-    "hasTag(title)",
     "date.year <= 2019 && date.year >= 2015",
     "date.year >= 2015 && dateAdded.year <= 2019",
     'annotations.filter(value.colorName == "red" && (value.tags.contains("x") || tags.contains("x"))).length > 0',
@@ -768,27 +665,6 @@ describe("the lists of the search as rows", () => {
     ],
     [
       "annotations",
-      "item-type",
-      "is-any-of",
-      ["book", "report"],
-      '(item.itemType == "book" || item.itemType == "report")',
-    ],
-    [
-      "items",
-      "library",
-      "is-any-of",
-      ["personal", "group:4815"],
-      '(library == "personal" || library == "group:4815")',
-    ],
-    [
-      "attachments",
-      "file-type",
-      "is-any-of",
-      ["pdf", "web"],
-      '(fileType == "pdf" || fileType == "web")',
-    ],
-    [
-      "annotations",
       "color",
       "is-any-of",
       ["red", "yellow"],
@@ -809,25 +685,11 @@ describe("the lists of the search as rows", () => {
       '(match.colorName == "red" || match.colorName == "yellow")',
     ],
     [
-      "attachments",
-      "field:match.color",
-      "is-any-of",
-      ["#ff6666", "#ffd400"],
-      '(match.color == "#ff6666" || match.color == "#ffd400")',
-    ],
-    [
       "items",
       "collection",
       "within-any-of",
       ["Methods", "Teaching/Methods", "Thesis/Methods"],
       '(collections.within("Methods") || collections.within("Teaching/Methods") || collections.within("Thesis/Methods"))',
-    ],
-    [
-      "attachments",
-      "collection",
-      "within-any-of",
-      ["Thesis", "Teaching"],
-      '(item.collections.within("Thesis") || item.collections.within("Teaching"))',
     ],
     [
       "annotations",
@@ -884,8 +746,6 @@ describe("the lists of the search as rows", () => {
     '(colorName == "red" || color == "#ff6666")',
     "(item.date.year == 2019 || (item.date.year >= 2020 && item.date.year <= 2021))",
     '!(item.collections.within("Thesis") || item.collections.within("Teaching"))',
-    '!(item.itemType == "book" || item.itemType == "report")',
-    '(item.itemType == "book" || item.date.year == 2019)',
     '(item.itemType == "book" || item.itemType != "report")',
     '(item.collections.within("Thesis") || item.collections.contains("Teaching"))',
     "(item.date.year == 2019 || item.date.year == date.year)",

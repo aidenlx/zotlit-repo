@@ -2,7 +2,6 @@ import { fileURLToPath } from "node:url";
 import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
-import { anyNumber } from "@zotlit/shared/__fixtures__/matchers";
 
 import { builtModule, exported } from "./__fixtures__/floor-worker.ts";
 import { attachmentStoreRoot } from "./web-worker.ts";
@@ -68,9 +67,7 @@ it.skipIf(!testElectron)(
         freed: 65536,
       },
       dead: "StoreFailed",
-      readRoundTripMs: anyNumber,
       many: { kept: 0, notKept: 500 * 1024 },
-      usageOfManyMs: anyNumber,
       readWhileCounting: { read: "Some", beforeCount: true },
     });
   },

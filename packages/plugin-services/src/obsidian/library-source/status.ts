@@ -151,9 +151,15 @@ function syncText(
     : outcome;
 }
 
+export function fileProblemKeepsLibrary(
+  sync: WebSyncStatus,
+  problem: WebSyncProblem,
+): problem is Extract<WebSyncProblem, { readonly _tag: "storage" }> {
+  return problem._tag === "storage" && lastSyncOf(sync) !== null;
+}
+
 function fileProblemText(sync: WebSyncStatus, problem: WebSyncProblem): string {
-  if (problem._tag !== "storage" || lastSyncOf(sync) === null)
-    return problemText(problem);
+  if (!fileProblemKeepsLibrary(sync, problem)) return problemText(problem);
   return problem.reason === "full"
     ? m.settings_online_file_problem_storage_full()
     : m.settings_online_file_problem_storage_failed();

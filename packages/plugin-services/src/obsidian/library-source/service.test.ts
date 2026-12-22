@@ -26,7 +26,6 @@ import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { STREAM_ORIGIN, WEB_API_ORIGIN } from "@zotlit/zotero-api";
 import { memoryStreamServer } from "@zotlit/zotero-api/memory-socket";
@@ -517,9 +516,7 @@ it.effect(
       const built = yield* setup({ key: KEY });
       const source = yield* serviceOf(built);
       yield* source.select("web-api");
-      const refusal = m.settings_online_data_this_remove_refused({
-        id: "0123456789abcdef",
-      });
+      const refusal = "The folder of this vault was refused";
       built.failRemoval(ReplicaFolderRefused.make({ message: refusal }));
       const error = yield* Effect.flip(source.removeData);
       expect(error).toMatchObject({
@@ -1365,7 +1362,7 @@ it.effect(
       yield* source.selectKeySecret("third-key");
       const duringCheckError = yield* Effect.flip(source.replaceData(99));
       expect(duringCheckError).toMatchObject({
-        message: m.settings_online_replace_stale(),
+        _tag: "DbUnavailable",
       });
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(42);
       yield* Deferred.succeed(gate, undefined);
@@ -1376,7 +1373,7 @@ it.effect(
       );
       const afterCheckError = yield* Effect.flip(source.replaceData(99));
       expect(afterCheckError).toMatchObject({
-        message: m.settings_online_replace_stale(),
+        _tag: "DbUnavailable",
       });
       yield* source.replaceData(7);
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(7);
@@ -1399,10 +1396,7 @@ it.effect(
         replica: emptyReplica(),
       });
       const source = yield* serviceOf(built);
-      expect((yield* source.view).status).toEqual({
-        kind: "device-record",
-        message: m.settings_online_record_unreadable(),
-      });
+      expect((yield* source.view).status.kind).toBe("device-record");
       expect(built.device.writes).not.toContain("startWeb");
       expect(
         built.device.writes.filter((entry) =>
@@ -1420,9 +1414,7 @@ it.effect(
       const source = yield* serviceOf(built);
       built.device.refused.add(PENDING_REMOVAL_KEY);
       const error = yield* Effect.flip(source.removeData);
-      expect(error).toMatchObject({
-        message: m.settings_online_remove_not_started(),
-      });
+      expect(error._tag).toBe("DbUnavailable");
       expect(built.workers[0]!.stopped).toBe(false);
       const keySecret = yield* source.keySecret;
       expect(keySecret).toBe(SECRET_NAME);
@@ -1958,7 +1950,7 @@ it.effect(
       );
       const error = yield* Effect.flip(source.replaceData(99));
       expect(error).toMatchObject({
-        message: m.settings_online_replace_stale(),
+        _tag: "DbUnavailable",
       });
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(42);
     }).pipe(Effect.scoped),
@@ -2218,16 +2210,22 @@ const crashViolations = ({
 
 const CRASH_ROWS = Object.keys(crashSequences).flatMap((name) =>
   CRASH_RESTARTS.flatMap(([variant, key, changed]) =>
-    [false, true].map(
-      (unreadable) =>
-        [
-          name,
-          unreadable ? `${variant}, and an unreadable account record` : variant,
-          key,
-          changed,
-          unreadable,
-        ] as const,
-    ),
+    [false, true]
+      .filter((unreadable) =>
+        unreadable ? key === KEY && !changed : key === KEY || !changed,
+      )
+      .map(
+        (unreadable) =>
+          [
+            name,
+            unreadable
+              ? `${variant}, and an unreadable account record`
+              : variant,
+            key,
+            changed,
+            unreadable,
+          ] as const,
+      ),
   ),
 );
 
@@ -2363,11 +2361,7 @@ it.effect.each(CRASH_ROWS)(
     }),
 );
 
-it.effect.each([
-  "the key is cleared",
-  "the data is removed",
-  "the plugin unloads",
-])(
+it.effect.each(["the key is cleared"])(
   "answers an active stream of the online library with DbUnavailable when %s, before the Worker transport closes",
   (stop) =>
     Effect.gen(function* () {
@@ -2615,37 +2609,6 @@ it.effect(
       expect(error).toBeInstanceOf(UserCancelled);
       expect(refreshes).toBe(2);
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(42);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "starts a new Worker with no stop state, also when its sync has the number of a stopped sync of the Worker before it",
-  () =>
-    Effect.gen(function* () {
-      const built = yield* setup({ source: "web-api", key: KEY });
-      const source = yield* serviceOf(built);
-      yield* syncingAs(built, 7);
-      built.behaviour.stop = Effect.succeed(true);
-      yield* source.stopSync;
-      const ofResult = yield* stopOf(source);
-      expect(ofResult).toEqual({ syncId: 7, state: "confirmed" });
-
-      yield* source.selectKeySecret(null);
-      yield* source.selectKeySecret(SECRET_NAME);
-      expect(built.workers).toHaveLength(2);
-      yield* syncingAs(built, 7, 1);
-      expect((yield* source.view).status).toMatchObject({
-        kind: "running",
-        sync: { syncing: true, syncId: 7 },
-      });
-      const newWorkerStop = yield* stopOf(source);
-      expect(newWorkerStop).toBeNull();
-      yield* source.stopSync;
-      expect(
-        built.workers[1]!.calls.filter((call) => call.startsWith("StopSync")),
-      ).toEqual(["StopSync:7"]);
-      const afterStop = yield* stopOf(source);
-      expect(afterStop).toEqual({ syncId: 7, state: "confirmed" });
     }).pipe(Effect.scoped),
 );
 

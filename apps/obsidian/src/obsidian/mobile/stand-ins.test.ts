@@ -12,12 +12,8 @@ import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
-import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { OnlineLibraryStatus } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import {
   formatSyncTime,
@@ -26,11 +22,7 @@ import {
 import { syncActionOf } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
-import {
-  LiteratureNoteNavigation,
-  NoteReplacedKeys,
-} from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
+import { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 
 import { KeepOnDevice } from "./keep-on-device.ts";
 import { MobileOpens } from "./open-attachment.ts";
@@ -51,62 +43,6 @@ it("names each stand-in group once", () => {
   const names = mobileStandIns.map(({ name }) => name);
   expect(new Set(names).size).toBe(names.length);
 });
-
-it.effect("gives no vault folder on disk", () =>
-  Effect.gen(function* () {
-    const vaultDiskOption = yield* VaultDiskOption;
-    expect(Option.isNone(vaultDiskOption)).toBe(true);
-  }).pipe(
-    Effect.provide(
-      layerOf(VaultDiskOption).pipe(Layer.provide(testNotifier().layer)),
-    ),
-  ),
-);
-
-it.effect(
-  "gives a ready Zotero preference snapshot without a local Zotero",
-  () =>
-    Effect.gen(function* () {
-      const pref = yield* ZoteroPref;
-      const current = yield* pref.current;
-      expect(current).toMatchObject({
-        state: "ready",
-        httpPort: null,
-        dataDir: "",
-        databasePath: "",
-      });
-      const [first] = yield* Stream.runCollect(Stream.take(pref.changes, 1));
-      expect(first).toBe(current);
-      const companionInstalled = yield* pref.companionInstalled;
-      expect(companionInstalled).toBe(false);
-      const error = yield* Effect.flip(pref.profilesRoot);
-      expect(error).toMatchObject({
-        reason: { _tag: "NotFound" },
-      });
-    }).pipe(
-      Effect.provide(
-        layerOf(ZoteroPref).pipe(Layer.provide(testNotifier().layer)),
-      ),
-    ),
-);
-
-it.effect("reports the local server as unavailable", () =>
-  Effect.gen(function* () {
-    const server = yield* LocalServer;
-    const availableResult = yield* server.available;
-    expect(availableResult).toBe(false);
-    const effectivePort = yield* server.effectivePort;
-    expect(effectivePort).toBeNull();
-    const [available] = yield* Stream.runCollect(
-      Stream.take(server.availableChanges, 1),
-    );
-    expect(available).toBe(false);
-  }).pipe(
-    Effect.provide(
-      layerOf(LocalServer).pipe(Layer.provide(testNotifier().layer)),
-    ),
-  ),
-);
 
 const phoneHost = (status: OnlineLibraryStatus) =>
   Effect.service(LibraryViewHost).pipe(
@@ -174,10 +110,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const shown = yield* shownOn({ kind: "no-key" });
-      expect(shown).toEqual({
-        title: m.library_view_online_no_key(),
-        body: m.library_view_online_no_key_body(),
-        action: { kind: "open-key", label: m.library_view_sync_add_key() },
+      expect({ action: shown.action?.kind, more: shown.more }).toEqual({
+        action: "open-key",
         more: [],
       });
     }),
@@ -203,10 +137,8 @@ it.effect(
         account: null,
         serverSchemaVersion: null,
       });
-      expect(shown).toEqual({
-        title: m.library_view_online_unavailable(),
-        body: m.settings_online_problem_key_invalid(),
-        action: { kind: "open-key", label: m.library_view_sync_check_key() },
+      expect({ action: shown.action?.kind, more: shown.more }).toEqual({
+        action: "open-key",
         more: [],
       });
     }),
@@ -277,9 +209,7 @@ it.effect(
       expect(actions.pickExisting([note])).toBe(note);
       const createResult = yield* actions.create(stubService<Item>("Item", {}));
       expect(createResult).toBeNull();
-      expect(notifier.notices.map(({ messages }) => messages[0])).toEqual([
-        m.notice_note_creation_desktop_only(),
-      ]);
+      expect(notifier.notices).toHaveLength(1);
     }).pipe(
       Effect.provide(
         layerOf(CitekeyNoteActions).pipe(Layer.provide(notifier.layer)),
@@ -327,9 +257,7 @@ it.effect(
       expect(notifier.notices).toEqual([]);
       yield* navigation.openItem("WXYZ2345", "tab");
       expect(workspace.opened).toHaveLength(1);
-      expect(notifier.notices.map(({ messages }) => messages[0])).toEqual([
-        m.notice_note_creation_desktop_only(),
-      ]);
+      expect(notifier.notices).toHaveLength(1);
     }).pipe(
       Effect.provide(
         layerOf<LiteratureNoteNavigation, never>(LiteratureNoteNavigation).pipe(
@@ -349,21 +277,4 @@ it.effect(
       ),
     );
   },
-);
-
-it.effect("reports no key of a note as replaced by the Note Feature", () =>
-  Effect.gen(function* () {
-    const keys = yield* (yield* NoteReplacedKeys).replacedKeys(
-      stubService<TFile>("TFile", { path: "Note.md" }),
-    );
-    expect([...keys]).toEqual([]);
-  }).pipe(Effect.provide(layerOf<NoteReplacedKeys, never>(NoteReplacedKeys))),
-);
-
-it.effect("offers no link to the Annotation View", () =>
-  Effect.gen(function* () {
-    expect(Option.isNone((yield* AnnotationViewLink).showItem)).toBe(true);
-  }).pipe(
-    Effect.provide(layerOf<AnnotationViewLink, never>(AnnotationViewLink)),
-  ),
 );

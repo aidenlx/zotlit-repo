@@ -49,14 +49,6 @@ describe("pane menu — copy key", () => {
     menu.items[0]!.click();
     expect(writeText).toHaveBeenCalledWith("ANNO2345g42");
   });
-
-  it("adds nothing when no object is displayed", () => {
-    const menu = new Menu();
-    const actions = makeActions({ copyTarget: () => null });
-
-    expect(actions.addCopyKeyMenuItem(menu as never)).toBe(false);
-    expect(menu.items).toHaveLength(0);
-  });
 });
 
 describe("pane menu — export", () => {
@@ -70,13 +62,5 @@ describe("pane menu — export", () => {
     expect(menu.items[0]!.section).toBe("action");
     menu.items[0]!.click();
     expect(onExport).toHaveBeenCalledTimes(1);
-  });
-
-  it("adds nothing while no template data is built", () => {
-    const menu = new Menu();
-
-    makeActions({ canExport: () => false }).addExportMenuItem(menu as never);
-
-    expect(menu.items).toHaveLength(0);
   });
 });

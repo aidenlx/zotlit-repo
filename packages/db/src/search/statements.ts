@@ -4,21 +4,19 @@ import { sql } from "@zotlit/sqlite";
 
 import type { HitCondition } from "./hit-condition.ts";
 import { hitHolds } from "./hit-condition.ts";
-import type { RankedItemWindowRow } from "./sql/queries.gen.ts";
-import {
-  itemRanksBelow,
-  itemRanksIn,
-  itemsByModified,
-  itemsByZoteroKey,
-  itemsMatching,
-  libraryGroups,
-  newestItems,
-  rankedItems,
-  rankedItemWindow,
-  recentItems,
-  recentItemsByKey,
-  termWithPrefix,
-} from "./sql/queries.gen.ts";
+import { itemRanksBelow } from "./sql/itemRanksBelow.sql";
+import { itemRanksIn } from "./sql/itemRanksIn.sql";
+import { itemsByModified } from "./sql/itemsByModified.sql";
+import { itemsByZoteroKey } from "./sql/itemsByZoteroKey.sql";
+import { itemsMatching } from "./sql/itemsMatching.sql";
+import { libraryGroups } from "./sql/libraryGroups.sql";
+import { newestItems } from "./sql/newestItems.sql";
+import { rankedItems } from "./sql/rankedItems.sql";
+import type { RankedItemWindowRow } from "./sql/rankedItemWindow.sql";
+import { rankedItemWindow } from "./sql/rankedItemWindow.sql";
+import { recentItems } from "./sql/recentItems.sql";
+import { recentItemsByKey } from "./sql/recentItemsByKey.sql";
+import { termWithPrefix } from "./sql/termWithPrefix.sql";
 
 export interface SearchRow {
   readonly itemID: number;

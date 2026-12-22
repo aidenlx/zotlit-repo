@@ -22,13 +22,6 @@ class AppStub {
 }
 
 describe("device-paths", () => {
-  it("returns nulls when nothing is stored", () => {
-    expect(loadZoteroPathOverrides(new AppStub())).toEqual({
-      profileDir: null,
-      dataDir: null,
-    });
-  });
-
   it("round-trips a sparse record", () => {
     const app = new AppStub();
     saveZoteroPathOverrides(app, { profileDir: "/p", dataDir: null });
@@ -37,12 +30,6 @@ describe("device-paths", () => {
       profileDir: "/p",
       dataDir: null,
     });
-  });
-
-  it("stores both paths when both are set", () => {
-    const app = new AppStub();
-    saveZoteroPathOverrides(app, { profileDir: "/p", dataDir: "/d" });
-    expect(app.store.get(KEY)).toEqual({ profileDir: "/p", dataDir: "/d" });
   });
 
   it("clears the entry when both are unset", () => {

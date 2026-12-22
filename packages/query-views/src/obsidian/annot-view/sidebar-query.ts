@@ -8,7 +8,10 @@ import type {
 import type { PropertyOption } from "#obsidian/query-view/properties.ts";
 import type { Menu } from "obsidian";
 
-import { annotationColorsForName, annotationColorToName } from "@zotlit/db";
+import {
+  annotationColorsForName,
+  annotationColorToName,
+} from "@zotlit/db/domain";
 import { MAX_SEARCH_TEXT_LENGTH } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { searchFold } from "@zotlit/shared/search-fold";

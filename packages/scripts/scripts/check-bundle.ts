@@ -74,7 +74,7 @@ async function build(
     cwd: workspaceRoot,
     stdio: "inherit",
     env: { ...process.env, ZOTLIT_CLOUD_LINE: cloudLine ?? "" },
-  })`pnpm exec turbo run build build:mobile ${[...apps].map((app) => `--filter=./${app}`)} --concurrency=2`;
+  })`pnpm exec turbo run build build:mobile-check ${[...apps].map((app) => `--filter=./${app}`)} --concurrency=2`;
 }
 
 function rootSheets() {
@@ -180,10 +180,7 @@ async function cloudLineReports(
       const selectors = readSelectors(name, css);
       return {
         name: `${title} stylesheet, ${configuration}`,
-        lines: [
-          `${name} ${Buffer.byteLength(css).toLocaleString("en-US")} B`,
-          ...selectors.notes,
-        ],
+        lines: selectors.notes,
         failures: [...selectors.failures, ...checkResetLayer(name, css)],
       };
     }),

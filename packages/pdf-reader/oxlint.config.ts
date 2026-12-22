@@ -8,6 +8,7 @@ import baseConfig, {
 } from "@zotlit/config/oxlint";
 import {
   noticePath,
+  obsidianGuidelines,
   registryProviderPath,
   uiSeamRules,
 } from "@zotlit/config/oxlint-plugin-code";
@@ -71,6 +72,7 @@ const coreImports = restrictImports(readerImports, {
 export default defineConfig({
   extends: [baseConfig],
   jsPlugins: [
+    jsPlugin("oxlint-plugin-obsidian.ts"),
     jsPlugin("oxlint-plugin-obsidian-css.ts"),
     jsPlugin("oxlint-plugin-popout-windows.ts"),
     jsPlugin("oxlint-plugin-design.ts"),
@@ -82,6 +84,7 @@ export default defineConfig({
     promiseBridge(["src/core/engine/engine.ts"]),
     // Build scripts, lint rules and test support run in Node.
     nodeAllowed(["build/**", "lint/**", "test/**"]),
+    obsidianGuidelines(),
     {
       // The reader core makes its one registry with its own scheduleBrowserTask (src/core/internal/scheduler.ts).
       files: ["src/core/state/atoms.ts"],

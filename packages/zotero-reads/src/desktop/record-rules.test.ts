@@ -3,10 +3,10 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import type { ZoteroWriteDatabase } from "@zotlit/db";
-import { parseItemDate } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { writePendingSearchRecords } from "@zotlit/db/__fixtures__/internals";
 import { connectClient } from "@zotlit/db/client/node";
+import { parseItemDate } from "@zotlit/db/domain";
 import { followLocalSearchIndex } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 

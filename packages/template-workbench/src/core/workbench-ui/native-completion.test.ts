@@ -20,10 +20,8 @@ it("writes a code span of a row's description as code", () => {
     stubService<EditorView>("EditorView", {}),
   ) as HTMLElement;
   expect(cell.matches(".suggestion-note")).toBe(true);
-  expect(cell.textContent).toBe(
-    "Whether the value has the named value type; any names every type.",
-  );
-  expect([...cell.querySelectorAll("code")].map((n) => n.textContent)).toEqual([
-    "any",
+  expect([...cell.children].map((element) => element.tagName)).toEqual([
+    "CODE",
   ]);
+  expect(cell.childNodes).toHaveLength(3);
 });

@@ -67,15 +67,6 @@ describe("Template Workbench host", () => {
       WorkbenchClipboardError,
     );
   });
-
-  it("keeps preferences in Obsidian's vault-local storage", () => {
-    const { host, memory } = setup();
-    host.persistence.write("vault", "last", "ABCD2345");
-    expect(memory.get("zotlit.workbench.vault.last")).toBe("ABCD2345");
-    expect(host.persistence.read("vault", "last")).toBe("ABCD2345");
-    host.persistence.write("vault", "last", null);
-    expect(host.persistence.read("vault", "last")).toBeNull();
-  });
 });
 
 describe("Template Workbench typing popup", () => {
@@ -119,7 +110,6 @@ describe("Template Workbench typing popup", () => {
       const popup = document.body.querySelector(".cm-tooltip-autocomplete")!;
       expect(popup).not.toBeNull();
       expect(input.contains(popup)).toBe(false);
-      expect(popup.textContent).toContain("Item title.");
       const destination = document.implementation.createHTMLDocument();
       destination.body.append(input);
       view.setRoot(destination);

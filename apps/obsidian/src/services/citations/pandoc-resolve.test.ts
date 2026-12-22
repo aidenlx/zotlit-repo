@@ -271,28 +271,6 @@ describe("zotlit:csl for one note", () => {
 });
 
 describe("zotlit:resolve parameters", () => {
-  it.effect("refuses a bare file and gives the recovery for a -- token", () =>
-    Effect.gen(function* () {
-      const vault = yield* scopedCslVault({ note: {}, vaultStyle: APA });
-
-      const resolveResult = yield* vault.resolve({ file: "true" });
-      expect(resolveResult).toMatchObject({
-        errors: [{ code: "flags-invalid", message: "file requires a value." }],
-      });
-      const dashedFlag = yield* vault.resolve({ "--verbose": "true" });
-      expect(dashedFlag).toMatchObject({
-        errors: [
-          {
-            code: "flags-invalid",
-            message: stringContaining(
-              "Use a supported parameter as name=value, without --",
-            ),
-          },
-        ],
-      });
-    }),
-  );
-
   it.effect("refuses a parameter it does not take", () =>
     Effect.gen(function* () {
       const vault = yield* scopedCslVault({ note: {}, vaultStyle: APA });

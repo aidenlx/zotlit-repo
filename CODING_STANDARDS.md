@@ -1,6 +1,6 @@
 # Coding standards
 
-Judgment calls that no check enforces. A review of a diff that touches these paths checks them. Keep implementation context in `AGENTS.md`.
+Judgment calls that no check enforces. A review of a diff that touches these paths checks them. Keep implementation context in the code or in a doc of its package, and in `AGENTS.md` only what most sessions need.
 
 ## Policies
 

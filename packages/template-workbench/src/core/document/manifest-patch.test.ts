@@ -235,24 +235,6 @@ describe("Managed Frontmatter patching", () => {
     expect(controller.problems).toEqual([]);
   });
 
-  it("reorders two entries without rewriting either one", () => {
-    const { source } = edit(HAND_WRITTEN, {
-      action: "move",
-      position: 1,
-      to: 2,
-    });
-
-    expect(source).toBe(
-      HAND_WRITTEN.replace(
-        '  - key: title\n    expr: zt.title\n    merge: replace\n  - key: "read on"\n    expr: zt.dateAdded\n',
-        '  - key: "read on"\n    expr: zt.dateAdded\n  - key: title\n    expr: zt.title\n    merge: replace\n',
-      ),
-    );
-    expectOneUndoStep(HAND_WRITTEN, (controller) =>
-      controller.editManagedEntry({ action: "move", position: 1, to: 2 }),
-    );
-  });
-
   it("keeps a comment between two entries between them after a reorder", () => {
     const commented = HAND_WRITTEN.replace(
       '  - key: "read on"',

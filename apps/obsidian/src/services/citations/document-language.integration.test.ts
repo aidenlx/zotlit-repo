@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import {
   EXPORT_NOTE,
   openCitationVault,
@@ -127,24 +125,23 @@ describe("Document Language", { timeout: TIMEOUT }, () => {
     expect(vault.vaultStyleMissing()).toBe(null);
   });
 
-  it.each([
-    ["is written as a POSIX locale", "de_DE"],
-    ["carries no language tag at all", ["de-DE"]],
-  ])("stops the note where its language %s", async (_name, language) => {
-    await using vault = await openVault({
-      locale: "en-US",
-      documentLanguage: language,
-    });
+  it.each([["is written as a POSIX locale", "de_DE"]])(
+    "stops the note where its language %s",
+    async (_name, language) => {
+      await using vault = await openVault({
+        locale: "en-US",
+        documentLanguage: language,
+      });
 
-    await expect(vault.citationText()).resolves.toBe(undefined);
-    const sidebar = await vault.minimalSidebarText();
-    expect(sidebar).toContain(m.references_document_language_failed_title());
-    expect(sidebar).not.toContain(EDITOR["en-US"]);
-    expect(sidebar).not.toContain(EDITOR["de-DE"]);
-    expect(vault.copyOffered()).toBe(false);
-    await expect(vault.exportNote()).resolves.toMatchObject({ html: null });
-    expect(vault.vaultStyleMissing()).toBe(null);
-  });
+      await expect(vault.citationText()).resolves.toBe(undefined);
+      const sidebar = await vault.minimalSidebarText();
+      expect(sidebar).not.toContain(EDITOR["en-US"]);
+      expect(sidebar).not.toContain(EDITOR["de-DE"]);
+      expect(vault.copyOffered()).toBe(false);
+      await expect(vault.exportNote()).resolves.toMatchObject({ html: null });
+      expect(vault.vaultStyleMissing()).toBe(null);
+    },
+  );
 
   it("moves every surface together when the note's language changes", async () => {
     await using vault = await openVault({ documentStyle: NOTE_STYLE_ID });

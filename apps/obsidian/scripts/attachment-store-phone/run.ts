@@ -6,7 +6,8 @@ import { hideBin } from "yargs/helpers";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-const BUILD = "node apps/obsidian/scripts/attachment-store-phone/build.ts";
+const BUILD =
+  "node --import ./packages/config/sql-register.ts apps/obsidian/scripts/attachment-store-phone/build.ts";
 const PLATFORMS = ["android", "ios"] as const;
 const DEVICES = { android: "pixel", ios: "iphone" } as const;
 
