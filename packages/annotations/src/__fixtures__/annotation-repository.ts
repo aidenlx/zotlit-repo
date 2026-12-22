@@ -61,6 +61,7 @@ import {
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   ZoteroReadLease,
+  ZoteroReadsApi,
   ZoteroReadsEvent,
 } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -229,13 +230,24 @@ export async function setup(
       : DbUnavailable.make({
           message: error instanceof Error ? error.message : String(error),
         });
+  const snapshot = Effect.acquireDisposable(
+    Effect.tryPromise({
+      try: () => acquireRead(),
+      catch: unavailable,
+    }),
+  ).pipe(Effect.map((lease) => lease.reads));
   const readsService = stubService<ZoteroReads["Service"]>("ZoteroReads", {
-    snapshot: Effect.acquireDisposable(
-      Effect.tryPromise({
-        try: () => acquireRead(),
-        catch: unavailable,
-      }),
-    ).pipe(Effect.map((lease) => lease.reads)),
+    snapshot,
+    reads: stubService<ZoteroReads["Service"]["reads"]>("ZoteroReads.reads", {
+      AnnotationLockFacts: ((
+        ...args: Parameters<ZoteroReadsApi["AnnotationLockFacts"]>
+      ) =>
+        Effect.scoped(
+          Effect.flatMap(snapshot, (reads) =>
+            reads.AnnotationLockFacts(...args),
+          ),
+        )) as ZoteroReadsApi["AnnotationLockFacts"],
+    }),
     refresh: Effect.tryPromise({
       try: () => refresh(),
       catch: unavailable,

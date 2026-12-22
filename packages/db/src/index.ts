@@ -53,9 +53,11 @@ export {
 } from "./lib/zt-key.ts";
 export { USER_LIBRARY_ID } from "./lib/constants.ts";
 export {
+  getAnnotationLockFacts,
   getAnnotationsByKey,
   getAnnotationParentKeys,
   getAnnotationsByParent,
+  type AnnotationLockFacts,
 } from "./queries/annotations.ts";
 export {
   getAttachmentByItemId,

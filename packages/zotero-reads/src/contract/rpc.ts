@@ -6,6 +6,7 @@ import { Transferable } from "effect/workers";
 
 import type {
   Annotation,
+  AnnotationLockFacts,
   AnnotationSources,
   AnnotViewAttachment,
   Attachment,
@@ -247,6 +248,17 @@ export const AnnotationSchema = Schema.Struct({
   parentKey: Schema.String,
 });
 type _Annotation = Expect<Equals<typeof AnnotationSchema.Type, Annotation>>;
+
+export const AnnotationLockFactsSchema = Schema.Struct({
+  attachmentKey: Schema.String,
+  indexedKey: Schema.String,
+  isExternal: Schema.Boolean,
+  groupID: Schema.NullOr(Schema.Int),
+  createdByUserID: Schema.NullOr(Schema.Int),
+});
+type _AnnotationLockFacts = Expect<
+  Equals<typeof AnnotationLockFactsSchema.Type, AnnotationLockFacts>
+>;
 
 export const ChildNoteSchema = Schema.Struct({
   groupID: Schema.NullOr(Schema.Int),
@@ -684,6 +696,14 @@ export class ZoteroReads extends RpcGroup.make(
         accountUserID: Schema.NullOr(Schema.Int),
       }),
     ),
+    error: ReadError,
+  }),
+  Rpc.make("AnnotationLockFacts", {
+    payload: { attachmentKeys: Schema.Array(Schema.String), ...snapshot },
+    success: Schema.Struct({
+      annotations: Schema.Array(AnnotationLockFactsSchema),
+      accountUserID: Schema.NullOr(Schema.Int),
+    }),
     error: ReadError,
   }),
   Rpc.make("AttachmentsOf", {

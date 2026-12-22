@@ -33,6 +33,21 @@ export const annotationCount = query<
   ["parentItemID"],
 );
 
+export type AnnotationLockFactsRow = {
+  attachmentKey: string;
+  key: string;
+  isExternal: number;
+  createdByUserID: number | null;
+  groupID: number | null;
+};
+export const annotationLockFacts = query<
+  { libraryID: number; attachmentKeys: string },
+  AnnotationLockFactsRow
+>(
+  "select t.key as attachmentKey, i.key, a.isExternal, g.createdByUserID,\n  (select groupID from groups where libraryID = t.libraryID) as groupID\nfrom items as t\njoin itemAnnotations as a on a.parentItemID = t.itemID\njoin items as i on i.itemID = a.itemID\nleft join groupItems as g on g.itemID = a.itemID\nwhere t.libraryID = ?\n  and t.key in (select value from json_each(?))\n  and (a.isExternal <> 0 or g.createdByUserID is not null)\n  and not exists (select 1 from deletedItems as d where d.itemID in (a.itemID, t.itemID))",
+  ["libraryID", "attachmentKeys"],
+);
+
 export type AnnotationParentsRow = { key: string; parentKey: string };
 export const annotationParents = query<
   { libraryID: number; keys: string },

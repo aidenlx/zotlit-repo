@@ -35,6 +35,7 @@ import {
   fetchNoteSource,
   hydrationReadBytes,
   getAccountUserID,
+  getAnnotationLockFacts,
   getAnnotationsByKey,
   getAnnotationsByParent,
   getAnnotViewAttachments,
@@ -567,6 +568,24 @@ export function handlersLayer(options: HandlersOptions) {
                 : [],
               accountUserID,
             }));
+          }),
+
+        AnnotationLockFacts: ({ attachmentKeys, snapshot }) =>
+          withClient(snapshot, (client) => {
+            const byLibrary = Map.groupBy(
+              keyTargets(client, attachmentKeys),
+              ({ libraryID }) => libraryID,
+            );
+            return {
+              annotations: [...byLibrary].flatMap(([libraryID, targets]) =>
+                getAnnotationLockFacts(
+                  client,
+                  libraryID,
+                  targets.map(({ key }) => key),
+                ),
+              ),
+              accountUserID: getAccountUserID(client),
+            };
           }),
 
         AttachmentsOf: ({ itemIDs, snapshot }) =>
