@@ -102,7 +102,7 @@ Not used, so not decided: `createFolder` on a taken path (`"Folder already exist
   - `getModifiedTime` swallows its own errors (126116–126123).
 - `saveData(data)` → `vault.writePluginData` → `writeJson` (126097–126103, 64876–64879, 64902–64907): **`catch {}` swallows every write error**. It never rejects. (A `JSON.stringify` throw on a cyclic or `BigInt` value is also inside that `try`, so it is swallowed too.)
 - `adapter.write` writes the file in place: desktop `fs.promises.writeFile` (1.15.1 line 19140) truncates and then writes, and mobile calls `writeFile` of the Capacitor Filesystem plugin (61463). A cut write leaves an empty or partial `data.json`, which `loadData` then reads as `undefined`.
-- So ZotLit calls neither method. `PluginData` (`packages/plugin-services/src/obsidian/settings/plugin-data.ts`) reads and writes `data.json` through `app.vault.adapter`, keeps a second copy in `data.json.bak`, and gives each read and write error to the settings ([ADR 0139](../../../docs/adr/0139-the-settings-keep-a-second-copy-of-data-json-and-write-through-the-vault-adapter.md)).
+- So ZotLit calls neither method. `PluginData` (`packages/plugin-services/src/obsidian/settings/plugin-data.ts`) reads and writes `data.json` through `app.vault.adapter`, keeps a second copy in `data.json.bak`, and gives each read and write error to the settings.
 
 ## `parseYaml` (`en` = `yaml` v2 `parse(src, null, {})`)
 
@@ -126,7 +126,7 @@ Empty input resolves `null` (no throw). Messages are English from the `yaml` lib
 
 ## Surprises
 
-1. `loadData` and `saveData` never reject: a corrupt `data.json` loads as `undefined`, and every save error is swallowed (64893–64907). ZotLit does not use them (ADR 0139).
+1. `loadData` and `saveData` never reject: a corrupt `data.json` loads as `undefined`, and every save error is swallowed (64893–64907). ZotLit does not use them.
 2. `renameFile` called while another `renameFile` is in flight resolves immediately, before its own rename happens; its error surfaces on the other call (80440–80443).
 3. `processFrontMatter` on a file whose frontmatter is a scalar (e.g. `--- \nfoo\n---`) calls `fn` with `{}` and overwrites the scalar, no error (80979). On a non-`.md` file it silently does nothing.
 4. `create` collisions follow the disk's case rule (bare `fs.access`), so on a case-insensitive filesystem a different-case name collides; `create`/`createFolder` resolve `null` (not a `TFile`) for an ignored path such as a dot folder, and `create` never makes parent folders (`ENOENT`), while `createFolder` does.

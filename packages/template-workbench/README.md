@@ -126,7 +126,7 @@ writes — has no such catch.
 ## UI
 
 `obsidian/workbench-ui/` is the component tree the Obsidian host mounts over one
-Profile document (ADR 0044). Each component marks its parts with `data-part`
+Profile document. Each component marks its parts with `data-part`
 and their state with `data-state`, and wears its own `zt:` utilities, Obsidian's
 classes where the stylesheet below needs them, and Obsidian's icons through
 `Icon`. The class blocks that several components share (`look.ts`) and the

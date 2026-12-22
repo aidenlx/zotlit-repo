@@ -14,7 +14,6 @@ import { getWorkspaceRoot } from "#package-roots";
 
 const DOC_REFERENCE_BASELINE: ReadonlySet<string> = new Set([
   "apps/obsidian/docs/adr/0087-annotation-drafts-and-pending-writes-stay-in-memory-per-field.md -> ../../../docs/content/docs/how-to/edit-pdf-annotations.mdx",
-  "docs/adr/0100-the-web-template-workbench-is-retired.md -> apps/docs",
 ]);
 
 const DOC_GLOBS = [
