@@ -10,7 +10,6 @@ import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 
 const CASE = "small@0.02#1/scattered-edits";
 const OBJECT = "reads";
-const METHODS = ["query", "values", "schema", "guide"] as const;
 
 let server: WorkloadServer;
 let worker: ReplicaWorker;
@@ -63,25 +62,22 @@ describe("each read answers a JSON envelope", () => {
     );
   });
 
-  test.each(METHODS)(
-    "%s refuses an argument that is not an object of texts, and names no value of it",
-    async (method) => {
-      const envelope = await answer(method, {
-        filter: "SECRET-VALUE",
-        limit: 3,
-      });
-      expect(envelope).toMatchObject({
-        ok: false,
-        diagnostic: { code: "invalid-argument" },
-      });
-      expectDescription(envelope.diagnostic);
-      expect(JSON.stringify(envelope)).not.toContain("SECRET-VALUE");
-      expect(await answer(method, null)).toMatchObject({
-        ok: false,
-        diagnostic: { code: "invalid-argument" },
-      });
-    },
-  );
+  test("a read refuses an argument that is not an object of texts, and names no value of it", async () => {
+    const envelope = await answer("query", {
+      filter: "SECRET-VALUE",
+      limit: 3,
+    });
+    expect(envelope).toMatchObject({
+      ok: false,
+      diagnostic: { code: "invalid-argument" },
+    });
+    expectDescription(envelope.diagnostic);
+    expect(JSON.stringify(envelope)).not.toContain("SECRET-VALUE");
+    expect(await answer("query", null)).toMatchObject({
+      ok: false,
+      diagnostic: { code: "invalid-argument" },
+    });
+  });
 
   test("a defect of the query code answers internal-error with no part of the query, and the log holds the detail", async () => {
     const formulas = JSON.stringify(

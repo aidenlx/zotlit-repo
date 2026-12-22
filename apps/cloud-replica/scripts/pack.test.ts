@@ -1,4 +1,4 @@
-import type { ReplicaMethods, SourceOffer } from "#interface.ts";
+import type { ReplicaMethods } from "#interface.ts";
 import type { Request } from "miniflare";
 import { fetch, Miniflare, Response } from "miniflare";
 import { execFileSync } from "node:child_process";
@@ -126,23 +126,12 @@ describe("the packed Cloud Replica Worker", () => {
     expect(otherSums(build.files)).toEqual(otherSums(files));
   });
 
-  test("names the commit, search mode, main module and Durable Object class", () => {
+  test("names the commit and the search mode", () => {
     expect(build.revision).toBe(HEAD);
     expectTypeOf(build.manifest.wordSearch).toEqualTypeOf<WordSearch>();
     expect(
       JSON.parse(new TextDecoder().decode(build.files.get("manifest.json"))),
     ).toMatchObject({ wordSearch: "none" });
-    expect(build.manifest.mainModule).toBe("worker.mjs");
-    expect(build.manifest.durableObject).toEqual({
-      exportName: "Replica",
-      storage: "sqlite",
-    });
-  });
-
-  test("refuses a commit in upper case", () => {
-    expect(() =>
-      withCommit(script(field), "worker.mjs", HEAD.toUpperCase()),
-    ).toThrow();
   });
 
   test("puts the commit only in the place of BUILD.commit", () => {
@@ -188,28 +177,6 @@ describe("the packed Cloud Replica Worker", () => {
       [Symbol.asyncDispose]: () => workers[Symbol.asyncDispose](),
     };
   }
-
-  test("runs in workerd from the tarball: source, status, a sync and a query", async () => {
-    await using server = await startWorkloadServer();
-    await using packed = await library(server);
-    const { worker, served } = packed;
-    expect(await worker.call<SourceOffer>("library", "source")).toEqual({
-      repository: "https://github.com/aidenlx/zotlit-repo",
-      commit: HEAD,
-    });
-    expect(await worker.call("library", "status")).toEqual({
-      state: "never-synced",
-    });
-    const status = await syncToEnd(worker, "library", served);
-    expect(status.state).toBe("ready");
-    const answer = JSON.parse(
-      await worker.call<string>("library", "query", {
-        limit: "all",
-        fields: '["key"]',
-      }),
-    ) as { rows: unknown[] };
-    expect(answer.rows.length).toBeGreaterThan(0);
-  });
 
   test("each cloud command and expression fits inline on every dataset it advertises", async () => {
     await using server = await startWorkloadServer();

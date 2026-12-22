@@ -109,6 +109,8 @@ export function downloadTo(db: ZoteroWriteDatabase, options: DownloadOptions) {
   );
 }
 
+const CLOSE_TIME = Temporal.Instant.from("2026-01-01T00:00:00Z");
+
 export function runClose(
   db: ZoteroWriteDatabase,
   {
@@ -118,7 +120,7 @@ export function runClose(
         sql`select libraryType as type, remoteID as id from replicaSyncLibraries`,
       )
       .map(({ type, id }) => ({ type, id: Number(id) })),
-    now = Temporal.Now.instant(),
+    now = CLOSE_TIME,
     commits = Infinity,
   }: {
     readonly built?: readonly BuiltLibrary[];
@@ -162,7 +164,7 @@ export function runClose(
 export function applyDownloaded(
   db: ZoteroWriteDatabase,
   {
-    now = Temporal.Now.instant(),
+    now = CLOSE_TIME,
     locale,
   }: {
     readonly now?: Temporal.Instant;

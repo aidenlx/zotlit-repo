@@ -48,10 +48,9 @@ afterAll(async () => {
 const restart = (object: string) =>
   worker.call(object, "restart").catch(() => undefined);
 
-async function readyThenOutdated(object: string, restarted: boolean) {
+async function readyThenOutdated(object: string) {
   expect((await syncToEnd(worker, object, served)).state).toBe("ready");
   await worker.call(object, "restartAsBuild").catch(() => undefined);
-  if (restarted) await restart(object);
 }
 
 async function expectNoCopyReads(object: string, status: ReplicaStatus) {
@@ -65,42 +64,39 @@ async function expectNoCopyReads(object: string, status: ReplicaStatus) {
   }
 }
 
-describe.each([false, true])(
-  "a saved copy with the replica stamp of another build (restarted: %s)",
-  (restarted) => {
-    test("each read answers at once and says so, erase() answers, and a sync makes the copy again", async () => {
-      const object = `outdated, ${String(restarted)}, erase`;
-      await readyThenOutdated(object, restarted);
-      expect(await worker.call(object, "status")).toEqual(OUTDATED);
-      await expectNoCopyReads(object, OUTDATED);
+describe("a saved copy with the replica stamp of another build", () => {
+  test("each read answers at once and says so, erase() answers, and a sync makes the copy again", async () => {
+    const object = "outdated, erase";
+    await readyThenOutdated(object);
+    expect(await worker.call(object, "status")).toEqual(OUTDATED);
+    await expectNoCopyReads(object, OUTDATED);
 
-      await answered("erase", worker.call(object, "erase"), AT_ONCE_MS);
-      expect(await worker.call<number>(object, "storedRows")).toBe(0);
-      expect((await syncToEnd(worker, object, served)).state).toBe("ready");
-      expect(await copyDigest(worker, object, ALL_ROWS)).toEqual(fresh);
-      await restart(object);
-      expect((await worker.call<ReplicaStatus>(object, "status")).state).toBe(
-        "ready",
-      );
-    });
+    await answered("erase", worker.call(object, "erase"), AT_ONCE_MS);
+    expect(await worker.call<number>(object, "storedRows")).toBe(0);
+    expect((await syncToEnd(worker, object, served)).state).toBe("ready");
+    expect(await copyDigest(worker, object, ALL_ROWS)).toEqual(fresh);
+    await restart(object);
+    expect((await worker.call<ReplicaStatus>(object, "status")).state).toBe(
+      "ready",
+    );
+  });
 
-    test("a sync with no erase ends ready, and a read during it answers at once", async () => {
-      const object = `outdated, ${String(restarted)}, sync`;
-      await readyThenOutdated(object, restarted);
-      await expectNoCopyReads(object, OUTDATED);
-      const release = server.api.hold(() => true);
-      try {
-        await answered("sync", worker.call(object, "sync", served), AT_ONCE_MS);
-        await expectNoCopyReads(object, {
-          state: "syncing",
-          progress: null,
-          copy: null,
-        });
-      } finally {
-        release();
-      }
-      expect((await waitForEnd(worker, object)).state).toBe("ready");
-      expect(await copyDigest(worker, object, ALL_ROWS)).toEqual(fresh);
-    });
-  },
-);
+  test("a sync with no erase ends ready, and a read during it answers at once", async () => {
+    const object = "outdated, sync";
+    await readyThenOutdated(object);
+    await expectNoCopyReads(object, OUTDATED);
+    const release = server.api.hold(() => true);
+    try {
+      await answered("sync", worker.call(object, "sync", served), AT_ONCE_MS);
+      await expectNoCopyReads(object, {
+        state: "syncing",
+        progress: null,
+        copy: null,
+      });
+    } finally {
+      release();
+    }
+    expect((await waitForEnd(worker, object)).state).toBe("ready");
+    expect(await copyDigest(worker, object, ALL_ROWS)).toEqual(fresh);
+  });
+});

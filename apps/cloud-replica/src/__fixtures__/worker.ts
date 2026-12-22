@@ -29,7 +29,7 @@ import {
   SPILL_BYTES,
 } from "#limits.ts";
 import type { ReplicaEnv } from "#replica.ts";
-import { Replica, STORE_STAMP } from "#replica.ts";
+import { NO_HOOKS, Replica, STORE_STAMP } from "#replica.ts";
 import type { SlicePlan } from "#slices.ts";
 
 export type Call = "query" | "sync" | "erase";
@@ -282,8 +282,7 @@ export class TestReplica extends Replica {
           this.ctx.abort("The test stops the object after a confirm");
       },
       confirmLimitMs: () => this.#confirmLimitMs,
-      clock: () =>
-        this.#stoppedClock ?? Temporal.Now.instant().epochMilliseconds,
+      clock: () => this.#stoppedClock ?? NO_HOOKS.clock(),
       perform: async (effect, perform) => {
         const stop =
           this.#stop?.effect === effect.type ? this.#stop : undefined;

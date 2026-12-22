@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { vi } from "vitest";
 
 import {
   QUERY_COMMAND,
@@ -93,16 +94,17 @@ export async function waitForEnd(
   object: string,
   limitMs = SYNC_LIMIT_MS,
 ): Promise<ReplicaStatus> {
-  const deadline = performance.now() + limitMs;
-  for (;;) {
-    const status = await worker.call<ReplicaStatus>(object, "status");
-    if (status.state !== "syncing") return status;
-    if (performance.now() > deadline)
-      throw new Error(
-        `The sync of ${object} did not end in ${limitMs} ms. The last status: ${JSON.stringify(status)}`,
-      );
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  return vi.waitFor(
+    async () => {
+      const status = await worker.call<ReplicaStatus>(object, "status");
+      if (status.state === "syncing")
+        throw new Error(
+          `The sync of ${object} did not end in ${limitMs} ms. The last status: ${JSON.stringify(status)}`,
+        );
+      return status;
+    },
+    { timeout: limitMs, interval: 100 },
+  );
 }
 
 const KEY_STARTS_THAT_FIT_INLINE = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ".split("");
