@@ -75,17 +75,29 @@ const pageFails = async () => {
   throw new Error("The page is broken");
 };
 
+/** A pass that reads at the same time sees the old file or the new one, not a part of it. */
+async function replaceFile(root: string, words: string, seconds = 1000) {
+  const next = join(root, "next.pdf");
+  await writeFile(next, words);
+  await utimes(next, seconds, seconds);
+  await rename(next, join(root, FILE));
+}
+
 const readingFixture = Effect.fnUntraced(function* ({
+  words,
   withReader = true,
   page = {},
 }: {
+  /** The words of the PDF at the start of the reading. */
+  readonly words: string;
   readonly withReader?: boolean;
   readonly page?: Partial<HeadlessDocument>;
-} = {}) {
+}) {
   const root = yield* Effect.acquireRelease(
     Effect.promise(() => mkdtemp(join(tmpdir(), "zotlit-reading-"))),
     (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
   );
+  yield* Effect.promise(() => replaceFile(root, words));
   const events = yield* PubSub.unbounded<ZoteroReadsEvent>();
   const library = { source: root, opened: 0, calls: new Set<string>() };
   const texts = new Map<string, boolean>();
@@ -195,22 +207,15 @@ describe("the reading of the PDFs", () => {
     "reads a file again that has a new time and the same size, or a new size and the same time",
     () =>
       Effect.gen(function* () {
-        const { root, library, isRead, refreshed } = yield* readingFixture();
-        const path = join(root, FILE);
-        const replaced = Effect.fnUntraced(function* (
-          words: string,
-          seconds: number,
-        ) {
-          yield* Effect.promise(async () => {
-            await writeFile(path, words);
-            await utimes(path, seconds, seconds);
-          });
+        const { root, library, isRead, refreshed } = yield* readingFixture({
+          words: "old words",
+        });
+        yield* isRead("old words");
+        for (const words of ["new words", "more new words"]) {
+          yield* Effect.promise(() => replaceFile(root, words, 2000));
           yield* refreshed;
           yield* isRead(words);
-        });
-        yield* replaced("old words", 1000);
-        yield* replaced("new words", 2000);
-        yield* replaced("more new words", 2000);
+        }
 
         expect(library.opened).toBe(3);
       }),
@@ -220,20 +225,16 @@ describe("the reading of the PDFs", () => {
     "reads a PDF that differs from an earlier one only after its first MiB",
     () =>
       Effect.gen(function* () {
-        const { root, library, kept, waitFor, refreshed } =
-          yield* readingFixture();
         const start = "x".repeat(2 ** 20);
-        for (const end of ["one", "another"]) {
-          yield* Effect.promise(() =>
-            writeFile(join(root, FILE), `${start}${end}`),
-          );
-          yield* refreshed;
-          yield* waitFor(
-            (state) =>
-              state._tag === "Done" &&
-              kept()?.size === start.length + end.length,
-          );
-        }
+        const { root, library, kept, waitFor, refreshed } =
+          yield* readingFixture({ words: `${start}one` });
+        const keptSize = (size: number) =>
+          waitFor((state) => state._tag === "Done" && kept()?.size === size);
+        yield* keptSize(start.length + 3);
+
+        yield* Effect.promise(() => replaceFile(root, `${start}another`));
+        yield* refreshed;
+        yield* keptSize(start.length + 7);
 
         expect(library.opened).toBe(2);
       }),
@@ -243,9 +244,9 @@ describe("the reading of the PDFs", () => {
     "matches the PDFs of a moved data folder to their texts, and opens none again",
     () =>
       Effect.gen(function* () {
-        const { root, library, isRead, refreshed } = yield* readingFixture();
-        yield* Effect.promise(() => writeFile(join(root, FILE), "words"));
-        yield* refreshed;
+        const { root, library, isRead, refreshed } = yield* readingFixture({
+          words: "words",
+        });
         yield* isRead("words");
 
         const moved = `${root}-moved`;
@@ -266,8 +267,11 @@ describe("the reading of the PDFs", () => {
     "opens a PDF with a broken page one time, but one that closed with the Reader again",
     () =>
       Effect.gen(function* () {
-        const openedTwice = Effect.fnUntraced(function* (current: boolean) {
-          const { root, library, waitFor, refreshed } = yield* readingFixture({
+        const openedInTwoPasses = Effect.fnUntraced(function* (
+          current: boolean,
+        ) {
+          const { library, waitFor, refreshed } = yield* readingFixture({
+            words: "words",
             page: { page: pageFails, current: () => current },
           });
           const listed = waitFor(
@@ -276,25 +280,22 @@ describe("the reading of the PDFs", () => {
               state.noText === 1 &&
               library.calls.has("LibraryPdfs"),
           );
-          yield* Effect.promise(() => writeFile(join(root, FILE), "words"));
-          yield* refreshed;
           yield* listed;
           library.calls.clear();
           yield* refreshed;
           yield* listed;
           return library.opened;
         });
-        const broken = yield* openedTwice(true);
-        const closed = yield* openedTwice(false);
+        const broken = yield* openedInTwoPasses(true);
+        const closed = yield* openedInTwoPasses(false);
         expect({ broken, closed }).toEqual({ broken: 1, closed: 2 });
       }),
   );
 
   it.effect("lists no PDF before ZotLit Reader connects", () =>
     Effect.gen(function* () {
-      const { root, library, waitFor, isRead, connectReader, refreshed } =
-        yield* readingFixture({ withReader: false });
-      yield* Effect.promise(() => writeFile(join(root, FILE), "words"));
+      const { library, waitFor, isRead, connectReader, refreshed } =
+        yield* readingFixture({ words: "words", withReader: false });
       yield* waitFor((state) => state._tag === "NoReader");
       yield* refreshed;
       yield* Effect.yieldNow;
