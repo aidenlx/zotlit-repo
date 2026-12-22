@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { desktopStateDir } from "@zotlit/config/memory-gate";
 import {
   getManagedBetterBibtexLayout,
-  PINNED_ZOTERO_VERSION,
+  pairedZoteroVersion,
 } from "@zotlit/scripts/fixture/paired-zotero";
 
 import { runImageTag } from "./container-image.ts";
@@ -37,7 +37,7 @@ export function runImage(workspaceRoot: string): RunImage {
     platform,
     pnpm,
     obsidian: OBSIDIAN_VERSION,
-    zotero: PINNED_ZOTERO_VERSION,
+    zotero: pairedZoteroVersion(),
     betterBibtex: getManagedBetterBibtexLayout().sha256,
   });
   return { tag, platform, pnpm, context };
@@ -126,7 +126,7 @@ export function ensureImage({ tag, platform, pnpm, context }: RunImage): void {
         "--build-arg",
         `OBSIDIAN_VERSION=${OBSIDIAN_VERSION}`,
         "--build-arg",
-        `ZOTERO_VERSION=${PINNED_ZOTERO_VERSION}`,
+        `ZOTERO_VERSION=${pairedZoteroVersion()}`,
         "--build-arg",
         `BETTER_BIBTEX_URL=${betterBibtex.downloadUrl}`,
         "--build-arg",

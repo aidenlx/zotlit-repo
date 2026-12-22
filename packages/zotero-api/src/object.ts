@@ -184,7 +184,7 @@ const withRest = <const Fields extends Schema.Struct.Fields>(
 const optional = Schema.optionalKey;
 
 // The md5 of a stored file as a Zotero client writes it: the hex digest
-// (zotero@10.0.10:chrome/content/zotero/xpcom/utilities_internal.js:218).
+// (zotero@05bb142:chrome/content/zotero/xpcom/utilities_internal.js:242).
 export const Md5 = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{32}$/u),
 ).pipe(Schema.brand("Md5"));

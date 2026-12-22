@@ -31,10 +31,16 @@ async function realmLogins(realm: string): Promise<nsILoginInfo[]> {
   });
 }
 
+async function removeStoredLogin(login: nsILoginInfo): Promise<void> {
+  const { logins } = Services;
+  if (logins.removeLoginAsync) await logins.removeLoginAsync(login);
+  else logins.removeLogin?.(login);
+}
+
 async function removeLogin(username: string): Promise<void> {
   for (const realm of [LOGIN_REALM, ENCRYPTED_REALM]) {
     for (const login of await realmLogins(realm)) {
-      if (login.username === username) Services.logins.removeLogin(login);
+      if (login.username === username) await removeStoredLogin(login);
     }
   }
 }
