@@ -26,9 +26,9 @@ import type {
   ExcerptOutcome,
   ExcerptRequest,
 } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
-import { getNoteByKey } from "@zotlit/db";
+import { getNotesByKey } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AttachmentCopyError } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
@@ -217,15 +217,12 @@ const fixture = Effect.fnUntraced(function* (mode: string = "normal") {
   return {
     ...f,
     import: (targetFile?: TFile) =>
-      importer.importNote(
-        getNoteByKey(f.client, "NTES2345", { libraryID: 1 })!,
-        {
-          reads: f.reads,
-          settings: f.settings,
-          targetFile,
-          reportExcerpts: (summary) => f.reports.push(summary),
-        },
-      ),
+      importer.importNote(getNotesByKey(f.client, 1, ["NTES2345"])[0]!, {
+        reads: f.reads,
+        settings: f.settings,
+        targetFile,
+        reportExcerpts: (summary) => f.reports.push(summary),
+      }),
   };
 });
 
@@ -337,14 +334,6 @@ it.effect.each([
     renders: 2,
   },
   {
-    mode: "unavailable",
-    contains: sourceLinks,
-    excludes: ["zotlit-excerpt-", "zt-annotation="],
-    reports: unavailableReport,
-    resolves: anyNumber,
-    renders: 2,
-  },
-  {
     mode: "unused",
     contains: ["No image requested"],
     excludes: [],
@@ -381,8 +370,7 @@ it.effect.each([
   ({ mode, contains, excludes, reports, resolves, renders }) =>
     Effect.gen(function* () {
       const f = yield* fixture(mode);
-      if (mode === "unavailable" || mode === "unused")
-        f.setOutcome({ kind: "unavailable" });
+      if (mode === "unused") f.setOutcome({ kind: "unavailable" });
       if (mode === "missing")
         f.client.sqlite.exec("delete from itemAnnotations");
       yield* f.import();

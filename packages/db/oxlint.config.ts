@@ -16,7 +16,10 @@ export default defineConfig({
   overrides: [
     {
       files: ["src/item-query/**"],
-      rules: { "zotlit-db/item-query-statement": "error" },
+      rules: {
+        "zotlit-db/item-query-statement": "error",
+        "zotlit-db/keyed-reads": "error",
+      },
     },
     {
       files: ["src/queries/**"],
@@ -27,6 +30,7 @@ export default defineConfig({
       files: ["src/item-query/database.ts", "src/item-query/sorted-pages.ts"],
       rules: {
         "zotlit-db/item-query-statement": "off",
+        "zotlit-db/keyed-reads": "off",
       },
     },
     {

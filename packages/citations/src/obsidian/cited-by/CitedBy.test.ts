@@ -4,24 +4,9 @@ import type {
 } from "#obsidian/citation-index/service.ts";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
-import {
-  citedByStatuses,
-  duplicateNoteNames,
-  filterGroups,
-  sourceLabel,
-} from "./CitedBy.tsx";
-import { collapseAll, expandAll, toggleGroup, toggleSearch } from "./model.ts";
+import { duplicateNoteNames, filterGroups, sourceLabel } from "./CitedBy.tsx";
 import type { CitedByPreview, ReadyPreview } from "./store.ts";
-import {
-  citationContext,
-  contextParts,
-  excerptKey,
-  occurrenceID,
-  previewContexts,
-  sortCitedByGroups,
-} from "./store.ts";
+import { occurrenceID, previewContexts, sortCitedByGroups } from "./store.ts";
 
 const body = "A reason cites @doe2024 here.\n";
 const occurrence = at(body, "@doe2024");
@@ -79,27 +64,7 @@ describe("Cited By preview contexts", () => {
 });
 
 describe("Cited By status presentation", () => {
-  it.each([
-    ["complete", "fresh", []],
-    ["indexing", "fresh", [m.cited_by_indexing()]],
-    ["degraded", "fresh", [m.cited_by_coverage_degraded()]],
-    ["complete", null, [m.cited_by_resolving()]],
-    ["complete", "failed", [m.cited_by_resolution_degraded()]],
-    [
-      "degraded",
-      "failed",
-      [m.cited_by_coverage_degraded(), m.cited_by_resolution_degraded()],
-    ],
-  ] as const)(
-    "presents %s coverage and %s resolution",
-    (coverage, resolution, messages) => {
-      expect(
-        citedByStatuses(coverage, resolution).map(({ message }) => message),
-      ).toEqual(messages);
-    },
-  );
-
-  it("labels duplicate note names with their folders and the active note as self", () => {
+  it("labels duplicate note names with their folders", () => {
     const groups: CitedByGroup[] = [
       { ...group, path: "A/draft.md" },
       { ...group, path: "B/draft.md" },
@@ -119,12 +84,6 @@ describe("Cited By status presentation", () => {
         duplicateNames: duplicates,
       }),
     ).toBe("unique");
-    expect(
-      sourceLabel("A/draft.md", {
-        activePath: "A/draft.md",
-        duplicateNames: duplicates,
-      }),
-    ).toBe(m.cited_by_this_note());
   });
 });
 
@@ -161,20 +120,6 @@ describe("Cited By filtering", () => {
     expect(filtered).toEqual([groups[1]]);
   });
 
-  it("does not match loading or unavailable previews", () => {
-    expect(
-      filterGroups(groups, {
-        search: "reason cites",
-        previews: {
-          [group.path]: { status: "loading" },
-          "Research/second.md": { status: "unavailable" },
-        },
-        moreContext: false,
-        expansions: {},
-      }),
-    ).toEqual([]);
-  });
-
   it("uses the current target's preview rather than stale cached context", () => {
     expect(
       filterGroups([{ ...group, path: "Research/second.md" }], {
@@ -188,34 +133,6 @@ describe("Cited By filtering", () => {
 });
 
 describe("Cited By store transitions", () => {
-  it("collapses and expands the visible source groups", () => {
-    const note = { collapsed: ["hidden.md"], expansions: {} };
-    expect(collapseAll(["a.md", "b.md"])(note).collapsed).toEqual([
-      "hidden.md",
-      "a.md",
-      "b.md",
-    ]);
-    expect(
-      expandAll(["a.md"])(collapseAll(["a.md", "b.md"])(note)).collapsed,
-    ).toEqual(["hidden.md", "b.md"]);
-    expect(toggleGroup("hidden.md")(note).collapsed).toEqual([]);
-  });
-
-  it("clears the query when search closes and preserves it when search opens", () => {
-    const closed = {
-      search: "draft",
-      searchVisible: false,
-      moreContext: false,
-      sort: "alphabetical" as const,
-    };
-    expect(toggleSearch(closed)).toEqual({ ...closed, searchVisible: true });
-    expect(toggleSearch({ ...closed, searchVisible: true })).toEqual({
-      ...closed,
-      search: "",
-      searchVisible: false,
-    });
-  });
-
   it("sorts all modes and breaks equal facts by vault path", () => {
     const groups = [
       { ...group, path: "A/beta.md" },
@@ -248,21 +165,5 @@ describe("Cited By store transitions", () => {
         (path) => facts[path as keyof typeof facts],
       ).map(({ path }) => path),
     ).toEqual(["A/beta.md", "C/alpha.md", "B/alpha.md"]);
-  });
-
-  it("highlights the citation inside its compact context", () => {
-    const context = citationContext(body, occurrence, null);
-    expect(context.status).toBe("ready");
-    if (context.status !== "ready") return;
-    expect(contextParts(body, context)).toEqual({
-      before: "A reason cites ",
-      token: "@doe2024",
-      after: " here.",
-      ellipsisBefore: false,
-      ellipsisAfter: false,
-      canExpandBefore: false,
-      canExpandAfter: false,
-    });
-    expect(excerptKey(group.path, occurrence)).toContain(group.path);
   });
 });

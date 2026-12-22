@@ -3,9 +3,12 @@ import { Cause, Effect, Exit } from "effect";
 import { describe, expect, onTestFinished, vi } from "vitest";
 
 import { citekeysToCiteTemplateData } from "@zotlit/db";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { createTemplateHost, templateOf } from "#__fixtures__/template.ts";
+import {
+  InertTemplateError,
+  plainTemplateError,
+} from "#core/template/errors.ts";
 
 function profileDocument(id: string, manifest: string, body: string): string {
   return `---
@@ -46,13 +49,6 @@ const VAULT = {
   [LEGACY_ETA_NOTE]: "Note <%= zt.title %>",
 };
 
-function failureText(error: unknown): string {
-  if (error instanceof Error)
-    return `${error.message} ${failureText(error.cause)}`;
-  return typeof error === "string" ? error : "";
-}
-
-/** The failure of an operation on an inert artifact, as text. */
 const refusal = <A, E>(artifact: string, effect: Effect.Effect<A, E>) =>
   Effect.exit(effect).pipe(
     Effect.map((exit) => {
@@ -60,15 +56,17 @@ const refusal = <A, E>(artifact: string, effect: Effect.Effect<A, E>) =>
         Exit.isFailure(exit),
         `${artifact} ran while JavaScript Templates are off`,
       ).toBe(true);
-      return Exit.isFailure(exit) ? failureText(Cause.squash(exit.cause)) : "";
+      if (Exit.isFailure(exit)) {
+        expect(plainTemplateError(Cause.squash(exit.cause))).toBeInstanceOf(
+          InertTemplateError,
+        );
+      }
     }),
   );
 
-const inert = (path: string) => m.settings_template_inert_eta({ path });
-
 describe("JavaScript Templates off", () => {
   it.effect(
-    "compiles and runs no dynamic code, and names each inert artifact",
+    "compiles and runs no dynamic code, and rejects each inert artifact",
     () =>
       Effect.gen(function* () {
         const compiled = vi.spyOn(globalThis, "Function");
@@ -80,48 +78,33 @@ describe("JavaScript Templates off", () => {
         const template = yield* templateOf(createTemplateHost(VAULT));
         const data = { title: "Paper" };
 
-        const profile = yield* refusal(
+        yield* refusal(
           ETA_PROFILE,
           template.getLiteratureNoteTemplate("zotlit-profile.eta.md"),
         );
-        expect(profile).toContain(inert(ETA_PROFILE));
-        const partial = yield* refusal(
-          ETA_PARTIAL,
-          template.render("summary", data),
-        );
-        expect(partial).toContain(inert(ETA_PARTIAL));
-        const citation = yield* refusal(
+        yield* refusal(ETA_PARTIAL, template.render("summary", data));
+        yield* refusal(
           ETA_CITATION,
           template.renderCitation([{ citationKey: "smith2024" }], "main"),
         );
-        expect(citation).toContain(inert(ETA_CITATION));
-        const legacy = yield* refusal(
-          LEGACY_ETA_NOTE,
-          template.render("note", data),
-        );
-        expect(legacy).toContain(inert(LEGACY_ETA_NOTE));
-        const profileDraft = yield* refusal(
+        yield* refusal(LEGACY_ETA_NOTE, template.render("note", data));
+        yield* refusal(
           "an Eta Profile draft",
           template.renderLiteratureNoteTemplateSource(VAULT[ETA_PROFILE], data),
         );
-        expect(profileDraft).toContain(inert("source override"));
-        const partialDraft = yield* refusal(
+        yield* refusal(
           "an Eta partial draft",
           template.renderPartialSource(VAULT[ETA_PARTIAL], data, {
             name: "draft",
           }),
         );
-        expect(partialDraft).toContain(
-          inert("templates/zotlit-partial.draft.md"),
-        );
-        const citationDraft = yield* refusal(
+        yield* refusal(
           "an Eta Citation Template draft",
           template.renderCitationSource(
             VAULT[ETA_CITATION],
             citekeysToCiteTemplateData([{ citationKey: "smith2024" }], "main"),
           ),
         );
-        expect(citationDraft).toContain(inert(ETA_CITATION));
         const scripted = yield* template.getLiteratureNoteTemplate(
           "zotlit-profile.scripted.md",
         );

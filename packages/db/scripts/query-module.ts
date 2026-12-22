@@ -8,14 +8,17 @@ import { regex } from "@zotlit/config/regex";
 
 const TYPE_LINE = regex("^-- @type (?<path>[\\w.]+): (?<type>\\w+)$", "gmu");
 const NULLABLE_LINE = regex("^-- @nullable (?<param>\\w+)$", "gmu");
+const SCAN_LINE = regex("^-- @scan \\w+: \\S.*$", "gmu");
 const DIRECTIVE_LINE = /^\s*--\s*@/u;
 
-const DOMAIN_TYPES: Readonly<Record<string, string>> = {
-  AnnotationType: "#lib/zt-annot.ts",
-  CreatorFieldMode: "#lib/zt-creator.ts",
-  LibraryType: "#lib/zt-library.ts",
-  LinkMode: "#lib/zt-attach.ts",
-  TagType: "#lib/zt-tag.ts",
+const DOMAIN_TYPES: Readonly<
+  Record<string, { module: string; base: "number" | "string" }>
+> = {
+  AnnotationType: { module: "#lib/zt-annot.ts", base: "number" },
+  CreatorFieldMode: { module: "#lib/zt-creator.ts", base: "number" },
+  LibraryType: { module: "#lib/zt-library.ts", base: "string" },
+  LinkMode: { module: "#lib/zt-attach.ts", base: "number" },
+  TagType: { module: "#lib/zt-tag.ts", base: "number" },
 };
 
 /** Zotero's tables are not STRICT, so Reylo types each column as a union. */
@@ -39,12 +42,22 @@ interface JsonSchema {
   readonly anyOf?: readonly JsonSchema[];
 }
 
-type Domain = (path: string) => string | undefined;
+type ApplyNamedType = (path: string, type: string) => string;
 
-function jsonType(schema: JsonSchema, path: string, domain: Domain): string {
-  const named = domain(path);
-  if (named) return named;
-  const of = (inner: JsonSchema) => jsonType(inner, path, domain);
+function jsonType(
+  schema: JsonSchema,
+  path: string,
+  domain: ApplyNamedType,
+): string {
+  return domain(path, plainJsonType(schema, path, domain));
+}
+
+function plainJsonType(
+  schema: JsonSchema,
+  path: string,
+  domain: ApplyNamedType,
+): string {
+  const of = (inner: JsonSchema) => plainJsonType(inner, path, domain);
   if (schema.anyOf) return schema.anyOf.map(of).join(" | ");
   const { type } = schema;
   if (type !== undefined && typeof type !== "string")
@@ -71,7 +84,7 @@ function jsonType(schema: JsonSchema, path: string, domain: Domain): string {
   }
 }
 
-function valueType(type: Type, path: string, domain: Domain): string {
+function valueType(type: Type, path: string, domain: ApplyNamedType): string {
   const declared =
     "label" in type ? DECLARED[String(type.label).toUpperCase()] : undefined;
   if (declared) return declared;
@@ -80,6 +93,7 @@ function valueType(type: Type, path: string, domain: Domain): string {
     case "float":
     case "boolean":
       return "number";
+    case "enum":
     case "literal":
       return valueType(type.type, path, domain);
     case "string":
@@ -94,8 +108,12 @@ function valueType(type: Type, path: string, domain: Domain): string {
       return [
         ...new Set(type.members.map((one) => valueType(one, path, domain))),
       ].join(" | ");
-    default:
+    case "unknown":
       return use("@zotlit/sqlite", "SqlValue");
+    default:
+      throw new Error(
+        `${path}: no TypeScript type for the SQL type "${type.kind}". Add it to valueType in packages/db/scripts/query-module.ts, or cast the column.`,
+      );
   }
 }
 
@@ -104,28 +122,39 @@ function checkDirectives({ file, raw }: QueryEntry): void {
     if (
       DIRECTIVE_LINE.test(line) &&
       line.search(TYPE_LINE) < 0 &&
-      line.search(NULLABLE_LINE) < 0
+      line.search(NULLABLE_LINE) < 0 &&
+      line.search(SCAN_LINE) < 0
     )
       throw new Error(
-        `${file}:${index + 1}: cannot read "${line}". Write "-- @type <column>: <type>" or "-- @nullable <parameter>", with one name and no space at the end.`,
+        `${file}:${index + 1}: cannot read "${line}". Write "-- @type <column>: <type>", "-- @nullable <parameter>" or "-- @scan <table>: <reason>", with one name and no space before the end of the line.`,
       );
 }
 
 function namedTypes({ file, raw }: QueryEntry) {
-  const types = new Map<string, string>();
+  const names = new Map<string, string>();
   for (const { groups } of raw.matchAll(TYPE_LINE)) {
     const { path, type } = groups as { path: string; type: string };
-    const module = DOMAIN_TYPES[type];
-    if (!module)
+    if (!DOMAIN_TYPES[type])
       throw new Error(
         `${file}: no type ${type}. Use one of ${Object.keys(DOMAIN_TYPES).join(", ")}.`,
       );
-    types.set(path, use(module, type));
+    if (names.has(path))
+      throw new Error(`${file}: two @type lines name ${path}. Keep one.`);
+    names.set(path, type);
   }
-  const unused = new Set(types.keys());
-  const domain: Domain = (path) => {
+  const unused = new Set(names.keys());
+  const domain: ApplyNamedType = (path, type) => {
+    const name = names.get(path);
+    if (!name) return type;
     unused.delete(path);
-    return types.get(path);
+    const { module, base } = DOMAIN_TYPES[name]!;
+    const members = type.split(" | ");
+    if (!members.every((member) => member === base || member === "null"))
+      throw new Error(
+        `${file}: @type gives ${path} the type ${name}, which is a ${base}, but SQLite gives ${type}.`,
+      );
+    use(module, name);
+    return members.includes("null") ? `${name} | null` : name;
   };
   return { domain, unused };
 }
@@ -139,7 +168,7 @@ function moduleOf(query: QueryEntry): string {
     [...raw.matchAll(NULLABLE_LINE)].map(({ groups }) => groups!["param"]!),
   );
   const params = descriptor.params.map((param) => {
-    const type = valueType(param.type, "", () => undefined);
+    const type = valueType(param.type, param.name, (_path, type) => type);
     return `${param.name}: ${type}${nullable.delete(param.name) ? " | null" : ""}`;
   });
   for (const param of nullable)
@@ -156,7 +185,7 @@ function moduleOf(query: QueryEntry): string {
       throw new Error(
         `${file}: the column "${column.name}" has no name. Give it one with \`as\`.`,
       );
-    return `${column.name}: ${domain(column.name) ?? valueType(column.type, column.name, domain)}${column.nullable ? " | null" : ""}`;
+    return `${column.name}: ${domain(column.name, valueType(column.type, column.name, domain))}${column.nullable ? " | null" : ""}`;
   });
   for (const path of unused)
     throw new Error(`${file}: @type names ${path}, which is no column of it.`);

@@ -114,6 +114,7 @@ export const ITEM_QUERY_READERS = [
   "item-annotations",
   "attachment-annotations",
   "item-notes",
+  "nonempty-relation",
   "attachment-row-count",
   "attachment-candidate-set",
   "attachment-scan-page",

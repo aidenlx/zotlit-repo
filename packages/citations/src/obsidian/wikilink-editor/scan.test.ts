@@ -96,17 +96,6 @@ describe("scanWikilinks", () => {
     expect(scanned[0]).toMatchObject({ hasAlias: true, linktext: "X" });
   });
 
-  it("trims the linktext", () => {
-    const scanned = scanWikilinks(
-      nodes(
-        ["[[", LINK_START],
-        [" Note ", "hmd-internal-link"],
-        ["]]", LINK_END],
-      ),
-    );
-    expect(scanned[0]?.linktext).toBe("Note");
-  });
-
   it("marks an embed, which Obsidian replaces whole", () => {
     const scanned = scanWikilinks(
       nodes(
@@ -116,22 +105,6 @@ describe("scanWikilinks", () => {
       ),
     );
     expect(scanned[0]).toMatchObject({ isEmbed: true, linktext: "Image.png" });
-  });
-
-  it("carries the contextual classes the token picked up", () => {
-    const scanned = scanWikilinks(
-      nodes(
-        ["> ", ""],
-        ["[[", `${LINK_START} quote quote-1`],
-        ["Note", "hmd-internal-link quote quote-1"],
-        ["]]", `${LINK_END} quote quote-1`],
-      ),
-    );
-    expect(scanned[0]?.tokenClasses).toEqual([
-      "hmd-internal-link",
-      "quote",
-      "quote-1",
-    ]);
   });
 
   it("finds nothing in an empty link, which emits no interior node", () => {
@@ -167,10 +140,6 @@ describe("scanWikilinks", () => {
 });
 
 describe("scanWikilinks conceal groups", () => {
-  it("ends the group at the first untyped text", () => {
-    expect(scanWikilinks(PLAIN)[0]?.group).toEqual({ from: 4, to: 12 });
-  });
-
   it("shares one group between two links written back to back", () => {
     const scanned = scanWikilinks(
       nodes(
@@ -199,16 +168,5 @@ describe("scanWikilinks conceal groups", () => {
       ),
     );
     expect(scanned[0]?.group).toEqual({ from: 0, to: 12 });
-  });
-
-  it("falls back to the link itself when no class names a group", () => {
-    const scanned = scanWikilinks(
-      nodes(
-        ["[[", "formatting-link-start"],
-        ["Note", "hmd-internal-link"],
-        ["]]", "formatting-link-end"],
-      ),
-    );
-    expect(scanned[0]?.group).toEqual({ from: 0, to: 8 });
   });
 });

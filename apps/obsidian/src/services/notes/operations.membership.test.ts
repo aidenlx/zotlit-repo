@@ -18,7 +18,7 @@ import { stringify as stringifyYaml } from "yaml";
 import { getLibraries } from "@zotlit/db";
 import type { Item } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { noteFeatureHandle } from "@zotlit/notes/__fixtures__/note-feature/note-feature.ts";
 import type { NoteFeatureSources } from "@zotlit/notes/__fixtures__/note-feature/note-feature.ts";

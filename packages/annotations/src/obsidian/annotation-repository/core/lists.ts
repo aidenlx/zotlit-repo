@@ -543,7 +543,7 @@ const readFromLocalApi = Effect.fnUntraced(function* (
   const [result] = yield* Effect.all(
     [
       core.localApi.listAnnotations(attachmentKey),
-      readLocks(core, attachmentKey),
+      updateLocks(core, [attachmentKey]),
     ],
     { concurrency: "unbounded" },
   );
@@ -552,32 +552,44 @@ const readFromLocalApi = Effect.fnUntraced(function* (
   return { source, annotations: result.value.map(fromLocalApi) };
 });
 
-const readLocks = Effect.fnUntraced(function* (
+const updateLocks = Effect.fnUntraced(function* (
   core: CoreState,
-  attachmentKey: string,
+  attachmentKeys: readonly string[],
 ) {
   const generation = core.databaseGeneration;
-  const annotations = yield* databaseRows(core, attachmentKey).pipe(
-    Effect.flatMap(({ found }) => toRecords(attachmentKey, found)),
-    Effect.asSome,
-    recover(
-      (cause) =>
-        Effect.logDebug(
-          "No lock facts could be read from the Zotero database",
-          cause,
-        ).pipe(Effect.annotateLogs({ attachmentKey })),
-      Effect.succeedNone,
+  const answer = yield* core.db.reads
+    .AnnotationLockFacts({ attachmentKeys })
+    .pipe(
+      Effect.asSome,
+      recover(
+        (cause) =>
+          Effect.logDebug(
+            "No lock facts could be read from the Zotero database",
+            cause,
+          ).pipe(Effect.annotateLogs({ attachmentKeys })),
+        Effect.succeedNone,
+      ),
+    );
+  if (Option.isNone(answer) || generation !== core.databaseGeneration)
+    return [];
+  const { annotations, accountUserID } = answer.value;
+  const byAttachment = Map.groupBy(annotations, (facts) => facts.attachmentKey);
+  return attachmentKeys.filter((attachmentKey) =>
+    keepLocks(
+      core,
+      attachmentKey,
+      (byAttachment.get(attachmentKey) ?? []).map((facts) => ({
+        key: facts.indexedKey,
+        lock: lockOf(facts, accountUserID),
+      })),
     ),
   );
-  if (Option.isNone(annotations)) return false;
-  if (generation !== core.databaseGeneration) return false;
-  return keepLocks(core, attachmentKey, annotations.value);
 });
 
 function keepLocks(
   core: CoreState,
   attachmentKey: string,
-  annotations: readonly AnnotationRecord[],
+  annotations: readonly Pick<AnnotationRecord, "key" | "lock">[],
 ): boolean {
   const locks = new Map(
     annotations.flatMap(({ key, lock }) =>
@@ -594,10 +606,13 @@ function keepLocks(
 }
 
 const refreshLocks = Effect.fnUntraced(function* (core: CoreState) {
-  for (const attachmentKey of core.locks.keys()) {
-    if (core.publishedLists.get(attachmentKey)?.source.kind === "zotero-db")
-      continue;
-    if (!(yield* readLocks(core, attachmentKey))) continue;
+  const held = [...core.locks.keys()].filter(
+    (attachmentKey) =>
+      core.publishedLists.get(attachmentKey)?.source.kind !== "zotero-db",
+  );
+  if (held.length === 0) return;
+  const movedKeys = yield* updateLocks(core, held);
+  for (const attachmentKey of movedKeys) {
     yield* Effect.logDebug(
       "A database refresh moved the locks of an Attachment",
     ).pipe(Effect.annotateLogs({ attachmentKey }));

@@ -7,22 +7,19 @@ import type {
 import { Effect } from "effect";
 
 import {
+  buildAnnotationsTemplateData,
   buildFilenameContext,
+  buildNoteContextFromSource,
   CONTRACT_VERSION,
-  fetchAnnotationsTemplateData,
-  fetchNoteContext,
-  getAnnotationsByKey,
-  getItemCollections,
-  getItemTags,
-  getLibraryByGroupID,
+  fetchNoteSource,
+  getLibraries,
   getItemsByKey,
-  getRelatedKeysByItemID,
   getZoteroIdentity,
   toTemplateCollection,
   USER_LIBRARY_ID,
   withAnnotationCitation,
 } from "@zotlit/db";
-import type { Item, ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroDatabase } from "@zotlit/db";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { serializeTemplateData } from "@zotlit/db/template-data";
 import { readQueryItemSeed } from "@zotlit/item-query";
@@ -58,28 +55,34 @@ export function exportItemSnapshot(
   const targets = normalizeTargets(options.vaultTargets);
   const resolvers = snapshotResolvers(targets);
   const { username } = getZoteroIdentity(client);
-  const note = fetchNoteContext(client, item, { resolvers, username });
+  const source = fetchNoteSource(client, item, { username });
+  const note = buildNoteContextFromSource(source, resolvers);
   const filename = buildFilenameContext({
     item,
-    tags: getItemTags(client, item.itemID),
-    collections: (
-      getItemCollections(client, [item.itemID]).get(item.itemID) ?? []
-    ).map(toTemplateCollection),
+    tags: source.tagsByItemID.get(item.itemID) ?? [],
+    collections: (source.collectionsByItemID.get(item.itemID) ?? []).map(
+      toTemplateCollection,
+    ),
     authorsShort,
   });
-  const rawAnnotations = getAnnotationsByKey(
-    client,
-    note.annotations.map(({ key }) => key),
-    item.libraryID,
-  );
   const annotations = [
-    ...fetchAnnotationsTemplateData(client, rawAnnotations, {
-      resolvers: resolvers.annotation,
-      username,
-    }).values(),
+    ...buildAnnotationsTemplateData(
+      {
+        annotations: [...source.annotationsByAttachment.values()].flat(),
+        attachments: source.attachments,
+        parentItems: [item],
+        tagsByItemID: source.tagsByItemID,
+        username,
+      },
+      resolvers.annotation,
+    ).values(),
   ].map((annotation) => withAnnotationCitation(annotation, () => null));
 
-  const customFields = collectCustomFieldNames(client, item, libraryID);
+  const customFields = new Set(
+    [item, ...source.relatedItems].flatMap((entry) => [
+      ...entry.customFields.keys(),
+    ]),
+  );
   const roots = {
     note: applyFieldAllowList(
       asRecord(serializeTemplateData(note, "note")),
@@ -141,28 +144,15 @@ function resolveLibraryID(
   selector: SnapshotLibrarySelector,
 ): number {
   if (selector.type === "personal") return USER_LIBRARY_ID;
-  const library = getLibraryByGroupID(client, selector.groupID);
+  const library = getLibraries(client).find(
+    ({ groupID }) => groupID === selector.groupID,
+  );
   if (!library) {
     throw new SnapshotSelectionError(
       `Group Library '${selector.groupID}' is not available.`,
     );
   }
   return library.libraryID;
-}
-
-function collectCustomFieldNames(
-  client: ZoteroDatabase,
-  item: Item,
-  libraryID: number,
-): ReadonlySet<string> {
-  const related = getItemsByKey(
-    client,
-    getRelatedKeysByItemID(client, item.itemID),
-    { libraryID },
-  );
-  return new Set(
-    [item, ...related].flatMap((entry) => [...entry.customFields.keys()]),
-  );
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

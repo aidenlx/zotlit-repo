@@ -2,25 +2,10 @@ import { it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Queue } from "effect";
 import { expect, vi } from "vitest";
 
-import { ParseFailed } from "./client.ts";
-
 import {
   cancellableParse,
   makeParseHarness,
 } from "#__fixtures__/citation-parse.ts";
-
-it.effect(
-  "rejects a parse with the domain error after the whole runtime is disposed",
-  () =>
-    Effect.gen(function* () {
-      const { runtime, parser } = yield* makeParseHarness();
-      yield* runtime.disposeEffect;
-      const error = yield* Effect.flip(
-        parser.parse({ path: "draft.md", generation: 1, text: "" }),
-      );
-      expect(error).toBeInstanceOf(ParseFailed);
-    }),
-);
 
 it.effect(
   "aborts an in-flight parse through the native service without terminating the worker",

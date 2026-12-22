@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 
-import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-
 import { replaceCitations, sectionCitations } from "./render.ts";
 
 import { citationElement } from "#obsidian/citation-text/present.ts";
@@ -11,16 +9,6 @@ function section(html: string): HTMLElement {
   const root = document.createElement("div");
   root.innerHTML = html;
   return root;
-}
-
-function keysInPlace(root: HTMLElement): string {
-  replaceCitations(sectionCitations(root), (citation) =>
-    citationElement(
-      document,
-      citation.keys.map((key) => key.citekey).join("+"),
-    ),
-  );
-  return root.textContent ?? "";
 }
 
 describe("sectionCitations", () => {
@@ -61,27 +49,43 @@ describe("sectionCitations", () => {
 
 describe("replaceCitations", () => {
   it("replaces every citation of one text node", () => {
-    expect(
-      keysInPlace(section("<p>Blah [see @a; @b] and @c said so.</p>")),
-    ).toBe("Blah a+b and c said so.");
+    const root = section("<p>Blah [see @a; @b] and @c said so.</p>");
+    const nodes = new Map<string, HTMLElement>();
+    replaceCitations(sectionCitations(root), (citation) => {
+      const replacement = citationElement(
+        document,
+        citation.keys.map((key) => key.citekey).join("+"),
+      );
+      nodes.set(citation.source, replacement);
+      return replacement;
+    });
+    expect([...root.querySelectorAll("span")]).toEqual([
+      nodes.get("[see @a; @b]"),
+      nodes.get("@c"),
+    ]);
+    expect(sectionCitations(root)).toEqual([]);
   });
 
-  it("keeps the text that surrounds a citation", () => {
+  it("keeps the text nodes that surround a citation", () => {
     const root = section("<p>before @a after</p>");
-    keysInPlace(root);
-    expect(root.querySelector(`span.${themeHook.citation}`)?.textContent).toBe(
-      "a",
-    );
-    expect(root.innerHTML).toBe(
-      '<p>before <span class="zt-citation">a</span> after</p>',
-    );
+    const original = root.querySelector("p")!.firstChild!;
+    const replacement = citationElement(document, "a");
+    replaceCitations(sectionCitations(root), () => replacement);
+    expect(root.querySelector("p")!.firstChild).toBe(original);
+    expect(replacement.previousSibling?.nodeType).toBe(Node.TEXT_NODE);
+    expect(replacement.nextSibling?.nodeType).toBe(Node.TEXT_NODE);
+    expect(root.querySelector("p")!.children).toHaveLength(1);
   });
 
   it("leaves a citation the formatter has no answer for", () => {
     const root = section("<p>@a and @b</p>");
+    const replacement = citationElement(document, "!");
     replaceCitations(sectionCitations(root), (citation) =>
-      citation.source === "@a" ? citationElement(document, "!") : null,
+      citation.source === "@a" ? replacement : null,
     );
-    expect(root.textContent).toBe("! and @b");
+    expect(root.querySelector("span")).toBe(replacement);
+    expect(sectionCitations(root).map((citation) => citation.source)).toEqual([
+      "@b",
+    ]);
   });
 });

@@ -312,21 +312,12 @@ export const itemCount = query<void, ItemCountRow>(
   [],
 );
 
-export type ItemOfKeyRow = { itemID: number };
-export const itemOfKey = query<
-  { libraryID: number; key: string },
-  ItemOfKeyRow
->("select itemID from items where libraryID = ? and key = ?", [
-  "libraryID",
-  "key",
-]);
-
 export type ItemsToRemoveRow = { id: number; key: string };
 export const itemsToRemove = query<
   { libraryID: number; keys: string },
   ItemsToRemoveRow
 >(
-  "with recursive doomed(itemID) as (\n  select itemID from items where libraryID = ? and key in (select value from json_each(?))\n  union select child.itemID from itemAttachments as child join doomed on child.parentItemID = doomed.itemID\n  union select child.itemID from itemNotes as child join doomed on child.parentItemID = doomed.itemID\n  union select child.itemID from itemAnnotations as child join doomed on child.parentItemID = doomed.itemID\n)\nselect d.itemID as id, i.key from doomed as d join items as i using (itemID)",
+  "with recursive doomed(itemID) as (\n  select itemID from items where libraryID = ? and key in (select value from json_each(?))\n  union select child.itemID from itemAttachments as child join doomed on child.parentItemID = doomed.itemID\n  union select child.itemID from itemNotes as child join doomed on child.parentItemID = doomed.itemID\n  union select child.itemID from itemAnnotations as child join doomed on child.parentItemID = doomed.itemID\n)\nselect d.itemID as id, i.key from doomed as d cross join items as i using (itemID)",
   ["libraryID", "keys"],
 );
 
@@ -336,12 +327,6 @@ export const joinReleasedCollections = query<
 >(
   "update collections set parentCollectionID = (\n  select p.collectionID from collections as p where p.libraryID = ? and p.key = j.value ->> 1)\nfrom json_each(?) as j\nwhere collections.collectionID = (\n  select c.collectionID from collections as c where c.libraryID = ? and c.key = j.value ->> 0)",
   ["libraryID", "rows", "libraryID"],
-);
-
-export type KeyOfItemRow = { libraryID: number; key: string };
-export const keyOfItem = query<{ itemID: number }, KeyOfItemRow>(
-  "select libraryID, key from items where itemID = ?",
-  ["itemID"],
 );
 
 export type LibraryKeysRow = { present: number };
@@ -571,7 +556,7 @@ export const unpublishableLibraries = query<
 );
 
 export type VocabularyNamesRow = {
-  kind: SqlValue;
+  kind: string;
   name: string | null;
   id: number;
 };

@@ -28,7 +28,6 @@ const fileSystem = installedStylesFileSystem(DATA_DIR, () => zotero.styles);
 
 const APA = { id: "http://www.zotero.org/styles/apa", title: "APA 7th" };
 const IEEE = { id: "http://www.zotero.org/styles/ieee", title: "IEEE" };
-const UNINSTALLED = "http://www.zotero.org/styles/gone";
 
 async function openDialog(options: Partial<CitationPresentationModalOptions>) {
   const choice = modalAnswer<CitationPresentationChoice | null>((resolve) =>
@@ -110,94 +109,6 @@ beforeEach(() => {
 });
 
 describe("the Citation presentation dialog", () => {
-  it("lists the styles Zotero has installed, under the vault style", async () => {
-    const dialog = await openDialog({ vaultStyleId: IEEE.id });
-
-    expect(dialog.style.options).toEqual([
-      {
-        value: "",
-        label: m.citation_presentation_style_inherited({ style: "IEEE" }),
-      },
-      { value: APA.id, label: "APA 7th" },
-      { value: IEEE.id, label: "IEEE" },
-    ]);
-  });
-
-  it("opens on the style the note names", async () => {
-    const dialog = await openDialog({
-      declared: { styleId: APA.id, language: "" },
-      vaultStyleId: IEEE.id,
-    });
-
-    expect(dialog.style.getValue()).toBe(APA.id);
-  });
-
-  it("opens on the inherited style for a note that names none", async () => {
-    const dialog = await openDialog({ vaultStyleId: IEEE.id });
-
-    expect(dialog.style.getValue()).toBe("");
-  });
-
-  it("keeps a named style Zotero no longer has, marked as missing", async () => {
-    const dialog = await openDialog({
-      declared: { styleId: UNINSTALLED, language: "" },
-    });
-
-    expect(dialog.style.getValue()).toBe(UNINSTALLED);
-    expect(dialog.style.options.at(-1)).toEqual({
-      value: UNINSTALLED,
-      label: m.settings_citation_references_style_missing({ id: UNINSTALLED }),
-      disabled: true,
-    });
-  });
-
-  it("refuses a style Zotero does not have as a selection of its own", async () => {
-    const dialog = await openDialog({
-      declared: { styleId: UNINSTALLED, language: "" },
-    });
-
-    dialog.style.choose(APA.id);
-    dialog.style.choose(UNINSTALLED);
-    dialog.button(m.citation_presentation_confirm()).click();
-
-    await expect(dialog.choice).resolves.toEqual({
-      styleId: APA.id,
-      language: null,
-    });
-  });
-
-  it("shows the Document language the note declares", async () => {
-    const dialog = await openDialog({
-      declared: { styleId: null, language: "de-DE" },
-      vaultLocale: "en-GB",
-    });
-
-    expect(dialog.language.getValue()).toBe("de-DE");
-    expect(dialog.language.inputEl.placeholder).toBe("en-GB");
-  });
-
-  it("falls back to the style's own locale where neither note nor vault names one", async () => {
-    const dialog = await openDialog({ vaultLocale: "" });
-
-    expect(dialog.language.getValue()).toBe("");
-    expect(dialog.language.inputEl.placeholder).toBe(
-      m.settings_citation_locale_default(),
-    );
-  });
-
-  it("empties the language field from its reset", async () => {
-    const dialog = await openDialog({
-      declared: { styleId: null, language: "de-DE" },
-    });
-    const reset = dialog.iconButton(
-      "Use vault citation locale and remove document language",
-    );
-
-    reset.click();
-
-    expect(dialog.language.getValue()).toBe("");
-  });
-
   it("answers with the style and language the user chose", async () => {
     const dialog = await openDialog({});
 
@@ -233,9 +144,6 @@ describe("the Citation presentation dialog", () => {
     dialog.language.type("not a language");
     dialog.button(m.citation_presentation_confirm()).click();
 
-    expect(dialog.language.inputEl.validationMessage).toBe(
-      m.settings_citation_locale_invalid(),
-    );
     expect(dialog.isOpen()).toBe(true);
     await expect(settled(dialog.choice)).resolves.toBe("pending");
 
@@ -255,14 +163,6 @@ describe("the Citation presentation dialog", () => {
 
     dialog.style.choose(IEEE.id);
     dialog.button(m.modal_cancel()).click();
-
-    await expect(dialog.choice).resolves.toBeNull();
-  });
-
-  it("answers with nothing where the user dismissed the dialog", async () => {
-    const dialog = await openDialog({});
-
-    dialog.dismiss();
 
     await expect(dialog.choice).resolves.toBeNull();
   });

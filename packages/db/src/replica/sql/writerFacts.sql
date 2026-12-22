@@ -1,3 +1,5 @@
+-- @scan replicaPending: it holds only the objects that wait for a parent
+-- @scan replicaSkipped: it holds only the objects that the replica refused
 select
   (select foreign_keys from pragma_foreign_keys) as foreignKeys,
   (select coalesce(max(itemID), 0) from items) as lastItemID,

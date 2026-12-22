@@ -1,17 +1,17 @@
 {
-  "zoteroVersion": "10.0.9",
-  "schemaVersion": 44,
-  "modified": "2026-11-26",
+  "zoteroVersion": "11.0",
+  "schemaVersion": 48,
+  "modified": "2026-12-21",
   "sources": {
     "item": {
-      "url": "https://raw.githubusercontent.com/zotero/zotero/0f25aca5e5e087fa44404c134fd384e2aeca4eda/test/tests/data/allTypesAndFields.js",
+      "url": "https://raw.githubusercontent.com/zotero/zotero/05bb14227d2a85edd805d1e2cab2faa2fdda7c6b/test/tests/data/allTypesAndFields.js",
       "sha256": "e8c27ab62cf912b77b12abe7ea0457cfd3964c44dae38fb9e19c563f2ca53550",
-      "commit": "0f25aca5e5e087fa44404c134fd384e2aeca4eda"
+      "commit": "05bb14227d2a85edd805d1e2cab2faa2fdda7c6b"
     },
     "csl": {
-      "url": "https://raw.githubusercontent.com/zotero/utilities/1dd38e27edf81e9d9c4161c957b7efb7f5681ac3/test/data/citeProcJSExport.json",
+      "url": "https://raw.githubusercontent.com/zotero/utilities/0cb70fd48b6849cf23ddab866b5c2bd315bc274a/test/data/citeProcJSExport.json",
       "sha256": "d34d157b074531816cde5382168e4d27d9ea2bf4b12a70f8355c4c75eb6fc1b3",
-      "commit": "1dd38e27edf81e9d9c4161c957b7efb7f5681ac3"
+      "commit": "0cb70fd48b6849cf23ddab866b5c2bd315bc274a"
     }
   },
   "cases": {

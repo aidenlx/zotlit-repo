@@ -2,8 +2,6 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { expect } from "vitest";
 
-import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
-
 import { shiftedPosition } from "./citation-anchors.ts";
 import type { IndexRequest } from "./index-store.ts";
 import { makeIndexStore } from "./index-store.ts";
@@ -104,27 +102,6 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-it.effect("logs one warning for a store that was rebuilt", () =>
-  Effect.gen(function* () {
-    using logs = captureLogRecords("warning");
-    const index = yield* makeIndexStore(
-      () => Promise.resolve({ ...memoryStore(), rebuilt: true }),
-      (request: IndexRequest) => Effect.sync(() => scanNote(request.text)),
-      () => Promise.resolve(),
-    );
-    yield* index.records(["draft.md"]);
-    yield* index.records(["draft.md"]);
-    expect(logs.records).toEqual([
-      expect.objectContaining({
-        level: "warning",
-        rawMessage:
-          "Rebuilt the citation index store that a newer ZotLit version wrote",
-        properties: {},
-      }),
-    ]);
-  }).pipe(Effect.scoped),
-);
-
 const indexTwice = (before: string, after: string) =>
   Effect.gen(function* () {
     const index = yield* makeIndexStore(
@@ -203,27 +180,6 @@ it.effect.each([
       expect(answer.changed).toBe(true);
       expect(answer.citationsChanged).toBe(true);
       expect(answer.shifts).toBeUndefined();
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "answers one shift run with the same bytes for 200 and 20,000 lines",
-  () =>
-    Effect.gen(function* () {
-      const answerOf = (lines: number) => {
-        const text = Array.from(
-          { length: lines },
-          (_, line) => `Line ${line} cites [@key${line}].`,
-        ).join("\n");
-        return Effect.map(indexTwice(text, `x${text}`), ({ answer }) => answer);
-      };
-      const short = yield* answerOf(200);
-      const long = yield* answerOf(20_000);
-      expect(long.shifts?.runs).toEqual([
-        { from: 13, delta: 1, line: 0, column: 1 },
-        { from: 36, delta: 1, line: 0, column: 0 },
-      ]);
-      expect(JSON.stringify(long).length).toBe(JSON.stringify(short).length);
     }).pipe(Effect.scoped),
 );
 

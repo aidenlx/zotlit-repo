@@ -4,7 +4,7 @@ import type { SnapshotRootDescriptors } from "@zotlit/zotero-reads/contract/snap
 import { itemSnapshotSchema } from "@zotlit/zotero-reads/contract/snapshot/schema.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
-import conferencePaper from "./samples/conference-paper.json" with { type: "json" };
+import conferencePaper from "./samples/generated/conference-paper.json" with { type: "json" };
 
 import { templateSourceRevision } from "#core/template/render-diagnostic.ts";
 

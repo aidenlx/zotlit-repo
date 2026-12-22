@@ -15,12 +15,3 @@ export interface Library {
 export function getLibraries(db: ZoteroDatabase): Library[] {
   return db.all(libraries());
 }
-
-export function getLibraryByGroupID(
-  db: ZoteroDatabase,
-  groupID: number,
-): Library | null {
-  return (
-    getLibraries(db).find((library) => library.groupID === groupID) ?? null
-  );
-}

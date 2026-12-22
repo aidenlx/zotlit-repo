@@ -23,9 +23,9 @@ import type { ExcerptImage } from "@zotlit/annotations/core/excerpt-image/format
 import type { ExcerptSummary } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
 import type { ExcerptEntry } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
-import { getNoteByKey } from "@zotlit/db";
+import { getNotesByKey } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
@@ -239,15 +239,12 @@ const fixture = Effect.fnUntraced(function* (
     importNote: (noteKey: string, outcomes?: ExcerptOutcomeScope) => {
       const report: ExcerptSummary[] = [];
       f.reports.push(report);
-      return importer.importNote(
-        getNoteByKey(f.client, noteKey, { libraryID: 1 })!,
-        {
-          reads: f.reads,
-          settings: f.settings,
-          outcomes,
-          reportExcerpts: (summary) => report.push(summary),
-        },
-      );
+      return importer.importNote(getNotesByKey(f.client, 1, [noteKey])[0]!, {
+        reads: f.reads,
+        settings: f.settings,
+        outcomes,
+        reportExcerpts: (summary) => report.push(summary),
+      });
     },
   };
 });

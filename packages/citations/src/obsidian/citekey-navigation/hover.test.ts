@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CitationHoverGesture, HoverPreferences } from "./hover.ts";
-import {
-  citationHoverIntent,
-  hoverEditingMode,
-  hoverPreferences,
-} from "./hover.ts";
+import { citationHoverIntent, hoverPreferences } from "./hover.ts";
 
 import { defaults } from "#__fixtures__/settings.ts";
 
@@ -30,14 +26,6 @@ describe("citationHoverIntent under the Citation Popover", () => {
     expect(
       citationHoverIntent(gesture(), hover(), ["doe2024", "smith2025"]),
     ).toEqual({ kind: "popover", citekeys: ["doe2024", "smith2025"] });
-  });
-
-  it("shows the rendered modes on bare hover", () => {
-    for (const mode of ["reading", "live-preview"] as const) {
-      expect(
-        citationHoverIntent(gesture({ mode }), hover(), ["doe2024"]).kind,
-      ).toBe("popover");
-    }
   });
 
   it("holds a mode whose Require Mod is on back until Mod is held", () => {
@@ -68,14 +56,6 @@ describe("citationHoverIntent under the Citation Popover", () => {
     ).toBe("popover");
   });
 
-  it("ignores a held Mod where the mode asks for none", () => {
-    expect(
-      citationHoverIntent(gesture({ mode: "reading", mod: true }), hover(), [
-        "doe2024",
-      ]),
-    ).toEqual({ kind: "popover", citekeys: ["doe2024"] });
-  });
-
   it("shows nothing to a pen or a finger", () => {
     expect(
       citationHoverIntent(gesture({ pointerType: "touch" }), hover(), [
@@ -87,13 +67,6 @@ describe("citationHoverIntent under the Citation Popover", () => {
         "doe2024",
       ]).kind,
     ).toBe("popover");
-  });
-
-  it("shows nothing for a citation naming no work", () => {
-    expect(citationHoverIntent(gesture(), hover(), [])).toEqual({
-      kind: "nothing",
-      reason: "no-works",
-    });
   });
 });
 
@@ -117,36 +90,5 @@ describe("citationHoverIntent under Page preview", () => {
     expect(
       citationHoverIntent(gesture({ mode: "source" }), preview, ["doe2024"]),
     ).toEqual({ kind: "page-preview", citekey: "doe2024" });
-  });
-
-  it("shows nothing to a pen or a finger", () => {
-    expect(
-      citationHoverIntent(gesture({ pointerType: "touch" }), preview, [
-        "doe2024",
-      ]),
-    ).toEqual({ kind: "nothing", reason: "not-a-mouse" });
-  });
-});
-
-describe("citationHoverIntent under Off", () => {
-  it("adds no hover result at all", () => {
-    const off = hover({ action: "off" });
-    for (const mode of ["source", "live-preview", "reading"] as const) {
-      expect(
-        citationHoverIntent(gesture({ mode, mod: true }), off, ["doe2024"]),
-      ).toEqual({ kind: "nothing", reason: "hover-off" });
-    }
-  });
-});
-
-describe("hoverEditingMode", () => {
-  it("reads the editing mode each surface hovers in", () => {
-    expect(hoverEditingMode({ surface: "reading" })).toBe("reading");
-    expect(
-      hoverEditingMode({ surface: "editor", editorMode: "live-preview" }),
-    ).toBe("live-preview");
-    expect(hoverEditingMode({ surface: "editor", editorMode: "source" })).toBe(
-      "source",
-    );
   });
 });

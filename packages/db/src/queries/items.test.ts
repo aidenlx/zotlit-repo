@@ -8,12 +8,7 @@ import {
   createFixtureSchema,
 } from "@zotlit/db-testing";
 
-import {
-  getItemsByID,
-  getItemsByKey,
-  getItemsByLibrary,
-  itemHydrationSizes,
-} from "./items.ts";
+import { getItemsByID, getItemsByKey, itemHydrationSizes } from "./items.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
@@ -60,9 +55,9 @@ describe("isChildItemFields", () => {
   });
 });
 
-describe("getItemsByLibrary", () => {
-  it("returns lean non-deleted regular items for the requested library", () => {
-    const result = getItemsByLibrary(db, USER_LIBRARY_ID);
+describe("the item that getItemsByID gives", () => {
+  it("is lean, for a regular item that is not deleted", () => {
+    const result = getItemsByID(db, [6, 2, 3, 1]);
 
     expect(result.map((item) => item.key)).toEqual(["USER2", "USER1"]);
     expect(result).toMatchObject([
@@ -90,7 +85,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("populates journal-article fields and narrows via itemType", () => {
-    const result = getItemsByLibrary(db, USER_LIBRARY_ID);
+    const result = getItemsByID(db, [6, 1]);
     const journal = result.find((item) => item.key === "USER1");
     const book = result.find((item) => item.key === "USER2");
 
@@ -111,7 +106,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("leaves journal-article fields absent when Zotero omits them", () => {
-    const [item] = getItemsByLibrary(db, 2);
+    const [item] = getItemsByID(db, [7]);
     if (!item || item.fields.itemType !== "journalArticle") {
       throw new Error("expected GRP1 to be a journal article");
     }
@@ -122,9 +117,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("keeps custom fields in the leftover map", () => {
-    const item = getItemsByLibrary(db, USER_LIBRARY_ID).find(
-      (i) => i.key === "USER1",
-    );
+    const item = getItemsByID(db, [6, 1]).find((i) => i.key === "USER1");
 
     expect(item?.customFields.get("mood")).toBe("curious");
     expect(item?.customFields.has("title")).toBe(false);
@@ -132,7 +125,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("parses dateModified as a UTC instant", () => {
-    const [recent, older] = getItemsByLibrary(db, USER_LIBRARY_ID);
+    const [recent, older] = getItemsByID(db, [6, 1]);
 
     expect(recent?.dateModified.epochMilliseconds).toBe(
       Temporal.Instant.from("2024-07-01T00:00:00Z").epochMilliseconds,
@@ -143,7 +136,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("stitches creators in Zotero order with field mode", () => {
-    const [recent, item] = getItemsByLibrary(db, USER_LIBRARY_ID);
+    const [recent, item] = getItemsByID(db, [6, 1]);
 
     expect(recent?.creators).toEqual([]);
     expect(item?.creators).toEqual([
@@ -163,7 +156,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("precomputes group indexed keys", () => {
-    expect(getItemsByLibrary(db, 2)).toMatchObject([
+    expect(getItemsByID(db, [7])).toMatchObject([
       {
         key: "GRP1",
         indexedKey: "GRP1g17",
@@ -185,7 +178,7 @@ describe("getItemsByLibrary", () => {
   });
 
   it("resolves the primary creator type per item type via itemTypeCreatorTypes", () => {
-    const [book, journal] = getItemsByLibrary(db, USER_LIBRARY_ID);
+    const [book, journal] = getItemsByID(db, [6, 1]);
 
     expect(book?.primaryCreatorType).toBe("author");
     expect(journal?.primaryCreatorType).toBe("author");

@@ -6,15 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { describeDriverConformance } from "./__fixtures__/conformance.ts";
 import { installMemoryVfs } from "./__fixtures__/memory-vfs.ts";
+import { MissingTrampolineError, SqliteError, StorageError } from "./errors.ts";
 import { QueryError, sql, SqliteDatabase } from "./index.ts";
-import type { SqliteWasmDatabase } from "./wasm.ts";
+import type { SqliteWasmDatabase } from "./sqlite-wasm.ts";
 import * as entry from "./wasm.ts";
-import {
-  loadSqliteWasm,
-  MissingTrampolineError,
-  SqliteError,
-  StorageError,
-} from "./wasm.ts";
+import { loadSqliteWasm } from "./wasm.ts";
 
 const require = createRequire(import.meta.url);
 const wasm = readFileSync(

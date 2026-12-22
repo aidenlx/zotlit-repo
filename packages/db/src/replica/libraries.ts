@@ -5,8 +5,6 @@ import type { Group as WebApiGroup } from "@zotlit/zotero-api";
 import {
   createGroupLibrary,
   groupLibrary,
-  itemOfKey,
-  keyOfItem,
   writeGroup,
 } from "./sql/queries.gen.ts";
 
@@ -41,21 +39,6 @@ export function upsertGroupLibrary(
     }),
   );
   return libraryID;
-}
-
-export function findItemID(
-  db: ZoteroDatabase,
-  libraryID: number,
-  key: string,
-): number | undefined {
-  return db.get(itemOfKey({ libraryID, key }))?.itemID;
-}
-
-export function findItemKey(
-  db: ZoteroDatabase,
-  itemID: number,
-): { libraryID: number; key: string } | undefined {
-  return db.get(keyOfItem({ itemID }));
 }
 
 export function localLibraryID(

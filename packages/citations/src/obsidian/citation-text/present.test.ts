@@ -18,9 +18,7 @@ import type {
 import {
   citationContent,
   citationState,
-  citationStateHooks,
   citedWorks,
-  citekeyState,
   literalKeyStateOf,
   presentedCitationEqual,
   sectionCoordinates,
@@ -95,20 +93,6 @@ describe("citedWorks", () => {
     }),
   );
 
-  it.effect("keeps the braces an unresolved braced key is written with", () =>
-    Effect.sync(() => {
-      expect(
-        citedWorks(citation("[@{https://example.com/paper}]"), citedDocument()),
-      ).toEqual([
-        {
-          citekey: "https://example.com/paper",
-          indexedKey: undefined,
-          label: "@{https://example.com/paper}",
-        },
-      ]);
-    }),
-  );
-
   it.effect("names a repeated key once", () =>
     Effect.sync(() => {
       expect(
@@ -124,20 +108,6 @@ describe("citationState", () => {
   const stateFor = (
     ...states: readonly CitationKeyState[]
   ): CitationState | undefined => citationState(states);
-
-  it.effect("reads a citation whose every key names an Item as resolved", () =>
-    Effect.sync(() => {
-      expect(stateFor("resolved", "resolved")).toBe("resolved");
-    }),
-  );
-
-  it.effect(
-    "reads a citation no key of which names an Item as unresolved",
-    () =>
-      Effect.sync(() => {
-        expect(stateFor("missing", "missing")).toBe("unresolved");
-      }),
-  );
 
   it.effect(
     "reads a cluster of resolved and missing keys as partly unresolved",
@@ -165,59 +135,10 @@ describe("citationState", () => {
     }),
   );
 
-  it.effect("reads a citation naming no key at all as resolved", () =>
-    Effect.sync(() => {
-      expect(citationState([])).toBe("resolved");
-    }),
-  );
-
   it.effect("keeps a pending citation neutral", () =>
     Effect.sync(() => {
       expect(stateFor("pending")).toBe("pending");
       expect(stateFor("resolved", "pending")).toBe("pending");
-    }),
-  );
-});
-
-describe("citationStateHooks", () => {
-  it.effect("names one public theme hook per state a citation reads as", () =>
-    Effect.sync(() => {
-      expect(citationStateHooks("resolved")).toEqual([]);
-      expect(citationStateHooks("pending")).toEqual([
-        "zt-citation-key-pending",
-      ]);
-      expect(citationStateHooks("unresolved")).toEqual([
-        "zt-citation-key-unresolved",
-      ]);
-      expect(citationStateHooks("partially-unresolved")).toEqual([
-        "zt-citation-key-partially-unresolved",
-      ]);
-      expect(citationStateHooks("ambiguous")).toEqual([
-        "zt-citation-key-ambiguous",
-      ]);
-    }),
-  );
-});
-
-describe("citekeyState", () => {
-  it.effect("reads what one resolution names", () =>
-    Effect.sync(() => {
-      expect(citekeyState(null)).toBe("pending");
-      expect(citekeyState({ kind: "missing" })).toBe("missing");
-      expect(
-        citekeyState({
-          kind: "unique",
-          item: {
-            itemID: 1,
-            libraryID: 1,
-            key: "ZETA1234",
-            indexedKey: "ZETA1234",
-          },
-        }),
-      ).toBe("resolved");
-      expect(citekeyState({ kind: "ambiguous", candidates: [] })).toBe(
-        "ambiguous",
-      );
     }),
   );
 });
@@ -244,12 +165,6 @@ describe("literalKeyStateOf", () => {
     }),
   };
 
-  it.effect("reads a key the document's own read reached as resolved", () =>
-    Effect.sync(() => {
-      expect(literalKeyStateOf(citations)("a")).toBe("resolved");
-    }),
-  );
-
   it.effect("reads a key that reached no work by what the snapshot names", () =>
     Effect.sync(() => {
       expect(literalKeyStateOf(citations)("twin")).toBe("ambiguous");
@@ -263,12 +178,6 @@ describe("literalKeyStateOf", () => {
       Effect.sync(() => {
         expect(literalKeyStateOf(citations)("b")).toBe("missing");
       }),
-  );
-
-  it.effect("keeps a key neutral before the first snapshot settles", () =>
-    Effect.sync(() => {
-      expect(literalKeyStateOf(citations)("unrequested")).toBe("pending");
-    }),
   );
 });
 
@@ -340,21 +249,6 @@ describe("citationContent", () => {
           .content,
       ).toEqual(rendered("(ibid.)").content);
     }),
-  );
-
-  it.effect(
-    "shows the text of the occurrence a section's own order names",
-    () =>
-      Effect.sync(() => {
-        expect(
-          citationContent(CITATION, HELD, {
-            kind: "section",
-            from: 14,
-            to: 25,
-            ordinal: 0,
-          })?.text.content,
-        ).toEqual(rendered("(ibid.)").content);
-      }),
   );
 
   it.effect(

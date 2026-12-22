@@ -10,7 +10,7 @@ import { parse } from "yaml";
 import { withAnnotationCitation } from "@zotlit/db";
 import type { TemplateAnnotation } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { createClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { profileServiceFixture } from "@zotlit/notes/__fixtures__/profile/service.ts";
 import { readTemplateData } from "@zotlit/notes/desktop/template/data.ts";

@@ -10,7 +10,6 @@ import {
 
 import {
   getAllTagNames,
-  getItemTags,
   getItemTagsByIDs,
   getLibraryTagNames,
   getTagsByItemIDs,
@@ -132,12 +131,8 @@ describe("getAllTagNames", () => {
   });
 });
 
-describe("getItemTags", () => {
-  it("resolves an item's tags via getItemTags and getItemTagsByIDs", () => {
-    expect(getItemTags(db, 1).map((t) => t.tag.name)).toEqual([
-      "alpha",
-      "beta",
-    ]);
+describe("getItemTagsByIDs", () => {
+  it("resolves the tags of each item", () => {
     expect(
       [...getItemTagsByIDs(db, [1, 2]).entries()].map(([itemID, tags]) => [
         itemID,
@@ -150,14 +145,11 @@ describe("getItemTags", () => {
   });
 
   it("reads the tags again on each call", () => {
-    expect(getItemTags(db, 1).map((t) => t.tag.name)).toEqual([
-      "alpha",
-      "beta",
-    ]);
+    expect(getItemTagsByIDs(db, [1]).get(1)).toHaveLength(2);
 
     sqlite.exec("delete from itemTags where itemID = 1");
 
-    expect(getItemTags(db, 1)).toEqual([]);
+    expect(getItemTagsByIDs(db, [1]).get(1)).toEqual([]);
   });
 });
 

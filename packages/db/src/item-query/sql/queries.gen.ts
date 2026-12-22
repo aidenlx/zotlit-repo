@@ -467,6 +467,30 @@ export const maxItemID = query<void, MaxItemIDRow>(
   [],
 );
 
+export type PapersWithAnnotationsRow = { itemID: number };
+export const papersWithAnnotations = query<
+  { itemIDs: string },
+  PapersWithAnnotationsRow
+>(
+  "select p.itemID\nfrom items as p\nwhere p.itemID in (select value from json_each(?))\n  and exists (\n    select 1\n    from itemAttachments as a\n    cross join itemAnnotations as n on n.parentItemID = a.itemID\n    where a.parentItemID = p.itemID\n      and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)\n      and not exists (select 1 from deletedItems as d where d.itemID = n.itemID))",
+  ["itemIDs"],
+);
+
+export type PapersWithAttachmentsRow = { itemID: number };
+export const papersWithAttachments = query<
+  { itemIDs: string },
+  PapersWithAttachmentsRow
+>(
+  "select p.itemID\nfrom items as p\nwhere p.itemID in (select value from json_each(?))\n  and exists (\n    select 1\n    from itemAttachments as a\n    where a.parentItemID = p.itemID\n      and a.linkMode in (0, 1, 2, 3)\n      and not exists (select 1 from deletedItems as d where d.itemID = a.itemID))",
+  ["itemIDs"],
+);
+
+export type PapersWithNotesRow = { itemID: number };
+export const papersWithNotes = query<{ itemIDs: string }, PapersWithNotesRow>(
+  "select p.itemID\nfrom items as p\nwhere p.itemID in (select value from json_each(?))\n  and exists (\n    select 1\n    from itemNotes as n\n    where n.parentItemID = p.itemID\n      and not exists (select 1 from deletedItems as d where d.itemID = n.itemID))",
+  ["itemIDs"],
+);
+
 export type RecentRowCountRow = { rows: number };
 export const recentRowCount = query<{ libraryIDs: string }, RecentRowCountRow>(
   "select count(*) as rows\nfrom itemIndexItems\nwhere libraryID in (select value from json_each(?))",

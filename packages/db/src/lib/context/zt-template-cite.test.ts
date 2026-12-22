@@ -5,7 +5,7 @@ import {
   resolveCitedItem,
 } from "./zt-template-cite.ts";
 
-import { makeItem } from "#item-fixture.ts";
+import { makeItem } from "#__fixtures__/item.ts";
 
 describe("citekeysToCiteTemplateData", () => {
   it.each([

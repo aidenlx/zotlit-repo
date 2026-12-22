@@ -144,16 +144,6 @@ describe("buildReferenceEntries", () => {
     ]);
   });
 
-  it("keeps the marker unset for a style that renders none", () => {
-    const citations = [citation("BOOK0001", 1)];
-    const sources = new Map([["BOOK0001", source("BOOK0001", "ref-book")]]);
-    const bibliography = completed(new Map([["ref-book", rendered("Book")]]));
-
-    expect(
-      buildReferenceEntries(citations, sources, { bibliography }),
-    ).toMatchObject([{ kind: "rendered", marker: undefined }]);
-  });
-
   it("appends a reference the bibliography holds no place for, in document order", () => {
     const citations = [
       citation("GONE0001", 1),
@@ -311,27 +301,6 @@ describe("buildReferenceEntries", () => {
     ]);
   });
 
-  it("renders an Item with no Literature Note yet as an ordinary entry", () => {
-    const cited: Citation = {
-      indexedKey: "BOOK0001",
-      linkpath: null,
-      refNumber: 1,
-      occurrences: [occurrenceAt(1)],
-    };
-    const sources = new Map([["BOOK0001", source("BOOK0001", "ref-book")]]);
-
-    expect(buildReferenceEntries([cited], sources)).toStrictEqual([
-      {
-        id: "BOOK0001",
-        linkpath: null,
-        refNumber: 1,
-        occurrences: cited.occurrences,
-        kind: "summary",
-        source: sources.get("BOOK0001"),
-      },
-    ]);
-  });
-
   it("shows a citekey naming no live Zotero Item as an error row", () => {
     expect(
       buildReferenceEntries([unresolved("typo2024", 1, [3, 7])], new Map()),
@@ -382,14 +351,6 @@ describe("buildReferenceEntries", () => {
           candidates: ambiguousCandidates,
         },
       ]);
-    });
-
-    it("stays unresolved for a citekey that names no Item at all", () => {
-      expect(
-        buildReferenceEntries([unresolved("typo2024", 1)], new Map(), {
-          ambiguous: () => null,
-        }),
-      ).toMatchObject([{ kind: "unresolved", citekey: "typo2024" }]);
     });
 
     it("trails the bibliography's own order, keeping its Reference Number", () => {

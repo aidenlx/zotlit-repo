@@ -7,7 +7,8 @@ import { getLibraries, getSchemaVersions } from "@zotlit/db";
 import { countStatements, createFixtureSchema } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import type { ScenarioDatabaseOptions } from "@zotlit/db-testing/scenario";
-import { createClient, connectClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/__fixtures__/client";
+import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase, readLibraries } from "@zotlit/db/item-query";
 import { collectQuery, ITEMS } from "@zotlit/item-query";
 

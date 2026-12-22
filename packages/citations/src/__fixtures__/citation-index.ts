@@ -1,4 +1,3 @@
-import type { Scope } from "effect";
 import { Context, Effect, Layer, Stream } from "effect";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
@@ -8,25 +7,20 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import {
-  layerQueryClients,
   QueryClients,
 } from "@zotlit/plugin-services/core/query-client/service.ts";
 import {
-  layerLibraryScope,
   LibraryScope,
 } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import type { LibraryScopeState } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
-  layerZoteroReads,
   ZoteroReads,
 } from "@zotlit/zotero-reads/client/service.ts";
-import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { CitationParseClient, ParseClient } from "#core/citation-parse/client.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
-import { layerSettings } from "./settings.ts";
 
 import { CitationLookup, layerCitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationIndex, layerCitationIndex } from "#obsidian/citation-index/service.ts";
@@ -125,47 +119,6 @@ export async function citationLookupFixture(
     runtime,
     [Symbol.asyncDispose]: () => owned.disposeAsync(),
   });
-}
-
-export const lookupFixture = Effect.fnUntraced(function* (
-  client: Effect.Effect<ZoteroReadsClient, never, Scope.Scope>,
-) {
-  const context = yield* Effect.context<never>();
-  return yield* Effect.acquireRelease(
-    Effect.promise(() => openLookup(client, context)),
-    (fixture) => Effect.promise(() => fixture.close()),
-  );
-});
-
-async function openLookup(
-  client: Effect.Effect<ZoteroReadsClient, never, Scope.Scope>,
-  context: Context.Context<never>,
-) {
-  await using stack = new AsyncDisposableStack();
-  const runtime = buildRuntime(
-    layerCitationLookup.pipe(
-      Layer.provideMerge(layerLibraryScope),
-      Layer.provideMerge(
-        Layer.mergeAll(
-          layerQueryClients,
-          layerZoteroReads(client),
-          layerSettings({
-            loadData: async () => ({ __VERSION__: 10 }),
-            saveData: async () => {},
-          }),
-        ),
-      ),
-      Layer.provideMerge(Layer.succeedContext(context)),
-    ),
-    stack,
-  );
-  await runtime.context();
-  const service = Object.assign(runtime.runSync(CitationLookup), {
-    runtime,
-    bridge: effectBridge(runtime),
-  });
-  const owned = stack.move();
-  return { runtime, service, close: () => owned.disposeAsync() };
 }
 
 export function citationIndexFixture(

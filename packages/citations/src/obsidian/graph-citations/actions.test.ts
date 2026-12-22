@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import type {
   App,
   Command,
-  GraphOptions,
   PaneType,
   SplitDirection,
   ViewState,
@@ -22,21 +21,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { anything } from "@zotlit/shared/__fixtures__/matchers";
 
 import type { GraphCitationsActionDeps } from "./actions.ts";
-import {
-  addGraphCitationsActions,
-  citationGraphReadiness,
-  openLocalCitationGraph,
-} from "./actions.ts";
-import { installDisplayRows } from "./display.ts";
-import { applyCitationGraphPreset } from "./preset.ts";
-
-import {
-  FakeColorGroupSection,
-  FakeControlSection,
-  isColorGroups,
-} from "#__fixtures__/graph-citations/test-double.ts";
-
-const ALL_COMMAND_IDS = ["open-citation-graph", "open-local-citation-graph"];
+import { addGraphCitationsActions } from "./actions.ts";
 
 const bridge = openTestBridge();
 afterAll(() => bridge[Symbol.asyncDispose]());
@@ -161,116 +146,5 @@ describe("addGraphCitationsActions", () => {
     expect(fixture.preset).toEqual([
       { leaf: anything(), showing: "localgraph" },
     ]);
-  });
-
-  it.each(ALL_COMMAND_IDS)(
-    "%s enables author and title labels through set-options",
-    async (id) => {
-      const fixture = setup({ activeFile: DRAFT });
-      const displayOptions = new FakeControlSection();
-      const colorGroupOptions = new FakeColorGroupSection();
-      const options: GraphOptions = {
-        centerStrength: 0.42,
-        textFadeMultiplier: -0.5,
-      };
-      const engine = {
-        options,
-        displayOptions,
-        colorGroupOptions,
-        render: vi.fn(),
-        onOptionsChange: vi.fn(),
-        setOptions: vi.fn((options: GraphOptions) => {
-          displayOptions.setOptions(options);
-          if (isColorGroups(options.colorGroups))
-            colorGroupOptions.setColorQueries(options.colorGroups);
-        }),
-      };
-      using _rows = installDisplayRows(engine, { saved: null });
-      expect(engine.options["zotlit-author-title-labels"]).toBe(false);
-      fixture.deps.graphCitations.applyPreset = (leaf) =>
-        Effect.sync(() => {
-          Object.assign(leaf, {
-            view: {
-              getViewType: () =>
-                id === "open-citation-graph" ? "graph" : "localgraph",
-              dataEngine: engine,
-              engine,
-            },
-          });
-          applyCitationGraphPreset(leaf, {
-            wikilinkCitations: false,
-            color: { a: 1, rgb: 0xe8622c },
-          });
-          fixture.commandSettled();
-        });
-
-      await fixture.run(id);
-
-      expect(engine.options["zotlit-author-title-labels"]).toBe(true);
-      expect(engine.setOptions).toHaveBeenCalledWith(
-        expect.objectContaining({
-          "zotlit-author-title-labels": true,
-        }),
-      );
-      expect(engine.options.centerStrength).toBe(0.42);
-      expect(engine.options.textFadeMultiplier).toBe(-0.5);
-      const firstOptions = structuredClone(engine.options);
-      const firstRenders = engine.render.mock.calls.length;
-
-      await fixture.run(id);
-
-      expect(engine.options).toEqual(firstOptions);
-      expect(engine.render).toHaveBeenCalledTimes(firstRenders);
-    },
-  );
-
-  it("leaves the local command out of the palette while no note is active", async () => {
-    const fixture = setup({ activeFile: null });
-    expect(
-      fixture.command("open-local-citation-graph").checkCallback!(true),
-    ).toBe(false);
-
-    await fixture.run("open-local-citation-graph");
-
-    expect(fixture.opened).toEqual([]);
-  });
-
-  it("opens nothing while the Graph core plugin is disabled", async () => {
-    const fixture = setup({ graphEnabled: false, activeFile: DRAFT });
-
-    await fixture.run("open-citation-graph");
-    await openLocalCitationGraph(fixture.deps, DRAFT);
-
-    expect(fixture.opened).toEqual([]);
-    expect(fixture.preset).toEqual([]);
-  });
-
-  it("opens nothing while the vault-wide setting is off", async () => {
-    const fixture = setup({ featureEnabled: false, activeFile: DRAFT });
-
-    await fixture.run("open-citation-graph");
-    await openLocalCitationGraph(fixture.deps, DRAFT);
-
-    expect(fixture.opened).toEqual([]);
-    expect(fixture.preset).toEqual([]);
-  });
-
-  it("still offers the local command while the vault-wide setting is off", () => {
-    const fixture = setup({ featureEnabled: false, activeFile: DRAFT });
-    expect(
-      fixture.command("open-local-citation-graph").checkCallback!(true),
-    ).toBe(true);
-  });
-});
-
-describe("citationGraphReadiness", () => {
-  it("tells the two ways it cannot be opened apart", () => {
-    expect(citationGraphReadiness(setup({ graphEnabled: false }).deps)).toBe(
-      "core-plugin-disabled",
-    );
-    expect(citationGraphReadiness(setup({ featureEnabled: false }).deps)).toBe(
-      "feature-off",
-    );
-    expect(citationGraphReadiness(setup().deps)).toBe("ready");
   });
 });

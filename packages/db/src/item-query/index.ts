@@ -23,31 +23,22 @@ export {
   ItemQueryDatabaseError,
   readDatabaseState,
   sortOperation,
-  ITEM_QUERY_READERS,
   type ItemQueryReader,
   type ItemQueryReaderError,
   ItemQueryStatementObserver,
   ItemQueryAfterStatement,
   ItemQueryStopped,
-  type StatementRun,
 } from "./database.ts";
 export {
   type FieldVocabulary,
   HYDRATE_CHUNK_SIZE,
   type HydratedCreator,
   type HydratedItem,
-  type HydratedTag,
-  type HydrateFields,
   type HydrateRelation,
   readFieldVocabulary,
   readHydrateChunk,
 } from "./hydrate-chunk.ts";
-export {
-  checkDatabaseLayout,
-  ItemQueryLayoutError,
-  type LayoutGap,
-  type LayoutVersions,
-} from "./layout.ts";
+export { checkDatabaseLayout, ItemQueryLayoutError } from "./layout.ts";
 export { readLibraries } from "./libraries.ts";
 export {
   ITEM_ID_WINDOW_SIZE,
@@ -78,28 +69,24 @@ export {
   readAttachmentRowCount,
   readAttachmentHydrateChunk,
   type AttachmentScanRow,
-  type AttachmentDetails,
   type HydratedAttachment,
 } from "./attachments.ts";
 
 export { readItemNotes, type NoteScanRow } from "./notes.ts";
+export {
+  type ChildRelation,
+  readNonEmptyRelation,
+} from "./nonempty-relations.ts";
 
 export {
   readAttachmentCandidateSet,
   type AttachmentCandidateLeaf,
 } from "./attachments.ts";
 
-export {
-  readRelationCandidateSet,
-  type CandidateRelation,
-} from "./relation-candidates.ts";
+export { readRelationCandidateSet } from "./relation-candidates.ts";
 
 export { readUsedTagNames } from "./tag-names.ts";
-export {
-  type CreatorName,
-  type NamedCreators,
-  readNamedCreators,
-} from "./creator-names.ts";
+export { readNamedCreators } from "./creator-names.ts";
 export { readTagValues } from "./tag-values.ts";
 export { readTaggedPapers } from "./tagged-papers.ts";
 

@@ -8,13 +8,10 @@ import type { Sql } from "@zotlit/sqlite";
 import {
   getIndexedItemRowsRange,
   getIndexedItemCount,
-  getIndexedItemsByID,
-  getIndexedItemsByLibrary,
   getItemIDBounds,
 } from "./index-items.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { USER_LIBRARY_ID } from "#lib/constants.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -102,43 +99,6 @@ describe("getIndexedItemCount", () => {
       .join("\n");
     expect(details).toContain("SCAN i");
     expect(details).not.toContain("TEMP B-TREE");
-  });
-});
-
-describe("getIndexedItemsByLibrary", () => {
-  it("resolves baseFieldMappingsCombined aliases to canonical columns", () => {
-    const byID = new Map(
-      getIndexedItemsByLibrary(db, USER_LIBRARY_ID).map((item) => [
-        item.itemID,
-        item,
-      ]),
-    );
-
-    expect(byID.get(1)?.publicationTitle).toBe("Journal of Kernels");
-    expect(byID.get(2)?.publicationTitle).toBe("Collected Essays");
-  });
-
-  it("orders indexed items by dateModified descending", () => {
-    const result = getIndexedItemsByLibrary(db, USER_LIBRARY_ID);
-
-    expect(result.map((item) => item.key)).toEqual([
-      "NEWEST",
-      "BOOKSEC",
-      "ARTICLE",
-    ]);
-  });
-});
-
-describe("getIndexedItemsByID", () => {
-  it("keeps request order, duplicates and field aliases while filtering child and deleted items", () => {
-    const items = getIndexedItemsByID(db, [2, 999, 1, 3, 4, 5, 6, 2]);
-    expect(
-      items.map(({ key, publicationTitle }) => [key, publicationTitle]),
-    ).toEqual([
-      ["BOOKSEC", "Collected Essays"],
-      ["ARTICLE", "Journal of Kernels"],
-      ["BOOKSEC", "Collected Essays"],
-    ]);
   });
 });
 

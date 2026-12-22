@@ -1,3 +1,4 @@
+-- @scan items: the count of all items
 select count(*) as count
 from items as i
 join itemTypes as t on t.itemTypeID = i.itemTypeID

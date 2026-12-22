@@ -177,6 +177,13 @@ function calledMethod(node: AstNode): string | undefined {
 const CLIENTS = new Set(["client", "db", "tx"]);
 const RUNS = new Set(["all", "get", "run"]);
 
+const READ_ROWS = new Set(["readRows", "readItemIDs"]);
+
+function readsRows(node: AstNode): boolean {
+  const callee = fieldOf(node, "callee");
+  return callee?.type === "Identifier" && READ_ROWS.has(String(callee.name));
+}
+
 function runsStatement(node: AstNode): boolean {
   const client = fieldOf(fieldOf(node, "callee"), "object");
   return (
@@ -222,14 +229,6 @@ export const itemQueryStatement: Rule = {
   },
 };
 
-const LOOPS = new Set([
-  "ForStatement",
-  "ForInStatement",
-  "ForOfStatement",
-  "WhileStatement",
-  "DoWhileStatement",
-]);
-
 const FUNCTIONS = new Set([
   "FunctionDeclaration",
   "FunctionExpression",
@@ -247,9 +246,22 @@ const PER_ITEM = new Set([
   "find",
 ]);
 
+function stepsByOne(loop: AstNode): boolean {
+  const update = fieldOf(loop, "update");
+  if (update?.type === "UpdateExpression") return true;
+  const step = update && fieldOf(update, "right");
+  return step?.type === "Literal" && "value" in step && step.value === 1;
+}
+
 function runsPerItem(node: AstNode): boolean {
+  let child = node;
   for (let parent = node.parent; parent; parent = parent.parent) {
-    if (LOOPS.has(parent.type)) return true;
+    if (
+      (parent.type === "ForOfStatement" || parent.type === "ForInStatement") &&
+      fieldOf(parent, "body") === child
+    )
+      return true;
+    if (parent.type === "ForStatement" && stepsByOne(parent)) return true;
     if (FUNCTIONS.has(parent.type)) {
       const caller = parent.parent;
       return (
@@ -258,6 +270,7 @@ function runsPerItem(node: AstNode): boolean {
         PER_ITEM.has(calledMethod(caller) ?? "")
       );
     }
+    child = parent;
   }
   return false;
 }
@@ -270,7 +283,7 @@ export const keyedReads: Rule = {
     },
     messages: {
       keyed:
-        "Read a list of ids or keys in one statement: `in (select value from json_each(:keys))` through readByKeys (packages/db/src/queries/_shared.ts). A list of any size is one parameter, so it stays under the SQLite variable limit.",
+        "Read a list of ids or keys in one statement: `in (select value from json_each(:keys))` through readByKeys (packages/db/src/queries/_shared.ts), or jsonList and one readRows in packages/db/src/item-query. A list of any size is one parameter, so it stays under the SQLite variable limit.",
     },
     schema: [],
   },
@@ -278,7 +291,11 @@ export const keyedReads: Rule = {
     return {
       CallExpression(node) {
         const call: unknown = node;
-        if (isAstNode(call) && runsStatement(call) && runsPerItem(call))
+        if (
+          isAstNode(call) &&
+          (runsStatement(call) || readsRows(call)) &&
+          runsPerItem(call)
+        )
           context.report({ node, messageId: "keyed" });
       },
     };
