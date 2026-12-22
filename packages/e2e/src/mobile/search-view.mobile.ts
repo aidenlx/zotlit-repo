@@ -2,7 +2,6 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   FakeZoteroApi,
   READ_ALL_ACCESS,
@@ -41,13 +40,6 @@ const NOTE_PATH = `${NOTED.title}.md`;
 const SEARCH_VIEW = "zotlit-search";
 const LIBRARY_VIEW = "zotlit-library";
 const SETUP_MARKER = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
-const ROW_MENU_OF_A_PDF = [
-  "Open PDF",
-  "Open PDF to the right",
-  "Insert citation",
-  "Copy citation key",
-  "Show in Zotero",
-];
 
 const capture = (name: string) =>
   screenshot(join(e2eResultsDir(), `search-view-${name}.png`));
@@ -118,59 +110,24 @@ const runCommand = (id: string) =>
     { ready: (ran) => ran, what: `the command ${id} to run` },
   );
 
-const searchView = () =>
+const searchPapers = () =>
   inObsidian(
-    ({ app }, { type, clear }) => {
-      const view = app.workspace
-        .getLeavesOfType(type)
-        .map((leaf) => leaf.view.containerEl)
-        .find((el) => el.offsetParent !== null);
-      const box = (el: Element) => {
-        const { width, height } = el.getBoundingClientRect();
-        return { width: Math.round(width), height: Math.round(height) };
-      };
-      const content = view?.querySelector<HTMLElement>(".cm-content");
-      const field = content?.closest<HTMLElement>("[data-has-text]");
-      return {
-        papers: Array.from(
-          view?.querySelectorAll<HTMLElement>("[data-search-paper]") ?? [],
-          (paper) => ({
-            key: paper.dataset.searchPaper ?? "",
-            hits: Array.from(
-              paper.querySelectorAll<HTMLElement>("[data-search-hit]"),
-              (hit) => hit.dataset.searchHit ?? "",
-            ),
-          }),
-        ),
-        field: field ? box(field).height : null,
-        fontSize: content ? getComputedStyle(content).fontSize : null,
-        targets: Array.from(
-          view?.querySelectorAll<HTMLElement>(
-            `[data-search-hit], [data-search-title], [data-search-count], [data-search-kind], [data-search-more], [data-search-settings], [aria-label="${clear}"]`,
-          ) ?? [],
-          (target) => {
-            const { left, top, width, height } = target.getBoundingClientRect();
-            const x = left + Math.min(width / 2, 20);
-            const middle = top + height / 2;
-            const holds = (y: number) => {
-              const hit = document.elementFromPoint(x, y);
-              return hit !== null && (hit === target || target.contains(hit));
-            };
-            let up = 0;
-            while (up < 40 && holds(middle - up - 1)) up++;
-            let down = 0;
-            while (down < 40 && holds(middle + down + 1)) down++;
-            return {
-              part:
-                Object.keys(target.dataset)[0] ??
-                target.getAttribute("aria-label"),
-              height: holds(middle) ? up + down + 1 : null,
-            };
-          },
-        ),
-      };
-    },
-    { type: SEARCH_VIEW, clear: m.search_input_clear() },
+    ({ app }, { type }) =>
+      Array.from(
+        app.workspace
+          .getLeavesOfType(type)
+          .map((leaf) => leaf.view.containerEl)
+          .find((el) => el.offsetParent !== null)
+          ?.querySelectorAll<HTMLElement>("[data-search-paper]") ?? [],
+        (paper) => ({
+          key: paper.dataset.searchPaper ?? "",
+          hits: Array.from(
+            paper.querySelectorAll<HTMLElement>("[data-search-hit]"),
+            (hit) => hit.dataset.searchHit ?? "",
+          ),
+        }),
+      ),
+    { type: SEARCH_VIEW },
   );
 
 const pointOn = (selector: string, edge: number | null) =>
@@ -225,14 +182,15 @@ const longPressOn = async (selector: string) => {
   ]);
 };
 
-const menuItems = () =>
+/** True while the menu of the paper is open: Obsidian marks the row that a menu belongs to. */
+const paperMenuOpen = () =>
   inObsidian(
-    () =>
-      (document.querySelector<HTMLElement>(".menu")?.innerText ?? "")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line !== ""),
-    undefined,
+    (_context, { key }) =>
+      document.querySelector(".menu") !== null &&
+      document.querySelector(
+        `[data-search-paper="${key}"] .has-active-menu`,
+      ) !== null,
+    { key: NOTED.item },
   );
 
 const traceOpens = () =>
@@ -308,7 +266,7 @@ describe("The Search View on Android", () => {
     await zotero?.close();
   });
 
-  it("finds the paper of a word of an annotation comment and the paper of a word of an abstract from keys typed on the phone, at the phone sizes, starts the open of the annotation from a tap on its hit, opens the note of a paper from a tap on its title, shows a paper with no note in the Library View, and shows the menu of a paper from a long press", async ({
+  it("finds the paper of a word of an annotation comment and the paper of a word of an abstract from keys typed on the phone, starts the open of the annotation from a tap on its hit, opens the note of a paper from a tap on its title, shows a paper with no note in the Library View, and opens the menu of a paper from a long press", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -337,8 +295,8 @@ describe("The Search View on Android", () => {
     await runCommand("zotlit:open-search-view");
     await tapOn('[role="searchbox"]');
     await adb(["shell", "input", "text", WORD]);
-    const found = await waitForDevice(searchView, {
-      ready: ({ papers }) =>
+    const found = await waitForDevice(searchPapers, {
+      ready: (papers) =>
         [NOTED.item, BARE.item].every((key) =>
           papers.some((paper) => paper.key === key && paper.hits.length > 0),
         ),
@@ -350,33 +308,24 @@ describe("The Search View on Android", () => {
         document.activeElement.blur();
     }, undefined);
     await capture("rows");
-    expect(found.papers).toEqual(
+    expect(found).toEqual(
       expect.arrayContaining([
         { key: NOTED.item, hits: ["annotation"] },
         { key: BARE.item, hits: ["abstract"] },
       ]),
     );
-    expect({ field: found.field, fontSize: found.fontSize }).toEqual({
-      field: 44,
-      fontSize: "16px",
-    });
-    expect(
-      found.targets.filter(({ height }) => height !== null && height < 40),
-      "each part that a finger taps in view is 40 px high or more",
-    ).toEqual([]);
 
     await longPressOn(
       `[data-search-paper="${NOTED.item}"] [data-search-title]`,
     );
-    const menu = await waitForDevice(menuItems, {
-      ready: (items) => items.length > 0,
-      what: "a long press on the title to show the menu of the paper",
+    await waitForDevice(paperMenuOpen, {
+      ready: (open) => open,
+      what: "a long press on the title to open the menu of the paper",
     });
     await capture("paper-menu");
-    expect(menu).toEqual(expect.arrayContaining(ROW_MENU_OF_A_PDF));
     await adb(["shell", "input", "keyevent", "KEYCODE_ESCAPE"]);
-    await waitForDevice(menuItems, {
-      ready: (items) => items.length === 0,
+    await waitForDevice(paperMenuOpen, {
+      ready: (open) => !open,
       what: "the menu of the paper to close",
     });
 

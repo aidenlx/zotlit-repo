@@ -140,7 +140,6 @@ const KEYS: Record<string, { code: string; vk: number }> = {
   PageUp: { code: "PageUp", vk: 33 },
   PageDown: { code: "PageDown", vk: 34 },
   F10: { code: "F10", vk: 121 },
-  ContextMenu: { code: "ContextMenu", vk: 93 },
 };
 
 export function parseChord(chord: string) {
