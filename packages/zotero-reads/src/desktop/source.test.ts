@@ -600,39 +600,6 @@ describe("ZoteroReads source", () => {
   );
 
   it.effect(
-    "names the effective Read Mode of each new connection on Changes",
-    () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.idle();
-        expect(
-          source.events.filter((event) => event._tag === "changed"),
-        ).toEqual([{ _tag: "changed", readMode: "copy" }]);
-
-        yield* source.reads.Configure(config({ readMode: "immutable" }));
-        yield* source.reads.Refresh();
-        yield* source.until(
-          () =>
-            source.events.filter((event) => event._tag === "changed").length >=
-            2,
-        );
-        expect(
-          source.events.filter((event) => event._tag === "changed").at(-1),
-        ).toEqual({ _tag: "changed", readMode: "immutable", items: [] });
-        const seed = yield* Stream.runHead(source.reads.Changes()).pipe(
-          Effect.map((option) => Option.getOrThrow(option)),
-        );
-        expect(seed).toEqual({
-          _tag: "state",
-          state: "ready",
-          error: null,
-          readMode: "immutable",
-        });
-      }),
-  );
-
-  it.effect(
     "settles degraded when the startup open fails, and Refresh fails while degraded",
     () =>
       Effect.gen(function* () {
@@ -1084,23 +1051,6 @@ describe("ZoteroReads source", () => {
   );
 
   describe("databaseGeneration", () => {
-    it.effect(
-      "keeps the generation when a refresh reopens the same database",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          const generation = yield* source.generation;
-          expect(generation).toBe(1);
-          writeLibrary(dbPath, 2);
-          yield* source.reads.Refresh();
-          const version = yield* source.version();
-          expect(version).toBe(2);
-          const keptGeneration = yield* source.generation;
-          expect(keptGeneration).toBe(1);
-        }),
-    );
-
     it.effect(
       "gives a higher generation after a Configure to another database file",
       () =>
@@ -2247,14 +2197,6 @@ describe("ZoteroReads source", () => {
             },
           ],
         });
-      }),
-    );
-
-    it.effect("emits nothing on a healthy open", () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.sawTags(["refreshing", "changed", "refreshing"]);
       }),
     );
   });

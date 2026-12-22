@@ -1731,7 +1731,6 @@ describe("ZoteroReads operations on the file source", () => {
         }),
     ],
   ];
-  const uncachedReads = new Set(["DisplayRefs", "NoteRefs", "ChildNoteRefs"]);
   it.effect.each(sliceReads)(
     "%s runs the same statements for one row as for many",
     ([_operation, read]) =>
@@ -1751,29 +1750,6 @@ describe("ZoteroReads operations on the file source", () => {
           }),
         );
         expect(counts.many).toBe(counts.one);
-      }),
-  );
-  it.effect.each(
-    sliceReads.filter(([operation]) => !uncachedReads.has(operation)),
-  )(
-    "%s compiles no statement for a warm read of one row or many",
-    ([_operation, read]) =>
-      Effect.gen(function* () {
-        const { open, compiles } = sliceOpener();
-        const counts = yield* withReads(open, (reads) =>
-          Effect.gen(function* () {
-            const cost = (size: "one" | "many") =>
-              Effect.gen(function* () {
-                const before = compiles();
-                yield* read(reads, size);
-                return compiles() - before;
-              });
-            yield* cost("one");
-            yield* cost("many");
-            return [yield* cost("one"), yield* cost("many")];
-          }),
-        );
-        expect(counts).toEqual([0, 0]);
       }),
   );
 

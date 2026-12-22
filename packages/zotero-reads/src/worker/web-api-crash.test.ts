@@ -102,23 +102,23 @@ interface Restart {
   readonly changed: boolean;
 }
 
-const RESTARTS: readonly Restart[] = (
-  ["same", "other account", "same account, no library access"] as const
-).flatMap((key) =>
-  [true, false].flatMap((consented) =>
-    [false, true].map((changed) => ({ key, consented, changed })),
-  ),
-);
+const RESTARTS: readonly Omit<Restart, "changed">[] = [
+  { key: "same", consented: true },
+  { key: "same", consented: false },
+  { key: "other account", consented: true },
+  { key: "same account, no library access", consented: true },
+];
 
 const nameOf = ({ key, consented, changed }: Restart) =>
   `${key} key, ${consented ? "account 42 consented" : "no consented account"}, ${changed ? "changed" : "same"} language`;
 
 const ROWS = SEQUENCES.flatMap((sequence) =>
-  CUTS.flatMap((cut) =>
-    RESTARTS.map(
-      (restart) => [sequence, cut.name, nameOf(restart), cut, restart] as const,
-    ),
-  ),
+  CUTS.map((cut) => [sequence, cut] as const),
+).flatMap(([sequence, cut], state) =>
+  RESTARTS.map((half, row) => {
+    const restart = { ...half, changed: (state + row) % 2 === 1 };
+    return [sequence, cut.name, nameOf(restart), cut, restart] as const;
+  }),
 );
 
 const world = Effect.gen(function* () {

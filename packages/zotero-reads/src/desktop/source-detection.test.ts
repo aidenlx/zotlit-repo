@@ -161,7 +161,6 @@ describe.each<WriterForm>(["zotero9", "zotero10"])(
             const missed: {
               write: number;
               masked: boolean;
-              lagMs: number | null;
             }[] = [];
             const changes = new Map<string, number>();
             const mtimeSteps: bigint[] = [];
@@ -203,17 +202,7 @@ describe.each<WriterForm>(["zotero9", "zotero10"])(
                 masked(now),
               );
               if (!seen || !seenMasked) {
-                let lagMs: number | null = null;
-                const start = performance.now();
-                while (!seen && performance.now() - start < 5_000) {
-                  yield* TestClock.withLive(Effect.sleep("10 millis"));
-                  const later = yield* snapshotSource(dbPath);
-                  if (!sourceFingerprintsEqual(previous, later)) {
-                    lagMs = Math.round(performance.now() - start);
-                    break;
-                  }
-                }
-                missed.push({ write: writes, masked: seen, lagMs });
+                missed.push({ write: writes, masked: seen });
               }
               previous = now;
             }

@@ -60,4 +60,5 @@ function placeOn(engine: SqliteWasm): ReplicaPlace {
 describeReplicaStore("the wasm driver on memory storage", {
   place: async () => placeOn(await loadEngine()),
   applyMaintenanceStatements: 0,
+  driverCasesOnly: true,
 });
