@@ -177,61 +177,54 @@ test.each([
   [
     { search: "type:journalArticle OR" },
     "search-hint",
-    "search='type:journalArticle'",
+    ["search='type:journalArticle'"],
   ],
   [
     { search: "type:journalArticle && year:2020" },
     "search-hint",
-    "search='type:journalArticle year:2020'",
+    ["search='type:journalArticle year:2020'"],
   ],
-  [
-    { search: "type:journalArticle OR year:2020" },
-    "invalid-search",
-    "same key",
-  ],
+  [{ search: "type:journalArticle OR year:2020" }, "invalid-search", []],
   [
     { fields: "formula.x", formulas: '{"x":"match.colorName"}' },
     "invalid-filter",
-    "formula",
+    [],
   ],
   [
     { from: "annotations", search: "model" },
     "search-incomplete",
-    "item.title.icontains",
+    ["filter='item.title.icontains(\"model\")'"],
   ],
-  [{ search: "model" }, "search-incomplete", "title.icontains"],
+  [
+    { search: "model" },
+    "search-incomplete",
+    ["filter='title.icontains(\"model\")'"],
+  ],
   [
     { search: "type:journalArticle", fields: "title,matches" },
     "matches-without-search",
-    "fields",
+    ["fields='[\"title\"]'"],
   ],
-  [{ sort: "relevance" }, "relevance-without-search", "sort"],
-  [{ filter: 'match.colorName == "red"' }, "match-without-search", "filter"],
-  [{ search: "memory OR type:book" }, "invalid-search", "No correction"],
-  [{ search: "" }, "invalid-search", "No correction"],
-  [{ search: "year:wrong" }, "invalid-search", "No correction"],
-  [{ search: "tag:not-a-tag" }, "unknown-search-value", "No correction"],
-  [{ group: "matches" }, "unknown-field", "group"],
-  [{ format: "csv" }, "invalid-argument", "No correction"],
-] as const)(
+  [{ sort: "relevance" }, "relevance-without-search", ["sort='[]'"]],
+  [{ filter: 'match.colorName == "red"' }, "match-without-search", []],
+  [{ search: "memory OR type:book" }, "invalid-search", []],
+  [{ search: "" }, "invalid-search", []],
+  [{ search: "year:wrong" }, "invalid-search", []],
+  [{ search: "tag:not-a-tag" }, "unknown-search-value", []],
+  [{ group: "matches" }, "unknown-field", []],
+  [{ format: "csv" }, "invalid-argument", []],
+])(
   "the cloud gives a supported recovery for %o",
-  async (args, code, action) => {
+  async (args, code, suggestions) => {
     const reply = JSON.parse(
       await worker.call<string>("library", "query", args),
     ) as {
-      diagnostic?: { code: string; hint: string; report: string[] };
-      warnings?: { code: string; hint: string; report: string[] }[];
+      diagnostic?: { code: string; suggestions: string[] };
+      warnings?: { code: string; suggestions: string[] }[];
     };
-    const messages = reply.warnings ?? [reply.diagnostic!];
-    expect(messages).toHaveLength(1);
-    for (const message of messages) {
-      expect(message.code).toBe(code);
-      expect(message.hint).toContain(action);
-      expect(message.report.at(-1)).toBe(message.hint);
-      expect(
-        unsupportedFeature("none", message.report.join(" ")),
-      ).toBeUndefined();
-    }
+    expect(reply.warnings ?? [reply.diagnostic]).toMatchObject([
+      { code, suggestions },
+    ]);
   },
 );
 
@@ -253,11 +246,8 @@ test.each([
   };
   const { diagnostic } = JSON.parse(
     await worker.call<string>("library", "query", args),
-  ) as { diagnostic: { suggestions: string[]; report: string[] } };
+  ) as { diagnostic: { suggestions: string[] } };
   expect(diagnostic.suggestions).toHaveLength(1);
-  expect(
-    unsupportedFeature("none", diagnostic.report.join(" ")),
-  ).toBeUndefined();
   for (const suggestion of diagnostic.suggestions) {
     const [correction] = guideCommands(`obsidian zotlit:query ${suggestion}`);
     const reply = await worker.call<string>("library", "query", {
