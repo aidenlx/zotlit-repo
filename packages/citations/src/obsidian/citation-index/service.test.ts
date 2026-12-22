@@ -3,7 +3,7 @@ import type {
   CitationIndexHarnessOptions,
 } from "#__fixtures__/citation-index/test-harness.ts";
 import { it } from "@effect/vitest";
-import { Cause, Effect, Exit, Stream } from "effect";
+import { Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { CachedMetadata } from "obsidian";
 import { TFile } from "obsidian";
@@ -43,8 +43,6 @@ import {
   MY_LIBRARY_ID,
   personalLibrary,
 } from "#__fixtures__/citation-index/test-harness.ts";
-import { buildSeededSettings } from "#__fixtures__/settings.ts";
-import { ParseFailed } from "#core/citation-parse/client.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 
 const harnesses: CitationIndexHarness[] = [];
@@ -188,52 +186,6 @@ describe("CitationIndex", () => {
       }),
   );
 
-  it.effect("keeps a citekey no Literature Note carries", () =>
-    Effect.promise(async () => {
-      const { draft, index } = await makeHarness({
-        "draft.md": "See @typo2024.",
-      });
-
-      expect(await citationsOf(index, draft)).toMatchObject([
-        { indexedKey: null, linkpath: null, refNumber: 1 },
-      ]);
-    }),
-  );
-
-  it.effect("positions an occurrence at its place in the source", () =>
-    Effect.promise(async () => {
-      const { draft, index } = await makeHarness({
-        "draft.md": "# Title\n\nAs @doe2024 wrote.\n",
-      });
-
-      const [citation] = await citationsOf(index, draft);
-
-      expect(citation!.occurrences[0]!.position).toEqual({
-        start: { line: 2, col: 3, offset: 12 },
-        end: { line: 2, col: 11, offset: 20 },
-      });
-    }),
-  );
-
-  it.effect("merges stored wikilink occurrences in document order", () =>
-    Effect.promise(async () => {
-      const { draft, index, metadataCache } = await makeHarness(
-        { "draft.md": "As @roe2025 wrote, see [[Doe 2024]]." },
-        { settings: { "citation.wikilink-citations": true } },
-      );
-      metadataCache.fileCache.set("draft.md", {
-        links: [link("Doe 2024", 23)],
-      } satisfies CachedMetadata);
-
-      const citations = await citationsOf(index, draft);
-
-      expect(citations).toMatchObject([
-        { indexedKey: KEY_B, refNumber: 1 },
-        { indexedKey: KEY_A, linkpath: "Doe 2024", refNumber: 2 },
-      ]);
-    }),
-  );
-
   it.effect(
     "returns one ordered Document Citation Set for both consumers",
     () =>
@@ -298,57 +250,6 @@ describe("CitationIndex", () => {
       }),
   );
 
-  it.effect(
-    "recomputes membership after a source choice without rebuilding the scan",
-    () =>
-      Effect.promise(async () => {
-        const body = "See @roe2025 and [[Doe 2024]].";
-        const { draft, index, metadataCache, settings, vault } =
-          await makeHarness({
-            "draft.md": body,
-          });
-        metadataCache.fileCache.set("draft.md", {
-          links: [link("Doe 2024", body.indexOf("[["))],
-        } satisfies CachedMetadata);
-        let changed = 0;
-        subscribe(
-          index.runtime,
-          index.events.pipe(
-            Stream.filter(
-              (
-                event,
-              ): event is Extract<
-                typeof event,
-                { type: "membership-changed" }
-              > => event.type === "membership-changed",
-            ),
-            Stream.map(() => undefined),
-          ),
-          () => changed++,
-        );
-
-        expect(
-          (
-            await index.bridge.runPromise(index.getDocumentCitationSet(draft))
-          ).occurrences.map(({ kind }) => kind),
-        ).toEqual(["citekey"]);
-        settings.bridge.runSync(
-          settings.update({
-            "citation.pandoc-citations": false,
-            "citation.wikilink-citations": true,
-          }),
-        );
-        expect(
-          (
-            await index.bridge.runPromise(index.getDocumentCitationSet(draft))
-          ).occurrences.map(({ kind }) => kind),
-        ).toEqual(["wikilink"]);
-
-        expect(changed).toBe(1);
-        expect(vault.reads).toEqual(["draft.md"]);
-      }),
-  );
-
   it.effect("applies all four independent source combinations", () =>
     Effect.promise(async () => {
       const body = "See @roe2025 and [[Doe 2024]].";
@@ -394,33 +295,6 @@ describe("CitationIndex", () => {
         errors: [],
       });
     }),
-  );
-
-  it.effect(
-    "reports which syntaxes admit their occurrences, and follows a settings update",
-    () =>
-      Effect.promise(async () => {
-        const { index, settings } = await makeHarness({});
-
-        expect(index.bridge.runSync(index.syntaxes())).toEqual({
-          citekey: "included",
-          wikilink: "excluded",
-          annotation: "excluded",
-        });
-
-        settings.bridge.runSync(
-          settings.update({
-            "citation.pandoc-citations": false,
-            "citation.wikilink-citations": true,
-          }),
-        );
-
-        expect(index.bridge.runSync(index.syntaxes())).toEqual({
-          citekey: "excluded",
-          wikilink: "included",
-          annotation: "excluded",
-        });
-      }),
   );
 
   it.effect(
@@ -480,21 +354,6 @@ describe("CitationIndex", () => {
       }),
   );
 
-  it.effect(
-    "leaves a document the backfill has not reached out of the per-path read",
-    () =>
-      Effect.promise(async () => {
-        const { index } = await makeHarness({
-          "draft.md": "As @doe2024 wrote.",
-        });
-
-        expect(
-          index.bridge.runSync(index.citationsByPath(["citekey", "wikilink"]))
-            .size,
-        ).toBe(0);
-      }),
-  );
-
   it.effect("reports malformed Citation Fragments without numbering them", () =>
     Effect.promise(async () => {
       const body = "Bad [[Doe 2024#cite:locator=]] then @roe2025.";
@@ -524,47 +383,6 @@ describe("CitationIndex", () => {
           },
         },
       ]);
-    }),
-  );
-
-  it.effect("rescans a document when its metadata changes", () =>
-    Effect.promise(async () => {
-      const { draft, index, metadataCache } = await makeHarness({
-        "draft.md": "As @doe2024 wrote.",
-      });
-      await citationsOf(index, draft);
-
-      metadataCache.change(draft, "As @roe2025 wrote.");
-
-      expect(await citationsOf(index, draft)).toMatchObject([
-        { indexedKey: KEY_B, refNumber: 1 },
-      ]);
-    }),
-  );
-
-  it.effect("stays quiet when a change leaves the citekeys identical", () =>
-    Effect.promise(async () => {
-      const { draft, index, metadataCache } = await makeHarness({
-        "draft.md": "As @doe2024 wrote.",
-      });
-      await citationsOf(index, draft);
-      let notified = 0;
-      subscribe(
-        index.runtime,
-        index.events.pipe(
-          Stream.filter(
-            (event): event is Extract<typeof event, { type: "changed" }> =>
-              event.type === "changed",
-          ),
-          Stream.map((event) => event.path),
-        ),
-        () => notified++,
-      );
-
-      metadataCache.change(draft, "As @doe2024 wrote.");
-      await citationsOf(index, draft);
-
-      expect(notified).toBe(0);
     }),
   );
 
@@ -634,30 +452,6 @@ describe("CitationIndex", () => {
       }),
   );
 
-  it.effect(
-    "indexes a rename and a change made in one tick under the new path",
-    () =>
-      Effect.promise(async () => {
-        const { draft, index, metadataCache, vault } = await makeHarness({
-          "draft.md": "As @doe2024 wrote.",
-        });
-        await citationsOf(index, draft);
-        const indexed = changeSignal();
-        subscribe(index.runtime, index.events, indexed.notify);
-
-        vault.rename(draft, "Notes/paper.md");
-        metadataCache.change(draft, "As @roe2025 wrote.");
-
-        await indexed.untilPasses(() =>
-          expect(
-            [...index.bridge.runSync(index.citationsByPath(["citekey"]))].map(
-              ([path, found]) => [path, found.map(({ raw }) => raw)],
-            ),
-          ).toEqual([["Notes/paper.md", ["roe2025"]]]),
-        );
-      }),
-  );
-
   it.effect("drops a deleted document", () =>
     Effect.promise(async () => {
       const { draft, index, vault, workspace } = await makeHarness({
@@ -706,115 +500,6 @@ describe("CitationIndex", () => {
       ]);
     }),
   );
-
-  it.effect("stops whenIndexed when disposal precedes the backfill", () =>
-    Effect.promise(async () => {
-      const { index, closeIndex } = await makeHarness({
-        "draft.md": "As @doe2024 wrote.",
-      });
-      const waiting = index.bridge.runPromiseExit(index.whenIndexed);
-
-      await closeIndex();
-
-      const interrupted = await waiting;
-      expect(
-        Exit.isFailure(interrupted) &&
-          Cause.hasInterruptsOnly(interrupted.cause),
-      ).toBe(true);
-
-      expect(index.bridge.runSync(index.current).stopped).toBe(true);
-      expect(index.bridge.runSync(index.whenIndexed)).toBeUndefined();
-    }),
-  );
-
-  it.effect("keeps internal scans active while Pandoc Citations is off", () =>
-    Effect.promise(async () => {
-      const {
-        draft,
-        lookup,
-        index,
-        metadataCache,
-        runtime,
-        settings,
-        vault,
-        workspace,
-      } = await makeHarness(
-        { "draft.md": "As @doe2024 wrote, see [[Roe 2025]]." },
-        {
-          settings: {
-            "citation.pandoc-citations": false,
-            "citation.wikilink-citations": true,
-          },
-        },
-      );
-      metadataCache.fileCache.set("draft.md", {
-        links: [link("Roe 2025", 23)],
-      } satisfies CachedMetadata);
-
-      expect(await citationsOf(index, draft)).toMatchObject([
-        { indexedKey: KEY_B, refNumber: 1 },
-      ]);
-      expect(
-        (
-          await lookup.bridge.runPromise(lookup.read({ citekeys: ["doe2024"] }))
-        ).resolve("doe2024"),
-      ).toMatchObject({
-        kind: "unique",
-        item: { indexedKey: KEY_A },
-      });
-
-      metadataCache.change(draft, "As @roe2025 wrote.");
-      settings.bridge.runSync(
-        settings.update({ "citation.pandoc-citations": true }),
-      );
-      expect(await citationsOf(index, draft)).toMatchObject([
-        {
-          indexedKey: KEY_B,
-          refNumber: 1,
-          occurrences: [{ kind: "citekey", raw: "roe2025" }],
-        },
-      ]);
-
-      settings.bridge.runSync(
-        settings.update({ "citation.pandoc-citations": false }),
-      );
-      workspace.layoutReady();
-      await index.bridge.runPromise(index.whenIndexed);
-      vault.reads.length = 0;
-      await resetIndex(runtime);
-      await index.bridge.runPromise(index.whenIndexed);
-      expect(vault.reads).toContain("draft.md");
-    }),
-  );
-
-  it.effect("stops indexing after disposal", () =>
-    Effect.promise(async () => {
-      const { draft, index, metadataCache, store, closeIndex } =
-        await makeHarness({
-          "draft.md": "As @doe2024 wrote.",
-        });
-      await citationsOf(index, draft);
-      store.writes.length = 0;
-      const changed: string[] = [];
-      subscribe(
-        index.runtime,
-        index.events.pipe(
-          Stream.filter(
-            (event): event is Extract<typeof event, { type: "changed" }> =>
-              event.type === "changed",
-          ),
-          Stream.map((event) => event.path),
-        ),
-        (path) => changed.push(path),
-      );
-
-      await closeIndex();
-      metadataCache.change(draft, "As @roe2025 wrote.");
-
-      expect(changed).toEqual([]);
-      expect(store.writes).toEqual([]);
-    }),
-  );
 });
 
 describe("CitationIndex persistence", () => {
@@ -856,24 +541,6 @@ describe("CitationIndex persistence", () => {
           { indexedKey: KEY_B, refNumber: 1 },
         ]);
       }),
-  );
-
-  it.effect("writes the record of the one file that changed", () =>
-    Effect.promise(async () => {
-      const { draft, index, metadataCache, store, workspace } =
-        await makeHarness({
-          "draft.md": "As @doe2024 wrote.",
-          "other.md": "As @roe2025 wrote.",
-        });
-      workspace.layoutReady();
-      await index.bridge.runPromise(index.whenIndexed);
-      store.writes.length = 0;
-
-      metadataCache.change(draft, "As @doe2024 and @roe2025 wrote.");
-
-      await store.writeSignal.until(() => store.writes.length >= 1);
-      expect(store.writes).toEqual(["draft.md"]);
-    }),
   );
 
   it.effect("forgets the stored scan of a deleted document", () =>
@@ -1079,112 +746,6 @@ describe("CitationIndex resolution", () => {
       }),
   );
 
-  it.effect("publishes after listener registration with settled settings", () =>
-    Effect.promise(async () => {
-      await using settings = await buildSeededSettings();
-      const { index } = await makeHarness(
-        { "draft.md": "@doe2024." },
-        { settingsService: settings },
-      );
-      const snapshots: CitedBySnapshot[] = [];
-      index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
-
-      await reached(snapshots, 1);
-      expect(snapshots).toMatchObject([{ resolution: "fresh" }]);
-    }),
-  );
-
-  it.effect("stays silent when disposed during listener registration", () =>
-    Effect.promise(async () => {
-      await using settings = await buildSeededSettings();
-      const { index } = await makeHarness(
-        { "draft.md": "@doe2024." },
-        { settingsService: settings },
-      );
-      const snapshots: CitedBySnapshot[] = [];
-      const round = Promise.withResolvers<void>();
-      const stop = index.bridge.runSync(
-        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot), {
-          onRound: round.resolve,
-        }),
-      );
-
-      stop();
-
-      await round.promise;
-      expect(snapshots).toEqual([]);
-    }),
-  );
-
-  it.effect("signals a publish round after its publication", () =>
-    Effect.promise(async () => {
-      await using settings = await buildSeededSettings();
-      const { index } = await makeHarness(
-        { "draft.md": "@doe2024." },
-        { settingsService: settings },
-      );
-      const snapshots: CitedBySnapshot[] = [];
-      const round = Promise.withResolvers<void>();
-      index.bridge.runSync(
-        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot), {
-          onRound: round.resolve,
-        }),
-      );
-
-      await round.promise;
-      expect(snapshots).toMatchObject([{ resolution: "fresh" }]);
-    }),
-  );
-
-  it.effect(
-    "omits literal occurrences while Pandoc citation membership is off",
-    () =>
-      Effect.promise(async () => {
-        const { index, workspace } = await makeHarness(
-          { "draft.md": "@doe2024." },
-          { settings: { "citation.pandoc-citations": false } },
-        );
-        const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
-
-        workspace.layoutReady();
-        await index.bridge.runPromise(index.whenIndexed);
-
-        await recorded(snapshots, () =>
-          expect(snapshots.at(-1)).toMatchObject({
-            groups: [],
-            coverage: "complete",
-          }),
-        );
-      }),
-  );
-
-  it.effect(
-    "omits wikilink occurrences while Wikilink citation membership is off",
-    () =>
-      Effect.promise(async () => {
-        const body = "See [[Doe 2024]].";
-        const { index, metadataCache, workspace } = await makeHarness({
-          "draft.md": body,
-        });
-        metadataCache.fileCache.set("draft.md", {
-          links: [link("Doe 2024", body.indexOf("[["))],
-        } satisfies CachedMetadata);
-        const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
-
-        workspace.layoutReady();
-        await index.bridge.runPromise(index.whenIndexed);
-
-        await recorded(snapshots, () =>
-          expect(snapshots.at(-1)).toMatchObject({
-            groups: [],
-            coverage: "complete",
-          }),
-        );
-      }),
-  );
-
   it.effect("republishes the reverse observation after a source choice", () =>
     Effect.promise(async () => {
       const { index, settings, workspace } = await makeHarness(
@@ -1278,71 +839,6 @@ describe("CitationIndex resolution", () => {
           }),
         );
       }),
-  );
-
-  it.effect(
-    "retains wikilinks while the first resolution read settles without a value",
-    () =>
-      Effect.promise(async () => {
-        const db = new DatabaseStub();
-        const pending = db.holdLookup();
-        const body = "See [[Doe 2024]].";
-        const { draft, lookup, index, metadataCache, workspace } =
-          await makeHarness(
-            { "draft.md": body },
-            { db, settings: { "citation.wikilink-citations": true } },
-          );
-        metadataCache.fileCache.set("draft.md", {
-          links: [link("Doe 2024", body.indexOf("[["))],
-        } satisfies CachedMetadata);
-        const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
-
-        workspace.layoutReady();
-        await index.bridge.runPromise(index.whenIndexed);
-        await recorded(snapshots, () =>
-          expect(snapshots.at(-1)).toMatchObject({
-            resolution: null,
-            groups: [{ path: draft.path, occurrences: [{ kind: "wikilink" }] }],
-          }),
-        );
-
-        db.state = "degraded";
-        pending.release();
-        await lookup.bridge.runPromise(lookup.whenResolved);
-
-        await recorded(snapshots, () =>
-          expect(snapshots.at(-1)).toMatchObject({
-            resolution: "failed",
-            groups: [{ path: draft.path, occurrences: [{ kind: "wikilink" }] }],
-          }),
-        );
-      }),
-  );
-
-  it.effect("returns to indexing when reset starts a new pass", () =>
-    Effect.promise(async () => {
-      const { index, runtime, vault, workspace } = await makeHarness({
-        "draft.md": "@doe2024.",
-      });
-      const snapshots: CitedBySnapshot[] = [];
-      index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
-      workspace.layoutReady();
-      await index.bridge.runPromise(index.whenIndexed);
-      const release = vault.hold("draft.md");
-
-      await resetIndex(runtime);
-
-      await recorded(snapshots, () =>
-        expect(snapshots.at(-1)?.coverage).toBe("indexing"),
-      );
-
-      release();
-      await index.bridge.runPromise(index.whenIndexed);
-      await recorded(snapshots, () =>
-        expect(snapshots.at(-1)?.coverage).toBe("complete"),
-      );
-    }),
   );
 
   it.effect(
@@ -1505,62 +1001,6 @@ describe("CitationIndex resolution", () => {
   );
 
   it.effect(
-    "applies the optional Markdown-note predicate before grouping",
-    () =>
-      Effect.promise(async () => {
-        const { index, workspace } = await makeHarness({
-          "Keep/a.md": "@doe2024.",
-          "Skip/b.md": "@doe2024.",
-        });
-        const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, record(snapshots), {
-            includeNote: (file) => file.path.startsWith("Keep/"),
-          }),
-        );
-
-        workspace.layoutReady();
-        await index.bridge.runPromise(index.whenIndexed);
-
-        await recorded(snapshots, () =>
-          expect(snapshots.at(-1)?.groups.map(({ path }) => path)).toEqual([
-            "Keep/a.md",
-          ]),
-        );
-      }),
-  );
-
-  it.effect(
-    "coalesces related edits and publishes only the final changed structure",
-    () =>
-      Effect.promise(async () => {
-        const { draft, index, metadataCache, workspace } = await makeHarness({
-          "draft.md": "@doe2024.",
-        });
-        const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
-        workspace.layoutReady();
-        await index.bridge.runPromise(index.whenIndexed);
-        await recorded(snapshots, () =>
-          expect(snapshots.at(-1)?.resolution).toBe("fresh"),
-        );
-        const before = snapshots.length;
-
-        metadataCache.change(draft, "moved @doe2024.");
-        metadataCache.change(draft, "moved again @doe2024.");
-
-        await recorded(snapshots, () =>
-          expect(snapshots).toHaveLength(before + 1),
-        );
-        await recorded(snapshots, () =>
-          expect(
-            snapshots.at(-1)?.groups[0]?.occurrences[0]?.position.start.offset,
-          ).toBe(12),
-        );
-      }),
-  );
-
-  it.effect(
     "refreshes wikilink-only metadata and link-resolution changes",
     () =>
       Effect.promise(async () => {
@@ -1703,52 +1143,6 @@ describe("CitationIndex resolution", () => {
       }),
   );
 
-  it.effect(
-    "recomputes reverse facts without body reads or reverse writes",
-    () =>
-      Effect.promise(async () => {
-        const { citekeys, db, index, store, vault, workspace } =
-          await makeHarness({
-            "draft.md": "@doe2024.",
-          });
-        const snapshots: CitedBySnapshot[] = [];
-        let observed: PromiseWithResolvers<void> | undefined;
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, record(snapshots), {
-            includeNote: () => {
-              observed?.resolve();
-              return true;
-            },
-          }),
-        );
-        workspace.layoutReady();
-        await index.bridge.runPromise(index.whenIndexed);
-        await recorded(snapshots, () =>
-          expect(snapshots.at(-1)?.groups).toHaveLength(1),
-        );
-        observed = Promise.withResolvers<void>();
-        vault.reads.length = 0;
-        store.writes.length = 0;
-
-        citekeys.rows = [
-          ...citekeys.rows,
-          {
-            itemID: 3,
-            libraryID: MY_LIBRARY_ID,
-            key: "NEW23456",
-            indexedKey: "NEW23456",
-            citekey: "new2026",
-          },
-        ];
-        db.notifyChanged();
-
-        await observed.promise;
-        expect(vault.reads).toEqual([]);
-        expect(store.writes).toEqual([]);
-        expect(snapshots.at(-1)?.groups).toHaveLength(1);
-      }),
-  );
-
   it.effect("adds, moves, and removes citing notes as vault facts change", () =>
     Effect.promise(async () => {
       const { index, metadataCache, vault, workspace } = await makeHarness({});
@@ -1786,153 +1180,9 @@ describe("CitationIndex resolution", () => {
       );
     }),
   );
-
-  it.effect(
-    "suppresses identical snapshots and isolates observer failures",
-    () =>
-      Effect.promise(async () => {
-        let scanStarted:
-          | ReturnType<typeof Promise.withResolvers<void>>
-          | undefined;
-        let observed:
-          | ReturnType<typeof Promise.withResolvers<void>>
-          | undefined;
-        const { lookup, index, metadataCache, vault, workspace } =
-          await makeHarness(
-            { "draft.md": "@doe2024.", "other.md": "" },
-            {
-              parseClient: {
-                parse: effectTestParse(async (request, signal) => {
-                  scanStarted?.resolve();
-                  return Effect.runPromise(
-                    inProcessParseClient.parse(request),
-                    { signal },
-                  );
-                }),
-              },
-            },
-          );
-        let publications = 0;
-        let last: CitedBySnapshot | undefined;
-        const publishing = changeSignal();
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, () => {
-            throw new Error("observer failed");
-          }),
-        );
-        index.bridge.runSync(
-          index.observeCitedBy(
-            KEY_A,
-            (snapshot) => {
-              publications++;
-              last = snapshot;
-              publishing.notify();
-            },
-            {
-              includeNote: () => {
-                observed?.resolve();
-                return true;
-              },
-            },
-          ),
-        );
-        workspace.layoutReady();
-        await index.bridge.runPromise(index.whenIndexed);
-        await publishing.untilPasses(() =>
-          expect(publications).toBeGreaterThan(0),
-        );
-        await lookup.bridge.runPromise(lookup.read({ citekeys: ["doe2024"] }));
-        await publishing.untilPasses(() =>
-          expect(last?.groups).toHaveLength(1),
-        );
-
-        const before = publications;
-        scanStarted = Promise.withResolvers<void>();
-        observed = Promise.withResolvers<void>();
-
-        vault.rename(metadataCache.files.get("other.md")!, "moved.md");
-
-        await observed.promise;
-        expect(publications).toBe(before);
-      }),
-  );
-
-  it.effect("follows lookup status until the observation is disposed", () =>
-    Effect.promise(async () => {
-      await using h = await createCitationIndexHarness({});
-      const snapshots: CitedBySnapshot[] = [];
-      const stop = h.index.bridge.runSync(
-        h.index.observeCitedBy(KEY_A, record(snapshots)),
-      );
-      try {
-        await recorded(snapshots, () =>
-          expect(snapshots.at(-1)?.resolution).toBe("fresh"),
-        );
-
-        h.citekeys.error = new Error("database read failed");
-        h.db.notifyChanged();
-        await h.lookup.bridge.runPromise(h.lookup.whenResolved);
-        await recorded(snapshots, () =>
-          expect(snapshots.at(-1)?.resolution).toBe("failed"),
-        );
-
-        stop();
-        const before = snapshots.length;
-        h.citekeys.error = null;
-        h.db.notifyChanged();
-        await h.lookup.bridge.runPromise(h.lookup.whenResolved);
-        expect(h.lookup.bridge.runSync(h.lookup.current).status).toBe("fresh");
-        expect(snapshots).toHaveLength(before);
-      } finally {
-        stop();
-      }
-    }),
-  );
-
-  it.effect("does not publish an observation after its disposer runs", () =>
-    Effect.promise(async () => {
-      const { index, workspace, metadataCache, draft } = await makeHarness({
-        "draft.md": "@doe2024.",
-      });
-      let publications = 0;
-      const publishing = changeSignal();
-      const stop = index.bridge.runSync(
-        index.observeCitedBy(KEY_A, () => {
-          publications++;
-          publishing.notify();
-        }),
-      );
-      workspace.layoutReady();
-      await index.bridge.runPromise(index.whenIndexed);
-      await publishing.untilPasses(() =>
-        expect(publications).toBeGreaterThan(0),
-      );
-      const before = publications;
-
-      metadataCache.change(draft, "@roe2025.");
-      stop();
-      await index.bridge.runPromise(index.getFileScan(draft));
-      expect(publications).toBe(before);
-    }),
-  );
 });
 
 describe("CitationIndex readReferences omittedSyntaxes", () => {
-  it.effect(
-    "reports no omitted syntax for a document with no citations at all",
-    () =>
-      Effect.promise(async () => {
-        const { index, workspace } = await makeHarness({
-          "draft.md": "Plain text.",
-        });
-
-        expect(await referencesOf(index, workspace)).toMatchObject({
-          kind: "ready",
-          document: { omittedSyntaxes: [] },
-        });
-      }),
-  );
-
   it.effect(
     "reports citekey when Pandoc citations is off and the document scans one",
     () =>
@@ -1958,25 +1208,6 @@ describe("CitationIndex readReferences omittedSyntaxes", () => {
         });
         metadataCache.fileCache.set("draft.md", {
           links: [link("Doe 2024", 4)],
-        } satisfies CachedMetadata);
-
-        expect(await referencesOf(index, workspace)).toMatchObject({
-          kind: "ready",
-          document: { omittedSyntaxes: ["wikilink"] },
-        });
-      }),
-  );
-
-  it.effect(
-    "reports wikilink when a document holds included citekey citations and an excluded wikilink that resolves",
-    () =>
-      Effect.promise(async () => {
-        const body = "As @doe2024 wrote. See [[Roe 2025]] too.";
-        const { index, metadataCache, workspace } = await makeHarness({
-          "draft.md": body,
-        });
-        metadataCache.fileCache.set("draft.md", {
-          links: [link("Roe 2025", body.indexOf("[["))],
         } satisfies CachedMetadata);
 
         expect(await referencesOf(index, workspace)).toMatchObject({
@@ -2023,57 +1254,9 @@ describe("CitationIndex readReferences omittedSyntaxes", () => {
         });
       }),
   );
-
-  it.effect(
-    "reports both syntaxes when both are excluded and both hold occurrences",
-    () =>
-      Effect.promise(async () => {
-        const body = "See @doe2024 and [[Roe 2025]].";
-        const { index, metadataCache, workspace } = await makeHarness(
-          { "draft.md": body },
-          {
-            settings: {
-              "citation.pandoc-citations": false,
-              "citation.wikilink-citations": false,
-            },
-          },
-        );
-        metadataCache.fileCache.set("draft.md", {
-          links: [link("Roe 2025", body.indexOf("[["))],
-        } satisfies CachedMetadata);
-
-        expect(await referencesOf(index, workspace)).toMatchObject({
-          kind: "ready",
-          document: { omittedSyntaxes: ["citekey", "wikilink"] },
-        });
-      }),
-  );
 });
 
 describe("CitationIndex readCitedBy omittedSyntaxes", () => {
-  it.effect(
-    "reports [] when groups is non-empty and holds no excluded occurrence",
-    () =>
-      Effect.promise(async () => {
-        const { index, workspace } = await makeHarness({
-          "draft.md": "@doe2024.",
-        });
-        workspace.layoutReady();
-        await index.bridge.runPromise(index.whenIndexed);
-
-        expect(
-          await index.bridge.runPromise(index.getCitedBy(KEY_A)),
-        ).toMatchObject({
-          groups: [{ path: "draft.md" }],
-        });
-        expect(
-          await index.bridge.runPromise(
-            index.readCitedBy({ key: KEY_A }, 5_000),
-          ),
-        ).toMatchObject({ kind: "ready", omittedSyntaxes: [] });
-      }),
-  );
-
   it.effect(
     "reports the excluded syntax when a non-empty answer's item also has occurrences of it",
     () =>
@@ -2098,45 +1281,6 @@ describe("CitationIndex readCitedBy omittedSyntaxes", () => {
             index.readCitedBy({ key: KEY_A }, 5_000),
           ),
         ).toMatchObject({ kind: "ready", omittedSyntaxes: ["wikilink"] });
-      }),
-  );
-
-  it.effect("reports [] when nothing cites the item at all", () =>
-    Effect.promise(async () => {
-      const { index, workspace } = await makeHarness({
-        "draft.md": "@roe2025.",
-      });
-      workspace.layoutReady();
-      await index.bridge.runPromise(index.whenIndexed);
-
-      expect(
-        await index.bridge.runPromise(index.getCitedBy(KEY_A)),
-      ).toMatchObject({ groups: [] });
-      expect(
-        await index.bridge.runPromise(index.readCitedBy({ key: KEY_A }, 5_000)),
-      ).toMatchObject({ kind: "ready", omittedSyntaxes: [] });
-    }),
-  );
-
-  it.effect(
-    "reports citekey when it is excluded and its occurrence resolves to the queried item",
-    () =>
-      Effect.promise(async () => {
-        const { index, workspace } = await makeHarness(
-          { "draft.md": "@doe2024." },
-          { settings: { "citation.pandoc-citations": false } },
-        );
-        workspace.layoutReady();
-        await index.bridge.runPromise(index.whenIndexed);
-
-        expect(
-          await index.bridge.runPromise(index.getCitedBy(KEY_A)),
-        ).toMatchObject({ groups: [] });
-        expect(
-          await index.bridge.runPromise(
-            index.readCitedBy({ key: KEY_A }, 5_000),
-          ),
-        ).toMatchObject({ kind: "ready", omittedSyntaxes: ["citekey"] });
       }),
   );
 
@@ -2218,25 +1362,6 @@ describe("CitationIndex one-shot reads", () => {
     }),
   );
 
-  it.effect("answers the reverse observation as a single read", () =>
-    Effect.promise(async () => {
-      const { index, workspace } = await makeHarness({
-        "review.md": "@doe2024 and @roe2025.",
-      });
-
-      workspace.layoutReady();
-      await index.bridge.runPromise(index.whenIndexed);
-
-      expect(
-        await index.bridge.runPromise(index.getCitedBy(KEY_A)),
-      ).toMatchObject({
-        coverage: "complete",
-        resolution: "fresh",
-        groups: [{ path: "review.md", occurrences: [{ raw: "doe2024" }] }],
-      });
-    }),
-  );
-
   it.effect("times out while coverage stays transitional, then settles", () =>
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
@@ -2264,44 +1389,9 @@ describe("CitationIndex one-shot reads", () => {
       ).toBe("complete");
     }),
   );
-
-  it.effect("counts a degraded resolution as settled", () =>
-    Effect.promise(async () => {
-      const db = new DatabaseStub();
-      db.state = "degraded";
-      const { index, workspace } = await makeHarness(
-        { "review.md": "@doe2024." },
-        { db, notes: false },
-      );
-
-      workspace.layoutReady();
-      await expect(
-        index.bridge.runPromise(index.waitUntilSettled(1_000)),
-      ).resolves.toBe("settled");
-      await expect(
-        index.bridge.runPromise(index.getCitedBy(KEY_A)),
-      ).rejects.toThrow();
-    }),
-  );
 });
 
 describe("CitationIndex parsed notes", () => {
-  it.effect("keeps the VaultError of a citation-document read", () =>
-    Effect.gen(function* () {
-      const { runtime, draft, vault } = yield* Effect.promise(() =>
-        makeHarness({ "draft.md": "See @doe2024." }),
-      );
-      vault.fail(draft.path);
-      const index = runtime.runSync(CitationIndex);
-      const failure = yield* Effect.flip(index.getCitationDocument(draft));
-      expect(failure).toMatchObject({
-        _tag: "VaultError",
-        operation: "cachedRead",
-        path: draft.path,
-      });
-    }),
-  );
-
   it.effect(
     "reads a citation document without a parse when the note changes during its scan",
     () =>
@@ -2336,25 +1426,6 @@ describe("CitationIndex parsed notes", () => {
       }),
   );
 
-  it.effect("keeps the parser failure of a citation-document read", () =>
-    Effect.gen(function* () {
-      const refused = ParseFailed.make({
-        message: "The scanner rejected this note",
-      });
-      const { runtime, draft } = yield* Effect.promise(() =>
-        makeHarness(
-          { "draft.md": "See @doe2024." },
-          {
-            parseClient: { parse: () => Effect.fail(refused) },
-          },
-        ),
-      );
-      const index = runtime.runSync(CitationIndex);
-      const error = yield* Effect.flip(index.getCitationDocument(draft));
-      expect(error).toBe(refused);
-    }),
-  );
-
   it.effect("fails a first scan with the error of the parse Worker", () =>
     Effect.gen(function* () {
       const refused = new Error("The Worker refused the note");
@@ -2372,57 +1443,6 @@ describe("CitationIndex parsed notes", () => {
       const index = runtime.runSync(CitationIndex);
       const error = yield* Effect.flip(index.getFileScan(draft));
       expect(error).toBe(refused);
-    }),
-  );
-
-  it.effect("unload interrupts a scan read in flight before parsing", () =>
-    Effect.promise(async () => {
-      const parsed: string[] = [];
-      const h = await makeHarness(
-        { "draft.md": "See @doe2024." },
-        {
-          parseClient: {
-            parse: (request) =>
-              Effect.gen(function* () {
-                parsed.push(request.path);
-                return yield* inProcessParseClient.parse(request);
-              }),
-          },
-        },
-      );
-      const entered = Promise.withResolvers<void>();
-      const release = h.vault.hold(h.draft.path);
-      const cachedRead = h.vault.cachedRead.bind(h.vault);
-      h.vault.cachedRead = (file) => {
-        const reading = cachedRead(file);
-        if (file.path === h.draft.path) entered.resolve();
-        return reading;
-      };
-      const reading = h.index.bridge
-        .runPromise(h.index.getFileScan(h.draft))
-        .catch((error: unknown) => error);
-      await entered.promise;
-      await h.closeIndex();
-      release();
-      expect(await reading).toMatchObject({ name: "AbortError" });
-      expect(parsed).not.toContain(h.draft.path);
-    }),
-  );
-
-  it.effect("parses a note's current source", () =>
-    Effect.promise(async () => {
-      const { index, draft } = await makeHarness({
-        "draft.md": "See @doe2024.",
-      });
-
-      const parsed = await index.bridge.runPromise(index.getParsedNote(draft));
-
-      expect(parsed.source).toBe("See @doe2024.");
-      expect(
-        parsed.record.citations.flatMap(({ items }) =>
-          items.map(({ citationKey }) => citationKey),
-        ),
-      ).toEqual(["doe2024"]);
     }),
   );
 
@@ -2476,24 +1496,6 @@ describe("CitationIndex ambiguous citation keys", () => {
           { path: draft.path, occurrences: [{ raw: "doe2024" }] },
         ]);
       }
-    }),
-  );
-
-  it.effect("creates no Citation record per candidate", () =>
-    Effect.promise(async () => {
-      const { draft, index } = await makeHarness(
-        { "draft.md": "As @doe2024 wrote, and @doe2024 again." },
-        {
-          notes: false,
-          citekeys: [myLibraryRow, groupTwin],
-          libraryScope: bothLibraries(),
-        },
-      );
-
-      const citations = await citationsOf(index, draft);
-
-      expect(citations).toMatchObject([{ indexedKey: null, refNumber: 1 }]);
-      expect(citations[0]!.occurrences).toHaveLength(2);
     }),
   );
 

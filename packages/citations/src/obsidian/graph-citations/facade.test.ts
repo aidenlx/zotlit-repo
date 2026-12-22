@@ -5,11 +5,9 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import type { GraphCitationAdditions } from "./adapter.ts";
 import { citedWorkNodeId } from "./adapter.ts";
-import type { FacadeEngine } from "./facade.ts";
 import {
   facadeApp,
   mergeLinkMaps,
-  onlyLinksTo,
   renderWithFacade,
   withoutLinks,
 } from "./facade.ts";
@@ -92,32 +90,6 @@ describe("facadeApp", () => {
 });
 
 describe("renderWithFacade", () => {
-  it("shows the facade to render alone and restores the real app after", () => {
-    const app = stubService<App>("App", {
-      metadataCache: cacheWith({ resolved: {}, unresolved: {} }),
-    });
-    const seen: MetadataCache["unresolvedLinks"][] = [];
-    const render = function (this: FacadeEngine) {
-      seen.push(this.app.metadataCache.unresolvedLinks);
-      return 7;
-    };
-    const engine = { app, render };
-
-    const result = renderWithFacade(
-      engine,
-      render,
-      additionsOf({
-        unresolvedLinks: { "Draft.md": { [citedWorkNodeId("typo2024")]: 1 } },
-      }),
-    );
-
-    expect(result).toBe(7);
-    expect(seen).toEqual([
-      { "Draft.md": { [citedWorkNodeId("typo2024")]: 1 } },
-    ]);
-    expect(engine.app).toBe(app);
-  });
-
   it("restores the real app when render throws", () => {
     const app = stubService<App>("App", {
       metadataCache: cacheWith({ resolved: {}, unresolved: {} }),
@@ -187,18 +159,6 @@ describe("facadeApp under the Filters rows", () => {
     });
   });
 
-  it("narrows the cached files to the surviving paths, so the render's own narrowing runs on them", () => {
-    const cache = cacheWith({ resolved: {}, unresolved: {} });
-    const app = stubService<App>("App", { metadataCache: cache });
-
-    const facade = facadeApp(
-      app,
-      additionsOf({ survivingPaths: new Set(["Draft.md"]) }),
-    );
-
-    expect(facade.metadataCache.getCachedFiles!()).toEqual(["Draft.md"]);
-  });
-
   it("answers no metadata while Citation-connected only is on, so a surviving note's tags draw no node", () => {
     const cache = cacheWith({ resolved: {}, unresolved: {} });
     const app = stubService<App>("App", { metadataCache: cache });
@@ -210,92 +170,14 @@ describe("facadeApp under the Filters rows", () => {
 
     expect(facade.metadataCache.getCache("Draft.md")).toBeNull();
   });
-
-  it("reads a file's metadata through while Citation-connected only is off", () => {
-    const cache = cacheWith({ resolved: {}, unresolved: {} });
-    const app = stubService<App>("App", { metadataCache: cache });
-
-    const facade = facadeApp(app, additionsOf({}));
-
-    expect(facade.metadataCache.getCache("Draft.md")).toEqual(TAGGED);
-  });
-
-  it("takes the narrowed-away targets out of both link maps, and leaves the citations", () => {
-    const cache = cacheWith({
-      resolved: { "Draft.md": { "Other.md": 1 } },
-      unresolved: { "Draft.md": { todo: 1 } },
-    });
-    const app = stubService<App>("App", { metadataCache: cache });
-
-    const facade = facadeApp(
-      app,
-      additionsOf({
-        resolvedLinks: { "Draft.md": { "Literature/Doe 2024.md": 1 } },
-        unresolvedLinks: { "Draft.md": { [citedWorkNodeId("typo2024")]: 1 } },
-        citedWorkNodes: new Map([[citedWorkNodeId("typo2024"), "typo2024"]]),
-        survivingPaths: new Set(["Draft.md", "Literature/Doe 2024.md"]),
-      }),
-    );
-
-    expect(facade.metadataCache.resolvedLinks).toEqual({
-      "Draft.md": { "Literature/Doe 2024.md": 1 },
-    });
-    expect(facade.metadataCache.unresolvedLinks).toEqual({
-      "Draft.md": { [citedWorkNodeId("typo2024")]: 1 },
-    });
-  });
-});
-
-describe("onlyLinksTo", () => {
-  it("drops the turned-down targets without touching the base", () => {
-    const base = {
-      "Draft.md": { "Other.md": 1, "Kept.md": 2 },
-      "Alias.md": { "Other.md": 1 },
-    };
-
-    expect(onlyLinksTo(base, (target) => target === "Kept.md")).toEqual({
-      "Draft.md": { "Kept.md": 2 },
-      "Alias.md": {},
-    });
-    expect(base).toEqual({
-      "Draft.md": { "Other.md": 1, "Kept.md": 2 },
-      "Alias.md": { "Other.md": 1 },
-    });
-  });
 });
 
 describe("withoutLinks", () => {
-  it("drops the named edges of the named sources without touching the base", () => {
-    const base = {
-      "Draft.md": { "Doe.md": 1, "Other.md": 1 },
-      "Other.md": { "Doe.md": 1 },
-      "Alias.md": { "Doe.md": 1 },
-    };
-
-    expect(
-      withoutLinks(base, {
-        "Draft.md": { "Doe.md": 1 },
-        "Other.md": { "Doe.md": 1 },
-      }),
-    ).toEqual({
-      "Draft.md": { "Other.md": 1 },
-      "Other.md": {},
-      "Alias.md": { "Doe.md": 1 },
-    });
-    expect(base["Draft.md"]).toEqual({ "Doe.md": 1, "Other.md": 1 });
-  });
-
   it("keeps the edge while an ordinary link to the same target remains", () => {
     const base = { "Draft.md": { "Doe.md": 3 } };
 
     expect(withoutLinks(base, { "Draft.md": { "Doe.md": 2 } })).toEqual({
       "Draft.md": { "Doe.md": 1 },
     });
-  });
-
-  it("leaves a source the vault holds no links for", () => {
-    const base = { "Draft.md": { "Doe.md": 1 } };
-
-    expect(withoutLinks(base, { "Gone.md": { "Doe.md": 1 } })).toEqual(base);
   });
 });

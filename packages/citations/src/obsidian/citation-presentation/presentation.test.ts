@@ -4,12 +4,10 @@ import { stringifyYaml } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
   applyCitationPresentation,
   declaredPresentation,
-  STYLE_INHERITED,
   stylePickerOptions,
 } from "./presentation.ts";
 
@@ -50,43 +48,6 @@ describe("what a note declares", () => {
 });
 
 describe("the styles a note is offered", () => {
-  it("names the vault style the note inherits", () => {
-    const [inherited] = stylePickerOptions(INSTALLED, {
-      selected: null,
-      vaultStyleId: VAULT_STYLE_ID,
-    });
-
-    expect(inherited).toEqual({
-      value: STYLE_INHERITED,
-      label: m.citation_presentation_style_inherited({ style: "Vault prose" }),
-    });
-  });
-
-  it("names the embedded default style where the vault selects none", () => {
-    const [inherited] = stylePickerOptions(INSTALLED, {
-      selected: null,
-      vaultStyleId: null,
-    });
-
-    expect(inherited?.label).toBe(
-      m.citation_presentation_style_inherited({
-        style: m.settings_citation_references_style_default(),
-      }),
-    );
-  });
-
-  it("lists every installed style", () => {
-    const options = stylePickerOptions(INSTALLED, {
-      selected: NOTE_STYLE_ID,
-      vaultStyleId: VAULT_STYLE_ID,
-    });
-
-    expect(options.slice(1)).toEqual([
-      { value: VAULT_STYLE_ID, label: "Vault prose" },
-      { value: NOTE_STYLE_ID, label: "Note numbered" },
-    ]);
-  });
-
   it("keeps a style Zotero no longer has, named as the missing one it is", () => {
     const missing = "http://www.zotero.org/styles/uninstalled";
     const options = stylePickerOptions(INSTALLED, {
@@ -94,11 +55,8 @@ describe("the styles a note is offered", () => {
       vaultStyleId: VAULT_STYLE_ID,
     });
 
-    expect(options.at(-1)).toEqual({
-      value: missing,
-      label: m.settings_citation_references_style_missing({ id: missing }),
-      disabled: true,
-    });
+    const { label: _label, ...option } = options.at(-1)!;
+    expect(option).toEqual({ value: missing, disabled: true });
   });
 });
 

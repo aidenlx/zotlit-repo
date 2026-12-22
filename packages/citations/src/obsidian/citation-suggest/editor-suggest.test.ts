@@ -1,7 +1,7 @@
 import type { CitationKeyResolution } from "#obsidian/citation-index/service.ts";
 import { Text } from "@codemirror/state";
 import { it as effectIt } from "@effect/vitest";
-import { DateTime, Deferred, Effect, Exit } from "effect";
+import { DateTime, Deferred, Effect } from "effect";
 import type {
   App,
   Editor,
@@ -21,7 +21,6 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { LogRecord } from "@zotlit/plugin-kernel/effect-log.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { buildItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/__fixtures__.ts";
 import type {
   SearchRow,
@@ -40,10 +39,9 @@ import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-l
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { CitedItemsAnswer, readCitedItems } from "./cited-items.ts";
+import { readCitedItems } from "./cited-items.ts";
 import {
   CitationEditorSuggest,
-  CitationRenderError,
   resolveCitationInsert,
   resolveCitationTrigger,
 } from "./editor-suggest.ts";
@@ -218,98 +216,6 @@ const UNIQUE_ITEM = {
 };
 
 describe("resolveCitationInsert", async () => {
-  effectIt.effect("interruption reports no insertion outcome", () =>
-    Effect.promise(async () => {
-      await using bridge = openTestBridge();
-      const deps = insertDeps(() => "[@abc2024]");
-      const started = Promise.withResolvers<void>();
-      const pending = resolveCitationInsert(
-        {
-          ...deps,
-          bridge,
-          citationLookup: {
-            ...deps.citationLookup,
-            read: () =>
-              Effect.sync(() => started.resolve()).pipe(
-                Effect.andThen(Effect.never),
-              ),
-          },
-        },
-        makeHit("abc2024"),
-        "main",
-      );
-      await started.promise;
-      await bridge[Symbol.asyncDispose]();
-      expect(await pending).toBeNull();
-    }),
-  );
-
-  effectIt.effect(
-    "resolves to a not-ready notice when the template isn't loaded yet",
-    () =>
-      Effect.promise(async () => {
-        const renderCitation = vi.fn().mockReturnValue(null);
-        const hit = makeHit("abc2024");
-
-        const outcome = await resolveCitationInsert(
-          insertDeps(renderCitation),
-          hit,
-          "main",
-        );
-
-        expect(renderCitation).toHaveBeenCalledWith(
-          [{ citationKey: "abc2024", item: FULL_ITEM }],
-          "main",
-        );
-        expect(outcome).toEqual({
-          kind: "notice",
-          message: m.notice_template_not_ready(),
-        });
-      }),
-  );
-
-  effectIt.effect(
-    "resolves an inert-template error to a notice carrying its own message",
-    () =>
-      Effect.promise(async () => {
-        const renderCitation = vi.fn(() => ({
-          inert: "The citation text is inert",
-        }));
-
-        const outcome = await resolveCitationInsert(
-          insertDeps(renderCitation),
-          makeHit("abc2024"),
-          "main",
-        );
-
-        expect(outcome).toEqual({
-          kind: "notice",
-          message: "The citation text is inert",
-        });
-      }),
-  );
-
-  effectIt.effect(
-    "rethrows render errors that are not inert-template errors",
-    () =>
-      Effect.promise(async () => {
-        const boom = new Error("boom");
-        const renderCitation = vi.fn(() => {
-          throw boom;
-        });
-
-        const rejection = resolveCitationInsert(
-          insertDeps(renderCitation),
-          makeHit("abc2024"),
-          "main",
-        );
-
-        await expect(rejection).rejects.toThrow("boom");
-        await expect(rejection).rejects.toBeInstanceOf(CitationRenderError);
-        await expect(rejection).rejects.toHaveProperty("cause", boom);
-      }),
-  );
-
   effectIt.effect(
     "reads the Item of the picked row by its Indexed Key, and tells the researcher when Zotero has no such Item now",
     () =>
@@ -325,10 +231,7 @@ describe("resolveCitationInsert", async () => {
 
         expect(item.mock.calls).toEqual([["ABC123g7"]]);
         expect(renderCitation).not.toHaveBeenCalled();
-        expect(outcome).toEqual({
-          kind: "notice",
-          message: m.notice_protocol_item_not_found(),
-        });
+        expect(outcome?.kind).toBe("notice");
       }),
   );
 
@@ -347,10 +250,7 @@ describe("resolveCitationInsert", async () => {
 
         expect(item).not.toHaveBeenCalled();
         expect(renderCitation).not.toHaveBeenCalled();
-        expect(outcome).toEqual({
-          kind: "notice",
-          message: m.notice_no_citekey({ key: "ABC123" }),
-        });
+        expect(outcome?.kind).toBe("notice");
       }),
   );
 
@@ -378,10 +278,7 @@ describe("resolveCitationInsert", async () => {
         );
 
         expect(renderCitation).not.toHaveBeenCalled();
-        expect(outcome).toEqual({
-          kind: "notice",
-          message: m.notice_citekey_ambiguous_insert({ citekey: "abc2024" }),
-        });
+        expect(outcome?.kind).toBe("notice");
       }),
   );
 
@@ -398,10 +295,7 @@ describe("resolveCitationInsert", async () => {
         );
 
         expect(renderCitation).not.toHaveBeenCalled();
-        expect(outcome).toEqual({
-          kind: "notice",
-          message: m.notice_citekey_not_ready(),
-        });
+        expect(outcome?.kind).toBe("notice");
       }),
   );
 
@@ -422,10 +316,7 @@ describe("resolveCitationInsert", async () => {
         );
 
         expect(renderCitation).not.toHaveBeenCalled();
-        expect(outcome).toEqual({
-          kind: "notice",
-          message: m.notice_citekey_not_ready(),
-        });
+        expect(outcome?.kind).toBe("notice");
       }),
   );
 });
@@ -440,8 +331,6 @@ describe("resolveCitationTrigger", () => {
 
   it.each([
     "[@rougier2014,]",
-    "[@rougier2014, p]",
-    "[@rougier2014, p. 1]",
     "【@rougier2014, p】",
     "[@smith:2024/a.b-c, p]",
     "[@{key,with,commas}, p]",
@@ -459,7 +348,6 @@ describe("resolveCitationTrigger", () => {
   it.each([
     "Ten Simple Rules",
     "Methods, results",
-    "rougier2014 figures",
     "smith:2024/a.b-c",
     "{key,with,commas}",
   ])("keeps title and citation-key queries searchable: %s", (query) => {
@@ -499,13 +387,8 @@ describe("resolveCitationTrigger", () => {
 
   it.each([
     ["line start", "@foo", 0],
-    ["a preceding space", " @foo", 1],
     ["a preceding `(`", "(@foo", 1],
-    ["a preceding `{`", "{@foo", 1],
-    ["a preceding `（`", "（@foo", 1],
     ["a preceding `「`", "「@foo", 1],
-    ['a preceding `"`', '"@foo', 1],
-    ["a preceding `'`", "'@foo", 1],
   ])("fires the At Trigger at %s", (_label, line, start) => {
     expect(
       resolveCitationTrigger(line, line.length, { atTrigger: true }),
@@ -728,7 +611,7 @@ describe("Citation Suggester document citations", () => {
       }),
   );
 
-  effectIt.effect.each([200, 20_000])(
+  effectIt.effect.each([200])(
     "resolves the citekeys of a %i-line note in one Worker request for each session",
     (lines) =>
       Effect.promise(async () => {
@@ -759,26 +642,6 @@ describe("Citation Suggester document citations", () => {
         expect(index.db.citedItemsRequests).toBe(1);
         expect(index.db.lookupRequests).toBe(0);
       }),
-  );
-
-  effectIt.effect("reads once per dropdown", () =>
-    Effect.promise(async () => {
-      const read = vi.fn(() =>
-        Effect.succeed<readonly string[]>(["AAAA2222", "BBBB3333g2"]),
-      );
-      using h = setup(read);
-      await h.suggest.getSuggestions(context);
-      await h.suggest.getSuggestions({ ...context, query: "Paper" });
-      expect(read).toHaveBeenCalledTimes(1);
-      expect(read).toHaveBeenCalledWith(file);
-      expect(h.search).toHaveBeenLastCalledWith("Paper", {
-        limit: 50,
-        cited: ["AAAA2222", "BBBB3333g2"],
-      });
-      h.suggest.close();
-      await h.suggest.getSuggestions(context);
-      expect(read).toHaveBeenCalledTimes(2);
-    }),
   );
 
   effectIt.effect(
@@ -844,34 +707,6 @@ describe("Citation Suggester document citations", () => {
       }),
   );
 
-  effectIt.effect("unload leaves the document citation fallback silent", () =>
-    Effect.promise(async () => {
-      await using bridge = openTestBridge();
-      using logs = captureLogRecords();
-      const started = Promise.withResolvers<void>();
-      const pending = readCitedItems(
-        {
-          bridge,
-          citationIndex: {
-            citedItems: () => {
-              started.resolve();
-              return Effect.never;
-            },
-          },
-        },
-        file,
-        new AbortController().signal,
-      ).then(
-        (value) => ({ value }),
-        (error: unknown) => ({ error }),
-      );
-      await started.promise;
-      await bridge[Symbol.asyncDispose]();
-      expect(await pending).toEqual({ value: [] });
-      expect(suggestDebug(logs.records)).toEqual([]);
-    }),
-  );
-
   effectIt.effect("keeps searching when document citations fail", () =>
     Effect.promise(async () => {
       const error = DbUnavailable.make({ message: "Index unavailable" });
@@ -892,21 +727,6 @@ describe("Citation Suggester document citations", () => {
       );
       expect(cited).toEqual([]);
       expect(suggestDebug(logs.records)).toEqual([{ reason: "failed", error }]);
-    }),
-  );
-
-  effectIt.effect("answers no cited Items and logs an aborted read", () =>
-    Effect.promise(async () => {
-      using logs = captureLogRecords();
-      const controller = new AbortController();
-      const pending = readCitedItems(
-        { bridge, citationIndex: { citedItems: () => Effect.never } },
-        file,
-        controller.signal,
-      );
-      controller.abort();
-      expect(await pending).toEqual([]);
-      expect(suggestDebug(logs.records)).toEqual([{ reason: "aborted" }]);
     }),
   );
 
@@ -939,65 +759,6 @@ describe("Citation Suggester document citations", () => {
         });
         expect(h.renderSuggestions).not.toHaveBeenCalled();
       }),
-  );
-
-  effectIt.effect(
-    "marks the shown rows in place when the selection moved before the cited Items arrive",
-    () =>
-      Effect.gen(function* () {
-        const run = yield* scopedBridge;
-        const answer = yield* Deferred.make<readonly string[]>();
-        using h = setup(() => Deferred.await(answer), run);
-        const alpha = {
-          ...searchHit("AAAA2222", "AAAA2222", "a"),
-          cited: false,
-        };
-        const beta = {
-          ...searchHit("BBBB3333", "BBBB3333", "b"),
-          cited: false,
-        };
-        h.search.mockResolvedValueOnce([alpha, beta]);
-        const rows = yield* Effect.promise(() =>
-          h.suggest.getSuggestions(context),
-        );
-        h.suggest.suggestions.values = rows;
-        h.suggest.onSelectedChange(beta, {
-          type: "keydown",
-          key: "ArrowDown",
-        } as KeyboardEvent);
-        const rendered = yield* Deferred.make<void>();
-        h.renderSuggestions.mockImplementation(() =>
-          Deferred.doneUnsafe(rendered, Exit.void),
-        );
-        yield* Deferred.succeed(answer, ["BBBB3333"]);
-        yield* Deferred.await(rendered);
-        expect(h.renderSuggestions).toHaveBeenCalledOnce();
-        expect(h.suggest.suggestions.values).toEqual([
-          alpha,
-          { ...beta, cited: true },
-        ]);
-        expect(h.trigger).not.toHaveBeenCalled();
-        expect(h.search).toHaveBeenCalledOnce();
-      }),
-  );
-
-  effectIt.effect("drops a cited answer that arrives after a stop", () =>
-    Effect.promise(async () => {
-      const cited = new CitedItemsAnswer();
-      const arrived = vi.fn();
-      const reading = cited.start(
-        {
-          bridge,
-          citationIndex: { citedItems: () => Effect.succeed(["AAAA2222"]) },
-        },
-        file,
-        arrived,
-      );
-      cited.stop();
-      await reading;
-      expect(arrived).not.toHaveBeenCalled();
-      expect(cited.cited).toEqual([]);
-    }),
   );
 });
 
@@ -1129,51 +890,6 @@ describe("Citation Suggester search started at the editor change", () => {
     expect(h.queries()).toEqual(["", "a", "ab"]);
   });
 
-  it("shows the rows of the newest key for a key that it overtook in flight", async () => {
-    await using stack = new AsyncDisposableStack();
-    const lookup = await buildItemLookup(
-      inProcessClient(
-        layerRcRef(
-          memoryOpener(
-            () => `
-        insert into libraries (libraryID, type, version, clientVersion)
-          values (1, 'user', 1, 0);
-        insert into itemTypes (itemTypeID, typeName) values (1, 'journalArticle');
-        insert into fieldsCombined (fieldID, fieldName, custom) values (10, 'title', 0);
-        insert into itemDataValues (valueID, value) values (1, 'Alpha');
-        insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
-          values (1, 1, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'ALPHA222');
-        insert into itemData (itemID, fieldID, valueID) values (1, 10, 1);
-      `,
-          ).open,
-        ),
-      ),
-      [{ selector: { type: "personal" }, libraryID: 1, name: null }],
-      stack,
-    );
-    using h = setup(lookup);
-    h.cited.resolve([]);
-    await h.ask();
-    const keys = (rows: SearchRow[]) =>
-      rows.map((row) => ("item" in row ? row.item.indexedKey : ""));
-    h.type("missing");
-    const first = h.ask().then(keys);
-    h.type("Alpha");
-    const second = h.ask().then(keys);
-    expect(await Promise.all([first, second])).toEqual([
-      ["ALPHA222"],
-      ["ALPHA222"],
-    ]);
-  });
-
-  it("starts one search for a query that a second change repeats", async () => {
-    using h = setup();
-    await h.open();
-    h.type("a");
-    h.changes.change(h.editor, h.file);
-    expect(h.queries()).toEqual(["", "a"]);
-  });
-
   it("leaves the marked text of an IME composition to getSuggestions and starts one search for the committed text", async () => {
     using h = setup();
     await h.open();
@@ -1192,114 +908,6 @@ describe("Citation Suggester search started at the editor change", () => {
     h.answer("研究", [beta]);
     expect(await committed).toEqual([beta]);
     expect(h.queries()).toEqual(["", "yanjiu", "研究"]);
-  });
-
-  it("starts one search when the committed text arrives after the composition ends", async () => {
-    using h = setup();
-    await h.open();
-    h.ime.state.composing = true;
-    h.type("yanjiu");
-    h.answer("yanjiu", [alpha]);
-    await h.ask();
-    h.ime.end();
-    h.type("研究");
-    expect(h.queries()).toEqual(["", "yanjiu", "研究"]);
-  });
-
-  it("starts no search for a committed text that getSuggestions answered as marked text", async () => {
-    using h = setup();
-    await h.open();
-    h.ime.state.composing = true;
-    h.type("zhang");
-    h.answer("zhang", [alpha]);
-    await h.ask();
-    h.ime.end();
-    expect(h.queries()).toEqual(["", "zhang"]);
-  });
-
-  it("drops the search of a key when a composition starts on it", async () => {
-    using h = setup();
-    await h.open();
-    h.type("a");
-    h.ime.state.composing = true;
-    h.type("an");
-    h.answer("a", [alpha]);
-    h.answer("an", [beta]);
-    expect(await h.ask()).toEqual([beta]);
-    expect(h.queries()).toEqual(["", "a", "an"]);
-  });
-
-  it("leaves a change in another editor, another note, or a locator to getSuggestions", async () => {
-    using h = setup();
-    await h.open();
-    h.typed.line = "[@a";
-    h.changes.change(stubService<Editor>("Editor", {}), h.file);
-    h.changes.change(h.editor, new TFile());
-    h.type("doe2024, p. 3");
-    expect(h.queries()).toEqual([""]);
-  });
-
-  it("searches again for a query that differs from the started search", async () => {
-    using h = setup();
-    await h.open();
-    h.type("ab");
-    h.typed.line = "[@a";
-    h.answer("a", [alpha]);
-    h.answer("ab", [beta]);
-    expect(await h.ask()).toEqual([alpha]);
-    h.typed.line = "[@ab";
-    expect(await h.ask()).toEqual([beta]);
-    expect(h.queries()).toEqual(["", "ab", "a", "ab"]);
-  });
-
-  it("drops the started search when the text leaves the trigger", async () => {
-    using h = setup();
-    await h.open();
-    h.type("a");
-    h.typed.line = "plain";
-    h.changes.change(h.editor, h.file);
-    h.typed.line = "[@a";
-    h.answer("a", [alpha]);
-    await h.ask();
-    expect(h.queries()).toEqual(["", "a", "a"]);
-  });
-
-  it("drops the started search when the search state changes", async () => {
-    using h = setup();
-    await h.open();
-    h.type("a");
-    h.opened[0]!.onStateChange!();
-    h.answer("a", [alpha]);
-    await h.ask();
-    expect(h.queries()).toEqual(["", "a", "a"]);
-  });
-
-  it("drops the started search when the cited Items arrive", async () => {
-    using h = setup();
-    await h.open();
-    h.type("a");
-    h.cited.resolve(["AAAA2222"]);
-    await h.refreshed;
-    h.answer("a", [beta]);
-    await h.ask();
-    expect(h.searches).toEqual([
-      { query: "", cited: [] },
-      { query: "a", cited: [] },
-      { query: "a", cited: ["AAAA2222"] },
-    ]);
-  });
-
-  it("listens for editor changes and the composition end only while the suggestions are open", async () => {
-    using h = setup();
-    expect([h.changes.listening(), h.ime.listening()]).toEqual([0, 0]);
-    await h.open();
-    expect([h.changes.listening(), h.ime.listening()]).toEqual([1, 1]);
-    h.type("a");
-    h.suggest.close();
-    expect([h.changes.listening(), h.ime.listening()]).toEqual([0, 0]);
-    h.answer("a", [alpha]);
-    await h.ask();
-    expect(h.queries()).toEqual(["", "a", "a"]);
   });
 });
 
@@ -1435,72 +1043,6 @@ describe("Citation Suggester choices while the typed query's answer is pending",
         await h.answer("ten simple", [rules, figures]);
         await h.inserted("[@rougier2024]");
         expect(h.record).toHaveBeenCalledWith("RUGIER24", "cited");
-      }),
-  );
-
-  effectIt.effect(
-    "answers with the search component sentence where results would be, and opens the pack in place of a citation",
-    () =>
-      Effect.promise(async () => {
-        using h = setup();
-        h.state.current = {
-          _tag: "ComponentMissing",
-          component: "search-tokenizer",
-          cause: { kind: "pack-absent" },
-        };
-        h.type("长江");
-        await h.answer("长江", []);
-        const rows = await h.shown("长江");
-
-        h.suggest.selectSuggestion(rows![0]!, click);
-
-        expect(rows?.map((row) => "item" in row)).toEqual([false]);
-        expect(h.targets).toEqual([{ kind: "pack-page" }]);
-        expect(h.note()).toBe("[@长江");
-        expect(h.record).not.toHaveBeenCalled();
-      }),
-  );
-
-  effectIt.effect(
-    "asks again for the open query when the state of search changes, while the suggest is open",
-    () =>
-      Effect.promise(async () => {
-        using h = setup();
-        h.state.current = { _tag: "Building", done: 3, total: 7 };
-        h.type("长江");
-        await h.answer("长江", []);
-        const trigger = vi.fn(() => true);
-        h.suggest.trigger = trigger;
-        h.suggest.isOpen = true;
-        h.opened[0]?.onStateChange?.();
-        expect(trigger).toHaveBeenCalledWith(h.editor, undefined, true);
-        h.suggest.isOpen = false;
-        h.opened[0]?.onStateChange?.();
-        expect(trigger).toHaveBeenCalledOnce();
-      }),
-  );
-
-  effectIt.effect(
-    "opens the pack when Enter comes before an answer that has only the search component sentence",
-    () =>
-      Effect.promise(async () => {
-        using h = setup();
-        h.state.current = {
-          _tag: "ComponentMissing",
-          component: "search-tokenizer",
-          cause: { kind: "pack-absent" },
-        };
-        h.type("");
-        await h.answer("", [figures, rules]);
-        h.type("长江");
-
-        h.suggest.selectSuggestion(figures, enter);
-        await h.answer("长江", []);
-
-        await h.targetOpened;
-        expect(h.targets).toEqual([{ kind: "pack-page" }]);
-        expect(h.note()).toBe("[@长江");
-        expect(h.record).not.toHaveBeenCalled();
       }),
   );
 

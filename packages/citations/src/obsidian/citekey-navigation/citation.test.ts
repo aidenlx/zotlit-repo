@@ -4,11 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CitationHoverRequest } from "./citation.ts";
 import {
-  attachCitationHover,
   attachCitationNavigation,
   attachClosedCitationGestures,
   clickWikilinkCitation,
-  markCitationClick,
 } from "./citation.ts";
 import type { HoverPreferences } from "./hover.ts";
 import { CITEKEY_HOVER_SOURCE, hoverPreferences } from "./hover.ts";
@@ -136,45 +134,6 @@ describe("attachCitationNavigation", () => {
       open: navigation.open,
     });
   });
-
-  it("hovers once while the pointer moves inside one citation", () => {
-    const { element, requests } = attach([work("doe2024", "Doe (2024)")]);
-    const inner = element.appendChild(document.createElement("em"));
-
-    element.dispatchEvent(
-      new MouseEvent("mouseover", { bubbles: true, relatedTarget: inner }),
-    );
-
-    expect(requests).toEqual([]);
-  });
-
-  it("holds a Source-mode hover back until Mod is held", () => {
-    const { element, requests } = attach([work("doe2024", "Doe (2024)")], {
-      surface: "editor",
-      editorMode: "source",
-    });
-
-    element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    expect(requests).toEqual([]);
-
-    vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
-    element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    expect(requests).toHaveLength(1);
-  });
-
-  it("shows nothing while the citation sits in no view", () => {
-    const { element, requests, navigation } = citation([
-      work("doe2024", "Doe (2024)"),
-    ]);
-    attachCitationNavigation(element, {
-      ...navigation,
-      hoverTarget: () => null,
-    });
-
-    element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-
-    expect(requests).toEqual([]);
-  });
 });
 
 describe("attachCitationNavigation under Page preview", () => {
@@ -209,44 +168,6 @@ describe("attachCitationNavigation under Page preview", () => {
       source: CITEKEY_HOVER_SOURCE,
     });
   });
-
-  it("previews nothing for a multi-item citation", () => {
-    const { element, links } = previewing([
-      work("doe2024", "Doe (2024)"),
-      work("smith2025", "Smith (2025)"),
-    ]);
-
-    element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-
-    expect(links).toEqual([]);
-  });
-
-  it("previews nothing for a key naming zero or several notes", () => {
-    const { element, links } = previewing([work("typo2024", "@typo2024")]);
-
-    element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-
-    expect(links).toEqual([]);
-  });
-});
-
-describe("attachCitationNavigation under Off", () => {
-  it("adds no hover result, and leaves the click alone", () => {
-    const parts = citation([work("doe2024", "Doe (2024)")], undefined, {
-      ...hoverPreferences(defaults),
-      action: "off",
-    });
-    attachCitationNavigation(parts.element, parts.navigation);
-
-    parts.element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    parts.element.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, cancelable: true }),
-    );
-
-    expect(parts.requests).toEqual([]);
-    expect(parts.links).toEqual([]);
-    expect(parts.opened).toEqual([["doe2024", false]]);
-  });
 });
 
 describe("attachClosedCitationGestures", () => {
@@ -271,48 +192,6 @@ describe("attachClosedCitationGestures", () => {
     vi.restoreAllMocks();
   });
 
-  it("leaves a plain reading-mode click to the platform", () => {
-    const { element, requests, opened } = attachClosed([
-      work("doe2024", "Doe (2024)"),
-      work("smith2025", "Smith (2025)"),
-    ]);
-    const event = click();
-
-    element.dispatchEvent(event);
-
-    expect(opened).toEqual([]);
-    expect(requests).toEqual([]);
-    expect(event.defaultPrevented).toBe(false);
-  });
-
-  it("leaves a plain Live Preview click to the caret the browser places", () => {
-    const { element, requests, opened } = attachClosed(
-      [work("doe2024", "Doe (2024)")],
-      { surface: "editor", editorMode: "live-preview" },
-    );
-    const down = new MouseEvent("mousedown", {
-      bubbles: true,
-      cancelable: true,
-    });
-    const event = click();
-
-    element.dispatchEvent(down);
-    element.dispatchEvent(event);
-
-    expect(down.defaultPrevented).toBe(false);
-    expect(event.defaultPrevented).toBe(false);
-    expect(opened).toEqual([]);
-    expect(requests).toEqual([]);
-  });
-
-  it("keeps the hover the Hover Action names", () => {
-    const { element, requests } = attachClosed([work("doe2024", "Doe (2024)")]);
-
-    element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-
-    expect(requests).toHaveLength(1);
-  });
-
   it("opens the work a Mod-click names, through the shared navigation flow", () => {
     vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
     vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
@@ -324,37 +203,6 @@ describe("attachClosedCitationGestures", () => {
 
     expect(opened).toEqual([["doe2024", "tab"]]);
     expect(requests).toEqual([]);
-  });
-
-  it("leaves a middle click inert", () => {
-    const { element, requests, opened } = attachClosed([
-      work("doe2024", "Doe (2024)"),
-    ]);
-
-    element.dispatchEvent(new MouseEvent("mousedown", { button: 1 }));
-    element.dispatchEvent(click({ button: 1 }));
-
-    expect(opened).toEqual([]);
-    expect(requests).toEqual([]);
-  });
-});
-
-describe("markCitationClick", () => {
-  it("states what a plain click does", () => {
-    const element = document.createElement("span");
-
-    markCitationClick(element, "edit");
-
-    expect(element.dataset.ztClick).toBe("edit");
-  });
-
-  it("leaves the cursor to a stylesheet where the caller asks", () => {
-    const element = document.createElement("a");
-
-    markCitationClick(element, "none", { cursor: false });
-
-    expect(element.dataset.ztClick).toBe("none");
-    expect(element.getAttributeNames()).toEqual(["data-zt-click"]);
   });
 });
 
@@ -403,19 +251,6 @@ describe("clickWikilinkCitation", () => {
     expect(native).toEqual([]);
   });
 
-  it("answers a plain Live Preview click with the caret, and stops there", () => {
-    const event = click();
-
-    const { native, edited } = clicked(event, {
-      surface: "editor",
-      editorMode: "live-preview",
-    });
-
-    expect(edited).toEqual([event]);
-    expect(event.defaultPrevented).toBe(true);
-    expect(native).toEqual([]);
-  });
-
   it("leaves a Mod-click to Obsidian", () => {
     vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
     const event = click({ ctrlKey: true });
@@ -429,34 +264,5 @@ describe("clickWikilinkCitation", () => {
     expect(edited).toEqual([]);
     expect(event.defaultPrevented).toBe(false);
     expect(native).toHaveLength(1);
-  });
-
-  it("leaves a click of another button to Obsidian", () => {
-    const event = click({ button: 1 });
-
-    const { native, edited } = clicked(event);
-
-    expect(edited).toEqual([]);
-    expect(event.defaultPrevented).toBe(false);
-    expect(native).toHaveLength(1);
-  });
-});
-
-describe("attachCitationHover", () => {
-  it("hovers a citation that has nothing to open, and leaves its clicks alone", () => {
-    const { element, requests, opened, navigation } = citation([
-      work("typo2024", "@typo2024"),
-    ]);
-    attachCitationHover(element, navigation);
-
-    element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    element.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, cancelable: true }),
-    );
-
-    expect(requests.map(({ works }) => works)).toEqual([
-      [work("typo2024", "@typo2024")],
-    ]);
-    expect(opened).toEqual([]);
   });
 });

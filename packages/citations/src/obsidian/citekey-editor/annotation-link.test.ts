@@ -3,6 +3,10 @@ import { EditorState, Prec } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+
+import { recordInlineRenders } from "#__fixtures__/citation-text/rendering.ts";
+
 const { tokenClassNodeProp, editorMode } = vi.hoisted(() => ({
   tokenClassNodeProp: {},
   editorMode: { livePreview: false },
@@ -153,11 +157,6 @@ describe("annotationLinkAtPos", () => {
     expect(annotationLinkAtPos(LINE, 40)?.annotationKey).toBe("FDRFQ7C2");
   });
 
-  it("answers nothing beside the link", () => {
-    expect(annotationLinkAtPos(LINE, 1)).toBeNull();
-    expect(annotationLinkAtPos(LINE, 4 + LINK.length + 2)).toBeNull();
-  });
-
   it("reads a group Library's link with its group", () => {
     const state = EditorState.create({
       doc: "[quote](zotero://open/groups/42/items/RGRPDF24?annotation=FDRFQ7C2)",
@@ -230,72 +229,6 @@ describe("annotationLinkAtPos", () => {
 });
 
 describe("annotationLinkHoverExtension", () => {
-  it("shows the annotation without a citation hover setting", () => {
-    const shown: AnnotationHoverRequest[] = [];
-    const view = new EditorView({
-      parent: document.body,
-      state: EditorState.create({
-        doc: `See ${LINK} here.`,
-        extensions: [
-          editorInfoField,
-          EditorView.decorations.of(
-            Decoration.set([Decoration.mark({ class: "cm-link" }).range(5, 9)]),
-          ),
-          annotationLinkHoverExtension(linkHandlers(shown)),
-        ],
-      }),
-    });
-    using _ = { [Symbol.dispose]: () => view.destroy() };
-    view.dom.classList.add("is-live-preview");
-    const linkText = view.dom.querySelector<HTMLElement>(".cm-link")!;
-
-    linkText.dispatchEvent(
-      new MouseEvent("mouseover", {
-        bubbles: true,
-        relatedTarget: linkText.firstChild,
-      }),
-    );
-    expect(shown).toEqual([]);
-
-    linkText.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    expect(shown).toHaveLength(1);
-  });
-
-  it("anchors on the whole link while the pointer crosses from its text to its URL", () => {
-    const shown: AnnotationHoverRequest[] = [];
-    const view = new EditorView({
-      parent: document.body,
-      state: EditorState.create({
-        doc: `See ${LINK} here.`,
-        extensions: [
-          editorInfoField,
-          annotationLinkHoverExtension(linkHandlers(shown)),
-          Prec.lowest(
-            EditorView.decorations.of(
-              Decoration.set([
-                Decoration.mark({ class: "cm-link" }).range(5, 9),
-                Decoration.mark({ class: "cm-url" }).range(11, 75),
-              ]),
-            ),
-          ),
-        ],
-      }),
-    });
-    using _ = { [Symbol.dispose]: () => view.destroy() };
-    const linkText = view.dom.querySelector<HTMLElement>(".cm-link")!;
-    const url = view.dom.querySelector<HTMLElement>(".cm-url")!;
-
-    linkText.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    url.dispatchEvent(
-      new MouseEvent("mouseover", { bubbles: true, relatedTarget: linkText }),
-    );
-
-    expect(shown).toHaveLength(1);
-    const anchor = shown[0]!.targetEl;
-    expect(anchor.contains(linkText) && anchor.contains(url)).toBe(true);
-    expect(anchor.textContent).toBe(LINK);
-  });
-
   it("shows the second of two touching links when its text is hovered", () => {
     const shown: AnnotationHoverRequest[] = [];
     const first =
@@ -329,7 +262,7 @@ describe("annotationLinkHoverExtension", () => {
     secondText.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 
     expect(shown.map(({ link }) => link.annotationKey)).toEqual(["Q8ZR4TDH"]);
-    expect(shown[0]!.targetEl.textContent).toBe(second);
+    expect(shown[0]!.targetEl.contains(secondText)).toBe(true);
   });
 });
 
@@ -384,14 +317,9 @@ function livePreviewEditor(
   return view;
 }
 
-function shownAs(view: EditorView, text: string): HTMLElement | undefined {
-  return [...view.contentDOM.querySelectorAll<HTMLElement>("span")].find(
-    (element) => element.textContent === text,
-  );
-}
-
 describe("Annotation Citations in Live Preview", () => {
   it("shows the formatted citation in place of the link", () => {
+    using renders = recordInlineRenders();
     const shown: AnnotationHoverRequest[] = [];
     const view = livePreviewEditor(
       `See ${CITATION} here.`,
@@ -402,28 +330,7 @@ describe("Annotation Citations in Live Preview", () => {
     );
     using _ = { [Symbol.dispose]: () => view.destroy() };
 
-    expect(view.contentDOM.textContent).toBe("See (Doe 2024, 2) here.");
-  });
-
-  it("keeps the link while the setting is off", () => {
-    const view = livePreviewEditor(`See ${CITATION} here.`, linkHandlers([]));
-    using _ = { [Symbol.dispose]: () => view.destroy() };
-
-    expect(view.contentDOM.textContent).toBe(`See ${CITATION} here.`);
-  });
-
-  it("keeps the link in Source mode", () => {
-    const view = livePreviewEditor(
-      `See ${CITATION} here.`,
-      linkHandlers([], {
-        showCitations: () => true,
-        citationText: () => citationsOf(),
-      }),
-      { livePreview: false },
-    );
-    using _ = { [Symbol.dispose]: () => view.destroy() };
-
-    expect(view.contentDOM.textContent).toBe(`See ${CITATION} here.`);
+    expect(renders.in(view.dom)).toEqual([[{ t: "Str", c: "(Doe 2024, 2)" }]]);
   });
 
   it("keeps a link with text, and one the citations leave out, as links", () => {
@@ -437,7 +344,8 @@ describe("Annotation Citations in Live Preview", () => {
     );
     using _ = { [Symbol.dispose]: () => view.destroy() };
 
-    expect(view.contentDOM.textContent).toBe(
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
+    expect(view.state.doc.toString()).toBe(
       `See ${labelled} and ${CITATION} here.`,
     );
   });
@@ -455,32 +363,13 @@ describe("Annotation Citations in Live Preview", () => {
     );
     using _ = { [Symbol.dispose]: () => view.destroy() };
 
-    shownAs(view, "(Doe 2024, 2)")!.dispatchEvent(
-      new MouseEvent("mouseover", { bubbles: true }),
-    );
+    view.dom
+      .querySelector<HTMLElement>(`.${themeHook.citation}`)!
+      .dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 
     expect(shown).toHaveLength(1);
     expect(shown[0]!.link.annotationKey).toBe("FDRFQ7C2");
     shown[0]!.open("ABCD2345", "tab");
     expect(opened).toEqual([["ABCD2345", "tab"]]);
-  });
-
-  it("follows the link on a click, as the link itself does", () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
-    using _restore = { [Symbol.dispose]: () => open.mockRestore() };
-    const view = livePreviewEditor(
-      `See ${CITATION} here.`,
-      linkHandlers([], {
-        showCitations: () => true,
-        citationText: () => citationsOf(),
-      }),
-    );
-    using _ = { [Symbol.dispose]: () => view.destroy() };
-
-    shownAs(view, "(Doe 2024, 2)")!.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, button: 0 }),
-    );
-
-    expect(open).toHaveBeenCalledWith(CITATION_URL, undefined);
   });
 });

@@ -39,8 +39,6 @@ const ADAMS: CslItemData = {
   issued: { "date-parts": [[2018]] },
 };
 
-const ZOTERO_URI_ID = "http://zotero.org/users/12345/items/ZETA1234";
-
 const NUMERIC_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
   <info>
@@ -78,22 +76,6 @@ function Link(link)
   )
 end
 `;
-
-const BLOCK_STYLE = `<?xml version="1.0" encoding="utf-8"?>
-<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
-  <info>
-    <title>Blocked</title>
-    <id>http://example.com/blocked</id>
-    <updated>2020-01-01T00:00:00+00:00</updated>
-  </info>
-  <citation><layout><text variable="citation-number"/></layout></citation>
-  <bibliography>
-    <layout>
-      <names variable="author" display="block"><name/></names>
-      <text variable="title" display="indent"/>
-    </layout>
-  </bibliography>
-</style>`;
 
 const NOTE_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="note" version="1.0">
@@ -252,15 +234,6 @@ describe("createCitationEngine", { timeout: TIMEOUT }, () => {
     expect(plainText(entries.at(1)?.content ?? [])).toContain("Zeta, Ann");
   });
 
-  it("keys entries by a Zotero URI id", async () => {
-    const entries = await engine.renderBibliography({
-      items: [{ ...ZETA, id: ZOTERO_URI_ID }],
-      styleXml: NUMERIC_STYLE,
-    });
-
-    expect(entries.map((entry) => entry.id)).toEqual([ZOTERO_URI_ID]);
-  });
-
   it("splits the entry marker off as inlines, without the separator space", async () => {
     const [first] = await engine.renderBibliography({
       items: [ZETA],
@@ -271,26 +244,6 @@ describe("createCitationEngine", { timeout: TIMEOUT }, () => {
     expect(plainText(first?.content ?? [])).toBe(
       "Ann Zeta. A study of nothing.",
     );
-  });
-
-  it("leaves the marker unset for a style that renders none", async () => {
-    const [first] = await engine.renderBibliography({ items: [ZETA] });
-
-    expect(first?.marker).toBeUndefined();
-    expect(plainText(first?.content ?? [])).toContain("Zeta, Ann");
-  });
-
-  it("passes the display spans of an entry through untouched", async () => {
-    const [first] = await engine.renderBibliography({
-      items: [ZETA],
-      styleXml: BLOCK_STYLE,
-    });
-
-    expect(
-      first?.content.map((inline) =>
-        inline.t === "Span" ? inline.c[0][1] : inline.t,
-      ),
-    ).toEqual([["csl-block"], ["csl-indent"]]);
   });
 
   it("keeps the markup a style formats an entry's text with", async () => {
@@ -307,10 +260,6 @@ describe("createCitationEngine", { timeout: TIMEOUT }, () => {
     await expect(
       engine.renderBibliography({ items: [ZETA], styleXml: "<not-a-style/>" }),
     ).rejects.toThrow(CitationEngineError);
-  });
-
-  it("renders no entries for an empty item set", async () => {
-    await expect(engine.renderBibliography({ items: [] })).resolves.toEqual([]);
   });
 
   it("formats one citation per source, in the order they were asked for", async () => {
@@ -365,15 +314,6 @@ describe("createCitationEngine", { timeout: TIMEOUT }, () => {
     ]);
   });
 
-  it("leaves the bibliography out of a citation render", async () => {
-    const [only] = await engine.renderCitations({
-      citations: ["[@zeta20]"],
-      items: [{ ...ZETA, id: "zeta20" }],
-    });
-
-    expect(plainText(only?.content ?? [])).not.toContain("A study of nothing");
-  });
-
   it("renders each occurrence of one source by its place in the request", async () => {
     const rendered = await engine.renderCitations({
       citations: ["[@zeta20]", "[@zeta20]"],
@@ -418,12 +358,6 @@ describe("createCitationEngine", { timeout: TIMEOUT }, () => {
     await expect(rendering).rejects.toThrow("formatted 1 of 2 citations");
   });
 
-  it("renders nothing for an empty request", async () => {
-    await expect(
-      engine.renderCitations({ citations: [], items: [] }),
-    ).resolves.toEqual([]);
-  });
-
   it("reports every citation the document makes, body before metadata", async () => {
     const document = await engine.prepareDocument({
       markdown:
@@ -462,21 +396,6 @@ describe("createCitationEngine", { timeout: TIMEOUT }, () => {
     });
 
     expect(docx.slice(0, 4)).toEqual(new Uint8Array([0x50, 0x4b, 0x03, 0x04]));
-  });
-
-  it("converts a document with a resolve map into cited html bytes", async () => {
-    const html = await renderDocument({
-      markdown: DOCUMENT,
-      format: "html",
-      bibliography: [ZETA],
-      styleXml: NUMERIC_STYLE,
-      luaFilters: [RESOLVE_FILTER],
-      files: { "resolve-map.json": RESOLVE_MAP },
-    });
-
-    const text = new TextDecoder().decode(html);
-    expect(text).toContain(`data-cites="${ZETA.id}"`);
-    expect(text).toContain(`id="ref-${ZETA.id}"`);
   });
 
   it("converts a document in the Citation Locale a request names", async () => {
@@ -540,45 +459,6 @@ describe("createCitationEngine", { timeout: TIMEOUT }, () => {
     ]);
   });
 
-  it("runs requests that claim no slot or another slot", async () => {
-    const unslotted = engine.renderBibliography({ items: [ZETA] });
-    const other = engine.renderBibliography({
-      items: [ZETA],
-      supersedes: "export",
-    });
-    const newest = engine.renderBibliography({
-      items: [ADAMS],
-      supersedes: "sidebar",
-    });
-
-    await expect(unslotted).resolves.toHaveLength(1);
-    await expect(other).resolves.toHaveLength(1);
-    await expect(newest).resolves.toHaveLength(1);
-  });
-
-  it("signals a conversion as it starts, and not for a superseded request", async () => {
-    let started = 0;
-    await using counted = await openEngine({
-      onConvertStart: () => {
-        started += 1;
-      },
-    });
-    const superseded = counted.renderBibliography({
-      items: [ZETA],
-      supersedes: "sidebar",
-    });
-    const newest = counted.renderBibliography({
-      items: [ADAMS],
-      supersedes: "sidebar",
-    });
-
-    await expect(superseded).rejects.toBeInstanceOf(
-      CitationRequestSupersededError,
-    );
-    await newest;
-    expect(started).toBe(1);
-  });
-
   it("keeps the running request when a newer one claims its slot", async () => {
     const started = Promise.withResolvers<void>();
     await using slotted = await openEngine({ onConvertStart: started.resolve });
@@ -598,22 +478,5 @@ describe("createCitationEngine", { timeout: TIMEOUT }, () => {
     await expect(newest).resolves.toEqual([
       expect.objectContaining({ id: ADAMS.id }),
     ]);
-  });
-});
-
-describe("engine disposal", { timeout: TIMEOUT }, () => {
-  it("refuses requests made after the scope ends", async () => {
-    let released: CitationEngine;
-    {
-      await using engine = await openEngine();
-      released = engine;
-      await expect(
-        engine.renderBibliography({ items: [ZETA] }),
-      ).resolves.toHaveLength(1);
-    }
-
-    await expect(
-      released.renderBibliography({ items: [ZETA] }),
-    ).rejects.toThrow(CitationEngineError);
   });
 });

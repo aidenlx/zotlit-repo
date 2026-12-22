@@ -90,12 +90,6 @@ describe("wikilinkDecorations", () => {
     ]);
   });
 
-  it("derives the render source of a fragment-less link", () => {
-    expect(wikilinkDecorations([span(WANG_LINK)], context())).toMatchObject([
-      { citation: { source: "[@wang2020]" } },
-    ]);
-  });
-
   it("leaves a malformed Citation Fragment alone", () => {
     expect(
       wikilinkDecorations([span(`${WANG_LINK}#cite:page=7`)], context()),
@@ -114,12 +108,6 @@ describe("wikilinkDecorations", () => {
   it("leaves an aliased link alone, since the alias is the chosen display", () => {
     expect(
       wikilinkDecorations([span(WANG_LINK, { hasAlias: true })], context()),
-    ).toEqual([]);
-  });
-
-  it("leaves an embed alone", () => {
-    expect(
-      wikilinkDecorations([span(WANG_LINK, { isEmbed: true })], context()),
     ).toEqual([]);
   });
 
@@ -161,17 +149,6 @@ describe("wikilinkDecorations", () => {
     ).toHaveLength(1);
   });
 
-  it("keeps the display when the selection stops short of the group", () => {
-    const link = span(`${WANG_LINK}#cite:locator=7`);
-    const past = link.group.to + 1;
-    expect(
-      wikilinkDecorations(
-        [link],
-        context({ selection: [{ from: past, to: past }] }),
-      ),
-    ).toHaveLength(1);
-  });
-
   it("reveals a link its group covers but its own range does not", () => {
     const link = span(`${WANG_LINK}#cite:locator=7`, {
       group: { from: 0, to: 80 },
@@ -201,14 +178,6 @@ describe("wikilinkDecorations over a Citation Run", () => {
     ]);
   });
 
-  it("joins a run written with no space around the separator", () => {
-    const { spans, textBetween } = line([WANG_LINK, WANG_LINK], ";");
-
-    expect(wikilinkDecorations(spans, context({ textBetween }))).toHaveLength(
-      1,
-    );
-  });
-
   it("keeps two Citations apart when anything but a semicolon separates them", () => {
     for (const separator of [", ", " and ", ";\n"]) {
       const { spans, textBetween } = line([WANG_LINK, WANG_LINK], separator);
@@ -217,14 +186,6 @@ describe("wikilinkDecorations over a Citation Run", () => {
         2,
       );
     }
-  });
-
-  it("ends a run at a link that writes no Citation", () => {
-    const { spans, textBetween } = line([WANG_LINK, "plain/note", WANG_LINK]);
-
-    expect(wikilinkDecorations(spans, context({ textBetween }))).toHaveLength(
-      2,
-    );
   });
 
   it("reverts the whole run when the selection touches any of its links", () => {

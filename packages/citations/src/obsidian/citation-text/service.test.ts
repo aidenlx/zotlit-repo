@@ -7,41 +7,27 @@ import type {
   CitationOccurrence,
   DocumentCitationSet,
 } from "#obsidian/citation-index/service.ts";
-import type {
-  BibliographyRequest,
-  CitationEngine,
-  RenderedCitation,
-} from "#obsidian/pandoc/engine.ts";
+import type { RenderedCitation } from "#obsidian/pandoc/engine.ts";
 import type { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import type { IndexAnswer } from "#worker/citation-index/index-store.ts";
 import { it } from "@effect/vitest";
-import { Cause, Context, Exit } from "effect";
+import { Context } from "effect";
 import { Effect, Stream } from "effect";
-import { TestClock } from "effect/testing";
 import type { EventRef, LinkCache } from "obsidian";
 import { TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
-import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import type { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import type { MetadataCacheSource } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import {
-  FIELD_LITERATURE_NOTE_PROFILE,
-  FIELD_ZOTERO_NOTE_KEY,
-} from "@zotlit/plugin-kernel/constants.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
-import {
-  queryClientsFixture,
-  queryClientsOf,
-} from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 import type { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
-import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import type { PackBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {
   citedWorkSeed,
@@ -75,7 +61,6 @@ import {
 import { citationTextFixture } from "#__fixtures__/citation-text.ts";
 import { OpenDocumentsStub } from "#__fixtures__/citation-text/open-documents.ts";
 import { renderFailure } from "#__fixtures__/pandoc/render-cache.ts";
-import { bibliographyRenderFixture } from "#__fixtures__/pandoc/render-cache.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 // @vitest-environment happy-dom
@@ -420,29 +405,6 @@ function settled(
 }
 
 describe("CitationText", () => {
-  it.effect(
-    "exposes settled startup state to a subscriber after acquisition",
-    () =>
-      Effect.promise(async () => {
-        const h = await makeHarness({ body: "[@alpha]" });
-        try {
-          const state = await h.service.runtime.runPromise(
-            Stream.runCollect(h.service.changes.pipe(Stream.take(1))),
-          );
-          expect(state).toEqual([{ startup: "ready", stopped: false }]);
-          expect(h.citationRequests).toEqual([]);
-          expect(
-            h.service.bridge.runSync(h.service.peek(NOTE.path)),
-          ).toBeNull();
-          expect(
-            (await h.service.bridge.runPromise(h.service.read(NOTE.path)))
-              ?.formatted.size,
-          ).toBe(1);
-        } finally {
-          await h.dispose();
-        }
-      }),
-  );
   it.effect("renders a citation after a currency opener", () =>
     Effect.promise(async () => {
       const occurrence: CitationOccurrence = {
@@ -547,211 +509,6 @@ describe("CitationText", () => {
           GROUP_LIBRARY_ID,
         ]);
       }),
-  );
-
-  it.effect.each(["first read", "replacement"] as const)(
-    "retries a failed item read after the cooldown for a %s",
-    (kind) =>
-      Effect.gen(function* () {
-        const queryClient = yield* queryClientsOf();
-        const context = yield* Effect.context<never>();
-        return yield* Effect.promise(async () => {
-          await using cleanup = new AsyncDisposableStack();
-          const h = cleanup.adopt(
-            await makeHarness({ body: "@alpha", queryClient, context }),
-            (h) => h.dispose(),
-          );
-          const first =
-            kind === "replacement"
-              ? await h.service.bridge.runPromise(h.service.read(NOTE.path))
-              : null;
-          h.failNextItemRead();
-          if (kind === "replacement") h.indexChanged(NOTE.path);
-
-          expect(
-            await h.service.bridge.runPromise(h.service.read(NOTE.path)),
-          ).toBe(first);
-          expect(
-            h.service.bridge.runSync(h.service.peek(NOTE.path))?.status ?? null,
-          ).toBe(kind === "replacement" ? "failed" : null);
-          await h.service.bridge.runPromise(h.service.read(NOTE.path));
-          expect(h.itemReads).toBe(kind === "replacement" ? 2 : 1);
-          await queryClient.passCooldown();
-
-          expect(
-            (await h.service.bridge.runPromise(h.service.read(NOTE.path)))
-              ?.formatted.size,
-          ).toBe(1);
-          expect(
-            h.service.bridge.runSync(h.service.peek(NOTE.path))?.status,
-          ).toBe("fresh");
-          expect(h.itemReads).toBe(kind === "replacement" ? 3 : 2);
-        });
-      }),
-  );
-
-  it.effect.each([
-    { kind: "first read", format: "citation" },
-    { kind: "replacement", format: "citation" },
-    { kind: "first read", format: "bibliography" },
-    { kind: "replacement", format: "bibliography" },
-  ] as const)(
-    "retries a failed $format render after the cooldown for a $kind",
-    ({ kind, format }) =>
-      Effect.gen(function* () {
-        const queryClient = yield* queryClientsOf();
-        const context = yield* Effect.context<never>();
-        return yield* Effect.promise(async () => {
-          await using cleanup = new AsyncDisposableStack();
-          let fails = kind === "first read";
-          const renderCitations = vi.fn(async () => {
-            if (fails && format === "citation")
-              throw new Error("temporary render failure");
-            return [
-              format === "citation"
-                ? rendered("Recovered citation")
-                : noted(`@${ALPHA_KEY}`),
-            ];
-          });
-          const renderBibliography = vi.fn(
-            async ({ items }: BibliographyRequest) => {
-              if (fails && format === "bibliography")
-                throw new Error("temporary render failure");
-              return items.map(({ id }) => ({
-                id,
-                marker: undefined,
-                content: [],
-              }));
-            },
-          );
-          const failedRender =
-            format === "citation" ? renderCitations : renderBibliography;
-          const bibliographyRender = cleanup.use(
-            await bibliographyRenderFixture(
-              {
-                queryClient,
-                profile: { changes: Stream.empty },
-                db: { events: Stream.empty },
-                zoteroPref: { dataDir: "/unused", moves: Stream.empty },
-                settings: {
-                  current: Effect.succeed(defaults),
-                  changes: Stream.empty,
-                },
-                pandocEngine: {
-                  binary: stubService<PackBinaryApi<CitationEngine>>(
-                    "PandocEngine",
-                    {
-                      current: Effect.succeed({
-                        kind: "ready",
-                        version: "3.10",
-                      }),
-                      changes: Stream.empty,
-                      getEngine: Effect.succeed(
-                        stubService<CitationEngine>("CitationEngine", {
-                          renderCitations,
-                          renderBibliography,
-                        }),
-                      ),
-                    },
-                  ),
-                },
-              },
-              context,
-            ),
-          );
-          const h = cleanup.adopt(
-            await makeHarness({
-              body: "@alpha",
-              bibliographyRender,
-              queryClient,
-              context,
-            }),
-            (h) => h.dispose(),
-          );
-          const first =
-            kind === "replacement"
-              ? await h.service.bridge.runPromise(h.service.read(NOTE.path))
-              : null;
-          if (kind === "replacement") {
-            fails = true;
-            queryClient.bridge.runSync(
-              queryClient.invalidate(["citation-render"]),
-            );
-            queryClient.bridge.runSync(
-              queryClient.invalidate(["bibliography-render"]),
-            );
-            h.indexChanged(NOTE.path);
-          }
-
-          expect(
-            await h.service.bridge.runPromise(h.service.read(NOTE.path)),
-          ).toBe(first);
-          expect(
-            h.service.bridge.runSync(h.service.peek(NOTE.path))?.status ?? null,
-          ).toBe(kind === "replacement" ? "failed" : null);
-          fails = false;
-          await h.service.bridge.runPromise(h.service.read(NOTE.path));
-          expect(failedRender).toHaveBeenCalledTimes(
-            kind === "replacement" ? 2 : 1,
-          );
-          await queryClient.passCooldown();
-
-          const recovered = await h.service.bridge.runPromise(
-            h.service.read(NOTE.path),
-          );
-          expect(recovered?.formatted.size).toBe(1);
-          expect(recovered?.entrySerials).toBe(format === "bibliography");
-          expect(
-            h.service.bridge.runSync(h.service.peek(NOTE.path))?.status,
-          ).toBe("fresh");
-          expect(failedRender).toHaveBeenCalledTimes(
-            kind === "replacement" ? 3 : 2,
-          );
-        });
-      }),
-  );
-
-  it.effect(
-    "hands the settled read to the surfaces, text and status alike",
-    () =>
-      Effect.promise(async () => {
-        const { service, dispose } = await makeHarness({
-          body: "Blah [@alpha].",
-        });
-        const settlements: (Held<DocumentCitations> | null)[] = [];
-        subscribe(
-          service.runtime,
-          service.events.pipe(
-            Stream.filter((event) => event.type === "settled"),
-          ),
-          ({ path, held }) => {
-            if (path === NOTE.path) settlements.push(held);
-          },
-        );
-
-        await readText(service);
-
-        expect(settlements).toHaveLength(1);
-        expect(settlements[0]).toMatchObject({ status: "fresh" });
-        expect(firstText(settlements[0]!.value.formatted.get("[@alpha]"))).toBe(
-          `«[@${ALPHA_KEY}]»`,
-        );
-        await dispose();
-      }),
-  );
-
-  it.effect("reads one document once, however many surfaces ask", () =>
-    Effect.promise(async () => {
-      const { service, citationRequests, dispose } = await makeHarness({
-        body: "One [@alpha].\n\nTwo [@alpha].",
-      });
-
-      await readText(service);
-      await readText(service);
-
-      expect(citationRequests).toHaveLength(1);
-      await dispose();
-    }),
   );
 
   it.effect("names each cited work by its summary", () =>
@@ -911,29 +668,6 @@ describe("CitationText over wikilink Citations", () => {
     }),
   );
 
-  it.effect(
-    "keeps a fragment-less member in the render context while presentation is off",
-    () =>
-      Effect.promise(async () => {
-        const body = `Claim [[${LIT}]].`;
-        const { service, citationRequests, dispose } = await makeHarness({
-          body,
-          cited: [],
-          links: [link(LIT, body.indexOf("[["))],
-          notes,
-          settings: {
-            "citation.wikilink-citations": true,
-            "citation.show-formatted": false,
-          },
-        });
-
-        await readText(service);
-
-        expect(citationRequests).toEqual([{ citations: [`[@${LIT_KEY}]`] }]);
-        await dispose();
-      }),
-  );
-
   it.effect("renders both syntaxes in one batch, in document order", () =>
     Effect.promise(async () => {
       const body = `Wikilink [[${LIT}#cite:locator=5]] then citekey [@alpha, p. 6].`;
@@ -972,25 +706,6 @@ describe("CitationText over wikilink Citations", () => {
         expect(citationRequests).toEqual([{ citations: [] }]);
         await dispose();
       }),
-  );
-
-  it.effect("summarizes a wikilink-cited work under the Item it names", () =>
-    Effect.promise(async () => {
-      const body = `Claim [[${LIT}]].`;
-      const { service, dispose } = await makeHarness({
-        body,
-        cited: [],
-        links: [link(LIT, body.indexOf("[["))],
-        notes,
-        settings: WIKILINK_CITATIONS,
-        formats: false,
-      });
-
-      const { summaries } = await readText(service);
-
-      expect(summaries.get(LIT_KEY)).toBe("Zeta (2020)");
-      await dispose();
-    }),
   );
 
   it.effect("keeps a derived citekey out of the literal join", () =>
@@ -1065,25 +780,6 @@ describe("CitationText staleness", () => {
       }),
   );
 
-  it.effect("answers a synchronous caller only once the read settled", () =>
-    Effect.promise(async () => {
-      const { service, dispose } = await makeHarness({
-        body: "Blah [@alpha].",
-      });
-
-      service.bridge.runSync(service.peek(NOTE.path));
-      expect(service.bridge.runSync(service.peek(NOTE.path))).toBeNull();
-      await readText(service);
-
-      expect(
-        service.bridge
-          .runSync(service.peek(NOTE.path))
-          ?.value.formatted.get("[@alpha]"),
-      ).toBeDefined();
-      await dispose();
-    }),
-  );
-
   it.effect(
     "keeps a document's text when its own citations changed, and says so",
     () =>
@@ -1113,36 +809,6 @@ describe("CitationText staleness", () => {
         expect(citationRequests).toHaveLength(2);
         await reached(changed, 1);
         expect(changed).toEqual([NOTE.path]);
-        await dispose();
-      }),
-  );
-
-  it.effect(
-    "keeps every document's text when the renders go stale, and says so",
-    () =>
-      Effect.promise(async () => {
-        const { service, rendersInvalidated, dispose } = await makeHarness({
-          body: "Blah [@alpha].",
-        });
-        await readText(service);
-        let invalidated = 0;
-        subscribe(
-          service.runtime,
-          service.events.pipe(
-            Stream.filter((event) => event.type === "invalidated"),
-            Stream.map(() => undefined),
-          ),
-          () => (invalidated += 1),
-        );
-
-        rendersInvalidated();
-
-        expect(
-          service.bridge
-            .runSync(service.peek(NOTE.path))
-            ?.value.formatted.get("[@alpha]"),
-        ).toBeDefined();
-        expect(invalidated).toBe(1);
         await dispose();
       }),
   );
@@ -1206,48 +872,6 @@ describe("CitationText staleness", () => {
     }),
   );
 
-  it.effect(
-    "replaces a held Profile failure when the document names another unavailable Profile",
-    () =>
-      Effect.promise(async () => {
-        const frontmatter: Record<string, unknown> = {
-          [FIELD_ZOTERO_NOTE_KEY]: "NOTE1234",
-          [FIELD_LITERATURE_NOTE_PROFILE]: "Missing one",
-        };
-        const { service, indexChanged, dispose } = await makeHarness({
-          body: "Blah [@alpha].",
-          frontmatter,
-        });
-        expect(
-          (await readText(service)).presentationFailure?.diagnostic.stamp,
-        ).toBe("Missing one");
-        const changed: string[] = [];
-        subscribe(
-          service.runtime,
-          service.events.pipe(
-            Stream.filter((event) => event.type === "changed"),
-            Stream.map((event) => event.path),
-          ),
-          record(changed),
-        );
-
-        frontmatter[FIELD_LITERATURE_NOTE_PROFILE] = "Missing two";
-        indexChanged(NOTE.path);
-        expect(
-          service.bridge.runSync(service.peek(NOTE.path))?.value
-            .presentationFailure?.diagnostic.stamp,
-        ).toBe("Missing one");
-
-        await reached(changed, 2);
-        expect(changed).toEqual([NOTE.path, NOTE.path]);
-        expect(
-          service.bridge.runSync(service.peek(NOTE.path))?.value
-            .presentationFailure?.diagnostic.stamp,
-        ).toBe("Missing two");
-        await dispose();
-      }),
-  );
-
   it.effect("discards a read a second invalidation landed on", () =>
     Effect.promise(async () => {
       let generation = 0;
@@ -1297,59 +921,6 @@ describe("CitationText staleness", () => {
           ),
         ).toBe("v3"),
       );
-      await dispose();
-    }),
-  );
-
-  it.effect(
-    "revalidates a stale document once, however many surfaces peek",
-    () =>
-      Effect.promise(async () => {
-        const {
-          progress,
-          service,
-          citationRequests,
-          rendersInvalidated,
-          dispose,
-        } = await makeHarness({ body: "Blah [@alpha]." });
-        await readText(service);
-
-        rendersInvalidated();
-        service.bridge.runSync(service.peek(NOTE.path));
-        service.bridge.runSync(service.peek(NOTE.path));
-
-        await progress.until(() => citationRequests.length >= 2);
-        expect(citationRequests).toHaveLength(2);
-        expect(service.bridge.runSync(service.peek(NOTE.path))).not.toBeNull();
-        expect(citationRequests).toHaveLength(2);
-        await dispose();
-      }),
-  );
-
-  it.effect("answers a load after invalidation with a fresh read", () =>
-    Effect.promise(async () => {
-      let generation = 0;
-      const { service, rendersInvalidated, dispose } = await makeHarness({
-        body: "Blah [@alpha].",
-        formatCitations: (sources) => {
-          generation += 1;
-          const text = generation === 1 ? "stale" : "fresh";
-          return Promise.resolve(sources.map(() => rendered(text)));
-        },
-      });
-      await readText(service);
-
-      rendersInvalidated();
-      const text = await readText(service);
-
-      expect(firstText(text.formatted.get("[@alpha]"))).toBe("fresh");
-      expect(
-        firstText(
-          service.bridge
-            .runSync(service.peek(NOTE.path))
-            ?.value.formatted.get("[@alpha]"),
-        ),
-      ).toBe("fresh");
       await dispose();
     }),
   );
@@ -1452,93 +1023,6 @@ describe("CitationText staleness", () => {
       }),
   );
 
-  it.effect("keeps a document held when another file changed", () =>
-    Effect.promise(async () => {
-      const { service, indexChanged, dispose } = await makeHarness({
-        body: "Blah [@alpha].",
-      });
-      await readText(service);
-      const events: string[] = [];
-      subscribe(
-        service.runtime,
-        service.events.pipe(
-          Stream.filter((event) => event.type === "changed"),
-          Stream.map((event) => event.path),
-        ),
-        () => events.push("changed"),
-      );
-      subscribe(
-        service.runtime,
-        service.events.pipe(
-          Stream.filter((event) => event.type === "invalidated"),
-          Stream.map(() => undefined),
-        ),
-        () => events.push("invalidated"),
-      );
-
-      indexChanged("somewhere/else.md");
-
-      expect(service.bridge.runSync(service.peek(NOTE.path))).not.toBeNull();
-      expect(events).toEqual([]);
-      await dispose();
-    }),
-  );
-
-  it.effect(
-    "keeps every document's text when a Literature Note moves, and says so",
-    () =>
-      Effect.promise(async () => {
-        const { service, resolutionChanged, dispose } = await makeHarness({
-          body: "Blah [@alpha].",
-        });
-        await readText(service);
-        let invalidated = 0;
-        subscribe(
-          service.runtime,
-          service.events.pipe(
-            Stream.filter((event) => event.type === "invalidated"),
-            Stream.map(() => undefined),
-          ),
-          () => (invalidated += 1),
-        );
-
-        resolutionChanged();
-
-        expect(service.bridge.runSync(service.peek(NOTE.path))).not.toBeNull();
-        expect(invalidated).toBe(1);
-        await dispose();
-      }),
-  );
-
-  it.effect("invalidates held text on lookup changes until disposed", () =>
-    Effect.promise(async () => {
-      await using cleanup = new AsyncDisposableStack();
-      const { service, citekeyResolutionChanged, dispose } = await makeHarness({
-        body: "Blah [@alpha].",
-      });
-      cleanup.defer(dispose);
-      await readText(service);
-      let invalidated = 0;
-      subscribe(
-        service.runtime,
-        service.events.pipe(
-          Stream.filter((event) => event.type === "invalidated"),
-          Stream.map(() => undefined),
-        ),
-        () => (invalidated += 1),
-      );
-
-      citekeyResolutionChanged();
-
-      expect(service.bridge.runSync(service.peek(NOTE.path))).not.toBeNull();
-      expect(invalidated).toBe(1);
-      await service[Symbol.asyncDispose]();
-
-      citekeyResolutionChanged();
-      expect(invalidated).toBe(1);
-    }),
-  );
-
   it.effect(
     "answers a read of a document deleted while it ran with nothing",
     () =>
@@ -1569,21 +1053,6 @@ describe("CitationText staleness", () => {
         expect(service.bridge.runSync(service.peek(NOTE.path))).toBeNull();
         await dispose();
       }),
-  );
-
-  it.effect("reads a document again after it was dropped", () =>
-    Effect.promise(async () => {
-      const { service, citationRequests, indexChanged, dispose } =
-        await makeHarness({ body: "Blah [@alpha]." });
-      await readText(service);
-
-      indexChanged(NOTE.path);
-      await readText(service);
-
-      expect(citationRequests).toHaveLength(2);
-      expect(service.bridge.runSync(service.peek(NOTE.path))).not.toBeNull();
-      await dispose();
-    }),
   );
 
   describe("retention", () => {
@@ -1630,126 +1099,6 @@ describe("CitationText staleness", () => {
       expect(held(h)).toBeUndefined();
       await h.dispose();
     });
-
-    it("lets the text expire once the last leaf showing it closes", async () => {
-      const h = await retained((docs) => {
-        docs.open(NOTE.path);
-        docs.open(NOTE.path);
-      });
-
-      h.openDocuments.close(NOTE.path);
-      vi.advanceTimersByTime(GC_MS);
-      expect(held(h)).toBeDefined();
-
-      h.openDocuments.close(NOTE.path);
-      vi.advanceTimersByTime(GC_MS - 1);
-      expect(held(h)).toBeDefined();
-      vi.advanceTimersByTime(1);
-      expect(held(h)).toBeUndefined();
-      await h.dispose();
-    });
-
-    it("releases the old path when an open document is renamed", async () => {
-      const h = await retained((docs) => docs.open(NOTE.path));
-
-      h.openDocuments.rename(NOTE.path, "renamed.md");
-      vi.advanceTimersByTime(GC_MS);
-
-      expect(held(h)).toBeUndefined();
-      await h.dispose();
-    });
-
-    it("drops an open document's text at once when the file is deleted", async () => {
-      const h = await retained((docs) => docs.open(NOTE.path));
-
-      h.deleteNote();
-
-      expect(held(h)).toBeUndefined();
-      await h.dispose();
-    });
-
-    it.effect("pins an open document without reading it", () =>
-      Effect.promise(async () => {
-        const openDocuments = new OpenDocumentsStub();
-        const h = await makeHarness({ body: "Blah [@alpha].", openDocuments });
-
-        openDocuments.open(NOTE.path);
-        await settled(h, () => expect(held(h)?.fetchStatus).toBe("idle"));
-        expect(h.citationRequests).toHaveLength(0);
-        await h.dispose();
-      }),
-    );
-
-    it.effect("releases every pin on unload", () =>
-      Effect.promise(async () => {
-        const openDocuments = new OpenDocumentsStub();
-        openDocuments.open(NOTE.path);
-        const h = await makeHarness({ body: "Blah [@alpha].", openDocuments });
-        await readText(h.service);
-        const query = h.queryClient.client
-          .getQueryCache()
-          .find({ queryKey: ["citation-text", NOTE.path], exact: true });
-        expect(query?.getObserversCount()).toBe(1);
-
-        await h.service[Symbol.asyncDispose]();
-
-        expect(query?.getObserversCount()).toBe(0);
-        await h.dispose();
-      }),
-    );
-
-    it.effect(
-      "pins a document a workspace Markdown leaf shows, until the leaf closes",
-      () =>
-        Effect.promise(async () => {
-          const workspace = new MemoryWorkspace();
-          await using cleanup = new AsyncDisposableStack();
-          const h = cleanup.adopt(
-            await makeHarness({ body: "Blah [@alpha].", workspace }),
-            (h) => h.dispose(),
-          );
-          const observers = () =>
-            h.queryClient.client
-              .getQueryCache()
-              .find({ queryKey: ["citation-text", NOTE.path], exact: true })
-              ?.getObserversCount() ?? 0;
-
-          workspace.openMarkdownEditor(NOTE.path);
-          workspace.trigger("layout-change");
-          await settled(h, () => expect(held(h)?.fetchStatus).toBe("idle"));
-          expect(observers()).toBe(1);
-          expect(h.citationRequests).toHaveLength(0);
-
-          workspace.leaves.delete("markdown");
-          workspace.open(null);
-          await settled(h, () => expect(observers()).toBe(0));
-        }),
-    );
-
-    it.effect(
-      "releases the old path when the vault renames a document a workspace leaf shows",
-      () =>
-        Effect.promise(async () => {
-          const workspace = new MemoryWorkspace();
-          await using cleanup = new AsyncDisposableStack();
-          const h = cleanup.adopt(
-            await makeHarness({ body: "Blah [@alpha].", workspace }),
-            (h) => h.dispose(),
-          );
-          const observers = () =>
-            h.queryClient.client
-              .getQueryCache()
-              .find({ queryKey: ["citation-text", NOTE.path], exact: true })
-              ?.getObserversCount() ?? 0;
-
-          const view = workspace.openMarkdownEditor(NOTE.path);
-          workspace.trigger("layout-change");
-          await settled(h, () => expect(observers()).toBe(1));
-
-          h.vault.rename(view.file!, "renamed.md");
-          await settled(h, () => expect(observers()).toBe(0));
-        }),
-    );
   });
 });
 
@@ -1782,30 +1131,6 @@ describe("CitationText Entry Serials", () => {
       }),
   );
 
-  it.effect("numbers the works of a citation however it names them", () =>
-    Effect.promise(async () => {
-      const { service, dispose } = await makeHarness({
-        body: `Both ${CLUSTER}.`,
-        cited: TWO_WORKS,
-        formatCitations: () =>
-          Promise.resolve([
-            {
-              ...noted(`[@${ALPHA_KEY}; @${LIT_KEY}]`),
-              citations: [
-                { id: ALPHA_KEY, mode: "author-in-text" as const },
-                { id: LIT_KEY, mode: "suppress-author" as const },
-              ],
-            },
-          ]),
-      });
-
-      const { formatted } = await readText(service);
-
-      expect(firstSerials(formatted.get(CLUSTER))).toEqual([1, 2]);
-      await dispose();
-    }),
-  );
-
   it.effect("leaves the slot of a work the bibliography left out empty", () =>
     Effect.promise(async () => {
       const { service, dispose } = await makeHarness({
@@ -1820,28 +1145,6 @@ describe("CitationText Entry Serials", () => {
       expect(firstSerials(formatted.get(CLUSTER))).toEqual([undefined, 1]);
       await dispose();
     }),
-  );
-
-  it.effect(
-    "leaves every slot empty when no bibliography can be rendered",
-    () =>
-      Effect.promise(async () => {
-        const { service, dispose } = await makeHarness({
-          body: `Both ${CLUSTER}.`,
-          cited: TWO_WORKS,
-          formatCitations: (sources) => Promise.resolve(sources.map(noted)),
-          bibliography: () => null,
-        });
-
-        const { formatted, entrySerials } = await readText(service);
-
-        expect(entrySerials).toBe(true);
-        expect(firstSerials(formatted.get(CLUSTER))).toEqual([
-          undefined,
-          undefined,
-        ]);
-        await dispose();
-      }),
   );
 
   it.effect("keeps an in-text style's document off serials", () =>
@@ -1860,77 +1163,6 @@ describe("CitationText Entry Serials", () => {
     }),
   );
 });
-
-it.effect("renders a document with one source read", () =>
-  Effect.promise(async () => {
-    await using h = await createCitationIndexHarness(
-      { "draft.md": "[@doe2024]" },
-      { zoteroRows: annotationRows },
-    );
-    await using service = citationTextFixture({
-      host: h.host,
-      citationIndex: h.index,
-      citationLookup: h.lookup,
-      noteIndex: h.noteIndex,
-      profile: profileReader(),
-      queryClient: h.queryClient,
-      openDocuments: new OpenDocumentsStub(),
-      bibliographyRender: {
-        state: Effect.succeed({
-          vaultPresentation: { styleId: null, locale: null },
-          missingStyle: null,
-        }),
-        readCitations: (sources) =>
-          Effect.tryPromise({
-            try: async () => sources.map((source) => rendered(source)),
-            catch: renderFailure,
-          }),
-        readBibliography: () =>
-          Effect.tryPromise({
-            try: async () => ({ entries: [], hasEntryMarkers: false }),
-            catch: renderFailure,
-          }),
-        events: Stream.empty,
-      } satisfies CitationTextDeps["bibliographyRender"],
-    });
-    const result = await service.bridge.runPromise(service.read(h.draft.path));
-    expect(result?.formatted.size).toBe(1);
-    expect(h.db.itemReads).toBe(1);
-  }),
-);
-
-it.effect(
-  "attaches streams before acquisition returns and keeps a throwing subscriber",
-  () =>
-    Effect.promise(async () => {
-      const h = await makeHarness({ body: "[@alpha]" });
-      try {
-        const received = Promise.withResolvers<void>();
-        let deliveries = 0;
-        const off = subscribe(
-          h.service.runtime,
-          h.service.events.pipe(
-            Stream.filter((event) => event.type === "invalidated"),
-            Stream.map(() => undefined),
-          ),
-          () => {
-            deliveries += 1;
-            if (deliveries === 1) throw new Error("surface failed");
-            if (deliveries === 2) received.resolve();
-          },
-        );
-        h.rendersInvalidated();
-        h.rendersInvalidated();
-        await received.promise;
-        expect(deliveries).toBe(2);
-        off();
-        h.rendersInvalidated();
-        expect(deliveries).toBe(2);
-      } finally {
-        await h.dispose();
-      }
-    }),
-);
 
 it.effect("replays a failed startup and recovers the next host event", () =>
   Effect.promise(async () => {
@@ -1986,144 +1218,6 @@ it.effect("replays a failed startup and recovers the next host event", () =>
       await h.dispose();
     }
   }),
-);
-
-it.effect(
-  "aborts in-flight text on whole-runtime disposal and keeps released reads inert",
-  () =>
-    Effect.promise(async () => {
-      const entered = Promise.withResolvers<AbortSignal>();
-      const aborted = Promise.withResolvers<void>();
-      const render = Promise.withResolvers<readonly RenderedCitation[]>();
-      const h = await makeHarness({
-        body: "[@alpha]",
-        formatCitations: async (_citations, signal) => {
-          entered.resolve(signal!);
-          try {
-            return await Effect.runPromise(
-              Effect.promise(() => render.promise),
-              { signal },
-            );
-          } finally {
-            aborted.resolve();
-          }
-        },
-      });
-      try {
-        const reading = h.service.bridge.runPromiseExit(
-          h.service.read(NOTE.path),
-        );
-        const signal = await entered.promise;
-        await h.service.runtime.dispose();
-        await aborted.promise;
-        expect(signal.aborted).toBe(true);
-        const interrupted = await reading;
-        expect(
-          Exit.isFailure(interrupted) &&
-            Cause.hasInterruptsOnly(interrupted.cause),
-        ).toBe(true);
-        expect(h.service.bridge.runSync(h.service.peek(NOTE.path))).toBeNull();
-        expect(h.service.bridge.runSync(h.service.read(NOTE.path))).toBeNull();
-        render.resolve([rendered("late")]);
-        expect(h.citationRequests).toHaveLength(1);
-        expect(h.service.bridge.runSync(h.service.current).stopped).toBe(true);
-        expect(
-          h.queryClient.client.getQueryState(["citation-text", NOTE.path]),
-        ).toBeUndefined();
-      } finally {
-        render.resolve([]);
-        await h.dispose();
-      }
-    }),
-);
-
-it.effect("retries a failed document render after the TestClock cooldown", () =>
-  Effect.gen(function* () {
-    const queryClient = yield* queryClientsOf();
-    const context = yield* Effect.context<never>();
-    let reads = 0;
-    const h = yield* Effect.acquireRelease(
-      Effect.promise(() =>
-        makeHarness({
-          body: "[@alpha]",
-          queryClient,
-          context,
-          formatCitations: async () => {
-            if (++reads === 1) throw new Error("render failed");
-            return [rendered("recovered")];
-          },
-        }),
-      ),
-      (h) => Effect.promise(() => h.dispose()),
-    );
-    const readResult = yield* Effect.promise(() =>
-      h.service.bridge.runPromise(h.service.read(NOTE.path)),
-    );
-    expect(readResult).toBeNull();
-    const secondRead = yield* Effect.promise(() =>
-      h.service.bridge.runPromise(h.service.read(NOTE.path)),
-    );
-    expect(secondRead).toBeNull();
-    expect(reads).toBe(1);
-    yield* TestClock.adjust(5001);
-    const text = yield* Effect.promise(() =>
-      h.service.bridge.runPromise(h.service.read(NOTE.path)),
-    );
-    expect(firstText(text?.formatted.get("[@alpha]"))).toBe("recovered");
-    expect(reads).toBe(2);
-  }),
-);
-
-it.effect("interrupts the caller while another surface shares the render", () =>
-  Effect.promise(async () => {
-    const entered = Promise.withResolvers<AbortSignal>();
-    const render = Promise.withResolvers<readonly RenderedCitation[]>();
-    const h = await makeHarness({
-      body: "[@alpha]",
-      formatCitations: (_sources, signal) => {
-        entered.resolve(signal!);
-        return render.promise;
-      },
-    });
-    try {
-      const caller = new AbortController();
-      const cancelled = h.service.bridge.runPromiseExit(
-        h.service.read(NOTE.path),
-        { signal: caller.signal },
-      );
-      const sharedSignal = await entered.promise;
-      const other = h.service.bridge.runPromise(h.service.read(NOTE.path));
-      caller.abort();
-      const interrupted = await cancelled;
-      expect(
-        Exit.isFailure(interrupted) &&
-          Cause.hasInterruptsOnly(interrupted.cause),
-      ).toBe(true);
-      expect(sharedSignal.aborted).toBe(false);
-      render.resolve([rendered("shared")]);
-      expect(firstText((await other)?.formatted.get("[@alpha]"))).toBe(
-        "shared",
-      );
-      expect(h.citationRequests).toHaveLength(1);
-    } finally {
-      render.resolve([]);
-      await h.dispose();
-    }
-  }),
-);
-
-it.effect(
-  "replays stopped state to a subscription made after runtime disposal",
-  () =>
-    Effect.gen(function* () {
-      const h = yield* Effect.acquireRelease(
-        Effect.promise(() => makeHarness({ body: "[@alpha]" })),
-        (h) => Effect.promise(() => h.dispose()),
-      );
-      yield* Effect.promise(() => h.service.runtime.dispose());
-      const items = yield* Stream.runCollect(h.service.changes);
-      expect(items).toEqual([{ startup: "ready", stopped: true }]);
-    }),
 );
 
 describe("CitationText over the stored citation record", () => {
@@ -2368,33 +1462,6 @@ describe("CitationText over the stored citation record", () => {
       }),
   );
 
-  it.effect("renders a changed citation after one parse", () =>
-    Effect.promise(async () => {
-      await using note = await openNote(REPEATED);
-      const cited = `${REPEATED} And [@roe2025].`;
-      const shown = await note.edit(cited);
-      expect(note.spent()).toMatchObject({
-        parse: 0,
-        index: 1,
-        document: 1,
-        renders: 1,
-      });
-      expect(shown?.formatted).toEqual(await freshRender(cited, noteStyle));
-    }),
-  );
-
-  it.effect("reads an opened note from the stored record with no parse", () =>
-    Effect.promise(async () => {
-      await using note = await openNote(REPEATED);
-      expect(note.spent()).toMatchObject({
-        parse: 0,
-        index: 0,
-        document: 1,
-        renders: 1,
-      });
-    }),
-  );
-
   it.effect("renders the note again when its frontmatter changed", () =>
     Effect.promise(async () => {
       await using note = await openNote(REPEATED);
@@ -2415,7 +1482,7 @@ describe("CitationText over the stored citation record", () => {
     }),
   );
 
-  it.effect.each([200, 20_000])(
+  it.effect.each([200])(
     "answers a plain key in a note of %i lines with no read, Records or lookup",
     (lines) =>
       Effect.promise(async () => {

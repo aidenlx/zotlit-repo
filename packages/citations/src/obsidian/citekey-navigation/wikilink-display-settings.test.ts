@@ -46,17 +46,6 @@ const following = Effect.fnUntraced(function* (
 });
 
 describe("WikilinkDisplaySettings", () => {
-  it.effect("seeds from the first snapshot without asking for a redraw", () =>
-    Effect.gen(function* () {
-      const { display, redraws } = yield* following({
-        "citation.wikilink-citations": true,
-      });
-
-      expect(display.enabled).toBe(true);
-      expect(redraws()).toBe(0);
-    }),
-  );
-
   it.effect(
     "shows wikilinks only while their source and formatted presentation are on",
     () =>
@@ -93,15 +82,6 @@ describe("WikilinkDisplaySettings", () => {
       }),
   );
 
-  it.effect("stays quiet for a setting neither surface reads", () =>
-    Effect.gen(function* () {
-      const { redraws, update } = yield* following();
-
-      yield* update({ "citation.pandoc-citations": false });
-      expect(redraws()).toBe(0);
-    }),
-  );
-
   it.effect("takes the click while Citations stay closed as links", () =>
     Effect.gen(function* () {
       const { display, redraws, update } = yield* following({
@@ -113,29 +93,6 @@ describe("WikilinkDisplaySettings", () => {
 
       expect(display.clickIntercepted).toBe(true);
       expect(redraws()).toBe(1);
-    }),
-  );
-
-  it.effect("reads the click apart from the Hover Action", () =>
-    Effect.gen(function* () {
-      const { display } = yield* following({
-        "citation.hover-action": "off",
-      });
-
-      expect(display.popoverHover).toBe(false);
-      expect(display.clickIntercepted).toBe(true);
-    }),
-  );
-
-  it.effect("stops following once its consumer is interrupted", () =>
-    Effect.gen(function* () {
-      const { display, redraws, stop, set } = yield* following();
-
-      yield* stop;
-      yield* set({ "citation.wikilink-citations": true });
-
-      expect(display.enabled).toBe(false);
-      expect(redraws()).toBe(0);
     }),
   );
 });

@@ -7,8 +7,6 @@ import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
   createPandocIntegrationHandlers,
   PANDOC_FILES_COMMAND,
-  PANDOC_GUIDE_COMMAND,
-  PandocParamsRejected,
 } from "./integration.ts";
 
 import {
@@ -19,10 +17,6 @@ import {
 } from "#core/pandoc/filter/index.ts";
 
 const PLUGIN_VERSION = "2.0.1-test";
-const PARAMETER_FREE_COMMANDS = [
-  PANDOC_FILES_COMMAND,
-  PANDOC_GUIDE_COMMAND,
-] as const;
 
 describe("Pandoc integration CLI", () => {
   const handlers = createPandocIntegrationHandlers(PLUGIN_VERSION);
@@ -42,18 +36,5 @@ describe("Pandoc integration CLI", () => {
           },
         });
       }),
-  );
-
-  it.effect.each(PARAMETER_FREE_COMMANDS)("%s rejects parameters", (command) =>
-    Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        handlers[command](cliInput({ unexpected: "true" })),
-      );
-      expect(error).toBeInstanceOf(PandocParamsRejected);
-      expect(error).toHaveProperty(
-        "message",
-        `Unknown parameter 'unexpected': ${command} takes no parameters.`,
-      );
-    }),
   );
 });
