@@ -99,7 +99,6 @@ export interface RuleFile {
 }
 
 export interface ZotlitCheckConfig {
-  /** The runtime zones to check (ADR 0117 of ZotLit Repo). */
   readonly zones?: readonly ZoneName[];
   /** Entry files, from the check root, each checked against its zone. */
   readonly builtRoots?: RuntimePlan["builtRoots"];
@@ -589,6 +588,6 @@ export function formatResult(
   const summary =
     count === 0
       ? `zotlit-check: ${parts}, no finding (${seconds} s).`
-      : `zotlit-check: ${count} finding(s) in ${parts} (${seconds} s).${violations.length > 0 ? " Runtime zones: see docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md of ZotLit Repo." : ""}`;
+      : `zotlit-check: ${count} finding(s) in ${parts} (${seconds} s).${violations.length > 0 ? " Move each file to a folder of the zone that it needs, or take the capability from a service that the host provides." : ""}`;
   return { errors, summary, ok: count === 0 };
 }

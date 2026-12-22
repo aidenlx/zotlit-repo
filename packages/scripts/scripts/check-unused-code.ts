@@ -45,7 +45,7 @@ const unused = rows.flatMap((row) => [
 if (unused.length > 0) {
   console.error(
     [
-      "These have no reader. Remove each, or read it. A symbol kept for a reader outside the code needs an exception in knip.config.ts, with its reason in docs/adr/0109-lint-and-test-tooling-enforces-repository-boundaries.md:",
+      "These have no reader. Remove each, or read it. A symbol kept for a reader outside the code needs an exception in knip.config.ts, with a comment that gives the reason:",
       ...unused.map((line) => `  ${line}`),
     ].join("\n"),
   );

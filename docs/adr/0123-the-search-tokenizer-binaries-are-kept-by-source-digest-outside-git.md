@@ -35,4 +35,4 @@ The binaries are a pure function of their build inputs, and the source digest (`
 - The version that a tokenizer Pack Entry records is the version of the Resource Pack that carries it, so a release must raise the pack version when its Tokenizer Build changed. In `pnpm verify --release`, `apps/resources/scripts/tokenizer-release.ts` refuses a tree whose source digest differs from the one at the tag `resources-<version>`.
 - Pack versions now reach the reader's version rule, so the reader orders a pre-release before its release (`1.0.0-beta.1` before `1.0.0`). The states and their messages do not change.
 - The store holds the builds of the digests that reached main.
-- [ADR 0082](0082-upstream-copies-are-committed-files.md) stands for copies of upstream source, which a person reviews as a diff. A Tokenizer Build is derived bytes, which no diff can review.
+- Copies of upstream source stay committed files, which a person reviews as a diff. A Tokenizer Build is derived bytes, which no diff can review.

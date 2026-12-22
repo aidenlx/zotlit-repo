@@ -13,4 +13,4 @@ Installed CLI pairs carry one value in the skill: the **CLI Contract version** o
 
 Git-managed internal tooling uses the repository revision as its compatibility marker. Keep its CLI, skill, and human documentation current in the same change, and omit the namespace version and skill pin.
 
-See [ADR 0016](../docs/adr/0016-workbench-guidance-lives-in-the-cli-skill-stays-thin.md) and, for the pin, [ADR 0026](../apps/obsidian/docs/adr/0026-each-zotlit-namespace-versions-its-own-cli-contract.md).
+For the pin, see [ADR 0026](../apps/obsidian/docs/adr/0026-each-zotlit-namespace-versions-its-own-cli-contract.md).
