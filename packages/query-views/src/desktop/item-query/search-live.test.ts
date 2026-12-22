@@ -239,6 +239,15 @@ const comments = (reads: ZoteroReadsClient, search: string) =>
     }),
   );
 
+const searchBuilt = (reads: ZoteroReadsClient) =>
+  unitsBuilt(
+    reads,
+    Effect.map(
+      comments(reads, "marigold"),
+      ({ search }) => search?.indexes ?? [],
+    ),
+  );
+
 const subscribed = <A, E>(
   events: Stream.Stream<ChangeEvent, E>,
   consume: (events: Stream.Stream<ChangeEvent, E>) => Effect.Effect<A, E>,
@@ -267,7 +276,7 @@ for (const source of SOURCES)
         () =>
           Effect.gen(function* () {
             const { reads, editComment } = yield* openReads(source);
-            yield* unitsBuilt(reads);
+            yield* searchBuilt(reads);
             const before = yield* comments(reads, "marigold");
             const changed = yield* subscribed(reads.Changes(), (events) =>
               events.pipe(

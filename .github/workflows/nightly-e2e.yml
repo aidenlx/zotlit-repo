@@ -41,12 +41,15 @@ jobs:
       matrix:
         shard:
           - { name: paired, args: --project=paired }
+          - { name: paired-zotero-11, args: --project=paired, zotero: "11" }
           - { name: desktop-1, args: --project=desktop --shard=1/2 }
           - { name: desktop-2, args: --project=desktop --shard=2/2 }
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     permissions:
       contents: read
+    env:
+      ZOTLIT_PAIRED_ZOTERO: ${{ matrix.shard.zotero }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -94,7 +97,7 @@ jobs:
           } 2>&1 | tee "$RUNNER_TEMP/nightly-e2e/console.log"
 
       - uses: actions/cache/save@v5
-        if: "!cancelled() && matrix.shard.name == 'paired' && steps.e2e.outcome != 'skipped' && steps.image-cache.outputs.cache-hit != 'true'"
+        if: "!cancelled() && startsWith(matrix.shard.name, 'paired') && steps.e2e.outcome != 'skipped' && steps.image-cache.outputs.cache-hit != 'true'"
         with:
           path: ${{ runner.temp }}/zotlit-e2e-image.tar
           key: ${{ steps.image-cache.outputs.cache-primary-key }}

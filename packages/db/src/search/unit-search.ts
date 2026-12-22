@@ -25,8 +25,6 @@ export interface UnitTerm {
   readonly excluded: boolean;
 }
 
-export const UNIT_RANKED_PER_HIT = 4;
-
 export const UNIT_WEIGHTS: Readonly<Record<UnitColumn, number>> = {
   text: 2,
   comment: 3,
@@ -179,36 +177,9 @@ export interface UnitRow {
   readonly score: number;
 }
 
-export interface UnitWindow {
-  readonly seen: number;
-  readonly ranked: number;
-  readonly more: boolean;
-  readonly rows: UnitRow[];
-}
-
-export interface UnitWindowRequest {
-  readonly match: string;
-  readonly libraryIDs: readonly number[];
-  readonly limit: number;
-  readonly window: number;
-  readonly take: number;
-}
-
 const BM25 = sql.raw(
   `bm25(unitIndex, ${UNIT_COLUMNS.map((column) => UNIT_WEIGHTS[column]).join(", ")})`,
 );
-
-type WindowRow =
-  | (UnitRow & {
-      readonly seen: null;
-      readonly ranked: null;
-      readonly more: null;
-    })
-  | (Record<keyof UnitRow, null> & {
-      readonly seen: number;
-      readonly ranked: number;
-      readonly more: number;
-    });
 
 const VISIBLE_UNITS = sql`from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
         left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
@@ -220,58 +191,6 @@ const VISIBLE_UNITS = sql`from s cross join items as i on i.itemID = s.itemID an
           and i.itemID not in (select itemID from deletedItems)
           and p.itemID not in (select itemID from deletedItems)
           and (s.kind <> 'annotation' or a.itemID not in (select itemID from deletedItems))`;
-
-export function unitWindow(
-  db: ZoteroDatabase,
-  { match, libraryIDs, limit, window, take }: UnitWindowRequest,
-): UnitWindow {
-  const rows = db.all<WindowRow>(
-    sql`with f as materialized (
-        select rowid as unitID, ${BM25} as rank from unitIndex
-        where unitIndex match ${match} order by rowid desc limit ${window + 1}
-      ), w as materialized (
-        select unitID, rank from f order by unitID desc limit ${window}
-      ), r as materialized (
-        select unitID, rank from w
-        where rank <= ifnull((select rank from w order by rank limit 1 offset ${take - 1}), rank)
-      ), s as materialized (
-        select u.kind, u.key, u.itemID, u.libraryID, r.rank
-        from r cross join unitIndexUnits as u on u.unitID = r.unitID
-        cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = u.libraryID
-        order by r.rank, u.key, l.key limit ${window}
-      )
-      select null as kind, null as key, null as itemID, null as attachmentID, null as parentItemID, null as libraryID,
-        null as score, (select count(*) from w) as seen, (select count(*) from r) as ranked,
-        (select count(*) from f) > ${window} as more
-      union all
-      select *, null, null, null from (
-        select s.kind, s.key, s.itemID, a.itemID, p.itemID, s.libraryID, -s.rank
-        ${VISIBLE_UNITS}
-        limit ${limit})`,
-  );
-  const counts = rows.find((row) => row.kind === null)!;
-  return {
-    seen: Number(counts.seen),
-    ranked: Number(counts.ranked),
-    more: Number(counts.more) === 1,
-    rows: rows.flatMap((row): UnitRow[] =>
-      row.kind === null
-        ? []
-        : [
-            {
-              kind: row.kind,
-              key: row.key,
-              itemID: Number(row.itemID),
-              attachmentID:
-                row.attachmentID === null ? null : Number(row.attachmentID),
-              parentItemID: Number(row.parentItemID),
-              libraryID: Number(row.libraryID),
-              score: row.score,
-            },
-          ],
-    ),
-  };
-}
 
 export interface UnitRank {
   readonly unitID: number;
@@ -290,7 +209,9 @@ export function unitWindowRanks(
     window,
     below = Number.MAX_SAFE_INTEGER,
     above = 0,
-  }: Pick<UnitWindowRequest, "match" | "window"> & {
+  }: {
+    readonly match: string;
+    readonly window: number;
     readonly below?: number | undefined;
     readonly above?: number | undefined;
   },
@@ -355,8 +276,9 @@ export function unitWindowRows(
     hit,
   }: {
     readonly ranks: readonly UnitRank[];
+    readonly libraryIDs: readonly number[];
     readonly hit: HitCondition | null;
-  } & Pick<UnitWindowRequest, "libraryIDs">,
+  },
 ): UnitRow[] {
   const rankOf = new Map(ranks.map(({ unitID, rank }) => [unitID, rank]));
   return db

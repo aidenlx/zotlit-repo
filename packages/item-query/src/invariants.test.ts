@@ -565,13 +565,13 @@ const PLAN_PATHS: readonly {
     'item.indexedKey == "BLK22222g2718"',
     '["BULKPDF2g2718"].contains(attachment.indexedKey)',
   ].map((filter) => ({
-    name: `an Annotation parent selection above the candidate cap: ${filter}`,
+    name: `the Annotations of a named parent, read with no count of the Library: ${filter}`,
     annotation: true,
     request: { filter, fields: ["text"], limit: 10 },
     reads: {
       "parent-leaf-candidate-set": [1],
-      "parent-child-candidate-set": [BULK_CAP + 1],
-      "annotation-scan-page": [0, 500, 500, 500, 500, 500, 100],
+      "parent-child-candidate-set": [2600],
+      "annotation-universe-rows": [500, 500, 500, 500, 500, 100],
       "annotation-details": [10],
     },
   })),
