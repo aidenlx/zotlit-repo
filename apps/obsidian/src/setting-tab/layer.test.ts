@@ -151,7 +151,7 @@ it.effect(
       Effect.gen(function* () {
         const armed = yield* countSleeps;
         const { settings, situation, rebuilds, subscribed } = yield* tabLayer;
-        yield* subscribed({ settings: 3, situation: 1 });
+        yield* subscribed({ settings: 2, situation: 1 });
 
         yield* SubscriptionRef.update(settings, (current) => ({
           ...current,
@@ -178,7 +178,7 @@ it.effect(
       Effect.gen(function* () {
         const armed = yield* countSleeps;
         const { settings, rebuilds, subscribed } = yield* tabLayer;
-        yield* subscribed({ settings: 3, situation: 1 });
+        yield* subscribed({ settings: 2, situation: 1 });
         const flip = (
           key: "release.migration-pending" | "note.template-conversion-pending",
         ) =>
