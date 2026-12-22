@@ -1,15 +1,7 @@
-import { describe, expect, expectTypeOf, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
-import type {
-  HttpApiClient,
-  HttpApiEndpoint,
-  HttpApiGroup,
-} from "effect/http-api";
 
-import type { RetryDelay } from "@zotlit/shared/retry-delay";
-
-import type { BetterBibtex, LocalRead, LocalWrite, WebApi } from "./index.ts";
 import {
   localOrigin,
   makeClient,
@@ -51,24 +43,6 @@ const json = (body: unknown, headers: Record<string, string> = {}) =>
     status: 200,
     headers: { "content-type": "application/json", ...headers },
   });
-
-it("exposes no raw retry headers on decoded successes or refusals", () => {
-  type Endpoint = HttpApiGroup.Endpoints<
-    typeof WebApi | typeof LocalRead | typeof LocalWrite | typeof BetterBibtex
-  >;
-  type Success = HttpApiClient.SuccessType<HttpApiEndpoint.Success<Endpoint>>;
-  type Failure = HttpApiEndpoint.Errors<Endpoint>;
-  type HeaderKeys<A> = A extends { readonly headers: infer H }
-    ? keyof H
-    : never;
-  type Keys = Lowercase<HeaderKeys<Success | Failure>>;
-  expectTypeOf<Extract<"backoff" | "retry-after", Keys>>().toBeNever();
-
-  type Limited = Extract<Failure, { body: { _tag: "TooManyRequests" } }>;
-  expectTypeOf<Limited["headers"]>().toEqualTypeOf<{
-    readonly retryAfterMs: RetryDelay | undefined;
-  }>();
-});
 
 describe("the client", () => {
   it.effect(

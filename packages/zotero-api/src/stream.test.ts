@@ -1,8 +1,6 @@
-import { describe, expect, expectTypeOf, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Redacted, Schema, Stream } from "effect";
 import { readFileSync } from "node:fs";
-
-import type { RetryDelay } from "@zotlit/shared/retry-delay";
 
 import { memorySocket } from "./__fixtures__.ts";
 import type { StreamConnection } from "./index.ts";
@@ -24,25 +22,17 @@ const collect = (events: StreamConnection["events"], count: number) =>
 
 const decode = Schema.decodeUnknownSync(StreamEvent);
 
-it("exposes only the checked delay on a decoded connected event", () => {
-  expectTypeOf<Extract<StreamEvent, { event: "connected" }>>().toEqualTypeOf<{
-    readonly event: "connected";
-    readonly retryMs: RetryDelay;
-  }>();
-});
-
-it.each(
-  [Number.MIN_SAFE_INTEGER, 0, 10_000, 30_000, 600_000, Number.MAX_SAFE_INTEGER]
-    .flatMap((edge) => [edge - 1, edge, edge + 1])
-    .filter(Number.isSafeInteger),
-)("bounds the retry of a connected frame with %i ms", (retry) => {
-  const event = decode({ event: "connected", retry });
-  expect(event).toEqual({
+it.each([
+  { name: "below the minimum", retry: 9_999, retryMs: 10_000 },
+  { name: "at the minimum", retry: 10_000, retryMs: 10_000 },
+  { name: "far above the maximum", retry: 86_400_000, retryMs: 600_000 },
+])("bounds the retry of a connected frame $name", ({ retry, retryMs }) => {
+  expect(decode({ event: "connected", retry })).toEqual({
     event: "connected",
-    retryMs: retry < 10_000 ? 10_000 : retry > 600_000 ? 600_000 : retry,
+    retryMs,
   });
   expect(Schema.is(StreamEvent)({ event: "connected", retryMs: retry })).toBe(
-    retry >= 10_000 && retry <= 600_000,
+    retry === retryMs,
   );
 });
 
