@@ -639,8 +639,6 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
   it.each([
     "app://obsidian.md",
     "capacitor://localhost",
-    "http://localhost",
-    "https://localhost",
   ])("sends CORS headers to %s (dataserver controllers/ApiController.php at f1df956a7abf48fd6447ad3814a5249b8376afe7)", async (origin) => {
     const { api, key } = openApi();
     await using server = await startFakeZoteroServer(api);

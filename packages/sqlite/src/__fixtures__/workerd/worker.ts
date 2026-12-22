@@ -69,18 +69,10 @@ async function conformance(): Promise<CaseOutcome[]> {
   return outcomes;
 }
 
-async function loadTime(): Promise<number> {
-  const began = performance.now();
-  using _engine = await load();
-  return performance.now() - began;
-}
-
 export default {
-  async fetch(request: Request): Promise<Response> {
+  async fetch(): Promise<Response> {
     try {
-      return new URL(request.url).pathname === "/load"
-        ? Response.json({ loadMs: await loadTime() })
-        : Response.json({ outcomes: await conformance() });
+      return Response.json({ outcomes: await conformance() });
     } catch (error) {
       return Response.json(
         { error: error instanceof Error ? error.stack : String(error) },

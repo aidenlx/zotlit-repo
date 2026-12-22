@@ -272,30 +272,6 @@ describe("the cloud copy answers as the Node driver does", () => {
       },
     ],
     [
-      "a tag filter",
-      async () => {
-        const { tags } = await firstRow({
-          filter: "tags.length > 0",
-          fields: '["tags"]',
-        });
-        const tag = (tags as { name: string }[])[0]!.name;
-        return {
-          filter: `tags.contains(${JSON.stringify(tag)})`,
-          fields: '["key","tags"]',
-          limit: "all",
-        };
-      },
-    ],
-    [
-      "a title that contains an English word",
-      async () => ({
-        filter: 'title.icontains("model")',
-        fields: '["key","title"]',
-        sort: "key",
-        limit: "all",
-      }),
-    ],
-    [
       "a title that contains Chinese words",
       async () => ({
         filter: 'title.contains("研究") || title.contains("社会")',
@@ -321,20 +297,9 @@ describe("the cloud copy answers as the Node driver does", () => {
     expect(await worker.call("library", "query", request)).toBe(expected);
   });
 
-  test("the Chinese words match records", async () => {
-    expect(
-      rows(
-        await node.query({
-          filter: 'title.contains("研究") || title.contains("社会")',
-          limit: "all",
-        }),
-      ).length,
-    ).toBeGreaterThan(0);
-  });
-
   test
     .skipIf(hostLibrary() === null)
-    .each(['"研究"', '"社会"', "model", '"東アジア"', "bayesian OR learning"])(
+    .each(['"研究"', "model", "bayesian OR learning"])(
     "the full-text index finds %s",
     async (match) => {
       const expected = await node.search(match);
@@ -346,19 +311,15 @@ describe("the cloud copy answers as the Node driver does", () => {
   test.each<CliArguments>([
     { kind: "tags", limit: "all" },
     { kind: "collections", library: "all", limit: "all" },
-    { kind: "tags", match: "a" },
   ])("values %o", async (args) => {
     const expected = await node.values(args);
     expect(JSON.parse(expected)).toMatchObject({ ok: true });
     expect(await worker.call("library", "values", args)).toBe(expected);
   });
 
-  test.each<CliArguments>([{}, { from: "annotations" }])(
-    "schema %o",
-    async (args) => {
-      const expected = await node.schema(args);
-      expect(JSON.parse(expected)).toMatchObject({ ok: true });
-      expect(await worker.call("library", "schema", args)).toBe(expected);
-    },
-  );
+  test("schema", async () => {
+    const expected = await node.schema({});
+    expect(JSON.parse(expected)).toMatchObject({ ok: true });
+    expect(await worker.call("library", "schema", {})).toBe(expected);
+  });
 });

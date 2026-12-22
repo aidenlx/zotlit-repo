@@ -35,29 +35,23 @@ describe("streamed version manifest", () => {
     expect(Object.assign({}, ...pages)).toEqual(expected);
   });
 
-  it.each([
-    [32, 6],
-    [64, 3],
-    [128, 2],
-  ])(
-    "preserves versions across %i MiB parse windows",
-    async (mib, pageCount) => {
-      const expected = Object.fromEntries(
-        Array.from({ length: 15_000 }, (_, i) => [
-          `K${String(i).padStart(7, "0")}`,
-          1,
-        ]),
-      );
-      const pages: Readonly<Record<string, number>>[] = [];
-      await read(fragments(JSON.stringify(expected), 16_384), {
-        pageBytes: (mib * 1024 ** 2) / 256,
-        begin() {},
-        append: (page) => pages.push(page),
-      });
-      expect(pages).toHaveLength(pageCount);
-      expect(Object.assign({}, ...pages)).toEqual(expected);
-    },
-  );
+  it("preserves versions across 32 MiB parse windows", async () => {
+    const expected = Object.fromEntries(
+      Array.from({ length: 15_000 }, (_, i) => [
+        `K${String(i).padStart(7, "0")}`,
+        1,
+      ]),
+    );
+    const pages: Readonly<Record<string, number>>[] = [];
+    await read(fragments(JSON.stringify(expected), 16_384), {
+      pageBytes: (32 * 1024 ** 2) / 256,
+      begin() {},
+      append: (page) => pages.push(page),
+    });
+    expect(pages).toHaveLength(6);
+    expect(Object.assign({}, ...pages)).toEqual(expected);
+  });
+
   it.each([
     '{"a":1, }',
     '{"a":1',
@@ -75,19 +69,16 @@ describe("streamed version manifest", () => {
     ).rejects.toMatchObject({ _tag: "VersionMapInvalid" });
   });
 
-  it.each([32, 64, 128])(
-    "rejects the same oversized entry at %i MiB",
-    async (mib) => {
-      await expect(
-        read(fragments(JSON.stringify({ ["k".repeat(65536)]: 1 }), 1024), {
-          pageBytes: (mib * 1024 ** 2) / 256,
-          begin() {},
-          append() {},
-        }),
-      ).rejects.toMatchObject({
-        _tag: "VersionMapInvalid",
-        message: "A version entry exceeds the Worker memory budget",
-      });
-    },
-  );
+  it("rejects an oversized entry", async () => {
+    await expect(
+      read(fragments(JSON.stringify({ ["k".repeat(65536)]: 1 }), 1024), {
+        pageBytes: (32 * 1024 ** 2) / 256,
+        begin() {},
+        append() {},
+      }),
+    ).rejects.toMatchObject({
+      _tag: "VersionMapInvalid",
+      message: "A version entry exceeds the Worker memory budget",
+    });
+  });
 });

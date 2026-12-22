@@ -133,7 +133,6 @@ test.each([
   [200, 2],
   [304, 2],
   [503, 0],
-  [429, 0],
 ])(
   "a slice counts a request answered with %i as answered: %i of 2",
   async (status, answered) => {

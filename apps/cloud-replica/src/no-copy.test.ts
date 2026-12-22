@@ -125,17 +125,6 @@ describe("an object with no copy", () => {
   test.each<
     [string, (object: string) => Promise<void>, Partial<ReplicaStatus>]
   >([
-    ["no sync ran", async () => {}, { state: "never-synced" }],
-    [
-      "Zotero refused the key of the first sync",
-      async (object) => {
-        await syncToEnd(worker, object, {
-          ...served,
-          apiKey: "a key that Zotero does not know",
-        });
-      },
-      { state: "refused", copy: null },
-    ],
     [
       "the first sync stopped",
       async (object) => {

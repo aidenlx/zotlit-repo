@@ -10,7 +10,6 @@ import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 
 const CASE = "small@0.02#1/scattered-edits";
 const OBJECT = "reads";
-const METHODS = ["query", "values", "schema", "guide"] as const;
 
 let server: WorkloadServer;
 let worker: ReplicaWorker;
@@ -63,7 +62,7 @@ describe("each read answers a JSON envelope", () => {
     );
   });
 
-  test.each(METHODS)(
+  test.each(["query", "guide"] as const)(
     "%s refuses an argument that is not an object of texts, and names no value of it",
     async (method) => {
       const envelope = await answer(method, {

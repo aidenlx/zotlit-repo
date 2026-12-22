@@ -8,7 +8,7 @@ import type {
 } from "#__fixtures__/worker.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import { isDeepStrictEqual } from "node:util";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import {
   newApiKey,
@@ -375,24 +375,35 @@ async function stoppedSince(
   object: string,
   incarnation: unknown,
 ): Promise<boolean> {
-  const deadline = performance.now() + END_LIMIT_MS;
-  while (performance.now() < deadline) {
-    const now = await worker
-      .call(object, "incarnation")
-      .catch(() => incarnation);
-    if (now !== incarnation) return true;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  return false;
+  return vi
+    .waitFor(
+      async () => {
+        const now = await worker
+          .call(object, "incarnation")
+          .catch(() => incarnation);
+        if (now === incarnation) throw new Error(`${object} did not stop`);
+      },
+      { timeout: END_LIMIT_MS, interval: 50 },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
 }
 
 async function settledProbe(object: string): Promise<LifecycleProbe> {
-  const deadline = performance.now() + ANSWER_LIMIT_MS;
-  for (;;) {
-    const probe = await worker.call<LifecycleProbe>(object, "lifecycleProbe");
-    if (probe.alarmRuns === 0 || performance.now() > deadline) return probe;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  let probe = await worker.call<LifecycleProbe>(object, "lifecycleProbe");
+  await vi
+    .waitFor(
+      async () => {
+        probe = await worker.call<LifecycleProbe>(object, "lifecycleProbe");
+        if (probe.alarmRuns !== 0)
+          throw new Error(`${object} runs an alarm: ${JSON.stringify(probe)}`);
+      },
+      { timeout: ANSWER_LIMIT_MS, interval: 100 },
+    )
+    .catch(() => undefined);
+  return probe;
 }
 
 async function checkEnd(

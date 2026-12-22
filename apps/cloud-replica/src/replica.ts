@@ -241,7 +241,7 @@ const FULL_TEXT: FullTextIndex = { tokenizerVersion: BUILD.tokenizerVersion };
 
 export const STORE_STAMP = replicaStoreStamp(FULL_TEXT);
 
-const NO_HOOKS: ReplicaHooks = {
+export const NO_HOOKS: ReplicaHooks = {
   stamp: STORE_STAMP,
   requestLimitMs: REQUEST_LIMIT_MS,
   read: (answer) => answer,

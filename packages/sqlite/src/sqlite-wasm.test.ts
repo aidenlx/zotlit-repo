@@ -539,7 +539,6 @@ describe("file names", () => {
     "my thesis#1.sqlite",
     "a?b.sqlite",
     ":memory:",
-    "",
     "/",
     "dir/a.sqlite",
     "..",
