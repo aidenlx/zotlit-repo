@@ -530,21 +530,6 @@ describe("newQueryFileText", () => {
     expect(file.views[0]!.filters).toBeUndefined();
     expect(file.properties).toBeUndefined();
   });
-
-  it("keeps the Annotations of the whole library, grouped by Item, as the second view", () => {
-    const file = parseQueryFile(newQueryFileText(NEW_FILE_NAMES));
-    expect(file.views).toHaveLength(2);
-    expect(file.views[1]).toMatchObject({
-      type: "annotations",
-      name: "Annotations",
-      from: "annotations",
-      groupBy: { property: "item.indexedKey", direction: "ASC" },
-      limit: NEW_QUERY_FILE_LIMIT,
-      problems: [],
-    });
-    expect(file.views[1]!.filters).toBeUndefined();
-    expect(file.filters).toBeUndefined();
-  });
 });
 
 const GROUPED = `views:

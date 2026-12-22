@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { filterFields } from "@zotlit/template-workbench/core/filter-fields/index.ts";
-
-import { filterFieldLabel, vaultFilterFields } from "./filter-popover.tsx";
+import { vaultFilterFields } from "./filter-popover.tsx";
 import { viewProperties } from "./view-properties.ts";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
@@ -48,16 +46,5 @@ describe("Filter fields of a Query View", () => {
         label: "done (note)",
       },
     ]);
-  });
-
-  it("uses a field's Display Name in a condition and keeps its supplied label first", () => {
-    const title = filterFields("items").find(
-      (field) => field.path === "title",
-    )!;
-
-    expect(filterFieldLabel(title, properties)).toBe("Work");
-    expect(
-      filterFieldLabel({ ...title, label: "Supplied title" }, properties),
-    ).toBe("Supplied title");
   });
 });

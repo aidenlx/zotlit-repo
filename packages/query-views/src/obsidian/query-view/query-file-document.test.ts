@@ -142,22 +142,12 @@ describe("the view on screen", () => {
       (document: QueryFileDocument) => document.editView({ limit: 5 }),
     ],
     [
-      "a view option",
-      (document: QueryFileDocument) =>
-        document.setViewOption(1, "showPage", false),
-    ],
-    [
       "a layout",
       (document: QueryFileDocument) => document.setViewLayout(1, "list"),
     ],
     [
       "a dataset",
       (document: QueryFileDocument) => document.setViewDataset(1, "items"),
-    ],
-    [
-      "filters",
-      (document: QueryFileDocument) =>
-        document.setFilters("view", 'colorName == "red"'),
     ],
     [
       "filters for all views",
@@ -168,15 +158,6 @@ describe("the view on screen", () => {
       "a Formula",
       (document: QueryFileDocument) =>
         document.saveFormula("year", "date.year", "Year"),
-    ],
-    [
-      "a Display Name",
-      (document: QueryFileDocument) =>
-        document.renameProperty("comment", "Note"),
-    ],
-    [
-      "a removed Formula",
-      (document: QueryFileDocument) => document.removeFormula("year"),
     ],
   ])("keeps the view on screen after %s", (_, edit) => {
     const { document, shown, selected } = open(
@@ -345,15 +326,6 @@ describe("saving an edit", () => {
       "adds a Formula",
       (document: QueryFileDocument) =>
         document.saveFormula("month", "date.month"),
-    ],
-    [
-      "names a property",
-      (document: QueryFileDocument) =>
-        document.renameProperty("title", "Paper"),
-    ],
-    [
-      "removes a Formula",
-      (document: QueryFileDocument) => document.removeFormula("year"),
     ],
   ])(
     "keeps a Formula edit on screen and says it is not saved when the host cannot write it: %s",

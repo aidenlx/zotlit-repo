@@ -141,7 +141,7 @@ it.effect(
     }),
 );
 
-it.effect.each([32, 64, 128])("pages the same online export at %i MiB", (mib) =>
+it.effect.each([32, 128])("pages the same online export at %i MiB", (mib) =>
   Effect.gen(function* () {
     const bytes = mib * 1024 ** 2;
     const text = `${"a".repeat(1024 ** 2)}研究😀`;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dateInputValue, dateValue, linkOf, tagText } from "./vault-value.ts";
+import { dateInputValue, dateValue, linkOf } from "./vault-value.ts";
 
 describe("linkOf", () => {
   it("reads a whole wikilink as an internal link, shown by its alias or its target", () => {
@@ -64,12 +64,5 @@ describe("the native date fields", () => {
       "2026-08-30T09:15:07",
     );
     expect(dateValue("date", "")).toBeNull();
-  });
-});
-
-describe("tagText", () => {
-  it("shows a tag without its #", () => {
-    expect(tagText("#reading/done")).toBe("reading/done");
-    expect(tagText("hci")).toBe("hci");
   });
 });

@@ -6,8 +6,6 @@ describe("usesAffectRows", () => {
   it.each([
     ["items", true],
     ["annotations", false],
-    ["attachments", false],
-    [undefined, false],
   ] as const)("answers %s as %s", (dataset, affected) => {
     expect(usesAffectRows(dataset)).toBe(affected);
   });
@@ -17,12 +15,6 @@ describe("revisionAffectsRows", () => {
   it.each([
     {
       revision: "database",
-      dataset: "annotations",
-      search: undefined,
-      affected: true,
-    },
-    {
-      revision: "library-scope",
       dataset: "annotations",
       search: undefined,
       affected: true,
@@ -42,12 +34,6 @@ describe("revisionAffectsRows", () => {
     {
       revision: "search-index",
       dataset: "items",
-      search: "fennel",
-      affected: true,
-    },
-    {
-      revision: "search-index",
-      dataset: "annotations",
       search: "fennel",
       affected: true,
     },

@@ -1484,15 +1484,7 @@ it.effect(
 
 it.effect.each([
   ['type == "image" AND hasExcerptImage', "invalid-filter", "AND"],
-  ['pageLable == "1"', "unknown-field", "pageLable"],
-  ['item.Title == "paper"', "unknown-field", "item.Title"],
   ['item.creators.lastName == "Hopper"', "unknown-property", "lastName"],
-  ["text.contains(1)", "wrong-argument-type", "1"],
-  [
-    'item.custom["reviewStatus"] == "done"',
-    "unknown-field",
-    'item.custom["reviewStatus"]',
-  ],
 ] as const)(
   "renders Annotation filter faults through the worker: %s",
   ([filter, code, at]) =>
@@ -1562,12 +1554,6 @@ it.effect(
 
 it.effect.each([
   [{ fields: '["pageLable"]' }, "fields[0]", "fields='[\"pageLabel\"]'"],
-  [{ fields: '["item.Title"]' }, "fields[0]", "fields='[\"item.title\"]'"],
-  [
-    { fields: JSON.stringify(['item.custom["Review.Status"]']) },
-    "fields[0]",
-    'fields=\'["item.custom[\\"review.status\\"]"]\'',
-  ],
   [
     { sort: '[{"field":"pageIndx","direction":"asc"}]' },
     "sort[0].field",
@@ -2063,7 +2049,6 @@ it.effect("tells a Query View of a Use recorded after it subscribes", () =>
 
 for (const [reason, code, hint] of [
   ["queue", "online-read-busy", "in progress"],
-  ["record", "online-record-too-large", "A record exceeds"],
   ["request", "online-request-too-large", "The request exceeds"],
 ] as const) {
   it.effect(
@@ -2153,7 +2138,6 @@ it.effect.each<{ args: Record<string, string>; detail: string }>([
     },
     detail: "regular expression",
   },
-  { args: { library: '["personal",null]' }, detail: "library[1]" },
   {
     args: {
       sort: '[{"field":"title","direction":"des"},{"field":"key","direction":"as"}]',

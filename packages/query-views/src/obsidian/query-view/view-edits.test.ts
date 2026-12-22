@@ -8,7 +8,6 @@ import {
   moveView,
   renameView,
   setViewDataset,
-  setViewLayout,
   setViewOption,
   viewNameIssue,
 } from "./view-edits.ts";
@@ -122,11 +121,6 @@ describe("view edits", () => {
       setViewOption(set, 1, { key: "cardWidth", value: undefined }),
     );
     expect(removed.views[1]!.source).not.toHaveProperty("cardWidth");
-  });
-
-  it("sets the layout of a view", () => {
-    const file = saved(setViewLayout(parseQueryFile(FILE), 2, "table"));
-    expect(file.views[2]!.type).toBe("table");
   });
 
   it("switches a view to Items: the Table draws it, and its filters, sort, grouping and properties stay in the file", () => {

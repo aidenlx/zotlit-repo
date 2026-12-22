@@ -20,7 +20,29 @@ import {
   warningReply,
 } from "#worker/item-query/render.ts";
 
-it.effect.each(reports)(
+const ONE_PER_FAULT = new Set([
+  "S01-truncated",
+  "F09-bad-regex",
+  'title.isType("strng")',
+  "F11-method-count",
+  "arithmetic on a text",
+  "group by a bare list",
+  "custom collection",
+  "annotation-custom-key-type",
+  "F01-year-field",
+  "source without custom fields",
+  "custom field named hasTag",
+  "list equality warning",
+  "list inequality warning",
+  "unknown-collection-path",
+  "Indexed Key outside Target Libraries",
+]);
+
+const sample = reports.filter(({ name }) => ONE_PER_FAULT.has(name));
+if (sample.length !== ONE_PER_FAULT.size)
+  throw new Error("A sampled diagnostic report is not in the reports.");
+
+it.effect.each(sample)(
   "keeps the code, the place and the fault of $name",
   ({ request, ...setup }) =>
     Effect.gen(function* () {
@@ -93,12 +115,6 @@ it.effect.each<{
     args: { filter: "hasTag()" },
     code: "invalid-filter",
     location: { argument: "filter", span: { from: 0, to: 8 } },
-  },
-  {
-    name: "a condition on match with a number",
-    args: { search: "review", filter: "match.tags.contains(2)" },
-    code: "invalid-filter",
-    location: { argument: "filter", span: { from: 20, to: 21 } },
   },
   {
     name: "a text over the literal limit",

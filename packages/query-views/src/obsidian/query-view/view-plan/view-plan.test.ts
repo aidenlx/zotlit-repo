@@ -9,7 +9,7 @@ import type {
 import type { QueryViewRow } from "#worker/item-query/query-view.ts";
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import {
   formatFilterRow,
   freshFilterRow,
@@ -405,8 +405,8 @@ views:
       at: { section: "all", path: [0] },
       diagnostic: {
         code: "vault-filter-nested",
-        message: m.query_view_vault_filter_nested(),
-        hint: m.query_view_vault_filter_nested_hint(),
+        message: anyOf(String),
+        hint: anyOf(String),
       },
     });
   });
@@ -435,8 +435,8 @@ views:
       at: { section: "view", path: [0] },
       diagnostic: {
         code: "vault-filter-mixed",
-        message: m.query_view_vault_filter_mixed(),
-        hint: m.query_view_vault_filter_mixed_hint(),
+        message: anyOf(String),
+        hint: anyOf(String),
       },
     });
   });

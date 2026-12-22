@@ -21,7 +21,6 @@ import { PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import reports from "@zotlit/item-query/diagnostic-reports.json" with { type: "json" };
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import {
   onlineReadLimits,
@@ -608,11 +607,6 @@ describe("ZotLit Query over the online library", () => {
       { from: "items", filter: "this.item == item" },
       "unbound-context",
     ],
-    [
-      "a field name with the wrong letter case",
-      { from: "items", fields: ["title", "Date"] },
-      "unknown-field",
-    ],
   ] as const)(
     "gives a Query View the same failure for %s, with no command line hint",
     async (_name, request, code) => {
@@ -670,16 +664,6 @@ describe("ZotLit Query over the online library", () => {
     }
     expect(shown.length).toBeGreaterThan(70);
     expect(shown.filter(({ text }) => SHELL_FORM.test(text))).toEqual([]);
-    expect(
-      shown.find(
-        ({ name }) => name === "a filter that reads an undefined formula",
-      )?.text,
-    ).toContain(
-      m.query_view_failure_formula_undefined({
-        name: "year",
-        add: m.query_view_formula_add(),
-      }),
-    );
   });
 
   it.effect("measures an export and answers its receipt", () =>

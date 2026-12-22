@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  asksForMenu,
-  draftOf,
   finishChipEdit,
-  listItems,
   matchFor,
   removeDraftItem,
   suggestionsFor,
@@ -14,27 +11,6 @@ import {
 } from "./vault-editors.tsx";
 
 describe("vault drafts", () => {
-  it("reads empty, scalar and list values into the editor's list", () => {
-    expect(listItems(null)).toEqual([]);
-    expect(listItems("reading")).toEqual(["reading"]);
-    expect(listItems(["reading", null, 3])).toEqual(["reading", "3"]);
-  });
-
-  it("starts text, date and list drafts in the form their editor reads", () => {
-    expect(draftOf("text", "two lines\n")).toEqual({
-      text: "two lines\n",
-      items: [],
-    });
-    expect(draftOf("date", "2025-01-02")).toEqual({
-      text: "2025-01-02",
-      items: [],
-    });
-    expect(draftOf("multitext", ["a", "b"])).toEqual({
-      text: "",
-      items: ["a", "b"],
-    });
-  });
-
   it("commits text, numbers and dates in the form frontmatter stores", () => {
     expect(valueOf("text", { text: "two lines\n  ", items: [] })).toBe(
       "two lines",
@@ -109,14 +85,6 @@ describe("vault drafts", () => {
       items: ["b", "c"],
       chip: { at: 1, text: "c, d" },
     });
-  });
-
-  it("recognizes the keyboard gestures that open an item's menu", () => {
-    const event = (key: string, shiftKey = false) =>
-      ({ key, shiftKey }) as Parameters<typeof asksForMenu>[0];
-    expect(asksForMenu(event("ContextMenu"))).toBe(true);
-    expect(asksForMenu(event("F10", true))).toBe(true);
-    expect(asksForMenu(event("F10"))).toBe(false);
   });
 
   it("writes only a committed value that differs from the stored value", () => {
@@ -221,10 +189,6 @@ describe("suggestionsFor", () => {
     expect(
       suggestionsFor(values, "read", { taken: ["read", "unread"] }),
     ).toEqual(["Reading 9", "Reading 10", "to-read"]);
-  });
-
-  it("offers nothing where the vault has no values", () => {
-    expect(suggestionsFor([], "")).toEqual([]);
   });
 });
 

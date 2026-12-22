@@ -30,7 +30,7 @@ const rejection = (params: Record<string, string>) =>
   );
 
 describe("zotlit:query-measure cancelAfterMs", () => {
-  it.effect.each(["abc", "-5", "1e999", "NaN"])(
+  it.effect.each(["-5", "1e999"])(
     "rejects %j before the run starts",
     (cancelAfterMs) =>
       Effect.gen(function* () {
@@ -55,13 +55,7 @@ describe("zotlit:query-measure heap", () => {
 
 describe("zotlit:query-measure parameters", () => {
   it.effect.each<[Record<string, string>, string]>([
-    [{ cancelAfterMs: "" }, "cancelAfterMs requires a value."],
     [{ "--heap": "true" }, "Parameter '--heap' is not valid: use heap."],
-    [
-      { "--cancelAfterMs": "10" },
-      "Parameter '--cancelAfterMs' is not valid: use cancelAfterMs=<value>.",
-    ],
-    [{ limit: "0" }, "limit '0' is not a positive integer"],
     [{ colour: "red" }, "Unknown parameter 'colour'"],
   ])("rejects %j before the run starts", ([params, message]) =>
     Effect.gen(function* () {

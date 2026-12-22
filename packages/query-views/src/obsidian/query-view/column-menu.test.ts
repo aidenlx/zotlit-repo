@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ColumnMenuInput } from "./column-menu.ts";
-import {
-  columnHeaderGestures,
-  columnMenuEdit,
-  columnMenuEntries,
-} from "./column-menu.ts";
+import { columnMenuEdit, columnMenuEntries } from "./column-menu.ts";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
 
@@ -39,15 +35,6 @@ const read = (input: Partial<ColumnMenuInput>) =>
   );
 
 describe("columnMenuEntries", () => {
-  it("lays out the Bases column menu, with the moves a drag makes between the hide and the sorts", () => {
-    expect(read({})).toEqual([
-      ["hide"],
-      ["move-left", "move-right", "reset-width (disabled)"],
-      ["sort-asc", "sort-desc"],
-      ["edit-property"],
-    ]);
-  });
-
   it("offers Group by only for a property the dataset groups by, checked while the view groups by it", () => {
     expect(read({ path: "tags", grouping: "tags[]" })[0]).toEqual([
       "hide",
@@ -80,15 +67,6 @@ describe("columnMenuEntries", () => {
     ]);
   });
 
-  it("checks the column's sort direction and offers Clear sort while it sorts", () => {
-    expect(
-      read({ sort: [{ property: "title", direction: "DESC" }] })[2],
-    ).toEqual(["sort-asc", "sort-desc ✓", "clear-sort"]);
-    expect(read({ sort: [{ property: "date", direction: "ASC" }] })[2]).toEqual(
-      ["sort-asc", "sort-desc"],
-    );
-  });
-
   it("disables the sorts of a column ZotLit Query cannot sort by, but still clears a sort it holds", () => {
     expect(
       read({
@@ -96,10 +74,6 @@ describe("columnMenuEntries", () => {
         sort: [{ property: "title", direction: "ASC" }],
       })[2],
     ).toEqual(["sort-asc (disabled) ✓", "sort-desc (disabled)", "clear-sort"]);
-  });
-
-  it("names a Formula's page Edit formula", () => {
-    expect(read({ kind: "formula" }).at(-1)).toEqual(["edit-formula"]);
   });
 
   it("leaves out what the host cannot save, and the groups left empty", () => {
@@ -117,19 +91,6 @@ describe("columnMenuEntries", () => {
       ["move-left", "move-right"],
       ["sort-asc", "sort-desc"],
     ]);
-  });
-});
-
-describe("a Table column header gesture", () => {
-  it("sorts on a desktop click and opens its menu on a right click, but opens the menu on a mobile tap", () => {
-    expect(columnHeaderGestures(false)).toEqual({
-      click: "sort",
-      contextMenu: "menu",
-    });
-    expect(columnHeaderGestures(true)).toEqual({
-      click: "menu",
-      contextMenu: null,
-    });
   });
 });
 

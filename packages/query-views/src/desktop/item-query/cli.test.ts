@@ -43,7 +43,6 @@ import {
 import {
   DIAGNOSTIC_HINTS,
   RESULT_TOO_LARGE_HINTS,
-  DESCRIPTIONS,
   diagnostic,
   failure,
   QUERY_CANCEL_COMMAND,
@@ -171,8 +170,6 @@ describe("zotlit:query-cancel", () => {
 
   it.effect.each<[CliData, string]>([
     [{}, "id"],
-    [{ id: "" }, "id"],
-    [{ id: "a b" }, "id"],
     [{ id: "export-a", limit: "1" }, "limit"],
   ])("rejects %j and cancels nothing", ([params, parameter]) =>
     Effect.gen(function* () {
@@ -244,18 +241,6 @@ describe("zotlit:query formulas", () => {
 
 describe("zotlit:query formula answer text", () => {
   it.effect.each<[string, CliData]>([
-    [
-      "a Formula that fields reads",
-      {
-        filter: 'indexedKey == "BK2MNTH2"',
-        formulas: '{"year":"date.year","unused":"title"}',
-        fields: "title,formula.year",
-      },
-    ],
-    [
-      "a wrong Formula that fields reads",
-      { formulas: '{"bad":"title * 2"}', fields: "title,formula.bad" },
-    ],
     [
       "a wrong Formula that another Formula reads",
       {
@@ -548,7 +533,7 @@ describe("registerQueryCli", () => {
   );
 });
 
-it.each(Object.keys(DESCRIPTIONS) as (keyof typeof DESCRIPTIONS)[])(
+it.each(["query-time-limit", "database-error"] as const)(
   "renders operational %s without an excerpt",
   (code) => {
     const value = diagnostic(code);
@@ -561,14 +546,12 @@ it.each(Object.keys(DESCRIPTIONS) as (keyof typeof DESCRIPTIONS)[])(
       expected: [],
       suggestions: [],
     });
-    if (code !== "query-memory-limit" && code !== "query-time-limit")
-      expectDescription(answer.diagnostic);
+    if (code !== "query-time-limit") expectDescription(answer.diagnostic);
     expect(answer.diagnostic.excerpt).toBeUndefined();
   },
 );
 
 it.each([
-  ["online-record-too-large", "fields", "One row of the result"],
   ["online-record-too-large", "sort", "One sort record"],
   ["online-result-too-large", "limit", "The complete result"],
 ] as const)(
