@@ -140,6 +140,7 @@ function listedPort(
       }),
     findNext: () => Effect.succeed({ hits: [], indexes: [], next: null }),
     namedPapers: () => Effect.succeed(null),
+    newestPapers: () => Effect.succeed(null),
     marks: (request) =>
       Effect.suspend(() => {
         read.push(...request.units);

@@ -28,6 +28,7 @@ import {
   marksFailed,
   namedPapers,
   namesFailed,
+  newestPapers,
 } from "#worker/unit-search.ts";
 
 const TOKENIZER_VERSION = 1;
@@ -114,6 +115,12 @@ export const layerFixtureItemSearch: Layer.Layer<
       namedPapers: (request) =>
         onUnits((readWith) =>
           namedPapers(readWith, request, {
+            items: { _tag: "Ready", updating: false },
+          }),
+        ).pipe(Effect.catch((error) => namesFailed(error))),
+      newestPapers: (request) =>
+        onUnits((readWith) =>
+          newestPapers(readWith, request, {
             items: { _tag: "Ready", updating: false },
           }),
         ).pipe(Effect.catch((error) => namesFailed(error))),

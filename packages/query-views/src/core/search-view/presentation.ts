@@ -269,7 +269,10 @@ export function liveStatus(state: SearchViewState): LiveStatus | null {
     case "Rows": {
       const { shown } = list;
       const mark = atLeast(shown);
-      const papers = { count: shown.matched, atLeast: mark };
+      const papers = {
+        count: shown.matched,
+        atLeast: mark || shown.matchedAtLeast,
+      };
       if (readInPart(shown)) return { _tag: "Part", papers };
       const matches = searchHasWords(shown.ask.text) ? matchTotal(shown) : null;
       return {

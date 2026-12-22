@@ -386,6 +386,7 @@ const sizeCases = (count: number) => {
                   find: search.find,
                   findNext: search.findNext,
                   namedPapers: search.namedPapers,
+                  newestPapers: search.newestPapers,
                   marks: search.marks,
                 }),
               ),

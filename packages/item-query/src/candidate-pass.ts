@@ -12,29 +12,39 @@ import {
   readDatasetCandidates,
 } from "./relation-candidates.ts";
 import type { TargetLibrary } from "./request.ts";
+import { ItemQuerySearch } from "./search.ts";
 import type { Tuning } from "./tuning.ts";
 
-export const runCandidatePass = Effect.fnUntraced(function* ({
+interface CandidatePass {
+  readonly dataset: CandidateDataset;
+  readonly filter: FilterNode<never> | undefined;
+  readonly sources: Pick<QuerySources, "candidateContext">;
+  readonly library: TargetLibrary;
+  readonly tuning: Tuning;
+}
+
+export const planCandidatePass = Effect.fnUntraced(function* ({
   dataset,
   filter,
   sources,
   library,
   tuning,
-}: {
-  dataset: CandidateDataset;
-  filter: FilterNode<never> | undefined;
-  sources: Pick<QuerySources, "candidateContext">;
-  library: TargetLibrary;
-  tuning: Tuning;
-}) {
-  const plan =
-    filter && !tuning.forceScan
-      ? planDatasetCandidates(filter, sources, {
-          dataset,
-          library,
-          relationPageBudget: tuning.relationPageBudget,
-        })
-      : null;
+}: CandidatePass) {
+  return filter && !tuning.forceScan
+    ? planDatasetCandidates(filter, sources, {
+        dataset,
+        library,
+        relationPageBudget: tuning.relationPageBudget,
+        readsNames: (yield* ItemQuerySearch) !== null,
+      })
+    : null;
+});
+
+export const runCandidatePass = Effect.fnUntraced(function* (
+  pass: CandidatePass,
+) {
+  const { dataset, filter, library, tuning } = pass;
+  const plan = yield* planCandidatePass(pass);
   const budgetBytes = plan ? (yield* ItemQueryDatabase).budgetBytes : 0;
   const budgetCap =
     budgetBytes === undefined ? Infinity : Math.floor(budgetBytes / 512);

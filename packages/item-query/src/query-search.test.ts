@@ -157,6 +157,7 @@ function fixedPort(
       }),
     findNext: () => Effect.succeed({ hits: [], indexes: [], next: null }),
     namedPapers: () => Effect.succeed(null),
+    newestPapers: () => Effect.succeed(null),
   };
 }
 

@@ -13,6 +13,7 @@ import {
   itemSetRanks,
   itemWindowRanks,
   itemWindowRows,
+  newestPapers as readNewestPapers,
   papersWithCreators,
   readUnitIndexMeta,
   unitBuildProgress,
@@ -31,6 +32,7 @@ import { UNIT_WINDOW } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   MarksRequest,
+  NewestPapersRequest,
   PaperNamesRequest,
   SearchHit,
   SearchCursor,
@@ -405,6 +407,17 @@ export const namedPapers = <E>(
     );
   }).pipe(Effect.catch((error) => namesFailed(error)));
 };
+
+export const newestPapers = <E>(
+  readWith: ReadWith<E>,
+  request: NewestPapersRequest,
+  { items }: Pick<FindOptions, "items">,
+) =>
+  items._tag !== "Ready" || items.updating
+    ? Effect.succeed(null)
+    : turnOf(readWith)((db) => readNewestPapers(db, request)).pipe(
+        Effect.catch((error) => namesFailed(error)),
+      );
 
 export const markUnits = <E>(
   readWith: ReadWith<E>,

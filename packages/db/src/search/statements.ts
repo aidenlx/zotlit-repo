@@ -8,6 +8,7 @@ import type { RankedItemWindowRow } from "./sql/queries.gen.ts";
 import {
   itemRanksBelow,
   itemRanksIn,
+  itemsByModified,
   itemsByZoteroKey,
   itemsMatching,
   libraryGroups,
@@ -175,6 +176,15 @@ export function papersWithCreators(
   return rows.length > limit
     ? null
     : rows.flatMap((row) => (row.libraryID === libraryID ? [row.itemID] : []));
+}
+
+export function newestPapers(
+  db: ZoteroDatabase,
+  { libraryIDs, limit }: SearchScope,
+): SearchRow[] {
+  return db.all(
+    itemsByModified({ libraryIDs: JSON.stringify(libraryIDs), limit }),
+  );
 }
 
 export function itemWindowRows(

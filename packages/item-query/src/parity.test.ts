@@ -79,6 +79,14 @@ const PLANS: readonly { name: string; tuning: Tuning }[] = [
     tuning: { scanPageSize: 2, hydrateChunkSize: 5, mergeStepSize: 3 },
   },
   {
+    name: "a walk of the newest papers that stops early or gives up",
+    tuning: {
+      newestPapersPerMatch: 1,
+      newestPapersRead: 5,
+      hydrateChunkSize: 1,
+    },
+  },
+  {
     name: "the forced scan in pages of four Items",
     tuning: {
       forceScan: true,
@@ -161,7 +169,9 @@ async function outcome(
     libraries: query.libraries.map((name) => SCENARIO_LIBRARIES[name]),
   };
   const { exit } = await runEffect(
-    searched(collectQuery(ITEMS, request), request, database),
+    collectQuery(ITEMS, request).pipe(
+      Effect.provideService(ItemQuerySearch, searchModel(database.sqlite)),
+    ),
     {
       client: database.db,
       now: query.now,
@@ -182,18 +192,6 @@ async function outcome(
 }
 
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
-
-function searched<A, E, R>(
-  query: Effect.Effect<A, E, R>,
-  request: ItemQueryRequest,
-  database: ScenarioDatabase<NodeDatabaseClient>,
-): Effect.Effect<A, E, Exclude<R, never>> {
-  return request.search === undefined
-    ? query
-    : query.pipe(
-        Effect.provideService(ItemQuerySearch, searchModel(database.sqlite)),
-      );
-}
 
 async function expectParity(query: ScenarioQuery): Promise<unknown> {
   const oracle = await outcome(query, FORCED_SCAN);
@@ -624,11 +622,8 @@ it.each(["review.length", "custom.review.length"])(
     async ({ dataset, request }) => {
       const source = annotatedScenario();
       for (const libraries of [Object.values(SCENARIO_LIBRARIES)]) {
-        const query = searched(
-          collectQuery(dataset, { ...request, libraries }),
-          { ...request, libraries },
-          source,
-        ).pipe(
+        const query = collectQuery(dataset, { ...request, libraries }).pipe(
+          Effect.provideService(ItemQuerySearch, searchModel(source.sqlite)),
           Effect.provideService(AttachmentFileResolver, (attachment) =>
             Effect.succeed({
               path: attachment.key === "PDF2LIVE" ? "/paper.pdf" : null,

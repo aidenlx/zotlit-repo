@@ -27,6 +27,7 @@ import {
   ANNOTATIONS,
   ATTACHMENTS,
   collectQuery,
+  consumeQuery,
   ItemQuerySearch,
   ITEMS,
 } from "./index.ts";
@@ -1029,6 +1030,54 @@ describe("the Items one statement reads", () => {
 
 /** recent-row-count counts the search rows in one statement on the covering index itemIndexActivity; zotero-reads pins that plan in replica-plans.test.ts. */
 const WINDOWED_READER = /^(?!recent-).*(?:scan-page|row-count)$/;
+
+describe("the newest papers that match", () => {
+  const frequent = `tags.contains("${BULK_FIFTH_TAG}")`;
+  it.each<{
+    name: string;
+    request: Request;
+    counted: object;
+    papersRead: number[];
+  }>([
+    {
+      name: "stop the read at the rows of the limit, and give a lower bound",
+      request: { filter: frequent, matchedCount: "at-least" },
+      counted: { matchedCount: 50, matchedAtLeast: true },
+      papersRead: [250],
+    },
+    {
+      name: "leave the read to the candidate set when few papers match",
+      request: { filter: 'key == "BLK22222"', matchedCount: "at-least" },
+      counted: { matchedCount: 1 },
+      papersRead: [250, 1],
+    },
+    {
+      name: "are all counted for a caller that asks for the exact number",
+      request: { filter: frequent },
+      counted: { matchedCount: 520 },
+      papersRead: [500, 20],
+    },
+  ])("$name", async ({ request, counted, papersRead }) => {
+    const { db, sqlite } = await database("items");
+    const { events, exit } = await runEffect(
+      consumeQuery(
+        ITEMS,
+        { ...request, fields: [], limit: 10, libraries: [BULK_LIBRARY] },
+        ({ matchedCount, matchedAtLeast }) =>
+          Effect.succeed({
+            write: () => Effect.void,
+            end: Effect.succeed({
+              matchedCount,
+              ...(matchedAtLeast && { matchedAtLeast }),
+            }),
+          }),
+      ).pipe(Effect.provideService(ItemQuerySearch, searchModel(sqlite))),
+      { client: db },
+    );
+    expect(exit).toEqual(Exit.succeed(counted));
+    expect(itemsRead(events, "universe-rows")).toEqual(papersRead);
+  });
+});
 
 describe("the Item IDs one statement covers", () => {
   it.each(PLAN_PATHS)(

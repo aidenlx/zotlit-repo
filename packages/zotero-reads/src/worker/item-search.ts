@@ -14,8 +14,10 @@ import { foundNothing } from "@zotlit/item-query";
 import type {
   FoundUnits,
   MarksRequest,
+  NewestPapersRequest,
   PaperNamesRequest,
   SearchCursor,
+  SearchHit as UnitSearchHit,
   SearchIndexState as IndexCoverageState,
   SearchRequest,
   UnitMarks,
@@ -33,6 +35,7 @@ import {
   marksFailed,
   namedPapers,
   namesFailed,
+  newestPapers,
   noMarks,
 } from "./unit-search.ts";
 
@@ -68,6 +71,11 @@ export class ItemSearch extends Context.Service<
     readonly namedPapers: (
       request: PaperNamesRequest,
     ) => Effect.Effect<readonly number[] | null>;
+    readonly newestPapers: (
+      request: NewestPapersRequest,
+    ) => Effect.Effect<
+      readonly Pick<UnitSearchHit, "itemID" | "libraryID">[] | null
+    >;
     readonly marks: (
       request: MarksRequest,
     ) => Effect.Effect<readonly UnitMarks[]>;
@@ -254,6 +262,14 @@ export const layerFullTextItemSearch = (
               namesFailed,
             ),
         ),
+        newestPapers: Effect.fn("ItemSearch.fullText.newestPapers")(
+          (request: NewestPapersRequest) =>
+            onIndex(
+              () => null,
+              (readWith, items) => newestPapers(readWith, request, { items }),
+              namesFailed,
+            ),
+        ),
         marks: Effect.fn("ItemSearch.fullText.marks")((request: MarksRequest) =>
           onIndex(
             () => noMarks(request),
@@ -294,6 +310,9 @@ export const layerAbsentItemSearch: Layer.Layer<ItemSearch> = Layer.succeed(
         Effect.succeed(foundNothing(request.kinds, NO_TOKENIZER)),
     ),
     namedPapers: Effect.fn("ItemSearch.absent.namedPapers")(() =>
+      Effect.succeed(null),
+    ),
+    newestPapers: Effect.fn("ItemSearch.absent.newestPapers")(() =>
       Effect.succeed(null),
     ),
     marks: Effect.fn("ItemSearch.absent.marks")((request: MarksRequest) =>

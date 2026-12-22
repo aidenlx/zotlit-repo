@@ -32,7 +32,7 @@ import {
   layerFullTextItemSearch,
 } from "./item-search.ts";
 import type { FindOptions } from "./unit-search.ts";
-import { findUnits, namedPapers } from "./unit-search.ts";
+import { findUnits, namedPapers, newestPapers } from "./unit-search.ts";
 
 import {
   FIXTURE_LIBRARY,
@@ -1611,6 +1611,27 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             { items: READY },
           );
           expect(papers).toBeNull();
+        }),
+    );
+
+    it.effect(
+      "gives the papers that changed last, and none while the index updates",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(`${SEED}
+            update items set dateModified = '2030-01-01 00:00:00' where itemID in (8, 10);
+            update items set dateModified = '2031-01-01 00:00:00' where itemID in (9, 11);`);
+          const newest = (updating: boolean) =>
+            newestPapers(
+              (f) => read(index.db, f),
+              { libraryIDs: [1], limit: 3 },
+              { items: { _tag: "Ready", updating } },
+            );
+          expect((yield* newest(false))?.map(({ itemID }) => itemID)).toEqual([
+            11, 8, 10,
+          ]);
+          const updating = yield* newest(true);
+          expect(updating).toBeNull();
         }),
     );
 

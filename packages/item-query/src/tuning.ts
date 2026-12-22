@@ -16,6 +16,8 @@ export interface Tuning {
   readonly forceScan: boolean;
   readonly searchReadsBelow: number;
   readonly searchSetPapers: number;
+  readonly newestPapersPerMatch: number;
+  readonly newestPapersRead: number;
 }
 
 export const PRODUCTION_TUNING: Tuning = {
@@ -29,6 +31,8 @@ export const PRODUCTION_TUNING: Tuning = {
   forceScan: false,
   searchReadsBelow: 25,
   searchSetPapers: 1000,
+  newestPapersPerMatch: 32,
+  newestPapersRead: 10_000,
 };
 
 export const ItemQueryTuning = Context.Reference<Tuning>(

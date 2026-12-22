@@ -90,6 +90,19 @@ export const itemRanksIn = query<
   ["match", "itemIDs"],
 );
 
+export type ItemsByModifiedRow = {
+  itemID: number;
+  libraryID: number;
+  key: string;
+};
+export const itemsByModified = query<
+  { libraryIDs: string; limit: number },
+  ItemsByModifiedRow
+>(
+  "select d.itemID, d.libraryID, d.key\nfrom itemIndexItems as d\nwhere d.libraryID in (select value from json_each(?))\norder by d.modified desc, d.key\nlimit ?",
+  ["libraryIDs", "limit"],
+);
+
 export type ItemsByZoteroKeyRow = {
   itemID: number;
   libraryID: number;

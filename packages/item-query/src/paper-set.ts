@@ -40,7 +40,7 @@ type PaperLeaf = (page: {
   ItemQueryDatabase
 >;
 
-function creatorNames(node: Node): string[] | null {
+export function creatorNames(node: Node): string[] | null {
   if (
     node.kind !== "method" ||
     node.name !== "named" ||
@@ -52,7 +52,7 @@ function creatorNames(node: Node): string[] | null {
   return names.every((name) => name !== null) ? names : null;
 }
 
-const namedLeaf =
+export const namedLeaf =
   (names: readonly string[]): PaperLeaf =>
   ({ libraryID }) =>
     Effect.gen(function* () {

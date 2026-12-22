@@ -461,6 +461,7 @@ export function handlersLayer(options: HandlersOptions) {
               find: itemSearch.find,
               findNext: itemSearch.findNext,
               namedPapers: itemSearch.namedPapers,
+              newestPapers: itemSearch.newestPapers,
               marks: itemSearch.marks,
             },
             budgetBytes: options.budgetBytes,
