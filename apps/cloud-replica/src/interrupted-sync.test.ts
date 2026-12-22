@@ -114,5 +114,20 @@ test("a failed staged write ends the object, and after the restart the copy is t
   expect(copyVersions(again)).toEqual(copyVersions(clean));
 });
 
+test("a step that fails ends the object, and after the restart the next sync ends", async () => {
+  const fresh = await serveCase(server, CASE);
+  await syncToEnd(worker, "step", fresh);
+  const last = await copyDigest(worker, "step");
+  const incarnation = await worker.call("step", "incarnation");
+  await worker.call("step", "stopAt", { effect: "start-sync", when: "fails" });
+  await worker.call("step", "sync", fresh);
+  const failed = await waitForEnd(worker, "step");
+  expect(failed).toMatchObject({ state: "failed", reason: STOPPED });
+  expect(await worker.call("step", "incarnation")).not.toBe(incarnation);
+  expect(await copyDigest(worker, "step")).toEqual(last);
+
+  expect((await syncToEnd(worker, "step", fresh)).state).toBe("ready");
+});
+
 const copyVersions = (status: ReplicaStatus) =>
   status.state === "ready" ? status.copy.libraries : null;

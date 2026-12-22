@@ -45,7 +45,7 @@ export type CallRecord =
 
 export type StopPoint = {
   readonly effect: LifecycleEffect<unknown>["type"] | "confirm";
-  readonly when: "before" | "after";
+  readonly when: "before" | "after" | "fails";
 };
 
 export interface LifecycleProbe {
@@ -62,6 +62,7 @@ export interface Stretches {
 }
 
 export interface StorageWork {
+  readonly stagedInCommit: number;
   readonly writesOutside: number;
   readonly readsInside: number;
 }
@@ -137,7 +138,12 @@ export class TestReplica extends Replica {
   #readsHeld = 0;
   #readArrived = Promise.withResolvers<void>();
   #storeReadFailures: number;
-  readonly #storageWork = { depth: 0, writesOutside: 0, readsInside: 0 };
+  readonly #storageWork = {
+    depth: 0,
+    writesOutside: 0,
+    readsInside: 0,
+    stagedInCommit: 0,
+  };
   #confirmLimitMs = OUTPUT_GATE_TIMEOUT_MS;
   #heldConfirms: PromiseWithResolvers<void> | undefined;
   #confirmArrived = Promise.withResolvers<void>();
@@ -214,6 +220,7 @@ export class TestReplica extends Replica {
           writeStaged: (file, staged) => {
             if (this.#failStagedWrites)
               throw new Error("SQLITE_IOERR: the test refuses this staged write");
+            if (inCommit()) work.stagedInCommit++;
             if (work.depth === 0) work.writesOutside++;
             this.#stretchFrom ??= this.#rowsDone();
             store.writeStaged(file, staged);
@@ -283,6 +290,8 @@ export class TestReplica extends Replica {
         if (stop !== undefined) this.#stop = undefined;
         if (stop?.when === "before")
           this.ctx.abort(`The test stops the object before ${effect.type}`);
+        if (stop?.when === "fails")
+          throw new Error(`The test refuses the step ${effect.type}`);
         await perform();
         if (stop?.when === "after")
           this.ctx.abort(`The test stops the object after ${effect.type}`);
@@ -364,10 +373,11 @@ export class TestReplica extends Replica {
   }
 
   storageWork(): StorageWork {
-    const { writesOutside, readsInside } = this.#storageWork;
+    const { writesOutside, readsInside, stagedInCommit } = this.#storageWork;
     this.#storageWork.writesOutside = 0;
     this.#storageWork.readsInside = 0;
-    return { writesOutside, readsInside };
+    this.#storageWork.stagedInCommit = 0;
+    return { writesOutside, readsInside, stagedInCommit };
   }
 
   incarnation(): number {

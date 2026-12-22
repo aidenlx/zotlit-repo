@@ -253,8 +253,16 @@ describe("the page store", () => {
     ).not.toThrow();
   });
 
-  it("keeps no staged row once a commit above the commit limit and below the spill limit ends, with no new open of the page store", async () => {
-    const rows = memoryRowStore();
+  it("stages the chunks of a commit above the commit limit and below the spill limit, and keeps no staged row once it ends", async () => {
+    const memory = memoryRowStore();
+    let writes = 0;
+    const rows: RowStore = {
+      ...memory,
+      writeStaged: (file, staged) => {
+        writes++;
+        memory.writeStaged(file, staged);
+      },
+    };
     const { engine } = await load(rows, {
       spillBytes: 64 * 1024 * 1024,
       commitBytes: 1024,
@@ -268,6 +276,7 @@ describe("the page store", () => {
       rows.readStaged("/library.sqlite", segment),
     ).filter((data) => data !== undefined);
 
+    expect(writes).toBeGreaterThan(0);
     expect(staged).toHaveLength(0);
   });
 });
