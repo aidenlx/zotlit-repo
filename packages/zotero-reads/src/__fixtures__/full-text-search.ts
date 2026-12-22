@@ -114,9 +114,9 @@ export const layerFixtureItemSearch: Layer.Layer<
             items: { _tag: "Ready", updating: false },
           }),
         ).pipe(Effect.catch((error) => unreadAsNull(error))),
-      newestPapers: (request) =>
+      newestPapers: (limit) =>
         onUnits((readWith) =>
-          newestPapers(readWith, request, {
+          newestPapers(readWith, limit, {
             items: { _tag: "Ready", updating: false },
           }),
         ).pipe(Effect.catch((error) => unreadAsNull(error))),

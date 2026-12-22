@@ -32,7 +32,6 @@ import { UNIT_WINDOW } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   MarksRequest,
-  NewestPapersRequest,
   PaperNamesRequest,
   SearchHit,
   SearchCursor,
@@ -410,12 +409,12 @@ export const namedPapers = <E>(
 
 export const newestPapers = <E>(
   readWith: ReadWith<E>,
-  request: NewestPapersRequest,
+  limit: number,
   { items }: Pick<FindOptions, "items">,
 ) =>
   items._tag !== "Ready" || items.updating
     ? Effect.succeed(null)
-    : turnOf(readWith)((db) => readNewestPapers(db, request)).pipe(
+    : turnOf(readWith)((db) => readNewestPapers(db, limit)).pipe(
         Effect.catch((error) => unreadAsNull(error)),
       );
 

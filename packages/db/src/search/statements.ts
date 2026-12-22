@@ -178,14 +178,8 @@ export function papersWithCreators(
     : rows.flatMap((row) => (row.libraryID === libraryID ? [row.itemID] : []));
 }
 
-export function newestPapers(
-  db: ZoteroDatabase,
-  { libraryIDs, limit }: SearchScope,
-): SearchRow[] {
-  return db.all(
-    itemsByModified({ libraryIDs: JSON.stringify(libraryIDs), limit }),
-  );
-}
+export const newestPapers = (db: ZoteroDatabase, limit: number) =>
+  db.all(itemsByModified({ limit }));
 
 export function itemWindowRows(
   db: ZoteroDatabase,

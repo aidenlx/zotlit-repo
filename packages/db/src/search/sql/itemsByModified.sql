@@ -1,5 +1,5 @@
-select d.itemID, d.libraryID, d.key
+-- @scan itemIndexItems: the index on modified gives the order, and the read stops at the limit
+select d.itemID, d.libraryID
 from itemIndexItems as d
-where d.libraryID in (select value from json_each(:libraryIDs))
 order by d.modified desc, d.key
 limit :limit

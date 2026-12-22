@@ -14,7 +14,6 @@ import { foundNothing } from "@zotlit/item-query";
 import type {
   FoundUnits,
   MarksRequest,
-  NewestPapersRequest,
   PaperNamesRequest,
   SearchCursor,
   SearchHit as UnitSearchHit,
@@ -72,7 +71,7 @@ export class ItemSearch extends Context.Service<
       request: PaperNamesRequest,
     ) => Effect.Effect<readonly number[] | null>;
     readonly newestPapers: (
-      request: NewestPapersRequest,
+      limit: number,
     ) => Effect.Effect<
       readonly Pick<UnitSearchHit, "itemID" | "libraryID">[] | null
     >;
@@ -263,10 +262,10 @@ export const layerFullTextItemSearch = (
             ),
         ),
         newestPapers: Effect.fn("ItemSearch.fullText.newestPapers")(
-          (request: NewestPapersRequest) =>
+          (limit: number) =>
             onIndex(
               () => null,
-              (readWith, items) => newestPapers(readWith, request, { items }),
+              (readWith, items) => newestPapers(readWith, limit, { items }),
               unreadAsNull,
             ),
         ),

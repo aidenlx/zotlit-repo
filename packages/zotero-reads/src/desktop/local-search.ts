@@ -25,7 +25,6 @@ import {
 import { foundNothing } from "@zotlit/item-query";
 import type {
   MarksRequest,
-  NewestPapersRequest,
   PaperNamesRequest,
   SearchCursor,
   SearchIndexCoverage,
@@ -602,10 +601,10 @@ export const layerLocalItemSearch = (
             ),
         ),
         newestPapers: Effect.fn("ItemSearch.local.newestPapers")(
-          (request: NewestPapersRequest) =>
+          (limit: number) =>
             readOnIndex(
               { missing: null, failed: null, caught: unreadAsNull },
-              (readWith, items) => newestPapers(readWith, request, { items }),
+              (readWith, items) => newestPapers(readWith, limit, { items }),
             ),
         ),
         marks: Effect.fn("ItemSearch.local.marks")((request: MarksRequest) =>

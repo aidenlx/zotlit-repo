@@ -337,12 +337,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           : newestPapersMax;
         const matchesTooRare = () =>
           totalCount * newestPapersPerMatch < walked.size;
-        const papers =
-          port &&
-          (yield* port.newestPapers({
-            libraryIDs: libraries.map((library) => library.libraryID),
-            limit: readLimit,
-          }));
+        const papers = port && (yield* port.newestPapers(readLimit));
         if (papers === null) return "incomplete";
         const readsAllPapers = papers.length < readLimit;
         for (const chunk of Arr.chunksOf(papers, hydrateChunkSize)) {

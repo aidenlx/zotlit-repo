@@ -167,11 +167,6 @@ export interface SearchRequest {
   readonly within?: readonly number[];
 }
 
-export interface NewestPapersRequest {
-  readonly libraryIDs: readonly number[];
-  readonly limit: number;
-}
-
 export interface PaperNamesRequest {
   readonly libraryID: number;
   readonly names: readonly string[];
@@ -225,9 +220,9 @@ export interface SearchPort {
   readonly namedPapers: (
     request: PaperNamesRequest,
   ) => Effect.Effect<readonly number[] | null>;
-  /** In the order dateModified desc, then key. Null when the port cannot answer. Fewer papers than the limit means these are all of them. */
+  /** Of every Library, in the order dateModified desc, then key. Null when the port cannot answer. Fewer papers than the limit means these are all of them. */
   readonly newestPapers: (
-    request: NewestPapersRequest,
+    limit: number,
   ) => Effect.Effect<readonly Pick<SearchHit, "itemID" | "libraryID">[] | null>;
   /** The marks of each unit of the request, in its order. A unit that the port cannot read gives no field. */
   readonly marks: (

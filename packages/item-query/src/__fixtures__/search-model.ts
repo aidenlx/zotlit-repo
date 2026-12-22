@@ -448,7 +448,7 @@ export function searchModel(
             : [];
         });
       }),
-    newestPapers: ({ libraryIDs, limit }) =>
+    newestPapers: (limit) =>
       Effect.sync(() => {
         const state = states.items ?? { _tag: "Ready", updating: false };
         if (state._tag !== "Ready" || state.updating) return null;
@@ -456,12 +456,11 @@ export function searchModel(
           sqlite
             .prepare(
               `select itemID, libraryID from items
-              where libraryID in (select value from json_each(?))
-                and itemTypeID not in (select itemTypeID from itemTypesCombined where typeName in (${CHILD_TYPES}))
+              where itemTypeID not in (select itemTypeID from itemTypesCombined where typeName in (${CHILD_TYPES}))
                 and itemID not in (select itemID from deletedItems)
               order by dateModified desc, key limit ?`,
             )
-            .all(JSON.stringify(libraryIDs), limit) as {
+            .all(limit) as {
             itemID: number | bigint;
             libraryID: number | bigint;
           }[]
