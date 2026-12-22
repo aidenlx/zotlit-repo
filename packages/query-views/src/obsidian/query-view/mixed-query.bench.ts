@@ -339,7 +339,7 @@ async function runOnce(
     }
     if (
       run.reader === "candidate-set" &&
-      Object.values(run.params).some(
+      run.statement.values.some(
         (value) => typeof value === "string" && value.startsWith("["),
       )
     )
@@ -595,7 +595,7 @@ async function measureLibrary(library: Library, cells: Cell[]): Promise<void> {
       }
     }
   }
-  client.$client.close();
+  client.sqlite.close();
 }
 
 describe("mixed Query View queries", () => {

@@ -24,7 +24,6 @@ export {
 } from "./units.ts";
 export {
   readUnitIndexMeta,
-  UNIT_WEIGHTS,
   unitBuildProgress,
   unitMatch,
   unitQuery,

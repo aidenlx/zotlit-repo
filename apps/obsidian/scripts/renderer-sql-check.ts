@@ -1,7 +1,7 @@
 import { relative } from "node:path";
 import type { Plugin } from "vite";
 
-const SQL_PACKAGE = "/node_modules/drizzle-orm/";
+const SQL_PACKAGE = "/packages/sqlite/src/";
 
 export function rendererSqlCheck(root: string): Plugin {
   return {
@@ -26,7 +26,7 @@ export function rendererSqlCheck(root: string): Plugin {
             ) ?? importChain([entry, target], imports))
           : null;
         this.error(
-          `${chunk.fileName} bundles drizzle-orm, which only the ZoteroReads Worker runs. Import what the renderer needs from a module that does not reach it:\n  ${(chain ?? [target]).map((id) => relative(root, id)).join("\n  -> ")}`,
+          `${chunk.fileName} bundles @zotlit/sqlite, which only the ZoteroReads Worker runs. Import what the renderer needs from a module that does not reach it:\n  ${(chain ?? [target]).map((id) => relative(root, id)).join("\n  -> ")}`,
         );
       }
     },

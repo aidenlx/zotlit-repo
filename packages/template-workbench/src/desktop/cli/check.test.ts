@@ -1272,9 +1272,9 @@ My conclusion.
       Effect.gen(function* () {
         using stack = new DisposableStack();
         const client = stack.adopt(createClient(":memory:"), (value) =>
-          value.$client.close(),
+          value.sqlite.close(),
         );
-        const sqlite = client.$client;
+        const sqlite = client.sqlite;
         createFixtureSchema(sqlite);
         sqlite.exec(`
       insert into libraries (libraryID, type) values (1, 'user');
@@ -1336,9 +1336,9 @@ My conclusion.
       Effect.gen(function* () {
         using stack = new DisposableStack();
         const client = stack.adopt(createClient(":memory:"), (value) =>
-          value.$client.close(),
+          value.sqlite.close(),
         );
-        const sqlite = client.$client;
+        const sqlite = client.sqlite;
         createFixtureSchema(sqlite);
         sqlite.exec(`
       insert into libraries (libraryID, type) values (1, 'user');

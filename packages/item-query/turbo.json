@@ -5,6 +5,7 @@
     "generate:schema": {
       "dependsOn": [
         "transit",
+        "@zotlit/db#generate:queries",
         "@zotlit/filter-expression#generate:parser",
         "@zotlit/zotero-types#generate:csl",
         "@zotlit/zotero-types#generate:field-labels",

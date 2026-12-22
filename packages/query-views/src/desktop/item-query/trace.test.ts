@@ -7,6 +7,7 @@ import { describe, expect } from "vitest";
 import { ItemQueryStatementObserver } from "@zotlit/db/item-query";
 import type { ItemQueryReader } from "@zotlit/db/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
+import { sql } from "@zotlit/sqlite";
 
 import { nodeQueryMeter } from "./node-meter.ts";
 
@@ -149,7 +150,11 @@ describe("Item Query execution slices", () => {
                 });
                 yield* Effect.sync(() => {
                   time.work(work.afterWait);
-                  observe({ reader: work.reader, params: {}, rows: [1] });
+                  observe({
+                    reader: work.reader,
+                    statement: sql`select 1`,
+                    rows: [1],
+                  });
                 });
               }),
             )

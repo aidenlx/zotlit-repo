@@ -1,7 +1,6 @@
-import type { AnnotationPositionRaw } from "#drizzle/schema.ts";
-
 import { logLibrary } from "@zotlit/shared/logging";
 
+import type { AnnotationPositionRaw } from "./zt-annot-pos.ts";
 import type { TagType } from "./zt-tag.ts";
 
 const ANNOT_TYPE = {

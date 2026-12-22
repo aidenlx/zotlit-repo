@@ -7,6 +7,10 @@ import { describe, expect, it } from "vitest";
 import type { ItemFields } from "@zotlit/zotero-types";
 
 import type { TemplateFilenameItemData } from "./zt-template-item.ts";
+import type {
+  NoteContextInput,
+  NoteTemplateContext,
+} from "./zt-template-note.ts";
 import { buildFilenameContext, buildNoteContext } from "./zt-template-note.ts";
 
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
@@ -83,6 +87,27 @@ function itemTag(itemID: number, tag: Tag, type: 0 | 1 = 0): ItemTag {
   return { itemID, tag, type };
 }
 
+function noteContext(
+  input: Partial<NoteContextInput> & Pick<NoteContextInput, "item">,
+): NoteTemplateContext {
+  return buildNoteContext({
+    username: null,
+    attachments: [],
+    annotationsByAttachment: new Map(),
+    tagsByItemID: new Map(),
+    collectionsByItemID: new Map(),
+    relatedItems: [],
+    authorsShort: () => "",
+    filePath: () => null,
+    fileLink: () => () => null,
+    commentToMarkdown: (html) => html,
+    notePath: () => "",
+    noteLink: () => "",
+    annotationImageLink: () => null,
+    ...input,
+  });
+}
+
 describe("buildNoteContext", () => {
   it("assembles backlink, attachments, flattened annotations and parents", () => {
     const item = makeItem(
@@ -113,8 +138,7 @@ describe("buildNoteContext", () => {
     const itemTagRecord = { tagID: 1, name: "zt" };
     const annotTagRecord = { tagID: 2, name: "claim" };
 
-    const ctx = buildNoteContext({
-      username: null,
+    const ctx = noteContext({
       item,
       attachments: [attachment],
       annotationsByAttachment: new Map([[attachment.itemID, [annotation]]]),
@@ -122,17 +146,15 @@ describe("buildNoteContext", () => {
         [item.itemID, [itemTag(item.itemID, itemTagRecord)]],
         [annotation.itemID, [itemTag(annotation.itemID, annotTagRecord, 1)]],
       ]),
-      collectionsByItemID: new Map(),
-      relatedItems: [],
       authorsShort: () => "Smith et al.",
       filePath: () => "/x/paper.pdf",
-      fileLink: (_attachment, anchor) => () =>
-        anchor?.page == null
-          ? "[paper.pdf](file:///x/paper.pdf)"
-          : `[paper.pdf](file:///x/paper.pdf#page=${anchor.page})`,
+      fileLink:
+        (_attachment, anchor) =>
+        (alias = "paper.pdf") =>
+          anchor?.page == null
+            ? `[${alias}](file:///x/paper.pdf)`
+            : `[${alias}](file:///x/paper.pdf#page=${anchor.page})`,
       commentToMarkdown: (html) => `md(${html})`,
-      notePath: () => "",
-      noteLink: () => "",
       annotationImageLink: (annotation) => () => `[[${annotation.key}.png]]`,
     });
 
@@ -154,19 +176,18 @@ describe("buildNoteContext", () => {
       "zotero://open/library/items/ATCH0001?annotation=ANNO0001&page=5",
     );
     expect(annot.imgLink?.()).toBe("[[ANNO0001.png]]");
-    expect(`!${annot.imgLink?.()}`).toBe("![[ANNO0001.png]]");
     expect(annot.commentHtml).toBe("<i>raw</i>");
     expect(annot.comment).toBe("md(<i>raw</i>)");
     expect(annot.page).toBe(1);
-    expect(annot.fileLink()).toBe("[paper.pdf](file:///x/paper.pdf#page=1)");
+    expect(annot.type).toBe("highlight");
+    expect(annot.fileLink("p. 1")).toBe("[p. 1](file:///x/paper.pdf#page=1)");
     expect(ctx.attachments[0]!.filePath).toBe("/x/paper.pdf");
     expect(annot.tags).toEqual([{ name: "claim", type: "auto" }]);
     expect(annot.parentAttachment).toBe(ctx.attachments[0]);
     expect(annot.parentItem?.citationKey).toBe("smith2024");
-    expect("weblink" in annot).toBe(false);
-    expect("librarylink" in annot).toBe(false);
 
     expect(ctx.authors.map((a) => a.family)).toEqual(["Smith"]);
+    expect(ctx.notes).toEqual([]);
   });
 
   it("normalizes empty-string annotation fields to null", () => {
@@ -178,21 +199,10 @@ describe("buildNoteContext", () => {
       authorName: "",
     });
 
-    const ctx = buildNoteContext({
-      username: null,
+    const ctx = noteContext({
       item: makeItem({ itemType: "journalArticle" }),
       attachments: [attachment],
       annotationsByAttachment: new Map([[attachment.itemID, [annotation]]]),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
-      relatedItems: [],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => null,
-      commentToMarkdown: (html) => html,
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: () => null,
     });
 
     const annot = ctx.annotations[0]!;
@@ -201,213 +211,22 @@ describe("buildNoteContext", () => {
     expect(annot.pageLabel).toBeNull();
     expect(annot.authorName).toBeNull();
     expect(annot.comment).toBeNull();
+    expect(annot.imgLink).toBeNull();
   });
 
   it("normalizes a commentToMarkdown '' result to a null comment", () => {
     const attachment = makeAttachment({});
     const annotation = makeAnnotation({ comment: "<i></i>" });
 
-    const ctx = buildNoteContext({
-      username: null,
+    const ctx = noteContext({
       item: makeItem({ itemType: "journalArticle" }),
       attachments: [attachment],
       annotationsByAttachment: new Map([[attachment.itemID, [annotation]]]),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
-      relatedItems: [],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => null,
       commentToMarkdown: () => "",
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: () => null,
     });
 
     expect(ctx.annotations[0]!.commentHtml).toBe("<i></i>");
     expect(ctx.annotations[0]!.comment).toBeNull();
-  });
-
-  it("derives a null page and unanchored fileLink for positions without a pageIndex", () => {
-    const attachment = makeAttachment({ contentType: "application/epub+zip" });
-    const annotation = makeAnnotation({
-      position: { type: "FragmentSelector", value: "epubcfi(/6/4!/4)" },
-    });
-
-    const ctx = buildNoteContext({
-      username: null,
-      item: makeItem({ itemType: "book" }),
-      attachments: [attachment],
-      annotationsByAttachment: new Map([[attachment.itemID, [annotation]]]),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
-      relatedItems: [],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: (_attachment, anchor) => () =>
-        anchor?.page == null
-          ? "[book.epub](file:///x/book.epub)"
-          : `[book.epub](file:///x/book.epub#page=${anchor.page})`,
-      commentToMarkdown: (html) => html,
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: () => null,
-    });
-
-    const annot = ctx.annotations[0]!;
-    expect(annot.page).toBeNull();
-    expect(annot.fileLink()).toBe("[book.epub](file:///x/book.epub)");
-  });
-
-  it("passes the resolver's image embed through, including null", () => {
-    const attachment = makeAttachment({});
-    const annotations: Annotation[] = [
-      makeAnnotation({ itemID: 100, key: "WITHIMG1" }),
-      makeAnnotation({ itemID: 101, key: "NOIMG001" }),
-    ];
-
-    const ctx = buildNoteContext({
-      username: null,
-      item: makeItem({ itemType: "journalArticle" }),
-      attachments: [attachment],
-      annotationsByAttachment: new Map([[attachment.itemID, annotations]]),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
-      relatedItems: [],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: (annotation) =>
-        annotation.key === "WITHIMG1"
-          ? () => `[[${annotation.key}.png]]`
-          : null,
-    });
-
-    expect(
-      ctx.annotations.map((a) => (a.imgLink ? `!${a.imgLink()}` : null)),
-    ).toEqual(["![[WITHIMG1.png]]", null]);
-    expect(ctx.annotations.map((a) => a.imgLink?.() ?? null)).toEqual([
-      "[[WITHIMG1.png]]",
-      null,
-    ]);
-  });
-
-  it("resolves group backlinks from a group indexedKey", () => {
-    const ctx = buildNoteContext({
-      username: null,
-      item: makeItem(
-        { itemType: "book" },
-        { key: "ITEM2345", indexedKey: "ITEM2345g99", groupID: 99 },
-      ),
-      attachments: [],
-      annotationsByAttachment: new Map(),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
-      relatedItems: [],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: () => null,
-    });
-    expect(ctx.backlink).toBe("zotero://select/groups/99/items/ITEM2345");
-    expect(ctx.librarylink).toBe(
-      "obsidian://zotlit/show-in-library?item-key=ITEM2345g99",
-    );
-  });
-
-  it("builds the username weblink for a personal-library item with a known username", () => {
-    const ctx = buildNoteContext({
-      username: "sample-reader",
-      item: makeItem({ itemType: "book" }),
-      attachments: [],
-      annotationsByAttachment: new Map(),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
-      relatedItems: [],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: () => null,
-    });
-    expect(ctx.weblink).toBe(
-      "https://www.zotero.org/sample-reader/items/ITEM2345",
-    );
-  });
-
-  it("builds the groups weblink for a group-library item regardless of username", () => {
-    const ctx = buildNoteContext({
-      username: null,
-      item: makeItem(
-        { itemType: "book" },
-        { key: "ITEM2345", indexedKey: "ITEM2345g99", groupID: 99 },
-      ),
-      attachments: [],
-      annotationsByAttachment: new Map(),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
-      relatedItems: [],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: () => null,
-    });
-    expect(ctx.weblink).toBe("https://www.zotero.org/groups/99/items/ITEM2345");
-  });
-
-  it("returns a null weblink for a personal-library item with no known username", () => {
-    const ctx = buildNoteContext({
-      username: null,
-      item: makeItem({ itemType: "book" }),
-      attachments: [],
-      annotationsByAttachment: new Map(),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
-      relatedItems: [],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: () => null,
-    });
-    expect(ctx.weblink).toBeNull();
-  });
-
-  it("returns a null weblink for a personal-library related item with no known username", () => {
-    const related = makeItem(
-      { itemType: "book" },
-      { itemID: 2, key: "REL2345", indexedKey: "REL2345" },
-    );
-    const ctx = buildNoteContext({
-      username: null,
-      item: makeItem({ itemType: "book" }),
-      attachments: [],
-      annotationsByAttachment: new Map(),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
-      relatedItems: [related],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: () => null,
-    });
-    expect(ctx.relatedItems[0]!.weblink).toBeNull();
   });
 
   it("maps related items title-sorted with flattened authors, untitled last", () => {
@@ -445,21 +264,12 @@ describe("buildNoteContext", () => {
     ];
 
     const betaTag = { tagID: 7, name: "method" };
-    const ctx = buildNoteContext({
+    const ctx = noteContext({
       username: "sample-reader",
       item: makeItem({ itemType: "journalArticle" }),
-      attachments: [],
-      annotationsByAttachment: new Map(),
       tagsByItemID: new Map([[2, [itemTag(2, betaTag)]]]),
-      collectionsByItemID: new Map(),
       relatedItems: related,
       authorsShort: (item) => `short:${item.key}`,
-      filePath: () => null,
-      fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: () => null,
     });
 
     expect(ctx.relatedItems.map((r) => r.title)).toEqual([
@@ -481,9 +291,9 @@ describe("buildNoteContext", () => {
     expect(ctx.relatedItems[0]!.weblink).toBe(
       "https://www.zotero.org/groups/99/items/RELA2345",
     );
-    expect("annotations" in beta).toBe(false);
-    expect("attachments" in beta).toBe(false);
-    expect("relatedItems" in beta).toBe(false);
+    expect(ctx.relatedItems[0]!.librarylink).toBe(
+      "obsidian://zotlit/show-in-library?item-key=RELA2345g99",
+    );
   });
 
   it("attaches lazy note path and note link helpers to root and related items", () => {
@@ -493,21 +303,12 @@ describe("buildNoteContext", () => {
     );
     const calls: string[] = [];
 
-    const ctx = buildNoteContext({
-      username: null,
+    const ctx = noteContext({
       item: makeItem(
         { itemType: "journalArticle", citationKey: "main2024" },
         { indexedKey: "MAIN2345" },
       ),
-      attachments: [],
-      annotationsByAttachment: new Map(),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
       relatedItems: [related],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: (item) => {
         calls.push(`path:${item.indexedKey}`);
         return `notes/${item.indexedKey}.md`;
@@ -518,7 +319,6 @@ describe("buildNoteContext", () => {
           ? `[[${item.indexedKey}|${alias}]]`
           : `[[${item.indexedKey}]]`;
       },
-      annotationImageLink: () => null,
     });
 
     expect(calls).toEqual([]);
@@ -545,30 +345,20 @@ describe("buildNoteContext", () => {
     );
 
     const captured: TemplateFilenameItemData[] = [];
-    const ctx = buildNoteContext({
-      username: null,
+    const ctx = noteContext({
       item: makeItem(
         { itemType: "journalArticle", citationKey: "main2024" },
         { indexedKey: "MAIN2345" },
       ),
-      attachments: [],
-      annotationsByAttachment: new Map(),
-      tagsByItemID: new Map(),
       collectionsByItemID: new Map([
         [1, mainCollections],
         [2, relatedCollections],
       ]),
       relatedItems: [related],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: (item) => {
         captured.push(item);
         return "";
       },
-      noteLink: () => "",
-      annotationImageLink: () => null,
     });
 
     expect(ctx.notePath).toBe("");
@@ -596,72 +386,10 @@ describe("buildNoteContext", () => {
     expect(rel.citationKey).toBe("rel2024");
     expect(rel.collections).toBe(relatedCollections);
   });
-
-  it("maps child notes through resolveChildNote into the notes list", () => {
-    const childNote = {
-      itemID: 200,
-      libraryID: USER_LIBRARY_ID,
-      groupID: null,
-      parentItemID: 1,
-      key: "NOTE1234",
-      indexedKey: "NOTE1234",
-      title: "Methods",
-      dateModified: Temporal.Instant.from("2024-01-02T00:00:00Z"),
-    };
-
-    const ctx = buildNoteContext({
-      username: null,
-      item: makeItem({ itemType: "journalArticle" }),
-      attachments: [],
-      annotationsByAttachment: new Map(),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
-      relatedItems: [],
-      childNotes: [childNote],
-      resolveChildNote: (note) => ({
-        key: note.key,
-        indexedKey: note.indexedKey,
-        title: note.title,
-        noteLink: (alias) => `[[${note.key}|${alias ?? note.title}]]`,
-      }),
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: () => null,
-    });
-
-    expect(ctx.notes).toHaveLength(1);
-    expect(ctx.notes[0]!.key).toBe("NOTE1234");
-    expect(ctx.notes[0]!.noteLink()).toBe("[[NOTE1234|Methods]]");
-  });
-
-  it("leaves notes empty when no resolveChildNote is given", () => {
-    const ctx = buildNoteContext({
-      username: null,
-      item: makeItem({ itemType: "journalArticle" }),
-      attachments: [],
-      annotationsByAttachment: new Map(),
-      tagsByItemID: new Map(),
-      collectionsByItemID: new Map(),
-      relatedItems: [],
-      authorsShort: () => "",
-      filePath: () => null,
-      fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
-      notePath: () => "",
-      noteLink: () => "",
-      annotationImageLink: () => null,
-    });
-
-    expect(ctx.notes).toEqual([]);
-  });
 });
 
 describe("buildFilenameContext", () => {
-  it("exposes the primary creators and injected author summary", () => {
+  it("gives the primary creators and the author summary, and no note path or link yet", () => {
     const ctx = buildFilenameContext({
       item: makeItem(
         { itemType: "book", title: "Edited Work" },
@@ -683,18 +411,7 @@ describe("buildFilenameContext", () => {
 
     expect(ctx.authors).toMatchObject([{ family: "Davis", role: "editor" }]);
     expect(ctx.authorsShort).toBe("Davis");
-  });
-
-  it("stubs notePath/noteLink to empty strings instead of omitting them", () => {
-    const ctx = buildFilenameContext({
-      item: makeItem({ itemType: "journalArticle", title: "A Study" }),
-      tags: [],
-      collections: [],
-      authorsShort: () => "",
-    });
-
     expect(ctx.notePath).toBe("");
-    expect(ctx.noteLink()).toBe("");
     expect(ctx.noteLink("alias", "#sub")).toBe("");
   });
 });

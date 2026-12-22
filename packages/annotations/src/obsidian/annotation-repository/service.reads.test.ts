@@ -131,7 +131,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const { service, client } = yield* Effect.promise(() => setup(stack));
-      client.$client.exec(`
+      client.sqlite.exec(`
     insert into tags (tagID, name) values (991, 'hand-added'), (992, 'translator');
     insert into itemTags (itemID, tagID, type) values (49, 991, 0), (49, 992, 1);
   `);
@@ -164,7 +164,7 @@ it.effect("carries each tag's type from both Annotation Sources", () =>
           ),
       }),
     );
-    client.$client.exec(`
+    client.sqlite.exec(`
     insert into tags (tagID, name) values (991, 'hand-added'), (992, 'translator');
     insert into itemTags (itemID, tagID, type) values (49, 991, 0), (49, 992, 1);
   `);
@@ -285,7 +285,7 @@ it.effect(
       stack.use(holdResult);
       yield* service.read("RGRPDF24");
       yield* service.read("EPUBBKS2");
-      client.$client.exec(
+      client.sqlite.exec(
         "update itemAnnotations set color = '#5fb236' where itemID = 48;",
       );
 
@@ -513,7 +513,7 @@ it.effect(
       expect(held?.source.kind).toBe("zotero-local-api");
       expect(colorOf(held, "PUPR5FG5")).toBe("#ff6666");
 
-      client.$client.exec(`
+      client.sqlite.exec(`
     update libraries set clientVersion = 38 where libraryID = 1;
     update itemAnnotations set color = '#ff6666' where itemID = 48;
     update items set clientVersion = 38 where itemID = 48;
@@ -548,7 +548,7 @@ it.effect(
       prefEvents.emit("resolved-changed");
       yield* lost;
       yield* service.read("RGRPDF24");
-      client.$client.exec(`
+      client.sqlite.exec(`
     update libraries set clientVersion = 38 where libraryID = 1;
     update itemAnnotations set color = '#ff6666' where itemID = 48;
     update items set clientVersion = 38 where itemID = 48;
@@ -599,7 +599,7 @@ it.effect(
       expect(held?.source.kind).toBe("zotero-local-api");
       expect(held?.annotations.map(({ key }) => key)).not.toContain("C94NJNYG");
 
-      client.$client.exec(`
+      client.sqlite.exec(`
     update libraries set clientVersion = 39 where libraryID = 1;
     delete from itemAnnotations where itemID = 52;
     delete from items where itemID = 52;
@@ -780,7 +780,7 @@ it.effect(
           children: () => annotationPage(ROUGIER_ANNOTATIONS),
         }),
       );
-      client.$client.exec(
+      client.sqlite.exec(
         "delete from settings where setting = 'localAPI' and key = 'serverID'",
       );
       const holdResult = yield* service.hold(["RGRPDF24"]);
@@ -796,7 +796,7 @@ it.effect(
         reason: "server-changed",
       });
 
-      client.$client.exec(
+      client.sqlite.exec(
         `insert into settings (setting, key, value) values ('localAPI', 'serverID', '${SERVER_ID}')`,
       );
       db.refresh.mockImplementation(async () => dbEvents.emit("changed"));
@@ -999,16 +999,16 @@ it.effect(
       yield* service.read("RGRPDF24");
 
       const oldClient = createClient(":memory:");
-      stack.defer(() => oldClient.$client.close());
-      createFixtureSchema(oldClient.$client);
-      oldClient.$client.exec(
+      stack.defer(() => oldClient.sqlite.close());
+      createFixtureSchema(oldClient.sqlite);
+      oldClient.sqlite.exec(
         "insert into version (schema, version) values ('userdata', 129), ('compatibility', 9)",
       );
-      oldClient.$client.exec(FIXTURE_ROWS);
-      oldClient.$client.exec(
+      oldClient.sqlite.exec(FIXTURE_ROWS);
+      oldClient.sqlite.exec(
         "insert into libraries (libraryID, type) values (1, 'user')",
       );
-      oldClient.$client.exec(
+      oldClient.sqlite.exec(
         `insert into settings (setting, key, value) values ('localAPI', 'serverID', '${SERVER_ID}')`,
       );
       const oldLease = Promise.withResolvers<ZoteroReadLease>();
@@ -1023,7 +1023,7 @@ it.effect(
       });
       yield* Effect.promise(() => entered.promise);
 
-      client.$client.exec(
+      client.sqlite.exec(
         "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",
       );
       dbEvents.emit("changed");
@@ -1247,7 +1247,7 @@ it.effect(
       yield* collect(service.excerptPixelsChanged, ({ record }) =>
         Effect.sync(() => announced.push(record.key)),
       );
-      client.$client.exec(
+      client.sqlite.exec(
         "update itemAnnotations set color = '#2ea8e5' where itemID = 55",
       );
 
@@ -1288,7 +1288,7 @@ it.effect(
           announced.push(record.key),
         ),
       );
-      client.$client.exec(
+      client.sqlite.exec(
         "update itemAnnotations set color = '#2ea8e5' where itemID = 55",
       );
 

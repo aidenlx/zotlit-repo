@@ -240,7 +240,7 @@ it.effect(
       const lost = yield* nextChangeOf(service);
       prefEvents.emit("resolved-changed");
       yield* lost;
-      client.$client.exec(`
+      client.sqlite.exec(`
     update libraries set clientVersion = 38 where libraryID = 1;
     update itemAnnotations set color = '#ff6666' where itemID = 48;
     update items set clientVersion = 38 where itemID = 48;

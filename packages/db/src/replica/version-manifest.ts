@@ -1,8 +1,10 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
+
+import { sql } from "@zotlit/sqlite";
 
 import { localLibraryID } from "./libraries.ts";
 import type { ReplicaObjectType } from "./normalize.ts";
+import { libraryKeys } from "./sql/queries.gen.ts";
 import type { RemoteLibrary } from "./sync-store.ts";
 import { json } from "./writer.ts";
 
@@ -87,35 +89,21 @@ export function versionManifest(
   const wanted = sql`r.fetched is not r.version and ${held} is not r.version`;
   return {
     counts() {
-      const row = db.get<{ total: number; wanted: number }>(
+      return db.get<{ total: number; wanted: number }>(
         sql`select count(*) as total,count(*) filter(where ${wanted}) as wanted ${entries}`,
       )!;
-      return { total: Number(row.total), wanted: Number(row.wanted) };
     },
     keysAfter(after: ManifestPosition | null, limit: number) {
-      const rows = db
-        .all<ManifestPosition>(sql`select r.rank, r.key, r.version ${entries} and ${wanted}
-        ${after === null ? sql`` : sql`and (r.rank, r.key) > (${after.rank}, ${after.key})`} order by r.rank, r.key limit ${limit}`)
-        .map((row) => ({
-          rank: Number(row.rank),
-          key: row.key,
-          version: Number(row.version),
-        }));
+      const rows =
+        db.all<ManifestPosition>(sql`select r.rank, r.key, r.version ${entries} and ${wanted}
+        ${after === null ? sql`` : sql`and (r.rank, r.key) > (${after.rank}, ${after.key})`} order by r.rank, r.key limit ${limit}`);
       return rows.filter((row) => row.rank === rows[0]!.rank);
     },
   };
 }
 
 export function holdsKeys(db: ZoteroDatabase, libraryID: number): boolean {
-  return (
-    db.get(
-      sql`select 1 from items where libraryID = ${libraryID}
-        union all select 1 from collections where libraryID = ${libraryID}
-        union all select 1 from replicaPending where libraryID = ${libraryID}
-        union all select 1 from replicaSkipped where libraryID = ${libraryID}
-        limit 1`,
-    ) !== undefined
-  );
+  return db.get(libraryKeys({ libraryID })) !== undefined;
 }
 
 export function absentKeys(

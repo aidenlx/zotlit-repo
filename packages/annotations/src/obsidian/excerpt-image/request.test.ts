@@ -92,10 +92,10 @@ async function fixture(serverID: string | null = SERVER_ID): Promise<
 > {
   const stack = new AsyncDisposableStack();
   const client = stack.adopt(createClient(":memory:"), (db) =>
-    db.$client.close(),
+    db.sqlite.close(),
   );
-  createFixtureSchema(client.$client);
-  client.$client.exec(`
+  createFixtureSchema(client.sqlite);
+  client.sqlite.exec(`
     insert into libraries (libraryID, type) values (1, 'user'), (2, 'group');
     insert into groups (groupID, libraryID, name) values (${GROUP_ID}, 2, 'Shared');
     insert into settings (setting, key, value) values

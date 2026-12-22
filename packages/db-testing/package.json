@@ -2,12 +2,11 @@
   "name": "@zotlit/db-testing",
   "version": "0.0.0",
   "private": true,
-  "description": "Zotero SQLite fixtures for the tests of @zotlit/db and its consumers, and the driver conformance suite",
+  "description": "Zotero SQLite fixtures for the tests of @zotlit/db and its consumers",
   "type": "module",
   "sideEffects": false,
   "exports": {
     ".": "./src/fixtures.ts",
-    "./conformance": "./src/conformance.ts",
     "./scenario": "./src/scenario/index.ts",
     "./package.json": "./package.json",
     "./web-api": "./src/web-api.ts"
@@ -18,7 +17,6 @@
   "dependencies": {
     "@zotlit/zotero-api": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "drizzle-orm": "catalog:",
     "vitest": "catalog:"
   },
   "devDependencies": {

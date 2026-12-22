@@ -58,6 +58,7 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/scripts": "workspace:*",
+    "@zotlit/sqlite": "workspace:*",
     "@zotlit/web-library": "workspace:*",
     "happy-dom": "catalog:",
     "obsidian": "catalog:",

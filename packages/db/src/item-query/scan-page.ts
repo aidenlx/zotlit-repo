@@ -1,29 +1,12 @@
-import type { ZoteroDatabase } from "#client/database.ts";
-import type { AnyColumn, SQL } from "drizzle-orm";
-import {
-  and,
-  asc,
-  eq,
-  gt,
-  inArray,
-  lte,
-  notExists,
-  notInArray,
-  sql,
-} from "drizzle-orm";
 import { Effect } from "effect";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import type {
-  IdSlot,
-  ItemQueryDatabase,
-  ItemQueryReaderError,
-} from "./database.ts";
-import { defineStatement, idSlots, unindexed } from "./database.ts";
+import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
+import { readRows } from "./database.ts";
+import { scanPage, universeRows } from "./sql/queries.gen.ts";
 
-import { deletedItems, items, itemTypesCombined } from "#drizzle/schema.ts";
-import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
+import { jsonList } from "#queries/_shared.ts";
 
 export const SCAN_PAGE_SIZE = 500;
 export const ITEM_ID_WINDOW_SIZE = 2_000;
@@ -46,87 +29,56 @@ export interface ScanRow {
   dateModified: number | null;
 }
 
-export function epochMilliseconds(column: AnyColumn): SQL<number | null> {
-  return sql<number | null>`unixepoch(${column}) * 1000`.mapWith(Number);
+interface ParentColumns {
+  parentItemID: number;
+  parentKey: string;
+  parentItemType: string;
+  parentDateAdded: number | null;
+  parentDateModified: number | null;
 }
 
-function selectScanRows(db: ZoteroDatabase) {
-  return db
-    .select({
-      itemID: items.itemID,
-      key: items.key,
-      itemType: itemTypesCombined.typeName,
-      dateAdded: epochMilliseconds(items.dateAdded),
-      dateModified: epochMilliseconds(items.dateModified),
-    })
-    .from(items)
-    .innerJoin(
-      itemTypesCombined,
-      eq(itemTypesCombined.itemTypeID, items.itemTypeID),
-    );
+export function childRow<Row extends ParentColumns>(
+  itemType: string,
+  {
+    parentItemID,
+    parentKey,
+    parentItemType,
+    parentDateAdded,
+    parentDateModified,
+    ...row
+  }: Row,
+) {
+  const parent: ScanRow = {
+    itemID: parentItemID,
+    key: parentKey,
+    itemType: parentItemType,
+    dateAdded: parentDateAdded,
+    dateModified: parentDateModified,
+  };
+  return { ...row, itemType, parent };
 }
 
-function universeTerms(db: ZoteroDatabase): SQL[] {
-  return [
-    notInArray(itemTypesCombined.typeName, [...CHILD_ITEM_TYPES]),
-    notExists(
-      db
-        .select({ itemID: deletedItems.itemID })
-        .from(deletedItems)
-        .where(eq(deletedItems.itemID, items.itemID)),
-    ),
-  ];
+export interface ScanPage {
+  readonly libraryID: number;
+  readonly afterItemID?: number;
+  readonly size?: number;
 }
 
-const scanPageStatement = defineStatement<{
-  libraryID: number;
-  afterItemID: number;
-  throughItemID: number;
-  limit: number;
-}>("scan-page")((db, { placeholder }) =>
-  selectScanRows(db)
-    .where(
-      and(
-        eq(unindexed(items.libraryID), placeholder("libraryID")),
-        gt(items.itemID, placeholder("afterItemID")),
-        lte(items.itemID, placeholder("throughItemID")),
-        ...universeTerms(db),
-      ),
-    )
-    .orderBy(asc(items.itemID))
-    .limit(placeholder("limit")),
-);
+export const scanPageParams = ({
+  libraryID,
+  afterItemID = 0,
+  size = SCAN_PAGE_SIZE,
+}: ScanPage) => ({
+  libraryID,
+  ...itemIdWindow(afterItemID),
+  limit: Math.min(size, SCAN_PAGE_SIZE),
+});
 
-export function readScanPage(page: {
-  libraryID: number;
-  afterItemID?: number;
-  size?: number;
-}): Effect.Effect<ScanRow[], ItemQueryReaderError, ItemQueryDatabase> {
-  return scanPageStatement.all({
-    libraryID: page.libraryID,
-    ...itemIdWindow(page.afterItemID ?? 0),
-    limit: Math.min(page.size ?? SCAN_PAGE_SIZE, SCAN_PAGE_SIZE),
-  });
+export function readScanPage(
+  page: ScanPage,
+): Effect.Effect<ScanRow[], ItemQueryReaderError, ItemQueryDatabase> {
+  return readRows("scan-page", scanPage(scanPageParams(page)));
 }
-
-const ID_SLOTS = idSlots(SCAN_PAGE_SIZE);
-
-const universeRowsStatement = defineStatement<
-  Record<IdSlot, number | null> & { libraryID: number }
->("universe-rows")((db, { placeholder }) =>
-  selectScanRows(db)
-    .where(
-      and(
-        inArray(
-          items.itemID,
-          ID_SLOTS.names.map((slot) => placeholder(slot)),
-        ),
-        eq(unindexed(items.libraryID), placeholder("libraryID")),
-        ...universeTerms(db),
-      ),
-    )
-    .orderBy(asc(items.itemID)),
-);
 
 export function readUniverseRows(chunk: {
   libraryID: number;
@@ -142,5 +94,8 @@ export function readUniverseRows(chunk: {
     );
   }
   if (itemIDs.length === 0) return Effect.succeed([]);
-  return universeRowsStatement.all({ libraryID, ...ID_SLOTS.bind(itemIDs) });
+  return readRows(
+    "universe-rows",
+    universeRows({ libraryID, itemIDs: jsonList(itemIDs) }),
+  );
 }

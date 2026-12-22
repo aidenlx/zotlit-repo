@@ -463,7 +463,7 @@ describe("AnnotationPopover", () => {
     await run.show({ annotationKey: "HRK7BG32" });
     expect((await run.shown()).textContent).toContain(COMMENT);
 
-    run.client.$client.exec(EDITED);
+    run.client.sqlite.exec(EDITED);
     await run.repository.refresh("RGRPDF24");
 
     await vi.waitFor(async () =>
@@ -480,7 +480,7 @@ describe("AnnotationPopover", () => {
     expect((await run.shown()).textContent).toContain(COMMENT);
     run.hoverParent.hoverPopover!.hide();
 
-    run.client.$client.exec(EDITED);
+    run.client.sqlite.exec(EDITED);
     await run.repository.refresh("RGRPDF24");
     await run.show({ annotationKey: "HRK7BG32" });
 

@@ -95,6 +95,12 @@ export function openPristineDatabase(): DatabaseSync {
   return sqlite;
 }
 
+export function openLayoutDatabase(layout: ScenarioLayout): DatabaseSync {
+  const sqlite = openPristineDatabase();
+  if (layout === "lowest") toLowestLayout(sqlite);
+  return sqlite;
+}
+
 function readPristine(): Buffer {
   return (pristineBytes ??= gunzipSync(readFileSync(pristineTemplatePath())));
 }

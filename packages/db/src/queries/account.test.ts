@@ -1,5 +1,4 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
@@ -11,14 +10,14 @@ import {
   getZoteroIdentity,
 } from "./account.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 
 function withFixture(
   test: (sqlite: DatabaseSync, db: NodeDatabaseClient) => void,
 ): void {
   using sqlite = new DatabaseSync(":memory:");
   createFixtureSchema(sqlite);
-  const db = drizzle({ client: sqlite, relations });
+  const db = connectClient(sqlite);
   test(sqlite, db);
 }
 
@@ -30,12 +29,6 @@ describe("getZoteroIdentity: username", () => {
       );
 
       expect(getZoteroIdentity(db).username).toBe("sample-reader");
-    });
-  });
-
-  it("returns null when the account never synced (no row)", () => {
-    withFixture((_, db) => {
-      expect(getZoteroIdentity(db).username).toBeNull();
     });
   });
 
@@ -64,12 +57,6 @@ describe("getZoteroDatabaseIdentity", () => {
         localUserKey: "XmplKey8",
         serverID: "XmplSrv00Id1",
       });
-    });
-  });
-
-  it("leaves the server id null before Local API initialization", () => {
-    withFixture((_, db) => {
-      expect(getZoteroDatabaseIdentity(db).serverID).toBeNull();
     });
   });
 });

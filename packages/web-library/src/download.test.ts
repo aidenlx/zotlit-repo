@@ -1,5 +1,4 @@
 import { it } from "@effect/vitest";
-import { sql } from "drizzle-orm";
 import {
   Cause,
   Clock,
@@ -25,15 +24,15 @@ import type { AddressInfo } from "node:net";
 import { describe, expect, vi } from "vitest";
 
 import { getAttachmentFile, getLibraryByGroupID } from "@zotlit/db";
-import { openWasmClient } from "@zotlit/db/client/wasm";
 import { closeState, createReplica, readSyncStatus } from "@zotlit/db/replica";
 import { replicaViolations } from "@zotlit/db/replica/invariants";
 import { openNodeReplica, PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import type { ReplicaClient } from "@zotlit/db/replica/parity-pair";
 import { installStatementMeter } from "@zotlit/db/replica/statement-meter";
-import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
+import { sql } from "@zotlit/sqlite";
+import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 import { Md5 } from "@zotlit/zotero-api";
 import type { ItemData as WebApiItemData } from "@zotlit/zotero-api";
 import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
@@ -2414,7 +2413,7 @@ const sqliteWasm = await loadSqliteWasm({
 });
 let wasmFiles = 0;
 const openWasmReplica = (): ReplicaClient => {
-  const database = openWasmClient(sqliteWasm, {
+  const database = sqliteWasm.open({
     file: `/sync-${++wasmFiles}.sqlite`,
   });
   return { db: database.db, close: () => database.close() };
