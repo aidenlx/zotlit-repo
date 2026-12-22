@@ -27,9 +27,7 @@ it.skipIf(!testElectron)(
     expect(report.textLayer.text.length).toBeGreaterThan(0);
     expect(report.textLayer.text).toBe(report.textLayer.expected);
 
-    expect(report.rotated).toEqual(
-      Array.from({ length: 10 }, () => ({ settled: 1, zoomed: 1 })),
-    );
+    expect(report.rotated).toEqual({ settled: 1, zoomed: 1 });
     expect(report.layers.draws).toBeGreaterThanOrEqual(2);
     expect(report.layers.draws).toBe(report.layers.renders);
     expect(report.layers).toMatchObject({

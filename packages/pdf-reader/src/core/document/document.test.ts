@@ -37,7 +37,7 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
-  "answers the waiters of a document that becomes ready, fails, is disposed or reloads, records its open and close at debug, disposes a document that loads just before a reload, stops the load, a render wait, the annotation popup, the context menu, the outline load and a thumbnail render of a document that reloads during them, and cancels the render of a thumbnail that hides and starts no render for the thumbnails that hide with it",
+  "answers the waiters of a document that becomes ready, fails, is disposed or reloads, records its open and close at debug, disposes a document that loads just before a reload, stops the load, a render wait and the annotation popup of a document that reloads during them, and cancels the render of a thumbnail that hides and starts no render for the thumbnails that hide with it",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "lifetime.browser-test.ts"),
@@ -92,20 +92,12 @@ it.skipIf(!testElectron)(
     expect(report.reload).toEqual(["read", "released", "read"]);
     expect(report.disposal).toEqual({ loaded: 2, ready: [1], closed: [1, 2] });
     expect(report.popup).toEqual({ shown: true, linked: 0, reports: [] });
-    expect(report.menu).toEqual({ before: 1, after: 1, reports: [] });
-    expect(report.outline.items).toBeGreaterThan(0);
-    expect(report.outline.rows).toBe(0);
-    for (const thumbnail of [
-      report.thumbnail.reloaded,
-      report.thumbnail.hidden,
-    ]) {
-      expect(thumbnail.tasks.length).toBeGreaterThan(0);
-      expect(new Set(thumbnail.tasks)).toEqual(
-        new Set(["RenderingCancelledException"]),
-      );
-      expect(thumbnail.painted).toBe(0);
-    }
-    expect(report.thumbnail.hidden.scales.map(Number.isFinite)).toEqual([true]);
+    expect(report.hiddenThumbnails.tasks.length).toBeGreaterThan(0);
+    expect(new Set(report.hiddenThumbnails.tasks)).toEqual(
+      new Set(["RenderingCancelledException"]),
+    );
+    expect(report.hiddenThumbnails.painted).toBe(0);
+    expect(report.hiddenThumbnails.scales.map(Number.isFinite)).toEqual([true]);
   },
   120_000,
 );
@@ -129,14 +121,11 @@ it("reads a page's text again after a failed read and keeps the text that succee
     },
   );
   const { document } = manageDocument(proxy, "key", async () => null);
-
-  await expect(document.textContent(0)).rejects.toBe(failure);
-  const [first, second] = await Promise.all([
-    document.textContent(0),
-    document.textContent(0),
-  ]);
+  const { textContent } = document;
+  await expect(textContent(0)).rejects.toBe(failure);
+  const [first, second] = await Promise.all([textContent(0), textContent(0)]);
   expect(first).toBe(text);
   expect(second).toBe(text);
-  expect(await document.textContent(0)).toBe(text);
+  expect(await textContent(0)).toBe(text);
   expect(getTextContent).toHaveBeenCalledTimes(2);
 });

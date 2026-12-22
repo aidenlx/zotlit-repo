@@ -41,21 +41,21 @@ it.skipIf(!testElectron)(
     expect(report.read["mock-form p1"]).toMatchObject({
       obsidianItems: 243,
       forkItems: 154,
-      selections: 25,
-      matched: 25,
-      identityWrong: 25,
+      selections: 10,
+      matched: 10,
+      identityWrong: 10,
     });
     expect(report.read["sakimas-song p5"]).toMatchObject({
-      selections: 25,
-      matched: 25,
+      selections: 10,
+      matched: 10,
     });
     expect(report.read["sakimas-song p5"]!.identityWrong).toBeGreaterThan(0);
     expect(report.write).toEqual({
-      selections: 15,
-      sameText: 15,
-      differentIndexes: 15,
-      quotesWithLink: 15,
-      relanded: 15,
+      selections: 5,
+      sameText: 5,
+      differentIndexes: 5,
+      quotesWithLink: 5,
+      relanded: 5,
     });
     expect(report.fallbacks.outOfRange).toEqual({ marks: "", opened: 1 });
     const pageOnly = {

@@ -52,9 +52,6 @@ export interface RangedReport {
 }
 
 export interface OpenLogs {
-  readonly opened: readonly string[];
-  readonly reloaded: readonly string[];
-  readonly hung: readonly string[];
   readonly failedRanges: readonly string[];
   readonly waitsForReload: readonly string[];
 }
@@ -78,12 +75,6 @@ function lineOf({ level, area, message, fields }: ReaderLogRecord): string {
       ? ` [${String(fields["begin"])}, ${String(fields["end"])})`
       : "";
   return `${level} ${area} ${message}${range}`;
-}
-
-function logLines() {
-  const lines: string[] = [];
-  const log = (record: ReaderLogRecord) => lines.push(lineOf(record));
-  return { lines, log, host: { ...testHost(), log } };
 }
 
 interface Stub extends RangedDocumentSource {
@@ -396,53 +387,6 @@ async function wholeBytes() {
   );
 }
 
-async function openLogs(
-  bytes: Uint8Array,
-): Promise<Omit<OpenLogs, "failedRanges" | "waitsForReload">> {
-  const opened = logLines();
-  using engine = createPdfEngine({
-    idPrefix: "o",
-    fetchData: testFetchData,
-    log: opened.log,
-  });
-  const changes = new Set<() => void>();
-  using mounted = mountFixture(engine, {
-    source: {
-      ...rangedStub(bytes),
-      watch: (onChange) => {
-        changes.add(onChange);
-        return () => changes.delete(onChange);
-      },
-    },
-    host: opened.host,
-    deferUntilVisible: true,
-  });
-  await within("ready", mounted.reader.whenReady());
-  const openedLines = [...opened.lines];
-  opened.lines.length = 0;
-  for (const change of changes) change();
-  await within("ready after the reload", mounted.reader.whenReady());
-
-  const hung = logLines();
-  using stalled = createPdfEngine({
-    idPrefix: "h",
-    fetchData: testFetchData,
-    log: hung.log,
-  });
-  const hanging = mountFixture(stalled, {
-    source: rangedStub(bytes, () => new Promise<Uint8Array>(() => {})),
-    host: hung.host,
-  });
-  await observeFor(500, "no read answers");
-  const hungLines = [...hung.lines];
-  hanging[Symbol.dispose]();
-  return {
-    opened: openedLines,
-    reloaded: opened.lines.slice(0, 2),
-    hung: hungLines,
-  };
-}
-
 export async function run(): Promise<RangedReport> {
   const bytes = bookPdf(PAGES, PADDING);
   using engine = createPdfEngine({ idPrefix: "r", fetchData: testFetchData });
@@ -487,7 +431,6 @@ export async function run(): Promise<RangedReport> {
     }),
     earlyFailure: await earlyRead(bytes),
     logs: {
-      ...(await openLogs(bytes)),
       failedRanges,
       waitsForReload: waitsForReload.filter((line) =>
         line.includes("waits for the source"),

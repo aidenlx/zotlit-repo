@@ -162,6 +162,24 @@ export function nextEvent<K extends keyof ReaderEvents>(
   return promise;
 }
 
+export function frame(): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  requestAnimationFrame(() => resolve());
+  return promise;
+}
+
+export async function until(
+  label: string,
+  check: () => boolean,
+  frames = 600,
+): Promise<void> {
+  for (let count = 0; !check(); count++) {
+    if (count === frames)
+      throw new Error(`${label} did not hold within ${frames} frames`);
+    await frame();
+  }
+}
+
 export function pause(milliseconds: number): Promise<void> {
   const { promise, resolve } = Promise.withResolvers<void>();
   setTimeout(resolve, milliseconds);

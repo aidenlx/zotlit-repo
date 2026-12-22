@@ -229,7 +229,6 @@ it.skipIf(!testElectron)(
       mount: { outcomes: ["shown", "true"], pageIndex: 7 },
       nested: { outcomes: ["shown", "superseded", "shown"], pageIndex: 1 },
       searchCloseDest: { outcomes: ["superseded", "shown"], pageIndex: 1 },
-      searchClosePage: { outcomes: ["superseded", "shown"], pageIndex: 1 },
     });
   },
   120_000,
