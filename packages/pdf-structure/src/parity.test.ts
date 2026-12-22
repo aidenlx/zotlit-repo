@@ -541,34 +541,35 @@ function zoteroDrag(
   };
 }
 
-describe.skipIf(skip)("the vendored port", () => {
+describe("the vendored port", () => {
   const marker = "// === verbatim upstream copy starts here ===\n";
+  const upstreamPaths = {
+    "native-text-selection-map.js":
+      "reader/src/pdf/native-text-selection-map.mjs",
+    "structure.js": "reader/pdfjs/pdf.js/src/core/module/structure.js",
+    "page-label.js": "reader/pdfjs/pdf.js/src/core/module/page-label.js",
+    "util.js": "reader/pdfjs/pdf.js/src/core/module/util.js",
+  } as const;
+  const files = Object.entries(upstreamPaths);
 
-  async function expectVerbatim(file: string, upstreamPath: string) {
-    const vendored = await readFile(
-      join(packageRoot, "src/vendor", file),
-      "utf8",
-    );
-    const upstream = await readFile(join(checkout, upstreamPath), "utf8");
-
-    const [header, ...body] = vendored.split(marker);
-    expect(
-      Object.values(PINNED_COMMITS).filter((commit) =>
-        header!.includes(commit),
-      ),
-    ).toEqual(Object.values(PINNED_COMMITS));
-    expect(body.join(marker)).toBe(upstream);
+  async function vendored(file: string) {
+    const text = await readFile(join(packageRoot, "src/vendor", file), "utf8");
+    const [header = "", ...body] = text.split(marker);
+    return { header, body: body.join(marker) };
   }
 
-  it("carries native-text-selection-map.js verbatim under its provenance header", () =>
-    expectVerbatim(
-      "native-text-selection-map.js",
-      "reader/src/pdf/native-text-selection-map.mjs",
-    ));
-
-  it.each(["structure.js", "page-label.js", "util.js"] as const)(
-    "carries %s verbatim under its provenance header",
-    (file) =>
-      expectVerbatim(file, `reader/pdfjs/pdf.js/src/core/module/${file}`),
+  it.each(files)(
+    "names the pinned commits in the header of %s",
+    async (file) => {
+      const { header } = await vendored(file);
+      expect([...new Set(header.match(/\b[0-9a-f]{40}\b/gu))]).toEqual(
+        Object.values(PINNED_COMMITS),
+      );
+    },
   );
+
+  it.skipIf(skip).each(files)("carries %s verbatim", async (file, path) => {
+    const { body } = await vendored(file);
+    expect(body).toBe(await readFile(join(checkout, path), "utf8"));
+  });
 });

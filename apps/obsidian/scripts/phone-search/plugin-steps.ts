@@ -242,7 +242,7 @@ const PRELUDE = String.raw`
 
 const BODIES: Record<PluginStep["step"], string> = {
   install: String.raw`
-    if (await a.exists(backup)) throw new Error("A backup of an earlier pass is still in the vault: restore it first");
+    if (await a.exists(backup)) throw new Error("A backup of an earlier pass is still in the vault: run the pass with PHONE_MODE=restore first");
     const before = { records: records(), secrets: app.secretStorage.listSecrets(), pool: await pool(), hashes: {}, folders: [] };
     if (inPool(before.pool)) throw new Error("The test vault has online library data on this phone already: remove it before the pass");
     for (const plugin of PLUGINS) if (await a.exists(plugins + "/" + plugin)) before.folders.push(plugin);

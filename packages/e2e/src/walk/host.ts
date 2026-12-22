@@ -70,7 +70,8 @@ const HELP = String.raw`Walk the plugin the way a user does, and record each ste
   mise run walk steps                 print the step lines so far
   mise run walk stop                  end the session, let the run finish, and print the evidence folder
   mise run walk report <pr> [<dir>]  publish the steps, shots and recording of the last session (or <dir>/walk) as
-                                      artifacts of a pull request, and post their links as a comment;
+                                      artifacts of a pull request, and post their links as a comment; the repository
+                                      is public, so they are public too;
                                       it refuses a walk whose copied files are not those of the PR head
                                       (--other-source posts it with a warning); --dry-run writes report-1.md and
                                       uploads nothing

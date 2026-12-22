@@ -276,7 +276,7 @@ export async function phonePass(inputs: PassInputs): Promise<PassVerdict> {
     return {
       evidence,
       reminder: [
-        "Reminder: run the phone pass before you merge the Release PR. The release goes on. Run each pass below on an iPhone or an Android phone, in a checkout of the release with no uncommitted change (CONTRIBUTING.md, Releasing):",
+        "Reminder: run the phone pass before you merge the Release PR. The release goes on. Run each pass below in a checkout of the release with no uncommitted change, on a phone with Obsidian unlocked in the foreground. Set PHONE_VAULT to the name of its test vault, and for an Android phone also PHONE_DEVICE=android and PHONE_SERIAL to its serial of adb devices -l. When the Release PR is open already, paste the report into it:",
         ...toRun,
       ].join("\n"),
     };
@@ -284,7 +284,7 @@ export async function phonePass(inputs: PassInputs): Promise<PassVerdict> {
     evidence,
     reminder:
       needed === 0
-        ? `Reminder: this release changes no search or mobile code since ${inputs.tag}, so it needs no phone pass. Run one when a change can act on a phone in a way that this check does not see (CONTRIBUTING.md, Releasing).`
+        ? `Reminder: this release changes no search or mobile code since ${inputs.tag}, so it needs no phone pass. Run one when a change can act on a phone in a way that this check does not see.`
         : undefined,
   };
 }

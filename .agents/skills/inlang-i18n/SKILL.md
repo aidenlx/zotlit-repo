@@ -27,11 +27,10 @@ pnpm --filter @zotlit/plugin-messages generate:language-packs
 
 ## Adding or changing a message
 
-1. Add or edit the key in `messages/en.json`. Use `snake_case`. The docs site keeps its
+1. Add or edit the key in `messages/en.json`. The docs site keeps its
    `docs_` messages in zotlit-site, and `pnpm lint:messages` refuses a `docs_` key here.
    Companion copy (Zotero preferences, menus, Database Status) goes under the
-   nested `zotero` object: [Localization](../../../apps/zotero/policies/localization.md) gives
-   the attribute shape and Fluent ID mapping; [English wording](#english-wording) covers Title Case. The plugin carries
+   nested `zotero` object, where a label, a tooltip or an access key is a leaf under its message. The plugin carries
    a `zotero.` message only when its catalog filter names it (the package guide above); the docs site carries every one.
 2. Import `m` from the facade (the package guide names the import path) and keep named-input call shapes:
 
@@ -50,9 +49,7 @@ gh api "repos/obsidianmd/obsidian-help/contents/en/Contributing to Obsidian/Styl
 
 The public page is <https://obsidian.md/help/style-guide>. ZotLit adds these rules:
 
-- **Zotero nouns.** Name a Zotero object as Zotero does: item, attachment, collection, library, citation. Write each as a common noun ("Zotero library"). Product terms come from [Vocabulary](../../../policies/vocabulary.md).
-- **Companion menu labels** use Title Case, as Zotero's menus do ([Localization](../../../apps/zotero/policies/localization.md)).
-- **Notices.** A notice is one sentence that ends with a period. Use the past tense for finished work (`"Zotero database refreshed."`) and the present continuous with the ellipsis character (U+2026) for work in progress (`"Refreshing Zotero database…"`).
+- **Zotero nouns.** Name a Zotero object as Zotero does: item, attachment, collection, library, citation. Write each as a common noun ("Zotero library").
 - **Setting descriptions.** The first sentence says what the setting does. An optional second sentence gives the consequence or the default.
 - **Proper nouns** stay in English in every locale: Zotero and Obsidian feature names, and citation key formats.
 - **Voice.** Match the strings beside the new one in `messages/en.json`. Ask the user about a term that stays unclear, because a rename of a visible string costs more than the question.

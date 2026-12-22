@@ -218,23 +218,19 @@ The configured Fixture keeps these source documents in `profile-examples/`, outs
 
 Each build writes a minimal saved layout. The first open shows the file explorer and search on the left. The right sidebar shows the Annotations, References, and Cited by tabs, then the Obsidian backlinks and outgoing links tabs. The ZotLit tabs are in this layout only when the build installs the plugin bundle. Obsidian writes its own layout to `workspace.json` while a session runs, so a rebuild is necessary to restore this preset.
 
-Vault creation needs Obsidian 1.13.4 or later. Enable **Settings → General → Advanced → Command line interface**, and keep one Obsidian vault window open to host the registration calls.
-
 Check the host vault before you create, open, or synchronize a Development Vault:
 
 ```sh
 packages/scripts/scripts/obsidian-vault.ts check
 ```
 
-A successful check confirms host readiness. When it fails, open the host vault that you select and follow the exact recovery instructions in the error.
-
-The selected vault must have an existing path and be recorded as open. The check then verifies its response and live vault entry. The saved open state can be stale, so this check cannot guarantee that Obsidian keeps every closed window closed. Each CLI probe has a five-second limit; the complete check can take longer.
+When it fails, the error tells what to do.
 
 ## Run a Paired Run
 
 A Paired Run opens Paired Zotero and a Development Vault on the same Fixture. Use it to prepare both applications for a manual smoke test on macOS or Windows.
 
-Before you start, install Obsidian 1.13.4 or later. Start Obsidian, enable **Settings → General → Advanced → Command line interface**, and complete the host-vault check above.
+Before you start, complete the host-vault check above.
 
 1. Open a finite Paired Run:
 

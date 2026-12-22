@@ -5,5 +5,3 @@ Judgment calls that no check enforces. A review of a diff that touches these pat
 ## Policies
 
 - [Chrome injection](policies/chrome-injection.md)
-- [Localization](policies/localization.md)
-- [Zotero 9 / 10 API shapes](policies/zotero-api-shapes.md)

@@ -32,9 +32,9 @@ describe("companionNameProblems", () => {
         },
       ]),
     ).toEqual([
-      'messages/en.json:2: write "ZotLit Companion" for "Zotero Companion" ("ZotLit Companion, the Zotero add-on" at its first mention, then "the Companion"; policies/vocabulary.md).',
-      'messages/en.json:3: write "ZotLit Companion" for "companion plugin" ("ZotLit Companion, the Zotero add-on" at its first mention, then "the Companion"; policies/vocabulary.md).',
-      'messages/en.json:3: write "ZotLit Companion" for "Zotero companion" ("ZotLit Companion, the Zotero add-on" at its first mention, then "the Companion"; policies/vocabulary.md).',
+      'messages/en.json:2: write "ZotLit Companion" for "Zotero Companion" ("ZotLit Companion, the Zotero add-on" at its first mention, then "the Companion").',
+      'messages/en.json:3: write "ZotLit Companion" for "companion plugin" ("ZotLit Companion, the Zotero add-on" at its first mention, then "the Companion").',
+      'messages/en.json:3: write "ZotLit Companion" for "Zotero companion" ("ZotLit Companion, the Zotero add-on" at its first mention, then "the Companion").',
     ]);
   });
 
@@ -65,9 +65,9 @@ describe("exampleNameProblems", () => {
         zotero: { menu_sample: "Open a sample" },
       }),
     ).toEqual([
-      'workbench_note: write "example" for "sample" in "A type with no sample keeps the item.": public copy calls built-in data an example (policies/vocabulary.md).',
-      'workbench_count: write "example" for "sample" in "{count} Samples": public copy calls built-in data an example (policies/vocabulary.md).',
-      'zotero.menu_sample: write "example" for "sample" in "Open a sample": public copy calls built-in data an example (policies/vocabulary.md).',
+      'workbench_note: write "example" for "sample" in "A type with no sample keeps the item.": public copy calls built-in data an example.',
+      'workbench_count: write "example" for "sample" in "{count} Samples": public copy calls built-in data an example.',
+      'zotero.menu_sample: write "example" for "sample" in "Open a sample": public copy calls built-in data an example.',
     ]);
   });
 
