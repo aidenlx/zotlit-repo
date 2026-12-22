@@ -2,8 +2,8 @@ import { Effect, Stream } from "effect";
 
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { citationTemplateOf } from "@zotlit/notes/obsidian/note-feature/citation-template.ts";
-import type { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
-import type { Template } from "@zotlit/notes/obsidian/template/service.ts";
+import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import {
   openSettingsTab,
   revealSetting,
@@ -23,9 +23,11 @@ import { advancedPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/a
 import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import { queryViews } from "@zotlit/query-views/obsidian/feature.ts";
 import { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
+import { PaperMenu } from "@zotlit/query-views/obsidian/search-view/paper-menu.ts";
 
 import { LibraryViewHost } from "./library/host-port.ts";
 import { itemActions } from "./library/item-actions.ts";
+import { layerPaperMenu } from "./library/paper-menu.ts";
 import { layerShowInLibrary, registerLibraryView } from "./library/register.ts";
 import {
   layerShowInLibraryActions,
@@ -48,6 +50,20 @@ export const libraryView = defineFeature({
       "ShowInLibrary",
       { provides: [ShowInLibrary] },
       layerShowInLibrary,
+    ),
+    serviceGroup(
+      "PaperMenu",
+      {
+        provides: [PaperMenu],
+        requires: [
+          LiteratureNoteNavigation,
+          TargetOpener,
+          LibraryViewHost,
+          Template,
+          Profile,
+        ],
+      },
+      layerPaperMenu,
     ),
   ],
   registrations: [
