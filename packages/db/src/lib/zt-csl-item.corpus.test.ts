@@ -270,12 +270,7 @@ function storedValue(field: string, value: unknown): string {
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function multipartDate(value: string): string {
-  if (!ISO_DATE_RE.test(value)) {
-    throw new Error(
-      `The corpus adapter converts ISO calendar days only; got "${value}"`,
-    );
-  }
-  return `${value} ${value}`;
+  return `${ISO_DATE_RE.test(value) ? value : "0000-00-00"} ${value}`;
 }
 
 function sqlTimestamp(value: string): string {
