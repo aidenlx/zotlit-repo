@@ -1,10 +1,6 @@
 export { hydrationReadBytes } from "./queries/hydration-bytes.ts";
 export type { ZoteroDatabase, ZoteroWriteDatabase } from "./client/database.ts";
-export {
-  getLibraries,
-  getLibraryByGroupID,
-  type Library,
-} from "./queries/libraries.ts";
+export { getLibraries, type Library } from "./queries/libraries.ts";
 export {
   changedItemsSince,
   type ItemChangeMark,
@@ -52,7 +48,7 @@ export {
   type ParsedAnnotationSubpath,
 } from "./lib/zt-annot-anchor.ts";
 export {
-  resolveIndexedKeyLibrary,
+  resolveIndexedKeyLibraries,
   resolveIndexedKeyLibraryIn,
 } from "./lib/zt-key.ts";
 export { USER_LIBRARY_ID } from "./lib/constants.ts";

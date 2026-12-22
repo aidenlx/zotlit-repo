@@ -62,9 +62,9 @@ import {
   getNoteRefsByItemIDs,
   getZoteroDatabaseIdentity,
   isChildItemFields,
-  resolveIndexedKeyLibrary,
+  resolveIndexedKeyLibraries,
 } from "@zotlit/db";
-import type { Attachment, Item, ZoteroDatabase } from "@zotlit/db";
+import type { Item, ZoteroDatabase } from "@zotlit/db";
 import type { SearchPort } from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
@@ -80,6 +80,8 @@ import { ItemSearch } from "./item-search.ts";
 import {
   hydrationPageCosts,
   itemsByIndexedKeys,
+  keyTargets,
+  rowsByIndexedKey,
 } from "./items-by-indexed-keys.ts";
 import { listCollectionChoices } from "./membership.ts";
 import type { SnapshotRevision } from "./snapshot/export.ts";
@@ -145,36 +147,6 @@ function sliced<I, O>(
   return Stream.fromIterable(slices, { chunkSize: 1 }).pipe(
     Stream.mapEffect((slice) => read(client, (c) => query(c, slice))),
   );
-}
-
-function attachmentsByIndexedKeys(
-  client: ZoteroDatabase,
-  indexedKeys: readonly string[],
-): Attachment[] {
-  const selectors = indexedKeys.map((indexedKey) =>
-    resolveIndexedKeyLibrary(client, indexedKey),
-  );
-  const byLibrary = new Map<number, Map<string, Attachment>>();
-  for (const [libraryID, group] of Map.groupBy(
-    selectors.filter((selector) => selector !== null),
-    (selector) => selector.libraryID,
-  )) {
-    const keys = group.map((selector) => selector.key);
-    byLibrary.set(
-      libraryID,
-      new Map(
-        getAttachmentsByKey(client, libraryID, keys).map((attachment) => [
-          attachment.key,
-          attachment,
-        ]),
-      ),
-    );
-  }
-  return selectors.flatMap((selector) => {
-    const attachment =
-      selector && byLibrary.get(selector.libraryID)?.get(selector.key);
-    return attachment ? [attachment] : [];
-  });
 }
 
 function workLabelSource(
@@ -560,7 +532,9 @@ export function handlersLayer(options: HandlersOptions) {
           withClient(snapshot, (client) => {
             const accountUserID = getAccountUserID(client);
             const attachments = attachmentKeys.map((attachmentKey) => {
-              const library = resolveIndexedKeyLibrary(client, attachmentKey);
+              const [library] = resolveIndexedKeyLibraries(client, [
+                attachmentKey,
+              ]);
               const attachment = library
                 ? getAttachmentByKey(client, library.key, library.libraryID)
                 : null;
@@ -707,7 +681,9 @@ export function handlersLayer(options: HandlersOptions) {
 
         AttachmentFile: ({ attachmentKey, snapshot }) =>
           withClient(snapshot, (client) => {
-            const library = resolveIndexedKeyLibrary(client, attachmentKey);
+            const [library] = resolveIndexedKeyLibraries(client, [
+              attachmentKey,
+            ]);
             return library
               ? getAttachmentFile(client, library.libraryID, library.key)
               : null;
@@ -737,7 +713,7 @@ export function handlersLayer(options: HandlersOptions) {
 
         ItemType: ({ indexedKey, snapshot }) =>
           withClient(snapshot, (client) => {
-            const selector = resolveIndexedKeyLibrary(client, indexedKey);
+            const [selector] = resolveIndexedKeyLibraries(client, [indexedKey]);
             if (!selector) return null;
             const itemType = getItemTypeByKey(
               client,
@@ -802,9 +778,12 @@ export function handlersLayer(options: HandlersOptions) {
 
         AttachmentSources: (payload) =>
           withClient(payload.snapshot, (client) => {
-            const attachments = attachmentsByIndexedKeys(
-              client,
-              payload.attachmentKeys,
+            const found = rowsByIndexedKey(
+              keyTargets(client, payload.attachmentKeys),
+              (libraryID, keys) => getAttachmentsByKey(client, libraryID, keys),
+            );
+            const attachments = payload.attachmentKeys.flatMap(
+              (key) => found.get(key) ?? [],
             );
             return fetchAttachmentSources(client, attachments, {
               ...("username" in payload && { username: payload.username }),

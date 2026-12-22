@@ -30,10 +30,6 @@ export function parseIndexedKey(): never {
   throw new Error("No Zotero database in a browser trial");
 }
 
-export function resolveIndexedKeyLibrary(): never {
-  throw new Error("No Zotero database in a browser trial");
-}
-
 export function attachmentAbsPath(): never {
   throw new Error("No Zotero database in a browser trial");
 }

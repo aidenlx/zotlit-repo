@@ -14,7 +14,7 @@ import {
   getAnnotationsByKey,
   getItemCollections,
   getItemTags,
-  getLibraryByGroupID,
+  getLibraries,
   getItemsByKey,
   getRelatedKeysByItemID,
   getZoteroIdentity,
@@ -141,7 +141,9 @@ function resolveLibraryID(
   selector: SnapshotLibrarySelector,
 ): number {
   if (selector.type === "personal") return USER_LIBRARY_ID;
-  const library = getLibraryByGroupID(client, selector.groupID);
+  const library = getLibraries(client).find(
+    ({ groupID }) => groupID === selector.groupID,
+  );
   if (!library) {
     throw new SnapshotSelectionError(
       `Group Library '${selector.groupID}' is not available.`,
