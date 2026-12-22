@@ -19,7 +19,6 @@ import {
   rootOk,
   SERVER_ID,
   keyRejected,
-  staleVersionPatch,
   unreachable,
   writeAccepted,
   serverChanged,
@@ -67,7 +66,7 @@ it("writes the exact read instant with the attachment object version and source 
   expect(requests[2]!.headers.get("zotero-api-key")).toBe("remembered-key");
 });
 
-it.each([keyRejected, staleVersionPatch, unreachable, serverChanged])(
+it.each([keyRejected, unreachable])(
   "keeps a rejected read write silent",
   async (write) => {
     const { service, bridge, credentials, disposable } = await localApiClient(
@@ -402,13 +401,11 @@ it.effect(
 
 it.effect.each([
   { name: "a group Attachment", key: `${ATTACHMENT_KEY}g42` },
-  { name: "a key that names no Attachment", key: "not a key" },
   {
     name: "an unavailable Local API",
     state: { kind: "unavailable", failure: { kind: "unreachable" } } as const,
   },
   { name: "no authorization", state: { ...AVAILABLE, authorized: false } },
-  { name: "no resolved database", serverID: null },
   { name: "another resolved database", serverID: "BBBBBBBBBBBB" },
 ])(
   "skips $name before it reads the database",

@@ -43,8 +43,9 @@ const heapPeakMiB = () => {
 const wasmMiB = () =>
   Math.round(((memory?.buffer.byteLength ?? 0) / 1048576) * 10) / 10;
 
+export function listenForPass(now?: () => number) {
 scope.addEventListener("message", ({ data }: { data: PassJob }) => {
-  void runPass(data, { wasmMiB, heapPeakMiB }).then(
+  void runPass(data, { wasmMiB, heapPeakMiB, now }).then(
     (result) => scope.postMessage({ result }),
     (error: unknown) =>
       scope.postMessage({
@@ -56,3 +57,4 @@ scope.addEventListener("message", ({ data }: { data: PassJob }) => {
   );
 });
 scope.postMessage({ listening: true });
+}

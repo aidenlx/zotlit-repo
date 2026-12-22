@@ -1,37 +1,24 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { join, posix } from "node:path";
 
-import { parseManifest } from "#obsidian-manifest";
+import { manifestSourceErrors } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
-const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
-const failed: string[] = [];
-for (const { app } of Object.values(PUBLISHED_PLUGINS)) {
-  const pkg: unknown = JSON.parse(
-    await readFile(join(workspaceRoot, app, "package.json"), "utf8"),
-  );
-  const manifest = `${JSON.stringify(parseManifest(pkg), null, 2)}\n`;
+const root = await getWorkspaceRoot(import.meta.dirname);
+const readJson = async (path: string): Promise<unknown> =>
+  JSON.parse(await readFile(path, "utf8"));
+const { version: obsidianTypes } = (await readJson(
+  createRequire(join(root, "package.json")).resolve("obsidian/package.json"),
+)) as { version: string };
 
-  try {
-    execFileSync(
-      "pnpm",
-      ["run", "review:plugin", "--stdin", "--stdin-filename", "manifest.json"],
-      {
-        cwd: workspaceRoot,
-        input: manifest,
-        stdio: ["pipe", "inherit", "inherit"],
-      },
-    );
-  } catch {
-    failed.push(app);
+for (const { app } of Object.values(PUBLISHED_PLUGINS)) {
+  const file = posix.join(app, "package.json");
+  const data = await readJson(join(root, file));
+  for (const error of manifestSourceErrors({ file, data, obsidianTypes })) {
+    console.error(error);
+    process.exitCode = 1;
   }
-}
-if (failed.length > 0) {
-  console.error(
-    `The manifest generated from ${failed.map((app) => `${app}/package.json`).join(" and ")} fails the Obsidian manifest rules above.`,
-  );
-  process.exit(1);
 }

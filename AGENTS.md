@@ -23,28 +23,17 @@ Run commands from the repository root.
 
 - **Iterate.** Make **focused runs**: the test files of the changed code, each with the Vitest config of its package, and `pnpm lint:files <paths>` for types and lint. Use `pnpm exec turbo run <task> --filter=<package>` for package builds so prerequisite generators run. Before the push, run `pnpm verify --local`, the checks with no tests.
 - **Verify.** CI gives each head its full run: `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and the built bundles. Run it yourself when the user asks for it. `pnpm quality:fix` applies lint and formatting fixes.
-- **Release.** `pnpm verify --release` adds the release checks and the full local End-to-end Run; `mise run startup` measures host start-up. `pnpm release` commits the versions and opens the Release PR to `next` (`--base stable` for a stable hotfix). The release ESLint config and root TypeScript alias belong to the Obsidian scanner.
+- **Release.** Follow [Releasing](CONTRIBUTING.md#releasing).
 
 ### Testing
 
-| Mutation testing rule                                                              | Enforcement                                                                                       |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Select a high-risk decision on demand. Use browser or host journeys for UI events. | Review the [risk and expected behavior](policies/tautological-tests.md) before choosing the test. |
-| Report survivors without a score threshold. Fail an incomplete run.                | `pnpm mutate`. The `--retained` check still requires the named test to catch the specified fault. |
-
-Prove behavior below the UI in the package that owns it. A test does not repeat what the declarative UI already states: its text, style or layout. Test a choice of a view (which message, which control) through the typed value of the function or store below the view ([UI testing](policies/ui-testing.md)). `pnpm test:linux` runs on this Mac the Linux tests that CI runs. Use it to reproduce a Linux-only CI failure.
+Prove behavior below the UI in the package that owns it. A test does not repeat what the declarative UI already states: its text, style or layout. Test a choice of a view (which message, which control) through the typed value of the function or store below the view ([UI testing](policies/ui-testing.md)).
 
 A journey proves that a user can complete one full workflow of a feature. It asserts the outcome of the task (the data that it writes, the state that it reaches, the navigation), not what each control shows or does. Give each workflow one journey, and extend an existing one when it covers that workflow. When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)). Run the full suite yourself for a shared start-up or lifecycle change, or when the user asks for it.
 
-| Rule                                                                             | Enforced by                            |
-| -------------------------------------------------------------------------------- | -------------------------------------- |
-| No assertion on the text, style or layout of the UI, in a unit test or a journey | `zotlit-tests/no-ui-surface-assertion` |
-| No view rendered in a unit test, also to an HTML string                          | `zotlit-tests/no-mounted-view-test`    |
-| No read of a real clock in a test                                                | `zotlit-tests/no-real-clock`           |
-| No fixed wait (a timer sleep, `waitForTimeout`)                                  | `zotlit-tests/no-fixed-wait`           |
-| No disable comment for a test rule                                               | `pnpm lint:test-gates`                 |
-
-`test-baselines.json` lists the findings that were there when a rule came. Remove findings; do not add an entry.
+- `test-baselines.json` lists the findings that were there when a rule came. Remove findings; do not add an entry.
+- `pnpm test:linux` runs on this Mac the Linux tests that CI runs. Use it to reproduce a Linux-only CI failure.
+- Before you run `pnpm mutate`, read the [risk and expected behavior](policies/tautological-tests.md).
 
 ## Speculative failures
 
@@ -64,11 +53,18 @@ Keep probes, logs, drafts, and intermediate output in the relevant workspace’s
 
 ## Worktrees
 
-Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree before editing files for any task that will commit or open a pull request, leaving the primary checkout clean: `wt switch --create <branch> --base origin/next` (`origin/stable` for a change to the live line). Use `--no-cd` for an agent worktree and give the agent the printed path. A lead session that coordinates subagents stays in the primary checkout and creates each agent worktree with `wt switch --create <branch> --base origin/next --no-cd`. Claude Code isolates a session inside a worktree from the git commands and the ignored files of the primary checkout. Name branches by change type. Any agent session removes a finished worktree with plain `wt remove <branch>`, which keeps a worktree with uncommitted or untracked files and an unmerged branch; when wt refuses, report the worktree path to the person.
+Create a worktree before editing files for any task that will commit or open a pull request, and leave the primary checkout clean: `wt switch --create <branch> --base origin/next` (`origin/stable` for a change to the live line), with `--no-cd` for an agent worktree. Give the agent the printed path. A lead session that coordinates subagents stays in the primary checkout. Name branches by change type.
+
+Remove a finished worktree with plain `wt remove <branch>`. When wt refuses, it holds unsaved or unmerged work: report the worktree path to the person.
 
 ## Branches and pull requests
 
-`next` is the default branch: a push to it that changes a file the site reads rebuilds beta.zotlit.com from zotlit-site (`site-build.yml`), and `release.yml` publishes each app version on it that is not yet released, after the maintainer approves the run in the GitHub environment `release`. `stable` started at the tag `site-22` and is the live line. After the first promotion of `next` into `stable`, `release.yml` also publishes each app version on `stable` that is not yet released; before it, `stable` holds the `release.yml` of `site-22`, which runs on a push to `main` only. Port each commit of `stable` to `next`: `pnpm promote --help` tells how, and `pnpm promote --dry-run` lists the missing ones. The plan or kickoff names the base of each pull request. Squash-merge; only a promotion of `next` into `stable` uses a merge commit. With base `next`, run pstack's Autopilot-full playbook; a Release PR merges the same way. With base `stable`, run Autopilot-stack: the maintainer approves and merges.
+`next` is the default branch, and `stable` is the live line. The plan or kickoff names the base of each pull request.
+
+- **Base `next`:** squash-merge, with pstack's Autopilot-full playbook. A Release PR merges the same way.
+- **Base `stable`:** run Autopilot-stack; the maintainer approves and merges. Port each commit of `stable` to `next`: `pnpm promote --help` tells how. Only a promotion of `next` into `stable` uses a merge commit.
+
+For what a push to each branch builds or publishes, read [Releasing](CONTRIBUTING.md#releasing).
 
 A PR that changes an interaction has a section "试用", written by the owner: what is new, where to find it, how to try it, and what to expect. The maintainer tries it after the merge; the merge does not wait.
 

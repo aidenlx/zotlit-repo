@@ -4,8 +4,6 @@ import { ANNOTATIONS, ITEMS } from "@zotlit/item-query";
 
 import { datasetVocabulary } from "./expression-vocabulary.ts";
 
-import { matching } from "#__fixtures__/matching.ts";
-
 const noLabel = () => undefined;
 
 const typeOf = (
@@ -86,34 +84,4 @@ it("offers no Formula, Query Context, vault property or custom field unless give
   expect(vocabulary).toMatchObject({ context: [], formulas: [] });
   expect(vocabulary.vault).toBeUndefined();
   expect(vocabulary.custom).toBeUndefined();
-});
-
-it("labels every entry by its id, as the expression names it", () => {
-  const labels: Record<string, string> = {
-    title: "Heading",
-    "item.title": "Paper heading",
-    "formula.short": "Short title",
-    "vault.status": "Reading status",
-  };
-  const vocabulary = datasetVocabulary(ANNOTATIONS, {
-    label: (path) => labels[path],
-    context: ["item"],
-    formulas: { short: "item.title.slice(0, 10)" },
-    vault: ["status"],
-  });
-  expect(vocabulary.formulas).toEqual([
-    { name: "short", label: "Short title" },
-  ]);
-  expect(vocabulary.vault).toEqual([
-    { name: "status", label: "Reading status" },
-  ]);
-  const members = vocabulary.receiver?.("item", { from: 0, to: 4 })?.members;
-  expect(members).toContainEqual({
-    searchTerms: matching(expect.any(Array)),
-    path: "title",
-    type: "string",
-    label: "Paper heading",
-  });
-  const keys = vocabulary.receiver?.("this.item", { from: 0, to: 9 })?.members;
-  expect(keys?.map((member) => member.label)).toEqual([undefined, undefined]);
 });

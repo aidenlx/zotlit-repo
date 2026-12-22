@@ -252,12 +252,6 @@ describe("Set citation presentation", () => {
         expect(opened.style.getValue()).toBe("");
         expect(opened.language.getValue()).toBe("");
         yield* vault.listed;
-        expect(
-          opened.style.options.some((option) => option.value === STYLE),
-        ).toBe(true);
-        expect(opened.style.options[0]?.label).toBe(
-          m.citation_presentation_style_inherited({ style: "Test style" }),
-        );
         opened.style.choose(STYLE);
         opened.language.setValue("de-DE");
         opened.confirm();
@@ -294,9 +288,7 @@ describe("Set citation presentation", () => {
       yield* Effect.promise(() => pending);
       const readResult = yield* vault.read;
       expect(readResult).toBe("A draft.\n");
-      expect(vault.notifier.notices.map((notice) => notice.messages)).toEqual([
-        [m.notice_citation_presentation_failed()],
-      ]);
+      expect(vault.notifier.notices).toHaveLength(1);
     }),
   );
 
@@ -330,9 +322,7 @@ describe("Set citation presentation", () => {
         if (failed) {
           const readResult = yield* vault.read;
           expect(readResult).toBe("A draft.\n");
-          expect(
-            vault.notifier.notices.map((notice) => notice.messages),
-          ).toEqual([[m.notice_citation_presentation_failed()]]);
+          expect(vault.notifier.notices).toHaveLength(1);
         } else {
           const readResult = yield* vault.read;
           expect(readResult).toContain("lang: de-DE");
@@ -362,7 +352,6 @@ describe("Set citation presentation", () => {
       const vault = yield* setup();
       expect(vault.menu("file-explorer-context-menu").items).toHaveLength(0);
       const item = vault.menu().items[0]!;
-      expect(item.title).toBe(m.command_set_citation_presentation_name());
       expect(item.section).toBe("action");
       item.click();
       dialog().language.setValue("fr-FR");

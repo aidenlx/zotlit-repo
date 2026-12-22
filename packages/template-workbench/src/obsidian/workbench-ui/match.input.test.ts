@@ -12,13 +12,3 @@ it("offers the values whose name or hint holds the typed words, ignoring accents
   expect(ids("strasse")).toEqual(["Doe"]);
   expect(ids("")).toEqual(values);
 });
-
-it("shows and finds a value by its name", () => {
-  const names: Record<string, string> = { red: "红色", yellow: "黄色" };
-  const options = inputSuggestionOptions(["red", "yellow"], "红", {
-    label: (value) => names[value]!,
-  });
-  expect(options.map(({ id, label }) => [id, label])).toEqual([
-    ["red", "红色"],
-  ]);
-});

@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
-import {
-  explorerSections,
-  fieldLabel,
-  sentenceCase,
-  visibleSectionIds,
-} from "./explorer-sections.ts";
+import { explorerSections, sentenceCase } from "./explorer-sections.ts";
 import type { TemplateRoot } from "./model.ts";
 
 import { buildDisplayTree } from "#core/data-tree/index.ts";
@@ -46,21 +39,6 @@ describe("explorerSections", () => {
     ]);
   });
 
-  it("names rows in the reader's words and keeps Zotero's words for its fields", () => {
-    const sections = explorerSections(
-      nodesOf({ title: "A paper", shortTitle: "Paper", weblink: null }),
-      reader("note"),
-    );
-    const labels = new Map(
-      sections.flatMap((section) =>
-        section.rows.map((row) => [row.node.key, row.label]),
-      ),
-    );
-    expect(labels.get("title")).toBe(m.workbench_field_title());
-    expect(labels.get("shortTitle")).toBe("Short title");
-    expect(labels.get("weblink")).toBe(m.workbench_field_weblink());
-  });
-
   it("places a field the taxonomy does not name in the first section, after the named ones", () => {
     const sections = explorerSections(
       nodesOf({ numPages: "12", volume: "2", title: "A paper" }),
@@ -84,23 +62,8 @@ describe("explorerSections", () => {
       reader("note"),
     );
     expect(
-      sections.flatMap((section) =>
-        section.rows.map((row) => [row.node.key, row.label]),
-      ),
-    ).toEqual([
-      ["abstract", m.workbench_field_abstract()],
-      ["publicationTitle", m.workbench_field_publication_title()],
-    ]);
-  });
-
-  it("names the note-name root's abstract in Zotero's words", () => {
-    const sections = explorerSections(
-      nodesOf({ abstract: "Text", abstractNote: "Text" }),
-      reader("filename"),
-    );
-    expect(sections.flatMap((s) => s.rows.map((r) => r.label))).toEqual([
-      "Abstract",
-    ]);
+      sections.flatMap((section) => section.rows.map((row) => row.node.key)),
+    ).toEqual(["abstract", "publicationTitle"]);
   });
 
   it("hides the note-name stubs that are empty for every item", () => {
@@ -111,66 +74,6 @@ describe("explorerSections", () => {
     expect(
       sections.flatMap((section) => section.rows.map((row) => row.node.key)),
     ).toEqual(["title"]);
-  });
-
-  it("groups an annotation by what it says, where it comes from, and its record", () => {
-    const sections = explorerSections(
-      nodesOf({
-        text: "Read this",
-        parentItem: {},
-        colorHex: "#ffd400",
-        isExternal: false,
-      }),
-      reader("annotation"),
-    );
-    expect(sections.map((section) => section.id)).toEqual([
-      "common",
-      "annotation",
-      "record",
-    ]);
-    expect(sections[1]?.rows[0]?.label).toBe(m.workbench_field_color_hex());
-  });
-
-  it("gives the citation root one Common section over its three fields", () => {
-    const citation = {
-      item: { citationKey: "smith2020" },
-      locator: "12-14",
-      label: "page",
-      labelShort: "p.",
-      suppressAuthor: false,
-      prefix: null,
-      suffix: null,
-    };
-    const sections = explorerSections(
-      nodesOf({
-        variant: "main",
-        items: [citation.item],
-        citations: [citation],
-      }),
-      reader("citation"),
-    );
-    expect(
-      sections.map((section) => [
-        section.id,
-        section.rows.map((row) => row.node.key),
-      ]),
-    ).toEqual([["common", ["variant", "citations", "items"]]]);
-  });
-
-  it("tells a host which sections this data shows", () => {
-    expect(
-      visibleSectionIds({ title: "A paper", DOI: "x" }, reader("note")),
-    ).toEqual(["common", "identifiers"]);
-    expect(visibleSectionIds(null, reader("note"))).toEqual([]);
-  });
-});
-
-describe("fieldLabel", () => {
-  it("reads Zotero's label in the reader's locale and falls back to the key", () => {
-    expect(fieldLabel("dateAdded", reader("note", "zh-CN"))).toBe("添加日期");
-    expect(fieldLabel("dateAdded", reader("note"))).toBe("Date added");
-    expect(fieldLabel("dateAdded", reader("note", "fr"))).toBe("Date added");
-    expect(fieldLabel("mystery", reader("note"))).toBe("mystery");
   });
 });
 

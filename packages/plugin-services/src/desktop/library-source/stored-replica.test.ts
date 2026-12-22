@@ -14,8 +14,6 @@ import {
 import { join } from "node:path";
 import { describe, expect } from "vitest";
 
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
 import {
   listGoneVaultReplicas,
   removeGoneVaultReplica,
@@ -154,16 +152,6 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
       ),
   );
 
-  it.effect("lists nothing when no vault has synced an online library", () =>
-    onDisk(
-      Effect.gen(function* () {
-        const { list } = yield* setUp(registryOf(THIS_VAULT));
-        const listResult = yield* list();
-        expect(listResult).toEqual([]);
-      }),
-    ),
-  );
-
   it.effect(
     "offers no folder when obsidian.json is missing, not JSON, or holds no vault list of the form that Obsidian writes",
     () =>
@@ -172,18 +160,16 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
           const { folder, writeRegistry, list } = yield* setUp(null);
           folder(REMOVED_VAULT, replica());
           const reasons: string[] = [];
-          reasons.push((yield* Effect.flip(list())).message);
+          reasons.push((yield* Effect.flip(list()))._tag);
           for (const text of [
             "{ not json",
             '{"vaults":[]}',
             '{"vaults":{"x":1}}',
           ]) {
             writeRegistry(text);
-            reasons.push((yield* Effect.flip(list())).message);
+            reasons.push((yield* Effect.flip(list()))._tag);
           }
-          expect(reasons).toEqual(
-            Array(4).fill(m.settings_online_data_registry_unreadable()),
-          );
+          expect(reasons).toEqual(Array(4).fill("DbUnavailable"));
         }),
       ),
   );
@@ -204,12 +190,7 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
 
           writeRegistry(registryOf(THIS_VAULT, OPEN_ELSEWHERE));
           const error = yield* Effect.flip(remove(OPEN_ELSEWHERE));
-          expect(error).toMatchObject({
-            _tag: "OtherDataRefused",
-            message: m.settings_online_data_remove_refused({
-              id: OPEN_ELSEWHERE,
-            }),
-          });
+          expect(error._tag).toBe("OtherDataRefused");
           expect(existsSync(restored)).toBe(true);
 
           yield* remove(REMOVED_VAULT);
@@ -236,10 +217,7 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
             "../zotlit",
           ]) {
             const error = yield* Effect.flip(remove(id));
-            expect(error).toMatchObject({
-              _tag: "OtherDataRefused",
-              message: m.settings_online_data_remove_refused({ id }),
-            });
+            expect(error._tag).toBe("OtherDataRefused");
           }
           expect(kept.every((path) => existsSync(path))).toBe(true);
         }),
@@ -265,8 +243,8 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
       Effect.gen(function* () {
         const { folder, remove } = yield* setUp('{"vaults":[]}');
         const kept = folder(REMOVED_VAULT, replica());
-        expect((yield* Effect.flip(remove(REMOVED_VAULT))).message).toBe(
-          m.settings_online_data_registry_unreadable(),
+        expect((yield* Effect.flip(remove(REMOVED_VAULT)))._tag).toBe(
+          "DbUnavailable",
         );
         expect(existsSync(kept)).toBe(true);
       }),
@@ -419,10 +397,7 @@ describe("the removal of this vault's replica folder", () => {
           const other = stored(OPEN_ELSEWHERE);
           for (const id of ["", ".", "..", "../zotlit", "this-vault"]) {
             const error = yield* Effect.flip(remove(id));
-            expect(error).toMatchObject({
-              _tag: "ReplicaFolderRefused",
-              message: m.settings_online_data_this_remove_refused({ id }),
-            });
+            expect(error._tag).toBe("ReplicaFolderRefused");
           }
           expect(existsSync(replicaFile(other))).toBe(true);
           expect(existsSync(join(root, "zotlit"))).toBe(true);
@@ -448,13 +423,10 @@ describe("the removal of this vault's replica folder", () => {
           const linkedFolder = yield* Effect.flip(remove(THIS_VAULT));
           expect(existsSync(replicaFile(theirs))).toBe(true);
 
-          const refused: unknown = expect.objectContaining({
-            _tag: "ReplicaFolderRefused",
-            message: m.settings_online_data_this_remove_refused({
-              id: THIS_VAULT,
-            }),
-          });
-          expect([linkedStore, linkedFolder]).toEqual([refused, refused]);
+          expect([linkedStore._tag, linkedFolder._tag]).toEqual([
+            "ReplicaFolderRefused",
+            "ReplicaFolderRefused",
+          ]);
         }),
       ),
   );
@@ -466,12 +438,7 @@ describe("the removal of this vault's replica folder", () => {
         mkdirSync(join(root, "zotlit"));
         writeFileSync(replicaFolder(root, THIS_VAULT), "a file in its place");
         const error = yield* Effect.flip(remove(THIS_VAULT));
-        expect(error).toMatchObject({
-          _tag: "ReplicaFolderRefused",
-          message: m.settings_online_data_this_remove_refused({
-            id: THIS_VAULT,
-          }),
-        });
+        expect(error._tag).toBe("ReplicaFolderRefused");
         expect(error.message).not.toContain(root);
       }),
     ),

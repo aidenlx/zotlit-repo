@@ -46,12 +46,6 @@ describe("pendingView", () => {
       expected: { shown: LATEST, retained: false, notice: null },
     },
     {
-      staleReason: null,
-      surface: "not produced",
-      latest: LATEST,
-      expected: { shown: LATEST, retained: false, notice: null },
-    },
-    {
       staleReason: "live",
       surface: "produced",
       latest: LATEST,

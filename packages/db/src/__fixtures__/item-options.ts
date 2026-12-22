@@ -90,12 +90,3 @@ export function makeItem(
     venue: resolveVenue(baseFields),
   };
 }
-
-export function makeCreator(firstName: string, lastName: string): Creator {
-  return {
-    firstName,
-    lastName,
-    creatorType: "author",
-    fieldMode: 0,
-  };
-}

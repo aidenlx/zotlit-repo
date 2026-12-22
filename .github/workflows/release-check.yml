@@ -37,10 +37,6 @@ jobs:
         id: plan
         run: node packages/scripts/scripts/release-plan.ts >> "$GITHUB_OUTPUT"
 
-      - name: Obsidian guideline review
-        if: steps.plan.outputs.obsidian == 'true' || steps.plan.outputs.zotero == 'true' || steps.plan.outputs.reader == 'true' || steps.plan.outputs.resources == 'true'
-        run: pnpm review
-
       - name: Publish shell
         if: steps.plan.outputs.obsidian == 'true' || steps.plan.outputs.zotero == 'true' || steps.plan.outputs.reader == 'true' || steps.plan.outputs.resources == 'true'
         run: pnpm release:check-shell

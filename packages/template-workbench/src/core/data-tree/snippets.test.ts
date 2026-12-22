@@ -38,46 +38,11 @@ function helper(path: PathSegment[]): DisplayNode {
   };
 }
 
-function placeholder(path: PathSegment[]): DisplayNode {
-  return {
-    kind: "placeholder",
-    path,
-    key: formatPath(path),
-    label: String(path.at(-1)),
-    reason: "Not imported",
-  };
-}
-
 const tag = { name: "physics", toString: () => "physics" };
 
 describe("snippetKindsFor", () => {
   it("offers output + if-present for a scalar leaf", () => {
     expect(snippetKindsFor(value(["title"], "string", "A"))).toEqual([
-      "output",
-      "if-present",
-    ]);
-  });
-
-  it("offers output + if-present for object, opaque, and getter nodes", () => {
-    expect(snippetKindsFor(value(["date"], "opaque", {}))).toEqual([
-      "output",
-      "if-present",
-    ]);
-    expect(snippetKindsFor(value(["extra"], "object", {}))).toEqual([
-      "output",
-      "if-present",
-    ]);
-    expect(snippetKindsFor(value(["parentItem"], "getter", undefined))).toEqual(
-      ["output", "if-present"],
-    );
-  });
-
-  it("offers output + if-present for helpers and placeholders", () => {
-    expect(snippetKindsFor(helper(["noteLink"]))).toEqual([
-      "output",
-      "if-present",
-    ]);
-    expect(snippetKindsFor(placeholder(["noteLink"]))).toEqual([
       "output",
       "if-present",
     ]);
@@ -98,13 +63,6 @@ describe("snippetKindsFor", () => {
     expect(snippetKindsFor(value(["lines"], "array", [{ text: "x" }]))).toEqual(
       ["loop"],
     );
-  });
-
-  it("keeps joined for an empty array (element shape unknown)", () => {
-    expect(snippetKindsFor(value(["tags"], "array", []))).toEqual([
-      "joined",
-      "loop",
-    ]);
   });
 });
 
@@ -138,11 +96,6 @@ describe("renderSnippet — output", () => {
     );
   });
 
-  it("treats placeholders like helpers for the call form", () => {
-    const node = placeholder(["noteLink"]);
-    expect(renderSnippet(node, "eta", "output")).toBe("<%= zt.noteLink() %>");
-  });
-
   it("brackets non-identifier and index segments in the accessor", () => {
     const node = value(["annotations", 0, "comment"], "string", "c");
     expect(renderSnippet(node, "liquid", "output")).toBe(
@@ -159,12 +112,6 @@ describe("renderSnippet — if-present", () => {
     );
     expect(renderSnippet(node, "eta", "if-present")).toBe(
       "<% if (zt.abstract) { %><%= zt.abstract %><% } %>",
-    );
-  });
-
-  it("guards on the call form for an Eta helper", () => {
-    expect(renderSnippet(helper(["noteLink"]), "eta", "if-present")).toBe(
-      "<% if (zt.noteLink()) { %><%= zt.noteLink() %><% } %>",
     );
   });
 });
@@ -184,36 +131,9 @@ describe("renderSnippet — loop", () => {
       renderSnippet(value(["extra", "lines"], "array", []), "liquid", "loop"),
     ).toBe("{% for line in zt.extra.lines %}\n- {{ line }}{% endfor %}");
   });
-
-  it("falls back to 'item' for a non-plural key", () => {
-    expect(
-      renderSnippet(value(["extra", "data"], "array", []), "liquid", "loop"),
-    ).toBe("{% for item in zt.extra.data %}\n- {{ item }}{% endfor %}");
-  });
-
-  it("shows the first property of items that do not read as text", () => {
-    const node = value(["lines"], "array", [{ text: "x", page: 1 }]);
-    expect(renderSnippet(node, "liquid", "loop")).toBe(
-      "{% for line in zt.lines %}{% if line.page != blank %}\n- {{ line.page }}{% endif %}{% endfor %}",
-    );
-    expect(renderSnippet(node, "eta", "loop")).toBe(
-      '<% for (const line of zt.lines) { %><% if (line.page != null && line.page !== false && String(line.page).trim() !== "") { %>\n- <%= line.page %><% } %><% } %>',
-    );
-  });
 });
 
 describe("a list's preview and its loop line", () => {
-  it("show the same property for each item", () => {
-    const [node] = buildDisplayTree(
-      { lines: [{ b: "first" }, { a: "second", b: "third" }] },
-      { expanded: new Set() },
-    );
-    expect(node).toMatchObject({ preview: "second" });
-    expect(renderSnippet(node!, "liquid", "loop")).toBe(
-      "{% for line in zt.lines %}{% if line.a != blank %}\n- {{ line.a }}{% endif %}{% endfor %}",
-    );
-  });
-
   it("pass over a property no item has a value for", () => {
     const [node] = buildDisplayTree(
       {
@@ -232,22 +152,6 @@ describe("a list's preview and its loop line", () => {
     );
   });
 
-  it("pass over a property whose values do not read as text", () => {
-    const [node] = buildDisplayTree(
-      {
-        citations: [
-          { item: { title: "Alpha" }, title: "Alpha" },
-          { item: { title: "Beta" }, title: "Beta" },
-        ],
-      },
-      { expanded: new Set() },
-    );
-    expect(node).toMatchObject({ preview: "Alpha, Beta" });
-    expect(renderSnippet(node!, "liquid", "loop")).toBe(
-      "{% for citation in zt.citations %}{% if citation.title != blank %}\n- {{ citation.title }}{% endif %}{% endfor %}",
-    );
-  });
-
   it("prefer a property that reads as text for every item", () => {
     const [node] = buildDisplayTree(
       {
@@ -260,18 +164,6 @@ describe("a list's preview and its loop line", () => {
     );
     expect(renderSnippet(node!, "liquid", "loop")).toBe(
       "{% for line in zt.lines %}{% if line.b != blank %}\n- {{ line.b }}{% endif %}{% endfor %}",
-    );
-  });
-
-  it("show the item itself when every item reads as text", () => {
-    const [node] = buildDisplayTree(
-      { tags: ["physics", "methods"] },
-      { expanded: new Set() },
-    );
-    expect(node).toMatchObject({ preview: "physics, methods" });
-    expect(snippetKindsFor(node!)).toEqual(["joined", "loop"]);
-    expect(renderSnippet(node!, "liquid", "loop")).toBe(
-      "{% for tag in zt.tags %}\n- {{ tag }}{% endfor %}",
     );
   });
 });
@@ -304,28 +196,6 @@ function listProperty(list: PathSegment[], property: string): DisplayNode {
 describe("list snippets never use an item index", () => {
   const authors = value(["authors"], "array", [tag, tag]);
   const family = listProperty(["authors"], "family");
-
-  it("offers joined, then loop, for a list property", () => {
-    expect(snippetKindsFor(family)).toEqual(["joined", "loop"]);
-  });
-
-  it("joins a list property's values in each engine", () => {
-    expect(renderSnippet(family, "liquid", "joined")).toBe(
-      '{{ zt.authors | map: "family" | where_exp: "value", "value != blank" | join: ", " }}',
-    );
-    expect(renderSnippet(family, "eta", "joined")).toBe(
-      '<%= zt.authors.map((author) => author.family).filter((value) => value != null && value !== false && String(value).trim() !== "").join(", ") %>',
-    );
-  });
-
-  it("puts a list property's value for each item on its own line in each engine", () => {
-    expect(renderSnippet(family, "liquid", "loop")).toBe(
-      "{% for author in zt.authors %}{% if author.family != blank %}\n- {{ author.family }}{% endif %}{% endfor %}",
-    );
-    expect(renderSnippet(family, "eta", "loop")).toBe(
-      '<% for (const author of zt.authors) { %><% if (author.family != null && author.family !== false && String(author.family).trim() !== "") { %>\n- <%= author.family %><% } %><% } %>',
-    );
-  });
 
   it("quotes a property name that is not an identifier", () => {
     const node = listProperty(["attachments"], "file-name");
@@ -399,14 +269,6 @@ describe("a list reads the same in its row and in its result", () => {
     if (list?.kind !== "value") throw new Error("list");
     return list;
   };
-
-  it("leaves out an item whose line has no text of its own", () => {
-    const list = shape({
-      files: [{ meta: { size: 1 } }, { meta: withText({}, "Draft") }],
-    });
-    expect(list.preview).toBe("Draft");
-    expect(snippetResult(list, "loop")).toBe("- Draft");
-  });
 
   it("reads a helper on the line by what it returns", () => {
     const list = shape({

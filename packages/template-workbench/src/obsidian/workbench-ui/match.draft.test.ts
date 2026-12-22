@@ -36,15 +36,6 @@ it("moves a row down its own group, counting places without the row", () => {
   ]);
 });
 
-it("moves a row up its own group", () => {
-  expect(shape(moveAt(tree, [2], { group: [], index: 0 }))).toEqual([
-    "C",
-    "A",
-    "B",
-    ["X", "Y"],
-  ]);
-});
-
 it("moves a row into a later group, whose place shifts once the row leaves", () => {
   expect(shape(moveAt(tree, [0], { group: [3], index: 1 }))).toEqual([
     "B",

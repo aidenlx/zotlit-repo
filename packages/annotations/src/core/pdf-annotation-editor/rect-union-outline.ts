@@ -181,11 +181,10 @@ interface Trace {
 
 function walkLoop(trace: Trace, start: Point, firstArc: Arc): Point[] {
   const loop: Point[] = [start];
-  let current = start;
   let arc = firstArc;
   for (;;) {
     trace.used[arc.edgeIndex] = true;
-    current = arc.to;
+    const current = arc.to;
     loop.push(current);
     if (key(current) === key(start)) break;
     arc = nextArc(trace, current);

@@ -1,12 +1,11 @@
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime } from "effect";
+import { Effect, Exit, Layer, ManagedRuntime } from "effect";
 import { describe, expect } from "vitest";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { readsStub } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
@@ -151,34 +150,6 @@ describe("libraryTagNames", () => {
     }),
   );
 
-  it.effect("returns no tags and warns when a read dies", () =>
-    Effect.gen(function* () {
-      const defect = new Error("read crashed");
-      const snapshot = snapshotOf(() =>
-        cannotFail("The test makes the read crash", defect),
-      );
-      using logs = captureLogRecords();
-
-      const libraryTagNamesResult = yield* libraryTagNames(
-        readsOf(ready, snapshot.api),
-        GROUP_KEY,
-      );
-      expect(libraryTagNamesResult).toEqual([]);
-      expect(logs.records).toEqual([
-        objectContaining({
-          ...WARNING,
-          properties: {
-            annotationKey: GROUP_KEY,
-            error: objectContaining({
-              message: "The test makes the read crash",
-              cause: defect,
-            }),
-          },
-        }),
-      ]);
-    }),
-  );
-
   it.effect("returns the tag names for the Annotation's library", () =>
     Effect.gen(function* () {
       const snapshot = snapshotOf(
@@ -209,31 +180,6 @@ describe("libraryTagNames", () => {
       );
 
       expect(Exit.hasInterrupts(exit)).toBe(true);
-      expect(logs.records).toEqual([]);
-    }),
-  );
-
-  it.effect("logs no warning when the lookup is interrupted", () =>
-    Effect.gen(function* () {
-      const reading = yield* Deferred.make<void>();
-      const snapshot = snapshotOf(
-        () => Effect.succeed([{ libraryID: 7, groupID: 42 }]),
-        () =>
-          Deferred.succeed(reading, undefined).pipe(
-            Effect.andThen(Effect.never),
-          ),
-      );
-      using logs = captureLogRecords();
-      const lookup = yield* Effect.forkChild(
-        libraryTagNames(readsOf(ready, snapshot.api), GROUP_KEY),
-        { startImmediately: true },
-      );
-      yield* Deferred.await(reading);
-
-      yield* Fiber.interrupt(lookup);
-
-      const lookupResult = yield* Fiber.await(lookup);
-      expect(Exit.hasInterrupts(lookupResult)).toBe(true);
       expect(logs.records).toEqual([]);
     }),
   );

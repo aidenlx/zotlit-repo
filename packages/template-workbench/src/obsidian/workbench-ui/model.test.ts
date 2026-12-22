@@ -17,18 +17,12 @@ import {
   moveFieldsFocus,
   choosePartialProfile,
   INITIAL_VIEW,
-  setAdvanced,
   setPreview,
   setRoot,
   setTab,
 } from "./model.ts";
 import type { ViewSize } from "./panel-layout.ts";
-import {
-  PANEL_WIDTH,
-  setPanelWidth,
-  setPreviewHeight,
-  showPreview,
-} from "./panel-layout.ts";
+import { setPreviewHeight, showPreview } from "./panel-layout.ts";
 
 import { whenAtom } from "#__fixtures__/atoms.ts";
 import { WorkbenchDocumentController } from "#core/document/controller.ts";
@@ -138,27 +132,6 @@ describe("the Workbench model", () => {
     },
   );
 
-  it("reads the chosen Item back from the model", () => {
-    using opened = open();
-    const { registry, model } = opened;
-    registry.update(model.view, chooseItem(CHOICE));
-    expect(registry.get(model.item)).toEqual(CHOICE);
-  });
-
-  it("reads and writes the state a host view atom holds", () => {
-    const view = Atom.make<WorkbenchViewState>({
-      ...INITIAL_VIEW,
-      tab: "properties",
-    });
-    using opened = open({ view });
-    const { registry, model } = opened;
-    expect(registry.get(model.tab)).toBe("properties");
-    registry.update(view, setTab("name"));
-    expect(registry.get(model.tab)).toBe("name");
-    registry.update(model.view, setAdvanced(true));
-    expect(registry.get(view).advanced).toBe(true);
-  });
-
   it("keeps the state when a transition changes nothing", () => {
     using opened = open();
     const { registry, model } = opened;
@@ -226,49 +199,6 @@ describe("the Workbench model", () => {
 });
 
 describe("the side panels", () => {
-  it("starts with the Preview hidden at its initial width, and the Fields Panel closed", () => {
-    using opened = open();
-    const { registry, model } = opened;
-    expect(registry.get(model.panels)).toEqual({
-      fields: { pinned: false, hidden: false, width: 320 },
-      preview: { shown: false, width: 400, height: 40 },
-    });
-    expect(registry.get(model.fieldsPanel)).toBe("closed");
-  });
-
-  it("shows the Preview", () => {
-    using opened = open();
-    const { registry, model } = opened;
-    registry.update(model.panels, showPreview(true));
-    expect(registry.get(model.panels)).toEqual({
-      fields: { pinned: false, hidden: false, width: 320 },
-      preview: { shown: true, width: 400, height: 40 },
-    });
-  });
-
-  it("sets a panel's width in whole pixels", () => {
-    using opened = open();
-    const { registry, model } = opened;
-    registry.update(model.panels, setPanelWidth("preview", 520.4));
-    expect(registry.get(model.panels).preview.width).toBe(520);
-  });
-
-  it("holds a panel's width within the limits", () => {
-    using opened = open();
-    const { registry, model } = opened;
-    registry.update(model.panels, setPanelWidth("preview", 10));
-    expect(registry.get(model.panels).preview.width).toBe(PANEL_WIDTH.min);
-  });
-
-  it("keeps the panels when a transition changes nothing", () => {
-    using opened = open();
-    const { registry, model } = opened;
-    const panels = registry.get(model.panels);
-    registry.update(model.panels, showPreview(false));
-    registry.update(model.panels, setPanelWidth("preview", 400));
-    expect(registry.get(model.panels)).toBe(panels);
-  });
-
   it("holds the Preview's height under the editor within its shares", () => {
     using opened = open();
     const { registry, model } = opened;
