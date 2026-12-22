@@ -25,8 +25,7 @@ import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import {
-  annotationKeys,
-  hitsRequest,
+  answerHitsRequest,
   hitsToReopen,
   moreHitsRequest,
   openedOf,
@@ -112,10 +111,10 @@ const answerOf = Effect.fn("SearchView.answer")(function* (
 ) {
   const papers = yield* run(papersRequest(ask, pages));
   if (papers.kind !== "result") return failedOf(papers);
-  const keys = annotationKeys(papers.result.rows ?? []);
-  if (keys.length === 0)
+  const asked = answerHitsRequest(papers.result);
+  if (asked === null)
     return { kind: "read", papers: papers.result, hits: null } satisfies Read;
-  const hits = yield* run(hitsRequest(keys));
+  const hits = yield* run(asked);
   if (hits.kind !== "result") return failedOf(hits);
   return {
     kind: "read",
@@ -276,7 +275,7 @@ export function makeSearchRunner(
       const current = registry.get(extending);
       if (current.ask === ask && current.hits.get(paper.key) === "loading")
         return;
-      const asked = moreHitsRequest(ask, paper);
+      const asked = moreHitsRequest(shown, paper);
       read(ask, (now) => ({
         ...now,
         hits: withReading(now.hits, paper.key, "loading"),

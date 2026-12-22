@@ -2,7 +2,7 @@
 
 Import `@zotlit/zotero-types/host` through the Companion tsconfig. This directory owns only the API surface the Companion uses. It does not declare the PDF.js engine; that remains `@zotlit/pdfjs`.
 
-Source baseline: Zotero 9.0.3, commit `451d96a8240bbb607a220f949673d6bc704bb58d`. Source paths below are relative to Zotero. Copyright Corporation for Digital Scholarship, AGPL-3.0-or-later. Firefox platform interfaces credit Mozilla contributors, MPL-2.0.
+Source baseline: Zotero 9.0.3, commit `451d96a8240bbb607a220f949673d6bc704bb58d`. Source paths below are relative to Zotero. Copyright Corporation for Digital Scholarship, AGPL-3.0-or-later. Firefox platform interfaces credit Mozilla contributors, MPL-2.0. The members that only Zotero 11 has come from commit `05bb14227d2a85edd805d1e2cab2faa2fdda7c6b` (11.0) and name their version.
 
 | Capability | Implementation and symbols                                                                                                                                                                                                                 |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

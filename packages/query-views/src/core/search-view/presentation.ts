@@ -251,20 +251,17 @@ type LiveStatus =
       readonly matches: Count | null;
     };
 
-/** The status of a state: silent while the field is empty or its text failed, which the line under the field says; null while a read runs, so the last answer stays. */
+/** Silent: the field is empty, or the line under it already says the failure. Null: the last status stays spoken. */
 export function liveStatus(state: SearchViewState): LiveStatus | null {
   if (state._tag === "Empty" || failed(state)) return { _tag: "Silent" };
-  if (state._tag !== "Answered") return null;
+  if (state.shown?.ask !== state.ask) return null;
+  const line = lineOf(state.shown);
+  if (line?._tag === "Building") return { _tag: "Building" };
   const list = listShown(state);
   switch (list._tag) {
     case "Help":
-    case "Blank": {
-      const line = lineOf(state.shown);
-      if (line === null) return { _tag: "Nothing" };
-      return line._tag === "Building"
-        ? { _tag: "Building" }
-        : { _tag: "Index", line };
-    }
+    case "Blank":
+      return line === null ? { _tag: "Nothing" } : { _tag: "Index", line };
     case "NothingFound":
       return { _tag: "Nothing" };
     case "Cut":
@@ -371,7 +368,11 @@ export function listShown(state: SearchViewState): ListShown {
   };
 }
 
-export const offersAllKinds = (shown: Shown) => shown.ask.kinds.length > 0;
+export const offersAllKinds = ({ ask }: Shown) =>
+  ask.kinds.length > 0 && searchHasWords(ask.text);
+
+export const showsKinds = (state: SearchViewState) =>
+  state._tag !== "Empty" && searchHasWords((state.shown ?? state).ask.text);
 
 /** What an answer with no paper says: nothing matches, or the part that the index read has no paper. */
 export const emptyAnswerText = (

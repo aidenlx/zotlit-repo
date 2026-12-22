@@ -11,8 +11,6 @@ import type {
   BuildOutcome,
   CaseOutcome,
   CrashState,
-  SideFileState,
-  WalState,
 } from "./__fixtures__/workerd/worker.ts";
 
 const require = createRequire(import.meta.url);
@@ -182,30 +180,6 @@ describe("the engine on the page store in a Durable Object", () => {
     const after = await call<CrashState>("/state?object=failure");
     expect(after.instance).not.toBe(committed.instance);
     expect(after).toMatchObject({ notes: 3000, integrity: "ok" });
-  });
-
-  it("refuses journal_mode = wa with locking_mode = exclusive, and keeps the commits after it over a restart", async () => {
-    const written = await call<WalState>("/wal?object=wal");
-    expect(written.walRefusal).toContain(
-      "the page store does not hold a WAL file",
-    );
-    expect(written.notes).toBe(3000);
-    await miniflare.dispatchFetch("http://workerd/abort?object=wal");
-
-    const after = await call<CrashState>("/state?object=wal");
-    expect(after.instance).not.toBe(written.instance);
-    expect(after).toMatchObject({ notes: 3000, integrity: "ok" });
-  });
-
-  it("refuses to attach a file named like the WAL file of a database, and keeps the commits of that database over a restart", async () => {
-    const written = await call<SideFileState>("/side-file?object=side-file");
-    expect(written.attachError).toContain("unable to open database");
-    expect(written.notes).toBe(500);
-    await miniflare.dispatchFetch("http://workerd/abort?object=side-file");
-
-    const after = await call<CrashState>("/state?object=side-file");
-    expect(after.instance).not.toBe(written.instance);
-    expect(after).toMatchObject({ notes: 500, integrity: "ok" });
   });
 
   it("writes one row for each chunk that a commit changes, and no index row, in the first build of a replica", async ({

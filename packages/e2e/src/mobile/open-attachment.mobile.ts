@@ -230,6 +230,14 @@ const shownTab = () =>
     };
   }, undefined);
 
+const rowText = (item: string) =>
+  inObsidian(
+    (_context, { item }) =>
+      document.querySelector(`[data-query-papers-row="${item}"]`)
+        ?.textContent ?? "",
+    { item },
+  );
+
 const besideLibraryView = () =>
   inObsidian(({ app }) => {
     const [library] = app.workspace.getLeavesOfType("zotlit-library");
@@ -613,7 +621,7 @@ describe("Open an attachment on Android", () => {
     await online?.close();
   });
 
-  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, tells the researcher that ZotLit Cloud does not hold the PDF of another item, and downloads, keeps and removes the PDF of an item from its row menu and from the pane menu of its tab, with a hollow check on a downloaded row and a filled one on a kept row", async ({
+  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, tells the researcher that ZotLit Cloud does not hold the PDF of another item, and downloads, keeps and removes the PDF of an item from its row menu and from the pane menu of its tab, with a hollow check on a downloaded row and a filled one on a kept row, and shows the new file at the same page in the same tab once a PDF was replaced in Zotero", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -954,6 +962,36 @@ describe("Open an attachment on Android", () => {
       null,
       "Remove from this device after the tab closed to remove the PDF",
     );
+
+    const replaced = { file: SECOND.file, title: "Held paper, new file" };
+    await online.replacePdf(HELD, replaced);
+    await showLibraryRow(HELD.item);
+    await command("zotlit:sync-online-library");
+    await waitForDevice(() => rowText(HELD.item), {
+      ready: (text) => text.includes(replaced.title),
+      what: "the Library View to list the paper with its replaced PDF",
+      timeoutMs: 60_000,
+    });
+    await openPdfFromMark(HELD.item);
+    await waitForDevice(() => tabsOf(HELD.name), {
+      ready: (tabs) =>
+        tabs.some(
+          ({ status, pageCount, rendered }) =>
+            status === "ready" &&
+            pageCount !== shown[0]?.pageCount &&
+            rendered.includes(1),
+        ),
+      what: "the tab of the PDF to show the new file",
+      timeoutMs: 60_000,
+    });
+    await capture("replaced");
+    expect(await tabsOf(HELD.name), "one tab of the replaced PDF").toHaveLength(
+      1,
+    );
+    expect(
+      await noteTab(note),
+      "the new file at page 2 in the tab of the old one",
+    ).toMatchObject({ gone: false, pageIndex: 1 });
     await savedTrace();
   });
 });

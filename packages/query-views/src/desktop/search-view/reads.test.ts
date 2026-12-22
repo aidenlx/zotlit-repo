@@ -14,7 +14,7 @@ import {
   openSearchDatabase,
 } from "#__fixtures__/item-query/search-scenario.ts";
 import {
-  annotationKeys,
+  answerHitsRequest,
   hitsRequest,
   moreHitsRequest,
   papersRequest,
@@ -59,12 +59,8 @@ async function setup() {
   const answer = async (text: string, kinds: Ask["kinds"] = []) => {
     const ask: Ask = { text, kinds, sort: "relevance" };
     const papers = await run(papersRequest(ask));
-    const keys = annotationKeys(papers.rows ?? []);
-    return readAnswer(
-      ask,
-      papers,
-      keys.length > 0 ? await run(hitsRequest(keys)) : null,
-    );
+    const asked = answerHitsRequest(papers);
+    return readAnswer(ask, papers, asked && (await run(asked)));
   };
   return { run, answer, [Symbol.asyncDispose]: () => owned.disposeAsync() };
 }
@@ -90,6 +86,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             {
               kind: "annotation",
               key: "ANN2HGHT",
+              type: "highlight",
               color: "#ffd400",
               colorName: "yellow",
               text: { text: "an exact match", ranges: [] },
@@ -143,7 +140,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         listed: 3,
         exhausted: false,
       });
-      const asked = moreHitsRequest(shown.ask, paper);
+      const asked = moreHitsRequest(shown, paper);
       const next = withMoreHits(shown, {
         paper: paper.key,
         asked,
@@ -165,6 +162,34 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       expect(read.rows?.map(({ indexedKey }) => indexedKey)).toEqual([
         "ANN2HGHT",
       ]);
+    });
+
+    it("lists under a paper the first annotations that meet the conditions of a search with no word, and the next ones on Show more", async () => {
+      await using h = await setup();
+      const shown = await h.answer("color:yellow tag:method");
+      const paper = shown.papers.find(({ key }) => key === "ART2FULL")!;
+      expect(paper).toMatchObject({
+        matchCount: 7,
+        listed: 3,
+        exhausted: false,
+      });
+      const asked = moreHitsRequest(shown, paper);
+      const next = withMoreHits(shown, {
+        paper: paper.key,
+        asked,
+        result: await h.run(asked),
+      });
+      const more = next.papers.find(({ key }) => key === "ART2FULL")!;
+      expect(more.hits.map(({ key }) => key)).toEqual([
+        "ANN2LINK",
+        "ANN2BAD2",
+        "ANN2NOTE",
+        "ANN2IMAG",
+        "ANN2INK2",
+        "ANN2UNDR",
+        "ANN2TEXT",
+      ]);
+      expect(more.exhausted).toBe(true);
     });
 
     it("reads a search of conditions only with no match fields, which the engine refuses there", async () => {

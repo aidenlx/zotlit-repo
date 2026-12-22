@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit } from "effect";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import {
   openScenarioDatabase,
@@ -94,6 +94,60 @@ it("gives the rows of a query that ends before its deadline", async () => {
   expect(Exit.isSuccess(ended), String(ended)).toBe(true);
   expect(ended).toEqual(await query(filter, undefined));
 });
+
+it.each([undefined, "itemType"])(
+  "stops a disk sort at each write past its deadline, and then gives the rows of the sort in memory (group %s)",
+  async (group) => {
+    using scenario = openScenarioDatabase(connectClient);
+    const { db } = scenario;
+    let writes = 0;
+    const run = db.run.bind(db);
+    vi.spyOn(db, "run").mockImplementation((statement) => {
+      writes++;
+      return run(statement);
+    });
+    const sorted = async (
+      budgetBytes?: number,
+      limitMs = Number.MAX_SAFE_INTEGER,
+    ) => {
+      writes = 0;
+      const { exit } = await runEffect(
+        collectQuery(ITEMS, {
+          libraries: [SCENARIO_LIBRARIES.personal],
+          fields: ["key"],
+          sort: [{ field: "title", direction: "desc" }],
+          group,
+          limit: null,
+        }).pipe(
+          Effect.provideService(ItemQueryStop, () =>
+            deadlineStop(limitMs, () => writes * 1_000),
+          ),
+        ),
+        { client: db, budgetBytes },
+      );
+      return exit;
+    };
+    const inMemory = await sorted();
+    expect(Exit.isSuccess(inMemory), String(inMemory)).toBe(true);
+    expect(await sorted(1_024)).toEqual(inMemory);
+
+    const cleanup = group === undefined ? 1 : 2;
+    const sortWrites = writes - cleanup;
+    expect(sortWrites).toBeGreaterThan(10);
+    for (let write = 0; write < sortWrites; write++) {
+      const stopped = failure(await sorted(1_024, write * 1_000));
+      expect(stopped).toBeInstanceOf(ItemQueryTimeLimit);
+      expect(
+        db.get(
+          group === undefined
+            ? "select count(*) as n from temp.query_rows"
+            : "select (select count(*) from temp.query_rows) + (select count(*) from temp.query_groups) as n",
+        ),
+      ).toEqual({ n: 0 });
+    }
+    expect(await sorted(1_024)).toEqual(inMemory);
+  },
+);
 
 it("can cancel between two rows of one scan page", async () => {
   let charged = false;

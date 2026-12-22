@@ -118,6 +118,8 @@ export interface QuerySearch {
   readonly conditions: readonly SearchGroup<SearchCondition>[];
   /** The Filter Expression of the conditions, its parts joined with &&, or null. A condition on the match is a part that reads match. */
   readonly filter: string | null;
+  /** The filter for from=annotations of the annotations that meet all conditions, at least one color or tag on the annotation itself and not only on its paper. Absent with a word, on Annotations, or with no color or tag that is not excluded. */
+  readonly annotations?: string;
   /** The words, or null when the search has no word. The request with this search and with filter in its filter gives the same rows and matches. */
   readonly rest: string | null;
   readonly hints: readonly SearchHint[];
