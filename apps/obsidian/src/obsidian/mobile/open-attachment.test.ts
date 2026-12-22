@@ -4734,7 +4734,7 @@ it.effect(
 
 interface ReplacedPdf {
   named: FileIdentity;
-  answer: Effect.Effect<FileLocation>;
+  answer: ReturnType<NonNullable<Stand["locate"]>>;
 }
 
 const PLACE = { subpath: "#page=3", place: { pageIndex: 2, top: 412 } };
@@ -4756,7 +4756,7 @@ interface OldPdfInTab {
 }
 
 const withOldPdfInTab = <A, E>(
-  then: (scene: OldPdfInTab) => Effect.Effect<A, E>,
+  then: (scene: OldPdfInTab) => Effect.Effect<A, E, TargetOpener>,
 ) =>
   Effect.gen(function* () {
     servePdf();
@@ -4794,7 +4794,6 @@ const withOldPdfInTab = <A, E>(
           inFront: t.tabs.current === leaf,
           place: leaf.getEphemeralState() as unknown,
           loads: t.given.length,
-          size: (t.given.at(-1) as FileIdentity | undefined)?.size,
           notices: titlesOf(t.notifier),
         }),
       });
@@ -4820,8 +4819,8 @@ it.effect(
             reads: [[0, PDF.byteLength]],
           }),
         }).toEqual({
-          before: { ...tab, loads: 1, size: OLD_FILE.size },
-          after: { ...tab, loads: 2, size: FILE.size },
+          before: { ...tab, loads: 1 },
+          after: { ...tab, loads: 2 },
           read: [PDF],
         });
       }),
@@ -4833,6 +4832,14 @@ it.effect.each([
     "ZotLit Cloud cannot be reached",
     { named: FILE, answer: answering("offline")() },
     [m.notice_open_mobile_offline()],
+  ],
+  [
+    "ZotLit Cloud answers with an error",
+    {
+      named: FILE,
+      answer: Effect.fail(AccountApiFailed.make({ category: "malformed" })),
+    },
+    [m.notice_attachment_open_failed()],
   ],
   [
     "the tab shows the newer file already and the library has not synced",
@@ -4850,41 +4857,71 @@ it.effect.each([
           sameTab: true,
           inFront: true,
           place: PLACE,
-          loads: 2,
-          size: OLD_FILE.size,
+          loads: 1,
           notices,
         });
       }),
     ),
 );
 
+const tapPaper = ({ mobile }: OldPdfInTab) =>
+  Effect.sync(() => mobile.openItem(ITEM_KEY, false));
+
+const tapLinkThenPaper = (scene: OldPdfInTab) =>
+  Effect.gen(function* () {
+    const opener = yield* TargetOpener;
+    yield* Effect.forkChild(
+      opener.open({ kind: "attachment", attachmentKey: ATTACHMENT_KEY }, false),
+    );
+    yield* until(
+      () => scene.mobile.opens.ofAttachment(ATTACHMENT_KEY) !== undefined,
+    );
+    yield* tapPaper(scene);
+  });
+
 it.effect.each([
-  ["closes the tab", ({ leaf }: OldPdfInTab) => leaf.detach()],
-  [
-    "stops the load in the Library View",
-    ({ mobile }: OldPdfInTab) => mobile.stop(ITEM_KEY),
-  ],
+  ["opens no tab again", "closes the tab", tapPaper, "closed"],
+  ["keeps the old PDF", "stops the load", tapPaper, "kept"],
+  ["keeps the old PDF", "stops the load of a link", tapLinkThenPaper, "kept"],
 ] as const)(
-  "shows the load of a replaced PDF while ZotLit asks for the new file, and ends it with its tab when the person %s",
-  ([, act]) =>
+  "tells that ZotLit gets the new file of a replaced PDF while it asks for it, and %s when the person %s",
+  ([, , start, end]) =>
     withOldPdfInTab((scene) =>
       Effect.gen(function* () {
-        const { t, pdf, mobile } = scene;
+        const { t, pdf, leaf, mobile } = scene;
         const gate = yield* Deferred.make<void>();
         pdf.named = FILE;
         pdf.answer = Effect.andThen(Deferred.await(gate), locatedAs(FILE));
+        const { view } = leaf;
         const asked = t.locates.length;
-        mobile.openItem(ITEM_KEY, false);
-        yield* until(() => t.locates.length > asked);
-        const asking = mobile.opens.itemState(ITEM_KEY)?.kind;
-        act(scene);
+        yield* start(scene);
+        yield* until(
+          () =>
+            t.locates.length > asked &&
+            mobile.opens.itemState(ITEM_KEY) !== null,
+        );
+        yield* TestClock.adjust("200 millis");
+        const asking = {
+          paper: mobile.opens.itemState(ITEM_KEY),
+          told: t.notifier.notices.some(({ hidden }) => !hidden),
+        };
+        if (end === "closed") leaf.detach();
+        else mobile.stop(ITEM_KEY);
         yield* Deferred.succeed(gate, undefined);
-        yield* until(() => mobile.opens.itemState(ITEM_KEY) === null);
+        yield* until(
+          () =>
+            mobile.opens.itemState(ITEM_KEY) === null &&
+            t.notifier.notices.every(({ hidden }) => hidden),
+        );
         expect({
           asking,
           tabs: pdfTabsOf(t),
-          loads: t.given.length,
-        }).toEqual({ asking: "fetching", tabs: [], loads: 1 });
+          loadsAgain: leaf.view !== view,
+        }).toEqual({
+          asking: { paper: ASKING_CLOUD, told: true },
+          tabs: end === "closed" ? [] : [leaf],
+          loadsAgain: false,
+        });
       }),
     ),
 );

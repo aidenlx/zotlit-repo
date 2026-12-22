@@ -5,6 +5,7 @@ import {
   Context,
   Effect,
   Exit,
+  Fiber,
   FiberHandle,
   FiberMap,
   Layer,
@@ -37,6 +38,7 @@ import {
 import { formatAnnotationSubpath, itemWebUrl } from "@zotlit/db";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
+import { loadingNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier, withOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -467,7 +469,6 @@ interface ShownTab {
 interface Watch {
   readonly onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>;
   readonly track: Track;
-  readonly before: string | null;
 }
 
 export const itemKeyOf = (
@@ -1287,7 +1288,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const choose = Effect.fnUntraced(function* (
       attachment: AttachmentRef,
       indexedKey: string,
-      { onStoreFailed, track, before }: Watch,
+      { onStoreFailed, track }: Watch,
     ) {
       const kind = attachment.groupID === null ? "my-library" : "group";
       const resolution = yield* fileSync.resolve(kind);
@@ -1314,10 +1315,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
           presence.length > 0 ? track.readsFrom("device") : Effect.void,
           throughStore(file, presence, network),
         );
-      const chosenFromStore = ({ file, owner, presence }: StoredFile) =>
-        Effect.map(fromStore(file, presence, later(file)), (source) =>
-          chosen(owner.name, source),
-        );
       const [{ usable, stored }, named] = yield* Effect.all(
         [storedOf(attachment.key, onStoreFailed), namedFile(indexedKey)],
         { concurrency: 2 },
@@ -1333,8 +1330,10 @@ export const layerMobileTargetOpener = Layer.effectContext(
           Option.isSome(verified) ? "stored" : "locate",
         );
       if (Option.isSome(verified)) {
+        const { file, owner, presence } = verified.value;
         yield* track.chose(from.id, true);
-        return yield* chosenFromStore(verified.value);
+        const source = yield* fromStore(file, presence, later(file));
+        return chosen(owner.name, source);
       }
       yield* track.chose(from.id, false);
       const need = yield* from.need;
@@ -1343,8 +1342,11 @@ export const layerMobileTargetOpener = Layer.effectContext(
         from.shape === "ranged" &&
         Option.isSome(current) &&
         !(yield* from.planEnded)
-      )
-        return yield* chosenFromStore(current.value);
+      ) {
+        const { file, owner, presence } = current.value;
+        const source = yield* fromStore(file, presence, later(file));
+        return chosen(owner.name, source);
+      }
       if (need === null) yield* track.readsFrom(from.id);
       const asked = yield* Clock.currentTimeMillis;
       const answer =
@@ -1358,14 +1360,9 @@ export const layerMobileTargetOpener = Layer.effectContext(
         );
       if (answer.kind === "unavailable") {
         const refusal = answered(from.id, answer.reason);
-        const refused =
-          refusal.kind === "file-changed"
-            ? yield* changedFile
-            : refuse(refusal);
-        const shown = Option.filter(stored, ({ file }) => file.md5 === before);
-        if (Option.isNone(shown)) return refused;
-        yield* notify(refusal, attachment);
-        return yield* chosenFromStore(shown.value);
+        return refusal.kind === "file-changed"
+          ? yield* changedFile
+          : refuse(refusal);
       }
       const located = answer.source;
       const unstored = countedSource(track, from.id, located);
@@ -1462,7 +1459,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
       const choice = yield* choose(attachment, target.attachmentKey, {
         onStoreFailed: withoutStore,
         track,
-        before: null,
       });
       if (choice.kind === "refused") {
         yield* end(entry, { kind: "failed", reason: choice.refusal.kind });
@@ -1532,23 +1528,38 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const shownMd5 = new WeakMap<View, string | null>();
 
     const showNewFile = Effect.fnUntraced(function* (
-      { entry, target }: TrackedOpen,
-      tab: WorkspaceLeaf,
-      before: string,
+      { entry, target, attachment }: TrackedOpen,
+      shown: ShownTab,
+      api: ReaderApi,
     ) {
+      const { tab, reader } = shown;
       yield* Effect.ignore(workspace.revealLeaf(tab));
+      const notice = yield* notifier.progress;
+      yield* notice
+        .setMessage(loadingNotice(m.notice_open_mobile_new_version()))
+        .pipe(Effect.delay("200 millis"), Effect.forkScoped);
+      const choice = yield* choose(attachment, target.attachmentKey, {
+        onStoreFailed: withoutStore,
+        track: trackOf(entry, null),
+      });
+      if (api.readerOf(tab.view) !== reader) return yield* Effect.interrupt;
+      if (choice.kind === "refused") yield* notify(choice.refusal, attachment);
+      if (
+        choice.kind === "refused" ||
+        choice.source.md5 === shownMd5.get(tab.view)
+      )
+        return yield* showTab(entry, target, shown);
       const { type, state } = tab.getViewState();
       const subpath = subpathOf(target);
       const place: unknown = subpath ? { subpath } : tab.getEphemeralState();
       entry.tab = tab;
-      entry.before = before;
       yield* Effect.promise(async () => {
         await tab.setViewState({ type: "empty" });
         await tab.setViewState({ type, state }, place);
       });
       yield* tabOpened(entry);
       return { kind: "reader" } satisfies OpenOutcome;
-    });
+    }, Effect.scoped);
 
     const openAttachment = (
       { entry, target, pane }: Omit<TrackedOpen, "attachment">,
@@ -1574,7 +1585,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
               const named = yield* namedFile(target.attachmentKey);
               const md5 = shownMd5.get(tab.view);
               return named && md5 && named.md5 !== md5
-                ? yield* showNewFile(open, tab, md5)
+                ? yield* showNewFile(open, { tab, reader }, state.api)
                 : yield* showTab(entry, target, { tab, reader });
             }
           }
@@ -1698,7 +1709,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
           const choice = yield* choose(attachment, key, {
             onStoreFailed: tapped ? withoutStore : logStoreFailure,
             track,
-            before: entry.before,
           }).pipe(
             Effect.scoped,
             Effect.tapError((error) =>
@@ -1863,7 +1873,12 @@ export const layerMobileTargetOpener = Layer.effectContext(
             "target",
           );
           yield* stage(entry, "An open of an attachment was asked");
-          return yield* openAttachment({ entry, target, pane }, null);
+          const fiber = yield* FiberMap.run(
+            fibers,
+            entry.trace.openId,
+            openAttachment({ entry, target, pane }, null),
+          );
+          return yield* Fiber.join(fiber);
         }),
         follow: Effect.fn("TargetOpener.follow")(() => Effect.succeed(null)),
       }),
