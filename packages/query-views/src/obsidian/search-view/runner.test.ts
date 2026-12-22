@@ -46,7 +46,7 @@ function heldQueries() {
   return { reads, run, nth };
 }
 
-async function setup() {
+async function setup({ readsPdfs = false } = {}) {
   const queries = heldQueries();
   const context = await Effect.runPromise(
     Layer.build(
@@ -58,7 +58,7 @@ async function setup() {
   );
   const registry = makeViewRegistry(context, { idleTTL: 0 });
   const tasks = makeViewRunner(registry);
-  const runner = makeSearchRunner(registry, tasks, () => false);
+  const runner = makeSearchRunner(registry, tasks, () => readsPdfs);
   const states: SearchViewState[] = [];
   const unsubscribe = registry.subscribe(runner.state, (state) =>
     states.push(state),
@@ -168,6 +168,25 @@ describe("the reads of the Search View", () => {
     expect(h.state()).toMatchObject({ shown: { ask: { text: "memo" } } });
     expect(hitKeys(h.state(), "PAPER111")).toEqual(["ANN11111"]);
     expect(h.states.filter(({ _tag }) => _tag === "Answered")).toHaveLength(1);
+  });
+
+  it("shows the other rows while the pages of the PDFs are read", async () => {
+    await using h = await setup({ readsPdfs: true });
+    h.runner.ask(ask("attention"));
+    const first = await h.queries.nth(0);
+    expect(first.request.searchKinds).not.toContain("page");
+    first.answer(answered([paper("PAPER111")]));
+    const whole = await h.queries.nth(1);
+    expect(whole.request.searchKinds).toContain("page");
+    expect(h.state()).toMatchObject({
+      _tag: "Asking",
+      shown: { papers: [{ key: "PAPER111" }] },
+    });
+    whole.answer(answered([paper("PAPER222"), paper("PAPER111")]));
+    await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
+    expect(h.state()).toMatchObject({
+      shown: { papers: [{ key: "PAPER222" }, { key: "PAPER111" }] },
+    });
   });
 
   it("starts no read after the view closes, also when Show more ends during a read that a change in Zotero asked", async () => {

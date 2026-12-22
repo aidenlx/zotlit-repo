@@ -16,6 +16,7 @@ import type { Fiber } from "effect";
 import { Duration, Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
+import { searchHasWords } from "@zotlit/item-query";
 import type {
   ViewRegistryHandle,
   ViewServices,
@@ -43,6 +44,7 @@ import {
   shownOf,
 } from "#core/search-view/model.ts";
 import { shownIndexes, unitsBuilding } from "#core/search-view/presentation.ts";
+import { pagesJoinLater } from "#core/search-view/tables.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { diagnostic } from "#worker/item-query/contract.ts";
 
@@ -125,8 +127,25 @@ const answerOf = Effect.fn("SearchView.answer")(function* (
 const answerFor = Effect.fn("SearchView.ask")(function* (
   ask: Ask,
   opened: Opened | null,
-  readsPdfs: boolean,
+  {
+    readsPdfs,
+    preview,
+  }: {
+    readonly readsPdfs: boolean;
+    readonly preview: (shown: Shown) => void;
+  },
 ) {
+  if (
+    opened === null &&
+    readsPdfs &&
+    searchHasWords(ask.text) &&
+    pagesJoinLater(ask.kinds)
+  ) {
+    const first = yield* answerOf(papersRequest(ask));
+    if (first.kind !== "read") return first;
+    const shown = readAnswer(ask, first.papers, first.hits);
+    if (shown.papers.length > 0) preview(shown);
+  }
   const read = yield* answerOf(
     papersRequest(ask, { pages: opened?.pages ?? 1, readsPdfs }),
   );
@@ -160,7 +179,8 @@ const withReading = (
  * read of the old one. A signal of new data asks the same Ask again once the
  * reads in flight end, and reads again the papers and the hits that the person
  * opened; Show more of the person stops that read and starts it again after.
- * `readsPdfs` tells whether the library keeps the text of its PDFs.
+ * `readsPdfs` tells whether the library keeps the text of its PDFs: a new Ask
+ * then first shows its papers without the pages of the PDFs.
  */
 export function makeSearchRunner(
   registry: ViewRegistryHandle,
@@ -243,7 +263,10 @@ export function makeSearchRunner(
     }
     asking = next;
     answers.run(
-      answerFor(next, opened, readsPdfs()).pipe(
+      answerFor(next, opened, {
+        readsPdfs: readsPdfs(),
+        preview: (shown) => step({ _tag: "Previewed", shown }),
+      }).pipe(
         Effect.flatMap((outcome) => Effect.sync(() => land(next, outcome))),
         withLogCategory("search-view"),
       ),

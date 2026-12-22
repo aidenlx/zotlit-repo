@@ -1,4 +1,5 @@
 import type { SearchKind, SortSpec } from "@zotlit/item-query";
+import { PAGE_KIND } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 export const HIT_KINDS = [
@@ -36,6 +37,10 @@ export function readKinds(
     ? chosen
     : ["item", ...HIT_KINDS.map(({ kind }) => kind).filter(readable)];
 }
+
+/** The PDF pages take the longest read, so the other kinds that a search asks for do not wait for them. */
+export const pagesJoinLater = (asked: readonly HitKind[]): boolean =>
+  asked.length === 0 || (asked.length > 1 && asked.includes(PAGE_KIND));
 
 export const hitKind = (kind: HitKind) =>
   HIT_KINDS.find((entry) => entry.kind === kind)!;

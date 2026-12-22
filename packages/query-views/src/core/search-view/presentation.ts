@@ -295,6 +295,7 @@ type LiveStatus =
 export function liveStatus(state: SearchViewState): LiveStatus | null {
   if (state._tag === "Empty" || failed(state)) return { _tag: "Silent" };
   if (state.shown?.ask !== state.ask) return null;
+  if (state._tag === "Asking" && state.previewed) return null;
   const line = lineOf(state.shown);
   if (line?._tag === "Building") return { _tag: "Building" };
   const list = listShown(state);

@@ -4,13 +4,22 @@ import { Effect, Layer } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
 import { printedPage } from "@zotlit/db/__fixtures__/pdf-page";
-import { encodePdfText } from "@zotlit/db/pdf-text";
+import { connectClient } from "@zotlit/db/client/node";
+import {
+  encodePdfText,
+  keepPdfText,
+  matchingPages,
+  openPdfTextStore,
+  settleTexts,
+} from "@zotlit/db/pdf-text";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { layerPdfTexts } from "./pdf-texts.ts";
+import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
 import { findRequest } from "#__fixtures__/find-jobs.ts";
 import {
@@ -160,4 +169,42 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       expect(later).toEqual({ library: [], text: null });
     }),
   );
+
+  it("has each page in the index after two windows index the same text at one time", () => {
+    using sqlite = new DatabaseSync(":memory:", { allowExtension: true });
+    loadSearchTokenizer(sqlite, LIBRARY!);
+    const db = connectClient(sqlite);
+    openPdfTextStore(db, 1);
+    const pageCount = 450;
+    const pages = Array.from({ length: pageCount }, (_, page) =>
+      printedPage([
+        `river ${page.toString(2).replaceAll(/./gu, (bit) => (bit === "1" ? "a" : "b"))}`,
+      ]),
+    );
+    const source = "/zotero.sqlite";
+    keepPdfText(
+      db,
+      { ...pdf(11, "PDF00001", "rivers"), source },
+      {
+        parts: encodePdfText({ source: "layer", pages }).map((part) =>
+          Buffer.from(part),
+        ),
+        pageCount,
+        textPages: pageCount,
+      },
+    );
+
+    const windows = [0, 0].map(() =>
+      settleTexts(db, (part) => Buffer.from(part).toString()),
+    );
+    for (const _ of [1, 2, 3]) windows[0]!.next();
+    while (windows.map((steps) => steps.next()).some(({ done }) => !done));
+
+    const { rows } = matchingPages(db, source, {
+      match: "river",
+      limit: 1000,
+      within: null,
+    });
+    expect(rows).toHaveLength(pageCount);
+  });
 });

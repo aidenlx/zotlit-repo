@@ -38,6 +38,7 @@ export const PAGE_INDEX_DDL: readonly string[] = [
     pageID integer primary key autoincrement,
     textID integer not null,
     pageIndex integer not null,
+    rules integer not null,
     printed text,
     other text,
     furniture text not null)`,

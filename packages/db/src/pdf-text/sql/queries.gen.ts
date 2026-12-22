@@ -9,11 +9,11 @@ export const clearPageIndex = query<{ pageIDs: string }, never>(
 
 export type ClearPagesRow = { pageID: number };
 export const clearPages = query<
-  { textID: number; limit: number },
+  { textID: number; below: number; limit: number },
   ClearPagesRow
 >(
-  "delete from pageUnit where pageID in (\n  select pageID from pageUnit where textID = ? limit ?)\nreturning pageID",
-  ["textID", "limit"],
+  "delete from pageUnit where pageID in (\n  select pageID from pageUnit where textID = ? and rules < ? limit ?)\nreturning pageID",
+  ["textID", "below", "limit"],
 );
 
 export const clearParts = query<{ textID: number }, never>(
@@ -187,14 +187,15 @@ export const writePage = query<
   {
     textID: number;
     pageIndex: number;
+    rules: number;
     printed: string | null;
     other: string | null;
     furniture: string;
   },
   WritePageRow
 >(
-  "insert or ignore into pageUnit (textID, pageIndex, printed, other, furniture)\nvalues (?, ?, ?, ?, ?)\nreturning pageID",
-  ["textID", "pageIndex", "printed", "other", "furniture"],
+  "insert or ignore into pageUnit (textID, pageIndex, rules, printed, other, furniture)\nvalues (?, ?, ?, ?, ?, ?)\nreturning pageID",
+  ["textID", "pageIndex", "rules", "printed", "other", "furniture"],
 );
 
 export const writePart = query<

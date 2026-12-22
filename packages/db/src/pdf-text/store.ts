@@ -174,9 +174,9 @@ const hasOldRules = (db: ZoteroDatabase, textID: number): boolean =>
   (db.get(rulesOf({ textID }))?.rules ?? PAGE_RULES_VERSION) <
   PAGE_RULES_VERSION;
 
-/** Takes some pages of a text out of the index. False: more pages can be there. */
-function clearStep(db: ZoteroDatabase, textID: number): boolean {
-  const pages = db.all(clearPages({ textID, limit: STEP_PAGES }));
+/** Takes some pages of a text with rules older than `below` out of the index. False: more of them can be there. */
+function clearStep(db: ZoteroDatabase, textID: number, below: number): boolean {
+  const pages = db.all(clearPages({ textID, below, limit: STEP_PAGES }));
   db.run(
     clearPageIndex({
       pageIDs: JSON.stringify(pages.map(({ pageID }) => pageID)),
@@ -192,7 +192,7 @@ function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
       yield;
       done = inOneWrite(db, (tx) => {
         if (tx.get(expireUnusedText({ textID })) === undefined) return true;
-        if (!clearStep(tx, textID)) return false;
+        if (!clearStep(tx, textID, PAGE_RULES_VERSION + 1)) return false;
         tx.run(clearParts({ textID }));
         tx.run(forgetText({ textID }));
         return true;
@@ -204,7 +204,8 @@ function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
 /**
  * Forgets the texts that no file has, then indexes the texts that have no page
  * in the index, or pages of older rules. Each step is one transaction. A stop
- * leaves its text marked, and the next run starts that text again.
+ * leaves its text marked, and the next run goes on with it. Another window can
+ * index the same text at the same time: a page that it wrote stays.
  */
 export function* settleTexts(
   db: ZoteroWriteDatabase,
@@ -225,7 +226,8 @@ export function* settleTexts(
       yield;
       done = inOneWrite(
         db,
-        (tx) => !hasOldRules(tx, textID) || clearStep(tx, textID),
+        (tx) =>
+          !hasOldRules(tx, textID) || clearStep(tx, textID, PAGE_RULES_VERSION),
       );
     }
     for (let from = 0; from < pages.length; from += STEP_PAGES) {
@@ -240,6 +242,7 @@ export function* settleTexts(
             writePage({
               textID,
               pageIndex,
+              rules: PAGE_RULES_VERSION,
               ...labels[pageIndex]!,
               furniture: JSON.stringify(furniture[pageIndex]),
             }),
