@@ -46,14 +46,14 @@ for (const file of tracked.filter((name) => stylesheet.test(name))) {
     const declaration = css.slice(start, index).trim();
     if (/^cursor\s*:/i.test(declaration)) continue;
     errors.push(
-      `${file}:${css.slice(0, index).split("\n").length} declares "${declaration}" with !important, which a user snippet cannot override: outrank the other rule with a zt- class on ZotLit's own element (apps/obsidian/policies/tailwind-first.md)`,
+      `${file}:${css.slice(0, index).split("\n").length} declares "${declaration}" with !important, which a user snippet cannot override: outrank the other rule with a zt- class on ZotLit's own element`,
     );
   }
   for (const { index, 1: list = "" } of css.matchAll(applied))
     for (const utility of list.trim().split(/\s+/))
       if (utility.endsWith("!") || /(?:^|:)!/.test(utility))
         errors.push(
-          `${file}:${css.slice(0, index).split("\n").length} applies "${utility}" with the important modifier, which a user snippet cannot override: outrank the other rule with a zt- class on ZotLit's own element (apps/obsidian/policies/tailwind-first.md)`,
+          `${file}:${css.slice(0, index).split("\n").length} applies "${utility}" with the important modifier, which a user snippet cannot override: outrank the other rule with a zt- class on ZotLit's own element`,
         );
 }
 

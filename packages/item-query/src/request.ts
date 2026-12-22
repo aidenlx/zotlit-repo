@@ -54,7 +54,7 @@ export interface ItemQueryRequest {
   readonly libraries: readonly TargetLibrary[];
   readonly filter?: string | undefined;
   /**
-   * One search text: words, "quoted phrases", and words with - before them, which the search excludes, and conditions: tag:, author:, year:, type:, collection: and color:, with - before one to exclude it (ADR 0138).
+   * One search text: words, "quoted phrases", and words with - before them, which the search excludes, and conditions: tag:, author:, year:, type:, collection: and color:, with - before one to exclude it.
    *
    * OR in capitals, as a word of its own, joins the two words or the two conditions of one key beside it: author:Posner memory OR attention. Parentheses with an OR inside them or beside them hold one such group: (memory OR attention). Each other parenthesis is a part of its word. An OR with no term on one side is read as nothing. An OR between a word and a condition, between conditions of two keys or next to a term with -, parentheses that hold more than one group or that are in other parentheses with an OR, and - before parentheses are request errors.
    *

@@ -4,12 +4,13 @@ import { Context } from "effect";
 import type { HitCondition } from "@zotlit/db/search";
 import type { SearchGroup, SearchKey } from "@zotlit/shared/search-string";
 
+import type { FilterNode } from "./filter-plan.ts";
+
 export type { HitCondition };
 
 export const SEARCH_KINDS = ["item", "annotation", "note", "abstract"] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 
-/** The record that a condition of each key tests: rule 7 of ADR 0138. */
 export const SEARCH_KEY_LEVELS: Readonly<
   Record<SearchKey, "paper" | "annotation" | "paper-or-annotation">
 > = {
@@ -136,6 +137,10 @@ export interface FoundCount {
 
 export interface DatasetSearch {
   readonly row: (hit: SearchHit) => number | null;
+  /** The condition as the paper of a row reads it, or null when it does not read the paper alone. */
+  readonly paperCondition: (
+    node: FilterNode<never>,
+  ) => FilterNode<never> | null;
 }
 
 /** For each index that has matches that a read did not reach: where the next read of the index starts. */
@@ -156,6 +161,13 @@ export interface SearchRequest {
   readonly libraryIDs: readonly number[];
   /** The port tests it on each hit after the ranked read of the index, never in that read. */
   readonly hit: HitCondition | null;
+  /** The item IDs of a small set of papers that has the paper of each row that the search can give. The port reads each match of these papers from an index that is Ready, with no window, and gives no cursor for it. */
+  readonly within?: readonly number[];
+}
+
+export interface PaperNamesRequest {
+  readonly libraryID: number;
+  readonly names: readonly string[];
 }
 
 /** A text of a search unit: item: title, shortTitle, creators, venue, year; annotation: text, comment; note: note, the text of a child note with no markup; abstract: abstract. */
@@ -202,6 +214,10 @@ export interface SearchPort {
     request: SearchRequest,
     cursor: SearchCursor,
   ) => Effect.Effect<FoundUnits>;
+  /** Papers of the Library that include each paper with a creator of one of the names; null when the port cannot say it for a small number of papers. */
+  readonly namedPapers: (
+    request: PaperNamesRequest,
+  ) => Effect.Effect<readonly number[] | null>;
   /** The marks of each unit of the request, in its order. A unit that the port cannot read gives no field. */
   readonly marks: (
     request: MarksRequest,

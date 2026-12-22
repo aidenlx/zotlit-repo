@@ -71,7 +71,6 @@ for (const name of Object.keys(HOSTS) as HostName[]) {
   }
 }
 
-// The Library View is a leaf: a feature package that imported it would close a cycle through the Query Views (ADR 0093).
 const LIBRARY_VIEW = "@zotlit/library-view";
 const libraryViewImporters = new Set([
   ...(Object.keys(HOSTS) as HostName[]).map(
@@ -98,7 +97,7 @@ for (const { dir: workspace, dependencies } of packages) {
     !libraryViewImporters.has(workspace)
   )
     errors.push(
-      `${workspace}/package.json lists ${LIBRARY_VIEW}. Only a host composes the Library View; move the code that this package needs into the package that owns it, such as @zotlit/query-views or @zotlit/plugin-services.`,
+      `${workspace}/package.json lists ${LIBRARY_VIEW}. Only a host composes the Library View, because the Library View imports the Query Views and a feature package that imports it can close a cycle; move the code that this package needs into the package that owns it, such as @zotlit/query-views or @zotlit/plugin-services.`,
     );
 }
 

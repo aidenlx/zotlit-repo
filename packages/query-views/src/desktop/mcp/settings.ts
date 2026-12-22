@@ -1,8 +1,7 @@
-import { Effect, Layer, Schema, ScopedRef, Stream } from "effect";
+import { Effect, Schema } from "effect";
 import type { SettingDefinitionItem } from "obsidian";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   SettingTabContext,
@@ -10,72 +9,15 @@ import type {
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import { accessToken, copyToken, renewToken } from "./credentials.ts";
+import { copyToken, renewToken } from "./credentials.ts";
+import { LocalMcp } from "./service.ts";
 
-import { mcpPort, mcpUrl } from "#obsidian/item-query/mcp-settings.ts";
-import { QueryService } from "#obsidian/item-query/service.ts";
+import { mcpPort } from "#obsidian/item-query/mcp-settings.ts";
 
 class ClipboardWriteFailed extends Schema.TaggedError<
   ClipboardWriteFailed,
   { readonly brand: unique symbol }
 >()("ClipboardWriteFailed", { cause: Schema.Defect() }) {}
-
-export const mcpPortChanges = PluginSettings.useSync((settings) =>
-  settings.changes.pipe(
-    Stream.map((current) => current["mcp.port"]),
-    Stream.changes,
-    Stream.drop(1),
-  ),
-);
-
-export const layerLocalMcp = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const settings = yield* PluginSettings;
-    const { app } = yield* PluginHost;
-    const runs = yield* QueryService;
-    const notifier = yield* Notifier;
-    const listener = yield* ScopedRef.make((): unknown => undefined);
-    yield* settings.changes.pipe(
-      Stream.map((current) => ({
-        enabled: current["mcp.enabled"],
-        port: current["mcp.port"],
-      })),
-      Stream.changesWith(
-        (a, b) => a.enabled === b.enabled && a.port === b.port,
-      ),
-      Stream.runForEach(
-        Effect.fn("LocalMcp.configure")(function* ({ enabled, port }) {
-          if (!enabled) return yield* ScopedRef.set(listener, Effect.void);
-          const { localServer } = yield* Effect.promise(
-            () => import("./server.ts"),
-          );
-          yield* ScopedRef.set(
-            listener,
-            Layer.build(
-              localServer({
-                port,
-                token: () => accessToken(app.secretStorage),
-                runs,
-              }),
-            ),
-          ).pipe(
-            Effect.catch((error) =>
-              Effect.logWarning(
-                "The local MCP server did not start",
-                error,
-              ).pipe(
-                Effect.andThen(
-                  notifier.show(m.settings_mcp_failed({ port: String(port) })),
-                ),
-              ),
-            ),
-          );
-        }),
-      ),
-      Effect.forkScoped,
-    );
-  }),
-);
 
 export function mcpPage({
   tab,
@@ -83,7 +25,7 @@ export function mcpPage({
 }: SettingTabContext): SettingDefinitionItem<SettingsKey>[] {
   const settings = tab.sync(PluginSettings);
   const enabled = () => tab.sync(settings.current)["mcp.enabled"];
-  const url = () => mcpUrl(tab.sync(settings.current)["mcp.port"]);
+  const state = tab.sync(LocalMcp.use((mcp) => mcp.state));
   const copyRow = (
     row: { id: string; name: string; desc: string },
     copied: string,
@@ -109,6 +51,10 @@ export function mcpPage({
       );
     },
   });
+  const address = {
+    id: "settings_mcp_address",
+    name: m.settings_mcp_address_name(),
+  };
   return [
     {
       type: "page",
@@ -138,15 +84,20 @@ export function mcpPage({
                 : m.settings_mcp_port_error(),
           },
         },
-        copyRow(
-          {
-            id: "settings_mcp_address",
-            name: m.settings_mcp_address_name(),
-            desc: url(),
-          },
-          m.settings_mcp_address_copied(),
-          (clipboard) => clipboard.writeText(url()),
-        ),
+        state.kind === "serving"
+          ? copyRow(
+              { ...address, desc: state.url },
+              m.settings_mcp_address_copied(),
+              (clipboard) => clipboard.writeText(state.url),
+            )
+          : {
+              ...address,
+              desc:
+                state.kind === "port-unavailable"
+                  ? m.settings_mcp_address_none({ port: String(state.port) })
+                  : undefined,
+              visible: state.kind === "port-unavailable",
+            },
         copyRow(
           {
             id: "settings_mcp_token",
@@ -179,4 +130,10 @@ export function mcpPage({
       ],
     },
   ];
+}
+
+declare module "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts" {
+  interface SettingTabServiceRegistry {
+    LocalMcp: LocalMcp;
+  }
 }

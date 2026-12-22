@@ -460,6 +460,7 @@ export function handlersLayer(options: HandlersOptions) {
             search: {
               find: itemSearch.find,
               findNext: itemSearch.findNext,
+              namedPapers: itemSearch.namedPapers,
               marks: itemSearch.marks,
             },
             budgetBytes: options.budgetBytes,

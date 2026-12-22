@@ -19,6 +19,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Check the title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          title='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^()]+\))?!?: [^[:space:]]'
+          if [[ "$PR_TITLE" == *$'\n'* || ! "$PR_TITLE" =~ $title ]]; then
+            echo "::error::The squash merge makes the pull request title a commit subject of $GITHUB_BASE_REF. Write it on one line as type(scope): subject, with one of the types build, chore, ci, docs, feat, fix, perf, refactor, revert, style, test."
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}

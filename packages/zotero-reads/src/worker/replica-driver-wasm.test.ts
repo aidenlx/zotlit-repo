@@ -387,6 +387,7 @@ const sizeCases = (count: number) => {
                 Effect.provideService(ItemQuerySearch, {
                   find: search.find,
                   findNext: search.findNext,
+                  namedPapers: search.namedPapers,
                   marks: search.marks,
                 }),
               ),

@@ -55,7 +55,6 @@ const TRAILING_SLASH = regex("/+$");
 const WHITESPACE_CHAR = regex("\\s");
 const PATH_PLACEHOLDER = regex("[*?{}<>$]");
 const SKILL_DOC = regex("^((?:apps/[^/]+/)?)\\.agents/skills/([^/]+)/");
-const ADR_NAME = regex("^(?<number>\\d{4})-[a-z0-9-]+\\.md$");
 const MAP_LINK = regex(
   "\\]\\((?:\\./)?(?<target>[^)\\s#]+)(?:#[^)]*)?\\)",
   "g",
@@ -301,13 +300,8 @@ function brokenReference(
 }
 
 export interface DocReferenceProblem {
-  readonly key: string;
   readonly message: string;
   readonly candidates: readonly string[];
-}
-
-export function referenceKey(doc: string, target: string): string {
-  return `${doc} -> ${target}`;
 }
 
 export function checkDocReferences(
@@ -336,17 +330,11 @@ export function checkDocReferences(
     const what = reference.kind === "link" ? "link" : "backticked path";
     return [
       {
-        key: referenceKey(doc, reference.target),
         message: `${doc}:${reference.line}: the ${what} ${reference.target} ${broken.reason}.`,
         candidates: broken.candidates,
       },
     ];
   });
-}
-
-export interface AgentDocsBaseline {
-  readonly keys: ReadonlySet<string>;
-  readonly file: string;
 }
 
 export function missingFromWorkTree(
@@ -360,26 +348,6 @@ export function missingFromWorkTree(
         `${path} is tracked but missing from the working tree, so references to it count as broken. Run git rm ${path} to stage the removal, or git restore ${path} to bring it back.`,
     ),
   };
-}
-
-export function compareWithBaseline(
-  problems: readonly DocReferenceProblem[],
-  baseline: AgentDocsBaseline,
-): string[] {
-  const failures = problems
-    .filter(({ key }) => !baseline.keys.has(key))
-    .map(
-      ({ message }) =>
-        `${message} Point it at the tracked file or heading that holds the fact, or remove the reference.`,
-    );
-  const keys = new Set(problems.map(({ key }) => key));
-  for (const key of baseline.keys) {
-    if (!keys.has(key))
-      failures.push(
-        `${key} resolves now or is gone: remove it from DOC_REFERENCE_BASELINE in ${baseline.file}.`,
-      );
-  }
-  return failures;
 }
 
 export const CLAUDE_IMPORT = "@AGENTS.md\n";
@@ -487,27 +455,13 @@ export function checkFeatureRecipes(
   return problems;
 }
 
-export function checkAdrNames(tracked: readonly string[]): string[] {
-  const failures: string[] = [];
-  const numbers = new Map<string, string>();
-  for (const path of tracked) {
-    const dir = posix.dirname(path);
-    if (dir !== "docs/adr" && !dir.endsWith("/docs/adr")) continue;
-    const number = ADR_NAME.exec(posix.basename(path))?.groups.number;
-    if (number === undefined) {
-      failures.push(
-        `${path}: name an ADR NNNN-kebab-case-title.md, with the next free four-digit number of ${dir}.`,
-      );
-      continue;
-    }
-    const first = numbers.get(`${dir}/${number}`);
-    if (first === undefined) numbers.set(`${dir}/${number}`, path);
-    else
-      failures.push(
-        `${path} has the number ${number} of ${first}: give it the next free number of ${dir}.`,
-      );
-  }
-  return failures;
+export function checkNoAdrs(paths: readonly string[]): string[] {
+  return paths
+    .filter((path) => posix.matchesGlob(path, "**/docs/adr/**"))
+    .map(
+      (path) =>
+        `${path} is an ADR. Put the reason in the Why of the pull request, and hold the decision in code. A rule across repositories goes in WORKSPACE.md of ZotLit Home.`,
+    );
 }
 
 export interface IndexEntry {
@@ -531,7 +485,7 @@ export function checkNoSubmodules(entries: readonly IndexEntry[]): string[] {
 
 export interface AgentDocsStructure {
   readonly claudeImports?: boolean;
-  readonly adrNames?: boolean;
+  readonly noAdrs?: boolean;
   readonly noSubmodules?: boolean;
   readonly featureRecipes?: FeatureRecipes;
 }
@@ -539,7 +493,6 @@ export interface AgentDocsStructure {
 export interface AgentDocsOptions {
   readonly docGlobs: readonly string[];
   readonly pathRoots: readonly string[];
-  readonly baseline?: AgentDocsBaseline;
   readonly includeUntracked?: boolean;
   readonly ignoreLinksOutsideRoot?: boolean;
   readonly lineDirectories?: boolean;
@@ -690,16 +643,14 @@ export function checkAgentDocs(
     ({ candidates }) =>
       !candidates.some((path) => ignored.has(path) || ignored.has(`${path}/`)),
   );
-  const failures = options.baseline
-    ? compareWithBaseline(broken, options.baseline)
-    : broken.map(
-        ({ message }) =>
-          `${message} Point it at the tracked file or heading that holds the fact, or remove the reference.`,
-      );
+  const failures = broken.map(
+    ({ message }) =>
+      `${message} Point it at the tracked file or heading that holds the fact, or remove the reference.`,
+  );
   const structure = options.structure ?? {};
   if (structure.claudeImports)
     failures.push(...checkClaudeImports(present, readText));
-  if (structure.adrNames) failures.push(...checkAdrNames(present));
+  if (structure.noAdrs) failures.push(...checkNoAdrs(present));
   if (structure.noSubmodules) failures.push(...checkNoSubmodules(index));
   if (structure.featureRecipes !== undefined)
     failures.push(
