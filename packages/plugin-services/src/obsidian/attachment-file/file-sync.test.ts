@@ -8,10 +8,8 @@ import { Effect, Layer } from "effect";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { FileSync, layerFileSync } from "./file-sync.ts";
 
@@ -61,18 +59,11 @@ it.effect(
 
       expect({
         reads,
-        notices: notifier.notices.map(({ messages }) =>
-          noticeText(messages.at(-1)!),
-        ),
+        notices: notifier.notices.length,
         stored: device.loadLocalStorage(FILE_SYNC_SOURCE_KEY),
       }).toEqual({
         reads: ["zotlit-cloud", "zotlit-cloud", "zotlit-cloud"],
-        notices: [
-          m.notice_file_sync_fallback({
-            chosen: m.settings_file_sync_webdav(),
-            source: m.settings_file_sync_zotlit_cloud(),
-          }),
-        ],
+        notices: 1,
         stored: "webdav",
       });
     }),

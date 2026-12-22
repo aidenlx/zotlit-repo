@@ -1,4 +1,4 @@
-import { Effect, Layer, Queue } from "effect";
+import { Effect, Layer } from "effect";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
@@ -85,20 +85,4 @@ export function testNotifier() {
     }),
     layer: Layer.effect(Notifier, noticeFibers(base)),
   };
-}
-
-export function layerSignalling(
-  service: Notifier["Service"],
-  shown: Queue.Queue<void>,
-): Layer.Layer<Notifier> {
-  return Layer.succeed(
-    Notifier,
-    Notifier.of({
-      ...service,
-      show: (message, options) =>
-        service
-          .show(message, options)
-          .pipe(Effect.tap(Queue.offer(shown, undefined))),
-    }),
-  );
 }

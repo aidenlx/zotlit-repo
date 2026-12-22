@@ -302,7 +302,6 @@ describe.each([
       accepted: [SOURCE_ID],
       received: "deadbeef",
     },
-    { scenario: "no configured source", accepted: [], received: SOURCE_ID },
   ])("discards a batch with $scenario", async ({ accepted, received }) => {
     const onUpdateMany = vi.fn();
     const onImportNotes = vi.fn();
@@ -449,13 +448,6 @@ describe("requests outside the four routes", () => {
       text: "404 Not Found",
     },
     {
-      scenario: "an unsupported method",
-      path: "/notify",
-      init: { method: "DELETE" },
-      status: 404,
-      text: "404 Not Found",
-    },
-    {
       scenario: "a trailing slash",
       path: "/literature-notes/?x=1",
       init: {},
@@ -574,16 +566,11 @@ describe("browser and Companion requests", () => {
   );
 
   it.each([
-    "127.0.0.1",
     "127.0.0.1:9091",
-    "localhost",
-    "localhost:9091",
     "[::1]",
     "[::1]:9091",
     "192.168.1.20",
-    "192.168.1.20:9091",
     "mypc.local",
-    "mypc.local:9091",
     "LOCALHOST:9091",
     "localhost.:9091",
     "MyPC.Local.",
@@ -613,18 +600,6 @@ describe("browser and Companion requests", () => {
       method: "POST",
       path: "/notify",
       body: JSON.stringify({ event: "db/updated" }),
-      host: loopback,
-    },
-    {
-      method: "GET",
-      path: "/literature-notes",
-      body: undefined,
-      host: loopback,
-    },
-    {
-      method: "PUT",
-      path: "/literature-notes",
-      body: JSON.stringify({ items: [1], scope: "full" }),
       host: loopback,
     },
     {

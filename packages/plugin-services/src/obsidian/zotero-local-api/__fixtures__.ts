@@ -491,13 +491,6 @@ export function localApiDisabled(): Response {
   });
 }
 
-export function incompatibleZotero(): Response {
-  return new Response("API version not implemented: 4", {
-    status: 501,
-    headers: { ...API_HEADERS, "Content-Type": "text/plain" },
-  });
-}
-
 export function libraryReadOnly(): Response {
   return new Response("Write access denied", {
     status: 403,

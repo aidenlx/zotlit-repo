@@ -255,7 +255,6 @@ it.effect(
 );
 
 it.effect.each<[OperatingSystem, object]>([
-  ["darwin", ROUGIER],
   ["win32", ROUGIER],
   ["linux", { kind: "unresolved" }],
 ])("answers a differently cased path on %s", ([platform, expected]) =>

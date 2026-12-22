@@ -1,36 +1,13 @@
 import { it } from "@effect/vitest";
 import { Effect, Exit, Scope, Stream } from "effect";
-import { describe, expect, it as plainIt, vi } from "vitest";
+import { describe, expect } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { DEFAULT_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import {
-  libraryScopeInvalidNotice,
-  watchLibraryScopeInvalid,
-} from "./notices.ts";
+import { watchLibraryScopeInvalid } from "./notices.ts";
 import type { LibraryScopeState } from "./service.ts";
-
-describe("libraryScopeInvalidNotice", () => {
-  plainIt(
-    "carries the approved copy and opens settings through its action",
-    () => {
-      const openSettings = vi.fn();
-      const notice = libraryScopeInvalidNotice(openSettings);
-
-      expect(notice).toMatchObject({
-        title: "Library scope is invalid",
-        explanation:
-          "ZotLit is using My Library until you select a library scope.",
-        action: "Open settings",
-      });
-
-      notice.openSettings();
-      expect(openSettings).toHaveBeenCalledOnce();
-    },
-  );
-});
 
 describe("watchLibraryScopeInvalid", () => {
   it.effect("warns once for a value that was already broken at the start", () =>

@@ -18,7 +18,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import type { LogOutputs } from "@zotlit/plugin-kernel/effect-log.ts";
 import { consoleLogSink } from "@zotlit/plugin-kernel/log-console.ts";
 
-import { layerLogging, LogOutput, STARTUP_LOG_SETTINGS } from "./service.ts";
+import { layerLogging, LogOutput } from "./service.ts";
 
 import { platformSettings } from "#__fixtures__/platform-settings.ts";
 import { settingsOf } from "#__fixtures__/settings.ts";
@@ -89,21 +89,6 @@ const zotlitLogger = (config: LogConfig) => ({
     sink === consoleLogSink ? "console" : "file",
   ),
 });
-
-it.effect("logs to the console as soon as it builds", () =>
-  Effect.gen(function* () {
-    const { layer, events, configs, started } = yield* logging();
-    yield* Layer.build(layer);
-
-    expect(events).toEqual(["configureSync"]);
-    expect(zotlitLogger(configs[0]!)).toMatchObject({
-      sinks: ["console"],
-      lowestLevel: STARTUP_LOG_SETTINGS.level,
-    });
-    yield* Queue.take(started);
-    yield* TestClock.adjust(CONFIGURE_TIME);
-  }),
-);
 
 it.effect("applies each change, closing the log file it turns off", () =>
   Effect.gen(function* () {

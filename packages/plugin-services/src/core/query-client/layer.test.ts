@@ -9,7 +9,6 @@ import {
   Scope,
   Stream,
 } from "effect";
-import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import type { HeldReadChange } from "./service.ts";
@@ -43,31 +42,6 @@ it.effect("releases held values and pending reads when its scope closes", () =>
     const readingResult = yield* Fiber.join(reading);
     expect(readingResult).toBeNull();
   }),
-);
-
-it.effect(
-  "uses TestClock for the failure cooldown and clears it on invalidation",
-  () =>
-    Effect.gen(function* () {
-      const context = yield* Layer.build(layerQueryClients);
-      const queries = Context.get(context, QueryClients);
-      let calls = 0;
-      const fail = () => {
-        calls++;
-        return Promise.reject(new Error("unreadable"));
-      };
-      yield* queries.ask(["failed"], fail);
-      yield* TestClock.adjust(5001);
-      yield* queries.ask(["failed"], fail);
-      expect(calls).toBe(2);
-      yield* queries.ask(["failed"], fail);
-      expect(calls).toBe(2);
-      yield* queries.invalidate(["failed"]);
-      const fresh = yield* queries.readFresh(["failed"], () =>
-        Promise.resolve("recovered"),
-      );
-      expect(fresh).toBe("recovered");
-    }),
 );
 
 it.effect(

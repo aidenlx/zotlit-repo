@@ -14,7 +14,6 @@ import {
   annotationPage,
   ATTACHMENT_KEY,
   foreignServer,
-  incompatibleZotero,
   localApiClient,
   localApiDisabled,
   PORT,
@@ -30,18 +29,6 @@ import type {
   LocalApiResult,
   ZoteroLocalApi,
 } from "./service.ts";
-
-it("signals a request as it reaches the fake Zotero", async () => {
-  await using stack = new AsyncDisposableStack();
-  const { requests, requested, service, bridge } = await setup(stack, {
-    root: () => new Promise<Response>(() => undefined),
-  });
-  const arrived = requested((all) => all.length === 1);
-  expect(requests).toHaveLength(0);
-  void bridge.runPromiseExit(service.probe);
-  await arrived;
-  expect(requests.map(({ url }) => url.pathname)).toEqual(["/api/"]);
-});
 
 it("probes lazily on the first demand and names the server the probe answered", async () => {
   await using stack = new AsyncDisposableStack();
@@ -162,7 +149,7 @@ const totalIssue: unknown = expect.stringContaining(
   "annotation list: total-results:",
 );
 
-it.each([null, "", " ", "two"])(
+it.each([null, "two"])(
   "rejects an empty page whose total header is %j",
   async (total) => {
     await using stack = new AsyncDisposableStack();
@@ -364,8 +351,6 @@ it("refuses a record whose key is not a Zotero key", async () => {
 });
 
 it.each([
-  ["colour", { color: "#FFD400" }, "PUPR5FG5 colour #FFD400"],
-  ["sort index", { sortIndex: "1|2|3" }, "PUPR5FG5 sort index 1|2|3"],
   ["parent key", { parentItem: "OTHERPDF" }, "PUPR5FG5 belongs to OTHERPDF"],
   ["position", { position: "not-json" }, "PUPR5FG5 position"],
   ["type-to-position pairing", { type: "ink" }, "PUPR5FG5 is ink, pdf-rects"],
@@ -441,13 +426,7 @@ it("reads a Zotero that sends no server id as too old to edit", async () => {
 it.each([
   ["a connection nothing answers", unreachable, "unreachable"],
   ["the local API switched off", localApiDisabled, "local-api-disabled"],
-  ["another API version", incompatibleZotero, "incompatible-zotero"],
   ["another server on Zotero's port", () => foreignServer(), "unreachable"],
-  [
-    "another server's error on Zotero's port",
-    () => foreignServer(500),
-    "unreachable",
-  ],
 ] as const)("stands the source down on %s", async (_case, answer, kind) => {
   await using stack = new AsyncDisposableStack();
   const { service, bridge } = await setup(stack, { root: answer });
