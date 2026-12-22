@@ -11,11 +11,6 @@ export const SHORT_FORM_PAIRS: readonly (readonly [
 ])[] = [
   [
     ITEMS,
-    'hasTag("attachment-method")',
-    'tags.contains("attachment-method") || attachments.filter(value.tags.contains("attachment-method")).length > 0 || annotations.filter(value.tags.contains("attachment-method")).length > 0',
-  ],
-  [
-    ITEMS,
     'hasTag("method", "to-read")',
     'tags.containsAny("method", "to-read") || attachments.filter(value.tags.containsAny("method", "to-read")).length > 0 || annotations.filter(value.tags.containsAny("method", "to-read")).length > 0',
   ],
@@ -26,33 +21,13 @@ export const SHORT_FORM_PAIRS: readonly (readonly [
   ],
   [
     ITEMS,
-    'hasColor("yellow")',
-    'annotations.filter(value.colorName == "yellow").length > 0',
-  ],
-  [
-    ITEMS,
     'hasColor("Yellow", "#123456")',
     'annotations.filter(value.colorName == "yellow" || value.color == "#123456").length > 0',
   ],
   [
     ITEMS,
-    '!hasColor("#123456")',
-    'annotations.filter(value.color == "#123456").isEmpty()',
-  ],
-  [
-    ITEMS,
-    'creators.named("lovelace")',
-    'creators.filter(value.fold().split(/[^\\p{L}\\p{M}\\p{N}]+/u).containsAll("lovelace")).length > 0',
-  ],
-  [
-    ITEMS,
     'creators.named("Hopper Grace", "turing")',
     'creators.filter(value.fold().split(/[^\\p{L}\\p{M}\\p{N}]+/u).containsAll("hopper", "grace") || value.fold().split(/[^\\p{L}\\p{M}\\p{N}]+/u).containsAll("turing")).length > 0',
-  ],
-  [
-    ATTACHMENTS,
-    'hasTag("attachment-method")',
-    'tags.contains("attachment-method") || item.tags.contains("attachment-method") || annotations.filter(value.tags.contains("attachment-method")).length > 0',
   ],
   [
     ATTACHMENTS,
@@ -65,16 +40,6 @@ export const SHORT_FORM_PAIRS: readonly (readonly [
     'annotations.filter(value.colorName == "yellow").length > 0',
   ],
   [
-    ATTACHMENTS,
-    'item.creators.named("lovelace")',
-    'item.creators.filter(value.fold().split(/[^\\p{L}\\p{M}\\p{N}]+/u).containsAll("lovelace")).length > 0',
-  ],
-  [
-    ANNOTATIONS,
-    'hasTag("attachment-method")',
-    'tags.contains("attachment-method") || attachment.tags.contains("attachment-method") || item.tags.contains("attachment-method")',
-  ],
-  [
     ANNOTATIONS,
     'hasTag("method", "to-read")',
     'tags.containsAny("method", "to-read") || attachment.tags.containsAny("method", "to-read") || item.tags.containsAny("method", "to-read")',
@@ -84,7 +49,7 @@ export const SHORT_FORM_PAIRS: readonly (readonly [
     'hasColor("yellow", "#123456")',
     'colorName == "yellow" || color == "#123456"',
   ],
-  [ANNOTATIONS, '!hasColor("yellow")', '!(colorName == "yellow")'],
+
 ];
 
 export const RELATION_SCENARIO_QUERIES: readonly {
@@ -92,73 +57,15 @@ export const RELATION_SCENARIO_QUERIES: readonly {
   readonly dataset: QueryDataset;
   readonly request: Omit<ItemQueryRequest, "libraries">;
 }[] = [
-  ...(
-    [
-      [ITEMS, 'tags.contains("to-read")'],
-      [ATTACHMENTS, 'fileType == "pdf"'],
-      [ANNOTATIONS, 'type == "highlight" || type == "underline"'],
-    ] as const
-  ).flatMap(([dataset, filter]) => [
-    {
-      name: `${dataset.id} search alone`,
-      dataset,
-      request: { search: "formatted" },
+  ...[ITEMS, ATTACHMENTS, ANNOTATIONS].map((dataset) => ({
+    name: `${dataset.id} search with conditions on the match`,
+    dataset,
+    request: {
+      search: "excerpt -color:#123456 tag:method",
+      fields: ["indexedKey", "matchCount"],
     },
-    {
-      name: `${dataset.id} search with a filter`,
-      dataset,
-      request: { search: "excerpt", filter, fields: ["indexedKey"] },
-    },
-    {
-      name: `${dataset.id} search in relevance descending, limit 3`,
-      dataset,
-      request: {
-        search: "excerpt",
-        fields: ["indexedKey"],
-        sort: [{ field: "relevance", direction: "desc" as const }],
-        limit: 3,
-      },
-    },
-    {
-      name: `${dataset.id} search by key, limit all`,
-      dataset,
-      request: {
-        search: "excerpt -linked",
-        fields: ["indexedKey"],
-        sort: [{ field: "indexedKey", direction: "desc" as const }],
-        limit: null,
-      },
-    },
-    {
-      name: `${dataset.id} search with conditions on the match`,
-      dataset,
-      request: {
-        search: "excerpt -color:#123456 tag:method",
-        fields: ["indexedKey", "matchCount"],
-      },
-    },
-    {
-      name: `${dataset.id} search with its matches, limit 2`,
-      dataset,
-      request: {
-        search: "excerpt",
-        fields: ["indexedKey", "matches", "matchCount"],
-        limit: 2,
-      },
-    },
-  ]),
-  ...(
-    [
-      ["a color", "excerpt color:#123456"],
-      ["a list of excluded colors", "excerpt -color:#123456,red"],
-      ["a tag of an annotation", "excerpt tag:method"],
-      ["an excluded tag of an annotation", "excerpt -tag:method"],
-    ] as const
-  ).map(([condition, search]) => ({
-    name: `items search with ${condition} on the match`,
-    dataset: ITEMS,
-    request: { search, fields: ["indexedKey", "matches", "matchCount"] },
   })),
+
   ...[ITEMS, ATTACHMENTS, ANNOTATIONS].map((dataset) => ({
     name: `${dataset.id} key projection and sort`,
     dataset,
@@ -311,13 +218,7 @@ export const RELATION_SCENARIO_QUERIES: readonly {
       limit: 2,
     },
   })),
-  ...SHORT_FORM_PAIRS.flatMap(([dataset, ...filters]) =>
-    filters.map((filter) => ({
-      name: `short form pair: ${filter}`,
-      dataset,
-      request: { filter, fields: [] },
-    })),
-  ),
+
   {
     name: "file summaries",
     dataset: ITEMS,

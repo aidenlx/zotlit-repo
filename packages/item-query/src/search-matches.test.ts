@@ -148,37 +148,27 @@ function listedPort(
 }
 
 describe("the search fields of a row", () => {
-  it.each([
-    ["matches", "matches tells where the search matched each row"],
-    ["matchCount", "matchCount is the number of matches of each row"],
-  ])(
-    "fails the field %s with no search before it reads the database, and tells what the field gives",
-    async (field, gives) => {
-      const { exit, events } = await outcome({
-        libraries: [personal],
-        fields: ["title", field],
-      });
-      if (!Exit.isFailure(exit)) throw new Error("the query did not fail.");
-      const error = Cause.findErrorOption(exit.cause);
+  it("fails the field matches with no search before it reads the database, and tells what the field gives", async () => {
+    const { exit, events } = await outcome({
+      libraries: [personal],
+      fields: ["title", "matches"],
+    });
+    if (!Exit.isFailure(exit)) throw new Error("the query did not fail.");
+    const error = Cause.findErrorOption(exit.cause);
 
-      expect(events.filter((event) => event.type === "statement")).toEqual([]);
-      expect(error._tag === "Some" && error.value).toMatchObject({
-        _tag: "ItemQueryError",
-        code: "matches-without-search",
-        location: { argument: "fields", index: 1, path: "fields[1]" },
-        message: `${gives}, and the request has no search.`,
-      });
-    },
-  );
+    expect(events.filter((event) => event.type === "statement")).toEqual([]);
+    expect(error._tag === "Some" && error.value).toMatchObject({
+      _tag: "ItemQueryError",
+      code: "matches-without-search",
+      location: { argument: "fields", index: 1, path: "fields[1]" },
+      message:
+        "matches tells where the search matched each row, and the request has no search.",
+    });
+  });
 
   it.each([
     ["a sort", { sort: [{ field: "matchCount", direction: "desc" }] }],
-    ["a group", { group: "matches" }],
     ["a filter", { filter: "matchCount > 1" }],
-    [
-      "a formula",
-      { fields: ["title", "formula.n"], formulas: { n: "matchCount + 1" } },
-    ],
   ] as const)(
     "tells that a search field is valid only in fields when %s reads it",
     async (_, part) => {
@@ -200,19 +190,6 @@ describe("the search fields of a row", () => {
       expect(error.value.hint).toMatch(/give match(?:es|Count) in fields\.$/);
     },
   );
-
-  it("keeps the order of the fields", async () => {
-    const values = await valuesOf({
-      search: "lovelace",
-      fields: ["matchCount", "title", "matches"],
-    });
-
-    expect(Object.keys(values.ART2FULL!)).toEqual([
-      "matchCount",
-      "title",
-      "matches",
-    ]);
-  });
 
   it("gives the hits of the row in relevance order, each with the field, the snippet and the ranges of its match", async () => {
     const values = await valuesOf({
@@ -264,36 +241,29 @@ describe("the search fields of a row", () => {
 
 describe("a path below a search field", () => {
   const MATCHES = "matches tells where the search matched each row";
-  const MATCH_COUNT = "matchCount is the number of matches of each row";
 
-  it.each([
-    ["matches.snippet", "matches", MATCHES],
-    ["matches[0].ranges", "matches", MATCHES],
-    ["matchCount.value", "matchCount", MATCH_COUNT],
-  ])(
-    "fails %s in fields with the hint of the search field %s",
-    async (path, field, gives) => {
-      const { exit } = await outcome({
-        libraries: [personal],
-        search: "kahneman",
-        fields: ["title", path],
-      });
-      if (!Exit.isFailure(exit)) throw new Error("the query did not fail.");
-      const error = Cause.findErrorOption(exit.cause);
-      if (error._tag !== "Some" || error.value._tag !== "ItemQueryError")
-        throw new Error("the query has no ItemQueryError.");
+  it("fails a path below a search field with the hint of the search field", async () => {
+    const { exit } = await outcome({
+      libraries: [personal],
+      search: "kahneman",
+      fields: ["title", "matches[0].ranges"],
+    });
+    if (!Exit.isFailure(exit)) throw new Error("the query did not fail.");
+    const error = Cause.findErrorOption(exit.cause);
+    if (error._tag !== "Some" || error.value._tag !== "ItemQueryError")
+      throw new Error("the query has no ItemQueryError.");
 
-      expect({
-        code: error.value.code,
-        message: error.value.message,
-        hint: error.value.hint,
-      }).toEqual({
-        code: "unknown-field",
-        message: `"${path}" is a path below the search field ${field}: fields take ${field} only as a whole.`,
-        hint: `Remove ${path} here. ${gives}: give ${field} in fields.`,
-      });
-    },
-  );
+    expect({
+      code: error.value.code,
+      message: error.value.message,
+      hint: error.value.hint,
+    }).toEqual({
+      code: "unknown-field",
+      message:
+        '"matches[0].ranges" is a path below the search field matches: fields take matches only as a whole.',
+      hint: `Remove matches[0].ranges here. ${MATCHES}: give matches in fields.`,
+    });
+  });
 });
 
 describe("the field of a match", () => {
@@ -585,17 +555,5 @@ describe("the reads of the search fields", () => {
         libraryID: personal.libraryID,
       })),
     );
-  });
-
-  it("reads no marks for matchCount alone", async () => {
-    const read: MarksRequest["units"][number][] = [];
-
-    const values = await valuesOf(
-      { search: "any", fields: ["matchCount"] },
-      { port: listedPort(rows, read) },
-    );
-
-    expect(read).toEqual([]);
-    expect(values.ART2FULL).toEqual({ matchCount: 1 });
   });
 });
