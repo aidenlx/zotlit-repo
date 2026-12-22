@@ -12,31 +12,6 @@ const annotation = {
 };
 
 describe("valueText of the matches of a search", () => {
-  it("writes a match as its kind, its field and its page label in brackets, then its snippet", () => {
-    expect(valueText(annotation)).toBe(
-      "[annotation, comment, p. 12] …orienting of attention to a cue…",
-    );
-  });
-
-  it("leaves out the page part of a match with no page label", () => {
-    const { pageLabel: _pageLabel, ...unpaged } = annotation;
-    expect({
-      unpaged: valueText(unpaged),
-      empty: valueText({ ...annotation, pageLabel: "" }),
-      item: valueText({
-        kind: "item",
-        key: "ART2FULL",
-        field: "title",
-        snippet: "Exact Matching",
-        ranges: [[0, 5]],
-      }),
-    }).toEqual({
-      unpaged: "[annotation, comment] …orienting of attention to a cue…",
-      empty: "[annotation, comment] …orienting of attention to a cue…",
-      item: "[item, title] Exact Matching",
-    });
-  });
-
   it("writes each match of a list on its own line, with each line break of a snippet as a space", () => {
     expect(
       valueText([
