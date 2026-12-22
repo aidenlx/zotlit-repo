@@ -22,11 +22,10 @@ import {
   readCandidatePlan,
   stringLiteral,
 } from "./candidate-plan.ts";
-import type { CandidateDataset } from "./dataset.ts";
 import type { FilterNode } from "./filter-plan.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type { TargetLibrary } from "./request.ts";
-import type { HitCondition } from "./search.ts";
+import type { DatasetSearch, HitCondition } from "./search.ts";
 import { ItemQuerySearch } from "./search.ts";
 import { ItemQueryTuning } from "./tuning.ts";
 
@@ -73,19 +72,19 @@ const taggedLeaf =
 function planPapers(
   sources: CandidateSources,
   {
-    dataset,
+    search,
     filter,
     hit,
     tagBudget,
   }: {
-    readonly dataset: Pick<CandidateDataset, "paperCondition">;
+    readonly search: Pick<DatasetSearch, "paperCondition">;
     readonly filter: Node | undefined;
     readonly hit: HitCondition | null;
     readonly tagBudget: number;
   },
 ): CandidatePlan<PaperLeaf> | null {
   const lowerLeaf = (node: Node): PaperLeaf | null => {
-    const paper = dataset.paperCondition(node);
+    const paper = search.paperCondition(node);
     if (paper === null) return null;
     const names = creatorNames(paper);
     if (names) return namedLeaf(names);
@@ -106,7 +105,7 @@ function planPapers(
 
 /** The papers that a search can stay within, or null when its conditions name no set of at most searchSetPapers papers. The set can have papers without a row, because the filter and the hit condition still run on each hit. */
 export const readPaperSet = Effect.fnUntraced(function* (
-  dataset: Pick<CandidateDataset, "paperCondition">,
+  search: Pick<DatasetSearch, "paperCondition">,
   {
     filter,
     hit,
@@ -125,7 +124,7 @@ export const readPaperSet = Effect.fnUntraced(function* (
   const papers = new Set<number>();
   for (const library of libraries) {
     const plan = planPapers(sources.candidateContext(library), {
-      dataset,
+      search,
       filter,
       hit,
       tagBudget: relationPageBudget * SCAN_PAGE_SIZE,

@@ -4,6 +4,8 @@ import { Context } from "effect";
 import type { HitCondition } from "@zotlit/db/search";
 import type { SearchGroup, SearchKey } from "@zotlit/shared/search-string";
 
+import type { FilterNode } from "./filter-plan.ts";
+
 export type { HitCondition };
 
 export const SEARCH_KINDS = ["item", "annotation", "note", "abstract"] as const;
@@ -120,6 +122,10 @@ export interface FoundCount {
 
 export interface DatasetSearch {
   readonly row: (hit: SearchHit) => number | null;
+  /** The condition as the paper of a row reads it, or null when it does not read the paper alone. */
+  readonly paperCondition: (
+    node: FilterNode<never>,
+  ) => FilterNode<never> | null;
 }
 
 /** For each index that has matches that a read did not reach: where the next read of the index starts. */

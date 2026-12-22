@@ -335,7 +335,7 @@ function consumeDatasetQuery<A, E, R>(
     const run = yield* engine.open(plan, request, { clock, sources });
     const papers =
       words &&
-      (yield* readPaperSet(engine, {
+      (yield* readPaperSet(engine.search, {
         filter: plan.filter?.root,
         hit: words.hit,
         libraries: request.libraries,

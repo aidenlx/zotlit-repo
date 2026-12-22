@@ -73,8 +73,7 @@ export const ITEM_ENGINE: QueryEngine = queryEngine<
   readCandidate: readCandidateSet,
   readRowCount: readLibraryRowCount,
   candidateParents: [],
-  paperCondition: (node) => node,
-  search: { row: (hit) => hit.parentItemID },
+  search: { row: (hit) => hit.parentItemID, paperCondition: (node) => node },
   candidateRelations: {
     attachments: {
       dataset: () => ATTACHMENT_ENGINE,
@@ -121,8 +120,10 @@ export const ATTACHMENT_ENGINE: QueryEngine = queryEngine<
   readCandidate: readAttachmentCandidateSet,
   readRowCount: readAttachmentRowCount,
   candidateParents: ATTACHMENT_PARENTS,
-  paperCondition: (node) => ATTACHMENT_ITEM.candidateLeaf(node),
-  search: { row: (hit) => hit.attachmentID },
+  search: {
+    row: (hit) => hit.attachmentID,
+    paperCondition: (node) => ATTACHMENT_ITEM.candidateLeaf(node),
+  },
   candidateRelations: {
     item: {
       dataset: () => ITEM_ENGINE,
@@ -175,8 +176,10 @@ export const ANNOTATION_ENGINE: QueryEngine = queryEngine<
   readCandidate: readAnnotationCandidateSet,
   readRowCount: readAnnotationRowCount,
   candidateParents: ANNOTATION_PARENTS,
-  paperCondition: (node) => ANNOTATION_ITEM.candidateLeaf(node),
-  search: { row: (hit) => hit.itemID },
+  search: {
+    row: (hit) => hit.itemID,
+    paperCondition: (node) => ANNOTATION_ITEM.candidateLeaf(node),
+  },
   candidateRelations: {
     item: {
       dataset: () => ITEM_ENGINE,
