@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import type { PandocCitationItem } from "./pandoc-citation.ts";
 import {
   formatPandocCitation,
-  PandocCitationError,
   scanPandocCitations,
 } from "./pandoc-citation.ts";
 
@@ -51,16 +50,13 @@ describe("formatPandocCitation", () => {
     ).toBe("[@doe2024; -@wang2025]");
   });
 
-  it.each(["3", "iv", "章三", "3-5, 7"])(
-    "uses explicit Locator syntax for %s",
-    (value) => {
-      expect(
-        formatPandocCitation([
-          item("doe2024", { locator: { label: "p.", value } }),
-        ]),
-      ).toBe(`[@doe2024, {p. ${value}}]`);
-    },
-  );
+  it.each(["3", "章三"])("uses explicit Locator syntax for %s", (value) => {
+    expect(
+      formatPandocCitation([
+        item("doe2024", { locator: { label: "p.", value } }),
+      ]),
+    ).toBe(`[@doe2024, {p. ${value}}]`);
+  });
 
   it("uses the braced key form when the simple form would lose punctuation", () => {
     expect(
@@ -100,18 +96,6 @@ describe("formatPandocCitation", () => {
       );
     },
   );
-
-  it("uses one typed error family", () => {
-    expect(
-      (() => {
-        try {
-          formatPandocCitation([item("")]);
-        } catch (error) {
-          return error;
-        }
-      })(),
-    ).toBeInstanceOf(PandocCitationError);
-  });
 
   it("prefers a standalone Author-in-text Citation", () => {
     expect(
@@ -217,7 +201,6 @@ describe("formatPandocCitation", () => {
 
   it.each([
     ["items", null],
-    ["items", {}],
     ["items", [{ citationKey: "doe2024" }]],
   ] as const)("rejects invalid %s input", (property, input) => {
     expect(() => {

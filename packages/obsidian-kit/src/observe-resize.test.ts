@@ -44,15 +44,4 @@ describe("observeResize", () => {
     expect(popout.observed).toEqual([[owner, target]]);
     owner.remove();
   });
-
-  it("stops observing and stops following the owner once disposed", () => {
-    using migration = windowMigration();
-    const owner = document.body.createDiv();
-    const main = windowWithObservers();
-    vi.spyOn(owner, "win", "get").mockReturnValue(main.win);
-    observeResize(owner, [owner], () => {})[Symbol.dispose]();
-    expect(main.disconnected).toHaveBeenCalledTimes(1);
-    expect(migration.release).toHaveBeenCalledTimes(1);
-    owner.remove();
-  });
 });

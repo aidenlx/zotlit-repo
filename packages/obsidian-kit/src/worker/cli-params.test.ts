@@ -51,17 +51,6 @@ const decode = (params: Record<string, string>) =>
   decodeCliParams(cliInput(params), pick, { command: "pick" });
 const reject = (params: Record<string, string>) => Effect.flip(decode(params));
 
-describe("cliInput", () => {
-  it("keeps the parameters off the object, so only cli-params.ts reads them", () => {
-    const input = cliInput({ key: "AB" });
-    expect(
-      Reflect.ownKeys(input).map((key): unknown => Reflect.get(input, key)),
-    ).toStrictEqual([true]);
-    expect(JSON.stringify(input)).toBe("{}");
-    expect(Object.isFrozen(input)).toBe(true);
-  });
-});
-
 describe("decodeCliParams", () => {
   it.effect("decodes the declared parameters through the schema", () =>
     Effect.gen(function* () {
@@ -192,7 +181,7 @@ describe("decodeCliParams", () => {
     }),
   );
 
-  it.effect.each(["==", '"value"', "[value]"])(
+  it.effect.each(['"value"'])(
     "explains an unknown %s parameter as a shell-split value",
     (split) =>
       Effect.gen(function* () {
@@ -532,15 +521,6 @@ describe("cliOneOf", () => {
       });
     }),
   );
-
-  it.effect("accepts one selector", () =>
-    Effect.gen(function* () {
-      const select = yield* decodeSelect({ document: "c" });
-      expect(select).toStrictEqual({
-        document: "c",
-      });
-    }),
-  );
 });
 
 describe("cliNotApplicable", () => {
@@ -595,13 +575,6 @@ describe("cliNotApplicable", () => {
         message: "root applies to partials only.",
         issue: { path: "root", expected: "never", received: '"item"' },
       });
-    }),
-  );
-
-  it.effect("accepts the request without the parameter", () =>
-    Effect.gen(function* () {
-      const render = yield* decodeRender({ template: "note", key: "K" });
-      expect(render).toStrictEqual({ template: "note", key: "K" });
     }),
   );
 

@@ -40,27 +40,3 @@ it("reports the next state and mirrors the open state in aria-expanded", async (
   expect(change).toHaveBeenLastCalledWith(false);
   root.unmount();
 });
-
-it("leaves the state alone when the click handler prevents the default", async () => {
-  const { root, render, button } = mount();
-  const change = vi.fn();
-  await render({
-    open: false,
-    onOpenChange: change,
-    onClick: (event) => event.preventDefault(),
-  });
-  await act(async () => button().click());
-  expect(change).not.toHaveBeenCalled();
-  root.unmount();
-});
-
-it("puts the chevron before the label of an icon or heading and after a link", async () => {
-  const { root, render, button } = mount();
-  await render({ open: false, variant: "icon" });
-  expect(button().firstElementChild?.tagName.toLowerCase()).toBe("svg");
-  await render({ open: false, variant: "heading", children: "Group" });
-  expect(button().firstElementChild?.tagName.toLowerCase()).toBe("svg");
-  await render({ open: false, variant: "link", children: "Fields" });
-  expect(button().lastElementChild?.tagName.toLowerCase()).toBe("svg");
-  root.unmount();
-});

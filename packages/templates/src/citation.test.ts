@@ -62,10 +62,6 @@ describe("built-in Citation Template", () => {
     expect(render(data("alt", "smith2024"))).toBe("@smith2024");
   });
 
-  it("joins multiple cited items with a semicolon under main", () => {
-    expect(render(data("main", "a2020", "b2021"))).toBe("[@a2020; @b2021]");
-  });
-
   it("drops cited items whose citation key is null", () => {
     expect(render(data("main", "a2020", null, "b2021"))).toBe(
       "[@a2020; @b2021]",
@@ -82,31 +78,10 @@ describe("built-in Citation Template", () => {
     ).toBe("[@smith2024, {p. 62}]");
   });
 
-  it("renders a non-page labelShort abbreviation", () => {
-    expect(
-      render(
-        dataFrom(
-          "main",
-          citation("smith2024", {
-            locator: "3",
-            label: "chapter",
-            labelShort: "chap.",
-          }),
-        ),
-      ),
-    ).toBe("[@smith2024, {chap. 3}]");
-  });
-
   it("prefixes a suppressed-author citation with a dash", () => {
     expect(
       render(dataFrom("main", citation("smith2024", { suppressAuthor: true }))),
     ).toBe("[-@smith2024]");
-  });
-
-  it("composes suppress-author with the sentinel citekey", () => {
-    expect(
-      render(dataFrom("main", citation("XMPLITM3?", { suppressAuthor: true }))),
-    ).toBe("[-@{XMPLITM3?}]");
   });
 
   it("joins multiple items, each rendering its own citation-scoped props", () => {

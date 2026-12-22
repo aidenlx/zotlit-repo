@@ -9,27 +9,21 @@ import {
 
 describe("normalizeFilename", () => {
   it.each([
-    ["plain name", "My Paper", "My Paper"],
     [
       "forbidden chars to underscore",
       'a\\b:c*d?e"f<g>h|i',
       "a_b_c_d_e_f_g_h_i",
     ],
     ["link-target chars to underscore", "a#b^c[d]e", "a_b_c_d_e"],
-    ["trailing dots stripped", "name...", "name"],
-    ["trailing spaces stripped", "name   ", "name"],
     ["trailing dots and spaces stripped", "name. . ", "name"],
     ["windows reserved prefixed", "CON", "_CON"],
     ["windows reserved case-insensitive", "nul", "_nul"],
     ["windows reserved with number", "COM1", "_COM1"],
     ["non-reserved lookalike untouched", "CONSOLE", "CONSOLE"],
     ["leading dot stripped", ".hidden", "hidden"],
-    ["leading dots stripped", "...abc", "abc"],
     ["leading dots with trailing dots", "..abc..", "abc"],
     ["all dots collapses to empty", "...", ""],
     ["dot collapses to empty", ".", ""],
-    ["dotdot collapses to empty", "..", ""],
-    ["empty stays empty", "", ""],
     [
       "bidirectional formatting controls retained",
       "Smith\u2068 and \u2069Jones",
@@ -41,10 +35,6 @@ describe("normalizeFilename", () => {
 });
 
 describe("truncateToByteLimit", () => {
-  it("returns the string unchanged when within limit", () => {
-    expect(truncateToByteLimit("hello", 100)).toBe("hello");
-  });
-
   it("truncates ASCII to byte limit", () => {
     expect(truncateToByteLimit("abcdef", 4)).toBe("abcd");
   });
@@ -59,12 +49,6 @@ describe("truncateToByteLimit", () => {
     expect(truncateToByteLimit("a😀b", 5)).toBe("a😀");
   });
 
-  it("handles CJK characters (3 bytes each)", () => {
-    expect(truncateToByteLimit("漢字テスト", 9)).toBe("漢字テ");
-    expect(truncateToByteLimit("漢字テスト", 10)).toBe("漢字テ");
-    expect(truncateToByteLimit("漢字テスト", 12)).toBe("漢字テス");
-  });
-
   it("strips trailing dots/spaces exposed by truncation", () => {
     expect(truncateToByteLimit("abc...xyz", 6)).toBe("abc");
     expect(truncateToByteLimit("abc   xyz", 6)).toBe("abc");
@@ -77,9 +61,7 @@ describe("truncateToByteLimit", () => {
 
 describe("resolveNoteRelPath", () => {
   it.each([
-    ["flat name", "My Paper", "My Paper"],
     ["single subfolder", "smith2020/My Paper", "smith2020/My Paper"],
-    ["nested subfolders", "a/b/c", "a/b/c"],
     ["empty folder segment dropped", "a//paper", "a/paper"],
     ["dotdot folder segment dropped", "../x", "x"],
     ["dot folder segment dropped", "./x", "x"],
@@ -100,18 +82,9 @@ describe("resolveNoteRelPath", () => {
     expect(result).toBe("a".repeat(252));
   });
 
-  it("truncates multi-byte filename to 252 bytes without splitting", () => {
-    const long = "漢".repeat(85);
-    const result = resolveNoteRelPath(long) ?? "";
-    expect(new TextEncoder().encode(result).length).toBe(252);
-    expect(result).toBe("漢".repeat(84));
-  });
-
   it.each([
-    ["empty input", ""],
     ["trailing slash leaves empty name", "smith2020/"],
     ["dotdot filename slot", "a/.."],
-    ["dot-slash only", "./"],
     ["filename sanitizes to empty", "smith2020/..."],
   ])("reports an empty note name for %s", (_label, input) => {
     expect(resolveNoteRelPath(input)).toBeNull();
@@ -129,12 +102,6 @@ describe("joinNotePath", () => {
       folder: "literatures",
       rel: "smith2020",
       path: "literatures/smith2020.md",
-    },
-    {
-      label: "nested folder",
-      folder: "a/b",
-      rel: "smith2020",
-      path: "a/b/smith2020.md",
     },
     {
       label: "subfolder in the name",

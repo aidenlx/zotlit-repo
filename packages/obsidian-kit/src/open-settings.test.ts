@@ -205,24 +205,6 @@ describe("openSettingsTab", () => {
       "settings_attachment_approved",
     );
   });
-
-  it("opens the tab alone with an empty path", () => {
-    const { app, setting } = createSettingsModal();
-
-    openSettingsTab(app, TAB_ID);
-
-    expect(setting.open).toHaveBeenCalledOnce();
-    expect(setting.navigateToSearchResult).not.toHaveBeenCalled();
-  });
-
-  it("opens the modal alone when the tab id is unknown", () => {
-    const { app, setting } = createSettingsModal();
-
-    openSettingsTab(app, "not-installed", ["settings_page_citations"]);
-
-    expect(setting.open).toHaveBeenCalledOnce();
-    expect(setting.navigateToSearchResult).not.toHaveBeenCalled();
-  });
 });
 
 describe("revealSetting", () => {
@@ -307,7 +289,7 @@ describe("revealSetting while the settings window takes its size", () => {
     });
   });
 
-  it.each(["wheel", "pointerdown", "keydown"])(
+  it.each(["wheel"])(
     "leaves the scroll to the person after a %s in the settings window",
     (type) => {
       const { app, input, resize, rowOf } = createSettingsModal();

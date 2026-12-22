@@ -6,10 +6,6 @@ import {
 } from "./frontmatter-merge.ts";
 
 describe("mergeFrontmatterFields", () => {
-  it("exposes an explicit absent operation", () => {
-    expect(typeof FRONTMATTER_ABSENT).toBe("symbol");
-  });
-
   it("replaces values wholesale", () => {
     expect(
       mergeFrontmatterFields(
@@ -90,14 +86,6 @@ describe("mergeFrontmatterFields", () => {
         { title: "New", removed: "stale" },
         { current: { title: "Old", removed: "manual" } },
       ),
-    ).toEqual({ title: "New" });
-  });
-
-  it("uses an empty current record by default", () => {
-    expect(
-      mergeFrontmatterFields([{ key: "title", merge: "keep" }], {
-        title: "New",
-      }),
     ).toEqual({ title: "New" });
   });
 

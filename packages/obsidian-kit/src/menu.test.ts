@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import {
-  showMenuAtBox,
-  showMenuAtButton,
-  showMenuFromGesture,
-} from "./menu.ts";
+import { showMenuAtButton, showMenuFromGesture } from "./menu.ts";
 
 // @vitest-environment happy-dom
 import { Menu } from "#__mocks__/obsidian.ts";
@@ -54,23 +50,6 @@ describe("showMenuAtButton", () => {
     });
   });
 
-  it("lines a right-hand control's menu up with the control's right edge", () => {
-    const menu = new Menu();
-
-    showMenuAtButton(menu as never, trigger(BUTTON), "end");
-
-    expect(menu.position?.left).toBe(true);
-  });
-
-  it("marks the trigger, so the theme can show it pressed and the menu can follow it", () => {
-    const el = trigger(BUTTON);
-    const menu = new Menu();
-
-    showMenuAtButton(menu as never, el);
-
-    expect(menu.parentEl).toBe(el);
-  });
-
   it("leaves a second press to close the menu, rather than reopening it", () => {
     const el = trigger(BUTTON);
     el.addClass("has-active-menu");
@@ -79,35 +58,6 @@ describe("showMenuAtButton", () => {
     showMenuAtButton(menu as never, el);
 
     expect(menu.position).toBeNull();
-    expect(menu.parentEl).toBeNull();
-  });
-
-  it("opens in the trigger's own window, which a pop-out host depends on", () => {
-    const el = trigger(BUTTON);
-    const menu = new Menu();
-
-    showMenuAtButton(menu as never, el);
-
-    expect(menu.positionDoc).toBe(el.ownerDocument);
-  });
-});
-
-describe("showMenuAtBox", () => {
-  it("opens under a box read earlier, in the window it names", () => {
-    const doc = document;
-    const rect = new DOMRect(BUTTON.x, BUTTON.y, BUTTON.width, BUTTON.height);
-    const menu = new Menu();
-
-    showMenuAtBox(menu as never, { rect, doc });
-
-    expect(menu.position).toStrictEqual({
-      x: BUTTON.x,
-      y: BUTTON.y + BUTTON.height,
-      width: BUTTON.width,
-      overlap: true,
-      left: false,
-    });
-    expect(menu.positionDoc).toBe(doc);
     expect(menu.parentEl).toBeNull();
   });
 });

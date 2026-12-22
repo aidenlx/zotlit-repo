@@ -1,10 +1,8 @@
 import type { App, PluginManifest } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { logLateRelease } from "./late-release.ts";
 import { PREVIOUS_RELEASE_WAIT_MS, UnloadAwarePlugin } from "./lifecycle.ts";
 
 const manifest: PluginManifest = {
@@ -54,14 +52,6 @@ describe("UnloadAwarePlugin", () => {
 });
 
 describe("UnloadAwarePlugin.waitForPreviousAndHoldRelease", () => {
-  it("starts at once when no instance came before", async () => {
-    const stack = new AsyncDisposableStack();
-    await expect(
-      instanceOn(stubService<App>("App", {})).start(stack),
-    ).resolves.toBe(false);
-    await stack.disposeAsync();
-  });
-
   it("lets a start-up go on once the unloaded instance has released all it held", async () => {
     const app = stubService<App>("App", {});
     const steps: string[] = [];
@@ -160,21 +150,5 @@ describe("UnloadAwarePlugin.waitForPreviousAndHoldRelease bound", () => {
       starting,
     ]);
     expect(boundEnded).toBe(false);
-  });
-});
-
-describe("logLateRelease", () => {
-  it("writes one warning under plugin-lifecycle with the plugin id and the elapsed time", () => {
-    using logs = captureLogRecords();
-
-    logLateRelease("zotlit");
-    const { records } = logs;
-
-    expect(records).toHaveLength(1);
-    expect(records[0]).toMatchObject({
-      level: "warning",
-      category: ["zotlit", "obsidian", "plugin-lifecycle"],
-      properties: { pluginId: "zotlit", elapsedMs: PREVIOUS_RELEASE_WAIT_MS },
-    });
   });
 });

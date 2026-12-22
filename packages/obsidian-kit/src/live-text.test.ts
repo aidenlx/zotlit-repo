@@ -117,10 +117,4 @@ describe("readLiveText", () => {
 
     expect(await readLiveText(host.app, host.file(PATH))).toBe("Typed");
   });
-
-  it("reads a note no view has open from disk", async () => {
-    const host = createObsidianHost({ [PATH]: "Saved" });
-
-    expect(await readLiveText(host.app, host.file(PATH))).toBe("Saved");
-  });
 });

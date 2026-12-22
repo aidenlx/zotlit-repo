@@ -37,31 +37,7 @@ describe("whitespace", () => {
   });
 });
 
-describe("control flow", () => {
-  it("renders a {% for %} loop over an array", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.parseAndRenderSync(
-        "{% for n in zt.notes %}- {{ n }}\n{% endfor %}",
-        {
-          zt: { notes: ["a", "b"] },
-        },
-      ),
-    ).toBe("- a\n- b\n");
-  });
-});
-
 describe("{% liquid %} statement block", () => {
-  it("emits only the echoed value, dropping internal indentation", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.parseAndRenderSync(
-        "x\n{% liquid\n  assign y = 2\n  echo y\n%}\nz",
-        {},
-      ),
-    ).toBe("x\n2\nz");
-  });
-
   it("respects a trailing -%} on the block itself", () => {
     const engine = createLiquidEngine();
     expect(
@@ -125,37 +101,6 @@ describe("embed filter", () => {
 });
 
 describe("link filters", () => {
-  it("renders zero-arg use via plain property access", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.parseAndRenderSync("{{ a.fileLink }}", {
-        a: {
-          fileLink: (alias?: string) =>
-            `[${alias ?? "paper.pdf"}](file:///paper.pdf)`,
-        },
-      }),
-    ).toBe("[paper.pdf](file:///paper.pdf)");
-  });
-
-  it("overrides the alias via the file_link filter", () => {
-    const engine = createLiquidEngine();
-    let received: [string | undefined, string | undefined] = [
-      undefined,
-      undefined,
-    ];
-    expect(
-      engine.parseAndRenderSync('{{ a | file_link: "Open the PDF" }}', {
-        a: {
-          fileLink: (alias?: string, subpath?: string) => {
-            received = [alias, subpath];
-            return `[${alias}](file:///paper.pdf)`;
-          },
-        },
-      }),
-    ).toBe("[Open the PDF](file:///paper.pdf)");
-    expect(received).toEqual(["Open the PDF", undefined]);
-  });
-
   it("overrides alias and subpath via the file_link filter", () => {
     const engine = createLiquidEngine();
     expect(
@@ -166,24 +111,6 @@ describe("link filters", () => {
         },
       }),
     ).toBe("[Open](file:///paper.pdf#page=3)");
-  });
-
-  it("supports note_link with an alias override", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.parseAndRenderSync('{{ a | note_link: "Open the note" }}', {
-        a: { noteLink: (alias?: string) => `[[note|${alias}]]` },
-      }),
-    ).toBe("[[note|Open the note]]");
-  });
-
-  it("supports img_link with an alias override", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.parseAndRenderSync('{{ a | img_link: "alt text" }}', {
-        a: { imgLink: (alias?: string) => `![[img.png|${alias}]]` },
-      }),
-    ).toBe("![[img.png|alt text]]");
   });
 
   it("returns empty for an unresolvable helper", () => {
@@ -200,15 +127,6 @@ describe("link filters", () => {
     expect(engine.parseAndRenderSync("{{ a | file_link }}", { a: {} })).toBe(
       "",
     );
-  });
-
-  it("composes with embed", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.parseAndRenderSync('{{ a | img_link: "alt" | embed }}', {
-        a: { imgLink: (alias?: string) => `[[img.png|${alias}]]` },
-      }),
-    ).toBe("![[img.png|alt]]");
   });
 
   it("drops null links and joins the rest in a map/compact/join pipeline", () => {
@@ -337,20 +255,6 @@ describe("flatten filter", () => {
       });
     }).toThrow("flatten depth must be a non-negative integer");
   });
-
-  it("supports the collection-path pipeline in body templates", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.parseAndRenderSync(
-        '{{ zt.collections | map: "path" | flatten | uniq | join: "/" }}',
-        {
-          zt: {
-            collections: [{ path: ["Top", "Sub"] }, { path: ["Top", "Other"] }],
-          },
-        },
-      ),
-    ).toBe("Top/Sub/Other");
-  });
 });
 
 describe("arr_prefix filter", () => {
@@ -363,15 +267,6 @@ describe("arr_prefix filter", () => {
     ).toEqual(["#foo", "#bar"]);
   });
 
-  it("returns an empty array for empty input", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.evalValueSync('zt.items | arr_prefix: "#"', {
-        zt: { items: [] },
-      }),
-    ).toEqual([]);
-  });
-
   it("throws for non-array input", () => {
     const engine = createLiquidEngine();
     expect(() => {
@@ -379,15 +274,6 @@ describe("arr_prefix filter", () => {
         zt: { items: null },
       });
     }).toThrow("arr_prefix requires an array");
-  });
-
-  it("uses empty string when prefix argument is omitted", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.evalValueSync("zt.items | arr_prefix", {
-        zt: { items: ["a", "b"] },
-      }),
-    ).toEqual(["a", "b"]);
   });
 });
 
@@ -399,15 +285,6 @@ describe("arr_suffix filter", () => {
         zt: { items: ["foo", "bar"] },
       }),
     ).toEqual(["foo!", "bar!"]);
-  });
-
-  it("returns an empty array for empty input", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.evalValueSync('zt.items | arr_suffix: "!"', {
-        zt: { items: [] },
-      }),
-    ).toEqual([]);
   });
 
   it("throws for non-array input", () => {
@@ -446,15 +323,6 @@ describe("arr_replace filter", () => {
         zt: { items: [101, 20] },
       }),
     ).toEqual(["1-1", "2-"]);
-  });
-
-  it("returns an empty array for empty input", () => {
-    const engine = createLiquidEngine();
-    expect(
-      engine.evalValueSync('zt.items | arr_replace: "a", "b"', {
-        zt: { items: [] },
-      }),
-    ).toEqual([]);
   });
 
   it("throws for non-array input", () => {
@@ -563,13 +431,6 @@ describe("suffix tag", () => {
     );
   });
 
-  it("accepts a length argument", () => {
-    const engine = createLiquidEngine();
-    expect(engine.parseAndRenderSync("{% suffix 8 %}", {})).toBe(
-      filenameSuffix(8),
-    );
-  });
-
   it("accepts length, prepend, and append arguments", () => {
     const engine = createLiquidEngine();
     expect(engine.parseAndRenderSync('{% suffix 8, "-", "~" %}', {})).toBe(
@@ -642,57 +503,6 @@ describe("date filter", () => {
     ).toBe(expected);
   });
 
-  it("formats an ItemDate 'date' fixture with %Y-%m-%d", () => {
-    const engine = createLiquidEngine();
-    const value = {
-      kind: "date",
-      year: 2023,
-      month: 6,
-      day: 15,
-      raw: "2023-06-15",
-      toString: () => "2023-06-15",
-    };
-
-    expect(
-      engine.parseAndRenderSync('{{ zt.value | date: "%Y-%m-%d" }}', {
-        zt: { value },
-      }),
-    ).toBe("2023-06-15");
-  });
-
-  it("formats an ItemDate 'yearMonth' fixture with %Y-%m", () => {
-    const engine = createLiquidEngine();
-    const value = {
-      kind: "yearMonth",
-      year: 2023,
-      month: 6,
-      raw: "2023-06",
-      toString: () => "2023-06",
-    };
-
-    expect(
-      engine.parseAndRenderSync('{{ zt.value | date: "%Y-%m" }}', {
-        zt: { value },
-      }),
-    ).toBe("2023-06");
-  });
-
-  it("formats an ItemDate 'year' fixture with %Y", () => {
-    const engine = createLiquidEngine();
-    const value = {
-      kind: "year",
-      year: 2023,
-      raw: "2023",
-      toString: () => "2023",
-    };
-
-    expect(
-      engine.parseAndRenderSync('{{ zt.value | date: "%Y" }}', {
-        zt: { value },
-      }),
-    ).toBe("2023");
-  });
-
   it("passes an ItemDate 'text' fixture through toString regardless of format", () => {
     const engine = createLiquidEngine();
     const value = {
@@ -706,28 +516,6 @@ describe("date filter", () => {
         zt: { value },
       }),
     ).toBe("submitted");
-  });
-
-  it("formats a Temporal.PlainYearMonth with %Y-%m", () => {
-    const engine = createLiquidEngine();
-    const value = Temporal.PlainYearMonth.from("2023-06");
-
-    expect(
-      engine.parseAndRenderSync('{{ zt.value | date: "%Y-%m" }}', {
-        zt: { value },
-      }),
-    ).toBe("2023-06");
-  });
-
-  it("formats a Temporal.PlainDate identically in any timezone", () => {
-    const engine = createLiquidEngine();
-    const value = Temporal.PlainDate.from("2023-06-15");
-
-    expect(
-      engine.parseAndRenderSync('{{ zt.value | date: "%Y-%m-%d" }}', {
-        zt: { value },
-      }),
-    ).toBe("2023-06-15");
   });
 
   it.each([

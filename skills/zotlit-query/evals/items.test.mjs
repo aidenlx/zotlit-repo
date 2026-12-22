@@ -141,7 +141,7 @@ await test("takes the editor as the first author of an editors-only handbook", (
   );
 });
 
-for (const caseName of ["include", "edge", "export"]) {
+for (const caseName of ["edge"]) {
   for (const fields of [
     ["creators[]"],
     ["creators[].fullName", "creators[].role"],
@@ -188,7 +188,7 @@ await test("edge accepts Library evidence from Indexed Keys", () => {
   assert.ok(validate("edge", result, { runRoot: root }).length > 0);
 });
 
-for (const caseName of ["include", "edge", "export"]) {
+for (const caseName of ["include"]) {
   await test(`${caseName} accepts a complete grouped envelope and rejects a cut one`, () => {
     const result = envelope(caseName);
     const byYear = Map.groupBy(

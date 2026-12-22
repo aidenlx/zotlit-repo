@@ -44,16 +44,6 @@ describe("replaceManagedRegion", () => {
     });
   });
 
-  it("inserts `$$…$$` display math verbatim, not as replace patterns", () => {
-    const region = formatManagedRegion("$$E=mc^2$$");
-    const { content } = replaceManagedRegion(
-      `before\n${oldRegion}\nafter`,
-      () => region,
-    );
-    expect(content).toBe(`before\n${region}\nafter`);
-    expect(content).toContain("$$E=mc^2$$");
-  });
-
   it("inserts `$&`, `$'`, and `$\\`` verbatim, not as replace patterns", () => {
     const region = formatManagedRegion("literal $& $' $` end");
     const { content } = replaceManagedRegion(

@@ -5,7 +5,6 @@ import { readFile, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { buildFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
 import { isItemKey } from "@zotlit/zotero-types/keys";
@@ -33,15 +32,19 @@ await test("a generated Fixture stays unchanged and gives byte-identical seeded 
       execFileSync(process.execPath, [prepare, source, destination], {
         cwd: repo,
       });
-      if (destination === first) {
-        const now = () => Temporal.Now.instant().epochMilliseconds;
-        const nextSecond = (Math.floor(now() / 1000) + 1) * 1000;
-        while (now() < nextSecond) await delay(nextSecond - now());
-      }
     }
     assert.equal(await digest(database(source)), original);
     assert.equal(await digest(database(first)), await digest(database(second)));
     using db = new DatabaseSync(database(first), { readOnly: true });
+    assert.deepEqual(
+      db
+        .prepare(
+          "select distinct dateAdded, dateModified, clientDateModified from items where key like 'QEV%'",
+        )
+        .all()
+        .map((row) => Object.values(row)),
+      [["2024-01-02 03:04:05", "2024-01-02 03:04:05", "2024-01-02 03:04:05"]],
+    );
     const keys = db
       .prepare("select key from items union select key from collections")
       .all();

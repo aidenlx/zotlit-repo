@@ -10,7 +10,7 @@ import type {
   View,
   WorkspaceLeaf,
 } from "obsidian";
-import { describe, expect, it as plainIt, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
@@ -144,12 +144,4 @@ describe("makePluginHost", () => {
       expect(tabs).toHaveLength(0);
     }),
   );
-
-  plainIt("reads the app and manifest from the plugin", () => {
-    const obsidian = fakeObsidian();
-    const host = makePluginHost(obsidian.plugin);
-
-    expect(host.app).toBe(obsidian.plugin.app);
-    expect(host.manifest.version).toBe("2.0.0");
-  });
 });

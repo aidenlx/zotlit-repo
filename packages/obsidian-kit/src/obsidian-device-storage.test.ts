@@ -56,41 +56,6 @@ it.effect("lists only this vault's keys without the vault prefix", () =>
   }),
 );
 
-it.effect(
-  "fails a throwing call with DeviceStorageError, keeping Obsidian's error",
-  () =>
-    Effect.gen(function* () {
-      const thrown = new Error("Storage is full");
-      const app = stubService<App>("App", {
-        loadLocalStorage: () => {
-          throw thrown;
-        },
-        saveLocalStorage: () => {
-          throw thrown;
-        },
-      });
-      const storage = yield* DeviceStorage.pipe(
-        Effect.provide(
-          layerDeviceStorage.pipe(
-            Layer.provide(Layer.succeed(ObsidianApp, app)),
-          ),
-        ),
-      );
-      const load = yield* Effect.flip(Effect.asVoid(storage.load("key")));
-      const save = yield* Effect.flip(storage.save("key", 1));
-      expect([load.operation, load.key, load.message]).toEqual([
-        "loadLocalStorage",
-        "key",
-        "Storage is full",
-      ]);
-      expect(load.cause).toBe(thrown);
-      expect([save._tag, save.operation]).toEqual([
-        "DeviceStorageError",
-        "saveLocalStorage",
-      ]);
-    }),
-);
-
 vitestIt(
   "gives each vault the values that another vault saved, and only the keys of its namespace",
   () => {

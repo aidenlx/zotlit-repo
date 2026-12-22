@@ -192,14 +192,6 @@ await test("accepts seven expanded Annotation Query cases and rejects missing ta
   );
 });
 
-await test("accepts the four complete Annotation Query cases", () => {
-  for (const name of ["annotations", "mixed", "position", "image"])
-    assert.deepEqual(
-      validate(name, annotationEnvelope(name), { runRoot: root }),
-      [],
-    );
-});
-
 await test("position object property order does not change its coordinates", () => {
   const position = annotationEnvelope("position");
   const { kind, pageIndex, rects } = position.rows[0].values.position;

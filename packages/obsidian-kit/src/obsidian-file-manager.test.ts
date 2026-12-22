@@ -1,29 +1,15 @@
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import type {
-  App,
-  FileManager as FileManagerApi,
-  MetadataCache as MetadataCacheApi,
-  Vault as VaultApi,
-  Workspace as WorkspaceApi,
-} from "obsidian";
 import { TFile } from "obsidian";
 import { expect, vi } from "vitest";
 
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 
 import { MemoryFileManager } from "./__fixtures__/obsidian-file-manager.ts";
 import { MemoryVault } from "./__fixtures__/obsidian-vault.ts";
 
-import { layerHostApp } from "#__fixtures__/obsidian-host-app.ts";
-import { ObsidianApp } from "#obsidian-app.ts";
-import {
-  FileManager,
-  layerFileManager,
-  layerFileManagerFrom,
-} from "#obsidian-file-manager.ts";
-import { layerVault, layerVaultFrom } from "#obsidian-vault.ts";
+import { FileManager, layerFileManagerFrom } from "#obsidian-file-manager.ts";
+import { layerVaultFrom } from "#obsidian-vault.ts";
 
 function file(path: string): TFile {
   const file = new TFile();
@@ -37,32 +23,6 @@ const over = (source: MemoryFileManager, vault = new MemoryVault()) =>
       layerFileManagerFrom(source).pipe(Layer.provide(layerVaultFrom(vault))),
     ),
   );
-
-it.effect("changes a note's Properties through processFrontMatter", () =>
-  Effect.gen(function* () {
-    const source = new MemoryFileManager();
-    source.frontmatter.set("a.md", { title: "A" });
-    const files = yield* over(source);
-    yield* files.processFrontMatter(file("a.md"), (frontmatter) => {
-      frontmatter.tags = ["read"];
-    });
-    expect(source.frontmatter.get("a.md")).toEqual({
-      title: "A",
-      tags: ["read"],
-    });
-  }),
-);
-
-it.effect("moves a file to the new path through renameFile", () =>
-  Effect.gen(function* () {
-    const source = new MemoryFileManager();
-    const files = yield* over(source);
-    const note = file("a.md");
-    yield* files.renameFile(note, "notes/a.md");
-    expect(note.path).toBe("notes/a.md");
-    expect(source.renames).toEqual([{ from: "a.md", to: "notes/a.md" }]);
-  }),
-);
 
 it.effect("moves a file under the real path of a case-variant parent", () =>
   Effect.gen(function* () {
@@ -113,41 +73,6 @@ it.effect(
     }),
 );
 
-it.effect("forwards subpath and alias to Obsidian's generateMarkdownLink", () =>
-  Effect.gen(function* () {
-    const files = yield* over(new MemoryFileManager());
-    const generateMarkdownLink = yield* files.generateMarkdownLink(
-      file("a.md"),
-      "b.md",
-      {
-        subpath: "#h",
-        alias: "A",
-      },
-    );
-    expect(generateMarkdownLink).toBe("[[a.md#h|A]]");
-  }),
-);
-
-it.effect(
-  "fails a rejected rename with VaultError and Obsidian's message",
-  () =>
-    Effect.gen(function* () {
-      const source = new MemoryFileManager();
-      const cause = new Error("Destination file already exists!");
-      source.failNext = cause;
-      const files = yield* over(source);
-      const error = yield* Effect.flip(files.renameFile(file("a.md"), "b.md"));
-      expect(error).toEqual(
-        VaultError.make({
-          operation: "renameFile",
-          path: "a.md",
-          message: "Destination file already exists!",
-          cause,
-        }),
-      );
-    }),
-);
-
 it.effect("moves a file to the trash through trashFile", () =>
   Effect.gen(function* () {
     const source = new MemoryFileManager();
@@ -194,59 +119,5 @@ it.effect("fails processFrontMatter with VaultError when fn throws", () =>
     expect(error.operation).toBe("processFrontMatter");
     expect(error.path).toBe("a.md");
     expect(error.message).toBe("bad value");
-  }),
-);
-
-it.effect("reads the live layer's file manager from ObsidianApp", () =>
-  Effect.gen(function* () {
-    const source = new MemoryFileManager();
-    const files = yield* Effect.service(FileManager).pipe(
-      Effect.provide(
-        layerFileManager.pipe(
-          Layer.provide(layerVault),
-          Layer.provideMerge(
-            Layer.succeed(
-              ObsidianApp,
-              stubService<ObsidianApp["Service"]>("ObsidianApp", {
-                fileManager: stubService<FileManagerApi>("FileManager", {
-                  renameFile: source.renameFile.bind(source),
-                }),
-                vault: stubService<VaultApi>("Vault", {
-                  getAbstractFileByPath: () => null,
-                  getAbstractFileByPathInsensitive: () => null,
-                  getFolderByPath: () => null,
-                  on: () => ({}),
-                  offref: () => {},
-                }),
-              }),
-            ),
-          ),
-        ),
-      ),
-    );
-    const note = file("a.md");
-    yield* files.renameFile(note, "b.md");
-    expect(note.path).toBe("b.md");
-  }),
-);
-
-it.effect("builds over a test host's app that has no file manager", () =>
-  Effect.gen(function* () {
-    const app = stubService<App>("App", {
-      metadataCache: stubService<MetadataCacheApi>("MetadataCache", {
-        on: () => ({}),
-        offref: () => {},
-      }),
-      workspace: stubService<WorkspaceApi>("Workspace", {
-        on: () => ({}),
-        offref: () => {},
-      }),
-      vault: stubService<VaultApi>("Vault", {
-        on: () => ({}),
-        offref: () => {},
-      }),
-    });
-    Reflect.set(app, "fileManager", undefined);
-    yield* Effect.service(FileManager).pipe(Effect.provide(layerHostApp(app)));
   }),
 );

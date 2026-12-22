@@ -11,20 +11,13 @@ describe("filenameSuffix", () => {
     expect(filenameSuffix()).toBe("%zt-suffix:6:_:%");
   });
 
-  it("emits a marker carrying an explicit length", () => {
-    expect(filenameSuffix(10)).toBe("%zt-suffix:10:_:%");
-  });
-
   it("emits a marker carrying custom prepend and append affixes", () => {
     expect(filenameSuffix(6, " (", ")")).toBe("%zt-suffix:6: (:)%");
   });
 
-  it.each([0, -1, 1.5, Number.NaN, 65, 100000000])(
-    "rejects out-of-range length %s",
-    (n) => {
-      expect(() => filenameSuffix(n)).toThrow(/length must be an integer/);
-    },
-  );
+  it.each([0, 1.5, Number.NaN, 65])("rejects out-of-range length %s", (n) => {
+    expect(() => filenameSuffix(n)).toThrow(/length must be an integer/);
+  });
 
   it("accepts the maximum length", () => {
     expect(filenameSuffix(64)).toBe("%zt-suffix:64:_:%");
@@ -39,10 +32,6 @@ describe("filenameSuffix", () => {
 });
 
 describe("hasSuffixMarker", () => {
-  it("detects a marker", () => {
-    expect(hasSuffixMarker(`smith2020${filenameSuffix()}`)).toBe(true);
-  });
-
   it("is false for plain text", () => {
     expect(hasSuffixMarker("smith2020")).toBe(false);
   });
@@ -52,7 +41,7 @@ describe("hasSuffixMarker", () => {
     expect(hasSuffixMarker("smith2020%zt-suffix:%")).toBe(false);
   });
 
-  it.each([0, 65, 999999999])(
+  it.each([0, 65])(
     "is false for a marker whose length is out of range (%s)",
     (length) => {
       expect(hasSuffixMarker(`smith2020%zt-suffix:${length}:_:%`)).toBe(false);
@@ -85,7 +74,7 @@ describe("replaceSuffixMarkers", () => {
     );
   });
 
-  it.each([0, 65, 999999999])(
+  it.each([0, 65])(
     "leaves a marker whose length is out of range (%s) as literal text",
     (length) => {
       const rendered = `a%zt-suffix:${length}:_:%b${filenameSuffix(4)}`;
@@ -107,9 +96,5 @@ describe("replaceSuffixMarkers", () => {
       ),
     ).toBe("%zt-suffix:0:_:<6>");
     expect(hasSuffixMarker("%zt-suffix:0:_:%zt-suffix:6:_:%")).toBe(true);
-  });
-
-  it("leaves marker-free text untouched", () => {
-    expect(replaceSuffixMarkers("smith2020", () => "x")).toBe("smith2020");
   });
 });

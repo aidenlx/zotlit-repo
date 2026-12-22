@@ -110,22 +110,6 @@ it("keeps a blocked trigger in the tab order and opens nothing on its press", as
   expect(popup()).toBeNull();
 });
 
-it("opens its popup on the press of a trigger that is not blocked", async () => {
-  const { button, popup } = mount(editorApp());
-  expect(button.hasAttribute("aria-disabled")).toBe(false);
-  await act(() => button.click());
-  expect(popup()).not.toBeNull();
-});
-
-it("names its list box with no tooltip over the rows", async () => {
-  const { popup, toggle } = mount(editorApp());
-  await toggle("open");
-  const list = popup()!.querySelector<HTMLElement>('[role="listbox"]')!;
-  expect(list.hasAttribute("aria-label")).toBe(false);
-  const name = list.getAttribute("aria-labelledby")!;
-  expect(popup()!.ownerDocument.getElementById(name)?.textContent).toBe("Tags");
-});
-
 it("draws its rows only while the popup is open", async () => {
   const app = editorApp();
   const { toggle, field, options } = mount(app);

@@ -5,7 +5,7 @@ import { createElement as h, createRef } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { PageKey, PinnedPopoverHandle } from "./pinned-popover.tsx";
-import { PinnedPopover } from "./pinned-popover.tsx";
+import { besidePlace, PinnedPopover } from "./pinned-popover.tsx";
 
 import { editorApp } from "#__fixtures__/editor-app.ts";
 import { pressTop } from "#__fixtures__/keymap.ts";
@@ -20,19 +20,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function box() {
-  const element = document.body.appendChild(document.createElement("div"));
-  element.style.setProperty("--size-4-2", "8px");
-  vi.spyOn(element, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(100, 50, 600, 400),
-  );
-  return element;
-}
-
 function mount(
-  inset?: HTMLElement,
   options: {
-    beside?: HTMLElement;
     onEscape?: () => boolean;
     initialFocus?: boolean;
     pageKeys?: PageKey[];
@@ -51,8 +40,6 @@ function mount(
           key: "popover",
           anchor,
           handle,
-          inset: inset ? { current: inset } : undefined,
-          beside: options.beside ? { current: options.beside } : undefined,
           onEscape: options.onEscape,
           initialFocus: options.initialFocus,
           pageKeys: options.pageKeys,
@@ -67,65 +54,35 @@ function mount(
   return { app, anchor, handle, shell };
 }
 
-function panel(left: number) {
-  const element = document.body.appendChild(document.createElement("div"));
-  element.style.setProperty("--size-4-2", "8px");
-  vi.spyOn(element, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(left, 50, 320, 400),
-  );
-  return element;
-}
-
-it("stands inset in its box at the right edge, as tall as the box less the gap", async () => {
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(320);
-  const { handle, shell } = mount(box());
-  await act(() => handle.current!.show());
-  const { style } = shell()!;
-  expect(style.top).toBe("58px");
-  expect(style.height).toBe("384px");
-  expect(style.maxWidth).toBe("584px");
-  expect(style.left).toBe("372px");
+it("stands beside a box, level with its anchor, on the side with more room", () => {
+  expect(
+    besidePlace({
+      box: new DOMRect(672, 50, 320, 400),
+      rowTop: 120,
+      bounds: { left: 0, right: 1000 },
+      gap: 8,
+      width: 288,
+      height: 200,
+    }),
+  ).toEqual({ left: 376, top: 120 });
 });
 
-it("leaves its placement to Obsidian without an inset box", async () => {
-  const { handle, shell } = mount();
-  await act(() => handle.current!.show());
-  expect(shell()!.style.height).toBe("");
-  expect(shell()!.style.left).toBe("");
-});
-
-it("stands beside a box, level with its anchor, on the side with more room", async () => {
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(288);
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
-  vi.spyOn(window, "innerWidth", "get").mockReturnValue(1000);
-  const { anchor, handle, shell } = mount(undefined, { beside: panel(672) });
-  vi.spyOn(anchor.current!, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(680, 120, 300, 28),
-  );
-  await act(() => handle.current!.show());
-  expect(shell()!.style.left).toBe("376px");
-  expect(shell()!.style.top).toBe("120px");
-  expect(shell()!.style.getPropertyValue("--zt-pinned-max-height")).toBe(
-    "400px",
-  );
-});
-
-it("stays inside the box's height, and stands right of a box at the left edge", async () => {
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(288);
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
-  vi.spyOn(window, "innerWidth", "get").mockReturnValue(1000);
-  const { anchor, handle, shell } = mount(undefined, { beside: panel(0) });
-  vi.spyOn(anchor.current!, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(8, 420, 300, 28),
-  );
-  await act(() => handle.current!.show());
-  expect(shell()!.style.left).toBe("328px");
-  expect(shell()!.style.top).toBe("250px");
+it("stays inside the box's height, and stands right of a box at the left edge", () => {
+  expect(
+    besidePlace({
+      box: new DOMRect(0, 50, 320, 400),
+      rowTop: 420,
+      bounds: { left: 0, right: 1000 },
+      gap: 8,
+      width: 288,
+      height: 200,
+    }),
+  ).toEqual({ left: 328, top: 250 });
 });
 
 it("asks onEscape first, and closes on an Escape it leaves", async () => {
   let take = true;
-  const { app, handle, shell } = mount(undefined, { onEscape: () => take });
+  const { app, handle, shell } = mount({ onEscape: () => take });
   await act(() => handle.current!.show());
   const pressed = pressTop(app, { key: "Escape" }, shell()!);
   expect(pressed.defaultPrevented).toBe(true);
@@ -146,7 +103,7 @@ it("leaves Escape to an input method composing", async () => {
 });
 
 it("leaves focus where it is as it opens, with initialFocus off", async () => {
-  const { anchor, handle } = mount(undefined, { initialFocus: false });
+  const { anchor, handle } = mount({ initialFocus: false });
   anchor.current!.focus();
   await act(() => handle.current!.show());
   expect(document.activeElement).toBe(anchor.current);
@@ -154,7 +111,7 @@ it("leaves focus where it is as it opens, with initialFocus off", async () => {
 
 it("lets the page hear its page keys, which no hotkey behind it takes", async () => {
   const hotkey = vi.fn(() => false);
-  const { app, handle, shell } = mount(undefined, {
+  const { app, handle, shell } = mount({
     pageKeys: [{ modifiers: ["Ctrl"], key: "Enter" }],
   });
   app.scope.register(["Ctrl"], "Enter", hotkey);

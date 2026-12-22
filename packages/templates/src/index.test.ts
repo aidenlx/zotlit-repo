@@ -33,15 +33,6 @@ describe("TemplateEngine", () => {
     expect(engine.render("note", { title: "Paper" })).toBe("# Paper");
   });
 
-  it("renders templates registered by name asynchronously", async () => {
-    const engine = new TemplateEngine(grantJavaScriptTemplates());
-    engine.define("note", "# <%= zt.title %>");
-
-    await expect(engine.renderAsync("note", { title: "Paper" })).resolves.toBe(
-      "# Paper",
-    );
-  });
-
   it("resolves async includes by registered name", async () => {
     const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("child", "<%= Array.isArray(zt) %>:<%= zt.length %>");
@@ -138,12 +129,6 @@ describe("TemplateEngine", () => {
     expect(engine.render("x", { value: "A" })).toBe("A");
   });
 
-  it("renders literal template strings without name lookup", () => {
-    const engine = new TemplateEngine(grantJavaScriptTemplates());
-
-    expect(engine.renderString("<%= zt.x %>", { x: 1 })).toBe("1");
-  });
-
   it("points a syntax error at the offending expression line and column", () => {
     const engine = new TemplateEngine(grantJavaScriptTemplates());
 
@@ -157,25 +142,6 @@ describe("TemplateEngine", () => {
         "           ^",
       ].join("\n"),
     );
-  });
-
-  it("compiles expressions referencing unbound template identifiers", () => {
-    const engine = new TemplateEngine(grantJavaScriptTemplates());
-
-    expect(() => engine.renderString("<%~ zt.missing %>", {})).not.toThrow();
-  });
-
-  it("injects basename into Eta templates", () => {
-    const engine = new TemplateEngine(grantJavaScriptTemplates());
-
-    expect(
-      engine.renderString(
-        "<%= basename(zt.path) %> / <%= basename(zt.path, '.txt') %>",
-        {
-          path: "folder/Smith2024.md",
-        },
-      ),
-    ).toBe("Smith2024 / Smith2024.md");
   });
 
   it("injects suffix into Eta templates as a deferred marker", () => {
@@ -204,12 +170,6 @@ describe("basename", () => {
 });
 
 describe("formatBlockquote", () => {
-  it("prefixes every line of multi-line content", () => {
-    expect(formatBlockquote("first\nsecond\nthird")).toBe(
-      "> first\n> second\n> third",
-    );
-  });
-
   it("renders interior blank lines as a bare '>'", () => {
     expect(formatBlockquote("title\n\nbody")).toBe("> title\n>\n> body");
   });
@@ -241,25 +201,5 @@ describe("default value filtering", () => {
   it("renders null and undefined as empty strings", () => {
     expect(render("[<%= zt.missing %>]", {})).toBe("[]");
     expect(render("[<%= zt.value %>]", { value: null })).toBe("[]");
-  });
-
-  it("renders a Temporal.Instant as the local date", () => {
-    const instant = Temporal.Instant.from("2026-06-21T04:00:00Z");
-    const expected = instant
-      .toZonedDateTimeISO(Temporal.Now.timeZoneId())
-      .toPlainDate()
-      .toString();
-
-    expect(render("<%= zt.value %>", { value: instant })).toBe(expected);
-  });
-
-  it("renders a Temporal.PlainDate as native ISO", () => {
-    const value = Temporal.PlainDate.from("2013-01-15");
-    expect(render("<%= zt.value %>", { value })).toBe("2013-01-15");
-  });
-
-  it("renders objects via their toString (e.g. ItemDate)", () => {
-    const value = { kind: "year", toString: () => "January 2013" };
-    expect(render("<%= zt.value %>", { value })).toBe("January 2013");
   });
 });

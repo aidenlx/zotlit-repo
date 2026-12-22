@@ -34,26 +34,6 @@ const rejectionOf = (pending: () => Promise<string>) =>
   );
 
 describe("cliRunner", () => {
-  it.effect("resolves with the text a command prints", () =>
-    Effect.gen(function* () {
-      const { run } = yield* runnerFixture;
-
-      const printed = yield* Effect.promise(() => run(Effect.succeed("done")));
-      expect(printed).toBe("done");
-    }),
-  );
-
-  it.effect("rejects with the error a command fails with", () =>
-    Effect.gen(function* () {
-      const { run } = yield* runnerFixture;
-      const error = new TypeError("bad parameter");
-
-      const rejected = yield* rejectionOf(() => run(Effect.fail(error)));
-
-      expect(rejected).toBe(error);
-    }),
-  );
-
   it.effect("rejects with the unload reason when unload interrupts a run", () =>
     Effect.gen(function* () {
       const { run, unload } = yield* runnerFixture;

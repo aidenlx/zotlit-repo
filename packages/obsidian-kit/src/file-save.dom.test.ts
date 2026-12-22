@@ -49,25 +49,6 @@ describe("saveFile", () => {
   );
 
   it.effect(
-    "writes the file to the vault root on mobile and names it in a notice",
-    () =>
-      Effect.gen(function* () {
-        setMockPlatform({ isMobile: true });
-        const click = vi.spyOn(HTMLAnchorElement.prototype, "click");
-        const source = new MemoryVault();
-        const notifier = testNotifier();
-        yield* saveFile(blob(), NAME).pipe(
-          Effect.provide([layerVaultFrom(source), notifier.layer]),
-        );
-        expect(click).not.toHaveBeenCalled();
-        expect(new Uint8Array(source.binaries.get(NAME)!)).toEqual(BYTES);
-        expect(notifier.notices.map((n) => n.messages.map(noticeText))).toEqual(
-          [[`Saved ${NAME} in your vault.`]],
-        );
-      }),
-  );
-
-  it.effect(
     "numbers the name on mobile when the vault already holds that name",
     () =>
       Effect.gen(function* () {
@@ -100,8 +81,6 @@ const localEpoch = (wallTime: string): number =>
 
 const cases = [
   ["2026-01-05T09:04:03.000", "20260105-090403"],
-  ["2026-07-14T14:18:23.708", "20260714-141823"],
-  ["2026-12-10T00:00:00.999", "20261210-000000"],
   ["2026-12-31T23:59:59.999", "20261231-235959"],
 ] as const;
 

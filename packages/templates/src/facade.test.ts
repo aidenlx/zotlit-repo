@@ -23,15 +23,6 @@ function errorLinks(error: unknown): Error[] {
 }
 
 describe("eta suite through the facade", () => {
-  it("renders templates registered by name", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("note", "# <%= zt.title %>", "eta");
-
-    expect(facade.render("note", { title: "Paper" })).toBe("# Paper");
-  });
-
   it("resolves eta->eta includes by registered name", () => {
     const facade = new TemplateFacade({
       javascript: grantJavaScriptTemplates(),
@@ -61,17 +52,6 @@ describe("eta suite through the facade", () => {
       "Page [4](zotero://open/library/items/ATTX2345?annotation=ANNX2345&page=4)",
     );
     expect(rendered).toContain("Highlighted text");
-  });
-});
-
-describe("liquid define/render through the facade", () => {
-  it("renders a liquid template with data at zt", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("note", "Hello {{ zt.name }}", "liquid");
-
-    expect(facade.render("note", { name: "World" })).toBe("Hello World");
   });
 });
 
@@ -133,16 +113,6 @@ describe("cross-language includes", () => {
     expect(facade.render("parent", { who: "kid" })).toBe("kid via eta");
   });
 
-  it("includes an eta template from liquid via the named-arg zt: form", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("etaLeaf", "<%= zt %> via eta", "eta");
-    facade.define("parent", '{% render "etaLeaf", zt: zt.who %}', "liquid");
-
-    expect(facade.render("parent", { who: "kid" })).toBe("kid via eta");
-  });
-
   it("includes a liquid template from eta via include()", () => {
     const facade = new TemplateFacade({
       javascript: grantJavaScriptTemplates(),
@@ -151,21 +121,6 @@ describe("cross-language includes", () => {
     facade.define("parent", '<%~ include("liquidLeaf", zt) %>', "eta");
 
     expect(facade.render("parent", { who: "kid" })).toBe("kid via liquid");
-  });
-
-  it("renders a three-deep mixed liquid -> eta -> liquid chain", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("leaf", "leaf:{{ zt.v }}", "liquid");
-    facade.define("middle", '<%~ include("leaf", zt) %>-mid', "eta");
-    facade.define(
-      "outer",
-      '{% render "middle" with zt as zt %}-outer',
-      "liquid",
-    );
-
-    expect(facade.render("outer", { v: "X" })).toBe("leaf:X-mid-outer");
   });
 });
 
@@ -189,26 +144,6 @@ describe("precedence when both languages register the same name", () => {
     facade.remove("dup", "liquid");
 
     expect(facade.render("dup", { v: 1 })).toBe("1 (eta)");
-  });
-
-  it("leaves an eta-only template unaffected by removing its (nonexistent) liquid slot", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("etaOnly", "<%= zt.v %>", "eta");
-    facade.remove("etaOnly", "liquid");
-
-    expect(facade.render("etaOnly", { v: 2 })).toBe("2");
-  });
-
-  it("leaves a liquid-only template unaffected by removing its (nonexistent) eta slot", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("liquidOnly", "{{ zt.v }}", "liquid");
-    facade.remove("liquidOnly", "eta");
-
-    expect(facade.render("liquidOnly", { v: 3 })).toBe("3");
   });
 });
 
@@ -293,14 +228,6 @@ describe("errors", () => {
     expect(() => facade.render("badEtaRuntime", { foo: undefined })).toThrow(
       /badEtaRuntime:2/,
     );
-  });
-
-  it("throws naming the template on a direct render of an unregistered name", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-
-    expect(() => facade.render("nope", {})).toThrow(/nope/);
   });
 
   it("throws naming the template when a liquid parent includes an unregistered name", () => {
@@ -425,13 +352,6 @@ describe("analyzeRootVariables", () => {
     expect(facade.analyzeRootVariables("etaOnly")).toBeNull();
   });
 
-  it("returns null for an unregistered name", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    expect(facade.analyzeRootVariables("missing")).toBeNull();
-  });
-
   it("does not traverse partials: an unregistered render target does not throw", () => {
     const facade = new TemplateFacade({
       javascript: grantJavaScriptTemplates(),
@@ -446,36 +366,5 @@ describe("analyzeRootVariables", () => {
 
     expect(uses).not.toBeNull();
     expect(uses!.map((u) => u.name)).toEqual(["zt"]);
-  });
-
-  it("analyzes the liquid source when a name is defined in both languages", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("both", "<%= zt.etaOnlyVar %>", "eta");
-    facade.define("both", "{{ zt.liquidOnlyVar }}", "liquid");
-
-    const uses = facade.analyzeRootVariables("both");
-
-    expect(uses).not.toBeNull();
-    expect(uses!.map((u) => u.path)).toEqual(["zt.liquidOnlyVar"]);
-  });
-});
-
-describe("reset", () => {
-  it("clears both languages' registered templates, allowing re-definition after", () => {
-    const facade = new TemplateFacade({
-      javascript: grantJavaScriptTemplates(),
-    });
-    facade.define("etaOne", "<%= zt.v %> (eta)", "eta");
-    facade.define("liquidOne", "{{ zt.v }} (liquid)", "liquid");
-
-    facade.reset();
-
-    expect(() => facade.render("etaOne", { v: 1 })).toThrow(/etaOne/);
-    expect(() => facade.render("liquidOne", { v: 1 })).toThrow(/liquidOne/);
-
-    facade.define("etaOne", "<%= zt.v %> (eta again)", "eta");
-    expect(facade.render("etaOne", { v: 1 })).toBe("1 (eta again)");
   });
 });

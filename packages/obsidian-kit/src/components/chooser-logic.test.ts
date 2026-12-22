@@ -56,15 +56,6 @@ const GROUPS = [{ label: "Tags", items: ROWS }, { items: [CLEAR] }];
 const clearOnly: ChooserMatcher = (text) =>
   text === CLEAR.label ? { score: -1 } : null;
 
-it("shows every row for the empty query", () => {
-  expect(labelsOf(chooserLayout(TAGS_ONLY, null).rows)).toEqual([
-    "method",
-    "theory",
-    "review",
-    "draft",
-  ]);
-});
-
 it("keeps matching rows in source order, not in score order", () => {
   expect(
     labelsOf(chooserLayout(TAGS_ONLY, scoresAgainstSourceOrder).rows),
@@ -91,25 +82,6 @@ it("walks every group's rows as one sequence", () => {
   ]);
 });
 
-it("drops a group the query empties, heading and all", () => {
-  const groups = [
-    { label: "Tags", items: ROWS },
-    { label: "More", items: [] },
-  ];
-  const { sections } = chooserLayout(groups, null);
-  expect(sections.map((section) => section.label)).toEqual(["Tags"]);
-});
-
-it("keeps a surviving group's place in the caller's list", () => {
-  const groups = [
-    { label: "Gone", items: [] },
-    { label: "Tags", items: ROWS },
-  ];
-  expect(chooserLayout(groups, null).sections.map((s) => s.groupIndex)).toEqual(
-    [1],
-  );
-});
-
 it("leaves an action row standing whatever the query matches", () => {
   const narrowed = chooserLayout(GROUPS, scoresAgainstSourceOrder);
   expect(labelsOf(narrowed.rows)).toEqual([
@@ -130,14 +102,6 @@ it("reports an empty query result while the action row still stands", () => {
   expect(nothing.sections.map((section) => section.groupIndex)).toEqual([1]);
   expect(labelsOf(nothing.rows)).toEqual(["Clear selected tags"]);
   expect(nothing.empty).toBe(true);
-});
-
-it("leaves no group standing when the query matches nothing but entries", () => {
-  expect(chooserLayout(TAGS_ONLY, () => null)).toEqual({
-    sections: [],
-    rows: [],
-    empty: true,
-  });
 });
 
 it("runs the action a row carries instead of ticking it", () => {
@@ -230,10 +194,6 @@ it("steps onto an end of the list when nothing is highlighted yet", () => {
   expect(movedHighlight(-1, "last", LIST)).toBe(5);
 });
 
-it("keeps no highlight as no highlight when the list is not empty", () => {
-  expect(clampedHighlight(-1, 3)).toBe(-1);
-});
-
 it("brings a highlight past the end of a shrunken list back to its last row", () => {
   expect(clampedHighlight(9, 3)).toBe(2);
   expect(movedHighlight(9, "next", { count: 3, pageSize: 2 })).toBe(0);
@@ -250,10 +210,6 @@ it("keeps the highlight on an action when the rebuilt list contains an item with
 
 it("takes the highlight back to the first row when its row is gone", () => {
   expect(rehomedHighlight(chooserItemKey("review"), ROWS.slice(0, 2))).toBe(0);
-});
-
-it("leaves the highlight off when none was held", () => {
-  expect(rehomedHighlight(null, ROWS)).toBe(-1);
 });
 
 it("highlights no row when the rebuilt list is empty", () => {

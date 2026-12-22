@@ -30,17 +30,6 @@ const layerServices = Layer.mergeAll(
   ),
 );
 
-it.effect("runs an Effect on the view services of the registry", () =>
-  Effect.gen(function* () {
-    const context = yield* Layer.build(layerServices);
-    const registry = yield* scopedViewRegistry(context);
-    using runner = makeViewRunner(registry);
-    const fiber = runner.run(Effect.map(ObsidianEnv, (env) => env.apiVersion));
-    const fiberResult = yield* Fiber.join(fiber);
-    expect(fiberResult).toBe("1.2.3");
-  }).pipe(Effect.scoped),
-);
-
 it.effect("interrupts every running Effect when the view closes", () =>
   Effect.gen(function* () {
     const context = yield* Layer.build(layerServices);

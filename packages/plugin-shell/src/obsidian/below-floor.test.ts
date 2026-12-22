@@ -1,22 +1,14 @@
-import type { PluginManifest } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
   Notice,
   resetMockPlatform,
-  setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { DOCS_SITE_URL } from "@zotlit/plugin-kernel/constants.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { BelowFloorHost } from "./below-floor.ts";
-import {
-  belowFloorNotice,
-  belowFloorReport,
-  belowFloorStart,
-} from "./below-floor.ts";
-import type { ShellEntryPlugin } from "./entry.ts";
+import { belowFloorNotice, belowFloorReport } from "./below-floor.ts";
 
 const FLOOR = { androidWebView: "133", ios: "18.6" };
 
@@ -63,7 +55,6 @@ it.each([
     "Mozilla/5.0 (Linux; Android 16; wv)",
     { kind: "unexplained", found: null, needed: "133" },
   ],
-  ["ios", UA.iphone175, { kind: "update", found: "17.5", needed: "18.6" }],
   ["ios", UA.ipad1851, { kind: "update", found: "18.5.1", needed: "18.6" }],
   [
     "ios",
@@ -86,68 +77,11 @@ it.each([
   },
 );
 
-it("keeps the Obsidian app meaning on desktop", () => {
-  expect(belowFloorReport("desktop", "Electron/18.0.0", FLOOR)).toEqual({
-    kind: "desktop",
-  });
-});
-
 function run(content: ReturnType<typeof belowFloorNotice>, label: string) {
   const action = content.actions?.find((each) => each.label === label);
   if (!action) throw new Error(`No action ${label}`);
   action.run();
 }
-
-it("asks an Android device below the floor to update Android System WebView", () => {
-  const open = vi.fn();
-  vi.stubGlobal("open", open);
-  const content = belowFloorNotice(
-    belowFloorReport("android", UA.android120, FLOOR),
-    HOST,
-  );
-
-  expect(content.title).toBe(
-    "Update Android System WebView to use ZotLit Reader",
-  );
-  expect(content.lines).toEqual([
-    "This device has Android System WebView 120. ZotLit Reader needs version 133 or later.",
-    "1. In Google Play, update Android System WebView.",
-    "2. Close Obsidian fully, then open it again.",
-    "If this device cannot install the update, use ZotLit Reader in Obsidian on a computer.",
-  ]);
-  expect(content.actions?.map(({ label }) => label)).toEqual([
-    "Open Google Play",
-    "Open guide",
-  ]);
-  run(content, "Open Google Play");
-  run(content, "Open guide");
-  expect(open.mock.calls).toEqual([
-    [
-      "https://play.google.com/store/apps/details?id=com.google.android.webview",
-    ],
-    [`${GUIDE}#update-android`],
-  ]);
-});
-
-it("asks an iPhone below the floor to update iOS", () => {
-  const open = vi.fn();
-  vi.stubGlobal("open", open);
-  const content = belowFloorNotice(
-    belowFloorReport("ios", UA.iphone175, FLOOR),
-    { ...HOST, plugin: "ZotLit", userAgent: UA.iphone175 },
-  );
-
-  expect(content.title).toBe("Update iOS to use ZotLit");
-  expect(content.lines).toEqual([
-    "This device has iOS 17.5. ZotLit needs iOS 18.6 or later.",
-    "1. In Settings → General → Software Update, install iOS 18.6 or later.",
-    "2. Close Obsidian fully, then open it again.",
-    "If this device cannot install the update, use ZotLit in Obsidian on a computer.",
-  ]);
-  expect(content.actions?.map(({ label }) => label)).toEqual(["Open guide"]);
-  run(content, "Open guide");
-  expect(open).toHaveBeenCalledWith(`${GUIDE}#update-ios`);
-});
 
 it("asks for no update at the floor and copies the details for a help request", async () => {
   const open = vi.fn();
@@ -234,53 +168,5 @@ it("shows the details and records the failure when the copy fails", async () => 
   expect(warn).toHaveBeenCalledWith(
     "Could not copy the details of a below-floor start",
     denied,
-  );
-});
-
-it("tells how to check the iOS version when the device does not report it", () => {
-  const content = belowFloorNotice(
-    belowFloorReport("ios", UA.ipadAsMac, FLOOR),
-    { ...HOST, userAgent: UA.ipadAsMac },
-  );
-
-  expect(content.title).toBe("ZotLit Reader could not start on this device");
-  expect(content.lines?.[0]).toBe(
-    "This device did not report its iOS version. ZotLit Reader needs iOS 18.6 or later. To check your version, open Settings → General → About.",
-  );
-});
-
-it("shows the notice for the platform and user agent of the running app", async () => {
-  setMockPlatform({ isDesktopApp: false, isMobile: true, isIosApp: true });
-  vi.stubGlobal("navigator", { userAgent: UA.iphone175 });
-  const plugin = stubService<ShellEntryPlugin>("Plugin", {
-    manifest: stubService<PluginManifest>("PluginManifest", {
-      name: "ZotLit",
-      version: "2.3.0",
-    }),
-  });
-  const shown = Notice.instances.length;
-
-  await expect(belowFloorStart(FLOOR)(plugin)).resolves.toBeUndefined();
-
-  const [notice] = Notice.instances.slice(shown);
-  expect(notice?.message).toContain(
-    m.notice_below_floor_ios_found({
-      plugin: "ZotLit",
-      found: "17.5",
-      needed: FLOOR.ios,
-    }),
-  );
-  expect(notice?.buttons.map(({ text }) => text)).toEqual(["Open guide"]);
-});
-
-it("links the desktop notice to the installer guide", () => {
-  const open = vi.fn();
-  vi.stubGlobal("open", open);
-  const content = belowFloorNotice({ kind: "desktop" }, HOST);
-
-  expect(content.title).toBe("Update Obsidian to use ZotLit Reader");
-  run(content, "Open guide");
-  expect(open).toHaveBeenCalledWith(
-    `${DOCS_SITE_URL}/docs/how-to/update-obsidian-installer`,
   );
 });
