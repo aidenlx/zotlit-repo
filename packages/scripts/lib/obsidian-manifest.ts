@@ -57,7 +57,6 @@ export function mobileFloorTargets(floor: MobileFloor): string[] {
 
 type ManifestField = keyof typeof PluginManifestSchema.Type;
 
-/** The place of each manifest field in the package.json of a plugin app, and the value to write there. */
 const SOURCE_FIELDS: Record<
   ManifestField,
   { readonly path: string; readonly write: string }
@@ -164,12 +163,6 @@ function descriptionErrors(description: string, name: unknown): string[] {
 
 const standardIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
-/**
- * What is wrong with the manifest fields in the package.json of a plugin app.
- * The type check of our code knows each API of `obsidianTypes`, so an older
- * `minAppVersion` lets code call an API that the oldest supported Obsidian does
- * not have.
- */
 export function manifestSourceErrors({
   file,
   data,

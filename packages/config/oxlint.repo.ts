@@ -103,7 +103,6 @@ const envReadExceptions = [
 
 const envDeclared = envDeclaredOverride(envReadExceptions);
 
-/** The code of the plugins and the Companion: no test, no tool and no copied file. */
 const shippedCode = {
   files: ["**/src/**/*.{ts,tsx,js}"],
   excludeFiles: [

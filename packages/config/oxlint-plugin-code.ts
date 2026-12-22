@@ -337,7 +337,6 @@ const OBSIDIAN_GUIDELINE_RULES: DummyRuleMap = {
   "obsidianmd/sample-names": "error",
 };
 
-/** Obsidian's guideline rules check the code that ships, not tests. */
 export function obsidianGuidelines(): OxlintOverride {
   return {
     files: ["src/**"],

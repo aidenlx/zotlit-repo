@@ -211,7 +211,7 @@ const noSaveData: AstRule = {
 
 const vaultName = /^(?:v|\w*V)ault$/;
 
-/** The upstream rule finds a Vault by its type, which oxlint does not give to a JS plugin; this one finds it by its name. */
+/** The upstream rule needs type information, which oxlint does not give to a JS plugin. */
 const preferTrashFile: AstRule = {
   meta: {
     type: "problem",

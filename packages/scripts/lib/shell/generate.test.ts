@@ -172,8 +172,10 @@ describe("generateShell", () => {
         uses?.startsWith("obsidianmd/obsidian-workflows@"),
       );
       const publish = steps.findIndex(({ name }) => name === "Publish release");
-      // An `if` or `continue-on-error` key on the step would let a release pass it.
-      expect(steps[gate], plugin).toEqual({
+      expect(
+        steps[gate],
+        `${plugin}: another key, such as if or continue-on-error, lets a release pass the gate`,
+      ).toEqual({
         uses: expect.stringMatching(/@[0-9a-f]{40}$/) as string,
         with: { mode: "release", strict: true },
         env: { GITHUB_TOKEN: "${{ github.token }}" },
