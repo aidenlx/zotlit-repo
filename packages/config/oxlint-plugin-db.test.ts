@@ -116,6 +116,9 @@ tester.run("keyed-reads", keyedReads, {
   valid: [
     "const rows = db.all(notes({ keys: jsonList(keys) }));",
     "return keys.map((key) => byKey.get(key));",
+    'for (const row of yield* readRows("tag-names", tagNames({ itemIDs }))) names.push(row.name);',
+    'while (full) { const page = yield* readRows("tag-names", tagPage({ afterTagID })); }',
+    'for (let start = 0; start < ids.length; start += SIZE) yield* readItemIDs("children", children({ itemIDs: jsonList(ids.slice(start, start + SIZE)) }));',
   ],
   invalid: [
     {
@@ -124,6 +127,15 @@ tester.run("keyed-reads", keyedReads, {
     },
     {
       code: "return itemIDs.flatMap((itemID) => db.all(note({ itemID })));",
+      errors: [{ messageId: "keyed" }],
+    },
+    {
+      // the tag search once ran this for each matching tag
+      code: 'for (const { tagID, name } of kept) if ((yield* readRows("tag-use", tagUse({ tagID, libraryIDs }))).length > 0) used.push(name);',
+      errors: [{ messageId: "keyed" }],
+    },
+    {
+      code: "for (let at = 0; at < ids.length; at++) db.get(note({ itemID: ids[at] }));",
       errors: [{ messageId: "keyed" }],
     },
   ],
