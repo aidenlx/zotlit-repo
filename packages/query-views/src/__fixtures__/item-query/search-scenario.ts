@@ -17,8 +17,13 @@ import type {
   ItemQueryRequest,
   QueryDataset,
   QueryResult,
+  SearchRequest as PortRequest,
 } from "@zotlit/item-query";
-import { collectQuery, ItemQuerySearch } from "@zotlit/item-query";
+import {
+  collectQuery,
+  ItemQuerySearch,
+  ItemQueryTuning,
+} from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   FIXTURE_LIBRARY,
@@ -199,6 +204,7 @@ export type SearchRequest = Omit<ItemQueryRequest, "libraries"> &
 export interface SearchAnswer {
   readonly exit: Exit.Exit<QueryResult, unknown>;
   readonly found: readonly FoundUnits[];
+  readonly asked: readonly PortRequest[];
 }
 
 export interface SearchReads {
@@ -216,6 +222,7 @@ export interface SearchReadsOptions {
   readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
   readonly itemIndex?: ItemIndexState;
   readonly beforeReadBelow?: Effect.Effect<void>;
+  readonly tuning?: Partial<Effect.Success<typeof ItemQueryTuning>>;
 }
 
 const ATTACHMENT_PATHS = { dataDir: "/zotero", baseAttachmentPath: null };
@@ -234,13 +241,17 @@ export const searchReads = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const entry = pending.get(job.id)!;
         const found: FoundUnits[] = [];
+        const asked: PortRequest[] = [];
         const search = read.search;
         const record = (units: FoundUnits) =>
           Effect.sync(() => found.push(units));
         const port = search && {
           ...search,
-          find: (request: Parameters<typeof search.find>[0]) =>
-            Effect.tap(search.find(request), record),
+          find: (request: PortRequest) =>
+            Effect.suspend(() => {
+              asked.push(request);
+              return Effect.tap(search.find(request), record);
+            }),
           findNext: (...below: Parameters<typeof search.findNext>) =>
             Effect.andThen(
               options.beforeReadBelow ?? Effect.void,
@@ -260,10 +271,14 @@ export const searchReads = Effect.fnUntraced(function* (
               ...(read.recentRows && { recentRows: read.recentRows }),
             }),
             Effect.provideService(ItemQuerySearch, port ?? null),
+            Effect.provideService(ItemQueryTuning, {
+              ...(yield* ItemQueryTuning),
+              ...options.tuning,
+            }),
             withItemQueryScheduler,
           ),
         );
-        entry.answer = { exit, found };
+        entry.answer = { exit, found, asked };
         return { command: job.command };
       }),
     answer: () => Stream.empty,

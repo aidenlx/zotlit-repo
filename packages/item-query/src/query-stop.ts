@@ -15,6 +15,10 @@ export interface QueryStop extends WorkMeter {
     | Effect.Effect<void, ItemQueryTimeLimit>
     | undefined;
   readonly afterStatement: Effect.Effect<void, ItemQueryStopped>;
+  /** Runs the step of the host between the scan and the rows of the answer. The time of the step does not count against the rows. */
+  readonly uncounted?: <A, E, R>(
+    run: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, R>;
 }
 
 export const ItemQueryStop = Context.Reference<(() => QueryStop) | undefined>(
@@ -29,7 +33,7 @@ export function deadlineStop(
   limitMs: number,
   now: () => number = () => performance.now(),
 ): QueryStop {
-  const deadline = now() + limitMs;
+  let deadline = now() + limitMs;
   let charges = 0;
   return {
     limitMs,
@@ -40,6 +44,16 @@ export function deadlineStop(
     afterStatement: Effect.suspend(() =>
       now() > deadline ? Effect.fail(ItemQueryStopped.make({})) : Effect.void,
     ),
+    uncounted: (run) =>
+      Effect.suspend(() => {
+        const left = deadline - now();
+        return Effect.ensuring(
+          run,
+          Effect.sync(() => {
+            deadline = now() + left;
+          }),
+        );
+      }),
   };
 }
 

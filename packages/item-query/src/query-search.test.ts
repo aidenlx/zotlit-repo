@@ -29,6 +29,7 @@ import type {
   SearchIndexCoverage,
   SearchKind,
   SearchPort,
+  SearchRequest,
 } from "./index.ts";
 import {
   ANNOTATIONS,
@@ -155,6 +156,7 @@ function fixedPort(
         next: null,
       }),
     findNext: () => Effect.succeed({ hits: [], indexes: [], next: null }),
+    namedPapers: () => Effect.succeed(null),
   };
 }
 
@@ -525,15 +527,17 @@ describe("the filter of a search", () => {
       dataset: ITEMS,
       search: "formatted",
       filter: 'tags.contains("to-read")',
+      reads: ["candidate-set", "candidate-set"],
     },
     {
       dataset: ANNOTATIONS,
       search: "formatted",
       filter: 'type == "highlight" || type == "underline"',
+      reads: [],
     },
   ])(
-    "reads no candidates of the filter $filter with a search, and tests the filter on the rows of the search",
-    async ({ dataset, search, filter }) => {
+    "counts no rows for the filter $filter with a search, reads its papers one time for each Library when it names them, and tests it on the rows of the search",
+    async ({ dataset, search, filter, reads }) => {
       const libraries = [personal, group];
       const searched = await outcome(
         { libraries, search, filter, fields: [] },
@@ -563,9 +567,49 @@ describe("the filter of a search", () => {
         filtered: Array.isArray(searchedKeys)
           ? searchedKeys.every((key) => keys(filtered).includes(key))
           : searchedKeys,
-      }).toEqual({ reads: [], some: true, filtered: true });
+      }).toEqual({ reads, some: true, filtered: true });
     },
   );
+});
+
+describe("the small set of papers of a search", () => {
+  it.each<[string, readonly string[] | null, Setup?]>([
+    ["journal collection:Thesis author:hopper", ["CHP2YEAR"]],
+    [
+      "formatted collection:Thesis",
+      ["ART2FULL", "CHP2YEAR", "TRS2SHED"],
+      { dataset: ANNOTATIONS },
+    ],
+    [
+      "journal tag:to-read",
+      ["ART2FULL", "ART2FULL", "BK2MNTH2", "TRS2SHED"],
+      { tuning: { searchSetPapers: 4 } },
+    ],
+    ["journal tag:to-read", null, { tuning: { searchSetPapers: 3 } }],
+    [
+      "journal author:hopper",
+      null,
+      { model: { states: { items: { _tag: "Building", done: 1, total: 9 } } } },
+    ],
+  ])("of %s is %j", async (search, papers, setup) => {
+    const model = searchModel(annotated.sqlite, setup?.model);
+    const asked: SearchRequest[] = [];
+    const find: SearchPort["find"] = (request) => {
+      asked.push(request);
+      return model.find(request);
+    };
+    await result(
+      { libraries: [personal, group], search, fields: [] },
+      { ...setup, database: annotated, port: { ...model, find } },
+    );
+    const key = annotated.sqlite.prepare(
+      "select key from items where itemID = ?",
+    );
+    expect(
+      asked[0]!.within?.map((itemID) => key.get(itemID)!.key).toSorted() ??
+        null,
+    ).toEqual(papers);
+  });
 });
 
 describe("the state of the search indexes", () => {

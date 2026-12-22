@@ -26,6 +26,8 @@ import {
   indexFailed,
   markUnits,
   marksFailed,
+  namedPapers,
+  namesFailed,
   searchUnits,
 } from "#worker/unit-search.ts";
 
@@ -112,6 +114,12 @@ export const layerFixtureItemSearch: Layer.Layer<
         onUnits((readWith) => searchUnits(readWith, request)),
       find: (request) => findFrom(request),
       findNext: (request, cursor) => findFrom(request, cursor),
+      namedPapers: (request) =>
+        onUnits((readWith) =>
+          namedPapers(readWith, request, {
+            items: { _tag: "Ready", updating: false },
+          }),
+        ).pipe(Effect.catch((error) => namesFailed(error))),
       marks: (request) =>
         onUnits((readWith) => markUnits(readWith, request)).pipe(
           Effect.catch(marksFailed(request)),
