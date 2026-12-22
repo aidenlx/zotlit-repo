@@ -2,7 +2,6 @@ import preact from "@preact/preset-vite";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-import { sqlPlugin } from "@zotlit/config/sql-module";
 import { buildConstants, testDefaults } from "@zotlit/config/vitest";
 import {
   obsidianMock,
@@ -30,7 +29,6 @@ export default defineConfig({
   plugins: [
     effectEntry("renderer", { vitest: true, scopes: pluginCode }),
     preact(),
-    sqlPlugin(),
   ],
   test: {
     ...testDefaults,
