@@ -27,6 +27,7 @@ import type { SortKey } from "./fields.ts";
 import type { FilterNode } from "./filter-plan.ts";
 import type { Matches } from "./matches.ts";
 import { allMatches, firstMatches } from "./matches.ts";
+import { newestPapersBound, walkGivesUp } from "./newest-papers.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type { QueryStop, ItemQueryTimeLimit } from "./query-stop.ts";
 import type { QueryConsumer, QuerySummary } from "./query.ts";
@@ -331,12 +332,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           { concurrency: 1 },
         );
         const hasCandidateSet = plans.some((plan) => plan !== null);
-        const { newestPapersPerMatch, newestPapersMax } = tuning;
-        const readLimit = hasCandidateSet
-          ? Math.min(needed * newestPapersPerMatch, newestPapersMax)
-          : newestPapersMax;
-        const matchesTooRare = () =>
-          totalCount * newestPapersPerMatch < walked.size;
+        const readLimit = newestPapersBound(needed, hasCandidateSet, tuning);
         const papers = port && (yield* port.newestPapers(readLimit));
         if (papers === null) return "incomplete";
         const readsAllPapers = papers.length < readLimit;
@@ -351,7 +347,18 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           for (const { itemID } of chunk) walked.add(itemID);
           if (readsAllPapers && walked.size === papers.length) break;
           if (totalCount >= needed) return "limit-reached";
-          if (hasCandidateSet && matchesTooRare()) return "incomplete";
+          if (
+            walkGivesUp(
+              {
+                matches: totalCount,
+                walked: walked.size,
+                needed,
+                bound: readLimit,
+              },
+              tuning,
+            )
+          )
+            return "incomplete";
         }
         return readsAllPapers ? "complete" : "incomplete";
       });

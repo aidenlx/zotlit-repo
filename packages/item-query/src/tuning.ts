@@ -18,6 +18,7 @@ export interface Tuning {
   readonly searchSetPapers: number;
   readonly newestPapersPerMatch: number;
   readonly newestPapersMax: number;
+  readonly newestPapersFirstLook: number;
 }
 
 export const PRODUCTION_TUNING: Tuning = {
@@ -33,6 +34,7 @@ export const PRODUCTION_TUNING: Tuning = {
   searchSetPapers: 1000,
   newestPapersPerMatch: 32,
   newestPapersMax: 10_000,
+  newestPapersFirstLook: 0.1,
 };
 
 export const ItemQueryTuning = Context.Reference<Tuning>(
