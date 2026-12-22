@@ -7,7 +7,7 @@ import { $ } from "zx";
 
 import { affectedBase, DEFAULT_AFFECTED_REF } from "#affected-base";
 import { checkAgentDocs } from "#agent-docs";
-import { checkGlossaryMap } from "#agent-guide-policy";
+import { checkGlossaryMap, checkPolicyLists } from "#agent-guide-policy";
 import { checkSkill, coversSkill, SKILL_CEILINGS } from "#agent-guide-size";
 import { checkFixturePages } from "#fixture/vault-pages";
 import { getWorkspaceRoot } from "#package-roots";
@@ -128,6 +128,7 @@ for (const path of (added.stdout + untracked.stdout)
 const readText = (path: string) => readFileSync(join(root, path), "utf8");
 failures.push(
   ...checkGlossaryMap(readText("GLOSSARY-MAP.md"), result.files),
+  ...checkPolicyLists(result.files, readText),
   ...checkFixturePages(result.files, readText),
 );
 
