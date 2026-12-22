@@ -3,7 +3,9 @@ import { Effect } from "effect";
 
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readRows } from "./database.ts";
-import { creatorNames, creatorUse, maxCreatorID } from "./sql/queries.gen.ts";
+import { creatorNames } from "./sql/creatorNames.sql";
+import { creatorUse } from "./sql/creatorUse.sql";
+import { maxCreatorID } from "./sql/maxCreatorID.sql";
 
 import { jsonList } from "#queries/_shared.ts";
 

@@ -6,7 +6,7 @@ import { readRows } from "./database.ts";
 import { HYDRATE_CHUNK_SIZE } from "./hydrate-chunk.ts";
 import type { ScanRow } from "./scan-page.ts";
 import { childRow, SCAN_PAGE_SIZE } from "./scan-page.ts";
-import { itemNotes } from "./sql/queries.gen.ts";
+import { itemNotes } from "./sql/itemNotes.sql";
 
 import { jsonList } from "#queries/_shared.ts";
 

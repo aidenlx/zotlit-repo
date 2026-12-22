@@ -6,8 +6,11 @@ import type { FileSystem } from "effect";
 import { Context, Effect, Layer } from "effect";
 import type { TFile } from "obsidian";
 
-import { annotationHasCacheImage, parseAnnotationPosition } from "@zotlit/db";
 import type { Annotation, AnnotationResolvers, TemplateLink } from "@zotlit/db";
+import {
+  annotationHasCacheImage,
+  parseAnnotationPosition,
+} from "@zotlit/db/domain";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import type { AttachmentPathContext } from "@zotlit/db/path";
 import { markdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";

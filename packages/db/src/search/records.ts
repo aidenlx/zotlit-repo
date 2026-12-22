@@ -4,7 +4,8 @@ import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
 import { createMissingKeyIndex } from "./index-tables.ts";
-import { indexedItemCount, pendingItemCount } from "./sql/queries.gen.ts";
+import { indexedItemCount } from "./sql/indexedItemCount.sql";
+import { pendingItemCount } from "./sql/pendingItemCount.sql";
 import { writeUnits } from "./units.ts";
 
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";

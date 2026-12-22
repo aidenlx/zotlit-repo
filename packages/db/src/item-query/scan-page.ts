@@ -4,7 +4,8 @@ import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readRows } from "./database.ts";
-import { scanPage, universeRows } from "./sql/queries.gen.ts";
+import { scanPage } from "./sql/scanPage.sql";
+import { universeRows } from "./sql/universeRows.sql";
 
 import { jsonList } from "#queries/_shared.ts";
 

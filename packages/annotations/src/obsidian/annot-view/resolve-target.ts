@@ -1,7 +1,7 @@
 import type { ReaderSessionTarget } from "#core/reader-session/session.ts";
 
-import { USER_LIBRARY_ID } from "@zotlit/db";
 import type { Library } from "@zotlit/db";
+import { USER_LIBRARY_ID } from "@zotlit/db/domain";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { AttachmentLock } from "./state.ts";

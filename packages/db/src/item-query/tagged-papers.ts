@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 
 import { readRows } from "./database.ts";
-import { taggedPapers } from "./sql/queries.gen.ts";
+import { taggedPapers } from "./sql/taggedPapers.sql";
 
 export const readTaggedPapers = Effect.fnUntraced(function* ({
   libraryID,

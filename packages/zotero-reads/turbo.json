@@ -19,7 +19,6 @@
     },
     "generate:machine-table": {
       "dependsOn": [
-        "@zotlit/db#generate:queries",
         "@zotlit/filter-expression#generate:parser",
         "@zotlit/zotero-compat#generate:client-data",
         "@zotlit/zotero-types#generate:csl",

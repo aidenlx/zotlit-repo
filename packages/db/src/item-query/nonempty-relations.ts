@@ -5,11 +5,9 @@ import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readItemIDs } from "./database.ts";
 import { SCAN_PAGE_SIZE } from "./scan-page.ts";
-import {
-  papersWithAnnotations,
-  papersWithAttachments,
-  papersWithNotes,
-} from "./sql/queries.gen.ts";
+import { papersWithAnnotations } from "./sql/papersWithAnnotations.sql";
+import { papersWithAttachments } from "./sql/papersWithAttachments.sql";
+import { papersWithNotes } from "./sql/papersWithNotes.sql";
 
 import { jsonList } from "#queries/_shared.ts";
 

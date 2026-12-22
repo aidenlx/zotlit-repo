@@ -17,18 +17,14 @@ import {
   SCAN_PAGE_SIZE,
   scanPageParams,
 } from "./scan-page.ts";
-import type {
-  AttachmentDetailsRow,
-  AttachmentScanPageRow,
-} from "./sql/queries.gen.ts";
-import {
-  attachmentDetails,
-  attachmentRowCount,
-  attachmentScanPage,
-  attachmentUniverseRows,
-  itemAttachments,
-  tagNames,
-} from "./sql/queries.gen.ts";
+import type { AttachmentDetailsRow } from "./sql/attachmentDetails.sql";
+import { attachmentDetails } from "./sql/attachmentDetails.sql";
+import { attachmentRowCount } from "./sql/attachmentRowCount.sql";
+import type { AttachmentScanPageRow } from "./sql/attachmentScanPage.sql";
+import { attachmentScanPage } from "./sql/attachmentScanPage.sql";
+import { attachmentUniverseRows } from "./sql/attachmentUniverseRows.sql";
+import { itemAttachments } from "./sql/itemAttachments.sql";
+import { tagNames } from "./sql/tagNames.sql";
 
 import { readTimestamp } from "#lib/zt-timestamp.ts";
 import { jsonList } from "#queries/_shared.ts";

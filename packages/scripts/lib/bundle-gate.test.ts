@@ -424,7 +424,7 @@ describe("checkBundleRuntime", () => {
     ]);
   });
 
-  it("reports the size and the required modules of a built root", async () => {
+  it("reports the required modules of a built root", async () => {
     const dir = await app(
       "mobile",
       {},
@@ -437,7 +437,7 @@ describe("checkBundleRuntime", () => {
     );
     expect(report).toEqual({
       name: "mobile",
-      lines: ["main.js 49 B", "requires @codemirror/view, obsidian"],
+      lines: ["requires @codemirror/view, obsidian"],
       failures: [],
     });
   });

@@ -9,13 +9,12 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import type { BaseFieldTable } from "./_base-fields.ts";
 import { getBaseFieldTable } from "./_base-fields.ts";
 import { fieldText, jsonList, readByKeys } from "./_shared.ts";
-import type { ItemHydrationSizesRow, ItemsRow } from "./sql/queries.gen.ts";
-import {
-  itemHydrationSizes as hydrationSizes,
-  items,
-  itemTypeByKey,
-  workLabels,
-} from "./sql/queries.gen.ts";
+import type { ItemHydrationSizesRow } from "./sql/itemHydrationSizes.sql";
+import { itemHydrationSizes as hydrationSizes } from "./sql/itemHydrationSizes.sql";
+import type { ItemsRow } from "./sql/items.sql";
+import { items } from "./sql/items.sql";
+import { itemTypeByKey } from "./sql/itemTypeByKey.sql";
+import { workLabels } from "./sql/workLabels.sql";
 
 import { readTimestamp } from "#lib/zt-timestamp.ts";
 import {

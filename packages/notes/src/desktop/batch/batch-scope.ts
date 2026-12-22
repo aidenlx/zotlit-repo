@@ -2,8 +2,8 @@ import type { FlatGroupDef } from "#desktop/batch/modal/index.ts";
 import { Effect } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
-import { USER_LIBRARY_ID } from "@zotlit/db";
 import type { Library } from "@zotlit/db";
+import { USER_LIBRARY_ID } from "@zotlit/db/domain";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { libraryLabel } from "@zotlit/plugin-services/core/library-scope/label.ts";

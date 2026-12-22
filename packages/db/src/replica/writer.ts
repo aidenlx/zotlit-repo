@@ -11,57 +11,55 @@ import type {
   ReplicaRecords,
 } from "./normalize.ts";
 import { normalize } from "./normalize.ts";
-import {
-  absentParents,
-  clearCollectionParents,
-  collectionsToRemove,
-  deleteCollections,
-  deleteCreators,
-  deleteItemTags,
-  deleteItemTexts,
-  deleteMembersOf,
-  deleteOtherMembers,
-  deletePendingUnder,
-  deleteStagedMembersOf,
-  deleteUnusedTags,
-  deleteValues,
-  forgetPending,
-  forgetSkipped,
-  itemsToRemove,
-  joinReleasedCollections,
-  parentsOfItems,
-  releaseCollections,
-  releaseItems,
-  restoreCollections,
-  retainedItem,
-  stageMembers,
-  trashCollections,
-  trashItems,
-  writeAnnotations,
-  writeAttachments,
-  writeCollectionParents,
-  writeCollections,
-  writeCreators,
-  writeFileSizes,
-  writeGroupItems,
-  writeItemCreators,
-  writeItemData,
-  writeItems,
-  writeItemTags,
-  writeLoopedCollections,
-  writeMembers,
-  writeNotes,
-  writePendingCollections,
-  writePendingItems,
-  writePredicates,
-  writeRelations,
-  writerFacts,
-  writeSkipped,
-  writeSyncMeta,
-  writeTags,
-  writeUsers,
-  writeValues,
-} from "./sql/queries.gen.ts";
+import { absentParents } from "./sql/absentParents.sql";
+import { clearCollectionParents } from "./sql/clearCollectionParents.sql";
+import { collectionsToRemove } from "./sql/collectionsToRemove.sql";
+import { deleteCollections } from "./sql/deleteCollections.sql";
+import { deleteCreators } from "./sql/deleteCreators.sql";
+import { deleteItemTags } from "./sql/deleteItemTags.sql";
+import { deleteItemTexts } from "./sql/deleteItemTexts.sql";
+import { deleteMembersOf } from "./sql/deleteMembersOf.sql";
+import { deleteOtherMembers } from "./sql/deleteOtherMembers.sql";
+import { deletePendingUnder } from "./sql/deletePendingUnder.sql";
+import { deleteStagedMembersOf } from "./sql/deleteStagedMembersOf.sql";
+import { deleteUnusedTags } from "./sql/deleteUnusedTags.sql";
+import { deleteValues } from "./sql/deleteValues.sql";
+import { forgetPending } from "./sql/forgetPending.sql";
+import { forgetSkipped } from "./sql/forgetSkipped.sql";
+import { itemsToRemove } from "./sql/itemsToRemove.sql";
+import { joinReleasedCollections } from "./sql/joinReleasedCollections.sql";
+import { parentsOfItems } from "./sql/parentsOfItems.sql";
+import { releaseCollections } from "./sql/releaseCollections.sql";
+import { releaseItems } from "./sql/releaseItems.sql";
+import { restoreCollections } from "./sql/restoreCollections.sql";
+import { retainedItem } from "./sql/retainedItem.sql";
+import { stageMembers } from "./sql/stageMembers.sql";
+import { trashCollections } from "./sql/trashCollections.sql";
+import { trashItems } from "./sql/trashItems.sql";
+import { writeAnnotations } from "./sql/writeAnnotations.sql";
+import { writeAttachments } from "./sql/writeAttachments.sql";
+import { writeCollectionParents } from "./sql/writeCollectionParents.sql";
+import { writeCollections } from "./sql/writeCollections.sql";
+import { writeCreators } from "./sql/writeCreators.sql";
+import { writeFileSizes } from "./sql/writeFileSizes.sql";
+import { writeGroupItems } from "./sql/writeGroupItems.sql";
+import { writeItemCreators } from "./sql/writeItemCreators.sql";
+import { writeItemData } from "./sql/writeItemData.sql";
+import { writeItems } from "./sql/writeItems.sql";
+import { writeItemTags } from "./sql/writeItemTags.sql";
+import { writeLoopedCollections } from "./sql/writeLoopedCollections.sql";
+import { writeMembers } from "./sql/writeMembers.sql";
+import { writeNotes } from "./sql/writeNotes.sql";
+import { writePendingCollections } from "./sql/writePendingCollections.sql";
+import { writePendingItems } from "./sql/writePendingItems.sql";
+import { writePredicates } from "./sql/writePredicates.sql";
+import { writeRelations } from "./sql/writeRelations.sql";
+import { writerFacts } from "./sql/writerFacts.sql";
+import { writeSkipped } from "./sql/writeSkipped.sql";
+import { writeSyncMeta } from "./sql/writeSyncMeta.sql";
+import { writeTags } from "./sql/writeTags.sql";
+import { writeUsers } from "./sql/writeUsers.sql";
+import { writeValues } from "./sql/writeValues.sql";
 import type { ReplicaVocabulary } from "./vocabulary.ts";
 import { readVocabulary } from "./vocabulary.ts";
 import { WAVE_SIZE, waves } from "./wave.ts";

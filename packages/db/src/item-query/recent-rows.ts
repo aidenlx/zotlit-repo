@@ -5,11 +5,9 @@ import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readRows } from "./database.ts";
 import { SCAN_PAGE_SIZE } from "./scan-page.ts";
-import {
-  recentRowCount,
-  recentTopRows,
-  recentUsedRows,
-} from "./sql/queries.gen.ts";
+import { recentRowCount } from "./sql/recentRowCount.sql";
+import { recentTopRows } from "./sql/recentTopRows.sql";
+import { recentUsedRows } from "./sql/recentUsedRows.sql";
 
 import { jsonList } from "#queries/_shared.ts";
 
