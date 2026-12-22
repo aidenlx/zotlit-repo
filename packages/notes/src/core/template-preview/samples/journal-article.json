@@ -49,6 +49,8 @@
       "abstract": null,
       "containerTitle": "PLoS Medicine",
       "citekey": "ioannidisWhyMost2005",
+      "originalDate": null,
+      "filingDate": null,
       "shortTitle": null,
       "DOI": null,
       "url": null,
@@ -144,6 +146,8 @@
       "abstract": null,
       "containerTitle": "PLoS Medicine",
       "citekey": "ioannidisWhyMost2005",
+      "originalDate": null,
+      "filingDate": null,
       "shortTitle": null,
       "DOI": null,
       "url": null,
@@ -334,5 +338,5 @@
       ]
     ]
   },
-  "revision": "23e71c76236f0e6876eb4e1df7be887080ae48ce762c3f447d20d15a714ff38e"
+  "revision": "1b81deac85180c87c6a1dbddb2ff4474aad38bd9f30c46cfe99eb1f89f1098c4"
 }

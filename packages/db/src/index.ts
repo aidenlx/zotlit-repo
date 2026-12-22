@@ -126,7 +126,11 @@ export {
   getItemIDBounds,
   type IndexedItemScanRow,
 } from "./queries/index-items.ts";
-export { parseItemDate, type ItemDate } from "./lib/zt-date.ts";
+export {
+  parseItemDate,
+  parseOriginalDate,
+  type ItemDate,
+} from "./lib/zt-date.ts";
 export { isPageNumber } from "./lib/zt-page-label.ts";
 export { itemWebUrl } from "./lib/zt-uri.ts";
 export {

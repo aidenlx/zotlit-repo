@@ -4,15 +4,15 @@ import { join, resolve } from "node:path";
 
 import schema from "@zotlit/zotero-types/schema.json" with { type: "json" };
 
-const ZOTERO_VERSION = "10.0.9";
+const ZOTERO_VERSION = "11.0";
 
-const APPLICATION_COMMIT = "0f25aca5e5e087fa44404c134fd384e2aeca4eda";
+const APPLICATION_COMMIT = "05bb14227d2a85edd805d1e2cab2faa2fdda7c6b";
 
-const UTILITIES_COMMIT = "1dd38e27edf81e9d9c4161c957b7efb7f5681ac3";
+const UTILITIES_COMMIT = "0cb70fd48b6849cf23ddab866b5c2bd315bc274a";
 
-const SCHEMA_VERSION = 44;
+const SCHEMA_VERSION = 48;
 
-const MODIFIED = "2026-11-26";
+const MODIFIED = "2026-12-21";
 
 const CHILD_ITEM_TYPES: ReadonlySet<string> = new Set([
   "note",
