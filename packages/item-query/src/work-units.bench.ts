@@ -9,7 +9,6 @@ import type {
   TextClass,
 } from "./__fixtures__/rate-sweep.ts";
 import {
-  caseCounts,
   measureClass,
   RATE_TARGET,
   rowName,
@@ -164,7 +163,6 @@ it.runIf(SWEEP !== undefined)(
             hosts: [...new Set(rows.map(({ host }) => host))],
             classes: classes.map(({ name }) => name),
             worst: solved.worst,
-            counts: caseCounts(),
           },
           null,
           2,

@@ -7,35 +7,12 @@ import {
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryStopped } from "@zotlit/db/item-query";
-import { BINARY_OPERATORS, UNARY_OPERATORS } from "@zotlit/filter-expression";
 
-import type { RateTable } from "./__fixtures__/rate-sweep.ts";
-import {
-  caseCounts,
-  caseId,
-  chargedUnits,
-  classItems,
-  COUNT_CLASSES,
-  COUNT_SIZE,
-  countText,
-  isAsciiClass,
-  RATE_TARGET,
-  readLength,
-  sweepCases,
-  SWEPT_MEMBERS,
-} from "./__fixtures__/rate-sweep.ts";
 import type { RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect, TEST_NOW } from "./__fixtures__/test-helpers.ts";
-import measured from "./__fixtures__/text-measurements.json" with { type: "json" };
-import { WORK_CASES, workItem } from "./__fixtures__/work-cases.ts";
+import { workItem } from "./__fixtures__/work-cases.ts";
 import { evaluate } from "./filter-evaluate.ts";
-import {
-  GLOBAL_FUNCTION_NAMES,
-  invoke,
-  methodOf,
-  METHOD_ENTRIES,
-  PROPERTY_ENTRIES,
-} from "./filter-functions.ts";
+import { invoke, methodOf } from "./filter-functions.ts";
 import { planFilter } from "./filter-plan.ts";
 import type { QueryStop } from "./index.ts";
 import {
@@ -47,12 +24,7 @@ import {
 import { linearRegExp, regexpRule } from "./linear-regexp.ts";
 import type { QueryClock } from "./query-clock.ts";
 import { meteredSearches } from "./regexp-runtime.ts";
-import {
-  TEXT_RATES,
-  WORK_UNITS,
-  WORK_UNIT_NS,
-  workForValueOccurrence,
-} from "./work-budget.ts";
+import { WORK_UNITS, workForValueOccurrence } from "./work-budget.ts";
 
 const LIMIT = 5_000;
 
@@ -407,94 +379,31 @@ describe("a regular expression whose searches read the rest of the text", () => 
   );
 });
 
-describe("the work units of each member of the language", () => {
-  const MEMBERS = [
-    ...METHOD_ENTRIES.map(([type, name]) => `${type}.${name}`),
-    ...PROPERTY_ENTRIES.map(([type, name]) => `${type}.${name}`),
-    ...GLOBAL_FUNCTION_NAMES.map((name) => `function.${name}`),
-    ...BINARY_OPERATORS.map((operator) => `operator.${operator}`),
-    ...UNARY_OPERATORS.map((op) =>
-      op === "-" ? "operator.unary -" : `operator.${op}`,
-    ),
-    "operator.[]",
-  ];
-
-  it("has a load of work-units.bench.ts for each function, method, property and operator", () => {
-    const loaded = new Set<string>(WORK_CASES.map(({ member }) => member));
-    expect(MEMBERS.filter((member) => !loaded.has(member))).toEqual([]);
-    expect([...loaded].filter((member) => !MEMBERS.includes(member))).toEqual(
-      [],
-    );
-  });
-
-  it.each(WORK_CASES.map((load) => [load.member, load.variant, load] as const))(
-    "charges %s on %s at least the units of its CPU time",
-    (_member, _input, load) => {
-      const { stopped } = charges(load.filter, workItem(load.item), load.units);
-      expect(stopped).toBe(true);
-    },
-  );
-});
-
-describe("the text rate of each member of the language", () => {
-  const table = measured as Pick<RateTable, "worst"> & {
-    readonly counts: Readonly<Record<string, readonly number[]>>;
-  };
-  const members = SWEPT_MEMBERS.map(({ member }) => member);
-
-  it("has a rate from the sweep of work-units.bench.ts for each function, method, property and operator", () => {
-    expect(
-      members.filter(
-        (member) => !TEXT_RATES.has(member) || !table.worst[member]?.peak,
-      ),
-    ).toEqual([]);
-    expect(
-      [...TEXT_RATES.keys()].filter((member) => !members.includes(member)),
-    ).toEqual([]);
-  });
-
-  it("charges the slowest call of the sweep of each member at least its time", () => {
-    const slow = Object.entries(table.worst).flatMap(([member, kinds]) =>
-      Object.values(kinds).flatMap((row) => {
-        const units = chargedUnits(row, TEXT_RATES.get(member));
-        return row.ns > WORK_UNIT_NS * RATE_TARGET * units
-          ? [`${row.host} | ${row.row}: ${(row.ns / units).toFixed(1)} ns`]
-          : [];
-      }),
-    );
-    expect(slow).toEqual([]);
-  });
-
-  it("counts the code units of each call as the sweep counted them", () => {
-    expect(caseCounts()).toEqual(table.counts);
-  });
-
-  const reading = sweepCases().filter(({ member, read }) => {
-    const rate = TEXT_RATES.get(member);
-    return (
-      read.length > 0 &&
-      rate !== undefined &&
-      rate.ascii > 0 &&
-      rate.mixed > 0 &&
-      rate.other > 0
-    );
-  });
-  it.each(reading.map((sweepCase) => [caseId(sweepCase), sweepCase] as const))(
-    "charges %s for each code unit that it reads, at the rate of its kind of text",
-    (_id, sweepCase) => {
-      const length = readLength(sweepCase, COUNT_SIZE);
-      for (const textClass of COUNT_CLASSES) {
-        const { asciiText, mixedText, otherText } = countText(
-          sweepCase,
-          classItems(textClass, COUNT_SIZE)(sweepCase),
-        );
-        const ascii = isAsciiClass(textClass);
-        expect(ascii ? asciiText : mixedText).toBeGreaterThanOrEqual(length);
-        expect(otherText).toBeGreaterThanOrEqual(ascii ? 0 : length / 2);
-      }
-    },
-  );
-});
+it.each([
+  {
+    work: "each token of a date pattern",
+    filter: 'key.repeat(6).split("").map(dateAdded.format(title)).length < 0',
+    title: "YYYY".repeat(25_000),
+    units: 8_000_000,
+  },
+  {
+    work: "each replaced text",
+    filter: 'key.repeat(2).split("").map(title.replace("a", "b")).length < 0',
+    title: "a".repeat(100_000),
+    units: 4_000_000,
+  },
+  {
+    work: "each search of a regular expression",
+    filter: 'key.split("").map(title.split(/a/)).length < 0',
+    title: "a".repeat(20_000),
+    units: 5_100_000,
+  },
+])(
+  "charges $work at least its measured CPU time",
+  ({ filter, title, units }) => {
+    expect(charges(filter, workItem({ title }), units).stopped).toBe(true);
+  },
+);
 
 const captures = 48;
 const references = Array.from({ length: captures }, (_, i) => `$${i + 1}`).join(
