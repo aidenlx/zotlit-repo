@@ -53,8 +53,14 @@ RUN echo '42bf7f34782752f159d63c17ac6bac4ad01dd55709578f9879f76f8295abb2eb  /opt
 ARG ZOTERO_VERSION
 RUN set -eu; \
     case "$TARGETARCH" in \
-      arm64) target=arm64; sha=395ae276330049dc9fa8bad3a40fe9625c52b85054d1b787db83f35314152da6 ;; \
-      amd64) target=x86_64; sha=a704cfd49f5de65507910e0cada4acf72097572201b3576583f0a92a32c1032b ;; \
+      arm64) target=arm64 ;; \
+      amd64) target=x86_64 ;; \
+    esac; \
+    case "$ZOTERO_VERSION-$TARGETARCH" in \
+      10.0.8-arm64) sha=395ae276330049dc9fa8bad3a40fe9625c52b85054d1b787db83f35314152da6 ;; \
+      10.0.8-amd64) sha=a704cfd49f5de65507910e0cada4acf72097572201b3576583f0a92a32c1032b ;; \
+      11.0-arm64) sha=fd763bd8bcd2fef1289f6ad770792821cb05a370f45027eba612db40d5f3af5b ;; \
+      11.0-amd64) sha=b701b3a1c2350098211724a87dc39dcb15e37046ae818b5ff7010d7b545407ba ;; \
     esac; \
     curl --fail --silent --show-error --location --retry 3 "https://download.zotero.org/client/release/${ZOTERO_VERSION}/Zotero-${ZOTERO_VERSION}_linux-${target}.tar.xz" -o /tmp/zotero.tar.xz; \
     echo "$sha  /tmp/zotero.tar.xz" | sha256sum -c -; \

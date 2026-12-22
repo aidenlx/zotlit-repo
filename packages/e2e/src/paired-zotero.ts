@@ -199,7 +199,7 @@ export function restorePrompt(
   })()`);
 }
 
-export type DialogButton = "accept" | "cancel" | "extra1";
+export type DialogAnswer = "allow" | "always-allow" | "deny";
 
 const DIALOG_URL = "chrome://global/content/commonDialog.xhtml";
 
@@ -209,13 +209,26 @@ const FIND_DIALOG = `(() => {
     const candidate = windows.getNext();
     const dialog = candidate.document?.getElementById("commonDialog");
     if (candidate.location?.href === ${JSON.stringify(DIALOG_URL)}
-      && dialog?.defaultButton === "extra1"
+      && ["cancel", "extra1"].includes(dialog?.defaultButton)
       && ["accept", "cancel", "extra1"].every(button => !dialog.getButton(button).hidden)) {
       return candidate;
     }
   }
   return null;
 })()`;
+
+// The default button denies. Zotero 10 puts Deny on extra1 and Always Allow on
+// cancel, and Zotero 11 swaps the two.
+function pressDialogButton(answer: DialogAnswer): string {
+  return `(() => {
+    const buttons = dialog.document.getElementById("commonDialog");
+    const deny = buttons.defaultButton;
+    const alwaysAllow = deny === "cancel" ? "extra1" : "cancel";
+    const name = { allow: "accept", "always-allow": alwaysAllow, deny }[${JSON.stringify(answer)}];
+    // A Zotero dialog over RDP: the Obsidian page helpers do not reach it.
+    buttons.getButton(name).click();
+  })()`;
+}
 
 export function waitForAuthorizationDialog(
   rdp: ZoteroRdp,
@@ -226,28 +239,31 @@ export function waitForAuthorizationDialog(
 
 export async function clickAuthorizationDialog(
   rdp: ZoteroRdp,
-  button: DialogButton,
+  answer: DialogAnswer,
 ): Promise<void> {
   const clicked = await rdp.json<boolean>(`(() => {
     const dialog = ${FIND_DIALOG};
     if (!dialog) return false;
-    // A Zotero dialog over RDP: the Obsidian page helpers do not reach it.
-    dialog.document.getElementById("commonDialog").getButton(${JSON.stringify(button)}).click();
+    ${pressDialogButton(answer)};
     return true;
   })()`);
   if (!clicked) throw new Error("No authorization dialog was open to click");
 }
 
+/** Closes the dialog and returns the answer that this Zotero takes from it: Zotero 10 allows always, and Zotero 11 denies. */
 export async function dismissAuthorizationDialog(
   rdp: ZoteroRdp,
-): Promise<void> {
-  const closed = await rdp.json<boolean>(`(() => {
+): Promise<Exclude<DialogAnswer, "allow">> {
+  const defaultButton = await rdp.json<string | null>(`(() => {
     const dialog = ${FIND_DIALOG};
-    if (!dialog) return false;
+    if (!dialog) return null;
+    const { defaultButton } = dialog.document.getElementById("commonDialog");
     dialog.close();
-    return true;
+    return defaultButton;
   })()`);
-  if (!closed) throw new Error("No authorization dialog was open to dismiss");
+  if (!defaultButton)
+    throw new Error("No authorization dialog was open to dismiss");
+  return defaultButton === "cancel" ? "deny" : "always-allow";
 }
 
 export async function denyAnyAuthorizationDialog(
@@ -256,8 +272,7 @@ export async function denyAnyAuthorizationDialog(
   return await rdp.json<boolean>(`(() => {
     const dialog = ${FIND_DIALOG};
     if (!dialog) return false;
-    // Teardown in a Zotero dialog over RDP, not a reader's press.
-    dialog.document.getElementById("commonDialog").getButton("extra1").click();
+    ${pressDialogButton("deny")};
     return true;
   })()`);
 }

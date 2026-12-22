@@ -492,7 +492,10 @@ describe.skipIf(!reachable)(
                     if (NATIVE) await shot.click(button.x, button.y);
                     else {
                       await shot.wait(600);
-                      await clickAuthorizationDialog(walk.zotero, "cancel");
+                      await clickAuthorizationDialog(
+                        walk.zotero,
+                        "always-allow",
+                      );
                     }
                     await shot.wait(500);
                     shot.end();
@@ -534,7 +537,7 @@ describe.skipIf(!reachable)(
         if (!(await waitForAuthorizationDialog(walk.zotero)))
           throw new Error("Zotero showed no authorization dialog");
         const dialog = await readDialog();
-        await clickAuthorizationDialog(walk.zotero, "cancel");
+        await clickAuthorizationDialog(walk.zotero, "always-allow");
         await confirmEditing();
         const tools = await granted();
         await walk.capture("step-2", { notice });

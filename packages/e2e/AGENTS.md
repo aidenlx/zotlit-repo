@@ -4,7 +4,7 @@ The Android journey runs on an emulator of the Mac ([Android journey](src/mobile
 
 ## Edit a journey
 
-1. Run `pnpm e2e --project=desktop src/<area>.e2e.ts`. Use `--project=paired` for Zotero interaction. Each paired area file sets up its own Zotero session, so it runs alone.
+1. Run `pnpm e2e --project=desktop src/<area>.e2e.ts`. Use `--project=paired` for Zotero interaction. Each paired area file sets up its own Zotero session, so it runs alone. It uses Zotero 10, or Zotero 11 with `ZOTLIT_PAIRED_ZOTERO=11`.
 2. Read the evidence directory printed by the launcher. When a case fails, run it at most 3 times without a code change (`--repeat=3` does this in one start), then decide from the evidence of a failed run.
 3. Rerun the complete changed file after the focused case passes.
 

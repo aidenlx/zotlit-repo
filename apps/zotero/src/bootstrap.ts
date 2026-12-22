@@ -32,7 +32,10 @@ function logBootstrapError(message: string, error: unknown): void {
 
 function loadMain(rootURI: string): typeof ZotLitZoteroCtor {
   const scope: MainScope = Object.create(null) as MainScope;
-  Services.scriptloader.loadSubScript(`${rootURI}${MAIN_BUNDLE_NAME}`, scope);
+  Services.scriptloader.loadSubScriptWithOptions(
+    `${rootURI}${MAIN_BUNDLE_NAME}`,
+    { target: scope, allowUnsafeURL: true },
+  );
   const ctor = scope.ZotLitZotero;
   if (!ctor) {
     throw new Error(
@@ -78,4 +81,9 @@ export function onMainWindowLoad({ window }: WindowBootstrapData): void {
 
 export function onMainWindowUnload({ window }: WindowBootstrapData): void {
   plugin?.onMainWindowUnload(window);
+}
+
+/** Zotero 11 calls this for each library tab of a main window. */
+export function onLibraryViewLoad({ window }: WindowBootstrapData): void {
+  plugin?.onLibraryViewLoad(window);
 }

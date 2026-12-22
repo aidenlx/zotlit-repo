@@ -32,6 +32,7 @@ const BOOTSTRAP_HOOKS = [
   "shutdown",
   "onMainWindowLoad",
   "onMainWindowUnload",
+  "onLibraryViewLoad",
 ] as const;
 const BOOTSTRAP_IIFE_NAME = "__zotlitBootstrap";
 

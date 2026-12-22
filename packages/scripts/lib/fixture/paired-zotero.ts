@@ -24,17 +24,25 @@ import { $ } from "zx";
 
 const execFileAsync = promisify(execFile);
 
+/** The Zotero release that the Fixture template comes from, and the default Paired Zotero. */
 export const PINNED_ZOTERO_VERSION = "10.0.8";
-export const PINNED_BETTER_BIBTEX_VERSION = "9.0.64";
+/** The pinned release of each Zotero major version that a paired run can use. */
+export const PAIRED_ZOTERO_RELEASES: Readonly<Record<string, string>> = {
+  "10": PINNED_ZOTERO_VERSION,
+  "11": "11.0",
+};
+export const PINNED_BETTER_BIBTEX_VERSION = "9.0.81";
+
+/** The major version of the Paired Zotero. Unset, it is the one of {@link PINNED_ZOTERO_VERSION}. */
+export const PAIRED_ZOTERO_ENV = "ZOTLIT_PAIRED_ZOTERO";
 
 export const ZOTERO_APP_ENV = "ZOTERO_APP";
 /** The path of a Better BibTeX XPI to install in place of the managed download. The Run Container image sets it. */
 export const BETTER_BIBTEX_XPI_ENV = "BETTER_BIBTEX_XPI";
 
-const DOWNLOAD_ROOT = `https://download.zotero.org/client/release/${PINNED_ZOTERO_VERSION}`;
 const BETTER_BIBTEX_ADDON_ID = "better-bibtex@iris-advies.com";
 const BETTER_BIBTEX_SHA256 =
-  "84c4b5b05ffac9a9c7e2ff79663612486f7781690dd59b12a1e62aecdcfa7c27";
+  "f48816c005362408a9ac0ea3510fb0964aba5de92330f9887e5295f33bc6526c";
 const BETTER_BIBTEX_ARCHIVE = `zotero-better-bibtex-${PINNED_BETTER_BIBTEX_VERSION}.xpi`;
 const BETTER_BIBTEX_DOWNLOAD_URL = `https://github.com/retorquere/zotero-better-bibtex/releases/download/v${PINNED_BETTER_BIBTEX_VERSION}/${BETTER_BIBTEX_ARCHIVE}`;
 
@@ -43,6 +51,19 @@ export const BETTER_BIBTEX_PREFS = [
   'user_pref("extensions.zotero.translators.better-bibtex.fillKeyAfter", 0);',
   'user_pref("extensions.zotero.translators.better-bibtex.resetKeyOnChange", false);',
 ] as const;
+
+/** The Zotero release of this run: the one that {@link PAIRED_ZOTERO_ENV} selects. */
+export function pairedZoteroVersion(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const major = env[PAIRED_ZOTERO_ENV];
+  if (!major) return PINNED_ZOTERO_VERSION;
+  const version = PAIRED_ZOTERO_RELEASES[major];
+  if (version) return version;
+  throw new Error(
+    `${PAIRED_ZOTERO_ENV} is "${major}". Set it to ${Object.keys(PAIRED_ZOTERO_RELEASES).join(" or ")}.`,
+  );
+}
 
 export interface ManagedZoteroLayout {
   applicationDir: string;
@@ -98,6 +119,8 @@ export function getManagedZoteroLayout({
   home?: string;
   platform?: NodeJS.Platform;
 } = {}): ManagedZoteroLayout {
+  const version = pairedZoteroVersion(env);
+  const downloadRoot = `https://download.zotero.org/client/release/${version}`;
   if (platform === "darwin") {
     const cacheDir = join(
       home,
@@ -105,14 +128,14 @@ export function getManagedZoteroLayout({
       "Caches",
       "zotlit",
       "zotero",
-      PINNED_ZOTERO_VERSION,
+      version,
     );
-    const archiveName = `Zotero-${PINNED_ZOTERO_VERSION}.dmg`;
+    const archiveName = `Zotero-${version}.dmg`;
     return {
       applicationDir: join(cacheDir, "Zotero.app"),
       archiveName,
       cacheDir,
-      downloadUrl: `${DOWNLOAD_ROOT}/${archiveName}`,
+      downloadUrl: `${downloadRoot}/${archiveName}`,
     };
   }
   if (platform === "win32") {
@@ -131,15 +154,15 @@ export function getManagedZoteroLayout({
       env.LOCALAPPDATA ?? join(home, "AppData", "Local"),
       "zotlit",
       "zotero",
-      PINNED_ZOTERO_VERSION,
+      version,
       target,
     );
-    const archiveName = `Zotero-${PINNED_ZOTERO_VERSION}_${target}.zip`;
+    const archiveName = `Zotero-${version}_${target}.zip`;
     return {
       applicationDir: join(cacheDir, `Zotero_${target}`),
       archiveName,
       cacheDir,
-      downloadUrl: `${DOWNLOAD_ROOT}/${archiveName}`,
+      downloadUrl: `${downloadRoot}/${archiveName}`,
     };
   }
   if (platform === "linux") {
@@ -155,15 +178,15 @@ export function getManagedZoteroLayout({
       env.XDG_CACHE_HOME ?? join(home, ".cache"),
       "zotlit",
       "zotero",
-      PINNED_ZOTERO_VERSION,
+      version,
       target,
     );
-    const archiveName = `Zotero-${PINNED_ZOTERO_VERSION}_${target}.tar.xz`;
+    const archiveName = `Zotero-${version}_${target}.tar.xz`;
     return {
       applicationDir: join(cacheDir, `Zotero_${target}`),
       archiveName,
       cacheDir,
-      downloadUrl: `${DOWNLOAD_ROOT}/${archiveName}`,
+      downloadUrl: `${downloadRoot}/${archiveName}`,
     };
   }
   throw new Error(
@@ -195,7 +218,7 @@ export async function resolveZoteroApp(): Promise<string> {
     if (await isApplicationDir(override)) return override;
     throw new Error(
       `${ZOTERO_APP_ENV} names ${override}, which holds no ${getZoteroBinary(override)}.` +
-        ` Point it at a Zotero application folder, or unset it to use the managed Zotero ${PINNED_ZOTERO_VERSION}.`,
+        ` Point it at a Zotero application folder, or unset it to use the managed Zotero ${pairedZoteroVersion()}.`,
     );
   }
 
@@ -222,7 +245,7 @@ async function installManagedZotero(
   await mkdir(staging, { recursive: true });
   try {
     console.log(
-      `Downloading Zotero ${PINNED_ZOTERO_VERSION} from ${layout.downloadUrl}`,
+      `Downloading Zotero ${pairedZoteroVersion()} from ${layout.downloadUrl}`,
     );
     await download(layout.downloadUrl, archivePath);
     await extractApplication(archivePath, staging);
@@ -234,7 +257,7 @@ async function installManagedZotero(
   } catch (error) {
     await rm(staging, { recursive: true, force: true });
     throw new Error(
-      `could not install the managed Zotero ${PINNED_ZOTERO_VERSION} from ${layout.downloadUrl}:` +
+      `could not install the managed Zotero ${pairedZoteroVersion()} from ${layout.downloadUrl}:` +
         ` ${error instanceof Error ? error.message : String(error)}.` +
         ` Set ${ZOTERO_APP_ENV} to an existing Zotero application folder to skip the download.`,
       { cause: error },

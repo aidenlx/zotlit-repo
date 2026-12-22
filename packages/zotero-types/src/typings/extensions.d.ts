@@ -86,7 +86,10 @@ declare global {
     io: nsIIOService;
     scriptSecurityManager: nsIScriptSecurityManager;
     scriptloader: {
-      loadSubScript(url: string, targetObj?: object, charset?: string): void;
+      loadSubScriptWithOptions(
+        url: string,
+        options: { target?: object; allowUnsafeURL?: boolean },
+      ): void;
     };
   };
 }

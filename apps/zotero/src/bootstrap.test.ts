@@ -38,8 +38,11 @@ beforeEach(() => {
   calls.length = 0;
   vi.stubGlobal("Services", {
     scriptloader: {
-      loadSubScript(_url: string, scope: { ZotLitZotero?: unknown }) {
-        scope.ZotLitZotero = PluginDouble;
+      loadSubScriptWithOptions(
+        _url: string,
+        { target }: { target: { ZotLitZotero?: unknown } },
+      ) {
+        target.ZotLitZotero = PluginDouble;
       },
     },
   });
