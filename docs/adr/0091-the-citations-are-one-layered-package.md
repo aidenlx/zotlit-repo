@@ -2,7 +2,7 @@
 
 ## Context
 
-The plugin base (ADR 0087), ZoteroReads (ADR 0088), the platform services (ADR 0089) and the annotation feature (ADR 0090) are layered packages. The citations still lived in `apps/obsidian`: citation parsing and the Citation Index, the Citation Suggester, the Document Citation Text in the editor and reading view, citekey navigation, the Citation and Annotation Popovers, Graph Citations, the References Sidebar and the Cited By Sidebar, the Citation Presentation, and the Pandoc Engine with Pandoc export. These units import one another in a dense web, and they reached into the notes feature in three places: the Citation Suggester rendered its insert through `NoteFeature`, the citekey editor created notes through the note-creation services, and the Citation Presentation read the Profile service and the default Profile's settings key for the vault's References Style.
+The plugin base, ZoteroReads (ADR 0088), the platform services (ADR 0089) and the annotation feature (ADR 0090) are layered packages. The citations still lived in `apps/obsidian`: citation parsing and the Citation Index, the Citation Suggester, the Document Citation Text in the editor and reading view, citekey navigation, the Citation and Annotation Popovers, Graph Citations, the References Sidebar and the Cited By Sidebar, the Citation Presentation, and the Pandoc Engine with Pandoc export. These units import one another in a dense web, and they reached into the notes feature in three places: the Citation Suggester rendered its insert through `NoteFeature`, the citekey editor created notes through the note-creation services, and the Citation Presentation read the Profile service and the default Profile's settings key for the vault's References Style.
 
 ## Decision
 
