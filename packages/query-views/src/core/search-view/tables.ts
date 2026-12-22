@@ -38,10 +38,6 @@ export function readKinds(
     : ["item", ...HIT_KINDS.map(({ kind }) => kind).filter(readable)];
 }
 
-/** The PDF pages take the longest read, so the other kinds that a search asks for do not wait for them. */
-export const pagesJoinLater = (asked: readonly HitKind[]): boolean =>
-  asked.length === 0 || (asked.length > 1 && asked.includes(PAGE_KIND));
-
 export const hitKind = (kind: HitKind) =>
   HIT_KINDS.find((entry) => entry.kind === kind)!;
 
@@ -76,3 +72,18 @@ export type SearchSort = (typeof SEARCH_SORTS)[number]["sort"];
 
 export const searchSort = (sort: SearchSort) =>
   SEARCH_SORTS.find((entry) => entry.sort === sort)!;
+
+/**
+ * The PDF pages take the longest read, so the other kinds do not wait for them.
+ * The order of relevance puts a paper with only a page hit after the others, so
+ * no paper that is shown moves. Each other sort can put it between them.
+ */
+export const pagesJoinLater = ({
+  kinds,
+  sort,
+}: {
+  readonly kinds: readonly HitKind[];
+  readonly sort: SearchSort;
+}): boolean =>
+  sort === "relevance" &&
+  (kinds.length === 0 || (kinds.length > 1 && kinds.includes(PAGE_KIND)));

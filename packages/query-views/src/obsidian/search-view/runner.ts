@@ -65,6 +65,8 @@ const NO_EXTENDING: Extending = {
 
 const UNITS_POLL = Duration.seconds(1);
 
+const LONGEST_REST_MS = 150;
+
 export interface SearchRunner extends Disposable {
   readonly state: Atom.Atom<SearchViewState>;
   readonly extending: Atom.Atom<Extending>;
@@ -130,25 +132,30 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
   {
     readsPdfs,
     preview,
+    pageRead,
   }: {
     readonly readsPdfs: boolean;
     readonly preview: (shown: Shown) => void;
+    readonly pageRead: { lastMs: number };
   },
 ) {
   if (
     opened === null &&
     readsPdfs &&
     searchHasWords(ask.text) &&
-    pagesJoinLater(ask.kinds)
+    pagesJoinLater(ask)
   ) {
     const first = yield* answerOf(papersRequest(ask));
     if (first.kind !== "read") return first;
     const shown = readAnswer(ask, first.papers, first.hits);
     if (shown.papers.length > 0) preview(shown);
+    // The one worker of the database cannot stop a read, so the next key would wait for it.
+    yield* Effect.sleep(Math.min(pageRead.lastMs, LONGEST_REST_MS));
   }
-  const read = yield* answerOf(
-    papersRequest(ask, { pages: opened?.pages ?? 1, readsPdfs }),
+  const [took, read] = yield* Effect.timed(
+    answerOf(papersRequest(ask, { pages: opened?.pages ?? 1, readsPdfs })),
   );
+  pageRead.lastMs = Duration.toMillis(took);
   if (read.kind !== "read") return read;
   let shown = readAnswer(ask, read.papers, read.hits);
   for (const more of opened ? hitsToReopen(shown, opened, readsPdfs) : []) {
@@ -193,6 +200,7 @@ export function makeSearchRunner(
   const answers = latestSlot(tasks.run);
   const polls = latestSlot(tasks.run);
   const extensions = new Set<Fiber.Fiber<unknown, unknown>>();
+  const pageRead = { lastMs: 0 };
   let asking: Ask | null = null;
   let stale = false;
 
@@ -266,6 +274,7 @@ export function makeSearchRunner(
       answerFor(next, opened, {
         readsPdfs: readsPdfs(),
         preview: (shown) => step({ _tag: "Previewed", shown }),
+        pageRead,
       }).pipe(
         Effect.flatMap((outcome) => Effect.sync(() => land(next, outcome))),
         withLogCategory("search-view"),
