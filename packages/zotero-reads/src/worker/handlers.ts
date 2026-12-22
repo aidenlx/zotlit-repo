@@ -7,7 +7,6 @@ import type {
   QueryAnswerPart,
   QueryFailed,
   ReadsConfig,
-  WorkLabelSource,
 } from "#contract/rpc.ts";
 import type { DbUnavailable } from "#contract/rpc.ts";
 import type { SourceIdentity } from "#contract/source-identity.ts";
@@ -52,7 +51,6 @@ import {
   getIndexedItemIDsByCollection,
   getIndexedItemCount,
   getItemDisplayRefsByIDs,
-  getItemRefByID,
   getItemsByID,
   getItemTypeByKey,
   getLibraries,
@@ -61,11 +59,12 @@ import {
   getNoteItemIDsByCollection,
   getNoteItemIDsByLibrary,
   getNoteRefsByItemIDs,
+  getReaderTargetKeys,
+  getWorkLabelSources,
   getZoteroDatabaseIdentity,
-  isChildItemFields,
   resolveIndexedKeyLibraries,
 } from "@zotlit/db";
-import type { Item, ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroDatabase } from "@zotlit/db";
 import type { SearchPort } from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
@@ -148,24 +147,6 @@ function sliced<I, O>(
   return Stream.fromIterable(slices, { chunkSize: 1 }).pipe(
     Stream.mapEffect((slice) => read(client, (c) => query(c, slice))),
   );
-}
-
-function workLabelSource(
-  item: Item,
-  fields: {
-    readonly title?: string | null;
-    readonly shortTitle?: string | null;
-    readonly date?: string | null;
-  },
-): WorkLabelSource {
-  return {
-    libraryID: item.libraryID,
-    creators: item.creators,
-    primaryCreatorType: item.primaryCreatorType,
-    title: fields.title ?? null,
-    shortTitle: fields.shortTitle ?? null,
-    date: fields.date ?? null,
-  };
 }
 
 const noAdapter = (job: { readonly id: string }) =>
@@ -619,16 +600,16 @@ export function handlersLayer(options: HandlersOptions) {
 
         WorkLabels: ({ indexedKeys, snapshot }) =>
           withClient(snapshot, (client) => {
-            const labels = new Map<string, WorkLabelSource>();
-            for (const [indexedKey, item] of itemsByIndexedKeys(
-              client,
-              indexedKeys,
-            )) {
-              const fields = item.fields;
-              if (isChildItemFields(fields)) continue;
-              labels.set(indexedKey, workLabelSource(item, fields));
-            }
-            return labels;
+            const labels = rowsByIndexedKey(
+              keyTargets(client, indexedKeys),
+              (libraryID, keys) => getWorkLabelSources(client, libraryID, keys),
+            );
+            return new Map(
+              [...labels].map(([indexedKey, row]) => {
+                const { key: _, ...label } = row;
+                return [indexedKey, label];
+              }),
+            );
           }),
 
         AttachmentPathIndex: ({ snapshot }) =>
@@ -771,21 +752,9 @@ export function handlersLayer(options: HandlersOptions) {
           }),
 
         ReaderTargetKeys: ({ attachmentID, selected, snapshot }) =>
-          withClient(snapshot, (client) => {
-            const attachment = getAttachmentByItemId(client, attachmentID);
-            if (!attachment) return null;
-            return {
-              attachmentKey: attachment.indexedKey,
-              itemKey:
-                attachment.parentItemID !== 0
-                  ? (getItemRefByID(client, attachment.parentItemID)
-                      ?.indexedKey ?? null)
-                  : null,
-              selected: getAnnotationsByParent(client, attachment.itemID)
-                .filter((annotation) => selected.includes(annotation.itemID))
-                .map((annotation) => annotation.indexedKey),
-            };
-          }),
+          withClient(snapshot, (client) =>
+            getReaderTargetKeys(client, attachmentID, selected),
+          ),
 
         AttachmentsAt: ({ itemID, snapshot }) =>
           withClient(snapshot, (client) => {

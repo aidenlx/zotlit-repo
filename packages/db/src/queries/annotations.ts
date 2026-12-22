@@ -10,6 +10,7 @@ import {
   annotationLockFacts,
   annotationParents,
   annotations,
+  readerTarget,
 } from "./sql/queries.gen.ts";
 
 import { readRawPosition } from "#lib/zt-annot-pos.ts";
@@ -75,6 +76,32 @@ export function getAnnotationLockFacts(
       groupID: row.groupID,
       createdByUserID: row.createdByUserID,
     }));
+}
+
+/** What an "open in the reader" request names, by Indexed Key. */
+export interface ReaderTargetKeys {
+  attachmentKey: string;
+  itemKey: string | null;
+  selected: string[];
+}
+
+export function getReaderTargetKeys(
+  db: ZoteroDatabase,
+  attachmentID: number,
+  selected: readonly number[],
+): ReaderTargetKeys | null {
+  const row = db.get(
+    readerTarget({ attachmentID, selected: jsonList(selected) }),
+  );
+  if (!row) return null;
+  const { key, parentKey, groupID } = row;
+  return {
+    attachmentKey: formatIndexedKey(key, groupID),
+    itemKey: parentKey === null ? null : formatIndexedKey(parentKey, groupID),
+    selected: parseJson(row.selected).map((annotation) =>
+      formatIndexedKey(annotation.key, groupID),
+    ),
+  };
 }
 
 function toAnnotation({ tags, ...row }: AnnotationsRow): Annotation {

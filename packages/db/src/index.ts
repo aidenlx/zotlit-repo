@@ -9,6 +9,7 @@ export {
   getItemsByID,
   getItemTypeByKey,
   getItemsByKey,
+  getWorkLabelSources,
   itemHydrationSizes,
   type Creator,
   type Item,
@@ -35,7 +36,6 @@ export {
 export {
   getItemDisplayRefByID,
   getItemDisplayRefsByIDs,
-  getItemRefByID,
   type ItemRef,
 } from "./queries/item-ref.ts";
 export {
@@ -57,6 +57,7 @@ export {
   getAnnotationsByKey,
   getAnnotationParentKeys,
   getAnnotationsByParent,
+  getReaderTargetKeys,
   type AnnotationLockFacts,
 } from "./queries/annotations.ts";
 export {

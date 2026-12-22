@@ -398,6 +398,20 @@ export const notes = query<{ libraryID: number; keys: string }, NotesRow>(
   ["libraryID", "keys"],
 );
 
+export type ReaderTargetRow = {
+  key: string;
+  parentKey: string | null;
+  groupID: number | null;
+  selected: JsonText<{ key: string }[]>;
+};
+export const readerTarget = query<
+  { selected: string; attachmentID: number },
+  ReaderTargetRow
+>(
+  "select i.key, p.key as parentKey,\n  (select groupID from groups where libraryID = i.libraryID) as groupID,\n  (select json_group_array(json_object('key', n.key) order by a.sortIndex, a.itemID)\n    from itemAnnotations as a\n    join items as n on n.itemID = a.itemID\n    where +a.parentItemID = t.itemID\n      and a.itemID in (select value from json_each(?))\n      and not exists (select 1 from deletedItems as d where d.itemID = a.itemID)) as selected\nfrom itemAttachments as t\njoin items as i on i.itemID = t.itemID\nleft join items as p on p.itemID = t.parentItemID\n  and not exists (select 1 from deletedItems as d where d.itemID = p.itemID)\nwhere t.itemID = ?\n  and not exists (select 1 from deletedItems as d where d.itemID = t.itemID)",
+  ["selected", "attachmentID"],
+);
+
 export type RelatedObjectsRow = { object: string };
 export const relatedObjects = query<{ itemID: number }, RelatedObjectsRow>(
   "select r.object\nfrom itemRelations as r\njoin relationPredicates as p on p.predicateID = r.predicateID\nwhere r.itemID = ? and p.predicate = 'dc:relation'",
@@ -440,3 +454,25 @@ export const settings = query<{ setting: string }, SettingsRow>(
 
 export type TagNamesRow = { name: string };
 export const tagNames = query<void, TagNamesRow>("select name from tags", []);
+
+export type WorkLabelsRow = {
+  key: string;
+  libraryID: number;
+  primaryCreatorType: string | null;
+  fields: JsonText<{ name: string; value: unknown }[]>;
+  creators: JsonText<
+    {
+      firstName: string | null;
+      lastName: string | null;
+      creatorType: string;
+      fieldMode: CreatorFieldMode;
+    }[]
+  >;
+};
+export const workLabels = query<
+  { libraryID: number; keys: string },
+  WorkLabelsRow
+>(
+  "select i.key, i.libraryID,\n  (select c.creatorType from itemTypeCreatorTypes as p\n    join creatorTypes as c on c.creatorTypeID = p.creatorTypeID\n    where p.itemTypeID = i.itemTypeID and p.primaryField = 1 limit 1) as primaryCreatorType,\n  (select json_group_array(json_object('name', f.fieldName,\n      'value', case typeof(v.value) when 'integer' then cast(v.value as text) else v.value end))\n    from itemData as t\n    cross join fieldsCombined as f on f.fieldID = t.fieldID\n      and f.custom = 0 and f.fieldName in ('title', 'shortTitle', 'date')\n    left join itemDataValues as v on v.valueID = t.valueID\n    where t.itemID = i.itemID) as fields,\n  (select json_group_array(json_object('firstName', p.firstName, 'lastName', p.lastName,\n      'creatorType', coalesce(r.creatorType, ''), 'fieldMode', coalesce(p.fieldMode, 0))\n      order by c.orderIndex)\n    from itemCreators as c\n    left join creators as p on p.creatorID = c.creatorID\n    left join creatorTypes as r on r.creatorTypeID = c.creatorTypeID\n    where c.itemID = i.itemID) as creators\nfrom items as i\njoin itemTypes as y on y.itemTypeID = i.itemTypeID\nwhere i.libraryID = ? and i.key in (select value from json_each(?))\n  and y.typeName not in ('attachment', 'note', 'annotation')\n  and not exists (select 1 from deletedItems as d where d.itemID = i.itemID)",
+  ["libraryID", "keys"],
+);
