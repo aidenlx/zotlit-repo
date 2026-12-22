@@ -29,7 +29,7 @@ returns — a `WorkbenchProblem`, a `RenderDiagnostic` — so the host logs. Tha
 ## Document
 
 `document/` owns one Profile document and its editing rules.
-The complete source is the authority ([ADR 0032](../../docs/adr/0032-the-template-workbench-edits-one-source-document.md)):
+The complete source is the authority:
 
 - `WorkbenchDocumentController` — a headless master `EditorState` holding the
   only undo history. It re-derives the slice ranges and the Problems list from
@@ -88,7 +88,6 @@ The complete source is the authority ([ADR 0032](../../docs/adr/0032-the-templat
   `comment` block, or inside a Markdown code fence or code span, is prose about
   a call rather than a call, so it is left out. The controller keeps the answer
   as `noteRegions`, and a host reads the same function over a pane's own text.
-  @see docs/adr/0034-template-rendering-shortcut-is-annotation-specific.md
 - `partialCalls(source, region, language)` — every Shared Partial call inside
   one region: a Liquid `render` or `include` tag, or an Eta `include("name", …)`
   call, whose first argument is a plain quoted name, with the name, the
@@ -193,7 +192,7 @@ unpacks them into files with `dropBundledPartials` from its own partial
 workflow.
 
 `ProblemsFooter` is the editor's Problems area, and the editor owns detailed
-diagnosis (ADR 0056). `workbenchDiagnoses(problems, diagnostics)` folds the
+diagnosis. `workbenchDiagnoses(problems, diagnostics)` folds the
 parser's problems and the renderer's diagnostics into one list of
 `WorkbenchDiagnosis`, each with an identity built from its code, the object it
 names, and the section it was reported under — never from its message text and
@@ -377,7 +376,3 @@ Recorded from the prototype review; these affect editing, not rendering.
 - Loop-variable inference, JavaScript local-variable scope, bracket-path
   completion (`zt["title"]`), and screen reader and IME audits are outside the
   port.
-- [ADR 0035](../../docs/adr/0035-profile-annotation-section.md) replaced the
-  earlier rule that gave both `annotation` and `managed` a paired-tag
-  completion. The Annotation Section now starts at the `ANNOTATION_HEADER`
-  line, so only `managed` completes as a paired block.
