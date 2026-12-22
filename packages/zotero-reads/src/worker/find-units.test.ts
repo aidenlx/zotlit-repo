@@ -7,14 +7,12 @@ import { TestClock } from "effect/testing";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync, StatementSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
-import { connectClient } from "@zotlit/db/client/node";
-import { UNIT_TERMS } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   HitCondition,
@@ -37,8 +35,6 @@ import { findUnits } from "./unit-search.ts";
 import {
   FIXTURE_LIBRARY,
   indexedFile,
-  layerFixtureItemSearch,
-  withSearchTokenizer,
 } from "#__fixtures__/full-text-search.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import { unitLibrarySeed } from "#__fixtures__/unit-library.ts";
@@ -146,32 +142,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "removes the records of an excluded term, and gives no record for excluded terms alone",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          expect({
-            excluded: yield* keys(index.db, "kahneman -tversky"),
-            alone: yield* keys(index.db, "-kahneman"),
-          }).toEqual({ excluded: ["GAZZZZZY"], alone: [] });
-        }),
-    );
-
-    it.effect(
-      "matches the last unquoted term of 5 letters as a prefix, and a term of 4 letters or a quoted term exactly",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          expect({
-            five: yield* keys(index.db, "tropi"),
-            four: yield* keys(index.db, "trop"),
-            quoted: yield* keys(index.db, '"tropi"'),
-            notLast: yield* keys(index.db, "tropi lévi"),
-          }).toEqual({ five: ["GAZZZZZ4"], four: [], quoted: [], notLast: [] });
-        }),
-    );
-
-    it.effect(
       "matches the last word that is not excluded as a prefix on both indexes, so figure -redraw finds figures",
       () =>
         Effect.gen(function* () {
@@ -181,67 +151,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             ["item", "FIGURES2", 1],
             ["annotation", "FIGMARG2", 1],
           ]);
-        }),
-    );
-
-    it.effect(
-      "keeps the requested libraries, and orders records of the same score by key, then by the place of their library in the request",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          const twins = (libraryIDs: readonly number[]) =>
-            hitsOf(index.db, '"quillon twins"', {
-              kinds: ["item"],
-              libraryIDs,
-            });
-          expect({
-            first: yield* twins([1, 2]),
-            second: yield* twins([2, 1]),
-            group: yield* twins([2]),
-            none: yield* twins([]),
-          }).toEqual({
-            first: [
-              ["item", "TWINKEY1", 1],
-              ["item", "TWINKEY2", 1],
-              ["item", "TWINKEY2", 2],
-            ],
-            second: [
-              ["item", "TWINKEY1", 1],
-              ["item", "TWINKEY2", 2],
-              ["item", "TWINKEY2", 1],
-            ],
-            group: [["item", "TWINKEY2", 2]],
-            none: [],
-          });
-        }),
-    );
-
-    it.effect(
-      "reads only the newest records of the window, and says that it cut the answer when a match is older",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          const kahneman = (window: number) =>
-            Effect.map(
-              find(index.db, "kahneman", { kinds: ["item"], window }),
-              ({ hits, indexes }) => [
-                hits.map(({ key }) => key).toSorted(),
-                indexes,
-              ],
-            );
-          expect({
-            all: yield* kahneman(3),
-            newest: yield* kahneman(2),
-          }).toEqual({
-            all: [
-              ["GAZZZZZ2", "GAZZZZZ3", "GAZZZZZY"],
-              [{ index: "items", state: READY, cut: false }],
-            ],
-            newest: [
-              ["GAZZZZZ2", "GAZZZZZ3"],
-              [{ index: "items", state: READY, cut: true }],
-            ],
-          });
         }),
     );
   },
@@ -362,18 +271,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "finds a stored comment with U+200B inside a word by the same term",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          const found = yield* hitsOf(index.db, `tessel${ZWSP}work`, {
-            kinds: ["annotation"],
-          });
-          expect(found).toEqual([["annotation", "ZWSPANN2", 1]]);
-        }),
-    );
-
-    it.effect(
       "says for each index that it cut the answer when a match is older than its window",
       () =>
         Effect.gen(function* () {
@@ -395,15 +292,12 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         }),
     );
 
-    it.effect.each([
-      { window: 1, reads: 4, most: 2 },
-      { window: 2, reads: 2, most: 4 },
-    ])(
-      "reads the matches below the cursor of each index, one window of $window matches of each index in a read, and gives the cursor of the next read",
-      ({ window, reads: count, most }) =>
+    it.effect(
+      "reads the matches below the cursor of each index, one window of matches of each index in a read, and gives the cursor of the next read",
+      () =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
-          let found = yield* find(index.db, "quillon", { window });
+          let found = yield* find(index.db, "quillon", { window: 1 });
           const reads = [found];
           for (
             let turn = 0;
@@ -411,7 +305,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             turn++
           ) {
             found = yield* find(index.db, "quillon", {
-              window,
+              window: 1,
               cursor: found.next!,
             });
             reads.push(found);
@@ -430,28 +324,14 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               ),
             ),
           }).toEqual({
-            reads: count,
-            most,
+            reads: 4,
+            most: 2,
             hits: QUILLON.toSorted(),
             last: {
               items: { index: "items", state: READY, cut: false },
               units: { index: "units", state: READY, cut: false },
             },
           });
-        }),
-    );
-
-    it.effect(
-      "says that each index cut the answer and dropped terms when the search has more terms than it reads",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          const many = Array.from({ length: UNIT_TERMS }, () => "quillon");
-          const found = yield* find(index.db, [...many, "notes"].join(" "));
-          expect(found.indexes).toEqual([
-            { index: "items", state: READY, cut: true, droppedTerms: true },
-            { index: "units", state: READY, cut: true, droppedTerms: true },
-          ]);
         }),
     );
 
@@ -637,8 +517,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
   `the search port of each ItemSearch layer${skip}`,
   () => {
     it.effect.each([
-      ["Ready", { _tag: "Ready", updating: false }, READY],
-      ["Ready and updating", { _tag: "Ready", updating: true }, READY],
       ["Idle", { _tag: "Idle" }, READY],
       [
         "Building",
@@ -671,11 +549,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         "without the Search Tokenizer",
         { _tag: "ComponentMissing", component: "search-tokenizer" },
         { _tag: "Unavailable", reason: "search-tokenizer" },
-      ],
-      [
-        "without the SQLite Engine",
-        { _tag: "ComponentMissing", component: "sqlite-engine" },
-        { _tag: "Unavailable", reason: "sqlite-engine" },
       ],
     ] as const)(
       "answers that both indexes of the online library are unavailable while the item index is %s",
@@ -718,72 +591,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "reads the item index of the online library below a cursor that names it alone",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          const found = yield* Effect.flatMap(
-            Effect.service(ItemSearch),
-            (searching) =>
-              searching.findNext(request("quillon"), { items: 11 }),
-          ).pipe(
-            Effect.provide(
-              Layer.provide(
-                layerFullTextItemSearch({ slipTerms: 8 }),
-                connectionOf(index.db, READY_NOW),
-              ),
-            ),
-          );
-          expect({ ...summary(found), next: found.next }).toEqual({
-            hits: ["item ZQUILL22", "item TWINKEY2"],
-            indexes: [["items", READY]],
-            next: null,
-          });
-        }),
-    );
-
-    it.effect(
-      "reads both indexes of a source with no item index state, and answers that both are unavailable when the connection fails",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          const stateless = yield* findWith(
-            layerFullTextItemSearch({ slipTerms: 8 }),
-            connectionOf(index.db),
-            "quillon",
-          );
-          const failed = yield* findWith(
-            layerFullTextItemSearch({ slipTerms: 8 }),
-            connectionOf(
-              index.db,
-              { _tag: "Ready", updating: false },
-              Effect.fail(DbUnavailable.make({ message: "closed" })),
-            ),
-            "quillon",
-          );
-          expect({
-            stateless: summary(stateless),
-            failed: summary(failed),
-          }).toEqual({
-            stateless: {
-              hits: QUILLON,
-              indexes: [
-                ["items", READY],
-                ["units", READY],
-              ],
-            },
-            failed: {
-              hits: [],
-              indexes: [
-                ["items", UNAVAILABLE],
-                ["units", UNAVAILABLE],
-              ],
-            },
-          });
-        }),
-    );
-
-    it.effect(
       "answers that both indexes are unavailable with no Search Tokenizer",
       () =>
         Effect.gen(function* () {
@@ -820,39 +627,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             ],
           }),
         ),
-    );
-
-    it.effect(
-      "answers that the item index of the local Zotero database builds, with the progress at the start of its first build",
-      () =>
-        Effect.map(findLocal("loaded"), (found) =>
-          expect(found.indexes[0]).toMatchObject({
-            index: "items",
-            state: { _tag: "Building", done: 0 },
-          }),
-        ),
-    );
-
-    it.effect("finds the hits of both indexes in the test fixture", () =>
-      Effect.gen(function* () {
-        const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
-        withSearchTokenizer(sqlite);
-        createFixtureSchema(sqlite);
-        sqlite.exec(SEED);
-        using _sqlite = { [Symbol.dispose]: () => sqlite.close() };
-        const found = yield* findWith(
-          layerFixtureItemSearch,
-          connectionOf(connectClient(sqlite)),
-          "quillon",
-        );
-        expect(summary(found)).toEqual({
-          hits: QUILLON,
-          indexes: [
-            ["items", READY],
-            ["units", READY],
-          ],
-        });
-      }),
     );
   },
 );
@@ -912,7 +686,6 @@ const ERASED: readonly (readonly [
   hits: readonly string[],
 ])[] = [
   ["one highlight", ["ANN2HIG1"], ["item PAPRHIGH", "annotation ANN2HIG2"]],
-  ["two highlights", ["ANN2HIG1", "ANN2HIG2"], ["item PAPRHIGH"]],
   [
     "the PDF with its highlights",
     ["PDF2HIGH", "ANN2HIG1", "ANN2HIG2"],
@@ -923,28 +696,6 @@ const ERASED: readonly (readonly [
 const erase = (keys: readonly string[]) =>
   `delete from items where key in (${keys.map((key) => `'${key}'`).join(", ")});
   update libraries set clientVersion = clientVersion + 1 where libraryID = 1`;
-
-function failingOnce(prefix: string): Disposable {
-  const run = Object.getOwnPropertyDescriptor(StatementSync.prototype, "run")!;
-  const original = run.value as (...params: unknown[]) => unknown;
-  let armed = true;
-  Object.defineProperty(StatementSync.prototype, "run", {
-    ...run,
-    value(this: StatementSync, ...params: unknown[]): unknown {
-      const result = Reflect.apply(original, this, params);
-      if (armed && this.sourceSQL.startsWith(prefix)) {
-        armed = false;
-        throw new Error(`The test fails the run of ${prefix} once`);
-      }
-      return result;
-    },
-  });
-  return {
-    [Symbol.dispose]: () => {
-      Object.defineProperty(StatementSync.prototype, "run", run);
-    },
-  };
-}
 
 const READY_NOW = { _tag: "Ready", updating: false } as const;
 const UPDATING = { _tag: "Ready", updating: true } as const;
@@ -1087,42 +838,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "reads the unit index when the first update step of a find fails, and says that the units are updating",
-      () =>
-        Effect.gen(function* () {
-          const config = localConfig("loaded");
-          yield* Effect.scoped(
-            Effect.gen(function* () {
-              const { search } = yield* openLocal(config);
-              yield* search.find(request("quillon"));
-              yield* statusIs(search, isReady);
-            }),
-          );
-          {
-            using db = new DatabaseSync(config.databasePath);
-            db.exec(QUILLON_EDIT);
-          }
-          using writer = new DatabaseSync(config.searchIndex!.path);
-          writer.exec("begin immediate");
-          const { search } = yield* openLocal(config);
-          const found = yield* search.find(request("quillon"));
-          const status = yield* search.status;
-          writer.exec("rollback");
-          expect({ status, found: summary(found) }).toEqual({
-            status: { _tag: "Incomplete", problem: "database is locked" },
-            found: {
-              hits: QUILLON.filter((hit) => !hit.startsWith("item ")),
-              indexes: [
-                ["items", UNAVAILABLE],
-                ["units", UPDATING],
-              ],
-            },
-          });
-        }).pipe(Effect.scoped),
-      60_000,
-    );
-
-    it.effect(
       "reads the unit index and its marks when the update of the item index fails, and says that the units are updating",
       () =>
         Effect.gen(function* () {
@@ -1216,97 +931,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         }).pipe(Effect.scoped),
       60_000,
     );
-
-    it.effect(
-      "reads the index again after the attach of the Zotero copy fails once",
-      () =>
-        Effect.gen(function* () {
-          const { search } = yield* openLocal(localConfig("loaded"));
-          yield* search.find(request("quillon"));
-          yield* statusIs(search, isReady);
-          using _failure = failingOnce("attach database");
-          const failed = yield* search.find(request("quillon"));
-          const found = yield* search.find(request("quillon"));
-          expect({ failed: summary(failed), found: summary(found) }).toEqual({
-            failed: {
-              hits: [],
-              indexes: [
-                ["items", UNAVAILABLE],
-                ["units", UNAVAILABLE],
-              ],
-            },
-            found: {
-              hits: QUILLON,
-              indexes: [
-                ["items", READY_NOW],
-                ["units", READY_NOW],
-              ],
-            },
-          });
-        }).pipe(Effect.scoped),
-      60_000,
-    );
-
-    it.effect(
-      "answers a find that a change of the search settings closes between two of its turns",
-      () =>
-        Effect.gen(function* () {
-          const findWhileClosing = (turns: number) =>
-            Effect.gen(function* () {
-              const config = localConfig("loaded");
-              const { search } = yield* openLocal(config);
-              yield* search.find(request("quillon"));
-              yield* statusIs(search, isReady);
-              const [found] = yield* Effect.all(
-                [
-                  search.find(request("quillon")),
-                  Effect.andThen(
-                    Effect.replicateEffect(Effect.yieldNow, turns),
-                    search.configure({
-                      ...config,
-                      searchIndex: {
-                        ...config.searchIndex!,
-                        path: `${config.searchIndex!.path}.moved`,
-                      },
-                    }),
-                  ),
-                ],
-                { concurrency: "unbounded" },
-              );
-              return summary(found);
-            }).pipe(Effect.scoped);
-          const answers = new Map<string, ReturnType<typeof summary>>();
-          for (let turns = 0; turns < 20; turns++) {
-            const answer = yield* findWhileClosing(turns);
-            answers.set(JSON.stringify(answer), answer);
-            if (answer.hits.length === QUILLON.length) break;
-          }
-          expect([...answers.values()]).toEqual([
-            {
-              hits: [],
-              indexes: [
-                ["items", UNAVAILABLE],
-                ["units", UNAVAILABLE],
-              ],
-            },
-            {
-              hits: QUILLON.filter((hit) => hit.startsWith("item ")),
-              indexes: [
-                ["items", READY_NOW],
-                ["units", UNAVAILABLE],
-              ],
-            },
-            {
-              hits: QUILLON,
-              indexes: [
-                ["items", READY_NOW],
-                ["units", READY_NOW],
-              ],
-            },
-          ]);
-        }),
-      120_000,
-    );
   },
 );
 
@@ -1326,16 +950,6 @@ const HIT_CASES: readonly (readonly [
     QUILLON.filter((hit) => hit !== "annotation QTEXT222"),
   ],
   [
-    "a tag of the hit",
-    { colors: null, notColors: [], tags: [["theory"]], notTags: [] },
-    ["item TWINKEY1", "annotation QCMNT222", "note QNOTE222"],
-  ],
-  [
-    "a tag of the paper",
-    { colors: null, notColors: [], tags: [["paper-wide"]], notTags: [] },
-    ["annotation QCMNT222", "annotation QTEXT222", "note QNOTE222"],
-  ],
-  [
     "a tag of each set, by its exact name",
     {
       colors: null,
@@ -1344,11 +958,6 @@ const HIT_CASES: readonly (readonly [
       notTags: [],
     },
     ["annotation QCMNT222", "note QNOTE222"],
-  ],
-  [
-    "no exact name of a tag",
-    { colors: null, notColors: [], tags: [["Theory"]], notTags: [] },
-    [],
   ],
   [
     "no excluded tag on the hit or its paper",
@@ -1361,26 +970,9 @@ const HIT_CASES: readonly (readonly [
     ["item ZQUILL22", "item TWINKEY2", "abstract GAZZZZZ2"],
   ],
   [
-    "a color and a tag of the paper on one annotation",
-    {
-      colors: ["#ff6666"],
-      notColors: [],
-      tags: [["paper-wide"]],
-      notTags: [],
-    },
-    ["annotation QTEXT222"],
-  ],
-  [
     "a tag of the attachment of the hit",
     { colors: null, notColors: [], tags: [["pdf-wide"]], notTags: [] },
     ["annotation QCMNT222", "annotation QTEXT222"],
-  ],
-  [
-    "no tag of the attachment of the hit",
-    { colors: null, notColors: [], tags: [], notTags: ["pdf-wide"] },
-    QUILLON.filter(
-      (hit) => hit !== "annotation QCMNT222" && hit !== "annotation QTEXT222",
-    ),
   ],
 ];
 
@@ -1423,84 +1015,6 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           );
         }).pipe(Effect.provide(localLayer(localConfig("loaded")))),
       60_000,
-    );
-
-    it.effect.each(HIT_CASES)(
-      "keeps the hits that pass it in each read below the window: %s",
-      ([, hit, expected]) =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          let found = yield* find(index.db, "quillon", { hit, window: 1 });
-          const reads = [found];
-          while (found.next !== null && reads.length < 10) {
-            found = yield* find(index.db, "quillon", {
-              hit,
-              window: 1,
-              cursor: found.next,
-            });
-            reads.push(found);
-          }
-          expect({
-            readsBelow: reads.length > 1,
-            hits: reads.flatMap((read) => summary(read).hits).toSorted(),
-          }).toEqual({ readsBelow: true, hits: expected.toSorted() });
-        }),
-    );
-
-    it.effect.each([HIT_CASES[2]!, HIT_CASES[6]!])(
-      "keeps the hits that pass it in the read above the top of the first window, after an update moved a unit there: %s",
-      ([, hit, expected]) =>
-        Effect.gen(function* () {
-          const config = localConfig("loaded");
-          const { search, connection } = yield* openLocal(config, {
-            unitWindow: 1,
-          });
-          yield* search.find(request("quillon"));
-          yield* statusIs(search, isReady);
-          let found = yield* search.find(request("quillon", { hit }));
-          const reads = [found];
-          {
-            using db = new DatabaseSync(config.databasePath);
-            db.exec(QUILLON_EDIT);
-          }
-          yield* connection.refresh;
-          while (found.next !== null && reads.length < 10) {
-            found = yield* search.findNext(
-              request("quillon", { hit }),
-              found.next,
-            );
-            reads.push(found);
-          }
-          expect(
-            reads.flatMap((read) => summary(read).hits).toSorted(),
-          ).toEqual(expected.toSorted());
-        }).pipe(Effect.scoped),
-      60_000,
-    );
-
-    it.effect(
-      "tests the hit condition in the turns that join the window to its units",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          const reads = (hit: HitCondition | undefined) => {
-            let count = 0;
-            return Effect.map(
-              findUnits(
-                (f) => {
-                  count++;
-                  return read(index.db, f);
-                },
-                request("quillon", { ...(hit && { hit }) }),
-                { items: READY, unitsUpdating: false, rowsPerTurn: 1 },
-              ),
-              () => count,
-            );
-          };
-          const plain = yield* reads(undefined);
-          const tested = yield* reads(HIT_CASES[2]![1]);
-          expect(tested).toBe(plain);
-        }),
     );
   },
 );

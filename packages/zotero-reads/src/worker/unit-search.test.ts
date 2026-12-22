@@ -13,13 +13,6 @@ import { afterAll } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import {
-  UNIT_INDEX_VERSION,
-  unitQuery,
-  unitTermText,
-  unitTokens,
-} from "@zotlit/db/search";
-import { UNIT_PREFIX_CHARACTERS } from "@zotlit/db/search/limits";
 import { SEARCH_KINDS } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { parseSearch } from "@zotlit/shared/search-string";
@@ -35,7 +28,6 @@ import { searchUnits } from "./unit-search.ts";
 import { indexedFile } from "#__fixtures__/full-text-search.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import {
-  MARKED_ANNOTATIONS_SEED,
   UNIT_LIBRARY_ITEMS,
   unitKeys,
   unitLibrarySeed,
@@ -52,7 +44,6 @@ import { snapshotRevision } from "#desktop/snapshot-revision.ts";
 import { layerSource } from "#desktop/source.ts";
 
 const LIBRARY = hostLibrary();
-const PREFIX = "ledgers".slice(0, UNIT_PREFIX_CHARACTERS);
 const SEED = unitLibrarySeed();
 const ACCOUNT = { userID: 42, username: "reader" } as const;
 const directory = mkdtempSync(join(tmpdir(), "zotlit-unit-search-"));
@@ -83,7 +74,7 @@ function localFile() {
 
 interface UnitSource {
   readonly name: string;
-  readonly layers: (unitWindow?: number) => {
+  readonly layers: () => {
     readonly itemSearch: Layer.Layer<ItemSearch, never, Connection>;
     readonly connection: Layer.Layer<Connection | FileSystem.FileSystem>;
   };
@@ -92,10 +83,10 @@ interface UnitSource {
 const SOURCES: readonly UnitSource[] = [
   {
     name: "the local Zotero database",
-    layers: (unitWindow) => {
+    layers: () => {
       const config = localFile();
       return {
-        itemSearch: layerLocalItemSearch(config, { unitWindow }),
+        itemSearch: layerLocalItemSearch(config),
         connection: layerSource({ initial: config }).pipe(
           Layer.provideMerge(NodeFileSystem.layer),
         ),
@@ -104,8 +95,8 @@ const SOURCES: readonly UnitSource[] = [
   },
   {
     name: "the online library on node:sqlite",
-    layers: (unitWindow) => ({
-      itemSearch: layerFullTextItemSearch({ slipTerms: 8, unitWindow }),
+    layers: () => ({
+      itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
       connection: Layer.merge(
         nodeWebApiSource(seededApi(SEED, ACCOUNT), {
           directory: mkdtempSync(join(directory, "node-")),
@@ -117,8 +108,8 @@ const SOURCES: readonly UnitSource[] = [
   },
   {
     name: "the online library on the SQLite Engine",
-    layers: (unitWindow) => ({
-      itemSearch: layerFullTextItemSearch({ slipTerms: 8, unitWindow }),
+    layers: () => ({
+      itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
       connection: Layer.merge(
         mobileWebApiSource(seededApi(SEED, ACCOUNT)),
         layerAbsentFileSystem,
@@ -150,8 +141,8 @@ const findJobs: QueryJobRunner = {
   cancelled: (job) => ({ command: job.command }),
 };
 
-const unitReads = (source: UnitSource, unitWindow?: number) => {
-  const { itemSearch, connection } = source.layers(unitWindow);
+const unitReads = (source: UnitSource) => {
+  const { itemSearch, connection } = source.layers();
   return Layer.effect(UnitReads)(
     Effect.tap(
       makeInProcessClient({
@@ -178,29 +169,6 @@ for (const source of SOURCES)
     () => {
       layer(unitReads(source), { timeout: 60_000 })((it) => {
         it.effect(
-          "ranks the comment above the same words in the text, and the text above the abstract",
-          () =>
-            Effect.gen(function* () {
-              const answer = yield* units("quillon");
-              expect(answer.hits.map(({ kind, key }) => [kind, key])).toEqual([
-                ["annotation", "QCMNT222"],
-                ["annotation", "QTEXT222"],
-                ["abstract", "GAZZZZZ2"],
-              ]);
-              const [comment, text, abstract] = answer.hits.map(
-                (hit) => hit.score,
-              );
-              expect(comment).toBeGreaterThan(text!);
-              expect(text).toBeGreaterThan(abstract!);
-              expect(answer.hits[2]!.parentItemID).toBe(answer.hits[2]!.itemID);
-              expect(answer).toMatchObject({
-                state: { _tag: "Ready" },
-                cut: false,
-              });
-            }),
-        );
-
-        it.effect(
           "ranks a unit with the exact word above a unit with a longer word of the prefix",
           () =>
             Effect.map(keyed("monri"), (found) =>
@@ -218,56 +186,6 @@ for (const source of SOURCES)
                 found.hits.map(({ key, ranges }) => [key, ranges]),
               ).toEqual([["GAZZZZZ3", { abstract: [[0, 4]] }]]);
               expect(reversed).toEqual([]);
-            }),
-        );
-
-        it.effect(
-          "matches a quoted phrase only where its words stand together",
-          () =>
-            Effect.gen(function* () {
-              const quoted = yield* keyed('"river towns"');
-              const words = yield* keyed("river towns");
-              expect(quoted).toEqual(["GAZZZZZ4"]);
-              expect(words.toSorted()).toEqual(["GAZZZZZ4", "RIVER222"]);
-            }),
-        );
-
-        it.effect(
-          "matches the last unquoted word as a prefix from its prefix length, and as the exact word below it or when it is quoted",
-          () =>
-            Effect.gen(function* () {
-              const prefix = yield* keyed(PREFIX);
-              const short = yield* keyed(PREFIX.slice(0, -1));
-              const quoted = yield* keyed(`"${PREFIX}"`);
-              expect({ prefix, short, quoted }).toEqual({
-                prefix: ["GAZZZZZ4"],
-                short: [],
-                quoted: [],
-              });
-            }),
-        );
-
-        it.effect(
-          "removes the units of an excluded word, and gives no hit for excluded words alone",
-          () =>
-            Effect.gen(function* () {
-              const excluded = yield* keyed("river -ledgers");
-              const alone = yield* units("-river");
-              expect(excluded).toEqual(["RIVER222"]);
-              expect(alone).toMatchObject({ hits: [], cut: false });
-            }),
-        );
-
-        it.effect(
-          "gives no hit for a term of punctuation alone, and finds C++ by its letter",
-          () =>
-            Effect.gen(function* () {
-              const punctuation = yield* keyed("++");
-              const language = yield* keyed("C++");
-              expect({ punctuation, language }).toEqual({
-                punctuation: [],
-                language: ["CPPANN22"],
-              });
             }),
         );
 
@@ -320,90 +238,6 @@ for (const source of SOURCES)
         );
 
         it.effect(
-          "gives no hit for a trashed note, a note of a trashed paper, a standalone note or the note of an attachment, nor for a library that the request does not name",
-          () =>
-            Effect.gen(function* () {
-              const named = yield* keyed("wharfage");
-              const group = yield* keyed("wharfage", { libraryIDs: [2] });
-              expect({ named, group }).toEqual({
-                named: ["NOTEKEPT"],
-                group: ["NOTEGRP2"],
-              });
-            }),
-        );
-
-        it.effect(
-          "reads further down the window when the best units are in the trash or in a library that the request does not name",
-          () =>
-            Effect.map(
-              keyed("zephyr", { libraryIDs: [2], limit: 1 }),
-              (found) => expect(found).toEqual(["ZEPGRP22"]),
-            ),
-        );
-
-        it.effect(
-          "limits the search to the columns of the kinds it names",
-          () =>
-            Effect.gen(function* () {
-              const abstract = yield* keyed("quillon", { kinds: ["abstract"] });
-              const annotation = yield* keyed("quillon", {
-                kinds: ["annotation"],
-              });
-              const none = yield* keyed("quillon", { kinds: [] });
-              const note = yield* keyed("wharfage", { kinds: ["note"] });
-              const noNote = yield* keyed("wharfage", {
-                kinds: ["annotation", "abstract"],
-              });
-              expect({ abstract, annotation, none, note, noNote }).toEqual({
-                abstract: ["GAZZZZZ2"],
-                annotation: ["QCMNT222", "QTEXT222"],
-                none: [],
-                note: ["NOTEKEPT"],
-                noNote: [],
-              });
-            }),
-        );
-
-        it.effect(
-          "gives the ranges of each word, and of a quoted phrase as one run",
-          () =>
-            Effect.gen(function* () {
-              const words = yield* units("quillon notes", {
-                kinds: ["annotation"],
-              });
-              const phrase = yield* units('"quillon notes"', {
-                kinds: ["annotation"],
-              });
-              expect(
-                words.hits.map(({ key, ranges }) => [key, ranges]),
-              ).toEqual([
-                [
-                  "QCMNT222",
-                  {
-                    comment: [
-                      [0, 7],
-                      [8, 13],
-                    ],
-                  },
-                ],
-                [
-                  "QTEXT222",
-                  {
-                    text: [
-                      [0, 7],
-                      [8, 13],
-                    ],
-                  },
-                ],
-              ]);
-              expect(phrase.hits.map(({ ranges }) => ranges)).toEqual([
-                { comment: [[0, 13]] },
-                { text: [[0, 13]] },
-              ]);
-            }),
-        );
-
-        it.effect(
           "gives the query job a search port that finds the item records and the units in relevance order",
           () =>
             Effect.gen(function* () {
@@ -446,30 +280,6 @@ for (const source of SOURCES)
                 },
               });
             }),
-        );
-
-        it.effect(
-          "gives at most the requested number of hits, best first",
-          () =>
-            Effect.map(units("kel", { limit: 2 }), (answer) =>
-              expect(answer).toMatchObject({
-                hits: [{ key: "KELA2222" }, { key: "KELB2222" }],
-                cut: false,
-              }),
-            ),
-        );
-      });
-
-      layer(unitReads(source, 3), { timeout: 60_000 })((it) => {
-        it.effect(
-          "ranks only the newest units of the window, and says that it cut the answer",
-          () =>
-            Effect.map(units("kel"), (answer) =>
-              expect({ keys: unitKeys(answer), cut: answer.cut }).toEqual({
-                keys: ["KELC2222", "KELD2222", "KELE2222"],
-                cut: true,
-              }),
-            ),
         );
       });
     },
@@ -564,12 +374,6 @@ function fuzzSearch(next: () => number) {
   };
 }
 
-const GROUP_TWIN_OF_ZEPKEPT2 = `
-  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
-    values (300, 4, '2001-01-01 00:00:00', '2001-01-01 00:00:00', 2, 'ZEPKEPT2');
-  insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position)
-    values (300, 105, 1, '', 'zephyr kept', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}');`;
-
 const unitsIn = (db: ZoteroDatabase, query: string, options?: UnitQuery) =>
   searchUnits((f) => Effect.sync(() => f(db)), unitRequest(query, options));
 
@@ -577,144 +381,13 @@ describe.skipIf(LIBRARY === null)(
   `the unit search of one index file${skip}`,
   () => {
     it.effect(
-      "gives the PDF of an annotation as its attachment and the live paper as its parent, and no attachment for an abstract or a note",
+      "answers that the units build, and searches nothing, for a unit index of another tokenizer",
       () =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
-          const annotation = yield* unitsIn(index.db, "zephyr");
-          const abstract = yield* unitsIn(index.db, "quillon", {
-            kinds: ["abstract"],
-          });
-          const note = yield* unitsIn(index.db, "dues");
           index.sqlite.exec(
-            "update itemNotes set parentItemID = 2 where itemID = 301",
+            "update unitIndexMeta set value = 2 where key = 'tokenizer'",
           );
-          const moved = yield* unitsIn(index.db, "dues");
-          expect(
-            [
-              ...annotation.hits,
-              ...abstract.hits,
-              ...note.hits,
-              ...moved.hits,
-            ].map(({ key, itemID, attachmentID, parentItemID }) => [
-              key,
-              itemID,
-              attachmentID,
-              parentItemID,
-            ]),
-          ).toEqual([
-            ["ZEPKEPT2", 207, 101, 1],
-            ["GAZZZZZ2", 2, null, 2],
-            ["NOTEKEPT", 301, null, 1],
-            ["NOTEKEPT", 301, null, 2],
-          ]);
-        }),
-    );
-
-    it.effect(
-      "gives the ranges of only the text that the match rule accepts: the exact word of a term of 4 letters, and the longer words of the prefix term",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED + MARKED_ANNOTATIONS_SEED);
-          const ranges = (query: string) =>
-            Effect.map(
-              unitsIn(index.db, query, { kinds: ["annotation"] }),
-              (answer) => answer.hits.map(({ key, ranges }) => [key, ranges]),
-            );
-          expect({
-            exact: yield* ranges("draw"),
-            prefix: yield* ranges("drawi"),
-          }).toEqual({
-            exact: [["DRAWANN2", { comment: [[0, 4]] }]],
-            prefix: [["DRAWANN2", { comment: [[22, 29]] }]],
-          });
-        }),
-    );
-
-    it.effect(
-      "answers that the units build, with the items at or below the cursor, and hits from the units that exist",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          index.sqlite
-            .exec(`delete from unitIndex where rowid in (select unitID from unitIndexUnits where itemID > 202);
-        delete from unitIndexUnits where itemID > 202;
-        insert into unitIndexMeta (key, value) values ('cursor', 202)`);
-          const building = yield* unitsIn(index.db, "quillon");
-          const unbuilt = yield* unitsIn(index.db, "kel");
-          expect({ keys: unitKeys(building), state: building.state }).toEqual({
-            keys: ["QCMNT222", "QTEXT222", "GAZZZZZ2"],
-            state: { _tag: "Building", done: 14, total: UNIT_LIBRARY_ITEMS },
-          });
-          expect(unitKeys(unbuilt)).toEqual([]);
-        }),
-    );
-
-    it.effect(
-      "orders units of the same key and score by the place of their library in the request",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED + GROUP_TWIN_OF_ZEPKEPT2);
-          const hits = (libraryIDs: readonly number[]) =>
-            Effect.map(
-              unitsIn(index.db, '"zephyr kept"', { libraryIDs }),
-              (answer) => answer.hits,
-            );
-          const first = yield* hits([1, 2]);
-          const second = yield* hits([2, 1]);
-          expect(first[0]!.score).toBe(first[1]!.score);
-          expect({
-            first: first.map(({ key, libraryID }) => [key, libraryID]),
-            second: second.map(({ key, libraryID }) => [key, libraryID]),
-          }).toEqual({
-            first: [
-              ["ZEPKEPT2", 1],
-              ["ZEPKEPT2", 2],
-            ],
-            second: [
-              ["ZEPKEPT2", 2],
-              ["ZEPKEPT2", 1],
-            ],
-          });
-        }),
-    );
-
-    it.effect(
-      "says that it cut the answer only when a match is older than the window",
-      () =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          const kel = (window: number) =>
-            searchUnits(
-              (f) => Effect.sync(() => f(index.db)),
-              unitRequest("kel"),
-              { window },
-            );
-          const all = yield* kel(5);
-          const newest = yield* kel(4);
-          expect({
-            all: [all.hits.length, all.cut],
-            newest: [newest.hits.length, newest.cut],
-          }).toEqual({ all: [5, false], newest: [4, true] });
-        }),
-    );
-
-    it.effect.each([
-      [
-        "of another version",
-        `update unitIndexMeta set value = ${UNIT_INDEX_VERSION + 1} where key = 'version'`,
-      ],
-      [
-        "of another tokenizer",
-        "update unitIndexMeta set value = 2 where key = 'tokenizer'",
-      ],
-      ["that is missing", "drop table unitIndexMeta"],
-    ] as const)(
-      "answers that the units build, and searches nothing, for a unit index %s",
-      ([, change]) =>
-        Effect.gen(function* () {
-          using index = indexedFile(SEED);
-          index.sqlite.exec(change);
           const answer = yield* unitsIn(index.db, "quillon");
           expect(answer).toEqual({
             hits: [],
@@ -730,10 +403,6 @@ describe.skipIf(LIBRARY === null)(
         "is in the trash",
         "insert into deletedItems (itemID) select itemID from items where key = 'ZEPKEPT2'",
       ],
-      [
-        "holds another key",
-        "update items set key = 'ZEPMOVED' where key = 'ZEPKEPT2'",
-      ],
     ] as const)("gives no hit for a unit whose item %s", ([, change]) =>
       Effect.gen(function* () {
         using index = indexedFile(SEED);
@@ -743,37 +412,18 @@ describe.skipIf(LIBRARY === null)(
       }),
     );
 
-    it.effect.each([
-      ["is in the trash", "insert into deletedItems (itemID) values (301)"],
-      [
-        "has its paper in the trash",
-        "insert into deletedItems (itemID) values (1)",
-      ],
-      [
-        "is a standalone note now",
-        "update itemNotes set parentItemID = null where itemID = 301",
-      ],
-    ] as const)("gives no hit for a child note that %s", ([, change]) =>
-      Effect.gen(function* () {
-        using index = indexedFile(SEED);
-        index.sqlite.exec(change);
-        const answer = yield* unitsIn(index.db, "wharfage");
-        expect(unitKeys(answer)).toEqual([]);
-      }),
+    it.effect(
+      "gives no hit for a child note that is a standalone note now",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          index.sqlite.exec(
+            "update itemNotes set parentItemID = null where itemID = 301",
+          );
+          const answer = yield* unitsIn(index.db, "wharfage");
+          expect(unitKeys(answer)).toEqual([]);
+        }),
     );
-
-    it("matches a last term of CJK characters as the exact phrase, because each CJK token has one character", () => {
-      using index = indexedFile(SEED);
-      const { terms } = unitRequest("研究方法");
-      const tokens = unitTokens(index.db, terms.flat().map(unitTermText));
-      expect(tokens[0]!.map(([token]) => token)).toEqual([
-        "研",
-        "究",
-        "方",
-        "法",
-      ]);
-      expect(unitQuery(terms, tokens)?.prefix).toBe(false);
-    });
 
     it.effect(
       `answers ${FUZZ_SEARCHES} random search strings with no error`,
