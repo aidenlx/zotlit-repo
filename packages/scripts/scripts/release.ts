@@ -211,7 +211,7 @@ async function completeRelease(): Promise<void> {
   if (created.exitCode !== 0) stopped("gh pr create", created.stderr, true);
 
   p.outro(
-    `Opened ${created.stdout.trim()}. Its CI and the Release Check run the release gate. After it merges into ${releaseBranch} and the maintainer approves the run in the environment release, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.`,
+    `Opened ${created.stdout.trim()}. Its CI and the Release Check run the release gate. After it merges into ${releaseBranch} and the maintainer approves the run in the environment release, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here. Approve or reject that run soon: later Release runs wait behind it.`,
   );
 }
 
@@ -278,7 +278,6 @@ async function releaseBody(): Promise<string> {
   });
 }
 
-/** The phone pass reports of a ZotLit release that changes search or mobile code, after a reminder of each pass to run (CONTRIBUTING.md, Releasing). The release never stops here. */
 async function phonePassEvidence(): Promise<readonly string[]> {
   const zotlit = bumps.find((b) => b.app.name === "obsidian");
   if (zotlit === undefined) return [];

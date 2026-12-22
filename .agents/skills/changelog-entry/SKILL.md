@@ -85,19 +85,7 @@ Keep: setting names the user sees in the UI, command palette names, template var
 
 ### 6. Group by user-facing category
 
-Use these section headings, in this order. Omit empty ones.
-
-```
-## Highlights         (only for genuinely landmark features)
-## Breaking Changes
-## What's New
-## Bug Fixes
-```
-
-Substantial features get `###` subheadings. Minor improvements collect under `### Other improvements` as bullets.
-
-Bug fixes explain symptom then corrected behavior, not internal cause:
-- "Fixed the annotation view not following a Zotero reader opened in its own window. Only tabbed readers were tracked before; standalone reader windows are now picked up on focus."
+Use the section headings of a recent entry, and omit empty ones.
 
 ### 7. Link docs inline
 
@@ -111,7 +99,7 @@ Frontmatter: copy the keys of a recent entry. `version` takes no leading `v`, `c
 
 Render each ZotLit UI label and command name as `zotlit-site/policies/ui-labels.md` says.
 
-Write the entry and its Chinese edition beside the recent entries, named as theirs are, with the same frontmatter keys and components. Leave the files of other versions as they are.
+Write the entry and its Chinese edition beside the recent entries, named as theirs are. Leave the files of other versions as they are.
 
 Print the resulting path back to the user.
 

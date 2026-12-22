@@ -334,9 +334,9 @@ export const noNanoevents: Rule = {
     },
     messages: {
       nanoevents:
-        "Expose events as Streams and state: a SubscriptionRef for watched state, a PubSub Stream for occurrences (policies/events.md).",
+        "Expose events as Streams and state: a SubscriptionRef for watched state, a PubSub Stream for occurrences.",
       emitter:
-        "Expose events as Streams and state in place of an Obsidian `Events` subclass: a SubscriptionRef for watched state, a PubSub Stream for occurrences (policies/events.md).",
+        "Expose events as Streams and state in place of an Obsidian `Events` subclass: a SubscriptionRef for watched state, a PubSub Stream for occurrences.",
     },
     schema: [],
   },
@@ -430,11 +430,11 @@ export const obsidianCapabilities: Rule = {
     },
     messages: {
       capability:
-        "Read `app.{{name}}` through the {{tag}}; a file that imports Effect takes Obsidian from the capability tags (policies/events.md → Obsidian events).",
+        "Read `app.{{name}}` through the {{tag}}; a file that imports Effect takes Obsidian from the capability tags.",
       event:
-        "Take `app.{{name}}` events from its capability tag's `changes` Stream (Vault, MetadataCache, Workspace); an event the tag does not expose enters through obsidianEvents from @zotlit/obsidian-kit/effect-obsidian-events.ts (policies/events.md → Obsidian events).",
+        "Take `app.{{name}}` events from its capability tag's `changes` Stream (Vault, MetadataCache, Workspace); an event the tag does not expose enters through obsidianEvents from @zotlit/obsidian-kit/effect-obsidian-events.ts.",
       registerEvent:
-        "Take Obsidian events from a capability tag's `changes` Stream, or, for a source or event with no tag yet, from obsidianEvents in @zotlit/obsidian-kit/effect-obsidian-events.ts: one ordered intake with a failure boundary per event (policies/events.md → Obsidian events).",
+        "Take Obsidian events from a capability tag's `changes` Stream, or, for a source or event with no tag yet, from obsidianEvents in @zotlit/obsidian-kit/effect-obsidian-events.ts: one ordered intake with a failure boundary per event.",
     },
     schema: [],
   },
@@ -498,7 +498,7 @@ export const layerStreamConsumer: Rule = {
     },
     messages: {
       forkEach:
-        "Consume the Stream with `yield* forkEach(stream, handle)` from @zotlit/plugin-kernel/effect-stream.ts so the layer's Scope owns it (policies/events.md).",
+        "Consume the Stream with `yield* forkEach(stream, handle)` from @zotlit/plugin-kernel/effect-stream.ts so the layer's Scope owns it.",
     },
     schema: [],
   },
@@ -612,7 +612,7 @@ export const noHandSubscribe: Rule = {
     },
     messages: {
       subscribe:
-        "Subscribe with `bridge.subscribe(stream, callback)` when you hold the plugin runtime's bridge, or `subscribe(runtime, stream, callback)` from @zotlit/plugin-kernel/effect-stream.ts when you hold a runtime; an Effect consumer in a layer uses `forkEach` (policies/events.md).",
+        "Subscribe with `bridge.subscribe(stream, callback)` when you hold the plugin runtime's bridge, or `subscribe(runtime, stream, callback)` from @zotlit/plugin-kernel/effect-stream.ts when you hold a runtime; an Effect consumer in a layer uses `forkEach`.",
     },
     schema: [],
   },
@@ -1216,7 +1216,7 @@ export const noPlainServiceAdapters: Rule = {
     },
     messages: {
       adapter:
-        "Read the Effect service tag, and from outside Effect run its calls through the runtime's `bridge` (policies/services.md → Bridge).",
+        "Read the Effect service tag, and from outside Effect run its calls through the runtime's `bridge`.",
     },
     schema: [],
   },
@@ -1782,7 +1782,7 @@ export const noSignalInEffectApi: Rule = {
     },
     messages: {
       signal:
-        "An API that returns an Effect cancels by interruption and takes no `AbortSignal`: a Promise inside it takes the signal of `Effect.tryPromise((signal) => …)` or `Effect.abortSignal`, and a plain caller that holds a signal passes it at the edge with `runPromiseExit(effect, { signal })` (apps/obsidian/policies/services.md, Cancellation).",
+        "An API that returns an Effect cancels by interruption and takes no `AbortSignal`: a Promise inside it takes the signal of `Effect.tryPromise((signal) => …)` or `Effect.abortSignal`, and a plain caller that holds a signal passes it at the edge with `runPromiseExit(effect, { signal })`.",
     },
     schema: [],
   },
@@ -1952,8 +1952,8 @@ export const serviceMethodSpan: Rule = {
         'Require Effect.fn("<Tag>.<method>") on each service method with arguments.',
     },
     messages: {
-      span: 'Trace the method with `Effect.fn("{{name}}")`, or `Effect.fnUntraced` on a per-message or per-item hot path, so its calls keep their span in traces and logs (apps/obsidian/policies/services.md, Service methods).',
-      name: "Name the span `{{name}}`, or `<Tag>.<implementation>.<method>` where one tag has several implementations: a service method's span names its tag and its method (apps/obsidian/policies/services.md, Service methods).",
+      span: 'Trace the method with `Effect.fn("{{name}}")`, or `Effect.fnUntraced` on a per-message or per-item hot path, so its calls keep their span in traces and logs.',
+      name: "Name the span `{{name}}`, or `<Tag>.<implementation>.<method>` where one tag has several implementations: a service method's span names its tag and its method.",
     },
     schema: [],
   },

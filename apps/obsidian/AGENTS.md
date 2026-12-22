@@ -7,7 +7,7 @@ ZotLit's desktop and Mobile Obsidian host. Feature code lives in packages; this 
 - `src/services/citations/`, `notes/`, and `template-workbench/` hold tests across feature packages.
 - `src/obsidian/` holds the app code that loads on Mobile.
 
-Read [Services](policies/services.md) for services/features; use `/obsidian-settings` for settings pages.
+Use `/obsidian-settings` for settings pages.
 
 ## UI and runtime
 
@@ -25,4 +25,4 @@ For a CLI schema or downloadable resource, read `packages/template-workbench/src
 
 ## Tests and private APIs
 
-Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/index.d.ts`; update the mock separately.
+Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/index.d.ts`.

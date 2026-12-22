@@ -145,7 +145,7 @@ describe("isAgentDoc", () => {
     "README.md",
     "CONTRIBUTING.md",
     "policies/logging.md",
-    "apps/obsidian/policies/services.md",
+    "apps/obsidian/policies/unload.md",
     "docs/adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md",
     "docs/agents/issue-tracker.md",
     ".agents/skills/obsidian-actions/SKILL.md",
