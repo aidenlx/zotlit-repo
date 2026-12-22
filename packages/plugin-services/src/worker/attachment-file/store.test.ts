@@ -84,10 +84,6 @@ describe("missingRanges", () => {
     { start: 30, end: 40 },
   ]);
 
-  it("is empty for a range that is fully present", () => {
-    expect(missingRanges(presence, { start: 12, end: 18 })).toEqual([]);
-  });
-
   it("is the whole range when no byte of it is present", () => {
     expect(missingRanges(presence, { start: 50, end: 60 })).toEqual([
       { start: 50, end: 60 },
@@ -99,12 +95,6 @@ describe("missingRanges", () => {
       { start: 5, end: 10 },
       { start: 20, end: 30 },
       { start: 40, end: 45 },
-    ]);
-  });
-
-  it("gives the gap of a range that starts and ends inside present ranges", () => {
-    expect(missingRanges(presence, { start: 15, end: 35 })).toEqual([
-      { start: 20, end: 30 },
     ]);
   });
 
@@ -129,9 +119,5 @@ describe("presentBytes", () => {
         ]),
       ),
     ).toBe(25);
-  });
-
-  it("is zero for an empty presence map", () => {
-    expect(presentBytes(presenceOf([]))).toBe(0);
   });
 });

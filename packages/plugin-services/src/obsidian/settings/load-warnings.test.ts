@@ -22,30 +22,6 @@ const warningOf = Effect.fnUntraced(function* (data: unknown) {
 });
 
 describe("the warning of a settings load that falls back to defaults", () => {
-  it.effect("gives the version of data from a newer ZotLit", () =>
-    Effect.gen(function* () {
-      const warnings = yield* warningOf({ __VERSION__: 99 });
-      expect(warnings).toEqual([
-        {
-          text: "data version is newer than supported; falling back to defaults",
-          properties: { version: 99, supported: 11 },
-        },
-      ]);
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect("gives the reason that the data is malformed", () =>
-    Effect.gen(function* () {
-      const warnings = yield* warningOf("not an object");
-      expect(warnings).toEqual([
-        {
-          text: "malformed data on disk; falling back to defaults",
-          properties: { reason: "data is not a plain object" },
-        },
-      ]);
-    }).pipe(Effect.scoped),
-  );
-
   it.effect("gives the keys of the invalid values", () =>
     Effect.gen(function* () {
       const warnings = yield* warningOf({

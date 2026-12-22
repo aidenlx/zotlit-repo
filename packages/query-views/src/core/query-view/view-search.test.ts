@@ -47,6 +47,10 @@ describe("readMatches", () => {
       ]),
     ).toEqual([{ ...shown, kind: "note", field: "body" }, shown]);
   });
+
+  it("gives null for a row of a view with no search words, which has no matches", () => {
+    expect(readMatches(undefined)).toBeNull();
+  });
 });
 
 describe("matchParts", () => {

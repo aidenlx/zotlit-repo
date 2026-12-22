@@ -43,9 +43,12 @@ export class MemoryFileManager implements FileManagerSource {
   }
 
   readonly trashed: TAbstractFile[] = [];
+  systemTrashRefuses = false;
 
-  async trashFile(file: TAbstractFile): Promise<void> {
+  async trashFile(file: TAbstractFile): Promise<boolean> {
     await this.#reject();
+    if (this.systemTrashRefuses) return false;
     this.trashed.push(file);
+    return true;
   }
 }

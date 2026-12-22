@@ -36,7 +36,7 @@ const messageText = (message: readonly unknown[]): unknown => {
   if (message.length === 1) return message[0];
   let text = "";
   for (let i = 0; i < message.length; i++)
-    text += i % 2 === 0 ? message[i] : JSON.stringify(message[i]);
+    text += i % 2 === 0 ? String(message[i]) : JSON.stringify(message[i]);
   return text;
 };
 

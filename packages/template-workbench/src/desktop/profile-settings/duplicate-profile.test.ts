@@ -14,7 +14,6 @@ import type {
   ProfileSelector,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { duplicateProfileToWorkbench } from "./duplicate-profile.ts";
 
@@ -26,7 +25,7 @@ const COPY: LiteratureNoteProfile = {
   document: "zotlit-profile.reading-copy.md",
   path: "templates/zotlit-profile.reading-copy.md",
   bindings: {},
-  match: { state: "absent", summary: m.profile_match_absent() },
+  match: { state: "absent", summary: "No match" },
 };
 
 describe("Duplicate Profile workbench handoff", () => {

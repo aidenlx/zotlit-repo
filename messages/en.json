@@ -1899,6 +1899,7 @@
   "notice_open_mobile_no_file_access": "Your Zotero API key cannot read the files of this group library. On zotero.org, give the key access to this group; only members of the group can read its files.",
   "notice_open_mobile_key_settings_action": "Open key settings",
   "notice_open_mobile_rate_limited": "Zotero asked ZotLit to wait. Try again later.",
+  "notice_open_mobile_new_version": "This PDF was replaced in Zotero. Getting the new version…",
   "notice_open_mobile_file_changed": "This file changed in Zotero. Try again after the online library syncs.",
   "notice_open_mobile_webdav_setup": "Add the address, user name and password of your WebDAV server in Settings → ZotLit → Zotero to open files from it.",
   "notice_open_mobile_webdav_refused": "Your WebDAV server refused the user name and password. Check them in Settings → ZotLit → Zotero; they are the ones that Zotero uses.",

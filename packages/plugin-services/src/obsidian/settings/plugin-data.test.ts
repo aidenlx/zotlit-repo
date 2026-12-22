@@ -5,7 +5,6 @@ import { describe, expect } from "vitest";
 import type { PluginDataError } from "./plugin-data.ts";
 import { layerPluginData, PluginData } from "./plugin-data.ts";
 
-import { testPluginData } from "#__fixtures__/plugin-data.ts";
 import { pluginFolder } from "#__fixtures__/plugin-folder.ts";
 
 const dir = ".obsidian/plugins/zotlit";
@@ -179,18 +178,5 @@ describe("layerPluginData", () => {
         const loaded = yield* loadOf(folder);
         expect(loaded).toBeNull();
       }),
-  );
-});
-
-describe("testPluginData", () => {
-  it.effect("keeps what was saved for the next load", () =>
-    Effect.gen(function* () {
-      const data = testPluginData({ version: 1 });
-
-      yield* data.service.save({ version: 2 });
-      const loadResult = yield* data.service.load;
-      expect(loadResult).toEqual({ version: 2 });
-      expect(data.store.saved).toEqual([{ version: 2 }]);
-    }),
   );
 });

@@ -128,10 +128,6 @@ describe("formatFilterRow", () => {
   const fields = filterFields("annotations");
   it.each([
     [
-      { kind: "color", operator: "is", value: "yellow", values: [] },
-      'colorName == "yellow"',
-    ],
-    [
       {
         kind: "comment",
         operator: "does-not-contain",
@@ -176,21 +172,8 @@ describe("formatFilterRow", () => {
       'dateAdded < date("2024-05-01")',
     ],
     [
-      {
-        kind: "first-author",
-        operator: "contains",
-        value: "Lovelace",
-        values: [],
-      },
-      'item.firstAuthor.fullName.icontains("Lovelace")',
-    ],
-    [
       { kind: "library", operator: "is-not", value: "group:4815", values: [] },
       'library != "group:4815"',
-    ],
-    [
-      { kind: "file-type", operator: "is", value: "pdf", values: [] },
-      'attachment.fileType == "pdf"',
     ],
   ] as const)("writes %j as %s", (row, text) => {
     expect(formatFilterRow({ ...row, values: [...row.values] }, fields)).toBe(
@@ -240,6 +223,52 @@ describe("a filter that a person saved", () => {
       row.operator,
     );
   });
+
+  it("keeps a span in the wrong order as code, because the row writes a span in the right order", () => {
+    expect(
+      parseFilterRow("(date.year >= 2019 && date.year <= 2015)", fields),
+    ).toBeNull();
+    expect(
+      parseFilterRow("!(date.year >= 2019 && date.year <= 2015)", fields),
+    ).toBeNull();
+  });
+
+  it("keeps a span with < as code, because no row writes it", () => {
+    expect(
+      parseFilterRow("(date.year >= 2015 && date.year < 2020)", fields),
+    ).toBeNull();
+  });
+});
+
+describe("a quoted value on a number field", () => {
+  const numberPaths = (dataset: "items" | "attachments" | "annotations") =>
+    filterFields(dataset)
+      .filter((field) => field.type === "number")
+      .map((field) => field.path);
+
+  it("stays code alone, in a list, under !( ) and as a bound of a span, because the engine finds no row for it", () => {
+    for (const dataset of ["items", "attachments", "annotations"] as const) {
+      const fields = filterFields(dataset);
+      const paths = numberPaths(dataset);
+      expect(paths.length).toBeGreaterThan(0);
+      for (const path of paths)
+        for (const text of [
+          `${path} == "2019"`,
+          `${path} != "2019"`,
+          `${path} >= "2019"`,
+          `(${path} == "2019" || ${path} == 2020)`,
+          `(${path} == 2019 || ${path} == "2020")`,
+          `!(${path} == "2019")`,
+          `(${path} >= "2015" && ${path} <= 2019)`,
+          `!(${path} >= 2015 && ${path} <= "2019")`,
+        ])
+          expect({ dataset, text, row: parseFilterRow(text, fields) }).toEqual({
+            dataset,
+            text,
+            row: null,
+          });
+    }
+  });
 });
 
 describe("parseFilterRow", () => {
@@ -250,7 +279,6 @@ describe("parseFilterRow", () => {
     'tags.contains("a", "b")',
     "unknownField == 1",
     "colorName ==",
-    'title.contains("Ada")',
   ])("keeps %s as an expression", (text) => {
     expect(parseFilterRow(text, fields)).toBeNull();
   });
@@ -278,10 +306,6 @@ describe("a field the host adds", () => {
     [
       { kind: status.kind, operator: "is", value: "read", values: [] },
       'vault["reading-status"] == "read"',
-    ],
-    [
-      { kind: status.kind, operator: "contains", value: "re", values: [] },
-      'vault["reading-status"].icontains("re")',
     ],
     [
       { kind: status.kind, operator: "is-not-empty", value: "", values: [] },
@@ -396,13 +420,6 @@ describe("the short forms of the search as rows", () => {
     [
       "items",
       "author",
-      "does-not-contain",
-      "Posner",
-      '!creators.named("Posner")',
-    ],
-    [
-      "items",
-      "author",
       "contains-any",
       ["Posner", "张三"],
       'creators.named("Posner", "张三")',
@@ -414,26 +431,28 @@ describe("the short forms of the search as rows", () => {
       "Posner",
       'item.creators.named("Posner")',
     ],
+    ["items", "tag-line", "contains", "to-read", 'hasTag("to-read")'],
     [
       "items",
       "tag-line",
-      "contains-any",
+      "does-not-contain-any",
       ["To-Read", "to-read"],
-      'hasTag("To-Read", "to-read")',
+      '!hasTag("To-Read", "to-read")',
     ],
+    ["items", "annotation-color", "contains", "red", 'hasColor("red")'],
     [
-      "attachments",
-      "annotation-color",
-      "contains-any",
-      ["red", "yellow"],
-      'hasColor("red", "yellow")',
-    ],
-    [
-      "annotations",
+      "items",
       "year",
       "between",
       ["2015", "2019"],
-      "(item.date.year >= 2015 && item.date.year <= 2019)",
+      "(date.year >= 2015 && date.year <= 2019)",
+    ],
+    [
+      "items",
+      "year",
+      "not-between",
+      ["2019", "2021"],
+      "!(date.year >= 2019 && date.year <= 2021)",
     ],
     ["items", "year", "not-on-or-after", "2022", "!(date.year >= 2022)"],
     ["items", "match-color", "is", "red", 'match.colorName == "red"'],
@@ -444,6 +463,7 @@ describe("the short forms of the search as rows", () => {
       ["x", "y"],
       'match.tags.containsAny("x", "y")',
     ],
+    ["items", "field:match.color", "is", "#ff6666", 'match.color == "#ff6666"'],
   ];
 
   it.each(
@@ -530,14 +550,10 @@ describe("the short forms of the search as rows", () => {
   it.each([
     'match.tags.containsAll("x", "y")',
     '!creators.named("a", "b")',
-    "hasTag(title)",
-    'date.year == "2019"',
-    "(date.year >= 2019 && date.year <= 2015)",
-    "(date.year >= 2015 && date.year < 2020)",
+    "hasTag()",
+    "date.year <= 2019 && date.year >= 2015",
     "date.year >= 2015 && dateAdded.year <= 2019",
-    "(date.year == 2019 || (date.year >= 2020 && date.year <= 2021))",
-    '!(itemType == "book" || itemType == "report")',
-    '(match.colorName == "red" || match.color == "#ff6666")',
+    'annotations.filter(value.colorName == "red" && (value.tags.contains("x") || tags.contains("x"))).length > 0',
   ])("keeps %s as an expression", (text) => {
     expect(
       parseFilterRow(text, filterFields("items", { search: true })),
@@ -627,6 +643,13 @@ describe("the lists of the search as rows", () => {
   ];
   const CASES: readonly Case[] = [
     [
+      "items",
+      "year",
+      "is-any-of",
+      ["2019", "2020"],
+      "(date.year == 2019 || date.year == 2020)",
+    ],
+    [
       "attachments",
       "year",
       "is-any-of",
@@ -641,11 +664,25 @@ describe("the lists of the search as rows", () => {
       '(itemType == "book" || itemType == "report")',
     ],
     [
-      "attachments",
-      "field:match.color",
+      "annotations",
+      "color",
+      "is-any-of",
+      ["red", "yellow"],
+      '(colorName == "red" || colorName == "yellow")',
+    ],
+    [
+      "annotations",
+      "field:color",
       "is-any-of",
       ["#ff6666", "#ffd400"],
-      '(match.color == "#ff6666" || match.color == "#ffd400")',
+      '(color == "#ff6666" || color == "#ffd400")',
+    ],
+    [
+      "items",
+      "match-color",
+      "is-any-of",
+      ["red", "yellow"],
+      '(match.colorName == "red" || match.colorName == "yellow")',
     ],
     [
       "items",
@@ -653,6 +690,13 @@ describe("the lists of the search as rows", () => {
       "within-any-of",
       ["Methods", "Teaching/Methods", "Thesis/Methods"],
       '(collections.within("Methods") || collections.within("Teaching/Methods") || collections.within("Thesis/Methods"))',
+    ],
+    [
+      "annotations",
+      "collection",
+      "within-any-of",
+      ["Thesis", "Teaching"],
+      '(item.collections.within("Thesis") || item.collections.within("Teaching"))',
     ],
   ];
 
@@ -682,5 +726,30 @@ describe("the lists of the search as rows", () => {
     expect(one("collection", "within-any-of")).toBe(
       'collections.within("2019")',
     );
+  });
+
+  it("reads a list in nested groups as one row", () => {
+    expect(
+      parseFilterRow(
+        '((collections.within("Methods") || collections.within("Thesis/Methods")) || collections.within("old"))',
+        filterFields("items"),
+      ),
+    ).toEqual({
+      kind: "collection",
+      operator: "within-any-of",
+      value: "",
+      values: ["Methods", "Thesis/Methods", "old"],
+    });
+  });
+
+  it.each([
+    '(colorName == "red" || color == "#ff6666")',
+    "(item.date.year == 2019 || (item.date.year >= 2020 && item.date.year <= 2021))",
+    '!(item.collections.within("Thesis") || item.collections.within("Teaching"))',
+    '(item.itemType == "book" || item.itemType != "report")',
+    '(item.collections.within("Thesis") || item.collections.contains("Teaching"))',
+    "(item.date.year == 2019 || item.date.year == date.year)",
+  ])("keeps %s as code", (text) => {
+    expect(parseFilterRow(text, filterFields("annotations"))).toBeNull();
   });
 });

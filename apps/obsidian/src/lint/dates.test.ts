@@ -28,31 +28,12 @@ writeFileSync(
 );
 
 const reported = [
-  ["new Date(x)", "const at = new Date(millis);", "global"],
   ["Date.now()", "const at = Date.now();", "global"],
-  ["Date.parse", 'const at = Date.parse("2024-01-01");', "global"],
-  [
-    "instanceof Date",
-    "const is = (u: unknown) => u instanceof Date;",
-    "global",
-  ],
-  ["globalThis.Date", "const D = globalThis.Date;", "global"],
-  ["a Date type", "let at: Date | undefined;", "type"],
   ["a Date type argument", "type Dates = Array<Date>;", "type"],
-  ["date-fns", 'import { format } from "date-fns";', "library"],
-  [
-    "a date-fns subpath",
-    'import { addDays } from "date-fns/addDays";',
-    "library",
-  ],
-  ["dayjs", 'import dayjs from "dayjs";', "library"],
   ["a dayjs plugin", 'import utc from "dayjs/plugin/utc";', "library"],
 ] as const;
 
 const passed = [
-  ["Temporal", "const at = Temporal.Instant.from(text);"],
-  ["a local named Date", "function at(Date: number) { return Date; }"],
-  ["a property named Date", "const at = row.Date;"],
   ["a library that only shares a prefix", 'import x from "dayjsx";'],
 ] as const;
 

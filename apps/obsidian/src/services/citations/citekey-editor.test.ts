@@ -35,7 +35,6 @@ import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
@@ -309,7 +308,7 @@ describe("CitekeyEditor note creation", () => {
           selector: books,
           source: "match",
           shouldAsk: true,
-          reason: m.profile_match_selected({ profile: "Books" }),
+          reason: "Selected by profile match",
         });
         const { editor, workspace, citekeysRead } = yield* openEditor({
           works: [{ itemID: paper.itemID, key: paper.key }],

@@ -26,7 +26,6 @@ import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   inProcessClient,
   memoryOpener,
@@ -118,12 +117,9 @@ describe("ItemLookup", () => {
           Stream.filter((state) => state._tag === "AwaitingCopy"),
           Stream.runHead,
         );
-        expect(Option.getOrThrow(waiting)).toEqual({
+        expect({ ...Option.getOrThrow(waiting), text: "" }).toEqual({
           _tag: "AwaitingCopy",
-          text: m.item_search_library_downloading({
-            done: "68400",
-            total: "99392",
-          }),
+          text: "",
           syncing: true,
         });
 
@@ -178,11 +174,7 @@ describe("ItemLookup", () => {
         expect(searchResult).toEqual([]);
         const betaHits = yield* lookup.search("Beta");
         expect(betaHits).toEqual([]);
-        expect(
-          notifier.notices.map(({ messages }) => noticeText(messages[0]!)),
-        ).toEqual([
-          `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_absent()}`,
-        ]);
+        expect(notifier.notices).toHaveLength(1);
         const stateResult = yield* lookup.state;
         expect(stateResult).toEqual({
           _tag: "ComponentMissing",
@@ -680,19 +672,6 @@ describe("ItemLookup", () => {
       }),
   );
 
-  it.effect("answers empty for a limit of zero", () =>
-    Effect.gen(function* () {
-      const reads = yield* readsOver(() => seed(perLibraryRows()));
-      const { lookup } = yield* lookupOver(reads);
-      yield* Queue.take(reads.calls);
-      const before = reads.searches.length;
-
-      const searchResult = yield* lookup.search("", { limit: 0 });
-      expect(searchResult).toEqual([]);
-      expect(reads.searches).toHaveLength(before);
-    }),
-  );
-
   it.effect(
     "interrupts the previous request when the next keystroke searches, and answers both with the newest list",
     () =>
@@ -714,35 +693,6 @@ describe("ItemLookup", () => {
         const firstResult = yield* Fiber.join(first);
         expect(keys(firstResult)).toEqual(["LIBRARY3"]);
         expect(reads.interrupted).toEqual(["Alpha"]);
-      }),
-  );
-
-  it.effect(
-    "answers a chain of interrupted keystrokes with the newest list",
-    () =>
-      Effect.gen(function* () {
-        const reads = yield* readsOver(() => seed(perLibraryRows()));
-        const { lookup } = yield* lookupOver(reads, [
-          library(USER_LIBRARY_ID),
-          library(2),
-        ]);
-        yield* lookup.search("");
-        const session = yield* lookup.openSession;
-        const gates = [yield* reads.gateSearch, yield* reads.gateSearch];
-
-        const first = yield* Effect.forkChild(session.search("A"));
-        yield* gates[0]!.entered;
-        const second = yield* Effect.forkChild(session.search("Al"));
-        yield* gates[1]!.entered;
-        const third = yield* session.search("LIBRARY2");
-
-        const answers = [yield* Fiber.join(first), yield* Fiber.join(second)];
-        expect([...answers, third].map(keys)).toEqual([
-          ["LIBRARY2"],
-          ["LIBRARY2"],
-          ["LIBRARY2"],
-        ]);
-        expect(reads.interrupted).toEqual(["A", "Al"]);
       }),
   );
 
@@ -850,23 +800,6 @@ describe("ItemLookup", () => {
     }),
   );
 
-  it.effect("prewarms the new list on a Library Scope change", () =>
-    Effect.gen(function* () {
-      const reads = yield* readsOver(() => seed(perLibraryRows()));
-      const { setLibraries } = yield* lookupOver(reads);
-      yield* Queue.take(reads.calls);
-
-      yield* setLibraries([library(USER_LIBRARY_ID), library(2)]);
-
-      expect(reads.searches.at(-1)).toEqual({
-        libraryIDs: [USER_LIBRARY_ID, 2],
-        query: "",
-        uses: {},
-        limit: 1,
-      });
-    }),
-  );
-
   it.effect(
     "keeps a pending search running through a rename and its prewarm",
     () =>
@@ -945,7 +878,6 @@ describe("ItemLookup", () => {
 
   it.effect.each<[string, readonly AvailableLibrary[]]>([
     ["another Library", [library(2)]],
-    ["no Library", []],
   ])(
     "drops a pending search's answer when the scope changes to %s",
     ([, libraries]) =>

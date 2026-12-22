@@ -328,7 +328,17 @@ export interface OtherFolderWords {
   readonly content: string;
 }
 
-export function otherFolderWords(
+type OtherFolderWarning = "search-index" | "gone-vault" | "shared";
+
+export function otherFolderWarning(
+  scope: OtherDataScope,
+  holds: StoredReplicaFolder["holds"],
+): OtherFolderWarning {
+  if (holds === "search-index") return "search-index";
+  return scope === "gone-vaults" ? "gone-vault" : "shared";
+}
+
+function otherFolderWords(
   scope: OtherDataScope,
   { id, holds, bytes, changed }: StoredReplicaFolder,
 ): OtherFolderWords {
@@ -339,7 +349,8 @@ export function otherFolderWords(
         changed: formatSyncTime(toInstant(changed)),
       })
     : size;
-  if (holds === "search-index")
+  const warning = otherFolderWarning(scope, holds);
+  if (warning === "search-index")
     return {
       desc: m.settings_online_data_folder_index({ detail }),
       title: m.modal_online_data_remove_index_title({ id }),
@@ -349,7 +360,7 @@ export function otherFolderWords(
     desc: detail,
     title: m.modal_online_data_remove_title({ id }),
     content:
-      scope === "gone-vaults"
+      warning === "gone-vault"
         ? m.modal_online_data_remove_gone_content()
         : m.modal_online_data_remove_shared_content(),
   };

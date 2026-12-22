@@ -19,6 +19,10 @@ export class FileNotFound extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+/**
+ * A rejection of Obsidian that no caller tells apart. On desktop, Obsidian also
+ * rejects a file call that stalls for 60 s, and the disk operation can still finish.
+ */
 export class VaultError extends Schema.TaggedError<
   VaultError,
   { readonly brand: unique symbol }

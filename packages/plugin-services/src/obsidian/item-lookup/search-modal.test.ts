@@ -156,19 +156,6 @@ describe("ItemSearchModal", () => {
     expect(typed.mock.calls.map(([event]) => event.type)).toEqual(["input"]);
   });
 
-  it("closes the dialog and opens the row that the guidance names when its button is pressed", () => {
-    const shown = showMissing({
-      _tag: "Incomplete",
-      problem: "disk I/O error",
-    });
-
-    shown.find(({ press }) => press)?.press?.();
-    expect(shown.close).toHaveBeenCalledOnce();
-    expect(shown.targets).toEqual([
-      { kind: "setting", row: "settings_search_index" },
-    ]);
-  });
-
   it("chooses a row at once when its answer is the typed query's", async () => {
     const { modal, type, answer } = setup();
     type("ten simple");

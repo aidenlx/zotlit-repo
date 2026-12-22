@@ -68,9 +68,6 @@
       "GitHub Sponsor": "https://github.com/sponsors/aidenlx"
     }
   },
-  "pluginSources": [
-    "@zotlit/pdf-reader"
-  ],
   "zotlit": {
     "layer": "obsidian"
   }

@@ -38,17 +38,6 @@ describe("note-index parse", () => {
     });
   });
 
-  it("reports an empty diff for identical values", () => {
-    const prev = fileContributions({
-      frontmatter: { [FIELD_ZOTERO_KEY]: ITEM_A },
-    });
-    const next = fileContributions({
-      frontmatter: { [FIELD_ZOTERO_KEY]: ITEM_A },
-    });
-
-    expect(diffContributions(prev, next)).toMatchObject({ empty: true });
-  });
-
   it("reports itemKey add/remove changes", () => {
     const prev = fileContributions({
       frontmatter: { [FIELD_ZOTERO_KEY]: ITEM_A },

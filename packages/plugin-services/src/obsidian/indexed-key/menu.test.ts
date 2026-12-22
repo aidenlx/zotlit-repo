@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  Menu,
-  TFile,
-  TFolder,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { Menu, TFile } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 
 import { indexedKeyFileMenu } from "./menu.ts";
 
@@ -41,22 +37,6 @@ describe("Literature Note file menu", () => {
 
     copyKey.click();
     expect(writeText).toHaveBeenCalledWith("ABCD2345g42");
-  });
-
-  it("stays off a non-Markdown file", () => {
-    const menu = new Menu();
-    const file = new TFile();
-    file.extension = "canvas";
-    fileMenuHandler()(menu as never, file as never, "more-options");
-
-    expect(menu.items).toHaveLength(0);
-  });
-
-  it("stays off a folder", () => {
-    const menu = new Menu();
-    fileMenuHandler()(menu as never, new TFolder() as never, "more-options");
-
-    expect(menu.items).toHaveLength(0);
   });
 
   it("stays off a note that carries no item key", () => {

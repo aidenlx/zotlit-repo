@@ -27,12 +27,12 @@ const WORKER_SOURCE = fileURLToPath(
 
 export type PassFiles = Record<string, string | Uint8Array<ArrayBuffer>>;
 
-export async function passFiles(): Promise<PassFiles> {
+export async function passFiles(measure = false): Promise<PassFiles> {
   const [root, floorRoot] = ROOTS;
   const worker = exported(
     await builtModule({
       id: "virtual:search-pass",
-      entry: join(HERE, "worker.ts"),
+      entry: measure ? join(HERE, "../../phone-search/pass-worker.ts") : join(HERE, "worker-test-entry.ts"),
       runtime: RUNTIMES.webWorker,
       form: "string",
       fill: FLOOR_FILL,
@@ -40,7 +40,7 @@ export async function passFiles(): Promise<PassFiles> {
         ...root!.config,
         plugins: [
           effectEntry("worker", {
-            scopes: [HERE, WORKER_SOURCE],
+            scopes: [HERE, WORKER_SOURCE, join(HERE, "../../phone-search")],
           }),
           effectEntryCheck("worker"),
         ],
@@ -88,12 +88,14 @@ export async function servePass({
   api,
   files,
   mutate,
+  now,
 }: {
   readonly host: string;
   readonly port?: number;
   readonly api: PassApi;
   readonly files: PassFiles;
   readonly mutate: (count: number) => void;
+  readonly now?: () => number;
 }): Promise<PassServer> {
   const marks: { phase: string; at: number }[] = [];
   let posted: PassResult | null = null;
@@ -117,7 +119,7 @@ export async function servePass({
       if (name === "mark") {
         marks.push({
           phase: url.searchParams.get("phase") ?? "",
-          at: Temporal.Now.instant().epochMilliseconds,
+          at: now?.() ?? marks.length,
         });
         return void response.writeHead(204, CORS).end();
       }

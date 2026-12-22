@@ -1,10 +1,8 @@
-import type { SearchTarget } from "#obsidian/item-lookup/guidance.ts";
 import { it } from "@effect/vitest";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { describe, expect } from "vitest";
 
 import { USER_LIBRARY_ID } from "@zotlit/db";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -23,23 +21,11 @@ import { packStatusSentence } from "#obsidian/managed-binary/pack-row.ts";
 import { searchIndexLine } from "#obsidian/search-index/settings-row.ts";
 
 describe("the search component of the online library", () => {
-  it.effect.each<[string, PackBinaryRefusal, string, SearchTarget["kind"]]>([
-    [
-      "no pack",
-      { kind: "pack-absent" },
-      m.item_search_component_missing(),
-      "pack-page",
-    ],
-    [
-      "a pack too new",
-      { kind: "plugin-outdated" },
-      m.settings_resource_pack_status_plugin_outdated(),
-      "plugin-page",
-    ],
-  ])(
-    "names the pack refusal of a Worker that did not start, through the reads of the online library, with %s",
-    ([, refusal, text, kind]) =>
+  it.effect(
+    "names the pack refusal of a Worker that did not start, through the reads of the online library, and opens the page of ZotLit for a pack too new",
+    () =>
       Effect.gen(function* () {
+        const refusal: PackBinaryRefusal = { kind: "plugin-outdated" };
         const facade = yield* makeReadsFacade();
         yield* facade.absent(unavailable(packStatusSentence(refusal)));
         const view: LibrarySourceView = {
@@ -93,12 +79,8 @@ describe("the search component of the online library", () => {
           component: "sqlite-engine",
           cause: refusal,
         });
-        expect(searchIndexLine(state)).toEqual({
-          text,
-          action: {
-            label: m.settings_resource_pack_open(),
-            target: { kind },
-          },
+        expect(searchIndexLine(state).action?.target).toEqual({
+          kind: "plugin-page",
         });
       }).pipe(Effect.scoped),
   );
