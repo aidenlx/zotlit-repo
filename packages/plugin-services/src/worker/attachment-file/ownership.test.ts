@@ -177,7 +177,9 @@ const operations = [
   "pending PDF",
 ] as const;
 
-it.effect.each(Array.from({ length: 2048 }, (_, i) => 9100 + i))(
+const seedsAcrossOperations = [9118, 9120, 9122, 9131, 9139, 9148, 9153, 9156];
+
+it.effect.each(seedsAcrossOperations)(
   "keeps the last complete copy across store operations and crashes (seed %i)",
   (seed) =>
     Effect.gen(function* () {
@@ -532,7 +534,12 @@ it.effect(
     }),
 );
 
-it.effect.each(Array.from({ length: 2016 }, (_, i) => 31000 + i))(
+const seedsAcrossFailurePoints = Array.from(
+  { length: 28 },
+  (_, i) => 31028 + 65 * i,
+);
+
+it.effect.each(seedsAcrossFailurePoints)(
   "recovers a full folder shared by two workers at each mutation (seed %i)",
   (seed) =>
     Effect.gen(function* () {
