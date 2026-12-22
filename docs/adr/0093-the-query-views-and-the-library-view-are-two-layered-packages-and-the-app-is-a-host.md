@@ -35,7 +35,7 @@ The next step adds two more hosts, ZotLit Reader and ZotLit Mobile. What stays i
 ## Consequences
 
 - The app holds only host composition.
-- ZotLit Reader composes `platformBase`, a vault `FileSystem` group and `@zotlit/reader-feature`, and none of the annotations, citations, notes, Template Workbench, Query Views or Library View packages; ZotLit reaches it through `@zotlit/reader-api` ([ADR 0098](0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md)).
+- ZotLit Reader composes `platformBase`, a vault `FileSystem` group and `@zotlit/reader-feature`, and none of the annotations, citations, notes, Template Workbench, Query Views or Library View packages; ZotLit reaches it through `@zotlit/reader-api`.
 - Most of the Query View and the Library View is in `desktop/`: they import the attachment opens and the Annotations Layout of `@zotlit/annotations/desktop`, and the note creation of `@zotlit/notes/desktop`. A Mobile host needs those to move to `obsidian/` first.
 
 Draw the shared Match editor as a Bases filter menu in Query Views. Use form backgrounds on conditions, table borders on nested groups, an unboxed conjunction in the header and bare text actions in the footer. Keep the property icon and name visible, size short selects to their text, and let the value wrap onto a new line. Use a divider before the operator. The Template Workbench supplies its own look.
