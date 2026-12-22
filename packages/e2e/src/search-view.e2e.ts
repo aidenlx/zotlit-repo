@@ -18,6 +18,9 @@ const OPENED_WORD = "hard";
 const PDF = ATTACHMENTS.find(({ itemID }) => itemID === OPENED.parentItemID)!;
 const PAPER = ITEMS.find(({ itemID }) => itemID === PDF.parentItemID)!;
 
+/** A word that only the body of the PDF has, on this page of it. */
+const PDF_WORD = { text: "networks", page: 7 };
+
 const WORDLESS_IMAGE = ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!;
 
 const VIEW = '.workspace-leaf-content[data-type="zotlit-search"]';
@@ -140,6 +143,22 @@ describe("Search View", () => {
       selected: [OPENED.key],
       attachment: PDF.key,
     });
+  }, 180_000);
+
+  it("finds a paper by a word in the text of its PDF, and opens the PDF at the page of the word with the word marked", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(PDF_WORD.text);
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: '[data-search-hit="page"]',
+      within: PAPER_ROW,
+    });
+    expect(await landedAt(null, PDF_WORD.page)).toMatchObject({
+      page: PDF_WORD.page,
+      attachment: PDF.key,
+    });
+    await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });
   }, 180_000);
 
   it("lists under a paper the annotation that meets the conditions of a search with no word, and opens it at its page", async () => {

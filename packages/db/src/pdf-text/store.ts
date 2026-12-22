@@ -1,0 +1,275 @@
+import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
+
+import { sql } from "@zotlit/sqlite";
+
+import { PAGE_INDEX_DDL, PDF_TEXT_DDL } from "./ddl.ts";
+import { pageLabels } from "./page-label.ts";
+import {
+  furnitureOf,
+  PAGE_RULES_VERSION,
+  pageBody,
+  withNextPage,
+} from "./page-text.ts";
+import { decodePages, PDF_TEXT_VERSION } from "./record.ts";
+import { clearPageIndex } from "./sql/clearPageIndex.sql";
+import { clearPages } from "./sql/clearPages.sql";
+import { clearParts } from "./sql/clearParts.sql";
+import { expirePages } from "./sql/expirePages.sql";
+import { expireRules } from "./sql/expireRules.sql";
+import { expireUnusedText } from "./sql/expireUnusedText.sql";
+import { filesOf } from "./sql/filesOf.sql";
+import { forgetFiles } from "./sql/forgetFiles.sql";
+import { forgetText } from "./sql/forgetText.sql";
+import { hasText } from "./sql/hasText.sql";
+import { indexPage } from "./sql/indexPage.sql";
+import { keepRules } from "./sql/keepRules.sql";
+import { partsOf } from "./sql/partsOf.sql";
+import { pdfTextMeta } from "./sql/pdfTextMeta.sql";
+import { rulesOf } from "./sql/rulesOf.sql";
+import { storeTables } from "./sql/storeTables.sql";
+import { textByHash } from "./sql/textByHash.sql";
+import { textWithOldRules } from "./sql/textWithOldRules.sql";
+import { unusedTexts } from "./sql/unusedTexts.sql";
+import { writeFile } from "./sql/writeFile.sql";
+import { writePage } from "./sql/writePage.sql";
+import { writePart } from "./sql/writePart.sql";
+import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
+import { writeText } from "./sql/writeText.sql";
+
+export interface PdfAttachment {
+  readonly itemID: number;
+  readonly libraryID: number;
+  readonly key: string;
+}
+
+export interface FileStamp {
+  readonly size: number;
+  readonly modifiedMs: number;
+}
+
+export interface PdfFile extends PdfAttachment, FileStamp {
+  readonly sourceID: string;
+  readonly md5: string;
+}
+
+export interface HeldText extends FileStamp {
+  /** False for a file with no text layer, and for a file that the Reader cannot read. */
+  readonly searchable: boolean;
+}
+
+/** No part: the Reader cannot read the file. */
+export interface StoredRecord {
+  /** Each part is raw deflate: a phone reads it with DecompressionStream("deflate-raw"). */
+  readonly parts: readonly Uint8Array[];
+  readonly pageCount: number;
+  readonly textPages: number;
+}
+
+const inOneWrite = <A>(
+  db: ZoteroWriteDatabase,
+  write: (tx: ZoteroWriteDatabase) => A,
+): A => db.transaction(write, { immediate: true });
+
+export function openPdfTextStore(
+  db: ZoteroWriteDatabase,
+  tokenizer: number,
+): void {
+  inOneWrite(db, (tx) => {
+    if (tx.get(storeTables())!.count === 0)
+      for (const statement of PDF_TEXT_DDL) tx.run(statement);
+    const held = tx.get(pdfTextMeta({ key: "tokenizer" }))?.value ?? 0;
+    if (held >= tokenizer) return;
+    for (const table of ["pageIndex", "pageUnit"])
+      tx.run(sql`drop table if exists ${sql.identifier(table)}`);
+    for (const statement of PAGE_INDEX_DDL) tx.run(statement);
+    tx.run(expireRules());
+    tx.run(writePdfTextMeta({ key: "tokenizer", value: tokenizer }));
+  });
+}
+
+/** Forgets the files of all other attachments; `settleTexts` then forgets the texts with no file. Null for an attachment that must be read. */
+export function syncAttachments(
+  db: ZoteroWriteDatabase,
+  sourceID: string,
+  attachments: readonly PdfAttachment[],
+): (HeldText | null)[] {
+  return inOneWrite(db, (tx) => {
+    const files = new Map(
+      tx.all(filesOf({ sourceID })).map((file) => [file.itemID, file]),
+    );
+    const held = attachments.map(({ itemID, libraryID, key }) => {
+      const file = files.get(itemID);
+      if (file?.key !== key || file.libraryID !== libraryID) return null;
+      files.delete(itemID);
+      return file.version === PDF_TEXT_VERSION
+        ? {
+            size: file.size,
+            modifiedMs: file.modifiedMs,
+            searchable: file.textPages > 0,
+          }
+        : null;
+    });
+    if (files.size > 0)
+      tx.run(
+        forgetFiles({ sourceID, itemIDs: JSON.stringify([...files.keys()]) }),
+      );
+    return held;
+  });
+}
+
+export const hasSearchableText = (
+  db: ZoteroDatabase,
+  sourceID: string,
+): boolean => db.get(hasText({ sourceID }))!.found > 0;
+
+function keepFile(db: ZoteroDatabase, file: PdfFile, textID: number): void {
+  db.run(writeFile({ ...file, textID }));
+}
+
+/** Null: the store has no record of these bytes. */
+export function keepKnownFile(
+  db: ZoteroWriteDatabase,
+  file: PdfFile,
+): HeldText | null {
+  return inOneWrite(db, (tx) => {
+    const text = tx.get(textByHash({ md5: file.md5 }));
+    if (text?.version !== PDF_TEXT_VERSION) return null;
+    keepFile(tx, file, text.textID);
+    return {
+      size: file.size,
+      modifiedMs: file.modifiedMs,
+      searchable: text.textPages > 0,
+    };
+  });
+}
+
+/** A record of the same bytes that another window wrote first stays. */
+export function keepPdfText(
+  db: ZoteroWriteDatabase,
+  file: PdfFile,
+  { parts, pageCount, textPages }: StoredRecord,
+): void {
+  inOneWrite(db, (tx) => {
+    const known = tx.get(textByHash({ md5: file.md5 }));
+    if (known?.version === PDF_TEXT_VERSION)
+      return keepFile(tx, file, known.textID);
+    const { textID } = tx.get(
+      writeText({
+        md5: file.md5,
+        version: PDF_TEXT_VERSION,
+        pageCount,
+        textPages,
+      }),
+    )!;
+    // The pages of an earlier extraction can have the rules of this version.
+    tx.run(expirePages({ textID }));
+    tx.run(clearParts({ textID }));
+    for (const [part, data] of parts.entries())
+      tx.run(writePart({ textID, part, data }));
+    keepFile(tx, file, textID);
+  });
+}
+
+/** So that a search does not wait for a whole book. */
+const STEP_PAGES = 100;
+
+const hasOldRules = (db: ZoteroDatabase, textID: number): boolean =>
+  (db.get(rulesOf({ textID }))?.rules ?? PAGE_RULES_VERSION) <
+  PAGE_RULES_VERSION;
+
+type StepOutcome = "done" | "more";
+
+function clearStep(
+  db: ZoteroDatabase,
+  textID: number,
+  below: number,
+): StepOutcome {
+  const pages = db.all(clearPages({ textID, below, limit: STEP_PAGES }));
+  db.run(
+    clearPageIndex({
+      pageIDs: JSON.stringify(pages.map(({ pageID }) => pageID)),
+    }),
+  );
+  return pages.length < STEP_PAGES ? "done" : "more";
+}
+
+/** A text that gets a file during this work stays, with old rules. */
+function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
+  for (const { textID } of db.all(unusedTexts())) {
+    let outcome: StepOutcome = "more";
+    while (outcome === "more") {
+      yield;
+      outcome = inOneWrite(db, (tx) => {
+        if (tx.get(expireUnusedText({ textID })) === undefined) return "done";
+        const cleared = clearStep(tx, textID, PAGE_RULES_VERSION + 1);
+        if (cleared === "done") {
+          tx.run(clearParts({ textID }));
+          tx.run(forgetText({ textID }));
+        }
+        return cleared;
+      });
+    }
+  }
+}
+
+/**
+ * Each step is one transaction. A stop leaves its text marked, and the next run
+ * goes on with it. A page that another window wrote stays.
+ */
+export function* settleTexts(
+  db: ZoteroWriteDatabase,
+  inflate: (data: Uint8Array) => string,
+): Generator<void, void> {
+  yield* forgetUnused(db);
+  for (;;) {
+    const next = db.get(textWithOldRules({ rules: PAGE_RULES_VERSION }));
+    if (next === undefined) return;
+    const { textID } = next;
+    const pages = decodePages(
+      db.all(partsOf({ textID })).map(({ data }) => inflate(data)),
+    );
+    const furniture = furnitureOf(pages);
+    const labels = pageLabels(pages);
+    const bodies = pages.map((page, at) => pageBody(page, furniture[at]!));
+    let outcome: StepOutcome = "more";
+    while (outcome === "more") {
+      yield;
+      outcome = inOneWrite(db, (tx) =>
+        hasOldRules(tx, textID)
+          ? clearStep(tx, textID, PAGE_RULES_VERSION)
+          : "done",
+      );
+    }
+    for (let from = 0; from < pages.length; from += STEP_PAGES) {
+      yield;
+      inOneWrite(db, (tx) => {
+        if (!hasOldRules(tx, textID)) return;
+        for (const [at, body] of bodies
+          .slice(from, from + STEP_PAGES)
+          .entries()) {
+          const pageIndex = from + at;
+          const unit = tx.get(
+            writePage({
+              textID,
+              pageIndex,
+              rules: PAGE_RULES_VERSION,
+              ...labels[pageIndex]!,
+              furniture: JSON.stringify(furniture[pageIndex]),
+            }),
+          );
+          if (unit !== undefined && body !== "")
+            tx.run(
+              indexPage({
+                pageID: unit.pageID,
+                text: withNextPage(body, bodies[pageIndex + 1] ?? "").text,
+              }),
+            );
+        }
+      });
+    }
+    inOneWrite(db, (tx) =>
+      tx.run(keepRules({ textID, rules: PAGE_RULES_VERSION })),
+    );
+    yield;
+  }
+}

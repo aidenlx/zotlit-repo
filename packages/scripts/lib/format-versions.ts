@@ -82,6 +82,16 @@ export const formatVersions: readonly FormatVersion[] = [
     file: "packages/db/src/search/units.ts",
     constant: "UNIT_INDEX_VERSION",
   },
+  {
+    name: "PDF text record",
+    file: "packages/db/src/pdf-text/record.ts",
+    constant: "PDF_TEXT_VERSION",
+  },
+  {
+    name: "PDF page index rules",
+    file: "packages/db/src/pdf-text/page-text.ts",
+    constant: "PAGE_RULES_VERSION",
+  },
 ];
 
 /** A numeric version in the src of a workspace that is not a ZotLit-owned persisted format, and the contract that sets it. */

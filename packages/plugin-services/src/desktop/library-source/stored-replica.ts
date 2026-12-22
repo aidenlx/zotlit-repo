@@ -24,6 +24,10 @@ export function localSearchPath(folder: string): string {
   return join(folder, SEARCH_FILE);
 }
 
+export function pdfTextPath(userData: string): string {
+  return join(userData, "zotlit", "pdf-text.sqlite");
+}
+
 const VaultRegistry = Schema.fromJsonString(
   Schema.Struct({
     vaults: Schema.Record(

@@ -84,6 +84,8 @@ import {
   rowsByIndexedKey,
 } from "./items-by-indexed-keys.ts";
 import { listCollectionChoices } from "./membership.ts";
+import type { PdfTextsLayer } from "./pdf-texts.ts";
+import { layerNoPdfTexts, PdfTexts, searchWithPages } from "./pdf-texts.ts";
 import type { SnapshotRevision } from "./snapshot/export.ts";
 import { exportItemSnapshot } from "./snapshot/export.ts";
 
@@ -136,6 +138,7 @@ export interface HandlersOptions {
   queryJobs?: QueryJobRunner;
   snapshotRevision: SnapshotRevision;
   itemSearch: Layer.Layer<ItemSearch, never, Connection>;
+  pdfTexts?: PdfTextsLayer;
   onSnapshotReleased?: (snapshot: SnapshotId) => Effect.Effect<void>;
 }
 
@@ -252,11 +255,17 @@ export function handlersLayer(options: HandlersOptions) {
         Layer.build(itemSearchLayer),
         (context) => Effect.provideContext(ItemSearch, context),
       );
+      const pdfTexts = yield* Effect.flatMap(
+        Layer.build(options.pdfTexts ?? layerNoPdfTexts),
+        (context) => Effect.provideContext(PdfTexts, context),
+      );
+      const search = searchWithPages(itemSearch, pdfTexts);
       const configuring = yield* Semaphore.make(1);
       const configure = (config: ReadsConfig) =>
         itemSearch
           .configure(config)
           .pipe(
+            Effect.andThen(pdfTexts.configure(config)),
             Effect.andThen(connection.configure(config)),
             Effect.andThen(
               Effect.suspend(
@@ -417,13 +426,7 @@ export function handlersLayer(options: HandlersOptions) {
           return {
             client,
             identity: connection.identity(client),
-            search: {
-              find: itemSearch.find,
-              findNext: itemSearch.findNext,
-              namedPapers: itemSearch.namedPapers,
-              newestPapers: itemSearch.newestPapers,
-              marks: itemSearch.marks,
-            },
+            search,
             budgetBytes: options.budgetBytes,
             ...(revision && {
               libraryRevision: (id: number) => revision(client, id),
@@ -672,6 +675,11 @@ export function handlersLayer(options: HandlersOptions) {
         Refresh: () => connection.refresh,
         Configure: configure,
         SearchIndexStatus: () => itemSearch.status,
+
+        LibraryPdfs: () => pdfTexts.library,
+        StoredPdfTexts: () => pdfTexts.stored,
+        KeepPdfText: ({ file, record }) => pdfTexts.keep(file, record),
+        PdfTextProgress: pdfTexts.progress,
 
         Ping: () => Effect.void,
 

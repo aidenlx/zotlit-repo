@@ -6,6 +6,7 @@ import type {
   PaperMeta,
   Shown,
 } from "#core/search-view/model.ts";
+import { useAtomValue } from "@effect/atom-react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
@@ -20,6 +21,7 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
+import { pdfNoteText, searchesPdfs } from "./pdf-note.ts";
 import type { Extending, Reading } from "./runner.ts";
 import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
@@ -120,6 +122,12 @@ function HitText({ hit }: { hit: Hit }) {
         </>
       );
     }
+    case "page":
+      return (
+        <span className={cn(USER_TEXT, "zt:line-clamp-2")}>
+          <MarkedText marked={hit.text} from={fromFirstMatch} />
+        </span>
+      );
     case "abstract":
     case "match":
       return (
@@ -487,10 +495,30 @@ const HELP = [
   ["color:red", () => m.search_view_help_color()],
 ] as const;
 
+function PdfNote({ surface }: { surface: SearchSurface }) {
+  const pdfs = useAtomValue(surface.pdfTexts);
+  const text = pdfNoteText(pdfs);
+  return (
+    text !== null && (
+      <p
+        className="zt:m-0 zt:mt-(--size-4-2)"
+        data-search-pdfs={pdfs?._tag ?? ""}
+      >
+        {text}
+      </p>
+    )
+  );
+}
+
 export function Help({ surface }: { surface: SearchSurface }) {
+  const readsPdfs = searchesPdfs(useAtomValue(surface.pdfTexts));
   return (
     <div className={MESSAGE} data-search-help="">
-      <p className="zt:m-0">{m.search_view_help_intro()}</p>
+      <p className="zt:m-0">
+        {readsPdfs
+          ? m.search_view_help_intro_pdfs()
+          : m.search_view_help_intro()}
+      </p>
       <ul className="zt:m-0 zt:mt-(--size-4-2) zt:flex zt:list-none zt:flex-col zt:items-start zt:gap-(--size-2-1) zt:p-0">
         {HELP.map(([example, text]) => (
           <li key={example}>
@@ -512,6 +540,7 @@ export function Help({ surface }: { surface: SearchSurface }) {
           </li>
         ))}
       </ul>
+      <PdfNote surface={surface} />
     </div>
   );
 }
@@ -539,6 +568,7 @@ export function NothingFound({
         {text.title}
       </p>
       <p className="zt:m-0 zt:mt-(--size-4-1)">{text.hint}</p>
+      <PdfNote surface={surface} />
       {allKinds && (
         <Button
           className="zt:mt-(--size-4-2)"

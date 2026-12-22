@@ -1,15 +1,16 @@
 import type { SearchViewState, Shown } from "#core/search-view/model.ts";
+import type { HitKind } from "#core/search-view/tables.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { Menu } from "obsidian";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { PAGE_KIND } from "@zotlit/item-query";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import {
   focusBackOnHide,
   showMenuAtButton,
 } from "@zotlit/obsidian-kit/menu.ts";
-import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -17,6 +18,7 @@ import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
 import { failureLine } from "./failure-line.ts";
 import { indexLineRow } from "./index-settings.ts";
+import { pdfFooter, pdfFooterText, searchesPdfs } from "./pdf-note.ts";
 import { Help, NothingFound, Papers } from "./results.tsx";
 import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
@@ -156,6 +158,33 @@ const CHIP = cn(
 );
 /* oxlint-enable zotlit-css/native-control-layout */
 
+const KINDS = cn(
+  "zt:col-start-1 zt:row-start-1 zt:flex zt:flex-wrap zt:content-start zt:gap-(--size-4-1) zt:[.is-phone_&]:gap-y-(--size-4-3)",
+);
+
+/** The engine counts at most `UNIT_WINDOW` pages. */
+const WIDEST_COUNT = 8888;
+
+function ChipContent({
+  kind,
+  pressed,
+  count,
+}: {
+  kind: HitKind;
+  pressed: boolean;
+  count: string | null;
+}) {
+  return (
+    <>
+      {pressed && <Icon name="check" size={10} strokeWidth={3.5} />}
+      <span>{hitKind(kind).chip()}</span>
+      {count !== null && (
+        <span className="zt:text-(--text-muted) zt:tabular-nums">{count}</span>
+      )}
+    </>
+  );
+}
+
 function KindRow({
   surface,
   shown,
@@ -165,60 +194,56 @@ function KindRow({
 }) {
   const { kinds } = useAtomValue(surface.asked);
   const labelId = useUniqueId();
-  const row = useRef<HTMLDivElement>(null);
-  const [over, setOver] = useState(false);
-  const counts = kindCounts(shown);
-  useLayoutEffect(() => {
-    const el = row.current;
-    if (el) setOver(el.scrollWidth > el.clientWidth);
-  }, [shown, kinds]);
-  useLayoutEffect(() => {
-    const el = row.current;
-    if (!el) return;
-    const observed = observeResize(el, [el], () =>
-      setOver(el.scrollWidth > el.clientWidth),
-    );
-    return () => observed[Symbol.dispose]();
-  }, []);
+  const readsPdfs = searchesPdfs(useAtomValue(surface.pdfTexts));
+  const chips = kindCounts(shown, readsPdfs).map(
+    ({ kind, count, atLeast }) => ({
+      kind,
+      pressed: kinds.includes(kind),
+      count: count === null ? null : countText(count, atLeast),
+    }),
+  );
   return (
-    <div
-      ref={row}
-      role="group"
-      aria-labelledby={labelId}
-      data-over={over ? "" : undefined}
-      className="zt:flex zt:flex-nowrap zt:gap-(--size-4-1) zt:overflow-x-auto zt:[scrollbar-width:none] zt:[.is-phone_&]:-my-1 zt:[.is-phone_&]:py-1 zt:data-over:pe-6 zt:data-over:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] zt:rtl:data-over:[mask-image:linear-gradient(to_left,#000_calc(100%-28px),transparent)]"
-      data-search-kinds=""
-    >
-      <span id={labelId} hidden>
-        {m.search_view_kinds_label()}
-      </span>
-      {counts.map(({ kind, count, atLeast }) => {
-        const pressed = kinds.includes(kind);
-        return (
+    <div className="zt:grid">
+      {/* Keeps the height of the row with the widest count of the PDF pages, which comes after the first rows, so that the list does not move. */}
+      <div aria-hidden className={cn(KINDS, "zt:invisible")}>
+        {chips.map(({ kind, pressed, count }) => (
+          <span key={kind} className={CHIP}>
+            <ChipContent
+              kind={kind}
+              pressed={pressed}
+              count={kind === PAGE_KIND ? countText(WIDEST_COUNT, true) : count}
+            />
+          </span>
+        ))}
+      </div>
+      <div
+        role="group"
+        aria-labelledby={labelId}
+        className={KINDS}
+        data-search-kinds=""
+      >
+        <span id={labelId} hidden>
+          {m.search_view_kinds_label()}
+        </span>
+        {chips.map((chip) => (
           <button
-            key={kind}
+            key={chip.kind}
             type="button"
             className={CHIP}
-            aria-pressed={pressed}
-            data-search-kind={kind}
+            aria-pressed={chip.pressed}
+            data-search-kind={chip.kind}
             onClick={() =>
               surface.change({
-                kinds: pressed
-                  ? kinds.filter((each) => each !== kind)
-                  : [...kinds, kind],
+                kinds: chip.pressed
+                  ? kinds.filter((each) => each !== chip.kind)
+                  : [...kinds, chip.kind],
               })
             }
           >
-            {pressed && <Icon name="check" size={10} strokeWidth={3.5} />}
-            <span>{hitKind(kind).chip()}</span>
-            {count !== null && (
-              <span className="zt:text-(--text-muted) zt:tabular-nums">
-                {countText(count, atLeast)}
-              </span>
-            )}
+            <ChipContent {...chip} />
           </button>
-        );
-      })}
+        ))}
+      </div>
     </div>
   );
 }
@@ -311,7 +336,32 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
       <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
         <List surface={surface} state={state} />
       </div>
+      <PdfFooter
+        surface={surface}
+        listsMatches={showsKinds(state) && listShown(state)._tag === "Rows"}
+      />
       <LiveRegion state={state} />
     </div>
+  );
+}
+
+/** Stands below the list, so that no row moves when the reading starts or ends. */
+function PdfFooter({
+  surface,
+  listsMatches,
+}: {
+  surface: SearchSurface;
+  listsMatches: boolean;
+}) {
+  const footer = pdfFooter(useAtomValue(surface.pdfTexts), listsMatches);
+  return (
+    footer && (
+      <p
+        className="zt:m-0 zt:shrink-0 zt:border-t zt:border-(--background-modifier-border) zt:px-(--zt-sv-edge) zt:py-(--size-4-2) zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)"
+        data-search-footer={footer._tag}
+      >
+        {pdfFooterText(footer)}
+      </p>
+    )
   );
 }

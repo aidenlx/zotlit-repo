@@ -1,5 +1,5 @@
 import type { PdfPageSource, Rect, ZoteroChar } from "@zotlit/pdf-structure";
-import type { ReaderDocument, TextChar } from "@zotlit/reader-api";
+import type { ReaderDocument, TextChar, TextContent } from "@zotlit/reader-api";
 
 export function readerPageSource(document_: ReaderDocument): PdfPageSource {
   return {
@@ -11,15 +11,30 @@ export function readerPageSource(document_: ReaderDocument): PdfPageSource {
       const box: Rect = [left, bottom, right, top];
       return box;
     },
-    getChars: async (pageIndex) => {
-      const { items } = await requireOpen(document_.textContent(pageIndex));
-      return items.flatMap((item) =>
-        "chars" in item ? (item.chars ?? []).map(zoteroChar) : [],
-      );
-    },
+    getChars: async (pageIndex) =>
+      zoteroChars(await requireOpen(document_.textContent(pageIndex))),
     getCatalogPageLabels: () => document_.proxy.getPageLabels(),
   };
 }
+
+export function uncachedReaderPageSource(
+  document_: ReaderDocument,
+): PdfPageSource {
+  return {
+    ...readerPageSource(document_),
+    getChars: async (pageIndex) => {
+      const page = await requireOpen(document_.page(pageIndex));
+      const content = await page.getTextContent({ includeChars: true });
+      page.cleanup();
+      return zoteroChars(content);
+    },
+  };
+}
+
+const zoteroChars = ({ items }: TextContent): ZoteroChar[] =>
+  items.flatMap((item) =>
+    "chars" in item ? (item.chars ?? []).map(zoteroChar) : [],
+  );
 
 async function requireOpen<A>(read: Promise<A | null>): Promise<A> {
   const value = await read;

@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { openLayoutDatabase } from "@zotlit/db-testing/scenario";
 
+import { PAGE_INDEX_DDL, PDF_TEXT_DDL } from "../../src/pdf-text/ddl.ts";
 import {
   REPLICA_INDEX_DDL,
   REPLICA_TABLE_DDL,
@@ -20,15 +21,16 @@ import {
 } from "../../src/search/ddl.ts";
 import { cacheFile, writeCacheFile } from "./cache.ts";
 
+/** The Search Tokenizer is a native library; the names and types are the same without it. */
+const withoutTokenizer = (statement: string) =>
+  statement.replace("tokenize = 'zotlit'", "tokenize = 'unicode61'");
+
 const SEARCH = [
   ...TABLE_DDL,
   ...KEY_INDEX_DDL,
   LOCAL_INDEX_SOURCE_DDL,
   ...UNIT_DDL,
-].map((statement) =>
-  // The Search Tokenizer is a native library; the names and types are the same without it.
-  statement.replace("tokenize = 'zotlit'", "tokenize = 'unicode61'"),
-);
+].map(withoutTokenizer);
 
 const LAYOUTS = {
   "zotero-9": () => ({ sqlite: openLayoutDatabase("lowest"), ddl: SEARCH }),
@@ -44,6 +46,10 @@ const LAYOUTS = {
     ],
   }),
   "zotero-10": () => ({ sqlite: openLayoutDatabase("highest"), ddl: SEARCH }),
+  "pdf-text": () => ({
+    sqlite: new DatabaseSync(":memory:"),
+    ddl: [...PDF_TEXT_DDL, ...PAGE_INDEX_DDL].map(withoutTokenizer),
+  }),
 };
 
 type LayoutName = keyof typeof LAYOUTS;
@@ -58,9 +64,11 @@ const EVERY_LAYOUT = ["zotero-9", "replica", "zotero-10"] as const;
 const built = new Map<LayoutName, Layout>();
 
 export function layoutsOf(file: string): Layout[] {
-  const names = file.includes("/src/replica/")
-    ? (["replica"] as const)
-    : EVERY_LAYOUT;
+  const names = file.includes("/src/pdf-text/")
+    ? (["pdf-text"] as const)
+    : file.includes("/src/replica/")
+      ? (["replica"] as const)
+      : EVERY_LAYOUT;
   return names.map((name) => built.getOrInsertComputed(name, build));
 }
 

@@ -1,6 +1,7 @@
 import type { Ask, Hit, Paper } from "#core/search-view/model.ts";
 import type * as Atom from "effect/reactivity/Atom";
 
+import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 
 import type { SearchRunner } from "./runner.ts";
@@ -9,6 +10,7 @@ import type { SearchRunner } from "./runner.ts";
 export interface SearchSurface {
   readonly runner: SearchRunner;
   readonly asked: Atom.Atom<Ask>;
+  readonly pdfTexts: Atom.Atom<PdfTextState | null>;
   change(change: Partial<Ask>): void;
   openHit(paper: Paper, hit: Hit, event: MouseEvent): void;
   openPaper(paper: Paper, event: MouseEvent): void;

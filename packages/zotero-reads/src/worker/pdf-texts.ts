@@ -1,0 +1,114 @@
+import type {
+  DbUnavailable,
+  LibraryPdf,
+  PdfTextFile,
+  PdfTextRecord,
+  ReadsConfig,
+} from "#contract/rpc.ts";
+import { Context, Effect, Layer } from "effect";
+
+import type { HeldText } from "@zotlit/db/pdf-text";
+import type {
+  FoundUnits,
+  MarksRequest,
+  SearchPort,
+  SearchRequest,
+  UnitMarks,
+} from "@zotlit/item-query";
+import { foundNothing, PAGE_KIND } from "@zotlit/item-query";
+
+import type { Connection } from "./connection.ts";
+import type { ItemSearch } from "./item-search.ts";
+
+export interface PdfTextProgress {
+  readonly done: number;
+  readonly total: number;
+}
+
+export class PdfTexts extends Context.Service<
+  PdfTexts,
+  {
+    readonly library: Effect.Effect<
+      readonly LibraryPdf[] | null,
+      DbUnavailable
+    >;
+    readonly stored: Effect.Effect<boolean | null, DbUnavailable>;
+    readonly keep: (
+      file: PdfTextFile,
+      record: PdfTextRecord | undefined,
+    ) => Effect.Effect<HeldText | null, DbUnavailable>;
+    readonly progress: (progress: PdfTextProgress) => Effect.Effect<void>;
+    readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
+    readonly marks: (
+      request: MarksRequest,
+    ) => Effect.Effect<readonly UnitMarks[]>;
+    readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
+  }
+>()("zotlit/zotero-reads/PdfTexts") {}
+
+export type PdfTextsLayer = Layer.Layer<PdfTexts, never, Connection>;
+
+export const NO_PAGE_MARKS: UnitMarks = { pageLabel: null, fields: [] };
+
+export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
+  PdfTexts.of({
+    library: Effect.succeed(null),
+    stored: Effect.succeed(null),
+    keep: Effect.fn("PdfTexts.none.keep")(() => Effect.succeed(null)),
+    progress: Effect.fn("PdfTexts.none.progress")(() => Effect.void),
+    find: Effect.fn("PdfTexts.none.find")(({ kinds }) =>
+      Effect.succeed(
+        foundNothing(kinds, { _tag: "Unavailable", reason: "index" }),
+      ),
+    ),
+    marks: Effect.fn("PdfTexts.none.marks")(({ units }) =>
+      Effect.succeed(units.map(() => NO_PAGE_MARKS)),
+    ),
+    configure: Effect.fn("PdfTexts.none.configure")(() => Effect.void),
+  }),
+);
+
+export function searchWithPages(
+  search: ItemSearch["Service"],
+  pages: Pick<PdfTexts["Service"], "find" | "marks">,
+): SearchPort {
+  const withoutPages = (request: SearchRequest): SearchRequest => ({
+    ...request,
+    kinds: request.kinds.filter((kind) => kind !== PAGE_KIND),
+  });
+  return {
+    find: Effect.fn("PdfTexts.search.find")(function* (request) {
+      if (!request.kinds.includes(PAGE_KIND))
+        return yield* search.find(request);
+      const own = yield* search.find(withoutPages(request));
+      const found = yield* pages.find({ ...request, kinds: [PAGE_KIND] });
+      return {
+        hits: [...own.hits, ...found.hits],
+        indexes: [...own.indexes, ...found.indexes],
+        next: own.next,
+      };
+    }),
+    findNext: Effect.fn("PdfTexts.search.findNext")((request, cursor) =>
+      search.findNext(withoutPages(request), cursor),
+    ),
+    namedPapers: search.namedPapers,
+    newestPapers: search.newestPapers,
+    marks: Effect.fn("PdfTexts.search.marks")(function* ({ terms, units }) {
+      const { pages: pageUnits = [], own = [] } = Object.groupBy(
+        units,
+        ({ kind }) => (kind === PAGE_KIND ? "pages" : "own"),
+      );
+      const marks = (yield* search.marks({ terms, units: own })).values();
+      const pageMarks = (
+        pageUnits.length === 0
+          ? []
+          : yield* pages.marks({ terms, units: pageUnits })
+      ).values();
+      return units.map(
+        ({ kind }) =>
+          (kind === PAGE_KIND ? pageMarks : marks).next().value ??
+          NO_PAGE_MARKS,
+      );
+    }),
+  };
+}

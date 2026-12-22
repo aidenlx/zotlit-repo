@@ -10,6 +10,7 @@ import type {
 } from "@zotlit/item-query";
 import {
   countAtLeast,
+  PAGE_KIND,
   SEARCH_KINDS,
   searchHasWords,
   searchIndexes,
@@ -30,22 +31,36 @@ export type IndexLine =
   | { readonly _tag: "Unavailable"; readonly reason: Unavailable["reason"] }
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }
   | { readonly _tag: "Updating" }
-  | { readonly _tag: "Cut"; readonly cut: SearchCut };
+  | { readonly _tag: "Cut"; readonly cut: ShownCut };
+
+/** The search gives the newest matches of the other kinds, but the best PDF pages. */
+type ShownCut = SearchCut | { readonly cause: "pages" };
+
+const byWindow = ({ cause }: ShownCut) =>
+  cause === "matches" || cause === "pages";
 
 /** The cut of the indexes that a search read: a dropped term or a long phrase before a window with more matches, as the Query View says it. */
 function cutOf(
   indexes: readonly SearchIndexCoverage[],
   terms: number,
-): SearchCut | null {
-  const cuts = indexes.flatMap((coverage) => searchCut(coverage, terms) ?? []);
-  return cuts.find(({ cause }) => cause !== "matches") ?? cuts[0] ?? null;
+): ShownCut | null {
+  const cuts = indexes.flatMap((coverage): readonly ShownCut[] => {
+    const cut = searchCut(coverage, terms);
+    if (cut === null) return [];
+    return cut.cause === "matches" && coverage.index === "pages"
+      ? [{ cause: "pages" }]
+      : [cut];
+  });
+  return cuts.find((cut) => !byWindow(cut)) ?? cuts[0] ?? null;
 }
 
 export function indexLine(
   indexes: readonly SearchIndexCoverage[],
   terms: number,
 ): IndexLine | null {
-  const states = indexes.map(({ state }) => state);
+  const states = indexes
+    .filter(({ index }) => index !== "pages")
+    .map(({ state }) => state);
   const unavailable = states.find(
     (state): state is Unavailable => state._tag === "Unavailable",
   );
@@ -54,8 +69,12 @@ export function indexLine(
   if (building) return building;
   if (states.some((state) => state._tag === "Ready" && state.updating))
     return { _tag: "Updating" };
+  const pages = indexes.find(({ index }) => index === "pages")?.state;
+  if (pages?._tag === "Unavailable" && states.length === 0)
+    return { _tag: "Unavailable", reason: pages.reason };
   const cut = cutOf(indexes, terms);
-  return cut && { _tag: "Cut", cut };
+  // The + of the count says that there are more pages.
+  return cut === null || cut.cause === "pages" ? null : { _tag: "Cut", cut };
 }
 
 const termCount = (shown: Shown) => shown.search?.terms.flat().length ?? 0;
@@ -98,7 +117,7 @@ export function indexLineText(line: IndexLine): string {
   }
 }
 
-function cutText(cut: SearchCut): string {
+function cutText(cut: ShownCut): string {
   switch (cut.cause) {
     case "terms":
       return m.search_view_index_cut_terms({
@@ -109,15 +128,19 @@ function cutText(cut: SearchCut): string {
       return m.search_view_index_cut_phrase({ limit: cut.limit });
     case "matches":
       return m.search_view_index_cut();
+    case "pages":
+      return m.search_view_index_cut_pages();
   }
 }
+
+const ALL_KINDS: readonly SearchKind[] = [...SEARCH_KINDS, PAGE_KIND];
 
 /**
  * The mark of each count that the view shows of an answer: + (true) when the true number is the count or more. Each index that the count read takes the reading of countAtLeast, the rule of the counts of the engine: + only when each of them is Ready, does not update and is cut by its window alone, and one of them is cut. A count of any other answer has no +: it counts what the view shows, and the line of the index says what that is.
  */
 export function atLeast(
   shown: Shown,
-  kinds: readonly SearchKind[] = SEARCH_KINDS,
+  kinds: readonly SearchKind[] = ALL_KINDS,
 ): boolean {
   const read = searchIndexes(kinds);
   const readings = shownIndexes(shown)
@@ -129,7 +152,7 @@ export function atLeast(
 /** The search has more terms or a longer phrase than the index reads, so its rows are those of the part that the index read. */
 const readInPart = (shown: Shown) => {
   const cut = cutOf(shownIndexes(shown), termCount(shown));
-  return cut !== null && cut.cause !== "matches";
+  return cut !== null && !byWindow(cut);
 };
 
 interface KindCount {
@@ -139,15 +162,20 @@ interface KindCount {
 }
 
 /** A kind shows the count that the engine gives, with no number when it gives none, as while its index builds or updates. A count of 0 or more shows no number: the kinds of an index share one window, so another kind can fill it. */
-export function kindCounts(shown: Shown | null): readonly KindCount[] {
-  return HIT_KINDS.map(({ kind }) => {
-    const found = shown?.search?.found?.[kind];
-    return shown === null ||
-      found === undefined ||
-      (found.atLeast && found.count === 0)
-      ? { kind, count: null, atLeast: false }
-      : { kind, count: found.count, atLeast: atLeast(shown, [kind]) };
-  });
+export function kindCounts(
+  shown: Shown | null,
+  readsPdfs: boolean,
+): readonly KindCount[] {
+  return HIT_KINDS.filter(({ kind }) => readsPdfs || kind !== PAGE_KIND).map(
+    ({ kind }) => {
+      const found = shown?.search?.found?.[kind];
+      return shown === null ||
+        found === undefined ||
+        (found.atLeast && found.count === 0)
+        ? { kind, count: null, atLeast: false }
+        : { kind, count: found.count, atLeast: atLeast(shown, [kind]) };
+    },
+  );
 }
 
 const updating = (shown: Shown) =>
@@ -161,7 +189,7 @@ function matchTotal(shown: Shown): number | null {
   const counts = shown.search?.found ?? {};
   const found = Object.values(counts);
   const counted = shownIndexes(shown).every(({ index }) =>
-    SEARCH_KINDS.some(
+    ALL_KINDS.some(
       (kind) =>
         searchIndexes([kind]).includes(index) && counts[kind] !== undefined,
     ),
@@ -224,7 +252,11 @@ export const pageText = (label: string) =>
   m.search_view_page({ page: pageRange(label) });
 
 const indexesReady = (shown: Shown) =>
-  shownIndexes(shown).every(({ state }) => state._tag === "Ready");
+  shownIndexes(shown).every(
+    ({ index, state }) =>
+      state._tag === "Ready" ||
+      (index === "pages" && state._tag === "Building"),
+  );
 
 interface Count {
   readonly count: number;
@@ -242,7 +274,7 @@ type LiveStatus =
       readonly line: Exclude<IndexLine, { _tag: "Building" }>;
     }
   /** No paper, from a search that the index read in part. */
-  | { readonly _tag: "Cut"; readonly cut: SearchCut }
+  | { readonly _tag: "Cut"; readonly cut: ShownCut }
   /** The papers of the part of the search that the index read. */
   | { readonly _tag: "Part"; readonly papers: Count }
   | {
@@ -255,6 +287,7 @@ type LiveStatus =
 export function liveStatus(state: SearchViewState): LiveStatus | null {
   if (state._tag === "Empty" || failed(state)) return { _tag: "Silent" };
   if (state.shown?.ask !== state.ask) return null;
+  if (state._tag === "Asking" && state.previewed) return null;
   const line = lineOf(state.shown);
   if (line?._tag === "Building") return { _tag: "Building" };
   const list = listShown(state);
@@ -339,7 +372,7 @@ type ListShown =
   | {
       readonly _tag: "Cut";
       readonly shown: Shown;
-      readonly cut: SearchCut;
+      readonly cut: ShownCut;
       readonly stale: boolean;
     };
 

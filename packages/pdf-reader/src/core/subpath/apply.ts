@@ -33,6 +33,12 @@ export type HighlightTarget =
       readonly range: readonly [number, number, number, number];
     }
   | {
+      readonly kind: "quote";
+      readonly pageIndex: number;
+      readonly quote: string;
+      readonly before: string;
+    }
+  | {
       readonly kind: "annotation";
       readonly pageIndex: number;
       readonly id: string;
@@ -46,6 +52,11 @@ export function highlightOf(subpath: Subpath): HighlightTarget | null {
   }
   if (subpath.selection !== null) {
     return { kind: "text", pageIndex, range: subpath.selection };
+  }
+  const quote = subpath.params.get("quote");
+  if (quote) {
+    const before = subpath.params.get("before") ?? "";
+    return { kind: "quote", pageIndex, quote, before };
   }
   return null;
 }

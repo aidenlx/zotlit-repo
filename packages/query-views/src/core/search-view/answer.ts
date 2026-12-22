@@ -10,6 +10,7 @@ import type { MatchRange, SearchKind } from "@zotlit/item-query";
 import {
   creatorLineOf,
   LITERAL_BYTES,
+  PAGE_KIND,
   SEARCH_KINDS,
   searchHasWords,
 } from "@zotlit/item-query";
@@ -17,7 +18,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { Ask, Hit, Marked, Paper, PaperMeta, Shown } from "./model.ts";
-import { searchSort, SHOWN_KINDS } from "./tables.ts";
+import { readKinds, searchSort } from "./tables.ts";
 
 export const PAPERS_PAGE = 30;
 export const MORE_HITS = 20;
@@ -46,6 +47,7 @@ interface RowMatch {
   readonly key: string;
   readonly field: string;
   readonly pageLabel: string | null;
+  readonly pageIndex: number | null;
   readonly marked: Marked;
 }
 
@@ -63,12 +65,13 @@ const isRange = (value: QueryViewValue): value is MatchRange =>
   value.length === 2 &&
   value.every((offset) => typeof offset === "number");
 
+const MATCH_KINDS: readonly SearchKind[] = [...SEARCH_KINDS, PAGE_KIND];
+
 function readMatch(value: QueryViewValue): RowMatch | null {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return null;
-  const { kind, key, field, pageLabel, snippet, ranges } = value as Readonly<
-    Record<string, QueryViewValue>
-  >;
+  const { kind, key, field, pageLabel, pageIndex, snippet, ranges } =
+    value as Readonly<Record<string, QueryViewValue>>;
   if (
     typeof kind !== "string" ||
     typeof key !== "string" ||
@@ -78,10 +81,11 @@ function readMatch(value: QueryViewValue): RowMatch | null {
   )
     return null;
   return {
-    kind: SEARCH_KINDS.find((known) => known === kind) ?? "other",
+    kind: MATCH_KINDS.find((known) => known === kind) ?? "other",
     key,
     field,
     pageLabel: textOrNull(pageLabel),
+    pageIndex: numberOrNull(pageIndex),
     marked: { text: snippet, ranges: ranges.filter(isRange) },
   };
 }
@@ -104,7 +108,12 @@ export function papersRequest(
   {
     page = 0,
     pages = 1,
-  }: { readonly page?: number; readonly pages?: number } = {},
+    readsPdfs = false,
+  }: {
+    readonly page?: number;
+    readonly pages?: number;
+    readonly readsPdfs?: boolean;
+  } = {},
 ): QueryViewRequest {
   const { spec } = searchSort(ask.sort);
   const words = searchHasWords(ask.text);
@@ -112,9 +121,7 @@ export function papersRequest(
     from: "items",
     search: ask.text,
     fields: words ? [...PAPER_FIELDS, ...MATCH_FIELDS] : PAPER_FIELDS,
-    ...(words && {
-      searchKinds: ask.kinds.length > 0 ? ask.kinds : SHOWN_KINDS,
-    }),
+    ...(words && { searchKinds: readKinds(ask.kinds, readsPdfs) }),
     ...(spec.length > 0 && { sort: spec }),
     limit: PAPERS_PAGE * (page + pages),
     countMode: "at-least",
@@ -182,29 +189,31 @@ export function answerHitsRequest({
   };
 }
 
-const annotationHits = (paper: Paper) =>
-  paper.hits.filter((hit) => hit.kind === "annotation").length;
-
 export function moreHitsRequest(
   { ask, search }: Pick<Shown, "ask" | "search">,
   paper: Paper,
-  count = annotationHits(paper) + MORE_HITS,
+  {
+    count = paper.listed + MORE_HITS,
+    readsPdfs = false,
+  }: { readonly count?: number; readonly readsPdfs?: boolean } = {},
 ): QueryViewRequest {
-  const ofPaper = `item.indexedKey == ${JSON.stringify(paper.key)}`;
-  return {
-    from: "annotations",
-    ...(search?.annotations === undefined
-      ? {
-          search: ask.text,
-          filter: ofPaper,
-          fields: [...ANNOTATION_FIELDS, "matches"],
-        }
-      : {
-          filter: `${ofPaper} && ${search.annotations}`,
-          fields: ANNOTATION_FIELDS,
-        }),
-    limit: count,
-  };
+  const key = JSON.stringify(paper.key);
+  return search?.annotations === undefined
+    ? {
+        from: "items",
+        search: ask.text,
+        searchKinds: readKinds(ask.kinds, readsPdfs),
+        filter: `indexedKey == ${key}`,
+        fields: MATCH_FIELDS,
+        matchesShown: count,
+        limit: 1,
+      }
+    : {
+        from: "annotations",
+        filter: `item.indexedKey == ${key} && ${search.annotations}`,
+        fields: ANNOTATION_FIELDS,
+        limit: count,
+      };
 }
 
 function annotationHit(
@@ -258,10 +267,10 @@ function titleOf(
   return marked?.marked ?? { text: title, ranges: [] };
 }
 
-function paperOf(
+function hitsOf(
   row: QueryViewRow,
   annotations: ReadonlyMap<string, QueryViewRow>,
-): Paper {
+): Pick<Paper, "hits" | "listed" | "matchCount" | "exhausted"> {
   const matches = matchesOf(row);
   const group = groupOf(row.indexedKey);
   const hits = matches.flatMap((match): Hit[] => {
@@ -271,6 +280,21 @@ function paperOf(
         return [];
       case "abstract":
         return [{ kind: "abstract", key, text: match.marked }];
+      case "page": {
+        const { pageLabel, pageIndex, marked } = match;
+        return pageIndex === null
+          ? []
+          : [
+              {
+                kind: "page",
+                key: `${key}#${pageIndex}`,
+                text: marked,
+                pageLabel,
+                pageIndex,
+                attachmentKey: key,
+              },
+            ];
+      }
       // The view asks for no note (SHOWN_KINDS), so a note match comes only from an engine that does not narrow its kinds; it shows as a match, as a kind that the view does not know.
       case "note":
       case "other":
@@ -283,16 +307,26 @@ function paperOf(
     }
   });
   const matchCount = numberOrNull(row.values.matchCount) ?? 0;
+  return {
+    matchCount,
+    // A passage that starts at the end of a page is a match of that page and of the next one.
+    hits: [...new Map(hits.map((hit) => [hit.key, hit])).values()],
+    listed: matches.length,
+    exhausted: matches.length >= matchCount,
+  };
+}
+
+function paperOf(
+  row: QueryViewRow,
+  annotations: ReadonlyMap<string, QueryViewRow>,
+): Paper {
   const fileTypes = row.values["attachments[].fileType"];
   return {
     key: row.indexedKey,
-    title: titleOf(row.values, matches),
+    title: titleOf(row.values, matchesOf(row)),
     meta: metaOf(row.values),
     pdf: isList(fileTypes) && fileTypes.includes("pdf"),
-    matchCount,
-    hits,
-    listed: matches.length,
-    exhausted: matches.length >= matchCount,
+    ...hitsOf(row, annotations),
   };
 }
 
@@ -313,17 +347,20 @@ function withGroup(paper: Paper, group: QueryViewGroup | undefined): Paper {
 const rowsOf = (result: QueryViewResult): readonly QueryViewRow[] =>
   result.rows ?? result.groups.flatMap((group) => group.rows);
 
-export function readAnswer(
-  ask: Ask,
-  papers: QueryViewResult,
-  annotations: QueryViewResult | null,
-): Shown {
-  const byKey = new Map(
+const byKeyOf = (annotations: QueryViewResult | null) =>
+  new Map(
     (annotations ? rowsOf(annotations) : []).map((row) => [
       row.indexedKey,
       row,
     ]),
   );
+
+export function readAnswer(
+  ask: Ask,
+  papers: QueryViewResult,
+  annotations: QueryViewResult | null,
+): Shown {
+  const byKey = byKeyOf(annotations);
   const groups = new Map(
     annotations?.groups?.map((group) => [group.value, group]),
   );
@@ -359,59 +396,64 @@ interface MoreHitsRead {
   readonly paper: string;
   readonly asked: QueryViewRequest;
   readonly result: QueryViewResult;
+  readonly annotations: QueryViewResult | null;
 }
 
 export function withMoreHits(
   shown: Shown,
-  { paper: paperKey, asked, result }: MoreHitsRead,
+  { paper: paperKey, asked, result, annotations }: MoreHitsRead,
 ): Shown {
   const rows = rowsOf(result);
+  const more = (paper: Paper): Partial<Paper> => {
+    if (asked.matchesShown !== undefined) {
+      const [row] = rows;
+      return row === undefined
+        ? { exhausted: true }
+        : hitsOf(row, byKeyOf(annotations));
+    }
+    const hits = rows.flatMap(
+      ({ indexedKey, values }) => annotationHit(indexedKey, values, null) ?? [],
+    );
+    return {
+      hits,
+      listed: rows.length,
+      exhausted:
+        rows.length >= paper.matchCount ||
+        rows.length < (asked.limit ?? Number.POSITIVE_INFINITY),
+    };
+  };
   return {
     ...shown,
-    papers: shown.papers.map((paper) => {
-      if (paper.key !== paperKey) return paper;
-      const listed = new Set(paper.hits.map((hit) => hit.key));
-      const added = rows.flatMap((row) => {
-        if (listed.has(row.indexedKey)) return [];
-        const match =
-          matchesOf(row).find((entry) => entry.kind === "annotation") ?? null;
-        const hit = annotationHit(row.indexedKey, row.values, match);
-        return hit ? [hit] : [];
-      });
-      const counted = paper.listed + added.length;
-      return {
-        ...paper,
-        hits: [...paper.hits, ...added],
-        listed: counted,
-        exhausted:
-          counted >= paper.matchCount ||
-          rows.length < (asked.limit ?? Number.POSITIVE_INFINITY),
-      };
-    }),
+    papers: shown.papers.map((paper) =>
+      paper.key === paperKey ? { ...paper, ...more(paper) } : paper,
+    ),
   };
 }
 
-/** What a person opened in the rows of an Ask: the pages of papers, and the annotation hits that each paper lists. */
 export interface Opened {
-  readonly pages: number;
-  readonly hits: ReadonlyMap<string, number>;
+  readonly paperPages: number;
+  readonly listedHits: ReadonlyMap<string, number>;
 }
 
 export const openedOf = (shown: Shown): Opened => ({
-  pages: Math.max(1, Math.ceil(shown.papers.length / PAPERS_PAGE)),
-  hits: new Map(
-    shown.papers.map((paper) => [paper.key, annotationHits(paper)]),
-  ),
+  paperPages: Math.max(1, Math.ceil(shown.papers.length / PAPERS_PAGE)),
+  listedHits: new Map(shown.papers.map((paper) => [paper.key, paper.listed])),
 });
 
 /** The reads that list again, in a new answer of the same Ask, the hits that Show more listed. */
 export const hitsToReopen = (
   shown: Shown,
-  { hits }: Opened,
-): readonly Omit<MoreHitsRead, "result">[] =>
+  { listedHits }: Opened,
+  readsPdfs = false,
+): readonly Pick<MoreHitsRead, "paper" | "asked">[] =>
   shown.papers.flatMap((paper) => {
-    const count = hits.get(paper.key) ?? 0;
-    return count > annotationHits(paper)
-      ? [{ paper: paper.key, asked: moreHitsRequest(shown, paper, count) }]
+    const count = listedHits.get(paper.key) ?? 0;
+    return count > paper.listed
+      ? [
+          {
+            paper: paper.key,
+            asked: moreHitsRequest(shown, paper, { count, readsPdfs }),
+          },
+        ]
       : [];
   });

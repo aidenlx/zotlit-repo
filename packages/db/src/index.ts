@@ -70,6 +70,12 @@ export {
   type AttachmentPathEntry,
 } from "./queries/attachments.ts";
 export {
+  getPagesOfPapers,
+  getPapersOfHits,
+  getPdfAttachments,
+  getPdfsOfPapers,
+} from "./queries/pdfs.ts";
+export {
   getChildNotesByParentIDs,
   getNotesByKey,
   getNoteRefsByItemIDs,

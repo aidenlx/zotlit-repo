@@ -8,8 +8,13 @@ import type { FilterNode } from "./filter-plan.ts";
 
 export type { HitCondition };
 
+/** The kinds that a search reads when its request names none, in the order of their hits. */
 export const SEARCH_KINDS = ["item", "annotation", "note", "abstract"] as const;
-export type SearchKind = (typeof SEARCH_KINDS)[number];
+
+/** A search reads it only when the request names it. Its hits come after the others. */
+export const PAGE_KIND = "page";
+
+export type SearchKind = (typeof SEARCH_KINDS)[number] | typeof PAGE_KIND;
 
 export const SEARCH_KEY_LEVELS: Readonly<
   Record<SearchKey, "paper" | "annotation" | "paper-or-annotation">
@@ -29,6 +34,8 @@ export interface SearchHit {
   readonly itemID: number;
   readonly attachmentID: number | null;
   readonly parentItemID: number;
+  /** For a page hit only, from 0. Its `itemID` is the attachment. */
+  readonly pageIndex?: number;
 }
 
 export type SearchIndexState =
@@ -44,7 +51,7 @@ export type SearchIndexState =
     };
 
 export interface SearchIndexCoverage {
-  readonly index: "items" | "units";
+  readonly index: "items" | "units" | "pages";
   readonly state: SearchIndexState;
   readonly cut: boolean;
   /** The index read only the first words of a phrase of the search, so its rows can differ from the rows of the whole phrase. */
@@ -76,10 +83,11 @@ const INDEX_OF_KIND: Readonly<Record<SearchKind, SearchIndex>> = {
   annotation: "units",
   note: "units",
   abstract: "units",
+  page: "pages",
 };
 
 export function searchIndexes(kinds: readonly SearchKind[]): SearchIndex[] {
-  return (["items", "units"] as const).filter((index) =>
+  return (["items", "units", "pages"] as const).filter((index) =>
     kinds.some((kind) => INDEX_OF_KIND[kind] === index),
   );
 }
@@ -172,7 +180,7 @@ export interface PaperNamesRequest {
   readonly names: readonly string[];
 }
 
-/** A text of a search unit: item: title, shortTitle, creators, venue, year; annotation: text, comment; note: note, the text of a child note with no markup; abstract: abstract. */
+/** A text of a search unit: item: title, shortTitle, creators, venue, year; annotation: text, comment; note: note, the text of a child note with no markup; abstract: abstract; page: page. */
 export type SearchField =
   | "title"
   | "shortTitle"
@@ -182,7 +190,8 @@ export type SearchField =
   | "text"
   | "comment"
   | "abstract"
-  | "note";
+  | "note"
+  | "page";
 
 export type MatchRange = readonly [start: number, end: number];
 
@@ -196,6 +205,8 @@ export interface FieldMarks {
 
 export interface UnitMarks {
   readonly pageLabel: string | null;
+  /** The page of the passage of a page hit. It is the page after the hit when the matches start there. */
+  readonly pageIndex?: number;
   /** Each field of the unit that has text, with or without ranges. */
   readonly fields: readonly FieldMarks[];
 }
@@ -204,7 +215,7 @@ export interface MarksRequest {
   readonly terms: readonly SearchGroup[];
   readonly units: readonly Pick<
     SearchHit,
-    "kind" | "itemID" | "key" | "libraryID"
+    "kind" | "itemID" | "key" | "libraryID" | "pageIndex"
   >[];
 }
 

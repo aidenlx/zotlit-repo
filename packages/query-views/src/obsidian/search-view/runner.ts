@@ -16,6 +16,7 @@ import type { Fiber } from "effect";
 import { Duration, Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
+import { searchHasWords } from "@zotlit/item-query";
 import type {
   ViewRegistryHandle,
   ViewServices,
@@ -43,6 +44,7 @@ import {
   shownOf,
 } from "#core/search-view/model.ts";
 import { shownIndexes, unitsBuilding } from "#core/search-view/presentation.ts";
+import { pagesJoinLater } from "#core/search-view/tables.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { diagnostic } from "#worker/item-query/contract.ts";
 
@@ -62,6 +64,8 @@ const NO_EXTENDING: Extending = {
 };
 
 const UNITS_POLL = Duration.seconds(1);
+
+const LONGEST_REST_MS = 150;
 
 export interface SearchRunner extends Disposable {
   readonly state: Atom.Atom<SearchViewState>;
@@ -106,10 +110,9 @@ const failedOf = (
     : outcome;
 
 const answerOf = Effect.fn("SearchView.answer")(function* (
-  ask: Ask,
-  pages: Parameters<typeof papersRequest>[1],
+  request: QueryViewRequest,
 ) {
-  const papers = yield* run(papersRequest(ask, pages));
+  const papers = yield* run(request);
   if (papers.kind !== "result") return failedOf(papers);
   const asked = answerHitsRequest(papers.result);
   if (asked === null)
@@ -126,14 +129,43 @@ const answerOf = Effect.fn("SearchView.answer")(function* (
 const answerFor = Effect.fn("SearchView.ask")(function* (
   ask: Ask,
   opened: Opened | null,
+  {
+    readsPdfs,
+    preview,
+    pageRead,
+  }: {
+    readonly readsPdfs: boolean;
+    readonly preview: (shown: Shown) => void;
+    readonly pageRead: { lastMs: number };
+  },
 ) {
-  const read = yield* answerOf(ask, { pages: opened?.pages ?? 1 });
+  if (
+    opened === null &&
+    readsPdfs &&
+    searchHasWords(ask.text) &&
+    pagesJoinLater(ask)
+  ) {
+    const first = yield* answerOf(papersRequest(ask));
+    if (first.kind !== "read") return first;
+    const shown = readAnswer(ask, first.papers, first.hits);
+    if (shown.papers.length > 0) preview(shown);
+    // The one worker of the database cannot stop a read, so the next key would wait for it.
+    yield* Effect.sleep(Math.min(pageRead.lastMs, LONGEST_REST_MS));
+  }
+  const [took, read] = yield* Effect.timed(
+    answerOf(papersRequest(ask, { pages: opened?.paperPages ?? 1, readsPdfs })),
+  );
+  pageRead.lastMs = Duration.toMillis(took);
   if (read.kind !== "read") return read;
   let shown = readAnswer(ask, read.papers, read.hits);
-  for (const more of opened ? hitsToReopen(shown, opened) : []) {
-    const outcome = yield* run(more.asked);
-    if (outcome.kind !== "result") return failedOf(outcome);
-    shown = withMoreHits(shown, { ...more, result: outcome.result });
+  for (const more of opened ? hitsToReopen(shown, opened, readsPdfs) : []) {
+    const outcome = yield* answerOf(more.asked);
+    if (outcome.kind !== "read") return outcome;
+    shown = withMoreHits(shown, {
+      ...more,
+      result: outcome.papers,
+      annotations: outcome.hits,
+    });
   }
   return { kind: "answer", shown } satisfies Answer;
 });
@@ -158,6 +190,7 @@ const withReading = (
 export function makeSearchRunner(
   registry: ViewRegistryHandle,
   tasks: Pick<ViewRunner, "run">,
+  readsPdfs: () => boolean,
 ): SearchRunner {
   const state = Atom.make<SearchViewState>(EMPTY);
   const extending = Atom.make<Extending>(NO_EXTENDING);
@@ -165,6 +198,7 @@ export function makeSearchRunner(
   const answers = latestSlot(tasks.run);
   const polls = latestSlot(tasks.run);
   const extensions = new Set<Fiber.Fiber<unknown, unknown>>();
+  const pageRead = { lastMs: 0 };
   let asking: Ask | null = null;
   let stale = false;
 
@@ -235,7 +269,11 @@ export function makeSearchRunner(
     }
     asking = next;
     answers.run(
-      answerFor(next, opened).pipe(
+      answerFor(next, opened, {
+        readsPdfs: readsPdfs(),
+        preview: (shown) => step({ _tag: "Previewed", shown }),
+        pageRead,
+      }).pipe(
         Effect.flatMap((outcome) => Effect.sync(() => land(next, outcome))),
         withLogCategory("search-view"),
       ),
@@ -275,21 +313,22 @@ export function makeSearchRunner(
       const current = registry.get(extending);
       if (current.ask === ask && current.hits.get(paper.key) === "loading")
         return;
-      const asked = moreHitsRequest(shown, paper);
+      const asked = moreHitsRequest(shown, paper, { readsPdfs: readsPdfs() });
       read(ask, (now) => ({
         ...now,
         hits: withReading(now.hits, paper.key, "loading"),
       }));
       extension(
         ask,
-        Effect.flatMap(run(asked), (outcome) =>
+        Effect.flatMap(answerOf(asked), (outcome) =>
           Effect.sync(() => {
-            if (outcome.kind === "result")
+            if (outcome.kind === "read")
               extend(ask, (from) =>
                 withMoreHits(from, {
                   paper: paper.key,
                   asked,
-                  result: outcome.result,
+                  result: outcome.papers,
+                  annotations: outcome.hits,
                 }),
               );
             settle(ask, (now) => ({
@@ -314,17 +353,19 @@ export function makeSearchRunner(
       const page = Math.ceil(shown.papers.length / PAPERS_PAGE);
       extension(
         ask,
-        Effect.flatMap(answerOf(ask, { page }), (outcome) =>
-          Effect.sync(() => {
-            if (outcome.kind === "read")
-              extend(ask, (from) =>
-                withMorePapers(from, outcome.papers, outcome.hits),
-              );
-            settle(ask, (now) => ({
-              ...now,
-              papers: outcome.kind === "failed" ? "failed" : null,
-            }));
-          }),
+        Effect.flatMap(
+          answerOf(papersRequest(ask, { page, readsPdfs: readsPdfs() })),
+          (outcome) =>
+            Effect.sync(() => {
+              if (outcome.kind === "read")
+                extend(ask, (from) =>
+                  withMorePapers(from, outcome.papers, outcome.hits),
+                );
+              settle(ask, (now) => ({
+                ...now,
+                papers: outcome.kind === "failed" ? "failed" : null,
+              }));
+            }),
         ),
       );
     },

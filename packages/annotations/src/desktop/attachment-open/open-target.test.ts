@@ -49,11 +49,28 @@ describe("open", () => {
       }),
   );
 
-  it.effect("opens an Annotation at its page, with its Annotation Anchor", () =>
+  it.effect.each<[what: string, target: OpenTarget, subpath: string]>([
+    [
+      "an Annotation at its page, with its Annotation Anchor",
+      ANNOTATION,
+      "#page=2&zt-annotation=FDRFQ7C2",
+    ],
+    [
+      "a page with the quote to mark",
+      {
+        kind: "page",
+        attachmentKey: "RGRPDF24",
+        pageIndex: 1,
+        quote: "simple rules",
+        before: "Ten",
+      },
+      "#page=2&quote=simple+rules&before=Ten",
+    ],
+  ])("opens %s", ([, target, subpath]) =>
     Effect.gen(function* () {
       const { opener, opened } = yield* openerFixture();
 
-      yield* opener.open(ANNOTATION, false);
+      yield* opener.open(target, false);
 
       expect(opened).toEqual([
         {
@@ -62,7 +79,7 @@ describe("open", () => {
             label: "rougier-2014.pdf",
             openPath: "attachments/rougier-2014.pdf",
             absolutePath: FILES.rougier,
-            subpath: "#page=2&zt-annotation=FDRFQ7C2",
+            subpath,
           },
           pane: false,
         },

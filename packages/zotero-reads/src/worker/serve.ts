@@ -13,6 +13,7 @@ import type { Connection } from "./connection.ts";
 import type { HandlersOptions } from "./handlers.ts";
 import { handlersLayer } from "./handlers.ts";
 import type { ItemSearch } from "./item-search.ts";
+import type { PdfTextsLayer } from "./pdf-texts.ts";
 import type { WorkerScope } from "./worker-launch.ts";
 import { launchWorker } from "./worker-launch.ts";
 
@@ -29,6 +30,7 @@ export interface ZoteroReadsWorkerHost {
   readonly itemSearch: (
     initial: FileReadsConfig,
   ) => Layer.Layer<ItemSearch, never, Connection>;
+  readonly pdfTexts: (initial: FileReadsConfig) => PdfTextsLayer;
 }
 
 export function serveZoteroReads(
@@ -46,6 +48,7 @@ export function serveZoteroReads(
           ...host.handlers,
           applyLogLevel: (next) => Ref.set(level, next),
           itemSearch: host.itemSearch(config),
+          pdfTexts: host.pdfTexts(config),
         }).pipe(
           Layer.provide(host.connection({ config, snapshotOwner, deferOpen })),
           Layer.provide(Logger.layer([makePortLogger(logs, level)])),

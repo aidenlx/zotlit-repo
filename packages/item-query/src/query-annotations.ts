@@ -24,6 +24,7 @@ export const ANNOTATIONS: QueryDataset = {
   ],
   tieBreakers: [{ field: "sortIndex", direction: "asc" }],
   searchKinds: ["annotation"],
+  optInSearchKinds: [],
   get names() {
     return [
       ...ANNOTATION_FIELDS.keys(),

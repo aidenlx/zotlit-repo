@@ -43,6 +43,7 @@ import type {
 } from "./request.ts";
 import { planRequest } from "./request.ts";
 import { markWithoutRows, searchAnswer } from "./search-conditions.ts";
+import { MATCHES_SHOWN } from "./search-matches.ts";
 import { readSearchSet } from "./search-set.ts";
 import { ItemQueryTuning } from "./tuning.ts";
 import { ItemQueryMemoryLimit } from "./value-limits.ts";
@@ -368,6 +369,7 @@ function consumeDatasetQuery<A, E, R>(
         searchColumns: plan.columns.flatMap((column) =>
           column.kind === "search" ? [column.field] : [],
         ),
+        matchesShown: request.matchesShown ?? MATCHES_SHOWN,
         sources,
         filter: plan.filter?.root,
         query,

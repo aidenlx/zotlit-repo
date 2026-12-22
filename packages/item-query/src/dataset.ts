@@ -124,6 +124,7 @@ export interface QueryDataset {
   readonly defaultSort: readonly SortSpec[];
   readonly tieBreakers: readonly SortSpec[];
   readonly searchKinds: readonly SearchKind[];
+  readonly optInSearchKinds: readonly SearchKind[];
   readonly names: readonly string[];
   readonly sortableFields: readonly string[];
   readonly definition: (

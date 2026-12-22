@@ -8,7 +8,7 @@ import {
 } from "./fields.ts";
 import { planFilter, planSubexpression } from "./filter-plan.ts";
 import { resolveItemPath } from "./projection.ts";
-import { SEARCH_KINDS } from "./search.ts";
+import { PAGE_KIND, SEARCH_KINDS } from "./search.ts";
 
 const sortable = (name: string) => {
   const definition = fieldDefinition(name);
@@ -26,6 +26,7 @@ export const ITEMS: QueryDataset = {
   defaultSort: [{ field: "dateModified", direction: "desc" }],
   tieBreakers: [],
   searchKinds: SEARCH_KINDS,
+  optInSearchKinds: [PAGE_KIND],
   names: BUILT_IN_NAMES,
   planSubexpression: (text, at, options) =>
     planSubexpression(text, at, { ...options }),

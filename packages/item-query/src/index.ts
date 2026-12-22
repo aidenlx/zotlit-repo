@@ -44,6 +44,7 @@ export {
   countAtLeast,
   foundNothing,
   ItemQuerySearch,
+  PAGE_KIND,
   SEARCH_KINDS,
   searchIndexes,
 } from "./search.ts";

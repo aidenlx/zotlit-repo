@@ -6,7 +6,8 @@ import type { SearchToken } from "./statements.ts";
 import type { UnitKind, UnitQuery, UnitRange } from "./unit-search.ts";
 import { unitTokens } from "./unit-search.ts";
 
-type MarkKind = UnitKind | "item";
+/** A page has its text in the PDF Text store, so it gets no field here. */
+type MarkKind = UnitKind | "item" | "page";
 
 const MARK_FIELDS = [
   "title",
@@ -255,13 +256,7 @@ export function unitMarks(
   query: UnitQuery,
 ): UnitMarks[] {
   if (units.length === 0) return [];
-  const phrases = query.positive.flat();
-  const terms = phrases.map(({ tokens }) => joined(tokens));
-  const prefixTerm = query.prefix ? terms.length - 1 : -1;
-  const words = phrases.map(({ text }) =>
-    text.replaceAll(WHITESPACE, RUN_JOINER),
-  );
-  const rows = readFields(db, units, words.join(" "));
+  const rows = readFields(db, units, markWords(query).join(" "));
   const place = (unit: number, field: MarkField) => `${unit} ${field}`;
   const texts = new Map<string, string>();
   const pageLabels = new Map<number, string>();
@@ -276,7 +271,51 @@ export function unitMarks(
     const ranges = JSON.parse(row.ranges) as UnitRange[];
     if (ranges.length > 0) marked.push({ at, text: row.text, ranges });
   }
-  const found = termRanges(db, words, marked);
+  const rangesAt = queryRanges(db, query, marked);
+  return units.map((_, unit) => ({
+    pageLabel: pageLabels.get(unit) ?? null,
+    fields: MARK_FIELDS.flatMap((field): MarkedField[] => {
+      const at = place(unit, field);
+      const text = texts.get(at);
+      if (text === undefined) return [];
+      return [{ field, text, ranges: rangesAt.get(at) ?? [] }];
+    }),
+  }));
+}
+
+export function textMarks(
+  db: ZoteroDatabase,
+  texts: readonly string[],
+  query: UnitQuery,
+): UnitRange[][] {
+  const marked = db
+    .all<{ at: number; ranges: string }>(
+      sql`select key as at, zot_highlight(value, ${markWords(query).join(" ")}) as ranges
+        from json_each(${JSON.stringify(texts)})`,
+    )
+    .map(({ at, ranges }) => ({
+      at: String(at),
+      text: texts[at]!,
+      ranges: JSON.parse(ranges) as UnitRange[],
+    }));
+  const rangesAt = queryRanges(db, query, marked);
+  return texts.map((_, at) => rangesAt.get(String(at)) ?? []);
+}
+
+const markWords = (query: UnitQuery): string[] =>
+  query.positive
+    .flat()
+    .map(({ text }) => text.replaceAll(WHITESPACE, RUN_JOINER));
+
+function queryRanges(
+  db: ZoteroDatabase,
+  query: UnitQuery,
+  marked: readonly MarkedText[],
+): Map<string, UnitRange[]> {
+  const terms = query.positive.flat().map(({ tokens }) => joined(tokens));
+  const prefixTerm = query.prefix ? terms.length - 1 : -1;
+  const found = termRanges(db, markWords(query), marked);
+  const texts = new Map(marked.map(({ at, text }) => [at, text]));
   const markedText = ({ at, range: [start, end] }: TermRange) =>
     texts.get(at)!.slice(start, end);
   const checked = found.filter(({ term }) => term !== prefixTerm);
@@ -290,19 +329,17 @@ export function unitMarks(
       ),
     ]),
   );
-  const foundAt = Map.groupBy(found, ({ at }) => at);
-  return units.map((_, unit) => ({
-    pageLabel: pageLabels.get(unit) ?? null,
-    fields: MARK_FIELDS.flatMap((field): MarkedField[] => {
-      const at = place(unit, field);
-      const text = texts.get(at);
-      if (text === undefined) return [];
-      const ranges = (foundAt.get(at) ?? []).flatMap(
-        (match) => exact.get(match) ?? [match.range],
-      );
-      return [{ field, text, ranges: mergedRanges(ranges) }];
-    }),
-  }));
+  return new Map(
+    Array.from(
+      Map.groupBy(found, ({ at }) => at),
+      ([at, matches]) => [
+        at,
+        mergedRanges(
+          matches.flatMap((match) => exact.get(match) ?? [match.range]),
+        ),
+      ],
+    ),
+  );
 }
 
 interface MarkedText {

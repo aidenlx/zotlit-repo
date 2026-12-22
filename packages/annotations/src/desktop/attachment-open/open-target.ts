@@ -53,6 +53,23 @@ interface Claim {
   readonly fallback: string | null;
 }
 
+function subpathOf(target: OpenTarget): string {
+  switch (target.kind) {
+    case "attachment":
+      return "";
+    case "annotation":
+      return formatAnnotationSubpath({
+        page: target.pageIndex === null ? null : target.pageIndex + 1,
+        annotation: target.annotationKey,
+      });
+    case "page": {
+      const { pageIndex, quote, before } = target;
+      const page = String(pageIndex + 1);
+      return `#${new URLSearchParams({ page, quote, before }).toString()}`;
+    }
+  }
+}
+
 const PAGE_NUMBER_RE = /^[1-9]\d*$/;
 
 export function layerTargetOpener<R, E>({
@@ -241,19 +258,10 @@ export function layerTargetOpener<R, E>({
             );
             return yield* toZotero(uri);
           }
-          return yield* read(
-            openable(
-              attachment,
-              target.kind === "annotation"
-                ? formatAnnotationSubpath({
-                    page:
-                      target.pageIndex === null ? null : target.pageIndex + 1,
-                    annotation: target.annotationKey,
-                  })
-                : "",
-            ),
-            { pane, fallback: uri },
-          );
+          return yield* read(openable(attachment, subpathOf(target)), {
+            pane,
+            fallback: uri,
+          });
         }, reported),
 
         follow: Effect.fn("TargetOpener.follow")(

@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 11 } as const;
+export const READER_API = { major: 1, minor: 12 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
@@ -46,6 +46,12 @@ export interface ConnectRequest {
 }
 
 export interface OpenOptions {
+  /**
+   * The place that the document opens at, such as `#page=3`. With
+   * `#page=3&quote=…`, the reader marks the quote on that page, and `before`
+   * gives the text in front of it when the page has the quote two times
+   * (since 1.12). An older reader opens the page with no mark.
+   */
   readonly subpath?: string;
   readonly pane?: PaneType | boolean;
   readonly active?: boolean;
@@ -197,6 +203,9 @@ export interface PdfPage {
     viewport: PageViewport;
     intent?: string;
   }): RenderTask;
+  getTextContent(options: {
+    readonly includeChars: boolean;
+  }): Promise<TextContent>;
   cleanup(): boolean;
 }
 

@@ -364,6 +364,7 @@ export function searchModel(
         kinds.includes(unit.kind) && libraryIDs.includes(unit.libraryID),
     );
     const indexes = searchIndexes(kinds)
+      .filter((index) => index !== "pages")
       .filter((index) => cursor === undefined || cursor[index] !== undefined)
       .map((index) => {
         const state = states[index] ?? { _tag: "Ready", updating: false };

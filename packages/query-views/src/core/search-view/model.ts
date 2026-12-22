@@ -31,6 +31,14 @@ export type Hit =
       readonly pageIndex: number | null;
       readonly attachmentKey: string;
     }
+  | {
+      readonly kind: "page";
+      readonly key: string;
+      readonly text: Marked;
+      readonly pageLabel: string | null;
+      readonly pageIndex: number;
+      readonly attachmentKey: string;
+    }
   | { readonly kind: "abstract"; readonly key: string; readonly text: Marked }
   | { readonly kind: "match"; readonly key: string; readonly text: Marked };
 
@@ -61,7 +69,12 @@ export interface Shown {
 
 export type SearchViewState =
   | { readonly _tag: "Empty" }
-  | { readonly _tag: "Asking"; readonly ask: Ask; readonly shown: Shown | null }
+  | {
+      readonly _tag: "Asking";
+      readonly ask: Ask;
+      readonly shown: Shown | null;
+      readonly previewed?: true;
+    }
   | { readonly _tag: "Answered"; readonly ask: Ask; readonly shown: Shown }
   /** The reader refused the text: the field marks it. */
   | {
@@ -80,6 +93,8 @@ export type SearchViewState =
 
 export type SearchViewEvent =
   | { readonly _tag: "Asked"; readonly ask: Ask }
+  /** The answer without the PDF pages, while their read goes on. */
+  | { readonly _tag: "Previewed"; readonly shown: Shown }
   | { readonly _tag: "Answered"; readonly shown: Shown }
   | { readonly _tag: "Failed"; readonly ask: Ask; readonly fault: Diagnostic }
   | { readonly _tag: "Extended"; readonly from: Shown; readonly to: Shown };
@@ -106,6 +121,10 @@ export function searchViewStep(
       return isBlank(event.ask.text)
         ? EMPTY
         : { _tag: "Asking", ask: event.ask, shown: shownOf(state) };
+    case "Previewed":
+      return state._tag === "Asking" && state.ask === event.shown.ask
+        ? { ...state, shown: event.shown, previewed: true }
+        : state;
     case "Answered":
       return state._tag === "Asking" && state.ask === event.shown.ask
         ? { _tag: "Answered", ask: state.ask, shown: event.shown }

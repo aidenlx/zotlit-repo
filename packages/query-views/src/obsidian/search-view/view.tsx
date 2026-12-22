@@ -16,6 +16,7 @@ import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/op
 import { zoteroUri } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
+import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import {
   focusBackOnHide,
   showMenuFromGesture,
@@ -36,12 +37,14 @@ import { itemSelectUri } from "@zotlit/zotero-types/uri";
 import { SearchViewBody } from "./body.tsx";
 import { openPaper } from "./open-paper.ts";
 import type { PaperMenuItem } from "./paper-menu.ts";
+import { searchesPdfs } from "./pdf-note.ts";
 import type { SearchRunner } from "./runner.ts";
 import { makeSearchRunner } from "./runner.ts";
 import { askState, FIRST_ASK, savedAsk } from "./saved.ts";
 import type { SearchSurface } from "./surface.ts";
 import "./style.css";
 
+import { pageQuote } from "#core/search-view/hits.ts";
 import { sameAsk } from "#core/search-view/model.ts";
 
 export const SEARCH_VIEW_TYPE = "zotlit-search";
@@ -57,12 +60,24 @@ interface SearchViewDeps {
   >;
   readonly paperMenu: (paper: PaperMenuItem) => Menu;
   readonly openSetting: (row: string) => void;
+  readonly pdfTexts: Atom.Atom<PdfTextState | null>;
 }
 
 const paperUri = (indexedKey: string) => {
   const parsed = parseIndexedKey(indexedKey);
   return parsed && itemSelectUri(parsed.key, parsed.groupID);
 };
+
+const pageTarget = ({
+  attachmentKey,
+  pageIndex,
+  text,
+}: Extract<Hit, { kind: "page" }>): OpenTarget => ({
+  kind: "page",
+  attachmentKey,
+  pageIndex,
+  ...pageQuote(text),
+});
 
 const annotationTarget = (
   hit: Extract<Hit, { kind: "annotation" }>,
@@ -147,7 +162,9 @@ export class SearchView extends ItemView {
     const { registry } = this.#deps;
     const release = registry.mount(this.#asked);
     const tasks = makeViewRunner(registry);
-    const runner = makeSearchRunner(registry, tasks);
+    const runner = makeSearchRunner(registry, tasks, () =>
+      searchesPdfs(registry.get(this.#deps.pdfTexts)),
+    );
     const session: Session = {
       tasks,
       runner,
@@ -188,11 +205,15 @@ export class SearchView extends ItemView {
     return {
       runner,
       asked: this.#asked,
+      pdfTexts: this.#deps.pdfTexts,
       change: (change) => this.#change(change),
       openHit: (paper, hit, event) => {
         switch (hit.kind) {
           case "annotation":
             readers.open(annotationTarget(hit), Keymap.isModEvent(event));
+            return;
+          case "page":
+            readers.open(pageTarget(hit), Keymap.isModEvent(event));
             return;
           case "abstract":
           case "match":
@@ -217,6 +238,8 @@ export class SearchView extends ItemView {
         switch (hit.kind) {
           case "annotation":
             return zoteroUri(annotationTarget(hit));
+          case "page":
+            return zoteroUri(pageTarget(hit));
           case "abstract":
           case "match":
             return paperUri(paper.key);
@@ -230,7 +253,12 @@ export class SearchView extends ItemView {
   protected override async onOpen(): Promise<void> {
     const { registry } = this.#deps;
     const { runner } = this.#start();
-    for (const atom of [searchIndexRevisionAtom, zoteroRevisionAtom]) {
+    const signals: readonly Atom.Atom<unknown>[] = [
+      searchIndexRevisionAtom,
+      zoteroRevisionAtom,
+      this.#deps.pdfTexts,
+    ];
+    for (const atom of signals) {
       this.register(registry.mount(atom));
       this.register(registry.subscribe(atom, () => runner.again()));
     }
