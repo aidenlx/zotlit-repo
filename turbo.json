@@ -114,6 +114,17 @@
       "cache": false,
       "outputLogs": "errors-only"
     },
+    "//#lint:manifest": {
+      "inputs": [
+        "apps/{obsidian,reader,resources}/package.json",
+        "packages/config/src/worker/repositories.ts",
+        "packages/scripts/lib/**",
+        "packages/scripts/package.json",
+        "packages/scripts/scripts/check-manifest.ts",
+        "pnpm-lock.yaml"
+      ],
+      "outputLogs": "errors-only"
+    },
     "//#lint:test-gates": {
       "dependsOn": ["//#lint:repo:deps"],
       "outputLogs": "errors-only"
@@ -247,22 +258,6 @@
         "packages/reader-feature/tsconfig*.json",
         "packages/zotero-reads/src/**",
         "packages/zotero-reads/tsconfig*.json"
-      ]
-    },
-    "//#review:manifest": {
-      "inputs": [
-        "packages/scripts/lib/review-eslint.config.js",
-        "packages/scripts/lib/package-roots.ts",
-        "pnpm-lock.yaml",
-        "apps/obsidian/package.json",
-        "apps/reader/package.json",
-        "apps/resources/package.json",
-        "packages/config/src/worker/repositories.ts",
-        "packages/scripts/lib/obsidian-manifest.ts",
-        "packages/scripts/lib/package-roots.ts",
-        "packages/scripts/package.json",
-        "packages/scripts/lib/shell/plugins.ts",
-        "packages/scripts/scripts/check-manifest.ts"
       ]
     }
   }
