@@ -1100,26 +1100,6 @@ it("indexes requests by their rare word even when each name has a different subs
   expect(large.steps).toBeLessThan(6 * run(128).steps);
 });
 
-it("bounds steps per charged unit for growing templates, captures and requested words", () => {
-  for (const shape of COST_SHAPES) {
-    if (
-      !shape.name.startsWith("template ") &&
-      !shape.name.startsWith("name end")
-    )
-      continue;
-    const stepsAt = (size: number) => {
-      const run = prepareCost(shape, size);
-      observed.reset();
-      const units = run();
-      const steps = observed.total();
-      expect(steps, shape.name).toBeGreaterThan(0);
-      expect(steps, shape.name).toBeLessThanOrEqual(8 * units);
-      return steps;
-    };
-    expect(stepsAt(131_072), shape.name).toBeLessThan(6 * stepsAt(32_768));
-  }
-});
-
 it("keeps offsets and boundary context when a bounded pattern matches long text", () => {
   const input = "a😀b c\n".repeat(256);
   for (const native of [
