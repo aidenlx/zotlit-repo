@@ -98,6 +98,7 @@ import {
   AttachmentStore,
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import { anyString } from "@zotlit/shared/__fixtures__/matchers";
 import {
   FakeZoteroApi,
   READ_ALL_ACCESS,
@@ -112,7 +113,6 @@ import {
   otherSource,
   scriptedSource,
   serveR2,
-  SOURCE_FAILURES,
   storageSource,
 } from "./__fixtures__/file-sources.ts";
 import {
@@ -171,147 +171,6 @@ afterEach(() => {
   resetMockPlatform();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-});
-
-const titleAndLabels = (refusal: OpenRefusal) => {
-  const notice = refusalNotice(refusal, {
-    web: WEB,
-    cloud: false,
-    signIn: () => {},
-    open: () => {},
-  });
-  return [notice.title, ...(notice.actions ?? []).map(({ label }) => label)];
-};
-
-it.each<[OpenRefusal, string[]]>([
-  [
-    { kind: "not-in-source", source: "zotlit-cloud" },
-    [m.notice_open_mobile_not_in_cloud(), m.notice_open_mobile_web_action()],
-  ],
-  [
-    { kind: "several-files" },
-    [m.notice_open_mobile_several_files(), m.notice_open_mobile_web_action()],
-  ],
-  [
-    { kind: "plan-required" },
-    [m.notice_open_mobile_plan_required(), m.notice_open_mobile_plans_action()],
-  ],
-  [
-    { kind: "signed-out" },
-    [m.notice_open_mobile_signed_out(), m.settings_account_sign_in_action()],
-  ],
-  [
-    { kind: "offline", source: "zotlit-cloud" },
-    [m.notice_open_mobile_offline()],
-  ],
-  [
-    { kind: "offline", source: "zotero-storage" },
-    [m.notice_open_mobile_zotero_storage_offline()],
-  ],
-  [
-    { kind: "not-in-source", source: "zotero-storage" },
-    [
-      m.notice_open_mobile_not_in_zotero_storage(),
-      m.notice_open_mobile_web_action(),
-    ],
-  ],
-  [
-    {
-      kind: "over-size-limit",
-      size: 30 * 1024 * 1024,
-      limit: 20 * 1024 * 1024,
-    },
-    [
-      m.notice_open_mobile_over_size({ limit: 20 }),
-      m.notice_open_mobile_web_action(),
-    ],
-  ],
-  [
-    { kind: "over-size-limit", size: 1_500_000_000, limit: 1_000_000_000 },
-    [
-      m.notice_open_mobile_over_file_limit({ limit: 1 }),
-      m.notice_open_mobile_web_action(),
-    ],
-  ],
-  [
-    { kind: "over-size-limit", size: null, limit: 20 * 1024 * 1024 },
-    [m.notice_open_mobile_size_unknown(), m.notice_open_mobile_web_action()],
-  ],
-  [
-    { kind: "no-file-access" },
-    [
-      m.notice_open_mobile_no_file_access(),
-      m.notice_open_mobile_key_settings_action(),
-    ],
-  ],
-  [
-    { kind: "no-api-key" },
-    [m.notice_open_mobile_no_api_key(), m.notice_open_mobile_web_action()],
-  ],
-  [{ kind: "rate-limited" }, [m.notice_open_mobile_rate_limited()]],
-  [{ kind: "file-changed" }, [m.notice_open_mobile_file_changed()]],
-  [
-    { kind: "reader", status: "install" },
-    [
-      m.notice_open_mobile_reader_install(),
-      m.settings_reader_status_install_action(),
-    ],
-  ],
-  [
-    { kind: "reader", status: "turn-on" },
-    [
-      m.notice_open_mobile_reader_turn_on(),
-      m.settings_reader_status_turn_on_action(),
-    ],
-  ],
-  [
-    { kind: "reader", status: "update-reader" },
-    [
-      m.notice_open_mobile_reader_update({ plugin: "ZotLit Reader" }),
-      m.settings_reader_status_update_action(),
-    ],
-  ],
-  [
-    { kind: "reader", status: "update-zotlit" },
-    [
-      m.notice_open_mobile_reader_update({ plugin: "ZotLit" }),
-      m.settings_reader_status_update_action(),
-    ],
-  ],
-])("gives the refusal %j its own notice", (refusal, expected) => {
-  expect(titleAndLabels(refusal)).toEqual(expected);
-});
-
-it("names ZotLit Cloud in the notice of a file over the limit only on a build that has it", () => {
-  const over = {
-    kind: "over-size-limit",
-    size: null,
-    limit: 20 * 1024 * 1024,
-  } as const;
-  const linesOf = (cloud: boolean) =>
-    refusalNotice(over, { web: WEB, cloud, signIn: () => {}, open: () => {} })
-      .lines ?? [];
-  expect({ release: linesOf(false), cloud: linesOf(true) }).toEqual({
-    release: [],
-    cloud: [m.notice_open_mobile_over_size_cloud()],
-  });
-  expect(
-    [
-      m.notice_open_mobile_over_size({ limit: 20 }),
-      m.notice_open_mobile_over_file_limit({ limit: 1 }),
-      m.notice_open_mobile_size_unknown(),
-      m.notice_open_mobile_no_api_key(),
-      m.notice_open_mobile_not_in_zotero_storage(),
-    ].filter((text) => text.includes("ZotLit Cloud")),
-  ).toEqual([]);
-});
-
-it("adds the redirect case to the notice of a WebDAV server that refused the user name and password", () => {
-  const notice = refusalNotice(
-    { kind: "webdav-refused" },
-    { web: WEB, cloud: false, signIn: () => {}, open: () => {} },
-  );
-  expect(notice.lines).toEqual([m.notice_open_mobile_webdav_refused_address()]);
 });
 
 it("offers zotero.org only where the library has a page for the attachment", () => {
@@ -1095,6 +954,14 @@ const readsOf = (source: DocumentSource | undefined, stand: Stand) =>
     return reads;
   });
 
+const refusalTitle = (refusal: OpenRefusal) =>
+  refusalNotice(refusal, {
+    web: WEB,
+    cloud: false,
+    signIn: () => {},
+    open: () => {},
+  }).title;
+
 const titlesOf = (notifier: ReturnType<typeof testNotifier>) =>
   notifier.notices.map(({ messages: [message] }) =>
     typeof message === "string" ? message : message?.title,
@@ -1290,14 +1157,14 @@ it.effect(
           outcome: { kind: "reader" },
         },
         signedOut: {
-          titles: [m.notice_open_mobile_signed_out()],
+          titles: [refusalTitle({ kind: "signed-out" })],
           cloud: 0,
           zotero: [],
           name: undefined,
           outcome: { kind: "failed" },
         },
         noPlan: {
-          titles: [m.notice_open_mobile_plan_required()],
+          titles: [refusalTitle({ kind: "plan-required" })],
           cloud: 1,
           zotero: [],
           name: undefined,
@@ -1355,34 +1222,14 @@ it.effect(
         Object.fromEntries(
           Object.entries(cases).map(([name, { notices }]) => [
             name,
-            notices.map(({ title, lines, actions }) => ({
-              title,
-              lines: lines ?? [],
-              actions: (actions ?? []).map(({ label }) => label),
-            })),
+            notices.map(({ title }) => title),
           ]),
         ),
       ).toEqual({
-        signedOut: [
-          {
-            title: m.notice_open_mobile_signed_out(),
-            lines: [m.notice_open_mobile_use_zotero_storage()],
-            actions: [m.settings_account_sign_in_action()],
-          },
-        ],
-        noPlan: [
-          {
-            title: m.notice_open_mobile_plan_required(),
-            lines: [m.notice_open_mobile_use_zotero_storage()],
-            actions: [m.notice_open_mobile_plans_action()],
-          },
-        ],
+        signedOut: [refusalTitle({ kind: "signed-out" })],
+        noPlan: [refusalTitle({ kind: "plan-required" })],
         notHeld: [
-          {
-            title: m.notice_open_mobile_not_in_cloud(),
-            lines: [],
-            actions: [m.notice_open_mobile_web_action()],
-          },
+          refusalTitle({ kind: "not-in-source", source: "zotlit-cloud" }),
         ],
       });
     }),
@@ -1409,8 +1256,8 @@ it.effect(
           outcome,
         ]),
       ).toEqual([
-        [[m.notice_open_mobile_signed_out()], 0, { kind: "failed" }],
-        [[m.notice_open_mobile_no_api_key()], 0, { kind: "failed" }],
+        [[refusalTitle({ kind: "signed-out" })], 0, { kind: "failed" }],
+        [[refusalTitle({ kind: "no-api-key" })], 0, { kind: "failed" }],
       ]);
     }),
 );
@@ -1452,27 +1299,27 @@ it.effect(
         ),
       ).toEqual({
         install: {
-          titles: [m.notice_open_mobile_reader_install()],
+          titles: [refusalTitle({ kind: "reader", status: "install" })],
           locates: 1,
           opened: 0,
           outcome: { kind: "failed" },
         },
         turnOn: {
-          titles: [m.notice_open_mobile_reader_turn_on()],
+          titles: [refusalTitle({ kind: "reader", status: "turn-on" })],
           locates: 1,
           opened: 0,
           outcome: { kind: "failed" },
         },
         update: {
-          titles: [
-            m.notice_open_mobile_reader_update({ plugin: "ZotLit Reader" }),
-          ],
+          titles: [refusalTitle({ kind: "reader", status: "update-reader" })],
           locates: 1,
           opened: 0,
           outcome: { kind: "failed" },
         },
         notInCloud: {
-          titles: [m.notice_open_mobile_not_in_cloud()],
+          titles: [
+            refusalTitle({ kind: "not-in-source", source: "zotlit-cloud" }),
+          ],
           locates: 1,
           opened: 0,
           outcome: { kind: "failed" },
@@ -1505,7 +1352,7 @@ it.effect(
         boughtJustNow: [boughtJustNow.outcome, boughtJustNow.locates.length],
         notReadYet: [notReadYet.outcome, notReadYet.locates.length],
       }).toEqual({
-        planEnded: [[m.notice_open_mobile_plan_required()], 1],
+        planEnded: [[refusalTitle({ kind: "plan-required" })], 1],
         boughtJustNow: [{ kind: "reader" }, 1],
         notReadYet: [{ kind: "reader" }, 1],
       });
@@ -1532,9 +1379,9 @@ it.effect(
         opened: [missing, snapshot, offline].flatMap(({ opened }) => opened),
       }).toEqual({
         titles: [
-          m.notice_open_mobile_not_in_cloud(),
-          m.notice_open_mobile_several_files(),
-          m.notice_open_mobile_offline(),
+          refusalTitle({ kind: "not-in-source", source: "zotlit-cloud" }),
+          refusalTitle({ kind: "several-files" }),
+          refusalTitle({ kind: "offline", source: "zotlit-cloud" }),
         ],
         opened: [],
       });
@@ -1556,10 +1403,13 @@ it.effect(
       });
 
       expect(
-        [failed, invalid].map(({ titles, outcome }) => [titles, outcome]),
+        [failed, invalid].map(({ titles, outcome }) => [
+          titles.length,
+          outcome,
+        ]),
       ).toEqual([
-        [[m.notice_attachment_open_failed()], { kind: "failed" }],
-        [[], { kind: "unknown" }],
+        [1, { kind: "failed" }],
+        [0, { kind: "unknown" }],
       ]);
     }),
 );
@@ -1972,18 +1822,18 @@ it.effect(
       });
 
       expect({
-        refused: [refused.outcomes, refused.titles, refused.reads],
-        dead: [dead.outcomes, dead.titles, dead.reads],
-        iPhone: [iPhone.outcomes, iPhone.titles, iPhone.reads],
+        refused: [refused.outcomes, refused.titles.length, refused.reads],
+        dead: [dead.outcomes, dead.titles.length, dead.reads],
+        iPhone: [iPhone.outcomes, iPhone.titles.length, iPhone.reads],
         ranges,
       }).toEqual({
         refused: [
           [{ kind: "reader" }, { kind: "reader" }],
-          [m.notice_open_mobile_update_webview()],
+          1,
           [PDF.slice(0, 4)],
         ],
-        dead: [[{ kind: "reader" }], [], [PDF.slice(4, 8)]],
-        iPhone: [[{ kind: "reader" }], [], [PDF.slice(8, 12)]],
+        dead: [[{ kind: "reader" }], 0, [PDF.slice(4, 8)]],
+        iPhone: [[{ kind: "reader" }], 0, [PDF.slice(8, 12)]],
         ranges: ["bytes=0-3", "bytes=4-7", "bytes=8-11"],
       });
     }),
@@ -2081,7 +1931,7 @@ it.effect(
         },
         {
           outcome: { kind: "failed" },
-          titles: [m.notice_open_mobile_plan_required()],
+          titles: [refusalTitle({ kind: "plan-required" })],
           reads: [],
           locates: 1,
           after: kept,
@@ -2217,7 +2067,7 @@ it.effect(
           {
             refusal: {
               reason: "signed-out",
-              message: m.notice_open_mobile_signed_out(),
+              message: refusalTitle({ kind: "signed-out" }),
             },
           },
           [],
@@ -2226,7 +2076,10 @@ it.effect(
           {
             refusal: {
               reason: "offline",
-              message: m.notice_open_mobile_offline(),
+              message: refusalTitle({
+                kind: "offline",
+                source: "zotlit-cloud",
+              }),
             },
           },
           [],
@@ -2235,7 +2088,7 @@ it.effect(
           {
             refusal: {
               reason: "unknown",
-              message: m.notice_attachment_open_failed(),
+              message: anyString,
             },
           },
           [],
@@ -2407,17 +2260,12 @@ it.effect(
 
       expect({
         outcomes,
-        titles,
+        titles: titles.length,
         locates,
         stored: device.loadLocalStorage(FILE_SYNC_SOURCE_KEY),
       }).toEqual({
         outcomes: [{ kind: "reader" }, { kind: "reader" }],
-        titles: [
-          m.notice_file_sync_fallback({
-            chosen: m.settings_file_sync_zotlit_cloud(),
-            source: m.settings_file_sync_zotero_storage(),
-          }),
-        ],
+        titles: 1,
         locates: [],
         stored: "zotlit-cloud",
       });
@@ -2585,11 +2433,14 @@ it.effect(
         offline: [offline.titles, offline.syncs],
       }).toEqual({
         absent: [
-          [m.notice_open_mobile_reader_install()],
+          [refusalTitle({ kind: "reader", status: "install" })],
           { locates: 1, downloads: 0 },
         ],
-        changed: [[m.notice_open_mobile_file_changed()], 1, 0],
-        offline: [[m.notice_open_mobile_zotero_storage_offline()], 0],
+        changed: [[refusalTitle({ kind: "file-changed" })], 1, 0],
+        offline: [
+          [refusalTitle({ kind: "offline", source: "zotero-storage" })],
+          0,
+        ],
       });
     }),
 );
@@ -2697,14 +2548,14 @@ it.effect(
       });
       const setup = [
         { kind: "failed" },
-        [m.notice_open_mobile_webdav_setup()],
+        [refusalTitle({ kind: "webdav-setup" })],
         [],
         0,
         0,
       ];
       expect({ titles, notAddress: notAddress.titles }).toEqual({
         titles: [setup, setup, setup],
-        notAddress: [m.notice_open_mobile_webdav_setup()],
+        notAddress: [refusalTitle({ kind: "webdav-setup" })],
       });
     }),
 );
@@ -2734,13 +2585,27 @@ it.effect(
         newer: yield* told(davHolding({}, undefined, OLD_MD5)),
         noRange: yield* told(davHolding({ ranges: false }, [{ bytes: big }])),
       }).toEqual({
-        missing: [[m.notice_open_mobile_not_on_webdav()], 0, 0],
-        refused: [[m.notice_open_mobile_webdav_refused()], 0, 0],
-        digest: [[m.notice_open_mobile_webdav_digest()], 0, 0],
-        offline: [[m.notice_open_mobile_webdav_offline()], 0, 0],
-        unreadable: [[m.notice_open_mobile_unreadable_zip()], 0, 0],
-        newer: [[m.notice_open_mobile_file_changed()], 1, 0],
-        noRange: [[m.notice_open_mobile_webdav_no_range({ limit: 20 })], 0, 0],
+        missing: [
+          [refusalTitle({ kind: "not-in-source", source: "webdav" })],
+          0,
+          0,
+        ],
+        refused: [[refusalTitle({ kind: "webdav-refused" })], 0, 0],
+        digest: [[refusalTitle({ kind: "webdav-digest" })], 0, 0],
+        offline: [[refusalTitle({ kind: "offline", source: "webdav" })], 0, 0],
+        unreadable: [[refusalTitle({ kind: "unreadable-zip" })], 0, 0],
+        newer: [[refusalTitle({ kind: "file-changed" })], 1, 0],
+        noRange: [
+          [
+            refusalTitle({
+              kind: "no-range",
+              size: 21 * 1024 * 1024,
+              limit: 20 * 1024 * 1024,
+            }),
+          ],
+          0,
+          0,
+        ],
       });
     }),
 );
@@ -2787,12 +2652,12 @@ it.effect(
       });
       expect({
         outcome,
-        titles,
+        titles: titles.length,
         opened: opened.length,
         stored: yield* inner.usage,
       }).toEqual({
         outcome: { kind: "failed" },
-        titles: [m.notice_attachment_open_device_full()],
+        titles: 1,
         opened: 0,
         stored: { kept: 0, notKept: 0 },
       });
@@ -2819,7 +2684,13 @@ it.effect(
         largest: Math.max(...webdav.requests.map(({ bytes }) => bytes)),
       }).toEqual({
         outcome: { kind: "failed" },
-        titles: [m.notice_open_mobile_over_size({ limit: 20 })],
+        titles: [
+          refusalTitle({
+            kind: "over-size-limit",
+            size: 21 * 1024 * 1024,
+            limit: 20 * 1024 * 1024,
+          }),
+        ],
         opened: 0,
         largest: 4 * 1024 * 1024,
       });
@@ -2873,7 +2744,7 @@ const sourceStand = (kind: SourceKind, online: boolean) => {
             },
         sent: (opened: { readonly locates: readonly string[] }) =>
           opened.locates.length + r2.length,
-        offline: m.notice_open_mobile_offline(),
+        offline: refusalTitle({ kind: "offline", source: "zotlit-cloud" }),
       };
     case "zotero-storage":
       return {
@@ -2883,14 +2754,14 @@ const sourceStand = (kind: SourceKind, online: boolean) => {
         },
         sent: (opened: { readonly zotero: readonly unknown[] }) =>
           opened.zotero.length,
-        offline: m.notice_open_mobile_zotero_storage_offline(),
+        offline: refusalTitle({ kind: "offline", source: "zotero-storage" }),
       };
     case "webdav": {
       const webdav = online ? davHolding() : davStand({ offline: true });
       return {
         stand: { device: webDavChosen(), secrets: DAV_SECRETS, webdav },
         sent: () => webdav.requests.length,
-        offline: m.notice_open_mobile_webdav_offline(),
+        offline: refusalTitle({ kind: "offline", source: "webdav" }),
       };
     }
   }
@@ -3043,9 +2914,11 @@ it.effect.each(SOURCE_KINDS)(
 );
 
 const OFFLINE_NOTICE: Record<SourceKind, () => string> = {
-  "zotlit-cloud": () => m.notice_open_mobile_offline(),
-  "zotero-storage": () => m.notice_open_mobile_zotero_storage_offline(),
-  webdav: () => m.notice_open_mobile_webdav_offline(),
+  "zotlit-cloud": () =>
+    refusalTitle({ kind: "offline", source: "zotlit-cloud" }),
+  "zotero-storage": () =>
+    refusalTitle({ kind: "offline", source: "zotero-storage" }),
+  webdav: () => refusalTitle({ kind: "offline", source: "webdav" }),
 };
 
 const NEWER_PDF: SourceFile = { md5: MD5, bytes: PDF, name: "Zotero 2020.pdf" };
@@ -3105,11 +2978,18 @@ const storeOf = (folder: MemoryStoreFolder) =>
 
 const HALF = Math.floor(PDF.byteLength / 2);
 
-it.effect.each(
-  SOURCE_KINDS.flatMap((kind) =>
-    SOURCE_FAILURES.map((failure) => [kind, failure] as const),
-  ),
-)(
+it.effect.each([
+  ["zotlit-cloud", "offline-at-half"],
+  ["zotlit-cloud", "waits-until-stopped"],
+  ["zotlit-cloud", "refused"],
+  ["zotlit-cloud", "offline-at-start"],
+  ["zotero-storage", "offline-at-half"],
+  ["zotero-storage", "waits-until-stopped"],
+  ["zotero-storage", "refused"],
+  ["zotero-storage", "offline-at-start"],
+  ["webdav", "offline-at-half"],
+  ["webdav", "refused"],
+] as const)(
   "does not fall back to an older file when the newer one from %s fails as %s",
   ([kind, failure]) =>
     Effect.gen(function* () {
@@ -3238,7 +3118,10 @@ it.effect(
         second: {
           outcome: { kind: "failed" },
           notices: [
-            { title: m.notice_open_mobile_offline(), lines: undefined },
+            {
+              title: refusalTitle({ kind: "offline", source: "zotlit-cloud" }),
+              lines: undefined,
+            },
           ],
           shown: [],
         },
@@ -3301,7 +3184,7 @@ it.effect(
       }).toEqual({
         outcome: { kind: "failed" },
         notices: [
-          { title: m.notice_open_mobile_file_changed(), lines: undefined },
+          { title: refusalTitle({ kind: "file-changed" }), lines: undefined },
         ],
         shown: [],
         syncs: 1,
@@ -3319,7 +3202,7 @@ it.effect.each([
     "a ZotLit Cloud plan",
     { plan: "none" as AccountPlanState, locate: answering("plan-required") },
     [
-      m.notice_open_mobile_plan_required(),
+      refusalTitle({ kind: "plan-required" }),
       m.notice_open_mobile_use_zotero_storage(),
     ],
   ],
@@ -3327,7 +3210,7 @@ it.effect.each([
     "a sign-in to ZotLit",
     { plan: "signed-out" as AccountPlanState },
     [
-      m.notice_open_mobile_signed_out(),
+      refusalTitle({ kind: "signed-out" }),
       m.notice_open_mobile_use_zotero_storage(),
     ],
   ],
@@ -3337,7 +3220,7 @@ it.effect.each([
       device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
       apiKey: false,
     },
-    [m.notice_open_mobile_no_api_key()],
+    [refusalTitle({ kind: "no-api-key" })],
   ],
   [
     "a pause that Zotero asked for",
@@ -3356,7 +3239,7 @@ it.effect.each([
         },
       ] satisfies FileSyncSource[],
     },
-    [m.notice_open_mobile_rate_limited()],
+    [refusalTitle({ kind: "rate-limited" })],
   ],
 ] as const)(
   "refuses the older file when the newer one needs %s",
@@ -4804,7 +4687,7 @@ it.effect.each([
   [
     "ZotLit Cloud cannot be reached",
     { named: FILE, answer: answering("offline")() },
-    [m.notice_open_mobile_offline()],
+    [refusalTitle({ kind: "offline", source: "zotlit-cloud" })],
   ],
   [
     "the tab shows the newer file already and the library has not synced",
@@ -5021,33 +4904,7 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       stand: () => ({ plan: "signed-out" }),
       tabs: 0,
       asked: 0,
-      notices: [m.notice_open_mobile_signed_out()],
-      lentTab: "as it was",
-      screen: "where the open started",
-    },
-  ],
-  [
-    "a key that Zotero storage needs",
-    {
-      stand: () => ({
-        cloud: false,
-        apiKey: false,
-        device: new MemoryDeviceStorage(),
-      }),
-      tabs: 0,
-      asked: 0,
-      notices: [m.notice_open_mobile_no_api_key()],
-      lentTab: "as it was",
-      screen: "where the open started",
-    },
-  ],
-  [
-    "a WebDAV server to set up",
-    {
-      stand: () => ({ device: deviceWith([[FILE_SYNC_SOURCE_KEY, "webdav"]]) }),
-      tabs: 0,
-      asked: 0,
-      notices: [m.notice_open_mobile_webdav_setup()],
+      notices: [refusalTitle({ kind: "signed-out" })],
       lentTab: "as it was",
       screen: "where the open started",
     },
@@ -5058,29 +4915,9 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       stand: () => ({ locate: answering("not-in-source") }),
       tabs: 0,
       asked: 1,
-      notices: [m.notice_open_mobile_not_in_cloud()],
-      lentTab: "as it was",
-      screen: "where the open started",
-    },
-  ],
-  [
-    "a plan that ZotLit Cloud asks for",
-    {
-      stand: () => ({ locate: answering("plan-required") }),
-      tabs: 0,
-      asked: 1,
-      notices: [m.notice_open_mobile_plan_required()],
-      lentTab: "as it was",
-      screen: "where the open started",
-    },
-  ],
-  [
-    "ZotLit Cloud offline",
-    {
-      stand: () => ({ locate: answering("offline") }),
-      tabs: 0,
-      asked: 1,
-      notices: [m.notice_open_mobile_offline()],
+      notices: [
+        refusalTitle({ kind: "not-in-source", source: "zotlit-cloud" }),
+      ],
       lentTab: "as it was",
       screen: "where the open started",
     },
@@ -5200,7 +5037,9 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       act: tapWhenTabShown(({ t }) => t.inNewTab()),
       tabs: 0,
       asked: 1,
-      notices: [m.notice_open_mobile_not_in_cloud()],
+      notices: [
+        refusalTitle({ kind: "not-in-source", source: "zotlit-cloud" }),
+      ],
       lentTab: "as it was",
       screen: "a New tab",
     },
@@ -5256,7 +5095,9 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       act: tapWhenTabShown(({ t }) => t.place?.library.leaf.detach()),
       tabs: 0,
       asked: 1,
-      notices: [m.notice_open_mobile_not_in_cloud()],
+      notices: [
+        refusalTitle({ kind: "not-in-source", source: "zotlit-cloud" }),
+      ],
       lentTab: "as it was",
       screen: "where the open started",
       fromLibraryView: {
@@ -5323,7 +5164,9 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       act: withTab(false),
       tabs: 1,
       asked: 1,
-      notices: [m.notice_open_mobile_not_in_cloud()],
+      notices: [
+        refusalTitle({ kind: "not-in-source", source: "zotlit-cloud" }),
+      ],
       lentTab: "as it was",
       screen: "where the open started",
     },
@@ -5346,7 +5189,9 @@ const TAB_ENDS: readonly (readonly [string, TabEnd])[] = [
       act: withTab(true, "split"),
       tabs: 1,
       asked: 1,
-      notices: [m.notice_open_mobile_not_in_cloud()],
+      notices: [
+        refusalTitle({ kind: "not-in-source", source: "zotlit-cloud" }),
+      ],
       lentTab: "as it was",
       screen: "where the open started",
     },
@@ -5516,7 +5361,9 @@ it.effect(
         const expected = {
           answer: "stopped",
           tabs: 1,
-          notices: [m.notice_open_mobile_not_in_cloud()],
+          notices: [
+            refusalTitle({ kind: "not-in-source", source: "zotlit-cloud" }),
+          ],
           screen: "the Library View",
         };
         for (

@@ -368,13 +368,14 @@ describe.skipIf(["clean", "plugin", "restore", "query"].includes(MODE))(
   () => {
     it(`gives the Mac's answers on the phone at ${SIZES.join(", ")} items`, async () => {
       mkdirSync(OUT, { recursive: true });
-      const files = await passFiles();
+      const files = await passFiles(true);
       const reports: PhoneReport[] = [];
       if (MODE === "phone") await phoneReady();
       await using _lock = MODE === "phone" ? await heldPhone() : undefined;
       for (const size of SIZES) {
         const state = library(size);
         const server = await servePass({
+          now: () => Temporal.Now.instant().epochMilliseconds,
           host: MODE === "phone" ? await transport.host(PORT) : "127.0.0.1",
           port: PORT,
           api: state.api,
@@ -706,8 +707,9 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
     await using _lock = await heldPhone();
     const size = SIZES[0]!;
     const state = library(size);
-    const files = await passFiles();
+    const files = await passFiles(true);
     const server = await servePass({
+      now: () => Temporal.Now.instant().epochMilliseconds,
       host: await transport.host(PORT),
       port: PORT,
       api: state.api,
@@ -1032,7 +1034,7 @@ describe.runIf(MODE === "query")(
       const plugins = pluginFiles();
       await phoneReady();
       await using _lock = await heldPhone();
-      const files = await passFiles();
+      const files = await passFiles(true);
       const log = join(OUT, "sysmon-query.log");
       const monitor = transport.monitor(log, PLUGIN_SYNC_SECONDS * 20);
       const firstSyncMs: Record<number, number | null> = {};
@@ -1064,6 +1066,7 @@ describe.runIf(MODE === "query")(
           const state = workload(size);
           tier = ` at ${state.parents} items`;
           const server = await servePass({
+            now: () => Temporal.Now.instant().epochMilliseconds,
             host: await transport.host(PORT),
             port: PORT,
             api: state.api,

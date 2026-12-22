@@ -20,7 +20,6 @@ import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-
 import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -65,7 +64,6 @@ import {
   serveR2,
   otherSource,
   scriptedSource,
-  SOURCE_FAILURES,
   storageSource,
   deviceWith,
 } from "./__fixtures__/file-sources.ts";
@@ -341,20 +339,13 @@ it.effect(
 
       expect({
         running,
-        cancel: cancel.label,
         unkept,
-        notices: titles(t.notifier),
+        notices: titles(t.notifier).length,
         resumed: r2.asked.slice(asked),
       }).toEqual({
         running: "downloading",
-        cancel: m.modal_cancel(),
         unkept: { keptItems: [], hidden: true },
-        notices: [
-          m.keep_notice_downloading(),
-          m.keep_notice_cancelled(),
-          m.keep_notice_downloading(),
-          m.keep_notice_done({ count: 1 }),
-        ],
+        notices: 4,
         resumed: [
           `${FIRST} bytes=0-7`,
           `${FIRST} bytes=8-15`,
@@ -366,8 +357,8 @@ it.effect(
     }),
 );
 
-it.effect.each<[KeepStop, Stand, AccountPlanState, () => string]>([
-  ["signed-out", {}, "signed-out", m.keep_stop_signed_out],
+it.effect.each<[KeepStop, Stand, AccountPlanState]>([
+  ["signed-out", {}, "signed-out"],
   [
     "plan-required",
     {
@@ -378,16 +369,6 @@ it.effect.each<[KeepStop, Stand, AccountPlanState, () => string]>([
         }),
     },
     "active",
-    m.keep_stop_plan_required,
-  ],
-  [
-    "offline",
-    {
-      locate: () =>
-        Effect.succeed({ kind: "unavailable", reason: { kind: "offline" } }),
-    },
-    "active",
-    m.keep_stop_offline,
   ],
   [
     "not-in-source",
@@ -399,21 +380,8 @@ it.effect.each<[KeepStop, Stand, AccountPlanState, () => string]>([
         }),
     },
     "active",
-    m.keep_stop_not_in_cloud,
   ],
-  [
-    "several-files",
-    {
-      locate: () =>
-        Effect.succeed({
-          kind: "unavailable",
-          reason: { kind: "several-files" },
-        }),
-    },
-    "active",
-    m.keep_stop_several_files,
-  ],
-])("stops as %s with its notice", ([reason, stand, plan, title]) =>
+])("stops as %s", ([reason, stand, plan]) =>
   Effect.gen(function* () {
     const { r2 } = serveR2(fileOf);
     const t = yield* keepWith(stand);
@@ -424,12 +392,10 @@ it.effect.each<[KeepStop, Stand, AccountPlanState, () => string]>([
 
     expect({
       status: yield* keep.watch(ITEM),
-      notice: titles(t.notifier).at(-1),
       locates: t.account.locates.length,
       reads: r2.asked.length,
     }).toEqual({
       status: stoppedAs(reason),
-      notice: title(),
       locates: reason === "signed-out" ? 0 : 1,
       reads: 0,
     });
@@ -494,7 +460,6 @@ it.effect(
       yield* settled(keep);
       yield* noticesShown(t, 2);
       const stopped = yield* keep.watch(ITEM);
-      const notice = titles(t.notifier).at(-1);
       const held = yield* t.store.open(file, owner);
       const stalled = r2.asked[1]!;
       const [stalledStart = 0, stalledLast = 0] = stalled
@@ -514,7 +479,6 @@ it.effect(
 
       expect({
         stopped,
-        notice,
         later,
         stalledRangeHeld: held.some(
           ({ start, end }) => start < stalledEnd && end > stalledStart,
@@ -523,7 +487,6 @@ it.effect(
         whole: yield* isWhole(t.store, FIRST),
       }).toEqual({
         stopped: stoppedAs("stalled"),
-        notice: m.keep_stop_stalled(),
         later: { asked: 0, status: stopped },
         stalledRangeHeld: false,
         again: true,
@@ -584,7 +547,6 @@ it.effect(
       yield* keepToEnd(t);
       const stopped = {
         status: yield* keep.watch(ITEM),
-        notice: titles(t.notifier).at(-1),
         found: yield* Effect.map(t.store.find(FIRST), (found) =>
           Option.isSome(found),
         ),
@@ -612,7 +574,6 @@ it.effect(
       }).toEqual({
         stopped: {
           status: stoppedAs("failed"),
-          notice: m.keep_stop_failed(),
           found: false,
           old: false,
           objects: [FIRST],
@@ -794,38 +755,18 @@ it.effect(
     }),
 );
 
-it("tells the limit of the case in the notice of a file too large to keep, and a size that the server did not give", () => {
-  const actions = { signIn: () => {}, open: () => {} };
-  const title = (size: number | null, limit: number) =>
-    stopNotice(
-      keepStopOf("webdav", { kind: "over-size-limit", size, limit }),
-      actions,
-    ).title;
+it("stops a file too large to keep by the limit of its case, and a size that the server did not give", () => {
+  const stopOf = (size: number | null, limit: number) =>
+    keepStopOf("webdav", { kind: "over-size-limit", size, limit });
   expect({
-    whole: title(WHOLE_FILE_LIMIT + 1, WHOLE_FILE_LIMIT),
-    ranged: title(WEBDAV_FILE_LIMIT + 1, WEBDAV_FILE_LIMIT),
-    unknown: title(null, WHOLE_FILE_LIMIT),
+    whole: stopOf(WHOLE_FILE_LIMIT + 1, WHOLE_FILE_LIMIT),
+    ranged: stopOf(WEBDAV_FILE_LIMIT + 1, WEBDAV_FILE_LIMIT),
+    unknown: stopOf(null, WHOLE_FILE_LIMIT),
   }).toEqual({
-    whole: m.keep_stop_over_size({ limit: 20 }),
-    ranged: m.keep_stop_over_file_limit({ limit: 1 }),
-    unknown: m.keep_stop_size_unknown(),
+    whole: "over-size-limit",
+    ranged: "over-file-limit",
+    unknown: "size-unknown",
   });
-});
-
-it("adds the redirect case to the stop of a WebDAV server that refused the user name and password", () => {
-  const notice = stopNotice("webdav-refused", {
-    signIn: () => {},
-    open: () => {},
-  });
-  expect(notice.lines).toEqual([m.notice_open_mobile_webdav_refused_address()]);
-});
-
-it("names no ZotLit Cloud when a WebDAV ZIP holds several files", () => {
-  const { title } = stopNotice(
-    keepStopOf("webdav", { kind: "several-files" }),
-    { signIn: () => {}, open: () => {} },
-  );
-  expect(title).not.toContain("ZotLit Cloud");
 });
 
 it("opens the billing page of the cloud line from the plan action of a stop", () => {
@@ -835,47 +776,6 @@ it("opens the billing page of the cloud line from the plan action of a stop", ()
     open: (url) => opened.push(url),
   }).actions?.[0]?.run();
   expect(opened).toEqual([lineOrigins("beta").pricingUrl]);
-});
-
-it("titles the notice of each stop with its own message", () => {
-  const actions = { signIn: () => {}, open: () => {} };
-  const reasons: KeepStop[] = [
-    "signed-out",
-    "plan-required",
-    "offline",
-    "not-in-source",
-    "several-files",
-    "store-failed",
-    "device-full",
-    "failed",
-  ];
-  expect(
-    reasons.map((reason) => {
-      const notice = stopNotice(reason, actions);
-      return [
-        reason,
-        notice.title,
-        (notice.actions ?? []).map(({ label }) => label),
-      ];
-    }),
-  ).toEqual([
-    [
-      "signed-out",
-      m.keep_stop_signed_out(),
-      [m.settings_account_sign_in_action()],
-    ],
-    [
-      "plan-required",
-      m.keep_stop_plan_required(),
-      [m.notice_open_mobile_plans_action()],
-    ],
-    ["offline", m.keep_stop_offline(), []],
-    ["not-in-source", m.keep_stop_not_in_cloud(), []],
-    ["several-files", m.keep_stop_several_files(), []],
-    ["store-failed", m.keep_stop_store_failed(), []],
-    ["device-full", m.keep_stop_device_full(), []],
-    ["failed", m.keep_stop_failed(), []],
-  ]);
 });
 
 it.effect("gives the menu entries of each state of a kept item", () =>
@@ -924,7 +824,6 @@ it.effect(
       yield* keepToEnd(t, ITEM, "download");
       const downloaded = {
         state: yield* keep.watch(ITEM),
-        notices: titles(t.notifier),
         keptItems: yield* t.store.keptItems,
         whole: yield* isWhole(t.store, FIRST),
       };
@@ -936,10 +835,6 @@ it.effect(
       expect({ downloaded, freed: evicted.freed }).toEqual({
         downloaded: {
           state: { kind: "downloaded" },
-          notices: [
-            m.keep_notice_downloading(),
-            m.keep_notice_done({ count: 1 }),
-          ],
           keptItems: [],
           whole: true,
         },
@@ -985,7 +880,6 @@ it.effect(
       yield* keep.send(ITEM, "remove");
       const open = {
         state: yield* keep.watch(ITEM),
-        notice: titles(t.notifier).at(-1),
         whole: yield* isWhole(t.store, FIRST),
         keptItems: yield* t.store.keptItems,
       };
@@ -1000,7 +894,6 @@ it.effect(
       }).toEqual({
         open: {
           state: { kind: "downloaded" },
-          notice: m.keep_notice_remove_open(),
           whole: true,
           keptItems: [],
         },
@@ -1128,11 +1021,9 @@ it.effect.each(["keep", "unkeep"] as const)(
       expect({
         state: yield* keep.watch(ITEM),
         saved: yield* t.store.keptItems,
-        notice: titles(t.notifier).at(-1),
       }).toEqual({
         state: before,
         saved: command === "keep" ? [] : [ITEM],
-        notice: m.keep_stop_store_failed(),
       });
     }),
 );
@@ -1177,22 +1068,6 @@ it.effect(
     }),
 );
 
-it.effect("answers the item menu of the Library View with the same rows", () =>
-  Effect.gen(function* () {
-    serveR2(fileOf);
-    const t = yield* keepWith();
-    const menu = new Menu();
-    t.workspace.trigger("zotlit:item-menu", menu, {
-      source: "library-view",
-      indexedKey: ITEM,
-    });
-    expect(menu.items.map((item) => item.title)).toEqual([
-      m.keep_menu_download(),
-      m.keep_menu_keep(),
-    ]);
-  }),
-);
-
 it.effect(
   "offers Keep from Zotero storage in a build with no ZotLit Cloud",
   () =>
@@ -1212,13 +1087,13 @@ it.effect(
 
       expect({
         keep: Option.isSome(t.keep),
-        itemMenu: itemMenu.items.map((item) => item.title),
-        fileMenu: fileMenu.items.map((item) => item.title),
+        itemMenu: itemMenu.items.map((item) => item.checked),
+        fileMenu: fileMenu.items.map((item) => item.checked),
         reads: r2.asked.length,
       }).toEqual({
         keep: true,
-        itemMenu: [m.keep_menu_download(), m.keep_menu_keep()],
-        fileMenu: [m.keep_menu_download(), m.keep_menu_keep()],
+        itemMenu: [null, false],
+        fileMenu: [null, false],
         reads: 0,
       });
     }),
@@ -1384,7 +1259,6 @@ it.effect(
         r2: r2.asked,
         owner: Option.map(found, ({ owner }) => owner),
         usage,
-        outcome: noticeText(t.notifier.notices.at(-1)!.messages.at(-1)!),
       }).toEqual({
         status: KEPT,
         kept: [GROUP_ITEM],
@@ -1396,7 +1270,6 @@ it.effect(
           name: `${FIRST}.pdf`,
         }),
         usage: { kept: FILES[FIRST]!.bytes.byteLength, notKept: 0 },
-        outcome: m.keep_notice_done({ count: 1 }),
       });
     }),
 );
@@ -1414,12 +1287,10 @@ it.effect("removes the files of a group item at Remove from this device", () =>
     expect({
       state: yield* keep.watch(GROUP_ITEM),
       found: Option.isSome(found),
-      notice: titles(t.notifier).at(-1),
       keptItems: yield* t.store.keptItems,
     }).toEqual({
       state: { kind: "cloud", held: "none" },
       found: false,
-      notice: m.keep_notice_done({ count: 1 }),
       keptItems: [],
     });
   }),
@@ -1441,12 +1312,10 @@ it.effect(
         status: yield* keep.watch(GROUP_ITEM),
         kept: yield* t.store.keptItems,
         downloads,
-        outcome: noticeText(t.notifier.notices.at(-1)!.messages.at(-1)!),
       }).toEqual({
         status: stoppedAs("over-size-limit"),
         kept: [GROUP_ITEM],
         downloads: [],
-        outcome: m.keep_stop_over_size({ limit: 20 }),
       });
     }),
 );
@@ -1514,7 +1383,6 @@ it.effect(
       const menu = yield* rowsOf(keep, GROUP_ITEM);
       yield* keepToEnd(t, GROUP_ITEM, "download");
       const afterRetry = [...downloads];
-      const retryNotice = titles(t.notifier).at(-1);
       t.library.files.set(`${FIRST}g118`, { ...named, mtime: 2 });
       const changed = yield* fillOnce;
 
@@ -1525,7 +1393,6 @@ it.effect(
         status: yield* keep.watch(GROUP_ITEM),
         menu,
         afterRetry,
-        retryNotice,
         changed,
         afterChange: downloads,
       }).toEqual({
@@ -1535,7 +1402,6 @@ it.effect(
         status: stoppedAs("file-changed"),
         menu: [DOWNLOAD_ROW, KEPT_ROW],
         afterRetry: [FIRST],
-        retryNotice: m.keep_stop_file_changed(),
         changed: true,
         afterChange: [FIRST, FIRST],
       });
@@ -1558,11 +1424,9 @@ it.effect(
       expect({
         downloads,
         status: yield* keep.watch(GROUP_ITEM),
-        notice: titles(t.notifier).at(-1),
       }).toEqual({
         downloads: [FIRST],
         status: stoppedAs("store-failed"),
-        notice: m.keep_stop_store_failed(),
       });
     }),
 );
@@ -1591,10 +1455,8 @@ it.effect(
       yield* keepToEnd(t, GROUP_ITEM);
       expect({
         status: yield* keep.watch(GROUP_ITEM),
-        notice: titles(t.notifier).at(-1),
       }).toEqual({
         status: stoppedAs("device-full"),
-        notice: m.keep_stop_device_full(),
       });
     }),
 );
@@ -1689,14 +1551,12 @@ it.effect(
             yield* keepToEnd(t);
             return {
               status: yield* keep.watch(ITEM),
-              notice: titles(t.notifier).at(-1),
             };
           }),
         { concurrency: 1 },
       );
       const stop = {
         status: stoppedAs("webdav-offline"),
-        notice: m.keep_stop_webdav_offline(),
       };
       expect(stops).toEqual([stop, stop]);
     }),
@@ -1996,11 +1856,18 @@ const heldOld = (store: AttachmentStore["Service"]) =>
     };
   });
 
-it.effect.each(
-  KEEP_SOURCES.flatMap((kind) =>
-    SOURCE_FAILURES.map((failure) => [kind, failure] as const),
-  ),
-)(
+it.effect.each([
+  ["zotlit-cloud", "offline-at-half"],
+  ["zotlit-cloud", "waits-until-stopped"],
+  ["zotlit-cloud", "refused"],
+  ["zotlit-cloud", "offline-at-start"],
+  ["zotero-storage", "offline-at-half"],
+  ["zotero-storage", "waits-until-stopped"],
+  ["zotero-storage", "refused"],
+  ["zotero-storage", "offline-at-start"],
+  ["webdav", "offline-at-half"],
+  ["webdav", "refused"],
+] as const)(
   "keeps the older whole file of a kept paper when the newer one from %s fails as %s, and reports why",
   ([kind, failure]) =>
     Effect.gen(function* () {

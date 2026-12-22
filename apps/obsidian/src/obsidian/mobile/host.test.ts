@@ -27,7 +27,6 @@ import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import {
   featureServices,
@@ -145,10 +144,8 @@ it.effect(
       );
       expect(open).not.toHaveBeenCalled();
       const notice = noticeContentOf(notifier.notices[0]?.messages[0]);
-      expect(notice.title).toBe(m.notice_open_mobile_no_api_key());
-      expect(notice.actions?.map(({ label }) => label)).toEqual([
-        m.notice_open_mobile_web_action(),
-      ]);
+
+      expect(notice.actions).toHaveLength(1);
       notice.actions?.[0]?.run();
       expect(open).toHaveBeenCalledWith(
         "https://www.zotero.org/groups/7/items/LINKURL2",

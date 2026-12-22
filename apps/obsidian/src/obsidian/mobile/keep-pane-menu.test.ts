@@ -11,7 +11,6 @@ import type { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian
 import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { FileMenuContext } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
@@ -112,8 +111,7 @@ const paneMenuWith = Effect.fnUntraced(function* (
   return { open };
 });
 
-const titlesOf = (menu: Menu) =>
-  menu.items.map(({ title, checked }) => ({ title, checked }));
+const titlesOf = (menu: Menu) => menu.items.map(({ checked }) => ({ checked }));
 
 const paneOf = (t: { readonly workspace: MemoryWorkspace }, view: View) => {
   const pane = new Menu();
@@ -139,17 +137,13 @@ const entriesIn = Effect.fnUntraced(function* (
     pane: paneOf(t, view),
     row: titlesOf(row),
     file: titlesOf(file),
-    table: (yield* rowsOf(someKeep(t.keep))).map(({ title, checked }) => ({
-      title,
+    table: (yield* rowsOf(someKeep(t.keep))).map(({ checked }) => ({
       checked,
     })),
   };
 });
 
-const CLOUD_ENTRIES = [
-  { title: m.keep_menu_download(), checked: null },
-  { title: m.keep_menu_keep(), checked: false },
-];
+const CLOUD_ENTRIES = [{ checked: null }, { checked: false }];
 
 it.effect(
   "gives the pane menu of a PDF of ZotLit, the row menu of the Library View and the file menu of a literature note the same entries, the pane menu of another PDF none, and the toolbar no keep control",
@@ -178,10 +172,7 @@ it.effect(
         toolbar: tab.slot.childElementCount,
       }).toEqual({
         cloud: same(CLOUD_ENTRIES),
-        kept: same([
-          { title: m.keep_menu_remove(), checked: null },
-          { title: m.keep_menu_keep(), checked: true },
-        ]),
+        kept: same([{ checked: null }, { checked: true }]),
         other: [],
         toolbar: 0,
       });

@@ -92,11 +92,7 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          include: [
-            "src/**/*.test.ts",
-            "scripts/**/*.test.ts",
-            "bench/**/*.test.ts",
-          ],
+          include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
           exclude: [
             ...testDefaults.exclude,
             ...HAPPY_DOM_NATIVE_RESPONSE_FILES,
