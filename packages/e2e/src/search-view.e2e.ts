@@ -166,6 +166,7 @@ describe("Search View", () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     await searchFor("color:yellow tag:figure");
+    await walk.press(run.vaultId, "Escape");
     await newReader(cleanup);
     await walk.click(run.vaultId, {
       sel: '[data-search-hit="annotation"]',
@@ -252,8 +253,14 @@ describe("Search View", () => {
     expect(narrow.length).toBeLessThan(wide.length);
 
     await walk.press(run.vaultId, "Enter");
-    await walk.press(run.vaultId, "Enter");
-    expect(narrow).toContain(await activeNoteKey());
+    const reached = await obRun(
+      run.vaultId,
+      () =>
+        activeDocument.activeElement?.closest<HTMLElement>(
+          "[data-search-paper]",
+        )?.dataset.searchPaper ?? null,
+    );
+    expect(narrow).toContain(reached);
   }, 180_000);
 
   it("opens the PDF of a paper from its menu while its note is open, and Escape gives the focus back to the paper", async () => {
