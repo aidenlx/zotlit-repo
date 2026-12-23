@@ -42,12 +42,7 @@ import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { commentFrameClass } from "#obsidian/annot-view/editor-sheet.ts";
 import "./style.css";
 
-const ROW_CLASSES = [
-  cn("zt:flex"),
-  cn("zt:items-center"),
-  cn("zt:gap-0.5"),
-  cn("zt:p-1"),
-];
+const CONTENT_CLASSES = [cn("zt:flex"), cn("zt:p-1")];
 
 export type MarkPopupVerbId = "color" | "tags" | "copy" | "delete" | "reveal";
 
@@ -262,7 +257,9 @@ export function PopupColumn({
       <div className="zt:flex zt:items-center zt:gap-0.5 zt:self-center">
         {row}
       </div>
-      {children}
+      <div className="zt:flex zt:min-h-0 zt:flex-col zt:gap-1 zt:overflow-x-hidden zt:overflow-y-auto zt:empty:hidden">
+        {children}
+      </div>
     </div>
   );
 }
@@ -307,8 +304,10 @@ export function SelectedMarkPopup({
     <AppContext value={app}>
       <PopupColumn row={<MarkPopupVerbs row={row} activate={activate} />}>
         {comment && (
-          <div className="zt-pdf-comment-slot">
-            <PopupCommentBody app={app} comment={comment} />
+          <div className="zt-pdf-comment-slot zt:flex zt:h-24 zt:basis-[content] zt:flex-col">
+            <div className="zt:min-h-0 zt:overflow-y-auto">
+              <PopupCommentBody app={app} comment={comment} />
+            </div>
           </div>
         )}
         {conflict && <ConflictPanelSlot surface="popup" {...conflict} />}
@@ -379,7 +378,7 @@ export class MarkPopup extends HoverPopover {
     this.hoverEl.addClass(themeHook.pdfMarkPopup);
     this.#render = render;
     this.#content = this.hoverEl.createDiv({
-      cls: ["zt-root", ...ROW_CLASSES],
+      cls: ["zt-root", ...CONTENT_CLASSES],
     });
     this.#root = createRoot(this.#content);
     this.register(() => {
@@ -425,12 +424,18 @@ export class MarkPopup extends HoverPopover {
 
   override position(): void {
     const { x, y } = this.#anchor;
+    // Obsidian lifts the height limit to measure the popover, and that resets
+    // each scroll position in it.
+    const scrolled = Array.from(this.#content.querySelectorAll("*"))
+      .filter((element) => element.scrollTop > 0)
+      .map((element) => ({ element, top: element.scrollTop }));
     if (!this.hoverEl.isConnected) {
       this.staticPos = this.#anchor;
       super.position();
     }
     this.staticPos = { x: x - this.hoverEl.offsetWidth / 2, y };
     super.position();
+    for (const { element, top } of scrolled) element.scrollTop = top;
     this.#watchResize();
   }
 
