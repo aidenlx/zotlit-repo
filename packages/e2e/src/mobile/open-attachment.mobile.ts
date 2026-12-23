@@ -17,6 +17,7 @@ import {
 import type { OnlineLibrary } from "./online-library.ts";
 import {
   ABSENT,
+  connectionReads,
   FIRST,
   HELD,
   IN_ZOTERO,
@@ -658,18 +659,13 @@ describe("Open an attachment on Android", () => {
     await online?.close();
   });
 
-  it("syncs the online library of a researcher who signs in from the empty Library View and connects Zotero on the account page with no API key, opens a PDF from Zotero storage, asks ZotLit Cloud for the connection one time for each start, lists the library after a start with no network, and hides it after the sign-out", async ({
+  it("syncs the online library of a researcher who signs in from the empty Library View and connects Zotero on the account page with no API key after two early returns to Obsidian, opens a PDF from Zotero storage, asks ZotLit Cloud for the connection one time for each return and each start, lists the library after a start with no network, and hides it after the sign-out", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
       await capture("account-failure");
       await writeFile(join(e2eResultsDir(), "logcat.txt"), await savedLogcat());
     });
-    const connectionReads = () =>
-      cloud
-        .apiRequests()
-        .filter((request) => request === "GET /v1/zotero_connection").length;
-
     await prepareVaultWithNoKey(online);
     await signInAndConnect(cloud, () => {
       cloud.setZotero(online.accountId, {
@@ -681,11 +677,11 @@ describe("Open an attachment on Android", () => {
     });
     await showLibraryRow(IN_ZOTERO.item);
     await capture("account-library");
-    const connected = connectionReads();
+    const connected = connectionReads(cloud);
     expect(
       connected,
-      "requests for the connection at the sign-in and at the return from the account page",
-    ).toBe(2);
+      "requests for the connection at the sign-in and at each of three returns",
+    ).toBe(4);
 
     await replaceFileHost(online.fileHost);
     await openPdfFromCard(IN_ZOTERO.item);
@@ -708,7 +704,7 @@ describe("Open an attachment on Android", () => {
       timeoutMs: 60_000,
     });
     expect(
-      connectionReads() - connected,
+      connectionReads(cloud) - connected,
       "requests for the connection of one start",
     ).toBe(1);
 
