@@ -1,96 +1,198 @@
-import type { RefObject } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   useAnnotStore,
   useSetFilterQuery,
 } from "@zotlit/annotations/obsidian/annot-view/store.ts";
-import { SearchInput } from "@zotlit/obsidian-kit/components/obsidian/search-input.tsx";
+import { SearchInput as FindInput } from "@zotlit/obsidian-kit/components/obsidian/search-input.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { useUniqueId } from "@zotlit/ui";
+import { composing, useUniqueId } from "@zotlit/ui";
 
 import { datasetSpec } from "./datasets.ts";
-import { useQueryViewState } from "./model.ts";
+import {
+  isSearched,
+  searchReadingOf,
+  searchTextOf,
+  useQueryViewState,
+} from "./model.ts";
 import type { QueryView } from "./view.tsx";
 
+import { searchFault } from "#core/search-input/fault.ts";
 import { ToolbarButton } from "#obsidian/query-view/toolbar-button.tsx";
+import { SearchInput } from "#obsidian/search-input/search-input.tsx";
 
-export interface SearchBar {
-  open: boolean;
-  buttonRef: RefObject<HTMLButtonElement | null>;
-  toggle: () => void;
-  close: () => void;
+export interface FieldBar {
+  readonly open: boolean;
+  /** A person opened the field, so it takes the focus. */
+  readonly asked: boolean;
+  readonly buttonRef: RefObject<HTMLButtonElement | null>;
+  readonly show: () => void;
+  readonly close: () => void;
 }
 
-export function useSearchBar(): SearchBar {
-  const setQuery = useSetFilterQuery();
-  const [open, setOpen] = useState(false);
+/** A field that a button opens. Until a person opens or closes it, it follows `initially`. */
+function useFieldBar(initially: boolean, onClose: () => void): FieldBar {
+  const [shown, setShown] = useState<boolean | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const close = () => {
-    setQuery("");
-    setOpen(false);
-    buttonRef.current?.focus();
-  };
   return {
-    open,
+    open: shown ?? initially,
+    asked: shown === true,
     buttonRef,
-    toggle: () => (open ? close() : setOpen(true)),
-    close,
+    show: () => setShown(true),
+    close: () => {
+      onClose();
+      setShown(false);
+      buttonRef.current?.focus();
+    },
   };
 }
 
-export function SearchButton({ bar }: { bar: SearchBar }) {
-  const { buttonRef, open, toggle } = bar;
+export const useSearchBar = (view: QueryView): FieldBar =>
+  useFieldBar(useQueryViewState(view, isSearched), () => view.leaveSearch());
+
+export function useFindBar(): FieldBar {
+  const setQuery = useSetFilterQuery();
+  return useFieldBar(false, () => setQuery(""));
+}
+
+export function SearchButton({
+  view,
+  bar: { buttonRef, open, show, close },
+}: {
+  view: QueryView;
+  bar: FieldBar;
+}) {
+  const searched = useQueryViewState(view, isSearched);
   return (
     <ToolbarButton
       ref={buttonRef}
       icon="search"
       label={m.query_view_search()}
       aria-expanded={open}
-      active={open}
+      active={open || searched}
       data-query-toolbar="search"
-      onClick={toggle}
+      onClick={open ? close : show}
     />
   );
 }
 
-export function SearchRow({ view, bar }: { view: QueryView; bar: SearchBar }) {
+function FieldRow({
+  bar,
+  field,
+  className,
+  onLeave,
+  children,
+  ...hook
+}: {
+  bar: FieldBar;
+  field: string;
+  className?: string;
+  onLeave?: () => void;
+  children: ReactNode;
+} & Readonly<Partial<Record<`data-${string}`, string>>>) {
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (bar.asked)
+      row.current
+        ?.querySelector<HTMLElement>(field)
+        ?.focus({ preventScroll: true });
+  }, [bar.asked, field]);
+  return (
+    <div
+      ref={row}
+      className={cn(
+        "zt:shrink-0 zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:py-(--size-2-2) zt:ps-(--zt-query-toolbar-inset-start,var(--size-2-1)) zt:pe-(--zt-query-toolbar-inset-end,var(--size-2-1)) zt:in-[.print]:hidden",
+        className,
+      )}
+      {...hook}
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          composing(event)
+        )
+          return;
+        event.stopPropagation();
+        bar.close();
+      }}
+      onBlur={({ currentTarget, relatedTarget }) => {
+        const { activeElement } = currentTarget.ownerDocument;
+        // The focus stays on the field when the window alone loses it.
+        if (
+          !currentTarget.contains(relatedTarget) &&
+          !currentTarget.contains(activeElement)
+        )
+          onLeave?.();
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function SearchRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
+  const text = useQueryViewState(view, searchTextOf);
+  const reading = useQueryViewState(view, searchReadingOf);
+  const typed = useQueryViewState(view, (s) => s.typed !== null);
+  const fault = useMemo(
+    () => (text.trim() === "" ? null : searchFault(text)),
+    [text],
+  );
+  if (!bar.open) return null;
+  return (
+    <FieldRow
+      bar={bar}
+      field='[role="searchbox"]'
+      onLeave={() => {
+        if (typed) view.acceptSearch();
+      }}
+      data-query-search=""
+    >
+      <SearchInput
+        value={text}
+        onChange={(next) => {
+          bar.show();
+          view.typeSearch(next);
+        }}
+        onSubmit={() => view.acceptSearch()}
+        reading={reading}
+        fault={fault}
+        label={m.query_view_search_field()}
+        placeholder={m.query_view_search_field()}
+      />
+    </FieldRow>
+  );
+}
+
+export function FindRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
   const dataset = useQueryViewState(view, (s) => s.view?.from);
   const query = useAnnotStore((s) => s.filterQuery);
   const setQuery = useSetFilterQuery();
-  const inputRef = useRef<HTMLInputElement>(null);
   const nameId = useUniqueId();
-  useLayoutEffect(() => {
-    if (bar.open) inputRef.current?.focus({ preventScroll: true });
-  }, [bar.open]);
   if (!bar.open) return null;
   return (
-    <div
+    <FieldRow
+      bar={bar}
+      field="input"
       className={cn(
-        "zt:flex zt:shrink-0 zt:items-center zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:py-(--size-2-2) zt:ps-(--zt-query-toolbar-inset-start,var(--size-2-1)) zt:pe-(--zt-query-toolbar-inset-end,var(--size-2-1)) zt:in-[.print]:hidden",
-        "zt:[--background-modifier-form-field-hover:transparent] zt:[--background-modifier-form-field:transparent] zt:[--input-border-width-focus:0px] zt:[--input-border-width:0px] zt:[--input-shadow:none]",
+        "zt:flex zt:items-center zt:[--background-modifier-form-field-hover:transparent] zt:[--background-modifier-form-field:transparent] zt:[--input-border-width-focus:0px] zt:[--input-border-width:0px] zt:[--input-shadow:none]",
       )}
     >
-      <SearchInput
+      <FindInput
         className="zt:grow"
-        ref={inputRef}
         type="text"
-        data-query-search=""
+        data-query-find=""
         aria-labelledby={nameId}
         value={query}
         onChange={setQuery}
         placeholder={datasetSpec(dataset).search()}
         clearLabel={m.query_view_clear_search()}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.stopPropagation();
-          bar.close();
-        }}
       />
       <span hidden id={nameId}>
-        {m.query_view_search()}
+        {m.query_view_find()}
       </span>
-    </div>
+    </FieldRow>
   );
 }

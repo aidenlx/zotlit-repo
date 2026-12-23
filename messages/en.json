@@ -3787,6 +3787,8 @@
   "query_view_group_none": "No value",
   "query_view_group_empty": "No groups found",
   "query_view_search": "Search",
+  "query_view_search_field": "Search this view",
+  "query_view_find": "Find in these results",
   "query_view_property_item": "Item",
   "query_view_property_attachment": "Attachment",
   "query_view_property_color": "Color",

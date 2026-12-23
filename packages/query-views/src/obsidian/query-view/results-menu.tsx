@@ -26,6 +26,7 @@ import {
   useQueryViewState,
 } from "./model.ts";
 import { resultCountText } from "./results.ts";
+import type { FieldBar } from "./search-control.tsx";
 import type { ResultTable } from "./table.ts";
 import { toCSV, toHTML, toTSV } from "./table.ts";
 import type { QueryView } from "./view.tsx";
@@ -172,11 +173,17 @@ function ShowAll({
   );
 }
 
-export function ResultsMenu({ view }: { view: QueryView }) {
+export function ResultsMenu({
+  view,
+  find,
+}: {
+  view: QueryView;
+  find: FieldBar;
+}) {
   const current = useQueryViewState(view, shownView);
   useQueryViewState(view, defaultsOf);
   const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
+  const button = find.buttonRef;
   const handle = useRef<PinnedPopoverHandle>(null);
   const popup = useRef<HTMLDivElement>(null);
   const close = () => handle.current?.hide();
@@ -224,6 +231,18 @@ export function ResultsMenu({ view }: { view: QueryView }) {
                   limited={current.limit !== undefined}
                   close={close}
                 />
+              )}
+              {view.can.search && (
+                <PopoverAction
+                  icon="text-search"
+                  data-query-find-open=""
+                  onClick={() => {
+                    close();
+                    find.show();
+                  }}
+                >
+                  {m.query_view_find()}
+                </PopoverAction>
               )}
               <PopoverAction
                 icon="copy"

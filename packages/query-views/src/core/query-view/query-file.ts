@@ -434,6 +434,27 @@ export function editView(
   };
 }
 
+/** Blank text removes the search. */
+export function withViewSearch(
+  file: QueryFile,
+  index: number,
+  text: string,
+): QueryFile {
+  const { search: _search, ...view } = file.views[index]!;
+  const { search: _source, ...source } = view.source;
+  const blank = text.trim() === "";
+  const next: QueryFileView = {
+    ...view,
+    ...(!blank && { search: text }),
+    source: blank ? source : { ...view.source, search: text },
+    problems: view.problems.filter(({ code }) => code !== "search-not-text"),
+  };
+  return {
+    ...file,
+    views: file.views.map((candidate, at) => (at === index ? next : candidate)),
+  };
+}
+
 export function serializeQueryFile(file: QueryFile): string {
   let source: Entries = Object.hasOwn(file.source, "filters")
     ? file.source

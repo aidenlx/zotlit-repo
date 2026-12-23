@@ -14,7 +14,6 @@ import {
   firstRowsText,
   formulaIssuesFrom,
   formulaIssuesOf,
-  readySnapshot,
   resultCause,
 } from "./results.ts";
 
@@ -125,30 +124,6 @@ describe("formulaIssuesFrom", () => {
   });
 });
 
-describe("readySnapshot", () => {
-  it("counts the terms of the search, not its OR groups", () => {
-    const term = (text: string) => ({ text, quoted: false, excluded: false });
-    const snapshot = readySnapshot(
-      {
-        matchedCount: 0,
-        truncated: false,
-        warnings: [],
-        search: {
-          terms: [[term("memory"), term("attention")], [term("sampling")]],
-          conditions: [],
-          filter: "",
-          rest: "(memory OR attention) sampling",
-          hints: [],
-          indexes: [],
-        },
-      },
-      { rows: [], groups: [], count: 0, dropped: false },
-      { rows: [], ranked: true, formulaIssues: nameDictionary() },
-    );
-    expect(snapshot.searchTerms).toBe(3);
-  });
-});
-
 describe("formulaIssuesOf", () => {
   it("keeps the Formula marks from the result on screen while another run is held back", () => {
     const shown = nameDictionary([
@@ -169,8 +144,7 @@ describe("formulaIssuesOf", () => {
           truncated: false,
           ranked: false,
           warnings: [],
-          searchIndexes: [],
-          searchTerms: 0,
+          search: null,
           formulaIssues: shown,
         },
         failure: {
@@ -212,8 +186,7 @@ describe("a failed result snapshot", () => {
         found: "",
       },
     ],
-    searchIndexes: [],
-    searchTerms: 0,
+    search: null,
     formulaIssues: nameDictionary([
       ["short", { message: "First run." } satisfies FormulaIssue],
     ]),

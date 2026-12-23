@@ -3674,6 +3674,8 @@
   "query_view_group_none": "无值",
   "query_view_group_empty": "未找到分组",
   "query_view_search": "搜索",
+  "query_view_search_field": "搜索此视图",
+  "query_view_find": "在当前结果里查找",
   "query_view_property_item": "条目",
   "query_view_property_attachment": "附件",
   "query_view_property_color": "颜色",

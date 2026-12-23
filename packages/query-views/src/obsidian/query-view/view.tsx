@@ -98,8 +98,7 @@ import {
   QueryTaskProvider,
   rankedOf,
   recordsOf,
-  searchIndexesOf,
-  searchTermsOf,
+  searchReadingOf,
   shownView,
   useQueryViewState,
   warningsOf,
@@ -130,7 +129,13 @@ import {
 } from "./results.ts";
 import type { LayoutRows } from "./rows.ts";
 import { layoutRows } from "./rows.ts";
-import { SearchButton, SearchRow, useSearchBar } from "./search-control.tsx";
+import {
+  FindRow,
+  SearchButton,
+  SearchRow,
+  useFindBar,
+  useSearchBar,
+} from "./search-control.tsx";
 import { SortEditor } from "./sort-control.tsx";
 import type { ChildQuery } from "./table-layout.tsx";
 import { TableLayout } from "./table-layout.tsx";
@@ -156,7 +161,9 @@ import {
   sameSort,
   vaultName,
 } from "#core/query-view/query-file.ts";
+import { acceptSearch, withSearch } from "#core/query-view/typed-search.ts";
 import { searchCoverageNote } from "#core/query-view/view-search.ts";
+import { searchFault } from "#core/search-input/fault.ts";
 import { queryRevisionAtom } from "#obsidian/item-query/atoms.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { contextHint } from "#obsidian/query-view/context-hint.ts";
@@ -252,9 +259,19 @@ const DISPLAY_CHANGES: QueryViewCapabilities = Object.freeze({
   search: false,
 });
 
+/** The text of the search field that the file does not hold yet. */
+export interface TypedSearch {
+  readonly text: string;
+  /** The last text with no fault, which the view runs. */
+  readonly runs: string | null;
+  readonly view: string | null;
+}
+
 export interface QueryViewState {
   file: QueryFile | null;
+  /** The view of the file, with the typed search in place of its own. */
   view: QueryFileView | null;
+  typed: TypedSearch | null;
   problems: readonly string[];
   textWarnings: readonly string[];
   phase: "waiting" | "idle" | "loading" | "ready" | "failed";
@@ -386,6 +403,7 @@ export class QueryView extends Component implements HistorySurface {
   > | null = null;
   #runRequest: string | null = null;
   #runSearch: string | undefined;
+  #accepting = false;
   #shownViewName: string | null = null;
   #shownDataset: QueryFileDataset | null = null;
   #shownBinding: string | null = null;
@@ -659,7 +677,47 @@ export class QueryView extends Component implements HistorySurface {
   }
 
   flush(): Promise<void> {
+    if (this.state.getState().typed !== null) this.acceptSearch();
+    this.state.setState({ typed: null });
     return this.#document.flush();
+  }
+
+  /** Runs the view with the text of the search field and saves nothing. */
+  typeSearch(text: string): void {
+    const { typed } = this.state.getState();
+    const runs =
+      text.trim() === "" || searchFault(text) === null
+        ? text
+        : (typed?.runs ?? null);
+    this.#accepting = false;
+    this.state.setState({
+      typed: { text, runs, view: this.#document.viewName },
+    });
+    this.#choose();
+  }
+
+  /** Saves the text of the search field: its words as the search of the view, and its conditions as filter rows. */
+  acceptSearch(): void {
+    const { file, view } = this.#document;
+    if (!file || !view) return;
+    const { typed, phase, results } = this.state.getState();
+    const accepted = acceptSearch(file, file.views.indexOf(view), {
+      text: typed?.text ?? view.search ?? "",
+      answer: phase === "ready" ? (results?.search ?? null) : null,
+    });
+    this.#accepting = accepted._tag === "Unanswered";
+    if (accepted._tag !== "Written") return;
+    this.state.setState({ typed: null });
+    this.#document.replaceFile(accepted.file);
+  }
+
+  /** Saves the text of the search field, and drops a text that cannot be saved. */
+  leaveSearch(): void {
+    if (this.state.getState().typed === null) return;
+    this.acceptSearch();
+    if (this.#accepting || this.state.getState().typed === null) return;
+    this.state.setState({ typed: null });
+    this.#choose();
   }
 
   runTask<E>(
@@ -743,12 +801,25 @@ export class QueryView extends Component implements HistorySurface {
     this.#document.pickView(name);
   }
 
+  #searched(): Pick<QueryViewState, "file" | "view" | "typed"> {
+    const { file, view, viewName } = this.#document;
+    const { typed } = this.state.getState();
+    if (!file || !view || typed?.view !== viewName)
+      return { file, view, typed: null };
+    if (typed.runs === null) return { file, view, typed };
+    const place = file.views.indexOf(view);
+    const searched = withSearch(file, place, typed.runs);
+    return { file: searched, view: searched.views[place]!, typed };
+  }
+
   #choose(): void {
-    const { file, view, wanted } = this.#document;
+    const { wanted } = this.#document;
     this.registry.set(this.model.wanted, this.#document.viewName);
+    const { file, view, typed } = this.#searched();
+    if (typed === null) this.#accepting = false;
     if (!file) return;
     const { problems, textWarnings } = textProblems(file, view, wanted);
-    this.state.setState({ file, view, problems, textWarnings });
+    this.state.setState({ file, view, typed, problems, textWarnings });
     if (
       view &&
       problems.length === 0 &&
@@ -966,6 +1037,7 @@ export class QueryView extends Component implements HistorySurface {
               plan.request.formulas,
               this.#library(),
             ),
+            searchText: plan.request.search,
           }),
           failure: null,
         });
@@ -974,6 +1046,7 @@ export class QueryView extends Component implements HistorySurface {
         this.#shownViewName = view.name;
         this.#shownDataset = view.from ?? "annotations";
         this.#shownBinding = run.binding;
+        if (this.#accepting && key === this.#runRequest) this.acceptSearch();
         return;
       }
       default:
@@ -1159,9 +1232,11 @@ function Warnings({ view }: { view: QueryView }) {
   const firstRows = useQueryViewState(view, (s) =>
     s.results ? firstRowsText(s.results, searching) : null,
   );
-  const searchIndexes = useQueryViewState(view, searchIndexesOf);
-  const searchTerms = useQueryViewState(view, searchTermsOf);
-  const coverage = searchCoverageNote(searchIndexes, searchTerms);
+  const search = useQueryViewState(view, searchReadingOf)?.search;
+  const coverage =
+    search === undefined
+      ? null
+      : searchCoverageNote(search.indexes, search.terms.flat().length);
   if (
     warnings.length === 0 &&
     textWarnings.length === 0 &&
@@ -1451,7 +1526,8 @@ function GroupButton({ view }: { view: QueryView }) {
 }
 
 function QueryViewBody({ view }: { view: QueryView }) {
-  const search = useSearchBar();
+  const search = useSearchBar(view);
+  const find = useFindBar();
   const shows = useQueryViewState(view, bodyShows);
   const toolbarName = useUniqueId();
   const controls = queryToolbarControls(view.can, {
@@ -1475,17 +1551,22 @@ function QueryViewBody({ view }: { view: QueryView }) {
             {m.query_view_toolbar_label()}
           </span>
           {has("view") && <ViewMenu view={view} />}
-          <ResultsMenu view={view} />
+          <ResultsMenu view={view} find={find} />
           <SortButton view={view} />
           {has("group") && <GroupButton view={view} />}
           {has("filter") && <FilterButton view={view} />}
           {has("properties") && <PropertiesMenu view={view} />}
-          {has("search") && <SearchButton bar={search} />}
+          {has("search") && <SearchButton view={view} bar={search} />}
           {has("open-file") && <OpenFileButton view={view} />}
           {has("save-as") && <SaveAsButton view={view} />}
         </div>
       )}
-      {view.can.search && <SearchRow view={view} bar={search} />}
+      {view.can.search && (
+        <>
+          <SearchRow view={view} bar={search} />
+          <FindRow view={view} bar={find} />
+        </>
+      )}
       <ReadOnlyNote view={view} />
       <UnusedNote view={view} />
       {shows === "problem" ? (

@@ -117,6 +117,15 @@ export class QueryFileDocument {
     this.#commit(editView(file, view, edit), this.#shown, timing);
   }
 
+  /** Saves the file that an edit of the shown view gives, and nothing when the edit changes nothing. */
+  replaceFile(next: QueryFile): void {
+    const file = this.#file;
+    if (!file) return;
+    if (serializeQueryFile(next) === serializeQueryFile(file))
+      this.#events.show();
+    else this.#commit(next, this.#shown);
+  }
+
   setFilters(section: FilterSection, filters: MatchTree | undefined): boolean {
     const { file, view } = this;
     if (!file || !view) return false;
