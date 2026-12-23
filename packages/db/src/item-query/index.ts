@@ -9,11 +9,11 @@ export {
 } from "./candidate-set.ts";
 export { type ActivitySignals, readActivitySignals } from "./activity.ts";
 export {
-  readRecentRowCount,
-  readRecentTopRows,
-  readRecentUsedRows,
-  type RecentRow,
-} from "./recent-rows.ts";
+  readTopPapersByActivity,
+  readTopPapersByDate,
+  type TopPapers,
+  type TopPapersPage,
+} from "./top-papers.ts";
 export {
   type CollectionPaths,
   readCollectionPaths,
