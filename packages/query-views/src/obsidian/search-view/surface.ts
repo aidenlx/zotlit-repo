@@ -5,10 +5,12 @@ import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 
 import type { SearchRunner } from "./runner.ts";
+import type { ValueReads } from "./value-reads.ts";
 
 /** What the rows of a Search View ask of the view that holds them. */
 export interface SearchSurface {
   readonly runner: SearchRunner;
+  readonly values: ValueReads;
   readonly asked: Atom.Atom<Ask>;
   readonly pdfTexts: Atom.Atom<PdfTextState | null>;
   change(change: Partial<Ask>): void;

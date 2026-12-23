@@ -23,6 +23,7 @@ import { Help, NothingFound, Papers } from "./results.tsx";
 import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
 
+import { shownOf } from "#core/search-view/model.ts";
 import {
   countedShown,
   countText,
@@ -304,13 +305,39 @@ function List({
   }
 }
 
+/** Enter in the field goes to the first paper, once the answer to the text is there. */
+function useEnterToResults(state: SearchViewState, text: string) {
+  const root = useRef<HTMLDivElement>(null);
+  const entered = useRef<string | null>(null);
+  const answered = shownOf(state)?.ask.text === text;
+  const go = () => {
+    if (entered.current === null) return;
+    const field = root.current?.querySelector("[data-search-field]");
+    const left = entered.current !== text || field?.doc.activeElement !== field;
+    if (!left && !answered) return;
+    entered.current = null;
+    if (!left)
+      root.current?.querySelector<HTMLElement>("[data-search-title]")?.focus();
+  };
+  useEffect(go);
+  return {
+    root,
+    goToResults: () => {
+      entered.current = text;
+      go();
+    },
+  };
+}
+
 export function SearchViewBody({ surface }: { surface: SearchSurface }) {
   const state = useAtomValue(surface.runner.state);
   const { text } = useAtomValue(surface.asked);
+  const { root, goToResults } = useEnterToResults(state, text);
   const reading = useMemo(() => readingOf(state), [state]);
   const fault = useMemo(() => faultOf(state), [state]);
   return (
     <div
+      ref={root}
       className={cn(
         "zt:flex zt:h-full zt:min-h-0 zt:flex-col zt:text-(length:--font-ui-small) zt:[--background-modifier-border-focus:var(--text-accent)]",
         "zt:[--zt-sv-bar:3px] zt:[--zt-sv-column:64ch] zt:[--zt-sv-row:var(--size-4-2)] zt:[--zt-sv-step:var(--size-4-3)]",
@@ -327,6 +354,8 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
           label={m.search_view_field_label()}
           placeholder={m.search_view_field_label()}
           trailing={<SettingsButton surface={surface} />}
+          completion={surface.values}
+          onSubmit={goToResults}
         />
         <StateLine surface={surface} state={state} />
         {showsKinds(state) && (

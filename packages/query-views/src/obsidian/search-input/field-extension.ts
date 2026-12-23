@@ -164,6 +164,23 @@ export const clearText = (view: EditorView) =>
     userEvent: "delete",
   });
 
+/** Gives each key to the completion first. A key of an input method, or with Mod or Alt, stays with the text. */
+export const completionKeys = (
+  onKey: (event: KeyboardEvent, view: EditorView) => boolean,
+) =>
+  Prec.highest(
+    EditorView.domEventHandlers({
+      keydown(event, view) {
+        if (composing(event) || view.composing) return false;
+        if (event.altKey || event.ctrlKey || event.metaKey) return false;
+        if (!onKey(event, view)) return false;
+        event.preventDefault();
+        event.stopPropagation();
+        return true;
+      },
+    }),
+  );
+
 const submitOnEnter = (onEnter: (text: string) => void) =>
   Prec.highest(
     EditorView.domEventHandlers({

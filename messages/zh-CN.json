@@ -3439,6 +3439,75 @@
   ],
   "search_input_fold_one": "+{part}",
   "search_input_fold_both": "+{filters}，{words}",
+  "search_completion_keys_heading": "缩小搜索范围",
+  "search_completion_key_tag": "带有某个标签",
+  "search_completion_key_author": "某位作者",
+  "search_completion_key_year": "某一年或某段年份",
+  "search_completion_key_type": "某种条目类型",
+  "search_completion_key_collection": "某个分类中",
+  "search_completion_key_color": "含有某种标注颜色",
+  "search_completion_key_exclude": "去掉某个词或条件",
+  "search_completion_heading_library": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "Zotero 文库中的标签",
+        "key=author": "Zotero 文库中的作者",
+        "key=year": "Zotero 文库中的年份",
+        "key=type": "Zotero 文库中的条目类型",
+        "key=collection": "Zotero 文库中的分类",
+        "key=*": "Zotero 文库中的标注颜色"
+      }
+    }
+  ],
+  "search_completion_heading_match": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "匹配文献中的标签",
+        "key=author": "匹配文献中的作者",
+        "key=year": "匹配文献中的年份",
+        "key=type": "匹配文献中的条目类型",
+        "key=collection": "匹配文献中的分类",
+        "key=*": "匹配文献中的标注颜色"
+      }
+    }
+  ],
+  "search_completion_papers": [
+    {
+      "declarations": ["input papers", "input papersText"],
+      "selectors": ["papersText"],
+      "match": {
+        "papersText=*": "{papersText} 篇文献"
+      }
+    }
+  ],
+  "search_completion_reading": "正在读取 Zotero 文库…",
+  "search_completion_failed": "ZotLit 无法读取可选的值。你仍可以直接输入。",
+  "search_completion_nothing_library": "Zotero 文库中没有合适的值。",
+  "search_completion_nothing_match": "匹配的文献中没有合适的值。",
+  "search_completion_more": "继续输入以查找更多。",
+  "search_completion_author_names": "{count} 个姓名",
+  "search_completion_year_in": "{year} 年",
+  "search_completion_year_from": "{year} 年及以后",
+  "search_completion_year_until": "{year} 年及以前",
+  "search_completion_year_between": "{from} 至 {to} 年",
+  "search_completion_year_decade": "{decade} 年代",
+  "search_completion_year_open": "{year} 年至…",
+  "search_completion_year_open_note": "输入结束年份",
+  "search_completion_year_swapped_note": "较早的年份在前",
+  "search_completion_year_this": "今年",
+  "search_completion_year_last": "最近 {count} 年",
+  "search_completion_year_before": "{year} 年以前",
+  "search_completion_year_only": "这些文献都是 {year} 年的。",
+  "search_completion_year_hint_example": "输入年份，如 2019，或一段年份，如 2015..2023。",
+  "search_completion_year_hint_last": "输入结束年份。",
+  "search_completion_year_hint_digits": "请输入四位数的结束年份。",
+  "search_completion_chart_idle": "选择某一年，或拖动选择一段年份",
+  "search_completion_chart_keys": "←→ 年份，Shift 选一段",
+  "search_completion_chart_label": "各年份的文献，{from} 至 {to} 年。{chosen}：{papers}。用左右方向键选择年份，按住 Shift 选择一段年份。",
   "query_view_no_views_match": "没有匹配的视图。",
   "query_view_add_view": "添加视图",
   "query_view_new_view_name": "视图",

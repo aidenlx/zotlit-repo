@@ -26,7 +26,9 @@ export interface ValuePlace extends Span {
   readonly _tag: "Value";
   readonly key: SearchKey;
   readonly excluded: boolean;
-  /** The value, or the entry of a list, up to the caret. */
+  /** The value, or the entry of a list. */
+  readonly entry: string;
+  /** The entry up to the caret. */
   readonly typed: string;
   /** The other entries of a list such as `color:red,blue`, before and after the caret. */
   readonly before: readonly string[];
@@ -163,6 +165,7 @@ function valueAt(
   const at = caret - start;
   const entries = searchValueParts(key, inner);
   const own = entries.findIndex((entry) => entry.from <= at && at < entry.to);
+  const typed = inner.slice(entries[own]?.from ?? 0, at);
   const textOf = (entry: Span) => inner.slice(entry.from, entry.to);
   return {
     _tag: "Value",
@@ -173,7 +176,8 @@ function valueAt(
     ),
     from,
     to,
-    typed: inner.slice(entries[own]?.from ?? 0, at),
+    entry: typed + inner.slice(at + PROBE.length, entries[own]?.to),
+    typed,
     before: entries.slice(0, Math.max(own, 0)).map(textOf),
     after: entries.slice(own + 1).map(textOf),
     rest: restOf(probe, marks, caret),
@@ -220,6 +224,8 @@ export function keysFor(
 export interface Completed extends Span {
   readonly insert: string;
   readonly caret: number;
+  /** True when the condition is complete, so the person goes on after it. */
+  readonly done: boolean;
 }
 
 /** False for a value that holds a quote mark: the search text has no form for it. */
@@ -237,27 +243,37 @@ export function writtenValue(key: SearchKey, value: string): string {
     more.length === 0 &&
     unsupported.length === 0 &&
     only?.text === value;
-  return plain ? value : `"${value}"`;
+  return plain || value === "" ? value : `"${value}"`;
 }
 
 export function completeKey({ from, to }: KeyPlace, key: SearchKey): Completed {
   const insert = `${key}:`;
-  return { from, to, insert, caret: from + insert.length };
+  return { from, to, insert, caret: from + insert.length, done: false };
+}
+
+/** Writes the values and leaves the caret at their end, so that the person goes on with them. */
+export function writeValue(
+  { key, from, to }: ValuePlace,
+  values: readonly string[],
+): Completed {
+  const insert = writtenValue(key, values.join(","));
+  return { from, to, insert, caret: from + insert.length, done: false };
 }
 
 /** Writes the values and puts the caret after one space, ready for the next word. */
 export function completeValue(
   text: string,
-  { key, from, to }: ValuePlace,
+  place: ValuePlace,
   values: readonly string[],
 ): Completed {
-  const written = writtenValue(key, values.join(","));
+  const { from, to, insert: written, caret } = writeValue(place, values);
   const next = text.slice(to);
   const closes = /^[)）]/u.test(next);
   return {
     from,
     to,
     insert: closes || /^\s/u.test(next) ? written : `${written} `,
-    caret: from + written.length + (closes ? 0 : 1),
+    caret: caret + (closes ? 0 : 1),
+    done: true,
   };
 }

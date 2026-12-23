@@ -3,7 +3,7 @@ import type {
   SearchValues,
   ValueCount,
 } from "#core/search-input/values.ts";
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 
 import { readCollectionPaths } from "@zotlit/db/item-query";
 import type {
@@ -247,8 +247,11 @@ const authorValues = Effect.fnUntraced(function* ({ papers, typed }: Reads) {
 
 const yearValues = Effect.fnUntraced(function* ({ papers }: Reads) {
   const groups = yield* eachGroup(papers, "date.year");
+  const utc = yield* DateTime.now;
+  const now = DateTime.setZone(utc, DateTime.zoneMakeLocal());
   return {
     key: "year",
+    thisYear: DateTime.toParts(now).year,
     years: groups
       .flatMap(({ value, count }) =>
         typeof value === "number" ? [{ year: value, papers: count }] : [],

@@ -44,7 +44,7 @@ async function searchFor(text: string): Promise<void> {
   await walk.command(run.vaultId, "zotlit:open-search-view");
   await walk.fill(
     run.vaultId,
-    { sel: '[role="searchbox"]', name: run.m.search_view_field_label() },
+    { sel: "[data-search-field]", name: run.m.search_view_field_label() },
     text,
   );
 }
