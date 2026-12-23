@@ -115,7 +115,8 @@ export function menuAfterStillDrag(start: DragEvent): void {
   view.addEventListener("dragend", () => ended.abort(), { signal });
   view.addEventListener(
     "touchend",
-    () => {
+    (event) => {
+      if (event.touches.length > 0) return;
       ended.abort();
       target.dispatchEvent(
         new MouseEvent("contextmenu", {

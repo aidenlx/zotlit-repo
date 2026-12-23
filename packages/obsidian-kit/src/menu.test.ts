@@ -106,7 +106,7 @@ describe("showMenuFromGesture", () => {
 });
 
 describe("menuAfterStillDrag", () => {
-  const press = (isIosApp: boolean, movedTo: number[]) => {
+  const press = (isIosApp: boolean, movedTo: number[], fingersLeft = [0]) => {
     setMockPlatform({ isIosApp });
     const el = trigger(BUTTON);
     const opened: number[][] = [];
@@ -125,13 +125,22 @@ describe("menuAfterStillDrag", () => {
       );
     drag("dragstart", 800);
     for (const x of movedTo) drag("dragover", x);
-    el.dispatchEvent(new Event("touchend", { bubbles: true }));
+    for (const touches of fingersLeft)
+      el.dispatchEvent(
+        Object.assign(new Event("touchend", { bubbles: true }), {
+          touches: Array.from({ length: touches }),
+        }),
+      );
     drag("dragend", 800);
     return opened;
   };
 
   it("opens the menu of the pressed element on iOS when the finger lifts where the drag began", () => {
     expect(press(true, [802])).toEqual([[800, 60]]);
+  });
+
+  it("waits while another finger lifts and the first one holds the element", () => {
+    expect(press(true, [802], [1])).toEqual([]);
   });
 
   it("leaves a drag that moved, and the long press of another platform, alone", () => {
