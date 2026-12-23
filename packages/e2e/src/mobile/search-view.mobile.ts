@@ -12,8 +12,10 @@ import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/serve
 import {
   adb,
   inObsidian,
+  openMenu,
   reverse,
   savedLogcat,
+  screencap,
   screenshot,
   waitForDevice,
 } from "./android.ts";
@@ -110,6 +112,27 @@ const runCommand = (id: string) =>
     { ready: (ran) => ran, what: `the command ${id} to run` },
   );
 
+/** Obsidian 1.16 slides a sidebar in as a native view, and its page reports the final place from the start. Only the screen shows the slide. */
+async function openSearchView() {
+  const closed = await inObsidian(
+    ({ app }) => app.workspace.rightSplit.collapsed,
+    undefined,
+  );
+  const before = await screencap();
+  await runCommand("zotlit:open-search-view");
+  if (!closed) return;
+  let last = before;
+  await waitForDevice(
+    async () => {
+      const shot = await screencap();
+      const rests = !shot.equals(before) && shot.equals(last);
+      last = shot;
+      return rests;
+    },
+    { ready: (rests) => rests, what: "the Search View to slide in" },
+  );
+}
+
 const searchPapers = () =>
   inObsidian(
     ({ app }, { type }) =>
@@ -132,10 +155,10 @@ const searchPapers = () =>
 
 const pointOn = (selector: string, edge: number | null) =>
   inObsidian(
-    (_context, { selector, edge }) => {
-      const target = Array.from(
-        document.querySelectorAll<HTMLElement>(selector),
-      ).find((candidate) => candidate.offsetParent !== null);
+    ({ all }, { selector, edge }) => {
+      const target = all(selector).find(
+        (candidate) => candidate.offsetParent !== null,
+      );
       if (!target) throw new Error(`No ${selector} shows`);
       target.scrollIntoView({ block: "center" });
       const box = target.getBoundingClientRect();
@@ -143,7 +166,7 @@ const pointOn = (selector: string, edge: number | null) =>
         box.left +
         (edge === null ? box.width / 2 : Math.min(box.width / 2, edge));
       const y = box.top + box.height / 2;
-      const hit = document.elementFromPoint(x, y);
+      const hit = target.ownerDocument.elementFromPoint(x, y);
       return {
         x: Math.round(x * devicePixelRatio),
         y: Math.round(y * devicePixelRatio),
@@ -183,15 +206,13 @@ const longPressOn = async (selector: string) => {
 };
 
 /** True while the menu of the paper is open: Obsidian marks the row that a menu belongs to. */
-const paperMenuOpen = () =>
-  inObsidian(
-    (_context, { key }) =>
-      document.querySelector(".menu") !== null &&
-      document.querySelector(
-        `[data-search-paper="${key}"] .has-active-menu`,
-      ) !== null,
+const paperMenuOpen = async () =>
+  (await openMenu()) !== null &&
+  (await inObsidian(
+    ({ all }, { key }) =>
+      all(`[data-search-paper="${key}"] .has-active-menu`).length > 0,
     { key: NOTED.item },
-  );
+  ));
 
 const traceOpens = () =>
   inObsidian(() => {
@@ -292,7 +313,7 @@ describe("The Search View on Android", () => {
       },
     );
 
-    await runCommand("zotlit:open-search-view");
+    await openSearchView();
     await tapOn('[role="searchbox"]');
     await adb(["shell", "input", "text", WORD]);
     const found = await waitForDevice(searchPapers, {
@@ -323,13 +344,13 @@ describe("The Search View on Android", () => {
       what: "a long press on the title to open the menu of the paper",
     });
     await capture("paper-menu");
-    await adb(["shell", "input", "keyevent", "KEYCODE_ESCAPE"]);
+    await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
     await waitForDevice(paperMenuOpen, {
       ready: (open) => !open,
       what: "the menu of the paper to close",
     });
 
-    await runCommand("zotlit:open-search-view");
+    await openSearchView();
     await tapOn(`[data-search-paper="${NOTED.item}"] [data-search-title]`);
     expect(
       await waitForDevice(shownNote, {
@@ -338,7 +359,7 @@ describe("The Search View on Android", () => {
       }),
     ).toBe(NOTE_PATH);
 
-    await runCommand("zotlit:open-search-view");
+    await openSearchView();
     await tapOn(`[data-search-paper="${BARE.item}"] [data-search-title]`);
     expect(
       await waitForDevice(libraryCard, {
@@ -348,7 +369,7 @@ describe("The Search View on Android", () => {
     ).toBe(BARE.title);
     await capture("no-note");
 
-    await runCommand("zotlit:open-search-view");
+    await openSearchView();
     await traceOpens();
     const before = await opens();
     await tapOn(

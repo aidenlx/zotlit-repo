@@ -82,6 +82,12 @@ export async function pymobiledevice3(device, args) {
   return result.stdout.trim();
 }
 
+export async function iosScreen(device, job) {
+  const result = await uvRun(["--with", "pillow==12.0.0", "python", join(HERE, "ios-screen.py"), device.serial, JSON.stringify(job)]);
+  if (result.code !== 0) throw new Error(result.stderr.trim().split("\n").at(-1));
+  return JSON.parse(result.stdout.trim().split("\n").at(-1));
+}
+
 export const TEST_SECRET_PREFIX = "zotlit-test-";
 export const REMOVE_SECRET_GUARD = "delete app.secretStorage.deleteSecret;";
 

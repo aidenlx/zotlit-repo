@@ -12,6 +12,9 @@ import {
   OBSIDIAN_PACKAGE,
   SERIAL,
 } from "@zotlit/scripts/android-emulator";
+import type { ScreenElement } from "@zotlit/scripts/android-screen";
+import { middleOf, readAndroidScreen } from "@zotlit/scripts/android-screen";
+import { QUERY_ALL_WINDOWS } from "@zotlit/scripts/obsidian-windows";
 
 export { adb } from "@zotlit/scripts/android-emulator";
 
@@ -250,15 +253,74 @@ function callbackExpression(
   return `(async()=>JSON.stringify(await (${callback.toString()})(${context},${JSON.stringify(args) ?? "undefined"})))()`;
 }
 
+interface PageContext {
+  app: PageApp;
+  /** On a phone, Obsidian 1.16 puts the settings and the sidebars in windows of their own, and a dialog or a notice in the active window. */
+  all: (selector: string) => HTMLElement[];
+}
+
+const PAGE_CONTEXT = `{
+  app: globalThis.app,
+  all: ${QUERY_ALL_WINDOWS},
+}`;
+
 export async function inObsidian<A, R>(
-  callback: (context: { app: PageApp }, args: A) => R | Promise<R>,
+  callback: (context: PageContext, args: A) => R | Promise<R>,
   args: A,
   timeoutMs?: number,
 ): Promise<R> {
   return (await evaluateIn(await webViewSocket(), "http://localhost/", {
-    expression: callbackExpression(callback, "{app:globalThis.app}", args),
+    expression: callbackExpression(callback, PAGE_CONTEXT, args),
     timeoutMs,
   })) as R;
+}
+
+export interface MenuEntry {
+  title: string;
+  checked: boolean;
+}
+
+/** With its native interface, Obsidian shows a menu that is not in the page. */
+export const nativeMenu = (): Promise<MenuEntry[] | null> =>
+  inObsidian(({ app }) => {
+    const open = Array.from(app.nativeChrome?.menus.menus.values() ?? []).at(
+      -1,
+    );
+    if (!open) return null;
+    return open.menu.items.flatMap(({ titleEl, checked }) =>
+      titleEl
+        ? [{ title: titleEl.textContent.trim(), checked: checked === true }]
+        : [],
+    );
+  }, undefined);
+
+export const openMenu = async (): Promise<MenuEntry[] | null> =>
+  (await nativeMenu()) ??
+  (await inObsidian(({ all }) => {
+    const menu = all(".menu").at(-1);
+    if (!menu) return null;
+    return Array.from(
+      menu.querySelectorAll<HTMLElement>(".menu-item"),
+      (item) => ({
+        title: item.querySelector(".menu-item-title")?.textContent.trim() ?? "",
+        checked: item.classList.contains("mod-checked"),
+      }),
+    );
+  }, undefined));
+
+export const nativeElement = async (
+  name: string,
+): Promise<ScreenElement | undefined> =>
+  (await readAndroidScreen(adb)).find(
+    (element) => element.native && element.name === name,
+  );
+
+export async function tapElement(
+  element: ScreenElement,
+): Promise<{ x: number; y: number }> {
+  const { x, y } = middleOf(element);
+  await adb(["shell", "input", "tap", String(x), String(y)]);
+  return { x, y };
 }
 
 export async function inChrome<A, R>(

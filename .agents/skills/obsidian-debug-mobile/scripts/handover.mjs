@@ -144,14 +144,15 @@ async function end(start, tabs = start?.tabs) {
   const [, answer] = await Promise.all([repairNetwork(start?.wifi, start?.joined), settle(start, tabs)]);
   if (!answer.error) {
     report(answer);
-    reportLostSecrets(start?.secrets, answer.secrets);
+    if (start?.vault === undefined || start.vault === answer.vault) reportLostSecrets(start?.secrets, answer.secrets);
+    else say(`NOT REPAIRED: the hold began in the vault ${start.vault} and ended in ${answer.vault}. When ${answer.vault} is the disposable vault, run disposable-vault.mjs remove in a hold. The secrets of ${start.vault} are not compared: each vault has its own`);
   }
   return answer;
 }
 
 function reportLostSecrets(before = [], now) {
   const lost = before.filter((id) => !id.startsWith(TEST_SECRET_PREFIX) && !now.includes(id));
-  if (lost.length > 0) say(`NOT REPAIRED: ${lost.length} of the ${before.length} secrets of the start of the hold are gone from the keychain, which all vaults of the device use: ${lost.join(", ")}. Tell the owner now: only the owner can enter them again`);
+  if (lost.length > 0) say(`NOT REPAIRED: ${lost.length} of the ${before.length} secrets of the start of the hold are gone from the keychain: ${lost.join(", ")}. Tell the owner now: only the owner can enter them again`);
 }
 
 async function putBack(tabs) {
@@ -206,5 +207,5 @@ if (phase === "end") {
     say(`${answer.vault} holds a build of ${id} that stays after its hold, ${why}`);
   }
   const { wifi, joined } = (await network()) ?? {};
-  writeFileSync(record, JSON.stringify({ token: device.hold.token, hold: device.hold, at: new Date().toISOString(), wifi, joined, tabs: answer.error ? null : answer.tabs, secrets: answer.secrets }));
+  writeFileSync(record, JSON.stringify({ token: device.hold.token, hold: device.hold, at: new Date().toISOString(), wifi, joined, tabs: answer.error ? null : answer.tabs, vault: answer.vault, secrets: answer.secrets }));
 }

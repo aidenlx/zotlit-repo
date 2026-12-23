@@ -18,7 +18,7 @@ import {
 
 import { reloadWindow } from "#window-reload.ts";
 
-const WAIT_MS = 5000;
+export const WAIT_MS = 5000;
 const SETTLE_MS = 150;
 
 export interface Acted {
@@ -469,3 +469,4 @@ export {
   zoteroType,
 } from "./zotero.ts";
 export { raiseMainWindow } from "./focus.ts";
+export { showLoc, WalkError } from "./locator.ts";

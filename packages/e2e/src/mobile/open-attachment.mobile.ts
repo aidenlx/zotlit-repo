@@ -10,8 +10,11 @@ import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api";
 import {
   adb,
   inObsidian,
+  openMenu,
   savedLogcat,
   screenshot,
+  nativeElement,
+  tapElement,
   waitForDevice,
 } from "./android.ts";
 import type { OnlineLibrary } from "./online-library.ts";
@@ -514,42 +517,15 @@ const KEEP_ENTRIES = [
   m.keep_menu_keep(),
 ];
 
-const keepEntries = () =>
-  inObsidian(
-    (_context, { titles }) => {
-      const menu = document.querySelector<HTMLElement>(".menu");
-      if (!menu) return null;
-      const checked = new Set(
-        Array.from(
-          menu.querySelectorAll<HTMLElement>(".mod-checked"),
-          (entry) => entry.innerText.trim(),
-        ),
-      );
-      return menu.innerText
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => titles.includes(line))
-        .map((title) => ({ title, checked: checked.has(title) }));
-    },
-    { titles: KEEP_ENTRIES },
-  );
+const keepEntries = async () =>
+  (await openMenu())?.filter(({ title }) => KEEP_ENTRIES.includes(title)) ??
+  null;
 
-const menuShown = async (what: string) => {
-  const entries = await waitForDevice(keepEntries, {
+const menuShown = (what: string) =>
+  waitForDevice(keepEntries, {
     ready: (shown) => shown !== null && shown.length > 0,
     what,
   });
-  let last = "";
-  await waitForDevice(() => pointOf(".menu *", entries?.[0]?.title ?? null), {
-    ready: (point) => {
-      const still = point.join() === last;
-      last = point.join();
-      return still;
-    },
-    what: `${what}, with its entries in view and still`,
-  });
-  return entries;
-};
 
 const menuClosed = (what: string) =>
   waitForDevice(keepEntries, { ready: (entries) => entries === null, what });
@@ -602,8 +578,10 @@ const paneMenu = async (name: string) => {
 };
 
 const chooseInMenu = async (title: string) => {
-  const [x, y] = await pointOf(".menu *", title);
-  await adb(["shell", "input", "tap", x, y]);
+  const native = await nativeElement(title);
+  if (native) await tapElement(native);
+  else
+    await adb(["shell", "input", "tap", ...(await pointOf(".menu *", title))]);
   await menuClosed(`the menu to close after ${title}`);
 };
 

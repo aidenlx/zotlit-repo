@@ -2,7 +2,18 @@ import type { Loc } from "#walk/locator.ts";
 import type { Request, WalkDriver } from "#walk/session.ts";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { adb, screencap, topActivity, waitForDevice } from "./android.ts";
+import type { ScreenElement } from "@zotlit/scripts/android-screen";
+import { readAndroidScreen } from "@zotlit/scripts/android-screen";
+
+import {
+  adb,
+  nativeElement,
+  nativeMenu,
+  screencap,
+  tapElement,
+  topActivity,
+  waitForDevice,
+} from "./android.ts";
 import { recordTap } from "./walk-recording.ts";
 
 import * as desktop from "#walk/walk.ts";
@@ -34,8 +45,8 @@ const METRICS = `(() => {
   };
 })()`;
 
-async function tapPoint(vaultId: string, loc: Loc) {
-  const { window, at } = await desktop.resolve(vaultId, loc);
+async function tapPoint(vaultId: string, loc: Loc, timeout?: number) {
+  const { window, at } = await desktop.resolve(vaultId, loc, timeout);
   const metrics = await desktop.inWindow(window, (session) =>
     desktop.evaluate<ScreenMetrics>(session, METRICS),
   );
@@ -83,8 +94,42 @@ async function mainWindowIfAny(vaultId: string) {
   }
 }
 
+async function nativeTarget(loc: Loc) {
+  const name =
+    typeof loc === "string" ? undefined : (loc.name ?? loc.label ?? loc.text);
+  return name === undefined ? undefined : await nativeElement(name);
+}
+
+/** An open native menu covers the pages, so it comes first. */
+async function find<T>(
+  loc: Loc,
+  inPages: () => Promise<T>,
+  timeout = desktop.WAIT_MS,
+): Promise<{ page: T } | { native: ScreenElement }> {
+  const end = performance.now() + timeout;
+  for (;;) {
+    const entry = (await nativeMenu()) && (await nativeTarget(loc));
+    if (entry) return { native: entry };
+    try {
+      return { page: await inPages() };
+    } catch (error) {
+      if (!(error instanceof desktop.WalkError)) throw error;
+      const native = await nativeTarget(loc);
+      if (native) return { native };
+      if (performance.now() > end) throw error;
+    }
+  }
+}
+
 async function click(vaultId: string, loc: Loc): Promise<desktop.Acted> {
-  const { window, x, y } = await tapPoint(vaultId, loc);
+  const target = await find(loc, () => tapPoint(vaultId, loc, 0));
+  if ("native" in target) {
+    const { x, y } = await tapElement(target.native);
+    recordTap(x, y, 400);
+    await delay(500);
+    return { window: await mainWindowIfAny(vaultId) };
+  }
+  const { window, x, y } = target.page;
   recordTap(x, y, 400);
   await adb(["shell", "input", "tap", String(x), String(y)]);
   await delay(500);
@@ -106,6 +151,53 @@ async function rightClick(vaultId: string, loc: Loc): Promise<desktop.Acted> {
   ]);
   await delay(250);
   return { window };
+}
+
+async function sees(
+  vaultId: string,
+  loc: Loc,
+  timeout?: number,
+): Promise<desktop.Acted> {
+  const target = await find(loc, () => desktop.sees(vaultId, loc, 0), timeout);
+  return "page" in target
+    ? target.page
+    : { window: await mainWindowIfAny(vaultId) };
+}
+
+async function gone(
+  vaultId: string,
+  loc: Loc,
+  timeout?: number,
+): Promise<desktop.Acted> {
+  await waitForDevice(() => nativeTarget(loc), {
+    ready: (native) => native === undefined,
+    what: `Still visible in the native interface: ${desktop.showLoc(loc)}`,
+    timeoutMs: timeout,
+  });
+  return await desktop.gone(vaultId, loc, timeout);
+}
+
+async function snapshot(
+  vaultId: string,
+  within?: string,
+): ReturnType<typeof desktop.snapshot> {
+  const windows = await desktop.snapshot(vaultId, within);
+  if (within !== undefined) return windows;
+  const native = (await readAndroidScreen(adb)).filter(
+    (element) => element.native,
+  );
+  return [
+    {
+      window: "native interface, front to back",
+      rows: native.map(({ name }) => ({
+        role: "native",
+        name,
+        element: "Android view",
+        leaf: null,
+      })),
+    },
+    ...windows,
+  ];
 }
 
 async function doubleClick(): Promise<desktop.Acted> {
@@ -265,6 +357,9 @@ export const androidWalk: WalkDriver = {
   fill,
   reload,
   press,
+  sees,
+  gone,
+  snapshot,
   screenshot,
   prepare,
 };
