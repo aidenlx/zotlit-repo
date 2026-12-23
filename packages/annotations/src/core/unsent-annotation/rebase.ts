@@ -4,16 +4,7 @@ import type {
   UnitChanges,
   UnitFields,
 } from "./model.ts";
-import { mapChanges, unitsOf, valueOf } from "./model.ts";
-
-export function wholeAnnotation(fields: UnitFields): UnitChanges {
-  return Object.fromEntries(
-    unitsOf(fields).flatMap((unit) => {
-      const to = valueOf(fields, unit);
-      return to === null ? [] : [[unit, { seen: null, to }]];
-    }),
-  );
-}
+import { mapChanges, valueOf } from "./model.ts";
 
 export function rebased(
   changes: UnitChanges,

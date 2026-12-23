@@ -1,93 +1,58 @@
 import type {
   ServerCopy,
-  Unit,
   UnitFields,
-  UnitValue,
 } from "#core/unsent-annotation/model.ts";
 
-import { unitsOf, valueOf } from "#core/unsent-annotation/model.ts";
-
-export const UNITS = ["mark", "color", "comment", "tag:t"] as const;
-
-interface WriteRecord {
-  key: string;
-  unit: Unit;
-  value: UnitValue;
-  at: number;
+export interface Zotero {
+  readonly version: number;
+  readonly item: ServerCopy | null;
+  readonly writable: boolean;
+  readonly removedBy: "computer" | "device" | null;
 }
 
-interface SaveRequest {
-  version: number;
-  fields: UnitFields;
-  trashed?: boolean;
+export type Answer =
+  | { readonly kind: "saved"; readonly item: ServerCopy }
+  | { readonly kind: "deleted"; readonly version: number }
+  | { readonly kind: "stale" }
+  | { readonly kind: "refused" };
+
+export const liveItem = ({ item }: Zotero): ServerCopy | null =>
+  item && !item.trashed ? item : null;
+
+/**
+ * The version rules of zotero-dataserver: `checkJSONObjectVersion` in
+ * model/API.inc.php, `checkSingleObjectWriteVersion` in
+ * controllers/ApiController.php. A create with no position gets no refusal: the
+ * server stores an empty one (`getAnnotationField` in model/Item.inc.php).
+ */
+export function saveItem(
+  zotero: Zotero,
+  request: { version: number; fromTrash: boolean; fields: UnitFields },
+): readonly [Zotero, Answer] {
+  const { item: before, writable } = zotero;
+  if (!writable) return [zotero, { kind: "refused" }];
+  if (before ? before.version > request.version : request.version > 0)
+    return [zotero, { kind: "stale" }];
+  const version = zotero.version + 1;
+  const item = {
+    version,
+    fields: { ...before?.fields, ...request.fields },
+    trashed: !request.fromTrash && before?.trashed === true,
+  };
+  const removedBy = item.trashed ? zotero.removedBy : null;
+  return [{ ...zotero, version, item, removedBy }, { kind: "saved", item }];
 }
 
-type Answer =
-  | { kind: "saved"; item: ServerCopy; before: ServerCopy | null }
-  | { kind: "deleted"; version: number; before: ServerCopy }
-  | { kind: "stale" }
-  | { kind: "refused" };
-
-/** The version rules of zotero-dataserver: `checkJSONObjectVersion` in model/API.inc.php, `checkSingleObjectWriteVersion` in controllers/ApiController.php. */
-export class ZoteroModel {
-  version = 10;
-  now = 0;
-  writable = true;
-  readonly items = new Map<string, ServerCopy>();
-  readonly deletions = new Map<string, number>();
-  readonly writes: WriteRecord[] = [];
-
-  save(key: string, request: SaveRequest): Answer {
-    return this.writable ? this.#save(key, request) : { kind: "refused" };
-  }
-
-  delete(key: string, version: number): Answer {
-    return this.writable ? this.#delete(key, version) : { kind: "refused" };
-  }
-
-  saveOnComputer(key: string, fields: UnitFields, trashed?: boolean): void {
-    this.#save(key, {
-      version: this.items.get(key)?.version ?? 0,
-      fields,
-      trashed,
-    });
-  }
-
-  deleteOnComputer(key: string): void {
-    this.#delete(key, this.items.get(key)!.version);
-  }
-
-  live(key: string): ServerCopy | null {
-    const item = this.items.get(key);
-    return item && !item.trashed ? item : null;
-  }
-
-  #save(key: string, { version, fields, trashed }: SaveRequest): Answer {
-    const before = this.items.get(key) ?? null;
-    if (before ? before.version > version : version > 0)
-      return { kind: "stale" };
-    const item: ServerCopy = {
-      version: ++this.version,
-      fields: { ...before?.fields, ...fields },
-      trashed: trashed ?? before?.trashed ?? false,
-    };
-    this.items.set(key, item);
-    this.deletions.delete(key);
-    for (const unit of before ? unitsOf(fields) : UNITS)
-      this.writes.push({
-        key,
-        unit,
-        value: valueOf(fields, unit),
-        at: this.now,
-      });
-    return { kind: "saved", item, before };
-  }
-
-  #delete(key: string, version: number): Answer {
-    const before = this.items.get(key);
-    if (!before || before.version > version) return { kind: "stale" };
-    this.items.delete(key);
-    this.deletions.set(key, ++this.version);
-    return { kind: "deleted", version: this.version, before };
-  }
+export function deleteItem(
+  zotero: Zotero,
+  expected: number,
+): readonly [Zotero, Answer] {
+  const { item, writable } = zotero;
+  if (!writable) return [zotero, { kind: "refused" }];
+  if (!item || item.version > expected) return [zotero, { kind: "stale" }];
+  const version = zotero.version + 1;
+  return [
+    { ...zotero, version, item: null, removedBy: "device" },
+    { kind: "deleted", version },
+  ];
 }

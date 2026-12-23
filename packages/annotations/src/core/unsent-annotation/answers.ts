@@ -15,8 +15,9 @@ import {
   unitsOf,
   valueOf,
   wantedFields,
+  withUnknownCopy,
 } from "./model.ts";
-import { rebased, wholeAnnotation } from "./rebase.ts";
+import { rebased } from "./rebase.ts";
 
 export type SendableAnnotation = UnsentAnnotation & {
   readonly wish: SaveWish | DeleteWish;
@@ -135,14 +136,7 @@ export function found(
   if (newlyTrashed) {
     if (unitsOf(wish.changes).length === 0)
       return { ...base, wish: { kind: "absent" } };
-    return {
-      ...base,
-      wish: {
-        kind: "deleted-there",
-        changes,
-        full: { ...item.fields, ...wantedFields(wish.changes) },
-      },
-    };
+    return { ...base, wish: { kind: "deleted-there", changes } };
   }
   return { ...base, wish: { ...wish, changes, delivery: READY } };
 }
@@ -157,25 +151,21 @@ export function missing(
     ...record,
     libraryVersion: Math.max(record.libraryVersion, libraryVersion),
   };
-  if (wish.kind === "delete")
-    return { ...base, server: "unknown", wish: { kind: "absent" } };
+  if (wish.kind === "delete") return { ...base, wish: { kind: "absent" } };
   if (!copy) return { ...base, wish: { ...wish, delivery: READY } };
-  const full = { ...copy.fields, ...wantedFields(wish.changes) };
+  const whole = withUnknownCopy(base, {
+    ...copy.fields,
+    ...wantedFields(wish.changes),
+  });
   const ownDelete =
     wish.delivery.kind === "unanswered" && wish.delivery.request === "delete";
-  if (ownDelete || copy.trashed)
-    return {
-      ...base,
-      server: "unknown",
-      wish: { kind: "save", changes: wholeAnnotation(full), delivery: READY },
-    };
+  if (ownDelete || copy.trashed) return whole;
   return {
-    ...base,
-    server: "unknown",
+    ...whole,
     wish:
       unitsOf(wish.changes).length === 0
         ? { kind: "absent" }
-        : { kind: "deleted-there", changes: wish.changes, full },
+        : { kind: "deleted-there", changes: whole.wish.changes },
   };
 }
 

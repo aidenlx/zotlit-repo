@@ -1,3 +1,4 @@
+import { opened } from "./gestures.ts";
 import type { UnsentAnnotation } from "./model.ts";
 import { openUnsentStore } from "./store.ts";
 
@@ -6,19 +7,11 @@ import { check } from "#__fixtures__/excerpt-image/check.ts";
 const recordOf = (
   key: string,
   { userID = 1, comment = "first" } = {},
-): UnsentAnnotation => ({
-  key,
-  userID,
-  attachmentKey: "ATTACHMT",
-  type: "highlight",
-  server: "never-sent",
-  wish: {
-    kind: "save",
-    changes: { comment: { seen: null, to: comment } },
-    delivery: { kind: "ready" },
-  },
-  libraryVersion: 0,
-});
+): UnsentAnnotation =>
+  opened(
+    { key, userID, attachmentKey: "ATTACHMT", type: "highlight" },
+    { version: 1, fields: { comment }, trashed: false },
+  );
 
 const rejects = async (run: () => Promise<unknown>) => {
   try {

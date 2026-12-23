@@ -1,4 +1,8 @@
+import type { Brand } from "effect";
+
 import type { ResolvedAnnotationTypeName } from "@zotlit/db";
+
+import type { NewAnnotationKey } from "./new-key.ts";
 
 export type Unit = "mark" | "color" | "comment" | `tag:${string}`;
 
@@ -12,7 +16,9 @@ export interface ServerCopy {
   readonly trashed: boolean;
 }
 
-export type ServerState = ServerCopy | "never-sent" | "unknown";
+type NoCopy = ("never-sent" | "unknown") & Brand.Brand<"NoCopy">;
+
+export type ServerState = ServerCopy | NoCopy;
 
 export interface UnitChange {
   readonly seen: UnitValue;
@@ -51,11 +57,7 @@ export type DeleteWish = {
 export type Wish =
   | SaveWish
   | DeleteWish
-  | {
-      readonly kind: "deleted-there";
-      readonly changes: UnitChanges;
-      readonly full: UnitFields;
-    }
+  | { readonly kind: "deleted-there"; readonly changes: UnitChanges }
   | { readonly kind: "absent" };
 
 export interface AnnotationIdentity {
@@ -75,8 +77,8 @@ export type NextStep = "read" | "save" | "delete";
 
 export const READY: Delivery = { kind: "ready" };
 
-export const unitsOf = (fields: UnitFields | UnitChanges): Unit[] =>
-  Object.keys(fields) as Unit[];
+export const unitsOf = (of: Readonly<Partial<Record<Unit, unknown>>>): Unit[] =>
+  Object.keys(of) as Unit[];
 
 export const valueOf = (fields: UnitFields, unit: Unit): UnitValue =>
   fields[unit] ?? null;
@@ -98,6 +100,40 @@ export const wantedFields = (changes: UnitChanges): UnitFields =>
 
 export const copyOf = ({ server }: UnsentAnnotation): ServerCopy | null =>
   typeof server === "string" ? null : server;
+
+type Unsaved = UnsentAnnotation & { readonly wish: SaveWish };
+
+export function created(
+  identity: AnnotationIdentity & { readonly key: NewAnnotationKey },
+  fields: UnitFields,
+): Unsaved {
+  return withNoCopy({ ...identity, libraryVersion: 0 }, "never-sent", fields);
+}
+
+/** Zotero can have the annotation, for example in its trash. */
+export const withUnknownCopy = (
+  base: Omit<UnsentAnnotation, "server" | "wish">,
+  fields: UnitFields,
+): Unsaved => withNoCopy(base, "unknown", fields);
+
+/** With no copy from Zotero, the changes must hold the whole annotation. */
+function withNoCopy(
+  base: Omit<UnsentAnnotation, "server" | "wish">,
+  server: "never-sent" | "unknown",
+  fields: UnitFields,
+): Unsaved {
+  const changes = Object.fromEntries(
+    unitsOf(fields).flatMap((unit) => {
+      const to = valueOf(fields, unit);
+      return to === null ? [] : [[unit, { seen: null, to }]];
+    }),
+  );
+  return {
+    ...base,
+    server: server as NoCopy,
+    wish: { kind: "save", changes, delivery: READY },
+  };
+}
 
 export const inTrash = (record: UnsentAnnotation): boolean =>
   copyOf(record)?.trashed === true;
@@ -160,6 +196,7 @@ export function shownFields(
   const { wish } = record;
   switch (wish.kind) {
     case "save":
+    case "deleted-there":
       return {
         ...newestCopy(record, row)?.fields,
         ...wantedFields(wish.changes),
@@ -168,8 +205,6 @@ export function shownFields(
       return (
         wish.theirs ?? (wish.delivery.kind === "refused" ? wish.saw : null)
       );
-    case "deleted-there":
-      return wish.full;
     case "absent":
       return null;
   }

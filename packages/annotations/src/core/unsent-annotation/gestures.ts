@@ -18,26 +18,13 @@ import {
   READY,
   shownFields,
   valueOf,
+  withUnknownCopy,
 } from "./model.ts";
-import type { NewAnnotationKey } from "./new-key.ts";
-import { wholeAnnotation } from "./rebase.ts";
 
 export interface UnitEdit {
   readonly unit: Unit;
   readonly from: UnitValue;
   readonly to: UnitValue;
-}
-
-export function created(
-  identity: AnnotationIdentity & { readonly key: NewAnnotationKey },
-  fields: UnitFields,
-): UnsentAnnotation {
-  return {
-    ...identity,
-    server: "never-sent",
-    wish: { kind: "save", changes: wholeAnnotation(fields), delivery: READY },
-    libraryVersion: 0,
-  };
 }
 
 export function opened(
@@ -76,7 +63,6 @@ export function edited(
         wish: {
           ...wish,
           changes: withEdit(wish, edit, copyOf(record)),
-          full: { ...wish.full, [edit.unit]: edit.to },
         },
       };
     case "save":
@@ -126,7 +112,7 @@ export function erased(
         ...record,
         wish: {
           kind: "delete",
-          saw: wish.full,
+          saw: shownFields(record, row) ?? {},
           changes: wish.changes,
           theirs: null,
           delivery: READY,
@@ -164,12 +150,10 @@ export function undeleted(
   fields: UnitFields,
 ): UnsentAnnotation {
   if (!record || record.wish.kind === "absent")
-    return {
-      ...identity,
-      server: "unknown",
-      wish: { kind: "save", changes: wholeAnnotation(fields), delivery: READY },
-      libraryVersion: record?.libraryVersion ?? 0,
-    };
+    return withUnknownCopy(
+      { ...identity, libraryVersion: record?.libraryVersion ?? 0 },
+      fields,
+    );
   if (record.wish.kind !== "delete") return record;
   return kept(record, record.wish);
 }
@@ -200,11 +184,7 @@ export function answered(
   if (choice === "zotero") return { ...record, wish: { kind: "absent" } };
   return {
     ...record,
-    wish: {
-      kind: "save",
-      changes: copyOf(record) ? wish.changes : wholeAnnotation(wish.full),
-      delivery: READY,
-    },
+    wish: { kind: "save", changes: wish.changes, delivery: READY },
   };
 }
 
