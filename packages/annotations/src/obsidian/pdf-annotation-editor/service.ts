@@ -56,6 +56,7 @@ import { toolColorStore } from "./tools.ts";
 
 import { PdfReads } from "#core/pdf-annotation-editor/reads.ts";
 import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
+import { addHistoryEntries } from "#obsidian/annotation-repository/menu.ts";
 import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import { ATTACHMENT_SOURCE_OWNER } from "#obsidian/pdf-reader/attachment-source.ts";
@@ -392,6 +393,13 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           Effect.sync(() => api.addExtension(extension)),
           (remove) => Effect.sync(remove),
         ),
+      );
+      yield* workspace.onLeafMenu((menu, leaf) =>
+        Effect.sync(() => {
+          const binding = bindings.get(leaf.view);
+          if (binding?.filePath === null)
+            addHistoryEntries(menu, binding, { annotations, bridge });
+        }),
       );
       yield* forkEach(workspace.changes, (event) => {
         if (event._tag === "css-change") forgetInterfaceFonts();
