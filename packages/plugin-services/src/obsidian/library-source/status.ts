@@ -71,6 +71,12 @@ export function accountStepOf(
     : null;
 }
 
+export function awaitsConnection(status: OnlineLibraryStatus): boolean {
+  return (
+    accountWithoutKeyOf(status) !== null || accountStepOf(status) === "connect"
+  );
+}
+
 export function deviceKeyRefused(status: OnlineLibraryStatus): boolean {
   return status.kind === "running" && !status.fromAccount && keyRefused(status);
 }

@@ -422,7 +422,12 @@ const closeSettings = () =>
     app.setting.close();
   }, undefined);
 
-export async function signInAndConnect(
+export const connectionReads = (cloud: Cloud): number =>
+  cloud
+    .apiRequests()
+    .filter((request) => request === "GET /v1/zotero_connection").length;
+
+export async function signInAndConnectAfterEarlyReturns(
   cloud: Cloud,
   connect: () => void,
 ): Promise<void> {
@@ -458,9 +463,36 @@ export async function signInAndConnect(
     ready: (top) => top === CUSTOM_TAB,
     what: "the account page to open in the in-app browser",
   });
-  connect();
+  const signedIn = connectionReads(cloud);
+  const readAtReturn = (visit: number) =>
+    waitForDevice(() => Promise.resolve(connectionReads(cloud) - signedIn), {
+      ready: (reads) => reads === visit,
+      what: `one request for the connection at return ${visit}`,
+    });
   await leaveInAppBrowser("Obsidian to come back from the account page");
+  await readAtReturn(1);
+  await visitAnotherApp();
+  await readAtReturn(2);
+  await visitAnotherApp(connect);
+  await readAtReturn(3);
   await closeSettings();
+}
+
+async function visitAnotherApp(there = () => {}): Promise<void> {
+  await adb(["shell", "input", "keyevent", "KEYCODE_HOME"]);
+  await waitForDevice(
+    () => inObsidian(() => document.visibilityState, undefined),
+    {
+      ready: (state) => state === "hidden",
+      what: "another app to cover Obsidian",
+    },
+  );
+  there();
+  await adb(["shell", "am", "start", "-n", OBSIDIAN]);
+  await waitForDevice(topActivity, {
+    ready: (top) => top === OBSIDIAN,
+    what: "Obsidian to come back from another app",
+  });
 }
 
 export async function signOutFromSettings(): Promise<void> {

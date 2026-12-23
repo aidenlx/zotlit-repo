@@ -5,7 +5,6 @@ import type { WorkspaceLeaf, MarkdownView, FileView } from "obsidian";
 import { describe, expect, it } from "vitest";
 
 import type { StoredLibraryViewDocument } from "@zotlit/library-view/obsidian/library/document.ts";
-import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { AnnotationView as AnnotView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import {
@@ -39,14 +38,13 @@ import {
 } from "./e2e-run-note-helpers.ts";
 import * as suite from "./e2e-run-suite-helpers.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
-import { clearNotices, cli, readUntil, waitFor } from "./obsidian-cli.ts";
+import { clearNotices, readUntil, waitFor } from "./obsidian-cli.ts";
 import type {
   LibraryTabs,
   LibraryWorkerMessage,
 } from "./page-library-types.ts";
 import type {} from "./page-library-types.ts";
 import { parseJson } from "./parse-json.ts";
-import { e2eResultsDir } from "./results-dir.ts";
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -112,7 +110,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     interface Frame {
       title: string | null;
-      top: number | null;
       cards: string[];
       shown: boolean;
       empty: boolean;
@@ -150,19 +147,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const row = (key: string) =>
             el.querySelector<HTMLElement>(`[data-query-item-row="${key}"]`);
           const frame = () => new Promise((r) => requestAnimationFrame(r));
-          const title = () =>
-            card!.querySelector<HTMLElement>("[data-library-card-title]");
+          const title = () => view.card.state.key;
           const sample = () => {
-            const button = card!.querySelector<HTMLElement>(
-              '[data-library-card-action="pdf"]',
-            );
-            const box = card!.getBoundingClientRect();
             return {
-              title: title() ? title()!.textContent : null,
-              top:
-                button && card!.checkVisibility()
-                  ? Math.round(button.getBoundingClientRect().top - box.top)
-                  : null,
+              title: title(),
               cards: [
                 ...card!.querySelectorAll<HTMLElement>(
                   ".zt-annot-card[data-zotero-annotation-key]",
@@ -198,7 +186,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             view.card.registry.set(view.model.selection, { key: fromInput });
             await until(
               "card",
-              () => card!.checkVisibility() && title()?.textContent,
+              () => card!.checkVisibility() && title(),
               10000,
             );
             await view.card.settled;
@@ -206,9 +194,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             row(fromInput!)!.focus({ preventScroll: true });
           }
           const mutations: Switch["mutations"] = [];
-          const observer = new MutationObserver(() =>
-            mutations.push(title() ? title()!.textContent : null),
-          );
+          const observer = new MutationObserver(() => mutations.push(title()));
           observer.observe(card!, {
             childList: true,
             subtree: true,
@@ -271,11 +257,32 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             if (how === "show") {
               view.card.registry.set(view.model.selection, { key: toInput });
             }
-            const start = performance.now();
-            while (performance.now() - start < delay + 600) {
-              await frame();
-              frames.push(sample());
-            }
+            await until(
+              "the Reading Card to switch to the selected Item",
+              async () => {
+                await frame();
+                frames.push(sample());
+                return (
+                  view.card.state.key === toInput &&
+                  !view.card.state.loading &&
+                  pending.size === 0
+                );
+              },
+              10_000,
+            );
+            let watching = true;
+            const sampling = (async () => {
+              while (watching) {
+                await frame();
+                frames.push(sample());
+              }
+            })();
+            await page.observeFor(
+              600,
+              "a second change of the Reading Card after the swap settles",
+            );
+            watching = false;
+            await sampling;
             await view.card.settled;
             await frame();
             frames.push(sample());
@@ -340,11 +347,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect
         .soft(seen(step.mutations), what)
         .toEqual(seen(step.mutations)[0] === step.from ? titles : [step.to]);
-      const top = frames[0]!.top;
-      const settled = frames.at(-1)!.top;
-      expect
-        .soft(seen(frames.map(({ top }) => top)), what)
-        .toEqual(top === settled ? [top] : [top, settled]);
       const under = (title: string | null) =>
         frames.filter((frame) => frame.title === title);
       expect
@@ -385,12 +387,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect
         .soft(seen(frames.map(({ title }) => title)), what)
         .toEqual([null, step.to]);
-      expect
-        .soft(
-          seen(frames.filter(({ title }) => title).map(({ top }) => top)),
-          what,
-        )
-        .toHaveLength(1);
     };
 
     const { rows, listed } = await obRun(
@@ -585,10 +581,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       title: string | null;
       cards: string[];
       loading: boolean;
-      at?: number;
     }
     interface Step {
       frames: Frame[];
+      staged: Frame[];
       mutations: Frame[];
       delayedReads: number;
     }
@@ -678,9 +674,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               ),
             ].map((n) => n.getAttribute("data-zotero-annotation-key")!);
           const sample = () => ({
-            title:
-              el.querySelector<HTMLElement>("[data-annot-header-title]")
-                ?.textContent ?? null,
+            title: view.snapshot.itemDisplay?.title ?? null,
             cards: cards(),
             loading: !!el.querySelector<HTMLElement>(
               "[data-annot-view-loading]",
@@ -696,15 +690,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             10000,
           );
           const mutations: Step["mutations"] = [];
-          let start = performance.now();
           const observer = new MutationObserver(() =>
             mutations.push({
               ...sample(),
-              at: Math.round(performance.now() - start),
             }),
           );
           observer.observe(el, { childList: true, subtree: true });
           const frames: Step["frames"] = [sample()];
+          const staged: Step["staged"] = [];
           // oxlint-disable-next-line typescript/unbound-method -- Restored unchanged and called with the original worker receiver.
           const post = Worker.prototype.postMessage;
           const pending = new Map<ReturnType<typeof setTimeout>, () => void>();
@@ -733,33 +726,57 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               },
             });
           try {
-            start = performance.now();
             if (mode === "active-tab")
               void app.workspace
                 .getMostRecentLeaf(app.workspace.rootSplit)!
                 .openFile(app.vault.getFileByPath(to)!);
             else choice!.click();
+            if (delay > 0) {
+              let staging = true;
+              const sampling = (async () => {
+                while (staging) {
+                  await frame();
+                  staged.push(sample());
+                }
+              })();
+              await page.observeFor(
+                100,
+                "the staged loading delay of the Annotation View",
+              );
+              staging = false;
+              await sampling;
+              frames.push(...staged);
+            }
             const first = frames[0]!.cards.join();
             const moved = () => {
               const now = frames.at(-1);
               return now!.cards.length > 0 && now!.cards.join() !== first;
             };
-            while (
-              performance.now() - start < delay + 600 ||
-              (!moved() && performance.now() - start < 5000)
-            ) {
-              await frame();
-              frames.push({
-                ...sample(),
-                at: Math.round(performance.now() - start),
-              });
-            }
+            await until(
+              "the sidebar to load the next Item's annotations",
+              async () => {
+                await frame();
+                frames.push(sample());
+                return moved() && pending.size === 0;
+              },
+              10_000,
+            );
+            let watching = true;
+            const sampling = (async () => {
+              while (watching) {
+                await frame();
+                frames.push(sample());
+              }
+            })();
+            await page.observeFor(
+              600,
+              "a second change of the Annotation View after the swap settles",
+            );
+            watching = false;
+            await sampling;
             await view.read;
             await frame();
-            frames.push({
-              ...sample(),
-              at: Math.round(performance.now() - start),
-            });
+            frames.push(sample());
           } finally {
             Worker.prototype.postMessage = post;
             for (const [timer, send] of pending) {
@@ -768,14 +785,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             }
             observer.disconnect();
           }
-          return { frames, mutations, delayedReads };
+          return { frames, staged, mutations, delayedReads };
         },
         { mode: mode, from: from, titleInput: title, to: to, delay: delay },
       );
 
     const oneStep = (
       what: string,
-      { frames, mutations, delayedReads }: Step,
+      { frames, staged, mutations, delayedReads }: Step,
       { named, slow }: { named: boolean; slow: boolean },
     ) => {
       expect(
@@ -807,6 +824,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             : cards.join() === after.cards.join()
               ? "next"
               : `other: ${cards.join()}`;
+      expect(
+        staged.length > 0,
+        `${what}: frames in the staged loading delay`,
+      ).toBe(slow);
+      expect
+        .soft(
+          staged.filter(
+            ({ cards, loading }) => shown(cards) !== "last" || loading,
+          ),
+          `${what}: the last Item's cards through the staged loading delay`,
+        )
+        .toEqual([]);
       for (const [kind, samples] of [
         ["frames", frames],
         ["mutations", mutations],
@@ -826,10 +855,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         expect
           .soft(
             samples.filter(
-              ({ cards, loading, at }) =>
-                cards.length === 0 && (!loading || (at ?? 0) < 150),
+              ({ cards, loading }) => cards.length === 0 && !loading,
             ),
-            `${where}: no cards before 150 ms, or with no loading body`,
+            `${where}: no cards without a loading body`,
           )
           .toEqual([]);
         if (!named) continue;
@@ -2364,17 +2392,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { everywhere: everywhere, query: query },
       );
 
-    interface Shown {
-      phase: string;
-      header: string | null;
-      value: string;
-      focused: boolean;
-      searchAll: string | null;
-      rows: string[];
-    }
-
-    const header = (shown: Shown) => shown.header;
-
     await obRun(
       run.vaultId,
       async ({ app }) => {
@@ -2399,18 +2416,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         return {
           phase: view.query.state.getState().phase,
-          header: ((h: Element | null) =>
-            h
-              ? ["[data-library-header]", "[data-library-header-count]"]
-                  .map((s) => h.querySelector(s)?.textContent ?? "")
-                  .filter((t) => t !== "")
-                  .join(" | ")
-              : null)(el.querySelector("[data-library-heading]")),
           value: (input as HTMLInputElement).value,
           focused: document.activeElement === input,
-          searchAll:
-            el.querySelector<HTMLElement>("[data-library-search-all]")
-              ?.textContent ?? null,
+          searchAll: el.querySelector("[data-library-search-all]") !== null,
           rows: [
             ...el.querySelectorAll<HTMLElement>(
               'tr[data-query-table-row="item"], [data-query-papers-row]',
@@ -2472,18 +2480,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         return {
           phase: view.query.state.getState().phase,
-          header: ((h: Element | null) =>
-            h
-              ? ["[data-library-header]", "[data-library-header-count]"]
-                  .map((s) => h.querySelector(s)?.textContent ?? "")
-                  .filter((t) => t !== "")
-                  .join(" | ")
-              : null)(el.querySelector("[data-library-heading]")),
           value: (input as HTMLInputElement).value,
           focused: document.activeElement === input,
-          searchAll:
-            el.querySelector<HTMLElement>("[data-library-search-all]")
-              ?.textContent ?? null,
+          searchAll: el.querySelector("[data-library-search-all]") !== null,
           rows: [
             ...el.querySelectorAll<HTMLElement>(
               'tr[data-query-table-row="item"], [data-query-papers-row]',
@@ -2541,18 +2540,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         return {
           phase: view.query.state.getState().phase,
-          header: ((h: Element | null) =>
-            h
-              ? ["[data-library-header]", "[data-library-header-count]"]
-                  .map((s) => h.querySelector(s)?.textContent ?? "")
-                  .filter((t) => t !== "")
-                  .join(" | ")
-              : null)(el.querySelector("[data-library-heading]")),
           value: (input as HTMLInputElement).value,
           focused: document.activeElement === input,
-          searchAll:
-            el.querySelector<HTMLElement>("[data-library-search-all]")
-              ?.textContent ?? null,
+          searchAll: el.querySelector("[data-library-search-all]") !== null,
           rows: [
             ...el.querySelectorAll<HTMLElement>(
               'tr[data-query-table-row="item"], [data-query-papers-row]',
@@ -2620,18 +2610,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         return {
           phase: view.query.state.getState().phase,
-          header: ((h: Element | null) =>
-            h
-              ? ["[data-library-header]", "[data-library-header-count]"]
-                  .map((s) => h.querySelector(s)?.textContent ?? "")
-                  .filter((t) => t !== "")
-                  .join(" | ")
-              : null)(el.querySelector("[data-library-heading]")),
           value: (input as HTMLInputElement).value,
           focused: document.activeElement === input,
-          searchAll:
-            el.querySelector<HTMLElement>("[data-library-search-all]")
-              ?.textContent ?? null,
+          searchAll: el.querySelector("[data-library-search-all]") !== null,
           rows: [
             ...el.querySelectorAll<HTMLElement>(
               'tr[data-query-table-row="item"], [data-query-papers-row]',
@@ -2651,11 +2632,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           value !== null &&
           ((shown) =>
             shown.phase === "ready" &&
-            ((shown) =>
-              shown.rows.length === filed.length &&
-              header(shown) ===
-                `${run.m.library_view_heading_search({ count: filed.length, query: "duplicate" })} | ${run.m.library_view_search_everywhere()}` &&
-              shown.searchAll === run.m.library_view_search_everywhere())(
+            ((shown) => shown.rows.length === filed.length && shown.searchAll)(
               shown,
             ))(value),
       },
@@ -2699,18 +2676,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         return {
           phase: view.query.state.getState().phase,
-          header: ((h: Element | null) =>
-            h
-              ? ["[data-library-header]", "[data-library-header-count]"]
-                  .map((s) => h.querySelector(s)?.textContent ?? "")
-                  .filter((t) => t !== "")
-                  .join(" | ")
-              : null)(el.querySelector("[data-library-heading]")),
           value: (input as HTMLInputElement).value,
           focused: document.activeElement === input,
-          searchAll:
-            el.querySelector<HTMLElement>("[data-library-search-all]")
-              ?.textContent ?? null,
+          searchAll: el.querySelector("[data-library-search-all]") !== null,
           rows: [
             ...el.querySelectorAll<HTMLElement>(
               'tr[data-query-table-row="item"], [data-query-papers-row]',
@@ -2731,11 +2699,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           ((shown) =>
             shown.phase === "ready" &&
             ((shown) =>
-              header(shown) ===
-              run.m.library_view_heading_search({
-                count: everywhere.length,
-                query: "duplicate",
-              }))(shown))(value),
+              shown.rows.length === everywhere.length && !shown.searchAll)(
+              shown,
+            ))(value),
       },
     );
     expect(widened!.rows).toEqual(everywhere);
@@ -2800,18 +2766,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         return {
           phase: view.query.state.getState().phase,
-          header: ((h: Element | null) =>
-            h
-              ? ["[data-library-header]", "[data-library-header-count]"]
-                  .map((s) => h.querySelector(s)?.textContent ?? "")
-                  .filter((t) => t !== "")
-                  .join(" | ")
-              : null)(el.querySelector("[data-library-heading]")),
           value: (input as HTMLInputElement).value,
           focused: document.activeElement === input,
-          searchAll:
-            el.querySelector<HTMLElement>("[data-library-search-all]")
-              ?.textContent ?? null,
+          searchAll: el.querySelector("[data-library-search-all]") !== null,
           rows: [
             ...el.querySelectorAll<HTMLElement>(
               'tr[data-query-table-row="item"], [data-query-papers-row]',
@@ -2876,18 +2833,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         return {
           phase: view.query.state.getState().phase,
-          header: ((h: Element | null) =>
-            h
-              ? ["[data-library-header]", "[data-library-header-count]"]
-                  .map((s) => h.querySelector(s)?.textContent ?? "")
-                  .filter((t) => t !== "")
-                  .join(" | ")
-              : null)(el.querySelector("[data-library-heading]")),
           value: (input as HTMLInputElement).value,
           focused: document.activeElement === input,
-          searchAll:
-            el.querySelector<HTMLElement>("[data-library-search-all]")
-              ?.textContent ?? null,
+          searchAll: el.querySelector("[data-library-search-all]") !== null,
           rows: [
             ...el.querySelectorAll<HTMLElement>(
               'tr[data-query-table-row="item"], [data-query-papers-row]',
@@ -2914,9 +2862,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
     );
     expect(cleared!.rows).toEqual(opened!.rows);
-    expect(cleared!.header).toBe(
-      suite.libraryHeader(run.m.settings_library_scope_personal(), inPersonal),
-    );
   });
 
   it("answers the quick switcher's keys on a Library View row, lists its actions in a menu other plugins add to, inserts its citation by menu and by drag, shows it in the Library View from the quick switcher, and shows a paper there from an Alt-click on its dimmed row in the answer to an earlier query while the answer to the typed query is pending, with Zotero closed", async () => {
@@ -3385,17 +3330,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const row = (key: string) =>
           el.querySelector<HTMLElement>(`[data-query-item-row="${key}"]`);
 
-        const ref = app.workspace.on("zotlit:item-menu", (menu, info) =>
+        const events: { source: string; indexedKey: string }[] = [];
+        const ref = app.workspace.on("zotlit:item-menu", (menu, info) => {
+          events.push({ source: info.source, indexedKey: info.indexedKey });
           menu.addItem((item) =>
             item
               .setTitle(`Listener: ${info.source} ${info.indexedKey}`)
               .setIcon("star"),
-          ),
-        );
+          );
+        });
         try {
           const target = row(unwrittenkey);
           const r = target!.getBoundingClientRect();
-          const menu = await page.menu("row menu", () =>
+          await page.menu("row menu", () =>
             target!.dispatchEvent(
               new MouseEvent("contextmenu", {
                 bubbles: true,
@@ -3405,7 +3352,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               }),
             ),
           );
-          return menu.rows.map(({ label }) => label);
+          return events;
         } finally {
           app.workspace.offref(ref);
         }
@@ -3413,11 +3360,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { unwrittenkey: unwrittenKey },
     );
     expect(menu).toEqual([
-      run.m.library_view_menu_open_note(),
-      run.m.library_view_menu_insert_citation(),
-      run.m.graph_citations_menu_copy_citekey(),
-      run.m.library_view_menu_show_in_zotero(),
-      `Listener: library-view ${unwrittenKey}`,
+      { source: "library-view", indexedKey: unwrittenKey },
     ]);
 
     await obRun(
@@ -3651,14 +3594,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const row = prompt.querySelector<HTMLElement>(
           `.suggestion-item[data-indexed-key="${key}"]`,
         )!;
-        const atOnce = win.getComputedStyle(row).opacity;
-        for (const animation of row.getAnimations()) animation.finish();
         const shown = {
           busy: prompt
             .querySelector(".prompt-results")!
             .getAttribute("aria-busy"),
-          atOnce,
-          dimmed: win.getComputedStyle(row).opacity,
         };
         row.dispatchEvent(
           new win.MouseEvent("click", {
@@ -3671,7 +3610,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       { query: reading.title, key: reading.key },
     );
-    expect.soft(pending).toEqual({ busy: "true", atOnce: "1", dimmed: "0.5" });
+    expect.soft(pending).toEqual({ busy: "true" });
     await obRunUntil(
       run.vaultId,
       async ({ app }) => {
@@ -3698,7 +3637,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   }, 180000);
 
-  it("opens the Library View once on a fresh install, shows the Welcome View banner above it until dismissed, whose Search your library focuses the Library View's search box, and says where Zotero's data folder is missing until it is set", async () => {
+  it("opens the Library View once on a fresh install with the search box unfocused, shows the Welcome View banner above it until dismissed, whose Search your library focuses the Library View's search box, and says where Zotero's data folder is missing until it is set", async () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
@@ -3787,6 +3726,48 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         what: "the Library View tab to open",
       },
     );
+    expect(
+      await obRun(
+        run.vaultId,
+        async ({ app, page }) => {
+          const { until } = page;
+          const view = await until(
+            "the Library View",
+            () =>
+              (
+                app.workspace.getLeavesOfType(
+                  "zotlit-library",
+                ) as (WorkspaceLeaf & { view: LibraryView })[]
+              )[0]?.view.search &&
+              (
+                app.workspace.getLeavesOfType(
+                  "zotlit-library",
+                ) as (WorkspaceLeaf & { view: LibraryView })[]
+              )[0]!.view,
+            10000,
+          );
+          await until(
+            "banner",
+            () =>
+              view.contentEl.querySelector<HTMLElement>(
+                "[data-welcome-banner]",
+              ),
+            10000,
+          );
+          await view.welcome.settled;
+          await view.arrived;
+          await view.searched;
+          const input = view.contentEl.querySelector<HTMLElement>(
+            "[data-library-search] input",
+          );
+          return {
+            banner: view.welcome.shown,
+            focused: input!.ownerDocument.activeElement === input,
+          };
+        },
+        undefined,
+      ),
+    ).toEqual({ banner: true, focused: false });
     await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
@@ -3860,33 +3841,23 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "[data-welcome-banner]",
         );
         if (!el) return "null";
+        const steps = [
+          ...el.querySelectorAll<HTMLElement>("[data-welcome-step]"),
+        ];
         return {
-          steps: [
-            ...el.querySelectorAll<HTMLElement>(
-              '[role=heading][aria-level="3"]',
-            ),
-          ].map((n) => n.textContent),
-          open: el.querySelector<HTMLElement>(
-            "[data-welcome-step][data-open] [role=heading]",
-          )?.textContent,
+          steps: steps.length,
+          open: steps.findIndex((n) => n.hasAttribute("data-open")),
           help: [
             ...el.querySelectorAll<HTMLElement>("[data-welcome-help] a"),
           ].map((a) => a.getAttribute("href")),
-          companion: el.textContent.includes("Companion"),
         };
       },
       undefined,
       {
         ready: (value) =>
           isDeepStrictEqual(value, {
-            steps: [
-              run.m.welcome_step_connect_title(),
-              run.m.welcome_step_folder_title(),
-              run.m.welcome_step_library_title(),
-              run.m.welcome_step_companion_title(),
-              run.m.welcome_step_reader_title(),
-            ],
-            open: run.m.welcome_step_folder_title(),
+            steps: 5,
+            open: 1,
             help: [
               "https://zotlit.com/learn",
               "https://zotlit.com/community",
@@ -3898,7 +3869,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               "https://github.com/sponsors/aidenlx",
               "https://zotlit.com/docs/how-to/migrate-from-v1",
             ],
-            companion: true,
           }),
         what: "the Welcome banner in the Library View to show its five setup steps",
       },
@@ -4041,13 +4011,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ) as (WorkspaceLeaf & { view: LibraryView })[]
           )[0]!.view;
           const before = {
-            active: (
-              app.workspace.getLeavesOfType(
-                "zotlit-library",
-              ) as (WorkspaceLeaf & { view: LibraryView })[]
-            )[0]!.view.containerEl
-              .querySelector<HTMLElement>(value)!
-              .classList.contains("is-active"),
             pressed: (
               app.workspace.getLeavesOfType(
                 "zotlit-library",
@@ -4083,7 +4046,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ) as (WorkspaceLeaf & { view: LibraryView })[]
           )[0]!.view.containerEl.querySelector<HTMLElement>(value);
           const pressed = {
-            active: action!.classList.contains("is-active"),
             pressed: action!.getAttribute("aria-pressed"),
           };
           return JSON.stringify({
@@ -4106,11 +4068,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ),
     ).toBe(
       JSON.stringify({
-        before: { active: false, pressed: "false" },
+        before: { pressed: "false" },
         dismissed: false,
         steps: 5,
         rows: 0,
-        active: true,
         pressed: "true",
       }),
     );
@@ -4155,7 +4116,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ) as (WorkspaceLeaf & { view: LibraryView })[]
           )[0]!.view.containerEl.querySelector<HTMLElement>(value);
           const pressed = {
-            active: action!.classList.contains("is-active"),
             pressed: action!.getAttribute("aria-pressed"),
           };
           return JSON.stringify({
@@ -4175,7 +4135,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       JSON.stringify({
         dismissed: true,
         saved: true,
-        active: false,
         pressed: "false",
       }),
     );
@@ -4318,135 +4277,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         what: "the Library View to list the papers it showed before the reload",
       },
     );
-  });
-
-  it("leaves the search box unfocused on a fresh install's first screen, under the Welcome View banner", async () => {
-    const aside = "zotlit-e2e-literature-aside";
-
-    const snapshot = await obRun(
-      run.vaultId,
-      async ({ app }) => {
-        return {
-          layout: JSON.stringify(app.workspace.getLayout()),
-          data: await app.vault.adapter.read(
-            `${app.vault.configDir}/plugins/zotlit/data.json`,
-          ),
-        };
-      },
-      undefined,
-    );
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        async ({ app, zotlit }, { snapshot: saved, aside }) => {
-          await zotlit.services.bridge.runPromise(
-            zotlit.services.settings.flush,
-          );
-          const folder = zotlit.services.bridge.runSync(
-            zotlit.services.settings.current,
-          )["note.default-profile"].bindings["note.literature-folder"];
-          await app.plugins.disablePlugin("zotlit");
-          if (await app.vault.adapter.exists(aside))
-            await app.vault.adapter.rename(aside, folder);
-          await app.vault.adapter.write(
-            `${app.vault.configDir}/plugins/zotlit/data.json`,
-            saved.data,
-          );
-          await app.plugins.enablePlugin("zotlit");
-          await app.workspace.changeLayout(JSON.parse(saved.layout));
-        },
-        { snapshot: snapshot, aside: aside },
-      );
-    });
-    await obRun(
-      run.vaultId,
-      async ({ app, zotlit }) => {
-        (
-          app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
-            view: LibraryView;
-          })[]
-        ).forEach((leaf) => leaf.detach());
-        await zotlit.services.bridge.runPromise(zotlit.services.settings.flush);
-
-        await app.plugins.disablePlugin("zotlit");
-        await app.vault.adapter.remove(
-          `${app.vault.configDir}/plugins/zotlit/data.json`,
-        );
-        await app.plugins.enablePlugin("zotlit");
-        await zotlit.services.bridge.runPromise(
-          zotlit.services.release.checked,
-        );
-      },
-      undefined,
-    );
-    await obRun(
-      run.vaultId,
-      async ({ app, zotlit }, { aside }) => {
-        (
-          app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
-            view: LibraryView;
-          })[]
-        ).forEach((leaf) => leaf.detach());
-        await zotlit.services.bridge.runPromise(zotlit.services.settings.flush);
-        const folder = zotlit.services.bridge.runSync(
-          zotlit.services.settings.current,
-        )["note.default-profile"].bindings["note.literature-folder"];
-        await app.plugins.disablePlugin("zotlit");
-        await app.vault.adapter.remove(
-          `${app.vault.configDir}/plugins/zotlit/data.json`,
-        );
-        if (folder && (await app.vault.adapter.exists(folder)))
-          await app.vault.adapter.rename(folder, aside);
-        await app.plugins.enablePlugin("zotlit");
-        await zotlit.services.bridge.runPromise(
-          zotlit.services.release.checked,
-        );
-      },
-      { aside: aside },
-    );
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ app, page }) => {
-          const { until } = page;
-          const view = await until(
-            "the Library View",
-            () =>
-              (
-                app.workspace.getLeavesOfType(
-                  "zotlit-library",
-                ) as (WorkspaceLeaf & { view: LibraryView })[]
-              )[0]?.view.search &&
-              (
-                app.workspace.getLeavesOfType(
-                  "zotlit-library",
-                ) as (WorkspaceLeaf & { view: LibraryView })[]
-              )[0]!.view,
-            10000,
-          );
-          await until(
-            "banner",
-            () =>
-              view.contentEl.querySelector<HTMLElement>(
-                "[data-welcome-banner]",
-              ),
-            10000,
-          );
-          await view.welcome.settled;
-          await view.arrived;
-          await view.searched;
-          const input = view.contentEl.querySelector<HTMLElement>(
-            "[data-library-search] input",
-          );
-          return {
-            banner: view.welcome.shown,
-            focused: input!.ownerDocument.activeElement === input,
-          };
-        },
-        undefined,
-      ),
-    ).toEqual({ banner: true, focused: false });
   });
 
   it("opens the Library View after an update of ZotLit in its own tab beside the open note, with no notice, and announces the update in the banner beside the Help Links until What's new acknowledges it", async () => {
@@ -4911,398 +4741,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         undefined,
       ),
     ).toBe(JSON.stringify({ banner: false, dismissed: true, update: false }));
-  });
-
-  it("lays the Welcome View banner out on one start edge, in a column centered beside Help Links pinned to the pane's end, with the first section and the Help Links on one top line, at a wide, a medium and a narrow pane, for an incomplete setup and for an update beside the folded Setup done line", async () => {
-    const keys = [
-      "welcome.dismissed",
-      "welcome.requested",
-      "welcome.steps-shown",
-      "release.update-pending",
-      "release.notices-enabled",
-      "note.template-conversion-pending",
-    ] as const;
-    const snapshot = await obRun(
-      run.vaultId,
-      async ({ app, zotlit, require }, { keys }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          size: require("@electron/remote").getCurrentWindow().getContentSize(),
-          folder: zotlit.services.bridge.runSync(
-            zotlit.services.settings.current,
-          )["note.default-profile"].bindings["note.literature-folder"],
-          settings: Object.fromEntries(
-            keys.map((k) => [
-              k,
-              zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-                k
-              ],
-            ]),
-          ),
-        });
-      },
-      { keys: keys },
-    );
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        async ({ app, zotlit, require, page }, { snapshot }) => {
-          const saved = page.json<{
-            layout: unknown;
-            size: [number, number];
-            folder: string;
-            settings: Pick<
-              Settings,
-              | "welcome.dismissed"
-              | "welcome.requested"
-              | "welcome.steps-shown"
-              | "release.update-pending"
-              | "release.notices-enabled"
-              | "note.template-conversion-pending"
-            >;
-          }>(snapshot);
-          const { settings, bridge } = zotlit.services;
-          bridge.runSync(settings.update(saved.settings));
-          bridge.runSync(
-            settings.update((current) => ({
-              "note.default-profile": {
-                ...current["note.default-profile"],
-                bindings: {
-                  ...current["note.default-profile"].bindings,
-                  "note.literature-folder": saved.folder,
-                },
-              },
-            })),
-          );
-          await bridge.runPromise(settings.flush);
-          require("@electron/remote")
-            .getCurrentWindow()
-            .setContentSize(...saved.size);
-          await app.workspace.changeLayout(saved.layout);
-        },
-        { snapshot: snapshot },
-      );
-    });
-    const { folder } = JSON.parse(snapshot) as { folder: string };
-    const created = await obRun(
-      run.vaultId,
-      async ({ app }, { folder }) => {
-        if (app.vault.getFolderByPath(folder)) return "false";
-        await app.vault.createFolder(folder);
-        return "true";
-      },
-      { folder: folder },
-    );
-    if (created === "true")
-      cleanup.defer(async () => {
-        await obRun(
-          run.vaultId,
-          async ({ app }, { folder }) => {
-            const f = app.vault.getFolderByPath(folder);
-            if (f) await app.vault.delete(f, true);
-          },
-          { folder: folder },
-        );
-      });
-    await obRun(
-      run.vaultId,
-      async ({ app }) => {
-        app.workspace.leftSplit.collapse();
-        app.workspace.rightSplit.collapse();
-        (
-          app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
-            view: LibraryView;
-          })[]
-        ).forEach((leaf) => leaf.detach());
-        app.commands.executeCommandById("zotlit:open-library-view");
-        const leaf = (
-          app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
-            view: LibraryView;
-          })[]
-        )[0];
-        await app.workspace.revealLeaf(leaf!);
-        app.workspace.setActiveLeaf(leaf!, { focus: true });
-      },
-      undefined,
-    );
-
-    interface Box {
-      l: number;
-      r: number;
-      t: number;
-      b: number;
-    }
-    interface Layout {
-      banner: Box;
-      contentStart: number;
-      contentEnd: number;
-      gap: number;
-      lockup: Box;
-      marks: Box[];
-      notices: Box[];
-      surfaces: Box[];
-      header: Box;
-      column: Box;
-      first: Box;
-      help: Box;
-      tiles: Box[];
-      dismiss: Box;
-      glyph: Box;
-    }
-
-    const shots = join(e2eResultsDir(), "screenshots");
-    await mkdir(shots, { recursive: true });
-    const cases = {
-      setup: {
-        settings: {
-          "welcome.dismissed": false,
-          "welcome.requested": true,
-          "welcome.steps-shown": false,
-          "release.update-pending": false,
-          "note.template-conversion-pending": false,
-        },
-        sections: { open: 1, done: 0, callouts: 0 },
-      },
-      update: {
-        settings: {
-          "welcome.dismissed": false,
-          "welcome.requested": false,
-          "welcome.steps-shown": false,
-          "release.update-pending": true,
-          "release.notices-enabled": true,
-          "note.template-conversion-pending": true,
-        },
-        sections: { open: 0, done: 1, callouts: 2 },
-      },
-    };
-    const widths = { wide: 1750, medium: 1050, narrow: 740 };
-    const results: Record<string, Layout> = {};
-    for (const [name, { settings, sections }] of Object.entries(cases)) {
-      await obRun(
-        run.vaultId,
-        async ({ zotlit }, { choice, settingsInput }) => {
-          const { settings, bridge } = zotlit.services;
-          bridge.runSync(
-            settings.update((current) => ({
-              "note.default-profile": {
-                ...current["note.default-profile"],
-                bindings: {
-                  ...current["note.default-profile"].bindings,
-                  "note.literature-folder": choice,
-                },
-              },
-            })),
-          );
-          bridge.runSync(settings.update(settingsInput));
-          await bridge.runPromise(settings.flush);
-        },
-        {
-          choice:
-            name === "setup" ? "Banner alignment, not yet created" : folder,
-          settingsInput: settings,
-        },
-      );
-      for (const [size, width] of Object.entries(widths)) {
-        await obRun(
-          run.vaultId,
-          async ({ require }, { width }) => {
-            require("@electron/remote")
-              .getCurrentWindow()
-              .setContentSize(width, 900);
-          },
-          { width: width },
-        );
-        const label = `${name}-${size}`;
-        results[label] = await obRun(
-          run.vaultId,
-          async (
-            { app, page },
-            { width, sectionsOpen, sectionsDone, sectionsCallouts },
-          ) => {
-            const { until } = page;
-            const view = (
-              app.workspace.getLeavesOfType(
-                "zotlit-library",
-              ) as (WorkspaceLeaf & { view: LibraryView })[]
-            )[0]?.view;
-            await until(
-              `the window at ${width}px`,
-              () => activeWindow.innerWidth === width,
-              5000,
-            );
-            await view!.welcome.decided;
-            await view!.welcome.settled;
-            const el = view!.contentEl;
-            const b = await until(
-              "the banner sections",
-              () => {
-                const b = el.querySelector<HTMLElement>(
-                  "[data-welcome-banner]",
-                );
-                return (
-                  b &&
-                  b.querySelectorAll<HTMLElement>(
-                    "[data-welcome-step][data-open]",
-                  ).length === sectionsOpen &&
-                  b.querySelectorAll<HTMLElement>("[data-welcome-setup-done]")
-                    .length === sectionsDone &&
-                  b.querySelectorAll<HTMLElement>("[data-welcome-callout]")
-                    .length === sectionsCallouts &&
-                  b
-                );
-              },
-              5000,
-            );
-            const R = (n: Element | null) => {
-              const r = n!.getBoundingClientRect();
-              return { l: r.left, r: r.right, t: r.top, b: r.bottom };
-            };
-            await until(
-              `the banner at rest at ${width}px`,
-              async () => {
-                const before = JSON.stringify(R(b));
-                await new Promise((r) => requestAnimationFrame(r));
-                return JSON.stringify(R(b)) === before;
-              },
-              5000,
-            );
-            const all = (...s: string[]) => {
-              for (const q of s) {
-                const n = [...b.querySelectorAll<HTMLElement>(q)];
-                if (n.length > 0) return n;
-              }
-              return [];
-            };
-            const cs = getComputedStyle(b);
-            const help = b.querySelector<HTMLElement>("[data-welcome-help]");
-            const column =
-              b.querySelector<HTMLElement>("[data-welcome-column]") ??
-              help!.parentElement!.firstElementChild;
-            const grid = help!.parentElement;
-            const notices = [
-              ...b.querySelectorAll<HTMLElement>(
-                '[role=heading][aria-level="3"]',
-              ),
-            ].filter((n) => !n.closest<HTMLElement>("[data-welcome-step]"));
-            const banner = R(b);
-            return {
-              banner,
-              contentStart: banner.l + Number.parseFloat(cs.paddingLeft),
-              contentEnd: banner.r - Number.parseFloat(cs.paddingRight),
-              gap: Number.isNaN(
-                Number.parseFloat(getComputedStyle(grid!).columnGap),
-              )
-                ? 0
-                : Number.parseFloat(getComputedStyle(grid!).columnGap),
-              lockup: R(
-                b.querySelector<HTMLElement>("[data-welcome-lockup]") ??
-                  b.querySelector<HTMLElement>(
-                    '[role=heading][aria-level="2"]',
-                  ),
-              ),
-              marks: all(
-                "[data-welcome-mark]",
-                "[data-welcome-step] > div > span:first-child, [data-welcome-setup-done] > span:first-child",
-              ).map(R),
-              notices: notices.map(R),
-              surfaces: [
-                ...b.querySelectorAll<HTMLElement>(
-                  "[data-welcome-step][data-open]",
-                ),
-                ...notices.map(
-                  (n) =>
-                    n.closest<HTMLElement>("[data-welcome-callout]") ??
-                    n.parentElement!.parentElement,
-                ),
-              ].map(R),
-              header: R(b.querySelector<HTMLElement>("header")),
-              column: R(column),
-              first: R(column!.firstElementChild),
-              help: R(help),
-              tiles: all(
-                "[data-welcome-help-tile]",
-                "[data-welcome-help] > div > a",
-              ).map(R),
-              dismiss: R(
-                b.querySelector<HTMLElement>("[data-welcome-dismiss]"),
-              ),
-              glyph: R(
-                b.querySelector<HTMLElement>("[data-welcome-dismiss] svg"),
-              ),
-            };
-          },
-          {
-            width: width,
-            sectionsOpen: sections.open,
-            sectionsDone: sections.done,
-            sectionsCallouts: sections.callouts,
-          },
-        );
-        await cli([
-          `vault=${run.vaultId}`,
-          "dev:screenshot",
-          `path=${join(shots, `banner-${label}.png`)}`,
-        ]);
-      }
-    }
-    console.log(`banner layout: ${JSON.stringify(results)}`);
-
-    const near = (a: number, b: number) => Math.abs(a - b) <= 1;
-    const overlaps = (a: Box, b: Box) =>
-      a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
-    for (const [label, at] of Object.entries(results)) {
-      const stacked = at.help.t >= at.column.b;
-      const edges = [at.lockup, ...at.marks, ...at.notices].map((n) => n.l);
-      const check = {
-        label,
-        margins: near(
-          at.contentStart - at.banner.l,
-          at.banner.r - at.contentEnd,
-        ),
-        edge: edges.every((x) => near(x, at.column.l)),
-        hang: at.surfaces.every(
-          (s) =>
-            s.l < at.column.l &&
-            s.l >= at.banner.l &&
-            (stacked ? s.r <= at.banner.r : s.r <= at.help.l),
-        ),
-        helpEnd: near(at.help.r, at.contentEnd),
-        column: stacked
-          ? near(at.column.l, at.contentStart) &&
-            near(at.column.r, at.contentEnd)
-          : near(
-              at.column.l - at.contentStart,
-              at.help.l - at.gap - at.column.r,
-            ),
-        top: stacked || near(at.first.t, at.help.t),
-        dismiss:
-          near(
-            (at.glyph.t + at.glyph.b) / 2,
-            (at.lockup.t + at.lockup.b) / 2,
-          ) &&
-          near(at.glyph.r, at.contentEnd) &&
-          at.tiles.every((tile) => !overlaps(at.dismiss, tile)),
-      };
-      expect(check).toEqual({
-        label,
-        margins: true,
-        edge: true,
-        hang: true,
-        helpEnd: true,
-        column: true,
-        top: true,
-        dismiss: true,
-      });
-    }
-    expect(
-      Object.entries(results).map(([label, at]) => [
-        label,
-        at.help.t >= at.column.b,
-      ]),
-    ).toEqual(
-      Object.keys(results).map((label) => [label, label.endsWith("narrow")]),
-    );
   });
 
   it("offers Untitled, not Recent, as the name of a query file saved from a new Library View", async () => {

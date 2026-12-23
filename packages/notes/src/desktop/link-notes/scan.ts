@@ -21,7 +21,7 @@ import type { WorkLabelSource } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { firstMatch, noteClues, planLinks } from "#core/link-notes/plan.ts";
-import { hasNoteIdentity } from "#core/note-identity.ts";
+import { hasNoteIdentity, hasReadableProperties } from "#core/note-identity.ts";
 
 export type LinkNotesServices =
   | CitationLookup
@@ -72,16 +72,21 @@ export const scanFolder = Effect.fn("LinkNotes.scanFolder")(function* (
       Effect.gen(function* () {
         const frontmatter = (yield* metadata.fileCache(file))?.frontmatter;
         if (frontmatter && hasNoteIdentity(frontmatter))
-          return { file, clues: null };
+          return { file, state: "linked" as const };
         const text = yield* vault.cachedRead(file);
+        if (!hasReadableProperties(text))
+          return { file, state: "unreadable" as const };
         return {
           file,
+          state: "searched" as const,
           clues: noteClues({ basename: file.basename, frontmatter, text }),
         };
       }),
     { concurrency: 1 },
   );
-  const clues = read.flatMap(({ clues }) => clues ?? []);
+  const clues = read.flatMap((note) =>
+    note.state === "searched" ? note.clues : [],
+  );
   const citekeys = [
     ...new Set(
       clues.flatMap((clue) => (clue.source === "link" ? [] : [clue.citekey])),
@@ -123,15 +128,19 @@ export const scanFolder = Effect.fn("LinkNotes.scanFolder")(function* (
       };
     return { kind: "missing" };
   };
-  const scanned = read.map(({ file, clues }): ScannedNote =>
-    clues === null
-      ? { path: file.path, linked: true }
-      : { path: file.path, linked: false, ...firstMatch(clues, matchOf) },
+  const scanned = read.map((note): ScannedNote =>
+    note.state === "searched"
+      ? {
+          path: note.file.path,
+          state: note.state,
+          ...firstMatch(note.clues, matchOf),
+        }
+      : { path: note.file.path, state: note.state },
   );
   yield* noteIndex.whenIndexed;
   const literatureNotes = new Map<string, readonly string[]>();
   for (const note of scanned)
-    if (!note.linked && note.match.kind === "unique") {
+    if (note.state === "searched" && note.match.kind === "unique") {
       const { indexedKey } = note.match;
       const held = yield* noteIndex.getNotesByItemKey(indexedKey);
       literatureNotes.set(
