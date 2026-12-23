@@ -20,7 +20,7 @@ describe("Obsidian host readiness", () => {
     );
 
     await expect(check()).rejects.toThrow(
-      /No live Obsidian vault answered within 5 seconds[\s\S]*Open a host vault in Obsidian 1\.13\.4 or later, with [^\n]*Command line interface on, then rerun:[\s\S]*obsidian-vault\.ts check/,
+      /No live Obsidian vault answered within 5 seconds[\s\S]*Open a host vault in Obsidian 1\.16\.2 or later, with [^\n]*Command line interface on, then rerun:[\s\S]*obsidian-vault\.ts check/,
     );
   });
 
