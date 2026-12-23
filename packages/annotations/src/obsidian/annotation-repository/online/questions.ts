@@ -78,13 +78,16 @@ function markConflict(
 }
 
 export function unsentStatus(record: UnsentAnnotation): UnsentStatus | null {
-  if (hasQuestion(record))
-    return {
-      kind: "question",
-      deletedInZotero: record.wish.kind === "deleted-there",
-    };
+  const { wish } = record;
+  if (wish.kind === "deleted-there") return { kind: "deleted-in-zotero" };
+  if (hasQuestion(record)) return { kind: "question" };
   const refusal = refusalOf(record);
   if (refusal)
-    return { kind: "refused", refusal, onlyCopy: copyOf(record) === null };
+    return {
+      kind: "refused",
+      refusal,
+      wish: wish.kind === "delete" ? "delete" : "save",
+      onlyCopy: copyOf(record) === null,
+    };
   return nextStep(record) === null ? null : { kind: "waiting" };
 }

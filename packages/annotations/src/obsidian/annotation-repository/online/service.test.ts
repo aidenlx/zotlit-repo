@@ -185,7 +185,7 @@ describe("the same field changed on the computer", () => {
       state: { kind: "conflict", fresh: "computer" },
     });
     const state = yield* service.annotationState(NOTE);
-    expect(state.unsent).toEqual({ kind: "question", deletedInZotero: false });
+    expect(state.unsent).toEqual({ kind: "question" });
     return online;
   });
 
@@ -381,7 +381,7 @@ describe("an annotation that was deleted on the computer", () => {
       }),
     );
     (yield* expected(service.annotationState(NOTE))).toMatchObject({
-      unsent: { kind: "question", deletedInZotero: true },
+      unsent: { kind: "deleted-in-zotero" },
     });
     return online;
   });

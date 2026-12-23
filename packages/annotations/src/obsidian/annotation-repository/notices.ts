@@ -145,7 +145,12 @@ export function layerCapabilityNotices(
       yield* forkEach(repository.writeConflicts, ({ annotationKey }) =>
         Effect.gen(function* () {
           if (ports.cardShown(annotationKey)) return;
-          const notice = ledger.conflictOffScreen(annotationKey);
+          const notice = ports.online
+            ? ledger.unsentOffScreen(
+                annotationKey,
+                ports.revealAnnotation !== null,
+              )
+            : ledger.conflictOffScreen(annotationKey);
           if (!notice) return;
           yield* Effect.logDebug(
             "A write conflict stands on a card no view shows",

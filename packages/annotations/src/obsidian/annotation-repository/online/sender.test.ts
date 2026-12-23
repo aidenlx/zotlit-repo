@@ -247,8 +247,7 @@ describe("a change on a computer", () => {
       yield* service.patchComment(NOTE, "mine");
       yield* allSent(online);
       (yield* expected(unsentOf(online, NOTE))).toEqual({
-        kind: "question",
-        deletedInZotero: true,
+        kind: "deleted-in-zotero",
       });
 
       yield* service.retryWrite(NOTE);
@@ -325,6 +324,7 @@ describe("when Zotero refuses", () => {
       (yield* expected(unsentOf(online, NOTE))).toEqual({
         kind: "refused",
         refusal: { kind: "no-write-access" },
+        wish: "save",
         onlyCopy: false,
       });
       (yield* expected(service.capabilityFor(PDF))).toEqual({
@@ -402,6 +402,7 @@ describe("when Zotero refuses", () => {
       (yield* expected(unsentOf(online, key))).toEqual({
         kind: "refused",
         refusal: { kind: "pdf-not-in-zotero" },
+        wish: "save",
         onlyCopy: true,
       });
 

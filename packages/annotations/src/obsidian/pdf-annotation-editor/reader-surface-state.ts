@@ -1,5 +1,6 @@
 import type { CapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
+import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import type {
   AnnotationRecord,
   TextFieldDraft,
@@ -144,6 +145,7 @@ export interface ReaderSurfaceState {
   pendingStrokes: readonly PendingStroke[];
   records: readonly AnnotationRecord[];
   mutations: ReadonlyMap<string, MutationState>;
+  unsent: ReadonlyMap<string, UnsentStatus>;
   commentDrafts: ReadonlyMap<string, TextFieldDraft>;
   tagDrafts: ReadonlyMap<string, TagDraft>;
 }
@@ -176,6 +178,7 @@ export function initialReaderSurfaceState({
     pendingStrokes: [],
     records: [],
     mutations: new Map(),
+    unsent: new Map(),
     commentDrafts: new Map(),
     tagDrafts: new Map(),
   };
@@ -634,7 +637,15 @@ export function textDraftPosition({
 
 export const dropRecord =
   (key: string): Transition =>
-  ({ records, mutations, commentDrafts, tagDrafts, floating, ...state }) => {
+  ({
+    records,
+    mutations,
+    unsent,
+    commentDrafts,
+    tagDrafts,
+    floating,
+    ...state
+  }) => {
     const held = records.filter((record) => record.key !== key);
     const heldMutations = new Map(mutations);
     heldMutations.delete(key);
@@ -643,6 +654,7 @@ export const dropRecord =
       records: held,
       floating: heldBy(floating, held),
       mutations: heldMutations,
+      unsent: withDraft(unsent, key, null),
       commentDrafts: withDraft(commentDrafts, key, null),
       tagDrafts: withDraft(tagDrafts, key, null),
     };
@@ -662,6 +674,7 @@ export const ingestAnnotationState =
         next = hideTagDraft(key)(next);
     }
     next = ingestMutation(key, annotation.mutation)(next);
+    next = ingestUnsent(key, annotation.unsent)(next);
     next = ingestCommentDraft(key, annotation.textDrafts.comment)(next);
     return ingestTagDraft(key, annotation.tagDraft)(next);
   };
@@ -676,6 +689,13 @@ export const ingestMutation =
     else mutations.set(key, mutation);
     return { ...state, mutations };
   };
+
+const ingestUnsent =
+  (key: string, unsent: UnsentStatus | null): Transition =>
+  (state) =>
+    sameFlat(state.unsent.get(key) ?? null, unsent)
+      ? state
+      : { ...state, unsent: withDraft(state.unsent, key, unsent) };
 
 export const ingestCommentDraft =
   (key: string, draft: TextFieldDraft | null): Transition =>
@@ -854,6 +874,7 @@ export function selectSelectedRowInput({
   floating,
   records,
   mutations,
+  unsent,
   capability,
   capabilityAt,
   revealsInView,
@@ -865,6 +886,7 @@ export function selectSelectedRowInput({
     annotation,
     blocks: annotationBlocks({ annotation, capability, now: capabilityAt }),
     mutation: mutations.get(floating.key) ?? IDLE,
+    unsent: unsent.get(floating.key) ?? null,
     stack: { index: floating.index, total: floating.stack.length },
     commenting: floating.commenting,
     tagging: floating.tagging,
@@ -879,6 +901,7 @@ export interface SelectedRowHead {
   stackIndex: number;
   stackTotal: number;
   mutation: MutationState;
+  unsent: UnsentStatus | null;
   draft: TextFieldDraft | null;
   comment: string | null;
   tagDraft: TagDraft | null;
@@ -903,6 +926,7 @@ export function selectSelectedRow(
       stackIndex: input.stack.index,
       stackTotal: input.stack.total,
       mutation: input.mutation,
+      unsent: input.unsent,
       draft: selectSelectedDraft(state),
       comment: input.annotation.comment,
       tagDraft: selectSelectedTagDraft(state),

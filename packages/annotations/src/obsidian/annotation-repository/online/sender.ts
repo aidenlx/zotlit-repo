@@ -22,6 +22,7 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { WebApiAccess } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
+import type { SendCondition } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { retryDelayMs } from "@zotlit/shared/retry-delay";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -50,11 +51,6 @@ export interface ZoteroAccount {
   readonly userID: number;
   readonly webApi: WebApiAccess;
 }
-
-export type SendCondition =
-  | { readonly kind: "ready" }
-  | { readonly kind: "offline" }
-  | { readonly kind: "paused"; readonly until: DateTime.Utc };
 
 export class UnsentSender extends Context.Service<
   UnsentSender,

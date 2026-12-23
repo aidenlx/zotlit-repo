@@ -1,6 +1,7 @@
+import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import { expect, it } from "vitest";
 
-import { conflictPanel } from "./card-conflict.ts";
+import { conflictPanel, unsentDecision } from "./card-conflict.ts";
 
 it("offers Discard alone where a lock refuses the conflict's verb", () => {
   const lock = {
@@ -16,4 +17,38 @@ it("offers Discard alone where a lock refuses the conflict's verb", () => {
 
   expect(kinds(null)).toEqual(["delete-anyway", "discard"]);
   expect(kinds(lock)).toEqual(["discard"]);
+});
+
+const REFUSED: UnsentStatus = {
+  kind: "refused",
+  refusal: { kind: "no-write-access" },
+  wish: "save",
+  onlyCopy: true,
+};
+const CONFLICT = { write: "color", attempted: "red", fresh: "blue" } as const;
+
+it("asks for a decision only where the unsent change cannot go on alone", () => {
+  const conflict = { kind: "conflict", conflict: CONFLICT } as const;
+  const idle = { kind: "idle" } as const;
+
+  expect(unsentDecision(null, conflict)).toBeNull();
+  expect(unsentDecision({ kind: "waiting" }, idle)).toBeNull();
+  expect(unsentDecision(REFUSED, idle)).toBe(REFUSED);
+  expect(unsentDecision({ kind: "question" }, conflict)).toBe(CONFLICT);
+  expect(unsentDecision({ kind: "deleted-in-zotero" }, idle)).toEqual({
+    kind: "deleted-in-zotero",
+  });
+});
+
+it("offers the permission in place of a try that cannot succeed", () => {
+  const block = {
+    reason: "No permission",
+    action: "allow-editing",
+    source: "capability",
+  } as const;
+  const kinds = (blocked: typeof block | null) =>
+    conflictPanel(REFUSED, blocked).actions.map(({ kind }) => kind);
+
+  expect(kinds(null)).toEqual(["apply-again", "discard"]);
+  expect(kinds(block)).toEqual(["allow-editing", "discard"]);
 });

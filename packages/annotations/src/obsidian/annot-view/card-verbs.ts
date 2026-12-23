@@ -1,6 +1,9 @@
+import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
+import type { App } from "obsidian";
 
 import type { ConfirmOptions } from "@zotlit/obsidian-kit/confirm.ts";
+import { confirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import * as toast from "@zotlit/obsidian-kit/toast.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -24,9 +27,40 @@ export function deleteConfirmation(count: number): ConfirmOptions {
   };
 }
 
-export function copyText(
-  cards: readonly Pick<AnnotationRecord, "text" | "comment">[],
-): boolean {
+type CopiedCard = Pick<AnnotationRecord, "text" | "comment">;
+
+/** Asks one time before `giveUp` when no other copy of the annotation exists. */
+export function giveUpUnsent(
+  card: CopiedCard,
+  unsent: UnsentStatus | null,
+  { app, giveUp }: { app: App; giveUp: () => void },
+): void {
+  const loses =
+    unsent?.kind === "refused" && unsent.wish === "save" && unsent.onlyCopy;
+  if (!loses) {
+    giveUp();
+    return;
+  }
+  void confirm(
+    {
+      title: m.annot_view_unsent_discard_title(),
+      content: m.annot_view_unsent_discard_content(),
+      action: m.annot_view_conflict_discard(),
+      destructive: true,
+      ...(copiedText([card]) !== "" && {
+        beside: {
+          label: m.annot_view_menu_copy_text(),
+          run: () => copyText([card]),
+        },
+      }),
+    },
+    app,
+  ).then((confirmed) => {
+    if (confirmed) giveUp();
+  });
+}
+
+export function copyText(cards: readonly CopiedCard[]): boolean {
   const text = copiedText(cards);
   if (text === "") return false;
   void toast.promise(navigator.clipboard.writeText(text), {
