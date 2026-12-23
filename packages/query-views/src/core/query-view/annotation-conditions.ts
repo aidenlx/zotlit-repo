@@ -248,7 +248,7 @@ export function withMatch(
     : rows;
 }
 
-/** The colors and tags that a row asks for: none for a row that excludes one, or for another row. */
+/** The colors and tags that a row asks for: none for a row that excludes them or is about something else. */
 function askedBy(
   tree: FilterTree,
   dataset: QueryFileDataset,
@@ -275,7 +275,7 @@ function anyColor(colors: readonly Condition[]): Condition | null {
 const setApart = (colors: readonly Condition[]) =>
   new Set(colors.map(({ values }) => JSON.stringify(values))).size > 1;
 
-/** Adds the conditions of a typed search, so that the view has the meaning of one text with all of them: two values of one field are one or the other, and a color and the tags are true of one annotation, or of one match when the search has a word. The color and tags of all views (`shared`) are part of that text, but their rows do not change: a second color of the view narrows them. */
+/** Adds the conditions of a typed search as if one text held them and those of the view: two values of one field mean one or the other, and a color and the tags are true of one annotation, or of one match when the search has a word. The color and tags of all views (`shared`) join them, but all views keep their own rows, so a second color cannot widen them. */
 export function withConditions(
   rows: readonly FilterTree[],
   added: readonly string[],
