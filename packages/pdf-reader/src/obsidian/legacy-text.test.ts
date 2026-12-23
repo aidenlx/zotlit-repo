@@ -19,7 +19,7 @@ const obsidianPdfJs = resolve(
 );
 
 it.skipIf(!testElectron)(
-  "reads and writes #selection= links in the indexes of Obsidian 1.15.1's PDF.js",
+  "reads and writes #selection= links in the indexes of Obsidian 1.16.2's PDF.js",
   async () => {
     if (!existsSync(obsidianPdfJs)) {
       throw new Error(missingObsidianRuntime(obsidianPdfJs));
