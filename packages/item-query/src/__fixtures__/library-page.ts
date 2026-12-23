@@ -56,8 +56,8 @@ export function expectLibraryPageLikeScan(
   return Effect.gen(function* () {
     const ordered = yield* readersOfQuery(client, request);
     const scanned = yield* readersOfQuery(client, request, { forceScan: true });
-    expect(ordered.readers).toContain("recent-top-rows");
-    expect(scanned.readers).not.toContain("recent-top-rows");
+    expect(ordered.readers).toContain("top-papers-by-activity");
+    expect(scanned.readers).not.toContain("top-papers-by-activity");
     expect(ordered.result).toEqual(scanned.result);
     return ordered.result;
   });

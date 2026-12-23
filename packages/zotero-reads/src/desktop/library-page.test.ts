@@ -120,11 +120,19 @@ describe.skipIf(LIBRARY === null)("the library page on the replica", () => {
               ABSNT234: epochMillis("2060-01-01T00:00:00Z"),
               ABSNT234g4815: epochMillis("2060-01-01T00:00:00Z"),
               TIE2AAAA: activity("TIE2AAAA"),
+              ART2FULL: epochMillis("2050-01-03T00:00:00Z"),
             };
+            const allAtOnce = Object.fromEntries(
+              client
+                .all<{ key: string }>(
+                  "select key from itemIndexItems where libraryID = 1",
+                )
+                .map(({ key }) => [key, epochMillis("2070-01-01T00:00:00Z")]),
+            );
             const both = [personal, group];
             for (const libraries of [both, [personal], [group]])
               for (const limit of [1, 2, 3, 5, 1000])
-                for (const used of [undefined, uses])
+                for (const used of [undefined, uses, allAtOnce])
                   yield* expectLibraryPageLikeScan(
                     client,
                     page(libraries, { limit, ...(used && { uses: used }) }),
@@ -159,7 +167,7 @@ describe.skipIf(LIBRARY === null)("the library page on the replica", () => {
                 .filter((row) => row.values.lastActivitySource === "use")
                 .map((row) => row.indexedKey)
                 .sort(),
-            ).toEqual(["GRP2BK22g4815", "TIE2AAAA", "TIE2BBBB"]);
+            ).toEqual(["ART2FULL", "GRP2BK22g4815", "TIE2AAAA", "TIE2BBBB"]);
           }),
         );
       }).pipe(Effect.scoped),
@@ -177,8 +185,7 @@ describe.skipIf(LIBRARY === null)("the library page on the replica", () => {
             const ordered = yield* readersOfQuery(client, base);
             expect(ordered.readers).toEqual(
               expect.arrayContaining([
-                "recent-top-rows",
-                "recent-row-count",
+                "top-papers-by-activity",
                 "activity-signals",
               ]),
             );
@@ -201,13 +208,13 @@ describe.skipIf(LIBRARY === null)("the library page on the replica", () => {
             ] satisfies ItemQueryRequest[]) {
               const { readers } = yield* readersOfQuery(client, request);
               expect(readers, JSON.stringify(request)).not.toContain(
-                "recent-top-rows",
+                "top-papers-by-activity",
               );
             }
             const local = yield* readersOfQuery(client, base, {
               recentRows: false,
             });
-            expect(local.readers).not.toContain("recent-top-rows");
+            expect(local.readers).not.toContain("top-papers-by-activity");
             expect(local.readers).toContain("scan-page");
             expect(local.result).toEqual(ordered.result);
           }),

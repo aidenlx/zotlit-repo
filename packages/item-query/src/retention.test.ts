@@ -139,7 +139,11 @@ describe("the rows a limited query retains", () => {
     },
     {
       name: "a scan that hydrates the returned rows only",
-      request: { fields: ["title"], limit: LIMIT },
+      request: {
+        fields: ["title"],
+        sort: [{ field: "dateModified", direction: "asc" }],
+        limit: LIMIT,
+      },
       items: BULK_ITEMS,
     },
     {
