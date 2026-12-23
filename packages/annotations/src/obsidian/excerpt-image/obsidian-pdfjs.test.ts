@@ -25,7 +25,7 @@ const obsidianPdfJs = resolve(
 );
 
 it.skipIf(!testElectron)(
-  "crops the Fixture excerpt cases through Obsidian 1.15.1's PDF.js to the expected pixels",
+  "crops the Fixture excerpt cases through Obsidian 1.16.2's PDF.js to the expected pixels",
   async () => {
     if (!existsSync(obsidianPdfJs))
       throw new Error(missingObsidianRuntime(obsidianPdfJs));
