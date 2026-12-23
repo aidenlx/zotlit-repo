@@ -354,8 +354,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               ),
             5000,
           );
-          const clipboard = (require("electron") as typeof import("electron"))
-            .clipboard;
+          const clipboard = window.__ztMemoryClipboard!;
           // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
           const write = navigator.clipboard.writeText;
           cleanup.defer(() => {

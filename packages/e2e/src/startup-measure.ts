@@ -35,6 +35,7 @@ import {
   resolveVaultPlugins,
 } from "@zotlit/scripts/vault-plugins";
 
+import { OBSIDIAN_VERSION } from "./obsidian-version.ts";
 import type { InstanceLayout } from "./startup-instance.ts";
 import { cdpEval, instanceLayout, launchInstance } from "./startup-instance.ts";
 import type { ProbeConfig, ProbeResult } from "./startup-probe.ts";
@@ -78,7 +79,7 @@ function renderReference(): string {
       `  ${app}: ${GATED_MODES.map((mode) => `${mode} ${budget[MODE_BUDGET_NAME[mode]] ?? "unset"}`).join(", ")}`,
   );
   return [
-    "Needs desktop Obsidian 1.15.1 installed and the production builds in",
+    `Needs desktop Obsidian ${OBSIDIAN_VERSION} installed and the production builds in`,
     "apps/<app>/dist (pnpm check:bundle). Takes an Exclusive Hold, and starts",
     "an Obsidian instance of its own, with its own HOME and user data folder;",
     "the Obsidian windows already open stay as they are.",
@@ -276,9 +277,9 @@ async function setUp(
     page,
     `require("@electron/remote").app.getVersion()`,
   );
-  if (version !== "1.15.1") {
+  if (version !== OBSIDIAN_VERSION) {
     throw new Error(
-      `the measure instance runs Obsidian ${version}; it needs 1.15.1`,
+      `the measure instance runs Obsidian ${version}; it needs ${OBSIDIAN_VERSION}`,
     );
   }
   const paths = { profileDir: fixture.profileDir, dataDir: fixture.dataDir };

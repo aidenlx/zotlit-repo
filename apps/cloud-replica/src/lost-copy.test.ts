@@ -57,7 +57,7 @@ async function expectNoCopyReads(object: string, status: ReplicaStatus) {
   for (const [method, args] of READS) {
     const text = await answered(
       `${method} of ${object}`,
-      worker.call<string>(object, method, args),
+      worker.read(object, method, args),
       AT_ONCE_MS,
     );
     expectNoCopy(text, status);

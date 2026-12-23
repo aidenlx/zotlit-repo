@@ -55,8 +55,8 @@ function onControl(
   event: { target: EventTarget; currentTarget: Element },
   controls = OWNS_ITS_TAP,
 ) {
-  const target = event.target as Node;
-  if (!target.instanceOf(Element)) return false;
+  const target = event.target;
+  if (!(target instanceof Element)) return false;
   const control = target.closest(controls);
   return control !== null && event.currentTarget.contains(control);
 }

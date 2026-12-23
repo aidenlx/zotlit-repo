@@ -3805,12 +3805,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               obRun(
                 vaultId!,
                 (_context, { text }: { text: string | null }) => {
-                  const { clipboard } = require("electron") as {
-                    clipboard: {
-                      writeText(text: string): void;
-                      readText(): string;
-                    };
-                  };
+                  const clipboard = window.__ztMemoryClipboard!;
                   if (text !== null) clipboard.writeText(text);
                   return clipboard.readText();
                 },

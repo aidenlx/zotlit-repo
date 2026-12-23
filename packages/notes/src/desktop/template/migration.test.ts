@@ -107,6 +107,7 @@ async function makeHarness(
   });
   const trashFile = vi.fn(async (file: TFile) => {
     files.delete(file.path);
+    return true;
   });
   const snapshot = (): Settings => ({ ...defaults, ...state });
   const update = vi.fn(
@@ -849,6 +850,7 @@ async function makeVaultHarness(
   const workspace = new MemoryWorkspace();
   const trashFile = vi.fn(async (file: TFile) => {
     vault.deleteFile(file.path);
+    return true;
   });
   const app = stubService<App>("App", {
     vault: stubService<App["vault"]>("Vault", {

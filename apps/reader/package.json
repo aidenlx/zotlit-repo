@@ -58,7 +58,7 @@
   "obsidian": {
     "id": "zotlit-reader",
     "name": "ZotLit Reader",
-    "minAppVersion": "1.15.1",
+    "minAppVersion": "1.16.2",
     "mobileFloor": {
       "androidWebView": "133",
       "ios": "18.6"

@@ -180,9 +180,9 @@ export function Annotation({
       tabIndex={tabStop ? 0 : -1}
       onMouseDown={(e) => {
         if (!e.shiftKey || inTextEntry(e.target)) return;
-        const target = e.target as Node;
+        const target = e.target;
         if (
-          target.instanceOf(Element) &&
+          target instanceof Element &&
           target.closest('button, a, [role="button"]')
         )
           return;
@@ -218,7 +218,7 @@ export function Annotation({
             onOpen={(pane) => actions.onOpenPage(annot, pane)}
             onDragStart={(e) => {
               const card = e.currentTarget.closest(".zt-annot-card");
-              if (card?.instanceOf(HTMLElement)) {
+              if (card instanceof HTMLElement) {
                 const rect = card.getBoundingClientRect();
                 e.dataTransfer.setDragImage(
                   card,

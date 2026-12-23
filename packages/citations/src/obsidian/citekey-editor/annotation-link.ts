@@ -280,9 +280,9 @@ function hoverAt(
 }
 
 function linkElementAt(event: MouseEvent): HTMLElement | null {
-  const target = event.target as Node | null;
-  const relatedTarget = event.relatedTarget as Node | null;
-  if (!target?.instanceOf(HTMLElement)) return null;
+  const target = event.target;
+  const relatedTarget = event.relatedTarget;
+  if (!(target instanceof HTMLElement)) return null;
   if (
     target.closest(LINK_SELECTOR) === null &&
     target.closest(`.${CITATION_CLASS}`) === null
@@ -290,7 +290,7 @@ function linkElementAt(event: MouseEvent): HTMLElement | null {
     return null;
   const targetEl = target.closest<HTMLElement>(`.${LINK_CLASS}`);
   if (targetEl === null) return null;
-  if (relatedTarget?.instanceOf(Node) && targetEl.contains(relatedTarget)) {
+  if (relatedTarget instanceof Node && targetEl.contains(relatedTarget)) {
     return null;
   }
   return targetEl;

@@ -734,20 +734,20 @@ function citationWidget(options: {
 }
 
 function citekeyElementAt(event: MouseEvent): HTMLElement | null {
-  const target = event.target as Node | null;
-  const relatedTarget = event.relatedTarget as Node | null;
-  if (!target?.instanceOf(HTMLElement)) return null;
+  const target = event.target;
+  const relatedTarget = event.relatedTarget;
+  if (!(target instanceof HTMLElement)) return null;
   const targetEl = target.closest<HTMLElement>(`.${themeHook.citationKey}`);
   if (targetEl === null) return null;
-  if (relatedTarget?.instanceOf(Node) && targetEl.contains(relatedTarget)) {
+  if (relatedTarget instanceof Node && targetEl.contains(relatedTarget)) {
     return null;
   }
   return targetEl;
 }
 
 function citationElementAt(event: MouseEvent): HTMLElement | null {
-  const target = event.target as Node | null;
-  if (!target?.instanceOf(HTMLElement)) return null;
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return null;
   return target.closest<HTMLElement>(`.${themeHook.citation}`);
 }
 

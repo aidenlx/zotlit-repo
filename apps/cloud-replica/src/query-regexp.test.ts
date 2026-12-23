@@ -47,7 +47,7 @@ interface Answer {
 }
 
 const query = async (args: CliArguments) =>
-  JSON.parse(await worker.call<string>(OBJECT, "query", args)) as Answer;
+  JSON.parse(await worker.read(OBJECT, "query", args)) as Answer;
 
 describe("a pattern that backtracks without end in V8 answers", () => {
   test.each([
@@ -163,7 +163,7 @@ describe("an ordinary pattern selects the rows that the host's RegExp selects", 
     const keys = every.filter(selects).map((row) => row["key"]);
     await annotate(`${keys.length} of ${every.length} rows`);
     expect(answer.rows!.map((row) => row.values["key"])).toEqual(keys);
-    expect(await worker.call(OBJECT, "query", request)).toBe(expected);
+    expect(await worker.read(OBJECT, "query", request)).toBe(expected);
   });
 });
 

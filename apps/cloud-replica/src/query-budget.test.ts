@@ -50,7 +50,7 @@ interface Answer {
 
 const query = (args: CliArguments, id?: string) =>
   worker
-    .call<string>(
+    .read(
       OBJECT,
       "query",
       { fields: '["key"]', library: "all", ...args },
@@ -130,7 +130,7 @@ describe("a read with an id, with the clock of the object stopped", () => {
     await worker.call(OBJECT, "holdReadsAfterCheck");
     try {
       const values = worker
-        .call<string>(OBJECT, "values", { kind: "tags", library: "all" }, "v")
+        .read(OBJECT, "values", { kind: "tags", library: "all" }, "v")
         .then((text) => JSON.parse(text) as Answer);
       await worker.call(OBJECT, "readHeld");
       expect(await worker.call(OBJECT, "cancel", "v")).toEqual({

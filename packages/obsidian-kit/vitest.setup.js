@@ -107,7 +107,6 @@ if (typeof Node !== "undefined") {
    * @type {Node & {
    *   win: Window & Record<string, unknown>;
    *   doc: Document;
-   *   instanceOf?: (this: Node, type: new (...args: never[]) => unknown) => boolean;
    *   createEl?: (this: Node, tag: keyof HTMLElementTagNameMap, o?: ElementInfo | string, callback?: (el: HTMLElement) => void) => HTMLElement;
    *   createDiv?: (this: Node, o?: ElementInfo | string, callback?: (el: HTMLDivElement) => void) => HTMLDivElement;
    *   createSpan?: (this: Node, o?: ElementInfo | string, callback?: (el: HTMLSpanElement) => void) => HTMLSpanElement;
@@ -115,13 +114,6 @@ if (typeof Node !== "undefined") {
    * }}
    */
   const proto = Node.prototype;
-  proto.instanceOf ??= function (type) {
-    const localType = this.win?.[type.name];
-    return (
-      (typeof localType === "function" && this instanceof localType) ||
-      this instanceof type
-    );
-  };
   if (!Object.getOwnPropertyDescriptor(proto, "doc")) {
     Object.defineProperty(proto, "doc", {
       configurable: true,
