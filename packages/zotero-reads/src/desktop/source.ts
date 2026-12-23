@@ -902,7 +902,8 @@ export function layerSource(
             databasePath: next.databasePath,
             readMode: next.readMode,
           });
-          yield* enqueueRefresh();
+          const switched = yield* enqueueRefresh();
+          yield* Effect.ignore(Deferred.await(switched));
         }
       });
 
