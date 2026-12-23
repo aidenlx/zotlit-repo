@@ -14,11 +14,8 @@ import { Vault } from "#obsidian-vault.ts";
 
 export type FileManagerSource = Pick<
   ObsidianFileManager,
-  "processFrontMatter" | "renameFile" | "generateMarkdownLink"
-> & {
-  /** Obsidian types this `Promise<void>`, but resolves `false` for a file that it keeps. */
-  trashFile(file: TAbstractFile): Promise<unknown>;
-};
+  "processFrontMatter" | "renameFile" | "generateMarkdownLink" | "trashFile"
+>;
 
 export interface FileManagerShape {
   /**
@@ -103,7 +100,7 @@ export const makeFileManager = Effect.fnUntraced(function* (
     trashFile: Effect.fn("FileManager.trashFile")((file) =>
       Effect.tryPromise({
         try: async () => {
-          if ((await source.trashFile(file)) === false)
+          if (!(await source.trashFile(file)))
             throw new Error("Obsidian did not move the file to the trash.");
         },
         catch: vaultError("trashFile", file.path),

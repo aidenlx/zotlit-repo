@@ -752,9 +752,9 @@ export class LibraryView extends ItemView {
     this.#holdTreeKeys(treePane);
     main.addEventListener("pointerdown", (event) => {
       if (!this.tree.state.open) return;
-      const target = event.target as Node;
+      const target = event.target;
       if (
-        target.instanceOf(HTMLElement) &&
+        target instanceof HTMLElement &&
         target.closest("[data-library-tree-toggle]")
       )
         return;
@@ -943,8 +943,7 @@ export class LibraryView extends ItemView {
 
   #onList(target: EventTarget | null): boolean {
     if (inTextEntry(target)) return false;
-    const node = target as Node | null;
-    return !(node?.instanceOf(Element) && node.closest(OWN_KEYS) !== null);
+    return !(target instanceof Element && target.closest(OWN_KEYS) !== null);
   }
 
   #rows(): HTMLElement[] {

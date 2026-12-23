@@ -1,7 +1,7 @@
 import "obsidian";
 
 // Maintained ZotLit subset of Obsidian internals. Credit: the Obsidian team.
-// Source/version: Obsidian 1.15.1; see README.md for source locations and guards.
+// Source/version: Obsidian 1.16.2; see README.md for source locations and guards.
 
 declare module "obsidian" {
   interface SettingsModal extends Modal {
@@ -15,7 +15,6 @@ declare module "obsidian" {
     removeSettingTab(tab: SettingTab): void;
     navigateToSearchResult(
       group: Pick<SettingsSearchGroup, "tab" | "pagePath">,
-      result?: Pick<SettingsSearchResult, "entry">,
     ): void;
     scrollToDefinition(tab: SettingTab, definition: SettingDefinition): void;
     getCurrentPageEl(): HTMLElement | undefined;
@@ -49,16 +48,6 @@ declare module "obsidian" {
     descMatch: SearchResult | null;
     score: number;
     matches: SearchMatches;
-  }
-
-  interface SettingDefinitionBase {
-    id: string;
-  }
-  interface SettingDefinitionGroup {
-    id: string;
-  }
-  interface SettingDefinitionPage {
-    id: string;
   }
 
   interface SettingTab {

@@ -1,7 +1,7 @@
 import "obsidian";
 
 // Maintained ZotLit subset of Obsidian internals. Credit: the Obsidian team.
-// Source/version: Obsidian 1.15.1; see README.md for source locations and guards.
+// Source/version: Obsidian 1.16.2; see README.md for source locations and guards.
 
 declare module "obsidian" {
   interface FileSystemAdapter {
@@ -13,10 +13,6 @@ declare module "obsidian" {
     dirty: boolean;
     lastSavedData: string | null;
     loadFileInternal(file: TFile, clear: boolean): Promise<void>;
-  }
-  interface FileView {
-    /** Lets a draft keep its view open before the first vault write. */
-    allowNoFile: boolean;
   }
   interface Vault {
     getConfig(key: "readableLineLength"): boolean;

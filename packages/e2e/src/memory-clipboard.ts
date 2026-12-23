@@ -3,42 +3,17 @@ import { obRun } from "./obsidian-cli.ts";
 export const installMemoryClipboard = (vaultId: string): Promise<void> =>
   obRun(vaultId, ({ app }) => {
     if (window.__ztMemoryClipboard) return;
-    window.__ztMemoryClipboard = true;
-    const { clipboard, nativeImage } =
-      require("electron") as typeof import("electron");
-    const empty = () => ({
-      text: "",
-      html: "",
-      rtf: "",
-      image: nativeImage.createEmpty(),
-      bookmark: { title: "", url: "" },
-    });
-    let store = empty();
-    Object.assign(clipboard, {
+    let store = { text: "", html: "" };
+    window.__ztMemoryClipboard = {
       readText: () => store.text,
-      writeText: (text: string) => {
-        store = { ...empty(), text: text };
-      },
       readHTML: () => store.html,
-      readRTF: () => store.rtf,
-      readImage: () => store.image,
-      readBookmark: () => ({ ...store.bookmark }),
-      write: (data: import("electron").Data) => {
-        store = {
-          text: data.text ?? "",
-          html: data.html ?? "",
-          rtf: data.rtf ?? "",
-          image: data.image ?? nativeImage.createEmpty(),
-          bookmark:
-            data.bookmark === undefined
-              ? { title: "", url: "" }
-              : { title: data.bookmark, url: data.text ?? "" },
-        };
+      writeText: (text) => {
+        store = { text, html: "" };
       },
       clear: () => {
-        store = empty();
+        store = { text: "", html: "" };
       },
-    });
+    };
     const install = (win: Window & typeof globalThis) => {
       const focused = () => {
         if (!win.document.hasFocus())
@@ -50,21 +25,19 @@ export const installMemoryClipboard = (vaultId: string): Promise<void> =>
       win.navigator.clipboard.readText = async () => store.text;
       win.navigator.clipboard.writeText = async (text) => {
         focused();
-        clipboard.writeText(text);
+        store = { text, html: "" };
       };
       win.navigator.clipboard.write = async (items) => {
         focused();
         const read = async (item: ClipboardItem, type: string) =>
           item.types.includes(type) ? (await item.getType(type)).text() : "";
         const [item] = items;
-        clipboard.write(
-          item
-            ? {
-                text: await read(item, "text/plain"),
-                html: await read(item, "text/html"),
-              }
-            : {},
-        );
+        store = item
+          ? {
+              text: await read(item, "text/plain"),
+              html: await read(item, "text/html"),
+            }
+          : { text: "", html: "" };
       };
       win.navigator.clipboard.read = async () => {
         const types: Record<string, Blob> = {};
@@ -90,22 +63,25 @@ export const installMemoryClipboard = (vaultId: string): Promise<void> =>
     };
     app.workspace.iterateAllLeaves((leaf) => cover(leaf.getContainer().win));
     app.workspace.on("window-open", (_workspaceWindow, win) => cover(win));
-    // No workspace event announces the settings window: Obsidian sets this field
-    // when it opens one.
-    let popout: unknown = Reflect.get(app.setting, "popout");
-    Reflect.defineProperty(app.setting, "popout", {
-      configurable: true,
-      get: () => popout,
-      set: (next: { readonly win?: Window } | null) => {
-        popout = next;
-        cover(next?.win);
-      },
-    });
-    cover(app.setting.getPopoutWindow());
+    // No workspace event announces the settings window.
+    const { setting } = app;
+    const open = setting.open.bind(setting);
+    setting.open = () => {
+      open();
+      cover(setting.getPopoutWindow());
+    };
+    cover(setting.getPopoutWindow());
   });
+
+export interface MemoryClipboard {
+  readText(): string;
+  readHTML(): string;
+  writeText(text: string): void;
+  clear(): void;
+}
 
 declare global {
   interface Window {
-    __ztMemoryClipboard?: boolean;
+    __ztMemoryClipboard?: MemoryClipboard;
   }
 }

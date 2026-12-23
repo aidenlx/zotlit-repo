@@ -86,12 +86,11 @@ function affordanceIn(slot: HTMLElement): HTMLElement | null {
 }
 
 export function inTextEntry(target: EventTarget | null): boolean {
-  const node = target as Node | null;
-  if (!node?.instanceOf(HTMLElement)) return false;
+  if (!(target instanceof HTMLElement)) return false;
   return (
-    node.instanceOf(HTMLInputElement) ||
-    node.instanceOf(HTMLTextAreaElement) ||
-    node.instanceOf(HTMLSelectElement) ||
-    node.isContentEditable
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    target.isContentEditable
   );
 }

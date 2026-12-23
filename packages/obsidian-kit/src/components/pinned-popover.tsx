@@ -126,10 +126,9 @@ class PinnedHoverPopover extends HoverPopover {
       this.hoverEl.doc,
       "pointerdown",
       ({ target }) => {
-        if (!(target as Node | null)?.instanceOf(Element)) return;
-        const element = target as Element;
-        if (anchor.contains(element) || holds(element)) return;
-        if (element.closest(OBSIDIAN_FLOATING)) return;
+        if (!(target instanceof Element)) return;
+        if (anchor.contains(target) || holds(target)) return;
+        if (target.closest(OBSIDIAN_FLOATING)) return;
         const held = this.hoverEl.contains(this.hoverEl.doc.activeElement);
         this.hide();
         if (!held) return;

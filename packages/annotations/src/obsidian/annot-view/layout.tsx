@@ -116,10 +116,8 @@ const COMPOSITE_WIDGET = '[role="listbox"], [role="combobox"]';
 
 function controlOwnsKey(target: EventTarget | null): boolean {
   if (inTextEntry(target)) return true;
-  const node = target as Node | null;
   return (
-    node?.instanceOf(HTMLElement) === true &&
-    node.closest(COMPOSITE_WIDGET) !== null
+    target instanceof HTMLElement && target.closest(COMPOSITE_WIDGET) !== null
   );
 }
 
@@ -1045,12 +1043,12 @@ export class AnnotationsLayout extends Component {
   }
 
   #onCardList(target: EventTarget | null): boolean {
-    const node = target as Node | null;
-    if (!node?.instanceOf(HTMLElement)) return false;
-    if (node === this.#el || this.#host.onList?.(node) === true) return true;
+    if (!(target instanceof HTMLElement)) return false;
+    if (target === this.#el || this.#host.onList?.(target) === true)
+      return true;
     return (
-      this.#el?.contains(node) === true &&
-      node.matches(`${CARD_SELECTOR}, [data-annot-view-list], [role="grid"]`)
+      this.#el?.contains(target) === true &&
+      target.matches(`${CARD_SELECTOR}, [data-annot-view-list], [role="grid"]`)
     );
   }
 
@@ -1150,10 +1148,11 @@ export class AnnotationsLayout extends Component {
   }
 
   #cardElement(key: string): HTMLElement | null {
-    const el = this.#el?.querySelector(
-      `${CARD_SELECTOR}[data-zotero-annotation-key="${key}"]`,
+    return (
+      this.#el?.querySelector<HTMLElement>(
+        `${CARD_SELECTOR}[data-zotero-annotation-key="${key}"]`,
+      ) ?? null
     );
-    return el?.instanceOf(HTMLElement) ? el : null;
   }
 
   #placedCardElement(place: CardPlace): HTMLElement | null {

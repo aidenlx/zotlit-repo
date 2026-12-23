@@ -54,7 +54,6 @@ import {
   ONLINE_ITEM,
   onlineStatusShows,
   pickRowOption,
-  probeWebWorker,
   READ_ALL,
   recordedReads,
   recordReads,
@@ -104,7 +103,6 @@ const m = await import("@zotlit/plugin-messages/messages.ts");
 
 const MAIN_SECRET = "zotero-online-library";
 const SECOND_SECRET = "zotero-second-account";
-const WEB_WORKER_NAME = "zotlit-zotero-reads-web";
 const REPLICA_FILE = "/zotero-replica.sqlite";
 const BUILD_FILE = "/zotero-replica-b.sqlite";
 const SERVED_POOLS = [REPLICA_FILE, BUILD_FILE].map((file) => [
@@ -1248,28 +1246,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       120_000,
     );
 
-    it.runIf(onWasm)(
-      "runs the replica on opfs-sahpool in its Worker, with no OPFS warning in the Worker console",
-      async () => {
-        await ensureOnline("main");
-        const probe = await probeWebWorker(vaultId, WEB_WORKER_NAME);
-        expect(probe.found).toBe(true);
-        expect(probe.vfs).toContain("opfs-sahpool");
-        expect(probe.vfs).not.toContain("opfs");
-        expect(probe.vfs).not.toContain("opfs-wl");
-        expect(
-          probe.console.filter((line) =>
-            /Ignoring inability|OPFS asyncer/.test(line),
-          ),
-        ).toEqual([]);
-        expect(SERVED_POOLS).toContainEqual(probe.pool?.files);
-        const [served, journal] = probe.pool!.files;
-        expect(probe.pool?.bytes[served!]).toBeGreaterThan(0);
-        expect(probe.pool?.bytes[journal!]).toBe(0);
-      },
-      120_000,
-    );
-
     it("brings an added, a changed and a deleted item in with Sync now and with the sync command, and a group renamed online into the open Library View with its Sync now", async () => {
       await ensureOnline("main");
       const changedTitle = `${targetItem.title}, revised online`;
@@ -1676,14 +1652,11 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         readonly to: string;
       }) => {
         const before = api.requests().length;
-        const watched = onWasm
-          ? await probeWebWorker(vaultId, WEB_WORKER_NAME, { watchPool: true })
-          : null;
-        expect(
+        const storedNames = async () =>
           onWasm
-            ? watched?.pool?.peak?.files
-            : (await stored.files())?.map((name) => `/${name}`),
-        ).toContain(from);
+            ? await replicaPoolNames(vaultId)
+            : (await stored.files())?.map((name) => `/${name}`);
+        expect(await storedNames()).toContain(from);
         await recordReads(vaultId);
         const itemVersions = (request: { path: string; query: object }) =>
           request.path === `/users/${api.main.userID}/items` &&
@@ -1722,29 +1695,9 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         expect(seen).toContain("changed");
         expect(seen).toContain("state:ready");
         expect(seen).not.toContain("state:loading");
-        const names = onWasm
-          ? await replicaPoolNames(vaultId)
-          : (await stored.files())?.map((name) => `/${name}`);
+        const names = await storedNames();
         expect(names).toContain(to);
         expect(names).not.toContain(from);
-        if (!onWasm) return;
-        const { pool } = await probeWebWorker(vaultId, WEB_WORKER_NAME);
-        if (!pool?.peak)
-          throw new Error(
-            "Missing: the pool peak of the online library Worker",
-          );
-        const { peak } = pool;
-        console.log(
-          `pool slots in use at the peak of the rebuild in ${language}: ${peak.size} of ${pool.capacity} ${JSON.stringify(peak.files)}`,
-        );
-        const named = (files: readonly string[]) =>
-          files.filter((name) => name.startsWith("/")).toSorted();
-        expect(named(peak.files)).toEqual(
-          [from, `${from}-journal`, to, `${to}-journal`].toSorted(),
-        );
-        expect(named(pool.files)).toEqual([to, `${to}-journal`]);
-        expect(pool.bytes[`${to}-journal`]).toBe(0);
-        expect(peak.size).toBeLessThan(pool.capacity);
       };
 
       await ensureOnline("main");

@@ -22,7 +22,7 @@ describe.skipIf(!reachable)("Local MCP server", () => {
     const { vaultId, m } = run;
     const copied = async (rowName: string) => {
       await obRun(vaultId, () => {
-        (require("electron") as typeof import("electron")).clipboard.clear();
+        window.__ztMemoryClipboard!.clear();
       });
       await pressSettingRowAction(vaultId, {
         rowName,

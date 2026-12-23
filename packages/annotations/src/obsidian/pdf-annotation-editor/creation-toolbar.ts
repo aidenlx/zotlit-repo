@@ -190,9 +190,9 @@ function toolbarIn(slot: HTMLElement): ToolbarShape | null {
   );
   if (!root) return null;
   const [, tools, actions, capabilitySlot] = root.children;
-  return tools?.instanceOf(HTMLElement) &&
-    actions?.instanceOf(HTMLElement) &&
-    capabilitySlot?.instanceOf(HTMLElement)
+  return tools instanceof HTMLElement &&
+    actions instanceof HTMLElement &&
+    capabilitySlot instanceof HTMLElement
     ? { root, tools, actions, capabilitySlot }
     : null;
 }
