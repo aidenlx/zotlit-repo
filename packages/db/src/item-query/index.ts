@@ -25,6 +25,7 @@ export {
   sortOperation,
   type ItemQueryReader,
   type ItemQueryReaderError,
+  ItemQueryStatementMeter,
   ItemQueryStatementObserver,
   ItemQueryAfterStatement,
   ItemQueryStopped,

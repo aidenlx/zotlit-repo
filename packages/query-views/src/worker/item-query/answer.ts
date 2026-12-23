@@ -19,6 +19,7 @@ import {
   AttachmentFileResolver,
   consumeQuery,
   describeQueryCustomFields,
+  ItemQueryFieldObserver,
   ITEMS,
   withQueryStop,
 } from "@zotlit/item-query";
@@ -621,7 +622,10 @@ function replayOn(job: QueryJobOf, env: AnswerEnv): Replay<ItemQueryDatabase> {
           },
         });
       },
-    ).pipe(Effect.isSuccess);
+    ).pipe(
+      Effect.isSuccess,
+      Effect.provideService(ItemQueryFieldObserver, () => {}),
+    );
   };
 }
 
