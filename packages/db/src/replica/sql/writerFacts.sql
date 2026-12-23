@@ -10,6 +10,7 @@ select
   (select count(*) from replicaPending where objectType = 'collection') as pendingCollections,
   (select count(*) from replicaSkipped) as skipped,
   exists (select 1 from sqlite_schema where name = 'itemIndex') as search,
+  exists (select 1 from sqlite_schema where name = 'itemEnds') as hasEnds,
   exists (select 1 from sqlite_schema where name = 'replicaBuildSearch') as staged,
   exists (select 1 from sqlite_schema where name = 'unitIndexMeta') as units,
   (select version from version where schema = 'globalSchema') as vocabulary

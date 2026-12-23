@@ -1,7 +1,7 @@
 {
   "seed 1000 / first sync": {
     "compiled": 207,
-    "statements": 731,
+    "statements": 708,
     "misses": 1,
     "writes": 1019,
     "changes": 35598,
@@ -16,7 +16,7 @@
   },
   "seed 1000 / later sync": {
     "compiled": 37,
-    "statements": 161,
+    "statements": 157,
     "misses": 0,
     "writes": 55,
     "changes": 91,
@@ -198,7 +198,7 @@
   },
   "seed 1000 / later sync of every item": {
     "compiled": 0,
-    "statements": 373,
+    "statements": 353,
     "misses": 0,
     "writes": 739,
     "changes": 58681,
@@ -212,7 +212,7 @@
   },
   "seed 1000 / later sync of a new library": {
     "compiled": 9,
-    "statements": 316,
+    "statements": 301,
     "misses": 41,
     "writes": 872,
     "changes": 32047,
@@ -226,7 +226,7 @@
   },
   "seed 1000 / language rebuild": {
     "compiled": 207,
-    "statements": 727,
+    "statements": 704,
     "misses": 1,
     "writes": 1037,
     "changes": 35603,
@@ -241,7 +241,7 @@
   },
   "seed 2000 / first sync": {
     "compiled": 207,
-    "statements": 936,
+    "statements": 893,
     "misses": 1,
     "writes": 2005,
     "changes": 68458,
@@ -382,7 +382,7 @@
   },
   "long notes and CJK 1000 / first sync": {
     "compiled": 205,
-    "statements": 805,
+    "statements": 772,
     "misses": 3432,
     "writes": 5280,
     "changes": 43642,
@@ -397,8 +397,8 @@
   },
   "long notes and CJK 1000 / later sync": {
     "compiled": 37,
-    "statements": 161,
-    "misses": 90,
+    "statements": 157,
+    "misses": 94,
     "writes": 59,
     "changes": 87,
     "longestRun": 32,
@@ -481,8 +481,8 @@
   },
   "long notes and CJK 1000 / later sync of every item": {
     "compiled": 0,
-    "statements": 373,
-    "misses": 1015,
+    "statements": 353,
+    "misses": 1005,
     "writes": 1280,
     "changes": 55897,
     "longestRun": 32,
@@ -495,7 +495,7 @@
   },
   "long notes and CJK 1000 / later sync of a new library": {
     "compiled": 9,
-    "statements": 316,
+    "statements": 301,
     "misses": 102,
     "writes": 794,
     "changes": 31609,

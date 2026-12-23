@@ -2571,6 +2571,26 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
     expect(follow()).toMatchObject({ _tag: "update", changes: 0 });
   });
 
+  it("fails a write to an index with no ends table", () => {
+    const path = seededDatabase();
+    using index = new DatabaseSync(join(path, "..", "search.sqlite"), {
+      allowExtension: true,
+    });
+    loadSearchTokenizer(index, LIBRARY!);
+    const db = connectClient(index);
+    index.prepare("attach database ? as zotero").run(`file:${path}?mode=ro`);
+    const next = followLocalSearchIndex(db, {
+      tokenizerVersion: 1,
+      directory: "zotero",
+      file: "zotero",
+      layout: layoutOf(path),
+    });
+    index.exec("drop table itemEnds");
+    expect(() => writeLocalSearchStep(db, next, 320)).toThrow(
+      'Failed query: delete from "itemEnds"',
+    );
+  });
+
   it("creates the key indexes for the first build of an empty Zotero database that stops before its first step", () => {
     using scenario = openScenarioDatabase((sqlite) => sqlite, {
       storage: "temp-directory",
