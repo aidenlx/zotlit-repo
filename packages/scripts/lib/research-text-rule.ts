@@ -43,7 +43,6 @@ function walk(node: Node, visit: (node: AnyNode) => void): void {
   });
 }
 
-/** Whether the node uses a name, and does not declare or import it. */
 const isUse = (node: AnyNode) => {
   if (node.kind === SyntaxKind.PropertyAccessExpression) return true;
   const parent = node.parent as AnyNode;
@@ -61,7 +60,6 @@ class SinkCheck {
     this.#file = file;
   }
 
-  /** Checks the arguments of each call of a sink, or only the argument at `index`. */
   follow(isSink: (node: AnyNode) => boolean, index?: number): void {
     walk(this.#file.source, (node) => {
       if (!isUse(node) || !isSink(node)) return;
@@ -88,13 +86,13 @@ class SinkCheck {
       for (const { expression } of node.templateSpans!)
         this.#value(expression!);
     else if (
-      this.#isOpen(this.#file.checker.getTypeAtLocation(node)) &&
+      this.#canHoldText(this.#file.checker.getTypeAtLocation(node)) &&
       !this.#followParameter(node)
     )
       this.#file.report(node, RESEARCH_TEXT_MESSAGES.value);
   }
 
-  /** A function of this file that gives its parameter to a log is a log too: its callers show what the value is. */
+  /** A local helper that logs its parameter is a sink too: its callers are checked. */
   #followParameter(node: AnyNode): boolean {
     const parameter = this.#symbol(node)?.declarations[0]?.resolve() as
       | AnyNode
@@ -137,12 +135,11 @@ class SinkCheck {
     );
   }
 
-  /** Whether the type leaves open which text a value holds. */
-  #isOpen(type: Type): boolean {
+  #canHoldText(type: Type): boolean {
     const { checker } = this.#file;
     if ((type.flags & NAMED_TYPES) !== 0) return false;
     if (type.isUnionType() || type.isTemplateLiteralType())
-      return type.getTypes().some((part) => this.#isOpen(part));
+      return type.getTypes().some((part) => this.#canHoldText(part));
     if (type.getProperty(LOG_TEXT_MARK)) return false;
     if (!type.isObjectType()) return true;
     if (type.getSymbol()?.name === "Redacted") return false;
@@ -155,14 +152,13 @@ class SinkCheck {
               .getProperties()
               .map((property) => checker.getTypeOfSymbol(property)),
           ];
-    return held.some((part) => this.#isOpen(part));
+    return held.some((part) => this.#canHoldText(part));
   }
 }
 
 /**
- * A secret has a name that a check can look for, and research text has none.
- * So the type decides: a log, a span or an abort reason takes a value only when
- * its type names each text that it can hold.
+ * Research text has no name to look for, as a secret has. So a log, a span or an
+ * abort reason takes a value only when its type names each text it can hold.
  */
 export const researchTextSink = (
   scope: Pick<ProgramRule, "files" | "excludeFiles">,

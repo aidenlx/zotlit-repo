@@ -471,7 +471,7 @@ export function layerWebApiSource(
         if (decision.kind === "rebuild")
           yield* logDebug("The Web Library Replica downloads again", {
             reason: decision.reason,
-            zoteroLocale: logText("name", zoteroLocale),
+            zoteroLocale: logText("schemaWord", zoteroLocale),
           });
         const replacing =
           decision.kind === "rebuild" &&

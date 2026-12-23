@@ -100,7 +100,6 @@ const FAILURES = {
   defect: "TypeError",
 } as const;
 
-/** Answers the job, with the failure in the read of the number `failAt`. */
 const answerWith = Effect.fnUntraced(function* (
   failure: keyof typeof FAILURES,
   job: AnswerJob,

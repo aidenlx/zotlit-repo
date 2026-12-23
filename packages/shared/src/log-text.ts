@@ -2,23 +2,19 @@ import * as Cause from "effect/Cause";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 
-/** A text that a log, a span or an abort reason can hold: no part of a search or of a library is in it. */
+/** Safe in a log, a span or an abort reason: no part of a search or a library. */
 export type LogText = string & { readonly "~zotlit/LogText": true };
 
 const FORMATS = {
-  /** The key of a Zotero object, alone or as an Indexed Key. */
+  /** A Zotero object key or an Indexed Key. */
   key: /^[0-9A-Z]{8}(?:g\d+)?$/u,
-  /** One word that a schema gives: an item type, a column, a locale. */
-  name: /^[A-Za-z][\w.-]{0,59}$/u,
-  /** An ID that ZotLit made. */
+  /** A schema word: an item type, a column, a locale. */
+  schemaWord: /^[A-Za-z][\w.-]{0,59}$/u,
   id: /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?::\d+)?$/u,
-  /** The path of a request to the Zotero Web API, with no query string. */
   route: /^\/(?:users|groups|keys)(?:\/[A-Za-z0-9]+)*$/u,
-  /** The path of the Zotero database, and of its write-ahead log. */
   database: /(?:^|[\\/])zotero\.sqlite(?:-wal)?$/u,
 } as const;
 
-/** Keeps a text only when it has the form that the caller names. */
 export const logText = (format: keyof typeof FORMATS, text: string): LogText =>
   (FORMATS[format].test(text) ? text : `<not a ${format}>`) as LogText;
 
@@ -74,7 +70,7 @@ function framesOf(error: unknown): LogText | undefined {
     : (frames.slice(0, MAX_FRAMES).join("\n") as LogText);
 }
 
-/** The statement text binds each value as a parameter, so it holds none. */
+/** A statement binds each value, so its text holds none. */
 function statementOf(error: unknown): {
   readonly statement?: LogText;
   readonly reader?: LogText;
@@ -96,7 +92,7 @@ function statementOf(error: unknown): {
 }
 
 export interface FailureFacts {
-  /** The class and the code of the error, then of each cause: `QueryError < SqliteError 10`. */
+  /** The class and code of the error, then of each cause: `QueryError < SqliteError 10`. */
   readonly errors: LogText;
   readonly statement?: LogText;
   readonly reader?: LogText;
@@ -104,8 +100,8 @@ export interface FailureFacts {
 }
 
 /**
- * The facts of a failure that a log can hold. A message is none of them: SQLite,
- * `JSON.parse` and `Temporal` quote in it the text that they read.
+ * Leaves out each message: SQLite, `JSON.parse` and `Temporal` quote in it the
+ * text that they read.
  */
 export function failureFacts(error: unknown): FailureFacts {
   const causes = causesOf(error);

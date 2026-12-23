@@ -50,12 +50,11 @@ export const secretSinkFiles = [
   "apps/zotero/src/storage/direct-upload.ts",
 ];
 
-/** Makes each LogText, and unwraps the cause of a failure to keep its facts. */
+/** May unwrap Redacted, because failureFacts reads a redacted cause. */
 export const researchTextAdapters = ["packages/shared/src/log-text.ts"];
 
 const PLUGIN_UI = "logs of the plugin UI, which stay on the user's device";
 
-/** A log takes no research text in any source file but these, so a new package or folder is checked. Each has its reason. */
 export const researchTextExceptions = {
   "packages/shared/src/log-text.ts": "makes each LogText",
   "packages/shared/src/machine/machine.ts":

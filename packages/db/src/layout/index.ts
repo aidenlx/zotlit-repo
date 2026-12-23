@@ -192,7 +192,7 @@ export function recordLayout(
       properties: {
         ...versions,
         missing: missing.map(({ table, column }) =>
-          logText("name", column ? `${table}.${column}` : table),
+          logText("schemaWord", column ? `${table}.${column}` : table),
         ),
       },
     });

@@ -254,7 +254,7 @@ export function normalize(
           "Skipped item {key}: the Zotero schema of this version has no item type {itemType}",
         properties: {
           key: logText("key", data.key),
-          itemType: logText("name", data.itemType),
+          itemType: logText("schemaWord", data.itemType),
         },
       });
       batch.problems.push({
@@ -364,7 +364,7 @@ function unknownValue(data: WebApiItemData): ReplicaProblem | undefined {
     properties: {
       key: logText("key", data.key),
       member,
-      value: logText("name", String(value)),
+      value: logText("schemaWord", String(value)),
     },
   });
   return {
@@ -383,7 +383,7 @@ function logIgnoredField(key: string, field: string, reason: string): void {
     message: "Ignored field {field} of item {key}: {reason}",
     properties: {
       key: logText("key", key),
-      field: logText("name", field),
+      field: logText("schemaWord", field),
       reason,
     },
   });
@@ -475,7 +475,7 @@ function normalizeCreators(
         properties: {
           key: logText("key", data.key),
           position,
-          itemType: logText("name", data.itemType),
+          itemType: logText("schemaWord", data.itemType),
         },
       });
       continue;
@@ -488,8 +488,8 @@ function normalizeCreators(
           "Creator type {creatorType} is not valid for item type {itemType} of item {key}; the primary creator type is stored",
         properties: {
           key: logText("key", data.key),
-          creatorType: logText("name", creator.creatorType),
-          itemType: logText("name", data.itemType),
+          creatorType: logText("schemaWord", creator.creatorType),
+          itemType: logText("schemaWord", data.itemType),
         },
       });
     }
