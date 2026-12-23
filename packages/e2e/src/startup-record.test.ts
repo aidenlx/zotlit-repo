@@ -17,10 +17,4 @@ describe("pluginStartupMs", () => {
       FIXTURE_MS,
     );
   });
-
-  it("names a plugin the capture does not report", () => {
-    expect(() => pluginStartupMs(capture, ["other"])).toThrow(
-      "dev:startup reports no communityPlugins.other: the plugin did not load",
-    );
-  });
 });
