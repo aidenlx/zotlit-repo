@@ -64,14 +64,17 @@ import type {
   OpenLibrary,
   SettledAccess,
 } from "./online-access.ts";
-import { editingGiven, makeOnlineAccess } from "./online-access.ts";
+import {
+  editingGiven,
+  makeOnlineAccess,
+  ONLINE_ACCESS_KEY,
+} from "./online-access.ts";
 import { makeReadsFacade, unavailable } from "./reads-facade.ts";
 import { runSyncSchedule } from "./schedule.ts";
 import type { LibrarySourceView, OnlineLibraryStatus } from "./status.ts";
 import {
   awaitsConnection,
   formatSyncTime,
-  KEY_PROBLEMS,
   runningSyncOf,
   statusText,
   viewOf,
@@ -222,6 +225,8 @@ const keyRefused = (now: Running, key: Redacted.Redacted<string>): boolean =>
   now.checked !== null &&
   Equal.equals(now.checked.key, key) &&
   now.checked.sync.problem?._tag === "key-invalid";
+
+const KEY_PROBLEMS = new Set(["key-invalid", "no-access", "account-changed"]);
 
 const textOf = (status: OnlineLibraryStatus) =>
   statusText(status, formatSyncTime);
@@ -532,7 +537,7 @@ const makeLibrarySource = (
       ),
       webApi,
       renewWebApi,
-      sync: Effect.suspend(() => Effect.ignore(syncNow)),
+      sync: Effect.suspend(() => startSyncWithPresentKey),
     });
 
     const configOf = Effect.fn("LibrarySource.configOf")(function* (
@@ -742,6 +747,7 @@ const makeLibrarySource = (
         );
         if (Exit.isSuccess(checked) && Equal.equals(keyOf(now), key)) {
           now.checked = { key, sync: checked.value };
+          if (keyRefused(now, key)) yield* access.markRefused(key);
           if (running === now)
             yield* status.update((before) =>
               before.kind === "running"
@@ -820,7 +826,7 @@ const makeLibrarySource = (
 
     const removalSteps = {
       forgetKey: Effect.andThen(
-        access.forget,
+        strictSave(ONLINE_ACCESS_KEY, null),
         strictSave(WEB_API_KEY_SECRET_KEY, null),
       ),
       deleteReplica: Effect.andThen(
@@ -994,6 +1000,7 @@ const makeLibrarySource = (
             checked.value.problem?._tag === "storage");
         if (!readable)
           return yield* Effect.asVoid(halt({ kind: "no-account-key", state }));
+        if (state.kind !== "unavailable") yield* access.markRefused(keyOf(now));
         yield* configureKey(now, null, { zotero, withoutKey: state });
       });
 
@@ -1286,6 +1293,10 @@ const makeLibrarySource = (
       Effect.withSpan("LibrarySource.syncNow"),
     );
 
+    const startSyncWithPresentKey: Effect.Effect<void> = Effect.ignore(
+      enqueue(Effect.andThen(followKey(true), firstSync(true))),
+    );
+
     const returning = yield* FiberHandle.make();
     // On Android, a page can cover Obsidian before the effect that opens it ends.
     const beforePage = (atReturn: Effect.Effect<"wait" | "done">) =>
@@ -1331,9 +1342,7 @@ const makeLibrarySource = (
         Effect.gen(function* () {
           if (zotero) yield* zotero.refresh;
           const answer = yield* access.read;
-          const early = yield* access.current;
-          if (answer !== null && early.kind === "known") yield* tell(early);
-          yield* Effect.ignore(syncNow);
+          yield* startSyncWithPresentKey;
           const now = yield* access.current;
           if (answer !== null || now.kind === "blocked") yield* tell(now);
           if (answer === null || now.kind !== "known") return "wait";

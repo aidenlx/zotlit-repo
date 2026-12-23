@@ -54,8 +54,10 @@ export class LibrarySource extends Context.Service<
     /** Another key of the account after Zotero refused `refused`, or `null`. */
     renewWebApi(refused: WebApiAccess): Effect.Effect<WebApiAccess | null>;
     /**
-     * What ZotLit may edit in the online library. The last answer of Zotero
-     * stays while there is no network, and ends when Zotero refuses the key.
+     * What ZotLit may edit in the online library: the last answer of Zotero
+     * about the present key. It stays during a sync and with no network. After a
+     * start, the stored answer counts for each key of its user until Zotero
+     * answers.
      */
     readonly access: Effect.Effect<EditAccess>;
     readonly accessChanges: Stream.Stream<EditAccess>;

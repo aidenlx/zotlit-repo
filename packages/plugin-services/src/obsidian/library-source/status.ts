@@ -88,26 +88,22 @@ function keyRefused({ sync }: RunningStatus): boolean {
   );
 }
 
-export const KEY_PROBLEMS: ReadonlySet<WebSyncProblem["_tag"]> = new Set([
-  "key-invalid",
-  "no-access",
-  "account-changed",
-]);
+export type KeyProblem = "key-invalid" | "no-access" | "account-changed";
+type ShownProblem = WebSyncProblem | { readonly _tag: KeyProblem };
 
-export function accessProblemText(status: OnlineLibraryStatus): string | null {
+export function accessProblemText(
+  status: OnlineLibraryStatus,
+  keyProblem: KeyProblem | null,
+): string | null {
   switch (status.kind) {
     case "file-source":
     case "starting":
       return null;
     case "running": {
-      const { withoutKey, sync, fromAccount } = status;
-      const keyProblem =
-        sync.problem && !sync.syncing && KEY_PROBLEMS.has(sync.problem._tag)
-          ? sync.problem
-          : null;
+      const { withoutKey, fromAccount } = status;
       if (withoutKey && (keyProblem || withoutKey.kind !== "unavailable"))
         return accountZoteroText(withoutKey);
-      return keyProblem && syncProblemText(keyProblem, fromAccount);
+      return keyProblem && syncProblemText({ _tag: keyProblem }, fromAccount);
     }
     default:
       return statusText(status, formatSyncTime);
@@ -133,7 +129,7 @@ export function lastSyncOf(sync: WebSyncStatus): Temporal.Instant | null {
   return last;
 }
 
-export function problemText(problem: WebSyncProblem): string {
+export function problemText(problem: ShownProblem): string {
   switch (problem._tag) {
     case "key-invalid":
       return m.settings_online_problem_key_invalid();
@@ -158,7 +154,7 @@ export function problemText(problem: WebSyncProblem): string {
   }
 }
 
-function accountProblemText(problem: WebSyncProblem): string {
+function accountProblemText(problem: ShownProblem): string {
   switch (problem._tag) {
     case "key-invalid":
       return m.account_zotero_key_refused();
@@ -171,7 +167,7 @@ function accountProblemText(problem: WebSyncProblem): string {
   }
 }
 
-const syncProblemText = (problem: WebSyncProblem, fromAccount = false) =>
+const syncProblemText = (problem: ShownProblem, fromAccount = false) =>
   (fromAccount ? accountProblemText : problemText)(problem);
 
 export function syncPhaseOf(sync: WebSyncStatus): SyncPhase | null {

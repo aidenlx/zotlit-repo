@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Redacted, Stream } from "effect";
+import { Effect, Equal, Redacted, Stream } from "effect";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -61,12 +61,16 @@ const zoteroOf = (answers: Record<string, OnlineAccess | "offline">) => {
 
 type World = Effect.Success<ReturnType<typeof setup>>;
 
+const reads = Effect.gen(function* () {
+  for (let read = 0; read < 5; read++) yield* settle;
+});
+
 const visit = ({ idle, setFocus }: World) =>
   Effect.gen(function* () {
     yield* Effect.andThen(setFocus(false), settle);
     yield* Effect.andThen(setFocus(true), settle);
     yield* idle;
-    for (let read = 0; read < 5; read++) yield* settle;
+    yield* reads;
   });
 
 it.effect(
@@ -169,16 +173,24 @@ it.effect.each<{
     told: [known("edit")],
   },
   {
-    name: "a sync meets the refused old connection after the researcher connected again",
+    name: "a sync met a refused connection, and ZotLit Cloud does not answer",
     account: true,
-    happens: ({ built, account, answers }) => {
+    earlier: ({ built, account }) => {
       built.behaviour.revoked.add(KEY);
-      delete answers[KEY];
-      account.held.state = connectedAs(RENEWED_KEY);
-      answers[RENEWED_KEY] = accessOf("no-permission");
+      account.held.refusals = [offlineAccount];
     },
-    expected: known("no-permission"),
-    told: [known("no-permission")],
+    happens: () => {},
+    expected: blocked(m.settings_account_load_failed_connection()),
+    told: [blocked(m.settings_account_load_failed_connection())],
+  },
+  {
+    name: "the key of the researcher reads no library",
+    account: false,
+    happens: ({ answers }) => {
+      answers[KEY] = { userID: 42, library: null, groups: {} };
+    },
+    expected: blocked(m.settings_online_problem_no_access()),
+    told: [blocked(m.settings_online_problem_no_access())],
   },
   {
     name: "the key of the researcher is one of another Zotero user",
@@ -252,6 +264,10 @@ it.effect.each<{
       const after = yield* source.access;
       expect(after).toEqual(expected);
       expect(heard).toEqual(told);
+      const stored = built.device.loadLocalStorage(ONLINE_ACCESS_KEY);
+      expect(Equal.equals(stored, accessOf("edit"))).toBe(
+        Equal.equals(after, known("edit")),
+      );
     }).pipe(Effect.scoped),
 );
 
@@ -290,15 +306,13 @@ it.effect(
       });
       yield* Effect.exit(source.syncNow);
       behaviour.revoked.clear();
-      yield* Effect.andThen(Effect.exit(source.syncNow), settle);
+      yield* Effect.andThen(Effect.exit(source.syncNow), reads);
       expect(seen).toEqual([refused]);
 
       behaviour.refresh = Effect.void;
       answers[KEY] = accessOf("no-permission");
-      yield* source.syncNow;
-      yield* until(
-        Effect.sync(() => expect(seen.at(-1)).toEqual(known("no-permission"))),
-      );
+      yield* Effect.andThen(source.syncNow, reads);
+      expect(seen.at(-1)).toEqual(known("no-permission"));
     }).pipe(Effect.scoped),
 );
 

@@ -68,26 +68,12 @@ it.each<
       ...running({ problem: { _tag: "no-access", message: "" } }),
       fromAccount: true,
     },
-    ["connect", false, true],
+    ["connect", false, false],
   ],
   [
     "a chosen key that Zotero refuses",
     running({ problem: { _tag: "key-invalid", message: "" } }),
-    [null, true, true],
-  ],
-  [
-    "a refused connection that ZotLit Cloud cannot renew now",
-    {
-      ...running({ problem: { _tag: "key-invalid", message: "" } }),
-      withoutKey: { kind: "unavailable", reason: { kind: "offline" } },
-      fromAccount: true,
-    },
-    ["connect", false, true],
-  ],
-  [
-    "a sync that Zotero does not answer",
-    running({ problem: { _tag: "network", message: "" } }),
-    [null, false, false],
+    [null, true, false],
   ],
   [
     "a library of another Zotero user",
@@ -101,12 +87,12 @@ it.each<
   ],
   ["connected", { ...running(), fromAccount: true }, [null, false, false]],
 ])(
-  "gives the next step of the account, the key to check, and whether a problem blocks editing: %s",
+  "gives the next step of the account, the key to check, and whether the library itself blocks editing: %s",
   (_name, status, expected) => {
     expect([
       accountStepOf(status),
       deviceKeyRefused(status),
-      accessProblemText(status) !== null,
+      accessProblemText(status, null) !== null,
     ]).toEqual(expected);
   },
 );

@@ -39,6 +39,7 @@ import {
   PENDING_REMOVAL_KEY,
   TURNED_OFF_KEY,
 } from "./consent.ts";
+import { ONLINE_ACCESS_KEY } from "./online-access.ts";
 import { REQUEST_BUDGET } from "./request-budget.ts";
 import {
   layerLibrarySource,
@@ -1115,6 +1116,7 @@ it.effect(
       expect(built.device.writes).toEqual([
         `${PENDING_REMOVAL_KEY}=true`,
         `${TURNED_OFF_KEY}=true`,
+        `${ONLINE_ACCESS_KEY}=null`,
         `${WEB_API_KEY_SECRET_KEY}=null`,
         `${CONSENTED_ACCOUNT_KEY}=null`,
         `${PENDING_REMOVAL_KEY}="replica"`,
