@@ -4,26 +4,23 @@
   all: revert-layer;
 }
 
-/* The date input of Obsidian is as wide as its text, and a press beside it ends the edit. */
+/* A press beside the text of Obsidian's date input ends the edit, so the input takes each press in the cell. */
 .zt-root [data-query-vault-cell] [data-query-vault-input] > .date-input {
-  display: flex;
-  width: max-content;
-  min-width: 100%;
-  height: 100%;
-  padding-inline: 8px;
-}
+  position: static;
 
-/* The date input of Obsidian is always left to right. */
-.mod-rtl
-  .zt-root
-  [data-query-vault-cell]
-  [data-query-vault-input]
-  > .date-input {
-  justify-content: flex-end;
-}
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
 
-.zt-root [data-query-vault-cell] .date-input-native {
-  border-radius: 0;
+  > .date-input-segments {
+    position: relative;
+  }
+
+  > .date-input-native {
+    border-radius: 0;
+  }
 }
 
 /* The daily note button of Obsidian: its press ends the edit before its click. */

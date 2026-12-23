@@ -617,6 +617,7 @@ function DateEditor({
       role="group"
       aria-labelledby={labelId}
       className={cn(
+        LINE,
         ONE_LINE,
         "zt:overflow-hidden zt:whitespace-nowrap zt:tabular-nums",
       )}
