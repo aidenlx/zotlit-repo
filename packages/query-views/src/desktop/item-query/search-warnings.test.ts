@@ -261,7 +261,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                 {
                   code: "search-incomplete",
                   message:
-                    "A phrase of the search has more than 16 words, and the annotation, note and abstract index reads only its first 16, so the rows can differ from the rows of the whole phrase.",
+                    "A phrase of the search has more than 12 words, and the annotation, note and abstract index reads only its first 12, so the rows can differ from the rows of the whole phrase.",
                   hint: "No correction. The results can be incomplete.",
                 },
               ]),

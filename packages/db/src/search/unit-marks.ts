@@ -256,7 +256,7 @@ export function unitMarks(
   query: UnitQuery,
 ): UnitMarks[] {
   if (units.length === 0) return [];
-  const rows = readFields(db, units, markWords(query).join(" "));
+  const rows = readFields(db, units, allWords(markForms(query)));
   const place = (unit: number, field: MarkField) => `${unit} ${field}`;
   const texts = new Map<string, string>();
   const pageLabels = new Map<number, string>();
@@ -290,7 +290,7 @@ export function textMarks(
 ): UnitRange[][] {
   const marked = db
     .all<{ at: number; ranges: string }>(
-      sql`select key as at, zot_highlight(value, ${markWords(query).join(" ")}) as ranges
+      sql`select key as at, zot_highlight(value, ${allWords(markForms(query))}) as ranges
         from json_each(${JSON.stringify(texts)})`,
     )
     .map(({ at, ranges }) => ({
@@ -302,30 +302,47 @@ export function textMarks(
   return texts.map((_, at) => rangesAt.get(String(at)) ?? []);
 }
 
-const markWords = (query: UnitQuery): string[] =>
-  query.positive
-    .flat()
-    .map(({ text }) => text.replaceAll(WHITESPACE, RUN_JOINER));
+interface MarkForm {
+  readonly word: string;
+  readonly tokens: string;
+  readonly prefix: boolean;
+}
+
+const markForms = (query: UnitQuery): MarkForm[] =>
+  query.positive.flat().flatMap(({ text, tokens, prefix, joined: whole }) => [
+    {
+      word: text.replaceAll(WHITESPACE, RUN_JOINER),
+      tokens: joined(tokens),
+      prefix,
+    },
+    ...(whole === null ? [] : [{ word: whole, tokens: whole, prefix }]),
+  ]);
+
+const allWords = (forms: readonly MarkForm[]): string =>
+  forms.map(({ word }) => word).join(" ");
 
 function queryRanges(
   db: ZoteroDatabase,
   query: UnitQuery,
   marked: readonly MarkedText[],
 ): Map<string, UnitRange[]> {
-  const terms = query.positive.flat().map(({ tokens }) => joined(tokens));
-  const prefixTerm = query.prefix ? terms.length - 1 : -1;
-  const found = termRanges(db, markWords(query), marked);
+  const forms = markForms(query);
+  const found = termRanges(
+    db,
+    forms.map(({ word }) => word),
+    marked,
+  );
   const texts = new Map(marked.map(({ at, text }) => [at, text]));
   const markedText = ({ at, range: [start, end] }: TermRange) =>
     texts.get(at)!.slice(start, end);
-  const checked = found.filter(({ term }) => term !== prefixTerm);
+  const checked = found.filter(({ term }) => !forms[term]!.prefix);
   const tokens = unitTokens(db, checked.map(markedText));
   const exact = new Map(
     checked.map((match, index) => [
       match,
       exactRanges(
         { range: match.range, text: markedText(match), tokens: tokens[index]! },
-        terms[match.term]!,
+        forms[match.term]!.tokens,
       ),
     ]),
   );

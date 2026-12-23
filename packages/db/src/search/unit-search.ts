@@ -14,8 +14,8 @@ import { unitRanksIn } from "./sql/unitRanksIn.sql";
 import { unitsUnderPapers } from "./sql/unitsUnderPapers.sql";
 import type { SearchToken } from "./statements.ts";
 import {
+  PAPER_START,
   UNIT_PHRASE_TOKENS,
-  UNIT_PREFIX_CHARACTERS,
   UNIT_PREFIX_OR_TERMS,
   UNIT_TERMS,
 } from "./unit-limits.ts";
@@ -48,12 +48,17 @@ const KIND_OF_COLUMN: Readonly<Record<UnitColumn, UnitKind>> = {
 interface UnitPhrase {
   readonly text: string;
   readonly tokens: readonly SearchToken[];
+  /** The phrase also matches where its last token is the start of a longer one. */
+  readonly prefix: boolean;
+  /** The tokens as one word, for a word that an apostrophe or a hyphen joins: o'brien also finds OBrien. */
+  readonly joined: string | null;
 }
 
 export interface UnitQuery {
   readonly positive: readonly (readonly UnitPhrase[])[];
   readonly excluded: readonly UnitPhrase[];
-  readonly prefix: boolean;
+  /** The search is one word of one or two Latin letters, so the score of a word start says little: those papers come in the order of their last change. */
+  readonly broad: boolean;
   readonly columns: string | null;
   readonly cut: boolean;
   readonly longPhrase: boolean;
@@ -69,7 +74,10 @@ const bytesBefore = (text: string, end: number): string =>
 export const unitTermText = (term: UnitTerm): string =>
   term.text.replaceAll("\0", "").toWellFormed();
 
-const bounded = (text: string, tokens: readonly SearchToken[]): UnitPhrase =>
+export const boundedPhrase = (
+  text: string,
+  tokens: readonly SearchToken[],
+): Pick<UnitPhrase, "text" | "tokens"> =>
   tokens.length <= UNIT_PHRASE_TOKENS
     ? { text, tokens }
     : {
@@ -77,49 +85,76 @@ const bounded = (text: string, tokens: readonly SearchToken[]): UnitPhrase =>
         tokens: tokens.slice(0, UNIT_PHRASE_TOKENS),
       };
 
+const JOINER = /^['’ʼ\-‐‑]$/u;
+
+export function joinedForm(
+  text: string,
+  tokens: readonly SearchToken[],
+): string | null {
+  if (tokens.length < 2) return null;
+  const bytes = UTF8.encode(text);
+  const joined = tokens
+    .slice(1)
+    .every(([, start], index) =>
+      JOINER.test(FROM_UTF8.decode(bytes.subarray(tokens[index]![2], start))),
+    );
+  return joined ? tokens.map(([term]) => term).join("") : null;
+}
+
+const SHORT_LATIN_WORD = /^\p{scx=Latin}{1,2}$/u;
+
+export const isBroadWord = (tokens: readonly SearchToken[]): boolean =>
+  tokens.length === 1 && SHORT_LATIN_WORD.test(tokens[0]![0]);
+
 export function unitQuery(
   groups: readonly SearchGroup<UnitTerm>[],
   tokens: readonly (readonly SearchToken[])[],
-  kinds?: readonly UnitKind[],
+  {
+    kinds,
+    start = PAPER_START,
+  }: {
+    readonly kinds?: readonly UnitKind[];
+    readonly start?: number;
+  } = {},
 ): UnitQuery | null {
   if (kinds?.length === 0) return null;
-  const terms = groups.flatMap((group, place) =>
-    group.map((term) => ({ term, group: place })),
-  );
-  const found = terms.flatMap(({ term, group }, index) => {
-    const own = tokens[index]!;
-    return own.length === 0
-      ? []
-      : [{ term, group, index, phrase: bounded(unitTermText(term), own) }];
-  });
+  const found = groups
+    .flatMap((group, place) =>
+      group.map((term) => ({ term, group: place, alone: group.length === 1 })),
+    )
+    .map((entry, index) => ({ ...entry, tokens: tokens[index]! }))
+    .filter(({ tokens }) => tokens.length > 0);
   const kept = found.slice(0, UNIT_TERMS);
-  const positive = kept.filter(({ term }) => !term.excluded);
+  const orTerms = kept.filter(({ term, alone }) => !alone && !term.excluded);
+  const fewOrTerms = orTerms.length <= UNIT_PREFIX_OR_TERMS;
+  const phrases = kept.map(({ term, group, tokens }) => {
+    const phrase = boundedPhrase(unitTermText(term), tokens);
+    const characters = Array.from(phrase.tokens.at(-1)![0]).length;
+    const word = !term.quoted && !term.excluded;
+    return {
+      ...phrase,
+      group,
+      excluded: term.excluded,
+      prefix: word && fewOrTerms && characters >= start,
+      joined: word ? joinedForm(phrase.text, phrase.tokens) : null,
+      broad: word && isBroadWord(tokens),
+      long: phrase.tokens.length < tokens.length,
+    };
+  });
+  const positive = phrases.filter(({ excluded }) => !excluded);
   if (positive.length === 0) return null;
-  const last = positive.at(-1)!;
-  const grouped = Map.groupBy(positive, ({ group }) => group)
-    .values()
-    .map((phrases) => phrases.map(({ phrase }) => phrase))
-    .toArray();
-  const orTerms = grouped.flatMap((group) => (group.length > 1 ? group : []));
   const only = new Set(kinds);
   const columns = UNIT_COLUMNS.filter((column) =>
     only.has(KIND_OF_COLUMN[column]),
   );
-  const longPhrase = kept.some(
-    ({ index, phrase }) => phrase.tokens.length < tokens[index]!.length,
-  );
+  const longPhrase = phrases.some(({ long }) => long);
   const droppedTerms = found.length > UNIT_TERMS;
   return {
-    positive: grouped,
-    excluded: kept
-      .filter(({ term }) => term.excluded)
-      .map(({ phrase }) => phrase),
-    prefix:
-      orTerms.length <= UNIT_PREFIX_OR_TERMS &&
-      last.index === terms.findLastIndex(({ term }) => !term.excluded) &&
-      !last.term.quoted &&
-      Array.from(last.phrase.tokens.at(-1)![0]).length >=
-        UNIT_PREFIX_CHARACTERS,
+    positive: Map.groupBy(positive, ({ group }) => group)
+      .values()
+      .toArray(),
+    excluded: phrases.filter(({ excluded }) => excluded),
+    broad: positive.length === 1 && positive[0]!.broad,
     columns:
       kinds === undefined || columns.length === UNIT_COLUMNS.length
         ? null
@@ -130,28 +165,44 @@ export function unitQuery(
   };
 }
 
-const phrase = (text: string): string => `"${text.replaceAll('"', '""')}"`;
+const quoted = (text: string): string => `"${text.replaceAll('"', '""')}"`;
+
+const formsOf = ({
+  text,
+  prefix,
+  joined,
+}: Omit<UnitPhrase, "tokens">): string[] =>
+  (joined === null ? [text] : [text, joined]).flatMap((form) =>
+    prefix ? [quoted(form), `${quoted(form)} *`] : [quoted(form)],
+  );
+
+export const phraseForms = (phrase: Omit<UnitPhrase, "tokens">): string =>
+  formsOf(phrase).join(" OR ");
 
 export function unitMatch(query: UnitQuery): string {
-  const clauses = query.positive.map((group, place) => {
-    const prefixed = query.prefix && place === query.positive.length - 1;
-    const phrases = group.map(({ text }, index) =>
-      prefixed && index === group.length - 1
-        ? `${phrase(text)} OR ${phrase(text)} *`
-        : phrase(text),
-    );
-    return group.length === 1 && !prefixed
-      ? phrases[0]!
-      : `(${phrases.join(" OR ")})`;
-  });
-  const body = clauses.join(" AND ");
+  const body = query.positive
+    .map((group) => {
+      const [first, ...others] = group.flatMap(formsOf);
+      return others.length === 0
+        ? first!
+        : `(${[first, ...others].join(" OR ")})`;
+    })
+    .join(" AND ");
   const expression =
     query.excluded.length === 0
       ? body
-      : `(${body}) NOT (${query.excluded.map(({ text }) => phrase(text)).join(" OR ")})`;
+      : `(${body}) NOT (${query.excluded.map(phraseForms).join(" OR ")})`;
   return query.columns === null
     ? expression
     : `${query.columns} : (${expression})`;
+}
+
+/** The match of a search of one word without the word starts, for the papers that hold the whole word. Null when the search has more words or matches no start. */
+export function wholeWordMatch(query: UnitQuery): string | null {
+  const [phrase, ...others] = query.positive.flat();
+  return others.length > 0 || !phrase!.prefix
+    ? null
+    : unitMatch({ ...query, positive: [[{ ...phrase!, prefix: false }]] });
 }
 
 export function unitTokens(
@@ -173,6 +224,7 @@ export interface UnitRow {
   readonly attachmentID: number | null;
   readonly parentItemID: number;
   readonly libraryID: number;
+  readonly modified: string;
   readonly score: number;
 }
 
@@ -254,7 +306,7 @@ export function unitWindowRows(
           cross join unitIndexUnits as u on u.unitID = r.value
           cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = u.libraryID
         )
-        select s.unitID, s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID
+        select s.unitID, s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID, i.dateModified as modified
         from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
         left join itemAnnotations as n on s.kind = 'annotation' and n.itemID = i.itemID
         left join itemAttachments as a on a.itemID = n.parentItemID

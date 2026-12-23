@@ -1031,6 +1031,27 @@ describe("the search of the answer", () => {
     );
   });
 
+  it.each([
+    ["Tversky et al. 1974", "Tversky 1974"],
+    ["Rougier & Al. 2014", "Rougier 2014"],
+    ["Rougier &al., 2014", "Rougier 2014"],
+    ["Tversky and Kahneman", "Tversky Kahneman"],
+    ["Rougier al. 2014", "Rougier al. 2014"],
+    ["Tversky et", "Tversky"],
+    ["Tversky et a", "Tversky"],
+    ["Tversky et a 1974", "Tversky et a 1974"],
+    ["Tversky et cetera", "Tversky et cetera"],
+    ['Tversky "and" Kahneman', 'Tversky "and" Kahneman'],
+    ["Tversky OR and", "Tversky OR and"],
+    ["-and tag:methods Tversky", "-and Tversky"],
+    ["et al.", "et al."],
+  ])(
+    "leaves out the words that join the names of a citation: %j asks for %j",
+    async (search, rest) => {
+      expect((await planned(ITEMS, search)).rest).toBe(rest);
+    },
+  );
+
   it("reads an OR with no term on one side as nothing, and gives the skipped hint", async () => {
     const search = await roundTrip(ITEMS, "OR exact OR");
 
@@ -1186,7 +1207,6 @@ describe("the parts of a search for the search port", () => {
       "(memory",
       "attention)",
       "NOT",
-      "and",
     ]);
   });
 });
