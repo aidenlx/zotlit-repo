@@ -138,14 +138,17 @@ function keyItem(accountOffered: boolean): SettingGroupItem<SettingsKey> {
 }
 
 function acceptedText(status: OnlineLibraryStatus): string {
-  return status.kind === "running" &&
-    status.account !== null &&
-    status.sync.problem?._tag !== "key-invalid" &&
-    status.sync.problem?._tag !== "no-access"
-    ? status.fromAccount
-      ? m.settings_online_account_connected({ username: status.account })
-      : m.settings_online_key_accepted({ username: status.account })
-    : "";
+  if (
+    status.kind !== "running" ||
+    status.account === null ||
+    status.sync.problem?._tag === "key-invalid" ||
+    status.sync.problem?._tag === "no-access"
+  )
+    return "";
+  const username = status.account;
+  return status.fromAccount
+    ? m.settings_online_account_connected({ username })
+    : m.settings_online_key_accepted({ username });
 }
 
 const signIn = (anchor: HTMLElement) =>

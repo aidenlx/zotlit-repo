@@ -441,13 +441,11 @@ const makeLibrarySource = (
           ? { kind: "device", key }
           : { kind: "none", status: yield* withoutAnyKey({ signIn: false }) };
       }
-      if (Option.isNone(account))
+      if (Option.isNone(account) || !(yield* account.value.signedIn))
         return {
           kind: "none",
-          status: yield* withoutAnyKey({ signIn: false }),
+          status: yield* withoutAnyKey({ signIn: Option.isSome(account) }),
         };
-      if (!(yield* account.value.signedIn))
-        return { kind: "none", status: yield* withoutAnyKey({ signIn: true }) };
       return (yield* consent.turnedOff)
         ? { kind: "none", status: { kind: "off" } }
         : { kind: "account", zotero: account.value };

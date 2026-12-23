@@ -1,4 +1,4 @@
-import { Context, Effect, FileSystem, Layer, Stream, Option } from "effect";
+import { Context, Effect, FileSystem, Layer, Option, Stream } from "effect";
 
 import { Account } from "@zotlit/account/core/account.ts";
 import { AccountState } from "@zotlit/account/core/state.ts";

@@ -45,11 +45,9 @@ export function syncActionOf(
   formatTime: Parameters<typeof statusText>[1],
 ): SyncActionView {
   const { status } = view;
-  const action = tapOf(view);
   return {
-    title: action.title,
+    ...tapOf(view),
     status: statusText(status, formatTime),
-    tap: action.tap,
     running: status.kind === "starting" || runningSyncOf(status) !== null,
     problem: isProblem(status),
     stop: view.actions.stopSync,

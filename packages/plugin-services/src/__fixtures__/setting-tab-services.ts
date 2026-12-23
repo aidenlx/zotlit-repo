@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Layer, Stream, Option } from "effect";
+import { Effect, FileSystem, Layer, Option, Stream } from "effect";
 
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";

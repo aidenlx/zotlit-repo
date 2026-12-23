@@ -252,14 +252,14 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
           LibrarySource,
           stubService<LibrarySource["Service"]>("LibrarySource", {
             webApi: Effect.succeed(null),
-          view: Effect.succeed(
-            viewOf({
-              selected: "web-api",
-              status: { kind: "no-key" },
-              replace: null,
-              removal: false,
-            }),
-          ),
+            view: Effect.succeed(
+              viewOf({
+                selected: "web-api",
+                status: { kind: "no-key" },
+                replace: null,
+                removal: false,
+              }),
+            ),
           }),
         ),
       ]),

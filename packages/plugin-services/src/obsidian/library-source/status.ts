@@ -66,22 +66,19 @@ export function accountStepOf(
   if (status.kind === "no-key") return status.signIn ? "sign-in" : null;
   const state = accountWithoutKeyOf(status)?.kind;
   if (state === "not-connected" || state === "refused") return "connect";
-  const problem =
-    status.kind === "running" && status.fromAccount && !status.sync.syncing
-      ? status.sync.problem?._tag
-      : undefined;
-  return problem === "key-invalid" || problem === "no-access"
+  return status.kind === "running" && status.fromAccount && keyRefused(status)
     ? "connect"
     : null;
 }
 
 export function deviceKeyRefused(status: OnlineLibraryStatus): boolean {
+  return status.kind === "running" && !status.fromAccount && keyRefused(status);
+}
+
+function keyRefused({ sync }: RunningStatus): boolean {
   return (
-    status.kind === "running" &&
-    !status.fromAccount &&
-    !status.sync.syncing &&
-    (status.sync.problem?._tag === "key-invalid" ||
-      status.sync.problem?._tag === "no-access")
+    !sync.syncing &&
+    (sync.problem?._tag === "key-invalid" || sync.problem?._tag === "no-access")
   );
 }
 
