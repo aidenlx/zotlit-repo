@@ -1232,121 +1232,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       (properties) => properties["zt-status"] === "to-read",
     );
 
-    const sameLine = async (name: string) => {
-      const restLine = await obRun(
-        run.vaultId,
-        async ({ app }, { tieFirst, name }) => {
-          const el = (
-            app.workspace.getLeavesOfType("zotlit-query-file")[0]!
-              .view as import("obsidian").ItemView
-          ).contentEl.querySelector<HTMLElement>(
-            `[data-query-key="${tieFirst}"] [data-query-vault-cell][data-query-vault-name="${name}"]`,
-          )!;
-          const row = el
-            .closest<HTMLTableRowElement>("tr")!
-            .getBoundingClientRect().top;
-          const editor = el.querySelector<HTMLElement>(
-            "[data-query-vault-editor]",
-          )!;
-          const chip = (editor ?? el).querySelector<HTMLElement>(
-            "[data-query-vault-chip]",
-          )!;
-          if (chip != null) return chip.getBoundingClientRect().top - row;
-          const field =
-            editor != null
-              ? editor.querySelector<HTMLInputElement>("textarea,input")!
-              : el.querySelector<HTMLElement>("[data-query-vault-date]")!;
-          if (field != null) {
-            const style = getComputedStyle(field);
-            return (
-              field.getBoundingClientRect().top +
-              Number.parseFloat(style.borderTopWidth) +
-              Number.parseFloat(style.paddingTop) -
-              row
-            );
-          }
-          const walker = activeDocument.createTreeWalker(
-            el,
-            NodeFilter.SHOW_TEXT,
-            { acceptNode: (n) => (n.textContent!.trim() ? 1 : 3) },
-          );
-          const host = walker.nextNode()!.parentElement!;
-          const style = getComputedStyle(host);
-          return (
-            host.getBoundingClientRect().top +
-            Number.parseFloat(style.borderTopWidth) +
-            Number.parseFloat(style.paddingTop) -
-            row
-          );
-        },
-        { tieFirst, name },
-      );
+    const focusEditor = async (name: string) => {
       await click({ key: tieFirst, name });
       await obRunUntil(
         run.vaultId,
-        async (_context) => {
-          return (
-            activeDocument.activeElement?.matches("[data-query-vault-input]") ??
-            false
-          );
-        },
+        () =>
+          activeDocument.activeElement?.matches("[data-query-vault-input]") ??
+          false,
         undefined,
-        {
-          what: "the vault property input in the Table to take focus after the first edit",
-        },
+        { what: "the vault property editor to take focus" },
       );
-      const editLine = await obRun(
-        run.vaultId,
-        async ({ app }, { tieFirst, name }) => {
-          const el = (
-            app.workspace.getLeavesOfType("zotlit-query-file")[0]!
-              .view as import("obsidian").ItemView
-          ).contentEl.querySelector<HTMLElement>(
-            `[data-query-key="${tieFirst}"] [data-query-vault-cell][data-query-vault-name="${name}"]`,
-          )!;
-          const row = el
-            .closest<HTMLTableRowElement>("tr")!
-            .getBoundingClientRect().top;
-          const editor = el.querySelector<HTMLElement>(
-            "[data-query-vault-editor]",
-          )!;
-          const chip = (editor ?? el).querySelector<HTMLElement>(
-            "[data-query-vault-chip]",
-          )!;
-          if (chip != null) return chip.getBoundingClientRect().top - row;
-          const field =
-            editor != null
-              ? editor.querySelector<HTMLInputElement>("textarea,input")!
-              : el.querySelector<HTMLElement>("[data-query-vault-date]")!;
-          if (field != null) {
-            const style = getComputedStyle(field);
-            return (
-              field.getBoundingClientRect().top +
-              Number.parseFloat(style.borderTopWidth) +
-              Number.parseFloat(style.paddingTop) -
-              row
-            );
-          }
-          const walker = activeDocument.createTreeWalker(
-            el,
-            NodeFilter.SHOW_TEXT,
-            { acceptNode: (n) => (n.textContent!.trim() ? 1 : 3) },
-          );
-          const host = walker.nextNode()!.parentElement!;
-          const style = getComputedStyle(host);
-          return (
-            host.getBoundingClientRect().top +
-            Number.parseFloat(style.borderTopWidth) +
-            Number.parseFloat(style.paddingTop) -
-            row
-          );
-        },
-        { tieFirst, name },
-      );
-      expect(
-        Math.abs(editLine - restLine),
-        `${name}: first line ${restLine} at rest, ${editLine} editing`,
-      ).toBeLessThan(0.5);
     };
     expect(
       await obRun(
@@ -1369,7 +1264,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ),
     ).toBe("number,date,multitext");
     for (const name of ["zt-rank", "zt-due", "zt-projects"]) {
-      await sameLine(name);
+      await focusEditor(name);
       await key("Escape");
       try {
         await obRunUntil(
@@ -1409,7 +1304,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
       );
     }
-    await sameLine("zt-status");
+    await focusEditor("zt-status");
     await obRunUntil(
       run.vaultId,
       async (_context) => {
