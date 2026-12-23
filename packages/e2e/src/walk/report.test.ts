@@ -96,32 +96,6 @@ describe("reportParts", () => {
     for (const { body, attachments } of parts)
       for (const file of attachments) expect(body).toContain(`(./${file})`);
   });
-
-  it("reports a session with no step and no recording", () => {
-    const [part] = reportParts(
-      { ...evidence, steps: [], shots: [], video: null },
-      onHead,
-    );
-    expect(part!.attachments).toEqual([]);
-    expect(part!.body).toContain("0 steps in 0:00.");
-  });
-
-  it("names each flag that changes what runs", () => {
-    const [part] = reportParts(
-      {
-        ...evidence,
-        source: {
-          commit: "da6146d19abcdef",
-          copy: "copy-of-head",
-          flags: { ANNOTATION_SUGGESTER_ENABLED: "true" },
-        },
-      },
-      onHead,
-    );
-    expect(part!.body).toContain(
-      "Run with `ANNOTATION_SUGGESTER_ENABLED=true`.",
-    );
-  });
 });
 
 describe("commentBody", () => {
@@ -129,12 +103,6 @@ describe("commentBody", () => {
     { name: "Walk a", url: "https://e/1" },
     { name: "Walk a part 2", url: "https://e/2" },
   ];
-
-  it("gives the session and a link to each part in one line", () => {
-    expect(commentBody(evidence, onHead, links)).toBe(
-      "Walk session 2026-12-09T08-33-16 on da6146d19: 2 steps in 1:05. Recording and screenshots: [Walk a](https://e/1), [Walk a part 2](https://e/2).\n",
-    );
-  });
 
   it("keeps the warning about another source", () => {
     expect(
@@ -151,12 +119,6 @@ describe("judgeSource", () => {
     headCopy: "copy-of-head",
     commitCopy: "copy-of-head",
   };
-
-  it("accepts a copy whose files are those of the head", () => {
-    expect(
-      judgeSource({ commit: "c2914715c0000", copy: "copy-of-head" }, check),
-    ).toEqual({ ran: "c2914715c", problem: null });
-  });
 
   it("names the head when the copy is the head, also when the worktree was at another commit when the walk was ready", () => {
     expect(

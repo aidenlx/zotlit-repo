@@ -36,7 +36,7 @@ describe("worktreeFiles", () => {
 });
 
 describe("parseLauncherArgs", () => {
-  it("passes Vitest arguments through and runs once by default", () => {
+  it("passes Vitest arguments through, runs once by default, and takes --repeat out in both forms", () => {
     expect(
       parseLauncherArgs(["--project=desktop", "src/a.e2e.ts", "-t", "case"]),
     ).toEqual({
@@ -44,9 +44,6 @@ describe("parseLauncherArgs", () => {
       repeat: 1,
       vitestArgs: ["--project=desktop", "src/a.e2e.ts", "-t", "case"],
     });
-  });
-
-  it("takes --repeat out of the Vitest arguments in both forms", () => {
     expect(parseLauncherArgs(["--repeat=3", "src/a.e2e.ts"])).toEqual({
       kind: "run",
       repeat: 3,

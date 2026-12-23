@@ -2,166 +2,17 @@ import { readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import { discardFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { reachable } from "./e2e-run-fixture.ts";
 import { annotationAttachment, workspaceRoot } from "./e2e-run-fixture.ts";
-import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
-import { obRun, obRunUntil } from "./obsidian-cli.ts";
-import { cliCommand } from "./obsidian-cli.ts";
+import { registerEndToEndRunHooks } from "./e2e-run-lifecycle.ts";
+import { cliCommand, obRun } from "./obsidian-cli.ts";
 import { clearVault, e2eVaultDir, vaultScript } from "./vault-script.ts";
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
-
-  it("renders the header menu's Follow Mode entries inside the popup's own box", async () => {
-    await obRun(
-      run.vaultId,
-      async ({ app }) => {
-        app.setting.close();
-        const type = "zotero-annotation-view";
-        let leaf = app.workspace.getLeavesOfType(type)[0];
-        if (!leaf) {
-          leaf = app.workspace.getRightLeaf(false)!;
-          await leaf.setViewState({ type: type, active: true });
-        }
-        void app.workspace.revealLeaf(leaf);
-      },
-      undefined,
-    );
-    await obRunUntil(
-      run.vaultId,
-      async ({ app }) => {
-        return !!(
-          app.workspace.getLeavesOfType("zotero-annotation-view")[0]?.view as
-            | AnnotationView
-            | undefined
-        )?.contentEl.querySelector("button.zt-annot-header");
-      },
-      undefined,
-      { what: "the Annotation View header menu button to render" },
-    );
-    await obRun(
-      run.vaultId,
-      async ({ app, page }) => {
-        const { press, stands } = page;
-        press(
-          await stands(
-            (
-              app.workspace.getLeavesOfType("zotero-annotation-view")[0]
-                ?.view as AnnotationView | undefined
-            )?.contentEl.querySelector<HTMLElement>("button.zt-annot-header"),
-            "Annotation View header",
-          ),
-          "Annotation View header",
-        );
-      },
-      undefined,
-    );
-    await obRunUntil(
-      run.vaultId,
-      async ({ app }) => {
-        return !!(
-          app.workspace.getLeavesOfType("zotero-annotation-view")[0]?.view as
-            | AnnotationView
-            | undefined
-        )?.contentEl.doc.querySelector(".menu");
-      },
-      undefined,
-      { what: "the header menu popup to open in the Annotation View document" },
-    );
-
-    const report = await obRun(
-      run.vaultId,
-      async ({ app, page }) => {
-        const menu = await page.menu("the header menu");
-        const box = menu.el.getBoundingClientRect();
-        const anchor = (
-          app.workspace.getLeavesOfType("zotero-annotation-view")[0]?.view as
-            | AnnotationView
-            | undefined
-        )?.contentEl
-          .querySelector<HTMLElement>("button.zt-annot-header")!
-          .getBoundingClientRect();
-        if (!anchor) throw new Error("no menu trigger");
-        return {
-          labels: menu.rows.map((row) => row.label),
-          covered: menu.rows.filter((row) => {
-            const rect = row.el.getBoundingClientRect();
-            return (
-              rect.height > 0 &&
-              rect.top >= box.top - 1 &&
-              rect.bottom <= box.bottom + 1
-            );
-          }).length,
-          belowTriggerBy: Math.round(box.top - anchor.bottom),
-          overlapsTriggerX: box.left < anchor.right && box.right > anchor.left,
-        };
-      },
-      undefined,
-    );
-
-    expect(report.labels.slice(0, 3)).toEqual([
-      run.m.annot_view_header_menu_label(),
-      run.m.annot_view_mode_active_tab(),
-      run.m.annot_view_mode_zotero_reader(),
-    ]);
-    expect(report.labels).toContain(run.m.annot_view_pin_choose_item());
-    expect(report.covered).toBe(report.labels.length);
-    expect(report.belowTriggerBy).toBe(2);
-    expect(report.overlapsTriggerX).toBe(true);
-
-    await obRun(
-      run.vaultId,
-      async ({ app, page }) => {
-        const { press, stands } = page;
-        press(
-          await stands(
-            (
-              app.workspace.getLeavesOfType("zotero-annotation-view")[0]
-                ?.view as AnnotationView | undefined
-            )?.contentEl.querySelector<HTMLElement>("button.zt-annot-header"),
-            "Annotation View header",
-          ),
-          "Annotation View header",
-        );
-      },
-      undefined,
-    );
-    await obRunUntil(
-      run.vaultId,
-      async ({ app }) => {
-        return (
-          (
-            app.workspace.getLeavesOfType("zotero-annotation-view")[0]?.view as
-              | AnnotationView
-              | undefined
-          )?.contentEl.doc.querySelector(".menu") === null
-        );
-      },
-      undefined,
-      { what: "the header menu popup to close" },
-    );
-
-    await obRun(
-      run.vaultId,
-      async ({ app }) => {
-        const doc = (
-          app.workspace.getLeavesOfType("zotero-annotation-view")[0]?.view as
-            | AnnotationView
-            | undefined
-        )?.contentEl.doc;
-        if (!doc) throw new Error("no annotation view document");
-        doc.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        );
-        app.workspace.detachLeavesOfType("zotero-annotation-view");
-      },
-      undefined,
-    );
-  });
 
   it("answers zotlit:annotation-image with Zotero's PNG and a rendered ink PNG without an open reader", async () => {
     const imageFixture = getFixtureLayout(

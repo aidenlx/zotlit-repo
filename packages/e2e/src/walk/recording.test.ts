@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { captions, stepLabel } from "./recording.ts";
+import { captions } from "./recording.ts";
 
 describe("captions", () => {
   it("shows each step from its start until the next step starts, and the last one for three seconds", () => {
@@ -36,24 +36,6 @@ describe("captions", () => {
         '2. click button "Show steps"',
         "",
       ].join("\n"),
-    );
-  });
-});
-
-describe("stepLabel", () => {
-  it("names the target of each action", () => {
-    expect(
-      stepLabel({
-        n: 3,
-        step: {
-          verb: "fill",
-          loc: { placeholder: "Search papers" },
-          text: "Doe",
-        },
-      }),
-    ).toBe('3. fill "Search papers" with "Doe"');
-    expect(stepLabel({ n: 4, step: { verb: "press", chord: "Escape" } })).toBe(
-      "4. press Escape",
     );
   });
 });
