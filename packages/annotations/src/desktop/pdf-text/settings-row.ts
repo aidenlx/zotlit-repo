@@ -1,9 +1,10 @@
 import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
-import { Effect, Stream } from "effect";
+import { Effect, Queue, Stream } from "effect";
 import { stat } from "node:fs/promises";
 import type { Setting, SettingGroupItem } from "obsidian";
 
 import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
+import { registerMigratingWindowEvent } from "@zotlit/obsidian-kit/disposables.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { pdfTextPath } from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
 import { fileSourceActive } from "@zotlit/plugin-services/obsidian/library-source/settings-rows.ts";
@@ -59,12 +60,29 @@ function renderPdfReading(
     Effect.gen(function* () {
       const { changes } = yield* PdfTextReading;
       yield* paintEach(
-        changes.pipe(Stream.mapEffect((state) => statusSentences(state))),
-        (sentences) => statusEl.setText(sentences.join(" ")),
+        Stream.zipLatest(changes, nowAndOnWindowFocus(statusEl)).pipe(
+          Stream.mapEffect(([state]) => statusSentences(state)),
+          Stream.map((sentences) => sentences.join(" ")),
+          Stream.changes,
+        ),
+        (text) => statusEl.setText(text),
       );
     }),
   );
 }
+
+/** Another vault can add texts while this window is in the background. */
+const nowAndOnWindowFocus = (el: HTMLElement) =>
+  Stream.callback<void>((queue) =>
+    Effect.acquireDisposable(
+      Effect.sync(() => {
+        Queue.offerUnsafe(queue, undefined);
+        return registerMigratingWindowEvent(el, "focus", () => {
+          Queue.offerUnsafe(queue, undefined);
+        });
+      }),
+    ),
+  );
 
 const statusSentences = Effect.fnUntraced(function* (
   state: PdfTextState | null,

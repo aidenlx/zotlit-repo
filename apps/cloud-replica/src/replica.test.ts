@@ -147,6 +147,15 @@ describe("the Replica", () => {
     expect(await worker.call("refused", "status")).toEqual(refused);
   });
 
+  test("a sync with a good key after a refused first sync ends ready", async () => {
+    const object = "refused first";
+    expect(
+      await syncToEnd(worker, object, { ...served, apiKey: newApiKey() }),
+    ).toMatchObject({ state: "refused", copy: null });
+    copyOf(await syncToEnd(worker, object, served));
+    expect(await itemCount(object)).toBeGreaterThan(0);
+  });
+
   test("erase() leaves no row", async () => {
     copyOf(await syncToEnd(worker, "erased", served));
     expect(await worker.call<number>("erased", "storedRows")).toBeGreaterThan(

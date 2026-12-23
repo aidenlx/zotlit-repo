@@ -3,6 +3,7 @@ import type { Scope } from "effect";
 import {
   Clock,
   Effect,
+  Equal,
   Layer,
   Queue,
   Schema,
@@ -15,10 +16,12 @@ import type { FileHandle } from "node:fs/promises";
 import { open, stat } from "node:fs/promises";
 
 import { encodePdfText } from "@zotlit/db/pdf-text";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
+import { windowFocus } from "@zotlit/plugin-services/obsidian/library-source/focus.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { DocumentSource, ReaderApi } from "@zotlit/reader-api";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
@@ -148,6 +151,7 @@ export const layerPdfTextReading = Layer.effect(
     const connection = yield* ReaderConnection;
     const files = yield* AttachmentResolver;
     const settings = yield* PluginSettings;
+    const workspace = yield* Workspace;
     const state = yield* SubscriptionRef.make<PdfTextState | null>(null);
     const relist = yield* Queue.sliding<void>(1);
     const readsPdfs = Effect.map(
@@ -284,6 +288,18 @@ export const layerPdfTextReading = Layer.effect(
       () => Queue.offer(relist, undefined),
     );
 
+    // Another vault can add the first texts.
+    yield* forkEach(
+      windowFocus(workspace.changes, workspace.windows).pipe(
+        Stream.filter((focused) => focused),
+        Stream.mapEffect(() => SubscriptionRef.get(state)),
+        Stream.filter(
+          (now) => now !== null && "hasTexts" in now && !now.hasTexts,
+        ),
+      ),
+      () => Queue.offer(relist, undefined),
+    );
+
     const publishNoReading = Effect.fnUntraced(function* (
       _tag: NoReading["_tag"],
     ) {
@@ -297,10 +313,9 @@ export const layerPdfTextReading = Layer.effect(
             ),
           ),
         );
-      yield* SubscriptionRef.set(
-        state,
-        hasTexts === null ? null : { _tag, hasTexts },
-      );
+      const next = hasTexts === null ? null : { _tag, hasTexts };
+      const now = yield* SubscriptionRef.get(state);
+      if (!Equal.equals(now, next)) yield* SubscriptionRef.set(state, next);
     });
 
     const follow = (api: ReaderApi | null) =>

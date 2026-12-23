@@ -185,6 +185,7 @@ export const ANNOTATION_ENGINE: QueryEngine = queryEngine<
   candidateRelations: {
     item: {
       dataset: () => ITEM_ENGINE,
+      sweepsParents: true,
       readChildren: ({ leaf, ...page }) =>
         readParentCandidateSet({ ...page, leaf, relation: "annotation-item" }),
     },

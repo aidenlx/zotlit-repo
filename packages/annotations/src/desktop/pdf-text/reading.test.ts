@@ -1,12 +1,14 @@
 import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
-import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Option, PubSub, Stream } from "effect";
+import { describe, expect, it, vi } from "@effect/vitest";
+import { Effect, Layer, Option, PubSub, Queue, Stream } from "effect";
 import { createHash } from "node:crypto";
 import { mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { settingsFeed } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type {
@@ -108,12 +110,18 @@ const readingFixture = Effect.fnUntraced(function* ({
       replaceFile(root, pdfs.length === 1 ? words : words + key, { key }),
     );
   const events = yield* PubSub.unbounded<ZoteroReadsEvent>();
+  let focused = false;
+  const vaultWindow = Object.assign(new EventTarget(), {
+    document: { hasFocus: () => focused, visibilityState: "visible" },
+  });
+  vi.stubGlobal("window", vaultWindow);
   const library = {
     source: root,
     opened: 0,
     whenOpened: () => {},
     calls: new Set<string>(),
   };
+  const looks = yield* Queue.unbounded<void>();
   const settings = settingsFeed(defaults);
   const texts = new Map<string, boolean>();
   const files = new Map<string, PdfTextFile>();
@@ -135,10 +143,10 @@ const readingFixture = Effect.fnUntraced(function* ({
     });
   const reads = stubService<ZoteroReadsApi>("reads", {
     StoredPdfTexts: (() =>
-      answer(
-        "StoredPdfTexts",
-        () => files.size > 0,
-      )) as ZoteroReadsApi["StoredPdfTexts"],
+      answer("StoredPdfTexts", () => {
+        Queue.offerUnsafe(looks, undefined);
+        return files.size > 0;
+      })) as ZoteroReadsApi["StoredPdfTexts"],
     LibraryPdfs: (() =>
       answer("LibraryPdfs", (): LibraryPdf[] =>
         pdfs.map((pdf) => ({ ...pdf, held: heldText(pdf.key) })),
@@ -189,6 +197,10 @@ const readingFixture = Effect.fnUntraced(function* ({
           }),
         ),
         settings.layer,
+        Layer.mock(Workspace, {
+          changes: Stream.never,
+          windows: Effect.succeed([]),
+        }),
         layerReaderConnection((handlers) => {
           connect = () => handlers.onAccept(api);
           if (withReader) connect();
@@ -207,6 +219,8 @@ const readingFixture = Effect.fnUntraced(function* ({
   return {
     root,
     library,
+    reading,
+    looksForTexts: Queue.take(looks),
     settings,
     kept: () => files.get(placeOf(PDF.key)),
     waitFor,
@@ -218,6 +232,16 @@ const readingFixture = Effect.fnUntraced(function* ({
       ),
     connectReader: Effect.sync(() => connect()),
     refreshed: PubSub.publish(events, { _tag: "changed" }),
+    focusWindow: Effect.sync(() => {
+      focused = true;
+      vaultWindow.dispatchEvent(new Event("focus"));
+    }),
+    addTextFromOtherVault: Effect.sync(() => {
+      const { itemID, libraryID, key } = PDF;
+      const stamp = { size: 1, modifiedMs: 1, md5: "other" };
+      texts.set(stamp.md5, true);
+      files.set(placeOf(key), { itemID, libraryID, key, ...stamp });
+    }),
   };
 });
 
@@ -336,6 +360,36 @@ describe("the reading of the PDFs", () => {
           (state) => state._tag === "Done" && state.searchable === 3,
         );
         expect(library.opened).toBe(3);
+      }),
+  );
+
+  it.effect(
+    "in a vault that does not read, finds the texts of another vault at the focus of a window, and tells only a new answer",
+    () =>
+      Effect.gen(function* () {
+        const {
+          reading,
+          looksForTexts,
+          waitFor,
+          refreshed,
+          addTextFromOtherVault,
+          focusWindow,
+        } = yield* readingFixture({ words: "words", withReader: false });
+        yield* looksForTexts;
+        yield* waitFor((state) => state._tag === "NoReader");
+        const told: (PdfTextState | null)[] = [];
+        yield* forkEach(reading.changes, (state) => void told.push(state));
+
+        yield* refreshed;
+        yield* looksForTexts;
+        yield* addTextFromOtherVault;
+        yield* focusWindow;
+        yield* waitFor((state) => "hasTexts" in state && state.hasTexts);
+
+        expect(told).toEqual([
+          { _tag: "NoReader", hasTexts: false },
+          { _tag: "NoReader", hasTexts: true },
+        ]);
       }),
   );
 

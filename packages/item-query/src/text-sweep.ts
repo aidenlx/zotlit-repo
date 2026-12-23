@@ -68,6 +68,7 @@ export interface SweepScope {
   readonly maxItemID: number;
   readonly libraryRows: number;
   readonly sparseRatio: number;
+  readonly paperLimit: number;
 }
 
 interface SweepRequest extends SweepScope {
@@ -134,6 +135,15 @@ export const readLibrarySweep = Effect.fnUntraced(function* (
   return answer;
 });
 
+const SAMPLE_WINDOWS = 5;
+
+function sampleFirst(windows: number): number[] {
+  const step = Math.ceil(windows / SAMPLE_WINDOWS);
+  return Array.from({ length: windows }, (_, window) => window).toSorted(
+    (a, b) => (a % step) - (b % step),
+  );
+}
+
 const scan = Effect.fnUntraced(function* ({
   libraryID,
   sweep,
@@ -146,7 +156,7 @@ const scan = Effect.fnUntraced(function* ({
     return "sparse-library" satisfies CandidateFallback;
   const windows = Math.ceil(maxItemID / ITEM_ID_WINDOW_SIZE);
   const candidates: number[] = [];
-  for (let window = 0; window < windows; window++) {
+  for (const [index, window] of sampleFirst(windows).entries()) {
     const ids = yield* sweep.readWindow({
       libraryID,
       afterItemID: window * ITEM_ID_WINDOW_SIZE,
@@ -155,7 +165,8 @@ const scan = Effect.fnUntraced(function* ({
     candidates.push(...ids);
     if (
       candidates.length >= limit ||
-      (window >= 4 && (candidates.length * windows) / (window + 1) > limit - 1)
+      (index + 1 >= SAMPLE_WINDOWS &&
+        (candidates.length * windows) / (index + 1) > limit - 1)
     )
       return "candidate-cap-exceeded" satisfies CandidateFallback;
   }

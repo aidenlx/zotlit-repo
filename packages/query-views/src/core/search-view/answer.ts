@@ -9,7 +9,7 @@ import type {
 import type { MatchRange, SearchKind } from "@zotlit/item-query";
 import {
   creatorLineOf,
-  LITERAL_BYTES,
+  keyFilter,
   PAGE_KIND,
   SEARCH_KINDS,
   searchHasWords,
@@ -141,31 +141,10 @@ export function annotationKeys(
   );
 }
 
-/** The keys in lists that each stay inside the limit of one list of a filter: an answer that the view reads again holds the matches of each page that the person opened. */
-function keyLists(keys: readonly string[]): readonly (readonly string[])[] {
-  const lists: string[][] = [[]];
-  let bytes = "[]".length;
-  for (const key of keys) {
-    const added = JSON.stringify(key).length + ",".length;
-    if (bytes + added > LITERAL_BYTES) {
-      lists.push([]);
-      bytes = "[]".length;
-    }
-    lists.at(-1)!.push(key);
-    bytes += added;
-  }
-  return lists;
-}
-
-const oneOf = (field: string, keys: readonly string[]) =>
-  keyLists(keys)
-    .map((list) => `${JSON.stringify(list)}.contains(${field})`)
-    .join(" || ");
-
 export function hitsRequest(keys: readonly string[]): QueryViewRequest {
   return {
     from: "annotations",
-    filter: oneOf("indexedKey", keys),
+    filter: keyFilter("indexedKey", keys),
     fields: ANNOTATION_FIELDS,
     limit: null,
   };
@@ -182,7 +161,7 @@ export function answerHitsRequest({
   const papers = rows.map(({ indexedKey }) => indexedKey);
   return {
     from: "annotations",
-    filter: `(${oneOf("item.indexedKey", papers)}) && ${search.annotations}`,
+    filter: `${keyFilter("item.indexedKey", papers)} && ${search.annotations}`,
     fields: ANNOTATION_FIELDS,
     group: "item.indexedKey",
     limit: FIRST_HITS,

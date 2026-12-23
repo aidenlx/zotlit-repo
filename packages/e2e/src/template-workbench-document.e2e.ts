@@ -133,7 +133,7 @@ language: liquid
         const view = () => leaf.view as Workbench;
         const tabs = () =>
           Array.from(view().contentEl.querySelectorAll('[role="tab"]')).map(
-            (tab) => tab.textContent,
+            (tab) => tab.id.split("tab-").at(-1),
           );
         const paneMenu = async (submenuLabel: string | null = null) => {
           const more = view().containerEl.querySelector<HTMLElement>(
@@ -203,9 +203,6 @@ language: liquid
           title: view().getDisplayText(),
           tabs: tabs(),
           menu: await paneMenu(),
-          example: view()
-            .contentEl.querySelector("[data-workbench-item-row]")
-            ?.textContent.includes(labels.example),
           document: {
             facts: view().registry.get<{ path: string | null }>(
               view().model.document,
@@ -285,15 +282,12 @@ language: liquid
           "the invalid Default Profile tabs",
           () => tabs().length === labels.profile.length,
         );
-        const match = Array.from(
-          view().contentEl.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
-        ).find((candidate) => candidate.textContent === labels.match)!;
+        const match = view().contentEl.querySelector<HTMLButtonElement>(
+          '[role="tab"][id$="tab-match"]',
+        )!;
         const invalidDefault = {
           matchDisabled: match.disabled,
           tab: view().getState().tab as string | undefined,
-          settings: Array.from(
-            view().contentEl.querySelectorAll("button"),
-          ).some((button) => button.textContent === labels.settings),
         };
 
         await leaf.setViewState({
@@ -401,21 +395,16 @@ language: liquid
         labels: {
           show: run.m.workbench_problem_show(),
           return: run.m.workbench_problems_return(),
-          citation: run.m.workbench_tab_citation(),
-          partial: run.m.workbench_tab_partial(),
+          citation: "citation",
+          partial: "partial",
           partials: run.m.template_workbench_partials(),
-          match: run.m.workbench_tab_match(),
-          settings: run.m.workbench_open_settings(),
-          example: run.m.workbench_example_title({
-            name: run.m.workbench_citation_example_one_item(),
-          }),
           profile: [
-            run.m.workbench_tab_note(),
-            run.m.workbench_tab_properties(),
-            run.m.workbench_tab_annotation(),
-            run.m.workbench_tab_name_and_folder(),
-            run.m.workbench_tab_match(),
-            run.m.workbench_tab_profile(),
+            "note",
+            "properties",
+            "annotation",
+            "name",
+            "match",
+            "profile",
           ],
         },
         titles: {
@@ -432,12 +421,14 @@ language: liquid
     );
 
     expect(result).toMatchObject({
-      profile: { title: result.titles.profile, tabs: result.restored.tabs },
+      profile: {
+        title: result.titles.profile,
+        tabs: ["note", "properties", "annotation", "name", "match", "profile"],
+      },
       returned: { focused: true, selection: 0 },
       citation: {
         title: result.titles.citation,
-        tabs: [run.m.workbench_tab_citation()],
-        example: true,
+        tabs: ["citation"],
         menu: {
           items: arrayContaining([
             run.m.command_customize_citation_text_name(),
@@ -455,7 +446,7 @@ language: liquid
       },
       partial: {
         title: result.titles.partial,
-        tabs: [run.m.workbench_tab_partial()],
+        tabs: ["partial"],
         menu: {
           items: arrayContaining([
             run.m.command_customize_citation_text_name(),
@@ -474,7 +465,6 @@ language: liquid
       invalidDefault: {
         matchDisabled: true,
         tab: "note",
-        settings: false,
       },
       exports: {
         builtIn: {

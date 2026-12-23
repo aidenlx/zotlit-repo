@@ -7,7 +7,7 @@ import type {
 import type { ViewDiagnostic } from "#obsidian/query-view/reader-failure.ts";
 import type { VaultValue } from "#obsidian/query-view/table-notes.ts";
 
-import { planItemFilter } from "@zotlit/item-query";
+import { keyFilter, planItemFilter } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Span } from "@zotlit/template-workbench/core/language/index.ts";
 
@@ -114,8 +114,7 @@ export function planVaultFilter({
   }
   listed.sort();
   if (withoutNote && listed.length === 0) return { condition: null };
-  const list = `[${listed.map((key) => JSON.stringify(key)).join(", ")}].contains(${keyPath})`;
-  return { condition: withoutNote ? `!${list}` : list };
+  return { condition: keyFilter(keyPath, listed, { except: withoutNote }) };
 }
 
 function fault(

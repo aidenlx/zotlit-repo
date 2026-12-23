@@ -72,6 +72,8 @@ async function open(copy: Copy): Promise<ScenarioDatabase<NodeDatabaseClient>> {
       where valueID in (select d.valueID from itemData d
         join itemTags it on it.itemID = d.itemID
         join tags t on t.tagID = it.tagID where t.name = 'bulk-fifth');
+      update itemDataValues set value = value || ' newest'
+        where valueID in (select valueID from itemData where itemID > 2250);
       insert into items (itemID, itemTypeID, libraryID, key)
         select 20000, itemTypeID, 1, 'FAR22222' from items limit 1;`);
   }
@@ -320,9 +322,26 @@ const PLAN_PATHS: readonly {
       limit: 10,
     },
     reads: {
-      "text-sweep-window": [397, 123, 0, 0, 0],
+      "text-sweep-window": [397, 0, 0, 0, 0],
       "scan-page": [500, 500, 500, 500, 500, 100, 0, 0, 0, 0, 0, 0, 0, 0],
       "hydrate-chunk": [250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 100],
+    },
+  },
+  {
+    name: "a text sweep of papers with neighbouring Item IDs",
+    category: "text-sweep",
+    expectedFallback: null,
+    sweep: true,
+    request: {
+      filter: 'title.contains("newest")',
+      fields: [],
+      sort: [],
+      limit: 10,
+    },
+    reads: {
+      "text-sweep-window": [0, 0, 0, 0, 0, 368, 0, 0, 0, 0],
+      "universe-rows": [368],
+      "hydrate-chunk": [250, 118],
     },
   },
   {
@@ -340,41 +359,40 @@ const PLAN_PATHS: readonly {
     reads: { "scan-page": [10, 0], "hydrate-chunk": [9] },
   },
   {
-    name: "a text sweep of papers for their Attachments",
+    name: "a text sweep of one paper that has all the Annotations",
     category: "text-sweep",
     expectedFallback: null,
-    attachment: true,
+    annotation: true,
     request: {
-      filter: 'item.title.contains("02599")',
-      fields: ["title"],
+      filter: 'item.title.contains("00000")',
+      fields: ["text"],
       sort: [],
       limit: 10,
     },
-    result: { returnedCount: 1, truncated: false },
     reads: {
-      "text-sweep-window": [0, 1, 1],
-      "parent-child-candidate-set": [1],
-      "attachment-universe-rows": [1],
-      "hydrate-chunk": [1],
-      "attachment-details": [1],
+      "text-sweep-window": [1, 0, 0],
+      "parent-child-candidate-set": [2600],
+      "annotation-universe-rows": [500, 500, 500, 500, 500, 100],
+      "hydrate-chunk": Array<number>(11).fill(1),
+      "annotation-details": [10],
     },
   },
   {
-    name: "a text sweep of too many papers for their Attachments",
+    name: "a text sweep of too many papers for their Annotations",
     category: "text-sweep",
     expectedFallback: "candidate-cap-exceeded",
-    attachment: true,
+    annotation: true,
     request: {
       filter: 'item.title.contains("Bulk")',
-      fields: ["title"],
+      fields: ["text"],
       sort: [],
       limit: 10,
     },
     reads: {
       "text-sweep-window": [2 * BULK_CAP + 1],
-      "attachment-scan-page": [0, 500, 500, 500, 500, 500, 100],
-      "hydrate-chunk": [250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 100],
-      "attachment-details": [10],
+      "annotation-scan-page": [0, 500, 500, 500, 500, 500, 100],
+      "hydrate-chunk": Array<number>(11).fill(1),
+      "annotation-details": [10],
     },
   },
   {
@@ -1911,8 +1929,8 @@ it("scans nested Parent Record keys without candidate reads", async () => {
 
 describe.each(PLAN_PATHS.filter((path) => path.category === "text-sweep"))(
   "text sweep fallback and cancellation: $name",
-  ({ request, libraries, sweep, attachment, result: expected }) => {
-    const source = { libraries, sweep, attachment };
+  ({ request, libraries, sweep, annotation, result: expected }) => {
+    const source = { libraries, sweep, annotation };
     it("keeps the forced-scan result", async () => {
       const complete = await run(request, source);
       expect(resultOf(complete)).toMatchObject(
@@ -1929,7 +1947,7 @@ describe.each(PLAN_PATHS.filter((path) => path.category === "text-sweep"))(
           0,
         ),
       ).toBeLessThanOrEqual(
-        sweep ? BULK_CAP - 1 : (attachment ? 2 : 1) * BULK_CAP + 1,
+        sweep ? BULK_CAP - 1 : (annotation ? 2 : 1) * BULK_CAP + 1,
       );
     });
     it("starts no statement after cancellation at a statement or pause", async () => {

@@ -43,8 +43,6 @@ export interface PluginProfile {
 }
 
 const source = `[${SOURCE_REPOSITORY}](https://github.com/${SOURCE_REPOSITORY})`;
-const npmLink = (name: string) =>
-  `[\`${name}\`](https://www.npmjs.com/package/${name})`;
 
 export function bundledPlugin(options: {
   readonly resources: string;
@@ -93,9 +91,8 @@ under \`${app}\`.
       bundlePackage,
     }) => `This repository publishes ${name}: its releases, and the Resource Releases
 (\`res-<version>\`) that the plugin downloads at runtime. Its tree builds the
-plugin from the npm package
-${npmLink(bundlePackage)}
-at the version that \`package.json\` names: \`pnpm install\`, then
+plugin from the bundle package \`${bundlePackage}\`
+at the address that \`package.json\` names: \`pnpm install\`, then
 \`pnpm run build\` writes \`main.js\` and \`styles.css\`.`,
     checkMain: async () => ({ lines: [], failures: [] }),
   };
@@ -132,9 +129,8 @@ ${source}, under
     name,
     bundlePackage,
   }) => `This repository publishes ${name}: its releases. Its tree takes the pack from
-the npm package
-${npmLink(bundlePackage)}
-at the version that \`package.json\` names: \`pnpm install\`, then
+the bundle package \`${bundlePackage}\`
+at the address that \`package.json\` names: \`pnpm install\`, then
 \`pnpm run build\` copies \`main.js\` from the package, byte for byte.`,
   checkMain: (mainJs, appPackage, appDir) =>
     checkPack(

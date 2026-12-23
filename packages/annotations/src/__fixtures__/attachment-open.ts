@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, FileSystem, Layer, Schema } from "effect";
 import { join, resolve } from "node:path";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -68,7 +68,8 @@ export interface OpenerHarnessOptions extends Omit<
   ResolverHarnessOptions,
   "rows"
 > {
-  missing?: readonly string[];
+  notOnDisk?: readonly string[];
+  notFoundByReader?: readonly string[];
   broken?: readonly string[];
   native?: NativeOpener;
   settings?: Settings;
@@ -76,7 +77,8 @@ export interface OpenerHarnessOptions extends Omit<
 
 export async function openOpener(
   {
-    missing = [],
+    notOnDisk = [],
+    notFoundByReader = [],
     broken = [],
     native,
     settings = defaults,
@@ -105,7 +107,7 @@ export async function openOpener(
             return Effect.fail(
               FixtureReaderFailed.make({ path: attachment.absolutePath }),
             );
-          if (missing.includes(attachment.absolutePath))
+          if (notFoundByReader.includes(attachment.absolutePath))
             return Effect.succeed("file-missing");
           opened.push({ attachment, pane });
           return Effect.succeed("opened");
@@ -123,6 +125,9 @@ export async function openOpener(
           ),
           layerTestVaultDisk({ basePath: VAULT }),
           notifier.layer,
+          FileSystem.layerNoop({
+            exists: (path) => Effect.succeed(!notOnDisk.includes(path)),
+          }),
         ),
       ),
       Layer.provideMerge(Layer.succeedContext(context)),

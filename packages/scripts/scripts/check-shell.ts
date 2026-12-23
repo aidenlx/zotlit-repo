@@ -82,13 +82,11 @@ async function checkShell(name: PublishedPluginName): Promise<boolean> {
   await generateShell({
     plugin: name,
     version,
+    bundle: `file:${join(checkDir, tarball)}`,
     outDir: shellDir,
     workspaceRoot: root,
   });
-  await lockShell(shellDir, {
-    plugin: name,
-    bundleTarball: join(checkDir, tarball),
-  });
+  await lockShell(shellDir);
 
   console.log("\n▸ Install and build the shell");
   await installAndBuild(shellDir);

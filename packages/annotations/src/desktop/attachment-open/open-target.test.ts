@@ -21,6 +21,14 @@ const ANNOTATION: OpenTarget = {
   pageLabel: "2",
 };
 
+const PAGE: OpenTarget = {
+  kind: "page",
+  attachmentKey: "RGRPDF24",
+  pageIndex: 1,
+  quote: "simple rules",
+  before: "Ten",
+};
+
 describe("open", () => {
   it.effect(
     "opens an Obsidian-Openable Attachment in the ZotLit PDF Reader, in the pane asked for",
@@ -57,13 +65,7 @@ describe("open", () => {
     ],
     [
       "a page with the quote to mark",
-      {
-        kind: "page",
-        attachmentKey: "RGRPDF24",
-        pageIndex: 1,
-        quote: "simple rules",
-        before: "Ten",
-      },
+      PAGE,
       "#page=2&quote=simple+rules&before=Ten",
     ],
   ])("opens %s", ([, target, subpath]) =>
@@ -147,7 +149,7 @@ describe("open", () => {
     () =>
       Effect.gen(function* () {
         const { opener, opened, handed } = yield* openerFixture({
-          missing: [FILES.rougier],
+          notFoundByReader: [FILES.rougier],
         });
 
         const openResult = yield* opener.open(ANNOTATION, "tab");
@@ -160,6 +162,27 @@ describe("open", () => {
           "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2",
         ]);
         expect(opened).toEqual([]);
+      }),
+  );
+
+  it.effect.each<[what: string, target: OpenTarget, inReader: boolean]>([
+    ["a page", PAGE, true],
+    ["an Annotation that Zotero opens", ANNOTATION, false],
+  ])(
+    "opens nothing and says so for %s of a file that is gone",
+    ([, target, inReader]) =>
+      Effect.gen(function* () {
+        const { opener, opened, handed, notices } = yield* openerFixture({
+          notOnDisk: [FILES.rougier],
+          settings: { ...defaults, "reader.open-annotation-links": inReader },
+        });
+
+        const openResult = yield* opener.open(target, false);
+        expect(openResult).toEqual({ kind: "file-missing" });
+
+        expect(opened).toEqual([]);
+        expect(handed).toEqual([]);
+        expect(notices).toHaveLength(1);
       }),
   );
 
@@ -433,7 +456,7 @@ describe("follow", () => {
     () =>
       Effect.gen(function* () {
         const { opener, handed, notices } = yield* openerFixture({
-          missing: [FILES.stored],
+          notOnDisk: [FILES.stored],
         });
 
         const followedResult = yield* followed(opener, STORED_LINK, false);
@@ -443,6 +466,26 @@ describe("follow", () => {
 
         expect(handed).toEqual([]);
         expect(notices).toHaveLength(1);
+      }),
+  );
+
+  it.effect.each<[file: string, notOnDisk: string[], handed: string[]]>([
+    ["is there", [], [DURABLE]],
+    ["is gone", [FILES.rougier], []],
+  ])(
+    "with annotation links set to open in Zotero, hands a Durable Annotation Link to it only when the file is there: the file %s",
+    ([, notOnDisk, toZotero]) =>
+      Effect.gen(function* () {
+        const { opener, opened, handed, notices } = yield* openerFixture({
+          notOnDisk,
+          settings: { ...defaults, "reader.open-annotation-links": false },
+        });
+
+        yield* followed(opener, DURABLE, false);
+
+        expect(handed).toEqual(toZotero);
+        expect(notices).toHaveLength(notOnDisk.length);
+        expect(opened).toEqual([]);
       }),
   );
 

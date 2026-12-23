@@ -390,28 +390,22 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
   },
 );
 
-it.each(["index", "none"] as const)(
-  "lists every registered error and warning in the %s results guide",
-  (wordSearch) => {
-    const results = guideFor({ wordSearch })("results");
-    expect(results).toContain(
-      "Each report starts with message and ends with hint.",
-    );
-    const codes = Object.keys({
-      ...DESCRIPTIONS,
-      ...ENGINE_CODES,
-      ...WARNING_CODES,
-      ...SEARCH_WARNING_HINTS,
-    });
-    if (wordSearch === "none") codes.push("internal-error");
-    for (const code of codes) {
-      const pluginOnly = ["output-error"].includes(code);
-      expect(results.includes(`  ${code}:`), code).toBe(
-        wordSearch === "index" || !pluginOnly,
-      );
-    }
-  },
-);
+it("lists each error and warning of the cloud in the results guide", () => {
+  const results = guideFor({ wordSearch: "none" })("results");
+  expect(results).toContain(
+    "Each report starts with message and ends with hint.",
+  );
+  const codes = Object.keys({
+    ...DESCRIPTIONS,
+    ...ENGINE_CODES,
+    ...WARNING_CODES,
+    ...SEARCH_WARNING_HINTS,
+    "internal-error": null,
+  });
+  expect(codes.filter((code) => !results.includes(`  ${code}:`))).toEqual([
+    "output-error",
+  ]);
+});
 
 function generatedSearchDatabase() {
   const db = openSearchDatabase();

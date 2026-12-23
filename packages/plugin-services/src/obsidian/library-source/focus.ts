@@ -2,7 +2,10 @@ import type { Scope } from "effect";
 import { Effect, Queue, Stream } from "effect";
 
 export interface FocusWindow {
-  readonly document: { hasFocus(): boolean };
+  readonly document: {
+    hasFocus(): boolean;
+    readonly visibilityState: DocumentVisibilityState;
+  };
   addEventListener(
     type: string,
     listener: (event: Event) => void,
@@ -97,12 +100,16 @@ export const windowFocus = (
         const check = (windows: ReadonlySet<FocusWindow>) =>
           Queue.offerUnsafe(
             queue,
-            [...windows].some((win) => win.document.hasFocus()),
+            [...windows].some(
+              ({ document }) =>
+                // Android keeps the focus of the document while another app covers Obsidian.
+                document.hasFocus() && document.visibilityState === "visible",
+            ),
           );
         const windows = yield* watchWindows(
           { changes, open, main },
           {
-            types: ["focus", "blur"],
+            types: ["focus", "blur", "visibilitychange"],
             onEvent: (_win, _event, watched) => check(watched),
             onChange: check,
           },

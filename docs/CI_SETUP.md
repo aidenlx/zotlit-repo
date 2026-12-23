@@ -2,9 +2,9 @@
 
 ## Settings outside the repository
 
-Before the first release of a plugin. For the desktop plugin (`aidenlx/zotlit`,
-`@zotlit/obsidian-plugin`) they are done. Each item names its state for ZotLit
-Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
+Before the first release of a plugin. For the desktop plugin (`aidenlx/zotlit`)
+they are done. Each item names its state for ZotLit Reader
+(`aidenlx/zotlit-reader`).
 
 - [ ] **Publish repository.** Create the repository that
       `PUBLISHED_PLUGINS` names, public, with an empty first commit on
@@ -12,29 +12,12 @@ Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
       commit, so the tag starts the shell's
       `.github/workflows/plugin-release.yml`. A new plugin's `main` holds its
       first beta shell until its first stable release (CONTRIBUTING.md
-      "First release of a new plugin", step 3). Reader: done.
-- [ ] **npm scope.** Create the npm organization of the scope in the bundle
-      package's name (`PUBLISHED_PLUGINS` in
-      `packages/scripts/lib/shell/plugins.ts`), or change that one value to a
-      scope the lead owns. The lead logs in with `npm login` as its owner.
-      Reader: done.
-- [ ] **First npm publish** from the lead's machine with an OTP
-      (CONTRIBUTING.md "First release of a new plugin"); a package must
-      exist before trusted publishing can be set for it. Reader: done
-      (`1.0.0-beta.0`).
-- [ ] **Trusted publishing**, after that first publish, as the owner of the
-      scope, each npm command with an OTP:
-
-      ```sh
-      npm trust github <bundle package> --repo aidenlx/zotlit-repo --file release.yml --env release --allow-publish -y
-      npm access set mfa=publish <bundle package>
-      ```
-
-      Then check "Require two-factor authentication and disallow tokens" on
-      the package's settings page on npmjs.com, and run
-      `gh workflow enable Release -R aidenlx/zotlit-repo`. The workflow needs
-      npm 11.5.1 or later; the Node of `mise.toml` brings it. Reader: done.
-
+      "First release of a new plugin"). Reader: done.
+- [ ] **Package store.** Add the name of the plugin's bundle package to the
+      Worker `workers/packages` of `aidenlx/zotlit-admin`, and deploy the
+      Worker (`pnpm --dir workers/packages run deploy` there). It takes a
+      plugin bundle only from a job of `release.yml` in the environment
+      `release`, on `next` or `stable`.
 - [ ] **Environment `release`** of `aidenlx/zotlit-repo`: it needs the approval of
       the maintainer and accepts the branches `next` and `stable` only.
       Reader: done.

@@ -12,7 +12,7 @@ import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import type { RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type { QueryDataset } from "./index.ts";
-import { ANNOTATIONS, ATTACHMENTS, collectQuery, ITEMS } from "./index.ts";
+import { ANNOTATIONS, collectQuery, ITEMS } from "./index.ts";
 
 type Scenario = ScenarioDatabase<NodeDatabaseClient>;
 
@@ -173,36 +173,26 @@ describe("a condition on a creator name", () => {
   });
 
   it.each([
-    [
-      ANNOTATIONS,
-      'item.creators.filter(value.icontains("lovelace")).length > 0',
-      "annotation-scan-page",
-    ],
-    [
-      ATTACHMENTS,
-      '!item.creators.filter(value.icontains("lovelace")).isEmpty()',
-      "attachment-scan-page",
-    ],
-  ] as const)(
-    "reads only the child rows of the papers %#",
-    async (dataset, filter, scanPage) => {
-      using scenario = openScenarioDatabase(connectClient, {
-        annotations: true,
-      });
-      const swept = await ask(scenario, filter, {
-        dataset,
-        tuning: { capRatio: 1 },
-      });
-      const scanned = await ask(scenario, filter, {
-        dataset,
-        tuning: FORCED_SCAN,
-      });
-      expect(swept.keys).not.toEqual([]);
-      expect(swept.keys).toEqual(scanned.keys);
-      expect(swept.readers).toContain("creator-sweep-window");
-      expect(swept.readers).not.toContain(scanPage);
-    },
-  );
+    'item.creators.filter(value.icontains("lovelace")).length > 0',
+    '!item.creators.filter(value.icontains("lovelace")).isEmpty()',
+  ])("reads only the Annotations of the papers for %s", async (filter) => {
+    const dataset = ANNOTATIONS;
+    using scenario = openScenarioDatabase(connectClient, {
+      annotations: true,
+    });
+    const swept = await ask(scenario, filter, {
+      dataset,
+      tuning: { capRatio: 1 },
+    });
+    const scanned = await ask(scenario, filter, {
+      dataset,
+      tuning: FORCED_SCAN,
+    });
+    expect(swept.keys).not.toEqual([]);
+    expect(swept.keys).toEqual(scanned.keys);
+    expect(swept.readers).toContain("creator-sweep-window");
+    expect(swept.readers).not.toContain("annotation-scan-page");
+  });
 
   it.each([
     'creators.filter(value.icontains("lovelace")).length == 0',

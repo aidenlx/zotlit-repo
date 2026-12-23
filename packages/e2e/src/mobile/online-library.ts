@@ -4,7 +4,6 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import {
   CLOUD_ORIGINS_KEY,
@@ -386,13 +385,17 @@ export async function signInFromSignedOutNotice(cloud: Cloud): Promise<void> {
   await signInWithCode(cloud);
 }
 
+const openZotLitSettings = () =>
+  inObsidian(({ app }) => {
+    app.setting.open();
+    app.setting.openTabById("zotlit");
+  }, undefined);
+
 const pressInSettings = (rowName: string, label: string) =>
   waitForDevice(
     () =>
       inObsidian(
-        ({ app }, { rowName, label }) => {
-          app.setting.open();
-          app.setting.openTabById("zotlit");
+        (_api, { rowName, label }) => {
           const row = Array.from(
             document.querySelectorAll<HTMLElement>(".setting-item"),
           ).find(
@@ -419,16 +422,49 @@ const closeSettings = () =>
     app.setting.close();
   }, undefined);
 
-export async function signInFromSettings(cloud: Cloud): Promise<void> {
+export async function signInAndConnect(
+  cloud: Cloud,
+  connect: () => void,
+): Promise<void> {
+  await inObsidian(({ app }) => {
+    app.commands.executeCommandById("zotlit:open-library-view");
+  }, undefined);
+  await waitForDevice(
+    () =>
+      inObsidian(({ app }) => {
+        if (!app.setting.isOpen)
+          document
+            .querySelector<HTMLElement>(
+              '[data-library-not-found="list"] button',
+            )
+            ?.click();
+        return app.setting.isOpen;
+      }, undefined),
+    {
+      ready: (open) => open,
+      what: "the Library View of a signed-out researcher to open the settings",
+    },
+  );
   await pressInSettings(
-    m.settings_account_name(),
+    m.settings_online_status_name(),
     m.settings_account_sign_in_action(),
   );
   await signInWithCode(cloud);
+  await pressInSettings(
+    m.settings_online_status_name(),
+    m.settings_online_connect_action(),
+  );
+  await waitForDevice(topActivity, {
+    ready: (top) => top === CUSTOM_TAB,
+    what: "the account page to open in the in-app browser",
+  });
+  connect();
+  await leaveInAppBrowser("Obsidian to come back from the account page");
   await closeSettings();
 }
 
 export async function signOutFromSettings(): Promise<void> {
+  await openZotLitSettings();
   await pressInSettings(
     m.settings_account_name(),
     m.settings_account_sign_out_action(),
@@ -437,22 +473,23 @@ export async function signOutFromSettings(): Promise<void> {
     ready: (top) => top === CUSTOM_TAB,
     what: "the sign-out page of the stand-in to open in the in-app browser",
   });
-  // Chrome drops a Back that comes while the page loads.
+  await leaveInAppBrowser("Obsidian to come back after the sign-out");
+  await closeSettings();
+}
+
+async function leaveInAppBrowser(what: string): Promise<void> {
   await waitForDevice(
-    async () => {
-      const top = await topActivity();
-      if (top === CUSTOM_TAB) {
-        await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
-        await delay(1000);
-      }
-      return top;
-    },
+    () => inObsidian(() => document.visibilityState, undefined),
     {
-      ready: (top) => top === OBSIDIAN,
-      what: "Obsidian to come back after the sign-out",
+      ready: (state) => state === "hidden",
+      what: "the in-app browser to cover Obsidian",
     },
   );
-  await closeSettings();
+  await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
+  await waitForDevice(topActivity, {
+    ready: (top) => top === OBSIDIAN,
+    what,
+  });
 }
 
 async function signInWithCode(cloud: Cloud): Promise<void> {
@@ -460,11 +497,9 @@ async function signInWithCode(cloud: Cloud): Promise<void> {
     ready: (top) => top === CUSTOM_TAB,
     what: "the sign-in page of the stand-in to open in the in-app browser",
   });
-  await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
-  await waitForDevice(topActivity, {
-    ready: (top) => top === OBSIDIAN,
-    what: "Obsidian to come back after Back in the in-app browser",
-  });
+  await leaveInAppBrowser(
+    "Obsidian to come back after Back in the in-app browser",
+  );
   await signInDialog(
     (state) => state === "waiting",
     "the Sign-in dialog to offer a sign-in with a code",

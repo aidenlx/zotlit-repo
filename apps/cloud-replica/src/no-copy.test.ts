@@ -55,7 +55,7 @@ async function expectNoCopyAnswers(object: string, replica: ReplicaStatus) {
   }
 }
 
-async function stopFirstSync(object: string) {
+async function duringFirstSync(object: string, act: () => Promise<unknown>) {
   const held = Promise.withResolvers<void>();
   const release = server.api.hold(() => {
     held.resolve();
@@ -64,7 +64,7 @@ async function stopFirstSync(object: string) {
   try {
     await worker.call(object, "sync", served);
     await answered("the first request of the sync", held.promise);
-    await worker.restart();
+    await act();
   } finally {
     release();
   }
@@ -128,10 +128,17 @@ describe("an object with no copy", () => {
     [
       "the first sync stopped",
       async (object) => {
-        await stopFirstSync(object);
+        await duringFirstSync(object, () => worker.restart());
         await waitForEnd(worker, object);
       },
       { state: "failed", reason: STOPPED, copy: null },
+    ],
+    [
+      "Zotero refused the key of the first sync",
+      async (object) => {
+        await syncToEnd(worker, object, { ...served, apiKey: newApiKey() });
+      },
+      { state: "refused", copy: null },
     ],
     [
       "a sync for another Zotero user emptied the copy and failed, and the object started again",
@@ -173,5 +180,16 @@ describe("an object with no copy", () => {
       release();
     }
     expect((await waitForEnd(worker, "first-sync")).state).toBe("ready");
+  });
+
+  test("erase() during the first sync leaves no row, and the sync does not continue", async () => {
+    const object = "first-sync-erased";
+    await duringFirstSync(object, () =>
+      answered("erase", worker.call(object, "erase")),
+    );
+    expect(await worker.call<number>(object, "storedRows")).toBe(0);
+    expect(await worker.call(object, "status")).toEqual({
+      state: "never-synced",
+    });
   });
 });

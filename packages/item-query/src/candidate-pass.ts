@@ -53,11 +53,12 @@ export const runCandidatePass = Effect.fnUntraced(function* (
     plan !== null && (!Number.isFinite(bound) || bound > budgetCap);
   const readRowCount =
     plan && everyLeafSweeps(plan) ? readLibraryRowCount : dataset.readRowCount;
+  const capRatio = readRowCount === dataset.readRowCount ? tuning.capRatio : 1;
   const libraryRows = counted ? yield* readRowCount(library.libraryID) : 0;
   const cap = !plan
     ? null
     : counted
-      ? Math.min(Math.floor(libraryRows * tuning.capRatio), budgetCap)
+      ? Math.min(Math.floor(libraryRows * capRatio), budgetCap)
       : bound;
   const outcome = plan
     ? yield* readDatasetCandidates(plan, {
@@ -66,6 +67,7 @@ export const runCandidatePass = Effect.fnUntraced(function* (
         libraryItems:
           readRowCount === readLibraryRowCount ? libraryRows : undefined,
         sparseRatio: tuning.textSweepSparseRatio,
+        capRatio: tuning.capRatio,
       })
     : null;
   const candidates = typeof outcome === "string" ? null : outcome;
