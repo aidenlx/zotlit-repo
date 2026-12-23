@@ -13,6 +13,33 @@ import type { FilterValueType } from "./filter-values.ts";
 export const LITERAL_BYTES = 4096;
 const encoder = new TextEncoder();
 
+/** The condition that `path` is one of the keys, or with `except` none of them, in lists that each fit `LITERAL_BYTES`. */
+export function keyFilter(
+  path: string,
+  keys: readonly string[],
+  { except = false }: { readonly except?: boolean } = {},
+): string {
+  const lists: string[][] = [[]];
+  let bytes = "[]".length;
+  for (const key of keys) {
+    const quoted = encoder.encode(key).length + '""'.length;
+    const comma = lists.at(-1)!.length === 0 ? 0 : ",".length;
+    if (bytes + comma + quoted > LITERAL_BYTES) {
+      lists.push([key]);
+      bytes = "[]".length + quoted;
+    } else {
+      lists.at(-1)!.push(key);
+      bytes += comma + quoted;
+    }
+  }
+  const conditions = lists.map(
+    (list) => `${JSON.stringify(list)}.contains(${path})`,
+  );
+  const oneOf =
+    conditions.length === 1 ? conditions[0]! : `(${conditions.join(" || ")})`;
+  return except ? `!${oneOf}` : oneOf;
+}
+
 function ungroup(node: ExpressionNode): ExpressionNode {
   return node.type === "group" ? ungroup(node.expression) : node;
 }

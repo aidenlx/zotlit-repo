@@ -4,6 +4,7 @@ import type {
 } from "#worker/item-query/query-view.ts";
 import { Effect, Layer } from "effect";
 
+import { keyFilter } from "@zotlit/item-query";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import type {
   BatchMatches,
@@ -26,7 +27,7 @@ function matchesRequest(
   );
   return {
     from: "items",
-    filter: `${JSON.stringify(indexedKeys)}.contains(indexedKey)`,
+    filter: keyFilter("indexedKey", indexedKeys),
     fields: Object.keys(formulas).map((name) => `formula.${name}`),
     formulas,
     libraries: {

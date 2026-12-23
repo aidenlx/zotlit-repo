@@ -8,6 +8,7 @@ import { Cause, Effect, Schema } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
+import { keyFilter } from "@zotlit/item-query";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -82,7 +83,7 @@ export const readQueryView = Effect.fn("QueryView.read")(function* (
   const read = yield* query.run({
     ...request,
     filter: [
-      `${JSON.stringify(page)}.contains(indexedKey)`,
+      keyFilter("indexedKey", page),
       ...(request.filter === undefined ? [] : [`(${request.filter})`]),
     ].join(" && "),
     limit: null,
