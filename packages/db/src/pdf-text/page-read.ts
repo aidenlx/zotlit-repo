@@ -1,4 +1,5 @@
 import type { ZoteroDatabase } from "#client/database.ts";
+import type { PageFacts } from "#pdf-record/index.ts";
 
 import type { PageLabel } from "./page-label.ts";
 import type { PageLines } from "./page-text.ts";
@@ -70,27 +71,36 @@ export function storedOutline(
   return rows;
 }
 
+interface PageRange {
+  readonly first: number;
+  readonly end: number;
+  readonly inflate: (data: Uint8Array) => string;
+}
+
 /** Can give fewer pages than the range: it stops at the end of the part of the record that holds `first`. */
-export function textsOfPart(
+export function pagesOfPart(
   db: ZoteroDatabase,
-  { textID }: StoredText,
-  {
-    first,
-    end,
-    inflate,
-  }: {
-    readonly first: number;
-    readonly end: number;
-    readonly inflate: (data: Uint8Array) => string;
-  },
-): string[] {
+  { textID }: Pick<StoredText, "textID">,
+  { first, end, inflate }: PageRange,
+): { readonly page: PageFacts; readonly lines: PageLines }[] {
   const { part, at } = partOfPage(first);
   const [row] = db.all(partsAt({ parts: JSON.stringify([[textID, part]]) }));
   if (row === undefined) return [];
   const pages = decodePages(inflate(row.data)).slice(at);
   return db
     .all(linesIn({ textID, first, end: Math.min(end, first + pages.length) }))
-    .map(({ lines }, page) =>
-      pageBodyWithBreaks(pages[page]!, JSON.parse(lines) as PageLines),
-    );
+    .map(({ lines }, page) => ({
+      page: pages[page]!,
+      lines: JSON.parse(lines) as PageLines,
+    }));
 }
+
+/** The pages of `pagesOfPart`. */
+export const textsOfPart = (
+  db: ZoteroDatabase,
+  text: StoredText,
+  range: PageRange,
+): string[] =>
+  pagesOfPart(db, text, range).map(({ page, lines }) =>
+    pageBodyWithBreaks(page, lines),
+  );

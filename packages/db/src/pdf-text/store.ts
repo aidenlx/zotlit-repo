@@ -2,7 +2,7 @@ import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
 
 import { sql } from "@zotlit/sqlite";
 
-import { PAGE_INDEX_DDL, PDF_SOURCE_DDL, PDF_TEXT_DDL } from "./ddl.ts";
+import { PAGE_INDEX_DDL, PDF_TEXT_DDL } from "./ddl.ts";
 import { pageLabels } from "./page-label.ts";
 import {
   PAGE_RULES_VERSION,
@@ -14,13 +14,13 @@ import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
 import { dateSources } from "./sql/dateSources.sql";
+import { expireMatchesOfText } from "./sql/expireMatchesOfText.sql";
 import { expirePages } from "./sql/expirePages.sql";
 import { expireRules } from "./sql/expireRules.sql";
 import { expireUnusedText } from "./sql/expireUnusedText.sql";
 import { filesOf } from "./sql/filesOf.sql";
+import { forgetCitations } from "./sql/forgetCitations.sql";
 import { forgetFiles } from "./sql/forgetFiles.sql";
-import { forgetOldFiles } from "./sql/forgetOldFiles.sql";
-import { forgetOldSources } from "./sql/forgetOldSources.sql";
 import { forgetText } from "./sql/forgetText.sql";
 import { hasAnyText } from "./sql/hasAnyText.sql";
 import { indexPage } from "./sql/indexPage.sql";
@@ -76,19 +76,28 @@ export interface StoredRecord {
   readonly textPages: number;
 }
 
-const inOneWrite = <A>(
+export const inOneWrite = <A>(
   db: ZoteroWriteDatabase,
   write: (tx: ZoteroWriteDatabase) => A,
 ): A => db.transaction(write, { immediate: true });
+
+/** `pdfSource` is the last: the others take the sources out of use from it. */
+const SOURCE_TABLES = ["pdfCitation", "pdfCitableItem", "pdfFile", "pdfSource"];
+
+const TEXT_TABLES = ["pageUnit", "pdfTextPart", "pdfText", ...SOURCE_TABLES];
+
+const STORE_TABLES = [...TEXT_TABLES, "pageIndex", "pdfTextMeta"];
 
 export function openPdfTextStore(
   db: ZoteroWriteDatabase,
   tokenizer: number,
 ): void {
   inOneWrite(db, (tx) => {
-    if (tx.get(storeTables())!.count === 0)
+    if (tx.get(storeTables())!.count === 0) {
+      for (const table of STORE_TABLES)
+        tx.run(sql`drop table if exists ${sql.identifier(table)}`);
       for (const statement of PDF_TEXT_DDL) tx.run(statement);
-    tx.run(PDF_SOURCE_DDL);
+    }
     const held = tx.get(pdfTextMeta({ key: "tokenizer" }))?.value ?? 0;
     if (held >= tokenizer) return;
     for (const table of ["pageIndex", "pageUnit"])
@@ -106,8 +115,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 function forgetOldLibraries(db: ZoteroDatabase, nowMs: number): void {
   const before = nowMs - UNUSED_SOURCE_DAYS * DAY_MS;
   db.run(dateSources({ usedMs: nowMs }));
-  db.run(forgetOldFiles({ before }));
-  db.run(forgetOldSources({ before }));
+  for (const table of SOURCE_TABLES)
+    db.run(sql`delete from ${sql.identifier(table)} where sourceID in (
+      select sourceID from pdfSource where usedMs < ${before})`);
 }
 
 /**
@@ -138,10 +148,11 @@ export function syncAttachments(
           }
         : null;
     });
-    if (files.size > 0)
-      tx.run(
-        forgetFiles({ sourceID, itemIDs: JSON.stringify([...files.keys()]) }),
-      );
+    if (files.size > 0) {
+      const gone = { sourceID, itemIDs: JSON.stringify([...files.keys()]) };
+      tx.run(forgetFiles(gone));
+      tx.run(forgetCitations(gone));
+    }
     return held;
   });
 }
@@ -160,14 +171,6 @@ export const countSearchablePdfs = (
 
 export const holdsTexts = (db: ZoteroDatabase): boolean =>
   db.get(hasAnyText())!.found > 0;
-
-const TEXT_TABLES = [
-  "pageUnit",
-  "pdfFile",
-  "pdfSource",
-  "pdfTextPart",
-  "pdfText",
-];
 
 /**
  * Deletes rows and no table or file, because another window can have the store
@@ -229,6 +232,7 @@ export function keepPdfText(
     )!;
     // The pages of an earlier extraction can have the rules of this version.
     tx.run(expirePages({ textID }));
+    tx.run(expireMatchesOfText({ textID }));
     tx.run(clearParts({ textID }));
     for (const [part, data] of parts.entries())
       tx.run(writePart({ textID, part, data }));
