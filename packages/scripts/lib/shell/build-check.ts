@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { $ } from "zx";
 
@@ -11,18 +11,9 @@ export interface BuiltFile {
   shell: string;
 }
 
-export async function installAndBuild(
-  dir: string,
-  options: { npmrc?: string } = {},
-): Promise<void> {
+export async function installAndBuild(dir: string): Promise<void> {
   const inShell = $({ cwd: dir, stdio: "inherit" });
-  const npmrc = join(dir, ".npmrc");
-  if (options.npmrc) await writeFile(npmrc, options.npmrc);
-  try {
-    await inShell`pnpm install --frozen-lockfile`;
-  } finally {
-    if (options.npmrc) await rm(npmrc, { force: true });
-  }
+  await inShell`pnpm install --frozen-lockfile`;
   await inShell`npm run build`;
 }
 

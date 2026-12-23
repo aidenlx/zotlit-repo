@@ -13,11 +13,6 @@ export const PUBLISH_BRANCH = {
   stable: "main",
 } as const satisfies Record<ReleaseLine, string>;
 
-export const NPM_DIST_TAG = {
-  beta: "beta",
-  stable: "latest",
-} as const satisfies Record<ReleaseLine, string>;
-
 export const DOCS_SITE_URL = {
   beta: "https://beta.zotlit.com",
   stable: "https://zotlit.com",

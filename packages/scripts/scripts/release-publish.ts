@@ -2,6 +2,7 @@
 import type { Product } from "#release/lines";
 import type { PublishRepoOptions } from "#release/publish-repo";
 import type { PublishedPluginName } from "#shell/plugins";
+import { Redacted } from "effect";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import yargs from "yargs";
@@ -14,18 +15,22 @@ import { getWorkspaceRoot } from "#package-roots";
 import { githubTokenConfig, takeReleaseRepoToken } from "#release/credentials";
 import { ghReleaseHost, gitSourceTags } from "#release/github";
 import { PRODUCTS, releaseLine, releaseTag } from "#release/lines";
-import { startLocalRegistry } from "#release/local-registry";
+import { startLocalStore } from "#release/local-store";
 import { publishObsidian } from "#release/obsidian";
 import { makeOutward } from "#release/outward";
-import { parseRemoteTags } from "#release/plan";
+import {
+  bundleUrl,
+  PACKAGE_STORE,
+  packageStoreToken,
+  storeBundle,
+} from "#release/package-store";
 import { RELEASE_BASES } from "#release/prepare";
 import {
   gitConfigEnv,
   pushShellCommit,
   releaseRefspecs,
 } from "#release/publish-repo";
-import { NPM_REGISTRY, Registry } from "#release/registry";
-import { offBranchRelease, onBranchRelease } from "#release/source";
+import { onBranchRelease } from "#release/source";
 import { publishZotero } from "#release/zotero";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
@@ -37,24 +42,20 @@ const publishUrl = (plugin: PublishedPluginName) =>
 const standInOf = (plugin: PublishedPluginName) =>
   join(root, `.scratch/publish-remote/${plugin}.git`);
 
-const epilogue = `Steps of obsidian, reader and resources: build, pack, npm, registry, shell, check, commit, push, source tag. Steps of zotero: build, release zt-<version>, update manifests, update channel, source tag. Each step skips what an earlier run finished, so a run that failed half way is run again as it is.
+const epilogue = `Steps of obsidian, reader and resources: build, check, pack, store, shell, check, commit, push, source tag. Steps of zotero: build, release zt-<version>, update manifests, update channel, source tag. Each step skips what an earlier run finished, so a run that failed half way is run again as it is.
 
-A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH} or origin/stable: a beta or a stable version. A stable hotfix cut from a release tag publishes from a commit that neither branch has: its version is a patch of the latest stable release, greater than it, and HEAD descends from that release's tag. While origin/stable holds no promoted release, make a hotfix in these steps:
-  1. wt switch --create hotfix/<v> --base <tag of the latest stable release>, and commit the fix.
-  2. Set the version in apps/obsidian/package.json (and apps/zotero/package.json when the Companion ships too) and the root manifest.json, add it to the root versions.json, run pnpm install --lockfile-only, and commit "chore: release obsidian@<v>".
-  3. Run pnpm verify --release, then this command with --dry-run, then without it, for each product.
-  4. Bring the fix and the versions.json entry to next in a pull request, and the changelog entry to stable and next of zotlit-site.
+A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH} or origin/stable: a beta or a stable version. A real run of obsidian, reader or resources works in release.yml only, because the package store takes uploads from GitHub Actions alone. A stable hotfix is a pull request to stable: pnpm release --base stable, then release.yml.
 
 Credentials:
-  npm             trusted publishing in GitHub Actions (provenance); elsewhere the npm login
+  package store   the OIDC token of the job in GitHub Actions
   publish repos   RELEASE_REPO_TOKEN when set; elsewhere the Git and gh login
   source tags     the remote origin of this checkout
 
 Publish repositories: obsidian ${PUBLISHED_PLUGINS.desktop.repository}, reader ${PUBLISHED_PLUGINS.reader.repository}, resources ${PUBLISHED_PLUGINS.resources.repository}, zotero ${RELEASE_REPOSITORY}. Source tags: obsidian <version>, zotero zt-<version>, reader reader-<version>, resources resources-<version>.
 
-resources is the Resource Pack: its main.js holds the data files at byte offsets, so the build, the npm package and the shell copy it byte for byte, and the check compares main.js alone. Its version line is its own; its version picks its release line as for each product, and pnpm release holds that line to ZotLit's when one release carries both.
+resources is the Resource Pack: its main.js holds the data files at byte offsets, so the build, the bundle package and the shell copy it byte for byte, and the check compares main.js alone. Its version line is its own; its version picks its release line as for each product, and pnpm release holds that line to ZotLit's when one release carries both.
 
---dry-run publishes nothing: it reports the check of HEAD in place of refusing it, npm publish becomes pnpm pack into a local registry, a plugin's publish repository becomes the bare clone ${join(root, ".scratch/publish-remote/<plugin>.git")} (cloned and refreshed from the publish repository, read-only), and no tag is pushed. It prints each command a real run executes.`;
+--dry-run publishes nothing: it reports the check of HEAD in place of refusing it, a local server takes the place of the package store, so the shell of the run names its address, a plugin's publish repository becomes the bare clone ${join(root, ".scratch/publish-remote/<plugin>.git")} (cloned and refreshed from the publish repository, read-only), and no tag is pushed. It prints each command a real run executes.`;
 
 const argv = await yargs(hideBin(process.argv))
   .scriptName("release:publish")
@@ -122,15 +123,21 @@ if (!source.ok) {
   }
   say(`A real run refuses this HEAD: ${source.reason}`);
 }
+if (
+  !dryRun &&
+  "plugin" in PRODUCTS[product] &&
+  !process.env.ACTIONS_ID_TOKEN_REQUEST_URL
+) {
+  console.error(
+    `release:publish: ${product} publishes in release.yml only, because the package store takes uploads from GitHub Actions alone. Use --dry-run on this machine.`,
+  );
+  process.exit(1);
+}
 
 say(
-  `${dryRun ? "Dry run: " : ""}publish ${product} ${version} (${line} line${source.ok && source.hotfix ? ", stable hotfix" : ""}) from ${sourceCommit.slice(0, 12)}.`,
+  `${dryRun ? "Dry run: " : ""}publish ${product} ${version} (${line} line) from ${sourceCommit.slice(0, 12)}.`,
 );
-say(
-  source.ok && source.hotfix
-    ? "A stable hotfix runs the release gate by hand before this: pnpm verify --release."
-    : "release.yml runs the release gate before this: pnpm verify --release.",
-);
+say("release.yml runs the release gate before this: pnpm verify --release.");
 
 try {
   await withVersion(appPackage, argv.version, async () => {
@@ -147,35 +154,14 @@ say(
   `\nThe commands of the outward steps${dryRun ? " that a real run executes" : ""}:`,
 );
 for (const command of outward.commands) say(`  ${command}`);
-if (source.ok && source.hotfix) {
-  say(
-    "\nA stable hotfix cut from a tag publishes from this machine. Open its changelog entry as a pull request to stable of zotlit-site, and bring it to next of zotlit-site. Bring the fix to next in a pull request of its own.",
-  );
-}
 
 function recovery(): string {
-  const productInfo = PRODUCTS[product];
-  const lines = [
-    `\nThe publish of ${product} ${version} stopped at the last step above. Run the same publish again, because each step skips what an earlier run finished: re-run the failed job, start release.yml on the branch that holds ${version}, or run pnpm release:publish ${product} again on this commit.`,
-  ];
-  if ("plugin" in productInfo) {
-    const { bundlePackage } = PUBLISHED_PLUGINS[productInfo.plugin];
-    lines.push(
-      `When npm has ${bundlePackage}@${version} and the fix changes the bundle, release a new version: npm never replaces a published one. Then mark the one that no release uses: npm deprecate ${bundlePackage}@${version} "Not released"`,
-    );
-  }
-  return `${lines.join("\n")}\n`;
+  return `\nThe publish of ${product} ${version} stopped at the last step above. Re-run the failed job, because each step skips what an earlier run of the same commit finished.\n`;
 }
 
 async function checkSource(): Promise<
-  { ok: true; hotfix: boolean } | { ok: false; reason: string }
+  { ok: true } | { ok: false; reason: string }
 > {
-  const isAncestor = async (ancestor: string) =>
-    (
-      await git({
-        nothrow: true,
-      })`git merge-base --is-ancestor ${ancestor} HEAD`
-    ).exitCode === 0;
   const shallow = await git`git rev-parse --is-shallow-repository`;
   if (shallow.stdout.trim() === "true") {
     return {
@@ -193,22 +179,13 @@ async function checkSource(): Promise<
     ) {
       await git`git fetch --tags origin`;
       const tags = (await git`git tag --merged HEAD`).stdout.split("\n");
-      const onBranch = onBranchRelease({ product, version, tags });
-      return onBranch.ok ? { ok: true, hotfix: false } : onBranch;
+      return onBranchRelease({ product, version, tags });
     }
   }
-  const tags = parseRemoteTags((await git`git ls-remote --tags origin`).stdout);
-  const offBranch = offBranchRelease({ product, version, tags });
-  if (!offBranch.ok) return offBranch;
-  const { baseTag } = offBranch;
-  await git`git fetch -q --no-tags origin ${`+refs/tags/${baseTag}:refs/tags/${baseTag}`}`;
-  if (!(await isAncestor(`refs/tags/${baseTag}`))) {
-    return {
-      ok: false,
-      reason: `HEAD is not a commit of origin/${RELEASE_BASES.join(" or origin/")}, and it does not descend from ${baseTag}, the latest stable release. Cut the hotfix branch from that tag.`,
-    };
-  }
-  return { ok: true, hotfix: true };
+  return {
+    ok: false,
+    reason: `HEAD is not a commit of origin/${RELEASE_BASES.join(" or origin/")}. Merge it into one of them first.`,
+  };
 }
 
 async function obsidianPlugin(plugin: PublishedPluginName) {
@@ -216,7 +193,7 @@ async function obsidianPlugin(plugin: PublishedPluginName) {
   const gitDir = join(workDir, "..", `${product}-publish-work.git`);
   const remoteUrl = publishUrl(plugin);
   const standIn = standInOf(plugin);
-  const local = dryRun ? await startLocalRegistry() : undefined;
+  const local = dryRun ? await startLocalStore() : undefined;
   const publishRepo: PublishRepoOptions = dryRun
     ? { gitDir, remote: await refreshStandIn(remoteUrl, standIn) }
     : {
@@ -224,7 +201,9 @@ async function obsidianPlugin(plugin: PublishedPluginName) {
         remote: remoteUrl,
         ...(token ? { remoteConfig: githubTokenConfig(token) } : {}),
       };
-  const ci = process.env.GITHUB_ACTIONS === "true";
+  const urlIn = (store: string) =>
+    bundleUrl(store, PUBLISHED_PLUGINS[plugin].bundlePackage, sourceCommit);
+  const url = urlIn(local?.url ?? PACKAGE_STORE);
   try {
     const result = await publishObsidian({
       workspaceRoot: root,
@@ -240,21 +219,26 @@ async function obsidianPlugin(plugin: PublishedPluginName) {
           env: { ...process.env, ...env },
         })`pnpm exec turbo run build --filter=${appName}`;
       },
-      registry: new Registry(local?.url ?? NPM_REGISTRY),
-      publishPackage: (tarball, distTag) =>
+      bundleUrl: url,
+      storeBundle: (tarball) =>
         outward.run({
-          command: [
-            "npm",
-            "publish",
-            tarball,
-            "--access",
-            "public",
-            "--tag",
-            distTag,
-            ...(ci ? ["--provenance"] : []),
-          ],
-          cwd: workDir,
-          standIn: () => local!.publish(tarball, distTag),
+          command: ["PUT", tarball, urlIn(PACKAGE_STORE)],
+          run: async () =>
+            say(
+              await storeBundle({
+                url,
+                tarball,
+                token: await packageStoreToken(),
+              }),
+            ),
+          standIn: async () =>
+            say(
+              await storeBundle({
+                url,
+                tarball,
+                token: Redacted.make("dry-run"),
+              }),
+            ),
         }),
       publishRepo,
       pushShell: (shell) =>

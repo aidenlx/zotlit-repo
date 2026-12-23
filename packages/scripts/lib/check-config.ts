@@ -17,7 +17,10 @@ import { CONTENT_MAPPERS, MODULE_BOUNDARIES } from "#runtime-boundaries";
 import { BUILT_ROOTS } from "#shell/plugins";
 import { defineConfig } from "#zotlit-check";
 
-const credentials = ["packages/scripts/lib/release/credentials.ts"];
+const credentials = [
+  "packages/scripts/lib/release/credentials.ts",
+  "packages/scripts/lib/release/package-store.ts",
+];
 
 export default defineConfig({
   zones: ["worker", "host-free", "obsidian", "desktop"],
