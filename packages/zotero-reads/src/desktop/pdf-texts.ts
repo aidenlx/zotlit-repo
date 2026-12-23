@@ -23,9 +23,9 @@ import {
   getPdfsOfPapers,
 } from "@zotlit/db";
 import { connectClient } from "@zotlit/db/client/node";
-import type { PageMarks } from "@zotlit/db/pdf-text";
+import type { PageMarks, StoredPdfs } from "@zotlit/db/pdf-text";
 import {
-  countSearchablePdfs,
+  countStoredPdfs,
   deletePdfTexts,
   holdsTexts,
   markSourceUsed,
@@ -116,11 +116,18 @@ const storeBytes = (path: string): number =>
 /** "listing": the reading of the PDFs has no count yet. */
 type Reading = "none" | "listing" | PdfTextProgress;
 
-function pagesState(reading: Reading): SearchIndexState {
-  if (reading === "listing") return { _tag: "Ready", updating: true };
-  return reading === "none" || reading.done >= reading.total
-    ? { _tag: "Ready", updating: false }
-    : { _tag: "Building", ...reading };
+function pagesState(
+  reading: Reading,
+  { searchable, waiting }: StoredPdfs,
+): SearchIndexState {
+  const { done, total } =
+    typeof reading === "object"
+      ? // The text of a changed file can wait while its PDF is not read again yet.
+        { ...reading, done: Math.max(0, reading.done - waiting) }
+      : { done: searchable, total: searchable + waiting };
+  return done < total
+    ? { _tag: "Building", done, total }
+    : { _tag: "Ready", updating: reading === "listing" };
 }
 
 const labelOf = (
@@ -185,13 +192,26 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           Effect.try({ try: () => use(db), catch: toDbUnavailable }),
         );
 
-      const index = Effect.fnUntraced(function* (held: Store) {
+      const settle = Effect.fnUntraced(function* (held: Store) {
         const steps = settleTexts(held.db, inflate);
         while (
           held.sqlite.isOpen &&
           !(yield* onStore(held, () => steps.next())).done
         );
-      }, indexing.withPermits(1));
+      });
+
+      const index = (held: Store) => settle(held).pipe(indexing.withPermits(1));
+
+      const inBackground = (work: Effect.Effect<unknown, DbUnavailable>) =>
+        work.pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("The text of the PDFs could not be indexed").pipe(
+              Effect.annotateLogs({ failure: failureFacts(error) }),
+              withLogCategory("zotero-reads", "pdf-texts"),
+            ),
+          ),
+          Effect.forkIn(scope),
+        );
 
       const queryOf = Effect.fnUntraced(function* (
         held: Store,
@@ -215,6 +235,10 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           within === undefined
             ? null
             : yield* read(client, (c) => getPdfsOfPapers(c, within));
+        // Before the rows: a text that is indexed between the two reads must not make short rows look complete.
+        const stored = yield* onStore(held, (db) =>
+          countStoredPdfs(db, sourceID),
+        );
         const rows = yield* onStore(held, (db) =>
           query === null
             ? []
@@ -255,7 +279,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           indexes: [
             {
               index: "pages" as const,
-              state: pagesState(reading),
+              state: pagesState(reading, stored),
               cut: query?.cut ?? false,
               ...(query?.longPhrase && { longPhrase: true as const }),
               ...(query?.droppedTerms && { droppedTerms: true as const }),
@@ -392,17 +416,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             syncAttachments(db, { sourceID, nowMs }, pdfs),
           );
           listedSourceID = sourceID;
-          yield* index(held).pipe(
-            Effect.catch((error) =>
-              Effect.logWarning(
-                "The text of the PDFs could not be indexed",
-              ).pipe(
-                Effect.annotateLogs({ failure: failureFacts(error) }),
-                withLogCategory("zotero-reads", "pdf-texts"),
-              ),
-            ),
-            Effect.forkIn(scope),
-          );
+          yield* inBackground(index(held));
           return pdfs.map((pdf, at): LibraryPdf => ({
             ...pdf,
             held: texts[at]!,
@@ -412,16 +426,18 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           reading = "none";
           if (!storePath()) return null;
           const held = yield* madeStore;
-          if (held === null) return 0;
-          // A new version of ZotLit can ask for a new index.
-          yield* index(held);
+          if (held === null) return { searchable: 0, waiting: 0 };
+          // A new version of ZotLit can ask for a new index. A run that goes on takes each text.
+          yield* inBackground(
+            settle(held).pipe(indexing.withPermitsIfAvailable(1)),
+          );
           const client = yield* connection.borrow;
           const sourceID = yield* sourceIDOf(client);
           const nowMs = yield* Clock.currentTimeMillis;
           return yield* onStore(held, (db) => {
             // A vault that only searches also uses its texts.
             markSourceUsed(db, { sourceID, nowMs });
-            return countSearchablePdfs(db, sourceID);
+            return countStoredPdfs(db, sourceID);
           });
         }).pipe(Effect.scoped, Effect.withSpan("PdfTexts.stored")),
         bytes: Effect.gen(function* () {
@@ -461,11 +477,18 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           yield* index(held);
           return text;
         }),
-        progress: Effect.fn("PdfTexts.progress")((next: PdfTextProgress) =>
-          Effect.sync(() => {
-            reading = next;
-          }),
-        ),
+        progress: Effect.fn("PdfTexts.progress")(function* (
+          next: PdfTextProgress,
+        ) {
+          reading = next;
+          const held = yield* madeStore;
+          const sourceID = listedSourceID;
+          if (held === null || sourceID === null) return 0;
+          const { waiting } = yield* onStore(held, (db) =>
+            countStoredPdfs(db, sourceID),
+          );
+          return waiting;
+        }),
         find: Effect.fn("PdfTexts.find")((request: SearchRequest) =>
           find(request).pipe(Effect.catch(indexFailed(request.kinds))),
         ),

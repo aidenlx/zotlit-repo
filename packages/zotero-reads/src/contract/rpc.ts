@@ -611,6 +611,12 @@ const HeldTextSchema = Schema.Struct({
   searchable: Schema.Boolean,
 });
 
+/** A search finds the pages of a waiting PDF only after the store indexes them. */
+const StoredPdfsSchema = Schema.Struct({
+  searchable: Schema.Int,
+  waiting: Schema.Int,
+});
+
 export const LibraryPdfSchema = Schema.Struct({
   ...PdfAttachmentSchema.fields,
   indexedKey: Schema.String,
@@ -895,9 +901,9 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.Array(Schema.String),
     error: DbUnavailable,
   }),
-  /** The number of PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */
+  /** The PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */
   Rpc.make("StoredPdfTexts", {
-    success: Schema.NullOr(Schema.Int),
+    success: Schema.NullOr(StoredPdfsSchema),
     error: DbUnavailable,
   }),
   /** The disk that the texts of all sources use, 0 with no text. The call makes no store. */
@@ -909,9 +915,11 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("DeletePdfTexts", {
     error: DbUnavailable,
   }),
-  /** A search says that the page index is building until `done` is `total`. */
+  /** A search says that the page index is building until `done` is `total` and no text waits for the index. Gives the number of PDFs whose text waits. */
   Rpc.make("PdfTextProgress", {
     payload: { done: Schema.Int, total: Schema.Int },
+    success: Schema.Int,
+    error: DbUnavailable,
   }),
   Rpc.make("DatabaseIdentity", {
     payload: snapshot,

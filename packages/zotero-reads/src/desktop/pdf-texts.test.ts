@@ -274,14 +274,27 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
 
       const read = yield* Effect.gen(function* () {
         const texts = yield* PdfTexts;
+        const stored = yield* texts.stored;
         const [listed] = (yield* texts.library)!;
         const known = yield* texts.keep(file, undefined);
         yield* texts.keep(file, NUMBERED);
         const earlier = yield* pagesFor("delta");
         const found = yield* pagesFor("glacier");
-        return { held: listed!.held, known, earlier, found: found.length };
+        return {
+          stored,
+          held: listed!.held,
+          known,
+          earlier,
+          found: found.length,
+        };
       }).pipe(Effect.provide(layerWindow(SEED, store)));
-      expect(read).toEqual({ held: null, known: null, earlier: [], found: 1 });
+      expect(read).toEqual({
+        stored: { searchable: 0, waiting: 0 },
+        held: null,
+        known: null,
+        earlier: [],
+        found: 1,
+      });
     }),
   );
 
@@ -342,7 +355,9 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       const found = yield* window(
         Effect.gen(function* () {
           const texts = yield* PdfTexts;
-          yield* texts.stored;
+          yield* Effect.repeat(texts.stored, {
+            until: (stored) => stored?.waiting === 0,
+          });
           const phrases = yield* pagesFor('"deep sea"');
           yield* texts.deleteAll;
           const deleted = yield* pagesFor('"deep sea"');
@@ -353,6 +368,39 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         }),
       );
       expect(found).toEqual([1, 0, 1]);
+    }),
+  );
+
+  it.effect(
+    "says how many PDFs a search covers while their pages are indexed again, and that it covers all at the end",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      const glaciers = pdf(12, "PDF00002", "glaciers");
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "rivers"), RIVERS);
+        yield* texts.keep(glaciers, NUMBERED);
+        const coverage = Effect.map(
+          texts.find(findRequest("glacier", { kinds: ["page"] })),
+          ({ indexes }) => indexes[0]!.state,
+        );
+        const allRead = { done: 2, total: 2 };
+        using otherWindow = new DatabaseSync(join(root, `${store}.sqlite`));
+        otherWindow.exec("update pdfText set rules = 0 where md5 = 'glaciers'");
+        const waiting = yield* texts.progress(allRead);
+        const during = yield* coverage;
+        yield* texts.keep(glaciers, undefined);
+        const atEnd = yield* texts.progress(allRead);
+        const after = yield* coverage;
+
+        expect({ waiting, during, atEnd, after }).toEqual({
+          waiting: 1,
+          during: { _tag: "Building", done: 1, total: 2 },
+          atEnd: 0,
+          after: { _tag: "Ready", updating: false },
+        });
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
     }),
   );
 
@@ -572,7 +620,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       const before = yield* search.pipe(
         Effect.provide(layerWindow(SEED, store)),
       );
-      expect(before).toMatchObject({ stored: 0, hits: 0 });
+      expect(before).toMatchObject({
+        stored: { searchable: 0, waiting: 0 },
+        hits: 0,
+      });
       expect(before.state._tag).toBe("Unavailable");
       expect(existsSync(join(root, `${store}.sqlite`))).toBe(false);
 
@@ -585,7 +636,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         Effect.provide(layerWindow(SEED, store)),
       );
       expect(after).toEqual({
-        stored: 1,
+        stored: { searchable: 1, waiting: 0 },
         hits: 1,
         state: { _tag: "Ready", updating: false },
       });
@@ -666,7 +717,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       };
       expect(after).toEqual({
         bytes: 0,
-        stored: 0,
+        stored: { searchable: 0, waiting: 0 },
         lateText: null,
         text: { size: 10, modifiedMs: 5, searchable: true },
       });

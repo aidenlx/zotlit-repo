@@ -2,13 +2,13 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { PdfCounts, PdfTextState } from "./service.ts";
 
-export function readingProgress({
+export function preparingProgress({
   searchable,
   noText,
-  unread,
-}: Extract<PdfTextState, { _tag: "Reading" }>) {
+  waiting,
+}: Extract<PdfTextState, { _tag: "Preparing" }>) {
   const done = searchable + noText;
-  return { done, total: done + unread };
+  return { done, total: done + waiting };
 }
 
 export const unsearchableSentences = ({

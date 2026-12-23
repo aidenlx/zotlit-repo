@@ -1,6 +1,7 @@
 import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Option, PubSub, Queue, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 import { mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -137,6 +138,7 @@ const readingFixture = Effect.fnUntraced(function* ({
     opened: 0,
     listed: false,
     whenOpened: () => {},
+    waiting: 0,
     calls: new Set<string>(),
   };
   const looks = yield* Queue.unbounded<void>();
@@ -167,7 +169,8 @@ const readingFixture = Effect.fnUntraced(function* ({
     StoredPdfTexts: (() =>
       answer("StoredPdfTexts", () => {
         Queue.offerUnsafe(looks, undefined);
-        return files.size;
+        const { waiting } = library;
+        return { searchable: files.size - waiting, waiting };
       })) as ZoteroReadsApi["StoredPdfTexts"],
     LibraryPdfs: (() =>
       answer("LibraryPdfs", (): LibraryPdf[] => {
@@ -185,7 +188,11 @@ const readingFixture = Effect.fnUntraced(function* ({
         files.set(placeOf(file.key), file);
         return heldText(file.key);
       })) as ZoteroReadsApi["KeepPdfText"],
-    PdfTextProgress: () => answer("PdfTextProgress", () => {}),
+    PdfTextProgress: (() =>
+      answer(
+        "PdfTextProgress",
+        () => library.waiting,
+      )) as ZoteroReadsApi["PdfTextProgress"],
     PdfTextBytes: (() => Effect.succeed(0)) as ZoteroReadsApi["PdfTextBytes"],
     DeletePdfTexts: () =>
       answer("DeletePdfTexts", () => {
@@ -384,7 +391,7 @@ describe("the reading of the PDFs", () => {
           settings.update({ "search.read-pdfs": false });
         yield* connectReader;
         const off = yield* waitFor((state) => state._tag === "Off");
-        expect(Option.getOrThrow(off)).toEqual({ _tag: "Off", hasTexts: true });
+        expect(Option.getOrThrow(off)).toEqual({ _tag: "Off", searchable: 1 });
         expect(library.opened).toBe(1);
 
         library.whenOpened = () => {};
@@ -419,7 +426,7 @@ describe("the reading of the PDFs", () => {
         const off = yield* waitFor((state) => state._tag === "Off");
         expect(Option.getOrThrow(off)).toEqual({
           _tag: "Off",
-          hasTexts: false,
+          searchable: 0,
         });
         expect(library.opened).toBe(2);
 
@@ -428,6 +435,23 @@ describe("the reading of the PDFs", () => {
           (state) => state._tag === "Done" && state.searchable === 3,
         );
         expect(library.opened).toBe(5);
+      }),
+  );
+
+  it.effect(
+    "reads a PDF at the focus of a window after its missing file is there again",
+    () =>
+      Effect.gen(function* () {
+        const { root, waitFor, isRead, connectReader, focusWindow } =
+          yield* readingFixture({ words: "words", withReader: false });
+        yield* Effect.promise(() => rm(join(root, fileOf(PDF.key))));
+        yield* connectReader;
+        yield* waitFor(
+          (state) => state._tag === "Done" && state.unreadFileMissing === 1,
+        );
+        yield* Effect.promise(() => replaceFile(root, "words"));
+        yield* focusWindow;
+        yield* isRead("words");
       }),
   );
 
@@ -504,11 +528,36 @@ describe("the reading of the PDFs", () => {
         yield* looksForTexts;
         yield* addTextFromOtherVault;
         yield* focusWindow;
-        yield* waitFor((state) => "hasTexts" in state && state.hasTexts);
+        yield* waitFor((state) => state.searchable === 1);
 
         expect(told).toEqual([
-          { _tag: "NoReader", hasTexts: false },
-          { _tag: "NoReader", hasTexts: true },
+          { _tag: "NoReader", searchable: 0 },
+          { _tag: "NoReader", searchable: 1 },
+        ]);
+      }),
+  );
+
+  it.effect.each([true, false])(
+    "counts a text as searchable only when its pages are indexed, with the reading on: %s",
+    (on) =>
+      Effect.gen(function* () {
+        const { library, settings, waitFor, isRead, refreshed } =
+          yield* readingFixture({ words: "words" });
+        yield* isRead("words");
+        library.waiting = 1;
+        settings.update({ "search.read-pdfs": on });
+        yield* refreshed;
+        const during = yield* waitFor((state) => state._tag === "Preparing");
+        library.waiting = 0;
+        yield* TestClock.adjust("3 seconds");
+        const after = yield* waitFor((state) => state._tag !== "Preparing");
+
+        const none = { noText: 0, unreadFileMissing: 0 };
+        expect([during, after].map(Option.getOrThrow)).toEqual([
+          { _tag: "Preparing", waiting: 1, searchable: 0, ...none },
+          on
+            ? { _tag: "Done", searchable: 1, ...none }
+            : { _tag: "Off", searchable: 1 },
         ]);
       }),
   );

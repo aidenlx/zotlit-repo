@@ -13,6 +13,7 @@ import {
 import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
+import { countPdfs } from "./sql/countPdfs.sql";
 import { dateSources } from "./sql/dateSources.sql";
 import { expirePages } from "./sql/expirePages.sql";
 import { expireRules } from "./sql/expireRules.sql";
@@ -28,7 +29,6 @@ import { keepRules } from "./sql/keepRules.sql";
 import { partsOf } from "./sql/partsOf.sql";
 import { pdfTextMeta } from "./sql/pdfTextMeta.sql";
 import { rulesOf } from "./sql/rulesOf.sql";
-import { searchableTexts } from "./sql/searchableTexts.sql";
 import { storeTables } from "./sql/storeTables.sql";
 import { textByHash } from "./sql/textByHash.sql";
 import { textWithOldRules } from "./sql/textWithOldRules.sql";
@@ -155,10 +155,23 @@ export function markSourceUsed(
   db.run(useSource({ sourceID, usedMs: nowMs }));
 }
 
-export const countSearchablePdfs = (
+/** The PDFs with a text of this version. A search finds the pages of a waiting one only after `settleTexts`. */
+export interface StoredPdfs {
+  readonly searchable: number;
+  readonly waiting: number;
+}
+
+export const countStoredPdfs = (
   db: ZoteroDatabase,
   sourceID: string,
-): number => db.get(searchableTexts({ sourceID }))!.count;
+): StoredPdfs =>
+  db.get(
+    countPdfs({
+      sourceID,
+      version: RECORD_VERSION,
+      rules: PAGE_RULES_VERSION,
+    }),
+  )!;
 
 export const holdsTexts = (db: ZoteroDatabase): boolean =>
   db.get(hasAnyText())!.found > 0;

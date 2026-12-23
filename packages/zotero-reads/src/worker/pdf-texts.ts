@@ -10,7 +10,7 @@ import type {
 } from "#contract/rpc.ts";
 import { Context, Effect, Layer } from "effect";
 
-import type { HeldText } from "@zotlit/db/pdf-text";
+import type { HeldText, StoredPdfs } from "@zotlit/db/pdf-text";
 import type {
   FoundUnits,
   MarksRequest,
@@ -35,14 +35,16 @@ export class PdfTexts extends Context.Service<
       readonly LibraryPdf[] | null,
       DbUnavailable
     >;
-    readonly stored: Effect.Effect<number | null, DbUnavailable>;
+    readonly stored: Effect.Effect<StoredPdfs | null, DbUnavailable>;
     readonly bytes: Effect.Effect<number, DbUnavailable>;
     readonly deleteAll: Effect.Effect<void, DbUnavailable>;
     readonly keep: (
       file: PdfTextFile,
       record: PdfTextRecord | undefined,
     ) => Effect.Effect<HeldText | null, DbUnavailable>;
-    readonly progress: (progress: PdfTextProgress) => Effect.Effect<void>;
+    readonly progress: (
+      progress: PdfTextProgress,
+    ) => Effect.Effect<number, DbUnavailable>;
     readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
     readonly marks: (
       request: MarksRequest,
@@ -71,7 +73,7 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     bytes: Effect.succeed(0),
     deleteAll: Effect.void,
     keep: Effect.fn("PdfTexts.none.keep")(() => Effect.succeed(null)),
-    progress: Effect.fn("PdfTexts.none.progress")(() => Effect.void),
+    progress: Effect.fn("PdfTexts.none.progress")(() => Effect.succeed(0)),
     find: Effect.fn("PdfTexts.none.find")(({ kinds }) =>
       Effect.succeed(
         foundNothing(kinds, { _tag: "Unavailable", reason: "index" }),
