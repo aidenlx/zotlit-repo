@@ -866,7 +866,6 @@ const stopTest = inRepo("packages/item-query/src/query-stop.test.ts");
 const itemQueryImport =
   'import { deadlineStop, ItemQueryStop } from "./index.ts";\n';
 const read = [{ messageId: "read" }];
-const ignoreRepoBaselines = [{ baseline: {} }];
 
 tester.run("no-real-clock", noRealClock, {
   valid: [
@@ -880,31 +879,16 @@ tester.run("no-real-clock", noRealClock, {
     {
       code: `${itemQueryImport}const stop = deadlineStop(1_000, () => now++);`,
       filename: stopTest,
-      options: ignoreRepoBaselines,
     },
     {
       code: "const deadlineStop = (ms) => ms; const stop = deadlineStop(2_000);",
       filename: stopTest,
-      options: ignoreRepoBaselines,
     },
     {
       code: "// real-clock: measures the speed of the PDF worker, until 2999-12-31, approved by Aiden\nconst at = performance.now();",
     },
     {
       code: "const at = performance.now(); // real-clock: reads the start of the run, until 2999-12-31, approved by Aiden",
-    },
-    {
-      code: "const started = performance.now();\nconst ms = performance.now() - started;",
-      filename: inRepo(
-        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
-      ),
-      options: [
-        {
-          baseline: {
-            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
-          },
-        },
-      ],
     },
   ],
   invalid: [
@@ -916,7 +900,6 @@ tester.run("no-real-clock", noRealClock, {
   );
 });`,
       filename: stopTest,
-      options: ignoreRepoBaselines,
       errors: read,
     },
     {
@@ -925,7 +908,6 @@ tester.run("no-real-clock", noRealClock, {
   return (user + system) * 1000;
 };`,
       filename: inRepo("packages/item-query/src/cost-search.test.ts"),
-      options: ignoreRepoBaselines,
       errors: read,
     },
     { code: "const at = performance.now();", errors: read },
@@ -953,48 +935,6 @@ tester.run("no-real-clock", noRealClock, {
     {
       code: `import { deadlineStop } from "@zotlit/item-query";\nconst stop = deadlineStop(30_000);`,
       errors: read,
-    },
-    {
-      code: "const started = performance.now();\nconst ms = performance.now() - started;\nconst again = performance.now();",
-      filename: inRepo(
-        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
-      ),
-      options: [
-        {
-          baseline: {
-            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
-          },
-        },
-      ],
-      errors: [read[0]!, read[0]!, read[0]!],
-    },
-    {
-      code: "const started = performance.now();",
-      filename: inRepo(
-        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
-      ),
-      options: [
-        {
-          baseline: {
-            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
-          },
-        },
-      ],
-      errors: [{ messageId: "stale" }],
-    },
-    {
-      code: "const at = 1;",
-      filename: inRepo(
-        "packages/zotero-reads/src/desktop/clone-measure.test.ts",
-      ),
-      options: [
-        {
-          baseline: {
-            "packages/zotero-reads/src/desktop/clone-measure.test.ts": 2,
-          },
-        },
-      ],
-      errors: [{ messageId: "stale" }],
     },
     {
       code: "// real-clock: measures the speed of the PDF worker, until 2026-01-31, approved by Aiden\nconst at = performance.now();",
@@ -1147,86 +1087,6 @@ expect(html).toMatch(/underline/);`,
     {
       code: 'const read = () => obRun(({ page }) => { const row = page.row; return { shown: getComputedStyle(row).display !== "none" }; }); it("reads", async () => { expect(await read()).toEqual({ shown: true }); });',
       errors: surface,
-    },
-  ],
-});
-
-tester.run("no-ui-surface-assertion baseline", noUiSurfaceAssertion, {
-  valid: [
-    {
-      code: 'expect(el.textContent).toBe("x");',
-      filename: inRepo("packages/notes/src/view.test.ts"),
-      options: [{ baseline: { "packages/notes/src/view.test.ts": 1 } }],
-    },
-  ],
-  invalid: [
-    {
-      code: 'expect(el.textContent).toBe("x"); expect(el.innerText).toBe("y");',
-      filename: inRepo("packages/notes/src/view.test.ts"),
-      options: [{ baseline: { "packages/notes/src/view.test.ts": 1 } }],
-      errors: [...surface, ...surface],
-    },
-    {
-      code: "expect(state).toBe(1);",
-      filename: inRepo("packages/notes/src/view.test.ts"),
-      options: [{ baseline: { "packages/notes/src/view.test.ts": 1 } }],
-      errors: [{ messageId: "stale" }],
-    },
-  ],
-});
-
-const journey = inRepo("packages/e2e/journeys/chip.spec.ts");
-const journeyBaseline = [
-  { baseline: { "packages/e2e/journeys/chip.spec.ts": 1 } },
-];
-
-tester.run("no-fixed-wait baseline", noFixedWait, {
-  valid: [
-    {
-      code: 'test("shows", async ({ page }) => { await page.waitForTimeout(300); })',
-      filename: journey,
-      options: journeyBaseline,
-    },
-  ],
-  invalid: [
-    {
-      code: 'test("shows", async ({ page }) => { await page.waitForTimeout(300); await page.waitForTimeout(300); })',
-      filename: journey,
-      options: journeyBaseline,
-      errors: [{ messageId: "wait" }, { messageId: "wait" }],
-    },
-    {
-      code: 'test("shows", async ({ page }) => { await chip.waitFor(); })',
-      filename: journey,
-      options: journeyBaseline,
-      errors: [{ messageId: "stale" }],
-    },
-  ],
-});
-
-const viewTest = inRepo("packages/notes/src/view.test.ts");
-const viewBaseline = [{ baseline: { "packages/notes/src/view.test.ts": 1 } }];
-
-tester.run("no-mounted-view-test baseline", noMountedViewTest, {
-  valid: [
-    {
-      code: 'import { renderToString } from "react-dom/server";',
-      filename: viewTest,
-      options: viewBaseline,
-    },
-  ],
-  invalid: [
-    {
-      code: 'import { renderToString } from "react-dom/server"; import { render } from "@testing-library/react";',
-      filename: viewTest,
-      options: viewBaseline,
-      errors: [{ messageId: "mountedView" }, { messageId: "mountedView" }],
-    },
-    {
-      code: 'import { describe } from "vitest";',
-      filename: viewTest,
-      options: viewBaseline,
-      errors: [{ messageId: "stale" }],
     },
   ],
 });
