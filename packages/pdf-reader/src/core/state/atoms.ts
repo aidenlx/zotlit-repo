@@ -1,5 +1,5 @@
-import type { OutlineNode } from "#/core/chrome/model.ts";
 import type { ReaderDocument } from "#/core/document/document.ts";
+import type { OutlineSources, ShownOutline } from "#/core/state/outline.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type { Observable, ReaderState } from "#/core/types.ts";
 import * as Atom from "effect/reactivity/Atom";
@@ -7,6 +7,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { scheduleBrowserTask } from "#/core/internal/scheduler.ts";
 import { MIN_SIDEBAR_WIDTH } from "#/core/persist/settings.ts";
+import { shownOutline, unreadOutline } from "#/core/state/outline.ts";
 import { plainPage } from "#/core/theme/theme.ts";
 
 export const initialReaderState: ReaderState = {
@@ -39,7 +40,7 @@ export interface ReaderAtoms extends Disposable {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly stateAtom: Atom.Atom<ReaderState>;
   readonly documentAtom: Atom.Atom<ReaderDocument | null>;
-  readonly outlineAtom: Atom.Writable<readonly OutlineNode[] | null>;
+  readonly outlineAtom: Atom.Atom<ShownOutline>;
   readonly labelsAtom: Atom.Writable<readonly string[] | null>;
   readonly revealAtom: Atom.Writable<boolean>;
   readonly pageThemeAtom: Atom.Writable<PageTheme>;
@@ -48,6 +49,7 @@ export interface ReaderAtoms extends Disposable {
   readonly document: Observable<ReaderDocument | null>;
   update(change: (state: ReaderState) => ReaderState): void;
   setDocument(document: ReaderDocument | null): void;
+  setOutline(change: Partial<OutlineSources>): void;
 }
 
 function observe<A>(
@@ -95,7 +97,8 @@ export function makeReaderAtoms(
   const registry = AtomRegistry.make({ scheduleTask: scheduleBrowserTask });
   const stateAtom = Atom.make(initialReaderState);
   const documentAtom = Atom.make<ReaderDocument | null>(null);
-  const outlineAtom = Atom.make<readonly OutlineNode[] | null>(null);
+  const outlineSourcesAtom = Atom.make<OutlineSources>(unreadOutline);
+  const outlineAtom = Atom.make((get) => shownOutline(get(outlineSourcesAtom)));
   const labelsAtom = Atom.make<readonly string[] | null>(null);
   const revealAtom = Atom.make(false);
   const pageThemeAtom = Atom.make<PageTheme>(plainPage);
@@ -140,6 +143,11 @@ export function makeReaderAtoms(
       if (live && registry.get(documentAtom) !== value) {
         registry.set(documentAtom, value);
       }
+    },
+    setOutline: (change) => {
+      if (!live) return;
+      const current = registry.get(outlineSourcesAtom);
+      registry.set(outlineSourcesAtom, { ...current, ...change });
     },
     [Symbol.dispose]: () => {
       if (!live) return;
