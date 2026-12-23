@@ -204,6 +204,7 @@ describe("the id of the account", () => {
         email: "ada@example.edu",
         name: "Ada",
         plan_ends_at: null,
+        storage: null,
       };
 
       const read = yield* readWith(answers.json(200, answer));
