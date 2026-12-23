@@ -26,9 +26,12 @@ class Reads extends Context.Service<Reads, SearchReads>()(
 
 const scenario = Layer.effect(Reads)(
   Effect.gen(function* () {
-    const { db } = yield* Effect.acquireDisposable(
+    const { db, sqlite } = yield* Effect.acquireDisposable(
       Effect.sync(openSearchDatabase),
     );
+    sqlite.exec(`insert into tags (name) values ('24" map');
+      insert into itemTags (itemID, tagID, type)
+        select itemID, last_insert_rowid(), 0 from items where key = 'BK2MNTH2'`);
     return yield* searchReads(db);
   }),
 );
@@ -113,6 +116,7 @@ const RESTS: readonly {
   { search: "sampling", searchKinds: ["abstract"] },
   { search: "color:yellow" },
   { search: "-color:yellow" },
+  { search: "-tag:method" },
   { search: "tag:method -color:red" },
   { search: "author:Lovelace OR author:Hopper" },
 ];

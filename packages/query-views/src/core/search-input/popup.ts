@@ -6,12 +6,11 @@ import type {
 
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchKey, YearSpan } from "@zotlit/shared/search-string";
-import { parseYearSpan } from "@zotlit/shared/search-string";
 
 import type { Completed, CaretPlace, KeyPlace, ValuePlace } from "./caret.ts";
 import { completeKey, completeValue, keysFor, writeValue } from "./caret.ts";
 import type { CollectionRow } from "./collections.ts";
-import { collectionHits, treeRows } from "./collections.ts";
+import { collectionHits, treeRows, withParents } from "./collections.ts";
 import type {
   QuickSpan,
   TypedSpan,
@@ -28,13 +27,18 @@ import {
   yearAxis,
 } from "./year.ts";
 
-import { authorTexts, narrow } from "#worker/item-query/value-counts.ts";
+import {
+  authorTexts,
+  canWrite,
+  narrow,
+} from "#worker/item-query/value-counts.ts";
 
 /** A part of the popup that writes a text. The keys reach only the cells of `grid`. */
 export interface Cell {
+  /** Names what the cell writes and not its place, so the highlight stays with its value when a later answer changes the rows. */
   readonly id: string;
-  /** The text that Enter, Tab or a press writes. */
-  readonly pick: Completed;
+  /** The text that Enter, Tab or a press writes. Null for a collection that only opens: the search text has no form for its name. */
+  readonly pick: Completed | null;
   /** The text that Space or a press writes when a person can choose more than one: the popup stays. */
   readonly toggle?: Completed;
 }
@@ -188,8 +192,8 @@ function valuesPopup<Entry extends ValueCount & { note?: AuthorCount["note"] }>(
   const fitting = narrow(entries, place.typed, texts);
   const rows = fitting
     .slice(0, MOST_ROWS)
-    .map(({ value, papers, note = null }, at): ValueRow => ({
-      id: `value-${at}`,
+    .map(({ value, papers, note = null }): ValueRow => ({
+      id: `value-${value}`,
       label: value,
       papers,
       note,
@@ -214,15 +218,18 @@ function collectionPopup(
   open: PopupState["openCollections"],
 ): Popup {
   const offered = collections.filter(({ papers }) => papers > 0);
+  const written = offered.filter(({ value }) => canWrite(value));
   const tree = place.typed.trim() === "";
   const found = tree
-    ? treeRows(offered, open)
-    : collectionHits(offered, place.typed);
+    ? treeRows(withParents(written, offered), open)
+    : collectionHits(written, place.typed);
   const rows = (tree ? found : found.slice(0, MOST_ROWS)).map(
     (row): CollectionCell => ({
       id: `collection-${row.id}`,
       row,
-      pick: completeValue(text, place, [row.collection.value]),
+      pick: canWrite(row.collection.value)
+        ? completeValue(text, place, [row.collection.value])
+        : null,
     }),
   );
   if (rows.length === 0) return bare(place, "Nothing");
@@ -294,7 +301,10 @@ function yearPopup(
   const { entry, before, after } = place;
   const values = (span: YearSpan) => [...before, spanText(span), ...after];
   const axis = yearAxis(years);
-  const written = parseYearSpan(entry);
+  const { rows, hint, completes } = typedYears(entry, years);
+  const [main] = rows;
+  const digits = main?.form === "decade" || main?.form === "century";
+  const written = main === undefined || digits ? null : main.span;
   const at = axis && (cursor ?? cursorOf(written, axis));
   const chart: YearChart | null = axis &&
     at && {
@@ -307,7 +317,6 @@ function yearPopup(
       cursor: at,
       pick: completeValue(text, place, values(written ?? cursorSpan(at))),
     };
-  const { rows, hint, completes } = typedYears(entry, years);
   const said =
     rows.length === 1 && !completes && hint === null && chart !== null;
   const typed =
@@ -375,12 +384,17 @@ export function popupOf(
         entries: values.values,
         cut: values.cut,
       });
-    case "author":
+    case "author": {
+      const entries =
+        place.typed.trim() === ""
+          ? values.values.filter(({ mostlyOthers }) => !mostlyOthers)
+          : values.values;
       return valuesPopup(question, {
-        entries: values.values,
+        entries,
         texts: authorTexts,
-        cut: values.cut,
+        cut: values.cut || entries.length < values.values.length,
       });
+    }
     case "type":
       return valuesPopup(question, {
         entries: values.values.map(({ value, papers }) => ({

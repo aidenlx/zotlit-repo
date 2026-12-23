@@ -3,9 +3,9 @@ import { Order } from "effect";
 import { searchFold } from "@zotlit/shared/search-fold";
 
 export type AuthorNote =
-  /** The one full name that the family name stands for. */
+  /** The full name of the one person that the value finds. */
   | { readonly _tag: "Name"; readonly name: string }
-  /** The count of full names that share the family name. */
+  /** The count of full names that the value finds. */
   | { readonly _tag: "Names"; readonly count: number };
 
 export interface ValueCount {
@@ -16,7 +16,10 @@ export interface ValueCount {
 }
 
 export interface AuthorCount extends ValueCount {
+  /** Whose papers `papers` counts. */
   readonly note: AuthorNote | null;
+  /** True when most of these papers are of people who only share a word with this name: the family name "P" finds each initial P. */
+  readonly mostlyOthers: boolean;
 }
 
 export interface CollectionCount extends ValueCount {

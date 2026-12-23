@@ -1,6 +1,6 @@
 import { searchFold } from "@zotlit/shared/search-fold";
 
-import type { AuthorCount } from "./value-counts.ts";
+import type { AuthorCount, AuthorNote } from "./value-counts.ts";
 import { authorTexts, narrow } from "./value-counts.ts";
 
 export interface CreatorName {
@@ -10,6 +10,7 @@ export interface CreatorName {
 }
 
 interface Person extends CreatorName {
+  readonly words: ReadonlySet<string>;
   readonly papers: number[];
 }
 
@@ -18,9 +19,9 @@ const QUOTES = /["“”＂]/gu;
 const JOINED =
   /^[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}]+$/u;
 
-const wordsOf = (folded: string) => {
+const wordsOf = (folded: string): ReadonlySet<string> => {
   const words = folded.split(NAME_BREAKS).filter((word) => word !== "");
-  return words.length > 0 ? [...new Set(words)] : [folded];
+  return new Set(words.length > 0 ? words : [folded]);
 };
 
 /** A Chinese, Japanese or Korean name is written with no space, family part first. */
@@ -34,7 +35,24 @@ function writtenName({ family, literal, fullName }: CreatorName): string {
 const readable = (name: string) =>
   name.replaceAll(QUOTES, " ").replaceAll(/\s+/gu, " ").trim();
 
-/** The creators of the papers, kept so that a count follows `creators.named`: a name holds each word of the value, or is the value with no space. */
+/** The papers of the people, each once. A large library has 100,000 people, most of them alone in what a value finds. */
+function papersOf(people: readonly Person[]): number {
+  const [only, ...more] = people;
+  return more.length === 0
+    ? (only?.papers.length ?? 0)
+    : new Set(people.flatMap(({ papers }) => papers)).size;
+}
+
+/** What a value finds: the one full name, or the count of names. */
+function noteOf(value: string, people: readonly Person[]): AuthorNote | null {
+  const [first] = people;
+  if (first === undefined) return null;
+  if (people.length > 1) return { _tag: "Names", count: people.length };
+  const name = writtenName(first);
+  return readable(name) === value ? null : { _tag: "Name", name };
+}
+
+/** The creators of the papers. */
 export class AuthorIndex {
   readonly #people = new Map<string, Person>();
 
@@ -44,97 +62,89 @@ export class AuthorIndex {
       if (key === "") continue;
       const known = this.#people.get(key);
       if (known === undefined)
-        this.#people.set(key, { ...name, papers: [paper] });
+        this.#people.set(key, {
+          ...name,
+          words: wordsOf(key),
+          papers: [paper],
+        });
       else if (known.papers.at(-1) !== paper) known.papers.push(paper);
     }
   }
 
-  /** At most `limit` values: family names, and also the full names when several people share a family name. */
+  /** At most `limit` values: each family name, and also the full names of a family whose name finds more than one person. */
   values(
     typed: string,
     limit: number,
   ): { readonly values: readonly AuthorCount[]; readonly cut: boolean } {
+    const find = this.#finder();
     const families = Map.groupBy(this.#people.values(), (person) =>
       searchFold(person.literal ?? person.family),
     );
-    const entries = [...families.values()].flatMap((people) => {
+    const values = [...families.values()].flatMap((people) => {
       const [first] = people;
       if (first === undefined) return [];
-      const papers = people.reduce(
-        (sum, person) => sum + person.papers.length,
-        0,
-      );
-      const full = writtenName(first);
       const value = readable(first.literal ?? first.family);
-      const family: AuthorCount = {
-        value,
-        papers,
-        note:
-          people.length > 1
-            ? { _tag: "Names", count: people.length }
-            : readable(full) === value
-              ? null
-              : { _tag: "Name", name: full },
-      };
-      return people.length === 1
-        ? [family]
-        : [
-            family,
-            ...people.map((person): AuthorCount => ({
+      const own = papersOf(people);
+      return find(value).length > 1
+        ? [
+            { value, own },
+            ...people.map((person) => ({
               value: readable(writtenName(person)),
-              papers: person.papers.length,
-              note: null,
+              own: person.papers.length,
             })),
+          ]
+        : [{ value, own }];
+    });
+    const offered = Map.groupBy(values, ({ value }) =>
+      [...wordsOf(searchFold(value))].toSorted().join(" "),
+    );
+    const entries = [...offered.values()].flatMap(([entry]): AuthorCount[] => {
+      if (entry === undefined || entry.value === "") return [];
+      const { value, own } = entry;
+      const people = find(value);
+      const papers = papersOf(people);
+      return papers === 0
+        ? []
+        : [
+            {
+              value,
+              papers,
+              note: noteOf(value, people),
+              mostlyOthers: own * 2 < papers,
+            },
           ];
     });
-    const fitting = narrow(
-      entries.filter(({ value }) => value !== ""),
-      typed,
-      authorTexts,
-    );
-    const shown = fitting.slice(0, limit);
-    const count = this.#counter(shown.map(({ value }) => value));
-    return {
-      values: shown.map((entry) => ({ ...entry, papers: count(entry.value) })),
-      cut: fitting.length > limit,
-    };
+    const fitting = narrow(entries, typed, authorTexts);
+    return { values: fitting.slice(0, limit), cut: fitting.length > limit };
   }
 
-  #counter(values: readonly string[]) {
-    const needed = new Set(
-      values.flatMap((value) => wordsOf(searchFold(value))),
-    );
-    const byWord = new Map<string, Set<Person>>();
-    const byForm = new Map<string, Set<Person>>();
-    const put = (
-      index: Map<string, Set<Person>>,
-      key: string,
-      person: Person,
-    ) => {
+  /** The people that a value finds, as `creators.named` does: a name holds each word of the value, given names too, or is the value with no space. */
+  #finder(): (value: string) => readonly Person[] {
+    const byWord = new Map<string, Person[]>();
+    const byForm = new Map<string, Person[]>();
+    const put = (index: Map<string, Person[]>, key: string, person: Person) => {
       const known = index.get(key);
-      if (known) known.add(person);
-      else index.set(key, new Set([person]));
+      if (known) known.push(person);
+      else index.set(key, [person]);
     };
     for (const [folded, person] of this.#people) {
-      for (const word of wordsOf(folded))
-        if (needed.has(word)) put(byWord, word, person);
+      for (const word of person.words) put(byWord, word, person);
       const parts = folded.split(" ");
       if (!parts.some((part) => JOINED.test(part))) continue;
       put(byForm, parts.join(""), person);
       put(byForm, parts.toReversed().join(""), person);
     }
-    return (value: string): number => {
+    return (value) => {
       const folded = searchFold(value);
-      const sets = wordsOf(folded).map(
-        (word) => byWord.get(word) ?? new Set<Person>(),
+      const words = [...wordsOf(folded)];
+      const [rarest = []] = words
+        .map((word) => byWord.get(word) ?? [])
+        .toSorted((a, b) => a.length - b.length);
+      const named = rarest.filter((person) =>
+        words.every((word) => person.words.has(word)),
       );
-      const [rarest, ...others] = sets.toSorted((a, b) => a.size - b.size);
-      const named = [...(rarest ?? [])].filter((person) =>
-        others.every((people) => people.has(person)),
-      );
-      const joined = JOINED.test(folded) ? (byForm.get(folded) ?? []) : [];
-      return new Set([...named, ...joined].flatMap(({ papers }) => papers))
-        .size;
+      const joined = JOINED.test(folded) ? byForm.get(folded) : undefined;
+      return joined ? [...new Set([...named, ...joined])] : named;
     };
   }
 }

@@ -111,6 +111,16 @@ function noteText({ note }: ValueRow): string | null {
     : m.search_completion_author_names({ count: note.count });
 }
 
+/** A note after a name. A screen reader reads the comma, so the two do not run together. */
+function Note({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <span className="zt:sr-only">, </span>
+      <bdi className={cn(NOTE, "zt:ms-2")}>{children}</bdi>
+    </>
+  );
+}
+
 function ValueRows({ rows, cell }: CellProps & { rows: readonly ValueRow[] }) {
   return rows.map((row) => {
     const note = noteText(row);
@@ -118,7 +128,7 @@ function ValueRows({ rows, cell }: CellProps & { rows: readonly ValueRow[] }) {
       <div key={row.id} role="option" {...cell(row)} className={ROW}>
         <span className="zt:min-w-0 zt:truncate">
           <bdi>{row.label}</bdi>
-          {note !== null && <bdi className={cn(NOTE, "zt:ms-2")}>{note}</bdi>}
+          {note !== null && <Note>{note}</Note>}
         </span>
         <Count papers={row.papers} />
       </div>
@@ -141,15 +151,18 @@ function CollectionRows({
   return rows.map((each) => {
     const { collection, name, depth, expanded } = each.row;
     const parents = collection.path.slice(0, -1);
+    const attributes = cell(each);
     return (
       <div
         key={each.id}
         role={tree ? "treeitem" : "option"}
         aria-level={tree ? depth + 1 : undefined}
         aria-expanded={expanded ?? undefined}
-        {...cell(each)}
+        {...attributes}
+        onClick={each.pick === null ? () => toggle(each) : attributes.onClick}
         className={cn(
           ROW,
+          each.pick === null && "zt:text-(--text-muted)",
           tree && "zt:ps-[calc(var(--zt-depth)*16px)]",
           tree && "zt:gap-0",
         )}
@@ -172,9 +185,7 @@ function CollectionRows({
         <span className="zt:min-w-0 zt:truncate">
           <bdi>{name}</bdi>
           {!tree && parents.length > 0 && (
-            <bdi className={cn(NOTE, "zt:ms-2")}>
-              {parents.join(PATH_SEPARATOR)}
-            </bdi>
+            <Note>{parents.join(PATH_SEPARATOR)}</Note>
           )}
         </span>
         <Count papers={collection.papers} />

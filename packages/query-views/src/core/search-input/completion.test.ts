@@ -1,7 +1,7 @@
 import type { SearchValues } from "#worker/item-query/value-counts.ts";
 import { describe, expect, it } from "vitest";
 
-import type { Step } from "./completion.ts";
+import type { Completion, Step } from "./completion.ts";
 import { keyStep, moved, NO_COMPLETION } from "./completion.ts";
 import { popupOf } from "./popup.ts";
 
@@ -55,6 +55,9 @@ const VALUES: { readonly [Key in SearchValues["key"]]: SearchValues } = {
       collection("Thesis/Chapter 2", 3),
       collection("Thesis/Chapter 2/Memory", 2),
       collection("Thesis/Empty", 0),
+      collection('White "papers"', 1),
+      collection('White "papers"/Reports', 1),
+      collection('Young "papers"', 1),
     ],
   },
   color: {
@@ -203,6 +206,18 @@ describe("the keys of the popup", () => {
       "collection:Memory |",
     ],
     [
+      "a collection that the search text cannot name only opens and closes, and one with no paper is not in the tree",
+      "collection:|",
+      [
+        ...Array<string>(3).fill("ArrowDown"),
+        "Enter",
+        "Enter",
+        ...Array<string>(3).fill("ArrowDown"),
+        "Enter",
+      ],
+      "collection:Reports |",
+    ],
+    [
       "the tree goes back to a parent",
       "collection:|",
       ["ArrowDown", "ArrowDown", "ArrowLeft", "Enter"],
@@ -241,6 +256,51 @@ describe("the keys of the popup", () => {
     ],
   ])("%s", (...[, text, keys, expected]) => {
     expect(press(text, ...keys)).toBe(expected);
+  });
+});
+
+describe("the highlight on a tag when the rows change", () => {
+  const popupAt = (completion: Completion, values: readonly string[]) =>
+    popupOf(
+      {
+        text: completion.text,
+        place: completion.place,
+        values: {
+          key: "tag",
+          cut: true,
+          values: values.map((value, at) => ({ value, papers: 9 - at })),
+        },
+      },
+      CHOICES,
+      completion,
+    )!;
+  const keyOn = (
+    completion: Completion,
+    values: readonly string[],
+    key: string,
+  ) =>
+    keyStep(popupAt(completion, values), completion, { key, shiftKey: false })!;
+  const typed = moved(NO_COMPLETION, "tag:a", 5);
+  const reached = {
+    ...typed,
+    ...keyOn(typed, ["a1", "a12", "a3"], "ArrowDown").keep,
+  };
+
+  it("stays on the value that a later answer moves", () => {
+    const { change } = keyOn(reached, ["a7", "a1", "a3", "a12"], "Enter");
+    expect(change?.insert).toBe("a12 ");
+  });
+
+  it("writes nothing when a later answer has no such value, and starts again at the first row", () => {
+    const { change, keep } = keyOn(reached, ["a7", "a1"], "Enter");
+    const next = keyOn({ ...reached, ...keep }, ["a7", "a1"], "Enter");
+    expect([change, next.change?.insert]).toEqual([null, "a7 "]);
+  });
+
+  it("goes to the best fit when the person types on", () => {
+    const more = moved(reached, "tag:a1", 6);
+    const { change } = keyOn(more, ["a12", "a1"], "Enter");
+    expect(change?.insert).toBe("a1 ");
   });
 });
 

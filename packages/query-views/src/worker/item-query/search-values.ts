@@ -321,10 +321,7 @@ const collectionValues = Effect.fnUntraced(function* ({
         .size,
     };
   });
-  return {
-    key: "collection",
-    collections: collections.filter(({ value }) => canWrite(value)),
-  } satisfies SearchValues;
+  return { key: "collection", collections } satisfies SearchValues;
 });
 
 const READERS = {

@@ -64,10 +64,19 @@ export interface Step {
 
 const only = (keep: Step["keep"]): Step => ({ change: null, keep });
 
+/** The cell that Enter takes: the one that the person reached, else the preselected one. Null when a later answer has no such cell any more. */
+export function activeCell(
+  { grid, preselected }: Popup,
+  { active }: Pick<Completion, "active">,
+): string | null {
+  const id = active ?? preselected;
+  return grid.some((cells) => cells.some((cell) => cell.id === id)) ? id : null;
+}
+
 /** Enter or Tab on a cell. */
 export const pick = ({ pick: change }: Cell): Step => ({
   change,
-  keep: change.done ? { shows: "closed" } : {},
+  keep: change?.done ? { shows: "closed" } : {},
 });
 
 /** A press of a cell: the popup stays when a person can choose more than one. */
@@ -125,6 +134,7 @@ function treeKey(
   const toggle = () =>
     toggleCollection(popup, { active, openCollections }, cell);
   const goTo = (next: Cell | undefined) => only({ active: next?.id ?? active });
+  if (cell.pick === null && (key === "Enter" || key === "Tab")) return toggle();
   if (key === "ArrowRight") {
     if (row.expanded === null) return only({});
     return row.expanded ? goTo(body.rows[at + 1]) : toggle();
@@ -141,12 +151,15 @@ function treeKey(
 /** The step of a key in the open popup; null when the key belongs to the text or the field. */
 export function keyStep(
   popup: Popup,
-  { active: reached, openCollections }: Completion,
+  completion: Completion,
   event: KeyPress,
 ): Step | null {
   const { key, shiftKey } = event;
   const { grid } = popup;
-  const active = reached ?? popup.preselected;
+  const { openCollections } = completion;
+  const active = activeCell(popup, completion);
+  const reached = completion.active === null ? null : active;
+  const gone = completion.active !== null && active === null;
   const row = grid.findIndex((cells) => cells.some(({ id }) => id === active));
   const column = grid[row]?.findIndex(({ id }) => id === active) ?? -1;
   const cell = grid[row]?.[column];
@@ -180,6 +193,7 @@ export function keyStep(
     }
     case "Enter":
     case "Tab":
+      if (gone) return only({ active: null });
       return cell ? pick(cell) : null;
     case " ":
       return reached !== null && cell?.toggle ? press(cell) : null;

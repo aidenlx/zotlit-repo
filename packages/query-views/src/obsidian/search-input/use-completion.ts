@@ -34,6 +34,7 @@ import { SEARCH_KEYS } from "@zotlit/shared/search-string";
 import { composing } from "@zotlit/ui";
 
 import {
+  activeCell,
   chooseYears,
   keyStep,
   moved,
@@ -222,7 +223,7 @@ export function useCompletion(
     return (
       popup && {
         popup,
-        active: shown.active ?? popup.preselected,
+        active: activeCell(popup, shown),
         reached: shown.active !== null,
         waiting: read?.reading === true && popup.body._tag !== "Reading",
       }

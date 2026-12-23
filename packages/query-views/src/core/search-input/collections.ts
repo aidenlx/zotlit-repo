@@ -31,6 +31,19 @@ export const inTreeOrder = (
     return other === undefined ? 1 : NAMES.compare(a[at] ?? "", other);
   });
 
+/** The collections of `shown`, and each collection of `all` that holds one of them. */
+export const withParents = (
+  shown: readonly CollectionCount[],
+  all: readonly CollectionCount[],
+): readonly CollectionCount[] => {
+  const kept = new Set(
+    shown.flatMap(({ path }) =>
+      path.map((_, at) => idOf(path.slice(0, at + 1))),
+    ),
+  );
+  return all.filter(({ path }) => kept.has(idOf(path)));
+};
+
 /** The rows of the tree whose parents are all open. `open` null shows the first two levels. */
 export function treeRows(
   collections: readonly CollectionCount[],
