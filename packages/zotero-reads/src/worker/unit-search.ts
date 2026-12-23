@@ -31,12 +31,7 @@ import {
   unitWindowRanks,
   unitWindowRows,
 } from "@zotlit/db/search";
-import {
-  PAPER_STARTS,
-  UNIT_STARTS,
-  UNIT_WINDOW,
-} from "@zotlit/db/search/limits";
-import type { WordStarts } from "@zotlit/db/search/limits";
+import { PAPER_START, TEXT_START, UNIT_WINDOW } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   MarksRequest,
@@ -318,7 +313,7 @@ export const findUnits = <E>(
     const ranks: UnitRank[] = [];
     for (const span of unitSpans(unitIDs, size))
       for (const rank of yield* turn((db) =>
-        unitSetRanks(db, { match, broad: query.broad, unitIDs: span }),
+        unitSetRanks(db, { match, unitIDs: span }),
       ))
         ranks.push(rank);
     return ranks;
@@ -341,7 +336,7 @@ export const findUnits = <E>(
             };
       const query = unitQuery(request.terms, tokens, {
         kinds: unitKinds,
-        starts: UNIT_STARTS,
+        start: TEXT_START,
       });
       const match =
         meta._tag === "outdated" || query === null || libraryIDs.length === 0
@@ -353,14 +348,7 @@ export const findUnits = <E>(
       }) =>
         match === null
           ? Effect.succeed(NO_RANKS)
-          : turn((db) =>
-              unitWindowRanks(db, {
-                match,
-                broad: query!.broad,
-                window,
-                ...range,
-              }),
-            );
+          : turn((db) => unitWindowRanks(db, { match, window, ...range }));
       const units = cursor?.units;
       const ranked =
         request.within !== undefined &&
@@ -494,8 +482,8 @@ export const markUnits = <E>(
     const tokens = yield* turn((db) =>
       unitTokens(db, request.terms.flat().map(unitTermText)),
     );
-    const marksOf = (units: readonly MarkUnit[], starts: WordStarts) => {
-      const query = unitQuery(request.terms, tokens, { starts });
+    const marksOf = (units: readonly MarkUnit[], start: number) => {
+      const query = unitQuery(request.terms, tokens, { start });
       return query === null || units.length === 0
         ? Effect.succeed(units.map(() => NO_MARKS))
         : marksInTurns(turn, units, query);
@@ -504,8 +492,8 @@ export const markUnits = <E>(
       request.units,
       ({ kind }) => (kind === "item" ? "papers" : "units"),
     );
-    const paperMarks = (yield* marksOf(papers, PAPER_STARTS)).values();
-    const ownMarks = (yield* marksOf(units, UNIT_STARTS)).values();
+    const paperMarks = (yield* marksOf(papers, PAPER_START)).values();
+    const ownMarks = (yield* marksOf(units, TEXT_START)).values();
     return request.units.map(
       ({ kind }) =>
         (kind === "item" ? paperMarks : ownMarks).next().value ?? NO_MARKS,

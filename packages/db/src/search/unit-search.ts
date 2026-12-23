@@ -13,9 +13,8 @@ import { unitRanksBetween } from "./sql/unitRanksBetween.sql";
 import { unitRanksIn } from "./sql/unitRanksIn.sql";
 import { unitsUnderPapers } from "./sql/unitsUnderPapers.sql";
 import type { SearchToken } from "./statements.ts";
-import type { WordStarts } from "./unit-limits.ts";
 import {
-  PAPER_STARTS,
+  PAPER_START,
   UNIT_PHRASE_TOKENS,
   UNIT_PREFIX_OR_TERMS,
   UNIT_TERMS,
@@ -140,10 +139,10 @@ export function unitQuery(
   tokens: readonly (readonly SearchToken[])[],
   {
     kinds,
-    starts = PAPER_STARTS,
+    start = PAPER_START,
   }: {
     readonly kinds?: readonly UnitKind[];
-    readonly starts?: WordStarts;
+    readonly start?: number;
   } = {},
 ): UnitQuery | null {
   if (kinds?.length === 0) return null;
@@ -159,9 +158,7 @@ export function unitQuery(
   const kept = found.slice(0, UNIT_TERMS);
   const orTerms = kept.filter(({ term, alone }) => !alone && !term.excluded);
   const fewOrTerms = orTerms.length <= UNIT_PREFIX_OR_TERMS;
-  const last = terms.findLast(({ term }) => !term.excluded);
-  const phrases = kept.map((entry) => {
-    const { term, group, tokens } = entry;
+  const phrases = kept.map(({ term, group, tokens }) => {
     const phrase = boundedPhrase(unitTermText(term), tokens);
     const characters = Array.from(phrase.tokens.at(-1)![0]).length;
     const word = !term.quoted && !term.excluded;
@@ -169,10 +166,7 @@ export function unitQuery(
       ...phrase,
       group,
       excluded: term.excluded,
-      prefix:
-        word &&
-        fewOrTerms &&
-        characters >= (entry === last ? starts.last : starts.earlier),
+      prefix: word && fewOrTerms && characters >= start,
       joined: word ? joinedForm(phrase.text, phrase.tokens) : null,
       broad: word && isBroadWord(tokens),
       long: phrase.tokens.length < tokens.length,
@@ -271,13 +265,11 @@ export function unitWindowRanks(
   db: ZoteroDatabase,
   {
     match,
-    broad,
     window,
     below = Number.MAX_SAFE_INTEGER,
     above = 0,
   }: {
     readonly match: string;
-    readonly broad: boolean;
     readonly window: number;
     readonly below?: number | undefined;
     readonly above?: number | undefined;
@@ -286,7 +278,6 @@ export function unitWindowRanks(
   const rows = db.all(
     unitRanksBetween({
       match,
-      broad: Number(broad),
       below,
       above,
       limit: window + 1,
@@ -308,11 +299,9 @@ export function unitSetRanks(
   db: ZoteroDatabase,
   {
     match,
-    broad,
     unitIDs,
   }: {
     readonly match: string;
-    readonly broad: boolean;
     readonly unitIDs: readonly number[];
   },
 ): UnitRank[] {
@@ -320,7 +309,6 @@ export function unitSetRanks(
   return db.all(
     unitRanksIn({
       match,
-      broad: Number(broad),
       first: Math.min(...unitIDs),
       last: Math.max(...unitIDs),
       unitIDs: JSON.stringify(unitIDs),

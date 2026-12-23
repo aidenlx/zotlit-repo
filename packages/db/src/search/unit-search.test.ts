@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
 import type { SearchToken } from "./statements.ts";
-import type { WordStarts } from "./unit-limits.ts";
 import { UNIT_PREFIX_OR_TERMS, UNIT_TERMS } from "./unit-limits.ts";
 import type { UnitKind, UnitTerm } from "./unit-search.ts";
 import { unitMatch, unitQuery, unitTermText } from "./unit-search.ts";
@@ -32,7 +31,7 @@ const or = (...terms: [UnitTerm, UnitTerm, ...UnitTerm[]]) => terms;
 
 function matchOf(
   terms: readonly (UnitTerm | SearchGroup<UnitTerm>)[],
-  options: { kinds?: readonly UnitKind[]; starts?: WordStarts } = {},
+  options: { kinds?: readonly UnitKind[]; start?: number } = {},
 ) {
   const groups = terms.map((one): SearchGroup<UnitTerm> =>
     "text" in one ? [one] : one,
@@ -88,17 +87,10 @@ describe("the FTS5 expression of a unit search", () => {
     );
   });
 
-  it("matches a start only from the least length for the last word of the text, and for each word before it", () => {
-    const starts = { last: 2, earlier: 3 };
-    expect({
-      words: matchOf([term("de"), term("lea"), term("ne")], { starts })?.match,
-      shortLast: matchOf([term("lea"), term("n")], { starts })?.match,
-      lastWithNoToken: matchOf([term("de"), term("--")], { starts })?.match,
-    }).toEqual({
-      words: '"de" AND ("lea" OR "lea" *) AND ("ne" OR "ne" *)',
-      shortLast: '("lea" OR "lea" *) AND "n"',
-      lastWithNoToken: '"de"',
-    });
+  it("matches a start only from the least length", () => {
+    expect(
+      matchOf([term("de"), term("lea"), term("ne")], { start: 3 })?.match,
+    ).toBe('"de" AND ("lea" OR "lea" *) AND "ne"');
   });
 
   it(`matches no word as a start when the OR groups of the text have more than ${UNIT_PREFIX_OR_TERMS} terms together`, () => {
@@ -130,11 +122,11 @@ describe("the FTS5 expression of a unit search", () => {
   });
 
   it("leaves out the words that a citation puts between names, but not in quotes, in a group, or when no other word is left", () => {
-    const starts = { last: 9, earlier: 9 };
+    const start = 9;
     const words = (text: string) =>
       matchOf(
         text.split(" ").map((word) => term(word)),
-        { starts },
+        { start },
       )?.match;
     expect({
       etAl: words("Tversky et al. 1974"),
@@ -142,9 +134,9 @@ describe("the FTS5 expression of a unit search", () => {
       and: words("Tversky and Kahneman"),
       etOnly: words("Tversky et cetera"),
       nothingElse: words("and"),
-      quoted: matchOf([term("kari"), term("and", { quoted: true })], { starts })
+      quoted: matchOf([term("kari"), term("and", { quoted: true })], { start })
         ?.match,
-      inGroup: matchOf([or(term("kari"), term("and"))], { starts })?.match,
+      inGroup: matchOf([or(term("kari"), term("and"))], { start })?.match,
     }).toEqual({
       etAl: '"Tversky" AND "1974"',
       ampersandAl: '"Tversky" AND "1974"',

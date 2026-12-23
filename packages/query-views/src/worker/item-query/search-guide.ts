@@ -1,7 +1,7 @@
 import {
+  TEXT_START,
   UNIT_PHRASE_TOKENS,
   UNIT_PREFIX_OR_TERMS,
-  UNIT_STARTS,
   UNIT_TERMS,
   UNIT_WINDOW,
 } from "@zotlit/db/search/limits";
@@ -114,9 +114,9 @@ WORDS
   Each word with no quotes and no - before it also matches the start of a
   longer word: visua finds Visual and visualization, and prospect theo
   finds prospect theory. For the whole word only, put it in double quotes.
-  In annotations, child notes and abstracts, a word before the last one
-  needs ${UNIT_STARTS.earlier} letters or more for this. No word does this when the OR groups
-  have more than ${UNIT_PREFIX_OR_TERMS} words together.
+  In annotations, child notes and abstracts, a word needs ${TEXT_START} letters or
+  more for this. No word does this when the OR groups have more than
+  ${UNIT_PREFIX_OR_TERMS} words together.
     ${example({ search: "visua", fields: "title,matches" })}
   A search with one word, with or without conditions, also finds the paper
   with this Zotero key and each paper whose citation key starts with the
@@ -180,8 +180,8 @@ ORDER
   first: sort=relevance. A row with a match in its record comes first,
   then a row with a match in an annotation, then a row with a match in a
   child note, then a row with only a match in its abstract. When each word
-  has only one or two letters, the newest come first in each of these
-  groups. sort=-relevance
+  has only one or two letters, the papers changed last come first.
+  sort=-relevance
   reverses the order. Another sort orders the rows of the search as it
   orders all rows.
     ${example({ search: "visualization", sort: "-date", fields: "title,date" })}

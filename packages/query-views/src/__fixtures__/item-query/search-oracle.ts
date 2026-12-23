@@ -121,7 +121,7 @@ export function readOracleUnits(sqlite: DatabaseSync): OracleUnit[] {
 const ORACLE_TERMS = 16;
 const ORACLE_PHRASE_TOKENS = 12;
 const ORACLE_PREFIX_OR_TERMS = 12;
-const ORACLE_EARLIER_CHARACTERS = 3;
+const ORACLE_TEXT_START = 3;
 
 interface Phrase {
   readonly forms: readonly (readonly string[])[];
@@ -192,7 +192,6 @@ export function unitMatcher(
   const read = names.some(({ term }) => !term.excluded) ? names : all;
   if (read.length > ORACLE_TERMS || read.some((phrase) => phrase.tokens.length > ORACLE_PHRASE_TOKENS))
     return { cut: true };
-  const last = terms.findLast(({ term }) => !term.excluded);
   const grouped = [
     ...Map.groupBy(
       read.filter(({ term }) => !term.excluded),
@@ -203,13 +202,13 @@ export function unitMatcher(
     ({ term, group }) => !term.excluded && groups[group]!.length > 1,
   ).length;
   const phraseOf = (entry: (typeof read)[number]): Phrase => {
-    const long = Array.from(entry.tokens.at(-1)!).length >= ORACLE_EARLIER_CHARACTERS;
+    const long = Array.from(entry.tokens.at(-1)!).length >= ORACLE_TEXT_START;
     return {
       forms: [entry.tokens, ...(plain(entry.term) ? joinedParts(entry.term.text, entry.tokens) : [])],
       prefix: (kind) =>
         plain(entry.term) &&
         inOrGroups <= ORACLE_PREFIX_OR_TERMS &&
-        (kind === "item" || entry === last || long),
+        (kind === "item" || long),
     };
   };
   const positive = grouped.map((group) => group.map(phraseOf));
