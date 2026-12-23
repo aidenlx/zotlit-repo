@@ -643,7 +643,7 @@ export const PdfTextFactsSchema = Schema.NullOr(
       pageCount: Schema.Int,
       /** 0 for a PDF with no text, such as a scan. */
       textPages: Schema.Int,
-      /** The page label of each page in the order of the file, null where ZotLit knows none. */
+      /** One for each page, in the order of the file. Null: ZotLit knows no label. */
       pageLabels: Schema.Array(Schema.NullOr(Schema.String)),
     },
   }),
@@ -655,7 +655,7 @@ export const PdfPagesRequestSchema = Schema.Struct({
   itemID: Schema.Int,
   first: Schema.Int,
   end: Schema.Int,
-  /** The read stops soon after the texts reach this length. */
+  /** In characters. The read stops after the part of the record that reaches it, so the texts can be longer. */
   maxLength: Schema.Int,
 });
 export type PdfPagesRequest = typeof PdfPagesRequestSchema.Type;
@@ -874,7 +874,7 @@ export class ZoteroReads extends RpcGroup.make(
     success: PdfTextFactsSchema,
     error: DbUnavailable,
   }),
-  /** The text of each page as the page prints it, with no running heads. Empty for a PDF that the store does not have. */
+  /** The lines and paragraphs of each page, without running heads and page numbers. Empty for a PDF that the store does not have. */
   Rpc.make("PdfPageTexts", {
     payload: PdfPagesRequestSchema,
     success: Schema.Array(Schema.String),

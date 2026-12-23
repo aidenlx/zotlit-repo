@@ -229,8 +229,8 @@ export const pageBody = (
 ): string => joinLines(bodyLines(linesOf(page), furniture), hyphens, () => " ");
 
 /**
- * The words of `pageBody` with the lines and the paragraphs of the page. The
- * page ends with "inter-" when the next one has the rest of the word.
+ * For a reader of one page. A word that the page end divides keeps its hyphen,
+ * because its rest is on the next page.
  */
 export function printedText(
   page: PdfTextPage,

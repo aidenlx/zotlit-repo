@@ -32,7 +32,7 @@ export const storedLabels = (
   { textID }: StoredText,
 ): PageLabel[] => db.all(labelsOf({ textID }));
 
-/** The texts of the pages from `first` on, in the part of the record that holds it, and below `end`. */
+/** Can give fewer pages than the range: it stops at the end of the part of the record that holds `first`. */
 export function textsOfPart(
   db: ZoteroDatabase,
   { textID }: StoredText,

@@ -21,7 +21,6 @@ const CONTRACT_VERSION = 1;
 
 export const PDF_READ_COMMAND = "zotlit:read";
 
-/** With no range, the command gives this number of pages from the start. */
 export const DEFAULT_READ_PAGES = 5;
 
 export const pdfReadFlags = {
@@ -132,11 +131,11 @@ export interface ReadPage {
 
 const bytesOf = (text: string): number => new TextEncoder().encode(text).length;
 
-/** The indent and the comma of a page in the answer. */
+/** More than the indent, the line ends and the comma that the answer adds to a page. */
 const PAGE_BYTES = 32;
 
 /**
- * Gives as many of the pages as the inline limit takes, and at least one.
+ * Gives at least one page, also above the limit, so that `continue` moves on.
  * `truncated` and `continue` come before the pages, because the tool of an agent
  * can cut the end of a long output.
  */
