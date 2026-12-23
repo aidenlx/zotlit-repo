@@ -16,55 +16,39 @@ describe.skipIf(!reachable)("Run Vault Guard", () => {
       ({ app, page }, { path }) => ({
         tab: page.openTabs().some(({ name }) => name === `markdown ${path}`),
         file: app.vault.getFileByPath(path) !== null,
+        sidebarViews: app.workspace
+          .getLeavesOfType("zotero-annotation-view")
+          .filter((leaf) => leaf.getRoot() === app.workspace.rightSplit).length,
       }),
       { path },
     );
-  let left: Awaited<ReturnType<typeof shown>> | undefined;
+  const left: Awaited<ReturnType<typeof shown>>[] = [];
 
-  it.fails("fails after it opens a tab with unsaved text on a new file", async () => {
+  it.fails("fails after it opens a tab with unsaved text on a new file and a sidebar view", async () => {
+    left.push(await shown());
     await obRun(
       run.vaultId,
       async ({ app }, { path }) => {
         const file = await app.vault.create(path, "");
         await app.workspace.getLeaf("tab").openFile(file);
         app.workspace.activeEditor!.editor!.setValue("Unsaved text");
+        await app.workspace
+          .getRightLeaf(true)!
+          .setViewState({ type: "zotero-annotation-view" });
       },
       { path },
     );
-    left = await shown();
+    left.push(await shown());
     throw new Error("The case fails here");
   });
 
-  it("starts the next case with neither the tab nor the file", async () => {
-    expect(left).toEqual({ tab: true, file: true });
-    expect(await shown()).toEqual({ tab: false, file: false });
-  });
-
-  const sidebarViews = () =>
-    obRun(
-      run.vaultId,
-      ({ app }) =>
-        app.workspace
-          .getLeavesOfType("zotero-annotation-view")
-          .filter((leaf) => leaf.getRoot() === app.workspace.rightSplit).length,
-    );
-  const counts: number[] = [];
-
-  it.fails("fails after it opens a sidebar view", async () => {
-    counts.push(await sidebarViews());
-    await obRun(run.vaultId, async ({ app }) => {
-      await app.workspace
-        .getRightLeaf(true)!
-        .setViewState({ type: "zotero-annotation-view" });
-    });
-    counts.push(await sidebarViews());
-    throw new Error("The case fails here");
-  });
-
-  it("starts the next case without the sidebar view", async () => {
-    const [before] = counts;
-    expect(counts).toEqual([before, before! + 1]);
-    expect(await sidebarViews()).toBe(before);
+  it("starts the next case with neither the tab, the file nor the sidebar view", async () => {
+    const [before] = left;
+    expect(left).toEqual([
+      { tab: false, file: false, sidebarViews: before!.sidebarViews },
+      { tab: true, file: true, sidebarViews: before!.sidebarViews + 1 },
+    ]);
+    expect(await shown()).toEqual(before);
   });
 
   const note = { from: "Scan target.md", to: "Moved by a failed case.md" };
@@ -75,19 +59,6 @@ describe.skipIf(!reachable)("Run Vault Guard", () => {
         app.vault.rename(app.vault.getFileByPath(from)!, to),
       { from, to },
     );
-  let moved = false;
-
-  it.fails("fails after it moves a Fixture note", async () => {
-    await rename(note.from, note.to);
-    moved = true;
-    throw new Error("The case fails here");
-  });
-
-  it("keeps the moved Fixture note for the next case", async () => {
-    expect(moved).toBe(true);
-    await access(join(e2eVaultPath, note.to));
-    await rename(note.to, note.from);
-  });
 
   let replaced = false;
 

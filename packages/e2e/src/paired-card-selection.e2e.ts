@@ -119,7 +119,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           );
         }
 
-        beforeEach(async () => {
+        async function freshView(): Promise<void> {
           await reopenPdfView(vaultId!, attachmentPath);
           await obRunUntil(
             vaultId!,
@@ -143,7 +143,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             { attachmentPath, markKey },
             { what: "the PDF mark PUPR5FG5 to render in the PDF view" },
           );
-        });
+        }
+
+        beforeEach(freshView);
 
         async function tapMark(key: string): Promise<void> {
           expect(
@@ -184,130 +186,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             { id },
           );
 
-        it("selects a card in Pinned mode, and clears it for Escape", async () => {
-          expect(await command("zotlit:annot-view-pin-current-item")).toBe(
-            "pinned",
-          );
-          try {
-            await clickCard(cardKey);
-            await expect
-              .poll(shown, poll)
-              .toEqual({ cards: [cardKey], marks: [], popup: false });
-
-            expect(
-              await obRun(
-                vaultId!,
-                async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
-                  const leaf = app.workspace.getLeavesOfType(
-                    "zotero-annotation-view",
-                  )[0];
-                  app.workspace.setActiveLeaf(leaf!, { focus: true });
-                  const card = app.workspace
-                    .getLeavesOfType("zotero-annotation-view")[0]
-                    ?.view?.containerEl.querySelector<HTMLElement>(
-                      `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
-                    );
-                  card!.focus();
-                  const event = new KeyboardEvent("keydown", {
-                    key: "Escape",
-                    code: "Escape",
-                    bubbles: true,
-                    cancelable: true,
-                  });
-                  card!.dispatchEvent(event);
-                  return { prevented: event.defaultPrevented };
-                },
-                { cardKey },
-              ),
-            ).toEqual({ prevented: true });
-            await expect
-              .poll(shown, poll)
-              .toEqual({ cards: [], marks: [], popup: false });
-          } finally {
-            await command("zotlit:annot-view-unpin");
-            await obRun(
-              vaultId!,
-              async (
-                { app, page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                app.workspace.setActiveLeaf(
-                  pageHelpers.pdfView(attachmentPath)!.leaf,
-                  { focus: true },
-                );
-              },
-              { attachmentPath },
-            );
-          }
-        }, 120000);
-
-        it("lands quietly on a clicked card's mark, and selects the card of a clicked mark", async () => {
-          expect(
-            await obRun(
-              vaultId!,
-              async ({ app }) => {
-                return (
-                  app.workspace.getLeavesOfType("zotero-annotation-view")[0]
-                    ?.view as AnnotationView
-                )?.snapshot.followMode;
-              },
-              undefined,
-            ),
-          ).toBe("active-tab");
-          await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              { attachmentPath }: { attachmentPath: string },
-            ) => {
-              void pageHelpers
-                .pdfView(attachmentPath)!
-                .reader!.navigate({ pageIndex: 3 });
-            },
-            { attachmentPath },
-          );
-
-          await clickCard(cardKey);
-          await obRunUntil(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                attachmentPath,
-                cardKey,
-              }: { attachmentPath: string; cardKey: "Q8ZR4TDH" },
-            ) => {
-              const view = pageHelpers.pdfView(attachmentPath)!;
-              const box = view.reader!.container.getBoundingClientRect();
-              const mark = view.containerEl.querySelector<SVGGraphicsElement>(
-                `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
-              );
-              const rect = mark?.getBoundingClientRect();
-              return (
-                !!mark &&
-                mark.classList.contains("is-selected") &&
-                rect!.top >= box.top &&
-                rect!.bottom <= box.bottom
-              );
-            },
-            { attachmentPath, cardKey },
-            {
-              what: "the PDF mark Q8ZR4TDH to be selected and inside the visible viewer",
-            },
-          );
-          expect(await shown()).toEqual({
-            cards: [cardKey],
-            marks: [cardKey],
-            popup: false,
-          });
-
-          await tapMark(markKey);
-          await expect
-            .poll(shown, poll)
-            .toMatchObject({ cards: [markKey], marks: [markKey] });
-        }, 120000);
-
-        it("keeps one editor open on a card: its comment editor or its tag editor", async () => {
+        it("keeps one editor open on a card, its comment editor or its tag editor, and keeps the card an editor is open on through a mark click, taking the mark once it closes", async () => {
           await raiseWindow(vaultId!);
           await clickCard(cardKey);
           await expect
@@ -748,269 +627,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           await expect
             .poll(editors, poll)
             .toEqual({ comment: false, tags: false });
-        }, 120000);
 
-        it("saves a comment typed into the comment field of a card selected in Pinned mode", async () => {
-          await raiseWindow(vaultId!);
+          await heldQuery.disposeAsync();
+          await freshView();
 
-          const original =
-            (await readAnnotationState(api, serverID, cardKey)).comment ?? "";
-          const typed = "Saved through the comment field";
-          const key = await obRun(
-            vaultId!,
-            async ({ app, page }) => {
-              return page.json<{ key: string }>(
-                app.secretStorage.getSecret(
-                  "zotlit-zotero-write-authorization",
-                )!,
-              ).key;
-            },
-            undefined,
-          );
-          expect(await command("zotlit:annot-view-pin-current-item")).toBe(
-            "pinned",
-          );
-          try {
-            expect(
-              await obRun(
-                vaultId!,
-                async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
-                  return !!app.workspace
-                    .getLeavesOfType("zotero-annotation-view")[0]
-                    ?.view?.containerEl.querySelector(
-                      `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
-                    )
-                    ?.querySelector<HTMLElement>(".zt-annot-comment-field");
-                },
-                { cardKey },
-              ),
-            ).toBe(false);
-            await clickCard(cardKey);
-            await expect.poll(shown, poll).toMatchObject({ cards: [cardKey] });
-
-            await obRun(
-              vaultId!,
-              async (
-                { app },
-                { modifiers, cardKey }: { modifiers: []; cardKey: "Q8ZR4TDH" },
-              ) => {
-                const target = app.workspace
-                  .getLeavesOfType("zotero-annotation-view")[0]
-                  ?.view?.containerEl.querySelector(
-                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
-                  )
-                  ?.querySelector<HTMLElement>(".zt-annot-comment-field");
-                target!.scrollIntoView({
-                  block: "center",
-                  inline: "nearest",
-                  behavior: "instant",
-                });
-                const rect = target!.getBoundingClientRect();
-                const zoom = (
-                  require("electron") as {
-                    webFrame: {
-                      getZoomFactor(): number;
-                    };
-                  }
-                ).webFrame.getZoomFactor();
-                const x = Math.round((rect.left + rect.width / 2) * zoom),
-                  y = Math.round((rect.top + rect.height / 2) * zoom);
-                const contents = (
-                  require("@electron/remote") as {
-                    getCurrentWebContents(): {
-                      sendInputEvent(event: object): void;
-                    };
-                  }
-                ).getCurrentWebContents();
-                contents.sendInputEvent({
-                  type: "mouseDown",
-                  x,
-                  y,
-                  button: "left",
-                  clickCount: 1,
-                  modifiers,
-                });
-                contents.sendInputEvent({
-                  type: "mouseUp",
-                  x,
-                  y,
-                  button: "left",
-                  clickCount: 1,
-                  modifiers,
-                });
-                return "clicked";
-              },
-              { modifiers: [], cardKey },
-            ).then((value) => {
-              expect(value).toBe("clicked");
-            });
-            await expect
-              .poll(
-                () =>
-                  obRun(
-                    vaultId!,
-                    async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
-                      return String(
-                        !!app.workspace
-                          .getLeavesOfType("zotero-annotation-view")[0]
-                          ?.view?.containerEl.querySelector(
-                            `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
-                          )
-                          ?.querySelector<HTMLElement>(".cm-content")
-                          ?.contains(document.activeElement),
-                      );
-                    },
-                    { cardKey },
-                  ),
-                poll,
-              )
-              .toBe("true");
-            await obRun(
-              vaultId!,
-              async (
-                { app, page },
-                {
-                  typed,
-                  cardKey,
-                }: {
-                  typed: "Saved through the comment field";
-                  cardKey: "Q8ZR4TDH";
-                },
-              ) => {
-                const editor = app.workspace
-                  .getLeavesOfType("zotero-annotation-view")[0]
-                  ?.view?.containerEl.querySelector(
-                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
-                  )
-                  ?.querySelector<HTMLElement>(".cm-content");
-                page.input.replaceText(editor!.doc, typed);
-              },
-              { typed, cardKey },
-            );
-            await obRun(
-              vaultId!,
-              async (
-                { app },
-                { modifiers, cardKey }: { modifiers: []; cardKey: "Q8ZR4TDH" },
-              ) => {
-                const target = app.workspace
-                  .getLeavesOfType("zotero-annotation-view")[0]
-                  ?.view?.containerEl.querySelector(
-                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
-                  )
-                  ?.querySelector("blockquote");
-                target!.scrollIntoView({
-                  block: "center",
-                  inline: "nearest",
-                  behavior: "instant",
-                });
-                const rect = target!.getBoundingClientRect();
-                const zoom = (
-                  require("electron") as {
-                    webFrame: {
-                      getZoomFactor(): number;
-                    };
-                  }
-                ).webFrame.getZoomFactor();
-                const x = Math.round((rect.left + rect.width / 2) * zoom),
-                  y = Math.round((rect.top + rect.height / 2) * zoom);
-                const contents = (
-                  require("@electron/remote") as {
-                    getCurrentWebContents(): {
-                      sendInputEvent(event: object): void;
-                    };
-                  }
-                ).getCurrentWebContents();
-                contents.sendInputEvent({
-                  type: "mouseDown",
-                  x,
-                  y,
-                  button: "left",
-                  clickCount: 1,
-                  modifiers,
-                });
-                contents.sendInputEvent({
-                  type: "mouseUp",
-                  x,
-                  y,
-                  button: "left",
-                  clickCount: 1,
-                  modifiers,
-                });
-                return "clicked";
-              },
-              { modifiers: [], cardKey },
-            ).then((value) => {
-              expect(value).toBe("clicked");
-            });
-            await expect
-              .poll(
-                () =>
-                  obRun(
-                    vaultId!,
-                    async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
-                      return String(
-                        !!app.workspace
-                          .getLeavesOfType("zotero-annotation-view")[0]
-                          ?.view?.containerEl.querySelector(
-                            `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
-                          )
-                          ?.querySelector<HTMLElement>(".cm-content"),
-                      );
-                    },
-                    { cardKey },
-                  ),
-                poll,
-              )
-              .toBe("false");
-            expect(
-              await waitFor(
-                async () =>
-                  (await readAnnotationState(api, serverID, cardKey))
-                    .comment === typed,
-              ),
-            ).toBe(true);
-          } finally {
-            await command("zotlit:annot-view-unpin");
-            await obRun(
-              vaultId!,
-              async (
-                { app, page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                app.workspace.setActiveLeaf(
-                  pageHelpers.pdfView(attachmentPath)!.leaf,
-                  { focus: true },
-                );
-              },
-              { attachmentPath },
-            );
-            await obRunUntil(
-              vaultId!,
-              async ({ zotlit }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
-                const { annotationRepository: repository, bridge } =
-                  zotlit.services;
-                return (
-                  bridge.runSync(repository.mutationFor(cardKey)).kind ===
-                    "idle" &&
-                  !bridge.runSync(repository.textDraftFor("comment", cardKey))
-                );
-              },
-              { cardKey },
-              {
-                what: "the Q8ZR4TDH mutation to go idle with no comment draft",
-              },
-            );
-            await restoreAnnotationComment(api, {
-              serverID,
-              key,
-              annotationKey: cardKey,
-              comment: original,
-            });
-          }
-        }, 120000);
-
-        it("keeps the card an editor is open on through a mark click, and takes the mark once it closes", async () => {
           await raiseWindow(vaultId!);
           await clickCard(cardKey);
           await expect
@@ -1306,6 +926,266 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           ).toBe(false);
         }, 120000);
 
+        it("saves a comment typed into the comment field of a card selected in Pinned mode", async () => {
+          await raiseWindow(vaultId!);
+
+          const original =
+            (await readAnnotationState(api, serverID, cardKey)).comment ?? "";
+          const typed = "Saved through the comment field";
+          const key = await obRun(
+            vaultId!,
+            async ({ app, page }) => {
+              return page.json<{ key: string }>(
+                app.secretStorage.getSecret(
+                  "zotlit-zotero-write-authorization",
+                )!,
+              ).key;
+            },
+            undefined,
+          );
+          expect(await command("zotlit:annot-view-pin-current-item")).toBe(
+            "pinned",
+          );
+          try {
+            expect(
+              await obRun(
+                vaultId!,
+                async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
+                  return !!app.workspace
+                    .getLeavesOfType("zotero-annotation-view")[0]
+                    ?.view?.containerEl.querySelector(
+                      `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                    )
+                    ?.querySelector<HTMLElement>(".zt-annot-comment-field");
+                },
+                { cardKey },
+              ),
+            ).toBe(false);
+            await clickCard(cardKey);
+            await expect.poll(shown, poll).toMatchObject({ cards: [cardKey] });
+
+            await obRun(
+              vaultId!,
+              async (
+                { app },
+                { modifiers, cardKey }: { modifiers: []; cardKey: "Q8ZR4TDH" },
+              ) => {
+                const target = app.workspace
+                  .getLeavesOfType("zotero-annotation-view")[0]
+                  ?.view?.containerEl.querySelector(
+                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                  )
+                  ?.querySelector<HTMLElement>(".zt-annot-comment-field");
+                target!.scrollIntoView({
+                  block: "center",
+                  inline: "nearest",
+                  behavior: "instant",
+                });
+                const rect = target!.getBoundingClientRect();
+                const zoom = (
+                  require("electron") as {
+                    webFrame: {
+                      getZoomFactor(): number;
+                    };
+                  }
+                ).webFrame.getZoomFactor();
+                const x = Math.round((rect.left + rect.width / 2) * zoom),
+                  y = Math.round((rect.top + rect.height / 2) * zoom);
+                const contents = (
+                  require("@electron/remote") as {
+                    getCurrentWebContents(): {
+                      sendInputEvent(event: object): void;
+                    };
+                  }
+                ).getCurrentWebContents();
+                contents.sendInputEvent({
+                  type: "mouseDown",
+                  x,
+                  y,
+                  button: "left",
+                  clickCount: 1,
+                  modifiers,
+                });
+                contents.sendInputEvent({
+                  type: "mouseUp",
+                  x,
+                  y,
+                  button: "left",
+                  clickCount: 1,
+                  modifiers,
+                });
+                return "clicked";
+              },
+              { modifiers: [], cardKey },
+            ).then((value) => {
+              expect(value).toBe("clicked");
+            });
+            await expect
+              .poll(
+                () =>
+                  obRun(
+                    vaultId!,
+                    async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
+                      return String(
+                        !!app.workspace
+                          .getLeavesOfType("zotero-annotation-view")[0]
+                          ?.view?.containerEl.querySelector(
+                            `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                          )
+                          ?.querySelector<HTMLElement>(".cm-content")
+                          ?.contains(document.activeElement),
+                      );
+                    },
+                    { cardKey },
+                  ),
+                poll,
+              )
+              .toBe("true");
+            await obRun(
+              vaultId!,
+              async (
+                { app, page },
+                {
+                  typed,
+                  cardKey,
+                }: {
+                  typed: "Saved through the comment field";
+                  cardKey: "Q8ZR4TDH";
+                },
+              ) => {
+                const editor = app.workspace
+                  .getLeavesOfType("zotero-annotation-view")[0]
+                  ?.view?.containerEl.querySelector(
+                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                  )
+                  ?.querySelector<HTMLElement>(".cm-content");
+                page.input.replaceText(editor!.doc, typed);
+              },
+              { typed, cardKey },
+            );
+            await obRun(
+              vaultId!,
+              async (
+                { app },
+                { modifiers, cardKey }: { modifiers: []; cardKey: "Q8ZR4TDH" },
+              ) => {
+                const target = app.workspace
+                  .getLeavesOfType("zotero-annotation-view")[0]
+                  ?.view?.containerEl.querySelector(
+                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                  )
+                  ?.querySelector("blockquote");
+                target!.scrollIntoView({
+                  block: "center",
+                  inline: "nearest",
+                  behavior: "instant",
+                });
+                const rect = target!.getBoundingClientRect();
+                const zoom = (
+                  require("electron") as {
+                    webFrame: {
+                      getZoomFactor(): number;
+                    };
+                  }
+                ).webFrame.getZoomFactor();
+                const x = Math.round((rect.left + rect.width / 2) * zoom),
+                  y = Math.round((rect.top + rect.height / 2) * zoom);
+                const contents = (
+                  require("@electron/remote") as {
+                    getCurrentWebContents(): {
+                      sendInputEvent(event: object): void;
+                    };
+                  }
+                ).getCurrentWebContents();
+                contents.sendInputEvent({
+                  type: "mouseDown",
+                  x,
+                  y,
+                  button: "left",
+                  clickCount: 1,
+                  modifiers,
+                });
+                contents.sendInputEvent({
+                  type: "mouseUp",
+                  x,
+                  y,
+                  button: "left",
+                  clickCount: 1,
+                  modifiers,
+                });
+                return "clicked";
+              },
+              { modifiers: [], cardKey },
+            ).then((value) => {
+              expect(value).toBe("clicked");
+            });
+            await expect
+              .poll(
+                () =>
+                  obRun(
+                    vaultId!,
+                    async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
+                      return String(
+                        !!app.workspace
+                          .getLeavesOfType("zotero-annotation-view")[0]
+                          ?.view?.containerEl.querySelector(
+                            `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                          )
+                          ?.querySelector<HTMLElement>(".cm-content"),
+                      );
+                    },
+                    { cardKey },
+                  ),
+                poll,
+              )
+              .toBe("false");
+            expect(
+              await waitFor(
+                async () =>
+                  (await readAnnotationState(api, serverID, cardKey))
+                    .comment === typed,
+              ),
+            ).toBe(true);
+          } finally {
+            await command("zotlit:annot-view-unpin");
+            await obRun(
+              vaultId!,
+              async (
+                { app, page: pageHelpers },
+                { attachmentPath }: { attachmentPath: string },
+              ) => {
+                app.workspace.setActiveLeaf(
+                  pageHelpers.pdfView(attachmentPath)!.leaf,
+                  { focus: true },
+                );
+              },
+              { attachmentPath },
+            );
+            await obRunUntil(
+              vaultId!,
+              async ({ zotlit }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
+                const { annotationRepository: repository, bridge } =
+                  zotlit.services;
+                return (
+                  bridge.runSync(repository.mutationFor(cardKey)).kind ===
+                    "idle" &&
+                  !bridge.runSync(repository.textDraftFor("comment", cardKey))
+                );
+              },
+              { cardKey },
+              {
+                what: "the Q8ZR4TDH mutation to go idle with no comment draft",
+              },
+            );
+            await restoreAnnotationComment(api, {
+              serverID,
+              key,
+              annotationKey: cardKey,
+              comment: original,
+            });
+          }
+        }, 120000);
+
         describe("a Text Edit", () => {
           const highlight = seededMark(cardKey, { image: false });
 
@@ -1404,7 +1284,69 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
           afterEach(highlight.restore);
 
-          it("saves a correction typed after Edit quoted text in Pinned mode, with its range and Sort Index kept", async () => {
+          it("says why Edit quoted text does nothing while editing is not live, and saves a correction typed after it in Pinned mode, with its range and Sort Index kept", async () => {
+            await raiseWindow(vaultId!);
+            await whileEditingNotLive(async () => {
+              await clearNotices(vaultId!);
+              await clickCard(cardKey);
+              await obRunUntil(
+                vaultId!,
+                async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
+                  return app.workspace
+                    .getLeavesOfType("zotero-annotation-view")[0]
+                    ?.view?.containerEl.querySelector<HTMLElement>(
+                      `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                    )
+                    ?.querySelector<HTMLElement>(".zt-annot-comment-field")
+                    ?.hasAttribute("data-blocked");
+                },
+                { cardKey },
+                {
+                  what: "the Q8ZR4TDH comment field to carry the blocked marker",
+                },
+              );
+
+              await chooseEditQuotedText();
+              await obRunUntil(
+                vaultId!,
+                async (
+                  _context,
+                  {
+                    permissionText,
+                  }: {
+                    permissionText: "Allow other applications on this computer to communicate with Zotero";
+                  },
+                ) => {
+                  return [
+                    ...document.querySelectorAll<HTMLElement>(".notice"),
+                  ].some((node) => node.textContent.includes(permissionText));
+                },
+                {
+                  permissionText:
+                    "Allow other applications on this computer to communicate with Zotero",
+                },
+                {
+                  what: "the Zotero communication permission notice to appear",
+                },
+              );
+              expect(
+                await obRun(
+                  vaultId!,
+                  async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
+                    return !!app.workspace
+                      .getLeavesOfType("zotero-annotation-view")[0]
+                      ?.view?.containerEl.querySelector<HTMLElement>(
+                        `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                      )
+                      ?.querySelector<HTMLElement>("blockquote .cm-content");
+                  },
+                  { cardKey },
+                ),
+              ).toBe(false);
+            });
+
+            await freshView();
+
             await raiseWindow(vaultId!);
             expect(await command("zotlit:annot-view-pin-current-item")).toBe(
               "pinned",
@@ -1914,68 +1856,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               await waitFor(async () => (await storedText()) === corrected),
             ).toBe(true);
           }, 120000);
-
-          it("keeps Edit quoted text enabled while editing is not live, and choosing it says why", async () => {
-            await raiseWindow(vaultId!);
-            await whileEditingNotLive(async () => {
-              await clearNotices(vaultId!);
-              await clickCard(cardKey);
-              await obRunUntil(
-                vaultId!,
-                async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
-                  return app.workspace
-                    .getLeavesOfType("zotero-annotation-view")[0]
-                    ?.view?.containerEl.querySelector<HTMLElement>(
-                      `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
-                    )
-                    ?.querySelector<HTMLElement>(".zt-annot-comment-field")
-                    ?.hasAttribute("data-blocked");
-                },
-                { cardKey },
-                {
-                  what: "the Q8ZR4TDH comment field to carry the blocked marker",
-                },
-              );
-
-              await chooseEditQuotedText();
-              await obRunUntil(
-                vaultId!,
-                async (
-                  _context,
-                  {
-                    permissionText,
-                  }: {
-                    permissionText: "Allow other applications on this computer to communicate with Zotero";
-                  },
-                ) => {
-                  return [
-                    ...document.querySelectorAll<HTMLElement>(".notice"),
-                  ].some((node) => node.textContent.includes(permissionText));
-                },
-                {
-                  permissionText:
-                    "Allow other applications on this computer to communicate with Zotero",
-                },
-                {
-                  what: "the Zotero communication permission notice to appear",
-                },
-              );
-              expect(
-                await obRun(
-                  vaultId!,
-                  async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
-                    return !!app.workspace
-                      .getLeavesOfType("zotero-annotation-view")[0]
-                      ?.view?.containerEl.querySelector<HTMLElement>(
-                        `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
-                      )
-                      ?.querySelector<HTMLElement>("blockquote .cm-content");
-                  },
-                  { cardKey },
-                ),
-              ).toBe(false);
-            });
-          }, 120000);
         });
 
         async function press(name: string): Promise<void> {
@@ -1991,7 +1871,73 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           ).toBe("pressed");
         }
 
-        it("moves to the next card in list order for ↓ on a focused card, and lands quietly on its mark; ↓ in a text field moves nothing", async () => {
+        it("selects a card for a click and the card of a clicked mark, moves on for ↓, toggles a card for a Cmd/Ctrl-click on its comment text, and clears the selection for Escape in Pinned mode", async () => {
+          expect(
+            await obRun(
+              vaultId!,
+              async ({ app }) => {
+                return (
+                  app.workspace.getLeavesOfType("zotero-annotation-view")[0]
+                    ?.view as AnnotationView
+                )?.snapshot.followMode;
+              },
+              undefined,
+            ),
+          ).toBe("active-tab");
+          await obRun(
+            vaultId!,
+            async (
+              { page: pageHelpers },
+              { attachmentPath }: { attachmentPath: string },
+            ) => {
+              void pageHelpers
+                .pdfView(attachmentPath)!
+                .reader!.navigate({ pageIndex: 3 });
+            },
+            { attachmentPath },
+          );
+
+          await clickCard(cardKey);
+          await obRunUntil(
+            vaultId!,
+            async (
+              { page: pageHelpers },
+              {
+                attachmentPath,
+                cardKey,
+              }: { attachmentPath: string; cardKey: "Q8ZR4TDH" },
+            ) => {
+              const view = pageHelpers.pdfView(attachmentPath)!;
+              const box = view.reader!.container.getBoundingClientRect();
+              const mark = view.containerEl.querySelector<SVGGraphicsElement>(
+                `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+              );
+              const rect = mark?.getBoundingClientRect();
+              return (
+                !!mark &&
+                mark.classList.contains("is-selected") &&
+                rect!.top >= box.top &&
+                rect!.bottom <= box.bottom
+              );
+            },
+            { attachmentPath, cardKey },
+            {
+              what: "the PDF mark Q8ZR4TDH to be selected and inside the visible viewer",
+            },
+          );
+          expect(await shown()).toEqual({
+            cards: [cardKey],
+            marks: [cardKey],
+            popup: false,
+          });
+
+          await tapMark(markKey);
+          await expect
+            .poll(shown, poll)
+            .toMatchObject({ cards: [markKey], marks: [markKey] });
+
+          await freshView();
+
           await raiseWindow(vaultId!);
           expect(
             await obRun(
@@ -2262,9 +2208,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               undefined,
             );
           }
-        }, 120000);
 
-        it("selects a card for a click on its comment text, toggles it for a Cmd/Ctrl-click, and opens no editor", async () => {
+          await freshView();
+
           await raiseWindow(vaultId!);
           const mod = await obRun(
             vaultId!,
@@ -2591,6 +2537,63 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             expect(await editorOpen()).toBe("false");
           } finally {
             await eraseAnnotations(rdp, await madeSince(baseline));
+          }
+
+          await freshView();
+
+          expect(await command("zotlit:annot-view-pin-current-item")).toBe(
+            "pinned",
+          );
+          try {
+            await clickCard(cardKey);
+            await expect
+              .poll(shown, poll)
+              .toEqual({ cards: [cardKey], marks: [], popup: false });
+
+            expect(
+              await obRun(
+                vaultId!,
+                async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
+                  const leaf = app.workspace.getLeavesOfType(
+                    "zotero-annotation-view",
+                  )[0];
+                  app.workspace.setActiveLeaf(leaf!, { focus: true });
+                  const card = app.workspace
+                    .getLeavesOfType("zotero-annotation-view")[0]
+                    ?.view?.containerEl.querySelector<HTMLElement>(
+                      `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                    );
+                  card!.focus();
+                  const event = new KeyboardEvent("keydown", {
+                    key: "Escape",
+                    code: "Escape",
+                    bubbles: true,
+                    cancelable: true,
+                  });
+                  card!.dispatchEvent(event);
+                  return { prevented: event.defaultPrevented };
+                },
+                { cardKey },
+              ),
+            ).toEqual({ prevented: true });
+            await expect
+              .poll(shown, poll)
+              .toEqual({ cards: [], marks: [], popup: false });
+          } finally {
+            await command("zotlit:annot-view-unpin");
+            await obRun(
+              vaultId!,
+              async (
+                { app, page: pageHelpers },
+                { attachmentPath }: { attachmentPath: string },
+              ) => {
+                app.workspace.setActiveLeaf(
+                  pageHelpers.pdfView(attachmentPath)!.leaf,
+                  { focus: true },
+                );
+              },
+              { attachmentPath },
+            );
           }
         }, 120000);
 
@@ -3615,14 +3618,14 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           ).toBe(true);
         }
 
-        it("recolours a group of two Cmd/Ctrl-clicked cards with a reader colour key, and one undo returns both colours", async () => {
+        it("recolours a group of two Cmd/Ctrl-clicked cards with a reader colour key, from the palette of a card in it and with a colour key on the view, and each time one undo returns both colours", async () => {
           await withGroupOfTwo(async (made) => {
             expect(await pressKey("3", {})).toEqual({ prevented: true });
             await expectOneUndoReturnsBoth(made);
           });
-        }, 120000);
 
-        it("recolours a group from the palette of a card in it, and one undo returns both colours", async () => {
+          await freshView();
+
           const nativeMenus = await obRun(
             vaultId!,
             async ({ app }) => {
@@ -3686,9 +3689,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               { nativeMenusEnabled: nativeMenus === "true" },
             );
           }
-        }, 120000);
 
-        it("recolours a group with a colour key on the view, and one undo returns both colours", async () => {
+          await freshView();
+
           await withGroupOfTwo(async (made) => {
             expect(
               await obRun(

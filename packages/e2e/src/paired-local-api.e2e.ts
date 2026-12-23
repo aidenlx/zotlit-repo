@@ -227,12 +227,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
       expect(allowed.headers.get("Zotero-Server-ID")).toBe(serverID);
     });
 
-    it("lists the Fixture Attachment's Annotations under a stable sort", async () => {
+    it("lists the Fixture Attachment's Annotations under a stable sort, and serves another Attachment's Annotations for a key outside Zotero's alphabet", async () => {
       const keys = await annotationKeys(api, serverID, attachment.key);
       expect(keys).toContain(seededAnnotation.key);
-    });
 
-    it("serves another Attachment's Annotations for a key outside Zotero's alphabet", async () => {
       const stray = await annotationParents(api, serverID, "RGRPDF10");
       const own = await annotationParents(api, serverID, attachment.key);
       expect(new Set(stray).size).toBeGreaterThan(1);
@@ -506,43 +504,43 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
       }
     });
 
-    it("grants a one-time key when Allow is pressed in the dialog", async () => {
-      await resetAuthorizations(rdp);
-      const pending = authorize(api, { serverID, appName: APP_NAME });
+    it("grants a one-time key for Allow, a remembered key for Always Allow, and refuses for Deny pressed in the dialog", async () => {
+      const outcomes = [];
+      for (const button of ["allow", "always-allow", "deny"] as const) {
+        await resetAuthorizations(rdp);
+        const pending = authorize(api, { serverID, appName: APP_NAME });
 
-      expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-      await clickAuthorizationDialog(rdp, "allow");
+        expect(await waitForAuthorizationDialog(rdp)).toBe(true);
+        await clickAuthorizationDialog(rdp, button);
 
-      const reply = await pending;
-      expect(reply.status).toBe(200);
-      expect(reply.body).toEqual({ key: KEY_SHAPE, remember: false });
-      await expect(authorizationCount(rdp)).resolves.toBe(0);
-    });
-
-    it("grants a remembered key when Always Allow is pressed in the dialog", async () => {
-      await resetAuthorizations(rdp);
-      const pending = authorize(api, { serverID, appName: APP_NAME });
-
-      expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-      await clickAuthorizationDialog(rdp, "always-allow");
-
-      const reply = await pending;
-      expect(reply.status).toBe(200);
-      expect(reply.body).toEqual({ key: KEY_SHAPE, remember: true });
-      await expect(authorizationCount(rdp)).resolves.toBe(1);
-    });
-
-    it("refuses when Deny is pressed in the dialog", async () => {
-      await resetAuthorizations(rdp);
-      const pending = authorize(api, { serverID, appName: APP_NAME });
-
-      expect(await waitForAuthorizationDialog(rdp)).toBe(true);
-      await clickAuthorizationDialog(rdp, "deny");
-
-      const reply = await pending;
-      expect(reply.status).toBe(403);
-      expect(reply.body).toEqual({ denied: true });
-      await expect(authorizationCount(rdp)).resolves.toBe(0);
+        const reply = await pending;
+        outcomes.push({
+          button,
+          status: reply.status,
+          body: reply.body,
+          remembered: await authorizationCount(rdp),
+        });
+      }
+      expect(outcomes).toEqual([
+        {
+          button: "allow",
+          status: 200,
+          body: { key: KEY_SHAPE, remember: false },
+          remembered: 0,
+        },
+        {
+          button: "always-allow",
+          status: 200,
+          body: { key: KEY_SHAPE, remember: true },
+          remembered: 1,
+        },
+        {
+          button: "deny",
+          status: 403,
+          body: { denied: true },
+          remembered: 0,
+        },
+      ]);
     });
 
     it("grants a remembered key in Zotero 10 and refuses in Zotero 11 when the dialog is dismissed", async () => {
