@@ -1269,7 +1269,6 @@
   ],
   "settings_online_editing_change": "Change access",
   "settings_online_editing_own_key": "You use your own Zotero API key. On the Zotero page, open this key, allow write access for your library and your groups, and save the key. Then return to Obsidian.",
-  "settings_online_editing_not_connected": "ZotLit has no connection to your Zotero account. Under Library source, see how to connect it.",
   "settings_online_stop_sync": "Stop sync",
   "settings_online_status_no_key": "Select the secret with your Zotero API key to sync your library.",
   "settings_online_status_sign_in": "Sign in to your ZotLit account, and connect Zotero there. ZotLit then downloads your library to this device.",

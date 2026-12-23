@@ -73,8 +73,11 @@ export const webClientOf = (overrides: WebOverrides): WebReadsClient =>
 export const KEY = "invented0key0for0tests00";
 export const OTHER_KEY = "another0invented0key000";
 export const THIRD_KEY = "third0invented0key00000";
+/** The next key of the Zotero user of `KEY`. */
+export const RENEWED_KEY = "renewed0invented0key000";
 export const ACCOUNTS: Readonly<Record<string, number>> = {
   [KEY]: 42,
+  [RENEWED_KEY]: 42,
   [OTHER_KEY]: 99,
   [THIRD_KEY]: 7,
 };

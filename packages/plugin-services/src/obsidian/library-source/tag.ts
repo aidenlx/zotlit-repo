@@ -10,7 +10,7 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
-import type { OnlineAccess } from "./online-access.ts";
+import type { EditAccess, SettledAccess } from "./online-access.ts";
 import type { LibrarySourceView } from "./status.ts";
 import type {
   OtherDataRefused,
@@ -54,11 +54,11 @@ export class LibrarySource extends Context.Service<
     /** Another key of the account after Zotero refused `refused`, or `null`. */
     renewWebApi(refused: WebApiAccess): Effect.Effect<WebApiAccess | null>;
     /**
-     * The Zotero user of the online library, and what ZotLit may edit there.
-     * `null` while it is not known.
+     * What ZotLit may edit in the online library. The last answer of Zotero
+     * stays while there is no network, and ends when Zotero refuses the key.
      */
-    readonly access: Effect.Effect<OnlineAccess | null>;
-    readonly accessChanges: Stream.Stream<OnlineAccess | null>;
+    readonly access: Effect.Effect<EditAccess>;
+    readonly accessChanges: Stream.Stream<EditAccess>;
     /** Asks Zotero again, for example after it refused a change with a 403. */
     readonly checkAccess: Effect.Effect<void>;
     /**
@@ -68,11 +68,12 @@ export class LibrarySource extends Context.Service<
     readonly followAccess: Effect.Effect<void>;
     /**
      * Opens the page where the researcher gives edit access. Reads the access
-     * at each return, and calls `answered` with each new answer. It stops when
-     * nothing is left to ask for, or when some access is given that differs.
+     * at each return, and calls `answered` with each new access that Zotero or
+     * the library tells. It stops when nothing is left to ask for, or when some
+     * access is given that differs.
      */
     askAccess(
-      answered: (access: OnlineAccess) => Effect.Effect<void>,
+      answered: (access: SettledAccess) => Effect.Effect<void>,
     ): Effect.Effect<void, Error>;
     selectKeySecret(name: string | null): Effect.Effect<void>;
     /** Lets this device use the key of the account again after `removeData`. */

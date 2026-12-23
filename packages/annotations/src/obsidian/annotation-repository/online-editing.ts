@@ -1,12 +1,12 @@
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import type {
+  EditAccess,
   LibraryAccess,
   OnlineAccess,
 } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import { editingGiven } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type { OnlineLibraryStatus } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
-import { accountStepOf } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 
 interface Libraries {
   readonly personal: boolean;
@@ -30,7 +30,7 @@ export const withoutPermission = (access: OnlineAccess): Libraries =>
   librariesWith(access, "no-permission");
 
 export type OnlineEditing =
-  | { readonly kind: "not-connected" }
+  | { readonly kind: "blocked"; readonly problem: string }
   | { readonly kind: "checking" }
   | { readonly kind: "unknown" }
   | {
@@ -45,17 +45,20 @@ export type OnlineEditing =
 
 export function onlineEditingOf(facts: {
   readonly status: OnlineLibraryStatus;
-  readonly access: OnlineAccess | null;
+  readonly access: EditAccess;
   readonly checking: boolean;
 }): OnlineEditing {
-  const { status, access, checking } = facts;
-  if (status.kind === "starting") return { kind: "checking" };
-  if (status.kind !== "running" || accountStepOf(status) !== null)
-    return { kind: "not-connected" };
-  if (access === null) return { kind: checking ? "checking" : "unknown" };
+  const { status } = facts;
+  if (facts.access.kind === "blocked") return facts.access;
+  if (facts.access.kind === "unknown") {
+    const syncs = status.kind === "running" && status.sync.syncing;
+    const checking = facts.checking || status.kind === "starting" || syncs;
+    return { kind: checking ? "checking" : "unknown" };
+  }
+  const { access } = facts.access;
   return {
     kind: "known",
-    ownKey: !status.fromAccount,
+    ownKey: status.kind === "running" && !status.fromAccount,
     entry: editingGiven(access) === "all" ? "change-access" : "allow-editing",
     read: {
       personal: access.library !== null,
@@ -84,8 +87,8 @@ export function librariesText({
 
 export function onlineEditingLines(editing: OnlineEditing): string[] {
   switch (editing.kind) {
-    case "not-connected":
-      return [m.settings_online_editing_not_connected()];
+    case "blocked":
+      return [editing.problem];
     case "checking":
       return [m.capability_probing()];
     case "unknown":

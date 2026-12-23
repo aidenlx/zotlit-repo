@@ -54,7 +54,7 @@ function renderOnlineEditing(
     if (!entry) return;
     const changes =
       editing.kind === "known" && editing.entry === "change-access";
-    entry.buttonEl.toggle(editing.kind !== "not-connected");
+    entry.buttonEl.toggle(editing.kind !== "blocked");
     entry.setButtonText(
       changes
         ? m.settings_online_editing_change()

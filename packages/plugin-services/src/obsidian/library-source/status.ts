@@ -88,6 +88,37 @@ function keyRefused({ sync }: RunningStatus): boolean {
   );
 }
 
+export const KEY_PROBLEMS: ReadonlySet<WebSyncProblem["_tag"]> = new Set([
+  "key-invalid",
+  "no-access",
+  "account-changed",
+]);
+
+/**
+ * Why the researcher has no working key for the open library, with the step
+ * that helps. A key that ZotLit cannot check now, for example with no network,
+ * is no such reason.
+ */
+export function accessProblemOf(status: OnlineLibraryStatus): string | null {
+  switch (status.kind) {
+    case "file-source":
+    case "starting":
+      return null;
+    case "running": {
+      const { withoutKey, sync, fromAccount } = status;
+      const refused =
+        sync.problem && !sync.syncing && KEY_PROBLEMS.has(sync.problem._tag)
+          ? sync.problem
+          : null;
+      if (withoutKey && (refused || withoutKey.kind !== "unavailable"))
+        return accountZoteroText(withoutKey);
+      return refused && syncProblemText(refused, fromAccount);
+    }
+    default:
+      return statusText(status, formatSyncTime);
+  }
+}
+
 export function formatSyncTime(instant: Temporal.Instant): string {
   return instant.toLocaleString(undefined, {
     dateStyle: "medium",
@@ -144,6 +175,9 @@ function accountProblemText(problem: WebSyncProblem): string {
       return problemText(problem);
   }
 }
+
+const syncProblemText = (problem: WebSyncProblem, fromAccount = false) =>
+  (fromAccount ? accountProblemText : problemText)(problem);
 
 export function syncPhaseOf(sync: WebSyncStatus): SyncPhase | null {
   const { progress } = sync;
@@ -212,11 +246,7 @@ function syncText(
   const phase = syncPhaseOf(sync);
   if (phase) return syncPhaseLines(phase, formatTime).join(" ");
   const outcome = sync.problem
-    ? withLastGood(
-        (fromAccount ? accountProblemText : problemText)(sync.problem),
-        sync,
-        formatTime,
-      )
+    ? withLastGood(syncProblemText(sync.problem, fromAccount), sync, formatTime)
     : syncedText(sync, formatTime);
   return sync.fileProblem
     ? `${outcome} ${fileProblemText(sync, sync.fileProblem)}`

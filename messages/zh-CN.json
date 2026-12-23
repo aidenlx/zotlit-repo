@@ -2514,7 +2514,6 @@
   ],
   "settings_online_editing_change": "更改权限",
   "settings_online_editing_own_key": "您使用的是自己的 Zotero API 密钥。请在 Zotero 页面打开该密钥，允许对您的文库和群组的写入权限，并保存密钥，然后返回 Obsidian。",
-  "settings_online_editing_not_connected": "ZotLit 尚未连接您的 Zotero 账户。请在“文库来源”下查看连接方法。",
   "settings_online_stop_sync": "停止同步",
   "settings_online_status_no_key": "选择保存您 Zotero API 密钥的机密以同步文库。",
   "settings_online_status_sign_in": "登录您的 ZotLit 账户，并在那里连接 Zotero。随后 ZotLit 会将您的文库下载到此设备。",

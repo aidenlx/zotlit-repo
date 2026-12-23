@@ -1,7 +1,7 @@
 import { DateTime } from "effect";
 import { expect, it } from "vitest";
 
-import type { OnlineAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type { EditAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type {
   LocalApiFailure,
   LocalApiState,
@@ -153,14 +153,17 @@ it("counts down Zotero's dialog cooldown only while it blocks the asking", () =>
   ).toEqual({ kind: "authorization-required" });
 });
 
-const ONLINE: OnlineAccess = {
-  userID: 42,
-  library: { access: "no-permission", notes: true },
-  groups: { 7: "edit", 8: "group-read-only" },
+const ONLINE: EditAccess = {
+  kind: "known",
+  access: {
+    userID: 42,
+    library: { access: "no-permission", notes: true },
+    groups: { 7: "edit", 8: "group-read-only" },
+  },
 };
 
 it.each<{
-  access: OnlineAccess | null;
+  access: EditAccess;
   groupID: number | null;
   expected: EditingCapability;
   offered: boolean;
@@ -190,9 +193,19 @@ it.each<{
     offered: true,
   },
   {
-    access: null,
+    access: { kind: "unknown" },
     groupID: null,
     expected: { kind: "read-only", reason: "probing" },
+    offered: true,
+  },
+  {
+    access: { kind: "blocked", problem: "Connect Zotero again." },
+    groupID: 7,
+    expected: {
+      kind: "authorization-required",
+      online: true,
+      problem: "Connect Zotero again.",
+    },
     offered: true,
   },
 ])(

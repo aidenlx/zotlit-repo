@@ -1,7 +1,7 @@
 import type { DateTime } from "effect";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { OnlineAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type { SettledAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import { editingGiven } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type {
   LocalApiFailure,
@@ -38,7 +38,13 @@ export function allowEditingNotice(
   }
 }
 
-export function onlineAccessNotice(access: OnlineAccess): CapabilityNotice {
+export function onlineAccessNotice(settled: SettledAccess): CapabilityNotice {
+  if (settled.kind === "blocked")
+    return {
+      ...plainNotice(settled.problem),
+      action: m.capability_enable_editing(),
+    };
+  const { access } = settled;
   switch (editingGiven(access)) {
     case "all":
       return enabledNotice();

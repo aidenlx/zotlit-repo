@@ -227,7 +227,10 @@ it.effect.each<[boolean, string]>([
           askAccess: (answered) =>
             Effect.andThen(
               Effect.sync(() => steps.push("ask")),
-              answered({ userID: 42, library: null, groups: { 7: "edit" } }),
+              answered({
+                kind: "known",
+                access: { userID: 42, library: null, groups: { 7: "edit" } },
+              }),
             ),
           view: Effect.succeed({
             status: {

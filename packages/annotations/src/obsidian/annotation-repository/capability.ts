@@ -1,6 +1,6 @@
 import { DateTime } from "effect";
 
-import type { OnlineAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type { EditAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type {
   LocalApiFailure,
   LocalApiState,
@@ -9,7 +9,8 @@ import type {
 
 export type EditingCapability =
   | { kind: "writable" }
-  | { kind: "authorization-required"; online?: true }
+  /** `problem`: why no key of the researcher opens the online library now. */
+  | { kind: "authorization-required"; online?: true; problem?: string }
   | { kind: "authorizing"; awaiting: "zotero" | "obsidian" }
   | { kind: "cooldown"; retryAfter: DateTime.Utc }
   | {
@@ -29,12 +30,19 @@ export type EditingCapability =
 export type WriteBackend = "zotero-local-api" | null;
 
 export function onlineCapabilityOf(
-  access: OnlineAccess | null,
+  editing: EditAccess,
   groupID: number | null,
 ): EditingCapability {
-  switch (
-    groupID === null ? access?.library?.access : access?.groups[groupID]
-  ) {
+  if (editing.kind === "blocked")
+    return {
+      kind: "authorization-required",
+      online: true,
+      problem: editing.problem,
+    };
+  if (editing.kind === "unknown")
+    return { kind: "read-only", reason: "probing" };
+  const { library, groups } = editing.access;
+  switch (groupID === null ? library?.access : groups[groupID]) {
     case undefined:
       return { kind: "read-only", reason: "probing" };
     case "edit":

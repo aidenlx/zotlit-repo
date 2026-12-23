@@ -14,7 +14,6 @@ import {
   PubSub,
   Queue,
   Ref,
-  Result,
   Schema,
   Scope,
   Stream,
@@ -59,7 +58,12 @@ import { userActivity } from "./activity.ts";
 import { makeConsent } from "./consent.ts";
 import { effectiveZoteroLanguage } from "./language.ts";
 import { libraryStream } from "./library-stream.ts";
-import type { OnlineAccess, OnlineAccessPorts } from "./online-access.ts";
+import type {
+  EditAccess,
+  OnlineAccessPorts,
+  OpenLibrary,
+  SettledAccess,
+} from "./online-access.ts";
 import { editingGiven, makeOnlineAccess } from "./online-access.ts";
 import { makeReadsFacade, unavailable } from "./reads-facade.ts";
 import { runSyncSchedule } from "./schedule.ts";
@@ -67,6 +71,7 @@ import type { LibrarySourceView, OnlineLibraryStatus } from "./status.ts";
 import {
   awaitsConnection,
   formatSyncTime,
+  KEY_PROBLEMS,
   runningSyncOf,
   statusText,
   viewOf,
@@ -217,8 +222,6 @@ const keyRefused = (now: Running, key: Redacted.Redacted<string>): boolean =>
   now.checked !== null &&
   Equal.equals(now.checked.key, key) &&
   now.checked.sync.problem?._tag === "key-invalid";
-
-const KEY_PROBLEMS = new Set(["key-invalid", "no-access", "account-changed"]);
 
 const textOf = (status: OnlineLibraryStatus) =>
   statusText(status, formatSyncTime);
@@ -515,25 +518,21 @@ const makeLibrarySource = (
       Effect.orElseSucceed(() => null),
     );
 
+    const openLibrary = ({ status }: LibrarySourceView): OpenLibrary => ({
+      status,
+      key: running && keyOf(running),
+      userID: running?.config.consentedUserID ?? null,
+    });
     const access = yield* makeOnlineAccess({
       ports: shared.onlineAccess,
       storage,
-      userID: yield* Effect.orElseSucceed(consent.current, () => null),
+      library: Effect.map(SubscriptionRef.get(view), (now) => openLibrary(now)),
+      libraryChanges: Stream.map(SubscriptionRef.changes(view), (now) =>
+        openLibrary(now),
+      ),
       webApi,
       renewWebApi,
-      synced: SubscriptionRef.changes(view).pipe(
-        Stream.filterMap(({ status }) => {
-          const key = running && keyOf(running);
-          return key && status.kind === "running" && !status.sync.syncing
-            ? Result.succeed({
-                key,
-                groupIDs: status.sync.libraries.flatMap(({ library }) =>
-                  library.type === "group" ? [library.id] : [],
-                ),
-              })
-            : Result.failVoid;
-        }),
-      ),
+      sync: Effect.suspend(() => Effect.ignore(syncNow)),
     });
 
     const configOf = Effect.fn("LibrarySource.configOf")(function* (
@@ -1315,23 +1314,32 @@ const makeLibrarySource = (
     }).pipe(Effect.withSpan("LibrarySource.connectZotero"));
 
     const askAccess = Effect.fn("LibrarySource.askAccess")(function* (
-      answered: (access: OnlineAccess) => Effect.Effect<void>,
+      answered: (access: SettledAccess) => Effect.Effect<void>,
     ) {
       const source = yield* keySource;
       const zotero = source.kind === "account" ? source.zotero : null;
       const before = yield* access.current;
-      let told: OnlineAccess | null = null;
+      let told: EditAccess = { kind: "unknown" };
+      const tell = (now: EditAccess) =>
+        Effect.suspend(() => {
+          if (now.kind === "unknown" || Equal.equals(now, told))
+            return Effect.void;
+          told = now;
+          return answered(now);
+        });
       yield* beforePage(
         Effect.gen(function* () {
           if (zotero) yield* zotero.refresh;
           const answer = yield* access.read;
-          if (answer && !Equal.equals(answer, told)) yield* answered(answer);
-          told = answer ?? told;
+          const early = yield* access.current;
+          if (answer !== null && early.kind === "known") yield* tell(early);
           yield* Effect.ignore(syncNow);
-          if (!answer) return "wait";
-          const given = editingGiven(answer);
+          const now = yield* access.current;
+          if (answer !== null || now.kind === "blocked") yield* tell(now);
+          if (answer === null || now.kind !== "known") return "wait";
+          const given = editingGiven(now.access);
           return given === "all" ||
-            (given === "some" && !Equal.equals(answer, before))
+            (given === "some" && !Equal.equals(now, before))
             ? "done"
             : "wait";
         }),
@@ -1460,7 +1468,7 @@ const makeLibrarySource = (
       renewWebApi,
       access: access.current,
       accessChanges: access.changes,
-      checkAccess: Effect.asVoid(access.read),
+      checkAccess: Effect.asVoid(access.check),
       followAccess: access.follow,
       askAccess,
       selectKeySecret,
