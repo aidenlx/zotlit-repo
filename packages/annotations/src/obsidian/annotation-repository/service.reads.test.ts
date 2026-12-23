@@ -1043,6 +1043,51 @@ it.effect("answers the Editing Capability the Annotation Source leaves", () =>
 );
 
 it.effect(
+  "shows each sync of a library source with no write backend, and offers no edit",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const { service, client, dbEvents } = yield* Effect.promise(() =>
+        setup(
+          stack,
+          { children: () => annotationPage(ROUGIER_ANNOTATIONS) },
+          { writeBackend: null },
+        ),
+      );
+      client.sqlite.exec(
+        `delete from settings where key = 'serverID';
+         update libraries set clientVersion = 0;
+         update items set clientVersion = 0;`,
+      );
+      const held = yield* service.hold(["RGRPDF24"]);
+      stack.use(held);
+      const opened = yield* service.read("RGRPDF24");
+      expect(opened?.annotations).toHaveLength(7);
+
+      client.sqlite.exec(
+        `update itemAnnotations set color = '#5fb236', comment = 'Synced' where itemID = 48;
+         insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+           select 9001, itemTypeID, dateAdded, dateModified, libraryID, 'SYNCED22' from items where itemID = 48;
+         insert into itemAnnotations
+           (itemID, parentItemID, type, text, comment, color, pageLabel, sortIndex, position, isExternal)
+           select 9001, parentItemID, type, text, null, color, pageLabel, sortIndex, position, isExternal
+           from itemAnnotations where itemID = 48;`,
+      );
+      const announced = yield* nextChangeOf(service);
+      dbEvents.emit("changed");
+      yield* announced;
+
+      const synced = yield* service.read("RGRPDF24");
+      expect(synced?.annotations).toHaveLength(8);
+      expect(
+        synced?.annotations.find(({ key }) => key === "PUPR5FG5"),
+      ).toMatchObject({ color: "#5fb236", comment: "Synced" });
+      const capability = yield* service.capabilityFor("RGRPDF24");
+      expect(capability).toEqual({ kind: "no-write-backend" });
+    }),
+);
+
+it.effect(
   "asks for authorization once a session stands, and keeps reading meanwhile",
   () =>
     Effect.gen(function* () {

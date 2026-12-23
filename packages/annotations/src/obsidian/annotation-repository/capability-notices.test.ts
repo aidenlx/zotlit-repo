@@ -105,6 +105,14 @@ describe("a blocked keyboard gesture", () => {
   });
 });
 
+it("offers no settings for a source that takes no edits", () => {
+  const ledger = new CapabilityNoticeLedger(clock().read);
+
+  expect(
+    ledger.blockedGesture(ATTACHMENT, { kind: "no-write-backend" }),
+  ).toMatchObject({ action: null });
+});
+
 describe("a write Zotero refused", () => {
   it("rolls back with one sticky notice for the requests ZotLit should not send", () => {
     const time = clock();

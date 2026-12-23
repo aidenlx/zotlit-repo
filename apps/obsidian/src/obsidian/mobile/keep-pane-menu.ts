@@ -1,6 +1,7 @@
 import { Effect, Layer, Option, Stream } from "effect";
 import type { View } from "obsidian";
 
+import { ATTACHMENT_SOURCE_OWNER } from "@zotlit/annotations/obsidian/pdf-reader/attachment-source.ts";
 import type { ReaderConnectionState } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import {
   ReaderConnection,
@@ -18,7 +19,7 @@ import {
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { addItemEntries, KeepOnDevice } from "./keep-on-device.ts";
-import { itemKeyOf, SOURCE_OWNER } from "./open-attachment.ts";
+import { itemKeyOf } from "./open-attachment.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
@@ -75,7 +76,8 @@ export const layerKeepPaneMenu = Layer.effectDiscard(
       id: KEEP_EXTENSION_ID,
       attachSource: ({ host }) => {
         const view = host.view;
-        if (host.source.owner !== SOURCE_OWNER || view === null) return;
+        if (host.source.owner !== ATTACHMENT_SOURCE_OWNER || view === null)
+          return;
         const stop = bridge.subscribe(
           Stream.mapEffect(lookups, () => itemOf(host.source.key)),
           Option.match({

@@ -1,6 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { UnitQuery, UnitRange } from "#search/unit-search.ts";
 
+import type { PageLines } from "./page-text.ts";
 import { pageBody, withNextPage } from "./page-text.ts";
 import type { PdfTextPage } from "./record.ts";
 import { decodePages, partOfPage } from "./record.ts";
@@ -116,17 +117,15 @@ export function pageMarks(
         decodePages([inflate(data)]),
       ]),
   );
-  const bodyOf = (textID: number, pageIndex: number, furniture: string) =>
+  const bodyOf = (textID: number, pageIndex: number, lines: string) =>
     pageBody(
       parts.get(placeOf(textID, pageIndex))![partOfPage(pageIndex).at]!,
-      JSON.parse(furniture) as number[],
+      JSON.parse(lines) as PageLines,
     );
-  const texts = rows.map(({ textID, pageIndex, furniture, nextFurniture }) =>
+  const texts = rows.map(({ textID, pageIndex, lines, nextLines }) =>
     withNextPage(
-      bodyOf(textID, pageIndex, furniture),
-      nextFurniture === null
-        ? ""
-        : bodyOf(textID, pageIndex + 1, nextFurniture),
+      bodyOf(textID, pageIndex, lines),
+      nextLines === null ? "" : bodyOf(textID, pageIndex + 1, nextLines),
     ),
   );
   const ranges = textMarks(

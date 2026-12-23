@@ -45,6 +45,6 @@ export const PAGE_INDEX_DDL: readonly string[] = [
     rules integer not null,
     printed text,
     fallback text,
-    furniture text not null)`,
+    lines text not null)`,
   `create unique index pageUnitPages on pageUnit (textID, pageIndex)`,
 ];

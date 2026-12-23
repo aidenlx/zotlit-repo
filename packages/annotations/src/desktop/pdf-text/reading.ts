@@ -307,7 +307,7 @@ export const layerPdfTextReading = Layer.effect(
         Stream.mapEffect(() => SubscriptionRef.get(state)),
       ),
       Effect.fnUntraced(function* (now) {
-        if (now === null || now._tag === "Reading") return;
+        if (now === null) return;
         if (now._tag === "Done") {
           const stored = yield* storedTexts;
           if (stored === null || stored >= now.searchable) return;

@@ -204,6 +204,26 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     }),
   );
 
+  it.effect(
+    "finds and marks a compound over a line end",
+    Effect.fnUntraced(function* () {
+      const pages = [
+        printedPage(["Each self-report and self\u{ad}", "report"]),
+      ];
+      const found = yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "report"), {
+          parts: encodePdfText({ source: "text-layer", pages }),
+          pageCount: 1,
+          textPages: 1,
+        });
+        return yield* pagesFor('"and self-report"');
+      }).pipe(Effect.provide(layerWindow(SEED)));
+      expect(found).toMatchObject([{ marked: ["and self-report"] }]);
+    }),
+  );
+
   it("gives a page to the attachments of the library that is open, not to those of another with the same file", () => {
     using store = memoryStore();
     const { db } = store;
@@ -332,13 +352,13 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     }),
   );
 
-  it("forgets the files of a library that no vault used for 30 days, and only the texts that no other library has", () => {
+  it("forgets the files of a library that no vault used for 30 days, but not those of the one that a vault opens now, and only the texts that no other library has", () => {
     using store = memoryStore();
     const { db } = store;
     const DAY = 24 * 60 * 60 * 1000;
     const NOW = 100 * DAY;
     const record = { ...RIVERS, parts: plainParts(RIVERS.parts) };
-    const usedBefore = { "/own": 0, "/recent": 29, "/old": 31 };
+    const usedBefore = { "/own": 31, "/recent": 29, "/old": 31 };
     const filesOfSource = {
       "/own": ["shared"],
       "/recent": ["recent"],

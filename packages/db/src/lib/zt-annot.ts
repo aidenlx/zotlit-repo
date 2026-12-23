@@ -50,6 +50,7 @@ export interface Annotation {
   dateAdded: Temporal.Instant;
   dateModified: Temporal.Instant;
   version: number;
+  syncedVersion: number;
   type: AnnotationType;
   text: string | null;
   comment: string | null;

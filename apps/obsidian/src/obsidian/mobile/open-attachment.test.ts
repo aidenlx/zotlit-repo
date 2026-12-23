@@ -41,6 +41,7 @@ import type {
   OpenOutcome,
   OpenTarget,
 } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import { ATTACHMENT_SOURCE_OWNER } from "@zotlit/annotations/obsidian/pdf-reader/attachment-source.ts";
 import { readerHandshake } from "@zotlit/annotations/obsidian/reader-connection/handshake.ts";
 import type { ReaderConnectionState } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import {
@@ -129,7 +130,6 @@ import {
   layerMobileTargetOpener,
   openAttachmentKeys,
   refusalNotice,
-  SOURCE_OWNER,
 } from "./open-attachment.ts";
 import type { OpenState } from "./open-progress.ts";
 
@@ -381,7 +381,10 @@ interface Shown {
 const SOURCE_VIEW = "zotlit-pdf-source";
 
 const sourceShown = (key: string): Shown => ({
-  state: { type: SOURCE_VIEW, state: { source: { owner: SOURCE_OWNER, key } } },
+  state: {
+    type: SOURCE_VIEW,
+    state: { source: { owner: ATTACHMENT_SOURCE_OWNER, key } },
+  },
   eState: {},
 });
 
@@ -467,7 +470,7 @@ function attachAtOnce(
       host: stubService<
         Parameters<NonNullable<ReaderExtension["attachSource"]>>[0]["host"]
       >("ReaderSourceContext", {
-        source: { key, name: "", owner: SOURCE_OWNER },
+        source: { key, name: "", owner: ATTACHMENT_SOURCE_OWNER },
         view,
       }),
       subpath: null,
@@ -3369,7 +3372,7 @@ it.effect(
             source: {
               key: ATTACHMENT_KEY,
               name: "Zotero 2020.pdf",
-              owner: SOURCE_OWNER,
+              owner: ATTACHMENT_SOURCE_OWNER,
               ownerName: "ZotLit",
             },
             options: { pane: false },

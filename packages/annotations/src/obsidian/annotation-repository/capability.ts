@@ -21,7 +21,14 @@ export type EditingCapability =
         | "server-changed"
         | "library-read-only"
         | "probing";
-    };
+    }
+  | { kind: "no-write-backend" };
+
+export type WriteBackend = "zotero-local-api" | null;
+
+export function editingOffered(capability: EditingCapability): boolean {
+  return capability.kind !== "no-write-backend";
+}
 
 export function capabilityReason(capability: EditingCapability): string {
   switch (capability.kind) {

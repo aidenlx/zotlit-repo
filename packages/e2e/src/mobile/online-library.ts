@@ -63,6 +63,79 @@ export const FIRST = {
   title: "First paper of two",
   file: assetOf("rougier-2014"),
 };
+interface ZoteroMark {
+  key: string;
+  type: "highlight" | "underline" | "note" | "text" | "image" | "ink";
+  color: string;
+  position: object;
+  text?: string;
+  comment?: string;
+  tags?: readonly string[];
+}
+
+export const FIRST_MARKS = {
+  commented: {
+    key: "R4MKHGH2",
+    type: "highlight",
+    color: "#2ea8e5",
+    text: "Identify Your Message",
+    comment: "The first rule",
+    tags: ["figures"],
+    position: { rects: [[265.833, 611.202, 374.503, 620.019]] },
+  },
+  underlined: {
+    key: "R4MKUND2",
+    type: "underline",
+    color: "#ff6666",
+    text: "Scientific visualization is classically defined",
+    position: {
+      rects: [
+        [67.011, 612.638, 211.485, 620.77],
+        [58.054, 601.98, 211.489, 610.112],
+      ],
+    },
+  },
+  note: {
+    key: "R4MKNTE2",
+    type: "note",
+    color: "#ffd400",
+    comment: "Ask about this",
+    position: { rects: [[566.901, 598.393, 588.901, 620.393]] },
+  },
+  typed: {
+    key: "R4MKTXT2",
+    type: "text",
+    color: "#a28ae5",
+    comment: "Making figures is hard",
+    position: {
+      fontSize: 14,
+      rotation: 0,
+      rects: [[398.804, 685.107, 560.804, 702.107]],
+    },
+  },
+  image: {
+    key: "R4MKMGE2",
+    type: "image",
+    color: "#5fb236",
+    position: { rects: [[60, 60, 300, 160]] },
+  },
+  ink: {
+    key: "R4MKNKK2",
+    type: "ink",
+    color: "#f19837",
+    position: {
+      width: 4,
+      paths: [[66, 674, 120, 660, 200, 674]],
+    },
+  },
+} as const satisfies Record<string, ZoteroMark>;
+export const LATER_MARK = {
+  key: "R4MKNEW2",
+  type: "highlight",
+  color: "#ffd400",
+  text: "Scientific visualization",
+  position: { rects: [[58.054, 591.321, 153.781, 599.454]] },
+} as const satisfies ZoteroMark;
 export const SECOND = {
   item: "R4SCND22",
   pdf: "R4PDF444",
@@ -98,8 +171,34 @@ export const SETUP_FILE = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
 
 const portOf = (origin: string) => new URL(origin).port;
 
+const added = "2026-12-01T10:00:00Z";
+
+const markItem = ({
+  key,
+  type,
+  color,
+  position,
+  text,
+  comment = "",
+  tags = [],
+}: ZoteroMark) => ({
+  key,
+  itemType: "annotation",
+  parentItem: FIRST.pdf,
+  annotationType: type,
+  ...(text !== undefined && { annotationText: text }),
+  annotationComment: comment,
+  annotationColor: color,
+  annotationPageLabel: "1",
+  annotationSortIndex: "00000|000000|00000",
+  annotationPosition: JSON.stringify({ pageIndex: 0, ...position }),
+  tags: tags.map((tag) => ({ tag })),
+  relations: {},
+  dateAdded: added,
+  dateModified: added,
+});
+
 function libraryOf(api: FakeZoteroApi) {
-  const added = "2026-12-01T10:00:00Z";
   for (const { item, pdf, name, title } of [
     HELD,
     ABSENT,
@@ -140,6 +239,8 @@ function libraryOf(api: FakeZoteroApi) {
       dateModified: added,
     });
   }
+  for (const mark of Object.values(FIRST_MARKS))
+    api.user.putItem(markItem(mark));
 }
 
 /** The stand-in cannot serve the https address of Zotero's file host to the phone. */
@@ -195,6 +296,7 @@ export interface OnlineLibrary {
     paper: { item: string; pdf: string; name: string },
     next: { file: string; title: string },
   ): Promise<void>;
+  addAndChangeMark(change: { color: string; comment: string }): void;
   close(): Promise<void>;
 }
 
@@ -263,6 +365,13 @@ export async function startOnlineLibrary(): Promise<OnlineLibrary> {
         });
         api.user.updateItem(pdf, { md5, mtime: 1 });
         api.user.updateItem(item, { title });
+      },
+      addAndChangeMark: ({ color, comment }) => {
+        api.user.putItem(markItem(LATER_MARK));
+        api.user.updateItem(FIRST_MARKS.commented.key, {
+          annotationColor: color,
+          annotationComment: comment,
+        });
       },
       close: async () => {
         await fileHost?.close();

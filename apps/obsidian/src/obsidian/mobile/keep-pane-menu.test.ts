@@ -5,6 +5,7 @@ import { Effect, Layer, PubSub, Stream } from "effect";
 import type { View } from "obsidian";
 import { afterEach, vi } from "vitest";
 
+import { ATTACHMENT_SOURCE_OWNER } from "@zotlit/annotations/obsidian/pdf-reader/attachment-source.ts";
 import type { ReaderConnectionState } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import type { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
@@ -32,7 +33,6 @@ import {
 import type { KeepOnDeviceShape } from "./keep-on-device.ts";
 import { KeepOnDevice, keepFileMenu } from "./keep-on-device.ts";
 import { layerKeepPaneMenu } from "./keep-pane-menu.ts";
-import { SOURCE_OWNER } from "./open-attachment.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -94,7 +94,10 @@ const paneMenuWith = Effect.fnUntraced(function* (
       ]),
     ),
   );
-  const open = (key: string, owner: string | null = SOURCE_OWNER) => {
+  const open = (
+    key: string,
+    owner: string | null = ATTACHMENT_SOURCE_OWNER,
+  ) => {
     const view = stubService<View>("View", {});
     const slot = createDiv();
     const context: SourceContext = {

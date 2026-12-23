@@ -99,7 +99,7 @@ import type {
   SelectedMarkPopupProps,
   SelectedPopupComment,
 } from "./mark-popup.tsx";
-import { markPopupRow, SelectedMarkPopup } from "./mark-popup.tsx";
+import { markPopupRow, popupHolds, SelectedMarkPopup } from "./mark-popup.tsx";
 import type { BindingWrites } from "./operations.ts";
 import {
   eraseMarks,
@@ -210,7 +210,7 @@ export interface SelectOptions {
 }
 
 export interface MarkGestures {
-  revealAnnotation: (annotationKey: string) => void;
+  revealAnnotation: ((annotationKey: string) => void) | null;
   reportBlockedGesture: () => void;
   blockedPress: (block: CardBlock) => void;
   allowEditing: () => void;
@@ -986,9 +986,17 @@ export class MarkSelection implements Disposable {
   #commentSlot(
     content: HTMLElement,
     input: SelectedRowInput,
-    control: CardControl,
-  ): SelectedPopupComment {
+    control: CardControl | null,
+  ): SelectedPopupComment | null {
     const { annotation } = input;
+    if (control === null)
+      return annotation.comment
+        ? {
+            kind: "view",
+            html: annotation.comment,
+            render: this.#deps.renderComment,
+          }
+        : null;
     const sheet = input.commenting
       ? this.#commentEditorSlot(content, input)
       : null;
@@ -1191,7 +1199,7 @@ export class MarkSelection implements Disposable {
         this.#erase([annotation.key]);
         return;
       case "reveal":
-        gestures.revealAnnotation(annotation.key);
+        gestures.revealAnnotation?.(annotation.key);
         return;
       case "stack":
         this.#step();
@@ -1356,6 +1364,8 @@ export class MarkSelection implements Disposable {
   anchor(): Point | null {
     const key = this.#selectedKey();
     if (key === null) return null;
+    const input = selectSelectedRowInput(this.#state());
+    if (input && !popupHolds(input)) return null;
     for (const [index, annotations] of this.#deps.marks()) {
       const drawn = annotations.filter(
         ({ annotation }) => annotation.key === key,

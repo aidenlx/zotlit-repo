@@ -24,6 +24,7 @@ import type {
   OpenOutcome,
   OpenTarget,
 } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import { ATTACHMENT_SOURCE_OWNER } from "@zotlit/annotations/obsidian/pdf-reader/attachment-source.ts";
 import { ReaderOpenFailed } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
 import type { ReaderConnectionState } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import {
@@ -129,13 +130,12 @@ const placeOf = (offset: number, length: number, size: number) => {
   return "body";
 };
 
-export const SOURCE_OWNER = "zotlit-attachment";
 const SOURCE_OWNER_NAME = "ZotLit";
 
 const decodeSourceViewState = Schema.decodeUnknownOption(
   Schema.Struct({
     source: Schema.Struct({
-      owner: Schema.Literal(SOURCE_OWNER),
+      owner: Schema.Literal(ATTACHMENT_SOURCE_OWNER),
       key: Schema.String,
     }),
   }),
@@ -369,7 +369,7 @@ const documentSource = (
   const named = {
     key,
     name,
-    owner: SOURCE_OWNER,
+    owner: ATTACHMENT_SOURCE_OWNER,
     ownerName: SOURCE_OWNER_NAME,
   };
   return source.kind === "ranged"
@@ -1506,7 +1506,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
           {
             key: target.attachmentKey,
             name,
-            owner: SOURCE_OWNER,
+            owner: ATTACHMENT_SOURCE_OWNER,
             ownerName: SOURCE_OWNER_NAME,
           },
           { pane, ...(subpath ? { subpath } : {}) },
@@ -1686,7 +1686,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
     };
 
     const resolver: SourceResolver = {
-      owner: SOURCE_OWNER,
+      owner: ATTACHMENT_SOURCE_OWNER,
       stop: (key, view) => {
         const entry =
           opens.allOfAttachment(key).find(({ tab }) => tab === view.leaf) ??
@@ -1788,7 +1788,7 @@ export const layerMobileTargetOpener = Layer.effectContext(
     const extension: ReaderExtension = {
       id: "zotlit-open-progress",
       attachSource: ({ reader, host }) => {
-        if (host.source.owner !== SOURCE_OWNER) return;
+        if (host.source.owner !== ATTACHMENT_SOURCE_OWNER) return;
         const leaf = host.view?.leaf ?? null;
         const running = opens.allOfAttachment(host.source.key);
         const entry =

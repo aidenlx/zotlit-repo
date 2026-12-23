@@ -33,6 +33,7 @@ class CoreState {
   readonly db;
   readonly queries;
   readonly localApi;
+  readonly writeBackend;
   readonly lastCapability = new Map<string | null, string>();
   readonly outcomes = new Map<string, Map<OutcomeWrite, MutationState>>();
   readonly pendingStates = new WeakMap<AnnotationMutation, MutationState>();
@@ -86,6 +87,7 @@ class CoreState {
       db,
       queryClient,
       localApi,
+      writeBackend,
       writeToken = newWriteToken,
       persistedExcerpt,
       publish,
@@ -96,6 +98,7 @@ class CoreState {
     this.db = db;
     this.queries = queryClient;
     this.localApi = localApi;
+    this.writeBackend = writeBackend;
     this.writeToken = writeToken;
     this.persistedExcerpt = persistedExcerpt;
     this.publish = publish;
