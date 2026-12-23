@@ -16,7 +16,15 @@ export interface PageText {
   readonly ownLength: number;
 }
 
+/** What only the text of all pages can decide, as places of lines on one page. */
+export interface PageLines {
+  readonly furniture: readonly number[];
+  /** The lines whose last hyphen stays, such as "self-" before "report". */
+  readonly hyphens: readonly number[];
+}
+
 interface Line {
+  readonly place: number;
   readonly text: string;
   readonly y: number;
   readonly hyphenDropped: boolean;
@@ -29,6 +37,7 @@ function linesOf({ text, lines }: PdfTextPage): Line[] {
     .map((line, at) => {
       const hyphenDropped = line.endsWith(DROPPED_HYPHEN);
       return {
+        place: at,
         text: hyphenDropped ? line.slice(0, -1) : line,
         y: lines[at]!.y,
         hyphenDropped,
@@ -56,11 +65,11 @@ const textWithoutPageNumber = (text: string): string =>
     .replaceAll(/\d+/gu, "#")
     .replaceAll(/\s+/gu, "");
 
-const PAGE_NUMBER = /^[\s\divxlcIVXLC.\-–—•·]+$/u;
+/** A decimal number is a value or the end of a DOI, not a page number. */
+const PAGE_NUMBER = /^(?!.*\d\.\d)[\s\divxlcIVXLC.\-–—•·]+$/u;
 
 /** The places of the lines of each page that are a running head, a running foot or only a page number. */
-export function furnitureOf(pages: readonly PdfTextPage[]): number[][] {
-  const linesOfPages = pages.map(linesOf);
+function furnitureOf(linesOfPages: readonly (readonly Line[])[]): number[][] {
   const edges = linesOfPages.map(edgeLines);
   const pagesOf = new Map<string, number>();
   for (const edge of edges)
@@ -71,7 +80,7 @@ export function furnitureOf(pages: readonly PdfTextPage[]): number[][] {
         pagesOf.set(head, (pagesOf.get(head) ?? 0) + 1);
   const enough = Math.max(
     RUNNING_HEAD.minPages,
-    Math.ceil(RUNNING_HEAD.minPageShare * pages.length),
+    Math.ceil(RUNNING_HEAD.minPageShare * linesOfPages.length),
   );
   return linesOfPages.map((lines, page) =>
     lines.flatMap((line, at) =>
@@ -84,23 +93,128 @@ export function furnitureOf(pages: readonly PdfTextPage[]): number[][] {
   );
 }
 
-const HYPHEN_AT_END = /(?<=\p{L})[-\u{2010}\u{2011}]$/u;
+/** The Reader drops only "-" at a line end. */
+const KEPT_HYPHEN_AT_END = /[\u{2010}\u{2011}]$/u;
+
+function beforeHyphen({ text, hyphenDropped }: Line): string | null {
+  if (hyphenDropped) return text;
+  return KEPT_HYPHEN_AT_END.test(text) ? text.slice(0, -1) : null;
+}
+
+const bodyLines = (
+  lines: readonly Line[],
+  furniture: readonly number[],
+): Line[] => lines.filter(({ place }) => !furniture.includes(place));
+
+const LAST_LETTERS = /[\p{L}\p{M}]+$/u;
+const FIRST_LETTERS = /^[\p{L}\p{M}]+/u;
+
+/** The paper does not write the parts of a divided word as words, so the count leaves them out. */
+function* textWithoutDividedWords(
+  lines: readonly Line[],
+): Generator<string, void> {
+  let divided = false;
+  for (const line of lines) {
+    const start = beforeHyphen(line);
+    const text = start?.replace(LAST_LETTERS, "") ?? line.text;
+    yield divided ? text.replace(FIRST_LETTERS, "") : text;
+    divided = start !== null;
+  }
+}
+
+interface Spelling {
+  readonly words: ReadonlyMap<string, number>;
+  readonly compounds: ReadonlyMap<string, number>;
+  readonly firstParts: ReadonlySet<string>;
+  readonly lastParts: ReadonlySet<string>;
+}
+
+const OTHER_HYPHENS = /[\u{2010}\u{2011}]/gu;
+const WRITTEN_WORD = /[\p{L}\p{M}]+(?:-[\p{L}\p{M}]+)*/gu;
+
+function spellingOf(linesOfPages: readonly (readonly Line[])[]): Spelling {
+  const words = new Map<string, number>();
+  const compounds = new Map<string, number>();
+  const firstParts = new Set<string>();
+  const lastParts = new Set<string>();
+  const count = (counts: Map<string, number>, key: string) =>
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  for (const lines of linesOfPages) {
+    const text = [...textWithoutDividedWords(lines)]
+      .join("\n")
+      .toLowerCase()
+      .replaceAll(OTHER_HYPHENS, "-");
+    for (const word of text.match(WRITTEN_WORD) ?? []) {
+      if (!word.includes("-")) {
+        count(words, word);
+        continue;
+      }
+      const parts = word.split("-");
+      for (const [at, part] of parts.slice(1).entries()) {
+        const before = parts[at]!;
+        count(compounds, `${before}-${part}`);
+        firstParts.add(before);
+        lastParts.add(part);
+      }
+    }
+  }
+  return { words, compounds, firstParts, lastParts };
+}
+
 const LOWER_CASE_START = /^\p{Ll}/u;
 
-export function pageBody(
+/** "inter-group" alone does not make "inter-action" a compound: "action" must also be a word of the paper. */
+const hasPartsOfCompounds = (
+  { words, firstParts, lastParts }: Spelling,
+  first: string,
+  last: string,
+): boolean => lastParts.has(last) || (firstParts.has(first) && words.has(last));
+
+function isCompound(spelling: Spelling, start: string, rest: string): boolean {
+  const first = LAST_LETTERS.exec(start)?.[0].toLowerCase();
+  const last = FIRST_LETTERS.exec(rest)?.[0].toLowerCase();
+  // One side has no letter, as in "COVID-19" or "12-month".
+  if (first === undefined || last === undefined) return true;
+  const compound = spelling.compounds.get(`${first}-${last}`) ?? 0;
+  const whole = spelling.words.get(first + last) ?? 0;
+  if (compound !== whole) return compound > whole;
+  // The counts are equal. A capital keeps the hyphen ("Smith-Jones"); else the other compounds of the paper decide.
+  return (
+    !LOWER_CASE_START.test(rest) || hasPartsOfCompounds(spelling, first, last)
+  );
+}
+
+export function pageLines(pages: readonly PdfTextPage[]): PageLines[] {
+  const linesOfPages = pages.map(linesOf);
+  const spelling = spellingOf(linesOfPages);
+  return furnitureOf(linesOfPages).map((furniture, at) => ({
+    furniture,
+    hyphens: bodyLines(linesOfPages[at]!, furniture).flatMap(
+      (line, index, lines) => {
+        const start = beforeHyphen(line);
+        const rest = lines[index + 1]?.text;
+        return start !== null &&
+          rest !== undefined &&
+          isCompound(spelling, start, rest)
+          ? [line.place]
+          : [];
+      },
+    ),
+  }));
+}
+
+export const pageBody = (
   page: PdfTextPage,
-  furniture: readonly number[],
-): string {
-  return linesOf(page)
-    .filter((_, at) => !furniture.includes(at))
-    .map(({ text, hyphenDropped }, at, lines) => {
-      if (hyphenDropped) return text;
-      const cut = LOWER_CASE_START.test(lines[at + 1]?.text ?? "");
-      return cut && HYPHEN_AT_END.test(text) ? text.slice(0, -1) : `${text} `;
+  { furniture, hyphens }: PageLines,
+): string =>
+  bodyLines(linesOf(page), furniture)
+    .map((line) => {
+      const start = beforeHyphen(line);
+      if (start === null) return `${line.text} `;
+      return hyphens.includes(line.place) ? `${start}-` : start;
     })
     .join("")
     .trim();
-}
 
 const WORD_REST =
   /^[^\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]*/u;

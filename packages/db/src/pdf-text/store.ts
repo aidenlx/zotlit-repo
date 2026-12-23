@@ -5,9 +5,9 @@ import { sql } from "@zotlit/sqlite";
 import { PAGE_INDEX_DDL, PDF_SOURCE_DDL, PDF_TEXT_DDL } from "./ddl.ts";
 import { pageLabels } from "./page-label.ts";
 import {
-  furnitureOf,
   PAGE_RULES_VERSION,
   pageBody,
+  pageLines,
   withNextPage,
 } from "./page-text.ts";
 import { decodePages, PDF_TEXT_VERSION } from "./record.ts";
@@ -309,9 +309,9 @@ export function* settleTexts(
     const pages = decodePages(
       db.all(partsOf({ textID })).map(({ data }) => inflate(data)),
     );
-    const furniture = furnitureOf(pages);
+    const lines = pageLines(pages);
     const labels = pageLabels(pages);
-    const bodies = pages.map((page, at) => pageBody(page, furniture[at]!));
+    const bodies = pages.map((page, at) => pageBody(page, lines[at]!));
     let outcome: StepOutcome = "more";
     while (outcome === "more") {
       yield;
@@ -335,7 +335,7 @@ export function* settleTexts(
               pageIndex,
               rules: PAGE_RULES_VERSION,
               ...labels[pageIndex]!,
-              furniture: JSON.stringify(furniture[pageIndex]),
+              lines: JSON.stringify(lines[pageIndex]),
             }),
           );
           if (unit !== undefined && body !== "")

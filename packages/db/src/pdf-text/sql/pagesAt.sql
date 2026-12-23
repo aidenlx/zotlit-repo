@@ -1,5 +1,5 @@
-select ifnull(cast(p.key as integer), 0) as place, f.textID, u.pageIndex, u.printed, u.fallback, u.furniture, t.pageCount,
-  n.printed as nextPrinted, n.fallback as nextFallback, n.furniture as nextFurniture
+select ifnull(cast(p.key as integer), 0) as place, f.textID, u.pageIndex, u.printed, u.fallback, u.lines, t.pageCount,
+  n.printed as nextPrinted, n.fallback as nextFallback, n.lines as nextLines
 from json_each(:pages) as p
 cross join pdfFile as f on f.sourceID = :sourceID and f.itemID = p.value ->> 0
 cross join pdfText as t on t.textID = f.textID
