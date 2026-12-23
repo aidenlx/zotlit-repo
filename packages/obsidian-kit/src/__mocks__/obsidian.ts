@@ -801,12 +801,6 @@ export abstract class EditorSuggest<T> {
   abstract selectSuggestion(value: T, evt: MouseEvent | KeyboardEvent): void;
 }
 
-let suggestChooserHidden = false;
-
-export function hideSuggestChooser(hidden: boolean): void {
-  suggestChooserHidden = hidden;
-}
-
 export abstract class AbstractInputSuggest<T> {
   static instances: AbstractInputSuggest<unknown>[] = [];
 
@@ -841,9 +835,7 @@ export abstract class AbstractInputSuggest<T> {
     const chooser: AbstractInputSuggest<T>["suggestions"] = {
       values: [] as T[],
       selectedItem: 0,
-      ...(!suggestChooserHidden && {
-        forceSetSelectedItem: (at: number, _event?: unknown) => highlight(at),
-      }),
+      forceSetSelectedItem: (at: number, _event?: unknown) => highlight(at),
       useSelectedItem: (event: KeyboardEvent | MouseEvent) => {
         const value = chooser.values[chooser.selectedItem];
         if (value === undefined) return false;

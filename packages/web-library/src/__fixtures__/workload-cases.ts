@@ -13,7 +13,6 @@ import {
   CHANGE_SET_NAMES,
   CHANGE_SETS,
   changeRandom,
-  FREQUENCIES,
   PROFILE_NAMES,
   PROFILES,
   snapshotApi,
@@ -198,37 +197,6 @@ export interface WorkloadChecks {
   readonly skippedBecause: string | null;
 }
 
-export const checksFailed = (checks: WorkloadChecks): boolean =>
-  checks.library === "fail" ||
-  checks.rebuild === "fail" ||
-  checks.nextSync === "fail";
-
-export interface WorkloadHost {
-  readonly kind: string;
-  readonly driver: string;
-  readonly cpu?: string;
-  readonly cores?: number;
-  readonly memoryGB?: number;
-  readonly platform?: string;
-  readonly runtime?: string;
-  readonly load?: {
-    readonly start: readonly number[];
-    readonly end: readonly number[];
-  } | null;
-  readonly commit?: string | null;
-  readonly branch?: string | null;
-  readonly dirty?: boolean;
-  readonly startedAt: string;
-  readonly endedAt: string;
-}
-
-export interface WorkloadResultFile {
-  readonly schema: typeof WORKLOAD_SCHEMA;
-  readonly host: WorkloadHost;
-  readonly parameters: Readonly<Record<string, unknown>>;
-  readonly results: readonly WorkloadCaseResult[];
-}
-
 const middle = (values: readonly number[]) => {
   const sorted = values.toSorted((a, b) => a - b);
   const half = sorted.length >> 1;
@@ -272,142 +240,6 @@ export function workloadCaseResult(
     ...outcome,
     ...summariseWorkloadRuns(outcome.runs),
   };
-}
-
-const ms = (value: number | null) =>
-  value === null ? "–" : value >= 100 ? value.toFixed(0) : value.toFixed(1);
-const count = (value: number | null) =>
-  value === null ? "–" : Math.round(value).toLocaleString("en-US");
-const megabytes = (value: number | null) =>
-  value === null ? "–" : (value / 1024 / 1024).toFixed(1);
-
-export function applyMicrosPerChanged(
-  result: WorkloadCaseResult,
-): number | null {
-  const changed = result.median.changedObjects ?? 0;
-  const apply = result.median.applyMs;
-  return changed === 0 || apply === null ? null : (apply * 1000) / changed;
-}
-
-const timed = (
-  title: string,
-  metric: WorkloadMetric,
-): readonly [string, (result: WorkloadCaseResult) => string] => [
-  title,
-  (result) => `${ms(result.median[metric])} / ${ms(result.max[metric])}`,
-];
-
-const checkCell = ({ checks }: WorkloadCaseResult) =>
-  [
-    `library ${checks.library}`,
-    `rebuild ${checks.rebuild}`,
-    `next sync ${checks.nextSync}`,
-    ...(checks.skippedBecause ? [`(${checks.skippedBecause})`] : []),
-  ].join(", ");
-
-const COLUMNS: readonly (readonly [
-  string,
-  (result: WorkloadCaseResult) => string,
-])[] = [
-  ["Case", (result) => result.case],
-  ["Class", (result) => result.frequency],
-  ["Library objects", (result) => count(result.library.objects)],
-  ["Changed", (result) => count(result.median.changedObjects)],
-  timed("Total", "totalMs"),
-  timed("Download", "downloadMs"),
-  timed("Apply", "applyMs"),
-  timed("Gate closed", "readGateClosedMs"),
-  ["File MB", (result) => megabytes(result.median.fileBytes)],
-  ["Apply µs / changed", (result) => ms(applyMicrosPerChanged(result))],
-  ["Checks", checkCell],
-];
-
-const RANKED_PER_CLASS = 5;
-
-export function workloadMarkdown(
-  file: WorkloadResultFile,
-  title = "Replica Workloads",
-): string {
-  const byClass = FREQUENCIES.flatMap((frequency) =>
-    file.results.filter((result) => result.frequency === frequency),
-  );
-  const ranked = FREQUENCIES.flatMap((frequency) =>
-    byClass
-      .filter(
-        (result) =>
-          result.frequency === frequency &&
-          result.change !== "first-build" &&
-          (result.median.changedObjects ?? 0) > 0,
-      )
-      .map((result) => ({ result, cost: applyMicrosPerChanged(result) ?? 0 }))
-      .sort((a, b) => b.cost - a.cost)
-      .slice(0, RANKED_PER_CLASS),
-  );
-  const builds = file.results
-    .filter((result) => result.change === "first-build")
-    .map((result) => ({
-      result,
-      cost:
-        ((result.median.applyMs ?? 0) * 1000) /
-        Math.max(1, result.library.objects),
-    }))
-    .sort((a, b) => b.cost - a.cost);
-  const row = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
-  return [
-    `# ${title}`,
-    "",
-    `Host: ${JSON.stringify(file.host)}`,
-    "",
-    `Parameters: ${JSON.stringify(file.parameters)}`,
-    "",
-    "Cases are grouped by how often a researcher meets them: common (many times a day), occasional (weekly), rare (a few times in a library's life). Times are the median / maximum of the runs, in milliseconds. A row marked · is a part of the row above it: Download = Serve + Decode + Staging + Download checkpoint + Waits, and Apply = Apply steps + Commit + Index (Apply runs from the begin of the apply transaction to the end of the search index step that follows its commit). Total = Download + Apply + Publish + Checkpoint, apart from scheduling between them. These sums hold for each run; a median or a maximum of a part can come from a different run than the median or maximum of its row, so the displayed values need not add up. Serve is the time in the fake Web API. Waits are the timed waits of the client that ran to their end, such as the restart delay after a library changed during the download. Decode is the rest of the download: requests, decoding and planning. Gate closed overlaps Apply, Publish and Checkpoint. First borrow and First read are counted from the end of the commit. A dash is a value this host does not measure.",
-    "",
-    row(COLUMNS.map(([title]) => title)),
-    row(COLUMNS.map(() => "---")),
-    ...FREQUENCIES.flatMap((frequency) => {
-      const rows = byClass.filter((result) => result.frequency === frequency);
-      return rows.length === 0
-        ? []
-        : [
-            row(
-              COLUMNS.map((_column, index) =>
-                index === 0 ? `**${frequency}**` : "",
-              ),
-            ),
-            ...rows.map((result) =>
-              row(COLUMNS.map(([, cell]) => cell(result))),
-            ),
-          ];
-    }),
-    "",
-    `## Highest apply time per changed object, ${RANKED_PER_CLASS} cases for each class`,
-    "",
-    row(["Class", "Case", "Changed", "Apply ms", "Apply µs / changed"]),
-    row(["---", "---", "---", "---", "---"]),
-    ...ranked.map(({ result, cost }) =>
-      row([
-        result.frequency,
-        result.case,
-        count(result.median.changedObjects),
-        ms(result.median.applyMs),
-        ms(cost),
-      ]),
-    ),
-    "",
-    "## First builds by apply time per library object",
-    "",
-    row(["Case", "Library objects", "Apply ms", "Apply µs / object"]),
-    row(["---", "---", "---", "---"]),
-    ...builds.map(({ result, cost }) =>
-      row([
-        result.case,
-        count(result.library.objects),
-        ms(result.median.applyMs),
-        ms(cost),
-      ]),
-    ),
-    "",
-  ].join("\n");
 }
 
 export function countLibraries(api: FakeZoteroApi): LibraryCounts {

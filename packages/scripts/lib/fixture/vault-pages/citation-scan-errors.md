@@ -16,7 +16,7 @@ packages/scripts/scripts/obsidian-cli.ts vault=<vault> zotlit:cited-by key=GGGG7
 packages/scripts/scripts/obsidian-cli.ts vault=<vault> zotlit:annotation-uses key=PUPR5FG5
 ```
 
-## Unknown Citation Key (final review round)
+## Unknown Citation Key
 
 [@nonexistentCitekeyForSmokeTest2099]
 
@@ -26,7 +26,7 @@ Expected: References explains that the Citation Key names no Item.
 occurrence. The popover reports an unresolved key; CitationText keeps the source.
 Export fails on the unknown key. Annotation uses has no group for this page.
 
-## Ambiguous Citation Key (final review round)
+## Ambiguous Citation Key
 
 [@duplicateAcross2019]
 
@@ -38,7 +38,7 @@ returns `AMBIGUOUS_CITEKEY` with those candidates. Neither candidate's
 CitationText keeps the source. Export fails on ambiguity. Annotation uses
 has no group for this page.
 
-## Attachment-only empty link (final review round)
+## Attachment-only empty link
 
 [](zotero://open/library/items/RGRPDF24)
 
@@ -50,7 +50,7 @@ preserves the link; Annotation Citation export has no output form yet.
 
 The three cases above check the resolution outcome: References and the CLI must agree on the
 reason, with a readable database. They must keep a failed database read distinct
-from a missing Item. Compare these outcomes after the final review round merges.
+from a missing Item.
 
 ## Whole-page check
 
