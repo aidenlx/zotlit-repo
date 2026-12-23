@@ -18,9 +18,17 @@ const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const scratch = await mkdtemp(join(tmpdir(), "zt-shell-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
+const BUNDLE = "https://packages.example/bundle.tgz";
+
 async function shell(version: string, plugin: PublishedPluginName = "desktop") {
   const outDir = join(scratch, plugin, version);
-  await generateShell({ plugin, version, outDir, workspaceRoot });
+  await generateShell({
+    plugin,
+    version,
+    bundle: BUNDLE,
+    outDir,
+    workspaceRoot,
+  });
   const read = (path: string) => readFile(join(outDir, path), "utf8");
   return {
     outDir,
@@ -39,11 +47,11 @@ function field(data: unknown, name: string): unknown {
 }
 
 describe("generateShell", () => {
-  it("pins the bundle package to the plugin version, so the shell builds that release", async () => {
+  it("takes the bundle package from the address of its release", async () => {
     const { json } = await shell("2.3.0-beta.0");
     const manifest = await json("package.json");
     expect(field(manifest, "dependencies")).toEqual({
-      [PUBLISHED_PLUGINS.desktop.bundlePackage]: "2.3.0-beta.0",
+      [PUBLISHED_PLUGINS.desktop.bundlePackage]: BUNDLE,
     });
     expect(field(field(manifest, "scripts"), "build")).toBe(
       "node scripts/build.mjs",
@@ -72,7 +80,7 @@ describe("generateShell", () => {
       version: "1.0.0-beta.0",
     });
     expect(field(await json("package.json"), "dependencies")).toEqual({
-      "@zotlit/reader-plugin": "1.0.0-beta.0",
+      "@zotlit/reader-plugin": BUNDLE,
     });
     const readme = await read("README.md");
     expect(readme).toMatch(/^# ZotLit Reader\n/);
@@ -96,7 +104,7 @@ describe("generateShell", () => {
     });
     const manifest = await json("package.json");
     expect(field(manifest, "dependencies")).toEqual({
-      "@zotlit/resources-plugin": "1.0.0-beta.0",
+      "@zotlit/resources-plugin": BUNDLE,
     });
     expect(field(manifest, "devDependencies")).toBeUndefined();
     expect(field(field(manifest, "scripts"), "build")).toBe(

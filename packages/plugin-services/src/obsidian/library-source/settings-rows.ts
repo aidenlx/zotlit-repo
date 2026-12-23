@@ -7,12 +7,14 @@ import { cx } from "class-variance-authority";
 import { Effect, Option, Stream } from "effect";
 import type {
   ButtonComponent,
+  ExtraButtonComponent,
   Setting,
   SettingDefinitionItem,
   SettingDefinitionList,
   SettingGroupItem,
 } from "obsidian";
 
+import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
@@ -28,7 +30,12 @@ import type {
 } from "./service.ts";
 import { LibrarySource } from "./service.ts";
 import type { OnlineLibraryStatus } from "./status.ts";
-import { formatSyncTime, isProblem, statusText } from "./status.ts";
+import {
+  accountStepOf,
+  formatSyncTime,
+  isProblem,
+  statusText,
+} from "./status.ts";
 import type { StoredReplicaFolder } from "./stored-replica.ts";
 import { syncOnlineLibrary } from "./sync-action.ts";
 
@@ -95,6 +102,7 @@ function sourceItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
 
 export const WEB_API_KEY_CONTROL = "zotlit.online-library-key";
 export const ONLINE_KEY_ROW_ID = "settings_online_key";
+const ADVANCED_GROUP_ID = "settings_online_advanced";
 
 export const keySecretControl = {
   claims: (key: string) => key === WEB_API_KEY_CONTROL,
@@ -108,8 +116,9 @@ export const keySecretControl = {
     ),
 };
 
-function keyItem(): SettingGroupItem<SettingsKey> {
+function keyItem(accountOffered: boolean): SettingGroupItem<SettingsKey> {
   const desc = createFragment();
+  if (accountOffered) desc.append(m.settings_online_key_account_note(), " ");
   desc.append(m.settings_online_key_desc(), " ");
   desc.append(
     createEl("a", {
@@ -128,14 +137,29 @@ function keyItem(): SettingGroupItem<SettingsKey> {
   };
 }
 
-function acceptedAccount(status: OnlineLibraryStatus): string | null {
-  return status.kind === "running" &&
-    status.account !== null &&
-    status.sync.problem?._tag !== "key-invalid" &&
-    status.sync.problem?._tag !== "no-access"
-    ? status.account
-    : null;
+function acceptedText(status: OnlineLibraryStatus): string {
+  if (
+    status.kind !== "running" ||
+    status.account === null ||
+    status.sync.problem?._tag === "key-invalid" ||
+    status.sync.problem?._tag === "no-access"
+  )
+    return "";
+  const username = status.account;
+  return status.fromAccount
+    ? m.settings_online_account_connected({ username })
+    : m.settings_online_key_accepted({ username });
 }
+
+const signIn = (anchor: HTMLElement) =>
+  Effect.flatMap(AccountEntry, (entry) =>
+    Option.match(entry, {
+      onNone: () => Effect.void,
+      onSome: (offered) => offered.activate(anchor),
+    }),
+  );
+const connectZotero = Effect.flatMap(source, (s) => s.connectZotero);
+const stopSync = Effect.flatMap(source, (s) => s.stopSync);
 
 function statusItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
   return {
@@ -145,44 +169,53 @@ function statusItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
   };
 }
 
+const STEP_LABELS = {
+  "sign-in": () => m.settings_account_sign_in_action(),
+  connect: () => m.settings_online_connect_action(),
+  stop: () => m.settings_online_stop_sync(),
+  sync: () => m.settings_online_sync_now(),
+};
+
 function renderStatusRow(setting: Setting, ctx: SettingTabContext): () => void {
   const text = createSpan();
   const accepted = createSpan();
   const acceptedBreak = createEl("br");
   const desc = createFragment();
   desc.append(text, acceptedBreak, accepted);
+  let next: keyof typeof STEP_LABELS = "sync";
   let button: ButtonComponent | undefined;
-  let offersStop = false;
-  setting.setDesc(desc).addButton((b) => {
-    button = b
-      .setButtonText(m.settings_online_sync_now())
-      .setCta()
-      .onClick(
-        () =>
+  let checkAgain: ExtraButtonComponent | undefined;
+  setting
+    .setDesc(desc)
+    .addExtraButton((b) => {
+      checkAgain = b
+        .setIcon("refresh-cw")
+        .setTooltip(m.settings_account_refresh_action())
+        .onClick(() => void ctx.tab.run(syncOnlineLibrary));
+    })
+    .addButton((b) => {
+      button = b.setCta().onClick(() => {
+        if (next === "sync") void ctx.tab.run(syncOnlineLibrary);
+        else if (next === "stop") void ctx.tab.run(stopSync);
+        else
           void ctx.tab.run(
-            offersStop
-              ? Effect.flatMap(source, (service) => service.stopSync)
-              : syncOnlineLibrary,
-          ),
-      );
-  });
+            next === "sign-in" ? signIn(b.buttonEl) : connectZotero,
+            m.settings_failed_account(),
+          );
+      });
+    });
   const paint = ({ status, actions }: LibrarySourceView) => {
     text.textContent = statusText(status, formatSyncTime);
-    const account = acceptedAccount(status);
-    accepted.textContent = account
-      ? m.settings_online_key_accepted({ username: account })
-      : "";
-    acceptedBreak.classList.toggle(cx("zt:hidden"), !account);
-    accepted.classList.toggle(cx("zt:hidden"), !account);
+    const connected = acceptedText(status);
+    accepted.textContent = connected;
+    acceptedBreak.classList.toggle(cx("zt:hidden"), !connected);
+    accepted.classList.toggle(cx("zt:hidden"), !connected);
     text.classList.toggle("mod-warning", isProblem(status));
-    offersStop = actions.stopSync;
+    next = accountStepOf(status) ?? (actions.stopSync ? "stop" : "sync");
     button
-      ?.setButtonText(
-        offersStop
-          ? m.settings_online_stop_sync()
-          : m.settings_online_sync_now(),
-      )
-      .setDisabled(!(offersStop || actions.syncNow));
+      ?.setButtonText(STEP_LABELS[next]())
+      .setDisabled(next === "sync" && !actions.syncNow);
+    checkAgain?.extraSettingsEl.toggle(next === "connect");
   };
   return ctx.tab.mount(
     Effect.flatMap(source, (service) => paintEach(service.viewChanges, paint)),
@@ -505,6 +538,8 @@ export function librarySourceItems(
   const running = (item: SettingGroupItem<SettingsKey>) =>
     online(when((s) => Effect.succeed(s.active === "web-api"))(item));
   const choosable = when((s) => Effect.succeed(s.kinds.length > 1));
+  const accountOffered = Option.isSome(ctx.tab.sync(AccountEntry));
+  const key = online(keyItem(accountOffered));
   return [
     {
       type: "group",
@@ -513,7 +548,7 @@ export function librarySourceItems(
       items: [
         choosable(sourceItem(ctx)),
         choosable(reloadItem(ctx)),
-        online(keyItem()),
+        ...(accountOffered ? [] : [key]),
         running(statusItem(ctx)),
         running(turnOnItem(ctx)),
         running(replaceItem(ctx)),
@@ -521,11 +556,23 @@ export function librarySourceItems(
         online(removeItem(ctx)),
       ],
     },
+    ...(accountOffered
+      ? [
+          {
+            type: "group" as const,
+            id: ADVANCED_GROUP_ID,
+            heading: m.settings_online_advanced_heading(),
+            visible: () => shown(key),
+            items: [key],
+          },
+        ]
+      : []),
   ];
 }
 
 declare module "#obsidian/setting-tab/effect-tab.ts" {
   interface SettingTabServiceRegistry {
+    AccountEntry: AccountEntry;
     LibrarySource: LibrarySource;
     ObsidianEnv: ObsidianEnv;
   }

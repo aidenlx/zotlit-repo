@@ -120,6 +120,17 @@ describe("the empty state of the Library View on desktop, where the library sour
       },
     ],
     [
+      "the online library before the sign-in to the ZotLit account",
+      "web-api",
+      { kind: "no-key", signIn: true },
+      {
+        title: m.library_view_online_sign_in(),
+        body: m.settings_online_status_sign_in(),
+        action: openSettings,
+        more: [],
+      },
+    ],
+    [
       "the online library with no key",
       "web-api",
       { kind: "no-key" },

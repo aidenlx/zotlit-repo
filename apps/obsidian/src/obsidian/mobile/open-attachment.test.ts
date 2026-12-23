@@ -86,6 +86,7 @@ import {
   layerWebDavAccount,
   WEBDAV_KEYS,
 } from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
+import { viewOf } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type { FileIdentity } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
@@ -784,6 +785,14 @@ function standOf(stand: Stand) {
             syncs.count++;
           }),
           webApi: Effect.succeed(stand.apiKey === false ? null : zotero.access),
+          view: Effect.succeed(
+            viewOf({
+              selected: "web-api",
+              status: { kind: "no-key" },
+              replace: null,
+              removal: false,
+            }),
+          ),
           reads: stubService<LibrarySource["Service"]["reads"]>("ZoteroReads", {
             AttachmentFile: (() =>
               Effect.succeed(

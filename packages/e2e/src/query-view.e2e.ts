@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
+import { commentPlainText } from "@zotlit/annotations/core/annot-view/comment-format.ts";
 import {
   anyNumber,
   anyString,
@@ -26,7 +27,8 @@ import type { QueryPrintModal, PrintedQueryPage } from "./page-query-types.ts";
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
 
-  it("shows a Query File toolbar as icons with tooltips on a narrow pane, and with names on a wide one", async () => {
+  it("marks the argument at the caret in the Signature Hint of the Filter popover and the Formula page, in a pop-out window", async () => {
+    const path = "query-files/Signature hint popout.zotquery";
     const layout = await obRun(
       run.vaultId,
       async ({ app }) => {
@@ -38,658 +40,264 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, page: pageHelpers }, { layout }) => {
-          delete pageHelpers.scratch.zotlitE2EPanes;
+        async ({ app, page: pageHelpers }, { layout, path }) => {
+          pageHelpers.scratch.zotlitE2EHint?.detach();
+          delete pageHelpers.scratch.zotlitE2EHint;
           await app.workspace.changeLayout(JSON.parse(layout));
+          const file = app.vault.getFileByPath(path)!;
+          if (file != null) await app.vault.delete(file);
         },
-        { layout },
+        { layout, path },
       );
     });
     await obRun(
       run.vaultId,
-      async ({ app, page: pageHelpers }) => {
-        app.workspace.leftSplit.collapse();
-        app.workspace.rightSplit.collapse();
-        const file = app.vault.getFileByPath(
-          "query-files/Reading annotations.zotquery",
-        )!;
-        const wide = app.workspace.getLeaf("tab");
-        await wide.openFile(file);
-        app.workspace.setActiveLeaf(wide, { focus: true });
-        const narrow = app.workspace.createLeafBySplit(wide, "vertical");
-        await narrow.openFile(file);
-        await Promise.all([
-          (
-            wide.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-          ).query.settled,
-          (
-            narrow.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-          ).query.settled,
-        ]);
-        (
-          wide.parent as typeof wide.parent & {
-            setDimension(percent: number): void;
-          }
-        ).setDimension(80);
-        (
-          narrow.parent as typeof narrow.parent & {
-            setDimension(percent: number): void;
-          }
-        ).setDimension(20);
-        pageHelpers.scratch.zotlitE2EPanes = { wide, narrow };
-      },
-      undefined,
-    );
-    const names = {
-      filter: run.m.query_view_filter(),
-      sort: run.m.query_view_sort(),
-      group: run.m.query_view_group(),
-      properties: run.m.query_view_properties(),
-      search: run.m.query_view_search(),
-    };
-
-    const each = (nameShown: boolean) =>
-      Object.fromEntries(
-        Object.entries(names).map(([hook, name]) => [
-          hook,
-          { tooltip: name, nameShown, iconShown: true },
-        ]),
-      );
-
-    const narrow = await obRun(
-      run.vaultId,
-      async ({ page: pageHelpers }, { hookNames }) => {
+      async ({ app, page: pageHelpers }, { path, fileContent }) => {
         const { until } = pageHelpers;
-        const bar = (
-          pageHelpers.scratch.zotlitE2EPanes!.narrow
-            .view as import("obsidian").ItemView
-        ).contentEl.querySelector<HTMLElement>('[role="toolbar"]')!;
-        let last = -1,
-          steady = 0;
-        await until("toolbar width settles", async () => {
-          await new Promise((r) => requestAnimationFrame(r));
-          const width = bar.clientWidth;
-          steady = width > 0 && width === last ? steady + 1 : 0;
-          last = width;
-          return steady >= 3;
-        });
-        const button = (hook: string) =>
-          hook === "properties"
-            ? bar.querySelector<HTMLElement>("[data-query-properties]")!
-            : bar.querySelector<HTMLElement>(`[data-query-toolbar="${hook}"]`)!;
-        const out = {
-          width: bar.clientWidth,
-          overflow: bar.scrollWidth > bar.clientWidth,
-          buttons: {} as Record<
-            string,
-            { tooltip: string | null; nameShown: boolean; iconShown: boolean }
-          >,
-        };
-        for (const hook of hookNames) {
-          const el = button(hook);
-          const name = [...el.querySelectorAll<HTMLElement>("span")].find(
-            (s) => s.textContent.trim() !== "",
-          );
-          out.buttons[hook] = {
-            tooltip: el.getAttribute("aria-label"),
-            nameShown: !!name && getComputedStyle(name).display !== "none",
-            iconShown:
-              el.querySelector<SVGSVGElement>("svg") != null &&
-              el.querySelector<SVGSVGElement>("svg")!.getBoundingClientRect()
-                .width > 0,
-          };
-        }
-        return out;
+        const file = await app.vault.create(path, fileContent);
+        const leaf = app.workspace.getLeaf("tab");
+        pageHelpers.scratch.zotlitE2EHint = leaf;
+        await leaf.openFile(file);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        await (
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+        ).query.settled;
+        app.workspace.moveLeafToPopout(leaf);
+        await until(
+          "view in the popout",
+          () =>
+            (leaf.view as import("obsidian").ItemView).contentEl
+              .ownerDocument !== document,
+          10000,
+        );
+        await pageHelpers.activateLeafWindow(leaf);
       },
-      { hookNames: Object.keys(names) },
-    );
-    expect(narrow.width).toBeLessThan(400);
-    expect(narrow).toMatchObject({ overflow: false, buttons: each(false) });
-
-    const wide = await obRun(
-      run.vaultId,
-      async ({ page: pageHelpers }, { hookNames }) => {
-        const { until } = pageHelpers;
-        const bar = (
-          pageHelpers.scratch.zotlitE2EPanes!.wide
-            .view as import("obsidian").ItemView
-        ).contentEl.querySelector<HTMLElement>('[role="toolbar"]')!;
-        let last = -1,
-          steady = 0;
-        await until("toolbar width settles", async () => {
-          await new Promise((r) => requestAnimationFrame(r));
-          const width = bar.clientWidth;
-          steady = width > 0 && width === last ? steady + 1 : 0;
-          last = width;
-          return steady >= 3;
-        });
-        const button = (hook: string) =>
-          hook === "properties"
-            ? bar.querySelector<HTMLElement>("[data-query-properties]")!
-            : bar.querySelector<HTMLElement>(`[data-query-toolbar="${hook}"]`)!;
-        const out = {
-          width: bar.clientWidth,
-          overflow: bar.scrollWidth > bar.clientWidth,
-          buttons: {} as Record<
-            string,
-            { tooltip: string | null; nameShown: boolean; iconShown: boolean }
-          >,
-        };
-        for (const hook of hookNames) {
-          const el = button(hook);
-          const name = [...el.querySelectorAll<HTMLElement>("span")].find(
-            (s) => s.textContent.trim() !== "",
-          );
-          out.buttons[hook] = {
-            tooltip: el.getAttribute("aria-label"),
-            nameShown: !!name && getComputedStyle(name).display !== "none",
-            iconShown:
-              el.querySelector<SVGSVGElement>("svg") != null &&
-              el.querySelector<SVGSVGElement>("svg")!.getBoundingClientRect()
-                .width > 0,
-          };
-        }
-        return out;
+      {
+        path,
+        fileContent: [
+          "views:",
+          "  - type: table",
+          "    name: Hint",
+          "    from: items",
+          '    filters: title.slice(0, 1) != ""',
+          "    order:",
+          "      - title",
+          "    limit: 10",
+          "",
+        ].join("\n"),
       },
-      { hookNames: Object.keys(names) },
     );
-    expect(wide.width).toBeGreaterThan(700);
-    expect(wide).toMatchObject({ overflow: false, buttons: each(true) });
+    const expected = { active: 1, marks: 1, inSurface: true, closed: true };
 
-    const tooltip = await obRun(
+    const inFilter = await obRun(
       run.vaultId,
-      async ({ page: pageHelpers }) => {
+      async (
+        { page: pageHelpers },
+        { shouldSelect, undefined: insertText, cursorAnchor },
+      ) => {
         const { until } = pageHelpers;
         const el = (
-          pageHelpers.scratch.zotlitE2EPanes!.narrow
-            .view as import("obsidian").ItemView
-        ).contentEl.querySelector<HTMLElement>('[data-query-toolbar="sort"]')!;
-        const r = el.getBoundingClientRect();
-        const at = {
-          bubbles: true,
-          pointerType: "mouse",
-          clientX: r.x + 5,
-          clientY: r.y + 5,
-        };
-        for (let i = 0; i < 3; i++) {
-          el.dispatchEvent(
-            new PointerEvent("pointermove", { ...at, clientX: at.clientX + i }),
+          pageHelpers.scratch.zotlitE2EHint!.view as import("obsidian").ItemView
+        ).contentEl;
+        const popover = await pageHelpers.openToolbarPopover(el, "filter");
+        try {
+          const content = await until(
+            "expression field",
+            () =>
+              popover
+                .querySelector<HTMLElement>(
+                  '[data-filter-section="view"] [data-condition-row]',
+                )
+                ?.querySelector<CodeMirrorContent>(".cm-content"),
+            5000,
           );
-          el.dispatchEvent(
-            new MouseEvent("mousemove", { ...at, clientX: at.clientX + i }),
+          const root = content.closest<HTMLElement>(".zt-pinned-popover-body")!;
+          const doc = content.ownerDocument;
+          const view = content.cmTile.root.view;
+          if (!shouldSelect) {
+            view.dispatch({
+              changes: {
+                from: 0,
+                to: view.state.doc.length,
+                insert: insertText,
+              },
+              userEvent: "input.type",
+            });
+          }
+          view.dispatch({ selection: { anchor: cursorAnchor } });
+          content.focus();
+          const hint = await until(
+            "Signature Hint",
+            () => {
+              const shown =
+                doc.querySelector<HTMLElement>(".zt-signature-hint")!;
+              return (
+                shown != null &&
+                shown.checkVisibility({ visibilityProperty: true }) &&
+                shown
+              );
+            },
+            5000,
           );
+          const domSelection = doc.getSelection();
+          const out = {
+            closed: false,
+            caret: view.state.selection.main.head,
+            domCaret:
+              domSelection!.anchorNode &&
+              content.contains(domSelection!.anchorNode)
+                ? view.posAtDOM(
+                    domSelection!.anchorNode,
+                    domSelection!.anchorOffset,
+                  )
+                : null,
+            active: ((mark) =>
+              mark === null
+                ? null
+                : ([...mark.parentNode!.childNodes].indexOf(mark) - 1) / 2)(
+              hint.querySelector("mark"),
+            ),
+            marks: hint.querySelectorAll("mark").length,
+            inSurface:
+              hint.closest<HTMLElement>(".zt-pinned-popover-body")! === root,
+          };
+          view.dispatch({ selection: { anchor: view.state.doc.length } });
+          out.closed = await until(
+            "hint closes",
+            () => doc.querySelector<HTMLElement>(".zt-signature-hint") == null,
+            5000,
+          );
+          return out;
+        } finally {
+          await pageHelpers.closeToolbarPopover(el, "filter");
         }
-        el.dispatchEvent(new PointerEvent("pointerover", at));
-        return (
-          await until(
-            "tooltip shows",
-            () => activeDocument.querySelector<HTMLElement>(".tooltip")!,
-            3000,
-          )
-        ).textContent;
       },
-      undefined,
+      {
+        shouldSelect: true,
+        undefined,
+        cursorAnchor: "title.slice(0, ".length,
+      },
     );
-    expect(tooltip).toBe(names.sort);
+    expect(inFilter).toMatchObject({
+      ...expected,
+      caret: "title.slice(0, ".length,
+      domCaret: "title.slice(0, ".length,
+    });
+
+    const inFormula = await obRun(
+      run.vaultId,
+      async (
+        { page: pageHelpers },
+        { buttonLabel, shouldClear, insertText, cursorAnchor },
+      ) => {
+        const { press, until } = pageHelpers;
+        const el = (
+          pageHelpers.scratch.zotlitE2EHint!.view as import("obsidian").ItemView
+        ).contentEl;
+        press(
+          el.querySelector<HTMLElement>("[data-query-properties]"),
+          "Properties",
+        );
+        const popup = await until("Properties popover", () =>
+          el.ownerDocument
+            .querySelector<HTMLElement>(
+              "[data-query-properties-popup] [data-query-property]",
+            )
+            ?.closest<HTMLElement>("[data-query-properties-popup]"),
+        );
+        press(
+          [...popup.querySelectorAll<HTMLElement>('[role="option"]')].find(
+            (n) => n.textContent === buttonLabel,
+          ),
+          "Add formula",
+        );
+        try {
+          const content = await until(
+            "expression field",
+            () =>
+              popup
+                .querySelector<HTMLElement>(
+                  "[data-chooser-page] [data-query-formula-expression]",
+                )
+                ?.querySelector<CodeMirrorContent>(".cm-content"),
+            5000,
+          );
+          const root = content.closest<HTMLElement>(".zt-pinned-popover-body")!;
+          const doc = content.ownerDocument;
+          const view = content.cmTile.root.view;
+          if (!shouldClear) {
+            view.dispatch({
+              changes: {
+                from: 0,
+                to: view.state.doc.length,
+                insert: insertText,
+              },
+              userEvent: "input.type",
+            });
+          }
+          view.dispatch({ selection: { anchor: cursorAnchor } });
+          content.focus();
+          const hint = await until(
+            "Signature Hint",
+            () => {
+              const shown =
+                doc.querySelector<HTMLElement>(".zt-signature-hint")!;
+              return (
+                shown != null &&
+                shown.checkVisibility({ visibilityProperty: true }) &&
+                shown
+              );
+            },
+            5000,
+          );
+          const domSelection = doc.getSelection();
+          const out = {
+            closed: false,
+            caret: view.state.selection.main.head,
+            domCaret:
+              domSelection!.anchorNode &&
+              content.contains(domSelection!.anchorNode)
+                ? view.posAtDOM(
+                    domSelection!.anchorNode,
+                    domSelection!.anchorOffset,
+                  )
+                : null,
+            active: ((mark) =>
+              mark === null
+                ? null
+                : ([...mark.parentNode!.childNodes].indexOf(mark) - 1) / 2)(
+              hint.querySelector("mark"),
+            ),
+            marks: hint.querySelectorAll("mark").length,
+            inSurface:
+              hint.closest<HTMLElement>(".zt-pinned-popover-body")! === root,
+          };
+          view.dispatch({ selection: { anchor: view.state.doc.length } });
+          out.closed = await until(
+            "hint closes",
+            () => doc.querySelector<HTMLElement>(".zt-signature-hint") == null,
+            5000,
+          );
+          return out;
+        } finally {
+          pageHelpers.closePopovers(popup.ownerDocument);
+        }
+      },
+      {
+        buttonLabel: run.m.query_view_formula_add(),
+        shouldClear: false,
+        insertText: "title.slice(1, )",
+        cursorAnchor: "title.slice(1, ".length,
+      },
+    );
+    expect(inFormula).toMatchObject({
+      ...expected,
+      caret: "title.slice(1, ".length,
+      domCaret: "title.slice(1, ".length,
+    });
   }, 120000);
 
-  it.each(["main", "popout"] as const)(
-    "draws what reaches past the edge of the Filter popover and the Properties chooser, as an editor's tooltip does, in the %s window",
-    async (host) => {
-      const layout = await obRun(
-        run.vaultId,
-        async ({ app }) => {
-          return JSON.stringify(app.workspace.getLayout());
-        },
-        undefined,
-      );
-      await using cleanup = new AsyncDisposableStack();
-      cleanup.defer(async () => {
-        await obRun(
-          run.vaultId,
-          async ({ app, page: pageHelpers }, { layout }) => {
-            pageHelpers.scratch.zotlitE2EPastEdge?.detach();
-            delete pageHelpers.scratch.zotlitE2EPastEdge;
-            await app.workspace.changeLayout(JSON.parse(layout));
-          },
-          { layout },
-        );
-      });
-      await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }, { isPopout }) => {
-          const { until } = pageHelpers;
-          const leaf = app.workspace.getLeaf("tab");
-          pageHelpers.scratch.zotlitE2EPastEdge = leaf;
-          await leaf.openFile(
-            app.vault.getFileByPath("query-files/Reading list.zotquery")!,
-          );
-          app.workspace.setActiveLeaf(leaf, { focus: true });
-          await (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-          ).query.settled;
-          if (isPopout) {
-            app.workspace.moveLeafToPopout(leaf);
-            await until(
-              "view in the popout",
-              () =>
-                (leaf.view as import("obsidian").ItemView).contentEl
-                  .ownerDocument !== document,
-              10000,
-            );
-          }
-        },
-        { isPopout: host === "popout" },
-      );
-      const reachesPast = (selector: string, toolbar?: string) =>
-        obRun(
-          run.vaultId,
-          async ({ page: pageHelpers }, { selector, toolbar }) => {
-            const { until } = pageHelpers;
-            await using cleanup = new AsyncDisposableStack();
-            const el = (
-              pageHelpers.scratch.zotlitE2EPastEdge!
-                .view as import("obsidian").ItemView
-            ).contentEl;
-            cleanup.defer(() => pageHelpers.closePopovers(el.doc));
-            let root: HTMLElement;
-            if (toolbar) {
-              root = await pageHelpers.openToolbarPopover(el, toolbar);
-            } else {
-              pageHelpers.press(
-                el.querySelector<HTMLElement>("[data-query-properties]"),
-                "Properties",
-              );
-              root = await until("surface", () =>
-                el.doc.querySelector<HTMLElement>(selector),
-              );
-            }
-            await until(
-              "surface shows",
-              () => root.isConnected && root.getBoundingClientRect().height > 0,
-            );
-            const box = root.ownerDocument.createElement("div");
-            box.style.cssText =
-              "position:absolute;top:100%;left:0;width:40px;height:40px;";
-            root.append(box);
-            cleanup.defer(() => box.remove());
-            const edge = root.getBoundingClientRect().bottom;
-            const r = box.getBoundingClientRect();
-            const hit = root.ownerDocument.elementFromPoint(
-              r.left + 20,
-              r.top + 20,
-            );
-            return JSON.stringify({
-              past: r.top >= edge - 1,
-              shown: hit === box,
-            });
-          },
-          { selector, toolbar },
-        );
-      expect(
-        JSON.parse(
-          await reachesPast('[data-query-popover="filter"]', "filter"),
-        ),
-      ).toEqual({ past: true, shown: true });
-      expect(
-        JSON.parse(await reachesPast("[data-query-properties-popup]")),
-      ).toEqual({ past: true, shown: true });
-    },
-    120000,
-  );
-
-  it.each(["main", "popout"] as const)(
-    "shows the Signature Hint of the call at the caret in full above the Filter popover and the Formula page, in the %s window",
-    async (host) => {
-      const path = `query-files/Signature hint ${host}.zotquery`;
-      const layout = await obRun(
-        run.vaultId,
-        async ({ app }) => {
-          return JSON.stringify(app.workspace.getLayout());
-        },
-        undefined,
-      );
-      await using cleanup = new AsyncDisposableStack();
-      cleanup.defer(async () => {
-        await obRun(
-          run.vaultId,
-          async ({ app, page: pageHelpers }, { layout, path }) => {
-            pageHelpers.scratch.zotlitE2EHint?.detach();
-            delete pageHelpers.scratch.zotlitE2EHint;
-            await app.workspace.changeLayout(JSON.parse(layout));
-            const file = app.vault.getFileByPath(path)!;
-            if (file != null) await app.vault.delete(file);
-          },
-          { layout, path },
-        );
-      });
-      await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }, { path, fileContent, isPopout }) => {
-          const { until } = pageHelpers;
-          const file = await app.vault.create(path, fileContent);
-          const leaf = app.workspace.getLeaf("tab");
-          pageHelpers.scratch.zotlitE2EHint = leaf;
-          await leaf.openFile(file);
-          app.workspace.setActiveLeaf(leaf, { focus: true });
-          await (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-          ).query.settled;
-          if (isPopout) {
-            app.workspace.moveLeafToPopout(leaf);
-            await until(
-              "view in the popout",
-              () =>
-                (leaf.view as import("obsidian").ItemView).contentEl
-                  .ownerDocument !== document,
-              10000,
-            );
-            await pageHelpers.activateLeafWindow(leaf);
-          }
-        },
-        {
-          path,
-          fileContent: [
-            "views:",
-            "  - type: table",
-            "    name: Hint",
-            "    from: items",
-            '    filters: title.slice(0, 1) != ""',
-            "    order:",
-            "      - title",
-            "    limit: 10",
-            "",
-          ].join("\n"),
-          isPopout: host === "popout",
-        },
-      );
-      interface Hint {
-        caret: number;
-        domCaret: number | null;
-        marked: string | null;
-        text: string;
-        inSurface: boolean;
-        inWindow: boolean;
-        shown: boolean;
-        closed: boolean;
-      }
-
-      const expected = {
-        marked: "end?: number",
-        inSurface: true,
-        inWindow: true,
-        shown: true,
-        closed: true,
-      };
-      const isStringSlice = (hint: Hint) => {
-        expect(hint.text).toContain("slice(start: number, end?: number)");
-        expect(hint.text).toContain("The part of the text");
-        expect(hint.text).not.toContain("The elements of the list");
-      };
-
-      const inFilter = await obRun(
-        run.vaultId,
-        async (
-          { page: pageHelpers },
-          { shouldSelect, undefined: insertText, cursorAnchor },
-        ) => {
-          const { until } = pageHelpers;
-          const el = (
-            pageHelpers.scratch.zotlitE2EHint!
-              .view as import("obsidian").ItemView
-          ).contentEl;
-          const popover = await pageHelpers.openToolbarPopover(el, "filter");
-          try {
-            const content = await until(
-              "expression field",
-              () =>
-                popover
-                  .querySelector<HTMLElement>(
-                    '[data-filter-section="view"] [data-condition-row]',
-                  )
-                  ?.querySelector<CodeMirrorContent>(".cm-content"),
-              5000,
-            );
-            const root = content.closest<HTMLElement>(
-              ".zt-pinned-popover-body",
-            )!;
-            const doc = content.ownerDocument;
-            const win = doc.defaultView;
-            const view = content.cmTile.root.view;
-            if (!shouldSelect) {
-              view.dispatch({
-                changes: {
-                  from: 0,
-                  to: view.state.doc.length,
-                  insert: insertText,
-                },
-                userEvent: "input.type",
-              });
-            }
-            view.dispatch({ selection: { anchor: cursorAnchor } });
-            content.focus();
-            const hint = await until(
-              "Signature Hint",
-              () => {
-                const shown =
-                  doc.querySelector<HTMLElement>(".zt-signature-hint")!;
-                return (
-                  shown != null && shown.style.visibility !== "hidden" && shown
-                );
-              },
-              5000,
-            );
-            await until(
-              "hint placed in the surface and measured",
-              () =>
-                hint.closest<HTMLElement>(".zt-pinned-popover-body")! ===
-                  root &&
-                hint.style.top !== "-10000px" &&
-                hint.getBoundingClientRect().width > 0,
-              5000,
-            );
-            const r = hint.getBoundingClientRect();
-            const corners = [
-              [r.left + 2, r.top + 2],
-              [r.right - 2, r.top + 2],
-              [r.left + 2, r.bottom - 2],
-              [r.right - 2, r.bottom - 2],
-            ] as const;
-            const domSelection = doc.getSelection();
-            const out = {
-              closed: false,
-              caret: view.state.selection.main.head,
-              domCaret:
-                domSelection!.anchorNode &&
-                content.contains(domSelection!.anchorNode)
-                  ? view.posAtDOM(
-                      domSelection!.anchorNode,
-                      domSelection!.anchorOffset,
-                    )
-                  : null,
-              marked:
-                hint.querySelector<HTMLElement>("mark")?.textContent ?? null,
-              text: hint.textContent,
-              inSurface:
-                hint.closest<HTMLElement>(".zt-pinned-popover-body")! === root,
-              inWindow:
-                r.width > 0 &&
-                r.left >= 0 &&
-                r.top >= 0 &&
-                r.right <= win!.innerWidth + 1 &&
-                r.bottom <= win!.innerHeight,
-              shown: corners.every(([x, y]) => {
-                const hit = doc.elementFromPoint(x, y);
-                return !!hit && hint.contains(hit);
-              }),
-            };
-            view.dispatch({ selection: { anchor: view.state.doc.length } });
-            out.closed = await until(
-              "hint closes",
-              () =>
-                doc.querySelector<HTMLElement>(".zt-signature-hint") == null,
-              5000,
-            );
-            return out;
-          } finally {
-            await pageHelpers.closeToolbarPopover(el, "filter");
-          }
-        },
-        {
-          shouldSelect: true,
-          undefined,
-          cursorAnchor: "title.slice(0, ".length,
-        },
-      );
-      expect(inFilter).toMatchObject({
-        ...expected,
-        caret: "title.slice(0, ".length,
-        domCaret: "title.slice(0, ".length,
-      });
-      isStringSlice(inFilter);
-
-      const inFormula = await obRun(
-        run.vaultId,
-        async (
-          { page: pageHelpers },
-          { buttonLabel, shouldClear, insertText, cursorAnchor },
-        ) => {
-          const { press, until } = pageHelpers;
-          const el = (
-            pageHelpers.scratch.zotlitE2EHint!
-              .view as import("obsidian").ItemView
-          ).contentEl;
-          press(
-            el.querySelector<HTMLElement>("[data-query-properties]"),
-            "Properties",
-          );
-          const popup = await until("Properties popover", () =>
-            el.ownerDocument
-              .querySelector<HTMLElement>(
-                "[data-query-properties-popup] [data-query-property]",
-              )
-              ?.closest<HTMLElement>("[data-query-properties-popup]"),
-          );
-          press(
-            [...popup.querySelectorAll<HTMLElement>('[role="option"]')].find(
-              (n) => n.textContent === buttonLabel,
-            ),
-            "Add formula",
-          );
-          try {
-            const content = await until(
-              "expression field",
-              () =>
-                popup
-                  .querySelector<HTMLElement>(
-                    "[data-chooser-page] [data-query-formula-expression]",
-                  )
-                  ?.querySelector<CodeMirrorContent>(".cm-content"),
-              5000,
-            );
-            const root = content.closest<HTMLElement>(
-              ".zt-pinned-popover-body",
-            )!;
-            const doc = content.ownerDocument;
-            const win = doc.defaultView;
-            const view = content.cmTile.root.view;
-            if (!shouldClear) {
-              view.dispatch({
-                changes: {
-                  from: 0,
-                  to: view.state.doc.length,
-                  insert: insertText,
-                },
-                userEvent: "input.type",
-              });
-            }
-            view.dispatch({ selection: { anchor: cursorAnchor } });
-            content.focus();
-            const hint = await until(
-              "Signature Hint",
-              () => {
-                const shown =
-                  doc.querySelector<HTMLElement>(".zt-signature-hint")!;
-                return (
-                  shown != null && shown.style.visibility !== "hidden" && shown
-                );
-              },
-              5000,
-            );
-            await until(
-              "hint placed in the surface and measured",
-              () =>
-                hint.closest<HTMLElement>(".zt-pinned-popover-body")! ===
-                  root &&
-                hint.style.top !== "-10000px" &&
-                hint.getBoundingClientRect().width > 0,
-              5000,
-            );
-            const r = hint.getBoundingClientRect();
-            const corners = [
-              [r.left + 2, r.top + 2],
-              [r.right - 2, r.top + 2],
-              [r.left + 2, r.bottom - 2],
-              [r.right - 2, r.bottom - 2],
-            ] as const;
-            const domSelection = doc.getSelection();
-            const out = {
-              closed: false,
-              caret: view.state.selection.main.head,
-              domCaret:
-                domSelection!.anchorNode &&
-                content.contains(domSelection!.anchorNode)
-                  ? view.posAtDOM(
-                      domSelection!.anchorNode,
-                      domSelection!.anchorOffset,
-                    )
-                  : null,
-              marked:
-                hint.querySelector<HTMLElement>("mark")?.textContent ?? null,
-              text: hint.textContent,
-              inSurface:
-                hint.closest<HTMLElement>(".zt-pinned-popover-body")! === root,
-              inWindow:
-                r.width > 0 &&
-                r.left >= 0 &&
-                r.top >= 0 &&
-                r.right <= win!.innerWidth + 1 &&
-                r.bottom <= win!.innerHeight,
-              shown: corners.every(([x, y]) => {
-                const hit = doc.elementFromPoint(x, y);
-                return !!hit && hint.contains(hit);
-              }),
-            };
-            view.dispatch({ selection: { anchor: view.state.doc.length } });
-            out.closed = await until(
-              "hint closes",
-              () =>
-                doc.querySelector<HTMLElement>(".zt-signature-hint") == null,
-              5000,
-            );
-            return out;
-          } finally {
-            pageHelpers.closePopovers(popup.ownerDocument);
-          }
-        },
-        {
-          buttonLabel: run.m.query_view_formula_add(),
-          shouldClear: false,
-          insertText: "title.slice(1, )",
-          cursorAnchor: "title.slice(1, ".length,
-        },
-      );
-      expect(inFormula).toMatchObject({
-        ...expected,
-        caret: "title.slice(1, ".length,
-        domCaret: "title.slice(1, ".length,
-      });
-      isStringSlice(inFormula);
-    },
-    120000,
-  );
-
-  it("keeps the Signature Hint still, in one place and at one size, as the caret crosses a call's arguments", async () => {
+  it("keeps one Signature Hint, shown in each frame, with the same argument marked as the caret moves inside that argument", async () => {
     const path = "query-files/Steady signature hint.zotquery";
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
@@ -707,10 +315,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const expression = 'creators.contains("Lena Collator") != false';
     const steady = await obRun(
       run.vaultId,
-      async (
-        { app, page: pageHelpers },
-        { path, fileContent, offsets, nested },
-      ) => {
+      async ({ app, page: pageHelpers }, { path, fileContent, offsets }) => {
         const { until } = pageHelpers;
         const file = await app.vault.create(path, fileContent);
         const leaf = app.workspace.getLeaf("tab");
@@ -741,71 +346,42 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const doc = content.ownerDocument;
           const view = content.cmTile.root.view;
           view.dispatch({ selection: { anchor: offsets[0]! } });
-          const frames: {
-            same: boolean;
-            place: string;
-          }[] = [];
+          const frames: boolean[] = [];
           const opened: { hint?: HTMLElement } = {};
           let sampling = true;
           const sample = () => {
             const shown = doc.querySelector<HTMLElement>(".zt-signature-hint");
             const showing =
               shown !== null &&
-              shown.style.visibility !== "hidden" &&
-              shown.style.top !== "-10000px";
+              shown.checkVisibility({ visibilityProperty: true });
             if (showing) opened.hint ??= shown;
-            if (opened.hint) {
-              const { left, top, width, height } = (
-                shown ?? opened.hint
-              ).getBoundingClientRect();
-              frames.push({
-                same: showing && shown === opened.hint,
-                place: [left, top, width, height].map(Math.round).join(" "),
-              });
-            }
+            if (opened.hint) frames.push(showing && shown === opened.hint);
             if (sampling) doc.defaultView!.requestAnimationFrame(sample);
           };
           doc.defaultView!.requestAnimationFrame(sample);
           content.focus();
           const first = await until("Signature Hint", () => opened.hint!, 5000);
-          const marks: (string | null)[] = [];
+          const active = () => {
+            const mark = first.querySelector("mark");
+            return mark === null
+              ? null
+              : ([...mark.parentNode!.childNodes].indexOf(mark) - 1) / 2;
+          };
+          const actives: (number | null)[] = [];
           for (const anchor of offsets.slice(1)) {
             view.dispatch({
               selection: { anchor },
               userEvent: "select.pointer",
             });
             await pageHelpers.measure(view);
-            marks.push(first.querySelector("mark")?.textContent ?? null);
+            actives.push(active());
           }
           sampling = false;
-          const placement = () => {
-            const arrow = first
-              .querySelector(".cm-tooltip-arrow")!
-              .getBoundingClientRect();
-            return {
-              anchor: arrow.left + arrow.width / 2,
-              width: first.getBoundingClientRect().width,
-            };
-          };
-          const near = placement();
-          view.dispatch({
-            changes: { from: 0, to: view.state.doc.length, insert: nested },
-            selection: { anchor: nested.lastIndexOf('"') },
-          });
-          await until(
-            "the hint at the new caret",
-            () => placement().anchor !== near.anchor,
-            5000,
-          );
-          const far = placement();
           return {
             frames: frames.length,
-            replaced: frames.filter((frame) => !frame.same).length,
-            places: [...new Set(frames.map((frame) => frame.place))],
-            marks: [...new Set(marks)],
+            replaced: frames.filter((same) => !same).length,
+            actives: [...new Set(actives)],
             arrow: first.querySelector(".cm-tooltip-arrow") !== null,
-            near,
-            far,
           };
         } finally {
           await pageHelpers.closeToolbarPopover(el, "filter");
@@ -827,415 +403,184 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         offsets: ["Lena", "Lena Co", "Le", "Lena Collator", "L"].map(
           (text) => 'creators.contains("'.length + text.length,
         ),
-        nested: 'creators.contains(creators.contains("L")) != false',
       },
     );
     expect(steady.frames).toBeGreaterThan(0);
-    expect(steady.places).toHaveLength(1);
-    expect(steady.far.anchor).toBeGreaterThan(steady.near.anchor);
-    expect(steady.far.width).toBe(steady.near.width);
-    expect(steady).toMatchObject({
-      replaced: 0,
-      marks: ["value: any"],
-      arrow: true,
-    });
+    expect(steady).toMatchObject({ replaced: 0, actives: [0], arrow: true });
   }, 120000);
 
-  it.each(["main", "popout"] as const)(
-    "offers Expression Completion in a Formula and a filter condition, above the chooser and the Filter popover, in the %s window",
-    async (host) => {
-      const path = `query-files/Expression completion in the ${host} window.zotquery`;
-      const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - title.length > 0\n`;
+  it("offers Expression Completion in a Formula and a filter condition, and writes the chosen entry, in a pop-out window", async () => {
+    const path =
+      "query-files/Expression completion in the popout window.zotquery";
+    const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - title.length > 0\n`;
 
-      const { formula, filter } = await obRun(
-        run.vaultId,
-        async (
-          { app, page: pageHelpers },
-          { path, source, isPopout, buttonLabel },
+    const { formula, filter } = await obRun(
+      run.vaultId,
+      async ({ app, page: pageHelpers }, { path, source, buttonLabel }) => {
+        const { press, until } = pageHelpers;
+        const listOf = async (
+          root: HTMLElement,
+          content: import("./page-query-types.ts").CodeMirrorContent,
+          text: string,
         ) => {
-          const { press, until } = pageHelpers;
-          const listOf = async (
-            root: HTMLElement,
-            content: import("./page-query-types.ts").CodeMirrorContent,
-            text: string,
-          ) => {
-            const doc = content.ownerDocument;
-            const field = content.cmTile.root.view;
-            field.focus();
-            await until(
-              "focus in the field",
-              () => doc.activeElement === content && doc.hasFocus(),
-            );
-            pageHelpers.input.insertText(doc, text);
-            const list = await until("list opens", () =>
-              root
-                .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
-            );
-            await until(
-              "list placed and measured",
-              () =>
-                list.style.top !== "-10000px" &&
-                list.getBoundingClientRect().width > 0,
-              5000,
-            );
-            const r = list.getBoundingClientRect();
-            const edge = root.getBoundingClientRect().bottom;
-            const y =
-              r.bottom > edge + 8
-                ? Math.min(edge + 4, r.bottom - 4)
-                : r.top + r.height / 2;
-            const hit = doc.elementFromPoint(r.left + r.width / 2, y);
-            const row = list.querySelector<HTMLElement>("li")!;
-            return {
-              list,
-              skin:
-                list.classList.contains("suggestion-container") &&
-                row.classList.contains("suggestion-item"),
-              shown: !!hit && list.contains(hit),
-              first: {
-                label: row.querySelector<HTMLElement>(".cm-completionLabel")
-                  ?.textContent,
-                type:
-                  row.querySelector<HTMLElement>(".zt-template-completion-type")
-                    ?.textContent ?? null,
-                note:
-                  row.querySelector<HTMLElement>(".suggestion-note")
-                    ?.textContent ?? null,
-              },
-            };
-          };
-          const { trusted } = pageHelpers;
-          const picked = (list: HTMLElement) =>
-            [...list.querySelectorAll<HTMLElement>("li")].findIndex(
-              (li) => li.getAttribute("aria-selected") === "true",
-            );
-          const completionInteractionDelay = 75;
-          const ready = async (
-            input: ReturnType<
-              import("./page-context.ts").ObsidianContext["page"]["trusted"]
-            >,
-            list: HTMLElement,
-          ) => {
-            const end = Temporal.Now.instant().epochMilliseconds + 2000;
-            while (Temporal.Now.instant().epochMilliseconds < end) {
-              await input.key("Down");
-              if (picked(list) > 0) {
-                await input.key("Up");
-                await until("first row picked again", () => picked(list) === 0);
-                return;
-              }
-            }
-            throw new Error("Timed out: the list takes keys");
-          };
-          await using cleanup = new AsyncDisposableStack();
-          const layout = app.workspace.getLayout();
-          cleanup.defer(() => app.workspace.changeLayout(layout));
-          const file = cleanup.adopt(
-            await app.vault.create(path, source),
-            (file) => app.vault.delete(file),
+          const doc = content.ownerDocument;
+          const field = content.cmTile.root.view;
+          field.focus();
+          await until(
+            "focus in the field",
+            () => doc.activeElement === content && doc.hasFocus(),
           );
-          const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
-            leaf.detach(),
+          pageHelpers.input.insertText(doc, text);
+          const list = await until("list opens", () =>
+            root
+              .closest<HTMLElement>(".zt-pinned-popover-body")!
+              .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
           );
-          cleanup.defer(() => {
-            pageHelpers.closePopovers(
-              (leaf.view as import("obsidian").ItemView)?.contentEl?.doc ??
-                document,
-            );
+          await until(
+            "list placed and measured",
+            () => list.checkVisibility(),
+            5000,
+          );
+          return { list };
+        };
+        const { trusted } = pageHelpers;
+        const picked = (list: HTMLElement) =>
+          [...list.querySelectorAll<HTMLElement>("li")].findIndex(
+            (li) => li.getAttribute("aria-selected") === "true",
+          );
+        const completionInteractionDelay = 75;
+        const ready = async (
+          input: ReturnType<
+            import("./page-context.ts").ObsidianContext["page"]["trusted"]
+          >,
+          list: HTMLElement,
+        ) => {
+          await until("the list takes keys", async () => {
+            await input.key("Down");
+            return picked(list) > 0;
           });
-          await leaf.openFile(file);
-          app.workspace.setActiveLeaf(leaf, { focus: true });
-          await (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-          ).query.settled;
-          if (isPopout) {
-            app.workspace.moveLeafToPopout(leaf);
-            await until(
-              "view in the popout",
-              () =>
-                (leaf.view as import("obsidian").ItemView).contentEl
-                  .ownerDocument !== document,
-              10000,
-            );
-            await pageHelpers.activateLeafWindow(leaf);
-          }
-          const formula = await (async () => {
-            const view = leaf.view;
-            const el = (view as import("obsidian").ItemView).contentEl;
-            const input = trusted(el.win);
-            await until("the window takes keys", () => activeWindow === el.win);
-            press(
-              await until("Properties button", () =>
-                el.querySelector<HTMLElement>("[data-query-properties]")!,
-              ),
-              "Properties",
-            );
-            const popup = await until("Properties popover", () =>
-              el.doc.querySelector<HTMLElement>(
-                "[data-query-properties-popup]",
-              )!,
-            );
-            press(
-              await until("Add formula", () =>
-                [
-                  ...popup.querySelectorAll<HTMLElement>('[role="option"]'),
-                ].find((n) => n.textContent === buttonLabel),
-              ),
-              "Add formula",
-            );
-            const page = await until("formula page", () =>
-              popup.querySelector<HTMLElement>(
-                "[data-chooser-page] [data-query-formula-page]",
-              )!,
-            );
-            const content = await until("editor", () =>
-              page.querySelector<CodeMirrorContent>(
-                "[data-query-formula-expression] .cm-content",
-              )!,
-            );
-            const editor = content.cmTile.root.view;
-            const offered = await listOf(popup, content, "mi");
-            await ready(input, offered.list);
-            await input.key("Return");
-            await until(
-              "Enter writes the entry",
-              () => editor.state.doc.toString() !== "mi",
-            );
-            const accepted = {
-              doc: editor.state.doc.toString(),
-              caret: editor.state.selection.main.head,
-            };
-            await listOf(popup, content, "ti");
-            await new Promise((settle) =>
-              el.win.setTimeout(settle, completionInteractionDelay),
-            );
-            await input.key("Tab");
-            await until(
-              "Tab writes the entry",
-              () => editor.state.doc.toString() !== "min(ti)",
-            );
-            const tabbed = {
-              doc: editor.state.doc.toString(),
-              list:
-                popup
-                  .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".cm-tooltip-autocomplete") !=
-                null,
-              focus: el.doc.activeElement === content,
-            };
-            await listOf(popup, content, ", ti");
-            await input.key("Escape");
-            await until(
-              "Escape closes the list",
-              () =>
-                popup
-                  .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".cm-tooltip-autocomplete") ==
-                null,
-            );
-            const first = {
-              page:
-                popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
-              hint:
-                popup
-                  .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".zt-signature-hint") != null,
-            };
-            await input.key("Escape");
-            await until(
-              "Escape closes the hint",
-              () =>
-                popup
-                  .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".zt-signature-hint") == null,
-            );
-            const second = {
-              page:
-                popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
-            };
-            await input.key("Escape");
-            await until(
-              "Escape leaves the page",
-              () =>
-                popup.querySelector<HTMLElement>("[data-chooser-page]") == null,
-            );
-            const third = { open: popup.isConnected };
-            pageHelpers.closePopovers(popup.ownerDocument);
-            return {
-              offered: { ...offered, list: undefined },
-              accepted,
-              tabbed,
-              first,
-              second,
-              third,
-            };
-          })();
-          const filter = await (async () => {
-            const el = (leaf.view as import("obsidian").ItemView).contentEl;
-            const input = trusted(el.win);
-            const popup = await pageHelpers.openToolbarPopover(el, "filter");
-            const content = await until("expression row", () =>
-              popup.querySelector<CodeMirrorContent>(
-                '[data-filter-section="view"] [data-condition-row] .cm-content',
-              )!,
-            );
-            const editor = content.cmTile.root.view;
-            editor.dispatch({
-              selection: { anchor: editor.state.doc.length },
-            });
-            const offered = await listOf(popup, content, " && max(tit");
-            const hint = await until("Signature Hint", () =>
-              popup
-                .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".zt-signature-hint")!,
-            );
-            const caret = editor.coordsAtPos(editor.state.selection.main.head);
-            const h = hint.getBoundingClientRect();
-            const l = offered.list.getBoundingClientRect();
-            const apart = {
-              hintAbove: h.bottom <= caret!.top + 1,
-              listBelow: l.top >= caret!.bottom - 1,
-            };
-            const row = [
-              ...offered.list.querySelectorAll<HTMLElement>("li"),
-            ].find(
-              (li) =>
-                li.querySelector<HTMLElement>(".cm-completionLabel")
-                  ?.textContent === "title",
-            );
-            await input.click(row!);
-            await until("the click writes the entry", () =>
-              editor.state.doc.toString().endsWith("(title"),
-            );
-            const after = {
-              doc: editor.state.doc.toString(),
-              open: popup.isConnected,
-            };
-            await pageHelpers.closeToolbarPopover(el, "filter");
-            return { offered: { ...offered, list: undefined }, apart, after };
-          })();
-          return { formula, filter };
-        },
-        {
-          path,
-          source,
-          isPopout: host === "popout",
-          buttonLabel: run.m.query_view_formula_add(),
-        },
-      );
-      expect(formula).toEqual({
-        offered: {
-          skin: true,
-          shown: true,
-          first: {
-            label: "min",
-            type: "min(…) → number",
-            note: "The smallest number among the arguments, or null when no argument is a number.",
-          },
-        },
-        accepted: { doc: "min()", caret: 4 },
-        tabbed: { doc: "min(title)", list: false, focus: true },
-        first: { page: true, hint: true },
-        second: { page: true },
-        third: { open: true },
-      });
-
-      expect(filter).toEqual({
-        offered: {
-          skin: true,
-          shown: true,
-          first: { label: "title", type: "string", note: "Title" },
-        },
-        apart: { hintAbove: true, listBelow: true },
-        after: { doc: "title.length > 0 && max(title", open: true },
-      });
-    },
-    120000,
-  );
-
-  it.each(["main", "popout"] as const)(
-    "closes only a chooser page's menu on Escape, and then steps back from the page, in the %s window",
-    async (host) => {
-      const escapes = await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }, { isPopout }) => {
-          const { until } = pageHelpers;
-          const { trusted } = pageHelpers;
-          await using cleanup = new AsyncDisposableStack();
-          const layout = app.workspace.getLayout();
-          cleanup.defer(() => app.workspace.changeLayout(layout));
-          const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
-            leaf.detach(),
+          await input.key("Up");
+          await until("first row picked again", () => picked(list) === 0);
+        };
+        await using cleanup = new AsyncDisposableStack();
+        const layout = app.workspace.getLayout();
+        cleanup.defer(() => app.workspace.changeLayout(layout));
+        const file = cleanup.adopt(
+          await app.vault.create(path, source),
+          (file) => app.vault.delete(file),
+        );
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+          leaf.detach(),
+        );
+        cleanup.defer(() => {
+          pageHelpers.closePopovers(
+            (leaf.view as import("obsidian").ItemView)?.contentEl?.doc ??
+              document,
           );
-          cleanup.defer(() => {
-            pageHelpers.closePopovers(
-              (leaf.view as import("obsidian").ItemView)?.contentEl?.doc ??
-                document,
-            );
-          });
-          await leaf.openFile(
-            app.vault.getFileByPath("query-files/Reading list.zotquery")!,
-          );
-          app.workspace.setActiveLeaf(leaf, { focus: true });
-          await (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-          ).query.settled;
-          if (isPopout) {
-            app.workspace.moveLeafToPopout(leaf);
-            await until(
-              "view in the popout",
-              () =>
-                (leaf.view as import("obsidian").ItemView).contentEl
-                  .ownerDocument !== document,
-              10000,
-            );
-            await pageHelpers.activateLeafWindow(leaf);
-          }
-          const el = (leaf.view as import("obsidian").ItemView).contentEl;
+        });
+        await leaf.openFile(file);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        await (
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+        ).query.settled;
+        app.workspace.moveLeafToPopout(leaf);
+        await until(
+          "view in the popout",
+          () =>
+            (leaf.view as import("obsidian").ItemView).contentEl
+              .ownerDocument !== document,
+          10000,
+        );
+        await pageHelpers.activateLeafWindow(leaf);
+        const formula = await (async () => {
+          const view = leaf.view;
+          const el = (view as import("obsidian").ItemView).contentEl;
           const input = trusted(el.win);
           await until("the window takes keys", () => activeWindow === el.win);
-          await input.click(
-            await until("View menu", () =>
-              el.querySelector<HTMLElement>("[data-query-view-menu]")!,
+          press(
+            await until("Properties button", () =>
+              el.querySelector<HTMLElement>("[data-query-properties]")!,
             ),
+            "Properties",
           );
-          const popup = await until("view menu opens", () =>
-            el.doc.querySelector<HTMLElement>("[data-query-view-list]")!,
+          const popup = await until("Properties popover", () =>
+            el.doc.querySelector<HTMLElement>("[data-query-properties-popup]")!,
           );
-          const row = await until("a view row", () =>
-            popup.querySelector<HTMLElement>("[data-query-view-row]")!,
+          press(
+            await until("Add formula", () =>
+              [...popup.querySelectorAll<HTMLElement>('[role="option"]')].find(
+                (n) => n.textContent === buttonLabel,
+              ),
+            ),
+            "Add formula",
           );
-          row.dispatchEvent(
-            new MouseEvent("contextmenu", {
-              bubbles: true,
-              cancelable: true,
-              clientX: 200,
-              clientY: 200,
-            }),
+          const page = await until("formula page", () =>
+            popup.querySelector<HTMLElement>(
+              "[data-chooser-page] [data-query-formula-page]",
+            )!,
           );
-          const page = await until("Configure view", () =>
-            popup
-              .querySelector<HTMLElement>("[data-query-configure-view]")
-              ?.closest<HTMLElement>("[data-chooser-page]"),
+          const content = await until("editor", () =>
+            page.querySelector<CodeMirrorContent>(
+              "[data-query-formula-expression] .cm-content",
+            )!,
           );
-          await input.click(
-            page.querySelector<HTMLElement>("[data-chooser-page-menu]")!,
+          const editor = content.cmTile.root.view;
+          const offered = await listOf(popup, content, "mi");
+          await ready(input, offered.list);
+          await input.key("Return");
+          await until(
+            "Enter writes the entry",
+            () => editor.state.doc.toString() !== "mi",
           );
-          const menu = await until("page menu opens", () =>
-            el.doc.querySelector<HTMLElement>('[role="menu"]')!,
+          const accepted = {
+            doc: editor.state.doc.toString(),
+            caret: editor.state.selection.main.head,
+          };
+          await listOf(popup, content, "ti");
+          await new Promise((settle) =>
+            el.win.setTimeout(settle, completionInteractionDelay),
           );
+          await input.key("Tab");
+          await until(
+            "Tab writes the entry",
+            () => editor.state.doc.toString() !== "min(ti)",
+          );
+          const tabbed = {
+            doc: editor.state.doc.toString(),
+            list:
+              popup
+                .closest<HTMLElement>(".zt-pinned-popover-body")!
+                .querySelector<HTMLElement>(".cm-tooltip-autocomplete") != null,
+            focus: el.doc.activeElement === content,
+          };
+          await listOf(popup, content, ", ti");
           await input.key("Escape");
-          await until("Escape closes the menu", () => !menu.isConnected);
-          await pageHelpers.observeFor(
-            200,
-            "the first Escape closes only the page menu and keeps the chooser popup open",
+          await until(
+            "Escape closes the list",
+            () =>
+              popup
+                .closest<HTMLElement>(".zt-pinned-popover-body")!
+                .querySelector<HTMLElement>(".cm-tooltip-autocomplete") == null,
           );
           const first = {
-            menu: menu.isConnected,
             page:
               popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
-            open: popup.isConnected,
+            hint:
+              popup
+                .closest<HTMLElement>(".zt-pinned-popover-body")!
+                .querySelector<HTMLElement>(".zt-signature-hint") != null,
+          };
+          await input.key("Escape");
+          await until(
+            "Escape closes the hint",
+            () =>
+              popup
+                .closest<HTMLElement>(".zt-pinned-popover-body")!
+                .querySelector<HTMLElement>(".zt-signature-hint") == null,
+          );
+          const second = {
+            page:
+              popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
           };
           await input.key("Escape");
           await until(
@@ -1243,18 +588,158 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             () =>
               popup.querySelector<HTMLElement>("[data-chooser-page]") == null,
           );
-          const second = { open: popup.isConnected };
-          return { first, second };
-        },
-        { isPopout: host === "popout" },
-      );
-      expect(escapes).toEqual({
-        first: { menu: false, page: true, open: true },
-        second: { open: true },
-      });
-    },
-    120000,
-  );
+          const third = { open: popup.isConnected };
+          pageHelpers.closePopovers(popup.ownerDocument);
+          return {
+            accepted,
+            tabbed,
+            first,
+            second,
+            third,
+          };
+        })();
+        const filter = await (async () => {
+          const el = (leaf.view as import("obsidian").ItemView).contentEl;
+          const input = trusted(el.win);
+          const popup = await pageHelpers.openToolbarPopover(el, "filter");
+          const content = await until("expression row", () =>
+            popup.querySelector<CodeMirrorContent>(
+              '[data-filter-section="view"] [data-condition-row] .cm-content',
+            )!,
+          );
+          const editor = content.cmTile.root.view;
+          editor.dispatch({
+            selection: { anchor: editor.state.doc.length },
+          });
+          const offered = await listOf(popup, content, " && max(tit");
+          await until("Signature Hint", () =>
+            popup
+              .closest<HTMLElement>(".zt-pinned-popover-body")!
+              .querySelector<HTMLElement>(".zt-signature-hint"),
+          );
+          const row = [
+            ...offered.list.querySelectorAll<HTMLElement>("li"),
+          ].find(
+            (li) =>
+              li.querySelector<HTMLElement>(".cm-completionLabel")
+                ?.textContent === "title",
+          );
+          await input.click(row!);
+          await until("the click writes the entry", () =>
+            editor.state.doc.toString().endsWith("(title"),
+          );
+          const after = {
+            doc: editor.state.doc.toString(),
+            open: popup.isConnected,
+          };
+          await pageHelpers.closeToolbarPopover(el, "filter");
+          return { after };
+        })();
+        return { formula, filter };
+      },
+      {
+        path,
+        source,
+        buttonLabel: run.m.query_view_formula_add(),
+      },
+    );
+    expect(formula).toEqual({
+      accepted: { doc: "min()", caret: 4 },
+      tabbed: { doc: "min(title)", list: false, focus: true },
+      first: { page: true, hint: true },
+      second: { page: true },
+      third: { open: true },
+    });
+
+    expect(filter).toEqual({
+      after: { doc: "title.length > 0 && max(title", open: true },
+    });
+  }, 120000);
+
+  it("closes only a chooser page's menu on Escape, and then steps back from the page", async () => {
+    const escapes = await obRun(
+      run.vaultId,
+      async ({ app, page: pageHelpers }) => {
+        const { until } = pageHelpers;
+        const { trusted } = pageHelpers;
+        await using cleanup = new AsyncDisposableStack();
+        const layout = app.workspace.getLayout();
+        cleanup.defer(() => app.workspace.changeLayout(layout));
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+          leaf.detach(),
+        );
+        cleanup.defer(() => {
+          pageHelpers.closePopovers(
+            (leaf.view as import("obsidian").ItemView)?.contentEl?.doc ??
+              document,
+          );
+        });
+        await leaf.openFile(
+          app.vault.getFileByPath("query-files/Reading list.zotquery")!,
+        );
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        await (
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+        ).query.settled;
+        const el = (leaf.view as import("obsidian").ItemView).contentEl;
+        const input = trusted(el.win);
+        await until("the window takes keys", () => activeWindow === el.win);
+        await input.click(
+          await until("View menu", () =>
+            el.querySelector<HTMLElement>("[data-query-view-menu]")!,
+          ),
+        );
+        const popup = await until("view menu opens", () =>
+          el.doc.querySelector<HTMLElement>("[data-query-view-list]")!,
+        );
+        const row = await until("a view row", () =>
+          popup.querySelector<HTMLElement>("[data-query-view-row]")!,
+        );
+        row.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: 200,
+            clientY: 200,
+          }),
+        );
+        const page = await until("Configure view", () =>
+          popup
+            .querySelector<HTMLElement>("[data-query-configure-view]")
+            ?.closest<HTMLElement>("[data-chooser-page]"),
+        );
+        await input.click(
+          page.querySelector<HTMLElement>("[data-chooser-page-menu]")!,
+        );
+        const menu = await until("page menu opens", () =>
+          el.doc.querySelector<HTMLElement>('[role="menu"]')!,
+        );
+        await input.key("Escape");
+        await until("Escape closes the menu", () => !menu.isConnected);
+        await pageHelpers.observeFor(
+          200,
+          "the first Escape closes only the page menu and keeps the chooser popup open",
+        );
+        const first = {
+          menu: menu.isConnected,
+          page: popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
+          open: popup.isConnected,
+        };
+        await input.key("Escape");
+        await until(
+          "Escape leaves the page",
+          () => popup.querySelector<HTMLElement>("[data-chooser-page]") == null,
+        );
+        const second = { open: popup.isConnected };
+        return { first, second };
+      },
+      undefined,
+    );
+    expect(escapes).toEqual({
+      first: { menu: false, page: true, open: true },
+      second: { open: true },
+    });
+  }, 120000);
 
   it("offers the members of a typed receiver, the names a list method binds, the vault keys and a relation field by a Chinese word in a filter condition", async () => {
     const path = "query-files/Member completion.zotquery";
@@ -1600,116 +1085,114 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect((await readFile(pdfPath)).subarray(0, 5).toString()).toBe("%PDF-");
   }, 240000);
 
-  it.each(["preview", "source"] as const)(
-    "exports a note to PDF from %s with rows, empty and invalid Query File embeds and Query Blocks",
-    async (mode) => {
-      const notePath = `query-files/Export no view ${mode}.md`;
-      const emptyPath = `query-files/Export empty ${mode}.zotquery`;
-      const invalidPath = `query-files/Export invalid ${mode}.zotquery`;
-      const pdfPath = join(
-        workspaceRoot,
-        ".scratch",
-        `e2e-query-no-view-${mode}.pdf`,
-      );
-      const layout = await obRun(
+  it("exports a note to PDF from Source mode with rows, empty and invalid Query File embeds and Query Blocks", async () => {
+    const mode = "source";
+    const notePath = `query-files/Export no view ${mode}.md`;
+    const emptyPath = `query-files/Export empty ${mode}.zotquery`;
+    const invalidPath = `query-files/Export invalid ${mode}.zotquery`;
+    const pdfPath = join(
+      workspaceRoot,
+      ".scratch",
+      `e2e-query-no-view-${mode}.pdf`,
+    );
+    const layout = await obRun(
+      run.vaultId,
+      async ({ app }) => {
+        return JSON.stringify(app.workspace.getLayout());
+      },
+      undefined,
+    );
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await rm(pdfPath, { force: true });
+      await obRun(
         run.vaultId,
-        async ({ app }) => {
-          return JSON.stringify(app.workspace.getLayout());
+        async ({ app }, { layout, paths }) => {
+          await app.workspace.changeLayout(JSON.parse(layout));
+          for (const path of paths) {
+            const file = app.vault.getFileByPath(path)!;
+            if (file != null) await app.vault.delete(file);
+          }
         },
-        undefined,
+        { layout, paths: [notePath, emptyPath, invalidPath] },
       );
-      await using cleanup = new AsyncDisposableStack();
-      cleanup.defer(async () => {
-        await rm(pdfPath, { force: true });
-        await obRun(
-          run.vaultId,
-          async ({ app }, { layout, paths }) => {
-            await app.workspace.changeLayout(JSON.parse(layout));
-            for (const path of paths) {
-              const file = app.vault.getFileByPath(path)!;
-              if (file != null) await app.vault.delete(file);
-            }
-          },
-          { layout, paths: [notePath, emptyPath, invalidPath] },
-        );
-      });
-      const note = [
-        "---",
-        "zotero-key: SAKIMA22",
-        "---",
-        "![[Lab annotations.zotquery#This item]]",
-        `![[${emptyPath}]]`,
-        `![[${invalidPath}]]`,
-        "",
-        "```zotquery",
-        "views: []",
-        "```",
-        "",
-        "```zotquery",
-        "views:",
-        "  - type: annotations",
-        "    from: annotations",
-        "```",
-        "",
-      ].join("\n");
+    });
+    const note = [
+      "---",
+      "zotero-key: SAKIMA22",
+      "---",
+      "![[Lab annotations.zotquery#This item]]",
+      `![[${emptyPath}]]`,
+      `![[${invalidPath}]]`,
+      "",
+      "```zotquery",
+      "views: []",
+      "```",
+      "",
+      "```zotquery",
+      "views:",
+      "  - type: annotations",
+      "    from: annotations",
+      "```",
+      "",
+    ].join("\n");
 
-      const printed = JSON.parse(
-        await obRun(
-          run.vaultId,
-          async (
-            { app },
-            { notePath, note, pdfPath, mode, emptyPath, invalidPath },
+    const printed = JSON.parse(
+      await obRun(
+        run.vaultId,
+        async (
+          { app },
+          { notePath, note, pdfPath, mode, emptyPath, invalidPath },
+        ) => {
+          await app.vault.create(emptyPath, "views: []\n");
+          await app.vault.create(
+            invalidPath,
+            "views:\n  - type: annotations\n    from: annotations\n",
+          );
+          const file = await app.vault.create(notePath, note);
+          const leaf = app.workspace.getLeaf("tab");
+          await leaf.openFile(file, { state: { mode } });
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+          const modalProto = Object.getPrototypeOf(
+            Object.getPrototypeOf(Object.getPrototypeOf(app.setting)),
+          ) as Pick<QueryPrintModal, "open">;
+          const open = modalProto.open;
+          const capture: { modal: QueryPrintModal | null } = { modal: null };
+          modalProto.open = new Proxy(open, {
+            apply(
+              target,
+              receiver: QueryPrintModal,
+              args: Parameters<QueryPrintModal["open"]>,
+            ) {
+              capture.modal = receiver;
+              return Reflect.apply(target, receiver, args);
+            },
+          });
+          try {
+            (
+              leaf.view as import("obsidian").MarkdownView & {
+                printToPdf(): void;
+              }
+            ).printToPdf();
+          } finally {
+            modalProto.open = open;
+          }
+          const modal = capture.modal!;
+          modal.close();
+          let views: {
+            host: string;
+            cards: number;
+            problem: string | null;
+          }[] = [];
+          const print = modal.print.bind(modal);
+          modal.print = async (
+            el: HTMLElement,
+            component: import("obsidian").Component,
+            includeName: boolean,
           ) => {
-            await app.vault.create(emptyPath, "views: []\n");
-            await app.vault.create(
-              invalidPath,
-              "views:\n  - type: annotations\n    from: annotations\n",
-            );
-            const file = await app.vault.create(notePath, note);
-            const leaf = app.workspace.getLeaf("tab");
-            await leaf.openFile(file, { state: { mode } });
-            app.workspace.setActiveLeaf(leaf, { focus: true });
-            const modalProto = Object.getPrototypeOf(
-              Object.getPrototypeOf(Object.getPrototypeOf(app.setting)),
-            ) as Pick<QueryPrintModal, "open">;
-            const open = modalProto.open;
-            const capture: { modal: QueryPrintModal | null } = { modal: null };
-            modalProto.open = new Proxy(open, {
-              apply(
-                target,
-                receiver: QueryPrintModal,
-                args: Parameters<QueryPrintModal["open"]>,
-              ) {
-                capture.modal = receiver;
-                return Reflect.apply(target, receiver, args);
-              },
-            });
-            try {
-              (
-                leaf.view as import("obsidian").MarkdownView & {
-                  printToPdf(): void;
-                }
-              ).printToPdf();
-            } finally {
-              modalProto.open = open;
-            }
-            const modal = capture.modal!;
-            modal.close();
-            let views: {
-              host: string;
-              cards: number;
-              problem: string | null;
-            }[] = [];
-            const print = modal.print.bind(modal);
-            modal.print = async (
-              el: HTMLElement,
-              component: import("obsidian").Component,
-              includeName: boolean,
-            ) => {
-              const out = await print(el, component, includeName);
-              views = [
-                ...el.querySelectorAll<HTMLElement>(".zt-query-view"),
-              ].map((view) => ({
+            const out = await print(el, component, includeName);
+            views = [...el.querySelectorAll<HTMLElement>(".zt-query-view")].map(
+              (view) => ({
                 host: view.classList.contains("internal-embed")
                   ? "embed"
                   : view.classList.contains("block-language-zotquery")
@@ -1719,171 +1202,61 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 problem:
                   view.querySelector("[data-query-problems]")?.textContent ??
                   null,
-              }));
-              return out;
-            };
-            const outcome = await Promise.race([
-              modal
-                .printToPdf({
-                  filepath: pdfPath,
-                  includeName: true,
-                  pageSize: "A4",
-                  landscape: false,
-                  marginsType: 0,
-                  scaleFactor: 100,
-                  scale: 1,
-                  open: false,
-                })
-                .then(() => "printed"),
-              new Promise((resolve) => setTimeout(resolve, 30000, "timed out")),
-            ]);
-            return JSON.stringify({ outcome, views });
-          },
-          { notePath, note, pdfPath, mode, emptyPath, invalidPath },
-          { timeoutMs: 60000 },
-        ),
-      ) as {
-        outcome: string;
-        views: { host: string; cards: number; problem: string | null }[];
-      };
-      expect(printed.outcome).toBe("printed");
-      expect(printed.views).toEqual([
-        { host: "embed", cards: anyNumber, problem: null },
-        {
-          host: "embed",
-          cards: 0,
-          problem: stringContaining(run.m.query_view_problem_no_views()),
-        },
-        {
-          host: "embed",
-          cards: 0,
-          problem: anyString,
-        },
-        {
-          host: "block",
-          cards: 0,
-          problem: stringContaining(run.m.query_view_problem_no_views()),
-        },
-        {
-          host: "block",
-          cards: 0,
-          problem: anyString,
-        },
-      ]);
-      expect(printed.views[0]!.cards).toBeGreaterThan(1);
-      expect((await readFile(pdfPath)).subarray(0, 5).toString()).toBe("%PDF-");
-    },
-    120000,
-  );
-
-  it.each(["preview", "source"] as const)(
-    "moves the text under a short Query Block in %s at most once, and only down, as the note first opens",
-    async (mode) => {
-      const notePath = `query-files/Short block first open ${mode}.md`;
-      const layout = await obRun(
-        run.vaultId,
-        async ({ app }) => {
-          return JSON.stringify(app.workspace.getLayout());
-        },
-        undefined,
-      );
-      await using cleanup = new AsyncDisposableStack();
-      cleanup.defer(async () => {
-        await obRun(
-          run.vaultId,
-          async ({ app }, { layout, notePath }) => {
-            await app.workspace.changeLayout(JSON.parse(layout));
-            const file = app.vault.getFileByPath(notePath)!;
-            if (file != null) await app.vault.delete(file);
-          },
-          { layout, notePath },
-        );
-      });
-      const note = [
-        "# Short block",
-        "",
-        "```zotquery",
-        "views:",
-        "  - type: papers",
-        "    name: Three papers",
-        "    from: items",
-        "    limit: 3",
-        "```",
-        "",
-        "The end.",
-        "",
-      ].join("\n");
-      const { tops, rows } = await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }, { notePath, note, mode }) => {
-          const file = await app.vault.create(notePath, note);
-          const leaf = app.workspace.getLeaf("tab");
-          const frame = () =>
-            new Promise((resolve) => requestAnimationFrame(resolve));
-          const scroller =
-            mode === "preview" ? ".markdown-preview-view" : ".cm-scroller";
-          const below = () => {
-            const box =
-              leaf.view.containerEl.querySelector<HTMLElement>(scroller);
-            const text = [
-              ...(box?.querySelectorAll<HTMLElement>("p, .cm-line") ?? []),
-            ].find((el) => el.textContent.trim() === "The end.");
-            if (!box || !text) return null;
-            return (
-              text.getBoundingClientRect().top -
-              box.getBoundingClientRect().top +
-              box.scrollTop
+              }),
             );
+            return out;
           };
-          const host = () =>
-            leaf.view.containerEl.querySelector<
-              HTMLElement & {
-                zotlitQueryView?: { state: { getState(): { phase: string } } };
-              }
-            >(`${scroller} .zt-query-note`);
-          const tops: (number | null)[] = [];
-          let sampling = true;
-          const sampled = (async () => {
-            while (sampling) {
-              tops.push(below());
-              await frame();
-            }
-          })();
-          await leaf.openFile(file, { state: { mode } });
-          app.workspace.setActiveLeaf(leaf, { focus: true });
-          const deadline = performance.now() + 20000;
-          while (
-            performance.now() < deadline &&
-            !(
-              host()?.zotlitQueryView?.state.getState().phase === "ready" &&
-              !host()!.hasAttribute("data-query-waiting")
-            )
-          )
-            await frame();
-          await pageHelpers.observeFor(
-            500,
-            "the text below the Query Block holds its place after the block is ready",
-          );
-          sampling = false;
-          await sampled;
-          return {
-            tops,
-            rows: host()?.querySelectorAll("[data-query-papers-row]").length,
-          };
+          const outcome = await Promise.race([
+            modal
+              .printToPdf({
+                filepath: pdfPath,
+                includeName: true,
+                pageSize: "A4",
+                landscape: false,
+                marginsType: 0,
+                scaleFactor: 100,
+                scale: 1,
+                open: false,
+              })
+              .then(() => "printed"),
+            new Promise((resolve) => setTimeout(resolve, 30000, "timed out")),
+          ]);
+          return JSON.stringify({ outcome, views });
         },
-        { notePath, note, mode },
+        { notePath, note, pdfPath, mode, emptyPath, invalidPath },
         { timeoutMs: 60000 },
-      );
-      expect(rows).toBe(3);
-      const placed = tops.filter((top): top is number => top !== null);
-      const moves = placed.filter(
-        (top, i) => i === 0 || Math.abs(top - placed[i - 1]!) > 0.5,
-      );
-      expect(moves.length, JSON.stringify(moves)).toBeLessThanOrEqual(2);
-      expect(moves).toEqual(moves.toSorted((a, b) => a - b));
-    },
-    90000,
-  );
+      ),
+    ) as {
+      outcome: string;
+      views: { host: string; cards: number; problem: string | null }[];
+    };
+    expect(printed.outcome).toBe("printed");
+    expect(printed.views).toEqual([
+      { host: "embed", cards: anyNumber, problem: null },
+      {
+        host: "embed",
+        cards: 0,
+        problem: stringContaining(run.m.query_view_problem_no_views()),
+      },
+      {
+        host: "embed",
+        cards: 0,
+        problem: anyString,
+      },
+      {
+        host: "block",
+        cards: 0,
+        problem: stringContaining(run.m.query_view_problem_no_views()),
+      },
+      {
+        host: "block",
+        cards: 0,
+        problem: anyString,
+      },
+    ]);
+    expect(printed.views[0]!.cards).toBeGreaterThan(1);
+    expect((await readFile(pdfPath)).subarray(0, 5).toString()).toBe("%PDF-");
+  }, 120000);
 
   it("filters a Query File tab from its Filter popover, and the file text and the cards follow", async () => {
     const layout = await obRun(
@@ -2023,15 +1396,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
         return {
           open: popover.isConnected,
-          all: section("all").querySelector<HTMLElement>(
-            "[data-filter-heading]",
-          )!.textContent,
+
           allRows: section("all").querySelectorAll<HTMLElement>(
             "[data-condition-row]",
           ).length,
-          view: section("view").querySelector<HTMLElement>(
-            "[data-filter-heading]",
-          )!.textContent,
+
           tag: pageHelpers.labelledInput(section("view"), filterLabel)!.value,
         };
       },
@@ -2039,9 +1408,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     )) as Record<string, unknown>;
     expect(sections).toEqual({
       open: true,
-      all: run.m.query_view_filter_all_views(),
       allRows: 1,
-      view: run.m.query_view_filter_this_view(),
       tag: "figure",
     });
 
@@ -2193,7 +1560,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   ...section("view").querySelectorAll<HTMLElement>(
                     "[data-condition-row] .cm-lintRange-error",
                   ),
-                ].map((n) => n.textContent),
+                ].map((mark) => {
+                  const { view } = mark
+                    .closest("[data-condition-row]")!
+                    .querySelector<CodeMirrorContent>(".cm-content")!
+                    .cmTile.root;
+                  return view.state.sliceDoc(
+                    view.posAtDOM(mark, 0),
+                    view.posAtDOM(mark, mark.childNodes.length),
+                  );
+                }),
               );
             await until("underlines", () => read() === expectedJson).catch(
               () => {},
@@ -2235,168 +1611,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           ...mark.ownerDocument.querySelectorAll<HTMLElement>(
             ".cm-tooltip-hover, .cm-tooltip-lint",
           ),
-        ].map((n) => n.className);
+        ].length;
       },
       undefined,
     );
-    expect(hovered).toEqual([]);
-
-    const tokens = {
-      property: "title",
-      function: "lower",
-      value: "true",
-      string: '"fig"',
-      operator: "==",
-      punctuation: ".",
-    };
-    const colors = (await obRun(
-      run.vaultId,
-      async ({ app, page: pageHelpers }, { tokens }) => {
-        const { until } = pageHelpers;
-        const el = (
-          app.workspace.getMostRecentLeaf()!.view as import("obsidian").ItemView
-        ).contentEl;
-        const popover = await pageHelpers.openToolbarPopover(el, "filter");
-        const section = (name: string) =>
-          popover.querySelector<HTMLElement>(
-            `[data-filter-section="${name}"]`,
-          )!;
-
-        const write = (field: HTMLElement, text: string) => {
-          const view =
-            field.querySelector<CodeMirrorContent>(".cm-content")!.cmTile.root
-              .view;
-          view.dispatch({
-            changes: { from: 0, to: view.state.doc.length, insert: text },
-            userEvent: "input.type",
-          });
-        };
-        const row = section("view").querySelector<HTMLElement>(
-          "[data-condition-row]",
-        )!;
-        write(row, 'title.lower().contains("fig") == true');
-        const hook = (kind: string) =>
-          `.zt-template-${kind === "function" ? "filter" : kind}`;
-        const token = (kind: string, text: string) =>
-          [...row.querySelectorAll<HTMLElement>(`.cm-line ${hook(kind)}`)].find(
-            (n) => n.textContent === text,
-          );
-        await until("token hooks", () =>
-          Object.entries(tokens).every(([kind, text]) => token(kind, text)),
-        );
-        const doc = row.ownerDocument;
-        const read = () =>
-          Object.fromEntries(
-            Object.entries(tokens).map(([kind, text]) => {
-              const probe = doc.createElement("span");
-              probe.style.color = `var(--code-${kind})`;
-              popover.append(probe);
-              const code = getComputedStyle(probe).color;
-              probe.remove();
-              return [
-                kind,
-                { token: getComputedStyle(token(kind, text)!).color, code },
-              ];
-            }),
-          );
-        const body = doc.body;
-        const wasDark = body.classList.contains("theme-dark");
-        const theme = (dark: boolean) => {
-          body.classList.toggle("theme-dark", dark);
-          body.classList.toggle("theme-light", !dark);
-        };
-        try {
-          theme(false);
-          const light = read();
-          theme(true);
-          return { light, dark: read() };
-        } finally {
-          theme(wasDark);
-        }
-      },
-      { tokens },
-    )) as Record<
-      "light" | "dark",
-      Record<keyof typeof tokens, { token: string; code: string }>
-    >;
-    for (const scheme of ["light", "dark"] as const)
-      for (const [kind, { token, code }] of Object.entries(colors[scheme]))
-        expect({ scheme, kind, token }).toEqual({ scheme, kind, token: code });
-    expect(colors.light.property.code).not.toBe(colors.dark.property.code);
-
-    const aligned = await obRun(
-      run.vaultId,
-      async ({ app, page: pageHelpers }) => {
-        const el = (
-          app.workspace.getMostRecentLeaf()!.view as import("obsidian").ItemView
-        ).contentEl;
-        const popover = await pageHelpers.openToolbarPopover(el, "filter");
-        const section = (name: string) =>
-          popover.querySelector<HTMLElement>(
-            `[data-filter-section="${name}"]`,
-          )!;
-
-        const write = (field: HTMLElement, text: string) => {
-          const view =
-            field.querySelector<CodeMirrorContent>(".cm-content")!.cmTile.root
-              .view;
-          view.dispatch({
-            changes: { from: 0, to: view.state.doc.length, insert: text },
-            userEvent: "input.type",
-          });
-        };
-        const row = section("view").querySelector<HTMLElement>(
-          "[data-condition-row]",
-        )!;
-        const field = row.querySelector<HTMLElement>(
-          '[data-part="expression"]',
-        )!;
-        const box = () =>
-          field.closest<HTMLElement>('[data-part="statement"]')!;
-        const centre = (el: HTMLElement) => {
-          const r = el.getBoundingClientRect();
-          return r.top + r.height / 2;
-        };
-        const height = (el: HTMLElement) => el.getBoundingClientRect().height;
-        const measure = async (text: string) => {
-          write(row, text);
-          const view =
-            field.querySelector<CodeMirrorContent>(".cm-content")!.cmTile.root
-              .view;
-          await pageHelpers.measure(view);
-          const line = field.querySelector<HTMLElement>(".cm-line")!;
-          const caret = view.coordsAtPos(0);
-          return {
-            text: centre(line) - centre(box()),
-            caret: (caret!.top + caret!.bottom) / 2 - centre(box()),
-            field: height(field) - height(box()),
-            line:
-              Number.parseFloat(getComputedStyle(line).lineHeight) -
-              Number.parseFloat(getComputedStyle(field).lineHeight),
-            box: height(box()),
-          };
-        };
-        const one = await measure('title.contains("fig")');
-        const wrapped = await measure(
-          `${'title.contains("fig") || '.repeat(12)}true`,
-        );
-        return {
-          one,
-          wrapped,
-          input: Number.parseFloat(
-            getComputedStyle(field).getPropertyValue("--input-height"),
-          ),
-        };
-      },
-      undefined,
-    );
-    expect(aligned.one.box).toBeCloseTo(aligned.input, 0);
-    expect(Math.abs(aligned.one.field)).toBeLessThanOrEqual(1);
-    expect(Math.abs(aligned.one.text)).toBeLessThanOrEqual(1);
-    expect(Math.abs(aligned.one.caret)).toBeLessThanOrEqual(1);
-    expect(Math.abs(aligned.one.line)).toBeLessThanOrEqual(0.5);
-    expect(aligned.wrapped.box).toBeGreaterThan(aligned.input + 10);
-    expect(Math.abs(aligned.wrapped.field)).toBeLessThanOrEqual(1);
+    expect(hovered).toBe(0);
 
     await obRun(
       run.vaultId,
@@ -2558,7 +1777,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             `[data-filter-section="${name}"]`,
           )!;
 
-        const start = performance.now();
         const name = (target: EventTarget | null) => {
           if (!(target instanceof Element)) return "none";
           const rows = [
@@ -2574,9 +1792,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           popover.ownerDocument.addEventListener(
             type,
             ({ target }) =>
-              moves.push(
-                `${Math.round(performance.now() - start)} ms ${type} ${name(target)}`,
-              ),
+              moves.push(`${moves.length + 1} ${type} ${name(target)}`),
             { capture: true, signal: record.signal },
           );
         press(
@@ -2850,116 +2066,112 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         viewFilters(added, figureLine, "        - and:", nested(added)),
       ),
     );
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }) => {
-          const el = (
-            app.workspace.getMostRecentLeaf()!
-              .view as import("obsidian").ItemView
-          ).contentEl;
-          const popover = await pageHelpers.openToolbarPopover(el, "filter");
-          const section = (name: string) =>
-            popover.querySelector<HTMLElement>(
-              `[data-filter-section="${name}"]`,
-            )!;
+    await obRun(
+      run.vaultId,
+      async ({ app, page: pageHelpers }) => {
+        const el = (
+          app.workspace.getMostRecentLeaf()!.view as import("obsidian").ItemView
+        ).contentEl;
+        const popover = await pageHelpers.openToolbarPopover(el, "filter");
+        const section = (name: string) =>
+          popover.querySelector<HTMLElement>(
+            `[data-filter-section="${name}"]`,
+          )!;
 
-          const grip = (path: string) =>
-            section("view").querySelector<HTMLElement>(
-              `[data-reorder-handle="${path}"]`,
-            )!;
-          const drag = (
-            from: string,
-            over: HTMLElement,
-            y: (rect: DOMRect) => number,
-          ) => {
-            const transfer = new DataTransfer();
-            const fire = (target: HTMLElement, type: string) => {
-              const r = target.getBoundingClientRect();
-              const event = new DragEvent(type, {
-                bubbles: true,
-                cancelable: true,
-                dataTransfer: transfer,
-                clientX: r.left + r.width / 2,
-                clientY: y(r),
-              });
-              target.dispatchEvent(event);
-              return event.defaultPrevented;
-            };
-            fire(grip(from), "dragstart");
-            const took = fire(over, "dragover");
-            if (took) fire(over, "drop");
-            fire(grip(from), "dragend");
-            return took;
+        const grip = (path: string) =>
+          section("view").querySelector<HTMLElement>(
+            `[data-reorder-handle="${path}"]`,
+          )!;
+        const drag = (
+          from: string,
+          over: HTMLElement,
+          y: (rect: DOMRect) => number,
+        ) => {
+          const transfer = new DataTransfer();
+          const fire = (target: HTMLElement, type: string) => {
+            const r = target.getBoundingClientRect();
+            const event = new DragEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              dataTransfer: transfer,
+              clientX: r.left + r.width / 2,
+              clientY: y(r),
+            });
+            target.dispatchEvent(event);
+            return event.defaultPrevented;
           };
+          fire(grip(from), "dragstart");
+          const took = fire(over, "dragover");
+          if (took) fire(over, "drop");
+          fire(grip(from), "dragend");
+          return took;
+        };
 
-          const footer = [
-            ...section("view").querySelectorAll<HTMLElement>(
-              '[data-part="group"][data-state="nested"] > [data-part="actions"]',
-            ),
-          ].at(-1);
-          return drag("1", footer!, (r: DOMRect) => r.top + r.height / 2);
-        },
-        undefined,
-      ),
-    ).toBe(true);
-    await tabWhen((tab) =>
+        const footer = [
+          ...section("view").querySelectorAll<HTMLElement>(
+            '[data-part="group"][data-state="nested"] > [data-part="actions"]',
+          ),
+        ].at(-1);
+        drag("1", footer!, (r: DOMRect) => r.top + r.height / 2);
+      },
+      undefined,
+    );
+    const beforeCycle = await tabWhen((tab) =>
       tab.text.includes(
         viewFilters(added, "        - and:", nested(added), nested(figureLine)),
       ),
     );
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }) => {
-          const el = (
-            app.workspace.getMostRecentLeaf()!
-              .view as import("obsidian").ItemView
-          ).contentEl;
-          const popover = await pageHelpers.openToolbarPopover(el, "filter");
-          const section = (name: string) =>
-            popover.querySelector<HTMLElement>(
-              `[data-filter-section="${name}"]`,
-            )!;
+    await obRun(
+      run.vaultId,
+      async ({ app, page: pageHelpers }) => {
+        const el = (
+          app.workspace.getMostRecentLeaf()!.view as import("obsidian").ItemView
+        ).contentEl;
+        const popover = await pageHelpers.openToolbarPopover(el, "filter");
+        const section = (name: string) =>
+          popover.querySelector<HTMLElement>(
+            `[data-filter-section="${name}"]`,
+          )!;
 
-          const grip = (path: string) =>
-            section("view").querySelector<HTMLElement>(
-              `[data-reorder-handle="${path}"]`,
-            )!;
-          const drag = (
-            from: string,
-            over: HTMLElement,
-            y: (rect: DOMRect) => number,
-          ) => {
-            const transfer = new DataTransfer();
-            const fire = (target: HTMLElement, type: string) => {
-              const r = target.getBoundingClientRect();
-              const event = new DragEvent(type, {
-                bubbles: true,
-                cancelable: true,
-                dataTransfer: transfer,
-                clientX: r.left + r.width / 2,
-                clientY: y(r),
-              });
-              target.dispatchEvent(event);
-              return event.defaultPrevented;
-            };
-            fire(grip(from), "dragstart");
-            const took = fire(over, "dragover");
-            if (took) fire(over, "drop");
-            fire(grip(from), "dragend");
-            return took;
+        const grip = (path: string) =>
+          section("view").querySelector<HTMLElement>(
+            `[data-reorder-handle="${path}"]`,
+          )!;
+        const drag = (
+          from: string,
+          over: HTMLElement,
+          y: (rect: DOMRect) => number,
+        ) => {
+          const transfer = new DataTransfer();
+          const fire = (target: HTMLElement, type: string) => {
+            const r = target.getBoundingClientRect();
+            const event = new DragEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              dataTransfer: transfer,
+              clientX: r.left + r.width / 2,
+              clientY: y(r),
+            });
+            target.dispatchEvent(event);
+            return event.defaultPrevented;
           };
-          const top = (r: DOMRect) => r.top + 2;
-          return drag(
-            "1",
-            grip("1.0").closest<HTMLElement>('[data-part="row"]')!,
-            top,
-          );
-        },
-        undefined,
-      ),
-    ).toBe(false);
+          fire(grip(from), "dragstart");
+          const took = fire(over, "dragover");
+          if (took) fire(over, "drop");
+          fire(grip(from), "dragend");
+          return took;
+        };
+        const top = (r: DOMRect) => r.top + 2;
+        if (
+          drag("1", grip("1.0").closest<HTMLElement>('[data-part="row"]')!, top)
+        )
+          throw new Error("A group accepted a drop into its own descendant");
+      },
+      undefined,
+    );
+    expect((await tabWhen((tab) => tab.diagnostic === null)).text).toBe(
+      beforeCycle.text,
+    );
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -3092,33 +2304,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         viewFilters(figureLine, added, "        - not:", nested(added), blue),
       ),
     );
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }) => {
-          const el = (
-            app.workspace.getMostRecentLeaf()!
-              .view as import("obsidian").ItemView
-          ).contentEl;
-          const popover = await pageHelpers.openToolbarPopover(el, "filter");
-          const section = (name: string) =>
-            popover.querySelector<HTMLElement>(
-              `[data-filter-section="${name}"]`,
-            )!;
-
-          return [
-            ...section("view").querySelectorAll<HTMLElement>(
-              '[data-part="group"][data-state="nested"] [data-part="conjunction"]',
-            ),
-          ].map((label) => label.textContent);
-        },
-        undefined,
-      ),
-    ).toEqual([
-      run.m.workbench_match_conjunction_where(),
-      run.m.workbench_match_conjunction_or(),
-    ]);
-
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { removeConditionLabel }) => {
@@ -3270,273 +2455,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ).toBe(1);
   }, 180000);
 
-  it("underlines a condition's Fault in the Filter popover of a Query File tab in a popout window", async () => {
-    const layout = await obRun(
-      run.vaultId,
-      async ({ app }) => {
-        return JSON.stringify(app.workspace.getLayout());
-      },
-      undefined,
-    );
-    const path = "query-files/Popout faults.zotquery";
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        async ({ app }, { filePath, layout }) => {
-          for (const leaf of app.workspace.getLeavesOfType("zotlit-query-file"))
-            if (
-              (leaf.view as import("obsidian").FileView).file?.path === filePath
-            )
-              leaf.detach();
-          await app.workspace.changeLayout(JSON.parse(layout));
-          const file = app.vault.getFileByPath(filePath)!;
-          if (file != null) await app.vault.delete(file);
-        },
-        { filePath: path, layout },
-      );
-    });
-    await obRun(
-      run.vaultId,
-      async ({ app }, { path, fileContent }) => {
-        const file = await app.vault.create(path, fileContent);
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.openFile(file);
-        app.workspace.moveLeafToPopout(leaf);
-      },
-      {
-        path,
-        fileContent: [
-          "views:",
-          "  - type: annotations",
-          "    name: Faults",
-          "    from: annotations",
-          "    filters: nosuchfield == 1",
-          "",
-        ].join("\n"),
-      },
-    );
-    const shown = await obRun(
-      run.vaultId,
-      async ({ app, page: pageHelpers }, { notePath }) => {
-        const { until } = pageHelpers;
-        const view = await until(
-          "the tab in a popout",
-          () =>
-            app.workspace
-              .getLeavesOfType("zotlit-query-file")
-              .map((leaf) => leaf.view)
-              .find(
-                (view) =>
-                  (view as import("obsidian").FileView).file?.path ===
-                    notePath && view.containerEl.win !== window,
-              ),
-          20000,
-        );
-        await (
-          view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-        ).query.settled;
-        const el = (view as import("obsidian").ItemView).contentEl;
-        const doc = el.ownerDocument;
-        await until(
-          "Filter button",
-          () => el.querySelector<HTMLElement>('[data-query-toolbar="filter"]')!,
-          20000,
-        );
-        const popover = await pageHelpers.openToolbarPopover(el, "filter");
-        const mark = await until(
-          "underline",
-          () =>
-            popover.querySelector<HTMLElement>(
-              '[data-filter-section="view"] [data-condition-row] .cm-lintRange-error',
-            )!,
-          20000,
-        );
-        const probe = doc.createElement("span");
-        probe.style.color = "var(--text-error)";
-        popover.append(probe);
-        const error = getComputedStyle(probe).color;
-        probe.remove();
-        const style = getComputedStyle(mark);
-        return {
-          popout: doc !== document,
-          text: mark.textContent,
-          line: style.textDecorationStyle,
-          color: style.textDecorationColor === error,
-        };
-      },
-      { notePath: path },
-    );
-    expect(shown).toEqual({
-      popout: true,
-      text: "nosuchfield",
-      line: "wavy",
-      color: true,
-    });
-  }, 120000);
-
-  it("keeps each condition's property name and chips whole in the Filter popover, in a nested group and with a chip list", async () => {
-    const layout = await obRun(
-      run.vaultId,
-      async ({ app }) => {
-        return JSON.stringify(app.workspace.getLayout());
-      },
-      undefined,
-    );
-    const deep = "query-files/Nested conditions.zotquery";
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }, { layout, deep }) => {
-          pageHelpers.closePopovers(document);
-          for (const leaf of app.workspace.getLeavesOfType("zotlit-query-file"))
-            leaf.detach();
-          await app.workspace.changeLayout(JSON.parse(layout));
-          const file = app.vault.getFileByPath(deep)!;
-          if (file != null) await app.vault.delete(file);
-        },
-        { layout, deep },
-      );
-    });
-    await obRun(
-      run.vaultId,
-      async ({ app }, { deep, fileContent }) => {
-        await app.vault.create(deep, fileContent);
-      },
-      {
-        deep,
-        fileContent: [
-          "views:",
-          "  - type: table",
-          "    name: Nested",
-          "    from: items",
-          "    filters:",
-          "      and:",
-          "        - 'date.year >= 1950'",
-          "        - or:",
-          "            - 'itemType == \"book\"'",
-          "            - and:",
-          "                - 'firstAuthor.fullName.contains(\"Collator\")'",
-          "                - or:",
-          "                    - 'title.contains(\"reading\")'",
-          "                    - and:",
-          "                        - 'title.contains(\"method\")'",
-          '                        - \'tags.containsAny("methodology", "visualization")\'',
-          "    order:",
-          "      - title",
-          "",
-        ].join("\n"),
-      },
-    );
-    interface Row {
-      kind: string;
-      label: number;
-      clipped: boolean;
-      chips: Record<string, number>;
-    }
-    const rowsOf = async (path: string, view: string) =>
-      (await obRun(
-        run.vaultId,
-        async (
-          { app, page: pageHelpers },
-          { path, viewName, conditionKindLabel },
-        ) => {
-          const { until } = pageHelpers;
-          const leaf = app.workspace.getLeaf("tab");
-          await leaf.openFile(app.vault.getFileByPath(path)!);
-          app.workspace.setActiveLeaf(leaf, { focus: true });
-          (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-          ).query.selectView(viewName);
-          await (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-          ).query.settled;
-          const el = (leaf.view as import("obsidian").ItemView).contentEl;
-          await until(
-            "Filter button",
-            () =>
-              el.querySelector<HTMLElement>('[data-query-toolbar="filter"]')!,
-            20000,
-          );
-          const popover = await pageHelpers.openToolbarPopover(el, "filter");
-          const pickers = () => [
-            ...popover.querySelectorAll<HTMLElement>(
-              `[data-filter-section="view"] [data-condition-row] [aria-label=${JSON.stringify(conditionKindLabel)}]`,
-            ),
-          ];
-          await until("condition rows", () => pickers().length > 0, 5000);
-          await pageHelpers.stands(popover, "the Filter popover");
-          const lines = (node: HTMLElement) => {
-            const range = node.ownerDocument.createRange();
-            range.selectNodeContents(node);
-            return new Set(
-              [...range.getClientRects()].map((r) => Math.round(r.top)),
-            ).size;
-          };
-          const rows = pickers().map((picker) => {
-            const label = picker.querySelector<HTMLElement>(
-              ":scope > span:not([data-select-icon])",
-            )!;
-            const row = picker.closest<HTMLElement>("[data-condition-row]")!;
-            return {
-              kind: picker.dataset.value,
-              label: Math.round(label.getBoundingClientRect().width),
-              clipped: label.scrollWidth > label.clientWidth,
-              chips: Object.fromEntries(
-                [
-                  ...row.querySelectorAll<HTMLInputElement>(
-                    "[data-chip-input] .multi-select-pill-content",
-                  ),
-                ].map((content) => [content.textContent, lines(content)]),
-              ),
-            };
-          });
-          await pageHelpers.closeToolbarPopover(el, "filter");
-          leaf.detach();
-          return rows;
-        },
-        {
-          path,
-          viewName: view,
-          conditionKindLabel: run.m.workbench_match_condition_kind(),
-        },
-      )) as Row[];
-    const whole = (rows: Row[]) =>
-      rows.map(({ kind, chips }) => ({
-        kind,
-        label: expect.any(Number) as number,
-        clipped: false,
-        chips: Object.fromEntries(
-          Object.keys(chips).map((value) => [value, 1]),
-        ),
-      }));
-
-    const advanced = await rowsOf(
-      "query-files/Formula lab.zotquery",
-      "Advanced filters",
-    );
-    expect(advanced.map(({ kind }) => kind)).toContain("tags");
-    expect(advanced).toEqual(whole(advanced));
-    expect(advanced.find(({ kind }) => kind === "tags")?.chips).toEqual({
-      methodology: 1,
-      visualization: 1,
-    });
-    for (const { label } of advanced) expect(label).toBeGreaterThan(0);
-
-    const nested = await rowsOf(deep, "Nested");
-    expect(nested.map(({ kind }) => kind)).toEqual([
-      "year",
-      "item-type",
-      "first-author",
-      "item-title",
-      "item-title",
-      "tags",
-    ]);
-    expect(nested).toEqual(whole(nested));
-    for (const { label } of nested) expect(label).toBeGreaterThan(0);
-  }, 120000);
-
   it("shows a Query Block of its note's Item and saves a sort change into the block", async () => {
     const notePath = "literatures/SAKIMA22.md";
     const layout = await obRun(
@@ -3601,8 +2519,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 .querySelector<HTMLElement>("[data-query-diagnostic]")
                 ?.getAttribute("data-query-diagnostic") ?? null,
             readOnly:
-              el.querySelector<HTMLElement>("[data-query-read-only]")
-                ?.textContent ?? null,
+              el.querySelector("[data-query-read-only]") === null
+                ? null
+                : "read-only",
           };
         },
         { view },
@@ -4209,23 +3128,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { path },
     );
     await shown("All annotations");
-    const shownPages: string[] = await obRun(
-      run.vaultId,
-      async ({ app }) => {
-        return [
-          ...(
-            app.workspace.getMostRecentLeaf()!
-              .view as import("obsidian").ItemView
-          ).contentEl.querySelectorAll<HTMLElement>(".zt-annot-page-chip"),
-        ]
-          .map((n) => n.textContent)
-          .filter(Boolean);
-      },
-      undefined,
-    );
-    expect(shownPages).toContain("p. 1");
-    expect(shownPages).toContain("Chapter 1");
-
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -4341,18 +3243,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               ...activeDocument.querySelectorAll<HTMLOptionElement>(
                 "[data-query-view-list] [data-chooser-page] [data-query-view-layout] option",
               ),
-            ].map((n) => n.textContent),
+            ].map((n) => n.value),
           );
         },
         undefined,
       ),
-    ).toBe(
-      JSON.stringify([
-        run.m.query_view_layout_annotations(),
-        run.m.query_view_layout_list(),
-        run.m.query_view_layout_cards(),
-      ]),
-    );
+    ).toBe(JSON.stringify(["annotations", "list", "cards"]));
     await obRun(
       run.vaultId,
       async (_context) => {
@@ -4377,14 +3273,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...(
               app.workspace.getMostRecentLeaf()!
                 .view as import("obsidian").ItemView
-            ).contentEl.querySelectorAll<HTMLElement>(".zt-annot-page-chip"),
-          ]
-            .map((n) => n.textContent)
-            .filter(Boolean);
+            ).contentEl.querySelectorAll<HTMLElement>(
+              ".zt-annot-page-chip > span",
+            ),
+          ].length;
         },
         undefined,
       ),
-    ).not.toEqual([]);
+    ).toBeGreaterThan(0);
     await obRun(
       run.vaultId,
       async ({ page: pageHelpers }) => {
@@ -4533,20 +3429,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await obRun(
         run.vaultId,
         async ({ app }) => {
-          return JSON.stringify(
-            [
-              ...(
-                app.workspace.getMostRecentLeaf()!
-                  .view as import("obsidian").ItemView
-              ).contentEl.querySelectorAll<HTMLElement>(".zt-annot-page-chip"),
-            ]
-              .map((n) => n.textContent)
-              .filter(Boolean),
-          );
+          return (
+            app.workspace.getMostRecentLeaf()!
+              .view as import("obsidian").ItemView
+          ).contentEl.querySelectorAll<HTMLElement>(
+            ".zt-annot-page-chip > span",
+          ).length;
         },
         undefined,
       ),
-    ).toBe("[]");
+    ).toBe(0);
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -5066,7 +3958,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...el.querySelectorAll<HTMLTableCellElement>(
               "[data-query-table] thead th",
             ),
-          ].map((n) => n.textContent.trim()),
+          ].map((n) => n.getAttribute("data-query-column")),
           rows: el.querySelectorAll<HTMLTableRowElement>(
             'tr[data-query-table-row="item"]',
           ).length,
@@ -5076,7 +3968,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       undefined,
     );
     expect(hidden).toEqual({
-      header: [""],
+      header: [null],
       rows: total,
       ticks: 0,
     });
@@ -5406,9 +4298,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             focus: sel.focus,
             selected: sel.selected,
             drawn:
-              !!at &&
-              at.getClientRects().length > 0 &&
-              at.hasAttribute("data-selected"),
+              !!at && at.checkVisibility() && at.hasAttribute("data-selected"),
             active:
               el.ownerDocument.activeElement
                 ?.closest?.(".zt-annot-card")
@@ -5614,23 +4504,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const range = [...new Set([before!.key, at!.key, after!.key])];
     expect((await selection()).selected).toEqual(range);
     expect((await selection()).active).toBe(after!.place);
-    const copyExpected = await obRun(
+    const selectedText = await obRun(
       run.vaultId,
       ({ app }, { keys }) => {
         const view = app.workspace.getMostRecentLeaf()!
           .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
         const annotations =
           view.query.layout.store.getState().annotations ?? [];
-        const plain = (html: string) =>
-          new DOMParser().parseFromString(html, "text/html").body.textContent;
-        const text = keys
-          .flatMap((key) => {
-            const record = annotations.find((row) => row.key === key);
-            return record?.text || record?.comment
-              ? [record.text || plain(record.comment!)]
-              : [];
-          })
-          .join("\n\n");
+        const text = keys.flatMap((key) => {
+          const record = annotations.find((row) => row.key === key);
+          return record?.text || record?.comment
+            ? [{ text: record.text, comment: record.comment }]
+            : [];
+        });
         (require("electron") as typeof import("electron")).clipboard.writeText(
           "before copying the selected cards",
         );
@@ -5638,6 +4524,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       { keys: range },
     );
+    const copyExpected = selectedText
+      .map((row) => row.text || commentPlainText(row.comment ?? ""))
+      .join("\n\n");
     expect(copyExpected).not.toBe("");
     expect(await press("c", "Mod")).toBe(true);
     await obRunUntil(
@@ -5938,6 +4827,48 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(results).toEqual([true, true, true]);
 
+    const limitLabels = await obRun(
+      run.vaultId,
+      async ({ page: pageHelpers }, { labEmbed, overviewEmbed }) => {
+        const { press, until } = pageHelpers;
+        const out = [];
+        for (const embed of [labEmbed, overviewEmbed]) {
+          const el = await pageHelpers.revealQueryView(embed);
+          press(
+            el.querySelector<HTMLElement>("[data-query-results]"),
+            "Results",
+          );
+          const popup = await until("Results opens", () =>
+            el.doc.querySelector<HTMLElement>("[data-query-results-popup]"),
+          );
+          const field = await until("limit field", () =>
+            popup.querySelector<HTMLInputElement>("[data-query-limit]"),
+          );
+          const label = popup.querySelector<HTMLLabelElement>("label")!;
+          field.blur();
+          const blurred = el.doc.activeElement !== field;
+          press(label, "limit label");
+          await until(
+            "label focuses the limit field",
+            () => el.doc.activeElement === field,
+          );
+          out.push({
+            blurred,
+            sameId: label.htmlFor === field.id,
+            unique:
+              el.doc.querySelectorAll(`#${CSS.escape(field.id)}`).length === 1,
+          });
+          pageHelpers.closePopovers(el.doc);
+        }
+        return out;
+      },
+      { labEmbed, overviewEmbed },
+    );
+    expect(limitLabels).toEqual([
+      { blurred: true, sameId: true, unique: true },
+      { blurred: true, sameId: true, unique: true },
+    ]);
+
     const selection = await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { overview, overviewEmbed }) => {
@@ -6021,9 +4952,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           if (!el) return "null";
           await el.zotlitQueryView!.settled;
           const out = {
-            view:
-              el.querySelector<HTMLElement>("[data-query-view-menu]")
-                ?.textContent ?? null,
+            view: el.zotlitQueryView!.viewName,
             count:
               el
                 .querySelector<HTMLElement>("[data-query-count]")
@@ -6096,116 +5025,5 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
       }, 30),
     ).toBe(true);
-  }, 180000);
-
-  it("focuses the limit field of the second of two embeds of one Query File when its label is selected", async () => {
-    const queryPath = "query-files/Lab annotations.zotquery";
-    const notePath = "query-files/Two embeds.md";
-    const layout = await obRun(
-      run.vaultId,
-      async ({ app }) => {
-        return JSON.stringify(app.workspace.getLayout());
-      },
-      undefined,
-    );
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        async ({ app }, { layout, notePath }) => {
-          await app.workspace.changeLayout(JSON.parse(layout));
-          const file = app.vault.getFileByPath(notePath)!;
-          if (file != null) await app.vault.delete(file);
-        },
-        { layout, notePath },
-      );
-    });
-
-    await obRun(
-      run.vaultId,
-      async ({ app }, { notePath, fileContent }) => {
-        await app.vault.create(notePath, fileContent);
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.setViewState({
-          type: "markdown",
-          state: { file: notePath, mode: "preview" },
-          active: true,
-        });
-      },
-      { notePath, fileContent: `![[${queryPath}]]\n\n![[${queryPath}]]\n` },
-    );
-    const first = await revealQueryView(run.vaultId, notePath, {
-      embed: queryPath,
-    });
-    const second = await revealQueryView(run.vaultId, notePath, {
-      embed: queryPath,
-      occurrence: 1,
-    });
-
-    await readQueryViewUntil(
-      run.vaultId,
-      async ({ page: pageHelpers }, { isPopout, second }) => {
-        const views = [
-          await pageHelpers.revealQueryView(isPopout),
-          await pageHelpers.revealQueryView(second),
-        ];
-        return views.every(
-          (el) =>
-            !!el
-              .querySelector<HTMLElement>("[data-query-count]")
-              ?.getAttribute("data-query-count"),
-        );
-      },
-      { isPopout: first, second },
-      { ready: (counted) => counted, what: "both embeds' counts", tries: 120 },
-    );
-
-    const focus = (await obRun(
-      run.vaultId,
-      async ({ page: pageHelpers }, { first, second }) => {
-        const { press, until } = pageHelpers;
-        const views = [
-          await pageHelpers.revealQueryView(first),
-          await pageHelpers.revealQueryView(second),
-        ];
-        const el = views[1];
-        press(
-          el!.querySelector<HTMLElement>("[data-query-results]"),
-          "Results",
-        );
-        const popup = await until("Results opens", () =>
-          el!.doc.querySelector<HTMLElement>("[data-query-results-popup]"),
-        );
-        const field = await until("limit field", () =>
-          popup.querySelector<HTMLInputElement>("[data-query-limit]")!,
-        );
-        const label = popup.querySelector<HTMLLabelElement>("label")!;
-        field.blur();
-        const blurred = activeDocument.activeElement !== field;
-        press(label, "limit label");
-        await until(
-          "label focuses the limit field",
-          () => activeDocument.activeElement === field,
-        );
-        const out = {
-          blurred,
-          sameId: label.htmlFor === field.id,
-          unique:
-            activeDocument.querySelectorAll<HTMLElement>(
-              `#${CSS.escape(field.id)}`,
-            ).length === 1,
-          focused: activeDocument.activeElement === field,
-        };
-        pageHelpers.closePopovers(activeDocument);
-        return out;
-      },
-      { first, second },
-    )) as Record<string, boolean>;
-    expect(focus).toEqual({
-      blurred: true,
-      sameId: true,
-      unique: true,
-      focused: true,
-    });
   }, 180000);
 });

@@ -34,7 +34,7 @@ const options = await yargs(hideBin(process.argv))
   .epilogue(
     [
       `production writes ${OUT_DIR.production}/, which pnpm check:bundle reads, and the bundle package`,
-      `in ${BUNDLE_PACKAGE_DIR}/, which pnpm release:publish resources packs for npm.`,
+      `in ${BUNDLE_PACKAGE_DIR}/, which pnpm release:publish resources packs.`,
       `development writes ${OUT_DIR.development}/ with a dev version in the manifest, and copies it`,
       `into this worktree's Development Vault; ${DEV_VAULT_CASE_ENV}=<case> selects a Vault Case vault.`,
       "Each Pack Entry comes from its installed upstream package and must equal its pin: the Pandoc",

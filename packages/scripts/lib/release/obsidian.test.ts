@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ObsidianPublish } from "./obsidian.ts";
 import { publishObsidian } from "./obsidian.ts";
-import { Registry } from "./registry.ts";
 
 import { BUNDLE_PACKAGE_DIR, PUBLISHED_PLUGINS } from "#shell/plugins";
 
@@ -33,8 +32,8 @@ function publish(
     sourceTag: version,
     workDir,
     build,
-    registry: new Registry("http://127.0.0.1:1"),
-    publishPackage: unreached,
+    bundleUrl: "http://127.0.0.1:1",
+    storeBundle: unreached,
     publishRepo: { gitDir: workDir, remote: workDir },
     pushShell: unreached,
     sourceTags: { get: unreached, push: unreached },

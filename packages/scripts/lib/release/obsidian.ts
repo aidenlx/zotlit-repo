@@ -1,17 +1,13 @@
 import type { PublishedPluginName } from "#shell/plugins";
 import { cp, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { $ } from "zx";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
-import { NPM_DIST_TAG, releaseBuildEnv, releaseLine } from "./lines.ts";
+import { releaseBuildEnv, releaseLine } from "./lines.ts";
 import type { PublishRepoOptions, ShellCommit } from "./publish-repo.ts";
 import { prepareShellCommit } from "./publish-repo.ts";
-import type { Registry } from "./registry.ts";
-import { NPM_REGISTRY } from "./registry.ts";
-import { tarballDifferences } from "./tarball.ts";
 
 import { publishedBundleReports } from "#bundle-gate";
 import {
@@ -19,7 +15,7 @@ import {
   describeBuilds,
   installAndBuild,
 } from "#shell/build-check";
-import { generateShell, lockShell, scopeRegistryNpmrc } from "#shell/generate";
+import { generateShell, lockShell } from "#shell/generate";
 import { BUNDLE_PACKAGE_DIR, PUBLISHED_PLUGINS } from "#shell/plugins";
 
 export interface SourceTags {
@@ -35,13 +31,11 @@ export interface ObsidianPublish {
   sourceTag: string;
   workDir: string;
   build: (env: ReturnType<typeof releaseBuildEnv>) => Promise<void>;
-  registry: Registry;
-  publishPackage: (tarball: string, distTag: string) => Promise<void>;
+  bundleUrl: string;
+  storeBundle: (tarball: string) => Promise<void>;
   publishRepo: PublishRepoOptions;
   pushShell: (shell: ShellCommit) => Promise<void>;
   sourceTags: SourceTags;
-  registryWait?: { timeoutMs: number; intervalMs: number };
-  lockRetryMs?: number;
   say: (line: string) => void;
 }
 
@@ -51,12 +45,10 @@ export interface ObsidianPublished {
   shellDir: string;
 }
 
-const LOCK_ATTEMPTS = 3;
-
 export async function publishObsidian(
   options: ObsidianPublish,
 ): Promise<ObsidianPublished> {
-  const { workspaceRoot, version, workDir, registry, say } = options;
+  const { workspaceRoot, version, workDir, bundleUrl, say } = options;
   const plugin = PUBLISHED_PLUGINS[options.plugin];
   const line = releaseLine(version);
   const appDir = join(workspaceRoot, plugin.app);
@@ -95,7 +87,7 @@ export async function publishObsidian(
   }
 
   step(`pack: ${plugin.bundlePackage}@${version}`);
-  const packDir = join(workDir, "npm");
+  const packDir = join(workDir, "bundle");
   await mkdir(packDir, { recursive: true });
   await $({
     cwd: bundleDir,
@@ -106,63 +98,24 @@ export async function publishObsidian(
   const tarball = join(packDir, packed);
   say(tarball);
 
-  step(
-    `npm: ${plugin.bundlePackage}@${version}, dist-tag ${NPM_DIST_TAG[line]}`,
-  );
-  const published = await registry.tarball(plugin.bundlePackage, version);
-  if (published) {
-    const differences = await tarballDifferences(
-      published,
-      await readFile(tarball),
-      join(workDir, "compare"),
-    );
-    if (differences.length > 0) {
-      throw new Error(
-        `${registry.url} has ${plugin.bundlePackage}@${version} with other files than this build: ${differences.join(", ")}. A published version is not made again: release a new version.`,
-      );
-    }
-    say(
-      `${registry.url} has this version with the same files; it is not published again.`,
-    );
-  } else {
-    await options.publishPackage(tarball, NPM_DIST_TAG[line]);
-  }
-
-  step(
-    `registry: wait until ${registry.url} serves ${plugin.bundlePackage}@${version}`,
-  );
-  await registry.waitFor(plugin.bundlePackage, version, options.registryWait);
+  step(`store: ${bundleUrl}`);
+  await options.storeBundle(tarball);
 
   const shellDir = join(workDir, "shell");
-  step(`shell: generate into ${shellDir}, lockfile from ${registry.url}`);
+  step(`shell: generate into ${shellDir}`);
   await generateShell({
     plugin: options.plugin,
     version,
+    bundle: bundleUrl,
     outDir: shellDir,
     workspaceRoot,
   });
-  const standIn = registry.url === NPM_REGISTRY ? undefined : registry.url;
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await lockShell(shellDir, {
-        plugin: options.plugin,
-        ...(standIn ? { registry: standIn } : {}),
-      });
-      break;
-    } catch (error) {
-      if (attempt >= LOCK_ATTEMPTS) throw error;
-      say(`The lockfile did not resolve (attempt ${attempt}); trying again.`);
-      await delay(options.lockRetryMs ?? 30_000);
-    }
-  }
+  await lockShell(shellDir);
 
   const buildDir = join(workDir, "build");
   step(`check: frozen install and build in ${buildDir}`);
   await cp(shellDir, buildDir, { recursive: true });
-  await installAndBuild(
-    buildDir,
-    standIn ? { npmrc: scopeRegistryNpmrc(options.plugin, standIn) } : {},
-  );
+  await installAndBuild(buildDir);
   const builds = await compareBuilds(
     join(appDir, "dist"),
     buildDir,
@@ -171,7 +124,7 @@ export async function publishObsidian(
   say(describeBuilds(builds));
   if (builds.some(({ app, shell }) => app !== shell)) {
     throw new Error(
-      `The shell, installed from the registry, does not build the host app's ${plugin.profile.builtFiles.join(" and ")}.`,
+      `The shell, installed from the package store, does not build the host app's ${plugin.profile.builtFiles.join(" and ")}.`,
     );
   }
 

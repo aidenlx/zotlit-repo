@@ -20,6 +20,7 @@ const TEMPLATES = join(import.meta.dirname, "templates");
 export interface ShellOptions {
   readonly plugin: PublishedPluginName;
   readonly version: string;
+  readonly bundle: string;
   readonly outDir: string;
   readonly workspaceRoot: string;
 }
@@ -153,17 +154,14 @@ export async function generateShell(options: ShellOptions): Promise<void> {
       },
       type: "module",
       scripts: { build: "node scripts/build.mjs" },
-      dependencies: { [plugin.bundlePackage]: version },
+      dependencies: { [plugin.bundlePackage]: options.bundle },
       ...(toolchain ? { devDependencies: { vite: toolchain.vite } } : {}),
       packageManager: rootPackage.packageManager,
     }),
   );
   await write(
     "pnpm-workspace.yaml",
-    `# The bundle package is published moments before this repository builds
-# it, so the release-age delay leaves it out.
-minimumReleaseAgeExclude:
-  - "${plugin.bundlePackage}"
+    `packages: []
 ${
   toolchain
     ? `
@@ -192,51 +190,6 @@ overrides:
   await write(SHELL_RELEASE_WORKFLOW, await shellReleaseWorkflow(plugin));
 }
 
-export function scopeRegistryNpmrc(
-  plugin: PublishedPluginName,
-  registry: string,
-): string {
-  const scope = PUBLISHED_PLUGINS[plugin].bundlePackage.split("/")[0];
-  return `${scope}:registry=${registry}\n`;
-}
-
-export async function lockShell(
-  outDir: string,
-  options: {
-    plugin: PublishedPluginName;
-    bundleTarball?: string;
-    registry?: string;
-  },
-): Promise<void> {
-  if (options.bundleTarball) {
-    const { bundlePackage } = PUBLISHED_PLUGINS[options.plugin];
-    const workspace = join(outDir, "pnpm-workspace.yaml");
-    const text = await readFile(workspace, "utf8");
-    const block = text.includes("\noverrides:\n") ? "" : "\noverrides:\n";
-    await writeFile(
-      workspace,
-      `${text}${block}  "${bundlePackage}": "file:${options.bundleTarball}"\n`,
-    );
-  }
-  const { registry } = options;
-  if (!registry) {
-    await $({ cwd: outDir, stdio: "inherit" })`pnpm install --lockfile-only`;
-    return;
-  }
-  const npmrc = join(outDir, ".npmrc");
-  await writeFile(npmrc, scopeRegistryNpmrc(options.plugin, registry));
-  try {
-    await $({ cwd: outDir, stdio: "inherit" })`pnpm install --lockfile-only`;
-  } finally {
-    await rm(npmrc, { force: true });
-  }
-  const lockfile = join(outDir, "pnpm-lock.yaml");
-  const marker = `, tarball: ${registry}`;
-  const lines = (await readFile(lockfile, "utf8")).split("\n").map((line) => {
-    const at = line.indexOf(marker);
-    return at === -1
-      ? line
-      : line.slice(0, at) + line.slice(line.indexOf("}", at));
-  });
-  await writeFile(lockfile, lines.join("\n"));
+export async function lockShell(outDir: string): Promise<void> {
+  await $({ cwd: outDir, stdio: "inherit" })`pnpm install --lockfile-only`;
 }

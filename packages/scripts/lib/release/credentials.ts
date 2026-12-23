@@ -12,6 +12,14 @@ export function takeReleaseRepoToken(): Credential | undefined {
   return token ? Redacted.make(token) : undefined;
 }
 
+export function takeOidcRequestToken(): Credential | undefined {
+  const stored = Redacted.make(process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
+  // zotlit-check-disable-next-line secret-at-source -- removes the variable, so that no child process inherits it
+  delete process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+  const token = Redacted.value(stored);
+  return token ? Redacted.make(token) : undefined;
+}
+
 export function githubTokenConfig(
   token: Credential,
 ): Record<string, Credential> {

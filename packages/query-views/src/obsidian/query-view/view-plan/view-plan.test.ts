@@ -235,7 +235,7 @@ describe("the conditions the vault answers", () => {
     });
 
     expect(planned.fault).toBeNull();
-    expect(planned.keys).toBe('["ITEMAAAA", "ITEMCCCC"].contains(indexedKey)');
+    expect(planned.keys).toBe('["ITEMAAAA","ITEMCCCC"].contains(indexedKey)');
   });
 
   it("takes each one that must hold for every row out of the request, and ZotLit Query reads its Items by key in its place", () => {
@@ -346,7 +346,7 @@ views:
       '!["ITEMAAAA"].contains(indexedKey)',
     );
     expect(plan(items("vault.status == null")).keys).toBe(
-      '!["ITEMAAAA", "ITEMBBBB"].contains(indexedKey)',
+      '!["ITEMAAAA","ITEMBBBB"].contains(indexedKey)',
     );
   });
 
@@ -361,7 +361,7 @@ views:
       '["ITEMAAAA"].contains(indexedKey)',
     );
     expect(plan(items("vault.status.isEmpty()")).keys).toBe(
-      '!["ITEMAAAA", "ITEMBBBB"].contains(indexedKey)',
+      '!["ITEMAAAA","ITEMBBBB"].contains(indexedKey)',
     );
   });
 

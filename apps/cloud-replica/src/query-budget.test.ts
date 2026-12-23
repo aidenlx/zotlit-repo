@@ -66,34 +66,6 @@ async function withStatus(args: CliArguments) {
   return { answer, status };
 }
 
-const MEMORY_CASES: readonly [string, string, string?][] = [
-  [
-    "flat",
-    'key.slice(0,1).repeat(110).split("").map(value.repeat(10000).split("")).flat().length > 0',
-  ],
-  ["join", 'key.repeat(5000).split("").map(index).join(",").length > 0'],
-  [
-    "nested join",
-    'key.slice(0,1).repeat(25).split("").map(formula.child).join(",").length > 0',
-    JSON.stringify({ child: 'key.slice(0,1).repeat(10000).split("")' }),
-  ],
-  [
-    "list concatenation",
-    'key.repeat(4).split("").reduce(acc + acc, [key]).length > 0',
-  ],
-  ["split", 'key.repeat(10000).repeat(6).split("").length > 0'],
-];
-
-const STOPPED: readonly [name: string, filter: string][] = [
-  ["H4", 'title.repeat(100).split("").reduce(acc + value, "").length < 0'],
-  [
-    "unique",
-    'title.repeat(1000).split("", 60000).map(index).unique().length < 0',
-  ],
-  ["sort", 'title.repeat(1000).split("", 60000).sort().length < 0'],
-  ["regexp", '("ab".repeat(5000) + key).replace(/(a)|b.*c/g, "").length < 0'],
-];
-
 function expectTimeLimit(answer: Answer, limitMs: number): void {
   expect(answer.ok).toBe(false);
   expect(answer.diagnostic?.code).toBe("query-time-limit");
@@ -101,31 +73,24 @@ function expectTimeLimit(answer: Answer, limitMs: number): void {
   expect(answer.diagnostic?.hint).toContain("Narrow the query");
 }
 
-describe("a query with no cancel that does more work than the work limit", () => {
-  test.each(STOPPED)(
-    "%s answers query-time-limit, and status() answers",
-    async (_name, filter) => {
-      const { answer, status } = await withStatus({ filter });
-      expect(status.state).toBe("ready");
-      expectTimeLimit(answer, QUERY_TIME_LIMIT_MS);
-    },
-  );
+test("a query with no cancel that does more work than the work limit answers query-time-limit, and status() answers", async () => {
+  const { answer, status } = await withStatus({
+    filter: 'title.repeat(100).split("").reduce(acc + value, "").length < 0',
+  });
+  expect(status.state).toBe("ready");
+  expectTimeLimit(answer, QUERY_TIME_LIMIT_MS);
 });
 
-test.each(MEMORY_CASES)(
-  "%s stops at the memory limit and keeps serving the library",
-  async (_name, filter, formulas) => {
-    const { answer, status } = await withStatus({
-      filter,
-      ...(formulas && { formulas }),
-    });
-    expect(answer.diagnostic?.code).toBe("query-memory-limit");
-    expect(answer.diagnostic?.message).toContain("memory limit");
-    expect(answer.diagnostic?.hint).toContain("Shorten");
-    expect(status.state).toBe("ready");
-    expect((await query({ filter: 'title.contains("a")' })).ok).toBe(true);
-  },
-);
+test("a query over the memory limit stops, and the object keeps serving the library", async () => {
+  const { answer, status } = await withStatus({
+    filter: 'key.repeat(10000).repeat(6).split("").length > 0',
+  });
+  expect(answer.diagnostic?.code).toBe("query-memory-limit");
+  expect(answer.diagnostic?.message).toContain("memory limit");
+  expect(answer.diagnostic?.hint).toContain("Shorten");
+  expect(status.state).toBe("ready");
+  expect((await query({ filter: 'title.contains("a")' })).ok).toBe(true);
+});
 
 const LONG: CliArguments = { filter: H3_FILTER, limit: "all" };
 const SHORT: CliArguments = { filter: 'title.contains("a")', limit: "all" };

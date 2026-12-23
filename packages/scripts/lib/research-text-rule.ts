@@ -1,7 +1,7 @@
 import type { Node } from "tsrs/ast";
 import { SyntaxKind } from "tsrs/ast";
-import type { Symbol as TsSymbol, Type } from "tsrs/sync";
-import { TypeFlags } from "tsrs/sync";
+import type { ObjectType, Symbol as TsSymbol, Type } from "tsrs/sync";
+import { ObjectFlags, TypeFlags } from "tsrs/sync";
 
 import type { ProgramRule, RuleFile } from "./zotlit-check.ts";
 
@@ -23,6 +23,8 @@ const NAMED_TYPES =
   TypeFlags.VoidLike |
   TypeFlags.Null;
 const LOG_TEXT_MARK = "~zotlit/LogText";
+/** A generic type that grows at each step never repeats, so its walk stops here. */
+const MAX_TYPES = 500;
 
 interface AnyNode extends Node {
   readonly text?: string;
@@ -55,6 +57,7 @@ const isUse = (node: AnyNode) => {
 
 class SinkCheck {
   readonly #file: RuleFile;
+  readonly #followed = new Set<string>();
 
   constructor(file: RuleFile) {
     this.#file = file;
@@ -62,16 +65,21 @@ class SinkCheck {
 
   follow(isSink: (node: AnyNode) => boolean, index?: number): void {
     walk(this.#file.source, (node) => {
-      if (!isUse(node) || !isSink(node)) return;
-      const call = node.parent as AnyNode;
-      if (call.kind !== SyntaxKind.CallExpression || call.expression !== node) {
-        this.#file.report(node, RESEARCH_TEXT_MESSAGES.reference);
-        return;
-      }
-      call.arguments?.forEach((value, at) => {
-        if (index === undefined || at === index) this.#value(value);
-      });
+      if (isUse(node) && isSink(node)) this.#call(node, index);
     });
+  }
+
+  #call(callee: AnyNode, index?: number): void {
+    const call = callee.parent as AnyNode;
+    if (call.kind !== SyntaxKind.CallExpression || call.expression !== callee) {
+      this.#file.report(callee, RESEARCH_TEXT_MESSAGES.reference);
+      return;
+    }
+    call.arguments!.forEach((value, at) => {
+      if (index === undefined || at === index) this.#value(value);
+    });
+    if (this.#file.effectName(callee) === "Effect.logWithLevel")
+      this.#call(call);
   }
 
   #value(node: AnyNode): void {
@@ -112,6 +120,9 @@ class SinkCheck {
     const helper = name && this.#symbol(name);
     if (!helper || this.#isExported(helper.name)) return false;
     const index = owner.parameters!.indexOf(parameter);
+    const followed = `${helper.id}:${index}`;
+    if (this.#followed.has(followed)) return true;
+    this.#followed.add(followed);
     this.follow(
       (use) => use.text === name.text && this.#symbol(use)?.id === helper.id,
       index,
@@ -135,14 +146,17 @@ class SinkCheck {
     );
   }
 
-  #canHoldText(type: Type): boolean {
+  #canHoldText(type: Type, seen = new Set<number>()): boolean {
     const { checker } = this.#file;
     if ((type.flags & NAMED_TYPES) !== 0) return false;
     if (type.isUnionType() || type.isTemplateLiteralType())
-      return type.getTypes().some((part) => this.#canHoldText(part));
+      return type.getTypes().some((part) => this.#canHoldText(part, seen));
     if (type.getProperty(LOG_TEXT_MARK)) return false;
     if (!type.isObjectType()) return true;
     if (type.getSymbol()?.name === "Redacted") return false;
+    if (seen.has(type.id)) return false;
+    if (seen.add(type.id).size > MAX_TYPES) return true;
+    if (isEmptyType(type)) return true;
     const held =
       type.isTypeReference() && checker.isArrayLikeType(type)
         ? checker.getTypeArguments(type)
@@ -152,16 +166,23 @@ class SinkCheck {
               .getProperties()
               .map((property) => checker.getTypeOfSymbol(property)),
           ];
-    return held.some((part) => this.#canHoldText(part));
+    return held.some((part) => this.#canHoldText(part, seen));
   }
 }
+
+/** `{}`, the type that a truth test leaves of `unknown`; the literal `{}` holds nothing. */
+const isEmptyType = (type: ObjectType) =>
+  (type.objectFlags & ObjectFlags.ObjectLiteral) === 0 &&
+  type.getProperties().length === 0 &&
+  type.getIndexInfos().length === 0 &&
+  type.getCallSignatures().length === 0;
 
 /**
  * Research text has no name to look for, as a secret has. So a log, a span or an
  * abort reason takes a value only when its type names each text it can hold.
  */
 export const researchTextSink = (
-  scope: Pick<ProgramRule, "files" | "excludeFiles">,
+  scope: Pick<ProgramRule, "files" | "excludeFiles" | "excludeUnbundled">,
 ): ProgramRule => ({
   ...scope,
   name: "research-text-sink",
@@ -171,6 +192,7 @@ export const researchTextSink = (
       (node) =>
         EFFECT_SINK.test(file.effectName(node) ?? "") ||
         node.text === "logLibrary" ||
+        (node.name !== undefined && node.expression?.text === "console") ||
         (node.name?.text === "abort" &&
           checker.getTypeAtLocation(node.expression!).getSymbol()?.name ===
             "DurableObjectState"),

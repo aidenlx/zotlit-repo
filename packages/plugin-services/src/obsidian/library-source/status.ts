@@ -25,7 +25,11 @@ export type SyncPhase =
 export type OnlineLibraryStatus =
   | { readonly kind: "file-source" }
   /** `hidden` when this device keeps a library that a key opens again. */
-  | { readonly kind: "no-key"; readonly hidden?: true }
+  | {
+      readonly kind: "no-key";
+      readonly hidden?: true;
+      readonly signIn?: true;
+    }
   /** The account is signed in, but the researcher removed the data of this device. */
   | { readonly kind: "off" }
   /** The signed-in account gives no key, and no library opens without one. */
@@ -44,7 +48,39 @@ export type OnlineLibraryStatus =
       readonly serverSchemaVersion: number | null;
       /** Why the open library does not sync. */
       readonly withoutKey?: AccountWithoutKey | null;
+      readonly fromAccount?: boolean;
     };
+
+type RunningStatus = Extract<OnlineLibraryStatus, { readonly kind: "running" }>;
+
+export function accountWithoutKeyOf(
+  status: OnlineLibraryStatus,
+): AccountWithoutKey | null {
+  if (status.kind === "no-account-key") return status.state;
+  return (status.kind === "running" && status.withoutKey) || null;
+}
+
+export function accountStepOf(
+  status: OnlineLibraryStatus,
+): "sign-in" | "connect" | null {
+  if (status.kind === "no-key") return status.signIn ? "sign-in" : null;
+  const state = accountWithoutKeyOf(status)?.kind;
+  if (state === "not-connected" || state === "refused") return "connect";
+  return status.kind === "running" && status.fromAccount && keyRefused(status)
+    ? "connect"
+    : null;
+}
+
+export function deviceKeyRefused(status: OnlineLibraryStatus): boolean {
+  return status.kind === "running" && !status.fromAccount && keyRefused(status);
+}
+
+function keyRefused({ sync }: RunningStatus): boolean {
+  return (
+    !sync.syncing &&
+    (sync.problem?._tag === "key-invalid" || sync.problem?._tag === "no-access")
+  );
+}
 
 export function formatSyncTime(instant: Temporal.Instant): string {
   return instant.toLocaleString(undefined, {
@@ -87,6 +123,19 @@ export function problemText(problem: WebSyncProblem): string {
       return m.settings_online_problem_libraries_failed();
     case "stopped":
       return m.settings_online_problem_stopped();
+  }
+}
+
+function accountProblemText(problem: WebSyncProblem): string {
+  switch (problem._tag) {
+    case "key-invalid":
+      return m.account_zotero_key_refused();
+    case "no-access":
+      return m.account_zotero_no_access();
+    case "account-changed":
+      return m.settings_online_status_other_user();
+    default:
+      return problemText(problem);
   }
 }
 
@@ -151,12 +200,18 @@ function packText(refusal: PackBinaryRefusal): string {
 }
 
 function syncText(
-  sync: WebSyncStatus,
+  { sync, fromAccount }: RunningStatus,
   formatTime: (instant: Temporal.Instant) => string,
 ): string {
   const phase = syncPhaseOf(sync);
   if (phase) return syncPhaseLines(phase, formatTime).join(" ");
-  const outcome = outcomeText(sync, formatTime);
+  const outcome = sync.problem
+    ? withLastGood(
+        (fromAccount ? accountProblemText : problemText)(sync.problem),
+        sync,
+        formatTime,
+      )
+    : syncedText(sync, formatTime);
   return sync.fileProblem
     ? `${outcome} ${fileProblemText(sync, sync.fileProblem)}`
     : outcome;
@@ -176,12 +231,10 @@ function fileProblemText(sync: WebSyncStatus, problem: WebSyncProblem): string {
     : m.settings_online_file_problem_storage_failed();
 }
 
-function outcomeText(
+function syncedText(
   sync: WebSyncStatus,
   formatTime: (instant: Temporal.Instant) => string,
 ): string {
-  if (sync.problem)
-    return withLastGood(problemText(sync.problem), sync, formatTime);
   const last = lastSyncOf(sync);
   return last
     ? m.settings_online_status_up_to_date({ time: formatTime(last) })
@@ -199,6 +252,19 @@ const withLastGood = (
     : text;
 };
 
+function noKeyText({
+  hidden,
+  signIn,
+}: Extract<OnlineLibraryStatus, { readonly kind: "no-key" }>): string {
+  if (hidden)
+    return signIn
+      ? m.settings_online_status_hidden()
+      : m.settings_online_status_hidden_key();
+  return signIn
+    ? m.settings_online_status_sign_in()
+    : m.settings_online_status_no_key();
+}
+
 export function statusText(
   status: OnlineLibraryStatus,
   formatTime: (instant: Temporal.Instant) => string,
@@ -207,9 +273,7 @@ export function statusText(
     case "file-source":
       return "";
     case "no-key":
-      return status.hidden
-        ? m.settings_online_status_hidden()
-        : m.settings_online_status_no_key();
+      return noKeyText(status);
     case "off":
       return m.settings_online_status_off();
     case "no-account-key":
@@ -233,7 +297,7 @@ export function statusText(
             status.sync,
             formatTime,
           )
-        : syncText(status.sync, formatTime);
+        : syncText(status, formatTime);
   }
 }
 

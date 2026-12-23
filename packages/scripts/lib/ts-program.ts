@@ -1,11 +1,16 @@
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import type {
   FileReference,
   PathKey,
   SourceFile,
   StringLiteralLikeNode,
 } from "tsrs/ast";
-import { SyntaxKind } from "tsrs/ast";
+import {
+  isCallExpression,
+  isExportDeclaration,
+  isImportDeclaration,
+  SyntaxKind,
+} from "tsrs/ast";
 import { createFileSystemLayer } from "tsrs/fs";
 import type { AnyAPIRequestGenerator, Checker } from "tsrs/sync";
 import { API, DiagnosticCategory } from "tsrs/sync";
@@ -22,6 +27,7 @@ export interface TsSession extends Disposable {
 
 export interface Edges {
   readonly resolvedFiles: readonly string[];
+  readonly valueFiles: readonly string[];
   readonly specifiers: readonly string[];
 }
 
@@ -40,6 +46,7 @@ export interface TsProgram extends Disposable {
   sourceFile(file: string): SourceFile | undefined;
   edges(file: string): Edges;
   loadEdges(files: readonly string[]): void;
+  valueClosure(entries: readonly string[]): ReadonlySet<string>;
   errors(files: readonly string[]): TsDiagnostic[];
   missingTypes(): string[];
 }
@@ -131,11 +138,11 @@ function createProgram(
     );
     const sources = wanted.filter((file) => !libraries.has(file));
     for (const file of wanted)
-      edges.set(file, { resolvedFiles: [], specifiers: [] });
+      edges.set(file, { resolvedFiles: [], valueFiles: [], specifiers: [] });
     const asts = api.batch(
       ...sources.map((file) => program.getSourceFile.gen(file)),
     );
-    const lookups: { file: string; specifier?: string }[] = [];
+    const lookups: { file: string; specifier?: string; value?: boolean }[] = [];
     const requests: AnyAPIRequestGenerator[] = [];
     sources.forEach((file, i) => {
       const source = asts[i];
@@ -144,7 +151,11 @@ function createProgram(
         ...source.imports,
         ...source.moduleAugmentations,
       ].filter(isModuleNameLiteral)) {
-        lookups.push({ file, specifier: specifier.text });
+        lookups.push({
+          file,
+          specifier: specifier.text,
+          value: isValueImport(specifier),
+        });
         requests.push(
           program.getResolvedModuleFromModuleSpecifier.gen(specifier, file),
         );
@@ -167,15 +178,20 @@ function createProgram(
       | { readonly resolvedFileName?: string }
       | undefined
     )[];
-    lookups.forEach(({ file, specifier }, i) => {
+    lookups.forEach(({ file, specifier, value }, i) => {
       if (specifier !== undefined)
         (edges.get(file)!.specifiers as string[]).push(specifier);
       const path = inProgram(results[i]?.resolvedFileName);
       if (path) add(file, path);
+      if (path && value) add(file, path, "valueFiles");
     });
   };
-  function add(file: string, path: string) {
-    const found = edges.get(file)!.resolvedFiles as string[];
+  function add(
+    file: string,
+    path: string,
+    list: "resolvedFiles" | "valueFiles" = "resolvedFiles",
+  ) {
+    const found = edges.get(file)![list] as string[];
     if (path !== file && !found.includes(path)) found.push(path);
   }
   const diagnostics = new Map<string, TsDiagnostic[]>();
@@ -186,6 +202,21 @@ function createProgram(
       program.getSourceFileMetadataByPath(path)?.isDefaultLibrary === true,
     sourceFile,
     loadEdges,
+    valueClosure(entries) {
+      const found = new Set(entries);
+      let next = [...found];
+      while (next.length > 0) {
+        loadEdges(next);
+        next = [
+          ...new Set(next.flatMap((file) => edges.get(file)!.valueFiles)),
+        ].filter(
+          (file) =>
+            !found.has(file) && !file.includes(`${sep}node_modules${sep}`),
+        );
+        for (const file of next) found.add(file);
+      }
+      return found;
+    },
     missingTypes: () =>
       program
         .getProgramDiagnostics()
@@ -241,6 +272,14 @@ function isModuleNameLiteral(node: {
     node.kind === SyntaxKind.StringLiteral ||
     node.kind === SyntaxKind.NoSubstitutionTemplateLiteral
   );
+}
+
+function isValueImport(specifier: StringLiteralLikeNode): boolean {
+  const { parent } = specifier;
+  if (isImportDeclaration(parent))
+    return parent.importClause?.phaseModifier !== SyntaxKind.TypeKeyword;
+  if (isExportDeclaration(parent)) return !parent.isTypeOnly;
+  return isCallExpression(parent);
 }
 
 function referencedFile(
