@@ -1,5 +1,6 @@
 import { DateTime } from "effect";
 
+import type { EditAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type {
   LocalApiFailure,
   LocalApiState,
@@ -8,7 +9,8 @@ import type {
 
 export type EditingCapability =
   | { kind: "writable" }
-  | { kind: "authorization-required" }
+  | { kind: "authorization-required"; online?: never; problem?: never }
+  | { kind: "authorization-required"; online: true; problem?: string }
   | { kind: "authorizing"; awaiting: "zotero" | "obsidian" }
   | { kind: "cooldown"; retryAfter: DateTime.Utc }
   | {
@@ -20,14 +22,49 @@ export type EditingCapability =
         | "invalid-response"
         | "server-changed"
         | "library-read-only"
+        | "group-read-only"
         | "probing";
     }
   | { kind: "no-write-backend" };
 
 export type WriteBackend = "zotero-local-api" | null;
 
+export function onlineCapabilityOf(
+  editing: EditAccess,
+  groupID: number | null,
+): EditingCapability {
+  if (editing.kind === "blocked")
+    return {
+      kind: "authorization-required",
+      online: true,
+      problem: editing.problem,
+    };
+  if (editing.kind === "unknown")
+    return { kind: "read-only", reason: "probing" };
+  const { library, groups } = editing.access;
+  switch (groupID === null ? library?.access : groups[groupID]) {
+    case undefined:
+      return { kind: "read-only", reason: "probing" };
+    case "edit":
+      return { kind: "writable" };
+    case "no-permission":
+      return { kind: "authorization-required", online: true };
+    case "group-read-only":
+      return { kind: "read-only", reason: "group-read-only" };
+  }
+}
+
+export function asksOnline(capability: EditingCapability): boolean {
+  return (
+    capability.kind === "authorization-required" && capability.online === true
+  );
+}
+
 export function editingOffered(capability: EditingCapability): boolean {
-  return capability.kind !== "no-write-backend";
+  return !(
+    capability.kind === "no-write-backend" ||
+    (capability.kind === "read-only" && capability.reason === "group-read-only")
+  );
 }
 
 export function capabilityReason(capability: EditingCapability): string {

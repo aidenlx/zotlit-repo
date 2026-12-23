@@ -246,7 +246,7 @@ feature package does. Turbo generates the facade before `test` and lint. The tre
 `preact/compat` surface. Its tests pin the pure logic (the model, the
 scheduler, the problem and panel rules) and run in the package's one Node
 Vitest run of `src/**/*.test.ts`, with `react` aliased to Preact as Obsidian
-runs it; the End-to-end Run covers what a reader sees.
+runs it; the End-to-end Run proves the user workflows.
 
 ## Render
 

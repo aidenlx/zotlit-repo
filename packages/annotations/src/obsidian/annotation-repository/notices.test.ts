@@ -15,8 +15,10 @@ import type {
   LocalApiFailure,
   LocalApiResult,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import type { EditingCapability } from "./capability.ts";
+import type { CapabilityNoticePorts } from "./notices.ts";
 import { CapabilityNotices, layerCapabilityNotices } from "./notices.ts";
 import { AnnotationRepository } from "./service.ts";
 import type { MutationState, WriteConflict } from "./write.ts";
@@ -54,6 +56,7 @@ function seam(
     authorize?: Effect.Effect<LocalApiResult<void>>;
     probe?: Effect.Effect<void>;
     cardShown?: boolean;
+    online?: CapabilityNoticePorts["online"];
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -78,6 +81,7 @@ function seam(
         cardShown: () => options.cardShown ?? false,
         revealAnnotation: (annotationKey) =>
           ran.push(`reveal ${annotationKey}`),
+        online: options.online ?? null,
       }).pipe(
         Layer.provide(
           Layer.mergeAll(
@@ -207,4 +211,42 @@ it.effect("leaves a write conflict to the view that shows its card", () =>
 
     expect(built.notifier.notices).toEqual([]);
   }).pipe(Effect.scoped),
+);
+
+it.effect.each<[boolean, string]>([
+  [true, "ask"],
+  [false, "open"],
+])(
+  "asks for edit access from the first annotation, and shows the steps for an own key (account: %s)",
+  ([fromAccount, expected]) =>
+    Effect.gen(function* () {
+      const steps: string[] = [];
+      const { notices, notifier, ran, setCapability } = yield* seam({
+        online: {
+          followAccess: Effect.void,
+          askAccess: (answered) =>
+            Effect.andThen(
+              Effect.sync(() => steps.push("ask")),
+              answered({
+                kind: "known",
+                access: { userID: 42, library: null, groups: { 7: "edit" } },
+              }),
+            ),
+          view: Effect.succeed({
+            status: {
+              kind: "running",
+              fromAccount,
+              sync: {} as WebSyncStatus,
+              account: "ada",
+              serverSchemaVersion: null,
+            },
+          }),
+        },
+      });
+      setCapability({ kind: "authorization-required", online: true });
+      yield* notices.reportBlockedGesture(ATTACHMENT);
+      press(notifier.notices[0]!);
+      expect([...steps, ...ran]).toEqual([expected]);
+      expect(notifier.notices).toHaveLength(fromAccount ? 2 : 1);
+    }).pipe(Effect.scoped),
 );

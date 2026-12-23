@@ -1,6 +1,6 @@
 # Android journey
 
-`pnpm e2e:mobile` runs the Android journeys in Obsidian for Android on an emulator of this Mac. The journey runs on the Mac only, outside `pnpm e2e` and the nightly runs, because its backend comes from the private zotlit-cloud repository.
+`pnpm e2e:mobile` runs the Android journeys in Obsidian for Android on an emulator of this Mac. They run on the Mac only, outside `pnpm e2e` and the nightly runs. The backend of the Account journey comes from the private zotlit-cloud repository.
 
 ## Before a run
 
@@ -8,7 +8,7 @@
 2. For the Account journey, start the zotlit-cloud development servers on ports 8898 and 8897 as the Local development section of the zotlit-cloud guide says. For a database of the journey only, give both servers the address of that database.
 3. For the Account journey, seed the development line and set `ZOTLIT_E2E_CLOUD_PASSWORD` to the password of its test account.
 4. The cloud limits code sign-ins. Give the servers a local Redis of their own, and empty your local Redis between repeated runs.
-5. The Open journey and the Library View journey need no server of their own. Run one alone with `pnpm --filter @zotlit/e2e mobile src/mobile/<journey>.mobile.ts`. Like `pnpm e2e:mobile`, it builds the plugins with Turbo before Vitest starts.
+5. Only the Account journey needs a server. Run another journey alone with `pnpm --filter @zotlit/e2e mobile src/mobile/<journey>.mobile.ts`. Like `pnpm e2e:mobile`, it builds the plugins with Turbo before Vitest starts.
 
 A run takes the Emulator Slot of `pnpm device-slot` before it boots the emulator, so it waits in one queue with the hand holds of `pnpm device-slot run --device emulator`. A walk session holds the same slot. A run inside a hand hold fails, because the emulator is that holder's. A run boots the emulator from the Ready Snapshot, which holds Obsidian, the Chrome set-up and a network block on the Google apps that update themselves (`OFFLINE_PACKAGES`). The first run after a new APK, emulator, system image or `READY_RECIPE` (in `packages/scripts/lib/android-emulator.ts`) makes the snapshot in an AVD of its own, so the snapshot of another worktree stays. This takes 45 to 166 s on this Mac (more under a high load); each other run boots from it in about 3 s.
 

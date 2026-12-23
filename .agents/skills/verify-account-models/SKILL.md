@@ -55,7 +55,7 @@ Read each run folder with the pstack `/statechart` skill: it gives each broken r
 
 ## A failed check: a defect or a wrong model
 
-Replay the shortest path of the run against the code, one action at a time. Tests replay Tokens paths, and their titles name the config (`core/tokens.test.ts`, `core/state.test.ts`, `core/account.test.ts`, `core/account-failures.test.ts`, `core/transport.test.ts`). No test names a PluginAttempt config: `core/sign-in-attempt.test.ts` and `core/account-failures.test.ts` test the same steps by their plain names.
+Replay the shortest path of the run against the code, one action at a time. Tests replay Tokens paths, and their titles name the config (`core/state.test.ts`, `core/account.test.ts`, `core/account-failures.test.ts`, `core/transport.test.ts`). No test names a PluginAttempt config: `core/sign-in-attempt.test.ts` and `core/account-failures.test.ts` test the same steps by their plain names.
 
 - A step that cannot happen in the code means the model is wrong. Fix the model from the code and say what was wrong.
 - When every step can happen, the code has a defect. Report the path in the code's words and the harm in one sentence. Change product code only when the user asks.

@@ -3,6 +3,7 @@ import { TestClock } from "effect/testing";
 
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
 
+import type { OnlineAccessPorts } from "./online-access.ts";
 import type { LibrarySourcePorts } from "./service.ts";
 import { ReplicaRoot } from "./service.ts";
 import type { OriginDirectory, OriginEntry } from "./stored-replica.ts";
@@ -91,13 +92,22 @@ export const sleepArmed = (delay: Duration.Input) =>
     }),
   );
 
+const unreadAccess: OnlineAccessPorts = {
+  read: () => Effect.succeed("key-refused"),
+  openKeySettings: Effect.void,
+};
+
 export const withReplicaRoot =
   <A, E, R>(
     make: (ports: LibrarySourcePorts) => Layer.Layer<A, E, R>,
     account: AccountZotero["Service"] = Option.none(),
   ) =>
-  (ports: LibrarySourcePorts & ReplicaRoot["Service"]) =>
-    make(ports).pipe(
+  (
+    ports: Omit<LibrarySourcePorts, "onlineAccess"> &
+      Partial<Pick<LibrarySourcePorts, "onlineAccess">> &
+      ReplicaRoot["Service"],
+  ) =>
+    make({ onlineAccess: unreadAccess, ...ports }).pipe(
       Layer.provide([
         Layer.succeed(ReplicaRoot, ReplicaRoot.of(ports)),
         Layer.succeed(AccountZotero, account),

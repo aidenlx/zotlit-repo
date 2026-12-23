@@ -4,6 +4,7 @@ import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc
 
 import type { OnlineLibraryStatus } from "./status.ts";
 import {
+  accessProblemText,
   accountStepOf,
   deviceKeyRefused,
   fileProblemKeepsLibrary,
@@ -34,19 +35,23 @@ const running = (patch: Partial<WebSyncStatus> = {}) => ({
 });
 
 it.each<
-  [string, OnlineLibraryStatus, [ReturnType<typeof accountStepOf>, boolean]]
+  [
+    string,
+    OnlineLibraryStatus,
+    [ReturnType<typeof accountStepOf>, keyRefused: boolean, blocked: boolean],
+  ]
 >([
-  ["signed out", { kind: "no-key", signIn: true }, ["sign-in", false]],
-  ["a chosen key that is gone", { kind: "no-key" }, [null, false]],
+  ["signed out", { kind: "no-key", signIn: true }, ["sign-in", false, true]],
+  ["a chosen key that is gone", { kind: "no-key" }, [null, false, true]],
   [
     "Zotero not connected, before the first sync",
     { kind: "no-account-key", state: { kind: "not-connected" } },
-    ["connect", false],
+    ["connect", false, true],
   ],
   [
     "a connection that Zotero refuses, with a stored library",
     { ...running(), withoutKey: { kind: "refused" }, fromAccount: true },
-    ["connect", false],
+    ["connect", false, true],
   ],
   [
     "no network, with a stored library",
@@ -55,7 +60,7 @@ it.each<
       withoutKey: { kind: "unavailable", reason: { kind: "offline" } },
       fromAccount: true,
     },
-    [null, false],
+    [null, false, false],
   ],
   [
     "a connection with no access to the library",
@@ -63,18 +68,32 @@ it.each<
       ...running({ problem: { _tag: "no-access", message: "" } }),
       fromAccount: true,
     },
-    ["connect", false],
+    ["connect", false, false],
   ],
   [
     "a chosen key that Zotero refuses",
     running({ problem: { _tag: "key-invalid", message: "" } }),
-    [null, true],
+    [null, true, false],
   ],
-  ["connected", { ...running(), fromAccount: true }, [null, false]],
+  [
+    "a library of another Zotero user",
+    { kind: "other-user", accountUserID: 99 },
+    [null, false, true],
+  ],
+  [
+    "no Resource Pack",
+    { kind: "pack", refusal: { kind: "pack-absent" } },
+    [null, false, true],
+  ],
+  ["connected", { ...running(), fromAccount: true }, [null, false, false]],
 ])(
-  "gives the next step of the account, or the key to check: %s",
+  "gives the next step of the account, the key to check, and whether the library itself blocks editing: %s",
   (_name, status, expected) => {
-    expect([accountStepOf(status), deviceKeyRefused(status)]).toEqual(expected);
+    expect([
+      accountStepOf(status),
+      deviceKeyRefused(status),
+      accessProblemText(status, null) !== null,
+    ]).toEqual(expected);
   },
 );
 
