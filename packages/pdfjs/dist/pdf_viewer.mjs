@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 6.5.446
- * pdfjsBuild = ed603a6fe
+ * pdfjsVersion = 6.5.447
+ * pdfjsBuild = 288892953
  */
 import { AbortException as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AbortException__, AnnotationEditorLayer as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationEditorLayer__, AnnotationEditorType as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationEditorType__, AnnotationEditorUIManager as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationEditorUIManager__, AnnotationLayer as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationLayer__, AnnotationMode as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationMode__, AnnotationType as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationType__, DrawLayer as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_DrawLayer__, FeatureTest as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_FeatureTest__, MathClamp as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_MathClamp__, OutputScale as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_OutputScale__, PasswordException as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_PasswordException__, PermissionFlag as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_PermissionFlag__, PixelsPerInch as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_PixelsPerInch__, RenderingCancelledException as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_RenderingCancelledException__, TextLayer as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_TextLayer__, TextLayerImages as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_TextLayerImages__, Util as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_Util__, XfaLayer as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_XfaLayer__, createValidAbsoluteUrl as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_createValidAbsoluteUrl__, fetchData as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_fetchData__, getPdfFilenameFromUrl as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_getPdfFilenameFromUrl__, getUuid as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_getUuid__, isPdfFile as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_isPdfFile__, isValidExplicitDest as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_isValidExplicitDest__, makeArr as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_makeArr__, makeMap as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_makeMap__, makeSet as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_makeSet__, normalizeUnicode as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_normalizeUnicode__, setLayerDimensions as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_setLayerDimensions__, shadow as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_shadow__, stopEvent as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_stopEvent__, updateUrlHash as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_updateUrlHash__, version as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_version__ } from "./pdf.mjs";
 
@@ -565,7 +565,7 @@ const calcRound = function () {
 }();
 
 ;// ./web/internal_evt.js
-const INTERNAL_EVT = "1dc59b7b-7f50-4b9d-bdc7-47086b29017b";
+const INTERNAL_EVT = "515f3f8d-2edc-4463-82a8-ad6b40a59341";
 const internalOpt = Object.freeze({
   internal: INTERNAL_EVT
 });
@@ -7996,7 +7996,7 @@ class PDFViewer {
   #savedPageViews = null;
   #deletedPageNumbers = null;
   constructor(options) {
-    const viewerVersion = "6.5.446";
+    const viewerVersion = "6.5.447";
     if (__WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_version__ !== viewerVersion) {
       throw new Error(`The API version "${__WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_version__}" does not match the Viewer version "${viewerVersion}".`);
     }

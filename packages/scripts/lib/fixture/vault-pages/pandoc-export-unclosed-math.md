@@ -15,11 +15,10 @@ packages/scripts/scripts/obsidian-cli.ts vault=<vault> zotlit:cited-by citekey=H
 packages/scripts/scripts/obsidian-cli.ts vault=<vault> zotlit:annotation-uses key=PUPR5FG5
 ```
 
-## Unclosed display math runs to the end of the note (final review round)
+## Unclosed display math runs to the end of the note
 
 The next input deliberately has no closing math fence. Keep the blank line
-between the two bracketed lines. This is S1's `$$\n[@hidden]\n\n[@a]` case;
-here the keys name the existing Hensher and Rougier Items.
+between the two bracketed lines. The keys name the existing Hensher and Rougier Items.
 
 Expected: References and the CLI show no citation from the `$$` line to the
 end of the note. The whole page has zero citations. Cited By and its CLI command
@@ -28,7 +27,7 @@ show no citation, and Annotation uses gains no occurrence.
 
 Built-in export succeeds with no citation and does not fail on either
 `Hensher2011` or `rougierTenSimpleRules2014`. Neither Item appears in the
-bibliography (final review round).
+bibliography.
 
 $$
 [@Hensher2011]

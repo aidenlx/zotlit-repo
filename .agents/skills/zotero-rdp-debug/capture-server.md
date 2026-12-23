@@ -3,11 +3,11 @@
 When the plugin's job is to send something (the notify feature POSTs events to Obsidian),
 inspecting internal state is insufficient — prove the bytes leave Zotero.
 
-Run the capture server that [the Companion guide](../../../apps/zotero/AGENTS.md) → Commands
-names, on the port of the plugin's notify URL pref (the guide names the file of its default):
+Run the capture server on the port of the plugin's notify URL pref. Its default is in
+[prefs.js](../../../apps/zotero/addon/prefs.js).
 
 ```bash
-node <capture-server.ts path> <port> > .scratch/capture.log 2>&1 & echo "pid $!"
+node apps/zotero/scripts/debug/capture-server.ts <port> > .scratch/capture.log 2>&1 & echo "pid $!"
 until rg -q "listening" .scratch/capture.log; do sleep 1; done
 ```
 

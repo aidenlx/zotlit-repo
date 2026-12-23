@@ -275,7 +275,6 @@
   "devDependencies": {
     "@clack/prompts": "^0.11.0",
     "@effect/vitest": "catalog:",
-    "@hono/node-server": "catalog:",
     "@inlang/paraglide-js": "^2.24.1",
     "@inlang/plugin-message-format": "catalog:",
     "@sqlite.org/sqlite-wasm": "catalog:",
@@ -302,7 +301,6 @@
     "effect": "catalog:",
     "electron": "catalog:",
     "get-port": "^7.2.0",
-    "hono": "catalog:",
     "lightningcss": "catalog:",
     "oxc-parser": "catalog:",
     "semver": "^7.8.0",

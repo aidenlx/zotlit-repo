@@ -501,12 +501,6 @@ export interface ChangeContext {
 
 export type Frequency = "common" | "occasional" | "rare";
 
-export const FREQUENCIES: readonly Frequency[] = [
-  "common",
-  "occasional",
-  "rare",
-];
-
 export interface ChangeSet {
   readonly name: ChangeSetName;
   readonly frequency: Frequency;

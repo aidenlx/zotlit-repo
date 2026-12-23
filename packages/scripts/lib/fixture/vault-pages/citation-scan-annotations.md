@@ -76,7 +76,7 @@ page, and Cited By omits both citations. Both citation CLI commands report
 CitationText omits the two citations; their source links remain. Export keeps
 all links. Restore the setting.
 
-## Edit and query immediately (final review round)
+## Edit and query immediately
 
 Copy the following link from its code block to a new paragraph at the end of
 this page. Save and immediately run all three CLI commands above.
@@ -89,7 +89,7 @@ Expected: References and Cited By reach three occurrences from this page.
 Annotation uses reaches seven. A command waits for the edit or reports
 `INDEX_NOT_READY`; it must not report complete coverage with the old count.
 CitationText then includes the new page “1” citation. Export preserves its link.
-This is S3. Remove the added paragraph and check that counts return to two and six.
+Remove the added paragraph and check that counts return to two and six.
 
 Rename this page, then query Annotation uses and Cited By. Expected: the group
 moves to the new path with the same counts. Restore the name. In a disposable
