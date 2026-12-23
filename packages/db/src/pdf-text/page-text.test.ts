@@ -119,8 +119,8 @@ describe("the body of a page", () => {
     ],
     [
       "Korean text and a Japanese bracket",
-      ["강은", "「물」", "과"],
-      "강은 「물」 과",
+      ["강은", "「물」", "과.", "「강」"],
+      "강은 「물」 과. 「강」",
     ],
     ["a comma and an English word", ["河流,", "River"], "河流, River"],
     ["a dot of a formula", ["r ·", "· s"], "r · · s"],
