@@ -441,6 +441,38 @@ describe("the program rules", () => {
     expect(paths.toSorted()).toEqual(["src/a.ts", "src/b.mjs"]);
   });
 
+  it("checks a file of excludeUnbundled only when an entry imports a value of it", async () => {
+    const paths: string[] = [];
+    await checkRule(
+      {
+        name: "test/paths",
+        files: ["**/*.ts"],
+        excludeUnbundled: { files: ["ui/**"], entries: ["src/*-root.ts"] },
+        check(file) {
+          paths.push(file.path);
+        },
+      },
+      {
+        files: {
+          "src/a-root.ts":
+            'import type { Typed } from "../ui/typed.ts";\nexport { b } from "./b.ts";\nexport const typed: Typed = 1;\n',
+          "src/b.ts":
+            'import { direct } from "../ui/direct.ts";\nexport const b = async () => [direct, await import("../ui/lazy.ts")];\n',
+          "ui/direct.ts": "export const direct = 1;\n",
+          "ui/lazy.ts": "export const lazy = 1;\n",
+          "ui/typed.ts": "export type Typed = number;\n",
+          "ui/unused.ts": "export const unused = 1;\n",
+        },
+      },
+    );
+    expect(paths.toSorted()).toEqual([
+      "src/a-root.ts",
+      "src/b.ts",
+      "ui/direct.ts",
+      "ui/lazy.ts",
+    ]);
+  });
+
   it("counts only the files that a program rule checks", async () => {
     await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));
     const root = await realpath(dir.path);
@@ -581,6 +613,11 @@ const b = 2;
       "with an invalid excludeFiles glob",
       'rules: [{ name: "test/x", files: ["src/**"], excludeFiles: ["src/**/*.{ts"], check() {} }]',
       'rules[0].excludeFiles[0] is the invalid glob "src/**/*.{ts": unclosed brace expansion',
+    ],
+    [
+      "with an entry that matches no file",
+      'rules: [{ name: "test/x", files: ["src/**"], excludeUnbundled: { files: ["src/ui/**"], entries: ["src/moved.ts"] }, check() {} }]',
+      'rule "test/x": the entry "src/moved.ts" of excludeUnbundled matches no file.',
     ],
   ])("rejects a rule %s and exits 2", async (_, rules, expected) => {
     await using dir = await mkdtempDisposable(join(tmpdir(), "zotlit-check-"));

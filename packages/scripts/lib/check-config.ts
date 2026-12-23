@@ -6,6 +6,7 @@ import {
   envLists,
   researchTextAdapters,
   researchTextExceptions,
+  researchTextUi,
   secretAdapters,
   secretSinkFiles,
   secretSinks,
@@ -37,6 +38,7 @@ export default defineConfig({
         ...secretTestFiles,
         ...Object.keys(researchTextExceptions),
       ],
+      excludeUnbundled: researchTextUi,
     }),
   ],
   secrets: [

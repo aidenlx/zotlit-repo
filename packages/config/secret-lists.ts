@@ -53,23 +53,37 @@ export const secretSinkFiles = [
 /** May unwrap Redacted, because failureFacts reads a redacted cause. */
 export const researchTextAdapters = ["packages/shared/src/log-text.ts"];
 
-const PLUGIN_UI = "logs of the plugin UI, which stay on the user's device";
-
 export const researchTextExceptions = {
   "packages/shared/src/log-text.ts": "makes each LogText",
   "packages/shared/src/machine/machine.ts":
     "logs the names that the code of a machine gives its states and events",
-  "packages/plugin-kernel/src/*.ts": PLUGIN_UI,
   "packages/plugin-kernel/src/worker/effect-log-port.ts":
     "forwards the records of a worker, whose code is checked",
-  "packages/query-views/src/{obsidian,desktop}/**": PLUGIN_UI,
-  "packages/{annotations,citations,library-view,notes,template-workbench}/src/**":
-    PLUGIN_UI,
-  "packages/{account,obsidian-desktop,obsidian-kit,plugin-services,plugin-shell}/src/**":
-    PLUGIN_UI,
-  "packages/{pdf-reader,reader-feature}/src/**": PLUGIN_UI,
-  "apps/obsidian/src/**": PLUGIN_UI,
+  "packages/obsidian-desktop/src/temp-sweep.ts":
+    "logs the paths of the temp files that ZotLit makes on the user's device",
+  "packages/e2e/src/**":
+    "prints the results of a test run on the Fixture to the terminal",
 } as const;
+
+/**
+ * The plugin UI, whose logs stay on the user's device. A file of it that one of
+ * the entries bundles is checked all the same.
+ */
+export const researchTextUi = {
+  files: [
+    "packages/plugin-kernel/src/*.ts",
+    "packages/query-views/src/{obsidian,desktop}/**",
+    "packages/{annotations,citations,library-view,notes,template-workbench}/src/**",
+    "packages/{account,obsidian-desktop,obsidian-kit,plugin-services,plugin-shell}/src/**",
+    "packages/{pdf-reader,reader-feature}/src/**",
+    "apps/obsidian/src/**",
+  ],
+  entries: [
+    "apps/cloud-replica/src/index.ts",
+    "apps/obsidian/src/worker/*-root.ts",
+    "apps/obsidian/src/services/zotero-reads/worker.ts",
+  ],
+};
 
 export const secretTestFiles = [
   "**/*.test.{ts,tsx}",
