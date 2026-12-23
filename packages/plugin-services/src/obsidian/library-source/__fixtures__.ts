@@ -1,5 +1,4 @@
-import { Duration, Effect, Layer } from "effect";
-import { Option } from "effect";
+import { Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
@@ -93,11 +92,11 @@ export const sleepArmed = (delay: Duration.Input) =>
   );
 
 export const withReplicaRoot =
-  <A, E, R>(make: (ports: LibrarySourcePorts) => Layer.Layer<A, E, R>) =>
-  (
-    ports: LibrarySourcePorts & ReplicaRoot["Service"],
+  <A, E, R>(
+    make: (ports: LibrarySourcePorts) => Layer.Layer<A, E, R>,
     account: AccountZotero["Service"] = Option.none(),
   ) =>
+  (ports: LibrarySourcePorts & ReplicaRoot["Service"]) =>
     make(ports).pipe(
       Layer.provide([
         Layer.succeed(ReplicaRoot, ReplicaRoot.of(ports)),

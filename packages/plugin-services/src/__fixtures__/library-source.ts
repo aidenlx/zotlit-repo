@@ -23,8 +23,8 @@ import {
 } from "effect";
 import type { Socket } from "effect/socket";
 
-import type { AccountZoteroState } from "@zotlit/obsidian-kit/account-zotero.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
+import type { AccountZoteroState } from "@zotlit/obsidian-kit/account-zotero.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -526,8 +526,8 @@ export const setup = Effect.fn("setup")(function* (
   const context = yield* build(
     withReplicaRoot(
       options.webOnly ? layerWebLibrarySource : layerLibrarySource,
-    )(
-      {
+      Option.fromUndefinedOr(options.account?.service),
+    )({
       startWeb,
       poolDirectory: Effect.succeed("/zotlit/test-vault"),
       systemLanguage:
@@ -574,9 +574,7 @@ export const setup = Effect.fn("setup")(function* (
               device.loadLocalStorage(WEB_API_URL_KEY),
             ),
           }),
-      },
-      Option.fromUndefinedOr(options.account?.service),
-    ).pipe(
+    }).pipe(
       Layer.provide([
         layerFileSource,
         layerDeviceStorageFrom(device),
