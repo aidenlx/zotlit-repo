@@ -24,7 +24,7 @@ tester.run("no-cross-window-instanceof", noCrossWindowInstanceof, {
     "target instanceof HTMLElement",
     "event instanceof MouseEvent",
     "error instanceof Error",
-    "item instanceof (node.win as Window & typeof window).File",
+    "item instanceof windowOf(element).File",
     "import { File } from './file.ts'; item instanceof File",
     "function f(window: Window) { return item instanceof window.File }",
   ],
