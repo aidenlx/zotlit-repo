@@ -16,6 +16,7 @@ export const secretAdapters = [
   "packages/plugin-services/src/core/attachment-file/zotero-storage.ts",
   "packages/plugin-services/src/core/attachment-file/webdav.ts",
   "packages/plugin-services/src/obsidian/zotero-local-api/write-authorization.ts",
+  "packages/annotations/src/obsidian/annotation-repository/online/web-api-client.ts",
   "packages/account/src/obsidian/storage.ts",
   "packages/account/src/core/session-record.ts",
   "packages/account/src/core/oauth.ts",
