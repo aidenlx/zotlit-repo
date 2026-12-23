@@ -71,7 +71,6 @@ function columnsInReach(
   );
 }
 
-/** The line comes from the height of the finger, and then the character from its place along that line. */
 export function nearestChar(
   columns: readonly TextColumn[],
   point: Point,
@@ -80,14 +79,14 @@ export function nearestChar(
   const lines = columnsInReach(columns, point, previousIndex).flatMap(
     (column) => column.lines,
   );
-  const nearest = least(lines, (line) => [
+  const nearestLine = least(lines, (line) => [
     distances(line, point).across,
     Math.abs(middle(line.across) - (line.vertical ? point.x : point.y)),
   ]);
-  if (!nearest) return null;
-  const { vertical } = nearest;
+  if (!nearestLine) return null;
+  const { vertical } = nearestLine;
   const inRow = lines
-    .filter((line) => sameRow(line, nearest))
+    .filter((line) => sameRow(line, nearestLine))
     .flatMap(({ chars, firstIndex }) =>
       chars.map((char, at) => {
         const [x1, y1, x2, y2] = char.inlineRect;
@@ -125,7 +124,7 @@ export function offsetBeside(
   return past ? index + 1 : index;
 }
 
-/** Cuts a text into words. The pieces in order make up the text. */
+/** The pieces in order make up the text. */
 export type WordCutter = (text: string) => readonly string[];
 
 const WORD_CHARACTER = /[\p{L}\p{N}\p{M}]/u;

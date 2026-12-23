@@ -104,15 +104,16 @@ describe("a finger that moves an end", () => {
   ];
   const page = [...title, ...left, ...right];
 
-  /** The text from the start of the line to the end that the finger gives. */
-  const upTo = (
+  const lineUpToFinger = (
     chars: StructuredChar[],
     point: { x: number; y: number },
-    from?: string,
+    heldText?: string,
   ) => {
     const text = chars.map(({ c }) => c).join("");
     const held =
-      from === undefined ? undefined : text.indexOf(from.replaceAll(" ", ""));
+      heldText === undefined
+        ? undefined
+        : text.indexOf(heldText.replaceAll(" ", ""));
     const { index } = nearestChar(chars, point, held);
     const offset = offsetBeside(chars, index, point);
     let start = Math.min(index, offset);
@@ -136,33 +137,39 @@ describe("a finger that moves an end", () => {
       "keeps the last short line of a paragraph when it goes %d pt past its end",
       (past) => {
         for (const from of ["first long", "its end", "second item"])
-          expect(upTo(chars, at(40 + past, 94), from)).toBe("its end.");
+          expect(lineUpToFinger(chars, at(40 + past, 94), from)).toBe(
+            "its end.",
+          );
       },
     );
 
     it("keeps the line of a list item before its start and after its end", () => {
-      expect(upTo(chars, at(2, 69), "has an end")).toBe("");
-      expect(upTo(chars, at(130, 69), "has an end")).toBe("has an end.");
+      expect(lineUpToFinger(chars, at(2, 69), "has an end")).toBe("");
+      expect(lineUpToFinger(chars, at(130, 69), "has an end")).toBe(
+        "has an end.",
+      );
     });
 
     it("takes the nearer line from between a short and a long line", () => {
-      expect(upTo(chars, at(100, 98.2), "its end")).toBe("its end.");
-      expect(upTo(chars, at(100, 99.8), "its end")).toBe("the first long line");
+      expect(lineUpToFinger(chars, at(100, 98.2), "its end")).toBe("its end.");
+      expect(lineUpToFinger(chars, at(100, 99.8), "its end")).toBe(
+        "the first long line",
+      );
     });
 
     it("stays in its column in the gutter, and leaves it at the text of the other column", () => {
-      expect(upTo(chars, at(146, 104), "first long")).toBe(
+      expect(lineUpToFinger(chars, at(146, 104), "first long")).toBe(
         "the first long line is here",
       );
-      expect(upTo(chars, at(146, 93), "first long")).toBe("its end.");
-      expect(upTo(chars, at(151, 99), "first long")).toBe("");
-      expect(upTo(chars, at(178, 99), "first long")).toBe("with a");
+      expect(lineUpToFinger(chars, at(146, 93), "first long")).toBe("its end.");
+      expect(lineUpToFinger(chars, at(151, 99), "first long")).toBe("");
+      expect(lineUpToFinger(chars, at(178, 99), "first long")).toBe("with a");
     });
 
     it("goes from a title over both columns to the column under the finger", () => {
-      expect(upTo(chars, at(120, 92), "a title")).toBe("its end.");
-      expect(upTo(chars, at(178, 99), "a title")).toBe("with a");
-      expect(upTo(chars, at(210, 134), "its end")).toBe(
+      expect(lineUpToFinger(chars, at(120, 92), "a title")).toBe("its end.");
+      expect(lineUpToFinger(chars, at(178, 99), "a title")).toBe("with a");
+      expect(lineUpToFinger(chars, at(210, 134), "its end")).toBe(
         "a title over the two columns of the page",
       );
     });
@@ -180,7 +187,7 @@ describe("a finger that moves an end", () => {
       ...short,
       ...tall,
     ];
-    expect(upTo(text, { x: 90, y: 92 })).toBe("the end 2");
+    expect(lineUpToFinger(text, { x: 90, y: 92 })).toBe("the end 2");
   });
 
   it("keeps the short last line of a Chinese paragraph", () => {
@@ -189,7 +196,7 @@ describe("a finger that moves an end", () => {
       ...line("文字。"),
       ...line("下一段的第一行比上一行长很多", { x: 10, y: -12 }),
     ];
-    expect(upTo(text, { x: 60, y: 5 }, "文字")).toBe("文字。");
+    expect(lineUpToFinger(text, { x: 60, y: 5 }, "文字")).toBe("文字。");
   });
 });
 

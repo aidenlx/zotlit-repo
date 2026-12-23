@@ -4,17 +4,14 @@ import { median } from "#printed-lines.ts";
 
 export type Extent = readonly [low: number, high: number];
 
-/** A line in its own directions, so that text that runs up is as text that runs right. */
 export interface TextLine {
   readonly vertical: boolean;
   readonly firstIndex: number;
   readonly chars: readonly StructuredChar[];
   readonly along: Extent;
-  /** The height of most characters: a superscript or a tall sign does not change it. */
   readonly across: Extent;
 }
 
-/** Lines one above the other. The rectangle around them has no line of another column. */
 export interface TextColumn {
   readonly vertical: boolean;
   readonly lines: readonly TextLine[];
@@ -96,14 +93,14 @@ export function textColumns(chars: readonly StructuredChar[]): TextColumn[] {
     const other = columns.get(b)!;
     if (one === other) continue;
     const joined = join(one, other);
-    const holdsAnother = lines.some(
+    const holdsLineOfAnotherColumn = lines.some(
       (line) =>
         line.vertical === joined.vertical &&
         overlaps(line.along, joined.along) &&
         gap(joined.across, middle(line.across)) === 0 &&
         ![one, other].includes(columns.get(line)!),
     );
-    if (holdsAnother) continue;
+    if (holdsLineOfAnotherColumn) continue;
     for (const line of joined.lines) columns.set(line, joined);
   }
   return [...new Set(columns.values())];

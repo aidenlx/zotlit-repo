@@ -44,7 +44,6 @@ export interface ReaderHost {
     set(key: string, value: unknown): void;
   };
   readonly ownTextSelection?: boolean;
-  /** Cuts Han text into words with a dictionary that the platform may lack. */
   hanCutter?(): WordCutter | undefined;
   lookUp?(text: string): void;
   watchTheme?(onChange: () => void): () => void;

@@ -381,7 +381,6 @@ async function columns(): Promise<TextSelectionReport["columns"]> {
   };
 }
 
-/** Obsidian's floating bar covers the last part of the page on a phone. */
 async function barOverCoveredSpace(
   reader: PdfReader,
   hand: Hand,
