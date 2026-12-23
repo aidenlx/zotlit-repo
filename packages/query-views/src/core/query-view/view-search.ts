@@ -134,20 +134,26 @@ function cutText(cut: SearchCut, index: string): string {
   }
 }
 
-function cutNote(found: readonly Coverage[], terms: number): string {
+type Terms = QuerySearch["terms"];
+
+export function shownCut(
+  found: readonly Coverage[],
+  terms: Terms,
+): { readonly cut: SearchCut; readonly indexes: readonly Coverage[] } {
+  const count = terms.flat().length;
   const cuts = found.flatMap((coverage) => {
-    const cut = searchCut(coverage, terms);
+    const cut = searchCut(coverage, count);
     return cut === null ? [] : [{ coverage, cut }];
   });
   const { cut } = cuts.find(({ cut }) => cut.cause !== "matches") ?? cuts[0]!;
   const same = cuts.filter((entry) => entry.cut.cause === cut.cause);
-  return cutText(cut, indexNames(same.map(({ coverage }) => coverage)));
+  return { cut, indexes: same.map(({ coverage }) => coverage) };
 }
 
 function coverageText(
   kind: SearchCoverageKind,
   found: readonly Coverage[],
-  terms: number,
+  terms: Terms,
 ): string {
   const index = indexNames(found);
   switch (kind) {
@@ -167,8 +173,10 @@ function coverageText(
         }
       return m.query_view_search_building({ index, done, total });
     }
-    case "cut":
-      return cutNote(found, terms);
+    case "cut": {
+      const { cut, indexes } = shownCut(found, terms);
+      return cutText(cut, indexNames(indexes));
+    }
     case "updating":
       return m.query_view_search_updating({ index });
   }
@@ -183,7 +191,7 @@ export function searchCoverageNote({
   for (const { kind, holds } of COVERAGE_ORDER) {
     const found = indexes.filter(holds);
     if (found.length > 0)
-      return { kind, text: coverageText(kind, found, terms.flat().length) };
+      return { kind, text: coverageText(kind, found, terms) };
   }
   return null;
 }
