@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import type { PageStructureRecord } from "@zotlit/db/pdf-record";
 
 import {
+  countedContentsRecord,
   denseRecord,
   linkedContentsRecord,
   taggedRecord,
@@ -47,6 +48,14 @@ it("follows the links of a printed table of contents", () => {
     entry("1.1 Tools of the trade", [10, 740], 2),
     entry("2 Further work", [30, 740]),
   ]);
+});
+
+it("counts the pages from 1 when the record has no labels", () => {
+  expect(
+    outlineOf(countedContentsRecord()).filter(
+      ({ title }) => title === "Further work",
+    ),
+  ).toEqual([entry("Further work", [40, 740])]);
 });
 
 it("takes a heading from its structure tag", () => {
