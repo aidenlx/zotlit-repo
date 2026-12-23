@@ -127,6 +127,31 @@ it.each([
   },
 );
 
+it("breaks saved text into the lines of its box width in the measured font, and draws them in that font", () => {
+  const page = pageView();
+  const measure = vi.fn(MONO.measure);
+  const annotations = pageAnnotations([
+    record("HRK7BG32", "text", {
+      pageIndex: 0,
+      rects: [[100, 660, 170, 700]],
+      fontSize: 10,
+      rotation: 0,
+    }),
+  ]);
+
+  renderAnnotationOverlay(page, {
+    font: { family: "Lora", measure },
+    annotations,
+  });
+
+  const mark = markIn(page, "HRK7BG32");
+  expect({
+    family: mark.getAttribute("font-family"),
+    lines: mark.querySelectorAll("tspan").length,
+    sizes: [...new Set(measure.mock.calls.map(([, size]) => size))],
+  }).toEqual({ family: "Lora", lines: 2, sizes: [10] });
+});
+
 it("measures from the page box's own origin rather than from zero", () => {
   const page = pageView(viewport({ box: OFFSET_BOX }));
 

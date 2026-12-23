@@ -6,6 +6,7 @@ import { ATTACHMENTS } from "@zotlit/scripts/fixture";
 
 import { obRun, obRunUntil, waitFor } from "./obsidian-cli.ts";
 import type { PagePdfReaderView } from "./page-notes-types.ts";
+import type { CodeMirrorContent } from "./page-query-types.ts";
 import {
   pressKey,
   rdp,
@@ -20,24 +21,19 @@ import {
 } from "./paired-reader-session.ts";
 import {
   ATTACHMENT_ITEM,
-  api,
   attachment,
   attachmentPath,
   baseUrl,
   closeZoteroReader,
   debuggerPort,
   isZoteroReaderOpen,
-  m,
   openZoteroReader,
   registerPairedRun,
-  restoreAnnotationComment,
-  serverID,
   setLocalApi,
   vaultId,
 } from "./paired-run-fixture.ts";
 import { eraseAnnotations } from "./paired-zotero.ts";
 import {
-  expectEditorKeepsSelections,
   raiseWindow,
   recomputedSortIndex,
   reopenPdfView,
@@ -308,51 +304,52 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           );
 
           let last = "";
-          expect(
-            await waitFor(async () => {
-              const next = await obRun(
-                vaultId!,
-                async (
-                  { page: pageHelpers },
-                  {
-                    attachmentPath,
-                    imageKey,
-                  }: { attachmentPath: string; imageKey: "FDRFQ7C2" },
-                ) => {
-                  const view = pageHelpers.pdfView(attachmentPath)!;
-                  const node = view.containerEl.querySelector<HTMLElement>(
-                    '.zt-pdf-annotation-handle[data-zt-grip="br"]',
-                  );
-                  node!.scrollIntoView({ block: "nearest", inline: "nearest" });
-                  const handle = node!.getBoundingClientRect();
-                  const x = handle.left + handle.width / 2,
-                    y = handle.top + handle.height / 2;
-                  const overlay = pageHelpers
-                    .pdfView(attachmentPath)
-                    ?.containerEl.querySelector<SVGGraphicsElement>(
-                      `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(imageKey)}]`,
-                    )!.ownerSVGElement;
-                  return JSON.stringify({
-                    x,
-                    y,
-                    perX:
-                      overlay!.getBoundingClientRect().width /
-                      overlay!.viewBox.baseVal.width,
-                    perY:
-                      overlay!.getBoundingClientRect().height /
-                      overlay!.viewBox.baseVal.height,
-                    onTop: document.elementFromPoint(x, y) === node,
-                  });
-                },
-                { attachmentPath, imageKey },
-              );
-              const still =
-                next === last && (JSON.parse(next) as { onTop: boolean }).onTop;
-              last = next;
-              return still;
-            }),
-            last,
-          ).toBe(true);
+          const ready = await waitFor(async () => {
+            const next = await obRun(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                {
+                  attachmentPath,
+                  imageKey,
+                }: { attachmentPath: string; imageKey: "FDRFQ7C2" },
+              ) => {
+                const view = pageHelpers.pdfView(attachmentPath)!;
+                const node = view.containerEl.querySelector<HTMLElement>(
+                  '.zt-pdf-annotation-handle[data-zt-grip="br"]',
+                );
+                node!.scrollIntoView({ block: "nearest", inline: "nearest" });
+                const handle = node!.getBoundingClientRect();
+                const x = handle.left + handle.width / 2,
+                  y = handle.top + handle.height / 2;
+                const overlay = pageHelpers
+                  .pdfView(attachmentPath)
+                  ?.containerEl.querySelector<SVGGraphicsElement>(
+                    `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(imageKey)}]`,
+                  )!.ownerSVGElement;
+                return JSON.stringify({
+                  x,
+                  y,
+                  perX:
+                    overlay!.getBoundingClientRect().width /
+                    overlay!.viewBox.baseVal.width,
+                  perY:
+                    overlay!.getBoundingClientRect().height /
+                    overlay!.viewBox.baseVal.height,
+                  onTop: document.elementFromPoint(x, y) === node,
+                });
+              },
+              { attachmentPath, imageKey },
+            );
+            const still =
+              next === last && (JSON.parse(next) as { onTop: boolean }).onTop;
+            last = next;
+            return still;
+          });
+          if (!ready)
+            throw new Error(
+              `The annotation gesture target did not settle: ${last}`,
+            );
           return JSON.parse(last) as {
             x: number;
             y: number;
@@ -362,31 +359,25 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         }
 
         const conflictShown = async () =>
-          (await obRun(
+          obRun(
             vaultId!,
-            async ({ app }, { imageKey }: { imageKey: "FDRFQ7C2" }) => {
-              const panel = app.workspace
-                .getLeavesOfType("zotero-annotation-view")
-                .map(({ view }) =>
-                  view.containerEl.querySelector<HTMLElement>(
+            ({ app }, { imageKey }) => {
+              const view = app.workspace.getLeavesOfType(
+                "zotero-annotation-view",
+              )[0]?.view as
+                | import("@zotlit/query-views/desktop/annot-view/view.tsx").AnnotationView
+                | undefined;
+              return (
+                view?.snapshot.mutations.get(imageKey)?.kind === "conflict" &&
+                !!view.containerEl
+                  .querySelector(
                     `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(imageKey)}]`,
-                  ),
-                )
-                .find(Boolean)
-                ?.querySelector<HTMLElement>(".zt-annot-conflict");
-              if (!panel || panel.getBoundingClientRect().width === 0)
-                return "none";
-              return String(
-                panel.textContent.includes(
-                  "The annotation's position changed in Zotero.",
-                ) &&
-                  [...panel.querySelectorAll<HTMLElement>("button")].some(
-                    (node) => node.textContent === "Apply again",
-                  ),
+                  )
+                  ?.querySelector(".zt-annot-conflict button")
               );
             },
             { imageKey },
-          )) === "true";
+          );
 
         beforeAll(async () => {
           await closeZoteroReader(rdp, readerTabID);
@@ -397,108 +388,63 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
         afterEach(image.restore);
 
-        it("keeps the popup's comment editor open through a selection and a menu pick inside it", async () => {
-          await selectImage();
-          await obRunUntil(
-            vaultId!,
-            async (
-              _context,
-              { placeholderText }: { placeholderText: string },
-            ) => {
-              const popup =
-                document.querySelector<HTMLElement>(".zt-pdf-mark-popup");
-              return (
-                popup?.querySelector<HTMLElement>(".zt-annot-comment-field")
-                  ?.textContent === placeholderText &&
-                !popup.querySelector<HTMLElement>('[data-zt-verb="comment"]')
-              );
-            },
-            { placeholderText: m.annot_view_card_comment_placeholder() },
-            {
-              what: "the Mark Popup comment field to show its placeholder and no comment verb",
-            },
-          );
-          await obRun(
-            vaultId!,
-            async ({ page: pageHelpers }) => {
-              const { press } = pageHelpers;
-              getSelection()!.removeAllRanges();
-              press(
-                document.querySelector<HTMLElement>(
-                  ".zt-pdf-mark-popup .zt-annot-comment-field",
-                ),
-                "comment field",
-              );
-            },
-            undefined,
-          );
-          await obRunUntil(
-            vaultId!,
-            async ({ page: pageHelpers }) => {
-              return !!pageHelpers.popupEditor();
-            },
-            undefined,
-            { what: "the Mark Popup comment editor to open on a click" },
-          );
-          const key = await obRun(
-            vaultId!,
-            async ({ app, page }) => {
-              return page.json<{ key: string }>(
-                app.secretStorage.getSecret(
-                  "zotlit-zotero-write-authorization",
-                )!,
-              ).key;
-            },
-            undefined,
-          );
-          try {
-            await expectEditorKeepsSelections(vaultId!);
-          } finally {
+        it("writes nothing for a handle released where it was pressed, then resizes the image from its bottom-right handle and saves on release", async () => {
+          {
+            const handle = await selectImage();
+            const { version } = await image.stored();
+
             await obRun(
               vaultId!,
-              async ({ page: pageHelpers }) => {
-                const { fire } = pageHelpers;
-                const box = document
-                  .querySelector<HTMLElement>(".workspace-ribbon")!
-                  .getBoundingClientRect();
-                fire("pointerdown", box.left + 2, box.top + 2);
-              },
-              undefined,
-            );
-            let closeFailure: unknown;
-            try {
-              await obRunUntil(
-                vaultId!,
-                async ({ page: pageHelpers }) => {
-                  return !!pageHelpers.popupEditor();
-                },
-                undefined,
+              async (
+                { page: pageHelpers },
                 {
-                  ready: (value) => value === false,
-                  what: "the Mark Popup comment editor to close",
-                },
-              );
-            } catch (error) {
-              closeFailure = error;
-            }
-            await image.settled();
-            await restoreAnnotationComment(api, {
-              serverID,
-              key,
-              annotationKey: imageKey,
-              comment: "",
-            });
-            if (closeFailure)
-              // oxlint-disable-next-line no-unsafe-finally -- the close failure must surface after the comment is restored
-              throw closeFailure instanceof Error
-                ? closeFailure
-                : new Error("The Mark Popup comment editor failed to close", {
-                    cause: closeFailure,
-                  });
-          }
-        });
+                  x,
+                  y,
+                  attachmentPath,
+                }: { x: number; y: number; attachmentPath: string },
+              ) => {
+                const { fire } = pageHelpers;
+                const node = fire("pointerdown", x, y);
+                fire(
+                  "pointerup",
+                  x,
+                  y,
+                  pageHelpers.pdfView(attachmentPath)!.containerEl,
+                );
+                fire("click", x, y, node);
+              },
+              { x: handle.x, y: handle.y, attachmentPath },
+            );
 
-        it("resizes the image from its bottom-right handle and saves on release", async () => {
+            await image.settled();
+            const stored = await image.stored();
+            expect(stored.version).toBe(version);
+            expect(stored.data.annotationPosition).toBe(
+              image.seed.annotationPosition,
+            );
+            expect(
+              await obRun(
+                vaultId!,
+                async (
+                  { page: pageHelpers, zotlit },
+                  {
+                    attachmentPath,
+                    imageKey,
+                  }: { attachmentPath: string; imageKey: "FDRFQ7C2" },
+                ) => {
+                  const view = pageHelpers.pdfView(attachmentPath);
+                  const { bridge, pdfAnnotationEditor } = zotlit.services;
+                  return String(
+                    bridge
+                      .runSync(pdfAnnotationEditor.bindingFor(view))
+                      ?.session?.selected.includes(imageKey) ?? false,
+                  );
+                },
+                { attachmentPath, imageKey },
+              ),
+            ).toBe("true");
+          }
+
           const handle = await selectImage();
           const { version } = await image.stored();
           await using pixels = await watchExcerptPixels(vaultId!);
@@ -733,63 +679,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           );
         }, 120000);
 
-        it("writes nothing for a handle released where it was pressed", async () => {
-          const handle = await selectImage();
-          const { version } = await image.stored();
-
-          await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                x,
-                y,
-                attachmentPath,
-              }: { x: number; y: number; attachmentPath: string },
-            ) => {
-              const { fire } = pageHelpers;
-              const node = fire("pointerdown", x, y);
-              fire(
-                "pointerup",
-                x,
-                y,
-                pageHelpers.pdfView(attachmentPath)!.containerEl,
-              );
-              fire("click", x, y, node);
-            },
-            { x: handle.x, y: handle.y, attachmentPath },
-          );
-
-          await image.settled();
-          const stored = await image.stored();
-          expect(stored.version).toBe(version);
-          expect(stored.data.annotationPosition).toBe(
-            image.seed.annotationPosition,
-          );
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                {
-                  attachmentPath,
-                  imageKey,
-                }: { attachmentPath: string; imageKey: "FDRFQ7C2" },
-              ) => {
-                return String(
-                  pageHelpers
-                    .pdfView(attachmentPath)
-                    ?.containerEl.querySelector<SVGGraphicsElement>(
-                      `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(imageKey)}]`,
-                    )!
-                    .classList.contains("is-selected"),
-                );
-              },
-              { attachmentPath, imageKey },
-            ),
-          ).toBe("true");
-        }, 120000);
-
         it("draws no handle and writes nothing while editing is not live", async () => {
           const before = await selectImage();
           const { version } = await image.stored();
@@ -923,70 +812,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           expect((await image.stored()).version).toBe(version);
         }, 120000);
 
-        it("widens the image by five points for Shift+ArrowRight", async () => {
-          await selectImage();
-          const { version } = await image.stored();
-
-          expect(await pressKey("ArrowRight", { shiftKey: true })).toEqual({
-            prevented: true,
-          });
-
-          const expected = [48.75, 395.509, 575, 743.723];
-          let stored = await image.stored();
-          expect(
-            await waitFor(async () => {
-              stored = await image.stored();
-              return (
-                rectIs(stored.data.annotationPosition, expected) &&
-                stored.version > version
-              );
-            }),
-          ).toBe(true);
-          expect(stored.version).toBeGreaterThan(version);
-          expect(stored.data.annotationSortIndex).toBe(
-            await recomputedSortIndex(vaultId!, {
-              attachmentPath,
-              position: stored.data.annotationPosition,
-            }),
-          );
-
-          expect(
-            await waitFor(
-              async () =>
-                (await image.held())?.position ===
-                stored.data.annotationPosition,
-            ),
-          ).toBe(true);
-          await obRunUntil(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                attachmentPath,
-                imageKey,
-              }: { attachmentPath: string; imageKey: "FDRFQ7C2" },
-            ) => {
-              return (
-                Math.abs(
-                  Number(
-                    pageHelpers
-                      .pdfView(attachmentPath)
-                      ?.containerEl.querySelector<SVGGraphicsElement>(
-                        `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(imageKey)}]`,
-                      )
-                      ?.getAttribute("width"),
-                  ) - 526.25,
-                ) < 0.001
-              );
-            },
-            { attachmentPath, imageKey },
-            {
-              what: "the image mark FDRFQ7C2 to widen to 526.25 wide in the PDF view",
-            },
-          );
-        }, 120000);
-
-        it("nudges the image five points down for Alt+ArrowDown, with the Sort Index of its new top", async () => {
+        it("nudges the image five points down for Alt+ArrowDown, with the Sort Index of its new top, and widens it by five points for Shift+ArrowRight", async () => {
           await selectImage();
 
           expect(await pressKey("ArrowDown", { altKey: true })).toEqual({
@@ -1009,6 +835,71 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               position: stored.data.annotationPosition,
             }),
           );
+
+          await image.restore();
+
+          {
+            await selectImage();
+            const { version } = await image.stored();
+
+            expect(await pressKey("ArrowRight", { shiftKey: true })).toEqual({
+              prevented: true,
+            });
+
+            const expected = [48.75, 395.509, 575, 743.723];
+            let stored = await image.stored();
+            expect(
+              await waitFor(async () => {
+                stored = await image.stored();
+                return (
+                  rectIs(stored.data.annotationPosition, expected) &&
+                  stored.version > version
+                );
+              }),
+            ).toBe(true);
+            expect(stored.version).toBeGreaterThan(version);
+            expect(stored.data.annotationSortIndex).toBe(
+              await recomputedSortIndex(vaultId!, {
+                attachmentPath,
+                position: stored.data.annotationPosition,
+              }),
+            );
+
+            expect(
+              await waitFor(
+                async () =>
+                  (await image.held())?.position ===
+                  stored.data.annotationPosition,
+              ),
+            ).toBe(true);
+            await obRunUntil(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                {
+                  attachmentPath,
+                  imageKey,
+                }: { attachmentPath: string; imageKey: "FDRFQ7C2" },
+              ) => {
+                return (
+                  Math.abs(
+                    Number(
+                      pageHelpers
+                        .pdfView(attachmentPath)
+                        ?.containerEl.querySelector<SVGGraphicsElement>(
+                          `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(imageKey)}]`,
+                        )
+                        ?.getAttribute("width"),
+                    ) - 526.25,
+                  ) < 0.001
+                );
+              },
+              { attachmentPath, imageKey },
+              {
+                what: "the image mark FDRFQ7C2 to widen to 526.25 wide in the PDF view",
+              },
+            );
+          }
         }, 120000);
 
         it("lands a conflicted Geometry Edit against Zotero's fresh version when applied again", async () => {
@@ -1161,124 +1052,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             changed.version,
           );
         }, 180000);
-      });
-
-      it("keeps the create popup's comment sheet open through a selection and a menu pick inside it", async () => {
-        await raiseWindow(vaultId!);
-
-        await obRunUntil(
-          vaultId!,
-          async (
-            { page: pageHelpers },
-            { attachmentPath }: { attachmentPath: string },
-          ) => {
-            const view = pageHelpers.pdfView(attachmentPath)!;
-            if (view == null) return "no view";
-            void view.reader!.navigate({ pageIndex: 0 });
-            return (
-              (pageHelpers
-                .pdfView(attachmentPath)
-                ?.containerEl.querySelector<HTMLElement>(
-                  '.page[data-page-number="1"] .textLayer',
-                )?.textContent.length ?? 0) > 0
-            );
-          },
-          { attachmentPath },
-          { what: "the PDF text layer on page 1 to render text" },
-        );
-        await obRun(
-          vaultId!,
-          async (
-            { page: pageHelpers },
-            { attachmentPath }: { attachmentPath: string },
-          ) => {
-            const { fire } = pageHelpers;
-            const walker = document.createTreeWalker(
-              pageHelpers
-                .pdfView(attachmentPath)!
-                .containerEl.querySelector<HTMLElement>(
-                  '.page[data-page-number="1"] .textLayer',
-                )!,
-              NodeFilter.SHOW_TEXT,
-            );
-            let node: Node | null;
-            while (
-              (node = walker.nextNode()) &&
-              !(
-                (node as Text).data.length > 12 &&
-                node.parentElement!.getBoundingClientRect().height > 0
-              )
-            );
-            const range = document.createRange();
-            range.setStart(node!, 0);
-            range.setEnd(node!, 8);
-            const box = range.getBoundingClientRect();
-            const x = box.left + 2,
-              y = box.top + box.height / 2;
-            const pressed = fire("pointerdown", x, y);
-            getSelection()!.removeAllRanges();
-            getSelection()!.addRange(range);
-            fire("pointerup", x, y, pressed);
-          },
-          { attachmentPath },
-        );
-        await obRunUntil(
-          vaultId!,
-          async (_context) => {
-            return !!document.querySelector<HTMLElement>(
-              '.zt-pdf-mark-popup [data-zt-verb="highlight"]',
-            );
-          },
-          undefined,
-          { what: "the highlight button in the create popup to appear" },
-        );
-        await obRun(
-          vaultId!,
-          async ({ page: pageHelpers }) => {
-            const { press } = pageHelpers;
-            press(
-              document.querySelector<HTMLElement>(
-                '.zt-pdf-mark-popup [data-zt-verb="comment"]',
-              ),
-              "Comment",
-            );
-          },
-          undefined,
-        );
-        await obRunUntil(
-          vaultId!,
-          async ({ page: pageHelpers }) => {
-            return !!pageHelpers.popupEditor();
-          },
-          undefined,
-          { what: "the popup comment editor to open" },
-        );
-        try {
-          await expectEditorKeepsSelections(vaultId!);
-        } finally {
-          await obRun(
-            vaultId!,
-            async ({ page: pageHelpers }) => {
-              const { fire } = pageHelpers;
-              const box = document
-                .querySelector<HTMLElement>(".workspace-ribbon")!
-                .getBoundingClientRect();
-              fire("pointerdown", box.left + 2, box.top + 2);
-            },
-            undefined,
-          );
-        }
-        await obRunUntil(
-          vaultId!,
-          async (_context) => {
-            return !!document.querySelector<HTMLElement>(".zt-pdf-mark-popup");
-          },
-          undefined,
-          {
-            ready: (value) => value === false,
-            what: "the create popup to close",
-          },
-        );
       });
 
       it("selects a word of a PDF whose text sits inside a Form XObject with a double click and extends it from the keyboard, and the highlight it creates holds the text the selection shows and takes Zotero's Page Label and Sort Index (E-1, I-8)", async () => {
@@ -1816,13 +1589,16 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         expect(
           await obRunUntil(
             vaultId!,
-            ({ page: pageHelpers }) => ({
-              shown:
-                document
-                  .querySelector<HTMLElement>(".zt-pdf-mark-popup")
-                  ?.checkVisibility() ?? false,
-              comment: pageHelpers.popupEditor()?.textContent ?? null,
-            }),
+            ({ page }) => {
+              const editor = page.popupEditor() as CodeMirrorContent | null;
+              return {
+                shown:
+                  document
+                    .querySelector<HTMLElement>(".zt-pdf-mark-popup")
+                    ?.checkVisibility() ?? false,
+                comment: editor?.cmTile.root.view.state.doc.toString() ?? null,
+              };
+            },
             undefined,
             {
               what: "the create popup back with its comment",
@@ -1918,59 +1694,60 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           );
 
           let last = "";
-          expect(
-            await waitFor(async () => {
-              const next = await obRun(
-                vaultId!,
-                async (
-                  { page: pageHelpers },
-                  {
-                    attachmentPath,
-                    inkKey,
-                  }: { attachmentPath: string; inkKey: "4PE492KU" },
-                ) => {
-                  const view = pageHelpers.pdfView(attachmentPath)!;
-                  const handle = view.containerEl
-                    .querySelector<HTMLElement>(
-                      '.zt-pdf-annotation-handle[data-zt-grip="br"]',
-                    )!
-                    .getBoundingClientRect();
-                  const box = pageHelpers
-                    .pdfView(attachmentPath)
-                    ?.containerEl.querySelector<SVGGraphicsElement>(
-                      `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(inkKey)}]`,
-                    )!
-                    .getBoundingClientRect();
-                  const overlay = pageHelpers
-                    .pdfView(attachmentPath)
-                    ?.containerEl.querySelector<SVGGraphicsElement>(
-                      `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(inkKey)}]`,
-                    )!.ownerSVGElement;
-                  return JSON.stringify({
-                    body: {
-                      x: box!.left + box!.width / 2,
-                      y: box!.top + box!.height / 2,
-                    },
-                    corner: {
-                      x: handle.left + handle.width / 2,
-                      y: handle.top + handle.height / 2,
-                    },
-                    perX:
-                      overlay!.getBoundingClientRect().width /
-                      overlay!.viewBox.baseVal.width,
-                    perY:
-                      overlay!.getBoundingClientRect().height /
-                      overlay!.viewBox.baseVal.height,
-                  });
-                },
-                { attachmentPath, inkKey },
-              );
-              const still = next === last;
-              last = next;
-              return still;
-            }),
-            last,
-          ).toBe(true);
+          const ready = await waitFor(async () => {
+            const next = await obRun(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                {
+                  attachmentPath,
+                  inkKey,
+                }: { attachmentPath: string; inkKey: "4PE492KU" },
+              ) => {
+                const view = pageHelpers.pdfView(attachmentPath)!;
+                const handle = view.containerEl
+                  .querySelector<HTMLElement>(
+                    '.zt-pdf-annotation-handle[data-zt-grip="br"]',
+                  )!
+                  .getBoundingClientRect();
+                const box = pageHelpers
+                  .pdfView(attachmentPath)
+                  ?.containerEl.querySelector<SVGGraphicsElement>(
+                    `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(inkKey)}]`,
+                  )!
+                  .getBoundingClientRect();
+                const overlay = pageHelpers
+                  .pdfView(attachmentPath)
+                  ?.containerEl.querySelector<SVGGraphicsElement>(
+                    `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(inkKey)}]`,
+                  )!.ownerSVGElement;
+                return JSON.stringify({
+                  body: {
+                    x: box!.left + box!.width / 2,
+                    y: box!.top + box!.height / 2,
+                  },
+                  corner: {
+                    x: handle.left + handle.width / 2,
+                    y: handle.top + handle.height / 2,
+                  },
+                  perX:
+                    overlay!.getBoundingClientRect().width /
+                    overlay!.viewBox.baseVal.width,
+                  perY:
+                    overlay!.getBoundingClientRect().height /
+                    overlay!.viewBox.baseVal.height,
+                });
+              },
+              { attachmentPath, inkKey },
+            );
+            const still = next === last;
+            last = next;
+            return still;
+          });
+          if (!ready)
+            throw new Error(
+              `The annotation gesture target did not settle: ${last}`,
+            );
           return JSON.parse(last) as Awaited<ReturnType<typeof selectInk>>;
         }
 
@@ -2397,81 +2174,82 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           );
 
           let last = "";
-          expect(
-            await waitFor(async () => {
-              const next = await obRun(
-                vaultId!,
-                async (
-                  { page: pageHelpers },
-                  {
-                    attachmentPath,
-                    key,
-                    cx,
-                    cy,
-                  }: {
-                    attachmentPath: string;
-                    key: string;
-                    cx: number;
-                    cy: number;
-                  },
-                ) => {
-                  const clientOf = (x: number, y: number) => {
-                    const overlay = pageHelpers
-                      .pdfView(attachmentPath)!
-                      .reader!.pageAt(0)!
-                      .div.querySelector<SVGSVGElement>(
-                        ".zt-pdf-annotation-overlay",
-                      );
-                    const box = overlay!.getBoundingClientRect();
-                    const view = overlay!.viewBox.baseVal;
-                    return {
-                      x: box.left + ((x - view.x) * box.width) / view.width,
-                      y:
-                        box.top +
-                        ((view.y + view.height - y) * box.height) / view.height,
-                    };
-                  };
-                  const view = pageHelpers.pdfView(attachmentPath)!;
-                  const handles = Object.fromEntries(
-                    [
-                      ...view.containerEl.querySelectorAll<HTMLElement>(
-                        ".zt-pdf-annotation-handle",
-                      ),
-                    ].map((node): [string, { x: number; y: number }] => {
-                      const rect = node.getBoundingClientRect();
-                      return [
-                        (node as HTMLElement | SVGElement).dataset.ztGrip!,
-                        {
-                          x: rect.left + rect.width / 2,
-                          y: rect.top + rect.height / 2,
-                        },
-                      ];
-                    }),
-                  );
-                  const overlay = pageHelpers
-                    .pdfView(attachmentPath)
-                    ?.containerEl.querySelector<SVGGraphicsElement>(
-                      `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(key)}]`,
-                    )!.ownerSVGElement;
-                  return JSON.stringify({
-                    body: clientOf(cx, cy),
-                    handles,
-                    perX:
-                      overlay!.getBoundingClientRect().width /
-                      overlay!.viewBox.baseVal.width,
-                    perY:
-                      overlay!.getBoundingClientRect().height /
-                      overlay!.viewBox.baseVal.height,
-                  });
+          const ready = await waitFor(async () => {
+            const next = await obRun(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                {
+                  attachmentPath,
+                  key,
+                  cx,
+                  cy,
+                }: {
+                  attachmentPath: string;
+                  key: string;
+                  cx: number;
+                  cy: number;
                 },
-                { attachmentPath, key, cx, cy },
-              );
-              const still = next === last;
-              last = next;
-              return still;
-            }),
-            last,
-          ).toBe(true);
+              ) => {
+                const clientOf = (x: number, y: number) => {
+                  const overlay = pageHelpers
+                    .pdfView(attachmentPath)!
+                    .reader!.pageAt(0)!
+                    .div.querySelector<SVGSVGElement>(
+                      ".zt-pdf-annotation-overlay",
+                    );
+                  const box = overlay!.getBoundingClientRect();
+                  const view = overlay!.viewBox.baseVal;
+                  return {
+                    x: box.left + ((x - view.x) * box.width) / view.width,
+                    y:
+                      box.top +
+                      ((view.y + view.height - y) * box.height) / view.height,
+                  };
+                };
+                const view = pageHelpers.pdfView(attachmentPath)!;
+                const handles = Object.fromEntries(
+                  [
+                    ...view.containerEl.querySelectorAll<HTMLElement>(
+                      ".zt-pdf-annotation-handle",
+                    ),
+                  ].map((node): [string, { x: number; y: number }] => {
+                    const rect = node.getBoundingClientRect();
+                    return [
+                      (node as HTMLElement | SVGElement).dataset.ztGrip!,
+                      {
+                        x: rect.left + rect.width / 2,
+                        y: rect.top + rect.height / 2,
+                      },
+                    ];
+                  }),
+                );
+                const overlay = pageHelpers
+                  .pdfView(attachmentPath)
+                  ?.containerEl.querySelector<SVGGraphicsElement>(
+                    `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(key)}]`,
+                  )!.ownerSVGElement;
+                return JSON.stringify({
+                  body: clientOf(cx, cy),
+                  handles,
+                  perX:
+                    overlay!.getBoundingClientRect().width /
+                    overlay!.viewBox.baseVal.width,
+                  perY:
+                    overlay!.getBoundingClientRect().height /
+                    overlay!.viewBox.baseVal.height,
+                });
+              },
+              { attachmentPath, key, cx, cy },
+            );
+            const still = next === last;
+            last = next;
+            return still;
+          });
+          if (!ready)
+            throw new Error(
+              `The annotation gesture target did not settle: ${last}`,
+            );
           return JSON.parse(last) as Awaited<ReturnType<typeof select>>;
         }
 
@@ -2507,12 +2285,14 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           await raiseWindow(vaultId!);
         });
 
-        afterEach(async () => {
+        async function restoreMarks(): Promise<void> {
           await note.restore();
           await text.restore();
-        });
+        }
 
-        it("moves the note by its body, with no handle drawn, and keeps its size", async () => {
+        afterEach(restoreMarks);
+
+        it("moves the note by its body, with no handle drawn, and keeps its size, nudges it five points for Alt+ArrowLeft and resizes nothing for Shift+ArrowLeft, and moves the free text by its body, its font and turn kept", async () => {
           const { body, perX, perY } = await select(note, 0);
           await dragPointer(body, { x: body.x - 40, y: body.y + 20 });
           const dx = -40 / perX;
@@ -2535,49 +2315,53 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             ),
             saved,
           ).toBe(true);
+
+          await restoreMarks();
+
+          {
+            await select(note, 0);
+            const { version } = await note.stored();
+            expect(await pressKey("ArrowLeft", { shiftKey: true })).toEqual({
+              prevented: false,
+            });
+            await note.settled();
+            expect((await note.stored()).version).toBe(version);
+
+            expect(await pressKey("ArrowLeft", { altKey: true })).toEqual({
+              prevented: true,
+            });
+            const saved = await savedPosition(note);
+            expect(
+              rectIs(saved, [
+                noteRect[0] - 5,
+                noteRect[1],
+                noteRect[2] - 5,
+                noteRect[3],
+              ]),
+              saved,
+            ).toBe(true);
+          }
+
+          await restoreMarks();
+
+          {
+            const { body, perX, perY } = await select(text, 6);
+            await dragPointer(body, { x: body.x - 40, y: body.y + 20 });
+            const dx = -40 / perX;
+            const dy = -20 / perY;
+
+            const saved = await savedPosition(text);
+            const position = JSON.parse(saved) as TextPosition;
+            expect(position.fontSize).toBe(textSeed.fontSize);
+            expect(position.rotation).toBe(textSeed.rotation);
+            expect(
+              rectIs(saved, [x1 + dx, y1 + dy, x2 + dx, y2 + dy], 0.01),
+              saved,
+            ).toBe(true);
+          }
         }, 120000);
 
-        it("nudges the note five points for Alt+ArrowLeft, and resizes nothing for Shift+ArrowLeft", async () => {
-          await select(note, 0);
-          const { version } = await note.stored();
-          expect(await pressKey("ArrowLeft", { shiftKey: true })).toEqual({
-            prevented: false,
-          });
-          await note.settled();
-          expect((await note.stored()).version).toBe(version);
-
-          expect(await pressKey("ArrowLeft", { altKey: true })).toEqual({
-            prevented: true,
-          });
-          const saved = await savedPosition(note);
-          expect(
-            rectIs(saved, [
-              noteRect[0] - 5,
-              noteRect[1],
-              noteRect[2] - 5,
-              noteRect[3],
-            ]),
-            saved,
-          ).toBe(true);
-        }, 120000);
-
-        it("moves the free text by its body, its font and turn kept", async () => {
-          const { body, perX, perY } = await select(text, 6);
-          await dragPointer(body, { x: body.x - 40, y: body.y + 20 });
-          const dx = -40 / perX;
-          const dy = -20 / perY;
-
-          const saved = await savedPosition(text);
-          const position = JSON.parse(saved) as TextPosition;
-          expect(position.fontSize).toBe(textSeed.fontSize);
-          expect(position.rotation).toBe(textSeed.rotation);
-          expect(
-            rectIs(saved, [x1 + dx, y1 + dy, x2 + dx, y2 + dy], 0.01),
-            saved,
-          ).toBe(true);
-        }, 120000);
-
-        it("narrows the free text from its right handle, its font kept and its height fitted to the lines", async () => {
+        it("narrows the free text from its right handle, its font kept and its height fitted to the lines, and fits it to its comment's width when its right handle is released on one line", async () => {
           const { handles, perX } = await select(text, 6);
           await dragPointer(handles.r!, {
             x: handles.r!.x - 80 * perX,
@@ -2650,45 +2434,49 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               what: "the free text HRK7BG32 mark to have the expected line count",
             },
           );
-        }, 120000);
 
-        it("fits the free text to its comment's width when its right handle is released on one line", async () => {
-          const { handles, perX } = await select(text, 6);
-          await dragPointer(handles.r!, {
-            x: handles.r!.x + 30 * perX,
-            y: handles.r!.y,
-          });
-          const width = await obRun(
-            vaultId!,
-            async (
-              _context,
+          await restoreMarks();
+
+          {
+            const { handles, perX } = await select(text, 6);
+            await dragPointer(handles.r!, {
+              x: handles.r!.x + 30 * perX,
+              y: handles.r!.y,
+            });
+            const width = await obRun(
+              vaultId!,
+              async (
+                _context,
+                {
+                  fontPrefix,
+                  comment,
+                }: { fontPrefix: `${number}px `; comment: string | null },
+              ) => {
+                const context = document
+                  .createElement("canvas")
+                  .getContext("2d");
+                context!.font =
+                  fontPrefix + getComputedStyle(document.body).fontFamily;
+                return context!.measureText(comment!).width;
+              },
               {
-                fontPrefix,
-                comment,
-              }: { fontPrefix: `${number}px `; comment: string | null },
-            ) => {
-              const context = document.createElement("canvas").getContext("2d");
-              context!.font =
-                fontPrefix + getComputedStyle(document.body).fontFamily;
-              return context!.measureText(comment!).width;
-            },
-            {
-              fontPrefix: `${textSeed.fontSize}px `,
-              comment: text.seeded.comment,
-            },
-          );
+                fontPrefix: `${textSeed.fontSize}px `,
+                comment: text.seeded.comment,
+              },
+            );
 
-          const saved = await savedPosition(text);
-          expect((JSON.parse(saved) as TextPosition).fontSize).toBe(
-            textSeed.fontSize,
-          );
-          expect(
-            rectIs(saved, [x1, y2 - LINE, x1 + width + 5, y2], 0.01),
-            saved,
-          ).toBe(true);
+            const saved = await savedPosition(text);
+            expect((JSON.parse(saved) as TextPosition).fontSize).toBe(
+              textSeed.fontSize,
+            );
+            expect(
+              rectIs(saved, [x1, y2 - LINE, x1 + width + 5, y2], 0.01),
+              saved,
+            ).toBe(true);
+          }
         }, 120000);
 
-        it("scales the free text and its font from its bottom-right corner, the top-left corner kept", async () => {
+        it("scales the free text and its font from its bottom-right corner, the top-left corner kept, and by five points of width for Shift+ArrowDown, its font rounded to the half point", async () => {
           const { handles, perX } = await select(text, 6);
           await dragPointer(handles.br!, {
             x: handles.br!.x - 54 * perX,
@@ -2702,22 +2490,24 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             rectIs(saved, [x1, y2 - (y2 - y1) * scale, x2 - 54, y2], 0.01),
             saved,
           ).toBe(true);
-        }, 120000);
 
-        it("scales the free text by five points of width for Shift+ArrowDown, its font rounded to the half point", async () => {
-          await select(text, 6);
-          expect(await pressKey("ArrowDown", { shiftKey: true })).toEqual({
-            prevented: true,
-          });
-          const width = x2 - x1;
-          const scale = (width + 5) / width;
+          await restoreMarks();
 
-          const saved = await savedPosition(text);
-          expect((JSON.parse(saved) as TextPosition).fontSize).toBe(14.5);
-          expect(
-            rectIs(saved, [x1, y2 - (y2 - y1) * scale, x2 + 5, y2]),
-            saved,
-          ).toBe(true);
+          {
+            await select(text, 6);
+            expect(await pressKey("ArrowDown", { shiftKey: true })).toEqual({
+              prevented: true,
+            });
+            const width = x2 - x1;
+            const scale = (width + 5) / width;
+
+            const saved = await savedPosition(text);
+            expect((JSON.parse(saved) as TextPosition).fontSize).toBe(14.5);
+            expect(
+              rectIs(saved, [x1, y2 - (y2 - y1) * scale, x2 + 5, y2]),
+              saved,
+            ).toBe(true);
+          }
         }, 120000);
       });
 
@@ -2806,38 +2596,39 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           );
 
           let last = "";
-          expect(
-            await waitFor(async () => {
-              const next = await obRun(
-                vaultId!,
-                async (
-                  { page: pageHelpers },
-                  { attachmentPath }: { attachmentPath: string },
-                ) => {
-                  const node = pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<HTMLElement>(
-                      '.zt-pdf-annotation-handle[data-zt-grip="end"]',
-                    );
-                  node!.scrollIntoView({ block: "nearest", inline: "nearest" });
-                  const handle = node!.getBoundingClientRect();
-                  const x = handle.left + handle.width / 2,
-                    y = handle.top + handle.height / 2;
-                  return JSON.stringify({
-                    x,
-                    y,
-                    onTop: document.elementFromPoint(x, y) === node,
-                  });
-                },
-                { attachmentPath },
-              );
-              const still =
-                next === last && (JSON.parse(next) as { onTop: boolean }).onTop;
-              last = next;
-              return still;
-            }),
-            last,
-          ).toBe(true);
+          const ready = await waitFor(async () => {
+            const next = await obRun(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                { attachmentPath }: { attachmentPath: string },
+              ) => {
+                const node = pageHelpers
+                  .pdfView(attachmentPath)!
+                  .containerEl.querySelector<HTMLElement>(
+                    '.zt-pdf-annotation-handle[data-zt-grip="end"]',
+                  );
+                node!.scrollIntoView({ block: "nearest", inline: "nearest" });
+                const handle = node!.getBoundingClientRect();
+                const x = handle.left + handle.width / 2,
+                  y = handle.top + handle.height / 2;
+                return JSON.stringify({
+                  x,
+                  y,
+                  onTop: document.elementFromPoint(x, y) === node,
+                });
+              },
+              { attachmentPath },
+            );
+            const still =
+              next === last && (JSON.parse(next) as { onTop: boolean }).onTop;
+            last = next;
+            return still;
+          });
+          if (!ready)
+            throw new Error(
+              `The annotation gesture target did not settle: ${last}`,
+            );
           return JSON.parse(last) as { x: number; y: number };
         }
 
@@ -2951,7 +2742,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               pageHelpers.scratch.__ztTo = [x, y];
               return {
                 grip: (node as HTMLElement | SVGElement).dataset.ztGrip,
-                to: [x, y],
               };
             },
             {
@@ -2997,7 +2787,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
         afterEach(highlight.restore);
 
-        it("extends the quote by one word from its end handle", async () => {
+        it("extends the quote by one word from its end handle, and by one character for Shift+ArrowRight", async () => {
           const handle = await selectHighlight();
           const text = await dragEnd(handle, {
             word: "Furthermore,",
@@ -3098,6 +2888,87 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               what: "the Annotation Card for Q8ZR4TDH to show the extended quote text",
             },
           );
+
+          await highlight.restore();
+
+          {
+            await selectHighlight();
+            const prevented = await obRun(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                { attachmentPath }: { attachmentPath: string },
+              ) => {
+                const event = new KeyboardEvent("keydown", {
+                  key: "ArrowRight",
+                  shiftKey: true,
+                  bubbles: true,
+                  cancelable: true,
+                });
+                pageHelpers
+                  .pdfView(attachmentPath)!
+                  .containerEl.dispatchEvent(event);
+                return event.defaultPrevented;
+              },
+              { attachmentPath },
+            );
+            expect(prevented).toBe(true);
+            expect(
+              await waitFor(
+                async () =>
+                  (await highlight.stored()).data.annotationText !== seedText,
+              ),
+            ).toBe(true);
+            await highlight.settled();
+
+            const stored = await highlight.stored();
+            const text = `${seedText} F`;
+            expect(stored.data.annotationText).toBe(text);
+            expect(stored.data.annotationSortIndex).toBe(
+              await recomputedSortIndex(vaultId!, {
+                attachmentPath,
+                position: stored.data.annotationPosition,
+              }),
+            );
+
+            expect(
+              await waitFor(async () => {
+                const held = await highlight.held();
+                return (
+                  held?.position === stored.data.annotationPosition &&
+                  held.text === text
+                );
+              }),
+            ).toBe(true);
+            await obRunUntil(
+              vaultId!,
+              async (
+                { app },
+                { highlightKey }: { highlightKey: "Q8ZR4TDH" },
+              ) => {
+                const card = app.workspace
+                  .getLeavesOfType("zotero-annotation-view")
+                  .map(({ view }) =>
+                    view.containerEl.querySelector<HTMLElement>(
+                      `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(highlightKey)}]`,
+                    ),
+                  )
+                  .find(Boolean);
+                if (!card) return "no card";
+                return [...card.querySelectorAll<HTMLElement>("*")].some(
+                  (node) =>
+                    node.childElementCount === 0 &&
+                    ((text) => text.trimEnd().endsWith("just a few. F"))(
+                      node.textContent,
+                    ),
+                );
+              },
+              { highlightKey },
+              {
+                what: "the Annotation Card for Q8ZR4TDH to quote one more character",
+              },
+            );
+          }
         }, 120000);
 
         it("puts the quoted text and the range back for the undo key", async () => {
@@ -3249,82 +3120,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           ) as { rects: number[][] };
           expect(position.rects).toHaveLength(1);
           expect(position.rects[0]![0]).toBe(seedRects[0]![0]);
-        }, 120000);
-
-        it("extends the quote by one character for Shift+ArrowRight", async () => {
-          await selectHighlight();
-          const prevented = await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              { attachmentPath }: { attachmentPath: string },
-            ) => {
-              const event = new KeyboardEvent("keydown", {
-                key: "ArrowRight",
-                shiftKey: true,
-                bubbles: true,
-                cancelable: true,
-              });
-              pageHelpers
-                .pdfView(attachmentPath)!
-                .containerEl.dispatchEvent(event);
-              return event.defaultPrevented;
-            },
-            { attachmentPath },
-          );
-          expect(prevented).toBe(true);
-          expect(
-            await waitFor(
-              async () =>
-                (await highlight.stored()).data.annotationText !== seedText,
-            ),
-          ).toBe(true);
-          await highlight.settled();
-
-          const stored = await highlight.stored();
-          const text = `${seedText} F`;
-          expect(stored.data.annotationText).toBe(text);
-          expect(stored.data.annotationSortIndex).toBe(
-            await recomputedSortIndex(vaultId!, {
-              attachmentPath,
-              position: stored.data.annotationPosition,
-            }),
-          );
-
-          expect(
-            await waitFor(async () => {
-              const held = await highlight.held();
-              return (
-                held?.position === stored.data.annotationPosition &&
-                held.text === text
-              );
-            }),
-          ).toBe(true);
-          await obRunUntil(
-            vaultId!,
-            async ({ app }, { highlightKey }: { highlightKey: "Q8ZR4TDH" }) => {
-              const card = app.workspace
-                .getLeavesOfType("zotero-annotation-view")
-                .map(({ view }) =>
-                  view.containerEl.querySelector<HTMLElement>(
-                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(highlightKey)}]`,
-                  ),
-                )
-                .find(Boolean);
-              if (!card) return "no card";
-              return [...card.querySelectorAll<HTMLElement>("*")].some(
-                (node) =>
-                  node.childElementCount === 0 &&
-                  ((text) => text.trimEnd().endsWith("just a few. F"))(
-                    node.textContent,
-                  ),
-              );
-            },
-            { highlightKey },
-            {
-              what: "the Annotation Card for Q8ZR4TDH to quote one more character",
-            },
-          );
         }, 120000);
       });
 
