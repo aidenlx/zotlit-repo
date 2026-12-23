@@ -26,7 +26,7 @@ import type {
 } from "./value-counts.ts";
 import { canWrite, narrow } from "./value-counts.ts";
 
-/** The most values of an open set, tags or authors, that cross to the window in one answer. */
+/** The most tags or authors in one answer: a large library has 100,000 authors, and the copy of that list to the window would block it. */
 const VALUES_LIMIT = 2_000;
 
 export interface SearchValuesRequest {
@@ -58,7 +58,6 @@ const texts = (value: ProjectionValue | undefined): readonly string[] =>
     ? [value]
     : list(value).flatMap((element) => texts(element));
 
-/** Streams the rows of one read into `take`. */
 const eachRow = (
   dataset: QueryDataset,
   request: Omit<ItemQueryRequest, "limit">,
@@ -148,7 +147,6 @@ interface Reads {
   readonly annotations: Omit<ItemQueryRequest, "limit"> | null;
 }
 
-/** The names of the papers that the rest leaves. */
 const paperKeys = Effect.fnUntraced(function* ({ papers }: Reads) {
   const keys = new Set<string>();
   yield* eachRow(ITEMS, { ...papers, fields: [] }, ({ indexedKey }) => {

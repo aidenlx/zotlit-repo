@@ -41,7 +41,7 @@ export interface ValuePlace extends Span {
 export type CaretPlace = { readonly _tag: "None" } | KeyPlace | ValuePlace;
 
 const NONE: CaretPlace = { _tag: "None" };
-/** A letter at the caret: it makes a condition of a key that has no value yet. */
+/** The parser reads a key with no value yet as a word, so this character at the caret gives the key a value. */
 const PROBE = "0";
 const QUOTE = /["“”＂]/u;
 const WORD_HEAD = /[^\s\x85(（]*$/u;
@@ -67,7 +67,6 @@ interface Part extends Span {
   readonly excluded: boolean;
 }
 
-/** The conditions, words and ORs of the text, in their order. */
 function partsOf(text: string, marks: readonly SearchMark[]): Part[] {
   const conditions = marks.flatMap((mark): Part[] => {
     if (mark.kind !== "key") return [];
@@ -117,7 +116,7 @@ const isOpenKey = (word: string) => {
   );
 };
 
-/** The search that the text gives now: a key that has no value yet is left out, and every other part keeps its place. */
+/** The text without each key that has no value yet, which the parser reads as a word. Spaces take its place, so the other parts keep their offsets. */
 export function searchInUse(text: string): string {
   const open = searchMarks(text, SEARCH_KEYS).filter(
     ({ kind, from, to }) =>
@@ -206,7 +205,6 @@ function valueAt(
   };
 }
 
-/** What a person can complete at the caret of a search text. */
 export function caretPlace(text: string, caret: number): CaretPlace {
   const marks = searchMarks(probed(text, caret), SEARCH_KEYS);
   const value = valueAt(text, caret, marks);

@@ -74,7 +74,7 @@ export interface OpenPopup {
   readonly popup: Popup;
   /** The cell that Enter takes. */
   readonly active: string | null;
-  /** True once the person went into the popup with a key. */
+  /** True once the person moved to a cell with a key, or pressed one and the popup stayed. */
   readonly entered: boolean;
   /** True while the shown values are of an older question. */
   readonly waiting: boolean;
@@ -82,7 +82,6 @@ export interface OpenPopup {
 
 export interface CompletionHandle {
   readonly open: OpenPopup | null;
-  /** Follows the text and the caret of the field. */
   readonly follow: (update: ViewUpdate) => void;
   /** Opens the popup from the last line of the field; false when there is nothing to open. */
   readonly openBelow: (view: EditorView) => boolean;

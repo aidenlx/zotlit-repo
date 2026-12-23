@@ -68,7 +68,6 @@ export const papersIn = (years: readonly YearCount[], span: YearSpan) =>
     0,
   );
 
-/** What a typed year or span can become. */
 export function typedYears(
   typed: string,
   years: readonly YearCount[],
@@ -126,7 +125,7 @@ export function typedYears(
 const DECADE = 10;
 const decadeOf = (year: number) => Math.floor(year / DECADE) * DECADE;
 
-/** Spans of one press: the decades when the papers have two to four of them, else the last years. A span with no paper or with all papers is left out. */
+/** The decades when the papers have two to four of them, else the last years. A span with no paper finds nothing and one with all papers narrows nothing, so both are left out. */
 export function quickSpans(
   years: readonly YearCount[],
   thisYear: number,
@@ -160,7 +159,7 @@ export function quickSpans(
 
 const SHORTEST_AXIS = 10;
 
-/** The axis of the chart: the first year to the last year with a paper, and ten years at least. */
+/** The first year to the last year with a paper, and ten years at least. Null when all papers are of one year. */
 export function yearAxis(years: readonly YearCount[]): YearAxis | null {
   const from = years.at(0)?.year;
   const to = years.at(-1)?.year;
@@ -201,7 +200,6 @@ export function yearBars(
   }));
 }
 
-/** The years that the axis names. */
 export function yearTicks(axis: YearAxis): readonly number[] {
   const step = stepFor(axis, 5);
   const first = Math.ceil(axis.from / step) * step;
@@ -211,7 +209,7 @@ export function yearTicks(axis: YearAxis): readonly number[] {
   );
 }
 
-/** The years that the keys choose: the span between the two. */
+/** The two ends of the years that the keys or a drag choose, in any order: `at` moves, and `anchor` stays while Shift or the drag extends the span. */
 export interface YearCursor {
   readonly anchor: number;
   readonly at: number;

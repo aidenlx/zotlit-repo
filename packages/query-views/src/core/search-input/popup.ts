@@ -30,7 +30,7 @@ import {
 
 import { authorTexts, narrow } from "#worker/item-query/value-counts.ts";
 
-/** A part of the popup that the keys can reach. */
+/** A part of the popup that writes a text. The keys reach only the cells of `grid`. */
 export interface Cell {
   readonly id: string;
   /** The text that Enter, Tab or a press writes. */
@@ -102,7 +102,7 @@ export interface Popup {
   readonly body: PopupBody;
   /** The cells as the arrow keys go through them. */
   readonly grid: readonly (readonly Cell[])[];
-  /** The cell that ArrowDown goes to first. */
+  /** The cell that ArrowDown goes to when no cell is active. */
   readonly first: string | null;
   /** The cell that Enter takes before the person moves to another one. */
   readonly preselected: string | null;
@@ -168,7 +168,6 @@ function keyPopup(place: KeyPlace, { keyLabels }: PopupChoices): Popup | null {
 
 const unique = (values: readonly string[]) => [...new Set(values)];
 
-/** A place in a value, and the text around it. */
 interface Question {
   readonly text: string;
   readonly place: ValuePlace;

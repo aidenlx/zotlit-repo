@@ -49,7 +49,7 @@ export class AuthorIndex {
     }
   }
 
-  /** At most `limit` family names, and the full names of a family name that several people share. */
+  /** At most `limit` values: family names, and also the full names when several people share a family name. */
   values(
     typed: string,
     limit: number,

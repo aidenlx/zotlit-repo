@@ -6,7 +6,6 @@ import { searchFold } from "@zotlit/shared/search-fold";
 import { fit } from "#worker/item-query/value-counts.ts";
 
 export interface CollectionRow {
-  /** One for each collection. */
   readonly id: string;
   readonly collection: CollectionCount;
   readonly name: string;
@@ -58,7 +57,6 @@ export function treeRows(
     });
 }
 
-/** The open collections after one opens or closes. */
 export function toggled(
   rows: readonly CollectionRow[],
   id: string,

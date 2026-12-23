@@ -5,7 +5,6 @@ import type { SearchKey } from "@zotlit/shared/search-string";
 
 import type { ValuePlace } from "./caret.ts";
 
-/** A question for the values of a key. */
 export interface ValuesAsk {
   readonly key: SearchKey;
   readonly search: string | null;

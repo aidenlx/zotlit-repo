@@ -50,7 +50,7 @@ const LINE = cn(
 const LATE = cn(
   "zt:transition-opacity zt:delay-300 zt:duration-150 zt:starting:opacity-0",
 );
-/** Eight rows and a part of the next one, which shows that there are more. */
+/** The height cuts a row, which shows that there are more. */
 const SCROLL = cn(
   "zt:max-h-61 zt:overflow-y-auto zt:overscroll-contain zt:scroll-py-1 zt:[.is-phone_&]:max-h-56",
 );
@@ -68,12 +68,11 @@ function Count({ papers }: { papers: number }) {
 }
 
 interface CellProps {
-  /** The attributes that make an element a cell of the popup. */
   readonly cell: (cell: Cell) => {
     readonly id: string;
     /** The cell that Enter takes. */
     readonly "data-active": "" | undefined;
-    /** The same cell, once the person went there with a key. */
+    /** The same cell, once the person moved to it with a key or pressed it and the popup stayed. */
     readonly "data-entered": "" | undefined;
     readonly "aria-selected": boolean;
     readonly onClick: () => void;

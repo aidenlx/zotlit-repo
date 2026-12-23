@@ -98,7 +98,6 @@ function chartKey(popup: Popup, event: KeyPress): Step | null {
   return cursor && chooseYears(popup, cursor, CHART);
 }
 
-/** Opens or closes a collection of the tree. */
 export function toggleCollection(
   { body }: Popup,
   { active, openCollections }: Pick<Completion, "active" | "openCollections">,
