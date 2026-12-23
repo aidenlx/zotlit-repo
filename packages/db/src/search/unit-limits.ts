@@ -4,7 +4,7 @@ export const UNIT_PREFIX_LENGTHS: readonly number[] = [5];
 export const UNIT_PREFIX_OR_TERMS = 12;
 export const UNIT_WINDOW = 2000;
 
-/** The fewest characters of a word that also matches as the start of a longer word: the last word of the search, and each word before it. */
+/** The fewest characters of a word that also matches the start of a longer word. */
 export interface WordStarts {
   readonly last: number;
   readonly earlier: number;

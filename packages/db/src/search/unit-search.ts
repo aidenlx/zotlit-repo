@@ -58,7 +58,7 @@ interface UnitPhrase {
 export interface UnitQuery {
   readonly positive: readonly (readonly UnitPhrase[])[];
   readonly excluded: readonly UnitPhrase[];
-  /** Each word has one or two Latin letters. So many records match that the newest come first, and not the best. */
+  /** Each word has one or two Latin letters: the newest matches come first, because a score says little about them. */
   readonly broad: boolean;
   readonly columns: string | null;
   readonly cut: boolean;
@@ -107,7 +107,7 @@ const SHORT_LATIN_WORD = /^\p{scx=Latin}{1,2}$/u;
 export const isBroadWord = (tokens: readonly SearchToken[]): boolean =>
   tokens.length === 1 && SHORT_LATIN_WORD.test(tokens[0]![0]);
 
-/** The words that a citation puts between its names, which no record holds: "and", "et al" and "al." The "&" of "& al." has no letter, so it does not come here. */
+/** The words that join the names of a citation: "and", "et al" and "al." The search text has lost the "&" of "& al." before it comes here. */
 function citationWords(
   terms: readonly {
     readonly term: UnitTerm;
