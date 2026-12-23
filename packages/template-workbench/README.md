@@ -326,9 +326,8 @@ authoring:
   in Property rules and Advanced, using the same source regions as completion.
 - `liquidRanges(source)` — a quote-aware delimiter scanner that bounds
   suggestions and hover and marks the Managed Block tags as `structural`.
-- `eta`, `etaLanguage`, `etaRange(source, position)` — a Lezer grammar for
-  Eta v4 default tags with JavaScript mounted inside each tag body, plus the
-  auto-pair extension `etaAutoPair()`.
+- `etaLanguage`, `etaRange(source, position)` — a Lezer grammar for
+  Eta v4 default tags with JavaScript mounted inside each tag body.
 - `suggestions(source, position, config)` and `hoverHint(...)` — contract-driven
   field, filter, tag, partial, and snippet options; `rootAt(...)` resolves the
   root in scope at a position.

@@ -32,7 +32,6 @@
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
     "@zotlit/config": "workspace:*",
-    "@zotlit/scripts": "workspace:*",
     "happy-dom": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",

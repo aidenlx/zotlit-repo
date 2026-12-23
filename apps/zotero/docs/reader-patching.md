@@ -116,5 +116,4 @@ Verified live over the dev server's Remote Debugging Protocol
 - Detect reader recreation by `_internalReader` identity (reload builds a new
   one) and re-patch.
 
-See also: `src/notify/annot-select.ts` (the live hook),
-`reference_zotero_reader_internals` memory.
+See also: `src/notify/annot-select.ts` (the live hook).

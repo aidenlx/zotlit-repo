@@ -3,10 +3,8 @@ import { Effect, Stream } from "effect";
 import { basename } from "node:path/posix";
 import { TFile } from "obsidian";
 import type {
-  App,
   CachedMetadata,
   EventRef,
-  Events,
   FileStats,
   LinkCache,
   TAbstractFile,
@@ -873,43 +871,6 @@ export async function createCitationIndexHarness(
     passCooldown: clock.passCooldown,
     [Symbol.asyncDispose]: () => resources.disposeAsync(),
   };
-}
-
-type Listener = (...data: never[]) => unknown;
-
-function listenOn(source: Pick<Events, "on">) {
-  return (name: string, callback: Listener): EventRef =>
-    source.on(name, (...data: unknown[]) =>
-      Reflect.apply(callback, undefined, data),
-    );
-}
-
-export function harnessApp(
-  { metadataCache, vault }: CitationIndexHarness["host"],
-  workspace: App["workspace"],
-): App {
-  return stubService<App>("App", {
-    metadataCache: stubService<App["metadataCache"]>("MetadataCache", {
-      getFileCache: (file) => metadataCache.getFileCache(file),
-      getCache: (path) => metadataCache.getCache(path),
-      getFirstLinkpathDest: (linkpath, sourcePath) =>
-        metadataCache.getFirstLinkpathDest(linkpath, sourcePath),
-      on: listenOn(metadataCache),
-      offref: (ref) => metadataCache.offref(ref),
-    }),
-    vault: stubService<App["vault"]>("Vault", {
-      getFileByPath: (path) => vault.getFileByPath(path),
-      getAbstractFileByPath: (path) => vault.getAbstractFileByPath(path),
-      getAbstractFileByPathInsensitive: (path) =>
-        vault.getAbstractFileByPathInsensitive(path),
-      getMarkdownFiles: () => vault.getMarkdownFiles(),
-      cachedRead: (file) => vault.cachedRead(file),
-      read: (file) => vault.read(file),
-      on: listenOn(vault),
-      offref: (ref) => vault.offref(ref),
-    }),
-    workspace,
-  });
 }
 
 export function link(

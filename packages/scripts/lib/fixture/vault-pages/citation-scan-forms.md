@@ -69,7 +69,7 @@ The same advice appears in [[literatures/rougierTenSimpleRules2014#cite:prefix=s
 Expected: References and Cited By count one wikilink occurrence for Rougier.
 The popover, CitationText, and export match the prefix, suffix, and locator case.
 
-## No-break space in a wikilink (final review round)
+## No-break space in a wikilink
 
 The Marsh paper is [[Scan target]].
 
@@ -79,9 +79,8 @@ U+0020 space. Open the link and confirm that Obsidian reaches that file.
 Expected: References, Cited By, both citation CLI commands, the popover,
 CitationText, and export resolve `PUBJRNL3`, with citekey
 `marshMarginaliaEvidence2019`. The CLI occurrence's `raw` linkpath is `Scan target`.
-This is S4; compare it again after the final review round merges.
 
-## Trailing backslash in a wikilink (final review round)
+## Trailing backslash in a wikilink
 
 The same Marsh paper is [[Scan target\]].
 

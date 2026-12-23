@@ -13,7 +13,7 @@ import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { codePane, popoverTooltips } from "./editor-extension.ts";
 
 import {
-  eta,
+  etaLanguage,
   liquidTemplate,
   templateHighlighting,
 } from "#core/language/index.ts";
@@ -92,7 +92,7 @@ describe("template token hooks", () => {
   });
 
   it("names Eta delimiters and keeps tag bodies plain", () => {
-    const editor = mount("<%= it.title.toUpperCase() %>", eta);
+    const editor = mount("<%= it.title.toUpperCase() %>", etaLanguage);
     expect(texts(editor, themeHook.templateDelimiter)).toEqual(["<%=", "%>"]);
     expect(texts(editor, themeHook.templateVariable)).toEqual([]);
     expect(texts(editor, themeHook.templateProperty)).toEqual([]);
