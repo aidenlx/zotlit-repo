@@ -41,16 +41,20 @@ export function giveUpUnsent(
     giveUp();
     return;
   }
+  const everything = [
+    { text: card.text, comment: null },
+    { text: null, comment: card.comment },
+  ];
   void confirm(
     {
       title: m.annot_view_unsent_discard_title(),
       content: m.annot_view_unsent_discard_content(),
       action: m.annot_view_conflict_discard(),
       destructive: true,
-      ...(copiedText([card]) !== "" && {
+      ...(copiedText(everything) !== "" && {
         beside: {
-          label: m.annot_view_menu_copy_text(),
-          run: () => copyText([card]),
+          label: m.annot_view_unsent_copy_text(),
+          run: () => copyText(everything),
         },
       }),
     },

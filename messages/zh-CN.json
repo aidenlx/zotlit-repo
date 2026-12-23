@@ -2277,7 +2277,7 @@
   "notice_write_conflict_detail": "您的编辑未保存。请在标注视图中将其与 Zotero 版本比对。",
   "notice_write_conflict_show": "显示标注",
   "notice_unsent_decision": "有一条标注需要您决定。",
-  "notice_unsent_decision_detail": "您的更改尚未保存到 Zotero。请在 PDF 中选择该标注，再作决定。",
+  "notice_unsent_decision_detail": "您的更改尚未保存到 Zotero。请选择该标注，再作决定。",
   "command_annot_view_follow_active_tab_name": "在 Zotero 标注中跟随活动标签页",
   "command_annot_view_follow_zotero_reader_name": "在 Zotero 标注中跟随 Zotero 阅读器",
   "command_annot_view_pin_current_item_name": "在 Zotero 标注中固定当前条目",
@@ -2580,7 +2580,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=*": "{count} 条标注需要您决定。请在 PDF 中逐条选择。"
+        "countPlural=*": "{count} 条标注需要您决定。请逐条选择标注，再作决定。"
       }
     }
   ],
@@ -3359,6 +3359,7 @@
   "annot_view_unsent_deleted_title": "已在 Zotero 中删除",
   "annot_view_unsent_deleted_prompt": "您在此处更改了这条标注，但它已在 Zotero 中删除。如果保留，ZotLit 会将它连同您的更改放回 Zotero。",
   "annot_view_unsent_delete_here": "在此处也删除",
+  "annot_view_unsent_copy_text": "复制文本",
   "annot_view_unsent_discard_title": "放弃这条标注？",
   "annot_view_unsent_discard_content": "Zotero 中没有这条标注。放弃后将不再有任何副本。",
   "pdf_mark_popup_reveal": "在标注视图中显示",
