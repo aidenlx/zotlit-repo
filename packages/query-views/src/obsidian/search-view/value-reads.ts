@@ -13,7 +13,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { nextRead, readsPlace } from "#core/search-input/values-read.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 
-export interface ValueReads extends SearchCompletion, Disposable {
+export interface ValueReads extends Omit<SearchCompletion, "app">, Disposable {
   /** The library changed: the next question reads again. */
   again(): void;
 }
