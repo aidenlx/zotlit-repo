@@ -1,7 +1,7 @@
 import type { AnswerEnv } from "#worker/item-query/answer.ts";
 import { it } from "@effect/vitest";
 import type { Scope } from "effect";
-import { Cause, Effect, Exit, Fiber, Scheduler } from "effect";
+import { Cause, Effect, Exit, Fiber, Redacted, Scheduler } from "effect";
 import { StatementSync } from "node:sqlite";
 import type { CliData } from "obsidian";
 import { afterEach, describe, expect, vi } from "vitest";
@@ -910,7 +910,10 @@ describe("zotlit:query borrowed source", () => {
         expect(() => {
           throw error;
         }).toThrow("ZotLit Query failed with an internal error.");
-        expect(error).toMatchObject({ cause: { cause: defect } });
+        const cause = Error.isError(error) ? error.cause : undefined;
+        expect(
+          Redacted.isRedacted(cause) && Redacted.value(cause),
+        ).toMatchObject({ cause: defect });
         expect(error).not.toMatchObject({ name: "AbortError" });
       }),
   );

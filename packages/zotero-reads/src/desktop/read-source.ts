@@ -1,7 +1,6 @@
 import type { ConfiguredReadMode, EffectiveReadMode } from "#contract/rpc.ts";
 import type { Scope, PlatformError } from "effect";
 import {
-  Cause,
   Deferred,
   Duration,
   Effect,
@@ -28,6 +27,7 @@ import {
   nodeFileSystemCall,
 } from "@zotlit/plugin-kernel/errno.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { failureFacts } from "@zotlit/shared/log-text";
 
 import { planReadParents } from "./read-parent.ts";
 import type { VerifySnapshot } from "./snapshot-integrity.ts";
@@ -130,8 +130,9 @@ const logWarning = (
   error: unknown,
   annotations: Record<string, unknown> = {},
 ) =>
-  Effect.logWarning(message, Cause.fail(error)).pipe(
+  Effect.logWarning(message).pipe(
     Effect.annotateLogs(annotations),
+    Effect.annotateLogs({ failure: failureFacts(error) }),
     withLogCategory("database", "read-source"),
   );
 
@@ -345,7 +346,6 @@ const prepareTempRead = Effect.fnUntraced(function* (
     return cloneInto(sourcePath, { parent, mode, ...options }).pipe(
       Effect.tap(() =>
         logDebug("Prepared a database read snapshot", {
-          parent,
           reason: plan.reason,
           afterFallback: index > 0,
           mode,
@@ -356,8 +356,7 @@ const prepareTempRead = Effect.fnUntraced(function* (
           index < plan.parents.length - 1 && isSnapshotParentError(error),
         (error) =>
           logDebug("Database read snapshot parent unusable, falling back", {
-            error,
-            parent,
+            failure: failureFacts(error),
             reason: plan.reason,
           }).pipe(Effect.andThen(tryParent(index + 1))),
       ),
@@ -400,9 +399,9 @@ const deviceId = Effect.fnUntraced(function* (path: string) {
   return yield* bigintStat(path).pipe(
     Effect.map((stats) => stats.dev),
     Effect.catch((error) =>
-      logDebug("Failed to read a volume id", { error, path }).pipe(
-        Effect.as(0n),
-      ),
+      logDebug("Failed to read a volume id", {
+        failure: failureFacts(error),
+      }).pipe(Effect.as(0n)),
     ),
   );
 });
@@ -446,9 +445,8 @@ const cloneInto = Effect.fnUntraced(function* (
             const cloneUnsupported =
               mode === "reflink" && isNativeCloneCapabilityError(error);
             yield* logDebug("Database read snapshot attempt failed", {
-              error,
+              failure: failureFacts(error),
               mode,
-              parent,
               cloneUnsupported,
             });
             if (cloneUnsupported)
@@ -944,7 +942,7 @@ function openFile(path: string) {
     (file) =>
       nodeFileSystemCall("close", path, () => file.close()).pipe(
         Effect.catch((error) =>
-          logWarning("Failed to close a read source file", error, { path }),
+          logWarning("Failed to close a read source file", error),
         ),
       ),
   );
@@ -999,8 +997,8 @@ const fileDigest = Effect.fnUntraced(function* (
 
 export function walGenerationSize(
   wal: WalGeneration | undefined,
-): string | undefined {
-  return wal?.state === "present" ? wal.size.toString() : undefined;
+): `${bigint}` | undefined {
+  return wal?.state === "present" ? `${wal.size}` : undefined;
 }
 
 function isNativeCloneCapabilityError(error: unknown): boolean {
@@ -1021,18 +1019,18 @@ const removeReadDir = Effect.fnUntraced(function* (path: string) {
     .remove(path, { recursive: true, force: true })
     .pipe(
       Effect.catch((error) =>
-        logWarning("Failed to remove database read temp", error, { path }),
+        logWarning("Failed to remove database read temp", error),
       ),
     );
 });
 
 const removeAttemptDir = Effect.fnUntraced(function* (path: string) {
   const fs = yield* FileSystem.FileSystem;
-  yield* fs.remove(path, { recursive: true, force: true }).pipe(
-    Effect.catch((error) =>
-      logWarning("Failed to remove failed database read temp", error, {
-        path,
-      }),
-    ),
-  );
+  yield* fs
+    .remove(path, { recursive: true, force: true })
+    .pipe(
+      Effect.catch((error) =>
+        logWarning("Failed to remove failed database read temp", error),
+      ),
+    );
 });

@@ -7,6 +7,8 @@ import { sql } from "@zotlit/sqlite";
 import { itemQueryClient, sortOperation } from "./database.ts";
 
 export class ItemQuerySortRecordTooLarge extends RangeError {
+  readonly _tag = "ItemQuerySortRecordTooLarge";
+
   constructor() {
     super("One Item Query sort record exceeds the Worker memory budget");
   }

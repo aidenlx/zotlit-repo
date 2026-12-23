@@ -282,9 +282,9 @@ export function consumeQuery<A, E, R>(
     consumeDatasetQuery(dataset, request, { begin, work }).pipe(
       Effect.mapError((error) =>
         Predicate.isTagged(error, "ItemQueryDatabaseError") &&
-        Predicate.hasProperty(error, "cause") &&
-        Schema.is(ItemQueryMemoryLimit)(error.cause)
-          ? error.cause
+        Predicate.hasProperty(error, "causeTag") &&
+        error.causeTag === "ItemQueryMemoryLimit"
+          ? ItemQueryMemoryLimit.make({})
           : error,
       ),
       Effect.catchCauseIf(
@@ -448,7 +448,7 @@ function diedStopped<E>(cause: Cause.Cause<E>): boolean {
 function stoppedIn(error: unknown): boolean {
   return (
     Predicate.isTagged(error, "ItemQueryDatabaseError") &&
-    Predicate.hasProperty(error, "cause") &&
-    Predicate.isTagged(error.cause, "ItemQueryStopped")
+    Predicate.hasProperty(error, "causeTag") &&
+    error.causeTag === "ItemQueryStopped"
   );
 }

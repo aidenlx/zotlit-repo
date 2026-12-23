@@ -49,6 +49,7 @@ import type {
 } from "@zotlit/item-query";
 import { foundNothing } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { failureFacts } from "@zotlit/shared/log-text";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
@@ -296,7 +297,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
               Effect.logWarning(
                 "The text of the PDFs could not be indexed",
               ).pipe(
-                Effect.annotateLogs({ problem: error.message }),
+                Effect.annotateLogs({ failure: failureFacts(error) }),
                 withLogCategory("zotero-reads", "pdf-texts"),
               ),
             ),

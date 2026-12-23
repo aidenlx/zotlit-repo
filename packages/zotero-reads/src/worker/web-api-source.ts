@@ -27,6 +27,7 @@ import { HttpClient } from "effect/http";
 import { closeState } from "@zotlit/db/replica";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { failureFacts, logText } from "@zotlit/shared/log-text";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 import {
   closeSteps,
@@ -276,18 +277,24 @@ export function layerWebApiSource(
         DbUnavailable.make({ message: problem.message });
 
       const storage = <A>(what: string, run: () => A) =>
-        Effect.try({
-          try: run,
-          catch: (cause): WebSyncProblem => ({
-            _tag: "storage",
-            ...describeStorageFailure(what, cause),
-          }),
-        });
+        Effect.try({ try: run, catch: (cause) => ({ cause }) }).pipe(
+          Effect.catch(({ cause }) =>
+            Effect.andThen(
+              logWarning("A step on the replica file failed", {
+                failure: failureFacts(cause),
+              }),
+              Effect.fail<WebSyncProblem>({
+                _tag: "storage",
+                ...describeStorageFailure(what, cause),
+              }),
+            ),
+          ),
+        );
 
       const indexBuilt = store.buildIndex.pipe(
         Effect.catch((problem) =>
           logWarning("The replica could not build its search index", {
-            problem: problem.message,
+            problem: problem._tag,
           }),
         ),
       );
@@ -459,7 +466,7 @@ export function layerWebApiSource(
         if (decision.kind === "rebuild")
           yield* logDebug("The Web Library Replica downloads again", {
             reason: decision.reason,
-            zoteroLocale,
+            zoteroLocale: logText("schemaWord", zoteroLocale),
           });
         const replacing =
           decision.kind === "rebuild" &&

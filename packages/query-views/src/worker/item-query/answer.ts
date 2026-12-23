@@ -1,7 +1,6 @@
-import { Cause, Effect, Schema } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
-import { ItemQuerySortRecordTooLarge } from "@zotlit/db/item-query";
 import { readDatabaseState, readLibraries } from "@zotlit/db/item-query";
 import type {
   ItemQueryDatabase,
@@ -34,6 +33,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-categor
 import { resourceReleaseUrl } from "@zotlit/plugin-kernel/worker/release-url.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { decodeJson } from "@zotlit/shared/json";
+import { failureFacts } from "@zotlit/shared/log-text";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import {
   librarySelectorSchema,
@@ -69,6 +69,7 @@ import type { EmitPiece } from "./encode.ts";
 import { encodeAnswer } from "./encode.ts";
 import type {
   QueryViewGroup,
+  QueryViewRequest,
   QueryViewResult,
   QueryViewRow,
 } from "./query-view.ts";
@@ -153,8 +154,30 @@ export function queryFailed(job: AnswerJob, env: AnswerEnv) {
         ),
       ),
       Effect.catchDefect((defect) => dieOfDefect(defect)),
+      Effect.annotateLogs({ query: shapeOfJob(job) }),
     );
 }
+
+const QUERY_PARTS = [
+  "search",
+  "filter",
+  "group",
+  "fields",
+  "formulas",
+  "sort",
+] as const;
+
+const shapeOf = (
+  query: Pick<QueryViewRequest, "from" | (typeof QUERY_PARTS)[number]>,
+) => ({
+  from: query.from,
+  parts: QUERY_PARTS.filter((part) => query[part] !== undefined),
+});
+
+const shapeOfJob = (job: AnswerJob) => {
+  if ("values" in job) return { values: job.values.kind };
+  return job.schema ? { schema: true } : shapeOf(job.query);
+};
 
 const namedParameter = (
   job: AnswerJob,
@@ -385,6 +408,7 @@ export function answerView(
       ),
     ),
     Effect.catchDefect((defect) => dieOfDefect(defect)),
+    Effect.annotateLogs({ query: shapeOf(view) }),
   );
 }
 
@@ -680,12 +704,13 @@ export type AnswerFailure =
 
 const dieOfDefect = (defect: unknown): Effect.Effect<never> =>
   Effect.logError("ZotLit Query failed with a defect").pipe(
-    Effect.annotateLogs({
-      cause: Cause.pretty(Cause.die(defect)),
-    }),
+    Effect.annotateLogs({ failure: failureFacts(defect) }),
     withLogCategory("item-query"),
     Effect.andThen(
-      cannotFail("ZotLit Query failed with an internal error.", defect),
+      cannotFail(
+        "ZotLit Query failed with an internal error.",
+        Redacted.make(defect),
+      ),
     ),
   );
 
@@ -728,7 +753,7 @@ function failureDiagnostic(
     return Effect.succeed(
       diagnostic("unsupported-database-layout", { missing: failed.missing }),
     );
-  if (failed.cause instanceof ItemQuerySortRecordTooLarge)
+  if (failed.causeTag === "ItemQuerySortRecordTooLarge")
     return Effect.succeed(
       diagnostic("online-record-too-large", {
         parameter: "sort",
@@ -737,7 +762,7 @@ function failureDiagnostic(
   return Effect.logError(
     "ZotLit Query failed to read the Zotero database",
   ).pipe(
-    Effect.annotateLogs({ error: failed }),
+    Effect.annotateLogs({ failure: failureFacts(failed) }),
     withLogCategory("item-query"),
     Effect.as(diagnostic("database-error")),
   );

@@ -42,6 +42,7 @@ import {
 } from "@zotlit/db/search";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { failureFacts } from "@zotlit/shared/log-text";
 import { describeStorageFailure } from "@zotlit/web-library";
 import type {
   AppliedLibrary,
@@ -232,13 +233,19 @@ const logWarning = (
   );
 
 const storage = <A>(what: string, run: () => A) =>
-  Effect.try({
-    try: run,
-    catch: (cause): WebSyncProblem => ({
-      _tag: "storage",
-      ...describeStorageFailure(what, cause),
-    }),
-  });
+  Effect.try({ try: run, catch: (cause) => ({ cause }) }).pipe(
+    Effect.catch(({ cause }) =>
+      Effect.andThen(
+        logWarning("A step on the replica file failed", {
+          failure: failureFacts(cause),
+        }),
+        Effect.fail<WebSyncProblem>({
+          _tag: "storage",
+          ...describeStorageFailure(what, cause),
+        }),
+      ),
+    ),
+  );
 
 const unavailableProblem = (cause: DbUnavailable): WebSyncProblem => ({
   _tag: "storage",
@@ -578,7 +585,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     }).pipe(
       Effect.tapError((problem) =>
         logWarning("The replica could not read its last commit", {
-          problem: problem.message,
+          problem: problem._tag,
         }),
       ),
     );
@@ -653,7 +660,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       Effect.catchDefect((cause) =>
         logWarning("The replica could not close its file", {
           why,
-          problem: String(cause),
+          failure: failureFacts(cause),
         }),
       ),
     );
@@ -699,7 +706,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       yield* closeQuietly(writer, why);
       yield* logWarning("The replica opens its file again", {
         after: why,
-        problem: problem.message,
+        problem: problem._tag,
       });
       yield* openFile(writer);
     });
@@ -947,7 +954,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           Effect.sync(() => transitions.checkpointed(problem)),
           logWarning("The replica could not checkpoint its file", {
             after,
-            problem: problem.message,
+            problem: problem._tag,
           }),
         ),
       ),
@@ -1263,7 +1270,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             ).pipe(
               Effect.catch((problem) =>
                 logWarning("The replica could not remove its old file", {
-                  problem: problem.message,
+                  problem: problem._tag,
                 }),
               ),
             );

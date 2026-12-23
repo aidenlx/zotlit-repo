@@ -12,10 +12,7 @@ import type { StatementRun } from "@zotlit/db/__fixtures__/internals";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase, ItemQueryLayoutError } from "@zotlit/db/item-query";
-import {
-  objectContaining,
-  stringContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import type { RunEvent, RunOptions } from "./__fixtures__/test-helpers.ts";
 import {
@@ -905,9 +902,6 @@ describe("collectQuery(ITEMS) failures", () => {
     expect(error).toMatchObject({
       _tag: "ItemQueryDatabaseError",
       query: stringContaining("deletedItems"),
-      cause: objectContaining({
-        message: stringContaining("deletedItems"),
-      }),
     });
   });
 });
