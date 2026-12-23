@@ -1,6 +1,7 @@
 import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import { Effect, Layer, Option, Stream } from "effect";
 
+import { itemToTemplateBaseData } from "@zotlit/db/domain";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { PaperToDecide } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
@@ -59,11 +60,13 @@ export const layerUnsentLibrary = ({
           const parentItemID = attachments.find(
             ({ indexedKey }) => indexedKey === attachmentKey,
           )?.parentItemID;
-          const fields = parentItems.find(
+          const item = parentItems.find(
             ({ itemID }) => itemID === parentItemID,
-          )?.fields;
+          );
           return {
-            title: (fields && "title" in fields && fields.title) || null,
+            title: item
+              ? itemToTemplateBaseData({ item, tags: [] }).title
+              : null,
             attachmentKey,
             annotationKey: key,
           };
