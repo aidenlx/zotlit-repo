@@ -11,7 +11,7 @@ import { pagesAt } from "./sql/pagesAt.sql";
 import { partsAt } from "./sql/partsAt.sql";
 import type { PdfAttachment } from "./store.ts";
 
-import { decodePages, partOfPage } from "#pdf-record/index.ts";
+import { decodePages, partOfPage, RECORD_VERSION } from "#pdf-record/index.ts";
 import { textMarks } from "#search/unit-marks.ts";
 
 export interface PageRow extends PdfAttachment {
@@ -77,7 +77,7 @@ export interface PageMarks {
 const placeOf = (textID: number, pageIndex: number) =>
   `${textID} ${partOfPage(pageIndex).part}`;
 
-/** Null for a page that the store no longer has. */
+/** Null for a page that the store no longer has, or has in a record of another version. */
 export function pageMarks(
   db: ZoteroDatabase,
   sourceID: string,
@@ -94,6 +94,7 @@ export function pageMarks(
   const rows = db.all(
     pagesAt({
       sourceID,
+      version: RECORD_VERSION,
       pages: JSON.stringify(
         pages.map(({ itemID, pageIndex }) => [itemID, pageIndex]),
       ),

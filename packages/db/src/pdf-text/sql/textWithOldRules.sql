@@ -1,1 +1,1 @@
-select textID from pdfText where rules >= 0 and rules < :rules limit 1
+select textID from pdfText where version = :version and rules >= 0 and rules < :rules limit 1
