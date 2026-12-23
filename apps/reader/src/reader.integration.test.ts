@@ -16,8 +16,13 @@ import { jsonLine } from "@zotlit/plugin-services/obsidian/log/vault-sink.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { shellProvided } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import type { ShellPluginInstance } from "@zotlit/plugin-shell/obsidian/feature.ts";
-import type { ReaderApi, RefuseReason } from "@zotlit/reader-api";
-import { connectReader, READY_EVENT } from "@zotlit/reader-api";
+import type {
+  ConnectHandlers,
+  ConnectRequest,
+  ReaderApi,
+  RefuseReason,
+} from "@zotlit/reader-api";
+import { CONNECT_EVENT, connectReader, READY_EVENT } from "@zotlit/reader-api";
 import { reader } from "@zotlit/reader-feature/obsidian/feature.ts";
 
 import { host } from "./host.ts";
@@ -182,24 +187,22 @@ it("saves only the Reader's own keys in its data.json, and keeps PDFs in Obsidia
   expect(restarted.app.viewRegistry?.typeByExtension.pdf).toBe("pdf");
 });
 
-function client(major: number) {
+function client() {
   const answers: (
     | { readonly accepted: ReaderApi }
     | { readonly refused: RefuseReason }
     | "absent"
   )[] = [];
+  const handlers: ConnectHandlers = {
+    onAccept: (accepted) => answers.push({ accepted }),
+    onRefuse: (refused) => answers.push({ refused }),
+    onAbsent: () => answers.push("absent"),
+  };
   return {
     answers,
+    handlers,
     connect: (workspace: App["workspace"]) =>
-      connectReader(
-        workspace,
-        { client: "reader-probe", major, minor: 0 },
-        {
-          onAccept: (accepted) => answers.push({ accepted }),
-          onRefuse: (refused) => answers.push({ refused }),
-          onAbsent: () => answers.push("absent"),
-        },
-      ),
+      connectReader(workspace, "reader-probe", handlers),
   };
 }
 
@@ -219,33 +222,36 @@ function logged(records: readonly CapturedLogRecord[], logger: string) {
     .map(({ level, message, properties }) => ({ level, message, properties }));
 }
 
-it("gives a plugin that asks for version 1 the Reader's API, the same object as plugin.api", async () => {
+it("gives a plugin built with the Reader's API version the API, the same object as plugin.api", async () => {
   await using started = await startReader({ registries: true });
-  const probe = client(1);
+  const probe = client();
   probe.connect(started.app.workspace);
   expect(probe.answers).toHaveLength(1);
   const [answer] = probe.answers;
   expect(answer).toHaveProperty("accepted");
   const api = (answer as { readonly accepted: ReaderApi }).accepted;
   expect(api).toBe(started.plugin.api);
-  expect(api.api.major).toBe(1);
   expect(api.viewType).toBe("zotlit-pdf");
-  expect(api.readerVersion).toBe(manifest.version);
   expect(logged(started.logs, "interop")).toEqual([]);
 });
 
-it("refuses a plugin that asks for version 2, names version 1, and writes one log line", async () => {
+it("refuses a plugin built with version 2, names the Reader as the plugin to update, and writes one log line", async () => {
   await using started = await startReader({ registries: true });
-  const probe = client(2);
-  probe.connect(started.app.workspace);
-  expect(probe.answers).toEqual([
-    { refused: { supported: [1], readerVersion: manifest.version } },
-  ]);
+  const { answers, handlers } = client();
+  const events: Events = started.app.workspace;
+  events.trigger(CONNECT_EVENT, {
+    client: "reader-probe",
+    major: 2,
+    minor: 0,
+    accept: (api) => handlers.onAccept(api),
+    refuse: (reason) => handlers.onRefuse(reason),
+  } satisfies ConnectRequest);
+  expect(answers).toEqual([{ refused: { outdated: "reader" } }]);
   await expect.poll(() => logged(started.logs, "interop")).toHaveLength(1);
   expect(logged(started.logs, "interop")[0]!.properties).toMatchObject({
     client: "reader-probe",
     major: 2,
-    supported: [1],
+    minor: 0,
   });
   expect(started.notices).toEqual([]);
 });
@@ -257,7 +263,7 @@ it("connects a plugin that loaded first when the Reader starts, and says it is r
   events.on(READY_EVENT, () => {
     ready++;
   });
-  const probe = client(1);
+  const probe = client();
   probe.connect(workspace);
   expect(probe.answers).toEqual(["absent"]);
   await using started = await startReader({ registries: true, workspace });
@@ -279,7 +285,7 @@ it("at unload, tells connected plugins first while the Reader still opens PDFs, 
   }
   expect(seen).toEqual(["zotlit-pdf"]);
   expect(typeByExtension?.pdf).toBe("pdf");
-  const later = client(1);
+  const later = client();
   later.connect(workspace);
   expect(later.answers).toEqual(["absent"]);
 });

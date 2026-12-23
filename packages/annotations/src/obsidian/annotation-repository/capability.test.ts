@@ -1,6 +1,7 @@
 import { DateTime } from "effect";
 import { expect, it } from "vitest";
 
+import type { EditAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type {
   LocalApiFailure,
   LocalApiState,
@@ -8,7 +9,12 @@ import type {
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
 import type { EditingCapability } from "./capability.ts";
-import { capabilityReason, editingCapabilityOf } from "./capability.ts";
+import {
+  capabilityReason,
+  editingCapabilityOf,
+  editingOffered,
+  onlineCapabilityOf,
+} from "./capability.ts";
 
 import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capability.ts";
 
@@ -146,3 +152,67 @@ it("counts down Zotero's dialog cooldown only while it blocks the asking", () =>
     ),
   ).toEqual({ kind: "authorization-required" });
 });
+
+const ONLINE: EditAccess = {
+  kind: "known",
+  access: {
+    userID: 42,
+    library: { access: "no-permission", notes: true },
+    groups: { 7: "edit", 8: "group-read-only" },
+  },
+};
+
+it.each<{
+  access: EditAccess;
+  groupID: number | null;
+  expected: EditingCapability;
+  offered: boolean;
+}>([
+  {
+    access: ONLINE,
+    groupID: 7,
+    expected: { kind: "writable" },
+    offered: true,
+  },
+  {
+    access: ONLINE,
+    groupID: null,
+    expected: { kind: "authorization-required", online: true },
+    offered: true,
+  },
+  {
+    access: ONLINE,
+    groupID: 8,
+    expected: { kind: "read-only", reason: "group-read-only" },
+    offered: false,
+  },
+  {
+    access: ONLINE,
+    groupID: 9,
+    expected: { kind: "read-only", reason: "probing" },
+    offered: true,
+  },
+  {
+    access: { kind: "unknown" },
+    groupID: null,
+    expected: { kind: "read-only", reason: "probing" },
+    offered: true,
+  },
+  {
+    access: { kind: "blocked", problem: "Connect Zotero again." },
+    groupID: 7,
+    expected: {
+      kind: "authorization-required",
+      online: true,
+      problem: "Connect Zotero again.",
+    },
+    offered: true,
+  },
+])(
+  "reads the access $access to the library $groupID of the online library as $expected",
+  ({ access, groupID, expected, offered }) => {
+    const capability = onlineCapabilityOf(access, groupID);
+    expect(capability).toEqual(expected);
+    expect(editingOffered(capability)).toBe(offered);
+  },
+);

@@ -997,14 +997,10 @@ const PLAN_PATHS: readonly {
   },
 ];
 
-/** No code of ZotLit Query asks @zotlit/db for these readers; only their own db test runs them. */
-const UNUSED_READERS: ReadonlySet<string> = new Set<string>();
-
 describe("the plan paths", () => {
   it("run every reader and every fallback of ZotLit Query", () => {
     const readers = new Set([
       ...LOOKUP_READERS,
-      ...UNUSED_READERS,
       ...PLAN_PATHS.flatMap(({ reads }) => Object.keys(reads)),
     ]);
     const fallbacks = new Set(

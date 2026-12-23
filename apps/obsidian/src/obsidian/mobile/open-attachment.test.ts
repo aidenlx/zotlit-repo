@@ -35,18 +35,15 @@ import { AccountApiFailed } from "@zotlit/account/core/api.ts";
 import { layerFileHttpClient } from "@zotlit/account/core/file-source.ts";
 import type { FileLocation } from "@zotlit/account/core/files.ts";
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
-import { answeringReader } from "@zotlit/annotations/__fixtures__/reader-answer.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type {
   OpenOutcome,
   OpenTarget,
 } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { ATTACHMENT_SOURCE_OWNER } from "@zotlit/annotations/obsidian/pdf-reader/attachment-source.ts";
-import { readerHandshake } from "@zotlit/annotations/obsidian/reader-connection/handshake.ts";
 import type { ReaderConnectionState } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import {
   ConnectionRounds,
-  layerReaderConnection,
   ReaderConnection,
 } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { lineOrigins } from "@zotlit/cloud-contract/lines";
@@ -126,7 +123,6 @@ import type { MobileOpensShape, OpenRefusal } from "./open-attachment.ts";
 import {
   EVICT_AFTER_OPEN,
   MobileOpens,
-  OPEN_PENDING_SINCE_MINOR,
   layerMobileTargetOpener,
   openAttachmentKeys,
   refusalNotice,
@@ -336,7 +332,7 @@ interface Stand {
   readonly folder?: MemoryStoreFolder;
   readonly store?: Store;
   readonly times?: number;
-  readonly reader?: ReaderConnectionState["status"] | "incompatible-reader";
+  readonly reader?: ReaderConnectionState["status"];
   readonly installed?: boolean;
   readonly plan?: AccountPlanState;
   readonly cloud?: boolean;
@@ -347,7 +343,7 @@ interface Stand {
   readonly reads?: readonly (readonly [offset: number, length: number])[];
   readonly changes?: Stream.Stream<"connected" | "absent">;
   readonly replicaFails?: boolean;
-  readonly whileShowing?: () => Promise<void>;
+  readonly whileShowing?: (leaves: readonly WorkspaceLeaf[]) => Promise<void>;
   readonly device?: MemoryDeviceStorage;
   readonly sources?: readonly FileSyncSource[];
   readonly apiKey?: boolean;
@@ -360,8 +356,6 @@ interface Stand {
     readonly size: number | null;
   } | null;
   readonly zoteroOffline?: boolean;
-  readonly readerMinor?: number;
-  readonly handshake?: boolean;
   readonly whilePending?: () => Promise<void>;
   readonly readerResolvesPendingTabs?: boolean;
   readonly readerFails?: boolean;
@@ -535,7 +529,7 @@ function standOf(stand: Stand) {
     (next: Shown) => { readonly view: View; readonly signal: AbortSignal }
   >();
   const answers: (string | null)[] = [];
-  const given: DocumentSource[] = [];
+  const asks: Promise<void>[] = [];
   const readers = new Map<View, PdfReader>();
   const unmounts = new Map<View, () => void>();
   const shownReader = () =>
@@ -597,10 +591,7 @@ function standOf(stand: Stand) {
             ? show(next)
             : navigate(next);
         if (state.type === SOURCE_VIEW && !popstate)
-          void ask(
-            (state.state as { source: { key: string } }).source.key,
-            shown,
-          );
+          ask((state.state as { source: { key: string } }).source.key, shown);
       },
       detach: () => {
         if (!tabs.leaves.includes(leaf)) return;
@@ -655,14 +646,16 @@ function standOf(stand: Stand) {
   const ask = (
     key: string,
     { view, signal }: { readonly view: View; readonly signal: AbortSignal },
-  ): Promise<void> | undefined =>
-    resolvers
+    options: unknown = null,
+  ) => {
+    const asked = resolvers
       .at(-1)
       ?.resolve(key, signal)
       .then(
-        (source) => {
+        async (source) => {
           if (signal.aborted) return;
-          given.push(source);
+          opened.push({ source, options });
+          if (stand.whileShowing) await stand.whileShowing(tabs.leaves);
           if (!stand.readerReleases) readers.set(view, shownReader());
           const unmount = attachAtOnce(extensions, key, {
             view,
@@ -680,9 +673,9 @@ function standOf(stand: Stand) {
           answers.push(typeof error.reason === "string" ? error.reason : null);
         },
       );
+    if (asked) asks.push(asked);
+  };
   const api = stubService<ReaderApi>("ReaderApi", {
-    api: { major: 1, minor: stand.readerMinor ?? OPEN_PENDING_SINCE_MINOR - 1 },
-    readerVersion: "1.0.0",
     onClose: () => () => {},
     addExtension: (extension) => {
       extensions.push(extension);
@@ -702,10 +695,12 @@ function standOf(stand: Stand) {
           ? navigators.get(active)
           : undefined;
       const tab = lent?.(sourceShown(source.key)) ?? madeTab(source.key);
-      const asks = stand.readerResolvesPendingTabs === true;
-      if (asks && !stand.readerAsksAfterPending) void ask(source.key, tab);
+      const resolves = stand.readerResolvesPendingTabs === true;
+      if (resolves && !stand.readerAsksAfterPending)
+        ask(source.key, tab, options);
       await stand.whilePending?.();
-      if (asks && stand.readerAsksAfterPending) void ask(source.key, tab);
+      if (resolves && stand.readerAsksAfterPending)
+        ask(source.key, tab, options);
       tabs.answered++;
       return true;
     },
@@ -717,7 +712,7 @@ function standOf(stand: Stand) {
     },
     openSource: async (source, options) => {
       opened.push({ source, options });
-      await stand.whileShowing?.();
+      await stand.whileShowing?.(tabs.leaves);
       if (stand.shows !== false) drawAtOnce(extensions, source.key);
       return stand.shows === false
         ? null
@@ -734,7 +729,7 @@ function standOf(stand: Stand) {
         ? { status: "absent" }
         : {
             status: "incompatible",
-            reason: { supported: [1], readerVersion: "0.9.0" },
+            reason: { outdated: "reader" },
           };
   const locate = stand.locate ?? (() => Effect.succeed(located));
   const folder = stand.folder ?? memoryStoreFolder();
@@ -843,21 +838,17 @@ function standOf(stand: Stand) {
           }),
         }),
       ),
-      stand.handshake
-        ? layerReaderConnection(
-            readerHandshake({ workspace: answeringReader(api) }, "zotlit"),
-          )
-        : Layer.succeed(
-            ReaderConnection,
-            ReaderConnection.of({
-              current: Effect.succeed(state),
-              changes: stand.changes
-                ? Stream.map(stand.changes, (status) =>
-                    status === "connected" ? state : { status },
-                  )
-                : Stream.never,
-            }),
-          ),
+      Layer.succeed(
+        ReaderConnection,
+        ReaderConnection.of({
+          current: Effect.succeed(state),
+          changes: stand.changes
+            ? Stream.map(stand.changes, (status) =>
+                status === "connected" ? state : { status },
+              )
+            : Stream.make(state),
+        }),
+      ),
       Layer.succeed(
         AccountPlan,
         AccountPlan.of(
@@ -936,7 +927,7 @@ function standOf(stand: Stand) {
     addTab,
     place,
     answers,
-    given,
+    asks,
     inPlace: () => {
       if (place !== null) activate(place.start.leaf);
     },
@@ -950,7 +941,7 @@ function standOf(stand: Stand) {
       key: string,
       tab: { readonly view: View; readonly signal: AbortSignal },
     ) => {
-      void ask(key, tab);
+      ask(key, tab);
     },
     hideActiveBehindLibraryView: (hidden: "start" | "blank") => {
       if (place === null) return null;
@@ -995,15 +986,38 @@ const titlesOf = (notifier: ReturnType<typeof testNotifier>) =>
     typeof message === "string" ? message : message?.title,
   );
 
+const REFUSED_IN_ITS_TAB = { kind: "refused", tabs: 0 };
+
 function openWith(target: OpenTarget, stand: Stand = {}) {
-  const { layer, notifier, opened, locates, evictions, syncs, zotero } =
-    standOf(stand);
+  const {
+    layer,
+    notifier,
+    opened,
+    answers,
+    asks,
+    tabs,
+    locates,
+    evictions,
+    syncs,
+    zotero,
+  } = standOf({ readerResolvesPendingTabs: true, ...stand });
   return Effect.gen(function* () {
     const opener = yield* TargetOpener;
-    const outcomes: OpenOutcome[] = [];
+    const outcomes: (
+      | OpenOutcome
+      | { readonly kind: "refused"; readonly tabs: number }
+    )[] = [];
     for (let time = 0; time < (stand.times ?? 1); time++) {
-      const outcome = yield* opener.open(target, false);
-      outcomes.push(outcome);
+      const outcome = yield* opener.open(target, time === 0 ? false : "tab");
+      yield* Effect.forEach(asks, (ask) => Effect.promise(() => ask), {
+        concurrency: 1,
+        discard: true,
+      });
+      outcomes.push(
+        answers.splice(0).length === 0
+          ? outcome
+          : { kind: "refused", tabs: tabs.leaves.length },
+      );
     }
     const [outcome] = outcomes;
     const [shown] = opened;
@@ -1029,10 +1043,7 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
 }
 
 function restoreWith(key: string, stand: Stand = {}) {
-  const { layer, notifier, locates, resolvers } = standOf({
-    ...stand,
-    changes: Stream.make("connected"),
-  });
+  const { layer, notifier, locates, resolvers } = standOf(stand);
   return Effect.gen(function* () {
     yield* TargetOpener;
     const [resolver] = resolvers;
@@ -1196,7 +1207,7 @@ it.effect(
           cloud: 1,
           zotero: [],
           name: undefined,
-          outcome: { kind: "failed" },
+          outcome: REFUSED_IN_ITS_TAB,
         },
         unknown: {
           titles: [],
@@ -1436,7 +1447,7 @@ it.effect(
           outcome,
         ]),
       ).toEqual([
-        [1, { kind: "failed" }],
+        [1, REFUSED_IN_ITS_TAB],
         [0, { kind: "unknown" }],
       ]);
     }),
@@ -1608,8 +1619,6 @@ it.effect(
       const ranges = servePdf();
       const t = standOf({
         device: cloudChosen(),
-        readerMinor: OPEN_PENDING_SINCE_MINOR,
-        changes: Stream.make("connected"),
         folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
       });
       return yield* Effect.gen(function* () {
@@ -1654,8 +1663,6 @@ const partlyStored = (locate?: Stand["locate"]) =>
   Effect.map(filled(memoryStoreFolder(), FILE, [[0, 8]]), (folder) =>
     standOf({
       device: cloudChosen(),
-      readerMinor: OPEN_PENDING_SINCE_MINOR,
-      changes: Stream.make("connected"),
       folder,
       ...(locate && { locate }),
     }),
@@ -1958,7 +1965,7 @@ it.effect(
           after: kept,
         },
         {
-          outcome: { kind: "failed" },
+          outcome: REFUSED_IN_ITS_TAB,
           titles: [refusalTitle({ kind: "plan-required" })],
           reads: [],
           locates: 1,
@@ -2215,33 +2222,47 @@ it.effect(
 );
 
 it.effect(
-  "keeps the file of an open in use until the Reader has shown its tab, and no longer after",
+  "keeps the file of an open from a clear of the store while the Reader shows its tab, and no longer after",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
         servePdf();
-        const store = yield* makeFileStore(memoryStoreFolder());
         const context = yield* Effect.context<never>();
         const run = Effect.runPromiseWith(context);
-        const clear = () =>
+        const clear = (store: Store, open: readonly string[]) =>
           run(
             Effect.map(
-              store.evict({ kind: "clear" }, { open: [] }),
+              store.evict({ kind: "clear" }, { open }),
               ({ freed }) => freed,
             ),
           );
-        const freed: number[] = [];
-        yield* openWith(ANNOTATION, {
-          store,
-          reads: [[0, PDF.byteLength]],
-          whileShowing: async () => {
-            await run(store.write(FILE, 0, PDF));
-            freed.push(await clear());
-          },
+        const freed: Record<string, number[]> = {};
+        for (const [name, plan, openKeys] of [
+          ["in the tab that asks for it", "active", openAttachmentKeys],
+          ["stored whole, while signed out", "signed-out", () => []],
+        ] as const) {
+          const store = yield* makeFileStore(
+            plan === "active"
+              ? memoryStoreFolder()
+              : yield* storedWhole(FILE, PDF),
+          );
+          const sizes: number[] = [];
+          yield* openWith(ANNOTATION, {
+            store,
+            plan,
+            whileShowing: async (leaves) => {
+              await run(store.write(FILE, 0, PDF));
+              sizes.push(await clear(store, openKeys(leaves)));
+            },
+          });
+          const afterShown = yield* Effect.promise(() => clear(store, []));
+          sizes.push(afterShown);
+          freed[name] = sizes;
+        }
+        expect(freed).toEqual({
+          "in the tab that asks for it": [0, PDF.byteLength],
+          "stored whole, while signed out": [0, PDF.byteLength],
         });
-        const afterShown = yield* Effect.promise(() => clear());
-        freed.push(afterShown);
-        expect(freed).toEqual([0, PDF.byteLength]);
       }),
     ),
 );
@@ -2684,7 +2705,7 @@ it.effect(
         opened: opened.length,
         stored: yield* inner.usage,
       }).toEqual({
-        outcome: { kind: "failed" },
+        outcome: REFUSED_IN_ITS_TAB,
         titles: 1,
         opened: 0,
         stored: { kept: 0, notKept: 0 },
@@ -2711,7 +2732,7 @@ it.effect(
         opened: opened.length,
         largest: Math.max(...webdav.requests.map(({ bytes }) => bytes)),
       }).toEqual({
-        outcome: { kind: "failed" },
+        outcome: REFUSED_IN_ITS_TAB,
         titles: [
           refusalTitle({
             kind: "over-size-limit",
@@ -2852,7 +2873,7 @@ it.effect.each(SOURCE_KINDS)(
         online: false,
       });
       expect(unnamed.seen.shown).toEqual([]);
-      expect(unnamed.seen.outcome).toEqual({ kind: "failed" });
+      expect(unnamed.seen.outcome).toEqual(REFUSED_IN_ITS_TAB);
       expect(same.sent).toBe(0);
       expect(same.seen).toEqual({
         outcome: { kind: "reader" },
@@ -2898,7 +2919,7 @@ it.effect.each(SOURCE_KINDS)(
         online: false,
       });
       expect(seen).toEqual({
-        outcome: { kind: "failed" },
+        outcome: REFUSED_IN_ITS_TAB,
         shown: [],
         located: 1,
         notices: [{ title: offline, lines: undefined }],
@@ -3027,7 +3048,7 @@ it.effect.each([
       const offline = yield* openThrough(kind, "unreachable", { folder });
       const ranged = kind === "zotlit-cloud";
       const refused = (title: string | null) => ({
-        outcome: { kind: "failed" },
+        outcome: REFUSED_IN_ITS_TAB,
         shown: [],
         notices: title === null ? [] : [{ title, lines: undefined }],
       });
@@ -3144,7 +3165,7 @@ it.effect(
         asked: ["bytes=0-7"],
         afterFirst: both,
         second: {
-          outcome: { kind: "failed" },
+          outcome: REFUSED_IN_ITS_TAB,
           notices: [
             {
               title: refusalTitle({ kind: "offline", source: "zotlit-cloud" }),
@@ -3210,7 +3231,7 @@ it.effect(
         syncs: opened.syncs,
         held: yield* holdingsOf(folder),
       }).toEqual({
-        outcome: { kind: "failed" },
+        outcome: REFUSED_IN_ITS_TAB,
         notices: [
           { title: refusalTitle({ kind: "file-changed" }), lines: undefined },
         ],
@@ -3233,6 +3254,7 @@ it.effect.each([
       refusalTitle({ kind: "plan-required" }),
       m.notice_open_mobile_use_zotero_storage(),
     ],
+    REFUSED_IN_ITS_TAB,
   ],
   [
     "a sign-in to ZotLit",
@@ -3241,6 +3263,7 @@ it.effect.each([
       refusalTitle({ kind: "signed-out" }),
       m.notice_open_mobile_use_zotero_storage(),
     ],
+    { kind: "failed" },
   ],
   [
     "a Zotero API key",
@@ -3249,6 +3272,7 @@ it.effect.each([
       apiKey: false,
     },
     [refusalTitle({ kind: "no-api-key" })],
+    { kind: "failed" },
   ],
   [
     "a pause that Zotero asked for",
@@ -3268,10 +3292,11 @@ it.effect.each([
       ] satisfies FileSyncSource[],
     },
     [refusalTitle({ kind: "rate-limited" })],
+    REFUSED_IN_ITS_TAB,
   ],
 ] as const)(
   "refuses the older file when the newer one needs %s",
-  ([, stand, lines]) =>
+  ([, stand, lines, outcome]) =>
     Effect.gen(function* () {
       const folder = yield* storedWhole(OLD_FILE, OLD_PDF);
       const opened = yield* openWith(ANNOTATION, {
@@ -3284,7 +3309,7 @@ it.effect.each([
         notices: opened.notices.map(({ title, lines }) => ({ title, lines })),
         shown: decoded(opened.reads),
       }).toEqual({
-        outcome: { kind: "failed" },
+        outcome,
         notices: [
           {
             title: lines[0],
@@ -3299,13 +3324,8 @@ it.effect.each([
 const ITEM_KEY = "PRNT2345";
 const ATTACHMENT_KEY = "ABCD2345";
 
-const slowCloud = (
-  gate: Deferred.Deferred<void>,
-  readerMinor = OPEN_PENDING_SINCE_MINOR - 1,
-) => ({
+const slowCloud = (gate: Deferred.Deferred<void>) => ({
   device: cloudChosen(),
-  readerMinor,
-  changes: Stream.make("connected" as const),
   locate: () => Deferred.await(gate).pipe(Effect.as(located)),
 });
 
@@ -3315,7 +3335,10 @@ it.effect(
     Effect.gen(function* () {
       servePdf();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate));
+      const t = standOf({
+        ...slowCloud(gate),
+        readerResolvesPendingTabs: true,
+      });
       return yield* Effect.gen(function* () {
         const opener = yield* TargetOpener;
         const taps = yield* Effect.forEach(
@@ -3335,7 +3358,7 @@ it.effect(
         expect({
           outcomes,
           locates: t.locates.length,
-          tabs: t.opened.length,
+          tabs: t.pendings.length,
         }).toEqual({
           outcomes: Array(3).fill({ kind: "reader" }),
           locates: 1,
@@ -3351,7 +3374,7 @@ it.effect(
     Effect.gen(function* () {
       servePdf();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       return yield* Effect.gen(function* () {
         const { opens, openItem } = yield* MobileOpens;
         const woken: string[] = [];
@@ -3391,7 +3414,7 @@ it.effect(
     Effect.gen(function* () {
       servePdf();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       using logs = captureLogRecords("trace");
       return yield* Effect.gen(function* () {
         const { opens, openItem } = yield* MobileOpens;
@@ -3508,7 +3531,7 @@ it.effect(
       servePdf();
       const gate = yield* Deferred.make<void>();
       const t = standOf({
-        ...slowCloud(gate, OPEN_PENDING_SINCE_MINOR),
+        ...slowCloud(gate),
         readerResolvesPendingTabs: true,
         readerWaits: true,
       });
@@ -3664,7 +3687,7 @@ it.effect(
     Effect.gen(function* () {
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       return yield* Effect.gen(function* () {
         const { opens } = yield* MobileOpens;
         const reported: unknown[] = [];
@@ -3706,7 +3729,7 @@ it.effect(
     Effect.gen(function* () {
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       using logs = captureLogRecords("info");
       return yield* Effect.gen(function* () {
         const { opens } = yield* MobileOpens;
@@ -3747,7 +3770,7 @@ it.effect(
     Effect.gen(function* () {
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       using logs = captureLogRecords("info");
       return yield* Effect.gen(function* () {
         const { opens } = yield* MobileOpens;
@@ -3904,7 +3927,7 @@ it.effect.each<
     Effect.gen(function* () {
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       return yield* Effect.gen(function* () {
         const reported: { readonly held?: number }[] = [];
         const source = yield* openedTab(t, gate, reported);
@@ -3932,7 +3955,7 @@ it.effect(
     Effect.gen(function* () {
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       return yield* Effect.gen(function* () {
         const reported: { readonly held?: number }[] = [];
         const source = yield* openedTab(t, gate, reported);
@@ -3959,7 +3982,7 @@ it.effect(
     Effect.gen(function* () {
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       return yield* Effect.gen(function* () {
         const reported: { readonly held?: number }[] = [];
         const source = yield* openedTab(t, gate, reported);
@@ -4008,7 +4031,7 @@ it.effect(
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
       const t = standOf({
-        ...slowCloud(gate, OPEN_PENDING_SINCE_MINOR),
+        ...slowCloud(gate),
         store: failingFind(),
       });
       return yield* Effect.gen(function* () {
@@ -4050,7 +4073,7 @@ it.effect(
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
       const t = standOf({
-        ...slowCloud(gate, OPEN_PENDING_SINCE_MINOR),
+        ...slowCloud(gate),
         folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
       });
       return yield* Effect.gen(function* () {
@@ -4139,7 +4162,7 @@ it.effect(
       const r2 = streamR2(big, md5);
       const gate = yield* Deferred.make<void>();
       const t = standOf({
-        ...slowCloud(gate, OPEN_PENDING_SINCE_MINOR),
+        ...slowCloud(gate),
         locate: () =>
           Deferred.await(gate).pipe(
             Effect.as<FileLocation>({
@@ -4178,7 +4201,7 @@ it.effect(
     Effect.gen(function* () {
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       return yield* Effect.gen(function* () {
         const reported: { readonly received: number }[] = [];
         const source = yield* openedTab(t, gate, reported);
@@ -4211,7 +4234,7 @@ it.effect(
     Effect.gen(function* () {
       const r2 = streamR2();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       using logs = captureLogRecords("info");
       return yield* Effect.gen(function* () {
         const { opens, stop } = yield* MobileOpens;
@@ -4237,7 +4260,7 @@ it.effect(
     Effect.gen(function* () {
       servePdf();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       return yield* Effect.gen(function* () {
         const { opens, openItem, stop } = yield* MobileOpens;
         openItem(ITEM_KEY, false);
@@ -4267,9 +4290,7 @@ it.effect(
       ]);
       const t = standOf({
         device: cloudChosen(),
-        readerMinor: OPEN_PENDING_SINCE_MINOR,
         folder,
-        changes: Stream.make("connected"),
       });
       return yield* Effect.gen(function* () {
         const { opens, openItem } = yield* MobileOpens;
@@ -4333,9 +4354,7 @@ it.effect(
       ] as const) {
         const t = standOf({
           device: cloudChosen(),
-          readerMinor: OPEN_PENDING_SINCE_MINOR,
           folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
-          changes: Stream.make("connected"),
           ...stand,
         });
         const reported: unknown[] = [];
@@ -4358,42 +4377,6 @@ const notInCloud = () =>
   });
 
 it.effect(
-  "opens the PDF with a Reader 1.8 that the handshake connects: the tab opens once the address answers, and the paper shows the open meanwhile",
-  () =>
-    Effect.gen(function* () {
-      servePdf();
-      const gate = yield* Deferred.make<void>();
-      const t = standOf({ ...slowCloud(gate), handshake: true });
-      return yield* Effect.gen(function* () {
-        const { opens, openItem } = yield* MobileOpens;
-        openItem(ITEM_KEY, false);
-        while (t.locates.length === 0) yield* Effect.yieldNow;
-        const meanwhile = {
-          state: opens.itemState(ITEM_KEY),
-          tabs: t.opened.length,
-        };
-        yield* Deferred.succeed(gate, undefined);
-        while (t.opened.length === 0 && titlesOf(t.notifier).length === 0)
-          yield* Effect.yieldNow;
-        yield* Effect.promise(() => Promise.resolve());
-        expect({
-          meanwhile,
-          tabs: t.opened.length,
-          pendingTabs: t.pendings.length,
-          notices: titlesOf(t.notifier),
-          after: opens.itemState(ITEM_KEY),
-        }).toEqual({
-          meanwhile: { state: ASKING_CLOUD, tabs: 0 },
-          tabs: 1,
-          pendingTabs: 0,
-          notices: [],
-          after: null,
-        });
-      }).pipe(Effect.provide(t.layer));
-    }),
-);
-
-it.effect(
   "stops an open before the Reader has opened its tab: the tab asks for no file, sends no request and closes",
   () =>
     Effect.gen(function* () {
@@ -4401,8 +4384,6 @@ it.effect(
       const pending = Promise.withResolvers<void>();
       const t = standOf({
         device: cloudChosen(),
-        readerMinor: OPEN_PENDING_SINCE_MINOR,
-        changes: Stream.make("connected"),
         whilePending: () => pending.promise,
       });
       return yield* Effect.gen(function* () {
@@ -4437,8 +4418,6 @@ it.effect(
       let asked = 0;
       const t = standOf({
         device: cloudChosen(),
-        readerMinor: OPEN_PENDING_SINCE_MINOR,
-        changes: Stream.make("connected"),
         locate: () =>
           asked++ === 0
             ? notInCloud()
@@ -4481,8 +4460,6 @@ it.effect(
       servePdf();
       const t = standOf({
         device: cloudChosen(),
-        readerMinor: OPEN_PENDING_SINCE_MINOR,
-        changes: Stream.make("connected"),
         locate: notInCloud,
       });
       return yield* Effect.gen(function* () {
@@ -4520,7 +4497,7 @@ it.effect(
     Effect.gen(function* () {
       servePdf();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       return yield* Effect.gen(function* () {
         const { opens, openItem } = yield* MobileOpens;
         openItem(ITEM_KEY, false);
@@ -4571,7 +4548,7 @@ it.effect.each([
     Effect.gen(function* () {
       servePdf();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       return yield* Effect.gen(function* () {
         yield* MobileOpens;
         const tabs = [restoredTab(t), restoredTab(t)] as const;
@@ -4602,7 +4579,7 @@ it.effect(
     Effect.gen(function* () {
       servePdf();
       const gate = yield* Deferred.make<void>();
-      const t = standOf(slowCloud(gate, OPEN_PENDING_SINCE_MINOR));
+      const t = standOf(slowCloud(gate));
       return yield* Effect.gen(function* () {
         const { opens, openItem, stop } = yield* MobileOpens;
         const hidden = t.addTab(ATTACHMENT_KEY, false).leaf;
@@ -4663,8 +4640,6 @@ const withOldPdfInTab = <A, E>(
     const pdf: ReplacedPdf = { named: OLD_FILE, answer: locatedAs(OLD_FILE) };
     const t = standOf({
       device: cloudChosen(),
-      readerMinor: OPEN_PENDING_SINCE_MINOR,
-      changes: Stream.make("connected"),
       readerResolvesPendingTabs: true,
       origin: "library-view",
       locate: () => Effect.suspend(() => pdf.answer),
@@ -4693,7 +4668,7 @@ const withOldPdfInTab = <A, E>(
           sameTab: isDeepStrictEqual(pdfTabsOf(t), [leaf]),
           inFront: t.tabs.current === leaf,
           place: leaf.getEphemeralState() as unknown,
-          loads: t.given.length,
+          loads: t.opened.length,
           notices: titlesOf(t.notifier),
         }),
       });
@@ -4715,7 +4690,7 @@ it.effect(
         expect({
           before,
           after: observed(),
-          read: yield* readsOf(t.given.at(-1), {
+          read: yield* readsOf(t.opened.at(-1)?.source, {
             reads: [[0, PDF.byteLength]],
           }),
         }).toEqual({
@@ -4827,8 +4802,6 @@ it.effect(
             download: () => Deferred.await(gate).pipe(Effect.as(file().bytes)),
           }),
         ],
-        readerMinor: OPEN_PENDING_SINCE_MINOR,
-        changes: Stream.make("connected"),
       });
       return yield* Effect.gen(function* () {
         const { opens, openItem } = yield* MobileOpens;
@@ -5288,8 +5261,6 @@ const openStand = (
   tabShown: PromiseWithResolvers<void>,
 ): Stand => ({
   device: cloudChosen(),
-  readerMinor: OPEN_PENDING_SINCE_MINOR,
-  changes: Stream.make("connected"),
   readerResolvesPendingTabs: true,
   locate: () => Deferred.await(answer).pipe(Effect.as(located)),
   whilePending: () => tabShown.promise,
@@ -5510,7 +5481,7 @@ it.effect(
       const gate = yield* Deferred.make<void>();
       const tabShown = Promise.withResolvers<void>();
       const t = standOf({
-        ...slowCloud(gate, OPEN_PENDING_SINCE_MINOR),
+        ...slowCloud(gate),
         readerResolvesPendingTabs: true,
         whilePending: () => tabShown.promise,
       });
@@ -5545,8 +5516,6 @@ it.effect(
             download: () => Deferred.await(gate).pipe(Effect.as(file().bytes)),
           }),
         ],
-        readerMinor: OPEN_PENDING_SINCE_MINOR,
-        changes: Stream.make("connected"),
       });
       using logs = captureLogRecords("info");
       return yield* Effect.gen(function* () {
@@ -5587,8 +5556,6 @@ it.effect(
       const counts = { locates: 0, downloads: 0 };
       const t = standOf({
         ...fromStorage(counts, { folder: memoryStoreFolder() }),
-        readerMinor: OPEN_PENDING_SINCE_MINOR,
-        changes: Stream.make("connected"),
       });
       using logs = captureLogRecords("info");
       return yield* Effect.gen(function* () {

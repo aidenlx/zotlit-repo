@@ -1,13 +1,10 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 13 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
 
 export interface ReaderApi {
-  readonly api: { readonly major: number; readonly minor: number };
-  readonly readerVersion: string;
   readonly pdfjsBuild: string;
   readonly viewType: string;
   addExtension(extension: ReaderExtension<ReaderHostContext>): () => void;
@@ -19,7 +16,7 @@ export interface ReaderApi {
   /**
    * Opens a view of a source whose file its owner's `SourceResolver` gives
    * once the view is open: the view shows a loading state at once. Resolves
-   * whether a view shows it. Since 1.9.
+   * whether a view shows it.
    */
   openPending(source: PendingSource, options?: OpenOptions): Promise<boolean>;
   readerOf(view: View | null | undefined): PdfReader | null;
@@ -32,9 +29,9 @@ export interface ReaderApi {
   addSourceResolver(resolver: SourceResolver): () => void;
 }
 
+/** `outdated` names the plugin that the user updates. */
 export interface RefuseReason {
-  readonly supported: readonly number[];
-  readonly readerVersion: string;
+  readonly outdated: "client" | "reader";
 }
 
 export interface ConnectRequest {
@@ -49,8 +46,7 @@ export interface OpenOptions {
   /**
    * The place that the document opens at, such as `#page=3`. With
    * `#page=3&quote=…`, the reader marks the quote on that page, and `before`
-   * gives the text in front of it when the page has the quote two times
-   * (since 1.12). An older reader opens the page with no mark.
+   * gives the text in front of it when the page has the quote two times.
    */
   readonly subpath?: string;
   readonly pane?: PaneType | boolean;
@@ -95,7 +91,7 @@ export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 /**
  * The `reason` of the error with which `RangedDocumentSource.read` rejects.
  * A rejection with another reason, or with none, counts as `failed`.
- * `stalled`: the network stopped sending the bytes of the read (since 1.10).
+ * `stalled`: the network stopped sending the bytes of the read.
  * After `offline` and `failed`, a source view reads the range once more at once
  * before it offers Try again.
  */
@@ -131,7 +127,7 @@ export interface PendingSource {
  * the whole download when the resolver knows it. A progress with no `from`
  * says that the first reads of the file are on the device. `held` counts the
  * bytes of the file that the open holds, those of its reads in flight
- * included (since 1.10).
+ * included.
  */
 export interface SourceProgress {
   readonly from?: string;
@@ -144,7 +140,7 @@ export interface SourceProgress {
  * Gives the source of a key: for a view that `openPending` opened, when a
  * source view of a source with this `owner` comes back after a restart, after
  * Back or Forward, and when a read of it fails with `changed`. A resolver may
- * report its `progress`, which the view shows while it waits (since 1.9).
+ * report its `progress`, which the view shows while it waits.
  * After its answer and until the first page is drawn, the view shows the
  * `held` of a progress in place of its own count of the reads that ended,
  * and keeps its own count for a progress with no `held`.
@@ -159,7 +155,7 @@ export interface SourceResolver {
   /**
    * Ends a view of this owner's source whose Stop the person pressed while it
    * loads: the owner gives the tab back to what it showed before, or closes
-   * it. With no `stop`, the Reader closes the tab. Since 1.9.
+   * it. With no `stop`, the Reader closes the tab.
    */
   stop?(key: string, view: View): void;
 }
@@ -368,7 +364,7 @@ export interface ReaderEvents {
     readonly first: boolean;
   }) => void;
   "page-rendered": (event: { readonly page: ReaderPage }) => void;
-  /** The reader's tab is hidden and the reader has loaded its first page as far as it can, so it draws that page when the tab is shown (since 1.11). */
+  /** The reader's tab is hidden and the reader has loaded its first page as far as it can, so it draws that page when the tab is shown. */
   waiting: (event: { readonly pageIndex: number }) => void;
   "page-change": (event: {
     readonly pageIndex: number;
@@ -405,8 +401,8 @@ export interface PdfReader {
   readonly container: HTMLElement;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
-  /** Null on desktop, where the window holds the selection. Since 1.13. */
-  readonly textSelection?: ReaderTextSelection | null;
+  /** Null on desktop, where the window holds the selection. */
+  readonly textSelection: ReaderTextSelection | null;
   pageAt(pageIndex: number): ReaderPage | null;
   renderedPages(): readonly ReaderPage[];
   navigate(target: NavigationTarget): Promise<NavigateOutcome>;
@@ -468,6 +464,7 @@ export {
   answerConnect,
   CONNECT_EVENT,
   connectReader,
+  READER_API,
   READY_EVENT,
 } from "./connect.ts";
-export type { ConnectHandlers, ConnectOptions } from "./connect.ts";
+export type { ConnectHandlers } from "./connect.ts";

@@ -52,7 +52,7 @@ A `Menu` binds its keys a timer after it shows
 ([keyboard-scope.md](../../../apps/obsidian/policies/keyboard-scope.md) has why that orders
 its Scope). A menu closed before that timer fires leaves its keys bound, and they swallow
 the next Enter. Between seeing a menu and pressing one of its items, wait one
-timer; [the e2e guide](../../../packages/e2e/AGENTS.md) → Page callbacks gives the helper that E2E cases await.
+timer. `page.menu` of [page-helpers.ts](../../../packages/e2e/src/page-helpers.ts) does this in E2E cases.
 
 ### CodeMirror editors
 

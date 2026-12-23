@@ -22,6 +22,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { blockedNotice } from "./annot-view/card-verbs.ts";
 import { AnnotationNoteActions } from "./annot-view/note-actions.ts";
 import { AnnotationViewReveal } from "./annot-view/view-reveal.ts";
+import type { WriteBackend } from "./annotation-repository/capability.ts";
 import { zoteroEditingRow } from "./annotation-repository/editing-settings-row.ts";
 import { annotationHistoryFileMenu } from "./annotation-repository/menu.ts";
 import { bindCapabilityNotices } from "./annotation-repository/notices-handle.ts";
@@ -29,6 +30,7 @@ import {
   CapabilityNotices,
   layerCapabilityNotices,
 } from "./annotation-repository/notices.ts";
+import { onlineEditingRow } from "./annotation-repository/online-editing-row.ts";
 import {
   AnnotationRepository,
   layerAnnotationRepository,
@@ -55,6 +57,17 @@ import {
   layerReaderConnection,
   ReaderConnection,
 } from "./reader-connection/service.ts";
+
+type Source = Pick<LibrarySource["Service"], "active">;
+
+const ONLINE_WRITE_BACKEND = null satisfies "zotero-web-api" | null;
+
+const writeBackendOf = ({ active }: Source) =>
+  active === "file" ? "zotero-local-api" : ONLINE_WRITE_BACKEND;
+
+const isOnline = (backend: WriteBackend | "zotero-web-api") =>
+  backend === "zotero-web-api";
+const editsOnline = (source: Source) => isOnline(writeBackendOf(source));
 
 export const annotations = defineFeature({
   name: "annotations",
@@ -107,10 +120,8 @@ export const annotations = defineFeature({
         ],
       },
       Layer.unwrap(
-        Effect.map(LibrarySource, ({ active }) =>
-          layerAnnotationRepository({
-            writeBackend: active === "file" ? "zotero-local-api" : null,
-          }),
+        Effect.map(LibrarySource, (source) =>
+          layerAnnotationRepository({ writeBackend: writeBackendOf(source) }),
         ),
       ),
     ),
@@ -118,12 +129,18 @@ export const annotations = defineFeature({
       "CapabilityNotices",
       {
         provides: [CapabilityNotices],
-        requires: [AnnotationRepository, ZoteroLocalApi, AnnotationViewReveal],
+        requires: [
+          AnnotationRepository,
+          LibrarySource,
+          ZoteroLocalApi,
+          AnnotationViewReveal,
+        ],
       },
       Layer.unwrap(
         Effect.gen(function* () {
           const host = yield* PluginHost;
           const view = yield* AnnotationViewReveal;
+          const source = yield* LibrarySource;
           return layerCapabilityNotices({
             openEditingSettings: () =>
               revealSetting(
@@ -133,6 +150,7 @@ export const annotations = defineFeature({
               ),
             cardShown: view.cardShown,
             revealAnnotation: view.revealAnnotation,
+            online: editsOnline(source) ? source : null,
           });
         }),
       ),
@@ -178,7 +196,13 @@ export const annotations = defineFeature({
           type: "group",
           id: "settings_zotero_editing_group",
           heading: m.settings_zotero_editing_heading(),
-          items: [zoteroEditingRow(ctx)],
+          items: [
+            ctx.tab.sync(
+              Effect.map(LibrarySource, (source) => editsOnline(source)),
+            )
+              ? onlineEditingRow(ctx)
+              : zoteroEditingRow(ctx),
+          ],
         },
       ],
     },

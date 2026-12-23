@@ -16,7 +16,6 @@ import type {
   FileExplorerView,
   PagePdfReaderView,
 } from "./page-notes-types.ts";
-import { parseJson } from "./parse-json.ts";
 import { raiseWindow } from "./reader-gestures.ts";
 import { READER_VIEW_TYPE } from "./reader-handle.ts";
 import {
@@ -1094,7 +1093,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     });
   });
 
-  describe("the Reader's view, its toolbar, sidebar, find, input, links, reading position, theme variables, embeds and fonts", () => {
+  describe("the Reader's view, its toolbar, sidebar, find, input, links, reading position, theme, embeds and fonts", () => {
     registerRunVaultGuard(() => vaultId);
 
     it("keeps the focus that moves elsewhere while a PDF opened with focus still loads", async () => {
@@ -3129,12 +3128,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           return {
             state: connection.state,
             reason:
-              connection.state === "refused"
-                ? {
-                    supported: [...connection.reason.supported],
-                    readerVersion: connection.reason.readerVersion,
-                  }
-                : null,
+              connection.state === "refused" ? { ...connection.reason } : null,
           };
         },
         { id: PROBE_ID },
@@ -3339,15 +3333,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     }, 180_000);
 
     it("refuses a probe that claims version 2, keeps the Reader's tab working, and the probe reports the refusal (I-7)", async () => {
-      const readerVersion = parseJson<{ version: string }>(
-        await readFile(
-          join(vaultPath, ".obsidian", "plugins", READER_ID, "manifest.json"),
-          "utf8",
-        ),
-      ).version;
       expect(await enableProbe({ major: 2 })).toEqual({
         state: "refused",
-        reason: { supported: [1], readerVersion },
+        reason: { outdated: "reader" },
       });
       const shown = await obRun(
         vaultId,

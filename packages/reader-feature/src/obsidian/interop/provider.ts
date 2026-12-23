@@ -7,7 +7,6 @@ export interface Refusal {
   readonly client: string;
   readonly major: number;
   readonly minor: number;
-  readonly supported: readonly number[];
 }
 
 export function provideReaderApi(
@@ -15,14 +14,12 @@ export function provideReaderApi(
   api: ReaderApi,
   onRefuse: (refusal: Refusal) => void,
 ): void {
-  const apiByMajor = new Map([[api.api.major, api]]);
-  const supported = [...apiByMajor.keys()];
   const workspace: Events = plugin.app.workspace;
   Object.assign(plugin, { api });
   plugin.register(
-    answerConnect(workspace, apiByMajor, {
+    answerConnect(workspace, api, {
       onRefuse: ({ client, major, minor }) =>
-        onRefuse({ client, major, minor, supported }),
+        onRefuse({ client, major, minor }),
     }),
   );
 }

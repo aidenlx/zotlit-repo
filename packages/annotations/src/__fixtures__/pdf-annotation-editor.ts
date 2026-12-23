@@ -322,6 +322,7 @@ export function pdfReader(page = pageView()) {
   const navigate = vi.fn<HostedReader["navigate"]>(async () => "shown");
   const focus = vi.fn();
   const reader: HostedReader = {
+    textSelection: null,
     root,
     container,
     state: stubService<HostedReader["state"]>("ReaderState", {}),

@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
@@ -50,6 +49,16 @@ function vendor(forkDir: string) {
     fail(`HEAD of ${forkDir} has no ${TAG_PATTERN} tag`);
   }
 
+  const commit = git("rev-parse", "HEAD");
+  const fork = git("remote", "get-url", "origin");
+  const published = lines(
+    git("ls-remote", "origin", `refs/tags/${tag}`, `refs/tags/${tag}^{}`),
+  );
+  if (!published.some((line) => line.startsWith(commit)))
+    fail(
+      `${fork} does not have ${commit} at the tag ${tag}. Run 'git -C ${forkDir} push origin ${tag}' first, so that each person can get the source of dist/.`,
+    );
+
   const upstreamTag = tag.slice(0, tag.lastIndexOf("-zotlit."));
   const branch =
     git("branch", "--show-current") ||
@@ -63,7 +72,6 @@ function vendor(forkDir: string) {
       ),
     )[0] ||
     null;
-  const commit = git("rev-parse", "HEAD");
   const patches = lines(
     git("log", "--reverse", "--format=%H%x09%s", `${upstreamTag}..HEAD`),
   ).map((line) => {
@@ -85,11 +93,8 @@ function vendor(forkDir: string) {
     cpSync(join(buildDir, "wasm", name), join(packageRoot, name));
   }
 
-  const home = homedir();
   const provenance = {
-    fork: forkDir.startsWith(home + sep)
-      ? join("~", relative(home, forkDir))
-      : forkDir,
+    fork,
     branch,
     tag,
     commit,
@@ -124,8 +129,8 @@ await yargs(hideBin(process.argv))
   .epilogue(
     [
       `Build the fork first with '${BUILD_COMMAND}'. This script runs no build.`,
-      `It refuses a fork with uncommitted changes, and a fork HEAD with no ${TAG_PATTERN} tag.`,
-      `It replaces dist/ with <fork>/${BUILD_OUTPUT}, copies the fork LICENSE and ${DECODER_LICENSES.join(", ")} (from <fork>/${BUILD_OUTPUT}/wasm) to the package root, and writes provenance.json: fork, branch, tag, commit, upstream tag, patches, modified files, build command and time.`,
+      `It refuses a fork with uncommitted changes, a fork HEAD with no ${TAG_PATTERN} tag, and a tag that is not on the remote origin.`,
+      `It replaces dist/ with <fork>/${BUILD_OUTPUT}, copies the fork LICENSE and ${DECODER_LICENSES.join(", ")} (from <fork>/${BUILD_OUTPUT}/wasm) to the package root, and writes provenance.json: fork URL, branch, tag, commit, upstream tag, patches, modified files, build command and time.`,
     ].join("\n"),
   )
   .strict()

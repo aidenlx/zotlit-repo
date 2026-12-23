@@ -69,4 +69,4 @@ each of these states, the reuse of the file and its rewrite, and the tokens of
 `packages/search-tokenizer/fixtures/smoke.json` after the load. Each failed
 start is in ZotLit's log under `managed-binary` → `search-tokenizer`.
 `packages/plugin-services/src/desktop/search-tokenizer/search-component.test.ts` covers the
-sentence that search shows for each state.
+page or setting that search opens when it cannot answer.

@@ -5,12 +5,12 @@ import type { HeadlessDocument, PdfPage, ReaderApi } from "@zotlit/reader-api";
 
 import {
   readerEngineId,
-  TESTED_READER_PDFJS_BUILDS,
+  VENDORED_PDFJS_BUILD,
 } from "#obsidian/excerpt-image/engine.ts";
 import type { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
 
-export const fakeReaderEngine = readerEngineId(TESTED_READER_PDFJS_BUILDS[0]!);
+export const fakeReaderEngine = readerEngineId(VENDORED_PDFJS_BUILD);
 
 export interface FakePdfEngine {
   readonly load: ReaderApi["loadDocument"];
@@ -32,11 +32,9 @@ export function headlessDocument(
 
 export function fakeReaderApi(
   engine: FakePdfEngine,
-  pdfjsBuild: string = TESTED_READER_PDFJS_BUILDS[0]!,
+  pdfjsBuild: string = VENDORED_PDFJS_BUILD,
 ): ReaderApi {
   return {
-    api: { major: 1, minor: 0 },
-    readerVersion: "0.0.0",
     pdfjsBuild,
     viewType: "zotlit-pdf",
     addExtension: () => () => {},
