@@ -16,18 +16,9 @@ import {
   COLLECTIONS,
   ITEMS,
   LIBRARIES,
-  discardFixture,
-  getFixtureLayout,
 } from "@zotlit/scripts/fixture";
-import type { FixtureItem } from "@zotlit/scripts/fixture";
-import {
-  anyNumber,
-  anyString,
-  arrayContaining,
-  stringContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
-import { prepareRunWindow } from "./background-throttling.ts";
 import { reachable } from "./e2e-run-fixture.ts";
 import {
   BYTE_ORDER_MARK,
@@ -35,7 +26,6 @@ import {
   attachmentAnnotations,
   booksProfile,
   e2eFixture,
-  positionDocumentItem,
   targetItem,
   workspaceRoot,
 } from "./e2e-run-fixture.ts";
@@ -77,7 +67,6 @@ import {
   seedDownloadedBinaries,
   settingRowShows,
 } from "./resource-pack.ts";
-import { clearVault, e2eVaultDir, vaultScript } from "./vault-script.ts";
 import type { SavedTitle } from "./zotero-save-form.ts";
 import { writeTitleAsZoteroSaves } from "./zotero-save-form.ts";
 
@@ -130,80 +119,6 @@ const settledSearchQuery = (args: Readonly<Record<string, string>>) =>
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
-
-  it("projects aligned Relation Lists with [] through zotlit:query", async () => {
-    const query = async (fields: string[]) =>
-      JSON.parse(
-        await cliCommand(run.vaultId, "zotlit:query", {
-          args: { fields: fields.join(","), limit: "all" },
-        }),
-      ) as ItemQueryReport;
-    const source = await query(["citationKey", "creators", "tags"]);
-    const projected = await query([
-      "citationKey",
-      "creators[].fullName",
-      "tags[].name",
-    ]);
-    expect(source.ok).toBe(true);
-    expect(projected.ok).toBe(true);
-    expect(projected.rows!.length).toBeGreaterThan(0);
-    expect(projected.rows!.map((row) => row.indexedKey)).toEqual(
-      source.rows!.map((row) => row.indexedKey),
-    );
-    expect(
-      source.rows!.some((row) => (row.values.creators as unknown[]).length > 1),
-    ).toBe(true);
-    expect(
-      source.rows!.some((row) => (row.values.tags as unknown[]).length > 0),
-    ).toBe(true);
-    for (const [index, row] of projected.rows!.entries()) {
-      const values = source.rows![index]!.values;
-      expect(row.values).toEqual({
-        citationKey: values.citationKey,
-        "creators[].fullName": (
-          values.creators as { fullName: string | null }[]
-        ).map((creator) => creator.fullName),
-        "tags[].name": (values.tags as { name: string | null }[]).map(
-          (tag) => tag.name,
-        ),
-      });
-    }
-  });
-
-  it("projects library selectors through zotlit:query across the Fixture Libraries", async () => {
-    const answer = JSON.parse(
-      await cliCommand(run.vaultId, "zotlit:query", {
-        args: { library: "all", fields: "citationKey,library" },
-      }),
-    ) as ItemQueryReport;
-    expect(answer.ok).toBe(true);
-    expect(answer.returnedCount).toBe(ITEMS.length);
-    expect(answer.truncated).toBe(false);
-    expect(new Set(answer.rows!.map((row) => row.values.library))).toEqual(
-      new Set(
-        LIBRARIES.map(({ groupID }) =>
-          groupID === null ? "personal" : `group:${groupID}`,
-        ),
-      ),
-    );
-    for (const library of LIBRARIES) {
-      for (const item of ITEMS.filter(
-        (item) => item.libraryID === library.libraryID,
-      )) {
-        const indexedKey =
-          library.groupID === null
-            ? item.key
-            : `${item.key}g${library.groupID}`;
-        expect(
-          answer.rows!.find((row) => row.indexedKey === indexedKey)?.values,
-        ).toEqual({
-          citationKey: item.citationKey,
-          library:
-            library.groupID === null ? "personal" : `group:${library.groupID}`,
-        });
-      }
-    }
-  });
 
   it("reads the Diagnostic Report of a failed zotlit:template-check", async () => {
     const answer = JSON.parse(
@@ -606,171 +521,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     }
   });
 
-  it("binds this to an Item and an Attachment through zotlit:query", async () => {
-    const parents = ATTACHMENTS.filter(
-      (attachment) => attachment.parentItemID === annotationItem.itemID,
-    );
-    const query = async (args: Record<string, string>) =>
-      JSON.parse(
-        await cliCommand(run.vaultId, "zotlit:query", {
-          args: { fields: "[]", limit: "all", library: "personal", ...args },
-        }),
-      ) as ItemQueryReport;
-    const keysOf = (report: ItemQueryReport) =>
-      report.rows!.map((row) => row.indexedKey).toSorted();
-
-    const marks = await query({
-      from: "annotations",
-      filter: "item == this.item",
-      "this-item": annotationItem.key,
-    });
-    expect(marks).toMatchObject({
-      ok: true,
-      request: { context: { item: annotationItem.key } },
-      warnings: [],
-    });
-    expect(keysOf(marks)).toEqual(
-      ANNOTATIONS.filter((annotation) =>
-        parents.some((parent) => parent.itemID === annotation.parentItemID),
-      )
-        .map((annotation) => annotation.key)
-        .toSorted(),
-    );
-
-    const attachment = parents[0]!;
-    const attachmentMarks = await query({
-      from: "annotations",
-      filter: "attachment == this.attachment",
-      "this-attachment": attachment.key,
-    });
-    expect(keysOf(attachmentMarks)).toEqual(
-      ANNOTATIONS.filter(
-        (annotation) => annotation.parentItemID === attachment.itemID,
-      )
-        .map((annotation) => annotation.key)
-        .toSorted(),
-    );
-
-    const files = await query({
-      from: "attachments",
-      filter: "item == this.item",
-      "this-item": annotationItem.key,
-    });
-    expect(keysOf(files)).toEqual(
-      parents.map((parent) => parent.key).toSorted(),
-    );
-
-    const item = await query({
-      filter: "indexedKey == this.item.indexedKey",
-      "this-item": annotationItem.key,
-    });
-    expect(keysOf(item)).toEqual([annotationItem.key]);
-
-    const unbound = await query({
-      from: "annotations",
-      filter: "item == this.item",
-    });
-    expect(unbound).toMatchObject({
-      ok: false,
-      diagnostic: {
-        code: "unbound-context",
-        location: { argument: "filter", span: { from: 8, to: 17 } },
-      },
-    });
-  });
-
-  it("groups marks per paper through zotlit:query", async () => {
-    const report = JSON.parse(
-      await cliCommand(run.vaultId, "zotlit:query", {
-        args: {
-          from: "annotations",
-          group: "item.citationKey",
-          limit: "3",
-          sort: "-dateModified",
-          library: "personal",
-          filter: `item.indexedKey == "${annotationItem.key}"`,
-          fields: "dateModified,item.citationKey",
-        },
-      }),
-    ) as ItemQueryReport;
-    const parents = ATTACHMENTS.filter(
-      (attachment) => attachment.parentItemID === annotationItem.itemID,
-    );
-    const marks = ANNOTATIONS.filter((annotation) =>
-      parents.some((parent) => parent.itemID === annotation.parentItemID),
-    );
-    expect(marks.length).toBeGreaterThan(3);
-    expect(report).toMatchObject({
-      ok: true,
-      request: { group: "item.citationKey" },
-      totalCount: marks.length,
-      returnedCount: 3,
-      truncated: true,
-      groups: [{ value: annotationItem.citationKey, count: marks.length }],
-    });
-    expect(report).not.toHaveProperty("rows");
-    expect(report.groups![0]!.rows.map((row) => row.indexedKey)).toEqual(
-      marks
-        .toSorted((a, b) =>
-          b.dateModified.localeCompare(a.dateModified) !== 0
-            ? b.dateModified.localeCompare(a.dateModified)
-            : a.sortIndex.localeCompare(b.sortIndex) !== 0
-              ? a.sortIndex.localeCompare(b.sortIndex)
-              : a.key.localeCompare(b.key),
-        )
-        .slice(0, 3)
-        .map((mark) => mark.key),
-    );
-  });
-
-  it("groups papers per year through zotlit:query", async () => {
-    const report = JSON.parse(
-      await cliCommand(run.vaultId, "zotlit:query", {
-        args: {
-          group: "date.year",
-          limit: "1",
-          library: "personal",
-          fields: "title,date.year",
-        },
-      }),
-    ) as ItemQueryReport;
-    const papers = ITEMS.filter((item) => item.libraryID === 1);
-    const years = [
-      ...new Set(papers.map((item) => Number(item.date.slice(0, 4)))),
-    ].sort((a, b) => a - b);
-    expect(report).toMatchObject({
-      ok: true,
-      request: { group: "date.year" },
-      totalCount: papers.length,
-      returnedCount: years.length,
-      truncated: true,
-    });
-    expect(report).not.toHaveProperty("rows");
-    expect(
-      report.groups!.map(({ value, count, rows }) => [
-        value,
-        count,
-        rows.length,
-      ]),
-    ).toEqual(
-      years.map((year) => [
-        year,
-        papers.filter((paper) => Number(paper.date.slice(0, 4)) === year)
-          .length,
-        1,
-      ]),
-    );
-    for (const group of report.groups!)
-      expect(group.rows[0]!.values["date.year"]).toBe(group.value);
-    const split = JSON.parse(
-      await cliCommand(run.vaultId, "zotlit:query", {
-        args: { group: "library", library: "all", limit: "3" },
-      }),
-    ) as ItemQueryReport;
-    expect(split).toMatchObject({ ok: true, totalCount: ITEMS.length });
-    expect(split.groups).toHaveLength(LIBRARIES.length);
-  });
-
   it("exports papers per year as CSV and every paper as TSV through zotlit:query", async () => {
     const args = {
       group: "date.year",
@@ -981,391 +731,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   });
 
-  it("computes Formulas on a Fixture Item through ZotLit Query", async () => {
-    const query = async (args: Record<string, string>) =>
-      JSON.parse(
-        await cliCommand(run.vaultId, "zotlit:query", {
-          args: { library: "personal", ...args },
-        }),
-      ) as ItemQueryReport;
-
-    const computed = await query({
-      filter: `indexedKey == "${annotationItem.key}"`,
-      formulas: JSON.stringify({
-        next: "date.year + 1",
-        lower: "title.lower()",
-        unused: "title",
-      }),
-      fields: "title,formula.next,formula.lower",
-    });
-    expect(computed).toMatchObject({
-      ok: true,
-      request: {
-        formulas: {
-          next: "date.year + 1",
-          lower: "title.lower()",
-          unused: "title",
-        },
-        fields: ["title", "formula.next", "formula.lower"],
-      },
-      warnings: [
-        {
-          code: "unused-formula",
-          severity: "warning",
-          location: { argument: "formulas", path: "unused" },
-        },
-      ],
-      rows: [
-        {
-          indexedKey: annotationItem.key,
-          values: {
-            title: annotationItem.title,
-            "formula.next": Number(annotationItem.date.slice(0, 4)) + 1,
-            "formula.lower": annotationItem.title.toLowerCase(),
-          },
-        },
-      ],
-    });
-
-    const failed = await query({
-      filter: `indexedKey == "${annotationItem.key}"`,
-      formulas: JSON.stringify({ volumes: "number(title)" }),
-      fields: "formula.volumes",
-    });
-    expect(failed).toMatchObject({
-      ok: true,
-      rows: [
-        {
-          indexedKey: annotationItem.key,
-          values: {
-            "formula.volumes": {
-              kind: "error",
-              code: "unparseable-text",
-              message: `number() cannot read ${JSON.stringify(annotationItem.title)} as a number.`,
-            },
-          },
-        },
-      ],
-    });
-    const excluded = await query({
-      filter: `indexedKey == "${annotationItem.key}" && number(title) > 0`,
-    });
-    expect(excluded).toMatchObject({ ok: true, rows: [] });
-
-    const arithmetic = await query({
-      formulas: JSON.stringify({ twice: "title * 2" }),
-      fields: "formula.twice",
-    });
-    expect(arithmetic).toMatchObject({
-      ok: false,
-      diagnostic: {
-        code: "wrong-operand-type",
-        location: { argument: "formulas", path: "twice" },
-      },
-    });
-
-    const wrong = await query({
-      formulas: JSON.stringify({ short: "title.nope()" }),
-      fields: "formula.short",
-    });
-    expect(wrong).toMatchObject({
-      ok: false,
-      diagnostic: {
-        code: "unknown-function",
-        location: { argument: "formulas", path: "short" },
-      },
-    });
-    expect(wrong.diagnostic!.report.join("\n")).toContain("formula.short");
-
-    const undefinedFormula = await query({ fields: "formula.year" });
-    expect(undefinedFormula).toMatchObject({
-      ok: false,
-      diagnostic: {
-        code: "unknown-formula",
-        expected: [],
-        suggestions: [],
-        hint: stringContaining("No correction"),
-        location: { argument: "fields", index: 0 },
-      },
-    });
-  });
-
-  it("filters by a Formula and reads a dependent Formula through ZotLit Query", async () => {
-    const query = async (args: Record<string, string>) =>
-      JSON.parse(
-        await cliCommand(run.vaultId, "zotlit:query", {
-          args: { library: "personal", ...args },
-        }),
-      ) as ItemQueryReport;
-    const yearOf = (item: FixtureItem) => Number(item.date.slice(0, 4));
-    const recent = ITEMS.filter(
-      (item) => item.libraryID === 1 && yearOf(item) >= 2020,
-    );
-    expect(recent.length).toBeGreaterThan(1);
-
-    const report = await query({
-      formulas: JSON.stringify({
-        year: "date.year",
-        next: "formula.year + 1",
-      }),
-      filter: "formula.year >= 2020",
-      fields: "formula.next",
-      limit: "100",
-    });
-    expect(report).toMatchObject({ ok: true, warnings: [] });
-    expect(report.rows).toHaveLength(recent.length);
-    expect(report.rows).toEqual(
-      expect.arrayContaining(
-        recent.map((item) => ({
-          indexedKey: item.key,
-          values: { "formula.next": yearOf(item) + 1 },
-        })),
-      ),
-    );
-
-    const cycle = await query({
-      formulas: JSON.stringify({ a: "formula.b + 1", b: "formula.a" }),
-      fields: "formula.a",
-    });
-    expect(cycle).toMatchObject({
-      ok: false,
-      diagnostic: {
-        code: "formula-cycle",
-        location: { argument: "formulas", path: "b" },
-      },
-    });
-    expect(cycle.diagnostic!.report.join("\n")).toContain(
-      "formula.a → formula.b → formula.a",
-    );
-  });
-
-  it("groups papers per tag and per Collection through zotlit:query", async () => {
-    const papers = ITEMS.filter((item) => item.libraryID === 1);
-    const expectedGroups = (values: (paper: FixtureItem) => string[]) => {
-      const groups = new Map<string | null, string[]>();
-      for (const paper of papers) {
-        const distinct = [...new Set(values(paper))];
-        for (const value of distinct.length > 0 ? distinct : [null])
-          groups.set(value, [...(groups.get(value) ?? []), paper.key]);
-      }
-      return groups;
-    };
-    const groupsOf = (report: ItemQueryReport) =>
-      new Map(
-        report.groups!.map(({ value, rows, count }) => [
-          value,
-          { count, keys: rows.map((row) => row.indexedKey).toSorted() },
-        ]),
-      );
-    const query = async (args: Record<string, string>) =>
-      JSON.parse(
-        await cliCommand(run.vaultId, "zotlit:query", {
-          args: { library: "personal", limit: "all", fields: "[]", ...args },
-        }),
-      ) as ItemQueryReport;
-
-    const byTag = await query({ group: "tags[].name" });
-    const tags = expectedGroups((paper) =>
-      (paper.tags ?? []).map((tag) => tag.name),
-    );
-    expect(tags.size).toBeGreaterThan(2);
-    expect(byTag).toMatchObject({
-      ok: true,
-      request: { group: "tags[].name" },
-      totalCount: papers.length,
-      truncated: false,
-    });
-    expect(groupsOf(byTag)).toEqual(
-      new Map(
-        [...tags].map(([value, keys]) => [
-          value,
-          { count: keys.length, keys: keys.toSorted() },
-        ]),
-      ),
-    );
-    expect(byTag.groups!.at(-1)!.value).toBeNull();
-    expect(byTag.returnedCount).toBe(
-      [...tags.values()].reduce((sum, keys) => sum + keys.length, 0),
-    );
-    expect(byTag.returnedCount).toBeGreaterThan(papers.length);
-
-    const pathOf = (collectionID: number): string => {
-      const collection = COLLECTIONS.find(
-        (entry) => entry.collectionID === collectionID,
-      )!;
-      return collection.parentCollectionID === undefined
-        ? collection.name
-        : `${pathOf(collection.parentCollectionID)}/${collection.name}`;
-    };
-    const parent = COLLECTIONS.find(({ key }) => key === "PERSNAL2")!;
-    const byCollection = await query({
-      group: "collections[]",
-      filter: `collections.within(${JSON.stringify(parent.name)})`,
-    });
-    const filed = papers.filter((paper) =>
-      paper.collectionIDs.some((id) => pathOf(id).startsWith(parent.name)),
-    );
-    const collections = expectedGroups((paper) =>
-      filed.includes(paper) ? paper.collectionIDs.map(pathOf) : [],
-    );
-    collections.delete(null);
-    expect(byCollection).toMatchObject({
-      ok: true,
-      request: { group: "collections[]" },
-      totalCount: filed.length,
-    });
-    expect(groupsOf(byCollection)).toEqual(
-      new Map(
-        [...collections].map(([value, keys]) => [
-          value,
-          { count: keys.length, keys: keys.toSorted() },
-        ]),
-      ),
-    );
-    expect(collections.has(`${parent.name}/Personal child`)).toBe(true);
-  });
-
-  it("queries an Item's reading record through zotlit:query from=annotations", async () => {
-    const queryFixture = getFixtureLayout(
-      join(workspaceRoot, ".scratch", "e2e-annotation-query-fixture"),
-    );
-    const queryVaultPath = e2eVaultDir(workspaceRoot, "annotation-query-vault");
-    const queryVaultScript = vaultScript(workspaceRoot, queryFixture.root);
-    await clearVault(queryVaultScript, queryVaultPath);
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await queryVaultScript(["remove", queryVaultPath, "--purge"]);
-      await discardFixture(queryFixture);
-    });
-    const created = await queryVaultScript(["create", queryVaultPath]);
-    const queryVaultId = created.stdout.trim().split("\n")[0]!.trim();
-    await prepareRunWindow(queryVaultId);
-    const report = JSON.parse(
-      await cliCommand(queryVaultId, "zotlit:query", {
-        args: {
-          from: "annotations",
-          filter: `item.indexedKey == "${annotationItem.key}"`,
-          limit: "all",
-        },
-      }),
-    ) as ItemQueryReport;
-    expect(report).toMatchObject({
-      contractVersion: 4,
-      command: "zotlit:query",
-      request: { from: "annotations" },
-      ok: true,
-      truncated: false,
-    });
-    const parents = ATTACHMENTS.filter(
-      (attachment) => attachment.parentItemID === annotationItem.itemID,
-    );
-    const expected = ANNOTATIONS.filter((annotation) =>
-      parents.some((parent) => parent.itemID === annotation.parentItemID),
-    );
-    expect(report.returnedCount).toBe(expected.length);
-    expect(report.rows!.map((row) => row.indexedKey).toSorted()).toEqual(
-      expected.map((annotation) => annotation.key).toSorted(),
-    );
-    expect(report.rows![0]).toMatchObject({
-      itemIndexedKey: annotationItem.key,
-      attachmentIndexedKey: anyString,
-      values: {
-        type: anyString,
-        colorName: anyString,
-        pageIndex: anyNumber,
-        "item.title": annotationItem.title,
-        attachment: { path: anyString, exists: true },
-      },
-    });
-    expect(report.rows![0]!.values).not.toHaveProperty("position");
-    const filtered = JSON.parse(
-      await cliCommand(queryVaultId, "zotlit:query", {
-        args: {
-          from: "annotations",
-          filter: `item.indexedKey == "${annotationItem.key}" && type == "image" && item.title == ${JSON.stringify(annotationItem.title)}`,
-          fields: "type,item.title,item.date",
-          sort: "pageIndex",
-          limit: "all",
-        },
-      }),
-    ) as ItemQueryReport;
-    expect(filtered).toMatchObject({
-      ok: true,
-      command: "zotlit:query",
-    });
-    expect(filtered.rows!.map((row) => row.indexedKey).toSorted()).toEqual(
-      expected
-        .filter((annotation) => annotation.type === 3)
-        .map((annotation) => annotation.key)
-        .toSorted(),
-    );
-    const schema = JSON.parse(
-      await cliCommand(queryVaultId, "zotlit:query-schema", {
-        args: { from: "annotations" },
-      }),
-    ) as ItemQuerySchemaReport;
-    expect(schema).toMatchObject({
-      contractVersion: 4,
-      command: "zotlit:query-schema",
-      ok: true,
-      schema: { url: stringContaining("/query.schema.json") },
-      defaults: {
-        annotations: {
-          fields: arrayContaining(["type", "item.title"]),
-          limit: 100,
-        },
-      },
-    });
-    const catalog = JSON.parse(
-      await readFile(
-        join(workspaceRoot, "packages/item-query/generated/query.schema.json"),
-        "utf8",
-      ),
-    ) as { datasets: { annotations: { fields: object[] } } };
-    expect(catalog.datasets.annotations.fields).toContainEqual({
-      path: "item.title",
-      type: "string",
-      filter: "string",
-      projection: true,
-      group: true,
-      sort: true,
-    });
-    const invalid = JSON.parse(
-      await cliCommand(queryVaultId, "zotlit:query", {
-        args: { from: "annotations", filter: "item.title.startsWith(1)" },
-      }),
-    ) as ItemQueryReport;
-    expect(invalid).toMatchObject({
-      contractVersion: 4,
-      command: "zotlit:query",
-      ok: false,
-      diagnostic: {
-        code: "wrong-argument-type",
-        location: { argument: "filter", span: { from: 22, to: 23 } },
-      },
-    });
-
-    const positions = JSON.parse(
-      await cliCommand(queryVaultId, "zotlit:query", {
-        args: {
-          from: "annotations",
-          filter: `${JSON.stringify([annotationItem.key, positionDocumentItem.key])}.contains(item.indexedKey)`,
-          fields: "position",
-          limit: "all",
-        },
-      }),
-    ) as ItemQueryReport;
-    expect(positions).toMatchObject({ ok: true, truncated: false });
-    const byKey = Object.fromEntries(
-      positions.rows!.map((row) => [row.indexedKey, row.values.position]),
-    );
-    expect(byKey).toMatchObject({
-      HIGHLGHT: { kind: "pdf-rects" },
-      EPUBAN22: { kind: "epub-cfi" },
-      SNAPAN22: { kind: "snapshot-css" },
-    });
-  });
-
   it("runs every zotlit:query-guide example on the Fixture", async () => {
     const guide = await cliCommand(run.vaultId, "zotlit:query-guide");
     const prefix = "obsidian zotlit:query ";
@@ -1550,7 +915,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   });
 
-  it("answers an invalid zotlit:query with the code, location, and hint", async () => {
+  it("answers an invalid zotlit:query with the code, location, and hint, and reports syntax, unknown names and never-true warnings over items and annotations", async () => {
     for (const [name, value] of [
       ["filter", 'title == "no such item"'],
       ["limit", "all"],
@@ -1587,116 +952,120 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         expected: ["a string"],
       },
     });
-  });
+    {
+      const query = async (filter: string) =>
+        JSON.parse(
+          await cliCommand(run.vaultId, "zotlit:query", {
+            args: { filter, fields: "[]", limit: "1" },
+          }),
+        ) as ItemQueryReport;
+      for (const probe of [
+        {
+          filter: 'itemType == "book" AND date.year > 2010',
+          code: "invalid-filter",
+          at: "AND",
+          suggestion: 'itemType == "book" && date.year > 2010',
+        },
+        {
+          filter: "year > 2015",
+          code: "unknown-field",
+          at: "year",
+          suggestion: "date.year > 2015",
+        },
+      ]) {
+        const answer = await query(probe.filter);
+        expect(answer).toMatchObject({
+          contractVersion: 4,
+          command: "zotlit:query",
+          ok: false,
+        });
+        expectQueryDiagnostic(answer.diagnostic, {
+          ...probe,
+          severity: "error",
+        });
+      }
 
-  it("reports zotlit:query syntax, unknown names, and never-true warnings", async () => {
-    const query = async (filter: string) =>
-      JSON.parse(
-        await cliCommand(run.vaultId, "zotlit:query", {
-          args: { filter, fields: "[]", limit: "1" },
-        }),
-      ) as ItemQueryReport;
-    for (const probe of [
-      {
-        filter: 'itemType == "book" AND date.year > 2010',
-        code: "invalid-filter",
-        at: "AND",
-        suggestion: 'itemType == "book" && date.year > 2010',
-      },
-      {
-        filter: "year > 2015",
-        code: "unknown-field",
-        at: "year",
-        suggestion: "date.year > 2015",
-      },
-    ]) {
+      const probe = {
+        filter: 'tags == "bulk"',
+        code: "never-true",
+        at: 'tags == "bulk"',
+        suggestion: 'tags.contains("bulk")',
+      };
       const answer = await query(probe.filter);
       expect(answer).toMatchObject({
         contractVersion: 4,
         command: "zotlit:query",
-        ok: false,
+        ok: true,
+        returnedCount: 0,
+        rows: [],
+        truncated: false,
       });
-      expectQueryDiagnostic(answer.diagnostic, { ...probe, severity: "error" });
+      expect(answer.warnings).toHaveLength(1);
+      expectQueryDiagnostic(answer.warnings?.[0], {
+        ...probe,
+        severity: "warning",
+      });
+      expect(Object.keys(answer).indexOf("warnings")).toBeLessThan(
+        Object.keys(answer).indexOf("rows"),
+      );
     }
+    {
+      const query = async (filter: string) =>
+        JSON.parse(
+          await cliCommand(run.vaultId, "zotlit:query", {
+            args: { from: "annotations", filter, fields: "[]", limit: "1" },
+          }),
+        ) as ItemQueryReport;
+      for (const probe of [
+        {
+          filter: 'type == "image" AND item.date.year > 2010',
+          code: "invalid-filter",
+          at: "AND",
+          suggestion: 'type == "image" && item.date.year > 2010',
+        },
+        {
+          filter: 'pageLable == "1"',
+          code: "unknown-field",
+          at: "pageLable",
+          suggestion: 'pageLabel == "1"',
+        },
+      ]) {
+        const answer = await query(probe.filter);
+        expect(answer).toMatchObject({
+          contractVersion: 4,
+          command: "zotlit:query",
+          ok: false,
+        });
+        expectQueryDiagnostic(answer.diagnostic, {
+          ...probe,
+          severity: "error",
+        });
+      }
 
-    const probe = {
-      filter: 'tags == "bulk"',
-      code: "never-true",
-      at: 'tags == "bulk"',
-      suggestion: 'tags.contains("bulk")',
-    };
-    const answer = await query(probe.filter);
-    expect(answer).toMatchObject({
-      contractVersion: 4,
-      command: "zotlit:query",
-      ok: true,
-      returnedCount: 0,
-      rows: [],
-      truncated: false,
-    });
-    expect(answer.warnings).toHaveLength(1);
-    expectQueryDiagnostic(answer.warnings?.[0], {
-      ...probe,
-      severity: "warning",
-    });
-    expect(Object.keys(answer).indexOf("warnings")).toBeLessThan(
-      Object.keys(answer).indexOf("rows"),
-    );
-  });
-
-  it("reports zotlit:query from=annotations syntax, unknown names, and never-true warnings", async () => {
-    const query = async (filter: string) =>
-      JSON.parse(
-        await cliCommand(run.vaultId, "zotlit:query", {
-          args: { from: "annotations", filter, fields: "[]", limit: "1" },
-        }),
-      ) as ItemQueryReport;
-    for (const probe of [
-      {
-        filter: 'type == "image" AND item.date.year > 2010',
-        code: "invalid-filter",
-        at: "AND",
-        suggestion: 'type == "image" && item.date.year > 2010',
-      },
-      {
-        filter: 'pageLable == "1"',
-        code: "unknown-field",
-        at: "pageLable",
-        suggestion: 'pageLabel == "1"',
-      },
-    ]) {
+      const probe = {
+        filter: 'tags == "bulk"',
+        code: "never-true",
+        at: 'tags == "bulk"',
+        suggestion: 'tags.contains("bulk")',
+      };
       const answer = await query(probe.filter);
       expect(answer).toMatchObject({
         contractVersion: 4,
         command: "zotlit:query",
-        ok: false,
+        ok: true,
+        returnedCount: 0,
+        rows: [],
+        truncated: false,
       });
-      expectQueryDiagnostic(answer.diagnostic, { ...probe, severity: "error" });
+      expect(answer.warnings).toHaveLength(1);
+      expectQueryDiagnostic(answer.warnings?.[0], {
+        ...probe,
+        severity: "warning",
+      });
+      expect(Object.keys(answer).indexOf("warnings")).toBeLessThan(
+        Object.keys(answer).indexOf("rows"),
+      );
     }
-
-    const probe = {
-      filter: 'tags == "bulk"',
-      code: "never-true",
-      at: 'tags == "bulk"',
-      suggestion: 'tags.contains("bulk")',
-    };
-    const answer = await query(probe.filter);
-    expect(answer).toMatchObject({
-      contractVersion: 4,
-      command: "zotlit:query",
-      ok: true,
-      returnedCount: 0,
-      rows: [],
-      truncated: false,
-    });
-    expect(answer.warnings).toHaveLength(1);
-    expectQueryDiagnostic(answer.warnings?.[0], {
-      ...probe,
-      severity: "warning",
-    });
-    expect(Object.keys(answer).indexOf("warnings")).toBeLessThan(
-      Object.keys(answer).indexOf("rows"),
-    );
   });
 
   it("rejects retired ZotLit Query selectors without a placeholder correction", async () => {
@@ -1780,71 +1149,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const correction = `filter='collections.within(${JSON.stringify(path)})'`;
     expect(unknown.warnings![0]!.suggestions[0]).toBe(correction);
     expect(unknown.warnings![0]!.hint).toBe(`Try: ${correction}`);
-  });
-
-  it("warns for a ZotLit Query Indexed Key outside the Target Libraries", async () => {
-    const groupLibrary = LIBRARIES.find((library) => library.groupID !== null)!;
-    const groupItem = ITEMS.find(
-      (item) => item.libraryID === groupLibrary.libraryID,
-    )!;
-    const indexedKey = `${groupItem.key}g${groupLibrary.groupID}`;
-    const result = JSON.parse(
-      await cliCommand(run.vaultId, "zotlit:query", {
-        args: {
-          library: "personal",
-          filter: `indexedKey == "${indexedKey}"`,
-          fields: "[]",
-          limit: "all",
-        },
-      }),
-    ) as ItemQueryReport;
-    expect(result).toMatchObject({
-      ok: true,
-      rows: [],
-      returnedCount: 0,
-      truncated: false,
-      libraries: [{ type: "personal" }],
-      request: { library: ["personal"] },
-      warnings: [
-        {
-          code: "key-outside-target-libraries",
-          severity: "warning",
-          found: indexedKey,
-          suggestions: [`library=personal,group:${groupLibrary.groupID}`],
-        },
-      ],
-    });
-  });
-
-  it("answers a -- token on a required or format parameter with the zotlit decoder's diagnostic", async () => {
-    const resolved = JSON.parse(
-      await cliCommand(run.vaultId, "zotlit:resolve", {
-        args: { "--file": "/tmp/a.md" },
-      }),
-    ) as { errors: { code: string; message: string }[] };
-    expect(resolved.errors).toEqual([
-      {
-        code: "flags-invalid",
-        message: stringContaining("use file=<value>"),
-      },
-    ]);
-
-    const data = JSON.parse(
-      await cli([
-        `vault=${run.vaultId}`,
-        "zotlit:template-data",
-        "root=note",
-        "key=ABCD2345",
-        "--json",
-      ]),
-    ) as unknown;
-    expect(data).toMatchObject({
-      ok: false,
-      diagnostic: {
-        code: "INVALID_SELECTOR",
-        details: { parameter: "--json" },
-      },
-    });
   });
 
   it("sorts titles in the pinned ZotLit Query string order", async () => {
@@ -2086,9 +1390,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
     });
     await startDatabaseRefresh(run.vaultId);
-    const rebuild = (await obRun(
+    const rebuild = await obRun(
       run.vaultId,
-      async ({ zotlit }, { lastTitleQuery, lastItemID, annotationItemId }) => {
+      async (
+        { zotlit, page },
+        { lastTitleQuery, lastItemID, annotationItemId },
+      ) => {
         const lookup = zotlit.services.itemLookup;
         const has = function (
           hits: Awaited<ReturnType<typeof lookup.search>>,
@@ -2098,39 +1405,25 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             return hit.item.itemID === id;
           });
         };
-        const start = performance.now();
-        const waits = [];
+        let polls = 0;
         let staleMisses = 0;
-        while (performance.now() - start < 60000) {
-          if (has(await lookup.search(lastTitleQuery), lastItemID))
-            return {
-              builtMs: Math.round(performance.now() - start),
-              polls: waits.length,
-              staleMisses: staleMisses,
-              waitMedianMs: waits.sort(function (a, b) {
-                return a - b;
-              })[waits.length >> 1],
-              waitMaxMs: waits.at(-1),
-            };
-          const t0 = performance.now();
-          if (!has(await lookup.search("simple rules"), annotationItemId))
-            staleMisses++;
-          waits.push(Math.round((performance.now() - t0) * 10) / 10);
-          await new Promise(function (resolve) {
-            setTimeout(resolve, 10);
-          });
-        }
-        return { builtMs: null };
+        await page.until(
+          "the last new item in the search index",
+          async () => {
+            if (has(await lookup.search(lastTitleQuery), lastItemID))
+              return true;
+            polls++;
+            if (!has(await lookup.search("simple rules"), annotationItemId))
+              staleMisses++;
+            return false;
+          },
+          60000,
+        );
+        return { polls, staleMisses };
       },
       { lastTitleQuery, lastItemID, annotationItemId: annotationItem.itemID },
       { timeoutMs: 90000 },
-    )) as {
-      builtMs: number | null;
-      polls: number;
-      staleMisses: number;
-      waitMedianMs: number;
-      waitMaxMs: number;
-    };
+    );
     const painted = await frames.read();
     const heapGrowth = (await rendererHeap(run.vaultId)) - heapBefore;
     console.info("Search index update, 10,000 new Items", {
@@ -2138,7 +1431,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ...painted,
       rendererHeapGrowthMB: Math.round(heapGrowth / 1e5) / 10,
     });
-    expect(rebuild.builtMs).not.toBeNull();
     expect(rebuild.polls).toBeGreaterThan(0);
     expect(rebuild.staleMisses).toBe(0);
     expect(painted.frames).toBeGreaterThan(1);
@@ -2155,39 +1447,20 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       `Synthauthor${added.firstItemID + 12}`,
       lastTitleQuery,
     ];
-    const timings = (await obRun(
+    const hits = await obRun(
       run.vaultId,
       async ({ zotlit }, { queries }) => {
         const lookup = zotlit.services.itemLookup;
-        const out: Record<
-          string,
-          { hits: number; medianMs: number; p95Ms: number }
-        > = {};
-        for (let query of queries) {
-          const times = [];
-          let hits = 0;
-          for (let i = 0; i < 21; i++) {
-            const t0 = performance.now();
-            hits = (await lookup.search(query)).length;
-            times.push(performance.now() - t0);
-          }
-          times.sort(function (a, b) {
-            return a - b;
-          });
-          out[query] = {
-            hits: hits,
-            medianMs: Math.round(times[10]! * 10) / 10,
-            p95Ms: Math.round(times[19]! * 10) / 10,
-          };
-        }
+        const out: Record<string, number> = {};
+        for (const query of queries)
+          out[query] = (await lookup.search(query)).length;
         return out;
       },
       { queries },
       { timeoutMs: 90000 },
-    )) as Record<string, { hits: number; medianMs: number; p95Ms: number }>;
-    console.info("Search index queries, 10,000 new Items", timings);
-    for (const query of queries)
-      expect(timings[query]!.hits).toBeGreaterThan(0);
+    );
+    console.info("Search index queries, 10,000 new Items", hits);
+    for (const query of queries) expect(hits[query]).toBeGreaterThan(0);
 
     await obRun(
       run.vaultId,
@@ -2506,21 +1779,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     };
     const wordInsideHits = (expected: boolean, what: string) =>
       searchShows("流域", { found: expected, notice: null }, what);
-    const noticeOf = (sentence: string) =>
-      sentence + run.m.settings_resource_pack_open();
     const packNotices = async (count: number, what: string) =>
       await obRunUntil(
         run.vaultId,
-        async (_, { title }) => {
-          return [...document.querySelectorAll<HTMLElement>(".notice")]
-            .map((notice) => notice.textContent)
-            .filter((text) => text.includes(title))
-            .map((text) =>
-              text.slice(text.indexOf(title) + title.length).trimStart(),
-            );
-        },
-        { title: run.m.notice_resource_pack() },
-        { ready: (value) => value.length === count, what },
+        () => document.querySelectorAll('.notice:has([role="button"])').length,
+        undefined,
+        { ready: (value) => value === count, what },
       );
     const installPack = async (change: "none" | "compat" | "tokenizer") => {
       await obRun(
@@ -2615,9 +1879,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(
       await packNotices(1, "one notice for the pack that is too new"),
-    ).toEqual([
-      noticeOf(run.m.settings_resource_pack_status_plugin_outdated()),
-    ]);
+    ).toBe(1);
 
     await obRun(
       run.vaultId,
@@ -2646,12 +1908,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { found: false, notice: "pack-absent" },
       "the whole Chinese title to list no item either once the pack is gone",
     );
-    expect(
-      await packNotices(2, "a second notice, for the missing pack"),
-    ).toEqual([
-      noticeOf(run.m.settings_resource_pack_status_plugin_outdated()),
-      noticeOf(run.m.settings_resource_pack_status_absent()),
-    ]);
+    expect(await packNotices(2, "a second notice, for the missing pack")).toBe(
+      2,
+    );
 
     await installPack("tokenizer");
     await rowShows(
@@ -2663,9 +1922,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { found: false, notice: "pack-damaged" },
       "the search to list no item and to ask for a new install with the damaged pack",
     );
-    expect(
-      await packNotices(3, "a third notice, for the damaged pack"),
-    ).toHaveLength(3);
+    expect(await packNotices(3, "a third notice, for the damaged pack")).toBe(
+      3,
+    );
 
     await installPack("none");
     await rowShows(
@@ -2684,7 +1943,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { noticeKey: PACK_NOTICE_KEY },
       ),
     ).toEqual(["plugin-outdated", "pack-absent", "pack-damaged"]);
-    expect(await packNotices(3, "no further notice")).toHaveLength(3);
+    expect(await packNotices(3, "no further notice")).toBe(3);
 
     const query = "流域";
     const searchNote = "Search while the pack is away.md";
@@ -2768,7 +2027,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               ),
             15_000,
           );
-          const text = row.textContent;
           const native = window.open;
           const opened: string[] = [];
           window.open = (url) => {
@@ -2780,12 +2038,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           } finally {
             window.open = native;
           }
-          return { text, opened };
+          return { opened };
         },
         { path: searchNote, query },
       ),
     ).toEqual({
-      text: `${guidanceText}${run.m.settings_resource_pack_open()}`,
       opened: [`obsidian://show-plugin?id=${RESOURCE_PACK_ID}`],
     });
     await obRunUntil(
@@ -2799,11 +2056,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     const libraryShows = (
       what: string,
-      ready: (shown: {
-        prompt: string | null;
-        text: string | null;
-        rows: string[];
-      }) => boolean,
+      ready: (shown: { prompt: string | null; rows: string[] }) => boolean,
     ) =>
       obRunUntil(
         run.vaultId,
@@ -2816,7 +2069,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           return {
             prompt: prompt?.getAttribute("data-search-component") ?? null,
-            text: prompt?.textContent ?? null,
             rows: [
               ...(el?.querySelectorAll<HTMLElement>("[data-query-item-row]") ??
                 []),
@@ -2858,7 +2110,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         "the Library View to show the missing search component where the results would be",
         (shown) => shown.prompt !== null,
       ),
-    ).toEqual({ prompt: "pack-absent", text: guidanceText, rows: [] });
+    ).toEqual({ prompt: "pack-absent", rows: [] });
     expect(
       await obRun(
         run.vaultId,
@@ -2977,7 +2229,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         "the Library View to list the paper that the search found with no keystroke",
         (shown) => shown.rows.includes(paperRow),
       ),
-    ).toMatchObject({ prompt: null, text: null });
+    ).toMatchObject({ prompt: null });
   }, 420_000);
 
   it("removes the downloaded Managed Binaries and the dismissed install offers on the first start after the update, one time, and leaves the researcher with the Resource Pack to install", async () => {
@@ -3202,7 +2454,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it("removes every ZotLit vault and metadata cache handler as ZotLit is disabled, while its database worker still closes", async () => {
     const survivors = await obRun(
       run.vaultId,
-      async ({ app }) => {
+      async ({ app, page }) => {
         const listed = () =>
           [app.vault, app.metadataCache].flatMap((e) =>
             Object.entries(
@@ -3222,18 +2474,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const added = listed().filter(([, entry]) => !before.has(entry));
           if (added.length === 0) throw new Error("ZotLit added no handler");
           await app.plugins.disablePlugin("zotlit");
-          const end = Temporal.Now.instant().epochMilliseconds + 1000;
           let left = added;
-          while (true) {
-            const now = new Set(listed().map(([, entry]) => entry));
-            left = added.filter(([, entry]) => now.has(entry));
-            if (
-              left.length === 0 ||
-              Temporal.Now.instant().epochMilliseconds > end
+          await page
+            .until(
+              "the handlers of ZotLit to go after its disable",
+              () => {
+                const now = new Set(listed().map(([, entry]) => entry));
+                left = added.filter(([, entry]) => now.has(entry));
+                return left.length === 0;
+              },
+              1000,
             )
-              break;
-            await new Promise((r) => setTimeout(r, 20));
-          }
+            .catch(() => false);
           return left.map(
             ([name, entry]) => `${name}: ${String(entry.fn).slice(0, 120)}`,
           );

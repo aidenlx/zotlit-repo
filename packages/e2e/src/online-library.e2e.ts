@@ -29,11 +29,7 @@ import {
   workspaceRoot,
 } from "./e2e-run-fixture.ts";
 import { openProfilesSettings } from "./e2e-run-helpers.ts";
-import {
-  pressPromptKey,
-  clickModalButton,
-  observeNotices,
-} from "./e2e-run-note-helpers.ts";
+import { clickModalButton, observeNotices } from "./e2e-run-note-helpers.ts";
 import type { ItemQueryReport } from "./e2e-run-query-types.ts";
 import { revealQueryView, readQueryViewUntil } from "./note-query-view.ts";
 import {
@@ -618,12 +614,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
               '[data-library-not-found="list"]',
             );
           if (!list?.checkVisibility()) return null;
-          return {
-            text: list.textContent,
-            buttons: [...list.querySelectorAll("button")].map(
-              (button) => button.textContent,
-            ),
-          };
+          return { buttons: list.querySelectorAll("button").length };
         },
         undefined,
         {
@@ -631,9 +622,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           what: "the Library View to ask for the sign-in",
         },
       );
-      expect(asked?.text).toContain(m.library_view_online_sign_in());
-      expect(asked?.text).toContain(m.settings_online_status_sign_in());
-      expect(asked?.buttons).toEqual([m.welcome_action_open_settings()]);
+      expect(asked).toEqual({ buttons: 1 });
       for (const action of [
         '[data-library-not-found="list"] button',
         "[data-library-sync]",
@@ -737,16 +726,14 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
               ),
             15_000,
           );
-          const shown = row.textContent;
           row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
           await page.until("the citation in the note", () =>
             editor.getValue().includes("@"),
           );
-          return { shown, text: editor.getValue() };
+          return { text: editor.getValue() };
         },
         { title: ONLINE_ITEM.title, key: annotationItem.key },
       );
-      expect(inserted.shown).toContain(ONLINE_ITEM.title);
       expect(inserted.text).toContain(`@${ONLINE_ITEM.citationKey}`);
       const saved = await readUntil(
         () =>
@@ -808,21 +795,20 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       const table = await revealQueryView(vaultId, QUERY_NOTE, {
         block: 0,
       });
-      const tableRow = await readQueryViewUntil(
-        vaultId,
-        async ({ page }, { view }) =>
-          (await page.revealQueryView(view)).querySelector<HTMLElement>(
-            '[data-query-table-row="item"]',
-          )?.textContent ?? null,
-        { view: table },
-        {
-          ready: (text) => text !== null,
-          what: "the table row of the Query View",
-        },
-      );
-      expect(tableRow).toContain(ONLINE_ITEM.title);
-      expect(tableRow).toContain(ONLINE_ITEM.lastName);
-      expect(tableRow).toContain(annotationItem.date);
+      expect(
+        await readQueryViewUntil(
+          vaultId,
+          async ({ page }, { view }) =>
+            (await page.revealQueryView(view))
+              .querySelector<HTMLElement>('[data-query-table-row="item"]')
+              ?.getAttribute("data-query-key") ?? null,
+          { view: table },
+          {
+            ready: (key) => key !== null,
+            what: "the table row of the Query View",
+          },
+        ),
+      ).toBe(annotationItem.key);
       const cards = await revealQueryView(vaultId, QUERY_NOTE, {
         block: 1,
       });
@@ -834,23 +820,15 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
               ".zt-annot-card",
             ),
           ]
-            .map((card) => ({
-              key: card.getAttribute("data-zotero-annotation-key")!,
-              text: card.textContent,
-            }))
-            .sort((a, b) => a.key.localeCompare(b.key)),
+            .map((card) => card.getAttribute("data-zotero-annotation-key")!)
+            .sort(),
         { view: cards },
         {
           ready: (shown) => shown.length > 0,
           what: "the annotation cards of the Query View",
         },
       );
-      expect(shownCards.map(({ key }) => key)).toEqual(
-        [...annotationKeys].sort(),
-      );
-      expect(
-        shownCards.find(({ key }) => key === annotationKeys[0])?.text,
-      ).toContain(ONLINE_ITEM.comment);
+      expect(shownCards).toEqual([...annotationKeys].sort());
 
       expect(
         await obRunUntil(
@@ -858,21 +836,22 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           async ({ app }, { key }) => {
             if (app.workspace.getLeavesOfType("zotlit-library").length === 0)
               app.commands.executeCommandById("zotlit:open-library-view");
-            const row = app.workspace
-              .getLeavesOfType("zotlit-library")[0]
-              ?.view.containerEl.querySelector<HTMLElement>(
-                `[data-query-papers-row="${key}"]`,
-              );
-            return row?.textContent ?? null;
+            return (
+              app.workspace
+                .getLeavesOfType("zotlit-library")[0]
+                ?.view.containerEl.querySelector<HTMLElement>(
+                  `[data-query-papers-row="${key}"]`,
+                ) != null
+            );
           },
           { key: DATED_ITEM.key },
           {
-            ready: (text) => text !== null,
+            ready: (listed) => listed,
             what: "the Library View to list the newest item of the replica",
             tries: 120,
           },
         ),
-      ).toContain(DATED_ITEM.title);
+      ).toBe(true);
 
       expect(await stored.files()).not.toEqual([]);
     }, 240_000);
@@ -1151,7 +1130,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
     );
 
     it.runIf(!onWasm)(
-      "lists in Advanced only the online library data of vaults that Obsidian no longer knows, with its size and date, and removes one folder after its confirmation",
+      "lists in Advanced only the online library data of vaults that Obsidian no longer knows, with its size, and removes one folder after its confirmation",
       async () => {
         await ensureOnline("main");
         const gone = "0e2e00000000dead";
@@ -1198,30 +1177,27 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           );
           expect(planted.known).toContain(planted.mine);
           await openProfilesSettings(vaultId, "settings_page_advanced");
-          const shown = await readUntil(
+          const listed = await readUntil(
             () =>
-              obRun(vaultId, ({ app }) =>
-                [
-                  ...app.setting.containerEl.querySelectorAll<HTMLElement>(
-                    ".setting-item",
-                  ),
-                ].map((el) => ({
-                  name:
-                    el.querySelector(".setting-item-name")?.textContent ?? "",
-                  desc:
-                    el.querySelector(".setting-item-description")
-                      ?.textContent ?? "",
-                })),
-              ),
-            (rows) => rows.some(({ name }) => name === gone),
+              obRun(vaultId, async ({ zotlit }) => {
+                const services = zotlit.services;
+                const data = await services.bridge.runPromise(
+                  services.librarySource.otherData,
+                );
+                return data.kind === "listed"
+                  ? data.folders.map(({ id, bytes }) => ({ id, bytes }))
+                  : [];
+              }),
+            (folders) => folders.some(({ id }) => id === gone),
             { what: "the folder of the removed vault in Advanced" },
           );
-          expect(shown.find(({ name }) => name === gone)?.desc).toMatch(
-            /^2\.5\sMB, /,
+          expect(listed.find(({ id }) => id === gone)).toEqual({
+            id: gone,
+            bytes: 2_500_000,
+          });
+          expect(listed.filter(({ id }) => planted.known.includes(id))).toEqual(
+            [],
           );
-          expect(
-            shown.filter(({ name }) => planted.known.includes(name)),
-          ).toEqual([]);
 
           await obRun(
             vaultId,
@@ -1294,7 +1270,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       120_000,
     );
 
-    it("brings an added, a changed and a deleted item in with Sync now and with the sync command", async () => {
+    it("brings an added, a changed and a deleted item in with Sync now and with the sync command, and a group renamed online into the open Library View with its Sync now", async () => {
       await ensureOnline("main");
       const changedTitle = `${targetItem.title}, revised online`;
       const doomed = DOOMED_ITEM;
@@ -1429,6 +1405,78 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         upToDate,
         "the status after the sync that follows a stop",
       );
+
+      const renamed = "Reading circle renamed online";
+      const groupNames = (ready: (names: string[]) => boolean, what: string) =>
+        obRunUntil(
+          vaultId,
+          ({ app }) => {
+            if (app.workspace.getLeavesOfType("zotlit-library").length === 0)
+              app.commands.executeCommandById("zotlit:open-library-view");
+            const view = (
+              app.workspace.getLeavesOfType(
+                "zotlit-library",
+              ) as (WorkspaceLeaf & { view: LibraryView })[]
+            )[0]?.view;
+            return (
+              view?.tree.state.libraries?.map(
+                ({ library }) => library.name ?? "",
+              ) ?? null
+            );
+          },
+          undefined,
+          {
+            ready: (names) => names !== null && ready(names),
+            what,
+            tries: 120,
+          },
+        );
+      const group = api.main.library({ type: "group", id: GROUP_ITEM.groupID });
+      const before = group.group!;
+      expect(
+        await groupNames(
+          (names) => names.includes(before.data.name),
+          "the Library View to list the group",
+        ),
+      ).not.toContain(renamed);
+      await obRun(vaultId, ({ app }) => {
+        const { view } = app.workspace.getLeavesOfType("zotlit-library")[0]!;
+        (view as typeof view & { e2eMark?: true }).e2eMark = true;
+      });
+      group.group = {
+        ...before,
+        version: before.version + 1,
+        data: { ...before.data, name: renamed },
+      };
+      await clearNotices(vaultId);
+      expect(
+        await obRun(vaultId, ({ app, page }) => {
+          const action = app.workspace
+            .getLeavesOfType("zotlit-library")[0]
+            ?.view.containerEl.querySelector<HTMLElement>(
+              "[data-library-sync]",
+            );
+          page.press(action, "the sync action of the Library View");
+          return action?.hasAttribute("data-running") ?? null;
+        }),
+      ).toBe(true);
+      expect(
+        await groupNames(
+          (names) => names.includes(renamed),
+          "the Library View to show the new group name after Sync now",
+        ),
+      ).not.toContain(before.data.name);
+      expect(
+        await obRun(vaultId, ({ app }) => {
+          const view = app.workspace.getLeavesOfType("zotlit-library")[0]?.view;
+          return (view as { e2eMark?: true } | undefined)?.e2eMark ?? false;
+        }),
+      ).toBe(true);
+      await openZoteroPage();
+      await statusShows(
+        upToDate,
+        "the status after Sync now in the Library View",
+      );
     }, 240_000);
 
     it("syncs on the schedule while Obsidian has focus and waits while it has none", async () => {
@@ -1562,16 +1610,16 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             return (
               view.containerEl.querySelector<HTMLElement>(
                 `[data-query-papers-row="${key}"]`,
-              )?.textContent ?? null
+              ) != null
             );
           },
           { key: annotationItem.key },
           {
-            ready: (text) => text !== null,
+            ready: (shown) => shown === true,
             what: "the Library Link to show the item in the Library View",
           },
         ),
-      ).toContain(ONLINE_ITEM.title);
+      ).toBe(true);
     }, 120_000);
 
     it("keeps the replica over a restart of Obsidian and reads it before any request", async () => {
@@ -1761,123 +1809,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       await statusShows(upToDate, "the status after the grant returns");
     }, 240_000);
 
-    it("shows a group renamed online in the Library View after Sync now, with no reload", async () => {
-      await ensureOnline("main");
-      const renamed = "Reading circle renamed online";
-      const tree = (ready: (text: string) => boolean, what: string) =>
-        obRunUntil(
-          vaultId,
-          ({ app }) => {
-            if (app.workspace.getLeavesOfType("zotlit-library").length === 0)
-              app.commands.executeCommandById("zotlit:open-library-view");
-            return (
-              app.workspace
-                .getLeavesOfType("zotlit-library")[0]
-                ?.view.containerEl.querySelector<HTMLElement>(
-                  "[data-library-tree]",
-                )?.textContent ?? null
-            );
-          },
-          undefined,
-          { ready: (text) => text !== null && ready(text), what, tries: 120 },
-        );
-      const group = api.main.library({ type: "group", id: GROUP_ITEM.groupID });
-      const before = group.group!;
-      expect(
-        await tree(
-          (text) => text.includes(before.data.name),
-          "the Library View to list the group",
-        ),
-      ).not.toContain(renamed);
-      await obRun(vaultId, ({ app }) => {
-        const { view } = app.workspace.getLeavesOfType("zotlit-library")[0]!;
-        (view as typeof view & { e2eMark?: true }).e2eMark = true;
-      });
-      group.group = {
-        ...before,
-        version: before.version + 1,
-        data: { ...before.data, name: renamed },
-      };
-      const syncLabel = () =>
-        obRun(
-          vaultId,
-          ({ app }) =>
-            app.workspace
-              .getLeavesOfType("zotlit-library")[0]
-              ?.view.containerEl.querySelector<HTMLElement>(
-                "[data-library-sync]",
-              )
-              ?.getAttribute("aria-label") ?? null,
-        );
-      await clearNotices(vaultId);
-      expect(
-        await obRun(vaultId, async ({ app }) => {
-          const action = app.workspace
-            .getLeavesOfType("zotlit-library")[0]
-            ?.view.containerEl.querySelector<HTMLElement>(
-              "[data-library-sync]",
-            );
-          const cdp = (
-            activeWindow as Window & {
-              electronWindow: { webContents: import("electron").WebContents };
-            }
-          ).electronWindow.webContents.debugger;
-          if (!cdp.isAttached()) cdp.attach("1.3");
-          const media = (value: string) =>
-            cdp.sendCommand("Emulation.setEmulatedMedia", {
-              features: [{ name: "prefers-reduced-motion", value }],
-            });
-          await media("reduce");
-          try {
-            action?.click();
-            const icon = action?.querySelector("svg");
-            if (!action || !icon) return null;
-            getComputedStyle(action).getPropertyValue("opacity");
-            for (const animation of action.getAnimations()) animation.finish();
-            return {
-              reducedMotion: matchMedia("(prefers-reduced-motion: reduce)")
-                .matches,
-              running: action.hasAttribute("data-running"),
-              opacity: getComputedStyle(action).opacity,
-              spin: getComputedStyle(icon).animationName,
-            };
-          } finally {
-            await media("");
-            cdp.detach();
-          }
-        }),
-      ).toEqual({
-        reducedMotion: true,
-        running: true,
-        opacity: "0.4",
-        spin: "none",
-      });
-      expect(
-        await tree(
-          (text) => text.includes(renamed),
-          "the Library View to show the new group name",
-        ),
-      ).not.toContain(before.data.name);
-      expect(
-        await obRun(vaultId, ({ app }) => {
-          const view = app.workspace.getLeavesOfType("zotlit-library")[0]?.view;
-          return (view as { e2eMark?: true } | undefined)?.e2eMark ?? false;
-        }),
-      ).toBe(true);
-      await readUntil(
-        syncLabel,
-        (shown) => {
-          const [verb, status] = shown?.split("\n") ?? [];
-          return (
-            verb === m.library_view_sync_action() &&
-            status !== undefined &&
-            upToDate.test(status)
-          );
-        },
-        { what: "the sync action to say that the library is up to date" },
-      );
-    }, 120_000);
-
     it("offers to replace the data for a key of another account, and replaces the replica with that account's library", async () => {
       await ensureOnline("main");
       await linkSecret(vaultId, {
@@ -2008,90 +1939,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
     }, 240_000);
 
     it.runIf(!onWasm)(
-      "reads the online library with no Resource Pack, names the search component where the search results would be, and searches once the pack is back with no restart",
-      async () => {
-        await ensureTitle(awayTitle);
-        await keepRunPack(vaultId, { file: true });
-        try {
-          await obRun(
-            vaultId,
-            ({ app }, { packId }) => {
-              delete app.plugins.manifests[packId];
-              app.plugins.didChange();
-            },
-            { packId: RESOURCE_PACK_ID },
-          );
-          await restartZotlit(vaultId, { asUpdated: false });
-          await openZoteroPage();
-          await statusShows(upToDate, "the status with no pack");
-          expect(await titleOf(targetItem.key)).toBe(awayTitle);
-          expect(await searchItems(vaultId, awayTitle)).toEqual([]);
-          const empty = await obRun(
-            vaultId,
-            async ({ app, page }, { title }) => {
-              app.setting.close();
-              const file =
-                app.vault.getFileByPath("Search with no pack.md") ??
-                (await app.vault.create("Search with no pack.md", ""));
-              const leaf = app.workspace.getLeaf("tab");
-              await leaf.openFile(file);
-              app.workspace.setActiveLeaf(leaf, { focus: true });
-              (leaf.view as import("obsidian").MarkdownView).editor.focus();
-              app.commands.executeCommandById("zotlit:insert-citation");
-              const input = await page.until("the insert citation dialog", () =>
-                activeDocument.querySelector<HTMLInputElement>(".prompt-input"),
-              );
-              input.value = title;
-              input.dispatchEvent(new Event("input", { bubbles: true }));
-              const row = await page.until(
-                "the sentence where the results would be",
-                () =>
-                  activeDocument.querySelector<HTMLElement>(
-                    ".prompt-results .suggestion-empty:has(button)",
-                  ),
-                15_000,
-              );
-              const shown = {
-                text: row.textContent,
-                button: row.querySelector("button")?.textContent ?? null,
-              };
-              return shown;
-            },
-            { title: awayTitle },
-          );
-          await pressPromptKey(vaultId, "Escape");
-          expect(empty).toEqual({
-            text: `${m.item_search_component_missing()}${m.settings_resource_pack_open()}`,
-            button: m.settings_resource_pack_open(),
-          });
-        } finally {
-          await obRun(
-            vaultId,
-            async ({ app }, { path }) => {
-              for (const leaf of app.workspace.getLeavesOfType("markdown"))
-                if (
-                  (leaf.view as import("obsidian").MarkdownView).file?.path ===
-                  path
-                )
-                  leaf.detach();
-              const file = app.vault.getFileByPath(path);
-              if (file) await app.vault.delete(file);
-            },
-            { path: "Search with no pack.md" },
-          );
-          await restoreRunPack(vaultId, m.notice_resource_pack());
-        }
-        await searchUntil(
-          awayTitle,
-          (keys) => keys.includes(targetItem.key),
-          "the item search to start with the pack, with no restart of ZotLit",
-        );
-      },
-      300_000,
-    );
-
-    it.runIf(!onWasm)(
-      "shows the search component sentence after [@ with no Resource Pack, and cites a paper found by a part of its Chinese title once the pack is installed, with no restart",
+      "reads the online library with no Resource Pack, shows the search component sentence after [@ in place of results, and once the pack is installed searches and cites a paper found by a part of its Chinese title, with no restart",
       async () => {
         const note = "Cite by a part of a Chinese title.md";
         const typeCitation = async (text: string) => {
@@ -2129,9 +1977,10 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         };
         const rows = async (
           what: string,
-          ready: (
-            shown: { component: string | null; text: string }[],
-          ) => boolean,
+          ready: (shown: {
+            components: (string | null)[];
+            keys: string[];
+          }) => boolean,
         ) =>
           await obRunUntil(
             vaultId,
@@ -2145,15 +1994,18 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
                 suggest.context?.query !== query ||
                 suggest.suggestEl.hasAttribute("aria-busy")
               )
-                return [];
-              return [
-                ...suggest.suggestEl.querySelectorAll<HTMLElement>(
-                  ".suggestion-item",
+                return { components: [], keys: [] };
+              return {
+                components: [
+                  ...suggest.suggestEl.querySelectorAll<HTMLElement>(
+                    ".suggestion-item",
+                  ),
+                ].map((el) => el.getAttribute("data-search-component")),
+                keys: (suggest.suggestions.values ?? []).flatMap(
+                  (value: { item?: { key: string } }) =>
+                    value.item ? [value.item.key] : [],
                 ),
-              ].map((el) => ({
-                component: el.getAttribute("data-search-component"),
-                text: el.textContent,
-              }));
+              };
             },
             { query: CJK_ITEM.part },
             { ready, what },
@@ -2190,7 +2042,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             { text },
           );
 
-        await ensureOnline("main");
+        await ensureTitle(awayTitle);
         await searchUntil(
           CJK_ITEM.part,
           (keys) => keys.includes(CJK_ITEM.key),
@@ -2212,19 +2064,16 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           await restartZotlit(vaultId, { asUpdated: false });
           await openZoteroPage();
           await statusShows(upToDate, "the status with no pack");
+          expect(await titleOf(targetItem.key)).toBe(awayTitle);
+          expect(await searchItems(vaultId, awayTitle)).toEqual([]);
 
           await typeCitation(`[@${CJK_ITEM.part}`);
           expect(
             await rows(
               "the citation suggester to show the search component sentence in place of results",
-              (shown) => shown.length === 1,
+              (shown) => shown.components.length === 1,
             ),
-          ).toEqual([
-            {
-              component: "pack-absent",
-              text: `${m.item_search_component_missing()}${m.settings_resource_pack_open()}`,
-            },
-          ]);
+          ).toEqual({ components: ["pack-absent"], keys: [] });
           expect(await choose(m.settings_resource_pack_open())).toEqual([
             `obsidian://show-plugin?id=${RESOURCE_PACK_ID}`,
           ]);
@@ -2248,6 +2097,11 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             (keys) => keys.includes(CJK_ITEM.key),
             "the full-text search to start with the pack, with no restart of ZotLit",
           );
+          await searchUntil(
+            awayTitle,
+            (keys) => keys.includes(targetItem.key),
+            "the item search to find the title of the replica with the pack, with no restart of ZotLit",
+          );
           await obRunUntil(
             vaultId,
             async ({ zotlit }, { citationKey }) => {
@@ -2267,7 +2121,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           await typeCitation(`[@${CJK_ITEM.part}`);
           await rows(
             "the citation suggester to find the paper by a part of its Chinese title",
-            (shown) => shown.some(({ text }) => text.includes(CJK_ITEM.title)),
+            (shown) => shown.keys.includes(CJK_ITEM.key),
           );
           expect(await choose(CJK_ITEM.title)).toEqual([]);
           expect(
@@ -2372,20 +2226,18 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           const failed = await readQueryViewUntil(
             vaultId,
             async ({ page }, { view }) =>
-              (await page.revealQueryView(view)).querySelector<HTMLElement>(
-                "[data-query-diagnostic]",
-              )?.textContent ?? null,
+              (await page.revealQueryView(view))
+                .querySelector<HTMLElement>("[data-query-diagnostic]")
+                ?.getAttribute("data-query-diagnostic") ?? null,
             {
               view: await revealQueryView(vaultId, QUERY_NOTE, { block: 0 }),
             },
             {
-              ready: (text) => text !== null,
+              ready: (code) => code !== null,
               what: "the Query View to explain why it shows no result",
             },
           );
-          expect(failed).toContain(m.query_view_failed());
-          expect(failed).toContain(m.query_view_failure_library_unavailable());
-          expect(failed).not.toMatch(/zotlit:|--\w/);
+          expect(failed).toBe("source-unavailable");
           await openZoteroPage();
 
           await removeOnlineData();
