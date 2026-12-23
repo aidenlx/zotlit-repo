@@ -66,7 +66,7 @@ const fieldsOf = (dataset: QueryFileDataset, subject: Subject) =>
 const valuesOf = ({ value, values }: FilterRow): readonly string[] =>
   values.length > 0 ? values : [value];
 
-/** The fields whose values a search text joins with "or". */
+/** The fields of the search keys that `KEYS` of `@zotlit/item-query` marks `oneOf`: a search text joins their values with "or". */
 const ONE_OF: ReadonlySet<FilterFieldKind> = new Set([
   ...Object.values(COLOR_NAME),
   ...Object.values(COLOR_HEX),
@@ -81,7 +81,6 @@ const ANY_OF: Partial<Record<FilterOperator, FilterOperator>> = {
   "contains-any": "contains-any",
 };
 
-/** One row for the values of two rows of such a field, or null for two other rows. */
 function eitherOf(
   tree: FilterTree,
   added: string,
@@ -248,7 +247,6 @@ export function withMatch(
     : rows;
 }
 
-/** The colors and tags that a row asks for: none for a row that excludes them or is about something else. */
 function askedBy(
   tree: FilterTree,
   dataset: QueryFileDataset,
@@ -260,7 +258,7 @@ function askedBy(
   return condition && included(condition) ? [condition] : [];
 }
 
-/** One condition for all these colors, or null when names and hex values have no one row. */
+/** Null for a mix of color names and hex values, because no one row can hold both. */
 function anyColor(colors: readonly Condition[]): Condition | null {
   const [first] = colors;
   return first && colors.every(({ kinds }) => kinds === first.kinds)
@@ -275,7 +273,7 @@ function anyColor(colors: readonly Condition[]): Condition | null {
 const setApart = (colors: readonly Condition[]) =>
   new Set(colors.map(({ values }) => JSON.stringify(values))).size > 1;
 
-/** Adds the conditions of a typed search as if one text held them and those of the view: two values of one field mean one or the other, and a color and the tags are true of one annotation, or of one match when the search has a word. The color and tags of all views (`shared`) join them, but all views keep their own rows, so a second color cannot widen them. */
+/** Adds the conditions of a typed search with the meaning of one text that has them and those of the view: a color and the tags are true of one annotation, or of one match when the search has a `word`. A typed color or tag also takes the tags of all views (`shared`), and their color when the view and the text have none. The rows of all views still apply, so a second color cannot widen them. */
 export function withConditions(
   rows: readonly FilterTree[],
   added: readonly string[],

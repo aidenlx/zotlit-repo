@@ -43,7 +43,7 @@ export type AcceptedSearch =
   /** The text has a condition, and the engine has not answered the text yet. */
   | { readonly _tag: "Unanswered" };
 
-/** Moves a search text into the view: its words to `search`, and each condition to a row of `filters`. */
+/** Moves a search text into the view: its words to `search`, and its conditions to `filters`. */
 export function acceptSearch(
   file: QueryFile,
   place: number,
