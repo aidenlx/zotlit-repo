@@ -34,7 +34,11 @@ import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc
 
 import type { OriginTree } from "./__fixtures__.ts";
 import { originPools, sleepArmed, withReplicaRoot } from "./__fixtures__.ts";
-import { CONSENTED_ACCOUNT_KEY, PENDING_REMOVAL_KEY } from "./consent.ts";
+import {
+  CONSENTED_ACCOUNT_KEY,
+  PENDING_REMOVAL_KEY,
+  TURNED_OFF_KEY,
+} from "./consent.ts";
 import { REQUEST_BUDGET } from "./request-budget.ts";
 import {
   layerLibrarySource,
@@ -73,6 +77,8 @@ import {
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
+
+const HIDDEN = { kind: "no-key", hidden: true } as const;
 it.effect(
   "reads the Zotero database file when the device has no choice, and starts no Worker",
   () =>
@@ -106,7 +112,7 @@ it.effect(
       const setupResult = yield* setup({ source: "web-api" });
       const waiting = yield* serviceOf(setupResult);
       expect((yield* Effect.flip(waiting.syncStatus)).message).toBe(
-        statusText({ kind: "no-key" }, formatSyncTime),
+        statusText(HIDDEN, formatSyncTime),
       );
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
@@ -167,7 +173,7 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api" });
       const source = yield* serviceOf(built);
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
       expect(built.workers).toEqual([]);
       const error = yield* Effect.flip(source.reads.Libraries({}));
       expect(error).toMatchObject({
@@ -175,12 +181,12 @@ it.effect(
       });
 
       yield* source.selectKeySecret("missing-secret");
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
       expect(built.workers).toEqual([]);
 
       built.secrets.set("blank-secret", "  ");
       yield* source.selectKeySecret("blank-secret");
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
       expect(built.workers).toEqual([]);
 
       built.secrets.set(SECRET_NAME, ` ${KEY} `);
@@ -200,7 +206,7 @@ it.effect(
       expect(JSON.stringify(settingsValue)).not.toContain(KEY);
       const [worker] = built.workers;
       const config = worker!.configs[0]!;
-      expect(Redacted.value(config.apiKey)).toBe(KEY);
+      expect(Redacted.value(config.apiKey!)).toBe(KEY);
       expect(config).toMatchObject({
         baseUrl: "http://127.0.0.1:9",
         poolDirectory: "/zotlit/test-vault",
@@ -212,6 +218,7 @@ it.effect(
         sync: SYNCED,
         account: "ada",
         serverSchemaVersion: null,
+        withoutKey: null,
       });
       expect(JSON.stringify((yield* source.view).status)).not.toContain(KEY);
     }).pipe(Effect.scoped),
@@ -244,21 +251,21 @@ it.effect(
       built.secrets.set(SECRET_NAME, "another0invented0key000");
       expect(worker.configs).toHaveLength(1);
       yield* TestClock.adjust("60 minutes");
-      expect(Redacted.value(worker.configs.at(-1)!.apiKey)).toBe(
+      expect(Redacted.value(worker.configs.at(-1)!.apiKey!)).toBe(
         "another0invented0key000",
       );
 
       built.secrets.set("second-key", "third0invented0key00000");
       yield* source.selectKeySecret("second-key");
       expect(built.workers).toHaveLength(1);
-      expect(Redacted.value(worker.configs.at(-1)!.apiKey)).toBe(
+      expect(Redacted.value(worker.configs.at(-1)!.apiKey!)).toBe(
         "third0invented0key00000",
       );
 
       built.secrets.set("second-key", "");
       yield* Effect.flip(source.syncNow);
       expect(worker.stopped).toBe(true);
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
     }).pipe(Effect.scoped),
 );
 
@@ -338,7 +345,7 @@ it.effect(
       built.secrets.set(SECRET_NAME, "");
       yield* TestClock.adjust("60 minutes");
       expect(built.workers[0]!.stopped).toBe(true);
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
       built.secrets.set("second-key", KEY);
       yield* source.selectKeySecret("second-key");
       yield* until(
@@ -362,7 +369,7 @@ it.effect(
       });
       yield* Effect.flip(source.syncNow);
       expect(built.workers[0]!.stopped).toBe(true);
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
       expect(logs.records.at(-1)).toMatchObject({
         level: "warning",
         text: "Obsidian's keychain refused to answer",
@@ -576,7 +583,7 @@ it.effect("fails Sync now with the reason when no Worker can run", () =>
     const built = yield* setup({ source: "web-api" });
     const source = yield* serviceOf(built);
     const error = yield* Effect.flip(source.syncNow);
-    expect(error.message).toBe(statusText({ kind: "no-key" }, formatSyncTime));
+    expect(error.message).toBe(statusText(HIDDEN, formatSyncTime));
   }).pipe(Effect.scoped),
 );
 
@@ -1106,6 +1113,7 @@ it.effect(
       yield* source.removeData;
       expect(built.device.writes).toEqual([
         `${PENDING_REMOVAL_KEY}=true`,
+        `${TURNED_OFF_KEY}=true`,
         `${WEB_API_KEY_SECRET_KEY}=null`,
         `${CONSENTED_ACCOUNT_KEY}=null`,
         `${PENDING_REMOVAL_KEY}="replica"`,
@@ -1746,7 +1754,7 @@ it.effect(
           what: "Sync now with no key",
           answer: yield* answerOf(source.syncNow),
           ok: false,
-          message: statusText({ kind: "no-key" }, formatSyncTime),
+          message: statusText(HIDDEN, formatSyncTime),
         });
         yield* Scope.close(lifetime, Exit.void);
         check("after the unload");

@@ -31,6 +31,7 @@ import type {
   SearchRequest,
 } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { failureFacts } from "@zotlit/shared/log-text";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
@@ -139,9 +140,9 @@ function attach(index: LocalIndex, copy: ReadCopy): ZoteroWriteDatabase {
 const detachAtEnd = (index: LocalIndex) =>
   Effect.addFinalizer(() => Effect.sync(() => detach(index)));
 
-const logWarning = (message: string, problem: string) =>
+const logWarning = (message: string, error: unknown) =>
   Effect.logWarning(message).pipe(
-    Effect.annotateLogs({ problem }),
+    Effect.annotateLogs({ failure: failureFacts(error) }),
     withLogCategory("zotero-reads", "local-search"),
   );
 
@@ -278,7 +279,7 @@ export const layerLocalItemSearch = (
           Effect.catch((error) =>
             logWarning(
               "The unit index of the local Zotero database could not be built",
-              error.message,
+              error,
             ),
           ),
         );
@@ -339,7 +340,7 @@ export const layerLocalItemSearch = (
               Effect.andThen(
                 logWarning(
                   "The index of the local Zotero database could not be built",
-                  error.message,
+                  error,
                 ),
               ),
             ),
@@ -385,7 +386,7 @@ export const layerLocalItemSearch = (
           });
           yield* logWarning(
             "The index of the local Zotero database could not be updated",
-            outcome.failure.message,
+            outcome.failure,
           );
           return FAILED;
         }

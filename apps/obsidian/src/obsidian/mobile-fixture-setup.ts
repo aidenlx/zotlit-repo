@@ -2,6 +2,8 @@ import { writeSecret } from "@zotlit/obsidian-kit/obsidian-secret-storage.ts";
 import {
   CONSENTED_ACCOUNT_KEY,
   PENDING_REMOVAL_KEY,
+  SIGN_IN_MATCHES_KEY,
+  TURNED_OFF_KEY,
 } from "@zotlit/plugin-services/obsidian/library-source/consent.ts";
 import {
   LIBRARY_SOURCE_KEY,
@@ -33,8 +35,13 @@ export function withMobileFixtureSetup(start: StartShell): StartShell {
       );
       if (reset) {
         await deleteVaultPool(openOrigin, replicaDirectory(app.appId));
-        app.saveLocalStorage(CONSENTED_ACCOUNT_KEY, null);
-        app.saveLocalStorage(PENDING_REMOVAL_KEY, null);
+        for (const key of [
+          CONSENTED_ACCOUNT_KEY,
+          PENDING_REMOVAL_KEY,
+          SIGN_IN_MATCHES_KEY,
+          TURNED_OFF_KEY,
+        ])
+          app.saveLocalStorage(key, null);
       }
       const secret = "zotlit-mobile-fixture";
       writeSecret(app.secretStorage, secret, key);

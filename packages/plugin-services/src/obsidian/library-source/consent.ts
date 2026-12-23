@@ -9,6 +9,10 @@ import type { ReplicaFolderRefused } from "./stored-replica.ts";
 
 export const CONSENTED_ACCOUNT_KEY = "zotlit-online-library-account";
 export const PENDING_REMOVAL_KEY = "zotlit-online-library-removal";
+/** Set by a data removal, so that the key of the account does not download the library again. */
+export const TURNED_OFF_KEY = "zotlit-online-library-off";
+/** `true` while this sign-in is known to have the Zotero user of the stored library. */
+export const SIGN_IN_MATCHES_KEY = "zotlit-online-library-sign-in-matches";
 const REPLICA_LEFT = "replica" as const;
 
 export interface RemovalSteps {
@@ -22,8 +26,18 @@ export interface RemovalSteps {
 export interface Consent {
   readonly current: Effect.Effect<number | null, DbUnavailable>;
   readonly removalPending: Effect.Effect<boolean, DbUnavailable>;
-  grantFirst(userID: number): Effect.Effect<void, DbUnavailable>;
-  replaceWith(userID: number): Effect.Effect<void, DbUnavailable>;
+  readonly turnedOff: Effect.Effect<boolean, DbUnavailable>;
+  readonly turnOn: Effect.Effect<void, DbUnavailable>;
+  readonly signInMatches: Effect.Effect<boolean, DbUnavailable>;
+  setSignInMatches(matches: boolean): Effect.Effect<void, DbUnavailable>;
+  grantFirst(
+    userID: number,
+    fromAccount: boolean,
+  ): Effect.Effect<void, DbUnavailable>;
+  replaceWith(
+    userID: number,
+    fromAccount: boolean,
+  ): Effect.Effect<void, DbUnavailable>;
   remove(steps: RemovalSteps): Effect.Effect<void, DbUnavailable>;
   finishRemoval(steps: RemovalSteps): Effect.Effect<void, DbUnavailable>;
 }
@@ -54,6 +68,7 @@ export function makeConsent(storage: DeviceStorage["Service"]): Consent {
   const removeFrom = (stage: true | typeof REPLICA_LEFT, steps: RemovalSteps) =>
     Effect.gen(function* () {
       if (stage === true) {
+        yield* write(TURNED_OFF_KEY, true);
         yield* steps.forgetKey;
         yield* write(CONSENTED_ACCOUNT_KEY, null);
         yield* write(PENDING_REMOVAL_KEY, REPLICA_LEFT);
@@ -74,18 +89,37 @@ export function makeConsent(storage: DeviceStorage["Service"]): Consent {
       ),
       Effect.andThen(Effect.logInfo("The online library data was removed")),
     );
+  const isSet = (key: string) => Effect.map(read(key), (raw) => raw === true);
+  const setSignInMatches = (matches: boolean) =>
+    Effect.flatMap(isSet(SIGN_IN_MATCHES_KEY), (before) =>
+      before === matches
+        ? Effect.void
+        : write(SIGN_IN_MATCHES_KEY, matches ? true : null),
+    );
   return {
     current,
     removalPending,
-    grantFirst: Effect.fn("Consent.grantFirst")(function* (userID: number) {
+    turnedOff: isSet(TURNED_OFF_KEY),
+    turnOn: write(TURNED_OFF_KEY, null),
+    signInMatches: isSet(SIGN_IN_MATCHES_KEY),
+    setSignInMatches,
+    grantFirst: Effect.fn("Consent.grantFirst")(function* (
+      userID: number,
+      fromAccount: boolean,
+    ) {
       if (yield* removalPending) return;
       if ((yield* current) !== null) return;
+      yield* setSignInMatches(fromAccount);
       yield* write(CONSENTED_ACCOUNT_KEY, userID);
       yield* Effect.logInfo(
         "The online library downloads the libraries of the account of the key",
       );
     }),
-    replaceWith: Effect.fn("Consent.replaceWith")(function* (userID: number) {
+    replaceWith: Effect.fn("Consent.replaceWith")(function* (
+      userID: number,
+      fromAccount: boolean,
+    ) {
+      yield* setSignInMatches(fromAccount);
       yield* write(CONSENTED_ACCOUNT_KEY, userID);
       yield* Effect.logInfo(
         "The online library replaces the data with the libraries of the new account",

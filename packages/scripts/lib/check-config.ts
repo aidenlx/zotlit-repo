@@ -4,12 +4,15 @@ import type { ZoneName } from "#zotlit-check";
 import { IGNORE_PATTERNS_FROM_ROOT } from "@zotlit/config/lint-ignores";
 import {
   envLists,
+  researchTextAdapters,
+  researchTextExceptions,
   secretAdapters,
   secretSinkFiles,
   secretSinks,
   secretTestFiles,
 } from "@zotlit/config/secret-lists";
 
+import { researchTextSink } from "#research-text-rule";
 import { CONTENT_MAPPERS, MODULE_BOUNDARIES } from "#runtime-boundaries";
 import { BUILT_ROOTS } from "#shell/plugins";
 import { defineConfig } from "#zotlit-check";
@@ -27,11 +30,23 @@ export default defineConfig({
   boundaries: MODULE_BOUNDARIES,
   contentMappers: CONTENT_MAPPERS,
   ignore: IGNORE_PATTERNS_FROM_ROOT,
+  rules: [
+    researchTextSink({
+      files: ["**/src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        ...secretTestFiles,
+        ...Object.keys(researchTextExceptions),
+      ],
+    }),
+  ],
   secrets: [
     {
       files: ["**/src/**/*.{ts,tsx}", "apps/zotero/scripts/**/*.{ts,tsx}"],
       excludeFiles: secretTestFiles,
-      "secret-at-source": { allowedFiles: secretAdapters, ...envLists },
+      "secret-at-source": {
+        allowedFiles: [...secretAdapters, ...researchTextAdapters],
+        ...envLists,
+      },
       "secret-sink": { allowedFiles: secretSinkFiles, ...secretSinks },
     },
     {

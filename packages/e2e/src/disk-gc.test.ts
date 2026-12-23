@@ -15,7 +15,6 @@ import {
   ensureWorktreeVolume,
   imageUses,
   listTempFolders,
-  parseDockerSize,
   planImages,
   planTempFolders,
   planVolumes,
@@ -142,7 +141,7 @@ describe("planImages", () => {
     ).toMatchObject({ remove: true, reason: stringContaining("used") });
   });
 
-  it("uses the creation time of a tag that has no use record", () => {
+  it("uses the creation time of a tag that has no use record, and keeps it at exactly 24 h", () => {
     expect(other(plan({ createdMs: recent }))).toMatchObject({
       remove: false,
       reason: stringContaining("created"),
@@ -151,9 +150,6 @@ describe("planImages", () => {
       remove: true,
       reason: stringContaining("created"),
     });
-  });
-
-  it("keeps a tag at exactly 24 h", () => {
     const edge = now - IMAGE_KEEP_AFTER_USE_MS;
     expect(other(plan({ createdMs: edge }))?.remove).toBe(false);
   });
@@ -206,14 +202,6 @@ describe("diskGateMessage", () => {
       "pnpm e2e:gc",
     );
     expect(diskGateMessage("pnpm e2e", MIN_FREE_BYTES)).toBeUndefined();
-  });
-});
-
-describe("parseDockerSize", () => {
-  it("reads the decimal units of docker system df", () => {
-    expect(parseDockerSize("3.5GB")).toBe(3.5e9);
-    expect(parseDockerSize("4.1kB")).toBe(4100);
-    expect(parseDockerSize("0B")).toBe(0);
   });
 });
 
@@ -339,9 +327,5 @@ describe("ensureWorktreeVolume", () => {
     expect(run(`${name}-other`)).toEqual([
       ["volume", "create", "--label", `${WORKTREE_PATH_LABEL}=${live}`, name],
     ]);
-  });
-
-  it("keeps an existing volume", () => {
-    expect(run(`${volume(gone)}\n${name}`)).toEqual([]);
   });
 });

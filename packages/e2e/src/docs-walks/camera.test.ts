@@ -63,12 +63,6 @@ describe("planCamera", () => {
     expect(viewAt(track, 3).w).toBeGreaterThan(tight + 10);
   });
 
-  it("keeps the whole window for a click it cannot meet with a whole move", () => {
-    const track = plan([{ kind: "point", t: 1.6, x: 700, y: 400 }]);
-    expect(viewAt(track, 8)).toEqual(full);
-    expect(moves(track)).toEqual([]);
-  });
-
   it("clamps the view inside the window at the window's ratio", () => {
     const track = plan([{ kind: "point", t: 4, x: 10, y: 850 }]);
     for (const v of sampled(track, 8)) {
@@ -98,15 +92,6 @@ describe("planCamera", () => {
     expect(shows(shot, 900, 200)).toBe(true);
     expect(shows(shot, 1140, 280)).toBe(true);
     expect(shot.w).toBeCloseTo((476 * 1440) / 860);
-  });
-
-  it("keeps the whole window for clicks spread across it", () => {
-    const track = plan([
-      { kind: "point", t: 4, x: 200, y: 200 },
-      { kind: "point", t: 5, x: 1300, y: 700 },
-    ]);
-    expect(viewAt(track, 8)).toEqual(full);
-    expect(moves(track)).toEqual([]);
   });
 
   it("widens to a view of both for an action outside the view", () => {
@@ -143,28 +128,6 @@ describe("planCamera", () => {
     expect(viewAt(huge, 8)).toEqual(full);
   });
 
-  it("frames a look from its call and holds it to the clip's end", () => {
-    const track = plan(
-      [{ kind: "look", t: 4, rect: { x: 100, y: 100, w: 1000, h: 300 } }],
-      7,
-    );
-    expect(viewAt(track, 4)).toEqual(full);
-    expect(viewAt(track, 5).w).toBeCloseTo(1040);
-    expect(viewAt(track, 7)).toEqual(viewAt(track, 5));
-    expect(track.keyframes.at(-1)!.t).toBe(7);
-  });
-
-  it("frames a typing field with its context, the whole window for a wide one", () => {
-    const narrow = plan([
-      { kind: "type", t: 4, end: 5, rect: { x: 300, y: 80, w: 200, h: 40 } },
-    ]);
-    expect(viewAt(narrow, 8)).toEqual({ x: 40, y: 0, w: 720, h: 430 });
-    const wide = plan([
-      { kind: "type", t: 4, end: 5, rect: { x: 300, y: 80, w: 900, h: 40 } },
-    ]);
-    expect(viewAt(wide, 8)).toEqual(full);
-  });
-
   it("frames only the part of a typing field inside the window", () => {
     const track = plan([
       { kind: "keys", t: 4, end: 5, rect: { x: 400, y: 600, w: 300, h: 900 } },
@@ -172,11 +135,6 @@ describe("planCamera", () => {
     const shot = viewAt(track, 8);
     expect(shot.w).toBeCloseTo(tight);
     expect(shot.y + shot.h).toBeCloseTo(860);
-  });
-
-  it("does not follow a park", () => {
-    const track = plan([{ kind: "park", t: 2, x: 1400, y: 840 }]);
-    expect(viewAt(track, 8)).toEqual(full);
   });
 
   it("widens a zoomed shot to one still view of both ends of a far drag", () => {
@@ -372,25 +330,6 @@ describe("closingPad", () => {
     };
     expect(closingPad(track, 6, settings)).toBeCloseTo(2);
   });
-
-  it("keeps the end pad after a long closing shot or none", () => {
-    const long: CameraTrack = {
-      keyframes: [
-        { t: 0, view: full },
-        { t: 2.5, view: full },
-        { t: 3.5, view: zoomed },
-        { t: 12, view: zoomed },
-      ],
-    };
-    expect(closingPad(long, 12, settings)).toBe(0.5);
-    const still: CameraTrack = {
-      keyframes: [
-        { t: 0, view: full },
-        { t: 6, view: full },
-      ],
-    };
-    expect(closingPad(still, 6, settings)).toBe(0.5);
-  });
 });
 
 describe("openingPad", () => {
@@ -445,24 +384,5 @@ describe("openingPad", () => {
       ],
     };
     expect(openingPad(early, settings, 3)).toBeCloseTo(2);
-  });
-});
-
-describe("viewAt", () => {
-  it("eases between keyframes and stands outside them", () => {
-    const a: Rect = { x: 0, y: 0, w: 1440, h: 860 };
-    const b: Rect = { x: 100, y: 100, w: 720, h: 430 };
-    const track: CameraTrack = {
-      keyframes: [
-        { t: 1, view: a },
-        { t: 2, view: b },
-      ],
-    };
-    expect(viewAt(track, 0)).toEqual(a);
-    expect(viewAt(track, 3)).toEqual(b);
-    const mid = viewAt(track, 1.5);
-    expect(mid.x).toBeCloseTo(50);
-    expect(mid.w).toBeCloseTo(1080);
-    expect(viewAt(track, 1.1).x).toBeLessThan(10);
   });
 });

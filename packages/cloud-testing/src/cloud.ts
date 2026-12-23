@@ -79,6 +79,8 @@ export interface Cloud extends AsyncDisposable {
   ) => void;
   readonly putFile: (accountId: string, file: NewFile) => FakeFile;
   readonly removeFile: (accountId: string, key: string) => void;
+  /** Method and path of each api request, without preflights. */
+  readonly apiRequests: () => readonly string[];
   readonly endRefreshReuse: () => Promise<void>;
   readonly expireRotatedRefresh: () => Promise<void>;
   readonly endSignIns: (accountId: string) => Promise<number>;
@@ -163,7 +165,13 @@ export async function startCloud({
     );
   };
   accountServer.handle(withCors(allowedOrigins, ACCOUNT_CORS, refusingTokens));
-  apiServer.handle(withCors(allowedOrigins, API_CORS, api.handler));
+  const apiRequests: string[] = [];
+  apiServer.handle(
+    withCors(allowedOrigins, API_CORS, (request) => {
+      apiRequests.push(`${request.method} ${new URL(request.url).pathname}`);
+      return api.handler(request);
+    }),
+  );
   filesServer.handle(
     withCors(
       allowedOrigins,
@@ -224,6 +232,7 @@ export async function startCloud({
       const entry = entryOf(accountId);
       entry.files = entry.files.filter((stored) => stored.key !== key);
     },
+    apiRequests: () => [...apiRequests],
     endRefreshReuse: auth.endRefreshReuse,
     expireRotatedRefresh: auth.expireRotatedRefresh,
     endSignIns: auth.endSignIns,

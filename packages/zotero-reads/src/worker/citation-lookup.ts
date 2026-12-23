@@ -17,6 +17,7 @@ import {
 } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { logText } from "@zotlit/shared/log-text";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { CitekeySnapshot } from "./citekey-snapshot.ts";
@@ -123,7 +124,11 @@ export const makeCitationLookup = Effect.fnUntraced(function* (
       }),
     );
     yield* Effect.logDebug("Citation lookup published").pipe(
-      Effect.annotateLogs({ revision, retained, database }),
+      Effect.annotateLogs({
+        revision: logText("id", revision),
+        retained,
+        database,
+      }),
       withLogCategory("citation-index"),
     );
   });

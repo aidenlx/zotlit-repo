@@ -48,6 +48,7 @@ import type {
   WaveReport,
   WriterOptions,
 } from "@zotlit/db/replica";
+import { failureFacts } from "@zotlit/shared/log-text";
 import { withLogCategory } from "@zotlit/shared/logging";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 import type {
@@ -208,8 +209,8 @@ function groupReadTimes(
   );
 }
 
-export function libraryKey(library: RemoteLibrary): string {
-  return `${library.type}:${library.id}`;
+export function libraryKey(library: RemoteLibrary) {
+  return `${library.type}:${library.id}` as const;
 }
 
 function readsGroup(key: WebApiKey, groupID: number): boolean {
@@ -892,7 +893,10 @@ const syncLibrary = Effect.fnUntraced(function* (
       Effect.catch((error) =>
         Effect.as(
           Effect.logWarning("The library could not be downloaded").pipe(
-            Effect.annotateLogs({ library: label, error: error.message }),
+            Effect.annotateLogs({
+              library: label,
+              failure: failureFacts(error),
+            }),
             Effect.andThen(
               Effect.sync(() =>
                 run.onLibraryCount?.({

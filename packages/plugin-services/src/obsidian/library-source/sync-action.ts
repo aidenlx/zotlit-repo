@@ -29,17 +29,21 @@ export function syncActionOf(
   const { status } = view;
   const keyRefused =
     status.kind === "running" &&
+    !status.withoutKey &&
     !status.sync.syncing &&
     status.sync.problem?._tag === "key-invalid";
   const tap =
-    status.kind === "no-key" || keyRefused
+    status.kind === "no-key" ||
+    status.kind === "off" ||
+    status.kind === "other-user" ||
+    keyRefused
       ? "open-settings"
       : view.actions.syncNow
         ? "sync"
         : null;
   return {
     title:
-      status.kind === "no-key"
+      status.kind === "no-key" && !status.hidden
         ? m.library_view_sync_add_key()
         : keyRefused
           ? m.library_view_sync_check_key()

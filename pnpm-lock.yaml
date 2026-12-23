@@ -441,6 +441,9 @@ importers:
       '@zotlit/search-tokenizer':
         specifier: workspace:*
         version: link:../../packages/search-tokenizer
+      '@zotlit/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@zotlit/sqlite':
         specifier: workspace:*
         version: link:../../packages/sqlite

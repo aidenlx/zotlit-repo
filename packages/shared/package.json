@@ -28,6 +28,7 @@
     "./ini": "./src/ini.ts",
     "./json": "./src/json.ts",
     "./log-formatter": "./src/log-formatter.ts",
+    "./log-text": "./src/log-text.ts",
     "./logging": "./src/logging.ts",
     "./platform": "./src/platform.ts",
     "./retry-delay": "./src/retry-delay.ts",

@@ -19,6 +19,7 @@ import {
 } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
+import { logText } from "@zotlit/shared/log-text";
 import type { RetryDelay, RetryResponse } from "@zotlit/shared/retry-delay";
 import {
   decodeRetryResponse,
@@ -295,6 +296,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
     request: WebApiRead<A, E>,
   ): Effect.fn.Return<A, WebApiError | ReplicaStorageError> {
     const { path } = request;
+    const route = logText("route", path);
     let throttledAttempts = 0;
     let transientAttempts = 0;
     const retryTransient = Effect.fnUntraced(function* (status: number | null) {
@@ -303,7 +305,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
       const delay = rateDelayAt(transientAttempts - 1);
       yield* Effect.logDebug(
         "A request to the Zotero Web API failed; it runs again",
-      ).pipe(Effect.annotateLogs({ path, status, seconds: delay / 1000 }));
+      ).pipe(Effect.annotateLogs({ route, status, seconds: delay / 1000 }));
       yield* sleepForRetry(delay);
       return true;
     });
@@ -317,7 +319,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
       const { backoffMs: backoff, retryAfterMs: retryAfter } = response;
       if (backoff !== undefined) {
         yield* Effect.logDebug("The Zotero Web API asked for a pause").pipe(
-          Effect.annotateLogs({ path, seconds: backoff / 1000 }),
+          Effect.annotateLogs({ route, seconds: backoff / 1000 }),
         );
         yield* pause(endpoint, backoff);
       }
@@ -331,7 +333,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
           "The Zotero Web API limited the request rate",
         ).pipe(
           Effect.annotateLogs({
-            path,
+            route,
             status: response.status,
             seconds: delay === undefined ? undefined : delay / 1000,
           }),
