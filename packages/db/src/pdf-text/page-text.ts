@@ -1,6 +1,8 @@
 import type { PageFacts } from "#pdf-record/index.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
+import { regex } from "@zotlit/config/regex";
+
 /** The version of what the page index stores: `pageLines`, `pageBody`, `withNextPage` and the printed labels. An index of another version is made again from the records. */
 export const PAGE_RULES_VERSION = 1;
 
@@ -202,15 +204,31 @@ export function pageLines(pages: readonly PageFacts[]): PageLines[] {
 const joinLines = (
   lines: readonly Line[],
   hyphens: readonly number[],
-  lineEnd: (line: Line) => string,
+  lineEnd: (line: Line, next: Line | undefined) => string,
 ): string =>
   lines
-    .map((line) => {
+    .map((line, at) => {
       const start = beforeHyphen(line);
-      if (start === null) return line.text + lineEnd(line);
+      if (start === null) return line.text + lineEnd(line, lines[at + 1]);
       return hyphens.includes(line.place) ? `${start}-` : start;
     })
     .join("");
+
+/** Chinese and Japanese write no space between words. The script extensions include their marks, such as "。". */
+const UNSPACED = "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}]";
+const ENDS_UNSPACED = regex(`${UNSPACED}$`, "u");
+const STARTS_UNSPACED = regex(`^${UNSPACED}`, "u");
+
+const spaceBetween = (
+  { text, endsParagraph }: Line,
+  next: Line | undefined,
+): string =>
+  !endsParagraph &&
+  next !== undefined &&
+  ENDS_UNSPACED.test(text) &&
+  STARTS_UNSPACED.test(next.text)
+    ? ""
+    : " ";
 
 const PAGE_BREAK = "\n";
 const PAGE_BREAK_IN_WORD = "\u{ad}";
@@ -220,7 +238,7 @@ export const pageBody = (
   page: PageFacts,
   { furniture, hyphens }: PageLines,
 ): string =>
-  joinLines(bodyLines(linesOf(page), furniture), hyphens, () => " ").replace(
+  joinLines(bodyLines(linesOf(page), furniture), hyphens, spaceBetween).replace(
     / $/u,
     PAGE_BREAK,
   );

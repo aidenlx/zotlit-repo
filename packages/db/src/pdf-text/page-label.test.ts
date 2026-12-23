@@ -42,15 +42,15 @@ describe("the label of a page", () => {
     ).toEqual([null, null, null]);
   });
 
-  it("is that of the file, or none, where Zotero detects none", () => {
+  it("is none where Zotero detects none, also when the file gives one", () => {
     expect(
       pageLabels(
         printedRecord([["Text"], ["Text"]], {
-          pageLabels: ["i"],
+          pageLabels: ["1", "2"],
           detectedLabels: ["-", ""],
         }),
       ).map(({ fallback }) => fallback),
-    ).toEqual(["i", null]);
+    ).toEqual([null, null]);
   });
 
   it("is the one that Zotero detects, then that of the file, when the pages print no series", () => {

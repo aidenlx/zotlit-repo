@@ -770,6 +770,7 @@
   "search_view_hit_annotation": "标注",
   "search_view_hit_abstract": "摘要",
   "search_view_hit_page": "PDF 正文",
+  "search_view_hit_page_place": "PDF 第 {page} 页",
   "search_view_hit_match": "匹配",
   "search_view_hit_name": "{kind}，{page}",
   "search_view_page": "第 {page} 页",

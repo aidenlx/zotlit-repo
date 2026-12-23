@@ -123,9 +123,6 @@ function pagesState(reading: Reading): SearchIndexState {
     : { _tag: "Building", ...reading };
 }
 
-/** A file can give a page an empty label or "-". */
-const NO_LABEL = /^[\s-]*$/u;
-
 const labelOf = (
   {
     printed,
@@ -324,13 +321,9 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             _tag: "Read",
             pageCount,
             textPages,
-            pageLabels: storedLabels(db, text).map((stored, pageIndex) => {
-              const label = labelOf(
-                { ...stored, pageIndex, pageCount },
-                field.get(itemID),
-              );
-              return label !== null && NO_LABEL.test(label) ? null : label;
-            }),
+            pageLabels: storedLabels(db, text).map((stored, pageIndex) =>
+              labelOf({ ...stored, pageIndex, pageCount }, field.get(itemID)),
+            ),
           };
         });
       }, Effect.scoped);
