@@ -123,6 +123,34 @@
   width: fit-content;
 }
 
+@property --zt-mark-popup-inset-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --zt-mark-popup-inset-bottom {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.popover.zt-pdf-mark-popup {
+  --zt-mark-popup-inset-top: var(--safe-area-inset-top, 0px);
+  --zt-mark-popup-inset-bottom: var(--view-bottom-spacing, 0);
+}
+
+/* The native bar of an iPhone takes touches from 49 px above it, and
+   --view-bottom-spacing clears only 10 px of them. */
+.is-ios.is-phone.has-native-chrome .popover.zt-pdf-mark-popup {
+  --zt-mark-popup-inset-bottom: calc(var(--view-bottom-spacing, 0px) + 40px);
+}
+
+/* On Android, that bar starts 16 px above --view-bottom-spacing. */
+.is-android.is-phone.has-native-chrome .popover.zt-pdf-mark-popup {
+  --zt-mark-popup-inset-bottom: calc(var(--view-bottom-spacing, 0px) + 16px);
+}
+
 .popover.zt-pdf-mark-popup[data-zt-covered] {
   display: none;
 }

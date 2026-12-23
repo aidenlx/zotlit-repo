@@ -10,6 +10,7 @@ import { MarkPopupHost } from "./mark-popup-host.ts";
 import { update } from "./reader-surface-model.ts";
 import {
   captureSelection,
+  ingestAnnotationState,
   ingestRecords,
   selectMark,
   setCommenting,
@@ -20,6 +21,7 @@ import {
   readerSurface,
   toolColors,
 } from "#__fixtures__/pdf-annotation-editor.ts";
+import { IDLE } from "#obsidian/annotation-repository/write.ts";
 
 const NOW = Temporal.Instant.from("2026-09-17T10:00:00Z");
 
@@ -69,6 +71,7 @@ function host() {
   const popupHost = new MarkPopupHost({
     parent,
     doc: () => document,
+    viewEl: document.body,
     surface,
     shown: () => {
       reads.shown++;
@@ -148,7 +151,7 @@ it("tells the create variant its anchor left the screen, so it can drop its sele
   expect(h.selected.unanchored).not.toHaveBeenCalled();
 });
 
-it("keeps the comment editor while the keyboard of a phone covers its mark", () => {
+it("keeps the comment editor while the keyboard of a phone covers its mark, also when the annotation changes", () => {
   using h = host();
   update(h.surface, selectMark("WORD2222"));
   update(h.surface, setCommenting(true));
@@ -157,6 +160,20 @@ it("keeps the comment editor while the keyboard of a phone covers its mark", () 
   document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
   h.selected.moveTo(null);
   h.host.sync();
+  expect(h.popup()).toBe(editor);
+
+  update(h.surface, ingestRecords([{ ...WORD, comment: "saved" }, LINE]));
+  update(
+    h.surface,
+    ingestAnnotationState("WORD2222", {
+      mutation: IDLE,
+      unsent: { kind: "waiting", onlyCopy: false },
+      textDrafts: { comment: null, text: null },
+      tagDraft: null,
+      hidden: false,
+      gone: false,
+    }),
+  );
   expect(h.popup()).toBe(editor);
 
   document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "0px");
