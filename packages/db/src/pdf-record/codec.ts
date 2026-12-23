@@ -7,6 +7,7 @@ import type {
   PageStructureRecord,
   ReadPage,
   Rect,
+  TextSpan,
 } from "./types.ts";
 
 const PART_PAGES = 32;
@@ -41,6 +42,10 @@ interface StoredLines {
   readonly rotation: readonly number[];
   readonly fill: readonly (number | null)[];
   readonly mcid: readonly number[];
+  readonly sup: readonly (readonly [
+    line: number,
+    spans: readonly TextSpan[],
+  ])[];
 }
 
 function toStoredLines(lines: readonly LineFacts[]): StoredLines {
@@ -67,12 +72,14 @@ function toStoredLines(lines: readonly LineFacts[]): StoredLines {
     rotation: lines.map(({ rotation }) => rotation),
     fill: lines.map(({ fill }) => fill),
     mcid: toDeltas(lines.map(({ mcid }) => mcid ?? -1)),
+    sup: lines.flatMap(({ sup }, at) => (sup ? [[at, sup] as const] : [])),
   };
 }
 
 function fromStoredLines(stored: StoredLines): LineFacts[] {
   const baselines = fromDeltas(stored.baseline);
   const mcids = fromDeltas(stored.mcid);
+  const sups = new Map(stored.sup);
   return stored.text
     .split("\n")
     .slice(0, -1)
@@ -80,6 +87,7 @@ function fromStoredLines(stored: StoredLines): LineFacts[] {
       const ends = Number(stored.ends[at]);
       const baseline = baselines[at]!;
       const left = stored.left[at]!;
+      const sup = sups.get(at);
       const bottom = baseline - stored.baselineAboveBottom[at]!;
       return {
         text,
@@ -97,6 +105,7 @@ function fromStoredLines(stored: StoredLines): LineFacts[] {
         baseline: baseline / 10,
         fill: stored.fill[at]!,
         mcid: mcids[at] === -1 ? null : mcids[at]!,
+        ...(sup && { sup }),
       };
     });
 }
