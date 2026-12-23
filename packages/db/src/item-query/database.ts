@@ -141,6 +141,7 @@ export const ITEM_QUERY_READERS = [
   "scan-page",
   "candidate-set",
   "max-item-id",
+  "creator-sweep-window",
   "text-sweep-window",
   "universe-rows",
   "field-vocabulary",

@@ -378,6 +378,18 @@ const PLAN_PATHS: readonly {
     },
   },
   {
+    name: "a sweep of the creators of papers",
+    expectedFallback: null,
+    request: {
+      filter: 'creators.filter(value.icontains("lovelace")).length > 0',
+      fields: [],
+      sort: [],
+      limit: 10,
+    },
+    result: { returnedCount: 0, truncated: false },
+    reads: { "creator-sweep-window": [0, 0] },
+  },
+  {
     name: "Item lastRead sort",
     attachment: true,
     relation: true,

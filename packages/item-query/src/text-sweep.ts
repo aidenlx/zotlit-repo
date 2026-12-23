@@ -5,12 +5,22 @@ import {
   ItemQueryDatabase,
   readTextSweepWindow,
 } from "@zotlit/db/item-query";
-import type { TextSweepCandidateLeaf } from "@zotlit/db/item-query";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 
 import type { CandidateFallback, CandidateSources } from "./candidate-plan.ts";
+import type { CandidatePageReader } from "./dataset.ts";
 import { isStoredStringField } from "./fields.ts";
 import type { FilterNode } from "./filter-plan.ts";
+
+/** A read of the whole Library in windows of Item IDs. */
+export interface LibrarySweep {
+  readonly kind: "text" | "creators";
+  /** Two sweeps of one kind with one key read the same items. */
+  readonly key: readonly unknown[];
+  readonly readWindow: (
+    page: Required<Parameters<CandidatePageReader>[0]>,
+  ) => ReturnType<CandidatePageReader>;
+}
 
 export function textSweepPattern(text: string): string | null {
   let pattern = "%";
@@ -29,7 +39,7 @@ export function textSweepPattern(text: string): string | null {
 export function lowerTextSweep(
   node: FilterNode<never>,
   { vocabulary }: CandidateSources,
-): TextSweepCandidateLeaf | null {
+): LibrarySweep | null {
   if (
     !vocabulary ||
     node.kind !== "method" ||
@@ -44,13 +54,14 @@ export function lowerTextSweep(
   )
     return null;
   const pattern = textSweepPattern(node.args[0].value);
-  return pattern === null
-    ? null
-    : {
-        kind: "text-sweep",
-        fieldIDs: vocabulary.fieldIDsOf(node.subject.name),
-        pattern,
-      };
+  if (pattern === null) return null;
+  const fieldIDs = vocabulary.fieldIDsOf(node.subject.name);
+  const leaf = { kind: "text-sweep", fieldIDs, pattern } as const;
+  return {
+    kind: "text",
+    key: [fieldIDs, pattern],
+    readWindow: (page) => readTextSweepWindow({ ...page, leaf }),
+  };
 }
 
 export interface SweepScope {
@@ -61,7 +72,7 @@ export interface SweepScope {
 
 interface SweepRequest extends SweepScope {
   readonly libraryID: number;
-  readonly leaf: TextSweepCandidateLeaf;
+  readonly sweep: LibrarySweep;
   readonly limit: number;
 }
 
@@ -76,16 +87,15 @@ const lastSweep = new Map<
   }
 >();
 
-export const readTextSweep = Effect.fnUntraced(function* (
+export const readLibrarySweep = Effect.fnUntraced(function* (
   request: SweepRequest,
 ) {
   const { libraryRevision, budgetBytes } = yield* ItemQueryDatabase;
   if (!libraryRevision) return yield* scan(request);
   const revision = libraryRevision(request.libraryID);
-  const { fieldIDs, pattern } = request.leaf;
   const key = JSON.stringify([
-    fieldIDs,
-    pattern,
+    request.sweep.kind,
+    request.sweep.key,
     request.limit,
     request.libraryRows,
     request.sparseRatio,
@@ -126,7 +136,7 @@ export const readTextSweep = Effect.fnUntraced(function* (
 
 const scan = Effect.fnUntraced(function* ({
   libraryID,
-  leaf,
+  sweep,
   limit,
   maxItemID,
   libraryRows,
@@ -137,9 +147,8 @@ const scan = Effect.fnUntraced(function* ({
   const windows = Math.ceil(maxItemID / ITEM_ID_WINDOW_SIZE);
   const candidates: number[] = [];
   for (let window = 0; window < windows; window++) {
-    const ids = yield* readTextSweepWindow({
+    const ids = yield* sweep.readWindow({
       libraryID,
-      leaf,
       afterItemID: window * ITEM_ID_WINDOW_SIZE,
       limit: limit - candidates.length,
     });

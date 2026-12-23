@@ -4,7 +4,6 @@ import { Context } from "effect";
 import type { Attachment } from "@zotlit/db";
 import type {
   ParentCandidates,
-  TextSweepCandidateLeaf,
   ParentCandidateLeaf,
   ParentItemsLeaf,
   ItemQueryDatabase,
@@ -41,6 +40,7 @@ import type {
   SortSpec,
 } from "./request.ts";
 import type { DatasetSearch, SearchKind } from "./search.ts";
+import type { LibrarySweep } from "./text-sweep.ts";
 
 export function fieldRoot(name: string): string {
   return name.split(".")[0]!.split("[")[0]!;
@@ -100,7 +100,7 @@ export interface CandidateDataset<Leaf = ParentCandidateLeaf> {
   readonly lowerSweep?: (
     node: FilterNode<never>,
     sources: CandidateSources,
-  ) => TextSweepCandidateLeaf | null;
+  ) => LibrarySweep | null;
   readonly readCandidate: (
     page: Parameters<CandidatePageReader>[0] & { leaf: Leaf },
   ) => ReturnType<CandidatePageReader>;

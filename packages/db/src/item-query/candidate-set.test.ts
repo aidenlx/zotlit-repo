@@ -14,6 +14,7 @@ import { sql } from "@zotlit/sqlite";
 import {
   ItemQueryDatabase,
   readCandidateSet,
+  readCreatorSweepWindow,
   readTextSweepWindow,
   readCollectionPaths,
   readFieldVocabulary,
@@ -511,4 +512,33 @@ it("reads a text window on the itemData primary key without a temporary B-tree",
   const tables = details.filter((detail) => detail.startsWith("SEARCH "));
   expect(tables[1]).toContain("SEARCH v USING INTEGER PRIMARY KEY");
   expect(tables[2]).toContain("SEARCH i USING INTEGER PRIMARY KEY");
+});
+
+it("reads a creator window by Item ID, and each creator by its ID", () => {
+  using scenario = openScenarioDatabase(connectClient);
+  const statements: Sql[] = [];
+  scenario.db = connectClient(scenario.sqlite, (statement) => {
+    statements.push(statement);
+  });
+  const ids = runOk(
+    scenario,
+    readCreatorSweepWindow({
+      libraryID: personal.libraryID,
+      pattern: "%ada%lovelace%",
+      named: (name) => name === "Zoë Ünal",
+      afterItemID: 0,
+    }),
+  );
+  expect(keysOf(scenario, ids)).toEqual(["ART2FULL", "CNF2TEXT", "UNI2CDE2"]);
+  const statement = statements.at(-1)!;
+  const tables = scenario.sqlite
+    .prepare(`EXPLAIN QUERY PLAN ${statement.text}`)
+    .all(...statement.values)
+    .map((row) => String(row.detail))
+    .filter((detail) => /^(?:SEARCH|SCAN) /.test(detail));
+  expect(tables[0]).toMatch(/^SEARCH ic USING .*\(itemID>\? AND itemID<\?\)$/);
+  expect(tables.slice(1)).toEqual([
+    "SEARCH creators USING INTEGER PRIMARY KEY (rowid=?)",
+    "SEARCH i USING INTEGER PRIMARY KEY (rowid=?)",
+  ]);
 });
