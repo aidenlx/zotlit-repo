@@ -1,28 +1,44 @@
 import type { SearchReading } from "#core/search-input/field.ts";
 
 import type { FilterTree } from "@zotlit/filter-expression";
-import { filterGroup } from "@zotlit/filter-expression";
+import { filterGroup, topLevelParts } from "@zotlit/filter-expression";
 import { readSearch } from "@zotlit/item-query";
 import type {
   FilterFieldKind,
   FilterOperator,
 } from "@zotlit/template-workbench/core/filter-fields/index.ts";
 import {
+  annotationFields,
   filterFields,
   formatFilterRow,
+  formatOneAnnotation,
   parseFilterRow,
 } from "@zotlit/template-workbench/core/filter-fields/index.ts";
 
 import type { QueryFile, QueryFileDataset } from "./query-file.ts";
 import { allViewsDataset, withFilters, withViewSearch } from "./query-file.ts";
-import { topLevelParts } from "./search-query-file.ts";
 import { searchHasWord } from "./view-search.ts";
 
-const PAPER_KINDS: Partial<Record<FilterFieldKind, FilterFieldKind>> = {
-  "match-color": "annotation-color",
-  "field:match.color": "annotation-color",
-  "match-tags": "tag-line",
+/** The condition that says the same of the paper, and the one of a group about one annotation. */
+const MATCH_KINDS: Partial<
+  Record<
+    FilterFieldKind,
+    { readonly paper: FilterFieldKind; readonly annotation: FilterFieldKind }
+  >
+> = {
+  "match-color": { paper: "annotation-color", annotation: "color" },
+  "field:match.color": {
+    paper: "annotation-color",
+    annotation: "field:color",
+  },
+  "match-tags": { paper: "tag-line", annotation: "tag-line" },
 };
+
+const EXCLUDES: ReadonlySet<FilterOperator> = new Set([
+  "is-not",
+  "does-not-contain",
+  "does-not-contain-any",
+]);
 
 const PAPER_OPERATORS: Partial<Record<FilterOperator, FilterOperator>> = {
   is: "contains",
@@ -30,14 +46,45 @@ const PAPER_OPERATORS: Partial<Record<FilterOperator, FilterOperator>> = {
   "is-not": "does-not-contain",
 };
 
-/** A condition on the match stops a view whose search has no word (`match-without-search`), so its color or tag becomes one of the paper. */
-function withoutMatch(condition: string, dataset: QueryFileDataset): string {
+/** A condition on the match stops a view whose search has no word (`match-without-search`), so its color or tag becomes one of the paper. A color and the conditions beside it are true of one match, so they become one group about one annotation, as the search writes them with no word. */
+function withoutMatch(
+  rows: readonly FilterTree[],
+  dataset: QueryFileDataset,
+): readonly FilterTree[] {
   const fields = filterFields(dataset, { search: true });
-  const row = parseFilterRow(condition, fields);
-  const kind = row && PAPER_KINDS[row.kind];
-  if (!row || !kind) return condition;
-  const operator = PAPER_OPERATORS[row.operator] ?? row.operator;
-  return formatFilterRow({ ...row, kind, operator }, fields) ?? condition;
+  const read = rows.map((tree) => {
+    const row = typeof tree === "string" ? parseFilterRow(tree, fields) : null;
+    const kinds = row && MATCH_KINDS[row.kind];
+    return { tree, match: kinds ? { row, kinds } : null };
+  });
+  const included = read
+    .flatMap(({ match }) => match ?? [])
+    .filter(({ row }) => !EXCLUDES.has(row.operator));
+  const tags = included.filter(({ row }) => row.kind === "match-tags");
+  const colors = included.filter((match) => !tags.includes(match));
+  const joint =
+    colors.length > 0 && included.length > 1 ? [...colors, ...tags] : [];
+  return read.flatMap(({ tree, match }): FilterTree[] => {
+    if (!match) return [tree];
+    const { row, kinds } = match;
+    if (!joint.includes(match)) {
+      const operator = PAPER_OPERATORS[row.operator] ?? row.operator;
+      return [
+        formatFilterRow({ ...row, kind: kinds.paper, operator }, fields) ??
+          tree,
+      ];
+    }
+    if (match !== included[0]) return [];
+    const inside = annotationFields(dataset);
+    return [
+      formatOneAnnotation(
+        joint.flatMap(
+          ({ row, kinds }) =>
+            formatFilterRow({ ...row, kind: kinds.annotation }, inside) ?? [],
+        ),
+      ),
+    ];
+  });
 }
 
 const rowsOf = (filters: FilterTree | undefined): readonly FilterTree[] => {
@@ -56,10 +103,8 @@ export function withSearch(
   const next = withViewSearch(file, place, text);
   if (searchHasWord(text)) return next;
   const rows = rowsOf(filters);
-  const and = rows.map((row) =>
-    typeof row === "string" ? withoutMatch(row, from) : row,
-  );
-  return and.every((row, at) => row === rows[at])
+  const and = withoutMatch(rows, from);
+  return and.length === rows.length && and.every((row, at) => row === rows[at])
     ? next
     : withFilters(next, place, { and });
 }

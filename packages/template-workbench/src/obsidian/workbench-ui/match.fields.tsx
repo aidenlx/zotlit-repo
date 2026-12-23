@@ -18,11 +18,7 @@ import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import { useContainerName } from "./host.tsx";
 import { ChipInput } from "./match.chips.tsx";
-import type {
-  MatchConditionKind,
-  MatchVocabulary,
-  RowCondition,
-} from "./match.draft.ts";
+import type { MatchConditionKind, MatchVocabulary } from "./match.draft.ts";
 import { MatchInput } from "./match.input.tsx";
 import { MatchSelect } from "./match.rows.tsx";
 
@@ -36,6 +32,7 @@ import {
   withHeldChoice,
   withOperator,
 } from "#core/filter-fields/fields.ts";
+import { annotationFields } from "#core/filter-fields/one-annotation.ts";
 
 const matchControl = cn(
   "zt:min-w-0 zt:max-w-full zt:[div&]:flex zt:[div&]:flex-col",
@@ -396,7 +393,8 @@ function FieldIcon({ field }: { field: FilterField }) {
   );
 }
 
-function kindLabel(kind: FilterFieldKind): string {
+function kindLabel({ kind, tagLists }: FilterField): string {
+  if (tagLists) return m.workbench_filter_field_annotation_tag_line();
   if (isDatasetFieldKind(kind)) return kind.slice("field:".length);
   return kind.startsWith("custom:")
     ? kind.slice("custom:".length)
@@ -413,20 +411,40 @@ export function filterVocabulary(
     icon,
     extra = [],
     search = false,
+    annotationGroups = false,
   }: {
     values: FilterValues;
-    issue?: (
-      condition: RowCondition<FilterRow>,
-      path: readonly number[],
-    ) => string | null;
+    issue?: MatchVocabulary<FilterRow>["issue"];
     fault?: MatchVocabulary<FilterRow>["fault"];
     label?: (field: FilterField) => string | null | undefined;
     icon?: (field: FilterField) => ReactNode;
     extra?: readonly FilterField[];
     search?: boolean;
+    annotationGroups?: boolean;
   },
 ): MatchVocabulary<FilterRow> {
-  const fields = [...filterFields(dataset, { search }), ...extra];
+  const options = { values, label, icon };
+  const inside = annotationGroups ? annotationFields(dataset) : [];
+  return {
+    ...conditionsOf([...filterFields(dataset, { search }), ...extra], options),
+    ...(issue ? { issue } : {}),
+    ...(fault ? { fault } : {}),
+    ...(inside.length > 0 && { annotation: conditionsOf(inside, options) }),
+  };
+}
+
+function conditionsOf(
+  fields: readonly FilterField[],
+  {
+    values,
+    label,
+    icon,
+  }: {
+    values: FilterValues;
+    label?: (field: FilterField) => string | null | undefined;
+    icon?: (field: FilterField) => ReactNode;
+  },
+): Pick<MatchVocabulary<FilterRow>, "kinds" | "newKind"> {
   let last: { text: string; row: FilterRow | null } | undefined;
   const parsed = (text: string) => {
     if (last?.text !== text) last = { text, row: parseFilterRow(text, fields) };
@@ -434,7 +452,7 @@ export function filterVocabulary(
   };
   const kinds = fields.map((field): MatchConditionKind<FilterRow> => ({
     kind: field.kind,
-    label: label?.(field) ?? field.label ?? kindLabel(field.kind),
+    label: label?.(field) ?? field.label ?? kindLabel(field),
     icon: icon ? icon(field) : <FieldIcon field={field} />,
     detail: KIND_DETAILS[field.kind]?.() ?? field.path,
     ...(field.searchTerms && { searchTerms: field.searchTerms }),
@@ -456,11 +474,5 @@ export function filterVocabulary(
       />
     ),
   }));
-  const first = fields[0]!.kind;
-  return {
-    kinds,
-    newKind: first,
-    ...(issue ? { issue } : {}),
-    ...(fault ? { fault } : {}),
-  };
+  return { kinds, newKind: fields[0]!.kind };
 }

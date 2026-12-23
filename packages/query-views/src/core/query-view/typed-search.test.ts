@@ -143,35 +143,69 @@ describe("acceptSearch", () => {
 });
 
 describe("withSearch", () => {
-  it("writes the conditions on the match as conditions on the paper when the last word goes", () => {
-    const file = fileOf(`    search: memory
-    filters:
-      and:
-        - match.colorName == "red"
-        - (match.colorName == "red" || match.colorName == "blue")
-        - match.colorName != "red"
-        - match.color == "#ff6666"
-        - "!match.tags.containsAny(\\"a\\", \\"b\\")"
-        - title.icontains("a")
-`);
-    expect(withSearch(file, 0, "attention").views[0]!.filters).toEqual(
-      file.views[0]!.filters,
+  const withRows = (rows: readonly string[]) =>
+    fileOf(
+      `    search: memory\n    filters:\n      and:\n${rows
+        .map((row) => `        - ${JSON.stringify(row)}\n`)
+        .join("")}`,
     );
+  const LAST_WORD: readonly (readonly [string, string])[] = [
+    ['match.colorName == "red"', 'hasColor("red")'],
+    [
+      '(match.colorName == "red" || match.colorName == "blue")',
+      'hasColor("red", "blue")',
+    ],
+    ['match.color == "#ff6666"', 'hasColor("#ff6666")'],
+    ['match.colorName != "red"', '!hasColor("red")'],
+    ['match.tags.contains("a")', 'hasTag("a")'],
+    ['!match.tags.containsAny("a", "b")', '!hasTag("a", "b")'],
+    ['title.icontains("a")', 'title.icontains("a")'],
+  ];
+
+  it.each(LAST_WORD)(
+    "writes %s as %s when the last word goes",
+    (before, after) => {
+      const file = withRows([before]);
+      expect(withSearch(file, 0, "attention").views[0]!.filters).toEqual(
+        file.views[0]!.filters,
+      );
+      expect(withSearch(file, 0, "").views[0]!.filters).toEqual({
+        and: [after],
+      });
+    },
+  );
+
+  it("keeps a color and the tags of the match on one annotation when the last word goes", () => {
+    const file = withRows([
+      'match.tags.contains("a")',
+      'title.icontains("a")',
+      'match.colorName != "red"',
+      'match.colorName == "yellow"',
+      'match.tags.containsAny("b", "c")',
+    ]);
+    expect(withSearch(file, 0, "").views[0]!.filters).toEqual({
+      and: [
+        'annotations.filter(value.colorName == "yellow" && (value.tags.contains("a") || value.attachment.tags.contains("a") || tags.contains("a")) && (value.tags.containsAny("b", "c") || value.attachment.tags.containsAny("b", "c") || tags.containsAny("b", "c"))).length > 0',
+        'title.icontains("a")',
+        '!hasColor("red")',
+      ],
+    });
+  });
+
+  it("keeps two tags of the match as two conditions when the last word goes", () => {
+    const file = withRows([
+      'match.tags.contains("a")',
+      'match.tags.contains("b")',
+    ]);
+    expect(withSearch(file, 0, "").views[0]!.filters).toEqual({
+      and: ['hasTag("a")', 'hasTag("b")'],
+    });
+  });
+
+  it("keeps an or group when the last word goes", () => {
     const group = fileOf("    filters:\n      or:\n        - a\n        - b\n");
     expect(withSearch(group, 0, "").views[0]!.filters).toEqual({
       or: ["a", "b"],
-    });
-    expect(withSearch(file, 0, "").views[0]).toMatchObject({
-      filters: {
-        and: [
-          'hasColor("red")',
-          'hasColor("red", "blue")',
-          '!hasColor("red")',
-          'hasColor("#ff6666")',
-          '!hasTag("a", "b")',
-          'title.icontains("a")',
-        ],
-      },
     });
   });
 });
