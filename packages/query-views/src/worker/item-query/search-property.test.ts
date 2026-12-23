@@ -15,13 +15,7 @@ import {
   ITEMS,
   ItemQueryError,
 } from "@zotlit/item-query";
-import { searchFold } from "@zotlit/shared/search-fold";
-import {
-  isSearchGroup,
-  parseSearch,
-  SEARCH_KEYS,
-} from "@zotlit/shared/search-string";
-import type { SearchGroup } from "@zotlit/shared/search-string";
+import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
 import {
   filterFields,
   parseFilterRow,
@@ -43,6 +37,7 @@ import {
   searchStrings,
 } from "#__fixtures__/item-query/search-generators.ts";
 import {
+  askedGroups,
   readOracleUnits,
   readTrashed,
   rowOf,
@@ -57,14 +52,6 @@ import {
   openSearchDatabase,
   searchReads,
 } from "#__fixtures__/item-query/search-scenario.ts";
-
-const WORD = /[\p{Alphabetic}\p{N}]/u;
-
-const wordGroups = (groups: readonly SearchGroup[]): SearchGroup[] =>
-  groups.flatMap((group) => {
-    const kept = group.filter((term) => WORD.test(searchFold(term.text)));
-    return isSearchGroup(kept) ? [kept] : [];
-  });
 
 function filterParts(text: string): string[] {
   const parts: string[] = [];
@@ -197,7 +184,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
               const rows = yield* universe(filter);
               if (rows === null) continue;
               const read = parseSearch(words, []);
-              const terms = wordGroups(read.terms);
+              const terms = askedGroups(read.terms, tokens);
               const withWords = terms.length > 0;
               const fields = withWords ? ["matchCount", "matches"] : [];
               const answer = yield* reads.query(dataset, {

@@ -19,6 +19,10 @@ export {
   writeUnitStep,
 } from "./units.ts";
 export {
+  boundedPhrase,
+  isBroadWord,
+  joinedForm,
+  phraseForms,
   readUnitIndexMeta,
   unitBuildProgress,
   unitMatch,
@@ -29,6 +33,7 @@ export {
   unitTokens,
   unitWindowRanks,
   unitWindowRows,
+  wholeWordMatch,
   type UnitQuery,
   type UnitRank,
   type UnitRow,
@@ -64,6 +69,7 @@ export {
   searchTokens,
   searchHighlights,
   type FieldMatch,
+  type ItemRank,
   type ItemWindowRow,
   type RecentRow,
   type SearchRow,

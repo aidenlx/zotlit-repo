@@ -4,9 +4,12 @@ import { regex } from "@zotlit/config/regex";
 import { resolveIndexedKeyLibraryIn } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import {
+  boundedPhrase,
   hasTermWithPrefix,
+  isBroadWord,
+  joinedForm,
   nearTerms,
-  searchByCitationKeyPrefix,
+  phraseForms,
   searchByZoteroKey,
   searchLibraryGroups,
   searchNewest,
@@ -28,6 +31,8 @@ import type {
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { ReadWith } from "./item-scan.ts";
+import type { CitedRow } from "./paper-keys.ts";
+import { papersWithCitationKey } from "./paper-keys.ts";
 import type { SearchMatches, SearchOptions } from "./query.ts";
 import { cleanQuery, pickRecent, zoteroKeyOf } from "./query.ts";
 
@@ -45,11 +50,6 @@ export interface NewestPaths {
   readonly budget: number;
 }
 
-interface KeyedRow {
-  readonly row: SearchRow;
-  readonly prefix: number;
-}
-
 export interface FullTextHit extends SearchRow {
   readonly matches: SearchMatches;
   readonly fieldMatches: FieldMatch[];
@@ -58,76 +58,30 @@ export interface FullTextHit extends SearchRow {
 
 const RANK_WINDOW = 300;
 const NEWEST_PATHS: NewestPaths = { sparse: 2000, window: 50, budget: 40 };
-const PHRASE_TOKENS = 12;
-const SHORT_WORD = 3;
 const SLIP_MIN = 4;
 const TWO_SLIPS_FROM = 8;
 const LATIN_START = regex("^[a-z]", "u");
-const LEADING_AT = regex("^@", "u");
-const WHITESPACE = regex("\\s", "u");
-const JOINER = regex("^['’ʼ\\-‐‑]$", "u");
-const LATIN_WORD = regex("^\\p{scx=Latin}+$", "u");
 
-const UTF8 = new TextEncoder();
-const FROM_UTF8 = new TextDecoder();
-
-const bounded = (word: string, tokens: readonly SearchToken[]): string => {
-  const last = tokens[PHRASE_TOKENS];
-  return last === undefined
-    ? word
-    : FROM_UTF8.decode(UTF8.encode(word).subarray(0, last[1]));
-};
-
-const phrase = (word: string): string => `"${word.replaceAll('"', '""')}"`;
-
-const clause = (word: string): string =>
-  `(${phrase(word)} OR ${phrase(word)}*)`;
-
-const joinedForm = (
-  word: string,
-  tokens: readonly SearchToken[],
-): string | null => {
-  if (tokens.length < 2) return null;
-  const bytes = UTF8.encode(word);
-  const joined = tokens
-    .slice(1)
-    .every(([, start], index) =>
-      JOINER.test(FROM_UTF8.decode(bytes.subarray(tokens[index]![2], start))),
-    );
-  return joined ? tokens.map(([term]) => term).join("") : null;
-};
+const clause = (text: string, joined: string | null = null): string =>
+  `(${phraseForms({ text, joined, prefix: true })})`;
 
 interface QueryWord {
   readonly text: string;
   readonly tokens: readonly SearchToken[];
 }
 
-const wordClause = ({ text, tokens }: QueryWord): string => {
-  const joined = joinedForm(text, tokens);
-  return joined === null
-    ? clause(text)
-    : `(${phrase(text)} OR ${phrase(text)}* OR ${phrase(joined)} OR ${phrase(joined)}*)`;
-};
+const wordClause = ({ text, tokens }: QueryWord): string =>
+  clause(text, joinedForm(text, tokens));
 
 function tokenizedWords(db: ZoteroDatabase, cleaned: string): QueryWord[] {
   return cleaned.split(" ").flatMap((word) => {
     const tokens = searchTokens(db, word);
-    if (tokens.length === 0) return [];
-    const text = bounded(word, tokens);
-    return [{ text, tokens: text === word ? tokens : searchTokens(db, text) }];
+    return tokens.length === 0 ? [] : [boundedPhrase(word, tokens)];
   });
 }
 
 const isBroad = (words: readonly QueryWord[]): boolean =>
-  words.every(({ tokens }) => {
-    const [token] = tokens;
-    return (
-      token !== undefined &&
-      tokens.length === 1 &&
-      Array.from(token[0]).length < SHORT_WORD &&
-      LATIN_WORD.test(token[0])
-    );
-  });
+  words.every(({ tokens }) => isBroadWord(tokens));
 
 interface Corrected {
   readonly match: string;
@@ -173,7 +127,7 @@ const corrected = Effect.fnUntraced(function* <E>(
     }
     changed = true;
     marked.push(...near);
-    clauses.push(`(${near.map(clause).join(" OR ")})`);
+    clauses.push(`(${near.map((term) => clause(term)).join(" OR ")})`);
   }
   return changed
     ? ({ match: clauses.join(" AND "), words: marked } satisfies Corrected)
@@ -201,7 +155,7 @@ function highlighted(
   {
     keyed,
     ranked,
-  }: { keyed: ReadonlyMap<number, KeyedRow>; ranked: readonly SearchRow[] },
+  }: { keyed: ReadonlyMap<number, CitedRow>; ranked: readonly SearchRow[] },
   { words, limit }: { words: readonly string[]; limit: number },
 ): FullTextHit[] {
   const seen = new Set<number>();
@@ -223,7 +177,7 @@ function highlighted(
       ...row,
       matches: mark?.title ?? [],
       fieldMatches: mark?.fields ?? [],
-      citationKeyPrefix: keyed.get(row.itemID)?.prefix ?? 0,
+      citationKeyPrefix: keyed.get(row.itemID)?.prefixLength ?? 0,
     };
   });
 }
@@ -281,7 +235,6 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
   if (limit <= 0) return [];
   if (query.trim().length === 0) return yield* recentHits(readWith, request);
   const typed = query.replaceAll("\0", "");
-  const pasted = typed.trim().replace(LEADING_AT, "").normalize("NFC");
   const cleaned = cleanQuery(typed).normalize("NFC");
   const scope: SearchScope = { libraryIDs, limit };
   const key = zoteroKeyOf(cleaned);
@@ -298,19 +251,17 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
   const { words, broad, keyed } = yield* readWith((db) => {
     const parsed = tokenizedWords(db, cleaned);
     const broad = isBroad(parsed);
-    const keyed = new Map<number, KeyedRow>();
-    if (!broad) {
-      for (const prefix of new Set([pasted, cleaned]))
-        if (prefix.length > 0 && !WHITESPACE.test(prefix))
-          for (const row of searchByCitationKeyPrefix(db, prefix, scope))
-            if ((keyed.get(row.itemID)?.prefix ?? 0) < prefix.length)
-              keyed.set(row.itemID, { row, prefix: prefix.length });
-    }
-    return { words: parsed, broad, keyed };
+    return {
+      words: parsed,
+      broad,
+      keyed: broad
+        ? new Map<number, CitedRow>()
+        : papersWithCitationKey(db, typed, scope),
+    };
   });
   if (words.length === 0) return [];
   const match = words
-    .map((word) => (broad ? `${phrase(word.text)}*` : wordClause(word)))
+    .map((word) => (broad ? `"${word.tokens[0]![0]}"*` : wordClause(word)))
     .join(" AND ");
   const within = { libraryIDs, limit: limit + keyed.size };
   const read = (text: string, used: readonly string[]) => {
