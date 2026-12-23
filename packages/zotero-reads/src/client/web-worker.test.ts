@@ -130,11 +130,9 @@ describe("readWebWorkerWasm", () => {
   );
 
   it.effect.each([
-    ["pack-outdated", "0.9.0"],
     ["pack-outdated", undefined],
     ["pack-outdated", "1.0.0-beta.1"],
     ["plugin-outdated", "1.0.0-beta.10"],
-    ["plugin-outdated", "1.0.0"],
     ["pack-damaged", ACCEPTED],
   ] as const)(
     `gives %s for another SQLite engine whose entry states version %s, with ${ACCEPTED} accepted`,

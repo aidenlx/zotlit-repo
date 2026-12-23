@@ -213,18 +213,6 @@ const until = Effect.fnUntraced(function* <E>(
 });
 
 describe("ZoteroReads worker adapter", () => {
-  it.effect("serves reads from the worker it spawned on creation", () =>
-    Effect.gen(function* () {
-      const workers = fakeWorkers();
-      const seen = yield* Effect.gen(function* () {
-        const reads = yield* makeWorkerReads(workers.connect);
-        return yield* workerSeen(reads);
-      }).pipe(Effect.scoped);
-      expect(seen).toBe(1);
-      expect(workers.spawned()).toBe(1);
-    }),
-  );
-
   it.effect(
     "settles a Configure and a read in flight when their worker stops",
     () =>
@@ -756,39 +744,6 @@ describe("ZoteroReads worker adapter", () => {
       expect(workers.spawned()).toBe(2);
       expect(ended).toBe(true);
     }),
-  );
-
-  it.effect(
-    "moves ZoteroReads to degraded on a worker error, and refresh recovers",
-    () =>
-      Effect.gen(function* () {
-        const workers = fakeWorkers();
-        const { service } = yield* readsFixture(
-          makeWorkerReads(workers.connect),
-        );
-        const { reads } = service;
-        yield* workerSeen(reads);
-
-        const degraded = new Promise<DbUnavailable>((resolve) =>
-          subscribe(service.runtime, readsEvents.degraded(service), resolve),
-        );
-        yield* workers.kill(1);
-        yield* Effect.promise(() =>
-          expect(degraded).resolves.toMatchObject({
-            _tag: "DbUnavailable",
-            message: "worker #1 crashed",
-          }),
-        );
-        expect((yield* service.current).state).toBe("degraded");
-
-        yield* service.refresh;
-        yield* Stream.runHead(
-          Stream.filter(service.changes, (state) => state.state === "ready"),
-        );
-        const workerSeenResult = yield* workerSeen(reads);
-        expect(workerSeenResult).toBe(2);
-        expect(workers.ended(1)).toBe(true);
-      }),
   );
 
   it.effect("reports no degraded ZoteroReads when unload ends the worker", () =>

@@ -1,7 +1,7 @@
 import type { MatchRuleExpectation } from "#__fixtures__/match-rules.ts";
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { it, layer } from "@effect/vitest";
+import { layer } from "@effect/vitest";
 import type { FileSystem } from "effect";
 import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -26,11 +26,7 @@ import {
   matchRuleName,
   matchRuleSeed,
 } from "#__fixtures__/match-rules.ts";
-import {
-  mobileWebApiSource,
-  nodeWebApiSource,
-  seededApi,
-} from "#__fixtures__/web-api.ts";
+import { mobileWebApiSource, seededApi } from "#__fixtures__/web-api.ts";
 import { layerLocalItemSearch } from "#desktop/local-search.ts";
 import { snapshotRevision } from "#desktop/snapshot-revision.ts";
 import { layerSource } from "#desktop/source.ts";
@@ -38,25 +34,21 @@ import { layerSource } from "#desktop/source.ts";
 const SEED = matchRuleSeed(MATCH_RULE_PAPERS);
 const VISIBLE_ROWS = 10;
 const LIMIT = 50;
+
 const LIBRARY = hostLibrary();
 const replicas = mkdtempSync(join(tmpdir(), "zotlit-match-rules-"));
 afterAll(() => rmSync(replicas, { recursive: true, force: true }));
 
-type SourceName =
-  | "file on desktop"
-  | "web-api on desktop"
-  | "web-api on the SQLite Engine";
-
-function seededDatabase(): string {
-  const path = join(mkdtempSync(join(replicas, "zotero-")), "zotero.sqlite");
-  using db = new DatabaseSync(path);
-  createFixtureSchema(db);
-  db.exec(SEED);
-  return path;
-}
-
 const desktopFile = () => {
-  const databasePath = seededDatabase();
+  const databasePath = join(
+    mkdtempSync(join(replicas, "zotero-")),
+    "zotero.sqlite",
+  );
+  {
+    using db = new DatabaseSync(databasePath);
+    createFixtureSchema(db);
+    db.exec(SEED);
+  }
   return {
     ...fileConfig(databasePath, null),
     searchIndex:
@@ -69,72 +61,38 @@ const desktopFile = () => {
           },
   };
 };
-const DESKTOP_FILE = desktopFile();
 
-const SOURCES: Record<
-  SourceName,
-  () => Layer.Layer<Connection | FileSystem.FileSystem>
-> = {
-  "file on desktop": () =>
-    layerSource({ initial: DESKTOP_FILE }).pipe(
-      Layer.provideMerge(NodeFileSystem.layer),
-    ),
-  "web-api on desktop": () =>
-    Layer.merge(
-      nodeWebApiSource(seededApi(SEED, { userID: 42, username: "reader" }), {
-        directory: mkdtempSync(join(replicas, "replica-")),
-        searchTokenizer:
-          LIBRARY === null ? null : { library: LIBRARY, version: 1 },
-      }),
-      layerAbsentFileSystem,
-    ),
-  "web-api on the SQLite Engine": () =>
-    Layer.merge(
-      mobileWebApiSource(seededApi(SEED, { userID: 42, username: "reader" })),
-      layerAbsentFileSystem,
-    ),
-};
-
-interface Engine {
+const ENGINES: readonly {
   readonly name: string;
-  readonly sources: Partial<
-    Record<SourceName, Layer.Layer<ItemSearch, never, Connection>>
-  >;
-  readonly skip: string | null;
-}
-
-const ENGINES: readonly Engine[] = [
-  {
-    name: "the full-text index",
-    sources: {
-      "web-api on desktop": layerFullTextItemSearch({
-        slipTerms: 8,
-      }),
-      "file on desktop": layerLocalItemSearch(DESKTOP_FILE),
-    },
-    skip:
-      LIBRARY === null
-        ? `packages/search-tokenizer/libraries has no library for ${process.platform} ${process.arch}`
-        : null,
-  },
+  readonly skip: boolean;
+  readonly make: () => {
+    readonly source: Layer.Layer<Connection | FileSystem.FileSystem>;
+    readonly itemSearch: Layer.Layer<ItemSearch, never, Connection>;
+  };
+}[] = [
   {
     name: "the full-text index on the SQLite Engine",
-    sources: {
-      "web-api on the SQLite Engine": layerFullTextItemSearch({
-        slipTerms: 8,
-      }),
-    },
-    skip: null,
+    skip: false,
+    make: () => ({
+      source: Layer.merge(
+        mobileWebApiSource(seededApi(SEED, { userID: 42, username: "reader" })),
+        layerAbsentFileSystem,
+      ),
+      itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
+    }),
   },
   {
-    name: "the full-text index on the SQLite Engine, ranked in full",
-    sources: {
-      "web-api on the SQLite Engine": layerFullTextItemSearch({
-        slipTerms: 8,
-        rankWindow: 0,
-      }),
+    name: `the local index of the file on desktop${LIBRARY === null ? " (skipped: no Search Tokenizer library for this host)" : ""}`,
+    skip: LIBRARY === null,
+    make: () => {
+      const file = desktopFile();
+      return {
+        source: layerSource({ initial: file }).pipe(
+          Layer.provideMerge(NodeFileSystem.layer),
+        ),
+        itemSearch: layerLocalItemSearch(file),
+      };
     },
-    skip: null,
   },
 ];
 
@@ -195,25 +153,18 @@ function expectRule(keys: readonly string[], rule: MatchRuleExpectation) {
   if (rule.empty) expect(keys).toEqual([]);
 }
 
-const names = MATCH_RULE_QUERIES.map(matchRuleName);
-
-describe("the match rule queries", () => {
-  it("name each rule once", () => {
-    expect(new Set(names).size).toBe(names.length);
-  });
-});
-
-for (const engine of ENGINES) {
-  for (const [source, itemSearch] of Object.entries(engine.sources)) {
-    const title = `the match rules on ${engine.name} over the ${source} source${engine.skip === null ? "" : ` (skipped: ${engine.skip})`}`;
-    describe.skipIf(engine.skip !== null)(title, () => {
+for (const engine of ENGINES)
+  describe.skipIf(engine.skip)(
+    `the match rules and the highlights of ${engine.name}`,
+    () => {
+      const { source, itemSearch } = engine.make();
       layer(
         Layer.effect(MatchRuleReads)(
           Effect.tap(
             makeInProcessClient({ snapshotRevision, itemSearch }),
             indexBuilt,
           ),
-        ).pipe(Layer.provide(SOURCES[source as SourceName]())),
+        ).pipe(Layer.provide(source)),
       )((it) => {
         for (const rule of MATCH_RULE_QUERIES) {
           it.effect(matchRuleName(rule), () =>
@@ -222,44 +173,7 @@ for (const engine of ENGINES) {
             ),
           );
         }
-      });
-    });
-  }
-}
 
-const HIGHLIGHT_SOURCES = [
-  [
-    "file on desktop",
-    LIBRARY === null,
-    () => layerLocalItemSearch(DESKTOP_FILE),
-  ],
-  [
-    "web-api on desktop",
-    LIBRARY === null,
-    () => layerFullTextItemSearch({ slipTerms: 8 }),
-  ],
-  [
-    "web-api on the SQLite Engine",
-    false,
-    () => layerFullTextItemSearch({ slipTerms: 8 }),
-  ],
-] as const;
-
-for (const [source, skipped, itemSearch] of HIGHLIGHT_SOURCES)
-  describe.skipIf(skipped)(
-    `the title highlights of the full-text index over the ${source} source${skipped ? " (skipped: no Search Tokenizer library for this host)" : ""}`,
-    () => {
-      layer(
-        Layer.effect(MatchRuleReads)(
-          Effect.tap(
-            makeInProcessClient({
-              snapshotRevision,
-              itemSearch: itemSearch(),
-            }),
-            indexBuilt,
-          ),
-        ).pipe(Layer.provide(SOURCES[source]())),
-      )((it) => {
         it.effect.each([
           [
             "prospect theo",

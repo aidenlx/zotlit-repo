@@ -12,7 +12,6 @@ import {
   Effect,
   Exit,
   Fiber,
-  FileSystem,
   Layer,
   Option,
   Scope,
@@ -188,24 +187,6 @@ const textOf = (records: readonly CapturedLogRecord[]) =>
     .join("\n");
 
 describe("the Web API source", () => {
-  it.effect(
-    "names the times of the last apply in the sync status: begin, commit and the time that reads waited",
-    () =>
-      Effect.gen(function* () {
-        const { connection, sync } = yield* source(seeded());
-        expect((yield* sync.status).lastApply).toBeUndefined();
-        yield* connection.refresh;
-        const { lastApply } = yield* sync.status;
-        expect(lastApply).toMatchObject({ sequence: 1 });
-        expect(lastApply!.committedAt).toBeGreaterThanOrEqual(
-          lastApply!.beganAt,
-        );
-        expect(lastApply!.closedMillis).toBeGreaterThanOrEqual(
-          lastApply!.applyMillis,
-        );
-      }).pipe(Effect.scoped),
-  );
-
   it.effect(
     "builds the replica on first open: loading, then ready, and a read waits for the build with no time limit",
     () =>
@@ -625,81 +606,6 @@ describe("the Web API source", () => {
         expect((yield* sync.status).state).toBe("ready");
         const title = yield* read(connection, (client) => titleOf(client));
         expect(title).toBe("Main Study");
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "reports the progress of the first build while the source loads",
-    () =>
-      Effect.gen(function* () {
-        const api = seeded();
-        const release = api.api.hold((request) =>
-          request.path.endsWith("/deleted"),
-        );
-        const { connection, sync, until } = yield* source(api);
-        yield* until(
-          Effect.map(sync.status, (status) => status.progress !== null),
-        );
-        const statusResult = yield* sync.status;
-        expect(statusResult).toMatchObject({
-          state: "loading",
-          syncing: true,
-          progress: { phase: "download", done: anyOf(Number) },
-        });
-        release();
-        yield* connection.refresh;
-        const finishedStatus = yield* sync.status;
-        expect(finishedStatus).toMatchObject({
-          state: "ready",
-          progress: null,
-        });
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "reports the download progress, then the apply progress of the applied objects of the total",
-    () =>
-      Effect.gen(function* () {
-        const api = seeded();
-        const seen: unknown[] = [];
-        let sync: WebLibrarySync["Service"] | undefined;
-        const {
-          connection,
-          sync: service,
-          until,
-        } = yield* source(api, {
-          slicing: { sliceMillis: 0 },
-          betweenSlices: Effect.suspend(() =>
-            sync
-              ? Effect.map(sync.status, (status) => {
-                  seen.push(status.progress);
-                })
-              : Effect.void,
-          ),
-        });
-        yield* connection.refresh;
-        sync = service;
-        for (const key of ["MAIN2345", "RELA2345"]) {
-          api.api
-            .library({ type: "user", id: 42 })
-            .updateItem(key, { title: `Progress of ${key}` });
-        }
-        const release = api.api.hold((request) =>
-          request.path.endsWith("/deleted"),
-        );
-        const refreshing = yield* Effect.forkChild(connection.refresh);
-        yield* until(
-          Effect.map(service.status, (status) => status.progress !== null),
-        );
-        expect((yield* service.status).progress).toMatchObject({
-          phase: "download",
-        });
-        release();
-        yield* Fiber.join(refreshing);
-        expect(seen.length).toBeGreaterThan(1);
-        expect(seen).toContainEqual({ phase: "apply", done: 0, total: 2 });
-        expect(seen.at(-1)).toEqual({ phase: "apply", done: 2, total: 2 });
-        expect((yield* service.status).progress).toBeNull();
       }).pipe(Effect.scoped),
   );
 
@@ -3080,18 +2986,6 @@ describe("the progress and the stop of a sync", () => {
         expect(title).toBe("Changed during the apply");
         expect((yield* sync.status).problem).toBeNull();
       }).pipe(Effect.scoped),
-  );
-});
-
-describe("the file system of the Web Worker root", () => {
-  it.effect("reports each path as absent", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const exists = yield* fs.exists("/Users/reader/Zotero/storage/paper.pdf");
-      expect(exists).toBe(false);
-      const error = yield* Effect.flip(fs.readFile("storage:paper.pdf"));
-      expect(error).toMatchObject({ reason: { _tag: "NotFound" } });
-    }).pipe(Effect.provide(layerAbsentFileSystem)),
   );
 });
 

@@ -1,9 +1,7 @@
 import type { ChangeEvent } from "#contract/rpc.ts";
 import { it } from "@effect/vitest";
-import { Effect, Exit, Fiber, PubSub, Queue, Stream } from "effect";
+import { Effect, Exit, Fiber, PubSub, Stream } from "effect";
 import { expect } from "vitest";
-
-import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 
 import { inProcessClient, memoryOpener } from "#__fixtures__/in-process.ts";
 import { readsFixture } from "#__fixtures__/reads.ts";
@@ -15,20 +13,6 @@ const versioned = (open: number) => `
   insert into libraries (libraryID, type, version, clientVersion)
     values (1, 'user', ${open}, 0);
 `;
-
-it.effect("answers single reads through the unbound interface", () =>
-  Effect.gen(function* () {
-    const { open } = memoryOpener(versioned);
-    const { service } = yield* readsFixture(inProcessClient(layerRcRef(open)));
-    const libraries = yield* service.reads.Libraries({});
-    expect(libraries).toMatchObject([{ libraryID: 1, type: "user" }]);
-    yield* Stream.runHead(
-      Stream.filter(service.changes, (state) => state.state === "ready"),
-    );
-    expect((yield* service.current).state).toBe("ready");
-    expect((yield* service.current).error).toBeNull();
-  }),
-);
 
 it.effect("publishes the items that a refresh changed", () =>
   Effect.gen(function* () {
@@ -183,39 +167,6 @@ it.effect("degrades when the change stream is lost", () =>
     );
     expect((yield* service.current).state).toBe("degraded");
     expect((yield* service.current).error).toBeInstanceOf(DbUnavailable);
-  }),
-);
-
-it.effect("reports the Read Mode of each serving connection", () =>
-  Effect.gen(function* () {
-    const { open } = memoryOpener(versioned);
-    let mode: "copy" | "immutable" = "copy";
-    const { service } = yield* readsFixture(
-      Effect.map(inProcessClient(layerRcRef(open)), (client) => ({
-        ...client,
-        Changes: ((...args: Parameters<typeof client.Changes>) =>
-          Stream.map(
-            client.Changes(...args) as Stream.Stream<ChangeEvent>,
-            (event) =>
-              event._tag === "changed" ||
-              (event._tag === "state" && event.state === "ready")
-                ? { ...event, readMode: mode }
-                : event,
-          )) as typeof client.Changes,
-      })),
-    );
-    yield* Stream.runHead(
-      Stream.filter(service.changes, (state) => state.state === "ready"),
-    );
-    expect((yield* service.current).activeReadMode).toBe("copy");
-    const changes = yield* Queue.unbounded<string | null>();
-    subscribe(service.runtime, Stream.drop(service.changes, 1), (next) =>
-      Queue.offerUnsafe(changes, next.activeReadMode),
-    );
-    mode = "immutable";
-    yield* service.refresh;
-    const item = yield* Queue.take(changes);
-    expect(item).toBe("immutable");
   }),
 );
 

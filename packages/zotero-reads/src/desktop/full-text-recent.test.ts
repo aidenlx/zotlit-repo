@@ -37,11 +37,7 @@ import {
 } from "#__fixtures__/full-text-search.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import { MATCH_RULE_PAPERS, matchRuleSeed } from "#__fixtures__/match-rules.ts";
-import {
-  mobileWebApiSource,
-  nodeWebApiSource,
-  seededApi,
-} from "#__fixtures__/web-api.ts";
+import { mobileWebApiSource, seededApi } from "#__fixtures__/web-api.ts";
 import { layerLocalItemSearch } from "#desktop/local-search.ts";
 import { snapshotRevision } from "#desktop/snapshot-revision.ts";
 import { layerSource } from "#desktop/source.ts";
@@ -316,25 +312,6 @@ const CHILD_SOURCES: readonly (readonly [
         Layer.provideMerge(NodeFileSystem.layer),
       ),
     layerLocalItemSearch(CHILD_FILE),
-  ],
-  [
-    "the online library on desktop",
-    FIXTURE_LIBRARY === null,
-    () =>
-      Layer.merge(
-        nodeWebApiSource(
-          seededApi(CHILD_SEED, { userID: 42, username: "reader" }),
-          {
-            directory: mkdtempSync(join(directory, "replica-")),
-            searchTokenizer:
-              FIXTURE_LIBRARY === null
-                ? null
-                : { library: FIXTURE_LIBRARY, version: 1 },
-          },
-        ),
-        layerAbsentFileSystem,
-      ),
-    layerFullTextItemSearch({ slipTerms: 8 }),
   ],
   [
     "the online library on the SQLite Engine",

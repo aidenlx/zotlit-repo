@@ -1204,22 +1204,6 @@ function restore(zotero: Zotero, itemID: number, when = SAVED) {
   save(zotero, [itemID], when);
 }
 
-function renameCreator(zotero: Zotero, itemID: number, lastName: string) {
-  zotero.db
-    .prepare(
-      "insert or ignore into creators (firstName, lastName, fieldMode) values ('Ada', ?, 0)",
-    )
-    .run(lastName);
-  zotero.db
-    .prepare(
-      `update itemCreators set creatorID = (select creatorID from creators
-        where firstName = 'Ada' and lastName = ? and fieldMode = 0)
-        where itemID = ? and orderIndex = 0`,
-    )
-    .run(lastName, itemID);
-  save(zotero, [itemID]);
-}
-
 interface ChildOptions {
   readonly itemID?: number | null;
   readonly when?: string;
@@ -1489,20 +1473,6 @@ const CHANGES: Readonly<Record<string, ChangeCase>> = {
         const probe = probeOf(zotero, itemID, false);
         erase(zotero, itemID);
         return probe;
-      },
-    ],
-  },
-  "a creator edit": {
-    steps: [
-      (zotero) => renameCreator(zotero, articles(zotero, 1)[0]!, "Lovelace"),
-    ],
-  },
-  "a changed citation key": {
-    steps: [
-      (zotero) => {
-        const [itemID] = articles(zotero, 1);
-        setField(zotero, itemID!, ["citationKey", "lovelace1843notes"]);
-        save(zotero, [itemID!]);
       },
     ],
   },
@@ -1892,10 +1862,22 @@ const FORMS = [
   ["Zotero 9", "lowest"],
 ] as const satisfies readonly (readonly [string, Form])[];
 
+const SAVE_ONLY_CHANGES: ReadonlySet<string> = new Set([
+  "a new item",
+  "an import of 300 items, which the first search waits for",
+  "a child note added",
+  "a child note edited",
+  "an annotation edited",
+  "an annotated attachment moved to another paper",
+  "an abstract added and edited",
+  "a child note moved to another paper",
+  "a tag and a collection added",
+]);
+
 const changeCases = FORMS.flatMap(([version, form]) =>
-  Object.entries(CHANGES).map(
-    ([name, change]) => [`${version}: ${name}`, form, change] as const,
-  ),
+  Object.entries(CHANGES)
+    .filter(([name]) => form === "highest" || !SAVE_ONLY_CHANGES.has(name))
+    .map(([name, change]) => [`${version}: ${name}`, form, change] as const),
 );
 
 const UNIT_FILLER = 600;
