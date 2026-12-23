@@ -634,6 +634,41 @@ export const PdfTextRecordSchema = Schema.Struct({
 });
 export type PdfTextRecord = typeof PdfTextRecordSchema.Type;
 
+/** Null: this source keeps no PDF text. */
+export const PdfTextFactsSchema = Schema.NullOr(
+  Schema.TaggedUnion({
+    Unread: {},
+    Read: {
+      /** 0 for a PDF that the Reader cannot open. */
+      pageCount: Schema.Int,
+      /** 0 for a PDF with no text, such as a scan. */
+      textPages: Schema.Int,
+      /** One for each page, in the order of the file. Null: ZotLit knows no label. */
+      pageLabels: Schema.Array(Schema.NullOr(Schema.String)),
+    },
+  }),
+);
+export type PdfTextFacts = typeof PdfTextFactsSchema.Type;
+
+export const PdfOutlineEntrySchema = Schema.Struct({
+  title: Schema.String,
+  /** From 1. */
+  level: Schema.Int,
+  /** Null: the entry leads to no page of the file. */
+  pageIndex: Schema.NullOr(Schema.Int),
+});
+export type PdfOutlineEntry = typeof PdfOutlineEntrySchema.Type;
+
+/** The pages from index `first` on and below `end`. */
+export const PdfPagesRequestSchema = Schema.Struct({
+  itemID: Schema.Int,
+  first: Schema.Int,
+  end: Schema.Int,
+  /** The read stops after the part of the record that reaches it, so the texts can be longer. */
+  maxCharacters: Schema.Int,
+});
+export type PdfPagesRequest = typeof PdfPagesRequestSchema.Type;
+
 export class ZoteroReads extends RpcGroup.make(
   Rpc.make("CancelItemQuery", {
     payload: { id: Schema.String, ...snapshot },
@@ -841,6 +876,23 @@ export class ZoteroReads extends RpcGroup.make(
       record: Schema.optionalKey(PdfTextRecordSchema),
     },
     success: Schema.NullOr(HeldTextSchema),
+    error: DbUnavailable,
+  }),
+  Rpc.make("PdfTextFacts", {
+    payload: { itemID: Schema.Int },
+    success: PdfTextFactsSchema,
+    error: DbUnavailable,
+  }),
+  /** The bookmarks in the order of the file, a parent before its children. Empty for a PDF that has none, or that the store does not have. */
+  Rpc.make("PdfOutline", {
+    payload: { itemID: Schema.Int },
+    success: Schema.Array(PdfOutlineEntrySchema),
+    error: DbUnavailable,
+  }),
+  /** The lines and paragraphs of each page, without running heads and page numbers. Empty for a PDF that the store does not have. */
+  Rpc.make("PdfPageTexts", {
+    payload: PdfPagesRequestSchema,
+    success: Schema.Array(Schema.String),
     error: DbUnavailable,
   }),
   /** The number of PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */

@@ -24,7 +24,6 @@
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db": "workspace:*",
-    "@zotlit/db-testing": "workspace:*",
     "@zotlit/sqlite": "workspace:*",
     "miniflare": "catalog:",
     "oxlint": "catalog:",

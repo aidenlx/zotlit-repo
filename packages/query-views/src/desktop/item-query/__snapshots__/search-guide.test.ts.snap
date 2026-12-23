@@ -99,6 +99,7 @@ exports[`runs every shared example and the conditions-only examples on known rec
   "obsidian zotlit:query group='collections[]' filter='collections.within("Shared key")' fields='[]' limit=1 => ART2FULL ART2FULL",
   "obsidian zotlit:query group='attachments[].fileType' fields='[]' limit=1 => ART2FULLg4815 ART2FULL GRP2BK22g4815",
   "obsidian zotlit:query from=attachments group='tags[]' fields='[]' limit=1 => PDF2LINK PDF2GRUPg4815",
+  "obsidian zotlit:query filter='title.contains("Exact")' fields='title,attachments[].indexedKey' => ART2FULLg4815 ART2FULL",
   "obsidian zotlit:query id=export-1 limit=all fields='[]' => ART2FULLg4815 ART2FULL GRP2BK22g4815 UNI2CDE2 ALS2CNFL TIE2AAAA TIE2BBBB TIE2CCCC RPT2NDTE CHP2YEAR BK2MNTH2 CNF2TEXT",
   "obsidian zotlit:query from=annotations id=annotations-1 limit=all fields='[]' => ANN2GRUPg4815 ANN2LINK ANN2BAD2 ANL2IMAG ANL2INK2 ANL2UNDR ANL2TEXT ANN2HGHT ANN2NOTE ANN2IMAG ANN2INK2 ANN2UNDR ANN2TEXT",
 ]

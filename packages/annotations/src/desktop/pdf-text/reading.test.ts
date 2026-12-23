@@ -62,6 +62,7 @@ const onePage = async () =>
               baseline: 400,
               fillColor: 0,
               renderingMode: 0,
+              rise: 0,
             },
           ],
         },

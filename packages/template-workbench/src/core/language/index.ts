@@ -1,4 +1,4 @@
-export { eta, etaLanguage, etaBody } from "./eta-language.ts";
+export { etaLanguage, etaBody } from "./eta-language.ts";
 export { liquidTemplate, liquidBody } from "./liquid.ts";
 export { jsonRule, embeddedJsonE } from "./json-e-language.ts";
 export { completionSuggestion, templateCompletion } from "./completion.ts";

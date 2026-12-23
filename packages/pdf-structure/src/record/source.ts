@@ -6,6 +6,8 @@ export interface PdfChar extends Omit<ZoteroChar, "rect"> {
   readonly italic?: boolean;
   readonly fillColor: number | null;
   readonly renderingMode: number;
+  /** The text rise, which `rect` and `baseline` do not contain. Positive for a raised character. */
+  readonly rise: number;
 }
 
 export interface PdfTextItem {

@@ -5,6 +5,7 @@ import type { FontFacts, LineFacts, TextQuality } from "@zotlit/db/pdf-record";
 import { fontFacts } from "./fonts.ts";
 import type { PdfChar, PdfTextItem } from "./source.ts";
 import { mcidOf, rectOf, tenth } from "./source.ts";
+import { numericSuperscripts } from "./superscripts.ts";
 
 import { linesOfChars, median } from "#printed-lines.ts";
 
@@ -71,6 +72,7 @@ export function pageLines(
     ({ printed, chars }, index): LineFacts => {
       for (const mcid of chars.flatMap(({ mcids }) => mcids))
         linesOfMcid.set(mcid, (linesOfMcid.get(mcid) ?? new Set()).add(index));
+      const sup = numericSuperscripts(chars);
       const fontName = dominant(chars.map((char) => char.fontName));
       return {
         text: printed.text,
@@ -88,6 +90,7 @@ export function pageLines(
         baseline: tenth(median(chars.map(({ baseline }) => baseline))),
         fill: dominant(chars.map(paintedFill)),
         mcid: dominant(chars.map(({ mcids }) => mcids.at(-1) ?? null)),
+        ...(sup.length > 0 && { sup }),
       };
     },
   );

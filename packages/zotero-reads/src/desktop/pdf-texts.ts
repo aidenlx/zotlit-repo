@@ -2,6 +2,8 @@ import type {
   DbUnavailable,
   FileReadsConfig,
   LibraryPdf,
+  PdfPagesRequest,
+  PdfTextFacts,
   PdfTextFile,
   PdfTextRecord,
   ReadsConfig,
@@ -35,6 +37,10 @@ import {
   matchingPages,
   openPdfTextStore,
   pageMarks,
+  storedLabels,
+  storedOutline,
+  storedText,
+  textsOfPart,
 } from "@zotlit/db/pdf-text";
 import type { UnitQuery } from "@zotlit/db/search";
 import {
@@ -117,8 +123,16 @@ function pagesState(reading: Reading): SearchIndexState {
     : { _tag: "Building", ...reading };
 }
 
+/** A file can give a page an empty label or "-". */
+const NO_LABEL = /^[\s-]*$/u;
+
 const labelOf = (
-  { printed, fallback, pageIndex, pageCount }: PageMarks,
+  {
+    printed,
+    fallback,
+    pageIndex,
+    pageCount,
+  }: Pick<PageMarks, "printed" | "fallback" | "pageIndex" | "pageCount">,
   field: string | undefined,
 ): string | null =>
   printed ??
@@ -293,6 +307,79 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         });
       }, Effect.scoped);
 
+      const facts = Effect.fnUntraced(function* (
+        itemID: number,
+      ): Effect.fn.Return<PdfTextFacts, DbUnavailable, Scope.Scope> {
+        if (!storePath()) return null;
+        const held = yield* madeStore;
+        if (held === null) return { _tag: "Unread" };
+        const client = yield* connection.borrow;
+        const sourceID = yield* sourceIDOf(client);
+        const field = yield* read(client, (c) => getPagesOfPapers(c, [itemID]));
+        return yield* onStore(held, (db): PdfTextFacts => {
+          const text = storedText(db, sourceID, itemID);
+          if (text === null) return { _tag: "Unread" };
+          const { pageCount, textPages } = text;
+          return {
+            _tag: "Read",
+            pageCount,
+            textPages,
+            pageLabels: storedLabels(db, text).map((stored, pageIndex) => {
+              const label = labelOf(
+                { ...stored, pageIndex, pageCount },
+                field.get(itemID),
+              );
+              return label !== null && NO_LABEL.test(label) ? null : label;
+            }),
+          };
+        });
+      }, Effect.scoped);
+
+      const heldText = Effect.fnUntraced(function* (itemID: number) {
+        const held = yield* madeStore;
+        if (held === null) return null;
+        const client = yield* connection.borrow;
+        const sourceID = yield* sourceIDOf(client);
+        const text = yield* onStore(held, (db) =>
+          storedText(db, sourceID, itemID),
+        );
+        return text && { held, text };
+      }, Effect.scoped);
+
+      const outline = Effect.fnUntraced(function* (itemID: number) {
+        const found = yield* heldText(itemID);
+        if (found === null) return [];
+        return yield* onStore(found.held, (db) =>
+          storedOutline(db, found.text, inflate),
+        );
+      });
+
+      const pageTexts = Effect.fnUntraced(function* ({
+        itemID,
+        first,
+        end,
+        maxCharacters,
+      }: PdfPagesRequest) {
+        const texts: string[] = [];
+        const found = yield* heldText(itemID);
+        if (found === null) return texts;
+        const { held, text } = found;
+        let length = 0;
+        while (first + texts.length < end && length < maxCharacters) {
+          const more = yield* onStore(held, (db) =>
+            textsOfPart(db, text, {
+              first: first + texts.length,
+              end,
+              inflate,
+            }),
+          );
+          if (more.length === 0) break;
+          texts.push(...more);
+          length += more.join("").length;
+        }
+        return texts;
+      });
+
       return PdfTexts.of({
         library: Effect.gen(function* () {
           if (reading === "none") reading = "listing";
@@ -388,6 +475,9 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             Effect.orElseSucceed(() => request.units.map(() => NO_PAGE_MARKS)),
           ),
         ),
+        facts: Effect.fn("PdfTexts.facts")(facts),
+        outline: Effect.fn("PdfTexts.outline")(outline),
+        pageTexts: Effect.fn("PdfTexts.pageTexts")(pageTexts),
         configure: Effect.fn("PdfTexts.configure")(function* (
           next: ReadsConfig,
         ) {

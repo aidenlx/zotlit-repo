@@ -25,6 +25,9 @@ export interface OutlineEntry {
   readonly target: PageTarget | null;
 }
 
+/** The start of a part of a text and the place after its end, for `slice`. */
+export type TextSpan = readonly [start: number, end: number];
+
 /** The ID of a line is its page index and its index in the page. */
 export interface LineFacts {
   readonly text: string;
@@ -41,6 +44,8 @@ export interface LineFacts {
   /** Packed RGB, or null when most characters have no known fill color or are not painted with a fill. */
   readonly fill: number | null;
   readonly mcid: number | null;
+  /** The raised small numbers in the text, such as the 14 of a citation. Absent when there are none, or when `rotation` is not 0. */
+  readonly sup?: readonly TextSpan[];
 }
 
 export const TAG_ROLES = [
@@ -116,7 +121,7 @@ export interface ReadPage {
   readonly lines: readonly LineFacts[];
   readonly tags: readonly TagFacts[];
   readonly graphics: PageGraphics;
-  /** The links into the same document, or null when the links of this page are not read. */
+  /** The links into the same document, or null when the links cannot be read. */
   readonly links: readonly PageLink[] | null;
   /** The web links to a DOI, one entry for each DOI, or null when the links cannot be read. */
   readonly dois: readonly DoiLinks[] | null;
