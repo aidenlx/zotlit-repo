@@ -49,6 +49,9 @@ export const EMULATOR_DEVICE = "emulator";
 /** A forgotten hold gives the device back, and the emulator about 3.4 GiB of RAM. */
 export const MANUAL_HOLD_CAP_MS = 30 * 60_000;
 const EMULATOR_NAME = "Android emulator";
+/** The slot of the one iOS simulator that runs for tests on this Mac. */
+const SIMULATOR = "ios-simulator";
+const SIMULATOR_NAME = "iOS simulator";
 
 const APPLE = "1452";
 const GOOGLE = "6353";
@@ -250,6 +253,17 @@ export function emulatorAdmission(dir = deviceStateDir()): Admission {
     memoryGate: true,
     gateDir: desktopStateDir,
     slotName: "Emulator Slot",
+  };
+}
+
+/** The admission of the Simulator Slot. A holder has the simulator and xcodebuild, so it takes 2 CPU slots of the Memory Gate. */
+export function simulatorAdmission(dir = deviceStateDir()): Admission {
+  return {
+    ...deviceAdmission({ serial: SIMULATOR, name: SIMULATOR_NAME }, dir),
+    memoryGate: true,
+    gateWidth: 2,
+    gateDir: desktopStateDir,
+    slotName: "Simulator Slot",
   };
 }
 
@@ -560,6 +574,16 @@ export async function acquireEmulatorSlot(
   });
 }
 
+export async function acquireSimulatorSlot(
+  options: DesktopSlotOptions,
+): Promise<DesktopSlot> {
+  return await acquireDesktopSlot({
+    worktree: await holderPlace(),
+    ...options,
+    admission: simulatorAdmission(),
+  });
+}
+
 export async function startHeldEmulator(
   signal: AbortSignal,
   dir = deviceStateDir(),
@@ -582,6 +606,13 @@ export function reportEmulatorProgress(
 ): void {
   reportDesktopProgress(what, {
     dir: emulatorAdmission(dir).dir(),
+    tokenEnv: DEVICE_SLOT_ENV,
+  });
+}
+
+export function reportSimulatorProgress(what: string): void {
+  reportDesktopProgress(what, {
+    dir: simulatorAdmission().dir(),
     tokenEnv: DEVICE_SLOT_ENV,
   });
 }
@@ -680,7 +711,11 @@ export async function readDeviceStatus({
     listed.filter(({ serial }) => serial !== SERIAL),
     offer,
   );
-  const known = new Set([SERIAL, ...devices.map(({ serial }) => serial)]);
+  const known = new Set([
+    SERIAL,
+    SIMULATOR,
+    ...devices.map(({ serial }) => serial),
+  ]);
   const emulator = (async (): Promise<DeviceStatus> => {
     const slot = await readDesktopSlotStatus({
       admission: emulatorAdmission(dir),
@@ -699,6 +734,12 @@ export async function readDeviceStatus({
       slot,
     };
   })();
+  const simulator = (async (): Promise<DeviceStatus> => ({
+    serial: SIMULATOR,
+    name: SIMULATOR_NAME,
+    screen: "it runs for the holder of the Simulator Slot",
+    slot: await readDesktopSlotStatus({ admission: simulatorAdmission(dir) }),
+  }))();
   const connected = devices.map(async ({ offered, ...device }) => {
     if (!offered) {
       return {
@@ -739,7 +780,7 @@ export async function readDeviceStatus({
   return [
     ...(await Promise.all(connected)),
     await emulator,
-    ...(await Promise.all(gone)).filter(
+    ...[await simulator, ...(await Promise.all(gone))].filter(
       ({ slot }) => slot.holders.length > 0 || slot.waiters.length > 0,
     ),
   ];
@@ -885,8 +926,10 @@ export async function repairAdb({
   );
   if (lost.length === 0) return before.flatMap(({ device }) => device ?? []);
   const held = before.filter(
-    ({ device, slot }) =>
-      device?.platform !== "ios" && slot.holders.some(({ alive }) => alive),
+    ({ serial, device, slot }) =>
+      serial !== SIMULATOR &&
+      device?.platform !== "ios" &&
+      slot.holders.some(({ alive }) => alive),
   );
   if (held.length > 0) {
     throw new DesktopSlotBlockedError(
