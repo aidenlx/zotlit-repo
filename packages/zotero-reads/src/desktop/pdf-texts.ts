@@ -49,7 +49,7 @@ import {
   unitTermText,
   unitTokens,
 } from "@zotlit/db/search";
-import { TEXT_START, UNIT_WINDOW } from "@zotlit/db/search/limits";
+import { TEXT_START } from "@zotlit/db/search/limits";
 import type {
   MarksRequest,
   SearchIndexState,
@@ -132,7 +132,9 @@ const labelOf = (
     fallback,
     pageIndex,
     pageCount,
-  }: Pick<PageMarks, "printed" | "fallback" | "pageIndex" | "pageCount">,
+  }: Pick<PageMarks, "printed" | "fallback" | "pageCount"> & {
+    readonly pageIndex: number;
+  },
   field: string | undefined,
 ): string | null =>
   printed ??
@@ -206,7 +208,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
 
       const find = Effect.fnUntraced(function* (request: SearchRequest) {
         const held = yield* madeStore;
-        const { kinds, within, libraryIDs, hit } = request;
+        const { kinds, within, libraryIDs, hit, otherMatchesShown } = request;
         if (held === null)
           return foundNothing(kinds, { _tag: "Unavailable", reason: "index" });
         const query = yield* queryOf(held, request.terms);
@@ -216,24 +218,28 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           within === undefined
             ? null
             : yield* read(client, (c) => getPdfsOfPapers(c, within));
-        const { hasMore, rows } = yield* onStore(held, (db) =>
+        const rows = yield* onStore(held, (db) =>
           query === null
-            ? { hasMore: false, rows: [] }
+            ? []
             : matchingPages(db, sourceID, {
                 match: unitMatch(query),
-                limit: UNIT_WINDOW,
                 attachmentIDs: files,
+                pagesOfFile: otherMatchesShown,
               }),
         );
-        const attachments = [
-          ...new Map(rows.map((row) => [row.itemID, row])).values(),
-        ];
+        const listed = Map.groupBy(rows, ({ itemID }) => itemID);
+        const attachments = Array.from(listed.values(), ([best]) => best!);
         const papers = yield* read(client, (c) =>
           getPapersOfHits(c, { attachments, libraryIDs, hit }),
         );
         return {
-          hits: rows.flatMap(({ itemID, libraryID, key, pageIndex }) => {
+          hits: rows.flatMap((row) => {
+            const { itemID, libraryID, key, pageIndex, matchingPageCount } =
+              row;
             const parentItemID = papers.get(itemID);
+            const ofFile = listed.get(itemID)!;
+            const unlisted =
+              row === ofFile[0] ? matchingPageCount - ofFile.length : 0;
             return parentItemID === undefined
               ? []
               : [
@@ -245,6 +251,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
                     attachmentID: itemID,
                     parentItemID,
                     pageIndex,
+                    ...(unlisted > 0 && { unlisted }),
                   },
                 ];
           }),
@@ -252,7 +259,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             {
               index: "pages" as const,
               state: pagesState(reading),
-              cut: hasMore || (query?.cut ?? false),
+              cut: query?.cut ?? false,
               ...(query?.longPhrase && { longPhrase: true as const }),
               ...(query?.droppedTerms && { droppedTerms: true as const }),
             },
@@ -293,12 +300,11 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           { concurrency: 1 },
         );
         const found = turns.flat();
-        return units.map(({ itemID }, at): UnitMarks => {
+        return units.map(({ itemID, pageIndex = 0 }, at): UnitMarks => {
           const page = found[at];
           return page
             ? {
-                pageLabel: labelOf(page, fields.get(itemID)),
-                pageIndex: page.pageIndex,
+                pageLabel: labelOf({ ...page, pageIndex }, fields.get(itemID)),
                 fields: [
                   { field: "page", text: page.text, ranges: page.ranges },
                 ],

@@ -8,6 +8,7 @@ import {
   ItemQueryDatabase,
   readAnnotationScanPage,
   readAnnotationCandidateSet,
+  readAnnotationCopies,
   readParentCandidateSet,
   readAnnotationUniverseRows,
   readAnnotationHydrateChunk,
@@ -216,5 +217,33 @@ it.effect.each([
       expect(limitedIDs).toHaveLength(1);
       const emptySelection = yield* run(read(1, 100, []));
       expect(emptySelection).toEqual([]);
+    }),
+);
+
+it.effect(
+  "gives the later one of two equal annotations of a row, but no equal annotation of another row or place",
+  () =>
+    Effect.gen(function* () {
+      const { db, sqlite } = yield* scenarioDatabase({ annotations: true });
+      const idOf = (key: string) =>
+        Number(
+          sqlite.prepare("select itemID from items where key = ?").get(key)!
+            .itemID,
+        );
+      const [first, equal, elsewhere] = [
+        "ANN2HGHT",
+        "ANN2UNDR",
+        "ANN2NOTE",
+      ].map(idOf) as [number, number, number];
+      sqlite.exec(`
+        update itemAnnotations set type = 1, text = 'one passage', comment = null, position = '{"pageIndex":1}'
+          where itemID in (${first}, ${equal}, ${elsewhere});
+        update itemAnnotations set color = '#ff6666', comment = '' where itemID = ${equal};
+        update itemAnnotations set position = '{"pageIndex":2}' where itemID = ${elsewhere};`);
+      const copies = yield* readAnnotationCopies([
+        [first, elsewhere, equal],
+        [equal],
+      ]).pipe(Effect.provideService(ItemQueryDatabase, { client: db }));
+      expect(copies).toEqual([equal]);
     }),
 );
