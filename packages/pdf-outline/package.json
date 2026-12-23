@@ -24,8 +24,6 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
-    "@zotlit/pdf-structure": "workspace:*",
-    "@zotlit/pdfjs": "workspace:*",
     "oxlint": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:"
