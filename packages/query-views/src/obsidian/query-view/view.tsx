@@ -713,6 +713,13 @@ export class QueryView extends Component implements HistorySurface {
     if (this.state.getState().typed !== null) this.#endSearch("close");
   }
 
+  /** Drops the unsaved text. A text that Enter accepted is not unsaved, also while its answer is on the way. */
+  dropSearch(): void {
+    if (this.state.getState().typed?.onAnswer !== null) return;
+    this.state.setState({ typed: null });
+    this.#choose();
+  }
+
   #endSearch(ending: SearchEnding): void {
     const { file, view } = this.#document;
     if (!file || !view) return;

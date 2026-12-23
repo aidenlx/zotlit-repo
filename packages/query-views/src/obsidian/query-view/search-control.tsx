@@ -30,32 +30,44 @@ export interface FieldBar {
   readonly buttonRef: RefObject<HTMLButtonElement | null>;
   readonly show: () => void;
   readonly close: () => void;
+  readonly escape: () => void;
 }
 
 /** The field follows `inUse` until a person opens or closes it. */
-function useFieldBar(inUse: boolean, onClose: () => void): FieldBar {
+function useFieldBar(
+  inUse: boolean,
+  { onClose, onEscape }: { onClose: () => void; onEscape?: () => void },
+): FieldBar {
   const [shown, setShown] = useState<boolean | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    // The focus leaves the field first, so that its `onLeave` runs before `onClose`.
+    buttonRef.current?.focus();
+    onClose();
+    setShown(false);
+  };
   return {
     open: shown ?? inUse,
     asked: shown === true,
     buttonRef,
     show: () => setShown(true),
-    close: () => {
-      // The focus leaves the field first, so that its `onLeave` runs before `onClose`.
-      buttonRef.current?.focus();
-      onClose();
-      setShown(false);
+    close,
+    escape: () => {
+      onEscape?.();
+      close();
     },
   };
 }
 
 export const useSearchBar = (view: QueryView): FieldBar =>
-  useFieldBar(useQueryViewState(view, isSearched), () => view.closeSearch());
+  useFieldBar(useQueryViewState(view, isSearched), {
+    onClose: () => view.closeSearch(),
+    onEscape: () => view.dropSearch(),
+  });
 
 export function useFindBar(): FieldBar {
   const setQuery = useSetFilterQuery();
-  return useFieldBar(false, () => setQuery(""));
+  return useFieldBar(false, { onClose: () => setQuery("") });
 }
 
 export function SearchButton({
@@ -114,7 +126,7 @@ function FieldRow({
         )
           return;
         event.stopPropagation();
-        bar.close();
+        bar.escape();
       }}
       onBlur={({ currentTarget, relatedTarget }) => {
         const { activeElement } = currentTarget.ownerDocument;
@@ -134,7 +146,6 @@ function FieldRow({
 export function SearchRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
   const text = useQueryViewState(view, searchTextOf);
   const reading = useQueryViewState(view, searchReadingOf);
-  const typed = useQueryViewState(view, (s) => s.typed !== null);
   const fault = useMemo(
     () => (text.trim() === "" ? null : searchFault(text)),
     [text],
@@ -144,7 +155,8 @@ export function SearchRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
     <FieldRow
       bar={bar}
       onLeave={() => {
-        if (typed) view.acceptSearch();
+        // Read now, not at the last render: Escape drops the text and then moves the focus.
+        if (view.state.getState().typed !== null) view.acceptSearch();
       }}
       data-query-search=""
     >
