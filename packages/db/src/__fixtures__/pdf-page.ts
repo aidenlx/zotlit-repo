@@ -4,7 +4,6 @@ import type {
   ReadPage,
 } from "#pdf-record/types.ts";
 
-/** A soft hyphen at the end of a line stands for a hyphen that the Reader dropped. */
 export const printedPage = (lines: readonly string[]): ReadPage => ({
   status: "read",
   view: [0, 0, 612, 792],

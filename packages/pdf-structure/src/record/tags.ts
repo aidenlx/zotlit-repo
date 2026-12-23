@@ -8,7 +8,6 @@ import { mcidOf } from "./source.ts";
 const isTagRole = (role: string | undefined): role is TagRole =>
   (TAG_ROLES as readonly (string | undefined)[]).includes(role);
 
-/** The tags of the page in the order of the tree, each parent before its children. */
 export function pageTags(
   tree: PdfStructNode | null,
   linesOfMcid: PageLines["linesOfMcid"],

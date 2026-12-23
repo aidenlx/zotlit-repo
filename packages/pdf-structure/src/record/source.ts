@@ -1,6 +1,5 @@
 import type { Rect, ZoteroChar } from "#chars.ts";
 
-/** A glyph of the pdf.js-zotlit fork. */
 export interface PdfChar extends Omit<ZoteroChar, "rect"> {
   readonly rect: readonly number[];
   readonly bold?: boolean;
@@ -88,5 +87,4 @@ export const rectOf = (values: readonly number[]): Rect => {
 /** To a tenth of a point. The addition turns -0 into 0, which JSON cannot keep apart. */
 export const tenth = (value: number): number => Math.round(value * 10) / 10 + 0;
 
-/** To a whole point. */
 export const point = (value: number): number => Math.round(value) + 0;

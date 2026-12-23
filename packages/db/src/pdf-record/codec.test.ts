@@ -28,7 +28,6 @@ const page = (pageIndex: number): PageFacts => ({
       mcid: null,
     },
     {
-      // The hyphen of the text is not the dropped one.
       text: "soft\u{ad}",
       hyphenDropped: true,
       endsParagraph: false,

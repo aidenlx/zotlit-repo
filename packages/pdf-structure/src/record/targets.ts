@@ -19,7 +19,6 @@ type Destination = readonly [
   ...values: (number | null)[],
 ];
 
-/** Null when there is no destination in this document, such as for a web link, or when its name or its page is not in the document. */
 async function targetOf(
   document: PdfDocument,
   dest: unknown,
@@ -48,7 +47,6 @@ async function targetOf(
   };
 }
 
-/** All entries, each parent before its children. An entry with no target stays. */
 export async function outlineEntries(
   document: PdfDocument,
 ): Promise<OutlineEntry[]> {

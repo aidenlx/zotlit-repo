@@ -15,7 +15,6 @@ const HELVETICA = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
 const text = (value: string, y: number, x = 72): string =>
   `BT /F1 20 Tf ${x} ${y} Td (${value}) Tj ET`;
 
-/** One page is object 3 and its content object 4. The other objects start at 5. */
 const onePage = (
   content: string,
   {
@@ -161,7 +160,6 @@ it("reads the headings, lists and references of a tagged PDF with their nesting"
         marked("Chapter", 0, "Chapter one"),
         marked("Span", 1, "Section"),
         marked("P", 2, "Body text"),
-        // A form in a figure can have IDs of its own.
         `/Figure << /MCID 3 >> BDC /Span << /MCID 9 >> BDC ${text("In the figure", 580)} EMC EMC`,
         marked("Caption", 4, "Figure 1"),
         marked("Lbl", 5, "[1]"),
@@ -262,7 +260,7 @@ it("keeps the text of a page whose drawings pass the time limit", async () => {
 
   const record = await extractPageStructure(document, {
     contentHash: "hash",
-    graphicsTimeLimit: 1,
+    graphicsTimeLimitMs: 1,
   });
 
   expect(firstPage(record)).toMatchObject({

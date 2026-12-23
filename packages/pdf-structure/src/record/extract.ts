@@ -21,17 +21,13 @@ import { outlineEntries, pageLinks } from "./targets.ts";
 import { structureChars } from "#chars.ts";
 import { extractPageLabels } from "#page-label.ts";
 
-/** The version of the values: raise it when the same PDF gives another record of the same shape. */
 export const RECORD_EXTRACTOR_VERSION = 1;
 
-/** In milliseconds. The slowest of 4377 sample pages took 1200 ms on a busy Mac. */
-const GRAPHICS_TIME_LIMIT = 5000;
+const GRAPHICS_TIME_LIMIT_MS = 5000;
 
-/** A printed table of contents is at the start, and a short document has no use for its links. */
-const LINK_PAGES = 20;
+const INTERNAL_LINK_PAGES = 20;
 const LONG_DOCUMENT_PAGES = 50;
 
-/** `extractPageLabels` reads the first 25 pages, with the 2 pages after the last of them. */
 const LABEL_PAGES = 27;
 
 interface LabelPage {
@@ -51,12 +47,11 @@ export interface RecordOptions {
    * The longest time to read the graphics of one page, in milliseconds, or null
    * for no limit. With a limit, two computers can give different records.
    */
-  readonly graphicsTimeLimit?: number | null;
+  readonly graphicsTimeLimitMs?: number | null;
   /** Runs after each page, also in the label detection, so that the caller can free the thread, or stop the read with an error. */
   readonly pause?: () => Promise<void>;
 }
 
-/** Gives null when the time limit ends first. */
 async function within<T>(
   work: Promise<T>,
   milliseconds: number | null,
@@ -98,20 +93,18 @@ async function pageGraphics(
   }
 }
 
-/** Reads the facts of each page of one PDF. */
 export async function extractPageStructure(
   document: PdfDocument,
   {
     contentHash,
-    graphicsTimeLimit = GRAPHICS_TIME_LIMIT,
+    graphicsTimeLimitMs = GRAPHICS_TIME_LIMIT_MS,
     pause = async () => {},
   }: RecordOptions,
 ): Promise<PageStructureRecord> {
   const fonts = new FontList();
   const labelPages: LabelPage[] = [];
-  const hasLinks = document.numPages > LONG_DOCUMENT_PAGES;
+  const readsInternalLinks = document.numPages > LONG_DOCUMENT_PAGES;
 
-  /** A link that cannot be read must not cost the text of its page. */
   const linkFacts = async (
     page: PdfPage,
     pageIndex: number,
@@ -120,7 +113,7 @@ export async function extractPageStructure(
       const annotations = await page.getAnnotations({ intent: "display" });
       return {
         links:
-          hasLinks && pageIndex < LINK_PAGES
+          readsInternalLinks && pageIndex < INTERNAL_LINK_PAGES
             ? await pageLinks(document, annotations)
             : null,
         dois: doiLinks(annotations),
@@ -149,7 +142,7 @@ export async function extractPageStructure(
       quality: textQuality(chars),
       lines,
       tags: pageTags(await page.getStructTree(), linesOfMcid),
-      graphics: await pageGraphics(page, pageIndex, graphicsTimeLimit),
+      graphics: await pageGraphics(page, pageIndex, graphicsTimeLimitMs),
       ...(await linkFacts(page, pageIndex)),
     };
     // pdf.js also cleans a page whose operators are still on their way, after the last one.
@@ -167,7 +160,6 @@ export async function extractPageStructure(
     );
     await pause();
   }
-  // After the pages, so that a document that closed during the read gives an error, not a record of failed pages.
   const outline = await outlineEntries(document);
   const pageLabels = await document.getPageLabels();
   const labelPage = (pageIndex: number) => labelPages[pageIndex] ?? FAILED_PAGE;

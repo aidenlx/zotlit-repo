@@ -9,11 +9,10 @@ import { mcidOf, rectOf, tenth } from "./source.ts";
 import { linesOfChars, median } from "#printed-lines.ts";
 
 export interface TaggedChar extends ZoteroChar, Omit<PdfChar, "rect"> {
-  /** The nearest one is last. */
   readonly mcids: readonly number[];
 }
 
-/** Each character with the marked-content IDs around it. A form in a tagged figure can have IDs of its own. */
+/** A form in a tagged figure can have IDs of its own. */
 export function taggedChars(items: readonly PdfTextItem[]): TaggedChar[] {
   const chars: TaggedChar[] = [];
   const around: (readonly number[])[] = [];
@@ -33,7 +32,6 @@ export function taggedChars(items: readonly PdfTextItem[]): TaggedChar[] {
   return chars;
 }
 
-/** The value that most entries have. The first one wins a tie. */
 function dominant<T>(values: readonly T[]): T {
   const counts = new Map<T, number>();
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -42,7 +40,6 @@ function dominant<T>(values: readonly T[]): T {
   return most[0];
 }
 
-/** The fonts of the lines of a document, each one time, in the order of their first line. */
 export class FontList {
   readonly fonts: FontFacts[] = [];
   readonly #indexes = new Map<string, number>();
@@ -62,7 +59,6 @@ const paintedFill = ({ renderingMode, fillColor }: TaggedChar): number | null =>
 
 export interface PageLines {
   readonly lines: readonly LineFacts[];
-  /** The lines of each marked-content ID, in their order. */
   readonly linesOfMcid: ReadonlyMap<number, ReadonlySet<number>>;
 }
 

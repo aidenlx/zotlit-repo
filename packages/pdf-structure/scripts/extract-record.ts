@@ -30,13 +30,11 @@ function checkNames(jobs: readonly Job[]): void {
 const pagesText = (what: string, pages: readonly number[]): string =>
   pages.length === 0 ? "" : `, ${what}: ${pages.join(" ")}`;
 
-/** Gives the number of PDFs that failed. */
 async function extractAll(
   jobs: readonly Job[],
   workers: number,
 ): Promise<number> {
   let failed = 0;
-  // The workers take their jobs from the same iterator.
   const waiting = jobs.values();
   const runWorker = async (): Promise<void> => {
     let worker: Worker | null = null;
@@ -122,7 +120,7 @@ await yargs(hideBin(process.argv))
         pdf: resolve(callerDir, pdf),
         out: join(out, recordName(pdf, argv.gzip)),
         gzip: argv.gzip,
-        graphicsTimeLimit: argv["graphics-time-limit"] ?? null,
+        graphicsTimeLimitMs: argv["graphics-time-limit"] ?? null,
       }));
       checkNames(jobs);
       await mkdir(out, { recursive: true });

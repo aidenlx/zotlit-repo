@@ -5,7 +5,7 @@ import type { GraphicBox } from "@zotlit/db/pdf-record";
 import type { PdfOperators } from "./source.ts";
 import { point } from "./source.ts";
 
-/** The operator numbers of pdf.js. This module does not import pdf.js; its test compares them. */
+/** The operator numbers of pdf.js. */
 export const OPERATORS = {
   save: 10,
   restore: 11,
@@ -20,12 +20,9 @@ export const OPERATORS = {
   constructPath: 91,
 } as const;
 
-/** The largest boxes of a page that the record keeps. */
 export const KEPT_BOXES = 80;
 
-/** Two pieces of a rule with a smaller gap, in points, are one rule. */
 const RULE_GAP = 2;
-/** A drawing below this height or width, in points, is a rule. */
 const RULE_THICKNESS = 2;
 
 type Matrix = readonly [number, number, number, number, number, number];
@@ -114,7 +111,6 @@ const withoutCopies = (boxes: readonly GraphicBox[]): GraphicBox[] => [
 const width = ({ box }: GraphicBox): number => box[2] - box[0];
 const height = ({ box }: GraphicBox): number => box[3] - box[1];
 
-/** `along` is the axis of the rule: 0 for x and 1 for y. */
 function joinPieces(pieces: readonly GraphicBox[], along: 0 | 1): GraphicBox[] {
   const joined: GraphicBox[] = [];
   let end = 0;

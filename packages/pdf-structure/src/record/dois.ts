@@ -26,7 +26,6 @@ function withoutPunctuationAtEnd(doi: string): string {
   return isOver ? withoutPunctuationAtEnd(doi.slice(0, -1)) : doi;
 }
 
-/** The DOI in a web address, such as one of doi.org or of a publisher. */
 export function doiOf(url: string): string | null {
   const plain = url.replaceAll(PRINTABLE_CODE, (code) =>
     String.fromCodePoint(Number.parseInt(code.slice(1), 16)),

@@ -13,7 +13,6 @@ export default defineConfig({
   overrides: [
     // The parity oracle runs in Node.
     nodeAllowed(["oracle/**"]),
-    // The command that makes the records of the training data runs in Node.
     nodeAllowed(["scripts/**"]),
     {
       files: ["scripts/**"],

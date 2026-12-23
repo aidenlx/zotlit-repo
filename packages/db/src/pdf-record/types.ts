@@ -1,7 +1,6 @@
 /** Left, bottom, right and top, in points of the user space of the page. */
 export type Rect = readonly [number, number, number, number];
 
-/** The version of the shape of the record. */
 export const RECORD_SCHEMA_VERSION = 1;
 
 /** A place in the document. `x` and `y` are null when the PDF names only the page. */

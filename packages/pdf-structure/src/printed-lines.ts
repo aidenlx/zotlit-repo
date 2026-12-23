@@ -22,7 +22,6 @@ export const median = (values: readonly number[]): number =>
 
 function printedLine(chars: readonly StructuredChar[]): PrintedLine {
   const last = chars.at(-1)!;
-  // A dash alone in a table cell divides no word.
   const onlyHyphens = chars.every(({ ignorable }) => ignorable);
   return {
     text: chars
@@ -43,7 +42,6 @@ function printedLine(chars: readonly StructuredChar[]): PrintedLine {
   };
 }
 
-/** Each printed line with the characters that make it. */
 export function linesOfChars<Char extends StructuredChar>(
   structured: readonly Char[],
 ): LineOfChars<Char>[] {

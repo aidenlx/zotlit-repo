@@ -11,7 +11,6 @@ import type {
 
 const PART_PAGES = 32;
 
-/** The first part has the facts of the document, so that a read of a page does not load them. */
 const PAGE_PARTS_FROM = 1;
 
 export const partOfPage = (pageIndex: number) => ({
@@ -19,10 +18,8 @@ export const partOfPage = (pageIndex: number) => ({
   at: pageIndex % PART_PAGES,
 });
 
-/** A number of points with one decimal, as a whole number of tenths. */
 const toTenths = (value: number): number => Math.round(value * 10);
 
-/** The difference from the value before is smaller than the value, and often the same. */
 const toDeltas = (values: readonly number[]): number[] =>
   values.map((value, at) => value - (values[at - 1] ?? 0));
 
@@ -31,15 +28,11 @@ function fromDeltas(deltas: readonly number[]): number[] {
   return deltas.map((delta) => (value += delta));
 }
 
-/** One list for each property of the lines of a page, because a list of alike values compresses best. The lengths are in tenths of a point. */
 interface StoredLines {
-  /** The texts, each with a line end. No text has a line end of its own. */
   readonly text: string;
-  /** One digit for each line: 1 for a dropped hyphen, plus 2 for a paragraph end. */
   readonly ends: string;
   readonly baseline: readonly number[];
-  /** From the bottom of the box to the baseline. */
-  readonly below: readonly number[];
+  readonly baselineAboveBottom: readonly number[];
   readonly left: readonly number[];
   readonly width: readonly number[];
   readonly height: readonly number[];
@@ -47,7 +40,6 @@ interface StoredLines {
   readonly fontSize: readonly number[];
   readonly rotation: readonly number[];
   readonly fill: readonly (number | null)[];
-  /** -1 for no ID. */
   readonly mcid: readonly number[];
 }
 
@@ -66,7 +58,7 @@ function toStoredLines(lines: readonly LineFacts[]): StoredLines {
       )
       .join(""),
     baseline: toDeltas(baseline),
-    below: baseline.map((value, at) => value - bottom[at]!),
+    baselineAboveBottom: baseline.map((value, at) => value - bottom[at]!),
     left,
     width: tenths(({ box }) => box[2]).map((right, at) => right - left[at]!),
     height: tenths(({ box }) => box[3]).map((top, at) => top - bottom[at]!),
@@ -88,7 +80,7 @@ function fromStoredLines(stored: StoredLines): LineFacts[] {
       const ends = Number(stored.ends[at]);
       const baseline = baselines[at]!;
       const left = stored.left[at]!;
-      const bottom = baseline - stored.below[at]!;
+      const bottom = baseline - stored.baselineAboveBottom[at]!;
       return {
         text,
         hyphenDropped: ends % 2 === 1,
@@ -111,7 +103,6 @@ function fromStoredLines(stored: StoredLines): LineFacts[] {
 
 interface StoredGraphics {
   readonly status: PageGraphics["status"];
-  /** One letter for each box. */
   readonly types: string;
   readonly left: readonly number[];
   readonly bottom: readonly number[];
@@ -163,7 +154,6 @@ const rowAt = <Row extends object>(columns: Columns<Row>, at: number): Row =>
     ]),
   ) as Row;
 
-/** One list for each property, with a value for each page that is read. */
 interface StoredPart {
   readonly status: readonly PageFacts["status"][];
   readonly facts: Columns<OwnFacts>;

@@ -133,7 +133,6 @@ const extract = Effect.fnUntraced(function* (
       contentHash: md5,
       pause: async () => {
         signal.throwIfAborted();
-        // The record of a page that failed for one of these reasons must not stay.
         if (fileFailed || !document_.current())
           throw new Error("The PDF closed before its pages were read");
         await yieldToMain();

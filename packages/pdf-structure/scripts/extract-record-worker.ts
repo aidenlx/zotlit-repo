@@ -13,13 +13,12 @@ export interface Job {
   readonly pdf: string;
   readonly out: string;
   readonly gzip: boolean;
-  readonly graphicsTimeLimit: number | null;
+  readonly graphicsTimeLimitMs: number | null;
 }
 
 export type JobResult =
   | {
       readonly pages: number;
-      /** Page numbers from 1. */
       readonly failedPages: readonly number[];
       readonly noGraphics: readonly number[];
     }
@@ -48,16 +47,15 @@ async function run({
   pdf,
   out,
   gzip,
-  graphicsTimeLimit,
+  graphicsTimeLimitMs,
 }: Job): Promise<JobResult> {
   const data = await readFile(pdf);
-  // pdf.js takes the bytes away.
   const contentHash = createHash("md5").update(data).digest("hex");
   const task = getDocument({ ...READER_OPTIONS, data: new Uint8Array(data) });
   try {
     const record = await extractPageStructure(await task.promise, {
       contentHash,
-      graphicsTimeLimit,
+      graphicsTimeLimitMs,
     });
     const json = `${JSON.stringify(record)}\n`;
     await writeFile(out, gzip ? gzipSync(json) : json);
