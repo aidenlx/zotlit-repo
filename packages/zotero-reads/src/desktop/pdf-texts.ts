@@ -64,6 +64,7 @@ import type {
 import { foundNothing } from "@zotlit/item-query";
 import type { OutlineModel } from "@zotlit/pdf-outline";
 import { generateOutline, loadOutlineModel } from "@zotlit/pdf-outline";
+import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { failureFacts } from "@zotlit/shared/log-text";
 
@@ -130,6 +131,19 @@ function* outlineSteps(
   const record = yield* storedRecord(db, text, inflate);
   const entries = yield* generateOutline(record, model);
   return { _tag: "Generated", entries };
+}
+
+/** A browser can add 4 ms to each wait between two turns, and a book has thousands of steps. */
+const OUTLINE_TURN_MS = 16;
+
+function turnOf<A>(
+  steps: Generator<void, A>,
+  now: () => number,
+): IteratorResult<void, A> {
+  const end = now() + OUTLINE_TURN_MS;
+  let step = steps.next();
+  while (!step.done && now() < end) step = steps.next();
+  return step;
 }
 
 /** "listing": the reading of the PDFs has no count yet. */
@@ -406,8 +420,11 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         else if (outlineModel === null) return { _tag: "ModelNeeded" };
         else {
           const steps = outlineSteps(held.db, text, outlineModel);
-          let step = yield* onStore(held, () => steps.next());
-          while (!step.done) step = yield* onStore(held, () => steps.next());
+          const clock = yield* Clock.Clock;
+          const now = monotonicMillis(clock);
+          const turn = onStore(held, () => turnOf(steps, now));
+          let step = yield* turn;
+          while (!step.done) step = yield* turn;
           answer = step.value;
         }
         held.outlines.set(text.textID, answer);
