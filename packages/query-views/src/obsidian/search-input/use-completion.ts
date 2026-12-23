@@ -74,8 +74,8 @@ export interface OpenPopup {
   readonly popup: Popup;
   /** The cell that Enter takes. */
   readonly active: string | null;
-  /** True once the person moved to a cell with a key, or pressed one and the popup stayed. */
-  readonly entered: boolean;
+  /** True once the person reached the active cell: with a key, or with a press after which the popup stayed. False while it is only the preselected one. */
+  readonly reached: boolean;
   /** True while the shown values are of an older question. */
   readonly waiting: boolean;
 }
@@ -223,7 +223,7 @@ export function useCompletion(
       popup && {
         popup,
         active: shown.active ?? popup.preselected,
-        entered: shown.active !== null,
+        reached: shown.active !== null,
         waiting: read?.reading === true && popup.body._tag !== "Reading",
       }
     );

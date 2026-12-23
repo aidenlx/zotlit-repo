@@ -37,7 +37,7 @@ import {
 } from "#core/search-input/year.ts";
 
 const ROW = cn(
-  "zt:flex zt:min-h-7 zt:w-full zt:cursor-(--cursor) zt:items-center zt:gap-2 zt:rounded-sm zt:px-2 zt:text-sm zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:data-active:bg-(--background-modifier-hover) zt:data-entered:shadow-focus-inset zt:[.is-phone_&]:min-h-(--touch-size-s)",
+  "zt:flex zt:min-h-7 zt:w-full zt:cursor-(--cursor) zt:items-center zt:gap-2 zt:rounded-sm zt:px-2 zt:text-sm zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:data-active:bg-(--background-modifier-hover) zt:data-reached:shadow-focus-inset zt:[.is-phone_&]:min-h-(--touch-size-s)",
 );
 const NOTE = cn("zt:text-xs zt:text-(--text-muted)");
 const COUNT = cn(
@@ -72,8 +72,8 @@ interface CellProps {
     readonly id: string;
     /** The cell that Enter takes. */
     readonly "data-active": "" | undefined;
-    /** The same cell, once the person moved to it with a key or pressed it and the popup stayed. */
-    readonly "data-entered": "" | undefined;
+    /** The same cell, once the person reached it: with a key, or with a press after which the popup stayed. */
+    readonly "data-reached": "" | undefined;
     readonly "aria-selected": boolean;
     readonly onClick: () => void;
   };
@@ -184,7 +184,7 @@ function CollectionRows({
 }
 
 const COLOR_CELL = cn(
-  "zt:flex zt:min-w-0 zt:cursor-(--cursor) zt:flex-col zt:items-center zt:gap-0.5 zt:rounded-sm zt:border zt:border-transparent zt:px-0.5 zt:py-1.5 zt:text-xs zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:aria-selected:border-(--text-accent) zt:aria-selected:bg-primary-soft zt:data-entered:shadow-focus-inset zt:aria-disabled:opacity-50",
+  "zt:flex zt:min-w-0 zt:cursor-(--cursor) zt:flex-col zt:items-center zt:gap-0.5 zt:rounded-sm zt:border zt:border-transparent zt:px-0.5 zt:py-1.5 zt:text-xs zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:aria-selected:border-(--text-accent) zt:aria-selected:bg-primary-soft zt:data-reached:shadow-focus-inset zt:aria-disabled:opacity-50",
 );
 
 function ColorCells({
@@ -320,7 +320,7 @@ function Chart({
   years,
   chart,
   low,
-  entered,
+  reached,
   cell,
   choose,
 }: CellProps & {
@@ -328,7 +328,7 @@ function Chart({
   chart: YearChart;
   /** True while rows of a typed year stand under the chart. */
   low: boolean;
-  entered: boolean;
+  reached: boolean;
   choose: (cursor: YearCursor) => void;
 }) {
   const { axis, cursor } = chart;
@@ -345,7 +345,7 @@ function Chart({
   const read =
     dragged ??
     (hover === null
-      ? (chart.chosen ?? (entered ? cursorSpan(cursor) : null))
+      ? (chart.chosen ?? (reached ? cursorSpan(cursor) : null))
       : { from: hover, to: hover });
   const { onClick: _, ...attributes } = cell(chart);
   const said = chosen ?? cursorSpan(cursor);
@@ -360,7 +360,7 @@ function Chart({
         chosen: spanLabel(said),
         papers: papersText(papersIn(years, said)),
       })}
-      className="zt:rounded-sm zt:px-2 zt:pt-0.5 zt:pb-1 zt:data-entered:shadow-focus-inset"
+      className="zt:rounded-sm zt:px-2 zt:pt-0.5 zt:pb-1 zt:data-reached:shadow-focus-inset"
     >
       <div className="zt:flex zt:min-h-5 zt:items-baseline zt:gap-2 zt:text-xs zt:text-(--text-muted)">
         {read ? (
@@ -376,7 +376,7 @@ function Chart({
         ) : (
           m.search_completion_chart_idle()
         )}
-        {entered && chart.chosen === null && (
+        {reached && chart.chosen === null && (
           <span className="zt:ms-auto zt:truncate">
             {m.search_completion_chart_keys()}
           </span>
@@ -414,7 +414,7 @@ function Chart({
             className="zt:inset-y-0 zt:min-w-1 zt:border-b-2 zt:border-(--interactive-accent) zt:bg-primary-soft"
           />
         )}
-        {(hover !== null || (entered && chart.chosen === null)) && (
+        {(hover !== null || (reached && chart.chosen === null)) && (
           <Band
             axis={axis}
             span={{ from: hover ?? cursor.at, to: hover ?? cursor.at }}
@@ -464,12 +464,12 @@ const CHIP = cn(
 
 function YearCells({
   body: { years, chart, quick, typed, hint },
-  entered,
+  reached,
   cell,
   choose,
 }: CellProps & {
   body: Years;
-  entered: boolean;
+  reached: boolean;
   choose: (cursor: YearCursor) => void;
 }) {
   const [only] = years;
@@ -480,7 +480,7 @@ function YearCells({
           years={years}
           chart={chart}
           low={typed.length > 0}
-          entered={entered}
+          reached={reached}
           cell={cell}
           choose={choose}
         />
@@ -535,7 +535,7 @@ export const popupRole = (body: PopupBody) =>
 /** The popup under a search field. The focus stays in the field, which names the active cell. */
 export function CompletionPopup({
   id,
-  open: { popup, active, entered, waiting },
+  open: { popup, active, reached, waiting },
   press,
   toggle,
   chooseYears,
@@ -557,7 +557,7 @@ export function CompletionPopup({
   const cell: CellProps["cell"] = (each) => ({
     id: `${id}-${each.id}`,
     "data-active": each.id === active ? "" : undefined,
-    "data-entered": entered && each.id === active ? "" : undefined,
+    "data-reached": reached && each.id === active ? "" : undefined,
     "aria-selected": each.id === active,
     onClick: () => press(each),
   });
@@ -599,7 +599,7 @@ export function CompletionPopup({
         return (
           <YearCells
             body={body}
-            entered={entered && active === CHART}
+            reached={reached && active === CHART}
             cell={cell}
             choose={chooseYears}
           />

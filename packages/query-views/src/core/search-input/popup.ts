@@ -168,13 +168,13 @@ function keyPopup(place: KeyPlace, { keyLabels }: PopupChoices): Popup | null {
 
 const unique = (values: readonly string[]) => [...new Set(values)];
 
-interface Question {
+interface PlacedText {
   readonly text: string;
   readonly place: ValuePlace;
 }
 
 function valuesPopup<Entry extends ValueCount & { note?: AuthorCount["note"] }>(
-  { text, place }: Question,
+  { text, place }: PlacedText,
   {
     entries,
     texts,
@@ -209,7 +209,7 @@ function valuesPopup<Entry extends ValueCount & { note?: AuthorCount["note"] }>(
 }
 
 function collectionPopup(
-  { text, place }: Question,
+  { text, place }: PlacedText,
   collections: Extract<SearchValues, { key: "collection" }>["collections"],
   open: PopupState["openCollections"],
 ): Popup {
@@ -237,7 +237,7 @@ function collectionPopup(
 const COLOR_COLUMNS = 4;
 
 function colorPopup(
-  { text, place }: Question,
+  { text, place }: PlacedText,
   counts: readonly ValueCount[],
   { colors, colorLabel }: PopupChoices,
 ): Popup {
@@ -286,7 +286,7 @@ function colorPopup(
 }
 
 function yearPopup(
-  { text, place }: Question,
+  { text, place }: PlacedText,
   { years, thisYear }: Extract<SearchValues, { key: "year" }>,
   cursor: YearCursor | null,
 ): Popup {

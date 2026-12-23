@@ -27,15 +27,15 @@ export function makeValueReads(
   const read = Atom.make<ValuesRead | null>(null);
   const release = registry.mount(read);
   const slot = latestSlot(tasks.run);
-  let old = false;
+  let libraryChanged = false;
 
   return {
     read,
     ask(place: ValuePlace) {
       const now = registry.get(read);
-      const next = nextRead(old ? null : now, place, searchKinds());
+      const next = nextRead(libraryChanged ? null : now, place, searchKinds());
       if (next === null) return;
-      old = false;
+      libraryChanged = false;
       registry.set(read, {
         ask: next,
         values: now && readsPlace(now, place) ? now.values : null,
@@ -63,7 +63,7 @@ export function makeValueReads(
       );
     },
     again() {
-      old = true;
+      libraryChanged = true;
     },
     [Symbol.dispose]() {
       slot.interrupt();

@@ -12,7 +12,7 @@ export interface Completion extends PopupState {
   readonly place: CaretPlace;
   /** "soon" waits for a pause, so that the list of keys does not flash between two words. */
   readonly shows: "open" | "soon" | "closed";
-  /** The cell that the person moved to. */
+  /** The cell that the person reached: with a key, or with a press after which the popup stayed. */
   readonly active: string | null;
 }
 
@@ -141,20 +141,20 @@ function treeKey(
 /** The step of a key in the open popup; null when the key belongs to the text or the field. */
 export function keyStep(
   popup: Popup,
-  { active: entered, openCollections }: Completion,
+  { active: reached, openCollections }: Completion,
   event: KeyPress,
 ): Step | null {
   const { key, shiftKey } = event;
   const { grid } = popup;
-  const active = entered ?? popup.preselected;
+  const active = reached ?? popup.preselected;
   const row = grid.findIndex((cells) => cells.some(({ id }) => id === active));
   const column = grid[row]?.findIndex(({ id }) => id === active) ?? -1;
   const cell = grid[row]?.[column];
-  if (entered !== null) {
+  if (reached !== null) {
     const special =
-      entered === CHART
+      reached === CHART
         ? chartKey(popup, event)
-        : treeKey(popup, { active: entered, openCollections }, key);
+        : treeKey(popup, { active: reached, openCollections }, key);
     if (special) return special;
   }
   if (key === "Escape") return only({ shows: "closed", active: null });
@@ -167,22 +167,22 @@ export function keyStep(
       return only({ active: (next?.[column] ?? next?.at(-1) ?? cell).id });
     }
     case "ArrowUp": {
-      if (entered === null) return null;
+      if (reached === null) return null;
       const next = grid[row - 1];
       return only({ active: (next?.[column] ?? next?.at(-1))?.id ?? null });
     }
     case "ArrowLeft":
     case "ArrowRight": {
       const cells = grid[row] ?? [];
-      if (entered === null || cells.length < 2) return null;
+      if (reached === null || cells.length < 2) return null;
       const next = cells[column + (key === "ArrowLeft" ? -1 : 1)];
-      return only({ active: next?.id ?? entered });
+      return only({ active: next?.id ?? reached });
     }
     case "Enter":
     case "Tab":
       return cell ? pick(cell) : null;
     case " ":
-      return entered !== null && cell?.toggle ? press(cell) : null;
+      return reached !== null && cell?.toggle ? press(cell) : null;
     default:
       return null;
   }
