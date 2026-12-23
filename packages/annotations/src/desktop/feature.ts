@@ -6,6 +6,7 @@ import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   extendFeature,
@@ -105,6 +106,7 @@ export const annotations = extendFeature(obsidianAnnotations, {
           FileSystem.FileSystem,
           VaultDisk,
           ZoteroPref,
+          LibrarySource,
         ],
       },
       layerExcerptPreparation,
