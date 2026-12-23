@@ -1,5 +1,6 @@
 import type { FilterTree } from "@zotlit/filter-expression";
 import type {
+  FilterField,
   FilterFieldKind,
   FilterOperator,
   FilterRow,
@@ -64,6 +65,57 @@ const fieldsOf = (dataset: QueryFileDataset, subject: Subject) =>
 
 const valuesOf = ({ value, values }: FilterRow): readonly string[] =>
   values.length > 0 ? values : [value];
+
+/** The fields whose values a search text joins with "or". */
+const ONE_OF: ReadonlySet<FilterFieldKind> = new Set([
+  ...Object.values(COLOR_NAME),
+  ...Object.values(COLOR_HEX),
+  "year",
+  "item-type",
+]);
+
+const ANY_OF: Partial<Record<FilterOperator, FilterOperator>> = {
+  is: "is-any-of",
+  "is-any-of": "is-any-of",
+  contains: "contains-any",
+  "contains-any": "contains-any",
+};
+
+/** One row for the values of two rows of such a field, or null for two other rows. */
+function eitherOf(
+  tree: FilterTree,
+  added: string,
+  fields: readonly FilterField[],
+): string | null {
+  const one = typeof tree === "string" ? parseFilterRow(tree, fields) : null;
+  const other = parseFilterRow(added, fields);
+  if (!one || !other || one.kind !== other.kind || !ONE_OF.has(one.kind))
+    return null;
+  const operator = ANY_OF[one.operator];
+  if (operator === undefined || operator !== ANY_OF[other.operator])
+    return null;
+  const values = [...new Set([...valuesOf(one), ...valuesOf(other)])];
+  return formatFilterRow(
+    { kind: one.kind, operator, value: "", values },
+    fields,
+  );
+}
+
+/** Two rows of one field that the view has are a choice of a person, so a third value stays a row of its own. */
+function withValue(
+  rows: readonly FilterTree[],
+  added: string,
+  fields: readonly FilterField[],
+): readonly FilterTree[] {
+  const joined = rows.flatMap((tree, at) => {
+    const text = eitherOf(tree, added, fields);
+    return text === null ? [] : [{ at, text }];
+  });
+  const [only, ...more] = joined;
+  return only && more.length === 0
+    ? rows.with(only.at, only.text)
+    : [...rows, added];
+}
 
 function kindsOf(row: FilterRow, subject: Subject): Kinds | undefined {
   const kinds = [COLOR_NAME, COLOR_HEX, TAG].filter(
@@ -196,37 +248,86 @@ export function withMatch(
     : rows;
 }
 
-/** Adds the conditions of a search with no word. One color and the tags are true of one annotation, also when a person typed them one after the other. */
+/** The colors and tags that a row asks for: none for a row that excludes one, or for another row. */
+function askedBy(
+  tree: FilterTree,
+  dataset: QueryFileDataset,
+): readonly Condition[] {
+  const group = searchedGroup(tree, dataset);
+  if (group || typeof tree !== "string") return group ?? [];
+  const condition =
+    read(tree, dataset, "paper") ?? read(tree, dataset, "match");
+  return condition && included(condition) ? [condition] : [];
+}
+
+/** One condition for all these colors, or null when names and hex values have no one row. */
+function anyColor(colors: readonly Condition[]): Condition | null {
+  const [first] = colors;
+  return first && colors.every(({ kinds }) => kinds === first.kinds)
+    ? {
+        kinds: first.kinds,
+        paperOperator: "contains-any",
+        values: [...new Set(colors.flatMap(({ values }) => values))],
+      }
+    : null;
+}
+
+const setApart = (colors: readonly Condition[]) =>
+  new Set(colors.map(({ values }) => JSON.stringify(values))).size > 1;
+
+/** Adds the conditions of a typed search, so that the view has the meaning of one text with all of them: two values of one field are one or the other, and a color and the tags are true of one annotation, or of one match when the search has a word. The color and tags of all views (`shared`) are part of that text, but their rows do not change: a second color of the view narrows them. */
 export function withConditions(
   rows: readonly FilterTree[],
   added: readonly string[],
-  dataset: QueryFileDataset,
+  {
+    dataset,
+    shared,
+    word,
+  }: {
+    dataset: QueryFileDataset;
+    shared: readonly FilterTree[];
+    word: boolean;
+  },
 ): readonly FilterTree[] {
-  const parts = [...rows, ...added].map((tree) => {
-    const paper =
-      typeof tree === "string" ? read(tree, dataset, "paper") : null;
-    return {
-      tree,
-      conditions:
-        searchedGroup(tree, dataset) ??
-        (paper && included(paper) ? [paper] : []),
-    };
-  });
-  const conditions = parts.flatMap((part) => part.conditions);
-  const colors = new Set(
-    conditions
-      .filter(isColor)
-      .map((condition) => write(condition, dataset, "annotation")),
+  const fields = filterFields(dataset, { search: true });
+  const joined = added.reduce(
+    (view: readonly FilterTree[], text) => withValue(view, text, fields),
+    rows,
   );
+  const asked = (trees: readonly FilterTree[]) =>
+    trees.flatMap((tree) => askedBy(tree, dataset));
+  if (annotationFields(dataset).length === 0 || asked(added).length === 0)
+    return joined;
+
+  const own = asked(joined);
+  const all = asked(shared);
+  const fromAll =
+    own.some(isColor) || setApart(all.filter(isColor))
+      ? all.filter((condition) => !isColor(condition))
+      : all;
+  if (word)
+    return unique([
+      ...joined,
+      ...fromAll.flatMap(
+        (condition) => write(condition, dataset, "match") ?? [],
+      ),
+    ]);
+
+  const conditions = [...own, ...fromAll];
+  const color = anyColor(conditions.filter(isColor));
   if (
-    colors.size !== 1 ||
+    color === null ||
     conditions.every(isColor) ||
-    parts.slice(rows.length).every((part) => part.conditions.length === 0)
+    setApart(asked(rows).filter(isColor))
   )
-    return [...rows, ...added];
-  const first = parts.find((part) => part.conditions.length > 0);
-  return parts.flatMap((part) => {
-    if (part.conditions.length === 0) return [part.tree];
-    return part === first ? [together(conditions, dataset)] : [];
+    return joined;
+  const group = together(
+    [color, ...conditions.filter((condition) => !isColor(condition))],
+    dataset,
+  );
+  const first = joined.findIndex((tree) => askedBy(tree, dataset).length > 0);
+  return joined.flatMap((tree, at) => {
+    if (at === first) return [group];
+    return askedBy(tree, dataset).length === 0 ? [tree] : [];
   });
 }
