@@ -351,7 +351,7 @@ it.effect(
       });
       const params = { libraryType: "users", libraryID: api.userID } as const;
       const frames: string[] = [];
-      using _stream = api.stream((frame) => frames.push(frame));
+      using _stream = api.onWriteFrame((frame) => frames.push(frame));
       api.inject({
         match: ({ method }) => method === "POST",
         loseAnswer: true,

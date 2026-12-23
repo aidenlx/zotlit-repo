@@ -176,16 +176,16 @@ export interface FakeAnswer {
   readonly body?: string;
 }
 
-export interface FakeRule {
+export type FakeRule = {
   readonly match: (request: FakeRequest) => boolean;
   readonly times?: number;
   readonly before?: (api: FakeZoteroApi) => void;
-  readonly answer?: FakeAnswer;
   readonly backoff?: number;
   readonly truncate?: number;
-  /** The server does the request, and its answer does not arrive. */
-  readonly loseAnswer?: boolean;
-}
+} & (
+  | { readonly answer?: FakeAnswer; readonly loseAnswer?: never }
+  | { readonly answer?: never; readonly loseAnswer: true }
+);
 
 export class LostAnswer extends TypeError {
   constructor() {
@@ -497,7 +497,7 @@ export class FakeZoteroApi {
   readonly #rules: { rule: FakeRule; left: number }[] = [];
   readonly #holds: { match: (request: FakeRequest) => boolean; gate: Promise<void> }[] = [];
   readonly #waiters: Waiter[] = [];
-  readonly #streams = new Set<(frame: string) => void>();
+  readonly #writeFrameReceivers = new Set<(frame: string) => void>();
   inFlight = 0;
   maxInFlight = 0;
   schemaVersion = FAKE_SCHEMA_VERSION;
@@ -576,10 +576,9 @@ export class FakeZoteroApi {
     };
   }
 
-  /** Gives each frame that the stream service sends for a write of a key. */
-  stream(receive: (frame: string) => void): Disposable {
-    this.#streams.add(receive);
-    return { [Symbol.dispose]: () => void this.#streams.delete(receive) };
+  onWriteFrame(receive: (frame: string) => void): Disposable {
+    this.#writeFrameReceivers.add(receive);
+    return { [Symbol.dispose]: () => void this.#writeFrameReceivers.delete(receive) };
   }
 
   until(predicate: (api: FakeZoteroApi) => boolean): Promise<void> {
@@ -714,6 +713,7 @@ export class FakeZoteroApi {
   #fileHost(entry: FakeRequest): Response {
     const rule = this.#takeRule(entry);
     rule?.before?.(this);
+    if (rule?.loseAnswer) throw new LostAnswer();
     if (rule?.answer)
       return new Response(rule.answer.body ?? null, {
         status: rule.answer.status,
@@ -908,7 +908,7 @@ export class FakeZoteroApi {
           topic: `/${target.groups.kind}/${id}`,
           version: library.version,
         });
-        for (const receive of this.#streams) receive(frame);
+        for (const receive of this.#writeFrameReceivers) receive(frame);
       }
     }
   }

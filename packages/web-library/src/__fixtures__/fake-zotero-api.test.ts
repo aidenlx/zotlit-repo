@@ -674,7 +674,7 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect(preflight.headers.get("Access-Control-Allow-Methods")).toContain("GET");
   });
 
-  it("records each request that fakeRequestUrl sends, whatever its method, before it answers", async () => {
+  it("records each request that fakeRequestUrl sends, whatever its method, before it answers, and reads the body of a write", async () => {
     const { api, key } = openApi();
     const send = fakeRequestUrl(api);
     const methods = ["HEAD", "POST", "PROPFIND", "GET"];
@@ -685,6 +685,14 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
         headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
       });
     expect(api.requests.map((request) => request.method)).toEqual(methods);
+    api.addKey(key, { user: { library: true, write: true } });
+    const written = await send({
+      url: `${BASE}/users/1000001/items`,
+      method: "POST",
+      headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
+      body: new TextEncoder().encode("[{}]").buffer,
+    });
+    expect(new TextDecoder().decode(written.arrayBuffer)).toContain('"failed":{"0"');
   });
 
   it("omits CORS headers from a request without an Origin", async () => {
