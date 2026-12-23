@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { cli, evaluate, EXIT_USAGE, fail, heldDevice, pageJson, TEST_SECRET, waitForPage } from "./phone.mjs";
+import { cli, evaluate, EXIT_USAGE, fail, heldDevice, pageJson, TEST_SECRET_PREFIX, waitForPage } from "./phone.mjs";
 
 const NAME = "ZotLitTest";
 const MARKER = ".zotlit-test-vault.json";
@@ -24,7 +24,7 @@ pnpm device-slot run --device pixel|iphone|ipad|emulator.
 
 It never touches a secret. All vaults on the device use one keychain, so a
 secret in ${NAME} is also a secret in each vault of the owner. Start the id of
-each secret that your test makes with ${TEST_SECRET}, and delete it by that id
+each secret that your test makes with ${TEST_SECRET_PREFIX}, and delete it by that id
 before remove. app.secretStorage.deleteSecret refuses each other id.
 
 It opens a vault as the vault switcher of Obsidian does: it selects the vault
@@ -43,10 +43,10 @@ Example:
 const [command] = positionals;
 if (command !== "make" && command !== "remove") fail("give make or remove (--help gives the contract)", EXIT_USAGE);
 const device = await heldDevice();
-/** The names that Obsidian Mobile gives to a vault in the storage of the app: the directory of its Filesystem plugin, and the id of the vault, which is app.appId. */
+/** Obsidian Mobile sets both: the directory of its Filesystem plugin, and the id of the vault (app.appId). */
 const place = device.platform === "ios" ? { directory: "DOCUMENTS", id: "documents/" + NAME } : { directory: "EXTERNAL", id: NAME };
 
-/** The page runs body with FS, the file system class that Obsidian Mobile gives to window. */
+/** FS is a class that Obsidian Mobile puts on window. */
 function inPage(body, seconds) {
   return pageJson(device, `(async () => { const { name, marker, directory, id } = ${JSON.stringify({ name: NAME, marker: NAME + "/" + MARKER, ...place })}; const files = new FS(directory); ${body} })()`, seconds);
 }

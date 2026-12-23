@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineBuilds, holder, SWAP_SECONDS } from "./builds.mjs";
-import { adb, cli, FREE_SECRETS, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, TEST_SECRET, waitForPage } from "./phone.mjs";
+import { adb, cli, REMOVE_SECRET_GUARD, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, TEST_SECRET_PREFIX, waitForPage } from "./phone.mjs";
 
 const WIFI_SECONDS = 20;
 const RECHECK_SECONDS = 2;
@@ -37,7 +37,7 @@ Each line that it prints says what the hold found or left, and what it repaired.
          next start of Obsidian. When the page answered at begin and does not
          answer now, it starts Obsidian again, as relaunch.mjs does, and then
          does that. It names each secret of begin that is gone, but not a
-         secret of a test (${TEST_SECRET}…). It reads no value of a secret.`,
+         secret of a test (${TEST_SECRET_PREFIX}…). It reads no value of a secret.`,
   exits: {
     0: "done; each line says what it found, what it did, and what it could not repair",
     1: "it failed or ran past its time limit; the next hold of the phone does its work at its begin",
@@ -89,7 +89,7 @@ function settlePage(tabs) {
       await app.workspace.requestSaveLayout.run();
       reopened = true;
     }
-    ${phase === "end" ? FREE_SECRETS : ""}
+    ${phase === "end" ? REMOVE_SECRET_GUARD : ""}
     return JSON.stringify({ vault: app.vault.getName(), secrets: app.secretStorage.listSecrets(), restored, stay, opened, reopened, tabs: app.workspace.getLayout() }); })()`;
 }
 
@@ -150,7 +150,7 @@ async function end(start, tabs = start?.tabs) {
 }
 
 function reportLostSecrets(before = [], now) {
-  const lost = before.filter((id) => !id.startsWith(TEST_SECRET) && !now.includes(id));
+  const lost = before.filter((id) => !id.startsWith(TEST_SECRET_PREFIX) && !now.includes(id));
   if (lost.length > 0) say(`NOT REPAIRED: ${lost.length} of the ${before.length} secrets of the start of the hold are gone from the keychain, which all vaults of the device use: ${lost.join(", ")}. Tell the owner now: only the owner can enter them again`);
 }
 

@@ -1128,7 +1128,6 @@ esac
     ]);
   });
 
-  /** A page of Obsidian Mobile: its keychain, the storage of the app, and the reload that opens the selected vault. */
   function obsidianMobile(vaults: Record<string, Record<string, string>>) {
     const secrets = new Map(
       ["owner-key", "owner-session"].map((id) => [id, "invented"]),

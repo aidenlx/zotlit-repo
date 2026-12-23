@@ -82,18 +82,13 @@ export async function pymobiledevice3(device, args) {
   return result.stdout.trim();
 }
 
-/** The start of the id of each secret that a test makes. */
-export const TEST_SECRET = "zotlit-test-";
-/** Takes the guard of the secrets out of the page. */
-export const FREE_SECRETS = "delete app.secretStorage.deleteSecret;";
+export const TEST_SECRET_PREFIX = "zotlit-test-";
+export const REMOVE_SECRET_GUARD = "delete app.secretStorage.deleteSecret;";
 
 /**
- * Runs in the page before each expression. All vaults of Obsidian on a phone or
- * tablet use one keychain: a test deleted "its" secrets by listSecrets(), and
- * these were the keys of the owner in each vault. The guard stays in the page
- * until a reload or the end of the hold, so it also stops a later call that
- * does not come through evaluate. The plugin clears a secret with setSecret,
- * which works as before.
+ * All vaults of Obsidian on a phone or tablet use one keychain, so
+ * listSecrets() in a test vault also gives the keys of the owner. A test that
+ * deleted each of them deleted the keys of every vault.
  */
 function guardSecrets(prefix) {
   const secrets = globalThis.app?.secretStorage;
@@ -105,7 +100,7 @@ function guardSecrets(prefix) {
 }
 
 export function evaluate(device, expression, seconds = 120) {
-  const code = "((" + guardSecrets + ")(" + JSON.stringify(TEST_SECRET) + "), " + expression + "\n)";
+  const code = "((" + guardSecrets + ")(" + JSON.stringify(TEST_SECRET_PREFIX) + "), " + expression + "\n)";
   return device.platform === "android"
     ? run(process.execPath, [join(HERE, "cdp-eval.mjs"), "-", String(seconds)], { input: code })
     : uvRun(["python", join(HERE, "ios-eval.py"), "-", String(seconds)], { input: code });
@@ -118,7 +113,7 @@ export async function pageJson(device, code, seconds = 60) {
   return JSON.parse(answer);
 }
 
-/** started: Obsidian finished its start. A reload before that opens the vault chooser at the next start. */
+/** A reload before `started` makes Obsidian open the vault chooser at its next start. */
 const PING = `JSON.stringify({ vault: app.vault.getName(), id: app.appId, started: app.workspace?.layoutReady === true && !JSON.parse(localStorage.getItem(app.appId + "-last-startup"))?.isOpening, visibility: document.visibilityState, timeOrigin: performance.timeOrigin })`;
 
 export function ping(device, seconds = 40) {
