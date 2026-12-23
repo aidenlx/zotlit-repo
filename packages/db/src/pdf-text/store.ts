@@ -310,7 +310,12 @@ export function* settleTexts(
 ): Generator<void, void> {
   yield* forgetUnused(db);
   for (;;) {
-    const next = db.get(textWithOldRules({ rules: PAGE_RULES_VERSION }));
+    const next = db.get(
+      textWithOldRules({
+        version: RECORD_VERSION,
+        rules: PAGE_RULES_VERSION,
+      }),
+    );
     if (next === undefined) return;
     const { textID } = next;
     const parts = db.all(partsOf({ textID }));

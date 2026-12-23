@@ -378,6 +378,43 @@ it("counts the place of a raised run after the text is composed", async () => {
   ]);
 });
 
+it("measures a raised run from the baseline of the line, also when the PDF prints a character many times", async () => {
+  const at = (value: string, x: number, y: number) =>
+    `BT /F1 20 Tf ${x} ${y} Td (${value}) Tj ET`;
+  const record = await recordOf(
+    onePage(
+      [
+        ...[0, 0.2, 0.4, 0.6].map((shift) => at("n", 72 + shift, 700)),
+        at("nn", 84, 703),
+        at("n", 107, 710),
+      ].join("\n"),
+      {},
+    ),
+  );
+
+  const [line] = firstPage(record).lines;
+  expect(line).toMatchObject({ text: "nnnn", baseline: 700 });
+  expect(raisedTexts(line!)).toEqual([
+    ["nn", 20, 3],
+    ["n", 20, 10],
+  ]);
+});
+
+it("gives no raised run for an accent that joins its letter", async () => {
+  const toUnicode =
+    "/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 2 beginbfchar <65> <0065> <39> <0301> endbfchar endcmap end";
+  const record = await recordOf(
+    onePage(partsLine(700, [["eee"], ["9", 8]]), {
+      font: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 5 0 R >>",
+      objects: [contentStream(toUnicode)],
+    }),
+  );
+
+  const [line] = firstPage(record).lines;
+  expect(line!.text).toBe("ee\u{e9}");
+  expect(line!.raised).toBeUndefined();
+});
+
 it("gives the links into the file with their targets, and leaves out a link that leads to no page", async () => {
   const link = (rect: string, dest: string) =>
     `<< /Type /Annot /Subtype /Link /Rect [${rect}] /Dest ${dest} >>`;
