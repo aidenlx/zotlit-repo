@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 import type { ReactNode, RefObject } from "react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -90,6 +91,15 @@ export function SearchButton({
   );
 }
 
+/** A field that has the focus keeps its caret, because the first key in a field that opened with the view also asks for the focus. */
+function focusAtEnd(row: HTMLElement): void {
+  const field = row.querySelector<HTMLElement>('input, [role="searchbox"]');
+  if (!field || field === row.ownerDocument.activeElement) return;
+  const editor = EditorView.findFromDOM(field);
+  editor?.dispatch({ selection: { anchor: editor.state.doc.length } });
+  field.focus({ preventScroll: true });
+}
+
 function FieldRow({
   bar,
   className,
@@ -104,10 +114,7 @@ function FieldRow({
 } & Readonly<Partial<Record<`data-${string}`, string>>>) {
   const row = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (bar.asked)
-      row.current
-        ?.querySelector<HTMLElement>('input, [role="searchbox"]')
-        ?.focus({ preventScroll: true });
+    if (bar.asked && row.current) focusAtEnd(row.current);
   }, [bar.asked]);
   return (
     <div
