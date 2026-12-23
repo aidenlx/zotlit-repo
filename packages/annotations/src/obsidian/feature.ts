@@ -138,6 +138,7 @@ export const annotations = defineFeature({
         requires: [
           AnnotationRepository,
           LibrarySource,
+          UnsentLibrary,
           ZoteroLocalApi,
           AnnotationViewReveal,
         ],

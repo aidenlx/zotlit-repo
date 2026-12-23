@@ -74,6 +74,28 @@ function enabledNotice(): CapabilityNotice {
   };
 }
 
+export function decisionNotice({
+  count,
+  papers,
+  paperTitle,
+}: {
+  count: number;
+  papers: number;
+  paperTitle: string | null;
+}): CapabilityNotice {
+  return {
+    title: m.notice_unsent_decision({ count }),
+    lines: [
+      ...(paperTitle === null ? [] : [paperTitle]),
+      papers > 1
+        ? m.notice_unsent_decision_papers()
+        : m.notice_unsent_decision_detail({ count }),
+    ],
+    sticky: false,
+    action: m.notice_write_conflict_show(),
+  };
+}
+
 function plainNotice(title: string): CapabilityNotice {
   return { title, lines: [], sticky: false, action: null };
 }
@@ -122,20 +144,6 @@ export class CapabilityNoticeLedger {
       lines: [m.notice_write_conflict_detail()],
       sticky: false,
       action: m.notice_write_conflict_show(),
-    };
-  }
-
-  unsentOffScreen(
-    annotationKey: string,
-    reveals: boolean,
-  ): CapabilityNotice | null {
-    if (this.#conflictsSpoken.has(annotationKey)) return null;
-    this.#conflictsSpoken.add(annotationKey);
-    return {
-      title: m.notice_unsent_decision(),
-      lines: [m.notice_unsent_decision_detail()],
-      sticky: false,
-      action: reveals ? m.notice_write_conflict_show() : null,
     };
   }
 

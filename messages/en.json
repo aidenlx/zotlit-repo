@@ -446,8 +446,27 @@
   "notice_write_conflict": "This annotation changed in Zotero.",
   "notice_write_conflict_detail": "Your edit was not saved. Compare it with the Zotero version in the annotation view.",
   "notice_write_conflict_show": "Show annotation",
-  "notice_unsent_decision": "An annotation needs your decision.",
-  "notice_unsent_decision_detail": "Your change is not in Zotero yet. Select the annotation to decide.",
+  "notice_unsent_decision": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "An annotation needs your decision.",
+        "countPlural=*": "{count} annotations need your decision."
+      }
+    }
+  ],
+  "notice_unsent_decision_detail": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Your change is not in Zotero yet. Select the annotation to decide.",
+        "countPlural=*": "Your changes are not in Zotero yet. Select each annotation to decide."
+      }
+    }
+  ],
+  "notice_unsent_decision_papers": "Your changes are not in Zotero yet. The Zotero page of the ZotLit settings lists each paper.",
   "settings_db_data_dir_name": "Data directory override",
   "settings_db_data_dir_desc": "Override where ZotLit reads `zotero.sqlite`. Use only when Zotero runs on a non-default profile.",
   "settings_db_data_dir_auto": "Auto-detect",
@@ -1345,8 +1364,8 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 annotation needs your decision. Select it to decide.",
-        "countPlural=*": "{count} annotations need your decision. Select each one to decide."
+        "countPlural=one": "1 annotation needs your decision. Select the paper to open it at this annotation.",
+        "countPlural=*": "{count} annotations need your decision. Select a paper to open it at one of them."
       }
     }
   ],
