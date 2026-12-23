@@ -181,15 +181,19 @@ export class SelectionOverlay implements Disposable {
     const view = this.#scroller.getBoundingClientRect();
     const { width, height } = this.bar.getBoundingClientRect();
     const clear = TOUCH_SIZE / 2 + TOUCH_OFF_LINE + BAR_GAP;
-    const above = Math.min(start.top.y, start.bottom.y) - clear - height;
-    const below = Math.max(end.top.y, end.bottom.y) + clear;
+    // In a paper with columns the end can lie above the start.
+    const tips = [start.top, start.bottom, end.top, end.bottom];
+    const highest = tips.reduce((a, b) => (b.y < a.y ? b : a));
+    const lowest = tips.reduce((a, b) => (b.y > a.y ? b : a));
+    const above = highest.y - clear - height;
+    const below = lowest.y + clear;
     const fits = (y: number) => y >= view.top && y + height <= view.bottom;
     const y = fits(above)
       ? above
       : fits(below)
         ? below
         : (view.top + view.bottom - height) / 2;
-    const near = y === below ? end.top.x : start.top.x;
+    const near = y === below ? lowest.x : highest.x;
     const x = clamp(near - width / 2, [
       view.left + BAR_GAP,
       view.left + this.#scroller.clientWidth - width - BAR_GAP,

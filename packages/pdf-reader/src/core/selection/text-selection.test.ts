@@ -21,7 +21,7 @@ it.skipIf(!testElectron)(
     onTestFailed(() => {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     });
-    const { turned, menus, ...gestures } = report;
+    const { turned, columns, menus, ...gestures } = report;
     expect(gestures).toEqual({
       word: "resume",
       wordAgain: "naive",
@@ -44,6 +44,7 @@ it.skipIf(!testElectron)(
     });
     expect(turned.got).toBe(turned.wanted);
     expect(turned.offBy).toBeLessThan(3);
+    expect(columns).toEqual({ endsAboveStart: true, handlesUnderBar: 0 });
     expect(menus).toEqual({
       afterSelecting: 0,
       copied: "resume",

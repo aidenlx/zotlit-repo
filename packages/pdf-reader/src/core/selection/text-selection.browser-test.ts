@@ -40,6 +40,10 @@ export interface TextSelectionReport {
     readonly got: string | null;
     readonly offBy: number;
   };
+  readonly columns: {
+    readonly endsAboveStart: boolean;
+    readonly handlesUnderBar: number;
+  };
   readonly menus: {
     readonly afterSelecting: number;
     readonly copied: string | undefined;
@@ -328,6 +332,53 @@ async function turned(): Promise<TextSelectionReport["turned"]> {
   return { wanted, got, offBy: Math.hypot(markX - x, markY - y) };
 }
 
+async function columns(): Promise<TextSelectionReport["columns"]> {
+  const { fixture, reader, hand } = await mounted(
+    "sandve-2013/sandve-2013.pdf",
+  );
+  using _ = fixture;
+  const pageIndex = 1;
+  reader.set({ zoom: 0.6 });
+  await reader.navigate({ pageIndex });
+  await within("page 2", reader.whenRendered(pageIndex));
+  await within("settled", reader.settled());
+  const { div, textLayer } = reader.pageAt(pageIndex)!;
+  const page = div.getBoundingClientRect();
+  const view = reader.container.getBoundingClientRect();
+  const lines = Array.from(textLayer!.querySelectorAll("span"), (span) =>
+    span.getBoundingClientRect(),
+  ).filter(
+    ({ width, top, bottom }) =>
+      width > page.width / 5 &&
+      width < page.width / 2 &&
+      top > view.top + 100 &&
+      bottom < view.bottom - 100,
+  );
+  const start = lines.findLast(({ left }) => left === lines[0]!.left)!;
+  const end = lines.find(
+    ({ left, top }) => left > start.right && top > start.top - 95,
+  )!;
+  const drag = await hand.press([start.right - 4, middle(start)[1]]);
+  await drag.move([end.left + 4, middle(end)[1]]);
+  await drag.lift();
+  const bar = reader.root
+    .querySelector("[data-zpr-part='selection-bar']")!
+    .getBoundingClientRect();
+  const handles = (["start", "end"] as const).map((side) =>
+    hand.handle(side).getBoundingClientRect(),
+  );
+  return {
+    endsAboveStart: handles[1]!.top < handles[0]!.top,
+    handlesUnderBar: handles.filter(
+      (handle) =>
+        handle.left < bar.right &&
+        handle.right > bar.left &&
+        handle.top < bar.bottom &&
+        handle.bottom > bar.top,
+    ).length,
+  };
+}
+
 async function menus(): Promise<TextSelectionReport["menus"]> {
   let reader: PdfReader | null = null;
   const extension: ReaderExtension<null> = {
@@ -405,6 +456,7 @@ export async function run(): Promise<TextSelectionReport> {
     return {
       ...(await gestures()),
       turned: await turned(),
+      columns: await columns(),
       menus: await menus(),
     };
   } finally {

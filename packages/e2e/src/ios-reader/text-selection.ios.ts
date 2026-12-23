@@ -12,7 +12,6 @@ import {
 } from "./ios-reader.ts";
 
 const PDF = "sandve-2013/sandve-2013.pdf";
-const TOLERANCE_PX = 3;
 
 interface Handle {
   readonly grip: Point;
@@ -67,11 +66,12 @@ const rightOf = (box: Box): Point => ({
   y: center(box).y,
 });
 
+/** The text layer has a substitute font, so its words are not as wide as the printed ones. */
 function expectOver(mark: Box | undefined, from: Box, to: Box): void {
-  expect(mark!.x).toBeCloseTo(from.x, -Math.log10(2 * TOLERANCE_PX));
-  expect(mark!.x + mark!.width).toBeCloseTo(
-    to.x + to.width,
-    -Math.log10(2 * TOLERANCE_PX),
+  const tolerance = from.height / 3;
+  expect(Math.abs(mark!.x - from.x)).toBeLessThan(tolerance);
+  expect(Math.abs(mark!.x + mark!.width - (to.x + to.width))).toBeLessThan(
+    tolerance,
   );
   const { y } = center(from);
   expect(mark!.y).toBeLessThan(y);
