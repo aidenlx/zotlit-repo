@@ -1,4 +1,4 @@
-import type { Ask, Hit, Paper } from "#core/search-view/model.ts";
+import type { Ask, AskInput, Hit, Paper } from "#core/search-view/model.ts";
 import type { SearchCompletion } from "#obsidian/search-input/use-completion.ts";
 import type * as Atom from "effect/reactivity/Atom";
 
@@ -13,7 +13,7 @@ export interface SearchSurface {
   readonly completion: SearchCompletion;
   readonly asked: Atom.Atom<Ask>;
   readonly pdfTexts: Atom.Atom<PdfTextState | null>;
-  change(change: Partial<Ask>): void;
+  change(change: Partial<AskInput>): void;
   openHit(paper: Paper, hit: Hit, event: MouseEvent): void;
   openPaper(paper: Paper, event: MouseEvent): void;
   paperMenu(paper: Paper, trigger: HTMLElement, event: MouseEvent | null): void;

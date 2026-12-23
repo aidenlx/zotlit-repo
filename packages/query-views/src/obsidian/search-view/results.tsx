@@ -526,7 +526,7 @@ export function Help({ surface }: { surface: SearchSurface }) {
               type="button"
               className={EXAMPLE}
               onClick={() => {
-                surface.change({ text: example });
+                surface.change({ typed: example });
                 surface.focusSearch();
               }}
             >

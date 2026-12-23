@@ -20,8 +20,6 @@ import type { Ask, Hit, Marked, Paper, PaperMeta, Shown } from "./model.ts";
 import { hasWords } from "./model.ts";
 import { readKinds, searchSort } from "./tables.ts";
 
-import { searchInUse } from "#core/search-input/caret.ts";
-
 export const PAPERS_PAGE = 30;
 export const MORE_HITS = 20;
 const FIRST_HITS = 3;
@@ -121,7 +119,7 @@ export function papersRequest(
   const words = hasWords(ask);
   return {
     from: "items",
-    search: searchInUse(ask.text),
+    search: ask.search,
     fields: words ? [...PAPER_FIELDS, ...MATCH_FIELDS] : PAPER_FIELDS,
     ...(words && { searchKinds: readKinds(ask.kinds, readsPdfs) }),
     ...(spec.length > 0 && { sort: spec }),
@@ -182,7 +180,7 @@ export function moreHitsRequest(
   return search?.annotations === undefined
     ? {
         from: "items",
-        search: searchInUse(ask.text),
+        search: ask.search,
         searchKinds: readKinds(ask.kinds, readsPdfs),
         filter: `indexedKey == ${key}`,
         fields: MATCH_FIELDS,

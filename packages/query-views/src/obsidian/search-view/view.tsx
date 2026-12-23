@@ -1,4 +1,4 @@
-import type { Ask, Hit, Paper } from "#core/search-view/model.ts";
+import type { Ask, AskInput, Hit, Paper } from "#core/search-view/model.ts";
 import type { LiteratureNoteNavigation } from "#obsidian/query-view/note-ports.ts";
 import * as Atom from "effect/reactivity/Atom";
 import type {
@@ -47,7 +47,7 @@ import type { ValueReads } from "./value-reads.ts";
 import { makeValueReads } from "./value-reads.ts";
 
 import { pageQuote } from "#core/search-view/hits.ts";
-import { sameAsk } from "#core/search-view/model.ts";
+import { askOf, sameAsk } from "#core/search-view/model.ts";
 import { readKinds } from "#core/search-view/tables.ts";
 
 export const SEARCH_VIEW_TYPE = "zotlit-search";
@@ -149,8 +149,8 @@ export class SearchView extends ItemView {
   }
 
   /** Sets the text of the search field, as a key of the person does. */
-  setText(text: string): void {
-    this.#change({ text });
+  setText(typed: string): void {
+    this.#change({ typed });
   }
 
   get runner(): SearchRunner {
@@ -191,9 +191,9 @@ export class SearchView extends ItemView {
     this.#start().runner.ask(next);
   }
 
-  #change(change: Partial<Ask>): void {
+  #change(change: Partial<AskInput>): void {
     const now = this.#deps.registry.get(this.#asked);
-    const next = { ...now, ...change };
+    const next = askOf({ ...now, ...change });
     if (sameAsk(now, next)) return;
     this.#ask(next);
     this.#start().tasks.runSync(

@@ -257,7 +257,7 @@ export function makeSearchRunner(
     stale = false;
     polls.interrupt();
     step({ _tag: "Asked", ask: next });
-    if (isBlank(next.text)) {
+    if (isBlank(next)) {
       asking = null;
       answers.interrupt();
       return;

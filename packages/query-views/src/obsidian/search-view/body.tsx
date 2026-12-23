@@ -306,14 +306,15 @@ function List({
 }
 
 /** Enter in the field goes to the first paper, once the answer to the text is there. */
-function useEnterToResults(state: SearchViewState, text: string) {
+function useEnterToResults(state: SearchViewState, typed: string) {
   const root = useRef<HTMLDivElement>(null);
   const entered = useRef<string | null>(null);
-  const answered = shownOf(state)?.ask.text === text;
+  const answered = shownOf(state)?.ask.typed === typed;
   const go = () => {
     if (entered.current === null) return;
     const field = root.current?.querySelector("[data-search-field]");
-    const left = entered.current !== text || field?.doc.activeElement !== field;
+    const left =
+      entered.current !== typed || field?.doc.activeElement !== field;
     if (!left && !answered) return;
     entered.current = null;
     if (!left)
@@ -323,7 +324,7 @@ function useEnterToResults(state: SearchViewState, text: string) {
   return {
     root,
     goToResults: () => {
-      entered.current = text;
+      entered.current = typed;
       go();
     },
   };
@@ -331,8 +332,8 @@ function useEnterToResults(state: SearchViewState, text: string) {
 
 export function SearchViewBody({ surface }: { surface: SearchSurface }) {
   const state = useAtomValue(surface.runner.state);
-  const { text } = useAtomValue(surface.asked);
-  const { root, goToResults } = useEnterToResults(state, text);
+  const { typed } = useAtomValue(surface.asked);
+  const { root, goToResults } = useEnterToResults(state, typed);
   const reading = useMemo(() => readingOf(state), [state]);
   const fault = useMemo(() => faultOf(state), [state]);
   return (
@@ -347,8 +348,8 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
     >
       <div className="zt:flex zt:shrink-0 zt:flex-col zt:gap-(--size-4-2) zt:px-(--zt-sv-edge) zt:pt-(--size-4-2) zt:pb-(--size-4-2)">
         <SearchInput
-          value={text}
-          onChange={(next) => surface.change({ text: next })}
+          value={typed}
+          onChange={(next) => surface.change({ typed: next })}
           reading={reading}
           fault={fault}
           label={m.search_view_field_label()}

@@ -419,7 +419,7 @@ export const emptyAnswerText = (
 
 export function readingOf(state: SearchViewState): SearchReading | null {
   const shown = state._tag === "Empty" ? null : state.shown;
-  return shown?.search ? { text: shown.ask.text, search: shown.search } : null;
+  return shown?.search ? { text: shown.ask.typed, search: shown.search } : null;
 }
 
 export const faultOf = (state: SearchViewState): SearchFault | null =>
