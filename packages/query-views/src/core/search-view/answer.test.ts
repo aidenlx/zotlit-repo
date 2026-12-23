@@ -11,9 +11,9 @@ import {
   readAnswer,
   withMoreHits,
 } from "./answer.ts";
-import type { Ask } from "./model.ts";
+import { askOf } from "./model.ts";
 
-const ASK: Ask = { text: "attention", kinds: [], sort: "relevance" };
+const ASK = askOf({ typed: "attention", kinds: [], sort: "relevance" });
 
 const result = (rows: readonly QueryViewRow[]): QueryViewResult => ({
   libraries: [],
