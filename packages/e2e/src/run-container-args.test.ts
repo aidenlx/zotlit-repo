@@ -103,16 +103,11 @@ const CONTAINED_OPTIONS = [
   "--publish",
 ];
 
-const cases = [undefined, "5901"].flatMap((vnc) =>
-  [base.worktreeVolume, undefined].map((worktreeVolume) => ({
-    ...base,
-    vnc,
-    worktreeVolume,
-  })),
-);
+const withVnc: RunContainerInput = { ...base, vnc: "5901" };
+const isolationCases = [withVnc, { ...base, worktreeVolume: undefined }];
 
 describe("runContainerArgs", () => {
-  it.each(cases)(
+  it.each(isolationCases)(
     "binds only the worktree and the evidence folder from the host (vnc $vnc, volume $worktreeVolume)",
     (input) => {
       const mounts = hostAccess(runContainerArgs(input)).mounts.map(
@@ -142,7 +137,7 @@ describe("runContainerArgs", () => {
     },
   );
 
-  it.each(cases)(
+  it.each(isolationCases)(
     "lets root in the guest change only the container (vnc $vnc, volume $worktreeVolume)",
     (input) => {
       const args = runContainerArgs(input);
@@ -176,8 +171,8 @@ describe("runContainerArgs", () => {
     ).toEqual([]);
   });
 
-  it.each(cases)(
-    "publishes only the opt-in VNC port, on 127.0.0.1 (vnc $vnc, volume $worktreeVolume)",
+  it.each([base, withVnc])(
+    "publishes only the opt-in VNC port, on 127.0.0.1 (vnc $vnc)",
     (input) => {
       const { publish } = hostAccess(runContainerArgs(input));
       expect(

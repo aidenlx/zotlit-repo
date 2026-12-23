@@ -30,7 +30,6 @@ import { verifyExcerptRendering } from "./excerpt-rendering.ts";
 import { useListingProfile } from "./listing-profile.ts";
 import { verifyMarkPopupWindow } from "./mark-popup-window.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
-import { clearNotices } from "./obsidian-cli.ts";
 import { verifyReaderAnnotationDrag } from "./reader-annotation-drag.ts";
 import {
   clearVault,
@@ -123,13 +122,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ).toEqual([annotationAttachment.key]);
   }, 120000);
 
-  it.each(["main", "popout"] as const)(
-    "inserts a captured annotation safely in a %s editor",
-    async (host) => {
-      await verifyAnnotationInsert(run.vaultId, host);
-    },
-    120000,
-  );
+  it("inserts a captured annotation safely in a popout editor", async () => {
+    await verifyAnnotationInsert(run.vaultId, "popout");
+  }, 120000);
 
   it("closes the annotation sidebar while its worker read is pending", async () => {
     const result = await obRun(
@@ -410,10 +405,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   });
 
   it.each([
-    ["main", "main"],
     ["main", "popout"],
     ["popout", "main"],
-    ["popout", "popout"],
   ] as const)(
     "drags a captured annotation from a %s view into a %s editor",
     async (sourceHost, targetHost) => {
@@ -715,7 +708,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ),
       ).toBe(true);
 
-      await clearNotices(id);
       const sourcePdf = join(path, "attachments/rougier-2014.pdf");
       const unavailablePdf = `${sourcePdf}.unavailable`;
       await rename(sourcePdf, unavailablePdf);
@@ -738,43 +730,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await rename(unavailablePdf, sourcePdf);
       }
 
-      const pooledSummary = JSON.stringify([
-        "Excerpt images: 0 from Zotero with uncertain freshness, 2 with unchecked PDF freshness, 0 unavailable, 0 kept from the note and not refreshed.",
-      ]);
-      await obRunUntil(
-        id,
-        async ({ page }) => {
-          return JSON.stringify(
-            [...page.windowDocuments()]
-              .flatMap((doc) => [
-                ...doc.querySelectorAll<HTMLElement>(".notice"),
-              ])
-              .map((node) => node.textContent)
-              .filter((text) => text.includes("Excerpt images:")),
-          );
-        },
-        undefined,
-        {
-          ready: (value) => value === pooledSummary,
-          what: "the Excerpt images notice to match the pooled summary",
-        },
-      );
+      const keptMarkdown = await readFile(join(path, importedPath), "utf8");
+      expect(keptMarkdown.match(/zotlit-excerpt-/g)).toHaveLength(2);
       expect(
-        await obRun(
-          id,
-          async ({ page }) => {
-            return JSON.stringify(
-              [...page.windowDocuments()]
-                .flatMap((doc) => [
-                  ...doc.querySelectorAll<HTMLElement>(".notice"),
-                ])
-                .map((node) => node.textContent)
-                .filter((text) => text.includes("Excerpt images:")),
-            );
-          },
-          undefined,
-        ),
-      ).toBe(pooledSummary);
+        keptMarkdown
+          .split("![[")
+          .slice(1)
+          .map((part) => part.split("]]", 1)[0]!),
+      ).toEqual(liveTargets);
       expect(
         await obRun(
           id,

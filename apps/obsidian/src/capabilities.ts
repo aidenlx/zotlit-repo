@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Layer } from "effect";
 
+import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
 import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -45,6 +46,7 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
       {
         provides: [LibrarySource],
         requires: [
+          AccountZotero,
           ResourcePackPlatform,
           Workspace,
           ReplicaRoot,

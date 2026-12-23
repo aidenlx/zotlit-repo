@@ -67,6 +67,7 @@ import {
 import type { ZoteroDatabase } from "@zotlit/db";
 import type { SearchPort } from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { logText } from "@zotlit/shared/log-text";
 import {
   onlineReadLimits,
   payloadMemoryBytes,
@@ -346,7 +347,7 @@ export function handlersLayer(options: HandlersOptions) {
             if (Option.isSome(answer)) return answer.value;
             yield* Effect.logDebug(
               "Query Job started again after a sync commit",
-            ).pipe(Effect.annotateLogs({ job: job.id }));
+            ).pipe(Effect.annotateLogs({ job: logText("id", job.id) }));
           }
         });
       };

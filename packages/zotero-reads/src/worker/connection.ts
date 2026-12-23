@@ -14,6 +14,7 @@ import {
   Layer,
   Predicate,
   RcRef,
+  Redacted,
   Ref,
   Schema,
 } from "effect";
@@ -129,9 +130,12 @@ export function toDbUnavailable(cause: unknown): DbUnavailable {
   while (error instanceof Error && error.cause instanceof Error) {
     error = error.cause;
   }
-  return DbUnavailable.make({
-    message: error instanceof Error ? error.message : String(error),
-  });
+  return Object.assign(
+    DbUnavailable.make({
+      message: error instanceof Error ? error.message : String(error),
+    }),
+    { cause: Redacted.make(cause) },
+  );
 }
 
 export function borrowSame<A, E, B>(

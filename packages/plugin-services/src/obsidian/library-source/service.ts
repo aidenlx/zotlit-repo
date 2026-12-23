@@ -1,3 +1,4 @@
+import type { WebApiAccess } from "#core/attachment-file/zotero-storage.ts";
 import type {} from "#core/database/settings.ts";
 import type { Redacted } from "effect";
 import {
@@ -21,6 +22,14 @@ import type { RpcClient, RpcClientError } from "effect/rpc";
 import { Socket } from "effect/socket";
 import type { SecretStorage } from "obsidian";
 
+import type {
+  AccountWithoutKey,
+  AccountZoteroState,
+} from "@zotlit/obsidian-kit/account-zotero.ts";
+import {
+  AccountZotero,
+  accountZoteroText,
+} from "@zotlit/obsidian-kit/account-zotero.ts";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { readSecret } from "@zotlit/obsidian-kit/obsidian-secret-storage.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -143,12 +152,35 @@ type WebConfig = WebApiReadsConfig & {
   readonly baseUrl: string;
 };
 
+type AccountConnection = Option.Option.Value<AccountZotero["Service"]>;
+
+/** A key that the researcher chose on this device wins over the key of the account. */
+type KeySource =
+  | { readonly kind: "device"; readonly key: Redacted.Redacted<string> }
+  | { readonly kind: "account"; readonly zotero: AccountConnection }
+  | {
+      readonly kind: "none";
+      readonly status: Extract<
+        OnlineLibraryStatus,
+        { readonly kind: "no-key" | "off" }
+      >;
+    };
+
+interface KeyUse {
+  readonly zotero: AccountConnection | null;
+  /** `false` when the running sync itself takes the key and continues with it. */
+  readonly supersede: boolean;
+}
+
 interface Running {
   readonly scope: Scope.Closeable;
   readonly client: WebReadsClient;
   readonly worker: WebReadsClient;
   readonly stopReads: Effect.Effect<void>;
   config: WebConfig;
+  /** `null` when the key comes from this device. */
+  zotero: AccountConnection | null;
+  withoutKey: AccountWithoutKey | null;
   account: string | null;
   checked: {
     readonly key: Redacted.Redacted<string>;
@@ -156,7 +188,7 @@ interface Running {
   } | null;
 }
 
-const keyOf = (now: Running) => now.config.apiKey;
+const keyOf = (now: Running) => now.config.apiKey ?? null;
 
 const replaceTargetOf = (now: Running | null): number | null => {
   const problem = now?.checked?.sync.problem;
@@ -166,6 +198,11 @@ const replaceTargetOf = (now: Running | null): number | null => {
     ? problem.keyUserID
     : null;
 };
+
+const keyRefused = (now: Running, key: Redacted.Redacted<string>): boolean =>
+  now.checked !== null &&
+  Equal.equals(now.checked.key, key) &&
+  now.checked.sync.problem?._tag === "key-invalid";
 
 const KEY_PROBLEMS = new Set(["key-invalid", "no-access", "account-changed"]);
 
@@ -212,6 +249,7 @@ const makeLibrarySource = (
     const storage = yield* DeviceStorage;
     const settings = yield* PluginSettings;
     const pack = yield* ResourcePackPlatform;
+    const account = yield* AccountZotero;
     const lifetime = yield* Scope.Scope;
 
     const load = (key: string) =>
@@ -297,9 +335,7 @@ const makeLibrarySource = (
     const followStream = Effect.suspend(() =>
       SubscriptionRef.set(
         streamKey,
-        running?.config.baseUrl === WEB_API_ORIGIN
-          ? running.config.apiKey
-          : null,
+        running?.config.baseUrl === WEB_API_ORIGIN ? keyOf(running) : null,
       ),
     );
 
@@ -313,6 +349,8 @@ const makeLibrarySource = (
     const queued = new Set<Operation>();
     const stopped = () => unavailable(textOf({ kind: "stopped" }));
 
+    const isRunning = () => running !== null;
+    const hasKey = () => running?.config.apiKey !== undefined;
     let closed = false;
     const enqueue = <A>(
       run: Effect.Effect<A, DbUnavailable>,
@@ -365,10 +403,8 @@ const makeLibrarySource = (
     const keySecret = Effect.map(load(WEB_API_KEY_SECRET_KEY), (name) =>
       typeof name === "string" && name ? name : null,
     );
-    const readKey = Effect.gen(function* () {
-      const name = yield* keySecret;
-      if (!name) return null;
-      return yield* Effect.try({
+    const readDeviceKey = (name: string) =>
+      Effect.try({
         try: () =>
           Option.getOrNull(readSecret(ports.secrets, name, { trim: true })),
         catch: (cause) => KeychainUnreadable.make({ cause }),
@@ -382,6 +418,27 @@ const makeLibrarySource = (
           ),
         ),
       );
+    const withoutAnyKey = Effect.map(
+      consent.current,
+      (stored): Extract<OnlineLibraryStatus, { readonly kind: "no-key" }> =>
+        stored === null ? { kind: "no-key" } : { kind: "no-key", hidden: true },
+    );
+    const keySource = Effect.gen(function* (): Effect.fn.Return<
+      KeySource,
+      DbUnavailable
+    > {
+      const name = yield* keySecret;
+      if (name) {
+        const key = yield* readDeviceKey(name);
+        return key
+          ? { kind: "device", key }
+          : { kind: "none", status: yield* withoutAnyKey };
+      }
+      if (Option.isNone(account) || !(yield* account.value.signedIn))
+        return { kind: "none", status: yield* withoutAnyKey };
+      return (yield* consent.turnedOff)
+        ? { kind: "none", status: { kind: "off" } }
+        : { kind: "account", zotero: account.value };
     });
 
     const language = Effect.gen(function* () {
@@ -408,13 +465,33 @@ const makeLibrarySource = (
         : Effect.succeed(WEB_API_ORIGIN);
 
     const webApi = Effect.gen(function* () {
-      const apiKey = yield* readKey;
-      if (!apiKey) return null;
-      return { apiKey, baseUrl: yield* baseUrl };
-    }).pipe(Effect.withSpan("LibrarySource.webApi"));
+      const source = yield* keySource;
+      if (source.kind === "none") return null;
+      if (source.kind === "device")
+        return { apiKey: source.key, baseUrl: yield* baseUrl };
+      const state = yield* source.zotero.current;
+      if (state.kind !== "connected") return null;
+      return { apiKey: state.key, baseUrl: yield* baseUrl };
+    }).pipe(
+      Effect.orElseSucceed(() => null),
+      Effect.withSpan("LibrarySource.webApi"),
+    );
+
+    const renewWebApi = Effect.fn("LibrarySource.renewWebApi")(
+      function* (refused: WebApiAccess) {
+        const source = yield* keySource;
+        if (source.kind !== "account") return null;
+        const state = yield* source.zotero.renew(refused.apiKey);
+        return state.kind === "connected" &&
+          !Equal.equals(state.key, refused.apiKey)
+          ? { ...refused, apiKey: state.key }
+          : null;
+      },
+      Effect.orElseSucceed(() => null),
+    );
 
     const configOf = Effect.fn("LibrarySource.configOf")(function* (
-      apiKey: Redacted.Redacted<string>,
+      apiKey: Redacted.Redacted<string> | null,
       url: string,
     ) {
       const current = yield* settings.current;
@@ -422,7 +499,7 @@ const makeLibrarySource = (
       return {
         ...(consented === null ? {} : { consentedUserID: consented }),
         source: "web-api",
-        apiKey,
+        ...(apiKey && { apiKey }),
         baseUrl: url,
         poolDirectory: yield* ports.poolDirectory,
         zoteroLocale: (yield* language).effective,
@@ -454,7 +531,6 @@ const makeLibrarySource = (
         yield* stop;
         return true;
       });
-    const noKey = halt({ kind: "no-key" });
     const deviceRecord = (cause: Cause.Cause<DbUnavailable>) => {
       const failure = Cause.findErrorOption(cause);
       return failure._tag === "Some"
@@ -469,7 +545,7 @@ const makeLibrarySource = (
       return now
         ? status.update((before) =>
             before.kind === "running"
-              ? { ...before, account: now.account }
+              ? { ...before, account: now.account, withoutKey: now.withoutKey }
               : before,
           )
         : Effect.void;
@@ -532,6 +608,7 @@ const makeLibrarySource = (
               sync: sync.value,
               account: now.account,
               serverSchemaVersion,
+              withoutKey: now.withoutKey,
             });
           }
           if (sync._tag === "Some" && sync.value.syncing)
@@ -552,7 +629,7 @@ const makeLibrarySource = (
 
     const configureNow = (now: Running) =>
       Effect.gen(function* () {
-        const next = yield* configOf(now.config.apiKey, now.config.baseUrl);
+        const next = yield* configOf(keyOf(now), now.config.baseUrl);
         if (sameConfig(next, now.config)) return;
         now.config = next;
         yield* now.client.Configure(next).pipe(Effect.ignore);
@@ -598,7 +675,7 @@ const makeLibrarySource = (
       Effect.suspend(() =>
         Equal.equals(keyOf(now), key)
           ? Effect.andThen(
-              consent.grantFirst(keyUserID),
+              consent.grantFirst(keyUserID, now.zotero !== null),
               configureNow(now),
             ).pipe(Effect.tapCause((cause) => deviceRecord(cause)))
           : Effect.void,
@@ -625,36 +702,58 @@ const makeLibrarySource = (
         return yield* refreshOutcome(refreshed, checked);
       });
 
-    const beginSync = (now: Running) =>
-      Effect.suspend(() => {
-        const key = keyOf(now);
-        return runs.begin({
-          worker: now.client,
-          key,
-          scope: now.scope,
-          refresh: Effect.suspend(() => {
-            activity.began();
-            return Effect.gen(function* () {
-              yield* Effect.forkIn(checkSchema(now), now.scope, {
-                startImmediately: true,
-              });
-              const first = yield* refreshOnce(now, key);
-              const sync =
-                first.unconsentedUserID === null
-                  ? first
-                  : yield* Effect.andThen(
-                      enqueue(
-                        grantFirst(now, key, first.unconsentedUserID),
-                        now,
-                      ),
-                      refreshOnce(now, key),
-                    );
-              yield* verified(now);
-              if (sync.problem === null)
-                yield* SubscriptionRef.update(goodSyncs, (count) => count + 1);
-            }).pipe(Effect.ensuring(Effect.sync(activity.ended)));
-          }),
-        });
+    const refreshGranted = (now: Running, key: Redacted.Redacted<string>) =>
+      Effect.gen(function* () {
+        const first = yield* refreshOnce(now, key);
+        return first.unconsentedUserID === null
+          ? first
+          : yield* Effect.andThen(
+              enqueue(grantFirst(now, key, first.unconsentedUserID), now),
+              refreshOnce(now, key),
+            );
+      });
+
+    const refreshWithAccount = (
+      now: Running,
+      key: Redacted.Redacted<string>,
+      retries: number,
+    ): ReturnType<typeof refreshGranted> =>
+      Effect.gen(function* () {
+        const exit = yield* Effect.exit(refreshGranted(now, key));
+        const { zotero } = now;
+        if (zotero === null || !keyRefused(now, key)) return yield* exit;
+        const state = yield* zotero.reportRefused(key);
+        yield* enqueue(
+          Effect.suspend(() =>
+            Equal.equals(keyOf(now), key)
+              ? takeAccountState(state, { zotero, supersede: false })
+              : Effect.succeed(false),
+          ),
+          now,
+        );
+        const next = keyOf(now);
+        return next === null || retries === 0
+          ? yield* exit
+          : yield* refreshWithAccount(now, next, retries - 1);
+      });
+
+    const beginSync = (now: Running, key: Redacted.Redacted<string>) =>
+      runs.begin({
+        worker: now.client,
+        key,
+        scope: now.scope,
+        refresh: Effect.suspend(() => {
+          activity.began();
+          return Effect.gen(function* () {
+            yield* Effect.forkIn(checkSchema(now), now.scope, {
+              startImmediately: true,
+            });
+            const sync = yield* refreshWithAccount(now, key, 1);
+            yield* verified(now);
+            if (sync.problem === null)
+              yield* SubscriptionRef.update(goodSyncs, (count) => count + 1);
+          }).pipe(Effect.ensuring(Effect.sync(activity.ended)));
+        }),
       });
 
     const removeStored = Effect.gen(function* () {
@@ -670,7 +769,12 @@ const makeLibrarySource = (
 
     const removalSteps = {
       forgetKey: strictSave(WEB_API_KEY_SECRET_KEY, null),
-      deleteReplica: Effect.andThen(removeStored, noKey),
+      deleteReplica: Effect.andThen(
+        removeStored,
+        Effect.flatMap(keySource, (source) =>
+          halt(source.kind === "none" ? source.status : { kind: "no-key" }),
+        ),
+      ),
     };
     const removal = (
       remove: Effect.Effect<void, DbUnavailable>,
@@ -711,11 +815,17 @@ const makeLibrarySource = (
         ),
       );
 
-    const launch = (
-      reads: NonNullable<typeof facade>,
-      scope: Scope.Closeable,
-      config: WebConfig,
-    ) =>
+    const launch = ({
+      reads,
+      scope,
+      config,
+      zotero,
+    }: {
+      readonly reads: NonNullable<typeof facade>;
+      readonly scope: Scope.Closeable;
+      readonly config: WebConfig;
+      readonly zotero: AccountConnection | null;
+    }) =>
       Effect.gen(function* () {
         const started = yield* ports
           .startWeb(config)
@@ -749,6 +859,8 @@ const makeLibrarySource = (
           worker: started.client,
           stopReads: Effect.asVoid(Deferred.succeed(gone, stopped())),
           config,
+          zotero,
+          withoutKey: null,
           account: null,
           checked: null,
         };
@@ -768,77 +880,189 @@ const makeLibrarySource = (
         return true;
       });
 
-    const start: Effect.Effect<boolean> = Effect.suspend(() => {
-      const reads = facade;
-      if (!reads || running) return Effect.succeed(false);
-      return Effect.gen(function* () {
-        const recorded = yield* Effect.exit(
-          Effect.all([consent.removalPending, consent.current], {
-            concurrency: 1,
-          }),
-        );
-        if (Exit.isFailure(recorded))
-          return yield* Effect.as(deviceRecord(recorded.cause), false);
-        if (recorded.value[0]) {
-          const removed = yield* Effect.exit(
-            removal(consent.finishRemoval(removalSteps)),
-          );
-          if (Exit.isFailure(removed))
-            return yield* Effect.as(halt({ kind: "stopped" }), false);
-        }
-        const key = yield* readKey;
-        if (!key) return yield* Effect.as(noKey, false);
-        const baseUrlResult = yield* baseUrl;
-        const config = yield* configOf(key, baseUrlResult);
+    const open = (
+      key: Redacted.Redacted<string> | null,
+      zotero: AccountConnection | null,
+    ) =>
+      Effect.gen(function* () {
+        if (!facade) return false;
+        const url = yield* baseUrl;
+        const config = yield* configOf(key, url);
         const scope = yield* Scope.fork(lifetime);
-        return yield* launch(reads, scope, config).pipe(
+        return yield* launch({ reads: facade, scope, config, zotero }).pipe(
           Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
         );
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.interrupt
-            : Effect.as(
-                Effect.andThen(
-                  Effect.logError("The online library did not start", cause),
-                  halt({ kind: "stopped" }),
+      });
+
+    const configureKey = (
+      now: Running,
+      key: Redacted.Redacted<string> | null,
+      facts: Pick<Running, "zotero" | "withoutKey">,
+    ) =>
+      Effect.gen(function* () {
+        const next = yield* configOf(key, now.config.baseUrl);
+        now.config = next;
+        now.zotero = facts.zotero;
+        now.withoutKey = facts.withoutKey;
+        now.account = null;
+        now.checked = null;
+        yield* followStream;
+        yield* showAccount;
+        yield* now.client.Configure(next).pipe(Effect.ignore);
+      });
+
+    const useKey = (
+      now: Running,
+      key: Redacted.Redacted<string>,
+      { zotero, supersede }: KeyUse,
+    ) =>
+      Effect.gen(function* () {
+        if (Equal.equals(keyOf(now), key)) {
+          now.zotero = zotero;
+          return false;
+        }
+        if (supersede) runs.supersede(now.client);
+        yield* configureKey(now, key, { zotero, withoutKey: null });
+        yield* Effect.logInfo("The Zotero API key changed");
+        return true;
+      });
+
+    const loseKey = (
+      now: Running,
+      zotero: AccountConnection,
+      state: AccountWithoutKey,
+    ) =>
+      Effect.gen(function* () {
+        const checked = yield* Effect.option(now.client.SyncStatus());
+        const readable =
+          checked._tag === "Some" &&
+          (checked.value.state === "ready" ||
+            checked.value.problem?._tag === "storage");
+        if (!readable)
+          return yield* Effect.asVoid(halt({ kind: "no-account-key", state }));
+        yield* configureKey(now, null, { zotero, withoutKey: state });
+      });
+
+    const takeAccountState = (
+      state: AccountZoteroState,
+      use: KeyUse & { readonly zotero: AccountConnection },
+    ): Effect.Effect<boolean, DbUnavailable> =>
+      Effect.gen(function* () {
+        const now = running;
+        if (state.kind === "signed-out")
+          return yield* Effect.as(
+            Effect.flatMap(withoutAnyKey, (status) => halt(status)),
+            false,
+          );
+        if (state.kind !== "connected") {
+          const stays = now !== null && (yield* consent.signInMatches);
+          return yield* Effect.as(
+            stays
+              ? loseKey(now, use.zotero, state)
+              : halt({ kind: "no-account-key", state }),
+            false,
+          );
+        }
+        const stored = yield* consent.current;
+        if (stored !== null) {
+          const matches = stored === state.userId;
+          yield* consent.setSignInMatches(matches);
+          if (!matches)
+            return yield* Effect.as(
+              halt({ kind: "other-user", accountUserID: state.userId }),
+              false,
+            );
+        }
+        return now
+          ? yield* useKey(now, state.key, use)
+          : yield* open(state.key, use.zotero);
+      });
+
+    /** Opens the stored library first, so that a slow or absent network does not hold it back. */
+    const followAccount = (zotero: AccountConnection, manual: boolean) =>
+      Effect.gen(function* () {
+        if (
+          running === null &&
+          (yield* consent.signInMatches) &&
+          (yield* consent.current) !== null
+        ) {
+          yield* open(null, zotero);
+          if (!isRunning()) return false;
+        }
+        const state = yield* manual && !hasKey()
+          ? zotero.refresh
+          : zotero.current;
+        return yield* takeAccountState(state, { zotero, supersede: true });
+      });
+
+    const start = (manual: boolean): Effect.Effect<boolean> =>
+      Effect.suspend(() => {
+        if (!facade || running) return Effect.succeed(false);
+        return Effect.gen(function* () {
+          const pending = yield* Effect.exit(consent.removalPending);
+          if (Exit.isFailure(pending))
+            return yield* Effect.as(deviceRecord(pending.cause), false);
+          if (pending.value) {
+            const removed = yield* Effect.exit(
+              removal(consent.finishRemoval(removalSteps)),
+            );
+            if (Exit.isFailure(removed))
+              return yield* Effect.as(halt({ kind: "stopped" }), false);
+          }
+          const recorded = yield* Effect.exit(
+            Effect.andThen(consent.current, keySource),
+          );
+          if (Exit.isFailure(recorded))
+            return yield* Effect.as(deviceRecord(recorded.cause), false);
+          const source = recorded.value;
+          if (source.kind === "none")
+            return yield* Effect.as(halt(source.status), false);
+          return source.kind === "device"
+            ? yield* open(source.key, null)
+            : yield* followAccount(source.zotero, manual);
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.as(
+                  Effect.andThen(
+                    Effect.logError("The online library did not start", cause),
+                    halt({ kind: "stopped" }),
+                  ),
+                  false,
                 ),
-                false,
-              ),
+          ),
+        );
+      });
+
+    const followKey = (manual: boolean): Effect.Effect<boolean> =>
+      Effect.gen(function* () {
+        if (yield* consent.removalPending)
+          return yield* Effect.andThen(stop, start(manual));
+        const source = yield* keySource;
+        if (source.kind === "none")
+          return yield* Effect.as(halt(source.status), false);
+        const now = running;
+        if (!now) return yield* start(manual);
+        return source.kind === "device"
+          ? yield* useKey(now, source.key, { zotero: null, supersede: true })
+          : yield* followAccount(source.zotero, manual);
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.as(
+            halt({ kind: "device-record", message: error.message }),
+            false,
+          ),
         ),
       );
-    });
-
-    const followKey: Effect.Effect<boolean> = Effect.gen(function* () {
-      const pending = yield* Effect.exit(consent.removalPending);
-      if (Exit.isFailure(pending))
-        return yield* Effect.as(deviceRecord(pending.cause), false);
-      if (pending.value) return yield* Effect.andThen(stop, start);
-      const key = yield* readKey;
-      if (!key) return yield* Effect.as(noKey, false);
-      const now = running;
-      if (!now) return yield* start;
-      if (Equal.equals(now.config.apiKey, key)) return false;
-      const configured = yield* Effect.exit(configOf(key, now.config.baseUrl));
-      if (Exit.isFailure(configured))
-        return yield* Effect.as(deviceRecord(configured.cause), false);
-      const next = configured.value;
-      now.config = next;
-      now.account = null;
-      now.checked = null;
-      runs.supersede(now.client);
-      yield* followStream;
-      yield* showAccount;
-      yield* now.client.Configure(next).pipe(Effect.ignore);
-      yield* Effect.logInfo("The Zotero API key changed");
-      yield* beginSync(now);
-      return false;
-    });
 
     const firstSync = (started: boolean) =>
       Effect.suspend(() => {
         const now = running;
-        return started && now ? Effect.asVoid(beginSync(now)) : Effect.void;
+        const key = now && keyOf(now);
+        return started && now && key
+          ? Effect.asVoid(beginSync(now, key))
+          : Effect.void;
       });
 
     const syncStep = (scheduled: boolean, onJoin: Effect.Effect<void>) =>
@@ -853,13 +1077,16 @@ const makeLibrarySource = (
             const waitsForEvent =
               running === null &&
               (refusal === "pack" || refusal === "code-unreadable");
-            if (!(scheduled && waitsForEvent)) yield* followKey;
+            if (!(scheduled && waitsForEvent)) yield* followKey(!scheduled);
             const now = running;
-            if (!now) {
-              const getResult = yield* status.get;
-              return yield* unavailable(textOf(getResult));
-            }
-            return yield* beginSync(now);
+            const key = now && keyOf(now);
+            if (!now || !key)
+              return yield* unavailable(
+                now?.withoutKey
+                  ? accountZoteroText(now.withoutKey)
+                  : textOf(shown),
+              );
+            return yield* beginSync(now, key);
           }),
         );
         yield* Deferred.await(entry.done);
@@ -874,7 +1101,7 @@ const makeLibrarySource = (
           before.kind === "code-unreadable" ||
           before.kind === "stopped"
         ) {
-          const startResult = yield* start;
+          const startResult = yield* start(false);
           yield* firstSync(startResult);
         }
         return;
@@ -884,7 +1111,7 @@ const makeLibrarySource = (
           "The online library starts again with the Search Tokenizer",
         );
         const restartResult = yield* facade.restart(
-          Effect.andThen(stop, start),
+          Effect.andThen(stop, start(false)),
         );
         yield* firstSync(restartResult);
         return;
@@ -902,6 +1129,19 @@ const makeLibrarySource = (
           ),
         ),
       );
+
+    if (Option.isSome(account))
+      yield* Stream.runForEach(account.value.changes, () =>
+        enqueue(
+          Effect.gen(function* () {
+            yield* consent.setSignInMatches(false);
+            if (facade)
+              yield* Effect.flatMap(followKey(false), (started) =>
+                firstSync(started),
+              );
+          }).pipe(Effect.tapCause((cause) => deviceRecord(cause))),
+        ).pipe(Effect.ignore),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
 
     if (facade) {
       const active = yield* SubscriptionRef.make(false);
@@ -960,8 +1200,9 @@ const makeLibrarySource = (
         yield* enqueue(
           Effect.gen(function* () {
             yield* strictSave(WEB_API_KEY_SECRET_KEY, name || null);
+            if (name) yield* consent.turnOn;
             if (facade) {
-              const followKeyResult = yield* followKey;
+              const followKeyResult = yield* followKey(false);
               yield* firstSync(followKeyResult);
             }
           }),
@@ -974,6 +1215,16 @@ const makeLibrarySource = (
         );
       },
     );
+
+    const turnOn = enqueue(
+      Effect.gen(function* () {
+        yield* consent.turnOn;
+        if (facade)
+          yield* Effect.flatMap(followKey(true), (started) =>
+            firstSync(started),
+          );
+      }),
+    ).pipe(Effect.withSpan("LibrarySource.turnOn"));
 
     const syncNow = syncStep(false, Effect.void).pipe(
       Effect.withSpan("LibrarySource.syncNow"),
@@ -1024,16 +1275,34 @@ const makeLibrarySource = (
     ) {
       const now = running;
       if (!now) {
-        const getResult = yield* status.get;
-        return yield* unavailable(textOf(getResult));
+        if (shown.kind !== "other-user")
+          return yield* unavailable(textOf(shown));
+        return yield* enqueue(
+          Effect.gen(function* () {
+            if (
+              shown.kind !== "other-user" ||
+              shown.accountUserID !== keyUserID
+            )
+              return yield* unavailable(m.settings_online_replace_stale());
+            yield* Effect.mapError(removeStored, (error) =>
+              unavailable(error.message),
+            );
+            yield* consent.replaceWith(keyUserID, true);
+            yield* Effect.flatMap(followKey(false), (started) =>
+              firstSync(started),
+            );
+          }),
+          now,
+        );
       }
       return yield* enqueue(
         Effect.gen(function* () {
-          if (replaceTargetOf(now) !== keyUserID)
+          const key = keyOf(now);
+          if (key === null || replaceTargetOf(now) !== keyUserID)
             return yield* unavailable(m.settings_online_replace_stale());
-          yield* consent.replaceWith(keyUserID);
+          yield* consent.replaceWith(keyUserID, now.zotero !== null);
           yield* configureNow(now);
-          yield* beginSync(now);
+          yield* beginSync(now, key);
         }),
         now,
       );
@@ -1077,7 +1346,9 @@ const makeLibrarySource = (
       reload: ports.reload,
       keySecret,
       webApi,
+      renewWebApi,
       selectKeySecret,
+      turnOn,
       syncNow,
       stopSync,
       removeData,
@@ -1100,7 +1371,11 @@ export const LibrarySourceActivity = Context.Reference<{
   defaultValue: () => ({ began: () => {}, ended: () => {} }),
 });
 
-type LibrarySourceEnv = DeviceStorage | PluginSettings | ResourcePackPlatform;
+type LibrarySourceEnv =
+  | AccountZotero
+  | DeviceStorage
+  | PluginSettings
+  | ResourcePackPlatform;
 
 export const layerLibrarySource = (
   ports: LibrarySourcePorts,

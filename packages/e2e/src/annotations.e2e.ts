@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
-import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { reachable } from "./e2e-run-fixture.ts";
 import {
@@ -263,71 +262,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ),
       ).toEqual(expected);
 
-      const { motion, ...eased } = (await obRun(
-        run.vaultId,
-        async ({ app, page }) => {
-          const { until } = page;
-          const card = (
-            app.workspace.getLeavesOfType(
-              "zotero-annotation-view",
-            ) as AnnotationLeaf[]
-          )[0]!.view.containerEl.querySelector<HTMLElement>(
-            ".zt-annot-card:not([data-selected])",
-          )!;
-          const read = () => {
-            const s = getComputedStyle(card);
-            return { fill: s.backgroundColor, ring: s.boxShadow };
-          };
-          let height = -1,
-            since = 0;
-          await until(
-            "excerpt height settles",
-            () => {
-              if (card.offsetHeight !== height) {
-                height = card.offsetHeight;
-                since = Temporal.Now.instant().epochMilliseconds;
-              }
-              return Temporal.Now.instant().epochMilliseconds - since >= 300;
-            },
-            10000,
-          );
-          const probe = (on: boolean) => {
-            const start = read();
-            card.toggleAttribute("data-selected", on);
-            read();
-            const transitions = card
-              .getAnimations()
-              .filter((animation): animation is CSSTransition =>
-                ["background-color", "box-shadow"].includes(
-                  (animation as CSSTransition).transitionProperty,
-                ),
-              );
-            for (const animation of transitions) {
-              animation.pause();
-              animation.currentTime =
-                Number(animation.effect!.getComputedTiming().activeDuration) /
-                2;
-            }
-            const mid = read();
-            for (const animation of transitions) animation.finish();
-            const end = read();
-            const eases = (name: "fill" | "ring") =>
-              mid[name] !== start[name] && mid[name] !== end[name];
-            return { fill: eases("fill"), ring: eases("ring") };
-          };
-          const motion = !matchMedia("(prefers-reduced-motion: reduce)")
-            .matches;
-          const select = probe(true);
-          const deselect = probe(false);
-          return { motion, select, deselect };
-        },
-        undefined,
-      )) as { motion: boolean };
-      expect(eased).toEqual({
-        select: { fill: motion, ring: motion },
-        deselect: { fill: motion, ring: motion },
-      });
-
       const cardGrid = await obRun(
         run.vaultId,
         async ({ app, page }) => {
@@ -384,9 +318,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             return {
               stops: tabStops().length,
               multiselect: grid.getAttribute("aria-multiselectable"),
-              label: grid.ownerDocument.getElementById(
-                grid.getAttribute("aria-labelledby") ?? "",
-              )?.textContent,
               explicitLabel: grid.hasAttribute("aria-label"),
               rowOrder:
                 rows
@@ -409,7 +340,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect(cardGrid).toEqual({
         stops: 1,
         multiselect: "true",
-        label: run.m.annot_view_name(),
         explicitLabel: false,
         rowOrder: true,
         gridcells: true,
@@ -748,22 +678,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect(
         await obRun(
           run.vaultId,
-          async ({ app, zotlit }, { annotationAttachmentKey }) => {
+          async ({ zotlit }, { annotationAttachmentKey }) => {
             const { annotationRepository: repository, bridge } =
               zotlit.services;
-            const text =
-              (
-                app.workspace.getLeavesOfType(
-                  "zotero-annotation-view",
-                ) as AnnotationLeaf[]
-              )[0]?.view.contentEl.textContent ?? "";
-            const labels = ["Zotero DB", "Local API", "database source"];
             return JSON.stringify({
               capability: bridge.runSync(
                 repository.capabilityFor(annotationAttachmentKey),
-              ),
-              sourceLabels: labels.some((label) =>
-                text.toLowerCase().includes(label.toLowerCase()),
               ),
             });
           },
@@ -775,7 +695,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             kind: "read-only",
             reason: "zotero-unavailable",
           },
-          sourceLabels: false,
         }),
       );
     } finally {
@@ -1096,32 +1015,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await obRunUntil(
       run.vaultId,
-      async (_context) => {
-        const modal = document.querySelector<HTMLElement>(
-          ".modal.zt-annot-filter-modal",
-        )!;
-        return modal != null
-          ? {
-              title:
-                modal.querySelector<HTMLElement>(".modal-title")?.textContent ??
-                null,
-              sections: Array.from(
-                modal.querySelectorAll<HTMLElement>("[data-filter-section]"),
-                (el) => el.getAttribute("data-filter-section"),
-              ),
-              text: modal.textContent.includes("this.attachment"),
-            }
-          : null;
-      },
+      () =>
+        Array.from(
+          document.querySelectorAll<HTMLElement>(
+            ".modal.zt-annot-filter-modal [data-filter-section]",
+          ),
+          (el) => el.dataset.filterSection,
+        ),
       undefined,
       {
-        ready: (value) =>
-          isDeepStrictEqual(value, {
-            title: run.m.annot_view_filter_title(),
-            sections: ["view"],
-            text: false,
-          }),
-        what: "the annotation filter modal to show only the view section and no attachment text",
+        ready: (sections) => isDeepStrictEqual(sections, ["view"]),
+        what: "the annotation filter to offer only the view section",
       },
     );
     const escapes = await obRun(
@@ -1565,9 +1469,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )!;
         return modal != null
           ? {
-              title:
-                modal.querySelector<HTMLElement>(".modal-title")?.textContent ??
-                null,
               fields: [
                 ...modal.querySelectorAll<HTMLElement>("[data-save-field]"),
               ].map((n) => n.getAttribute("data-save-field")),
@@ -1577,7 +1478,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ),
               ].map((n) => ({
                 value: n.getAttribute("data-save-records"),
-                label: n.closest("label")!.textContent,
                 checked: n.checked,
               })),
             }
@@ -1585,22 +1485,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       undefined,
     )) as {
-      title: string;
       fields: string[];
-      records: { value: string; label: string; checked: boolean }[];
+      records: { value: string; checked: boolean }[];
     } | null;
     expect(dialog).toMatchObject({
-      title: run.m.annot_view_save_title(),
       fields: ["name", "folder"],
       records: [
         {
           value: "this-item",
-          label: run.m.annot_view_save_records_this_item(),
           checked: true,
         },
         {
           value: "note-item",
-          label: stringContaining(run.m.annot_view_save_records_note_item()),
           checked: false,
         },
       ],

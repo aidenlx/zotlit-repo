@@ -1,3 +1,5 @@
+import type { AccountWithoutKey } from "@zotlit/obsidian-kit/account-zotero.ts";
+import { accountZoteroText } from "@zotlit/obsidian-kit/account-zotero.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import type {
@@ -22,7 +24,14 @@ export type SyncPhase =
 
 export type OnlineLibraryStatus =
   | { readonly kind: "file-source" }
-  | { readonly kind: "no-key" }
+  /** `hidden` when this device keeps a library that a key opens again. */
+  | { readonly kind: "no-key"; readonly hidden?: true }
+  /** The account is signed in, but the researcher removed the data of this device. */
+  | { readonly kind: "off" }
+  /** The signed-in account gives no key, and no library opens without one. */
+  | { readonly kind: "no-account-key"; readonly state: AccountWithoutKey }
+  /** The stored library belongs to another Zotero user, so it stays closed. */
+  | { readonly kind: "other-user"; readonly accountUserID: number }
   | { readonly kind: "pack"; readonly refusal: PackBinaryRefusal }
   | { readonly kind: "code-unreadable" }
   | { readonly kind: "starting" }
@@ -33,6 +42,8 @@ export type OnlineLibraryStatus =
       readonly sync: WebSyncStatus;
       readonly account: string | null;
       readonly serverSchemaVersion: number | null;
+      /** Why the open library does not sync. */
+      readonly withoutKey?: AccountWithoutKey | null;
     };
 
 export function formatSyncTime(instant: Temporal.Instant): string {
@@ -169,17 +180,24 @@ function outcomeText(
   sync: WebSyncStatus,
   formatTime: (instant: Temporal.Instant) => string,
 ): string {
+  if (sync.problem)
+    return withLastGood(problemText(sync.problem), sync, formatTime);
   const last = lastSyncOf(sync);
-  if (sync.problem) {
-    const text = problemText(sync.problem);
-    return last
-      ? `${text} ${m.settings_online_status_last_good({ time: formatTime(last) })}`
-      : text;
-  }
   return last
     ? m.settings_online_status_up_to_date({ time: formatTime(last) })
     : m.settings_online_status_never_synced();
 }
+
+const withLastGood = (
+  text: string,
+  sync: WebSyncStatus,
+  formatTime: (instant: Temporal.Instant) => string,
+) => {
+  const last = lastSyncOf(sync);
+  return last
+    ? `${text} ${m.settings_online_status_last_good({ time: formatTime(last) })}`
+    : text;
+};
 
 export function statusText(
   status: OnlineLibraryStatus,
@@ -189,7 +207,15 @@ export function statusText(
     case "file-source":
       return "";
     case "no-key":
-      return m.settings_online_status_no_key();
+      return status.hidden
+        ? m.settings_online_status_hidden()
+        : m.settings_online_status_no_key();
+    case "off":
+      return m.settings_online_status_off();
+    case "no-account-key":
+      return accountZoteroText(status.state);
+    case "other-user":
+      return m.settings_online_status_other_user();
     case "pack":
       return packText(status.refusal);
     case "code-unreadable":
@@ -201,7 +227,13 @@ export function statusText(
     case "device-record":
       return status.message;
     case "running":
-      return syncText(status.sync, formatTime);
+      return status.withoutKey
+        ? withLastGood(
+            accountZoteroText(status.withoutKey),
+            status.sync,
+            formatTime,
+          )
+        : syncText(status.sync, formatTime);
   }
 }
 
@@ -211,13 +243,16 @@ export function isProblem(status: OnlineLibraryStatus): boolean {
     case "code-unreadable":
     case "stopped":
     case "device-record":
+    case "no-account-key":
+    case "other-user":
       return true;
     case "running":
       return (
-        !status.sync.syncing &&
-        ((status.sync.problem !== null &&
-          status.sync.problem._tag !== "stopped") ||
-          status.sync.fileProblem !== undefined)
+        Boolean(status.withoutKey) ||
+        (!status.sync.syncing &&
+          ((status.sync.problem !== null &&
+            status.sync.problem._tag !== "stopped") ||
+            status.sync.fileProblem !== undefined))
       );
     default:
       return false;
@@ -286,10 +321,16 @@ export function viewOf(facts: {
         status.kind === "file-source" ||
         status.kind === "starting" ||
         status.kind === "no-key" ||
+        status.kind === "off" ||
+        status.kind === "other-user" ||
         (status.kind === "running" && status.sync.syncing)
       ),
       stopSync: stopOffered(status, stop),
-      replace: removal ? null : facts.replace,
+      replace: removal
+        ? null
+        : status.kind === "other-user"
+          ? status.accountUserID
+          : facts.replace,
       remove: true,
     },
   };

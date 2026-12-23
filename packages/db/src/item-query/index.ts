@@ -98,8 +98,4 @@ export {
   type ParentItemsLeaf,
 } from "./parent-candidates.ts";
 
-export {
-  ItemQuerySortRecordTooLarge,
-  sortedQueryPages,
-  type SortedQueryPages,
-} from "./sorted-pages.ts";
+export { sortedQueryPages, type SortedQueryPages } from "./sorted-pages.ts";

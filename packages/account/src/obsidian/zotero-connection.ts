@@ -1,6 +1,18 @@
 import type { AccountApiError } from "#core/api.ts";
 import type { AccountState } from "#core/state.ts";
-import { Clock, Effect, Layer, Option, Ref, Semaphore, Stream } from "effect";
+import type { Redacted } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Equal,
+  Layer,
+  Option,
+  PubSub,
+  Ref,
+  Semaphore,
+  Stream,
+} from "effect";
 
 import type { ZoteroConnection } from "@zotlit/cloud-contract";
 import type {
@@ -47,6 +59,8 @@ export function zoteroStateOf(error: AccountApiError): AccountZoteroState {
           return { kind: "refused" };
         case "client_update_required":
           return unavailable({ kind: "update-required" });
+        case "insufficient_scope":
+          return unavailable({ kind: "not-allowed" });
         default:
           return failed;
       }
@@ -64,17 +78,28 @@ const connectedOf = ({
     ? { kind: "connected", userId: user_id, userName: user_name, access, key }
     : failed;
 
-const heldUntil = (state: AccountZoteroState): number | undefined => {
+/** The hold of a failed read, so that reads at the same time send one request. */
+export const FAILED_READ_HOLD = Duration.seconds(10);
+
+const heldUntil = (
+  state: AccountZoteroState,
+  now: number,
+): number | undefined => {
   switch (state.kind) {
     case "connected":
     case "not-connected":
     case "refused":
       return Number.POSITIVE_INFINITY;
-    case "unavailable":
-      return "retryAt" in state.reason ? state.reason.retryAt : undefined;
     case "signed-out":
       return undefined;
+    case "unavailable":
+      break;
   }
+  const { reason } = state;
+  if (reason.kind === "update-required" || reason.kind === "not-allowed")
+    return Number.POSITIVE_INFINITY;
+  const retryAt = reason.kind === "offline" ? undefined : reason.retryAt;
+  return retryAt ?? now + Duration.toMillis(FAILED_READ_HOLD);
 };
 
 const isSignedIn = (state: AccountState) => state._tag === "SignedIn";
@@ -84,6 +109,8 @@ interface Memory {
   readonly held: Option.Option<{
     readonly state: AccountZoteroState;
     readonly until: number;
+    /** The answer came after Zotero refused the key that was held before. */
+    readonly renewed: boolean;
   }>;
 }
 
@@ -97,6 +124,10 @@ export const makeAccountZotero = Effect.fnUntraced(function* (
   });
   const start = yield* account.state;
   const signedIn = yield* Ref.make(isSignedIn(start));
+  const flips = yield* Effect.acquireRelease(
+    PubSub.unbounded<void>(),
+    (pubsub) => PubSub.shutdown(pubsub),
+  );
 
   const forget = Ref.update(memory, ({ generation }) => ({
     generation: generation + 1,
@@ -106,7 +137,9 @@ export const makeAccountZotero = Effect.fnUntraced(function* (
   yield* Effect.forkScoped(
     Stream.runForEach(account.changes, (state) =>
       Effect.flatMap(Ref.getAndSet(signedIn, isSignedIn(state)), (before) =>
-        before === isSignedIn(state) ? Effect.void : forget,
+        before === isSignedIn(state)
+          ? Effect.void
+          : Effect.andThen(forget, PubSub.publish(flips, undefined)),
       ),
     ),
   );
@@ -130,24 +163,29 @@ export const makeAccountZotero = Effect.fnUntraced(function* (
     );
   };
 
-  const keep = (generation: number, state: AccountZoteroState) => {
-    const until = heldUntil(state);
-    return until === undefined
-      ? Effect.void
-      : Ref.update(memory, (now) =>
-          now.generation === generation
-            ? { generation, held: Option.some({ state, until }) }
-            : now,
-        );
-  };
+  const keep = (
+    generation: number,
+    state: AccountZoteroState,
+    renewed: boolean,
+  ) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) => {
+      const until = heldUntil(state, now);
+      return until === undefined
+        ? Effect.void
+        : Ref.update(memory, (before) =>
+            before.generation === generation
+              ? { generation, held: Option.some({ state, until, renewed }) }
+              : before,
+          );
+    });
 
-  const read = Effect.gen(function* () {
+  const read = Effect.fnUntraced(function* (renewed: boolean) {
     const { generation } = yield* Ref.get(memory);
     const state = yield* account.api.zotero.connection.pipe(
       Effect.map((connection) => connectedOf(connection)),
       Effect.catch((error) => settled("read-zotero-connection", error)),
     );
-    yield* keep(generation, state);
+    yield* keep(generation, state, renewed);
     return state;
   });
 
@@ -161,18 +199,18 @@ export const makeAccountZotero = Effect.fnUntraced(function* (
     isSignedIn(state)
       ? Effect.flatMap(heldNow, (held) =>
           Option.match(held, {
-            onNone: () => read,
+            onNone: () => read(false),
             onSome: ({ state }) => Effect.succeed(state),
           }),
         )
       : Effect.as(forget, SIGNED_OUT),
   );
 
-  const checked = Effect.gen(function* () {
+  const check = Effect.gen(function* () {
     const { generation } = yield* Ref.get(memory);
     const state = yield* account.api.zotero.checkKey.pipe(
       Effect.flatMap(({ status }) => {
-        if (status === "active") return current;
+        if (status === "active") return read(true);
         return Effect.succeed<AccountZoteroState>(
           status === "refused" ? { kind: "refused" } : failed,
         );
@@ -180,9 +218,24 @@ export const makeAccountZotero = Effect.fnUntraced(function* (
       Effect.catch((error) => settled("check-zotero-key", error)),
     );
     if (state.kind === "refused" || state.kind === "not-connected")
-      yield* keep(generation, state);
+      yield* keep(generation, state, true);
     return state;
   });
+
+  const afterRefusal = (
+    key: Redacted.Redacted<string>,
+    again: Effect.Effect<AccountZoteroState>,
+  ) =>
+    Effect.flatMap(heldNow, (held) =>
+      Option.match(held, {
+        onNone: () => current,
+        onSome: ({ state, renewed }) => {
+          if (state.kind !== "connected" || !Equal.equals(state.key, key))
+            return Effect.succeed(state);
+          return renewed ? again : read(true);
+        },
+      }),
+    );
 
   const serial = <A>(name: string, body: Effect.Effect<A>) =>
     Semaphore.withPermit(lock)(body).pipe(
@@ -191,9 +244,14 @@ export const makeAccountZotero = Effect.fnUntraced(function* (
     );
 
   return {
+    signedIn: Effect.map(account.state, (state) => isSignedIn(state)),
+    changes: Stream.fromPubSub(flips),
     current: serial("current", current),
-    refresh: serial("refresh", read),
-    reportRefused: serial("reportRefused", checked),
+    refresh: serial("refresh", Effect.andThen(forget, current)),
+    renew: (key: Redacted.Redacted<string>) =>
+      serial("renew", afterRefusal(key, current)),
+    reportRefused: (key: Redacted.Redacted<string>) =>
+      serial("reportRefused", afterRefusal(key, check)),
   };
 });
 

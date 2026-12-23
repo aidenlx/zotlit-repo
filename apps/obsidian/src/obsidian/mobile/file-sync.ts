@@ -133,7 +133,15 @@ export const zoteroStorageSource = (
       });
     const libraryRef = yield* libraryOf(library.reads, attachment.groupID);
     const known = yield* replicaFileOf(library.reads, attachment);
-    return yield* storage.locate(access, { ...known, library: libraryRef });
+    const wanted = { ...known, library: libraryRef };
+    const answer = yield* storage.locate(access, wanted);
+    if (
+      answer.kind !== "unavailable" ||
+      answer.reason.kind !== "no-file-access"
+    )
+      return answer;
+    const renewed = yield* library.renewWebApi(access);
+    return renewed === null ? answer : yield* storage.locate(renewed, wanted);
   }),
 });
 

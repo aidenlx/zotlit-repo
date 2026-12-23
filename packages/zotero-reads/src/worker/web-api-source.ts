@@ -4,7 +4,7 @@ import type {
   WebSyncProgress,
   WebSyncStatus,
 } from "#contract/web-worker-rpc.ts";
-import type { Duration } from "effect";
+import type { Duration, Redacted } from "effect";
 import {
   Cause,
   Clock,
@@ -27,6 +27,7 @@ import { HttpClient } from "effect/http";
 import { closeState } from "@zotlit/db/replica";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { failureFacts, logText } from "@zotlit/shared/log-text";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 import {
   closeSteps,
@@ -89,16 +90,11 @@ export class WebLibrarySync extends Context.Service<
   }
 >()("zotlit/zotero-reads/WebLibrarySync") {}
 
-/** A source with no Zotero API key: it reads the copy that the store holds, and it refuses each sync before a request. */
-type KeylessReadsConfig = Omit<WebApiReadsConfig, "apiKey"> & {
-  readonly apiKey: null;
-};
-
 export interface WebApiSourceOptions {
   readonly budgetBytes?: number;
   readonly objectsPerRequest?: number;
   readonly driver: Effect.Effect<ReplicaDriver, DbUnavailable>;
-  readonly initial: WebApiReadsConfig | KeylessReadsConfig;
+  readonly initial: WebApiReadsConfig;
   readonly holdBack?: Duration.Input;
   readonly slicing?: Partial<ApplySlicing>;
   readonly betweenSlices?: Effect.Effect<void>;
@@ -179,10 +175,7 @@ function failedLibraries(report: DownloadReport): WebSyncProblem | null {
   };
 }
 
-function sameRemote(
-  a: WebApiReadsConfig | KeylessReadsConfig,
-  b: WebApiReadsConfig,
-): boolean {
+function sameRemote(a: WebApiReadsConfig, b: WebApiReadsConfig): boolean {
   return a.baseUrl === b.baseUrl && Equal.equals(a.apiKey, b.apiKey);
 }
 
@@ -211,12 +204,15 @@ export function layerWebApiSource(
             Effect.sync(() => map.set(key, made)),
           );
         });
-      const pausesOf = (settings: WebApiReadsConfig) =>
+      const pausesOf = (
+        settings: WebApiReadsConfig,
+        apiKey: Redacted.Redacted<string>,
+      ) =>
         Effect.gen(function* () {
           const baseUrl = settings.baseUrl ?? WEB_API_ORIGIN;
           return {
             endpoint: yield* kept(endpointPauses, baseUrl),
-            credential: keyPauses.of(baseUrl, settings.apiKey),
+            credential: keyPauses.of(baseUrl, apiKey),
           };
         });
 
@@ -281,18 +277,24 @@ export function layerWebApiSource(
         DbUnavailable.make({ message: problem.message });
 
       const storage = <A>(what: string, run: () => A) =>
-        Effect.try({
-          try: run,
-          catch: (cause): WebSyncProblem => ({
-            _tag: "storage",
-            ...describeStorageFailure(what, cause),
-          }),
-        });
+        Effect.try({ try: run, catch: (cause) => ({ cause }) }).pipe(
+          Effect.catch(({ cause }) =>
+            Effect.andThen(
+              logWarning("A step on the replica file failed", {
+                failure: failureFacts(cause),
+              }),
+              Effect.fail<WebSyncProblem>({
+                _tag: "storage",
+                ...describeStorageFailure(what, cause),
+              }),
+            ),
+          ),
+        );
 
       const indexBuilt = store.buildIndex.pipe(
         Effect.catch((problem) =>
           logWarning("The replica could not build its search index", {
-            problem: problem.message,
+            problem: problem._tag,
           }),
         ),
       );
@@ -382,7 +384,7 @@ export function layerWebApiSource(
 
       const syncOnce = Effect.gen(function* () {
         const settings = config;
-        if (settings.apiKey === null)
+        if (settings.apiKey === undefined)
           return yield* DbUnavailable.make({
             message: "The source has no Zotero API key, so it cannot sync",
           });
@@ -405,7 +407,7 @@ export function layerWebApiSource(
           verifyKey({
             apiKey: settings.apiKey,
             baseUrl: settings.baseUrl,
-            pauses: yield* pausesOf(settings),
+            pauses: yield* pausesOf(settings, settings.apiKey),
             onWait: (until) => {
               rateWaitUntil = until;
             },
@@ -464,7 +466,7 @@ export function layerWebApiSource(
         if (decision.kind === "rebuild")
           yield* logDebug("The Web Library Replica downloads again", {
             reason: decision.reason,
-            zoteroLocale,
+            zoteroLocale: logText("schemaWord", zoteroLocale),
           });
         const replacing =
           decision.kind === "rebuild" &&
@@ -758,6 +760,7 @@ export function layerWebApiSource(
           stale.superseded = true;
           yield* Fiber.interrupt(stale.fiber);
         }
+        if (next.apiKey === undefined) return;
         yield* Effect.forkIn(Effect.ignore(refresh), lifetime);
       });
 
@@ -799,7 +802,8 @@ export function layerWebApiSource(
           _tag: "opened",
           committed: store.report().committed.complete,
         });
-      if (options.syncOnOpen ?? true) yield* startSync;
+      if (options.syncOnOpen ?? options.initial.apiKey !== undefined)
+        yield* startSync;
 
       return Context.make(
         Connection,
