@@ -33,6 +33,7 @@ import {
 } from "./excerpt-image/prepare.ts";
 import { layerAnnotationImageCli } from "./excerpt-image/register-cli.ts";
 import { layerExcerptRevalidation } from "./excerpt-image/revalidation.ts";
+import { layerGeneratedOutlines } from "./pdf-text/generated-outline.ts";
 import { layerPdfTextReading } from "./pdf-text/reading.ts";
 import { pdfReadingRow } from "./pdf-text/settings-row.ts";
 
@@ -134,6 +135,7 @@ export const annotations = extendFeature(obsidianAnnotations, {
   registrations: [
     registration("AnnotationImageCli", layerAnnotationImageCli),
     registration("ExcerptRevalidation", layerExcerptRevalidation),
+    registration("GeneratedOutlines", layerGeneratedOutlines),
   ],
   protocol: [attachmentLink()],
   settingTab: {
