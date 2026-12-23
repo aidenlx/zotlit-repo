@@ -10,6 +10,7 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
+import type { OnlineAccessShape } from "./online-access.ts";
 import type { LibrarySourceView } from "./status.ts";
 import type {
   OtherDataRefused,
@@ -52,6 +53,8 @@ export class LibrarySource extends Context.Service<
     readonly webApi: Effect.Effect<WebApiAccess | null>;
     /** Another key of the account after Zotero refused `refused`, or `null`. */
     renewWebApi(refused: WebApiAccess): Effect.Effect<WebApiAccess | null>;
+    /** The Zotero user of the online library, and what ZotLit may edit there. */
+    readonly access: OnlineAccessShape;
     selectKeySecret(name: string | null): Effect.Effect<void>;
     /** Lets this device use the key of the account again after `removeData`. */
     readonly turnOn: Effect.Effect<void, DbUnavailable>;

@@ -1,6 +1,8 @@
 import type { DateTime } from "effect";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { OnlineAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import { editingGiven } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type {
   LocalApiFailure,
   LocalApiResult,
@@ -8,7 +10,8 @@ import type {
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { EditingCapability } from "./capability.ts";
-import { capabilityReason, editingOffered } from "./capability.ts";
+import { asksOnline, capabilityReason, editingOffered } from "./capability.ts";
+import { librariesText, withoutPermission } from "./online-editing.ts";
 
 export interface CapabilityNotice {
   title: string;
@@ -21,12 +24,7 @@ export interface CapabilityNotice {
 export function allowEditingNotice(
   result: LocalApiResult<void>,
 ): CapabilityNotice | null {
-  if (!("failure" in result)) {
-    return {
-      ...plainNotice(m.notice_zotero_editing_enabled()),
-      durationMs: 3000,
-    };
-  }
+  if (!("failure" in result)) return enabledNotice();
   switch (result.failure.kind) {
     case "not-remembered":
       return {
@@ -40,8 +38,45 @@ export function allowEditingNotice(
   }
 }
 
+export function onlineAccessNotice(access: OnlineAccess): CapabilityNotice {
+  switch (editingGiven(access)) {
+    case "all":
+      return enabledNotice();
+    case "some":
+      return {
+        ...plainNotice(m.notice_online_editing_some()),
+        lines: [
+          m.settings_online_editing_no_permission({
+            libraries: librariesText(withoutPermission(access)),
+          }),
+        ],
+        action: m.capability_enable_editing(),
+      };
+    case "none":
+      return {
+        ...plainNotice(m.notice_online_editing_none()),
+        lines: [m.notice_online_editing_none_detail()],
+        action: m.capability_enable_editing(),
+      };
+  }
+}
+
+function enabledNotice(): CapabilityNotice {
+  return {
+    ...plainNotice(m.notice_zotero_editing_enabled()),
+    durationMs: 3000,
+  };
+}
+
 function plainNotice(title: string): CapabilityNotice {
   return { title, lines: [], sticky: false, action: null };
+}
+
+function blockedGestureAction(capability: EditingCapability): string | null {
+  if (asksOnline(capability)) return m.capability_enable_editing();
+  return editingOffered(capability)
+    ? m.notice_capability_open_settings()
+    : null;
 }
 
 export class CapabilityNoticeLedger {
@@ -114,9 +149,7 @@ export class CapabilityNoticeLedger {
       title: label,
       lines: detail === null ? [] : [detail],
       sticky: false,
-      action: editingOffered(capability)
-        ? m.notice_capability_open_settings()
-        : null,
+      action: blockedGestureAction(capability),
     };
   }
 

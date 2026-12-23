@@ -1,5 +1,6 @@
 import { DateTime } from "effect";
 
+import type { OnlineAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type {
   LocalApiFailure,
   LocalApiState,
@@ -8,7 +9,8 @@ import type {
 
 export type EditingCapability =
   | { kind: "writable" }
-  | { kind: "authorization-required" }
+  /** `online`: the researcher gives the access on a web page. */
+  | { kind: "authorization-required"; online?: true }
   | { kind: "authorizing"; awaiting: "zotero" | "obsidian" }
   | { kind: "cooldown"; retryAfter: DateTime.Utc }
   | {
@@ -20,14 +22,43 @@ export type EditingCapability =
         | "invalid-response"
         | "server-changed"
         | "library-read-only"
+        | "group-read-only"
         | "probing";
     }
   | { kind: "no-write-backend" };
 
 export type WriteBackend = "zotero-local-api" | null;
 
+/** @param groupID `null` for the personal library. */
+export function onlineCapabilityOf(
+  access: OnlineAccess | null,
+  groupID: number | null,
+): EditingCapability {
+  switch (
+    groupID === null ? access?.library?.access : access?.groups[groupID]
+  ) {
+    case undefined:
+      return { kind: "read-only", reason: "probing" };
+    case "edit":
+      return { kind: "writable" };
+    case "no-permission":
+      return { kind: "authorization-required", online: true };
+    case "group-read-only":
+      return { kind: "read-only", reason: "group-read-only" };
+  }
+}
+
+export function asksOnline(capability: EditingCapability): boolean {
+  return (
+    capability.kind === "authorization-required" && capability.online === true
+  );
+}
+
 export function editingOffered(capability: EditingCapability): boolean {
-  return capability.kind !== "no-write-backend";
+  return !(
+    capability.kind === "no-write-backend" ||
+    (capability.kind === "read-only" && capability.reason === "group-read-only")
+  );
 }
 
 export function capabilityReason(capability: EditingCapability): string {

@@ -5,13 +5,17 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { dateTimeClock } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
+import type { LibrarySourceView } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
+import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
 import type { CapabilityNotice } from "./capability-notices.ts";
 import {
   allowEditingNotice,
   CapabilityNoticeLedger,
+  onlineAccessNotice,
 } from "./capability-notices.ts";
+import { asksOnline } from "./capability.ts";
 import { AnnotationRepository } from "./service.ts";
 
 const NOTICE_DURATION = Duration.seconds(10);
@@ -41,6 +45,8 @@ export class CapabilityNotices extends Context.Service<
   CapabilityNotices,
   {
     readonly allowEditing: Effect.Effect<void>;
+    /** Opens the page where the researcher gives ZotLit edit access to the online library. */
+    readonly askOnlineAccess: Effect.Effect<void, Error>;
     readonly showEditingCapability: Effect.Effect<void>;
     reportBlockedGesture(attachmentKey: string): Effect.Effect<void>;
   }
@@ -50,6 +56,11 @@ export interface CapabilityNoticePorts {
   readonly openEditingSettings: () => void;
   readonly cardShown: (annotationKey: string) => boolean;
   readonly revealAnnotation: ((annotationKey: string) => void) | null;
+  /** `null` when ZotLit edits through Zotero on this computer, or not at all. */
+  readonly online: {
+    readonly access: LibrarySource["Service"]["access"];
+    readonly view: Effect.Effect<Pick<LibrarySourceView, "status">>;
+  } | null;
 }
 
 export function layerCapabilityNotices(
@@ -86,11 +97,35 @@ export function layerCapabilityNotices(
       const showProblem = (notice: CapabilityNotice | null) =>
         notice ? show(notice, openEditingSettings) : Effect.void;
 
-      const allowEditing: Effect.Effect<void> = Effect.gen(function* () {
+      const authorizeLocally: Effect.Effect<void> = Effect.gen(function* () {
         const authorizeResult = yield* api.authorize;
         const notice = allowEditingNotice(authorizeResult);
         if (notice) yield* show(notice, allowEditing);
-      }).pipe(Effect.withSpan("CapabilityNotices.allowEditing"));
+      });
+      const askOnlineAccess = Effect.suspend(
+        () =>
+          ports.online?.access.ask((access) =>
+            show(onlineAccessNotice(access), allowEditing),
+          ) ?? Effect.void,
+      ).pipe(Effect.withSpan("CapabilityNotices.askOnlineAccess"));
+      const allowOnline = ({ view }: NonNullable<typeof ports.online>) =>
+        Effect.gen(function* () {
+          const { status } = yield* view;
+          if (status.kind !== "running" || !status.fromAccount)
+            return yield* openEditingSettings;
+          yield* askOnlineAccess.pipe(
+            Effect.catch((error) =>
+              Effect.andThen(
+                Effect.logWarning("The account page did not open", error),
+                openEditingSettings,
+              ),
+            ),
+          );
+        });
+      const allowEditing: Effect.Effect<void> = Effect.suspend(() =>
+        ports.online ? allowOnline(ports.online) : authorizeLocally,
+      ).pipe(Effect.withSpan("CapabilityNotices.allowEditing"));
+      if (ports.online) yield* Effect.forkScoped(ports.online.access.follow);
 
       yield* forkEach(repository.capabilityChanges, () =>
         Effect.gen(function* () {
@@ -139,9 +174,10 @@ export function layerCapabilityNotices(
 
       return CapabilityNotices.of({
         allowEditing,
-        showEditingCapability: Effect.andThen(
-          repository.probe,
-          openEditingSettings,
+        askOnlineAccess,
+        showEditingCapability: (ports.online
+          ? allowEditing
+          : Effect.andThen(repository.probe, openEditingSettings)
         ).pipe(Effect.withSpan("CapabilityNotices.showEditingCapability")),
         reportBlockedGesture: Effect.fn(
           "CapabilityNotices.reportBlockedGesture",
@@ -153,7 +189,10 @@ export function layerCapabilityNotices(
             Effect.annotateLogs({ attachmentKey, capability }),
             withLogCategory("annotation-repository"),
           );
-          yield* show(notice, openEditingSettings);
+          yield* show(
+            notice,
+            asksOnline(capability) ? allowEditing : openEditingSettings,
+          );
         }),
       });
     }).pipe(withLogCategory("annotation-repository")),

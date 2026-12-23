@@ -1,4 +1,5 @@
 import type { Settings } from "#core/settings/schema.ts";
+import type { OnlineAccessPorts } from "#obsidian/library-source/online-access.ts";
 import type {
   WebReadsClient,
   WebStart,
@@ -169,9 +170,12 @@ export class FailingDeviceStorage extends MemoryDeviceStorage {
   }
 }
 
-export const connectedAs = (key: string): AccountZoteroState => ({
+export const connectedAs = (
+  key: string,
+  userId = ACCOUNTS[key]!,
+): AccountZoteroState => ({
   kind: "connected",
-  userId: ACCOUNTS[key]!,
+  userId,
   userName: "ada",
   access: {},
   key: Redacted.make(key),
@@ -207,6 +211,9 @@ export const fakeAccountZotero = (start: AccountZoteroState) => {
       refresh: ask("refresh"),
       openAccountPage: Effect.sync(() => {
         asked.push("openAccountPage");
+      }),
+      openAccessPage: Effect.sync(() => {
+        asked.push("openAccessPage");
       }),
       renew: () => ask("renew"),
       reportRefused: () =>
@@ -255,6 +262,7 @@ export const setup = Effect.fn("setup")(function* (
     readonly webSocket?: Socket.WebSocketConstructor["Service"];
     readonly account?: FakeAccountZotero;
     readonly revoked?: string;
+    readonly onlineAccess?: OnlineAccessPorts;
   } = {},
 ) {
   const device = options.device ?? new FailingDeviceStorage();
@@ -537,6 +545,7 @@ export const setup = Effect.fn("setup")(function* (
       input: options.idle ? Stream.never : Stream.tick("1 minute"),
       ...(options.webSocket && { webSocket: options.webSocket }),
       secrets: { getSecret: (id) => secrets.get(id) ?? null },
+      ...(options.onlineAccess && { onlineAccess: options.onlineAccess }),
       reload: Effect.void,
       otherStoredReplicas: Effect.suspend(() =>
         options.othersUnreadable

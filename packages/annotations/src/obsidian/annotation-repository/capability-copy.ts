@@ -1,6 +1,7 @@
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { EditingCapability } from "./capability.ts";
+import { asksOnline } from "./capability.ts";
 
 export interface CopyInstant {
   readonly epochMilliseconds: number;
@@ -33,8 +34,15 @@ export function editingCapabilityCopy(
       return {
         icon: "pencil",
         tone: "action",
-        label: m.capability_authorization_required(),
-        detail: m.capability_authorization_required_detail(),
+        ...(asksOnline(capability)
+          ? {
+              label: m.capability_online_no_permission(),
+              detail: m.capability_online_no_permission_detail(),
+            }
+          : {
+              label: m.capability_authorization_required(),
+              detail: m.capability_authorization_required_detail(),
+            }),
         spinning: false,
       };
     case "authorizing":
@@ -164,6 +172,11 @@ function readOnlyCopy(
       return warning(
         m.capability_library_read_only(),
         m.capability_library_read_only_detail(),
+      );
+    case "group-read-only":
+      return warning(
+        m.capability_group_read_only(),
+        m.capability_group_read_only_detail(),
       );
   }
 }
