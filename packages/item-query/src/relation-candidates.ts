@@ -43,6 +43,8 @@ type CandidateSetReader = (
   ItemQueryDatabase
 >;
 
+export type DatasetCandidatePlan = CandidatePlan<CandidateSetReader>;
+
 type Node = FilterNode<never>;
 
 export function planDatasetCandidates(
@@ -196,7 +198,7 @@ function flattenPlan(
 }
 
 export const readDatasetCandidates = Effect.fnUntraced(function* (
-  plan: CandidatePlan<CandidateSetReader>,
+  plan: DatasetCandidatePlan,
   {
     libraryID,
     cap,

@@ -7,6 +7,7 @@ import { everyLeafSweeps, hasSweep, planBound } from "./candidate-plan.ts";
 import type { CandidateDataset } from "./dataset.ts";
 import type { FilterNode } from "./filter-plan.ts";
 import type { QuerySources } from "./query-sources.ts";
+import type { DatasetCandidatePlan } from "./relation-candidates.ts";
 import {
   planDatasetCandidates,
   readDatasetCandidates,
@@ -40,36 +41,53 @@ export const planCandidatePass = Effect.fnUntraced(function* ({
     : null;
 });
 
+const readWithinCap = Effect.fnUntraced(function* (
+  plan: DatasetCandidatePlan,
+  { dataset, library: { libraryID }, tuning }: CandidatePass,
+) {
+  const { budgetBytes } = yield* ItemQueryDatabase;
+  const budgetCap =
+    budgetBytes === undefined ? Infinity : Math.floor(budgetBytes / 512);
+  const read = Effect.fnUntraced(function* (
+    cap: number,
+    libraryItems?: number,
+  ) {
+    const outcome = yield* readDatasetCandidates(plan, {
+      libraryID,
+      cap,
+      libraryItems,
+      sparseRatio: tuning.textSweepSparseRatio,
+      capRatio: tuning.capRatio,
+    });
+    return { outcome, cap };
+  });
+  let readCap = -1;
+  if (!hasSweep(plan)) {
+    const bound = planBound(plan);
+    if (Number.isFinite(bound) && bound <= budgetCap) return yield* read(bound);
+    readCap = Math.min(tuning.candidateFirstLook, budgetCap);
+    const first = yield* read(readCap);
+    if (first.outcome !== "candidate-cap-exceeded") return first;
+  }
+  const readRowCount = everyLeafSweeps(plan)
+    ? readLibraryRowCount
+    : dataset.readRowCount;
+  const capRatio = readRowCount === dataset.readRowCount ? tuning.capRatio : 1;
+  const rows = yield* readRowCount(libraryID);
+  const cap = Math.min(Math.floor(rows * capRatio), budgetCap);
+  return cap > readCap
+    ? yield* read(cap, readRowCount === readLibraryRowCount ? rows : undefined)
+    : { outcome: "candidate-cap-exceeded" as const, cap };
+});
+
 export const runCandidatePass = Effect.fnUntraced(function* (
   pass: CandidatePass,
 ) {
   const { dataset, filter, library, tuning } = pass;
   const plan = yield* planCandidatePass(pass);
-  const budgetBytes = plan ? (yield* ItemQueryDatabase).budgetBytes : 0;
-  const budgetCap =
-    budgetBytes === undefined ? Infinity : Math.floor(budgetBytes / 512);
-  const bound = plan && !hasSweep(plan) ? planBound(plan) : Infinity;
-  const counted =
-    plan !== null && (!Number.isFinite(bound) || bound > budgetCap);
-  const readRowCount =
-    plan && everyLeafSweeps(plan) ? readLibraryRowCount : dataset.readRowCount;
-  const capRatio = readRowCount === dataset.readRowCount ? tuning.capRatio : 1;
-  const libraryRows = counted ? yield* readRowCount(library.libraryID) : 0;
-  const cap = !plan
-    ? null
-    : counted
-      ? Math.min(Math.floor(libraryRows * capRatio), budgetCap)
-      : bound;
-  const outcome = plan
-    ? yield* readDatasetCandidates(plan, {
-        libraryID: library.libraryID,
-        cap: cap!,
-        libraryItems:
-          readRowCount === readLibraryRowCount ? libraryRows : undefined,
-        sparseRatio: tuning.textSweepSparseRatio,
-        capRatio: tuning.capRatio,
-      })
-    : null;
+  const { outcome, cap } = plan
+    ? yield* readWithinCap(plan, pass)
+    : { outcome: null, cap: null };
   const candidates = typeof outcome === "string" ? null : outcome;
   yield* Effect.logDebug(
     "ZotLit Query uses {plan} for {dataset} in Library {libraryID}",

@@ -273,7 +273,8 @@ export const readCandidatePlan = Effect.fnUntraced(function* <Leaf>(
     if (hasSeekSet && hasSweep(branch)) continue;
     if (sets.length > 0 && sweepsCreators(branch)) continue;
     const set = yield* readCandidatePlan(branch, options);
-    if (typeof set === "string") reason ??= set;
+    if (typeof set === "string")
+      reason = set === "candidate-cap-exceeded" ? set : (reason ?? set);
     else {
       sets.push(set);
       if (!requiresSweep(branch)) hasSeekSet = true;
