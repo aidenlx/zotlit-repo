@@ -173,13 +173,13 @@ describe("the start of the next page", () => {
       "ends after the words that the longest phrase can have, without the punctuation",
       "End",
       `One – ${"word ".repeat(20)}`,
-      `End\nOne –${" word".repeat(15)}`,
+      `End\nOne –${" word".repeat(11)}`,
     ],
     [
       "counts each character of a script with no spaces",
       "End",
       "水".repeat(20),
-      `End\n${"水".repeat(16)}`,
+      `End\n${"水".repeat(12)}`,
     ],
     ["is not on a page with no text", null, "the page.", ""],
   ] as const)("%s", ([, own, next, text]) => {

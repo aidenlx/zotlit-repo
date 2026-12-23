@@ -3,11 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
 import type { SearchToken } from "./statements.ts";
-import {
-  UNIT_PREFIX_CHARACTERS,
-  UNIT_PREFIX_OR_TERMS,
-  UNIT_TERMS,
-} from "./unit-limits.ts";
+import { UNIT_PREFIX_OR_TERMS, UNIT_TERMS } from "./unit-limits.ts";
 import type { UnitKind, UnitTerm } from "./unit-search.ts";
 import { unitMatch, unitQuery, unitTermText } from "./unit-search.ts";
 
@@ -35,7 +31,7 @@ const or = (...terms: [UnitTerm, UnitTerm, ...UnitTerm[]]) => terms;
 
 function matchOf(
   terms: readonly (UnitTerm | SearchGroup<UnitTerm>)[],
-  { kinds }: { kinds?: readonly UnitKind[] } = {},
+  options: { kinds?: readonly UnitKind[]; start?: number } = {},
 ) {
   const groups = terms.map((one): SearchGroup<UnitTerm> =>
     "text" in one ? [one] : one,
@@ -43,7 +39,7 @@ function matchOf(
   const query = unitQuery(
     groups,
     groups.flat().map((one) => fakeZotTokens(unitTermText(one))),
-    kinds,
+    options,
   );
   return query === null
     ? null
@@ -52,11 +48,9 @@ function matchOf(
         cut: query.cut,
         longPhrase: query.longPhrase,
         droppedTerms: query.droppedTerms,
-        prefix: query.prefix,
+        broad: query.broad,
       };
 }
-
-const PREFIX = "learning".slice(0, UNIT_PREFIX_CHARACTERS);
 
 describe("the FTS5 expression of a unit search", () => {
   it("quotes each term as a phrase, doubles its quotes, and joins the terms with AND", () => {
@@ -80,82 +74,75 @@ describe("the FTS5 expression of a unit search", () => {
     ).toMatchObject({ match: '("kari" OR "monri") AND "tavi"', cut: false });
   });
 
-  it("matches only the last term of the text that is not excluded as a prefix, also in a group", () => {
+  it("matches each word with no quotes as the start of a longer word too, also in a group, and no quoted or excluded word", () => {
+    expect(
+      matchOf([
+        term("prospect"),
+        or(term("kari"), term("monri", { quoted: true })),
+        term("machine lea"),
+        term("tavi", { excluded: true }),
+      ])?.match,
+    ).toBe(
+      '(("prospect" OR "prospect" *) AND ("kari" OR "kari" * OR "monri") AND ("machine lea" OR "machine lea" *)) NOT ("tavi")',
+    );
+  });
+
+  it("matches a start only from the least length", () => {
+    expect(
+      matchOf([term("de"), term("lea"), term("ne")], { start: 3 })?.match,
+    ).toBe('"de" AND ("lea" OR "lea" *) AND "ne"');
+  });
+
+  it(`matches no word as a start when the OR groups of the text have more than ${UNIT_PREFIX_OR_TERMS} terms together`, () => {
+    const group = (count: number): SearchGroup<UnitTerm> => [
+      term("w0"),
+      ...Array.from({ length: count - 1 }, (_, index) => term(`w${index + 1}`)),
+    ];
+    const hasStart = (count: number) =>
+      matchOf([group(count), term("kari")])?.match.includes("*");
     expect({
-      inGroup: matchOf([
-        term("deep", { quoted: true }),
-        or(term("kari"), term(PREFIX)),
-        term("monri", { excluded: true }),
-      ])?.match,
-      groupBefore: matchOf([
-        or(term(PREFIX), term(`${PREFIX}s`)),
-        term("kari", { quoted: true }),
-      ])?.match,
+      atLimit: hasStart(UNIT_PREFIX_OR_TERMS),
+      overLimit: hasStart(UNIT_PREFIX_OR_TERMS + 1),
+    }).toEqual({ atLimit: true, overLimit: false });
+  });
+
+  it("also asks for the parts of a word with an apostrophe or a hyphen as one word", () => {
+    expect({
+      apostrophe: matchOf([term("o'bri")])?.match,
+      hyphen: matchOf([term("co-education")])?.match,
+      slash: matchOf([term("and/or")])?.match,
+      quoted: matchOf([term("co-education", { quoted: true })])?.match,
     }).toEqual({
-      inGroup: `("deep" AND ("kari" OR "${PREFIX}" OR "${PREFIX}" *)) NOT ("monri")`,
-      groupBefore: `("${PREFIX}" OR "${PREFIX}s") AND "kari"`,
+      apostrophe: '("o\'bri" OR "o\'bri" * OR "obri" OR "obri" *)',
+      hyphen:
+        '("co-education" OR "co-education" * OR "coeducation" OR "coeducation" *)',
+      slash: '("and/or" OR "and/or" *)',
+      quoted: '"co-education"',
     });
   });
 
-  it("matches no term as a prefix when the last term of the text that is not excluded is not read: it has no token, or the count of 16 terms cut it", () => {
-    const groupOf = (terms: readonly UnitTerm[]): SearchGroup<UnitTerm> => [
-      terms[0]!,
-      ...terms.slice(1),
-    ];
-    const quoted = (from: number, count: number) =>
-      Array.from({ length: count }, (_, index) =>
-        term(`w${from + index}`, { quoted: true }),
-      );
-    const cut = matchOf([
-      groupOf(quoted(0, 10)),
-      groupOf([...quoted(10, UNIT_TERMS - 11), term(PREFIX), term("monri")]),
-    ]);
-    expect({
-      noToken: matchOf([or(term("kari"), term(PREFIX)), term("--")])?.prefix,
-      cut: { prefix: cut?.prefix, cut: cut?.cut },
-    }).toEqual({ noToken: false, cut: { prefix: false, cut: true } });
+  it("is broad when it is one word of one or two Latin letters", () => {
+    expect(
+      Object.fromEntries(
+        ["xy", "x y", "xyl", "xy kari", "歴"].map((text) => [
+          text,
+          matchOf(text.split(" ").map((word) => term(word)))?.broad,
+        ]),
+      ),
+    ).toEqual({
+      xy: true,
+      "x y": false,
+      xyl: false,
+      "xy kari": false,
+      歴: false,
+    });
   });
 
-  it(`matches no term as a prefix when the OR groups of the text have more than ${UNIT_PREFIX_OR_TERMS} terms together, and keeps the prefix of a text with no OR`, () => {
-    const words = (from: number, count: number) =>
-      Array.from({ length: count }, (_, index) =>
-        term(`w${from + index}`, { quoted: true }),
-      );
-    const group = (terms: readonly UnitTerm[]): SearchGroup<UnitTerm> => [
-      terms[0]!,
-      ...terms.slice(1),
-    ];
-    const prefixOf = (terms: readonly (UnitTerm | SearchGroup<UnitTerm>)[]) =>
-      matchOf(terms)?.prefix;
-    expect({
-      inGroupAtLimit: prefixOf([
-        group([...words(0, UNIT_PREFIX_OR_TERMS - 1), term(PREFIX)]),
-      ]),
-      inGroupOverLimit: prefixOf([
-        group([...words(0, UNIT_PREFIX_OR_TERMS), term(PREFIX)]),
-      ]),
-      afterGroupAtLimit: prefixOf([
-        group(words(0, UNIT_PREFIX_OR_TERMS)),
-        term(PREFIX),
-      ]),
-      afterGroupOverLimit: prefixOf([
-        group(words(0, UNIT_PREFIX_OR_TERMS + 1)),
-        term(PREFIX),
-      ]),
-      afterGroupsOverLimit: prefixOf([
-        group(words(0, 2)),
-        group(words(2, UNIT_PREFIX_OR_TERMS - 1)),
-        term(PREFIX),
-      ]),
-      noOr: prefixOf([...words(0, UNIT_TERMS - 1), term(PREFIX)]),
-    }).toEqual({
-      inGroupAtLimit: true,
-      inGroupOverLimit: false,
-      afterGroupAtLimit: true,
-      afterGroupOverLimit: false,
-      afterGroupsOverLimit: false,
-      noOr: true,
-    });
+  it("is not broad for an OR group of short words", () => {
+    expect(
+      unitQuery([[term("xu"), term("li")]], [[["xu", 0, 2]], [["li", 0, 2]]])
+        ?.broad,
+    ).toBe(false);
   });
 
   it("removes each NUL before the term is tokenized", () => {
@@ -184,38 +171,16 @@ describe("the FTS5 expression of a unit search", () => {
     });
   });
 
-  it("cuts a phrase at the byte end of its 16th token and says that it read a long phrase", () => {
-    const words = Array.from({ length: 17 }, (_, index) => `歴${index}`).join(
+  it("cuts a phrase at the byte end of its 12th token and says that it read a long phrase", () => {
+    const words = Array.from({ length: 13 }, (_, index) => `歴${index}`).join(
       " ",
     );
     expect(matchOf([term(words, { quoted: true })])).toMatchObject({
-      match: `"${words.split(" ").slice(0, 16).join(" ")}"`,
+      match: `"${words.split(" ").slice(0, 12).join(" ")}"`,
       cut: true,
       longPhrase: true,
       droppedTerms: false,
     });
-  });
-
-  it("matches the last unquoted term as the exact phrase or as a prefix of its last token, when that token is long enough", () => {
-    expect(matchOf([term("deep"), term(`machine ${PREFIX}`)])).toMatchObject({
-      prefix: true,
-      match: `"deep" AND ("machine ${PREFIX}" OR "machine ${PREFIX}" *)`,
-      cut: false,
-    });
-  });
-
-  it("matches the last unquoted term as the exact phrase only, when its last token is one character too short", () => {
-    const short = PREFIX.slice(0, -1);
-    expect(matchOf([term("deep"), term(`machine ${short}`)])).toMatchObject({
-      prefix: false,
-      match: `"deep" AND "machine ${short}"`,
-    });
-  });
-
-  it("gives no prefix for a quoted last term", () => {
-    expect(
-      matchOf([term("kari"), term("monri", { quoted: true })])?.prefix,
-    ).toBe(false);
   });
 
   it("removes the units of each excluded term", () => {

@@ -49,6 +49,7 @@ import {
   unitTermText,
   unitTokens,
 } from "@zotlit/db/search";
+import { TEXT_START } from "@zotlit/db/search/limits";
 import type {
   MarksRequest,
   SearchIndexState,
@@ -202,7 +203,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const tokens = yield* onStore(held, (db) =>
           unitTokens(db, terms.flat().map(unitTermText)),
         );
-        return unitQuery(terms, tokens);
+        return unitQuery(terms, tokens, { start: TEXT_START });
       });
 
       const find = Effect.fnUntraced(function* (request: SearchRequest) {

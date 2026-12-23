@@ -39,6 +39,7 @@ import {
   SEARCH_BUDGET_MIB,
 } from "./replica-driver.ts";
 import { replicaStoreStamp } from "./replica-store.ts";
+import { WEB_SEARCH } from "./serve-web.ts";
 
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
 import { searchIndexCurrent } from "#__fixtures__/search-index.ts";
@@ -260,7 +261,7 @@ const replicaWithoutIndex = (
     }
     const context = yield* Layer.build(
       Layer.provideMerge(
-        layerFullTextItemSearch({ slipTerms: 8 }),
+        layerFullTextItemSearch(WEB_SEARCH),
         mobileWebApiSource(seeded, {
           engine: Effect.succeed(fresh.engine),
           budgetBytes: WORKER_BUDGET,

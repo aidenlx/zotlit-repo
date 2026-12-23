@@ -144,6 +144,8 @@ export const searchItemHits = Effect.fnUntraced(function* <E>(
 
 export interface FullTextOptions {
   readonly slipTerms: number;
+  /** The fewest letters of a word that also matches the start of a longer word in a text. A host with little memory gives a longer one than the default. */
+  readonly textStart?: number;
   readonly rankWindow?: number;
   readonly newestPaths?: NewestPaths;
   readonly unitWindow?: number;
@@ -224,6 +226,7 @@ export const layerFullTextItemSearch = (
             findUnits(readWith, request, {
               items,
               unitsUpdating,
+              textStart: options.textStart,
               window: options.unitWindow,
               ...(cursor !== undefined && { cursor }),
             }),
@@ -272,7 +275,7 @@ export const layerFullTextItemSearch = (
         marks: Effect.fn("ItemSearch.fullText.marks")((request: MarksRequest) =>
           onIndex(
             () => noMarks(request),
-            (readWith) => markUnits(readWith, request),
+            (readWith) => markUnits(readWith, request, options),
             marksFailed(request),
           ),
         ),

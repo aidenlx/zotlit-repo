@@ -2,13 +2,13 @@ import type { ZoteroReadsClient } from "#contract/rpc.ts";
 import type { QueryJobRunner } from "#worker/handlers.ts";
 import { Effect, Stream } from "effect";
 
+import { readSearch } from "@zotlit/item-query";
 import type {
   FoundUnits,
   SearchKind,
   SearchRequest,
   UnitMarks,
 } from "@zotlit/item-query";
-import { parseSearch } from "@zotlit/shared/search-string";
 
 import { unitsBuilt } from "./unit-library.ts";
 
@@ -21,12 +21,15 @@ export const findRequest = (
     readonly libraryIDs?: readonly number[];
     readonly kinds?: readonly SearchKind[];
   } = {},
-): SearchRequest => ({
-  terms: parseSearch(search, []).terms,
-  libraryIDs,
-  kinds,
-  hit: null,
-});
+): SearchRequest => {
+  const read = readSearch(search);
+  return {
+    terms: "problem" in read ? [] : read.terms,
+    libraryIDs,
+    kinds,
+    hit: null,
+  };
+};
 
 export const findJobs: QueryJobRunner = {
   run: ({ command }, { search }) =>

@@ -2,6 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 
+import {
+  PAPER_START,
+  TEXT_START,
+  UNIT_PREFIX_OR_TERMS,
+  UNIT_WINDOW,
+} from "@zotlit/db/search/limits";
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
@@ -40,15 +46,13 @@ export interface SearchUnit extends SearchHit {
 }
 
 export interface SearchModelOptions {
+  readonly textStart?: number;
   readonly window?: number;
   readonly states?: Partial<Record<SearchIndex, SearchIndexState>>;
 }
 
 const TOKEN =
   /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|[[\p{L}\p{N}\p{M}]--[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]]+/gv;
-const PREFIX_CHARACTERS = 5;
-const PREFIX_OR_TERMS = 12;
-const WINDOW = 2000;
 const CHILD_TYPES = "'attachment', 'note', 'annotation'";
 
 const BLOCK_END = /<\/(?:p|h[1-6]|li|blockquote|pre|div)>/g;
@@ -102,32 +106,31 @@ function places(
 const holds = (field: UnitField, phrase: Phrase): boolean =>
   places(field, phrase).length > 0;
 
-function phrasesOf(groups: readonly SearchGroup[]) {
-  const terms = groups.flatMap((group, place) =>
-    group.map((term) => ({ term, group: place })),
-  );
-  const phrases = terms.flatMap(({ term, group }, index) => {
-    const tokens = searchTokens(term.text);
-    return tokens.length === 0 ? [] : [{ term, group, index, tokens }];
-  });
-  const last = phrases.findLast(({ term }) => !term.excluded);
+function phrasesOf(groups: readonly SearchGroup[], start: number) {
+  const phrases = groups
+    .flatMap((group, place) => group.map((term) => ({ term, group: place })))
+    .map(({ term, group }) => ({
+      term,
+      group,
+      tokens: searchTokens(term.text),
+    }))
+    .filter(({ tokens }) => tokens.length > 0);
   const grouped = Map.groupBy(
     phrases.filter(({ term }) => !term.excluded),
     ({ group }) => group,
   )
     .values()
     .toArray();
-  const prefixed =
+  const fewOrTerms =
     grouped.flatMap((group) => (group.length > 1 ? group : [])).length <=
-      PREFIX_OR_TERMS &&
-    last !== undefined &&
-    last.index === terms.findLastIndex(({ term }) => !term.excluded) &&
-    !last.term.quoted &&
-    Array.from(last.tokens.at(-1)!).length >= PREFIX_CHARACTERS;
+    UNIT_PREFIX_OR_TERMS;
   const positive = grouped.map((group) =>
-    group.map((phrase) => ({
-      tokens: phrase.tokens,
-      prefix: prefixed && phrase === last,
+    group.map(({ term, tokens }) => ({
+      tokens,
+      prefix:
+        fewOrTerms &&
+        !term.quoted &&
+        Array.from(tokens.at(-1)!).length >= start,
     })),
   );
   const excluded = phrases
@@ -136,16 +139,28 @@ function phrasesOf(groups: readonly SearchGroup[]) {
   return { positive, excluded };
 }
 
-function matcher(groups: readonly SearchGroup[]) {
-  const { positive, excluded } = phrasesOf(groups);
-  return (unit: SearchUnit): boolean =>
-    positive.length > 0 &&
-    positive.every((group) =>
-      group.some((phrase) => unit.fields.some((field) => holds(field, phrase))),
-    ) &&
-    !excluded.some((phrase) =>
-      unit.fields.some((field) => holds(field, phrase)),
+const phrasesByKind = (groups: readonly SearchGroup[], textStart: number) => {
+  const ofPaper = phrasesOf(groups, PAPER_START);
+  const ofText = phrasesOf(groups, textStart);
+  return (kind: SearchKind) => (kind === "item" ? ofPaper : ofText);
+};
+
+function matcher(groups: readonly SearchGroup[], textStart: number) {
+  const phrases = phrasesByKind(groups, textStart);
+  return (unit: SearchUnit): boolean => {
+    const { positive, excluded } = phrases(unit.kind);
+    return (
+      positive.length > 0 &&
+      positive.every((group) =>
+        group.some((phrase) =>
+          unit.fields.some((field) => holds(field, phrase)),
+        ),
+      ) &&
+      !excluded.some((phrase) =>
+        unit.fields.some((field) => holds(field, phrase)),
+      )
     );
+  };
 }
 
 export function readSearchUnits(sqlite: DatabaseSync): SearchUnit[] {
@@ -340,13 +355,17 @@ const KIND_ORDER: Readonly<Record<SearchKind, number>> = Object.fromEntries(
 
 export function searchModel(
   sqlite: DatabaseSync,
-  { window = WINDOW, states = {} }: SearchModelOptions = {},
+  {
+    textStart = TEXT_START,
+    window = UNIT_WINDOW,
+    states = {},
+  }: SearchModelOptions = {},
 ): SearchPort {
   const read = (
     { terms, kinds, libraryIDs, hit, within }: SearchRequest,
     cursor?: SearchCursor,
   ): FoundUnits => {
-    const matches = matcher(terms);
+    const matches = matcher(terms, textStart);
     const passes = hitTest(sqlite, hit);
     const trashed = new Set(
       (
@@ -472,7 +491,7 @@ export function searchModel(
       }),
     marks: ({ terms, units: requested }) =>
       Effect.sync(() => {
-        const { positive } = phrasesOf(terms);
+        const phrases = phrasesByKind(terms, textStart);
         const units = new Map(
           readSearchUnits(sqlite).map((unit) => [
             `${unit.kind} ${unit.itemID} ${unit.key} ${unit.libraryID}`,
@@ -491,8 +510,8 @@ export function searchModel(
                       field: field.field,
                       text: field.text,
                       ranges: joined(
-                        positive
-                          .flat()
+                        phrases(kind)
+                          .positive.flat()
                           .flatMap((phrase) => places(field, phrase)),
                       ),
                     },
