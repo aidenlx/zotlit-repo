@@ -1,4 +1,4 @@
-import type { Ask, SearchViewState } from "#core/search-view/model.ts";
+import type { SearchViewState } from "#core/search-view/model.ts";
 import type {
   QueryViewOutcome,
   QueryViewRequest,
@@ -15,6 +15,7 @@ import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { makeSearchRunner } from "./runner.ts";
 
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
+import { askOf } from "#core/search-view/model.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 
 interface Read {
@@ -79,7 +80,7 @@ async function setup({ readsPdfs = false } = {}) {
   };
 }
 
-const ask = (text: string): Ask => ({ text, kinds: [], sort: "relevance" });
+const ask = (typed: string) => askOf({ typed, kinds: [], sort: "relevance" });
 
 type Over = Partial<Pick<QueryViewResult, "truncated" | "matchedCount">>;
 
@@ -166,7 +167,7 @@ describe("the reads of the Search View", () => {
     expect(h.state()).toMatchObject({ _tag: "Asking", shown: null });
     hits.answer(answered([annotation("ANN11111")]));
     await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
-    expect(h.state()).toMatchObject({ shown: { ask: { text: "memo" } } });
+    expect(h.state()).toMatchObject({ shown: { ask: { typed: "memo" } } });
     expect(hitKeys(h.state(), "PAPER111")).toEqual(["ANN11111"]);
     expect(h.states.filter(({ _tag }) => _tag === "Answered")).toHaveLength(1);
   });
@@ -326,7 +327,7 @@ describe("a signal that asks the same search again", () => {
     const more = await h.queries.nth(6);
     expect(more.request).toMatchObject({
       filter: 'indexedKey == "PAPERAAA"',
-      matchesShown: 3,
+      otherMatchesShown: 3,
     });
     await answerMore(h, 6, ["ANNAAAA1", "ANNAAAA2", "ANNAAAA3"]);
     await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
@@ -373,7 +374,9 @@ describe("a signal that asks the same search again", () => {
     expect(h.queries.reads).toHaveLength(3);
     await answerMore(h, 2, ["ANNAAAA1", "ANNAAAA2"]);
     await answerMore(h, 4, ["ANNAAAA1"]);
-    expect((await h.queries.nth(6)).request).toMatchObject({ matchesShown: 2 });
+    expect((await h.queries.nth(6)).request).toMatchObject({
+      otherMatchesShown: 2,
+    });
   });
 
   it("stops for a Show more of the person, and asks again after it", async () => {

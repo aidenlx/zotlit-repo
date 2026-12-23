@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { Ask, SearchViewState, Shown } from "./model.ts";
-import { askAgain, EMPTY, searchViewStep } from "./model.ts";
+import { askAgain, askOf, EMPTY, searchViewStep } from "./model.ts";
 
 import { diagnostic } from "#worker/item-query/contract.ts";
 
-const ask = (text: string): Ask => ({ text, kinds: [], sort: "relevance" });
+const ask = (typed: string) => askOf({ typed, kinds: [], sort: "relevance" });
 
 const shownFor = (asked: Ask): Shown => ({
   ask: asked,
@@ -84,8 +84,8 @@ describe("searchViewStep", () => {
     ).toMatchObject({
       _tag: "Faulted",
       ask: typed,
-      fault: { text: typed.text, problem: { problem: "form" } },
-      shown: { ask: { text: "memory" } },
+      fault: { text: typed.typed, problem: { problem: "form" } },
+      shown: { ask: { typed: "memory" } },
     });
   });
 

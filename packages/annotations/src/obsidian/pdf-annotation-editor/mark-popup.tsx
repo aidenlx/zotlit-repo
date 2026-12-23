@@ -1,3 +1,4 @@
+import type { Decision } from "#obsidian/annot-view/card-conflict.ts";
 import type {
   CardBlock,
   CardControl,
@@ -9,12 +10,13 @@ import type {
   EditorSheetSlotProps,
 } from "#obsidian/annot-view/comment-parts.tsx";
 import type { CommentRenderer } from "#obsidian/annot-view/comment-render.ts";
-import type { TextDraftActions } from "#obsidian/annot-view/editor-sheet.ts";
-import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 import type {
-  MutationState,
-  WriteConflict,
-} from "#obsidian/annotation-repository/write.ts";
+  ConflictActions,
+  TextDraftActions,
+} from "#obsidian/annot-view/editor-sheet.ts";
+import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
+import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
+import type { MutationState } from "#obsidian/annotation-repository/write.ts";
 import type { App, HoverParent, IconName } from "obsidian";
 import type { CSSProperties, ReactNode } from "react";
 import type { Root } from "react-dom/client";
@@ -38,6 +40,7 @@ import {
   ConflictPanelSlot,
   EditorSheetSlot,
   HeldDraftSlot,
+  UnsentMark,
 } from "#obsidian/annot-view/comment-parts.tsx";
 import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { commentFrameClass } from "#obsidian/annot-view/editor-sheet.ts";
@@ -77,12 +80,14 @@ export interface MarkPopupRow {
   color: string | null;
   stepper: MarkPopupStepper | null;
   comment: CardControl | null;
+  waiting: boolean;
 }
 
 export interface MarkPopupRowInput {
   annotation: AnnotationRecord;
   blocks: VerbBlocks;
   mutation: MutationState;
+  unsent: UnsentStatus | null;
   stack: MarkStack;
   tagging: boolean;
   offers: MarkPopupOffers;
@@ -98,6 +103,7 @@ export function markPopupRow({
   annotation,
   blocks,
   mutation,
+  unsent,
   stack,
   tagging,
   offers,
@@ -136,6 +142,7 @@ export function markPopupRow({
   return {
     color: annotation.color,
     comment: offers.edits ? comment : null,
+    waiting: unsent?.kind === "waiting",
     verbs: [
       ...(offers.edits
         ? [
@@ -165,12 +172,15 @@ export function markPopupRow({
 export function popupHolds(input: MarkPopupRowInput): boolean {
   const { verbs, stepper } = markPopupRow(input);
   return (
-    verbs.length > 0 || stepper !== null || input.annotation.tags.length > 0
+    verbs.length > 0 ||
+    stepper !== null ||
+    input.unsent !== null ||
+    input.annotation.tags.length > 0
   );
 }
 
 export function MarkPopupVerbs({
-  row: { verbs, color, stepper },
+  row: { verbs, color, stepper, waiting },
   activate,
 }: {
   row: MarkPopupRow;
@@ -196,6 +206,9 @@ export function MarkPopupVerbs({
         >
           <span className="zt:text-xs zt:tabular-nums">{stepper.text}</span>
         </MarkPopupControl>
+      )}
+      {waiting && (
+        <UnsentMark className="zt:absolute zt:inset-y-0 zt:start-full zt:ms-1" />
       )}
     </>
   );
@@ -255,7 +268,7 @@ export function PopupColumn({
 }) {
   return (
     <div className="zt:flex zt:flex-col zt:gap-1">
-      <div className="zt:flex zt:items-center zt:gap-0.5 zt:self-center">
+      <div className="zt:relative zt:flex zt:items-center zt:gap-0.5 zt:self-center">
         {row}
       </div>
       <div className="zt:flex zt:min-h-0 zt:flex-col zt:gap-1 zt:overflow-x-hidden zt:overflow-y-auto zt:empty:hidden">
@@ -286,9 +299,9 @@ export interface SelectedMarkPopupProps {
   activate: MarkPopupActivate;
   comment: SelectedPopupComment | null;
   conflict: {
-    conflict: WriteConflict;
+    conflict: Decision;
     block: CardBlock | null;
-    actions: TextDraftActions;
+    actions: ConflictActions;
   } | null;
   tags: MarkPopupTagSectionProps | null;
 }
@@ -359,12 +372,31 @@ export interface MarkPopupDeps {
   onHide?: () => void;
 }
 
+const EDGE_GAP = 4;
+/** From the anchor to a popover that Obsidian puts above it. */
+const MARK_GAP = 20;
+
+function pixels(length: string): number {
+  const value = Number.parseFloat(length);
+  return Number.isNaN(value) ? 0 : value;
+}
+
+/** What the keyboard of a phone covers. The window keeps its height under it. */
+export function keyboardHeight(doc: Document): number {
+  return pixels(
+    doc.win
+      .getComputedStyle(doc.documentElement)
+      .getPropertyValue("--keyboard-height"),
+  );
+}
+
 export class MarkPopup extends HoverPopover {
   readonly #content: HTMLElement;
   readonly #root: Root;
   readonly #render;
   readonly #doc;
   #anchor: Point;
+  #dockedAtBottom = false;
   #mounted = true;
   #rendering = false;
   #again = false;
@@ -398,6 +430,12 @@ export class MarkPopup extends HoverPopover {
 
   retarget(anchor: Point): void {
     this.#anchor = anchor;
+    this.#dockedAtBottom = false;
+    this.position();
+  }
+
+  dockAtBottom(): void {
+    this.#dockedAtBottom = true;
     this.position();
   }
 
@@ -436,8 +474,37 @@ export class MarkPopup extends HoverPopover {
     }
     this.staticPos = { x: x - this.hoverEl.offsetWidth / 2, y };
     super.position();
+    this.#clearCovered(y);
     for (const { element, top } of scrolled) element.scrollTop = top;
     this.#watchResize();
+  }
+
+  /**
+   * Obsidian fits a popover to the window. It does not count its own bottom bar
+   * on a phone, and on iOS it does not count the keyboard.
+   */
+  #clearCovered(y: number): void {
+    const { hoverEl } = this;
+    const win = windowOf(hoverEl);
+    const style = win.getComputedStyle(hoverEl);
+    const inset = (side: "top" | "bottom") =>
+      pixels(style.getPropertyValue(`--zt-mark-popup-inset-${side}`));
+    const start = inset("top") + EDGE_GAP;
+    const end =
+      win.innerHeight -
+      Math.max(inset("bottom"), keyboardHeight(hoverEl.doc)) -
+      EDGE_GAP;
+    const { top, bottom } = hoverEl.getBoundingClientRect();
+    if (!this.#dockedAtBottom && bottom <= end) return;
+    const above = Math.min(this.#dockedAtBottom ? end : y - MARK_GAP, end);
+    const roomAbove = above - start;
+    if (this.#dockedAtBottom || roomAbove > end - top)
+      hoverEl.setCssProps({
+        top: "",
+        bottom: `${win.innerHeight - above}px`,
+        "max-height": `${roomAbove}px`,
+      });
+    else hoverEl.setCssProps({ "max-height": `${end - top}px` });
   }
 
   #watchResize(): void {

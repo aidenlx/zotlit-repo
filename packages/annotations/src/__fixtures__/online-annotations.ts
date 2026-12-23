@@ -240,6 +240,7 @@ export const onlineRepository = Effect.fnUntraced(function* (
         })),
       ),
       events: Stream.fromPubSub(events),
+      reads: source.reads,
     }),
   );
   const told = yield* SubscriptionRef.make<EditAccess>(
@@ -320,6 +321,7 @@ export const onlineRepository = Effect.fnUntraced(function* (
     access,
     notices,
     reading,
+    reads,
     sync,
     sender,
     zotero,

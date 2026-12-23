@@ -47,7 +47,10 @@ export type {
   ReaderPosition,
   ReaderSlot,
   ReaderState,
+  ReaderTextSelection,
   ReaderZoom,
+  SelectedPageText,
+  SelectedText,
   SurfaceKind,
 } from "#/core/types.ts";
 export { englishStrings } from "#/generated/strings.ts";

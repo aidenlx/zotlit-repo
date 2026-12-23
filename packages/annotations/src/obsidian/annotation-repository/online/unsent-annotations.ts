@@ -12,6 +12,7 @@ import {
 } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import type { UnsentSummary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
 import {
   hasQuestion,
@@ -28,14 +29,6 @@ export interface UnsentChange {
   readonly before: UnsentAnnotation | null;
   /** `null`: the replica shows it, or the user removed it. */
   readonly after: UnsentAnnotation | null;
-}
-
-export interface UnsentSummary {
-  readonly waiting: number;
-  readonly refused: number;
-  readonly questions: number;
-  /** The records of other Zotero accounts. They wait until that account is back. */
-  readonly otherAccounts: number;
 }
 
 export interface UnsentTarget {
@@ -65,7 +58,9 @@ export class UnsentAnnotations extends Context.Service<
       replicaVersion: number,
     ): Effect.Effect<void>;
     /** Fails when the store does not open: the number is then unknown, not 0. */
-    summary(userID: number): Effect.Effect<UnsentSummary, UnsentStoreFailed>;
+    summary(
+      userID: number | null,
+    ): Effect.Effect<UnsentSummary, UnsentStoreFailed>;
     removeAll(userID: number): Effect.Effect<void, UnsentStoreFailed>;
     readonly changes: Stream.Stream<UnsentChange>;
   }
@@ -155,7 +150,7 @@ export const layerUnsentAnnotations = (
           yield* PubSub.publish(changes, { before, after: null });
         }).pipe(oneAtATime.withPermits(1), Effect.uninterruptible);
 
-      const ownedBy = (userID: number) =>
+      const ownedBy = (userID: number | null) =>
         list.filter((record) => record.userID === userID);
 
       return UnsentAnnotations.of({
@@ -206,6 +201,9 @@ export const refusalOf = ({ wish }: UnsentAnnotation) =>
   wish.delivery.kind === "refused"
     ? wish.delivery.refusal
     : null;
+
+export const needsDecision = (record: UnsentAnnotation) =>
+  hasQuestion(record) || refusalOf(record) !== null;
 
 const isRefused = (record: UnsentAnnotation) =>
   !hasQuestion(record) && refusalOf(record) !== null;

@@ -12,6 +12,7 @@ import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { menuAfterStillDrag } from "@zotlit/obsidian-kit/menu.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { Ranges, Segment } from "@zotlit/plugin-kernel/match-snippet.ts";
 import {
@@ -340,6 +341,7 @@ function PaperRow({
             className={TITLE}
             href={surface.paperHref(paper) ?? undefined}
             data-search-title=""
+            onDragStart={(event) => menuAfterStillDrag(event.nativeEvent)}
             onClick={openPaper}
             onAuxClick={(event) => {
               if (event.button === 1) openPaper(event);
@@ -526,7 +528,7 @@ export function Help({ surface }: { surface: SearchSurface }) {
               type="button"
               className={EXAMPLE}
               onClick={() => {
-                surface.change({ text: example });
+                surface.change({ typed: example });
                 surface.focusSearch();
               }}
             >

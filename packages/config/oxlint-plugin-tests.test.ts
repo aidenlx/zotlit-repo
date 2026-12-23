@@ -547,10 +547,12 @@ tester.run("no-raw-menu-item", noRawMenuItem, {
     "document.querySelectorAll('.menu').length",
     'document.querySelector(\'[role="menu"] [data-chooser-page-menu-item="default"]\')',
     'document.querySelector(`[data-chooser-page-menu-item="${hook}"]`)',
-    ...["page-helpers.ts", "walk/locator.ts"].map((owner) => ({
-      code: "el.querySelectorAll('.menu-item')",
-      filename: join(import.meta.dirname, "../e2e/src", owner),
-    })),
+    ...["page-helpers.ts", "mobile/android.ts", "walk/locator.ts"].map(
+      (owner) => ({
+        code: "el.querySelectorAll('.menu-item')",
+        filename: join(import.meta.dirname, "../e2e/src", owner),
+      }),
+    ),
   ],
   invalid: [
     "document.querySelectorAll('.menu .menu-item')",

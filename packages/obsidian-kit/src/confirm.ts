@@ -14,6 +14,8 @@ export interface ConfirmOptions {
   cancel?: string;
   destructive?: boolean;
   cta?: boolean;
+  /** A help for the choice, such as a copy. It does not close the question. */
+  beside?: { label: string; run: () => void };
 }
 
 export function confirm(options: ConfirmOptions, app: App): Promise<boolean> {
@@ -36,12 +38,19 @@ function openConfirmation(
   app: App,
   resolve: (answer: boolean) => void,
 ): ConfirmationModal {
-  const { action, cancel, title, content, destructive, cta } = options;
+  const { action, cancel, title, content, destructive, cta, beside } = options;
   const modal = new ConfirmationModal(app);
   modal.setTitle(title);
   if (content) {
     modal.setContent(content);
   }
+  if (beside)
+    modal.addButton((btn) =>
+      btn.setButtonText(beside.label).onClick(() => {
+        beside.run();
+        return true;
+      }),
+    );
   modal.addButton((btn) => {
     btn.setButtonText(action).onClick(() => resolve(true));
     if (destructive) {

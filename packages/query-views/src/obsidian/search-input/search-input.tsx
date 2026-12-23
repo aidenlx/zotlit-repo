@@ -13,8 +13,10 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { hostedEditor } from "@zotlit/template-workbench/obsidian/workbench-ui/editor-extension.ts";
 import { useUniqueId } from "@zotlit/ui";
 
+import { CompletionPopup, popupRole } from "./completion-popup.tsx";
 import {
   clearText,
+  openCompletion,
   hideParts,
   replaceText,
   searchFieldExtension,
@@ -22,6 +24,8 @@ import {
   skipOnChange,
 } from "./field-extension.ts";
 import { measureFold } from "./fold-layout.ts";
+import type { SearchCompletion } from "./use-completion.ts";
+import { useCompletion } from "./use-completion.ts";
 
 import { faultView } from "#core/search-input/fault.ts";
 import { lineText, searchField } from "#core/search-input/field.ts";
@@ -36,6 +40,8 @@ export interface SearchInputProps {
   label: string;
   placeholder?: string;
   trailing?: ReactNode;
+  /** Completes the keys and the values of the search in a popup under the field. */
+  completion?: SearchCompletion;
 }
 
 const box = cn(
@@ -78,13 +84,30 @@ const LINE_CLASSES: { readonly [Kind in StatusLine["kind"]]: string } = {
   reading: "",
 };
 
+interface PopupIds {
+  readonly popup: string;
+  readonly kind: "listbox" | "tree" | null;
+  readonly active: string | null;
+}
+
+const popupAttributes = ({ popup, kind, active }: PopupIds) => ({
+  role: "combobox",
+  "aria-autocomplete": "list",
+  "aria-haspopup": kind ?? "listbox",
+  "aria-expanded": String(kind !== null),
+  ...(kind !== null && { "aria-controls": popup }),
+  ...(active !== null && { "aria-activedescendant": active }),
+});
+
 const contentAttributes = (ids: {
   label: string;
   lines: string;
   invalid: boolean;
+  completes: PopupIds | null;
 }) =>
   EditorView.contentAttributes.of({
-    role: "searchbox",
+    ...(ids.completes ? popupAttributes(ids.completes) : { role: "searchbox" }),
+    "data-search-field": "",
     "aria-labelledby": ids.label,
     "aria-describedby": ids.lines,
     "aria-invalid": String(ids.invalid),
@@ -110,6 +133,7 @@ export function SearchInput({
   label,
   placeholder,
   trailing,
+  completion,
 }: SearchInputProps) {
   const host = useRef<HTMLDivElement>(null);
   const sign = useRef<HTMLSpanElement>(null);
@@ -117,6 +141,7 @@ export function SearchInput({
   const attributes = useRef(new Compartment());
   const labelId = useUniqueId();
   const linesId = useUniqueId();
+  const popupId = useUniqueId();
   const latest = useRef({ value, placeholder, onChange, onSubmit });
   useLayoutEffect(() => {
     latest.current = { value, placeholder, onChange, onSubmit };
@@ -126,6 +151,15 @@ export function SearchInput({
   const [keyTime, setKeyTime] = useState<KeyTime>({ _tag: "Idle" });
   const [clock, setClock] = useState(0);
   const [layouts, setLayouts] = useState(0);
+  const { open, press, toggle, chooseYears, follow, openBelow } = useCompletion(
+    completion,
+    view,
+    focused,
+  );
+  const completes = completion !== undefined;
+  const popupKind = open && popupRole(open.popup.body);
+  const activeId =
+    open && open.active !== null ? `${popupId}-${open.active}` : null;
 
   const shownFault = useMemo(() => {
     const keys: Keys =
@@ -146,13 +180,19 @@ export function SearchInput({
     setHeldLines(status.lines);
 
   useLayoutEffect(() => {
-    const ids = { label: labelId, lines: linesId, invalid: false };
+    const ids = {
+      label: labelId,
+      lines: linesId,
+      invalid: false,
+      completes: null,
+    };
     let sent = latest.current.value;
     const editor = new EditorView({
       parent: host.current!,
       state: EditorState.create({
         doc: latest.current.value,
         extensions: [
+          openCompletion(openBelow),
           searchFieldExtension((text) => {
             setKeyTime({ _tag: "Idle" });
             latest.current.onSubmit?.(text);
@@ -165,6 +205,8 @@ export function SearchInput({
           attributes.current.of(contentAttributes(ids)),
           EditorView.updateListener.of((update) => {
             if (update.focusChanged) setFocused(update.view.hasFocus);
+            if (update.docChanged || update.selectionSet || update.focusChanged)
+              follow(update);
             if (update.geometryChanged && !update.view.hasFocus)
               setLayouts((count) => count + 1);
             const text = update.state.doc.toString();
@@ -178,6 +220,7 @@ export function SearchInput({
               setClock(at);
             }
             if (update.view.composing || text === sent) return;
+            follow(update);
             sent = text;
             latest.current.onChange(text);
           }),
@@ -189,7 +232,7 @@ export function SearchInput({
       editor.destroy();
       view.current = null;
     };
-  }, [labelId, linesId]);
+  }, [labelId, linesId, follow, openBelow]);
 
   useLayoutEffect(() => {
     const editor = view.current;
@@ -206,11 +249,14 @@ export function SearchInput({
             label: labelId,
             lines: linesId,
             invalid: field.invalid,
+            completes: completes
+              ? { popup: popupId, kind: popupKind, active: activeId }
+              : null,
           }),
         ),
       ],
     });
-  }, [field, labelId, linesId]);
+  }, [field, labelId, linesId, popupId, completes, popupKind, activeId]);
 
   useEffect(() => {
     const win = host.current?.win;
@@ -233,7 +279,7 @@ export function SearchInput({
   const folded = fold !== null;
   return (
     <div className="zt:flex zt:min-w-0 zt:flex-col">
-      <div className="zt:flex zt:min-w-0 zt:items-start zt:gap-1">
+      <div className="zt:relative zt:flex zt:min-w-0 zt:items-start zt:gap-1">
         <div className="zt:relative zt:min-w-0 zt:grow zt:[--zt-search-line:20px] zt:[--zt-search-pad:calc((var(--input-height)-2*var(--input-border-width)-var(--zt-search-line))/2)] zt:[.is-phone_&]:[--zt-search-line:24px]">
           <Icon
             name="search"
@@ -278,6 +324,15 @@ export function SearchInput({
           )}
         </div>
         {trailing}
+        {open && (
+          <CompletionPopup
+            id={popupId}
+            open={open}
+            press={press}
+            toggle={toggle}
+            chooseYears={chooseYears}
+          />
+        )}
       </div>
       <div
         id={linesId}

@@ -18,7 +18,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { ConfigureViewFields, viewActions } from "./configure-view.tsx";
 import { layoutOf, layoutsFor } from "./layouts.ts";
-import { shownFile, shownView, useQueryViewState } from "./model.ts";
+import { savedView, shownFile, shownView, useQueryViewState } from "./model.ts";
 import type { QueryView } from "./view.tsx";
 
 import { ToolbarButtonContent } from "#obsidian/query-view/toolbar-button.tsx";
@@ -37,7 +37,7 @@ export function ViewMenu({ view }: { view: QueryView }) {
 
 function ViewSwitch({ view }: { view: QueryView }) {
   const file = useQueryViewState(view, shownFile);
-  const current = useQueryViewState(view, shownView);
+  const current = useQueryViewState(view, savedView);
   const popup = useRef<PinnedPopoverHandle>(null);
 
   const views = useMemo(() => file?.views ?? [], [file]);

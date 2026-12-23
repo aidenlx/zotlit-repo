@@ -164,6 +164,10 @@ export const clearText = (view: EditorView) =>
     userEvent: "delete",
   });
 
+/** ArrowDown on the last line opens the popup of the completion. The open popup takes its keys on a Scope. */
+export const openCompletion = (openBelow: (view: EditorView) => boolean) =>
+  Prec.highest(keymap.of([{ key: "ArrowDown", run: openBelow }]));
+
 const submitOnEnter = (onEnter: (text: string) => void) =>
   Prec.highest(
     EditorView.domEventHandlers({

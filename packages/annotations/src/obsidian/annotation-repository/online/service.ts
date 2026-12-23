@@ -16,9 +16,9 @@ import { makeEditors, makeSessions, tagEdits, textEdit } from "./editors.ts";
 import { makeGestures } from "./gestures.ts";
 import { makeLists } from "./lists.ts";
 import { unsentStatus } from "./questions.ts";
-import { UnsentAnnotations } from "./unsent-annotations.ts";
+import { needsDecision, UnsentAnnotations } from "./unsent-annotations.ts";
 
-import { hasQuestion, nextStep } from "#core/unsent-annotation/model.ts";
+import { nextStep } from "#core/unsent-annotation/model.ts";
 import { recordStep } from "#obsidian/annotation-repository/core/history-record.ts";
 import {
   canRedo,
@@ -239,7 +239,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       const { key: annotationKey, attachmentKey } = (after ?? before)!;
       publish({ _tag: "annotations-changed", attachmentKey });
       publish({ _tag: "annotation-changed", annotationKey });
-      if (after && hasQuestion(after) && !(before && hasQuestion(before)))
+      if (after && needsDecision(after) && !(before && needsDecision(before)))
         publish({ _tag: "write-conflict", annotationKey, attachmentKey });
     }),
   );

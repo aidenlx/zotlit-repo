@@ -6,7 +6,7 @@ export type Rect = readonly [number, number, number, number];
  * form in `codec.ts`, also between two releases. The plugin then reads each PDF
  * again.
  */
-export const RECORD_VERSION = 2;
+export const RECORD_VERSION = 3;
 
 /** A place in the document. `x` and `y` are null when the PDF names only the page. */
 export interface PageTarget {
@@ -132,8 +132,8 @@ export interface DocumentFacts {
   readonly tagged: boolean;
   /** The labels that the PDF file gives, one for each page. */
   readonly pageLabels: readonly string[] | null;
-  /** The labels that Zotero's reader detects on the pages, one for each page. */
-  readonly detectedLabels: readonly string[];
+  /** The labels that Zotero's reader makes from the page numbers that it finds on the pages, one for each page. Null when it finds none, or takes `pageLabels`. */
+  readonly detectedLabels: readonly string[] | null;
   readonly fonts: readonly FontFacts[];
   readonly outline: readonly OutlineEntry[];
 }

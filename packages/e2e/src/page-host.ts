@@ -27,6 +27,19 @@ export type PageApp = Omit<App, "loadLocalStorage"> & {
     isAttached(leaf: import("obsidian").WorkspaceLeaf): boolean;
   };
   cli: { handlers: Map<string, unknown> };
+  /** Only on a phone or a tablet with Obsidian 1.16 or later. */
+  nativeChrome?: {
+    menus: {
+      menus: Map<
+        string,
+        {
+          menu: {
+            items: { titleEl?: HTMLElement; checked?: boolean | null }[];
+          };
+        }
+      >;
+    };
+  };
   changeTheme(theme: "obsidian" | "moonstone" | "system"): void;
   viewRegistry: {
     viewByType: Record<string, unknown>;

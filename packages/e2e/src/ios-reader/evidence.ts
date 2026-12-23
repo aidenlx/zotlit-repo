@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { beforeEach } from "vitest";
+import { afterEach, beforeEach, expect } from "vitest";
 
 import { inReader, screenshot } from "./ios-reader.ts";
 
@@ -19,4 +19,13 @@ beforeEach(({ onTestFailed }) => {
       if (save.status === "rejected")
         console.error(`Evidence not saved: ${String(save.reason)}`);
   }, 60_000);
+});
+
+afterEach(async () => {
+  const errors = await inReader(
+    ({ events }) =>
+      events.flatMap(({ type, text }) => (type === "error" ? [text] : [])),
+    undefined,
+  );
+  expect(errors, "errors of the Reader and of the page").toEqual([]);
 });

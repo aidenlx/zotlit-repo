@@ -60,6 +60,7 @@ import {
   blockedNotice,
   copyText,
   deleteConfirmation,
+  giveUpUnsent,
 } from "#obsidian/annot-view/card-verbs.ts";
 import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import {
@@ -346,13 +347,18 @@ export function createAnnotActions(deps: AnnotActionDeps): AnnotActions {
   const onDiscardConflict = (
     annot: AnnotationRecord,
     field?: TextField,
-  ): void =>
-    deps.registry.set(
-      annotationDraftCommand,
-      field
-        ? { kind: "discard-field", key: annot.key, field }
-        : { kind: "discard-conflict", key: annot.key },
-    );
+  ): void => {
+    if (field) onDiscardDraft(annot, field);
+    else
+      giveUpUnsent(annot, deps.getState().unsent.get(annot.key) ?? null, {
+        app: deps.app,
+        giveUp: () =>
+          deps.registry.set(annotationDraftCommand, {
+            kind: "discard-conflict",
+            key: annot.key,
+          }),
+      });
+  };
   const getBacklink = (annot: AnnotationRecord): string | undefined => {
     const annotation = parseIndexedKey(annot.key);
     const attachment = parseIndexedKey(annot.parentKey);

@@ -16,7 +16,9 @@ import type {
 
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
+import type { ConfirmOptions } from "@zotlit/obsidian-kit/confirm.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { leaveSettingsFor } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { dataSize } from "@zotlit/shared/storage-usage";
@@ -38,6 +40,8 @@ import {
 } from "./status.ts";
 import type { StoredReplicaFolder } from "./stored-replica.ts";
 import { syncOnlineLibrary } from "./sync-action.ts";
+import type { PaperToDecide, UnsentLeft } from "./unsent-library.ts";
+import { UnsentLibrary, unsentLibraryLines } from "./unsent-library.ts";
 
 import { AUTOMATIC_ZOTERO_LANGUAGE } from "#core/database/settings.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
@@ -222,6 +226,58 @@ function renderStatusRow(setting: Setting, ctx: SettingTabContext): () => void {
   );
 }
 
+const unsentLibrary = Effect.map(UnsentLibrary, (library) => library);
+
+function paperLink({ title }: PaperToDecide, open: () => void): HTMLElement {
+  const link = createEl("a", {
+    text: title ?? m.link_notes_untitled(),
+    href: "#",
+  });
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    open();
+  });
+  const line = createDiv();
+  line.append(link);
+  return line;
+}
+
+function unsentItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
+  return {
+    id: "settings_online_unsent",
+    name: m.settings_online_unsent_name(),
+    visible: () => Option.isSome(ctx.tab.sync(unsentLibrary)),
+    render: (setting) => {
+      const linesEl = createDiv({ attr: { role: "status" } });
+      const desc = createFragment();
+      desc.append(linesEl);
+      setting.setDesc(desc);
+      return ctx.tab.mount(
+        Effect.flatMap(
+          unsentLibrary,
+          Option.match({
+            onNone: () => Effect.void,
+            onSome: ({ changes, open }) =>
+              paintEach(changes, (state) =>
+                linesEl.replaceChildren(
+                  ...unsentLibraryLines(state).map((text) =>
+                    createDiv({ text }),
+                  ),
+                  ...state.toDecide.map((paper) =>
+                    paperLink(
+                      paper,
+                      () => void ctx.tab.run(leaveSettingsFor(open(paper))),
+                    ),
+                  ),
+                ),
+              ),
+          }),
+        ),
+      );
+    },
+  };
+}
+
 function turnOnItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
   return {
     id: "settings_online_turn_on",
@@ -307,20 +363,42 @@ function languageItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
   };
 }
 
+const NONE_LEFT: UnsentLeft = { count: 0, remove: Effect.void };
+
+function removalQuestion(left: UnsentLeft | null): ConfirmOptions {
+  const question = {
+    title: m.modal_online_remove_title(),
+    content: m.modal_online_remove_content(),
+    action: m.modal_online_remove_action(),
+    cancel: m.modal_online_remove_cancel(),
+    destructive: true,
+  };
+  if (left === null)
+    return {
+      ...question,
+      content: `${m.modal_online_remove_unsent_unknown()} ${question.content}`,
+    };
+  const { count } = left;
+  if (count === 0) return question;
+  return {
+    ...question,
+    content: `${m.modal_online_remove_unsent({ count })} ${question.content}`,
+    action: m.modal_online_remove_unsent_action(),
+    cancel: m.modal_online_remove_unsent_cancel(),
+  };
+}
+
 function confirmRemoveData(ctx: SettingTabContext): void {
   void ctx.tab.run(
     Effect.gen(function* () {
-      const confirmed = yield* awaitConfirm(
-        {
-          title: m.modal_online_remove_title(),
-          content: m.modal_online_remove_content(),
-          action: m.modal_online_remove_action(),
-          cancel: m.modal_online_remove_cancel(),
-          destructive: true,
-        },
-        ctx.app,
-      );
-      if (confirmed) yield* (yield* source).removeData;
+      const library = yield* unsentLibrary;
+      const left = yield* Option.match(library, {
+        onNone: () => Effect.succeed(NONE_LEFT),
+        onSome: (known) => known.left,
+      });
+      if (!(yield* awaitConfirm(removalQuestion(left), ctx.app))) return;
+      yield* (yield* source).removeData;
+      if (left) yield* left.remove;
     }),
     m.settings_failed_online_remove(),
   );
@@ -550,6 +628,7 @@ export function librarySourceItems(
         choosable(reloadItem(ctx)),
         ...(accountOffered ? [] : [key]),
         running(statusItem(ctx)),
+        running(unsentItem(ctx)),
         running(turnOnItem(ctx)),
         running(replaceItem(ctx)),
         online(languageItem(ctx)),
@@ -575,5 +654,6 @@ declare module "#obsidian/setting-tab/effect-tab.ts" {
     AccountEntry: AccountEntry;
     LibrarySource: LibrarySource;
     ObsidianEnv: ObsidianEnv;
+    UnsentLibrary: UnsentLibrary;
   }
 }

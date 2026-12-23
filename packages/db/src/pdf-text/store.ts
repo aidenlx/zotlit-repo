@@ -5,10 +5,10 @@ import { sql } from "@zotlit/sqlite";
 import { PAGE_INDEX_DDL, PDF_SOURCE_DDL, PDF_TEXT_DDL } from "./ddl.ts";
 import { pageLabels } from "./page-label.ts";
 import {
+  indexedPage,
   PAGE_RULES_VERSION,
   pageBody,
   pageLines,
-  withNextPage,
 } from "./page-text.ts";
 import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
@@ -41,6 +41,7 @@ import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
 import { writeText } from "./sql/writeText.sql";
 
 import { decodeRecord, RECORD_VERSION } from "#pdf-record/index.ts";
+import { hasShapeOf } from "#search/table-shape.ts";
 
 export interface PdfAttachment {
   readonly itemID: number;
@@ -90,7 +91,8 @@ export function openPdfTextStore(
       for (const statement of PDF_TEXT_DDL) tx.run(statement);
     tx.run(PDF_SOURCE_DDL);
     const held = tx.get(pdfTextMeta({ key: "tokenizer" }))?.value ?? 0;
-    if (held >= tokenizer) return;
+    // Another window can have a newer tokenizer. Its index stays only with the tables of this build: one with other columns can refuse a page of this build.
+    if (held >= tokenizer && hasShapeOf(tx, PAGE_INDEX_DDL)) return;
     for (const table of ["pageIndex", "pageUnit"])
       tx.run(sql`drop table if exists ${sql.identifier(table)}`);
     for (const statement of PAGE_INDEX_DDL) tx.run(statement);
@@ -352,7 +354,7 @@ export function* settleTexts(
             tx.run(
               indexPage({
                 pageID: unit.pageID,
-                text: withNextPage(body, bodies[pageIndex + 1] ?? "").text,
+                ...indexedPage(body, bodies[pageIndex + 1] ?? ""),
               }),
             );
         }

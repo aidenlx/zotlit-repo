@@ -12,14 +12,16 @@ Name the file `<area>.ios.ts` and import from [ios-reader.ts](ios-reader.ts). `o
 await openPdf("sandve-2013/sandve-2013.pdf");
 const word = await wordBox("Ten Simple Rules for", "Simple");
 const events = await longPress(center(word));
-const [box] = await inReader(
-  () => Array.from(getSelection()!.getRangeAt(0).getClientRects()),
+const text = await inReader(
+  ({ reader }) => reader.textSelection!.get()?.text,
   undefined,
 );
 ```
 
 - **Points and boxes** are CSS pixels of the page. Compare the box of a selection with `wordBox`, because the same text can stand on another line. Read a box again after a scroll or a zoom.
 - **Events:** each gesture returns the touch, pointer and selection events that the page got during it. A touch keeps its `id` from `touchstart` to `touchend` or `touchcancel`. To find a fault that comes only sometimes, repeat the gesture in one test and check the events of each time.
+- **A removed element:** when the page removes the element where a touch started, `document` gets no `touchmove` and no `touchend` of that touch.
+- **Errors** that the Reader reports or the page throws fail the test. `openPdf` drops the errors of the PDF before it, so open one PDF in a test.
 - **Native selection handles:** the page gets `touchstart` for a drag of an iOS selection handle, and no move or end, also on a page without the Reader.
 - **Pinch:** XCUITest starts the fingers of an enlarging pinch almost together, so the Reader reaches less than the given scale. Read the scale from `reader.state`.
 - **A gesture that XCUITest cannot perform** ends the session, and each later test fails with its reason.

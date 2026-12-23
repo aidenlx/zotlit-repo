@@ -6,6 +6,7 @@ export type HostedReader = Pick<
   | "container"
   | "state"
   | "document"
+  | "textSelection"
   | "pageAt"
   | "renderedPages"
   | "navigate"

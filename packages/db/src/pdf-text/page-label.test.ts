@@ -18,19 +18,54 @@ describe("the label of a page", () => {
     ).toEqual(["101", "102", "103", "104"]);
   });
 
-  it("is the one that Zotero detects, then that of the file, when the pages print no series", () => {
+  it("is the first number of a page number with the page count", () => {
     expect(
       pageLabels(
-        printedRecord([["Text"], ["Text"]], {
-          pageLabels: ["i", "ii"],
-          detectedLabels: ["5"],
-        }),
-      ),
-    ).toEqual([
-      { printed: null, fallback: "5" },
-      { printed: null, fallback: "ii" },
-    ]);
+        printedRecord([
+          ["Rivers 2024, 16, 462 1 of 3", "Text 5"],
+          ["Rivers 2024, 16, 462 2 of 3", "Text 6"],
+          ["Rivers 2024, 16, 462 3 of 3", "Text"],
+        ]),
+      ).map(({ printed }) => printed),
+    ).toEqual(["1", "2", "3"]);
   });
+
+  it("is no number of a date or a ratio, which does not go up with the pages", () => {
+    expect(
+      pageLabels(
+        printedRecord([
+          ["Downloaded 10/28", "Text"],
+          ["Downloaded 10/28", "Text"],
+          ["Downloaded 10/28", "Text"],
+        ]),
+      ).map(({ printed }) => printed),
+    ).toEqual([null, null, null]);
+  });
+
+  it.for([
+    ["the ones that Zotero detects", ["5", "6"], ["i", "ii"], ["5", "6"]],
+    [
+      "those of the file, when Zotero detects none",
+      null,
+      ["i", "ii"],
+      ["i", "ii"],
+    ],
+    ["none, when the file gives none either", null, null, [null, null]],
+    ["none before the page 1 of Zotero", ["-", "1"], ["i", "1"], [null, "1"]],
+    ["none for an empty label of the file", null, ["", "ii"], [null, "ii"]],
+  ] as const)(
+    "is, when the pages print no series, %s",
+    ([, detectedLabels, fileLabels, fallbacks]) => {
+      expect(
+        pageLabels(
+          printedRecord([["Text"], ["Text"]], {
+            pageLabels: fileLabels,
+            detectedLabels,
+          }),
+        ),
+      ).toEqual(fallbacks.map((fallback) => ({ printed: null, fallback })));
+    },
+  );
 
   it.for([
     ["1345-59", 15, "1347"],

@@ -21,6 +21,7 @@ import {
   readAnswer,
   withMoreHits,
 } from "#core/search-view/answer.ts";
+import { askOf } from "#core/search-view/model.ts";
 import { queryJobRunner } from "#desktop/item-query/job.ts";
 
 const KEYS = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ".repeat(2);
@@ -56,8 +57,8 @@ async function setup() {
       throw new Error(`the read failed: ${JSON.stringify(outcome)}`);
     return outcome.result;
   };
-  const answer = async (text: string, kinds: Ask["kinds"] = []) => {
-    const ask: Ask = { text, kinds, sort: "relevance" };
+  const answer = async (typed: string, kinds: Ask["kinds"] = []) => {
+    const ask = askOf({ typed, kinds, sort: "relevance" });
     const papers = await run(papersRequest(ask));
     const asked = answerHitsRequest(papers);
     return readAnswer(ask, papers, asked && (await run(asked)));

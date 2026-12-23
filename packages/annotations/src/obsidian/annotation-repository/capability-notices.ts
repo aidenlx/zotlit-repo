@@ -74,6 +74,28 @@ function enabledNotice(): CapabilityNotice {
   };
 }
 
+export function decisionNotice({
+  count,
+  papers,
+  paperTitle,
+}: {
+  count: number;
+  papers: number;
+  paperTitle: string | null;
+}): CapabilityNotice {
+  return {
+    title: m.notice_unsent_decision({ count }),
+    lines: [
+      ...(paperTitle === null ? [] : [paperTitle]),
+      papers > 1
+        ? m.notice_unsent_decision_papers()
+        : m.notice_unsent_decision_detail({ count }),
+    ],
+    sticky: false,
+    action: m.notice_write_conflict_show(),
+  };
+}
+
 function plainNotice(title: string): CapabilityNotice {
   return { title, lines: [], sticky: false, action: null };
 }

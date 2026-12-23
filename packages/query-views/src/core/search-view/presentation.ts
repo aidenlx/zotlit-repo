@@ -12,14 +12,13 @@ import {
   countAtLeast,
   PAGE_KIND,
   SEARCH_KINDS,
-  searchHasWords,
   searchIndexes,
 } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { MORE_HITS } from "./answer.ts";
 import type { Paper, SearchViewState, Shown } from "./model.ts";
-import { shownOf } from "./model.ts";
+import { hasWords, shownOf } from "./model.ts";
 import type { HitKind } from "./tables.ts";
 import { HIT_KINDS } from "./tables.ts";
 
@@ -31,27 +30,15 @@ export type IndexLine =
   | { readonly _tag: "Unavailable"; readonly reason: Unavailable["reason"] }
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }
   | { readonly _tag: "Updating" }
-  | { readonly _tag: "Cut"; readonly cut: ShownCut };
-
-/** The search gives the newest matches of the other kinds, but the best PDF pages. */
-type ShownCut = SearchCut | { readonly cause: "pages" };
-
-const byWindow = ({ cause }: ShownCut) =>
-  cause === "matches" || cause === "pages";
+  | { readonly _tag: "Cut"; readonly cut: SearchCut };
 
 /** The cut of the indexes that a search read: a dropped term or a long phrase before a window with more matches, as the Query View says it. */
 function cutOf(
   indexes: readonly SearchIndexCoverage[],
   terms: number,
-): ShownCut | null {
-  const cuts = indexes.flatMap((coverage): readonly ShownCut[] => {
-    const cut = searchCut(coverage, terms);
-    if (cut === null) return [];
-    return cut.cause === "matches" && coverage.index === "pages"
-      ? [{ cause: "pages" }]
-      : [cut];
-  });
-  return cuts.find((cut) => !byWindow(cut)) ?? cuts[0] ?? null;
+): SearchCut | null {
+  const cuts = indexes.flatMap((coverage) => searchCut(coverage, terms) ?? []);
+  return cuts.find(({ cause }) => cause !== "matches") ?? cuts[0] ?? null;
 }
 
 export function indexLine(
@@ -73,8 +60,7 @@ export function indexLine(
   if (pages?._tag === "Unavailable" && states.length === 0)
     return { _tag: "Unavailable", reason: pages.reason };
   const cut = cutOf(indexes, terms);
-  // The + of the count says that there are more pages.
-  return cut === null || cut.cause === "pages" ? null : { _tag: "Cut", cut };
+  return cut && { _tag: "Cut", cut };
 }
 
 const termCount = (shown: Shown) => shown.search?.terms.flat().length ?? 0;
@@ -117,7 +103,7 @@ export function indexLineText(line: IndexLine): string {
   }
 }
 
-function cutText(cut: ShownCut): string {
+function cutText(cut: SearchCut): string {
   switch (cut.cause) {
     case "terms":
       return m.search_view_index_cut_terms({
@@ -128,8 +114,6 @@ function cutText(cut: ShownCut): string {
       return m.search_view_index_cut_phrase({ limit: cut.limit });
     case "matches":
       return m.search_view_index_cut();
-    case "pages":
-      return m.search_view_index_cut_pages();
   }
 }
 
@@ -152,7 +136,7 @@ export function atLeast(
 /** The search has more terms or a longer phrase than the index reads, so its rows are those of the part that the index read. */
 const readInPart = (shown: Shown) => {
   const cut = cutOf(shownIndexes(shown), termCount(shown));
-  return cut !== null && !byWindow(cut);
+  return cut !== null && cut.cause !== "matches";
 };
 
 interface KindCount {
@@ -274,7 +258,7 @@ type LiveStatus =
       readonly line: Exclude<IndexLine, { _tag: "Building" }>;
     }
   /** No paper, from a search that the index read in part. */
-  | { readonly _tag: "Cut"; readonly cut: ShownCut }
+  | { readonly _tag: "Cut"; readonly cut: SearchCut }
   /** The papers of the part of the search that the index read. */
   | { readonly _tag: "Part"; readonly papers: Count }
   | {
@@ -307,7 +291,7 @@ export function liveStatus(state: SearchViewState): LiveStatus | null {
         atLeast: mark || shown.matchedAtLeast,
       };
       if (readInPart(shown)) return { _tag: "Part", papers };
-      const matches = searchHasWords(shown.ask.text) ? matchTotal(shown) : null;
+      const matches = hasWords(shown.ask) ? matchTotal(shown) : null;
       return {
         _tag: "Found",
         papers,
@@ -372,7 +356,7 @@ type ListShown =
   | {
       readonly _tag: "Cut";
       readonly shown: Shown;
-      readonly cut: ShownCut;
+      readonly cut: SearchCut;
       readonly stale: boolean;
     };
 
@@ -405,10 +389,10 @@ export function listShown(state: SearchViewState): ListShown {
 }
 
 export const offersAllKinds = ({ ask }: Shown) =>
-  ask.kinds.length > 0 && searchHasWords(ask.text);
+  ask.kinds.length > 0 && hasWords(ask);
 
 export const showsKinds = (state: SearchViewState) =>
-  state._tag !== "Empty" && searchHasWords((state.shown ?? state).ask.text);
+  state._tag !== "Empty" && hasWords((state.shown ?? state).ask);
 
 /** What an answer with no paper says: nothing matches, or the part that the index read has no paper. */
 export const emptyAnswerText = (
@@ -420,7 +404,7 @@ export const emptyAnswerText = (
 
 export function readingOf(state: SearchViewState): SearchReading | null {
   const shown = state._tag === "Empty" ? null : state.shown;
-  return shown?.search ? { text: shown.ask.text, search: shown.search } : null;
+  return shown?.search ? { text: shown.ask.typed, search: shown.search } : null;
 }
 
 export const faultOf = (state: SearchViewState): SearchFault | null =>

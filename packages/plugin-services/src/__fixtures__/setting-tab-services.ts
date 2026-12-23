@@ -20,6 +20,7 @@ import { LanguagePack } from "#obsidian/language-pack/service.ts";
 import { LibraryScope } from "#obsidian/library-scope/service.ts";
 import { LibrarySource } from "#obsidian/library-source/service.ts";
 import type { LibrarySourceView } from "#obsidian/library-source/service.ts";
+import { UnsentLibrary } from "#obsidian/library-source/unsent-library.ts";
 import { NoteIndex } from "#obsidian/note-index/service.ts";
 import { ItemLookup } from "#obsidian/item-lookup/service.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
@@ -38,6 +39,7 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
   }),
   Layer.mock(LibraryScope)({}),
   Layer.succeed(AccountEntry, AccountEntry.of(Option.none())),
+  Layer.succeed(UnsentLibrary, UnsentLibrary.of(Option.none())),
   Layer.mock(LibrarySource)({
     active: "file",
     reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
