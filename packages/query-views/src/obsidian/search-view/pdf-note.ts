@@ -11,7 +11,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 const readsNoPdf = (pdfs: PdfTextState): pdfs is NoReading =>
   pdfs._tag === "NoReader" || pdfs._tag === "Off";
 
-/** False: no PDF has a text yet, so a search says nothing about the pages. */
+/** False: no PDF has a text that a search can find, so a search says nothing about the pages. */
 export const searchesPdfs = (pdfs: PdfTextState | null): boolean =>
   pdfs !== null && (!readsNoPdf(pdfs) || pdfs.searchable > 0);
 

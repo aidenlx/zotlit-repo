@@ -6,7 +6,6 @@ import type { SettingsMutationError } from "@zotlit/plugin-services/obsidian/set
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 export interface PdfCounts {
-  /** PDFs whose words a search finds now. */
   readonly searchable: number;
   /** PDFs with no text, such as scans, and PDFs that the Reader cannot read. */
   readonly noText: number;
@@ -20,9 +19,9 @@ export interface NoReading {
 }
 
 /**
- * The part of the PDFs that a search covers. Preparing, also with no reading:
- * a search can find more later by itself. `waiting` counts the PDFs that ZotLit
- * reads next, and those whose text the search does not have yet.
+ * Preparing comes also with no Reader or with the reading off, while stored
+ * texts wait for the page index. `waiting` counts the PDFs to read and those
+ * whose text is not in the index yet.
  */
 export type PdfTextState =
   | NoReading

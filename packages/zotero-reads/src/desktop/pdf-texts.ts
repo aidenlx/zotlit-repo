@@ -427,7 +427,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           if (!storePath()) return null;
           const held = yield* madeStore;
           if (held === null) return { searchable: 0, waiting: 0 };
-          // A new version of ZotLit can ask for a new index. A run that goes on takes each text.
+          // A new version of ZotLit can ask for a new index. An index run in progress also takes these texts, so this call starts no second run.
           yield* inBackground(
             settle(held).pipe(indexing.withPermitsIfAvailable(1)),
           );
