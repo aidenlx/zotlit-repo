@@ -89,7 +89,7 @@ export function onlineEditingLines(editing: OnlineEditing): string[] {
     case "unknown":
       return [m.capability_zotero_unavailable()];
     case "known": {
-      const { read, edit, readOnlyGroups, ownKey } = editing;
+      const { read, edit, readOnlyGroups, ownKey, entry } = editing;
       const listed = (
         libraries: Libraries,
         line: (inputs: { libraries: string }) => string,
@@ -111,7 +111,9 @@ export function onlineEditingLines(editing: OnlineEditing): string[] {
               }),
             ]
           : []),
-        ...(ownKey ? [m.settings_online_editing_own_key()] : []),
+        ...(ownKey && entry === "allow-editing"
+          ? [m.settings_online_editing_own_key()]
+          : []),
       ];
     }
   }

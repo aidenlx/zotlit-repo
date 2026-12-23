@@ -1,6 +1,7 @@
 import { Clock, Context, Duration, Effect, FiberSet, Layer } from "effect";
 
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
+import type { NoticeHandle } from "@zotlit/obsidian-kit/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -84,13 +85,14 @@ export function layerCapabilityNotices(
         notice: CapabilityNotice,
         action: Effect.Effect<void>,
       ) {
-        yield* notifier.show(
+        return yield* notifier.show(
           capabilityNoticeMessage(notice, () => {
             run(action);
           }),
           { duration: noticeDuration(notice) },
         );
       });
+      let question: NoticeHandle | null = null;
       const openEditingSettings = Effect.sync(() =>
         ports.openEditingSettings(),
       );
@@ -189,10 +191,10 @@ export function layerCapabilityNotices(
             Effect.annotateLogs({ attachmentKey, capability }),
             withLogCategory("annotation-repository"),
           );
-          yield* show(
-            notice,
-            asksOnline(capability) ? allowEditing : openEditingSettings,
-          );
+          if (!asksOnline(capability))
+            return yield* Effect.asVoid(show(notice, openEditingSettings));
+          if (question) yield* question.hide;
+          question = yield* show(notice, allowEditing);
         }),
       });
     }).pipe(withLogCategory("annotation-repository")),
