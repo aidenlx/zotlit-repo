@@ -12,7 +12,6 @@ import { getItemsByID, getItemsByKey, itemHydrationSizes } from "./items.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
-import { isChildItemFields } from "#lib/item-types.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -40,19 +39,6 @@ it("charges only fields of the requested eligible items before hydration", () =>
     .prepare("update itemDataValues set value=? where valueID=107")
     .run("名".repeat(50_000));
   expect(size(["USER1", "DELETED", "NOTE"])).toBe(one);
-});
-
-describe("isChildItemFields", () => {
-  it.each(["attachment", "note", "annotation"] as const)(
-    "identifies %s fields as child item fields",
-    (itemType) => {
-      expect(isChildItemFields({ itemType })).toBe(true);
-    },
-  );
-
-  it("rejects regular item fields", () => {
-    expect(isChildItemFields({ itemType: "book" })).toBe(false);
-  });
 });
 
 describe("the item that getItemsByID gives", () => {

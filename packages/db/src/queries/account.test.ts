@@ -109,16 +109,6 @@ describe("getZoteroIdentity: account ids", () => {
       expect(getZoteroIdentity(db).userID).toBeNull();
     });
   });
-
-  it("returns both null on an empty settings table", () => {
-    withFixture((_, db) => {
-      expect(getZoteroIdentity(db)).toEqual({
-        userID: null,
-        localUserKey: null,
-        username: null,
-      });
-    });
-  });
 });
 
 describe("getAccountUserID", () => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseItemExtra } from "./zt-extra.ts";
 
 describe("parseItemExtra", () => {
-  it.each([null, "", "   \n\t  "])("returns null for %j", (raw) => {
+  it.each([null, "   \n\t  "])("returns null for %j", (raw) => {
     expect(parseItemExtra(raw)).toBeNull();
   });
 

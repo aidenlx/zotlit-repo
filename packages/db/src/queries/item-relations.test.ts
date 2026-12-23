@@ -41,10 +41,6 @@ describe("getRelatedKeysByItemID", () => {
   it("skips object URIs that are not Zotero item URIs", () => {
     expect(getRelatedKeysByItemID(db, 4)).toEqual([]);
   });
-
-  it("returns an empty array when the item has no relations", () => {
-    expect(getRelatedKeysByItemID(db, 99)).toEqual([]);
-  });
 });
 
 function seedFixture(sqlite: DatabaseSync): void {

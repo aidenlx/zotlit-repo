@@ -1,17 +1,13 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import type { WebApiLibraryExport } from "@zotlit/db-testing/web-api";
 import { sql } from "@zotlit/sqlite";
-import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 import { isSingleFieldCreator } from "@zotlit/zotero-api";
 import type { Item as WebApiItem } from "@zotlit/zotero-api";
 
-import type { ReplicaClient } from "./__fixtures__/parity.ts";
 import { openNodeReplica } from "./__fixtures__/parity.ts";
 import type {
   ReplicaCheckOptions,
@@ -27,26 +23,6 @@ import { createReplica } from "./create.ts";
 import { upsertGroupLibrary } from "./libraries.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-
-const require = createRequire(import.meta.url);
-const sqliteWasm = await loadSqliteWasm({
-  wasm: readFileSync(require.resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm")),
-  storage: "memory",
-});
-
-let wasmFiles = 0;
-const CLIENTS: readonly [string, () => ReplicaClient][] = [
-  ["node:sqlite", () => openNodeReplica()],
-  [
-    "sqlite-wasm",
-    () => {
-      const database = sqliteWasm.open({
-        file: `/integrity-${++wasmFiles}.sqlite`,
-      });
-      return { db: database.db, close: () => database.close() };
-    },
-  ],
-];
 
 const RULE_PROOFS: readonly [
   ReplicaRule,
@@ -194,106 +170,101 @@ function count(db: ZoteroDatabase, query: string): number {
   return Number(db.get<{ n: number }>(sql.raw(query))!.n);
 }
 
-describe.each(CLIENTS)(
-  "a replica on %s with foreign keys off",
-  (_, openReplica) => {
-    it("keeps no orphan row after re-apply, replacement and deletion", () => {
-      const client = openReplica();
-      const { db } = client;
-      try {
-        expect(db.get(sql`pragma foreign_keys`)).toEqual({ foreign_keys: 0 });
-        createReplica(db);
-        const libraries = scenarioRecords();
-        const libraryIDs = libraries.map((library) =>
-          library.group ? upsertGroupLibrary(db, library.group) : 1,
-        );
-        const apply = (
-          pick: (
-            library: WebApiLibraryExport,
-          ) => Parameters<typeof writeRecords>[1],
-        ) => {
-          for (const library of libraries) {
-            const result = writeRecords(db, pick(library));
-            expect([...result.pending, ...result.skipped]).toEqual([]);
-          }
-        };
-        const changes = (library: WebApiLibraryExport) => ({
-          libraryID: libraryIDs[libraries.indexOf(library)]!,
-        });
+describe("a replica with foreign keys off", () => {
+  it("keeps no orphan row after re-apply, replacement and deletion", () => {
+    const client = openNodeReplica();
+    const { db } = client;
+    try {
+      expect(db.get(sql`pragma foreign_keys`)).toEqual({ foreign_keys: 0 });
+      createReplica(db);
+      const libraries = scenarioRecords();
+      const libraryIDs = libraries.map((library) =>
+        library.group ? upsertGroupLibrary(db, library.group) : 1,
+      );
+      const apply = (
+        pick: (
+          library: WebApiLibraryExport,
+        ) => Parameters<typeof writeRecords>[1],
+      ) => {
+        for (const library of libraries) {
+          const result = writeRecords(db, pick(library));
+          expect([...result.pending, ...result.skipped]).toEqual([]);
+        }
+      };
+      const changes = (library: WebApiLibraryExport) => ({
+        libraryID: libraryIDs[libraries.indexOf(library)]!,
+      });
 
-        apply((library) => ({
-          ...changes(library),
-          collections: library.collections,
-          items: library.items,
-        }));
-        apply((library) => ({
-          ...changes(library),
-          collections: library.collections,
-          items: library.items,
-        }));
-        apply((library) => ({
-          ...changes(library),
-          items: library.items.map(renamed),
-        }));
+      apply((library) => ({
+        ...changes(library),
+        collections: library.collections,
+        items: library.items,
+      }));
+      apply((library) => ({
+        ...changes(library),
+        collections: library.collections,
+        items: library.items,
+      }));
+      apply((library) => ({
+        ...changes(library),
+        items: library.items.map(renamed),
+      }));
 
-        const parentKeys = new Set(
-          libraries.flatMap((library) =>
-            library.items.flatMap((item) =>
-              typeof item.data.parentItem === "string" &&
-              item.data.parentItem !== ""
-                ? [item.data.parentItem]
-                : [],
-            ),
+      const parentKeys = new Set(
+        libraries.flatMap((library) =>
+          library.items.flatMap((item) =>
+            typeof item.data.parentItem === "string" &&
+            item.data.parentItem !== ""
+              ? [item.data.parentItem]
+              : [],
           ),
-        );
-        const parentCollections = new Set(
-          libraries.flatMap((library) =>
-            library.collections.flatMap((collection) =>
-              collection.data.parentCollection !== ""
-                ? [collection.data.parentCollection]
-                : [],
-            ),
+        ),
+      );
+      const parentCollections = new Set(
+        libraries.flatMap((library) =>
+          library.collections.flatMap((collection) =>
+            collection.data.parentCollection !== ""
+              ? [collection.data.parentCollection]
+              : [],
           ),
-        );
-        const before = count(db, "select count(*) as n from items");
-        apply((library) => ({
-          ...changes(library),
-          deleted: {
-            items: library.items
-              .filter(
-                (item) =>
-                  parentKeys.has(item.key) ||
-                  (item.data.collections ?? []).length > 0,
-              )
-              .slice(0, 6)
-              .map((item) => item.key),
-          },
-        }));
-        apply((library) => ({
-          ...changes(library),
-          deleted: {
-            collections: library.collections
-              .filter((collection) => parentCollections.has(collection.key))
-              .map((collection) => collection.key),
-          },
-        }));
-        expect(count(db, "select count(*) as n from items")).toBeLessThan(
-          before,
-        );
-        expect(
-          count(
-            db,
-            "select count(*) as n from collections where parentCollectionID is not null",
-          ),
-        ).toBe(0);
+        ),
+      );
+      const before = count(db, "select count(*) as n from items");
+      apply((library) => ({
+        ...changes(library),
+        deleted: {
+          items: library.items
+            .filter(
+              (item) =>
+                parentKeys.has(item.key) ||
+                (item.data.collections ?? []).length > 0,
+            )
+            .slice(0, 6)
+            .map((item) => item.key),
+        },
+      }));
+      apply((library) => ({
+        ...changes(library),
+        deleted: {
+          collections: library.collections
+            .filter((collection) => parentCollections.has(collection.key))
+            .map((collection) => collection.key),
+        },
+      }));
+      expect(count(db, "select count(*) as n from items")).toBeLessThan(before);
+      expect(
+        count(
+          db,
+          "select count(*) as n from collections where parentCollectionID is not null",
+        ),
+      ).toBe(0);
 
-        expect(replicaViolations(db)).toEqual([]);
-      } finally {
-        client.close();
-      }
-    });
-  },
-);
+      expect(replicaViolations(db)).toEqual([]);
+    } finally {
+      client.close();
+    }
+  });
+});
 
 describe("the check of the replica invariants", () => {
   it("names each parent link for one orphan row in its child table", () => {

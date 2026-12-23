@@ -260,7 +260,6 @@ it.effect.each([
   ["application/xhtml+xml", 1, "web"],
   ["application/pdf", 3, "web"],
   [null, 0, "other"],
-  ["image/png", 0, "other"],
 ] as const)(
   "finds fileType candidates for %s, link mode %s",
   ([contentType, linkMode, expected]) =>

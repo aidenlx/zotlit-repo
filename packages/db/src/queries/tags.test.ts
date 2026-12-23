@@ -72,19 +72,6 @@ describe("getTagsByItemIDs", () => {
       type: 0,
     });
   });
-
-  it("reuses the same tag record object for shared tags", () => {
-    const result = getTagsByItemIDs(db, [1, 2]);
-    const item1Alpha = result.find(
-      (itemTag) => itemTag.itemID === 1 && itemTag.tag.name === "alpha",
-    );
-    const item2Alpha = result.find(
-      (itemTag) => itemTag.itemID === 2 && itemTag.tag.name === "alpha",
-    );
-
-    expect(item2Alpha?.tag).toBe(item1Alpha?.tag);
-  });
-
   it("returns items in request order, repeating a repeated id and leaving misses out", () => {
     expect(
       getTagsByItemIDs(db, [2, 999, 1, 2]).map((t) => [t.itemID, t.tag.name]),

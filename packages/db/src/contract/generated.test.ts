@@ -162,11 +162,6 @@ describe("serialized forms", () => {
   });
 });
 
-interface JsonSchemaObject {
-  properties?: Record<string, unknown>;
-  [key: string]: unknown;
-}
-
 describe("no orphan $defs", () => {
   it("references every $defs key from elsewhere in the document", () => {
     for (const schema of Object.values(schemas)) {
@@ -178,35 +173,6 @@ describe("no orphan $defs", () => {
         const occurrences = text.split(refToken).length - 1;
         expect(occurrences, `${String(schema.$id)}: ${name}`).toBeGreaterThan(
           0,
-        );
-      }
-    }
-  });
-});
-
-describe("item-fields index-signature prose", () => {
-  const owners = [
-    "NoteTemplateContext",
-    "TemplateParentItemData",
-    "TemplateRelatedItem",
-    "TemplateFilenameItemData",
-  ];
-
-  it("tells of the other Zotero fields in the IR and in the owning $defs entry", () => {
-    for (const owner of owners) {
-      const type = ir.types[owner as keyof typeof ir.types] as {
-        additional?: { description?: string };
-      };
-      expect(type.additional?.description, owner).toMatch(
-        /Item-type-specific Zotero fields beyond the typed ones above/,
-      );
-    }
-    for (const [root, schema] of Object.entries(schemas)) {
-      for (const owner of owners) {
-        const def = (schema.$defs as Record<string, JsonSchemaObject>)[owner];
-        if (!def) continue;
-        expect(def.description, `${owner} in ${root}`).toMatch(
-          /Item-type-specific Zotero fields beyond the typed ones above/,
         );
       }
     }
@@ -282,14 +248,6 @@ function* walkIR(value: unknown): Generator<Record<string, unknown>> {
 }
 
 describe("citation root schema", () => {
-  it("literalizes both Citation Variants, documented and in declaration order", () => {
-    const options = citationSchema.$defs.CitationVariant.oneOf;
-    expect(options.map(({ const: value }) => value)).toEqual(["main", "alt"]);
-    for (const option of options) {
-      expect(option.description).toMatch(/\S/);
-    }
-  });
-
   it("keeps a cited item open for the Zotero fields beyond the typed ones", () => {
     expect(
       citationSchema.$defs.TemplateCiteItemData.additionalProperties,

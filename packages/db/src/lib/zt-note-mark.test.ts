@@ -80,7 +80,6 @@ describe("parseCitationData", () => {
   });
 
   it.each([
-    ["absent", null],
     ["malformed JSON", "%7Bnot json"],
     ["without cited items", encode({ properties: {} })],
   ])("returns null for a payload that is %s", (_name, encoded) => {

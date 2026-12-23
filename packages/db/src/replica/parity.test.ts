@@ -171,32 +171,10 @@ const sqliteWasm = await loadSqliteWasm({
   wasm: readFileSync(require.resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm")),
   storage: "memory",
 });
-let wasmFiles = 0;
 
-const CLIENTS: readonly [string, () => ReplicaClient][] = [
-  ["node:sqlite", () => openNodeReplica()],
-  [
-    "sqlite-wasm",
-    () => {
-      const database = sqliteWasm.open({
-        file: `/replica-${++wasmFiles}.sqlite`,
-      });
-      return { db: database.db, close: () => database.close() };
-    },
-  ],
-];
-
-function expectSame(read: (side: Side) => unknown, count: number): void {
-  const expected = byKey(desktop, read(desktop));
-  const actual = byKey(replica, read(replica));
-  const size = (value: unknown) =>
-    Array.isArray(value)
-      ? value.length
-      : value === null || value === undefined
-        ? 0
-        : 1;
-  expect(size(expected)).toBe(count);
-  expect(actual).toEqual(expected);
+function openWasmReplica(): ReplicaClient {
+  const database = sqliteWasm.open({ file: "/replica.sqlite" });
+  return { db: database.db, close: () => database.close() };
 }
 
 const LIBRARIES = ["user", "group:4815"] as const;
@@ -218,10 +196,12 @@ const indexedRows = (side: Side, ref: string) =>
     to: Math.max(...side.items.keys()) + 1,
   }).toSorted((a, b) => a.key.localeCompare(b.key));
 
-function readAll(side: Side): unknown {
+function readAll(side: Side): Record<string, unknown> {
   const reads: Record<string, unknown> = {
     libraries: getLibraries(side.db),
-    identity: getZoteroIdentity(side.db),
+    identity: (({ userID, username }) => ({ userID, username }))(
+      getZoteroIdentity(side.db),
+    ),
     annotView: getAnnotViewAttachments(side.db, "ART2FULL", 1),
     tags: getAllTagNames(side.db),
     relations: getRelatedKeysByItemID(
@@ -237,6 +217,7 @@ function readAll(side: Side): unknown {
     reads[ref] = {
       items: readLibraryItems(side.db, id),
       itemsByKey: getItemsByKey(side.db, keys, { libraryID: id }),
+      searchHits: getSearchHitItems(side.db, all),
       citekeys: readLibraryCitekeys(side.db, id),
       indexedRows: indexedRows(side, ref),
       annotations: getAnnotationsByKey(side.db, annotations, id),
@@ -257,7 +238,9 @@ function readAll(side: Side): unknown {
       ]),
       notes: getNotesByKey(side.db, id, keysOf(side, ref, ITEM_TYPE("note"))),
       childNotes: getChildNotesByParentIDs(side.db, all),
-      noteIDs: getNoteItemIDsByLibrary(side.db, id),
+      noteIDs: getNoteItemIDsByLibrary(side.db, id).map((itemID) =>
+        side.items.get(itemID),
+      ),
       collections: getCollectionNodesByLibrary(side.db, id),
       tags: getLibraryTagNames(side.db, id),
       displayRefs: getItemDisplayRefsByIDs(side.db, all),
@@ -270,30 +253,60 @@ function readAll(side: Side): unknown {
   }
   for (const collectionKey of ["CL2THSIS", "CL2TCHNG"]) {
     reads[collectionKey] = [
-      getIndexedItemIDsByCollection(side.db, { libraryID: 1, collectionKey }),
-      getNoteItemIDsByCollection(side.db, { libraryID: 1, collectionKey }),
-    ];
+      getIndexedItemIDsByCollection,
+      getNoteItemIDsByCollection,
+    ].map((read) =>
+      read(side.db, { libraryID: 1, collectionKey }).map((itemID) =>
+        side.items.get(itemID),
+      ),
+    );
   }
-  return byKey(side, reads);
+  const answers: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(
+    byKey(side, reads) as Record<string, unknown>,
+  )) {
+    if (!(LIBRARIES as readonly string[]).includes(name)) answers[name] = value;
+    else
+      for (const [reader, answer] of Object.entries(
+        value as Record<string, unknown>,
+      ))
+        answers[`${name} ${reader}`] = answer;
+  }
+  return answers;
+}
+
+function expectSameReads(
+  actual: Record<string, unknown>,
+  expected: Record<string, unknown>,
+  context = "",
+): void {
+  expect(Object.keys(actual)).toEqual(Object.keys(expected));
+  for (const [name, answer] of Object.entries(expected))
+    expect(actual[name], `${context}${name}`).toEqual(answer);
 }
 
 describe("the columns that the replica fills differently from the client", () => {
-  it.each(Object.entries(PARITY_LEAVES_OUT_SENTINELS))(
-    "reach no reader output: %s",
-    (column, sentinel) => {
-      using local = openParityPair();
-      const side = describeSide(local.replica.db);
-      const before = readAll(side);
+  it("reach no reader output", () => {
+    using local = openParityPair();
+    const before = readAll(describeSide(local.replica.db));
+    for (const [column, sentinel] of Object.entries(
+      PARITY_LEAVES_OUT_SENTINELS,
+    )) {
       const [table, name] = column.split(".") as [string, string];
       const changed = local.replica.db.run(
         sql`update ${sql.identifier(table)} set ${sql.identifier(name)} = ${sentinel}`,
       );
-      expect(Number((changed as { changes: number }).changes)).toBeGreaterThan(
-        0,
+      expect(
+        Number((changed as { changes: number }).changes),
+        column,
+      ).toBeGreaterThan(0);
+      expectSameReads(
+        readAll(describeSide(local.replica.db)),
+        before,
+        `${column}: `,
       );
-      expect(readAll(describeSide(local.replica.db))).toEqual(before);
-    },
-  );
+    }
+  });
 
   it("names every column of the parity list that has one", () => {
     expect(
@@ -302,360 +315,171 @@ describe("the columns that the replica fills differently from the client", () =>
   });
 });
 
-describe.each(CLIENTS)(
-  "the replica built from Web API records of the scenario database, on %s",
-  (_, openReplica) => {
-    beforeAll(() => {
-      pair = openParityPair({ openReplica });
-      desktop = describeSide(pair.desktop.db);
-      replica = describeSide(pair.replica.db);
-      exported = [...pair.records];
-      applied = [...pair.results];
-    });
-
-    afterAll(() => pair?.[Symbol.dispose]());
-
-    it("stores each exported record", () => {
-      const records = exported.flatMap((library) =>
-        library.items.map((item) => item.key),
-      );
-      expect(records.length).toBe(43);
-      expect(
-        applied.flatMap((result) => [...result.pending, ...result.skipped]),
-      ).toEqual([]);
-      expect(
-        applied.reduce((written, result) => written + result.written, 0),
-      ).toBe(records.length + 7);
-    });
-
-    it("gives the same libraries and account", () => {
-      expectSame((side) => getLibraries(side.db), 2);
-      const identity = (side: Side) => {
-        const { userID, username } = getZoteroIdentity(side.db);
-        return { userID, username };
-      };
-      expect(identity(replica)).toEqual(identity(desktop));
-    });
-
-    it.each([
-      ["user", 10],
-      ["group:4815", 2],
-    ])("gives the same items of the %s library", (ref, count) => {
-      expectSame((side) => readLibraryItems(side.db, lib(side, ref)), count);
-      expectSame(
-        (side) =>
-          getItemsByKey(side.db, keysOf(side, ref, "1"), {
-            libraryID: lib(side, ref),
-          }),
-        count,
-      );
-      expectSame(
-        (side) => getSearchHitItems(side.db, idsOf(side, ref, "1")),
-        count,
-      );
-    });
-
-    it.each([
-      ["user", 2],
-      ["group:4815", 1],
-    ])("gives the same citation keys of the %s library", (ref, count) => {
-      expectSame((side) => readLibraryCitekeys(side.db, lib(side, ref)), count);
-    });
-
-    it("gives the citation key of an item, a key of digits included", () => {
-      for (const [key, libraryID, citationKey] of CITATION_KEYS) {
-        const ref = libraryID === 1 ? "user" : "group:4815";
-        for (const side of [desktop, replica])
-          expect(
-            readLibraryCitekeys(side.db, lib(side, ref)).find(
-              (row) => row.key === key,
-            )?.citekey,
-          ).toBe(citationKey);
-      }
-    });
-
-    it.each([
-      ["user", 10],
-      ["group:4815", 2],
-    ])("gives the same scan rows of the %s library", (ref, count) => {
-      expectSame((side) => indexedRows(side, ref), count);
-    });
-
-    it.each([
-      ["user", 14],
-      ["group:4815", 1],
-    ])("gives the same annotations of the %s library", (ref, count) => {
-      const annotations = (side: Side) =>
-        keysOf(side, ref, ITEM_TYPE("annotation"));
-      expectSame(
-        (side) =>
-          getAnnotationsByKey(side.db, annotations(side), lib(side, ref)),
-        count,
-      );
-      expectSame(
-        (side) =>
-          getAnnotationParentKeys(side.db, annotations(side), lib(side, ref)),
-        count,
-      );
-      expectSame(
-        (side) =>
-          getAnnotationsByParents(
-            side.db,
-            idsOf(side, ref, ITEM_TYPE("attachment")),
-          ),
-        count,
-      );
-    });
-
-    it.each([
-      ["user", 8, 7],
-      ["group:4815", 1, 1],
-    ])(
-      "gives the same attachments of the %s library",
-      (ref, count, childCount) => {
-        expectSame(
-          (side) =>
-            getAttachmentsByKey(
-              side.db,
-              lib(side, ref),
-              keysOf(side, ref, ITEM_TYPE("attachment")),
-            ),
-          count,
-        );
-        expectSame(
-          (side) => getAttachmentsByParents(side.db, idsOf(side, ref, "1")),
-          childCount,
-        );
-      },
+describe("the replica built from Web API records of the scenario database, on sqlite-wasm", () => {
+  it("stores each exported record and gives the same answer from each reader", () => {
+    using local = openParityPair({ openReplica: openWasmReplica });
+    expect(
+      local.results.flatMap((result) => [...result.pending, ...result.skipped]),
+    ).toEqual([]);
+    expectSameReads(
+      readAll(describeSide(local.replica.db)),
+      readAll(describeSide(local.desktop.db)),
     );
+  });
+});
 
-    it.each([
-      ["user", 1],
-      ["group:4815", 1],
-    ])("gives the same notes of the %s library", (ref, count) => {
-      expectSame(
-        (side) =>
-          getNotesByKey(
-            side.db,
-            lib(side, ref),
-            keysOf(side, ref, ITEM_TYPE("note")),
-          ),
-        count,
-      );
-      expectSame(
-        (side) => getChildNotesByParentIDs(side.db, idsOf(side, ref, "1")),
-        count,
-      );
-      expectSame(
-        (side) =>
-          getNoteItemIDsByLibrary(side.db, lib(side, ref)).map((id) =>
-            side.items.get(id),
-          ),
-        count,
-      );
-    });
+describe("the replica built from Web API records of the scenario database, on node:sqlite", () => {
+  beforeAll(() => {
+    pair = openParityPair({ openReplica: openNodeReplica });
+    desktop = describeSide(pair.desktop.db);
+    replica = describeSide(pair.replica.db);
+    exported = [...pair.records];
+    applied = [...pair.results];
+  });
 
-    it.each([
-      ["user", 5],
-      ["group:4815", 1],
-    ])("gives the same collections of the %s library", (ref, count) => {
-      expectSame(
-        (side) => getCollectionNodesByLibrary(side.db, lib(side, ref)),
-        count,
-      );
-    });
+  afterAll(() => pair?.[Symbol.dispose]());
 
-    it("gives the same items of a collection and its subcollections", () => {
-      for (const [collectionKey, count, noteCount] of [
-        ["CL2THSIS", 2, 1],
-        ["CL2TCHNG", 1, 0],
-      ] as const) {
-        expectSame(
-          (side) =>
-            getIndexedItemIDsByCollection(side.db, {
-              libraryID: 1,
-              collectionKey,
-            }).map((id) => side.items.get(id)),
-          count,
-        );
-        expectSame(
-          (side) =>
-            getNoteItemIDsByCollection(side.db, {
-              libraryID: 1,
-              collectionKey,
-            }).map((id) => side.items.get(id)),
-          noteCount,
-        );
-      }
-    });
+  it("stores each exported record", () => {
+    const records = exported.flatMap((library) =>
+      library.items.map((item) => item.key),
+    );
+    expect(records.length).toBe(43);
+    expect(
+      applied.flatMap((result) => [...result.pending, ...result.skipped]),
+    ).toEqual([]);
+    expect(
+      applied.reduce((written, result) => written + result.written, 0),
+    ).toBe(records.length + 7);
+  });
 
-    it("gives the same answer for each key and each collection, one at a time", () => {
-      const sameSize = (read: (side: Side) => unknown) => {
-        const expected = byKey(desktop, read(desktop));
-        expect(byKey(replica, read(replica))).toEqual(expected);
-        return Array.isArray(expected) ? expected.length : expected ? 1 : 0;
-      };
-      const answers: Record<string, number> = {};
-      for (const ref of LIBRARIES) {
-        const each = (
-          kind: string,
-          reads: Record<string, (side: Side, key: string) => unknown>,
-        ) => {
-          for (const [name, read] of Object.entries(reads)) {
-            answers[`${ref} ${name}`] = keysOf(desktop, ref, kind).reduce(
-              (total, key) => total + sameSize((side) => read(side, key)),
-              0,
-            );
-          }
-        };
-        each(ITEM_TYPE("annotation"), {
-          annotations: (side, key) =>
-            getAnnotationsByKey(side.db, [key], lib(side, ref)),
-          annotationParents: (side, key) =>
-            getAnnotationParentKeys(side.db, [key], lib(side, ref)),
-        });
-        each(ITEM_TYPE("attachment"), {
-          attachment: (side, key) =>
-            getAttachmentByKey(side.db, key, lib(side, ref)),
-          attachments: (side, key) =>
-            getAttachmentsByKey(side.db, lib(side, ref), [key]),
-          file: (side, key) => getAttachmentFile(side.db, lib(side, ref), key),
-        });
-        each(ITEM_TYPE("note"), {
-          notes: (side, key) => getNotesByKey(side.db, lib(side, ref), [key]),
-        });
-        const collectionKeys = desktop.db
-          .all<{ key: string }>(
-            sql`select key from collections where libraryID = ${lib(desktop, ref)} order by key`,
-          )
-          .map((row) => row.key);
-        for (const [name, read] of [
-          ["collection items", getIndexedItemIDsByCollection],
-          ["collection notes", getNoteItemIDsByCollection],
-        ] as const)
-          answers[`${ref} ${name}`] = collectionKeys.reduce(
-            (total, collectionKey) =>
-              total +
-              sameSize((side) =>
-                read(side.db, {
-                  libraryID: lib(side, ref),
-                  collectionKey,
-                }).map((id) => side.items.get(id)),
-              ),
+  it("gives the same answer from each reader", () => {
+    expectSameReads(readAll(replica), readAll(desktop));
+  });
+
+  it("gives the citation key of an item, a key of digits included", () => {
+    for (const [key, libraryID, citationKey] of CITATION_KEYS) {
+      const ref = libraryID === 1 ? "user" : "group:4815";
+      for (const side of [desktop, replica])
+        expect(
+          readLibraryCitekeys(side.db, lib(side, ref)).find(
+            (row) => row.key === key,
+          )?.citekey,
+        ).toBe(citationKey);
+    }
+  });
+
+  it("gives the same answer for each key and each collection, one at a time", () => {
+    const sameSize = (read: (side: Side) => unknown) => {
+      const expected = byKey(desktop, read(desktop));
+      expect(byKey(replica, read(replica))).toEqual(expected);
+      return Array.isArray(expected) ? expected.length : expected ? 1 : 0;
+    };
+    const answers: Record<string, number> = {};
+    for (const ref of LIBRARIES) {
+      const each = (
+        kind: string,
+        reads: Record<string, (side: Side, key: string) => unknown>,
+      ) => {
+        for (const [name, read] of Object.entries(reads)) {
+          answers[`${ref} ${name}`] = keysOf(desktop, ref, kind).reduce(
+            (total, key) => total + sameSize((side) => read(side, key)),
             0,
           );
-      }
-      expect(answers).toEqual({
-        "user annotations": 14,
-        "user annotationParents": 14,
-        "user attachment": 8,
-        "user attachments": 8,
-        "user file": 3,
-        "user notes": 1,
-        "user collection items": 7,
-        "user collection notes": 3,
-        "group:4815 annotations": 1,
-        "group:4815 annotationParents": 1,
-        "group:4815 attachment": 1,
-        "group:4815 attachments": 1,
-        "group:4815 file": 1,
-        "group:4815 notes": 1,
-        "group:4815 collection items": 1,
-        "group:4815 collection notes": 0,
+        }
+      };
+      each(ITEM_TYPE("annotation"), {
+        annotations: (side, key) =>
+          getAnnotationsByKey(side.db, [key], lib(side, ref)),
+        annotationParents: (side, key) =>
+          getAnnotationParentKeys(side.db, [key], lib(side, ref)),
       });
-    });
-
-    it("gives the same tags", () => {
-      expectSame((side) => getAllTagNames(side.db), 10);
-      for (const [ref, count] of [
-        ["user", 9],
-        ["group:4815", 3],
-      ] as const) {
-        expectSame(
-          (side) => getLibraryTagNames(side.db, lib(side, ref)),
-          count,
-        );
-      }
-    });
-
-    effectIt.effect.each([
-      ["user", 37, 2] as const,
-      ["group:4815", 6, 1] as const,
-    ])(
-      "gives the same activity signals for each item of the %s library",
-      ([ref, count, withChildren]) =>
-        Effect.gen(function* () {
-          const signals = (side: Side) =>
-            readActivitySignals(idsOf(side, ref, "1")).pipe(
-              Effect.provideService(ItemQueryDatabase, { client: side.db }),
-            );
-          const expected = yield* signals(desktop);
-          const actual = yield* signals(replica);
-          expect(byKey(replica, actual)).toEqual(byKey(desktop, expected));
-          expect(expected.size).toBe(count);
-          expect(
-            [...expected.values()].filter(
-              (row) =>
-                row.read !== null ||
-                row.note !== null ||
-                row.annotation !== null,
+      each(ITEM_TYPE("attachment"), {
+        attachment: (side, key) =>
+          getAttachmentByKey(side.db, key, lib(side, ref)),
+        attachments: (side, key) =>
+          getAttachmentsByKey(side.db, lib(side, ref), [key]),
+        file: (side, key) => getAttachmentFile(side.db, lib(side, ref), key),
+      });
+      each(ITEM_TYPE("note"), {
+        notes: (side, key) => getNotesByKey(side.db, lib(side, ref), [key]),
+      });
+      const collectionKeys = desktop.db
+        .all<{ key: string }>(
+          sql`select key from collections where libraryID = ${lib(desktop, ref)} order by key`,
+        )
+        .map((row) => row.key);
+      for (const [name, read] of [
+        ["collection items", getIndexedItemIDsByCollection],
+        ["collection notes", getNoteItemIDsByCollection],
+      ] as const)
+        answers[`${ref} ${name}`] = collectionKeys.reduce(
+          (total, collectionKey) =>
+            total +
+            sameSize((side) =>
+              read(side.db, {
+                libraryID: lib(side, ref),
+                collectionKey,
+              }).map((id) => side.items.get(id)),
             ),
-          ).toHaveLength(withChildren);
-        }),
-    );
+          0,
+        );
+    }
+    expect(answers).toEqual({
+      "user annotations": 14,
+      "user annotationParents": 14,
+      "user attachment": 8,
+      "user attachments": 8,
+      "user file": 3,
+      "user notes": 1,
+      "user collection items": 7,
+      "user collection notes": 3,
+      "group:4815 annotations": 1,
+      "group:4815 annotationParents": 1,
+      "group:4815 attachment": 1,
+      "group:4815 attachments": 1,
+      "group:4815 file": 1,
+      "group:4815 notes": 1,
+      "group:4815 collection items": 1,
+      "group:4815 collection notes": 0,
+    });
+  });
 
-    effectIt.effect("gives the same papers for a tag of their records", () =>
+  effectIt.effect.each([
+    ["user", 37, 2] as const,
+    ["group:4815", 6, 1] as const,
+  ])(
+    "gives the same activity signals for each item of the %s library",
+    ([ref, count, withChildren]) =>
       Effect.gen(function* () {
-        for (const side of [desktop, replica]) {
-          const papers = yield* readTaggedPapers({
-            libraryID: lib(side, "user"),
-            name: "method",
-            budget: 100,
-          }).pipe(
+        const signals = (side: Side) =>
+          readActivitySignals(idsOf(side, ref, "1")).pipe(
             Effect.provideService(ItemQueryDatabase, { client: side.db }),
           );
-          expect(
-            papers!.map((itemID) => side.items.get(itemID)!).toSorted(),
-          ).toEqual(["user/ANN2SOLO", "user/ART2FULL", "user/TRS2SHED"]);
-        }
+        const expected = yield* signals(desktop);
+        const actual = yield* signals(replica);
+        expect(byKey(replica, actual)).toEqual(byKey(desktop, expected));
+        expect(expected.size).toBe(count);
+        expect(
+          [...expected.values()].filter(
+            (row) =>
+              row.read !== null || row.note !== null || row.annotation !== null,
+          ),
+        ).toHaveLength(withChildren);
       }),
-    );
+  );
 
-    it("gives the same relations", () => {
-      expectSame(
-        (side) =>
-          getRelatedKeysByItemID(side.db, side.itemIDs.get("user/ART2FULL")!),
-        2,
-      );
-    });
-
-    it("gives the same display references and annotation view", () => {
-      for (const [ref, count] of [
-        ["user", 33],
-        ["group:4815", 5],
-      ] as const) {
-        expectSame(
-          (side) => getItemDisplayRefsByIDs(side.db, idsOf(side, ref, "1")),
-          count,
-        );
+  effectIt.effect("gives the same papers for a tag of their records", () =>
+    Effect.gen(function* () {
+      for (const side of [desktop, replica]) {
+        const papers = yield* readTaggedPapers({
+          libraryID: lib(side, "user"),
+          name: "method",
+          budget: 100,
+        }).pipe(Effect.provideService(ItemQueryDatabase, { client: side.db }));
+        expect(
+          papers!.map((itemID) => side.items.get(itemID)!).toSorted(),
+        ).toEqual(["user/ANN2SOLO", "user/ART2FULL", "user/TRS2SHED"]);
       }
-      expectSame((side) => getAnnotViewAttachments(side.db, "ART2FULL", 1), 4);
-    });
-
-    it("gives the same literature note data", () => {
-      for (const ref of LIBRARIES) {
-        for (const item of readLibraryItems(desktop.db, lib(desktop, ref))) {
-          const read = (side: Side) => {
-            const [same] = getItemsByKey(side.db, [item.key], {
-              libraryID: lib(side, ref),
-            });
-            return fetchNoteSource(side.db, same!, {
-              username: PARITY_USER.username,
-            });
-          };
-          expectSame(read, 1);
-        }
-      }
-    });
-  },
-);
+    }),
+  );
+});

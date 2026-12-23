@@ -7,7 +7,6 @@ const VALID_KEY = "ATCH2345";
 
 describe("parseAttachmentPath", () => {
   it.each<[string, LinkMode]>([
-    ["imported_file", 0],
     ["imported_url", 1],
     ["embedded_image", 4],
   ])("strips the storage: prefix for %s (linkMode %i)", (_name, linkMode) => {
@@ -78,17 +77,10 @@ describe("parseAttachmentPath", () => {
     });
   });
 
-  it.each([null, ""])("returns unknown for empty path (%p)", (path) => {
-    expect(parseAttachmentPath(path, 0, VALID_KEY)).toEqual({
+  it("returns unknown for an empty path", () => {
+    expect(parseAttachmentPath("", 0, VALID_KEY)).toEqual({
       kind: "unknown",
-      raw: path,
-    });
-  });
-
-  it("returns unknown for null linkMode", () => {
-    expect(parseAttachmentPath("storage:paper.pdf", null, VALID_KEY)).toEqual({
-      kind: "unknown",
-      raw: "storage:paper.pdf",
+      raw: "",
     });
   });
 

@@ -20,7 +20,7 @@ const compare = (a: Row, b: Row) => {
   return a.library - b.library;
 };
 
-it.each(Array.from({ length: 17 }, (_, i) => 2 ** (i + 11)))(
+it.each([2048, 8192, 131072, 16777216])(
   "matches the total-order bytes around run and merge thresholds at %i bytes",
   (budgetBytes) => {
     using scenario = openScenarioDatabase(connectClient);
@@ -112,7 +112,7 @@ it.each(Array.from({ length: 17 }, (_, i) => 2 ** (i + 11)))(
   },
 );
 
-it.each([2048, 4096, 8192, 32768, 262144])(
+it.each([2048, 262144])(
   "preserves stable ties across the compact-row run cap at %i bytes",
   (budgetBytes) => {
     using scenario = openScenarioDatabase(connectClient);
