@@ -711,6 +711,7 @@
   "search_view_hit_annotation": "Annotation",
   "search_view_hit_abstract": "Abstract",
   "search_view_hit_page": "PDF page",
+  "search_view_hit_page_place": "PDF page {page}",
   "search_view_hit_match": "Match",
   "search_view_hit_name": "{kind}, {page}",
   "search_view_page": "p. {page}",

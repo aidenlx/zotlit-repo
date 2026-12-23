@@ -37,7 +37,7 @@ export const printedRecord = (
   contentHash: "hash",
   tagged: false,
   pageLabels: null,
-  detectedLabels: [],
+  detectedLabels: null,
   fonts: [{ name: "Serif", family: "Serif", bold: false, italic: false }],
   outline: [],
   ...facts,

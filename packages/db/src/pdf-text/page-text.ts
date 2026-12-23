@@ -5,7 +5,7 @@ import { regex } from "@zotlit/config/regex";
 
 import { UNIT_PHRASE_TOKENS } from "#search/unit-limits.ts";
 
-/** The version of what the page index stores: `pageLines`, `indexedPage` and the printed labels. An index of another version is made again from the records. */
+/** The version of what the page index stores: `pageLines`, `pageBody`, `indexedPage` and the printed labels. An index of another version is made again from the records. */
 export const PAGE_RULES_VERSION = 1;
 
 /** The words on each side of a page end that hold each phrase over it that a search can have: a word has one token or more. */
@@ -206,15 +206,34 @@ export function pageLines(pages: readonly PageFacts[]): PageLines[] {
 const joinLines = (
   lines: readonly Line[],
   hyphens: readonly number[],
-  lineEnd: (line: Line) => string,
+  lineEnd: (line: Line, next: Line | undefined) => string,
 ): string =>
   lines
-    .map((line) => {
+    .map((line, at) => {
       const start = beforeHyphen(line);
-      if (start === null) return line.text + lineEnd(line);
+      if (start === null) return line.text + lineEnd(line, lines[at + 1]);
       return hyphens.includes(line.place) ? `${start}-` : start;
     })
     .join("");
+
+/** The letters of Chinese and Japanese, which have no space between words. */
+const LETTER = "\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}ー";
+/** The marks that have white space after them in the character. "〉" and "·" are not here, because a formula uses them too. The record has "，" as ",". */
+const WIDE_MARK = "[、。」』】》]";
+const UNSPACED_LINE_END = regex(
+  `[${LETTER}]\n[${LETTER}\\p{P}]|\\p{P}\n[${LETTER}]|${WIDE_MARK}\n(?!\\p{sc=Hangul})`,
+  "u",
+);
+
+const spaceBetween = (
+  { text, endsParagraph }: Line,
+  next: Line | undefined,
+): string =>
+  !endsParagraph &&
+  next !== undefined &&
+  UNSPACED_LINE_END.test(`${text}\n${next.text}`)
+    ? ""
+    : " ";
 
 const PAGE_BREAK = "\n";
 const PAGE_BREAK_IN_WORD = "\u{ad}";
@@ -224,7 +243,7 @@ export const pageBody = (
   page: PageFacts,
   { furniture, hyphens }: PageLines,
 ): string =>
-  joinLines(bodyLines(linesOf(page), furniture), hyphens, () => " ").replace(
+  joinLines(bodyLines(linesOf(page), furniture), hyphens, spaceBetween).replace(
     / $/u,
     PAGE_BREAK,
   );

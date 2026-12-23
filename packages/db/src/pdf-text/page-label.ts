@@ -12,18 +12,25 @@ const LAST_NUMBER = regex(
   "(?:^|[^\\d.])(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})[-–—\\s]*$",
   "u",
 );
+/** "Page 2 of 7" and "2/7". A date such as "10/28" matches too, but it does not go up with the pages. */
+const NUMBER_OF_TOTAL = regex(
+  "(?:^|[^\\d./])(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})\\s*(?:of|/)\\s*\\d{1,5}[-–—\\s]*$",
+  "u",
+);
 
 const prefixByCandidateNumber = (
   page: PageFacts,
 ): ReadonlyMap<number, string> =>
   new Map(
     edgeTexts(page).flatMap((text) =>
-      [FIRST_NUMBER, LAST_NUMBER].flatMap((pattern): [number, string][] => {
-        const found = pattern.exec(text.normalize("NFKC").trim())?.groups;
-        return found
-          ? [[Number(found.number), found.prefix.toUpperCase()]]
-          : [];
-      }),
+      [FIRST_NUMBER, LAST_NUMBER, NUMBER_OF_TOTAL].flatMap(
+        (pattern): [number, string][] => {
+          const found = pattern.exec(text.normalize("NFKC").trim())?.groups;
+          return found
+            ? [[Number(found.number), found.prefix.toUpperCase()]]
+            : [];
+        },
+      ),
     ),
   );
 
@@ -70,10 +77,16 @@ function printedLabels(pages: readonly PageFacts[]): (string | null)[] {
   return labels;
 }
 
+/** "-" is Zotero's label for a page before its page 1, and "" is an empty label of the file. */
+const NO_LABEL = /^[\s-]*$/u;
+
 export interface PageLabel {
   readonly printed: string | null;
   readonly fallback: string | null;
 }
+
+const labelOrNull = (label: string | undefined): string | null =>
+  label === undefined || NO_LABEL.test(label) ? null : label;
 
 export const pageLabels = ({
   pages,
@@ -85,7 +98,7 @@ export const pageLabels = ({
 >): PageLabel[] =>
   printedLabels(pages).map((printed, page) => ({
     printed,
-    fallback: detectedLabels[page] ?? catalog?.[page] ?? null,
+    fallback: labelOrNull((detectedLabels ?? catalog)?.[page]),
   }));
 
 const PAGE_RANGE = regex(
