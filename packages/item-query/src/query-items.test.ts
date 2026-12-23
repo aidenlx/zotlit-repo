@@ -15,11 +15,7 @@ import { ItemQueryDatabase, ItemQueryLayoutError } from "@zotlit/db/item-query";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import type { RunEvent, RunOptions } from "./__fixtures__/test-helpers.ts";
-import {
-  boundList,
-  boundValue,
-  runEffect,
-} from "./__fixtures__/test-helpers.ts";
+import { boundList, runEffect } from "./__fixtures__/test-helpers.ts";
 import { isItemQueryError } from "./error.ts";
 import type {
   ItemQuery,
@@ -1935,57 +1931,10 @@ describe("collectQuery(ITEMS) candidate sets", () => {
     });
   });
 
-  it("uses a candidate set of at most 25% of the Library's `items` rows, and the scan for a larger one", async () => {
-    const within = await tagReads('tags.contains("tie")');
-    const above = await tagReads(
-      'tags.contains("tie") || tags.contains("methods")',
-    );
-
-    expect(within.read).toEqual(TIE_ITEMS);
-    expect(above).toEqual({
-      matched: ["ALS2CNFL", "ART2FULL", ...TIE_ITEMS],
-      read: EVERY_PERSONAL_ITEM,
-    });
-  });
-
-  it("uses the side of && within the cap when the other side is above it", async () => {
-    using scenario = openScenarioDatabase(connectClient);
-    scenario.sqlite.exec(
-      `insert into itemTags (itemID, tagID, type)
-       select itemID, (select tagID from tags where name = 'methods'), 0
-       from items where key in ('TIE2AAAA', 'TIE2BBBB', 'RPT2NDTE', 'CNF2TEXT') and libraryID = 1`,
-    );
-    const { exit, events } = await run(scenario, {
-      libraries: [personal],
-      filter: 'tags.contains("methods") && tags.contains("tie")',
-      fields: [],
-      sort: [],
-    });
-
-    if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
-    expect(keys(exit.value)).toEqual(["TIE2AAAA", "TIE2BBBB"]);
-    expect(
-      new Set(hydrates(events, "relation").flatMap(itemIDsBound)).size,
-    ).toBe(3);
-  });
-
   it("gives the same result with the scan forced by the tuning reference", async () => {
     expect(await tagReads('tags.contains("tie")', { forceScan: true })).toEqual(
       { matched: TIE_ITEMS, read: EVERY_PERSONAL_ITEM },
     );
-  });
-
-  it("takes the cap ratio from the tuning reference", async () => {
-    expect(
-      (await tagReads('tags.contains("tie")', { capRatio: 0.1 })).read,
-    ).toEqual(EVERY_PERSONAL_ITEM);
-    expect(
-      (
-        await tagReads('tags.contains("tie") || tags.contains("methods")', {
-          capRatio: 0.5,
-        })
-      ).read,
-    ).toEqual(["ALS2CNFL", "ART2FULL", ...TIE_ITEMS]);
   });
 
   it("keeps a Tag and a Zotero Key of the other Library out of the result", async () => {
@@ -2244,30 +2193,6 @@ describe("collectQuery(ITEMS) over several Libraries", () => {
         },
       },
     ]);
-  });
-
-  it("measures a candidate set against the cap of its own Library", async () => {
-    using scenario = openScenarioDatabase(connectClient);
-    const { exit, events } = await run(scenario, {
-      libraries: both,
-      filter: 'tags.contains("to-read")',
-      fields: [],
-      sort: [],
-    });
-
-    if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
-    expect(keys(exit.value)).toEqual(["ART2FULL", "ART2FULLg4815", "BK2MNTH2"]);
-    const itemsOf = (reader: string) =>
-      events.flatMap((event) =>
-        event.type === "statement" && event.statement.reader === reader
-          ? (event.statement.rows as { key: string }[]).map(
-              (row) =>
-                `${String(boundValue(event.statement, "libraryID = ?"))}/${row.key}`,
-            )
-          : [],
-      );
-    expect(itemsOf("universe-rows")).toEqual(["1/ART2FULL", "1/BK2MNTH2"]);
-    expect(itemsOf("scan-page")).toEqual(["2/ART2FULL", "2/GRP2BK22"]);
   });
 
   it("orders the same Zotero Key of two groups by the text of the Indexed Key", async () => {

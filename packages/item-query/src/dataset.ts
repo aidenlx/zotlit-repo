@@ -105,6 +105,7 @@ export interface CandidateDataset<Leaf = ParentCandidateLeaf> {
   readonly readCandidate: (
     page: Parameters<CandidatePageReader>[0] & { leaf: Leaf },
   ) => ReturnType<CandidatePageReader>;
+  readonly countsFirst?: (leaf: Leaf) => boolean;
   readonly readRowCount: (
     libraryID: number,
   ) => Effect.Effect<number, ItemQueryReaderError, ItemQueryDatabase>;
