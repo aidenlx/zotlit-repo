@@ -26,10 +26,7 @@ An annotation.`;
     const name = `extract-case-${language}`;
     const result = await obRun(
       run.vaultId,
-      async (
-        { app, page, require },
-        { path, source, picked, name, labels },
-      ) => {
+      async ({ app, page }, { path, source, picked, name, labels }) => {
         await using cleanup = new AsyncDisposableStack();
         const file = cleanup.adopt(await app.vault.create(path, source), (f) =>
           app.vault.delete(f),
@@ -112,7 +109,7 @@ An annotation.`;
             cm.state.selection.main.to,
           ) === picked && !app.vault.getFileByPath(target);
         await choose(labels.cut);
-        const { clipboard } = require("electron");
+        const clipboard = window.__ztMemoryClipboard!;
         await page.until(
           "selected lines reach the system clipboard",
           () =>

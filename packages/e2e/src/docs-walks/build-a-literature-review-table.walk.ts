@@ -50,10 +50,6 @@ interface Table {
   cells: Record<string, string[]>;
 }
 
-interface Clipboard {
-  readText(): string;
-  readHTML(): string;
-}
 interface Remote {
   getCurrentWebContents(): { insertText(text: string): void };
 }
@@ -822,9 +818,7 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
             () => page.scratch.docsWalkNotices!.includes(copiedNotice),
             5000,
           );
-          const { clipboard } = require("electron") as {
-            clipboard: Clipboard;
-          };
+          const clipboard = window.__ztMemoryClipboard!;
           return {
             label,
             menu,
@@ -859,9 +853,7 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
             ),
           );
           await new Promise((r) => setTimeout(r, pointer ? 900 : 300));
-          const { clipboard } = require("electron") as {
-            clipboard: Clipboard;
-          };
+          const clipboard = window.__ztMemoryClipboard!;
           const data = new DataTransfer();
           data.setData("text/html", clipboard.readHTML());
           data.setData("text/plain", clipboard.readText());

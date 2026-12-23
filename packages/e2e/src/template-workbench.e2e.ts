@@ -1574,8 +1574,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             inPopover: popover()!.contains(shown),
             focusInSearch: el.doc.activeElement === search(),
           };
-          const { clipboard } =
-            require("electron") as typeof import("electron");
+          const clipboard = window.__ztMemoryClipboard!;
           clipboard.writeText("");
           await input.click(shown.querySelector("[data-part=copy]")!);
           await until("the details closed by Copy", () => details() === null);

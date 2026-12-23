@@ -32,7 +32,7 @@
 </div>
 
 > [!WARNING]
-> **Update the Obsidian installer first.** ZotLit needs Obsidian 1.15.1 or newer, and the **installer version** must be 1.13.4 or newer. Obsidian's in-app update does not replace the installer. Check yours in **Settings → About**.
+> **Update the Obsidian installer first.** ZotLit needs Obsidian 1.16.2 or newer, and the **installer version** must be 1.13.4 or newer. Obsidian's in-app update does not replace the installer. Check yours in **Settings → About**.
 >
 > On a phone or tablet, ZotLit reads the Zotero online library and needs Android System WebView 133 or iOS 18.6 or newer.
 >

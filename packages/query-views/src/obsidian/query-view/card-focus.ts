@@ -40,8 +40,7 @@ export class QueryCardFocus {
       if (next !== null && el.contains(next)) return;
       release();
       const over =
-        next?.instanceOf(HTMLElement) === true &&
-        next.closest(OVER_THE_VIEW) !== null;
+        next instanceof HTMLElement && next.closest(OVER_THE_VIEW) !== null;
       if (!keepsLastQuerySurface(next !== null, over) && this.#last === held)
         this.#last = null;
     };

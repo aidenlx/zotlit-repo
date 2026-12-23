@@ -9,9 +9,8 @@ import { historyVerbOf } from "#obsidian/pdf-annotation-editor/reader-keymap.ts"
 export const CARD_SELECTOR = ".zt-annot-card";
 
 export function onAnnotationCard(target: EventTarget | null): boolean {
-  const node = target as Node | null;
-  if (!node?.instanceOf(HTMLElement)) return false;
-  return node.closest(CARD_SELECTOR) !== null;
+  if (!(target instanceof HTMLElement)) return false;
+  return target.closest(CARD_SELECTOR) !== null;
 }
 
 export function mountCardHistoryKeys(

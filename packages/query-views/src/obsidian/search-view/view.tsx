@@ -240,7 +240,7 @@ export class SearchView extends ItemView {
         const focused = row.doc.activeElement;
         focusBackOnHide(
           menu,
-          focused?.instanceOf(HTMLElement) && row.contains(focused)
+          focused instanceof HTMLElement && row.contains(focused)
             ? focused
             : (row.querySelector<HTMLElement>("[data-search-title]") ?? row),
         );

@@ -26,11 +26,11 @@ class FakeElement extends EventTarget {
   }
 }
 
-class FakeActionList {
+class FakeActionList extends FakeElement {
   items: FakeElement[] = [];
   readonly children = { item: (index: number) => this.items[index] ?? null };
-  instanceOf(): boolean {
-    return true;
+  constructor() {
+    super([], null);
   }
   createDiv({ cls }: { cls: string[] }): FakeElement {
     const element = new FakeElement(cls, this);

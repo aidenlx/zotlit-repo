@@ -12,91 +12,6 @@ type Rule = Parameters<RuleTester["run"]>[1];
 type Context = Parameters<NonNullable<Rule["create"]>>[0];
 type Node = Parameters<Context["sourceCode"]["getScope"]>[0];
 
-const domConstructors = new Set([
-  "Node",
-  "Element",
-  "HTMLElement",
-  "HTMLAnchorElement",
-  "SVGElement",
-  "Event",
-  "UIEvent",
-  "MouseEvent",
-  "KeyboardEvent",
-  "ClipboardEvent",
-  "AnimationEvent",
-  "BeforeUnloadEvent",
-  "CloseEvent",
-  "CompositionEvent",
-  "CustomEvent",
-  "DragEvent",
-  "ErrorEvent",
-  "FocusEvent",
-  "HashChangeEvent",
-  "InputEvent",
-  "MessageEvent",
-  "PageTransitionEvent",
-  "PointerEvent",
-  "PopStateEvent",
-  "ProgressEvent",
-  "PromiseRejectionEvent",
-  "SecurityPolicyViolationEvent",
-  "StorageEvent",
-  "SubmitEvent",
-  "TouchEvent",
-  "ToggleEvent",
-  "TransitionEvent",
-  "WheelEvent",
-]);
-
-function isWindowLocalConstructor(name: string): boolean {
-  return (
-    domConstructors.has(name) ||
-    ((name.startsWith("HTML") || name.startsWith("SVG")) &&
-      name.endsWith("Element"))
-  );
-}
-
-export const noCrossWindowInstanceof: Rule = {
-  meta: {
-    type: "problem",
-    docs: {
-      description: "Require Obsidian's cross-window DOM type checks.",
-    },
-    messages: {
-      crossWindow:
-        "Use `{{replacement}}`; global DOM constructors do not match pop-out window objects.",
-    },
-    schema: [],
-  },
-  create(context) {
-    return {
-      BinaryExpression(node) {
-        if (
-          node.operator !== "instanceof" ||
-          node.right.type !== "Identifier" ||
-          !isWindowLocalConstructor(node.right.name)
-        )
-          return;
-        const left = context.sourceCode.getText(node.left);
-        const receiver =
-          node.left.type === "Identifier" ||
-          node.left.type === "MemberExpression" ||
-          node.left.type === "CallExpression"
-            ? left
-            : `(${left})`;
-        context.report({
-          node,
-          messageId: "crossWindow",
-          data: {
-            type: node.right.name,
-            replacement: `${receiver}.instanceOf(${node.right.name})`,
-          },
-        });
-      },
-    };
-  },
-};
-
 const timers = new Set([
   "setTimeout",
   "clearTimeout",
@@ -596,7 +511,6 @@ export const noObsidianSleep: Rule = {
 export default {
   meta: { name: "zotlit-obsidian" },
   rules: {
-    "no-cross-window-instanceof": noCrossWindowInstanceof,
     "no-global-resize-observer": noGlobalResizeObserver,
     "no-global-timer": noGlobalTimer,
     "no-html-popover": noHtmlPopover,

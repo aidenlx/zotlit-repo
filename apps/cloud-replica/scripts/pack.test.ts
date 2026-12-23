@@ -26,6 +26,7 @@ import type { CheckedBuild } from "./store.ts";
 import { checkBuild, PLACEHOLDER_COMMIT } from "./store.ts";
 
 import { guideMethods, serveCase, syncToEnd } from "#__fixtures__/library.ts";
+import { textOf } from "#__fixtures__/miniflare.ts";
 
 const CALLER = `export default {
   async fetch(request, env) {
@@ -197,10 +198,8 @@ describe("the packed Cloud Replica Worker", () => {
       const datasets =
         method === "values" || args.from ? [args.from] : QUERY_DATASETS;
       for (const from of datasets) {
-        const text = await worker.call<string>(
-          "library",
-          method,
-          from ? { ...args, from } : args,
+        const text = textOf(
+          await worker.call("library", method, from ? { ...args, from } : args),
         );
         expect
           .soft(Buffer.byteLength(text), line)

@@ -33,7 +33,7 @@ interface Envelope {
 }
 
 const answer = async (method: string, input: unknown) =>
-  JSON.parse(await worker.call<string>(OBJECT, method, input)) as Envelope;
+  JSON.parse(await worker.read(OBJECT, method, input)) as Envelope;
 
 describe("each read answers a JSON envelope", () => {
   test.each<[string, unknown, string | null]>([

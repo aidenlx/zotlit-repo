@@ -567,7 +567,7 @@ export class TestReplica extends Replica {
       calls.map((call) =>
         bounded<unknown>(
           call === "query"
-            ? this.query(query)
+            ? this.query(query).then(({ answer }) => answer)
             : call === "sync"
               ? this.sync(request)
               : this.erase(),

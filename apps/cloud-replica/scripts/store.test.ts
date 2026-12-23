@@ -163,8 +163,8 @@ function checkMode(wordSearch: unknown) {
 }
 
 describe("the check of the consumer", () => {
-  test.each(["index", undefined])("reads wordSearch %s", (mode) => {
-    expect(checkMode(mode).manifest.wordSearch).toBe(mode ?? "none");
+  test.each(["index", "none"])("reads wordSearch %s", (mode) => {
+    expect(checkMode(mode).manifest.wordSearch).toBe(mode);
   });
 
   test("refuses another wordSearch", () => {

@@ -408,7 +408,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
   it("opens the chip menu from the pointer and the keyboard, copies a value and distinguishes immediate and pending removals", async () => {
     const result = await obRun(
       run.vaultId,
-      async ({ app, page, require }, { notePath, actions }) => {
+      async ({ app, page }, { notePath, actions }) => {
         const el =
           app.workspace.getLeavesOfType("zotlit-query-file")[0]!.view
             .containerEl;
@@ -440,7 +440,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
         };
         const first = await open("Poe", false);
         first.press(actions.copy);
-        const clipboard = require("electron").clipboard;
+        const clipboard = window.__ztMemoryClipboard!;
         await page.until(
           "the copied chip on the clipboard",
           () => clipboard.readText() === "Poe",

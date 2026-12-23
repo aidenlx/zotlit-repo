@@ -106,7 +106,8 @@ function addNewQueryFile(menu: Menu, app: App, folder: TFolder): void {
 
 export function queryFileFolderMenu(app: App): FolderMenuSegment {
   return (menu, { folder, source }) => {
-    if (source !== "file-explorer-context-menu") return;
+    if (source !== "file-explorer-context-menu" && source !== "breadcrumb")
+      return;
     addNewQueryFile(menu, app, folder);
   };
 }

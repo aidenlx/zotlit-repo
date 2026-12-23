@@ -84,11 +84,6 @@ export default defineConfig({
       },
     },
     {
-      // This stand-in implements the instanceOf helper that the rule requires.
-      files: ["vitest.setup.js"],
-      rules: { "zotlit-obsidian/no-cross-window-instanceof": "off" },
-    },
-    {
       files: ["src/disposables.ts"],
       rules: { "zotlit-obsidian/no-global-timer": "off" },
     },

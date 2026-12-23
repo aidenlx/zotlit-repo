@@ -32,7 +32,7 @@
   "obsidian": {
     "id": "zotlit-resources",
     "name": "ZotLit Resource Pack",
-    "minAppVersion": "1.15.1",
+    "minAppVersion": "1.16.2",
     "isDesktopOnly": false,
     "fundingUrl": {
       "GitHub Sponsor": "https://github.com/sponsors/aidenlx"

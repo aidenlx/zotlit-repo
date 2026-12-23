@@ -51,7 +51,7 @@ export function fieldsActionHost(
       }
       if (!latest.current.returnFocus) {
         const active = anchor.current?.doc.activeElement;
-        if (active?.instanceOf(HTMLElement) && handle.current?.contains(active))
+        if (active instanceof HTMLElement && handle.current?.contains(active))
           active.blur();
       }
       handle.current?.hide();

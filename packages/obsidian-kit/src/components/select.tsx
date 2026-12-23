@@ -138,7 +138,7 @@ function SelectBody({
   const pressed = useRef(false);
   const leave = (event: FocusEvent<HTMLElement>) => {
     const next = event.relatedTarget;
-    if (!next?.instanceOf(Node) || popup.current?.contains(next)) return;
+    if (!(next instanceof Node) || popup.current?.contains(next)) return;
     if (trigger.current?.contains(next) && pressed.current) return;
     if (trigger.current?.getAttribute("aria-expanded") !== "true") return;
     popup.current?.hide();
