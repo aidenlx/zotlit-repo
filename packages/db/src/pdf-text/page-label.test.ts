@@ -18,6 +18,41 @@ describe("the label of a page", () => {
     ).toEqual(["101", "102", "103", "104"]);
   });
 
+  it("is the first number of a page number with the page count", () => {
+    expect(
+      pageLabels(
+        printedRecord([
+          ["Rivers 2024, 16, 462 1 of 3", "Text 5"],
+          ["Rivers 2024, 16, 462 2 of 3", "Text 6"],
+          ["Rivers 2024, 16, 462 3 of 3", "Text"],
+        ]),
+      ).map(({ printed }) => printed),
+    ).toEqual(["1", "2", "3"]);
+  });
+
+  it("is no number of a date or a ratio, which does not go up with the pages", () => {
+    expect(
+      pageLabels(
+        printedRecord([
+          ["Downloaded 10/28", "Text"],
+          ["Downloaded 10/28", "Text"],
+          ["Downloaded 10/28", "Text"],
+        ]),
+      ).map(({ printed }) => printed),
+    ).toEqual([null, null, null]);
+  });
+
+  it("is that of the file, or none, where Zotero detects none", () => {
+    expect(
+      pageLabels(
+        printedRecord([["Text"], ["Text"]], {
+          pageLabels: ["i"],
+          detectedLabels: ["-", ""],
+        }),
+      ).map(({ fallback }) => fallback),
+    ).toEqual(["i", null]);
+  });
+
   it("is the one that Zotero detects, then that of the file, when the pages print no series", () => {
     expect(
       pageLabels(

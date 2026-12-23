@@ -108,7 +108,10 @@ describe("the body of a page", () => {
       ["from 1914\u{2010}", "1918 on"],
       "from 1914-1918 on",
     ],
-    ["Chinese text", ["河流", "水"], "河流 水"],
+    ["Chinese text", ["河流", "水"], "河流水"],
+    ["a Japanese comma", ["川と、", "水"], "川と、水"],
+    ["Korean text, which has spaces", ["강과", "물"], "강과 물"],
+    ["Chinese text and an English word", ["河流", "River"], "河流 River"],
   ] as const)("joins the lines at %s", ([, lines, body]) => {
     expect(pageTexts([lines])).toEqual([body]);
   });
