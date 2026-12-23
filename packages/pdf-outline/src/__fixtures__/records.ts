@@ -53,7 +53,7 @@ const record = (pages: readonly ReadPage[]): PageStructureRecord => ({
   contentHash: "0".repeat(32),
   tagged: false,
   pageLabels: null,
-  detectedLabels: pages.map(() => ""),
+  detectedLabels: null,
   fonts: [
     { name: "Times-Roman", family: "Times", bold: false, italic: false },
     { name: "Times-Bold", family: "Times", bold: true, italic: false },
@@ -95,6 +95,22 @@ export function linkedContentsRecord(): PageStructureRecord {
         pageIndex,
         section ? [line(section.title, 740)] : [],
       );
+    }),
+  );
+}
+
+/** The contents have no links and the pages have no labels, so that only the count of the pages from 1 tells the place. */
+export function countedContentsRecord(): PageStructureRecord {
+  const title = "Further work";
+  return record(
+    Array.from({ length: 52 }, (_, pageIndex) => {
+      if (pageIndex === 1)
+        return page([
+          line("Contents", 700, BOLD),
+          line(`${title} ........ 41`, 660),
+          line("A title that no page has ........ 45", 640),
+        ]);
+      return textPage(pageIndex, pageIndex === 40 ? [line(title, 740)] : []);
     }),
   );
 }
