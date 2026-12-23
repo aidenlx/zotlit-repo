@@ -16,8 +16,7 @@
   },
   "dependencies": {
     "@zotlit/zotero-api": "workspace:*",
-    "@zotlit/zotero-types": "workspace:*",
-    "vitest": "catalog:"
+    "@zotlit/zotero-types": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

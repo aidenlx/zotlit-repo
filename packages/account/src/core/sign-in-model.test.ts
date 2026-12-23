@@ -29,6 +29,7 @@ const ADA: CloudAccount = {
   email: "ada@example.edu",
   name: "Ada",
   plan_ends_at: DateTime.toDateUtc(DateTime.makeUnsafe("2099-06-15T12:00:00Z")),
+  storage: { used_bytes: 0, quota_bytes: 25_000_000_000 },
 };
 const CONFIG = {
   accountOrigin: "https://account.test",

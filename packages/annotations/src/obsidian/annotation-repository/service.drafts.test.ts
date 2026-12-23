@@ -188,6 +188,7 @@ it.effect(
       const annotationState = yield* service.annotationState("K3JRFLFQ");
       expect(annotationState).toMatchObject({
         gone: true,
+        unsent: null,
         textDrafts: { comment: null, text: null },
       });
       expect((yield* service.annotationState("FDRFQ7C2")).gone).toBe(false);
@@ -299,6 +300,7 @@ it.effect("says a database switch hid an Annotation's drafts", () =>
 
     const annotationState = yield* service.annotationState("PUPR5FG5");
     expect(annotationState).toMatchObject({
+      unsent: null,
       textDrafts: { comment: null, text: null },
       tagDraft: null,
       hidden: true,

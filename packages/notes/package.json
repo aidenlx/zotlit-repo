@@ -55,7 +55,6 @@
     "@types/turndown": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
-    "@zotlit/obsidian-i18n": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "happy-dom": "catalog:",
     "obsidian": "catalog:",

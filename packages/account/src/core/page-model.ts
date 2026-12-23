@@ -226,7 +226,6 @@ function storageRows(read: AccountRead): readonly AccountRow[] {
       ),
     ];
   const { storage, plan_ends_at } = last.value;
-  if (storage === undefined) return [];
   if (storage === null)
     return [
       storageRow({

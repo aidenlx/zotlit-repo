@@ -45,6 +45,7 @@ const ME: CloudAccount = {
   email: "ada@example.edu",
   name: "Ada",
   plan_ends_at: null,
+  storage: null,
 };
 const granted = answers.json(200, {
   access_token: "AccessMarker",

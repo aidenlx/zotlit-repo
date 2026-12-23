@@ -458,6 +458,7 @@ export function annotationReads(
     annotationState: vi.fn(() =>
       Effect.sync((): AnnotationState => ({
         mutation: IDLE,
+        unsent: null,
         textDrafts: { comment: null, text: null },
         tagDraft: null,
         hidden: false,

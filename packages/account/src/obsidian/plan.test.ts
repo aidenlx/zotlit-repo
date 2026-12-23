@@ -18,6 +18,7 @@ const me = (planEndsAt: string | null): CloudAccount => ({
     planEndsAt === null
       ? null
       : DateTime.toDateUtc(DateTime.makeUnsafe(planEndsAt)),
+  storage: null,
 });
 const read = (planEndsAt: string | null) =>
   AccountState.SignedIn({

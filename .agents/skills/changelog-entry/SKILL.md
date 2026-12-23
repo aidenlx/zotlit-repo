@@ -5,7 +5,7 @@ description: Write a user-facing changelog entry for the docs site from the git 
 
 # Changelog entry
 
-Writes a new entry in the docs site's changelog describing user-visible changes since the last release. The site guide `zotlit-site/AGENTS.md` → Content pipeline names the config of the changelog collection. `zotlit-site` names the site checkout: `ZOTLIT_SITE_DIR`, else the zotlit-site worktree of the same branch beside this checkout, else `zotlit-site` beside it. Merge the entry into the same line of zotlit-site (`next`, or `stable` for a hotfix) before the Release PR: `pnpm release` reads it there.
+Writes a new entry in the docs site's changelog describing user-visible changes since the last release. The entries are in `zotlit-site/content/changelog`. `zotlit-site` names the site checkout: `ZOTLIT_SITE_DIR`, else the zotlit-site worktree of the same branch beside this checkout, else `zotlit-site` beside it. Merge the entry into the same line of zotlit-site (`next`, or `stable` for a hotfix) before the Release PR: `pnpm release` reads it there.
 
 The reader is a non-technical academic who uses Obsidian with Zotero for their research workflow. They care what they can *feel* — faster, smoother, newly possible — not how it was built. Describe benefits and observable differences; leave the mechanism out.
 

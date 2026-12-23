@@ -68,15 +68,12 @@
     "yaml": "catalog:"
   },
   "devDependencies": {
-    "@codemirror/language": "catalog:",
-    "@codemirror/lint": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
     "@effect/vitest": "catalog:",
     "@electron/remote": "catalog:",
     "@preact/preset-vite": "catalog:",
     "@sqlite.org/sqlite-wasm": "catalog:",
-    "@tailwindcss/node": "catalog:",
     "@tailwindcss/vite": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
@@ -95,7 +92,6 @@
     "@zotlit/search-tokenizer": "workspace:*",
     "@zotlit/sqlite": "workspace:*",
     "@zotlit/web-library": "workspace:*",
-    "ajv": "catalog:",
     "cross-env": "catalog:",
     "electron": "catalog:",
     "happy-dom": "catalog:",
