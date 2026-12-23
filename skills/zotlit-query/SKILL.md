@@ -38,6 +38,8 @@ For counts by paper, year, file type, tag, or Collection, choose the population 
 
 Read `zotlit:query-guide topic=results` before a complete export or format conversion. Read the exported envelope and verify it before converting it locally to the researcher's requested format.
 
+To answer from the text of a paper, read `zotlit:query-guide topic=read`, then the pages with `zotlit:read`. Follow `continue` until you have the passage. Quote it with its page label, and say which pages you read.
+
 For source files and Excerpt Images, read `zotlit:query-guide topic=fields` for the file and image workflow. Check availability on this machine, and read a file or image before describing its contents.
 
 Read `zotlit:query-guide topic=cancel` before starting a long query. If the task changes, cancel the outstanding query and check its final outcome.
