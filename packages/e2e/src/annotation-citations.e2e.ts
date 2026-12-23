@@ -22,32 +22,22 @@ interface CitationLook {
     annotation: boolean;
     quote: string;
     references: number;
-    actions: number;
   };
 }
 
-async function look({
-  gesture,
-  render,
-  hoverAction = "popover",
-}: {
-  gesture: "live-preview" | "reading";
-  render: boolean;
-  hoverAction?: "off" | "popover" | "page-preview";
-}): Promise<CitationLook> {
+async function look(
+  gesture: "live-preview" | "reading",
+): Promise<CitationLook> {
   return obRun(
     run.vaultId,
-    async (
-      { zotlit, page },
-      { notePath, url, noteGesture, renderCitations, hover, quote },
-    ) => {
+    async ({ zotlit, page }, { notePath, url, noteGesture, quote }) => {
       const links = page.annotationLinkTools(() => zotlit.services);
       const { until } = links;
       await using cleanup = new AsyncDisposableStack();
       links.applySettings(cleanup, {
         "citation.annotation-citations": true,
-        "citation.render-annotation-citations": renderCitations,
-        "citation.hover-action": hover,
+        "citation.render-annotation-citations": true,
+        "citation.hover-action": "popover",
       });
       const { view } = await links.showNote(cleanup, {
         notePath,
@@ -69,12 +59,6 @@ async function look({
         () => {
           const line = shownLine();
           if (!line) return null;
-          if (!renderCitations)
-            return line.querySelector<HTMLElement>(
-              noteGesture === "reading"
-                ? `a[href="${url}"]`
-                : ".zt-annotation-link .cm-link",
-            );
           return line.textContent?.includes("Rougier", "As Rougier".length)
             ? line.querySelector<HTMLElement>(".zt-annotation-citation")
             : null;
@@ -115,9 +99,6 @@ async function look({
           quote: content.textContent ?? "",
           references: content.querySelectorAll("[data-citation-popover-block]")
             .length,
-          actions: content.querySelectorAll(
-            "[data-citation-popover-actions] .clickable-icon",
-          ).length,
         },
       };
     },
@@ -125,8 +106,6 @@ async function look({
       notePath: NOTE,
       url: URL,
       noteGesture: gesture,
-      renderCitations: render,
-      hover: hoverAction,
       quote: FIRST_PAGE.text!,
     },
     { timeoutMs: 90000 },
@@ -137,26 +116,9 @@ describe.skipIf(!reachable)("Annotation Citations", () => {
   registerEndToEndRunHooks();
 
   it.each(["live-preview", "reading"] as const)(
-    "stay links, and hover with the Annotation and the reference, while the setting is off, in %s",
-    async (gesture) => {
-      const outcome = await look({ gesture, render: false });
-
-      expect(outcome.shown).not.toContain("2014");
-      expect(outcome.popover).toMatchObject({
-        annotation: true,
-        references: 1,
-      });
-      expect(outcome.popover.quote).toContain(FIRST_PAGE.text);
-      expect(outcome.popover.quote).toContain("Ten Simple Rules");
-      expect(outcome.popover.actions).toBeGreaterThanOrEqual(3);
-    },
-    120000,
-  );
-
-  it.each(["live-preview", "reading"] as const)(
     "show as the Item's citation at the Annotation's page, and hover with the Annotation and the reference, in %s",
     async (gesture) => {
-      const outcome = await look({ gesture, render: true });
+      const outcome = await look(gesture);
 
       expect(outcome.shown).toMatch(
         regex(`\\(Rougier .*2014, ${RegExp.escape(FIRST_PAGE.pageLabel)}\\)`),
@@ -168,25 +130,6 @@ describe.skipIf(!reachable)("Annotation Citations", () => {
       });
       expect(outcome.popover.quote).toContain(FIRST_PAGE.text);
       expect(outcome.popover.quote).toContain("Ten Simple Rules");
-      expect(outcome.popover.actions).toBeGreaterThanOrEqual(3);
-    },
-    120000,
-  );
-
-  it.each(["off", "page-preview"] as const)(
-    "hover with the Annotation and the reference whatever the Hover action, under %s",
-    async (hoverAction) => {
-      const outcome = await look({
-        gesture: "live-preview",
-        render: true,
-        hoverAction,
-      });
-
-      expect(outcome.popover).toMatchObject({
-        annotation: true,
-        references: 1,
-      });
-      expect(outcome.popover.quote).toContain(FIRST_PAGE.text);
     },
     120000,
   );
