@@ -26,6 +26,7 @@ import {
   useQueryViewState,
 } from "./model.ts";
 import { resultCountText } from "./results.ts";
+import type { FieldBar } from "./search-control.tsx";
 import type { ResultTable } from "./table.ts";
 import { toCSV, toHTML, toTSV } from "./table.ts";
 import type { QueryView } from "./view.tsx";
@@ -77,7 +78,7 @@ export const saveResults = (name: string, table: ResultTable) =>
   saveFile(new Blob([toCSV(table)], { type: "text/csv" }), `${name}.csv`);
 
 export function exportResults(view: QueryView): void {
-  const name = view.state.getState().view?.name || m.query_view_results_menu();
+  const name = view.state.getState().saved?.name || m.query_view_results_menu();
   view.runTask(
     Effect.flatMap(view.everyRowTable(), (table) => saveResults(name, table)),
     () => m.query_view_export_failed(),
@@ -103,7 +104,7 @@ function CountText({ view }: { view: QueryView }) {
 }
 
 function LimitField({ view, close }: { view: QueryView; close: () => void }) {
-  const limit = useQueryViewState(view, (s) => s.view?.limit);
+  const limit = useQueryViewState(view, (s) => s.saved?.limit);
   const [text, setText] = useState(limit === undefined ? "" : String(limit));
   const [invalid, setInvalid] = useState(false);
   const id = useUniqueId();
@@ -172,11 +173,17 @@ function ShowAll({
   );
 }
 
-export function ResultsMenu({ view }: { view: QueryView }) {
+export function ResultsMenu({
+  view,
+  find,
+}: {
+  view: QueryView;
+  find: FieldBar;
+}) {
   const current = useQueryViewState(view, shownView);
   useQueryViewState(view, defaultsOf);
   const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
+  const button = find.buttonRef;
   const handle = useRef<PinnedPopoverHandle>(null);
   const popup = useRef<HTMLDivElement>(null);
   const close = () => handle.current?.hide();
@@ -224,6 +231,18 @@ export function ResultsMenu({ view }: { view: QueryView }) {
                   limited={current.limit !== undefined}
                   close={close}
                 />
+              )}
+              {view.can.search && (
+                <PopoverAction
+                  icon="text-search"
+                  data-query-find-open=""
+                  onClick={() => {
+                    close();
+                    find.show();
+                  }}
+                >
+                  {m.query_view_find()}
+                </PopoverAction>
               )}
               <PopoverAction
                 icon="copy"

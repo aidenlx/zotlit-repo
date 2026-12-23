@@ -12,6 +12,11 @@ import type {
 import type { RowPath } from "./row-path.ts";
 import { pathStartsWith, samePath } from "./row-path.ts";
 
+import {
+  formatOneAnnotation,
+  parseOneAnnotation,
+} from "#core/filter-fields/one-annotation.ts";
+
 export interface ExpressionCondition {
   kind: "expression";
   text: string;
@@ -22,7 +27,8 @@ export interface LabelledRow {
 }
 
 export type RowCondition<Row extends LabelledRow> = Row | ExpressionCondition;
-export type GroupMatch = "all" | "any" | "none";
+/** How a group joins its conditions. With `annotation`, one annotation meets all of them, and the filter holds the group as one expression. */
+export type GroupMatch = "all" | "any" | "none" | "annotation";
 export interface ConditionGroup<Row extends LabelledRow> {
   kind: "group";
   match: GroupMatch;
@@ -36,7 +42,10 @@ export type ConditionPath = RowPath;
 
 export type MatchFilter = FilterTree;
 
-const GROUP_MATCH: Record<FilterGroupKind, GroupMatch> = {
+const GROUP_MATCH: Record<
+  FilterGroupKind,
+  Exclude<GroupMatch, "annotation">
+> = {
   and: "all",
   or: "any",
   not: "none",
@@ -63,9 +72,20 @@ export interface MatchConditionKind<Row extends LabelledRow> {
 export interface MatchVocabulary<Row extends LabelledRow> {
   kinds: readonly MatchConditionKind<Row>[];
   newKind: Row["kind"];
-  issue?: (condition: RowCondition<Row>, path: FilterPath) => string | null;
+  issue?: (path: FilterPath) => string | null;
   expression?: ExpressionVocabulary;
   fault?: (path: FilterPath) => PlacedFault | undefined;
+  /** The conditions of a group about one annotation. A vocabulary without them offers no such group. */
+  annotation?: MatchVocabulary<Row>;
+}
+
+export function groupVocabulary<Row extends LabelledRow>(
+  { match }: ConditionGroup<Row>,
+  vocabulary: MatchVocabulary<Row>,
+): MatchVocabulary<Row> {
+  return match === "annotation" && vocabulary.annotation
+    ? vocabulary.annotation
+    : vocabulary;
 }
 
 export function isGroup<Row extends LabelledRow>(
@@ -105,7 +125,9 @@ export function fromFilter<Row extends LabelledRow>(
       ? { kind: "group", match: "all", conditions: [] }
       : editorNode(filter, vocabulary);
   return settle(
-    isGroup(node) ? node : { kind: "group", match: "all", conditions: [node] },
+    isGroup(node) && node.match !== "annotation"
+      ? node
+      : { kind: "group", match: "all", conditions: [node] },
     vocabulary,
   );
 }
@@ -115,18 +137,33 @@ function editorNode<Row extends LabelledRow>(
   vocabulary: MatchVocabulary<Row>,
 ): EditorCondition<Row> {
   if (typeof filter === "string")
-    return (
-      asLabelled({ kind: "expression", text: filter }, vocabulary) ?? {
-        kind: "expression",
-        text: filter,
-      }
-    );
+    return asVisual(filter, vocabulary) ?? { kind: "expression", text: filter };
   const [kind, entries] = filterGroup(filter);
   return {
     kind: "group",
     match: GROUP_MATCH[kind],
     conditions: entries.map((entry) => editorNode(entry, vocabulary)),
   };
+}
+
+function rowText<Row extends LabelledRow>(
+  node: RowCondition<Row>,
+  vocabulary: MatchVocabulary<Row>,
+): string | undefined {
+  if (isExpression(node))
+    return node.text.trim() === "" ? undefined : node.text;
+  return kindOf(vocabulary, node.kind).format(node) ?? undefined;
+}
+
+function annotationText<Row extends LabelledRow>(
+  group: ConditionGroup<Row>,
+  vocabulary: MatchVocabulary<Row>,
+): string | undefined {
+  const inside = groupVocabulary(group, vocabulary);
+  const texts = group.conditions.flatMap((node) =>
+    isGroup(node) ? [] : (rowText(node, inside) ?? []),
+  );
+  return texts.length === 0 ? undefined : formatOneAnnotation(texts);
 }
 
 export interface StoredFilter {
@@ -151,25 +188,24 @@ export function storedFilter<Row extends LabelledRow>(
       const at = [...path, index];
       const next = [...place, entries.length];
       let stored: MatchFilter | undefined;
-      if (isGroup(node)) stored = visit(node, at, next);
+      if (isGroup(node) && node.match !== "annotation")
+        stored = visit(node, at, next);
       else {
-        stored = isExpression(node)
-          ? node.text.trim() === ""
-            ? undefined
-            : node.text
-          : (kindOf(vocabulary, node.kind).format(node) ?? undefined);
+        stored = isGroup(node)
+          ? annotationText(node, vocabulary)
+          : rowText(node, vocabulary);
         if (stored !== undefined) places.set(placeKey(at), next);
       }
       if (stored !== undefined) entries.push(stored);
     });
     if (entries.length === 0) return undefined;
     switch (group.match) {
-      case "all":
-        return { and: entries };
       case "any":
         return { or: entries };
       case "none":
         return { not: entries };
+      default:
+        return { and: entries };
     }
   };
   return { filter: visit(root, [], []), places };
@@ -179,11 +215,13 @@ export function fitsVocabulary<Row extends LabelledRow>(
   root: ConditionGroup<Row>,
   vocabulary: MatchVocabulary<Row>,
 ): boolean {
+  if (root.match === "annotation" && !vocabulary.annotation) return false;
+  const inside = groupVocabulary(root, vocabulary);
   return root.conditions.every((node) =>
     isGroup(node)
-      ? fitsVocabulary(node, vocabulary)
+      ? fitsVocabulary(node, inside)
       : isExpression(node) ||
-        vocabulary.kinds.some((entry) => entry.kind === node.kind),
+        inside.kinds.some((entry) => entry.kind === node.kind),
   );
 }
 
@@ -288,6 +326,23 @@ export interface ConditionPlace {
   index: number;
 }
 
+/** Whether a condition can go to another group: a group about one annotation tests fields that no other group has, and it holds no group. */
+export function canMove<Row extends LabelledRow>(
+  root: ConditionGroup<Row>,
+  from: ConditionPath,
+  toGroup: ConditionPath,
+): boolean {
+  const parent = from.slice(0, -1);
+  const aboutAnnotation = (path: ConditionPath) => {
+    const node = nodeAt(root, path);
+    return node !== undefined && isGroup(node) && node.match === "annotation";
+  };
+  return (
+    samePath(parent, toGroup) ||
+    (!aboutAnnotation(parent) && !aboutAnnotation(toGroup))
+  );
+}
+
 export function moveAt<Row extends LabelledRow>(
   root: ConditionGroup<Row>,
   from: ConditionPath,
@@ -296,7 +351,8 @@ export function moveAt<Row extends LabelledRow>(
   const node = nodeAt(root, from);
   const target = nodeAt(root, toGroup);
   if (from.length === 0 || !node || !target || !isGroup(target)) return root;
-  if (pathStartsWith(toGroup, from)) return root;
+  if (pathStartsWith(toGroup, from) || !canMove(root, from, toGroup))
+    return root;
   const parent = from.slice(0, -1);
   const removed = from.at(-1)!;
   if (samePath(parent, toGroup) && index === removed) return root;
@@ -322,23 +378,34 @@ export function asExpression<Row extends LabelledRow>(
   };
 }
 
-export function asLabelled<Row extends LabelledRow>(
-  condition: ExpressionCondition,
+export function asVisual<Row extends LabelledRow>(
+  text: string,
   vocabulary: MatchVocabulary<Row>,
-): Row | null {
+): Row | ConditionGroup<Row> | null {
   for (const kind of vocabulary.kinds) {
-    const row = kind.parse(condition.text);
+    const row = kind.parse(text);
     if (row) return row;
   }
-  return null;
+  const { annotation } = vocabulary;
+  const conditions = annotation && parseOneAnnotation(text);
+  return conditions
+    ? {
+        kind: "group",
+        match: "annotation",
+        conditions: conditions.map((condition) =>
+          editorNode(condition, annotation),
+        ),
+      }
+    : null;
 }
 
 export function freshGroup<Row extends LabelledRow>(
   vocabulary: MatchVocabulary<Row>,
+  match: "all" | "annotation",
 ): ConditionGroup<Row> {
+  const group: ConditionGroup<Row> = { kind: "group", match, conditions: [] };
   return {
-    kind: "group",
-    match: "all",
-    conditions: [placeholderRow(vocabulary)],
+    ...group,
+    conditions: [placeholderRow(groupVocabulary(group, vocabulary))],
   };
 }

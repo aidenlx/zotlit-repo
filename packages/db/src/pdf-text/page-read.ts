@@ -8,9 +8,13 @@ import { linesIn } from "./sql/linesIn.sql";
 import { partsAt } from "./sql/partsAt.sql";
 import type { TextOfRow } from "./sql/textOf.sql";
 import { textOf } from "./sql/textOf.sql";
-import { PDF_TEXT_VERSION } from "./store.ts";
 
-import { decodePages, decodeRecord, partOfPage } from "#pdf-record/index.ts";
+import {
+  decodePages,
+  decodeRecord,
+  partOfPage,
+  RECORD_VERSION,
+} from "#pdf-record/index.ts";
 
 export type StoredText = TextOfRow;
 
@@ -24,7 +28,7 @@ export const storedText = (
     textOf({
       sourceID,
       itemID,
-      version: PDF_TEXT_VERSION,
+      version: RECORD_VERSION,
       rules: PAGE_RULES_VERSION,
     }),
   ) ?? null;

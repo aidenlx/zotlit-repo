@@ -115,10 +115,10 @@ describe.skipIf(!reachable)("Library View long lists", () => {
         await app.workspace.revealLeaf(leaf);
         const view = leaf.view as LibraryView;
         const state = view.query.state.getState();
-        if (!state.view || !state.file) return 0;
-        if (state.view.type !== layout) {
+        if (!state.saved || !state.file) return 0;
+        if (state.saved.type !== layout) {
           view.query.document.setViewLayout(
-            state.file.views.indexOf(state.view),
+            state.file.views.indexOf(state.saved),
             layout,
           );
           return 0;

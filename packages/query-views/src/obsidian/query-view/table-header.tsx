@@ -21,7 +21,7 @@ import {
 } from "./column-menu.ts";
 import type { ColumnPropertyHandle } from "./column-property-popover.tsx";
 import { ColumnPropertyPopover } from "./column-property-popover.tsx";
-import { rankedOf, useQueryViewState } from "./model.ts";
+import { rankedOf, shownView, useQueryViewState } from "./model.ts";
 import { groupOptions } from "./properties.ts";
 import { propertyIcon } from "./property-icon.ts";
 import { useVaultPropertyNames, useVaultVersion } from "./vault-cell.tsx";
@@ -223,10 +223,10 @@ export function TableHeader({
   useVaultVersion(literatureNotes);
   const vaultNames = useVaultPropertyNames(literatureNotes);
   const ranked = useQueryViewState(view, rankedOf);
-  const sort = useQueryViewState(view, (s) => s.view?.sort);
+  const sort = useQueryViewState(view, (s) => s.saved?.sort);
   const sortable = (path: string): boolean =>
     !ranked &&
-    viewSortOptions(view.state.getState().view?.from, vaultNames, {
+    viewSortOptions(view.state.getState().saved?.from, vaultNames, {
       labelOf: (named) => named,
       typeOf: (name) => literatureNotes.propertyType(name),
     }).some((option) => option.path === path);
@@ -298,9 +298,10 @@ export function TableHeader({
         if (!table.contains(drop.targetNode)) return false;
         drop.preventDefault();
         const at = place(drop.clientX);
-        const { file, view: shown } = view.state.getState();
+        const state = view.state.getState();
+        const shown = shownView(state);
         if (!at || !shown) return true;
-        const current = viewProperties(file, shown);
+        const current = viewProperties(state.file, shown);
         const order = current.visible.map((entry) => entry.path);
         if (order.join("\0") !== at.paths.join("\0")) return true;
         const to = gapMove(at.from, at.gap);
@@ -345,7 +346,7 @@ export function TableHeader({
         saved = true;
         swallowClick(th.win);
         showWidth(th, width);
-        const current = view.state.getState().view?.columnSize;
+        const current = view.state.getState().saved?.columnSize;
         if (current?.[path] !== width)
           view.document.editView({
             columnSize: withColumnWidth(current, path, width),
@@ -371,7 +372,7 @@ export function TableHeader({
     const th = event.currentTarget;
     editor.current?.close();
     const rtl = isRTL(th);
-    const { view: shown } = view.state.getState();
+    const { saved: shown } = view.state.getState();
     const dataset = shown?.from;
     const at = columns.findIndex((entry) => entry.path === path);
     const grouping =
@@ -393,7 +394,8 @@ export function TableHeader({
     });
 
     const run = (action: ColumnMenuAction) => {
-      const { file, view: now } = view.state.getState();
+      const state = view.state.getState();
+      const now = shownView(state);
       if (!now) return;
       switch (action) {
         case "edit-property":
@@ -403,7 +405,7 @@ export function TableHeader({
         default: {
           const edit = columnMenuEdit({
             action,
-            file,
+            file: state.file,
             view: now,
             path,
             grouping,
@@ -435,7 +437,7 @@ export function TableHeader({
   const toggleSort = (event: MouseEvent<HTMLElement>, path: string) => {
     if (event.defaultPrevented || event.button !== 0) return;
     event.preventDefault();
-    const now = view.state.getState().view;
+    const now = view.state.getState().saved;
     if (!now || !sortable(path)) return;
     const current = now.sort ?? [];
     view.document.editView({

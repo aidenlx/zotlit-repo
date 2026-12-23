@@ -1,7 +1,12 @@
 /** Left, bottom, right and top, in points of the user space of the page. */
 export type Rect = readonly [number, number, number, number];
 
-export const RECORD_SCHEMA_VERSION = 1;
+/**
+ * Raise it with each change of the fields, of their values or of the stored
+ * form in `codec.ts`, also between two releases. The plugin then reads each PDF
+ * again.
+ */
+export const RECORD_VERSION = 2;
 
 /** A place in the document. `x` and `y` are null when the PDF names only the page. */
 export interface PageTarget {
@@ -121,8 +126,7 @@ export interface ReadPage {
 export type PageFacts = ReadPage | { readonly status: "failed" };
 
 export interface DocumentFacts {
-  readonly schemaVersion: number;
-  readonly extractorVersion: number;
+  readonly version: number;
   /** The MD5 of the file, in hex. */
   readonly contentHash: string;
   readonly tagged: boolean;

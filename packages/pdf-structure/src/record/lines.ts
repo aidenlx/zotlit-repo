@@ -68,7 +68,8 @@ export function pageLines(
     ({ printed, chars }, index): LineFacts => {
       for (const mcid of chars.flatMap(({ mcids }) => mcids))
         linesOfMcid.set(mcid, (linesOfMcid.get(mcid) ?? new Set()).add(index));
-      const raised = raisedRuns(chars);
+      const baseline = median(chars.map((char) => char.baseline));
+      const raised = raisedRuns(chars, baseline);
       const fontName = dominant(chars.map((char) => char.fontName));
       return {
         text: printed.text,
@@ -83,7 +84,7 @@ export function pageLines(
         font: fonts.indexOf(chars.find((char) => char.fontName === fontName)!),
         fontSize: tenth(printed.fontSize),
         rotation: chars[0]!.rotation,
-        baseline: tenth(median(chars.map(({ baseline }) => baseline))),
+        baseline: tenth(baseline),
         ...(raised.length > 0 && { raised }),
       };
     },

@@ -95,7 +95,7 @@ it("lists each numeric version constant of a src folder as a persisted format or
   const found = numericVersions();
   expect(
     found.filter((entry) => !listed.includes(entry)),
-    "Register a ZotLit-owned persisted format in formatVersions of packages/scripts/lib/format-versions.ts at version 1. List a version that another contract sets (an upstream pin, a CLI or wire contract, a Zotero minimum) in otherVersions with that contract.",
+    "Register a ZotLit-owned persisted format in formatVersions of packages/scripts/lib/format-versions.ts at version 1. List a version that another contract sets (an upstream pin, a CLI or wire contract, a Zotero minimum, a version raised between releases) in otherVersions with that contract.",
   ).toEqual([]);
   expect(
     listed.filter((entry) => !found.includes(entry)),

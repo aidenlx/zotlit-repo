@@ -44,21 +44,21 @@ function SidebarFilter({
   query: QueryView;
   model: ReturnType<typeof makeFilterModel>;
 }) {
-  const { file, view: shown, failure } = useAtomValue(model.state);
+  const { file, saved, failure } = useAtomValue(model.state);
   const filterIssue = failure?.filterIssue ?? null;
   const values = resultValue(useAtomValue(model.values)) ?? NO_VALUES;
   const properties = useViewProperties(query);
   const expressions = useFilterExpressions(query, properties, {
     reading: true,
   });
-  if (!file || !shown) return null;
+  if (!file || !saved) return null;
   return (
     <FilterEditor
       run={query.run}
-      dataset={shown.from ?? "annotations"}
+      dataset={saved.from ?? "annotations"}
       allViewsDataset={allViewsDataset(file)}
       allViews={file.filters}
-      thisView={shown.filters}
+      thisView={saved.filters}
       values={values}
       issue={filterIssue}
       properties={properties}
