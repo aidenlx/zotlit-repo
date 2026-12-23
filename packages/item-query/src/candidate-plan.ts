@@ -268,10 +268,14 @@ function requiresSweep<Leaf>(plan: CandidatePlan<Leaf>): boolean {
 }
 
 function sweepOrder<Leaf>(plan: CandidatePlan<Leaf>): 0 | 1 | 2 {
-  if (plan.kind === "leaf") return plan.sweep ? 2 : 0;
-  const orders = plan.plans.map(sweepOrder);
-  if (orders.every((order) => order === 0)) return 0;
-  return orders.every((order) => order === 2) ? 2 : 1;
+  if (!hasSweep(plan)) return 0;
+  return everyLeafSweeps(plan) ? 2 : 1;
+}
+
+export function everyLeafSweeps<Leaf>(plan: CandidatePlan<Leaf>): boolean {
+  return plan.kind === "leaf"
+    ? plan.sweep === true
+    : plan.plans.every(everyLeafSweeps);
 }
 
 export function planBound<Leaf>(plan: CandidatePlan<Leaf>): number {

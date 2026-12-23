@@ -95,6 +95,7 @@ export {
   readParentCandidateSet,
   type ParentCandidates,
   type ParentCandidateLeaf,
+  type ParentItemsLeaf,
 } from "./parent-candidates.ts";
 
 export { sortedQueryPages, type SortedQueryPages } from "./sorted-pages.ts";

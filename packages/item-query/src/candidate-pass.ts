@@ -1,9 +1,9 @@
 import { Effect } from "effect";
 
-import { ItemQueryDatabase } from "@zotlit/db/item-query";
+import { ItemQueryDatabase, readLibraryRowCount } from "@zotlit/db/item-query";
 import { withLogCategory } from "@zotlit/shared/logging";
 
-import { hasSweep, planBound } from "./candidate-plan.ts";
+import { everyLeafSweeps, hasSweep, planBound } from "./candidate-plan.ts";
 import type { CandidateDataset } from "./dataset.ts";
 import type { FilterNode } from "./filter-plan.ts";
 import type { QuerySources } from "./query-sources.ts";
@@ -51,20 +51,23 @@ export const runCandidatePass = Effect.fnUntraced(function* (
   const bound = plan && !hasSweep(plan) ? planBound(plan) : Infinity;
   const counted =
     plan !== null && (!Number.isFinite(bound) || bound > budgetCap);
-  const libraryRows = counted
-    ? yield* dataset.readRowCount(library.libraryID)
-    : 0;
+  const readRowCount =
+    plan && everyLeafSweeps(plan) ? readLibraryRowCount : dataset.readRowCount;
+  const capRatio = readRowCount === dataset.readRowCount ? tuning.capRatio : 1;
+  const libraryRows = counted ? yield* readRowCount(library.libraryID) : 0;
   const cap = !plan
     ? null
     : counted
-      ? Math.min(Math.floor(libraryRows * tuning.capRatio), budgetCap)
+      ? Math.min(Math.floor(libraryRows * capRatio), budgetCap)
       : bound;
   const outcome = plan
     ? yield* readDatasetCandidates(plan, {
         libraryID: library.libraryID,
         cap: cap!,
-        libraryRows,
+        libraryItems:
+          readRowCount === readLibraryRowCount ? libraryRows : undefined,
         sparseRatio: tuning.textSweepSparseRatio,
+        capRatio: tuning.capRatio,
       })
     : null;
   const candidates = typeof outcome === "string" ? null : outcome;
