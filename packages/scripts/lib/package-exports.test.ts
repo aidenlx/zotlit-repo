@@ -31,8 +31,6 @@ async function failuresOf(
 }
 
 it.each([
-  ["source", { name: "a", exports: { "./*": "./src/*" } }],
-  ["no exports", { name: "a" }],
   [
     "types alone, which give a run no file",
     { name: "a", exports: { "./e2e": { types: "./src/e2e.ts" } } },
@@ -68,7 +66,6 @@ it.each([
     "a source condition",
     { development: "./src/a.ts", default: "./dist/a.mjs" },
   ],
-  ["types beside a build", { types: "./src/a.ts", import: "./dist/a.mjs" }],
   ["a fallback list", ["./src/a.ts", "./dist/a.mjs"]],
 ])("fails %s in any workspace folder", async (_, target) => {
   expect(

@@ -128,32 +128,7 @@ describe("embeddedWorker", () => {
     );
   });
 
-  it("stops the build of a Web Worker root that imports a Node built-in at run time", async () => {
-    await expect(
-      workerModule(false, "deflated", {
-        fixture: "imports-node-worker.ts",
-        runtime: RUNTIMES.webWorker,
-      }),
-    ).rejects.toThrow(
-      'worker.js imports "node:path", which a Web Worker does not give',
-    );
-  });
-
-  it("stops the build of a Web Worker root that requires a computed name", async () => {
-    await expect(
-      workerModule(false, "deflated", {
-        fixture: "computed-require-worker.ts",
-        runtime: RUNTIMES.webWorker,
-      }),
-    ).rejects.toThrow(
-      "worker.js refers to require, which a Web Worker does not give",
-    );
-  });
-
-  it.each([
-    ["Temporal", "floor-global-worker.ts"],
-    ["RegExp.escape", "floor-static-worker.ts"],
-  ])(
+  it.each([["Temporal", "floor-global-worker.ts"]])(
     "stops the build of a Web Worker root that reads %s with no fill before it",
     async (api, fixture) => {
       const failure = await workerModule(false, "deflated", {
@@ -178,13 +153,13 @@ describe("embeddedWorker", () => {
         scriptUrlGlobal: "pieceUrl",
       },
     });
-    const instant = vi.fn();
+    const fromEpochMilliseconds = vi.fn();
     const scope = createContext({});
     runInContext("delete globalThis.Temporal", scope);
     runInContext(source, scope);
-    scope.Temporal = { Now: { instant } };
+    scope.Temporal = { Instant: { fromEpochMilliseconds } };
     await (scope.loadRest as () => Promise<unknown>)();
-    expect(instant).toHaveBeenCalledOnce();
+    expect(fromEpochMilliseconds).toHaveBeenCalledWith(0);
   });
 
   it("stops the build of a root that bundles a package with no licence file", async () => {

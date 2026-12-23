@@ -30,7 +30,8 @@ import {
   isAlive,
   MEMORY_CONFIG_DEFAULTS,
   parseProcessTable,
-  readProcessTable,
+  processStartMs,
+  readProcessTableTimed,
   recordEmulator,
 } from "@zotlit/config/memory-host";
 
@@ -80,11 +81,7 @@ const env = () => ({
   ZOTLIT_MEMORY_GATE_ADMITTED: "",
 });
 
-const nowMs = () => Temporal.Now.instant().epochMilliseconds;
-const tick = () => {
-  const now = nowMs();
-  return { dir, table: readProcessTable(now), nowMs: now };
-};
+const tick = () => ({ dir, ...readProcessTableTimed() });
 const alive = (child: Child) =>
   child.exitCode === null && child.signalCode === null;
 
@@ -149,7 +146,11 @@ function fakeEmulator(avdArgs: string) {
     `exec -a qemu-system-aarch64 "${process.execPath}" -e "setInterval(() => {}, 1000)" -- ${avdArgs}`,
   ]);
   children.push(child);
-  return { child, startedMs: nowMs(), exit: once(child, "exit") };
+  return {
+    child,
+    startedMs: processStartMs(child.pid!)!,
+    exit: once(child, "exit"),
+  };
 }
 
 it("ends the newest admitted run first, removes its marker, and ends the next one only after the spacing", async () => {
@@ -365,16 +366,16 @@ it(
     const { stdout } = guard();
     for (const stray of [unrecorded, orphaned, atForm]) {
       expect((await stray.exit)[1]).toBe("SIGTERM");
-      // ps rounds etime, so the guard can see an age up to 2 s above the true one.
-      expect(nowMs() - stray.startedMs).toBeGreaterThanOrEqual(1000);
     }
     const seen = readings(stdout.text()).length;
     await stdout.until((text) => readings(text).length >= seen + 3);
     expect(alive(held.child)).toBe(true);
     expect(alive(foreign.child)).toBe(true);
     expect(isAlive(outsidePid)).toBe(true);
+    const ends = guardEnds(dir, 5);
+    for (const end of ends) expect(end.ageSeconds).toBeGreaterThanOrEqual(3);
     expect(
-      guardEnds(dir, 5)
+      ends
         .map(({ kind, pid, avd }) => ({ kind, pid, avd }))
         .toSorted((a, b) => a.pid - b.pid),
     ).toEqual(

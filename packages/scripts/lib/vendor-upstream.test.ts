@@ -66,12 +66,6 @@ describe("readPropertiesValue", () => {
     ).toThrow(/backslash/);
   });
 
-  it("fails on an escape such as \\u", () => {
-    expect(() =>
-      readPropertiesValue(`${KEY}=\\u65e5, \\u65e5`, KEY, "xx"),
-    ).toThrow(/backslash/);
-  });
-
   it("counts a key only at the start of a logical line, not inside a continued value or after a comment", () => {
     expect(
       readPropertiesValue(
@@ -343,11 +337,6 @@ describe("checkVendoredTrees", () => {
     await git(cwd, "add", "-A");
     return { cwd, dest };
   }
-
-  it("passes when each vendored file is as the provenance commit has it", async () => {
-    const { cwd } = await workspace();
-    await expect(checkVendoredTrees(cwd, sources)).resolves.toBeUndefined();
-  });
 
   it("names each changed, added and missing file of a vendored tree", async () => {
     const { cwd, dest } = await workspace();

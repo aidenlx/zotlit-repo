@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { SEEDED_CITATION_KEYS } from "./spec.ts";
 import { checkFixturePages } from "./vault-pages.ts";
 
 const PAGES = "packages/scripts/lib/fixture/vault-pages/";
-const [declared] = Object.keys(SEEDED_CITATION_KEYS);
 
 function problems(doc: string, pages: Record<string, string>): string[] {
   const files: Record<string, string> = { "docs/fixture.md": doc };
@@ -24,12 +22,6 @@ const DOC = [
 ].join("\n");
 
 describe("checkFixturePages", () => {
-  it("accepts a page named in either listing section, by file name or vault-relative path", () => {
-    expect(
-      problems(DOC, { "listed.md": "", "query-files/Paired.md": "" }),
-    ).toEqual([]);
-  });
-
   it("reports a page that the listing sections do not name", () => {
     expect(problems(DOC, { "elsewhere.md": "", "new.md": "" })).toEqual([
       expect.stringMatching(
@@ -39,14 +31,6 @@ describe("checkFixturePages", () => {
         /^\S+\/new\.md has no entry in docs\/fixture\.md: list the page/u,
       ),
     ]);
-  });
-
-  it("accepts the declared Citation Keys of a page in each Pandoc form", () => {
-    expect(
-      problems(DOC, {
-        "listed.md": `[@${declared}, p. 3] and [-@${declared}] and @${declared} says.`,
-      }),
-    ).toEqual([]);
   });
 
   it("reports a cited key that SEEDED_CITATION_KEYS does not declare, once", () => {

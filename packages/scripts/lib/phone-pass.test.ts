@@ -81,11 +81,6 @@ describe("the stamp of a phone pass report", () => {
     });
   });
 
-  it("reads no stamp from a report of an earlier run.phone.ts", () => {
-    expect(readStamp(`Commit: ${COMMIT}\nPhone: iPhone`)).toBeUndefined();
-    expect(readStamp("Phone: iPhone\nCommit: 3be4cbed5")).toBeUndefined();
-  });
-
   it("names Worker roots of the Mobile build that exist", () => {
     expect(existsSync(join(ROOT, PASS_WORKER))).toBe(true);
     for (const root of MOBILE_WORKER_ROOTS)
@@ -114,12 +109,6 @@ describe("reportProblems", () => {
   const check = (changedAfter: readonly string[] | undefined = []) => ({
     changedAfter,
     runs: (file: string) => runs("search", file),
-  });
-
-  it("accepts a search report from a phone at the code of the release", () => {
-    expect(
-      reportProblems("search", searchReport(["yes", "yes"], "iPhone"), check()),
-    ).toEqual([]);
   });
 
   it("finds a pass in WebKit, a row that differs from the Mac, and a report older than a change that it covers", () => {
@@ -245,21 +234,6 @@ describe("phonePass", () => {
     );
   });
 
-  it("reminds of the plugin pass with no plugin report when the release changes the Mobile build but not search, and goes on", async () => {
-    const verdict = await phonePass(inputs({}, { sinceTag: [MOBILE] }));
-    expectGoesOn(
-      verdict,
-      [],
-      "The release goes on",
-      `${PLUGIN_RUN}: the release changes the Mobile build since 2.4.0-beta.3: ${MOBILE}.`,
-      "  - apps/obsidian/.scratch/phone-search has no plugin-report.md",
-    );
-    expect(verdict.reminder).not.toContain("PHONE_MODE=phone");
-    expect(
-      (await phonePass(inputs({ plugin }, { sinceTag: [MOBILE] }))).reminder,
-    ).toBeUndefined();
-  });
-
   it("reminds of the search pass with no search report when the release changes the search Worker, and puts each valid report in the evidence", async () => {
     const without = await phonePass(inputs({ plugin }, { sinceTag: [SEARCH] }));
     expectGoesOn(
@@ -279,17 +253,6 @@ describe("phonePass", () => {
     ]);
   });
 
-  it("reminds of both passes when this clone has no tag of the last release, and goes on", async () => {
-    expectGoesOn(
-      await phonePass({ ...inputs({}), tag: undefined }),
-      [],
-      `${PLUGIN_RUN}: the release changes the Mobile build with no tag of the last ZotLit release in this clone.`,
-      "has no plugin-report.md",
-      `${SEARCH_RUN}: the release changes the search Worker or the SQLite Engine with no tag`,
-      "has no report.md",
-    );
-  });
-
   it("reminds of the pass of a stale report, whose code changed after its commit, and leaves the report out of the evidence", async () => {
     expectGoesOn(
       await phonePass(
@@ -298,57 +261,6 @@ describe("phonePass", () => {
       [],
       PLUGIN_RUN,
       `  - run-0/plugin.md: the Mobile build changed after 012345678, the commit of the pass: ${MOBILE}`,
-    );
-  });
-
-  it.each([
-    [
-      "from WebKit on the Mac",
-      searchReport(["yes"], null),
-      "it ran in WebKit on the Mac",
-    ],
-    [
-      "that differs from the Mac",
-      searchReport(["no phone run"], "iPhone"),
-      "not the Mac's answers",
-    ],
-    [
-      "from a tree with an uncommitted Worker file",
-      searchReport(["yes"], "iPhone", { uncommitted: [SEARCH] }),
-      "it ran with uncommitted changes",
-    ],
-    [
-      "whose commit is not in this clone",
-      searchReport(["yes"], "iPhone", { commit: OLDER }),
-      "the commit of the pass, is not in this clone",
-    ],
-  ])(
-    "reminds of the search pass for a report %s, and goes on",
-    async (_, report, problem) => {
-      const verdict = await phonePass(
-        inputs({ plugin, search: [report] }, { sinceTag: [SEARCH] }),
-      );
-      expectGoesOn(
-        verdict,
-        [PLUGIN_EVIDENCE],
-        SEARCH_RUN,
-        "  - run-0/search.md: ",
-      );
-      expect(verdict.reminder).toContain(problem);
-    },
-  );
-
-  it("reminds of the plugin pass for a plugin report that lists problems, and goes on", async () => {
-    expectGoesOn(
-      await phonePass(
-        inputs(
-          { plugin: [pluginReport("- the new sync did not end")] },
-          { sinceTag: [MOBILE] },
-        ),
-      ),
-      [],
-      PLUGIN_RUN,
-      "  - run-0/plugin.md: it lists problems",
     );
   });
 

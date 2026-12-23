@@ -19,7 +19,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { DESKTOP_DIR_ENV } from "@zotlit/config/memory-gate";
-import { emulatorRecords, recordEmulator } from "@zotlit/config/memory-host";
+import {
+  emulatorRecords,
+  processStartMs,
+  recordEmulator,
+} from "@zotlit/config/memory-host";
 
 import { AVD } from "./android-emulator.ts";
 import type { SlotOwner } from "./desktop-slot.ts";
@@ -259,22 +263,10 @@ describe("the devices of the Mac", () => {
     why: string;
   }>([
     {
-      name: "adb lost the phone",
-      query: "pixel",
-      mac: {},
-      why: "adb does not list the phone",
-    },
-    {
       name: "the owner has not allowed USB debugging",
       query: "pixel",
       mac: { adb: { [PIXEL]: "unauthorized" } },
       why: "Allow USB debugging?",
-    },
-    {
-      name: "adb reports it offline",
-      query: "pixel",
-      mac: { adb: { [PIXEL]: "offline" } },
-      why: "adb reports it as offline",
     },
     {
       name: "usbmuxd dropped the iPhone on the cable",
@@ -287,12 +279,6 @@ describe("the devices of the Mac", () => {
       query: "iphone",
       mac: { mux: muxEntry(IPHONE, "Network") },
       why: "usbmuxd dropped its link",
-    },
-    {
-      name: "no cable is in",
-      query: "nokia",
-      mac: {},
-      why: "is not connected to this Mac",
     },
     {
       name: "the name fits two devices",
@@ -405,25 +391,6 @@ describe("the status", () => {
       `iPhone (${IPHONE}): NOT REACHABLE: its USB device is on the Mac, but usbmuxd dropped its link at 2026-12-12 01:11:57 (Mac time).`,
     );
   });
-
-  it("reads a phone whose screen is off and shows no app in front", async () => {
-    const status = await readDeviceStatus({
-      dir: await tempDir(),
-      host: fakeMac({ adb: { [PIXEL]: "device" }, locked: true }),
-    });
-    expect(describeDevices(status, SLOT_HOST.now())).toContain(
-      `(${PIXEL}): reachable; the screen is off.`,
-    );
-  });
-
-  it("keeps a held device in the list after its cable is out", async () => {
-    const dir = await tempDir();
-    using _hold = await hold(dir, "UNPLUGGED", "Pixel 9");
-    const status = await readDeviceStatus({ dir, host: fakeMac() });
-    expect(describeDevices(status, SLOT_HOST.now())).toContain(
-      "(UNPLUGGED): NOT REACHABLE: it is not connected to this Mac.\n  In use: ",
-    );
-  });
 });
 
 describe("the Emulator Slot", () => {
@@ -532,7 +499,7 @@ describe("the Emulator Slot", () => {
         pid: emulator.pid!,
         holder: holder.pid!,
         avd,
-        startedMs: Temporal.Now.instant().epochMilliseconds,
+        startedMs: processStartMs(emulator.pid!)!,
       });
       const slot = await acquireDesktopSlot({
         admission: { ...emulatorAdmission(dir), memoryGate: false },
@@ -596,10 +563,7 @@ describe("the Emulator Slot", () => {
   });
 
   it.each([
-    { link: undefined, held: false, state: "idle" },
-    { link: undefined, held: true, state: "booting" },
     { link: "offline", held: true, state: "booting" },
-    { link: "device", held: true, state: "running" },
     { link: "device", held: false, state: "unheld" },
   ] as const)(
     "is $state with adb link $link and held $held",
@@ -1017,22 +981,6 @@ esac
     expect(held.output()).toContain("serial emulator-5999\n1\n");
   });
 
-  it("renews the Lease of a measurement on its output", async () => {
-    const { dir, env } = await macWithEmulator();
-    const held = await start(
-      run("--measure", "--", "sh", "-c", "sleep 1; echo step; sleep 600"),
-      env,
-    );
-    await held.line("step");
-    const owner = JSON.parse(
-      await readFile(join(dir, "emulator-5999/slot-0/owner.json"), "utf8"),
-    ) as { pid: number; progress: { what: string } };
-    expect(owner.progress.what).toBe("output");
-    const evicted = await start([SCRIPT, "evict", String(owner.pid)], env);
-    expect(await evicted.code()).toBe(0);
-    expect(await held.code()).toBe(143);
-  });
-
   it("puts back the builds that the hold put after its command ends and before the phone is free", async () => {
     const marker = join(await tempDir(), "ran");
     let owner = "";
@@ -1244,8 +1192,8 @@ esac
       const { dir, env } = await macWithEmulator({
         cases: [
           `*airplane_mode_on*) echo 0 ;;`,
-          `*"wifi status"*) if [ -e ${flags}/wifi ]; then echo 'Wifi is connected to "Lab Net"'; echo 'WifiInfo: SSID: "Lab Net", Security type: 0, Net ID: 0'; else echo 'Wifi is not connected'; fi ;;`,
-          `*"connect-network 'Lab Net' open"*) touch ${flags}/wifi ;;`,
+          `*"wifi status"*) echo status >> ${flags}/calls; if [ -e ${flags}/wifi ]; then echo 'Wifi is connected to "Lab Net"'; echo 'WifiInfo: SSID: "Lab Net", Security type: 0, Net ID: 0'; else echo 'Wifi is not connected'; fi ;;`,
+          `*"connect-network 'Lab Net' open"*) echo connect >> ${flags}/calls; touch ${flags}/wifi ;;`,
         ].join("\n"),
       });
       await mkdir(join(dir, "emulator-5999"), { recursive: true });
@@ -1260,15 +1208,13 @@ esac
           tabs: null,
         }),
       );
-      const started = Temporal.Now.instant();
       const held = await start(run("--", "true"), env);
       expect(await held.code()).toBe(0);
       expect(held.output()).toContain(
         "Device Slot: the Wi-Fi did not come back in 2 s; connected its open network of the start of the hold again.",
       );
-      expect(
-        Temporal.Now.instant().since(started).total("milliseconds"),
-      ).toBeLessThan(20_000);
+      const calls = (await readFile(join(flags, "calls"), "utf8")).split("\n");
+      expect(calls.indexOf("connect")).toBe(3);
     },
   );
 

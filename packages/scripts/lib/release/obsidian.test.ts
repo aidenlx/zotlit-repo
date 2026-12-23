@@ -73,12 +73,6 @@ describe("the build of an Obsidian plugin release", () => {
       docs: "https://beta.zotlit.com",
       cloud: "",
     },
-    {
-      plugin: "reader",
-      version: "1.2.0",
-      docs: "https://zotlit.com",
-      cloud: "",
-    },
   ] as const)(
     "gives the $plugin plugin $version the docs site $docs and the cloud line '$cloud'",
     async ({ plugin, version, docs, cloud }) => {

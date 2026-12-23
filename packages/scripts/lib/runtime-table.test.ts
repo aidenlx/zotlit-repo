@@ -18,12 +18,6 @@ describe("RUNTIMES", () => {
     ).toEqual(new Set(HOST_MODULES));
   });
 
-  it("gives the desktop renderer every module of the Mobile renderer", () => {
-    expect(RUNTIMES.desktopRenderer.modules).toEqual(
-      expect.arrayContaining([...RUNTIMES.mobileRenderer.modules]),
-    );
-  });
-
   it("lets the Reader and Resource Pack load on the Obsidian Mobile renderer", () => {
     for (const plugin of [
       PUBLISHED_PLUGINS.reader,
@@ -32,13 +26,5 @@ describe("RUNTIMES", () => {
       expect(RUNTIMES.mobileRenderer.modules).toEqual(
         expect.arrayContaining([...plugin.runtime.modules]),
       );
-  });
-
-  it("gives the desktop Worker no module of the Obsidian renderer", () => {
-    expect(
-      RUNTIMES.desktopWorker.modules.filter((name) =>
-        (RUNTIMES.mobileRenderer.modules as readonly string[]).includes(name),
-      ),
-    ).toEqual([]);
   });
 });

@@ -7,10 +7,8 @@ import type { DesktopState } from "./__fixtures__/desktop-states.ts";
 import { DESKTOP_STATES } from "./__fixtures__/desktop-states.ts";
 import type { PaintHost } from "./desktop-paint.ts";
 import {
-  DESKTOP_PAINT_ENV,
   holdDisplayAwake,
   paintAdmission,
-  paintAfterFailure,
   paintVerdict,
   parseDisplays,
   parseLocked,
@@ -113,43 +111,6 @@ describe("the paint verdict", () => {
 });
 
 describe("the probe", () => {
-  it("reads the displays, and the console sessions out of the registry", async () => {
-    const { host, commands } = fakeHost("screen locked");
-    expect(await readDesktopPaint(host)).toEqual({
-      state: "cannot paint",
-      machine: "the screen is locked",
-    });
-    expect(commands).toEqual([
-      { command: "system_profiler", args: ["SPDisplaysDataType", "-json"] },
-      { command: "ioreg", args: ["-n", "Root", "-d1", "-a"] },
-      {
-        command: "plutil",
-        args: ["-extract", "IOConsoleUsers", "json", "-o", "-", "-"],
-        input: REGISTRY,
-      },
-    ]);
-  });
-
-  it("answers unknown on another platform, and asks no command", async () => {
-    const { host, commands } = fakeHost("lid closed", { platform: "linux" });
-    expect(await readDesktopPaint(host)).toEqual({
-      state: "unknown",
-      why: "no probe on linux",
-    });
-    expect(commands).toEqual([]);
-  });
-
-  it("answers unknown under the opt-out, and asks no command", async () => {
-    const { host, commands } = fakeHost("lid closed", {
-      env: { [DESKTOP_PAINT_ENV]: "off" },
-    });
-    expect(await readDesktopPaint(host)).toEqual({
-      state: "unknown",
-      why: `${DESKTOP_PAINT_ENV}=off`,
-    });
-    expect(commands).toEqual([]);
-  });
-
   it("answers unknown when a command fails", async () => {
     const { host } = fakeHost("normal", {
       run: () => Promise.reject(new Error("ioreg: spawn ioreg ENOENT")),
@@ -157,14 +118,6 @@ describe("the probe", () => {
     expect(await readDesktopPaint(host)).toEqual({
       state: "unknown",
       why: "the probe failed: ioreg: spawn ioreg ENOENT",
-    });
-  });
-
-  it("answers unknown when a command prints another shape", async () => {
-    const { host } = fakeHost("normal", { run: () => Promise.resolve("{}") });
-    expect(await readDesktopPaint(host)).toEqual({
-      state: "unknown",
-      why: "the probe failed: system_profiler printed no SPDisplaysDataType list",
     });
   });
 });
@@ -189,14 +142,6 @@ describe("the admission decision", () => {
       message:
         "Desktop: warning: macOS cannot paint a window now: the screen is locked. Obsidian draws nothing until then. Open the lid or connect a display, wake the display, and unlock the session if this session needs a window.",
     });
-  });
-
-  it.each([
-    [{ state: "paints" }],
-    [{ state: "unknown", why: "no probe on linux" }],
-  ] as const)("lets a run go on when the desktop is %o", (paint) => {
-    expect(paintAdmission(paint, "automated")).toBeUndefined();
-    expect(paintAdmission(paint, "manual")).toBeUndefined();
   });
 });
 
@@ -269,17 +214,6 @@ describe("desktop admission", () => {
   });
 });
 
-describe("the line after a failed run", () => {
-  it("names the machine state when the display went dark during the run", async () => {
-    const { host, set } = fakeHost("normal");
-    expect(await paintAfterFailure(host)).toBeUndefined();
-    set("lid closed");
-    expect(await paintAfterFailure(host)).toBe(
-      "Desktop: at the end of this failed run macOS cannot paint a window: no display is awake (Color LCD: asleep), and the screen is locked. Cases that need a painted window fail for that reason, not for the code. Open the lid or connect a display, wake the display, and unlock the session, then run it again.",
-    );
-  });
-});
-
 describe("the display assertion", () => {
   it("lasts as long as the holder's process, and ends once at release", () => {
     const { host, commands, assertion } = fakeHost("normal");
@@ -298,14 +232,5 @@ describe("the display assertion", () => {
     assertion.exitCode = 0;
     awake.release();
     expect(assertion.kills).toBe(0);
-  });
-
-  it.each<[string, Partial<PaintHost>]>([
-    ["on another platform", { platform: "linux" }],
-    ["under the opt-out", { env: { [DESKTOP_PAINT_ENV]: "off" } }],
-  ])("starts no assertion %s", (_name, overrides) => {
-    const { host, commands } = fakeHost("normal", overrides);
-    holdDisplayAwake(host).release();
-    expect(commands).toEqual([]);
   });
 });

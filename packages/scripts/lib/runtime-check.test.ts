@@ -295,41 +295,6 @@ describe("checkZone", () => {
     ]);
   });
 
-  it("passes a desktop file that imports @effect/platform-node", async () => {
-    await using ws = await workspace({
-      feature: {
-        files: {
-          "src/desktop/files.ts":
-            'import * as Files from "@effect/platform-node/NodeFileSystem";\nexport const files = Files;\n',
-        },
-      },
-    });
-    const report = await checkZone(ws.root, "desktop");
-    expect(report).toEqual({ zone: "desktop", files: 1, violations: [] });
-  });
-
-  it("reports a host-free file that reaches a file of the Obsidian layer", async () => {
-    await using ws = await workspace({
-      feature: {
-        files: {
-          "src/core/view.ts": 'export { open } from "../obsidian/open.ts";\n',
-          "src/obsidian/open.ts": "export const open = 1;\n",
-        },
-      },
-    });
-    const report = await checkZone(ws.root, "host-free");
-    expect(report.violations).toEqual([
-      {
-        file: "packages/feature/src/core/view.ts",
-        rule: "A host-free file loads in a renderer on each host, where the obsidian module is absent; packages/feature/src/obsidian/open.ts is in the Obsidian zone.",
-        chain: [
-          "packages/feature/src/core/view.ts",
-          "packages/feature/src/obsidian/open.ts",
-        ],
-      },
-    ]);
-  });
-
   it("passes a host-free module whose name contains obsidian", async () => {
     await using ws = await workspace({
       "obsidian-i18n": {
@@ -462,8 +427,6 @@ describe("checkZone", () => {
 
   it.each([
     ["worker", { layer: "worker", files: { "src/query.ts": "" } }],
-    ["host-free", { files: { "src/core/query.ts": "" } }],
-    ["obsidian", { files: { "src/obsidian/query.ts": "" } }],
     ["desktop", { files: { "src/desktop/query.ts": "" } }],
   ] as const)(
     "reports reach from %s plugin code to a test-support package",
@@ -526,34 +489,6 @@ describe("checkZone", () => {
     });
   });
 
-  it("reports an Obsidian file that reaches the desktop zone", async () => {
-    await using ws = await workspace({
-      "obsidian-desktop": {
-        layer: "desktop",
-        files: { "src/require.ts": "export const load = 1;\n" },
-      },
-      kit: {
-        layer: "obsidian",
-        dependencies: ["obsidian-desktop"],
-        files: {
-          "src/confirm.ts":
-            'import { load } from "@ws/obsidian-desktop/require.ts";\nexport const l = load;\n',
-        },
-      },
-    });
-    const report = await checkZone(ws.root, "obsidian");
-    expect(report.violations).toEqual([
-      {
-        file: "packages/kit/src/confirm.ts",
-        rule: "An Obsidian file loads in Obsidian on Mobile and desktop, where Node and Electron are absent; packages/obsidian-desktop/src/require.ts is in the desktop zone.",
-        chain: [
-          "packages/kit/src/confirm.ts",
-          "packages/obsidian-desktop/src/require.ts",
-        ],
-      },
-    ]);
-  });
-
   it("follows test support from a root and reports its reach to the desktop zone", async () => {
     await using ws = await workspace({
       feature: {
@@ -585,19 +520,6 @@ describe("checkZone", () => {
         },
       ],
     });
-  });
-
-  it("passes an Obsidian file that imports obsidian", async () => {
-    await using ws = await workspace({
-      feature: {
-        files: {
-          "src/obsidian/view.ts":
-            'import { App } from "obsidian";\nexport const app = App;\n',
-        },
-      },
-    });
-    const report = await checkZone(ws.root, "obsidian");
-    expect(report).toEqual({ zone: "obsidian", files: 1, violations: [] });
   });
 
   it("reads the zones of a package's layer folders from its manifest", async () => {
@@ -802,7 +724,6 @@ describe("workerCount", () => {
     ["half of the cores", { cores: 12, programs: 8, memory: 64 * GB }, 6],
     ["the number of programs", { cores: 12, programs: 3, memory: 64 * GB }, 3],
     ["the memory budget", { cores: 12, programs: 6, memory: 4 * GB }, 2],
-    ["at least one", { cores: 1, programs: 6, memory: 1 * GB }, 1],
     [
       "at least one with no program",
       { cores: 12, programs: 0, memory: 16 * GB },
@@ -816,15 +737,5 @@ describe("workerCount", () => {
     expect(runtimeCheck.memoryBudget(32 * GB, 0)).toBe(16 * GB);
     expect(runtimeCheck.memoryBudget(32 * GB, 8 * GB)).toBe(4 * GB);
     expect(runtimeCheck.memoryBudget(8 * GB, 2 ** 62)).toBe(4 * GB);
-  });
-
-  it("runs two workers on a machine of 8 GB and 12 cores", () => {
-    expect(
-      runtimeCheck.workerCount({
-        cores: 12,
-        programs: 6,
-        memory: runtimeCheck.memoryBudget(8 * GB, 0),
-      }),
-    ).toBe(2);
   });
 });

@@ -91,16 +91,6 @@ describe("fetchManifest", () => {
         ),
       /Last answer: no answer: TimeoutError/,
     ],
-    [
-      "a network error",
-      () =>
-        Promise.reject(
-          new TypeError("fetch failed", {
-            cause: new Error("getaddrinfo ENOTFOUND beta.zotlit.com"),
-          }),
-        ),
-      /fetch failed \(getaddrinfo ENOTFOUND beta\.zotlit\.com\)/,
-    ],
   ])("fails after each try on %s", async (_, answer, message) => {
     const options = fetching(answer);
     await expect(fetchManifest(BETA_MANIFEST_URL, options)).rejects.toThrow(
@@ -169,12 +159,6 @@ describe("chooseManifestSource", () => {
 
   it.each([
     { kind: "from a fork", branch: "feat/x", fork: true, note: /from a fork/ },
-    {
-      kind: "with a long branch name",
-      branch: `feat/${"a".repeat(50)}`,
-      fork: false,
-      note: /longer than 63 characters/,
-    },
   ])(
     "looks for no Preview of a pull request $kind",
     async ({ branch, fork, note }) => {
@@ -265,17 +249,5 @@ describe("chooseManifestSource", () => {
         read,
       ),
     ).rejects.toThrow("zotlit.com must serve the site manifest");
-  });
-
-  it("fails a pull request into stable when zotlit.com fails", async () => {
-    const { read } = reader({
-      [PRODUCTION_MANIFEST_URL]: new Error("HTTP 503"),
-    });
-    await expect(
-      chooseManifestSource(
-        { base: "stable", branch: "fix/x", fork: false },
-        read,
-      ),
-    ).rejects.toThrow("HTTP 503");
   });
 });

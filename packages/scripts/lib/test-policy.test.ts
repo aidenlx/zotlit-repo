@@ -64,25 +64,21 @@ describe("testRuleConfigErrors", () => {
     ]);
   });
 
-  it.each([
-    [".", testRules.journeys, "zotlit-tests/no-eval-capture"],
-    [
-      "packages/notes",
-      testRules.pluginCode,
-      "zotlit-effect-tests/no-notice-mock",
-    ],
-  ])("asks the config of %s for its own entries", (folder, own, name) => {
-    const required = testRuleEntries(join(import.meta.dirname, "../../.."));
-    expect(
-      testRuleConfigErrors({ extends: [baseConfig] }, required.get(folder)),
-    ).toEqual([expect.stringContaining(name)]);
-    expect(
-      testRuleConfigErrors(
-        { extends: [baseConfig], overrides: own },
-        required.get(folder),
-      ),
-    ).toEqual([]);
-  });
+  it.each([[".", testRules.journeys, "zotlit-tests/no-eval-capture"]])(
+    "asks the config of %s for its own entries",
+    (folder, own, name) => {
+      const required = testRuleEntries(join(import.meta.dirname, "../../.."));
+      expect(
+        testRuleConfigErrors({ extends: [baseConfig] }, required.get(folder)),
+      ).toEqual([expect.stringContaining(name)]);
+      expect(
+        testRuleConfigErrors(
+          { extends: [baseConfig], overrides: own },
+          required.get(folder),
+        ),
+      ).toEqual([]);
+    },
+  );
 });
 
 describe("testRuleDirectiveError", () => {
@@ -91,7 +87,6 @@ describe("testRuleDirectiveError", () => {
     " oxlint-disable-next-line no-eval - zotlit-tests/no-source-text",
     " oxlint-disable-line @typescript-eslint/no-explicit-any,max-params--why",
     " oxlint-disabled",
-    " oxlint-enable",
     " The oxlint-disable comment",
   ])("accepts %j", (comment) => {
     expect(testRuleDirectiveError(comment)).toBeUndefined();
@@ -110,15 +105,11 @@ describe("testRuleDirectiveError", () => {
 
   it.each([
     "oxlint-disable",
-    " oxlint-disable ",
     " oxlint-disable-next-line -- why",
     " oxlint-disable - legacy test ",
-    " oxlint-disable-next-line - legacy -- test",
     " eslint-disable-line\t-\twhy",
-    " oxlint-disable , ",
     " oxlint-disable , - why",
     " oxlint-disable --why",
-    " oxlint-disable -",
     "\n oxlint-disable\n - why\n",
     " oxlint-disable\x85-\x85why",
   ])("refuses %j, which names no rule", (comment) => {

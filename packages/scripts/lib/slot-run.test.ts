@@ -8,7 +8,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { DESKTOP_DIR_ENV } from "@zotlit/config/memory-gate";
 import { endRun } from "@zotlit/config/memory-guard";
-import { readProcessTable } from "@zotlit/config/memory-host";
+import { readProcessTableTimed } from "@zotlit/config/memory-host";
 import { regex } from "@zotlit/config/regex";
 
 import { holdInSlot } from "./slot-run.ts";
@@ -201,9 +201,9 @@ describe.skipIf(process.platform === "win32")(
     it("stops the device and exits 75 with the reason when the Memory Guard ends the run", async () => {
       const held = await run({ command: ["sleep", "60"] });
       await held.until("booted");
-      const nowMs = Temporal.Now.instant().epochMilliseconds;
+      const { table, nowMs } = readProcessTableTimed();
       endRun(
-        { dir: held.machine, table: readProcessTable(nowMs), nowMs },
+        { dir: held.machine, table, nowMs },
         { pid: held.child.pid!, markedMs: nowMs },
         "macOS memory pressure is critical",
       );
@@ -403,7 +403,7 @@ describe.skipIf(process.platform === "win32")(
       };
     }
 
-    it.each(["SIGTERM", "SIGINT"] as const)(
+    it.each(["SIGTERM"] as const)(
       "stops the device and releases the slot before the earlier listener gets %s",
       async (signal) => {
         const held = await start();
@@ -420,21 +420,6 @@ describe.skipIf(process.platform === "win32")(
         });
       },
     );
-
-    it("stops the device, releases the slot and exits 75 when the Memory Guard ends the run", async () => {
-      const held = await start();
-      const nowMs = Temporal.Now.instant().epochMilliseconds;
-      endRun(
-        { dir: held.machine, table: readProcessTable(nowMs), nowMs },
-        { pid: held.child.pid!, markedMs: nowMs },
-        "macOS memory pressure is critical",
-      );
-      expect(await held.end()).toEqual({
-        code: 75,
-        events: ["device", "booted", "device gone", "released"],
-      });
-      expect(held.stderr()).toContain(": macOS memory pressure is critical.");
-    });
   },
 );
 

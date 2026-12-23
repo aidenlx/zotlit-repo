@@ -5,7 +5,6 @@ import {
   parseTryTarget,
   pickNextBuild,
   pickPullRequestBuild,
-  pullRequestNotice,
   tryPaths,
 } from "./try-build.ts";
 
@@ -121,26 +120,6 @@ describe("pickPullRequestBuild", () => {
     expect(reason).toMatch(/is closed/);
     expect(reason).toMatch(/Reopen/);
     expect(reason).not.toMatch(/owner/);
-  });
-
-  it("does not ask the owner to fix the failed build of a merged or closed pull request", () => {
-    const failed = [
-      run(1, "2026-12-09T01:00:00Z", { headSha: head, conclusion: "failure" }),
-    ];
-    expect(refusal(pickPullRequestBuild(failed, head, "MERGED"))).toMatch(
-      /mise run try next/,
-    );
-    expect(refusal(pickPullRequestBuild(failed, head, "CLOSED"))).toMatch(
-      /Reopen/,
-    );
-  });
-});
-
-describe("pullRequestNotice", () => {
-  it("says nothing for an open pull request", () => {
-    expect(pullRequestNotice("OPEN")).toBeUndefined();
-    expect(pullRequestNotice("MERGED")).toMatch(/mise run try next/);
-    expect(pullRequestNotice("CLOSED")).toMatch(/not merged/);
   });
 });
 

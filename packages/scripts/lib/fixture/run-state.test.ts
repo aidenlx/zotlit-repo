@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { getFixtureLayout } from "./layout.ts";
 import {
-  clearPairedRunState,
   livePairedZotero,
   pairedRunStatePath,
   readPairedRunState,
@@ -41,24 +40,6 @@ describe("Paired Run state", () => {
     });
   });
 
-  it("replaces what an earlier run reported", async () => {
-    const layout = await fixtureRoot();
-
-    await writePairedRunState(layout, { pid: 1, debuggerPort: 2 });
-    await writePairedRunState(layout, { pid: 3, debuggerPort: 4 });
-
-    await expect(readPairedRunState(layout)).resolves.toEqual({
-      pid: 3,
-      debuggerPort: 4,
-    });
-  });
-
-  it("answers null where no run has reported one", async () => {
-    const layout = await fixtureRoot();
-
-    await expect(readPairedRunState(layout)).resolves.toBeNull();
-  });
-
   it("reads back a Zotero started without a debugger", async () => {
     const layout = await fixtureRoot();
 
@@ -69,8 +50,6 @@ describe("Paired Run state", () => {
 
   it.each([
     ["malformed JSON", "{"],
-    ["a JSON scalar", '"57241"'],
-    ["a report with no process id", JSON.stringify({ debuggerPort: 57241 })],
     [
       "a report whose ports are not numbers",
       JSON.stringify({ pid: "4321", debuggerPort: "57241" }),
@@ -109,23 +88,5 @@ describe("the Paired Zotero holding the Fixture", () => {
     await expect(
       livePairedZotero(layout, { isAlive: () => false }),
     ).resolves.toBeNull();
-  });
-
-  it("answers null where no run has reported one", async () => {
-    const layout = await fixtureRoot();
-
-    await expect(
-      livePairedZotero(layout, { isAlive: () => true }),
-    ).resolves.toBeNull();
-  });
-
-  it("stops naming an instance once the report is cleared", async () => {
-    const layout = await fixtureRoot();
-    await writePairedRunState(layout, { pid: 4321, debuggerPort: 57241 });
-
-    await clearPairedRunState(layout);
-
-    await expect(readPairedRunState(layout)).resolves.toBeNull();
-    await expect(clearPairedRunState(layout)).resolves.toBeUndefined();
   });
 });

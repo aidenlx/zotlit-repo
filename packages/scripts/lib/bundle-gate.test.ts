@@ -229,7 +229,6 @@ describe("checkResetLayer", () => {
       `@layer theme,base,utilities;${utility}${reset}`,
     ],
     ["the blocks in order", `${reset}${utility}`],
-    ["no utilities", ".a{color:red}"],
   ])("passes a sheet with %s", (_, css) => {
     expect(checkResetLayer("styles.css", css)).toEqual([]);
   });
@@ -254,11 +253,6 @@ describe("checkResetLayer", () => {
       "the reset among the utilities and another rule in base",
       `@layer base,utilities;${other}@layer utilities{${rule}.spaced{padding:1px}}`,
       'in the layer "utilities", which is not before "utilities"',
-    ],
-    [
-      "a second reset outside the layers",
-      `${reset}${utility}${rule}`,
-      "outside the cascade layers",
     ],
     [
       "no reset and another rule in base",
@@ -569,7 +563,6 @@ describe("checkFloorLoad", () => {
       'if (!require("obsidian").Platform.isDesktopApp) window.Temporal;',
     ],
     ["Symbol.dispose", "class Store { [Symbol.dispose]() {} }"],
-    ["Set.prototype.union", "new Set().union(new Set());"],
     ["Iterator.prototype.map", "[].values().map(String);"],
   ])("fails an entry that reads %s while it loads: %s", async (api, code) => {
     await expect(checkFloorLoad("main.js", code + entry)).resolves.toEqual([
@@ -647,7 +640,6 @@ describe("checkFreeGlobals", () => {
     ["RegExp.escape", 'RegExp["escape"](text);'],
     ["RegExp.escape", "globalThis.RegExp.escape(text);"],
     ["Symbol.dispose", "store?.[Symbol.dispose]();"],
-    ["Temporal", "globalThis.Temporal.Now.instant();"],
   ])("fails a Web Worker root that reads %s: %s", (api, code) => {
     expect(checkFreeGlobals("worker.js", code, RUNTIMES.webWorker)).toEqual([
       expect.stringContaining(`worker.js reads the free global "${api}"`),

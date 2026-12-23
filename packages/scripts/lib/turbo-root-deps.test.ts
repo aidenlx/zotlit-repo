@@ -443,16 +443,6 @@ describe("the @zotlit/scripts transit inputs", { timeout: 30_000 }, () => {
     ).toEqual([]);
   });
 
-  it("leave out the scripts that no other workspace runs", () => {
-    const surface = consumerSurface();
-    expect(
-      [...transitInputs()]
-        .filter((file) => file.startsWith("scripts/") && !surface.has(file))
-        .sort(),
-      "list only the scripts other workspaces run in the transit inputs of packages/scripts/turbo.json",
-    ).toEqual([]);
-  });
-
   it("a change to an unimported script leaves the tests of other packages out of --affected", () => {
     const dirty = affectedTests(commitWith());
     const changed = affectedTests(

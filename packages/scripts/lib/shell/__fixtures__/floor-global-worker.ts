@@ -1,1 +1,1 @@
-export const startedAt = Temporal.Now.instant();
+export const startedAt = Temporal.Instant.fromEpochMilliseconds(0);

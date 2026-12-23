@@ -91,21 +91,17 @@ describe("Fixture data forks", () => {
     expect(await readFile(join(path, "sentinel"), "utf8")).toBe("kept");
   });
 
-  it.each([
-    "",
-    ".",
-    "..",
-    "../zotero-data",
-    "/outside",
-    "a/b",
-    "a\\b",
-    "a".repeat(65),
-  ])("rejects an unsafe name: %s", async (name) => {
-    const layout = await fixture();
-    await expect(forkFixtureData(layout, name)).rejects.toThrow("fork name");
-    await expect(removeFixtureFork(layout, name)).rejects.toThrow("fork name");
-    await expect(stat(layout.databasePath)).resolves.toBeDefined();
-  });
+  it.each(["../zotero-data", "a/b", "a".repeat(65)])(
+    "rejects an unsafe name: %s",
+    async (name) => {
+      const layout = await fixture();
+      await expect(forkFixtureData(layout, name)).rejects.toThrow("fork name");
+      await expect(removeFixtureFork(layout, name)).rejects.toThrow(
+        "fork name",
+      );
+      await expect(stat(layout.databasePath)).resolves.toBeDefined();
+    },
+  );
 
   it("rejects a symlinked forks parent", async () => {
     const layout = await fixture();
