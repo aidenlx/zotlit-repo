@@ -40,7 +40,10 @@ import {
   resolveLibraryScope,
   selectorKey,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
-import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
+import type {
+  LibraryScope,
+  LibrarySelector,
+} from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
   DecodedQuery,
   NamedLibraries,
@@ -78,10 +81,12 @@ import type { Reply } from "./render.ts";
 import { engineReply, warningReply, formulaReplies } from "./render.ts";
 import type { WordSearch } from "./search-help.ts";
 import { SEARCH_HELP } from "./search-help.ts";
+import { readSearchValues } from "./search-values.ts";
 import type {
   QueryAnswer,
   QueryCommand,
   QueryCustomFieldsCommand,
+  QuerySearchValuesCommand,
   QueryViewCommand,
   QueryViewReply,
 } from "./worker-protocol.ts";
@@ -285,10 +290,7 @@ function runQuery<A, E, R>(
       limit: decoded.limit,
       countMode: "at-least",
       context: decoded.context,
-      libraries: available.map(({ libraryID, selector }) => ({
-        libraryID,
-        groupID: selector.type === "group" ? selector.groupID : null,
-      })),
+      libraries: available.map(queryLibrary),
     };
     return yield* consumeQuery(
       CLI_DATASETS[decoded.from].dataset,
@@ -332,6 +334,32 @@ export function answerCustomFields(
   );
 }
 
+export function answerSearchValues(
+  job: QuerySearchValuesCommand & { scope: LibraryScope },
+): Effect.Effect<QueryAnswer, never, ItemQueryDatabase> {
+  const { command, searchValues } = job;
+  return Effect.gen(function* () {
+    const available = yield* targetLibraries(null, job.scope);
+    const values = yield* readSearchValues(
+      searchValues,
+      available.map(queryLibrary),
+    ).pipe(Effect.provideService(AttachmentFileResolver, null));
+    return {
+      command,
+      searchValues: { kind: "result" as const, values },
+    };
+  }).pipe(
+    Effect.catch((failed) =>
+      Effect.as(failureDiagnostic(failed, undefined), {
+        command,
+        searchValues: { kind: "failed" as const },
+      }),
+    ),
+    Effect.catchDefect((defect) => dieOfDefect(defect)),
+    Effect.annotateLogs({ searchValues: searchValues.key }),
+  );
+}
+
 export type AnswerViewJob = QueryViewCommand & {
   scope: LibraryScope;
   uses?: Readonly<Record<string, number>>;
@@ -360,13 +388,10 @@ export function answerView(
       onFormulaFault: "leave-out",
       sort: view.sort,
       limit: view.limit ?? null,
-      matchesShown: view.matchesShown,
+      otherMatchesShown: view.otherMatchesShown,
       countMode: view.countMode,
       context: view.context,
-      libraries: available.map(({ libraryID, selector }) => ({
-        libraryID,
-        groupID: selector.type === "group" ? selector.groupID : null,
-      })),
+      libraries: available.map(queryLibrary),
     };
     const libraries = available.map(({ selector, name }) =>
       selector.type === "group" ? { ...selector, name: name ?? "" } : selector,
@@ -468,6 +493,17 @@ function collectView(
     ),
   };
 }
+
+const queryLibrary = ({
+  libraryID,
+  selector,
+}: {
+  readonly libraryID: number;
+  readonly selector: LibrarySelector;
+}) => ({
+  libraryID,
+  groupID: selector.type === "group" ? selector.groupID : null,
+});
 
 const targetLibraries = Effect.fnUntraced(function* (
   named: NamedLibraries | null,

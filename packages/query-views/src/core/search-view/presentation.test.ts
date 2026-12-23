@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 
 import type { Paper, SearchViewState, Shown } from "./model.ts";
+import { askOf } from "./model.ts";
 import {
   fieldLine,
   indexLine,
@@ -64,7 +65,7 @@ const paper = (over: Partial<Paper> = {}): Paper => ({
 });
 
 const shown = (over: Partial<Shown> = {}): Shown => ({
-  ask: { text: "attention", kinds: [], sort: "relevance" },
+  ask: askOf({ typed: "attention", kinds: [], sort: "relevance" }),
   papers: [paper()],
   search: searchOf([items(), units()]),
   matched: 1,
@@ -82,7 +83,7 @@ const answered = (of: Shown): SearchViewState => ({
 });
 const faulted = (of: Shown): SearchViewState => ({
   _tag: "Faulted",
-  ask: { ...of.ask, text: "year:20x5" },
+  ask: askOf({ ...of.ask, typed: "year:20x5" }),
   fault: searchFault("year:20x5")!,
   shown: of,
 });
@@ -102,7 +103,6 @@ describe("indexLine", () => {
       "updating and building": line(items(UPDATING), units(BUILDING)),
       "building and unavailable": line(items(BUILDING), units(UNAVAILABLE)),
       "reading PDFs": line(items(), units(), pages(BUILDING)),
-      "more PDF pages": line(items(), units(), { ...pages(), cut: true }),
       "no PDF search": line(items(), units(), pages(UNAVAILABLE)),
     }).toEqual({
       ready: null,
@@ -112,7 +112,6 @@ describe("indexLine", () => {
       "updating and building": BUILDING,
       "building and unavailable": UNAVAILABLE,
       "reading PDFs": null,
-      "more PDF pages": null,
       "no PDF search": null,
     });
   });
@@ -209,7 +208,7 @@ describe("liveStatus", () => {
       "conditions only": liveStatus(
         answered(
           shown({
-            ask: { text: "color:red", kinds: [], sort: "relevance" },
+            ask: askOf({ typed: "color:red", kinds: [], sort: "relevance" }),
             papers: [paper({ matchCount: 0 })],
             matchedAtLeast: true,
           }),

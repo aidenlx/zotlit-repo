@@ -40,8 +40,8 @@ import type {
   TargetLibrary,
   SortSpec,
 } from "./request.ts";
+import { readRowSearches } from "./row-searches.ts";
 import type { RowSearch, SearchColumn } from "./search-matches.ts";
-import { readRowSearches } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
 import { hitsByKind, readSearchBelow } from "./search-set.ts";
 import type { QuerySearch } from "./search.ts";
@@ -85,7 +85,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly search: SearchSet | null;
   readonly searchAnswer: QuerySearch | null;
   readonly searchColumns: readonly SearchColumn[];
-  readonly matchesShown: number;
+  readonly otherMatchesShown: number;
   readonly query: ItemQuery;
   readonly warnings: QuerySummary["warnings"];
   readonly formulaDiagnostics: QuerySummary["formulaDiagnostics"];
@@ -266,7 +266,9 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
               ? yield* readRowSearches(
                   search,
                   chunk.map((row) => row.scan.itemID),
-                  run.searchColumns.includes("matches") ? run.matchesShown : 0,
+                  run.searchColumns.includes("matches")
+                    ? run.otherMatchesShown
+                    : 0,
                 )
               : null;
           const rows: QueryRow[] = [];

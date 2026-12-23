@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { showMenuAtButton, showMenuFromGesture } from "./menu.ts";
+import {
+  menuAfterStillDrag,
+  showMenuAtButton,
+  showMenuFromGesture,
+} from "./menu.ts";
 
 // @vitest-environment happy-dom
-import { Menu } from "#__mocks__/obsidian.ts";
+import { Menu, setMockPlatform } from "#__mocks__/obsidian.ts";
 
 function trigger(rect: {
   x: number;
@@ -98,5 +102,49 @@ describe("showMenuFromGesture", () => {
     showMenuFromGesture(menu as never, trigger(BUTTON), event);
 
     expect(menu.position).toStrictEqual(UNDER_BUTTON);
+  });
+});
+
+describe("menuAfterStillDrag", () => {
+  const press = (isIosApp: boolean, movedTo: number[], fingersLeft = [0]) => {
+    setMockPlatform({ isIosApp });
+    const el = trigger(BUTTON);
+    const opened: number[][] = [];
+    el.addEventListener("contextmenu", (event) => {
+      opened.push([event.clientX, event.clientY]);
+    });
+    el.addEventListener("dragstart", (event) => menuAfterStillDrag(event));
+    const drag = (type: string, clientX: number) =>
+      el.dispatchEvent(
+        new MouseEvent(type, {
+          bubbles: true,
+          view: window,
+          clientX,
+          clientY: 60,
+        }),
+      );
+    drag("dragstart", 800);
+    for (const x of movedTo) drag("dragover", x);
+    for (const touches of fingersLeft)
+      el.dispatchEvent(
+        Object.assign(new Event("touchend", { bubbles: true }), {
+          touches: Array.from({ length: touches }),
+        }),
+      );
+    drag("dragend", 800);
+    return opened;
+  };
+
+  it("opens the menu of the pressed element on iOS when the finger lifts where the drag began", () => {
+    expect(press(true, [802])).toEqual([[800, 60]]);
+  });
+
+  it("waits while another finger lifts and the first one holds the element", () => {
+    expect(press(true, [802], [1])).toEqual([]);
+  });
+
+  it("leaves a drag that moved, and the long press of another platform, alone", () => {
+    expect(press(true, [802, 840, 800])).toEqual([]);
+    expect(press(false, [])).toEqual([]);
   });
 });

@@ -2,6 +2,7 @@ import type { Rect, StructuredChar, StructuredPage } from "#chars.ts";
 import { describe, expect, it } from "vitest";
 
 import { computeSortIndex, sortIndexRect } from "#sort-index.ts";
+import { textRange } from "#text-selection.ts";
 
 const page = (chars: readonly Partial<StructuredChar>[]): StructuredPage => ({
   pageIndex: 0,
@@ -23,6 +24,21 @@ describe("the Sort Index", () => {
     );
 
     expect(sortIndex).toBe("00000|000001|00178");
+  });
+
+  it("counts from the glyph before a selection that starts inside a word, as Zotero does", () => {
+    const edge = 66.0006;
+    const chars = page([at([60, 700, edge, 712]), at([edge, 700, 72, 712])]);
+    const { rects } = textRange(
+      chars.chars.map((char) => ({ ...char, inlineRect: char.rect })),
+      1,
+      2,
+    );
+
+    expect(rects[0]![0]).toBeGreaterThan(edge);
+    expect(computeSortIndex(chars, { pageIndex: 0, rects })).toBe(
+      "00000|000000|00080",
+    );
   });
 
   it("measures a highlight from the rectangle with the largest x2", () => {

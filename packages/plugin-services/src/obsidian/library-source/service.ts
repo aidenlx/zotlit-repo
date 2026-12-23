@@ -1299,18 +1299,35 @@ const makeLibrarySource = (
 
     const returning = yield* FiberHandle.make();
     // On Android, a page can cover Obsidian before the effect that opens it ends.
-    const beforePage = (atReturn: Effect.Effect<"wait" | "done">) =>
-      FiberHandle.run(
+    const beforePage = (atReturn: Effect.Effect<"wait" | "done">) => {
+      let looking = false;
+      const look = Effect.suspend(() => {
+        looking = true;
+        return Effect.ensuring(
+          atReturn,
+          Effect.sync(() => {
+            looking = false;
+          }),
+        );
+      });
+      const focusReturns = SubscriptionRef.changes(userActive).pipe(
+        Stream.dropWhile((on) => on),
+        Stream.filter((on) => on),
+      );
+      const pageCloses = Option.match(account, {
+        onNone: () => Stream.empty,
+        onSome: ({ pageClosed }) => Stream.filter(pageClosed, () => !looking),
+      });
+      return FiberHandle.run(
         returning,
-        SubscriptionRef.changes(userActive).pipe(
-          Stream.dropWhile((on) => on),
-          Stream.filter((on) => on),
-          Stream.mapEffect(() => atReturn),
+        Stream.merge(focusReturns, pageCloses).pipe(
+          Stream.mapEffect(() => look),
           Stream.takeWhile((next) => next === "wait"),
           Stream.runDrain,
         ),
         { startImmediately: true },
       );
+    };
     const connectZotero = Effect.gen(function* () {
       if (Option.isNone(account)) return;
       yield* beforePage(

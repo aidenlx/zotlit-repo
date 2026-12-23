@@ -1902,9 +1902,20 @@ const unitsOf = (reads: ZoteroReadsClient, search: string) =>
 describe.skipIf(LIBRARY === null)(
   `the unit search of the local Zotero database${skip}`,
   () => {
-    it.effect(
-      "builds the units of an index with no unit tables, and answers that they build and then the hits",
-      () =>
+    it.effect.each([
+      [
+        "no unit tables",
+        "drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
+      ],
+      [
+        "the unit index of an earlier build",
+        `drop table unitIndex;
+        create virtual table unitIndex using fts5(text, comment, abstract, note,
+          tokenize = 'zotlit', content = '', contentless_delete = 1, prefix = '5')`,
+      ],
+    ] as const)(
+      "builds the units of an index with %s, and answers that they build and then the hits",
+      ([, change]) =>
         Effect.gen(function* () {
           const databasePath = unitDatabase();
           const path = join(databasePath, "..", "search.sqlite");
@@ -1919,9 +1930,7 @@ describe.skipIf(LIBRARY === null)(
           {
             using index = new DatabaseSync(path, { allowExtension: true });
             loadSearchTokenizer(index, LIBRARY!);
-            index.exec(
-              "drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
-            );
+            index.exec(change);
           }
           const reads = yield* openReads(config);
           const building = yield* unitsOf(reads, "quillon");

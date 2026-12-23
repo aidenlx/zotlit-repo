@@ -9,13 +9,18 @@ import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
+import { windowOf } from "@zotlit/ui/window-of.ts";
 
 import type { Point } from "./hit-test.ts";
-import { MarkPopup } from "./mark-popup.tsx";
+import { keyboardHeight, MarkPopup } from "./mark-popup.tsx";
 import type { ReaderSurface } from "./reader-surface-model.ts";
 import { current } from "./reader-surface-model.ts";
 import type { Floating, PopuplessFloating } from "./reader-surface-state.ts";
-import { drawsNoPopup, selectFloatingHead } from "./reader-surface-state.ts";
+import {
+  drawsNoPopup,
+  selectFloatingHead,
+  selectCanShowQuestion,
+} from "./reader-surface-state.ts";
 
 export interface MarkPopupVariant {
   anchor: () => Point | null;
@@ -27,6 +32,7 @@ export interface MarkPopupHostDeps {
   parent: HoverParent;
   doc: () => Document;
   surface: ReaderSurface;
+  viewEl: HTMLElement;
   shown: () => boolean;
   variants: Record<
     Exclude<Floating["kind"], PopuplessFloating["kind"]>,
@@ -36,17 +42,18 @@ export interface MarkPopupHostDeps {
 
 export class MarkPopupHost implements Disposable {
   readonly #deps;
-  readonly #unsubscribe;
+  readonly #surfaces = new DisposableStack();
   #popup: MarkPopup | null = null;
   #changedWhileCovered = false;
 
   constructor(deps: MarkPopupHostDeps) {
     this.#deps = deps;
-    this.#unsubscribe = watch(
-      deps.surface.registry,
-      deps.surface.model.popup,
-      () => this.#place({ refresh: true }),
+    this.#surfaces.defer(
+      watch(deps.surface.registry, deps.surface.model.popup, () =>
+        this.#place({ refresh: true }),
+      ),
     );
+    this.#followKeyboard();
     this.#place({ refresh: false });
   }
 
@@ -56,13 +63,37 @@ export class MarkPopupHost implements Disposable {
     return hoverEl.contains(node) || hasActiveMenu(hoverEl);
   }
 
+  showsQuestion(annotationKey: string): boolean {
+    return (
+      this.#popup !== null &&
+      this.#deps.shown() &&
+      selectCanShowQuestion(current(this.#deps.surface), annotationKey)
+    );
+  }
+
   sync(): void {
     this.#place({ refresh: false });
   }
 
   [Symbol.dispose](): void {
-    this.#unsubscribe();
+    this.#surfaces.dispose();
     this.#hide();
+  }
+
+  /**
+   * The keyboard of a phone opens and closes under an open popup. While it
+   * moves, Obsidian gives the view its full height and `--keyboard-height`
+   * changes alone, so the size of the view does not tell each step.
+   */
+  #followKeyboard(): void {
+    const { viewEl, doc } = this.#deps;
+    const sync = () => this.sync();
+    const size = new (windowOf(viewEl).ResizeObserver)(sync);
+    size.observe(viewEl);
+    this.#surfaces.defer(() => size.disconnect());
+    const height = new MutationObserver(sync);
+    height.observe(doc().documentElement, { attributeFilter: ["style"] });
+    this.#surfaces.defer(() => height.disconnect());
   }
 
   #place(options: { refresh: boolean }): void {
@@ -89,13 +120,19 @@ export class MarkPopupHost implements Disposable {
     this.#changedWhileCovered = false;
     const anchor = variant?.anchor() ?? null;
     const head = selectFloatingHead(state);
-    const action = !anchor
-      ? this.#popup && "hide"
-      : !this.#popup
-        ? "open"
-        : refresh
-          ? "refresh"
-          : null;
+    const keyboardCoversMark = !anchor && keyboardHeight(this.#deps.doc()) > 0;
+    const docks =
+      keyboardCoversMark &&
+      this.#popup !== null &&
+      (head.commenting || head.tagging);
+    const action =
+      !anchor && !docks
+        ? this.#popup && "hide"
+        : !this.#popup
+          ? "open"
+          : refresh
+            ? "refresh"
+            : null;
     if (action)
       Effect.runSyncWith(logServices)(
         Effect.logDebug("Mark Popup placed").pipe(
@@ -109,14 +146,15 @@ export class MarkPopupHost implements Disposable {
           withLogCategory("pdf-annotation-editor"),
         ),
       );
+    if (this.#popup && (anchor || docks)) {
+      if (refresh) this.#popup.refresh();
+      if (anchor) this.#popup?.retarget(anchor);
+      else this.#popup?.dockAtBottom();
+      return;
+    }
     if (!anchor) {
       this.#hide();
       if (variant) variant.unanchored?.();
-      return;
-    }
-    if (this.#popup) {
-      if (refresh) this.#popup.refresh();
-      this.#popup.retarget(anchor);
       return;
     }
     const popup: MarkPopup = new MarkPopup({

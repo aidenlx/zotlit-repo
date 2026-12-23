@@ -1,4 +1,4 @@
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import { expect, it } from "vitest";
 
 import {
@@ -9,6 +9,7 @@ import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.
 // @vitest-environment happy-dom
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
 import { bindCapabilityNotices } from "./notices-handle.ts";
@@ -38,6 +39,7 @@ async function open() {
       Layer.provide(
         Layer.mergeAll(
           notifier.layer,
+          Layer.succeed(UnsentLibrary, UnsentLibrary.of(Option.none())),
           Layer.mock(AnnotationRepository, {
             capabilityFor: () =>
               Effect.succeed({

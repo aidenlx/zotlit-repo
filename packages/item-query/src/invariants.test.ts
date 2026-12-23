@@ -995,6 +995,13 @@ const PLAN_PATHS: readonly {
       "annotation-details": [10],
     },
   },
+  {
+    name: "a search that shows the annotations of a paper",
+    bound: true,
+    request: { search: "annotation", fields: ["matches"], limit: 10 },
+    result: { returnedCount: 1, truncated: false },
+    reads: { "universe-rows": [1], "annotation-copies": [0] },
+  },
 ];
 
 describe("the plan paths", () => {

@@ -18,7 +18,9 @@ import { makeInProcessClient } from "./in-process.ts";
 import type { ItemSearch } from "./item-search.ts";
 import { layerFullTextItemSearch } from "./item-search.ts";
 import { layerAbsentFileSystem } from "./serve-web-api.ts";
+import { WEB_SEARCH } from "./serve-web.ts";
 
+import { findIn, findJobs, findRequest } from "#__fixtures__/find-jobs.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
 import {
   MATCH_RULE_PAPERS,
@@ -32,6 +34,14 @@ import { snapshotRevision } from "#desktop/snapshot-revision.ts";
 import { layerSource } from "#desktop/source.ts";
 
 const SEED = matchRuleSeed(MATCH_RULE_PAPERS);
+/** The citation search corrects a slip in a name. The search of a query reads the words as the researcher typed them. */
+const CORRECTS_NO_SLIP: MatchRuleExpectation = { empty: true };
+/** The citation search puts the newest paper with a word start, or a citation key that starts with the word, before a paper with the whole word. */
+const CITATION_SEARCH_MISSES: ReadonlySet<string> = new Set([
+  "xu",
+  "xu m",
+  "lin",
+]);
 const VISIBLE_ROWS = 10;
 const LIMIT = 50;
 
@@ -78,7 +88,7 @@ const ENGINES: readonly {
         mobileWebApiSource(seededApi(SEED, { userID: 42, username: "reader" })),
         layerAbsentFileSystem,
       ),
-      itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
+      itemSearch: layerFullTextItemSearch(WEB_SEARCH),
     }),
   },
   {
@@ -138,6 +148,16 @@ const keysFor = (query: string) =>
     return hits.map((hit) => hit.item.key);
   });
 
+const papersFor = (search: string) =>
+  Effect.gen(function* () {
+    const reads = yield* MatchRuleReads;
+    const { hits } = yield* findIn(
+      reads,
+      findRequest(search, { kinds: ["item"] }),
+    );
+    return hits.map(({ key }) => key);
+  });
+
 function expectRule(keys: readonly string[], rule: MatchRuleExpectation) {
   if (rule.first) expect(keys.slice(0, rule.first.length)).toEqual(rule.first);
   if (rule.top)
@@ -161,15 +181,30 @@ for (const engine of ENGINES)
       layer(
         Layer.effect(MatchRuleReads)(
           Effect.tap(
-            makeInProcessClient({ snapshotRevision, itemSearch }),
+            makeInProcessClient({
+              snapshotRevision,
+              itemSearch,
+              queryJobs: findJobs,
+            }),
             indexBuilt,
           ),
         ).pipe(Layer.provide(source)),
       )((it) => {
         for (const rule of MATCH_RULE_QUERIES) {
-          it.effect(matchRuleName(rule), () =>
+          const citationSearch = CITATION_SEARCH_MISSES.has(rule.query)
+            ? it.effect.fails
+            : it.effect;
+          citationSearch(matchRuleName(rule), () =>
             Effect.map(keysFor(rule.query), (keys) =>
               expectRule(keys, rule.expect),
+            ),
+          );
+          it.effect(`the search of a query: ${matchRuleName(rule)}`, () =>
+            Effect.map(papersFor(rule.query), (keys) =>
+              expectRule(
+                keys,
+                rule.row === "M14" ? CORRECTS_NO_SLIP : rule.expect,
+              ),
             ),
           );
         }

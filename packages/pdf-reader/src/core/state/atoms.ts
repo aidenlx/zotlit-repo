@@ -1,7 +1,7 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
 import type { OutlineSources, ShownOutline } from "#/core/state/outline.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
-import type { Observable, ReaderState } from "#/core/types.ts";
+import type { Observable, ReaderState, SelectedText } from "#/core/types.ts";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
@@ -47,9 +47,11 @@ export interface ReaderAtoms extends Disposable {
   write<A>(atom: Atom.Writable<A>, value: A): void;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
+  readonly selected: Observable<SelectedText | null>;
   update(change: (state: ReaderState) => ReaderState): void;
   setDocument(document: ReaderDocument | null): void;
   setOutline(change: Partial<OutlineSources>): void;
+  setSelected(selected: SelectedText | null): void;
 }
 
 function observe<A>(
@@ -99,12 +101,14 @@ export function makeReaderAtoms(
   const documentAtom = Atom.make<ReaderDocument | null>(null);
   const outlineSourcesAtom = Atom.make<OutlineSources>(unreadOutline);
   const outlineAtom = Atom.make((get) => shownOutline(get(outlineSourcesAtom)));
+  const selectedAtom = Atom.make<SelectedText | null>(null);
   const labelsAtom = Atom.make<readonly string[] | null>(null);
   const revealAtom = Atom.make(false);
   const pageThemeAtom = Atom.make<PageTheme>(plainPage);
   const held = [
     registry.mount(stateAtom),
     registry.mount(documentAtom),
+    registry.mount(selectedAtom),
     registry.mount(outlineAtom),
     registry.mount(labelsAtom),
     registry.mount(revealAtom),
@@ -120,6 +124,10 @@ export function makeReaderAtoms(
     live: isLive,
     report: (error) => report(error, "subscribe:document"),
   });
+  const selected = observe(registry, selectedAtom, {
+    live: isLive,
+    report: (error) => report(error, "subscribe:text-selection"),
+  });
   return {
     registry,
     stateAtom,
@@ -133,6 +141,7 @@ export function makeReaderAtoms(
     },
     state,
     document,
+    selected,
     update: (change) => {
       if (!live) return;
       const current = registry.get(stateAtom);
@@ -149,11 +158,17 @@ export function makeReaderAtoms(
       const current = registry.get(outlineSourcesAtom);
       registry.set(outlineSourcesAtom, { ...current, ...change });
     },
+    setSelected: (value) => {
+      if (live && registry.get(selectedAtom) !== value) {
+        registry.set(selectedAtom, value);
+      }
+    },
     [Symbol.dispose]: () => {
       if (!live) return;
       live = false;
       state.close();
       document.close();
+      selected.close();
       for (const release of held) release();
       registry.dispose();
     },

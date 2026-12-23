@@ -1,5 +1,5 @@
 import type { RepositoryClient } from "#__fixtures__/annotation-repository.ts";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 
 import {
   annotationPage,
@@ -8,6 +8,8 @@ import {
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
 import {
+  afterWrite,
+  colorOf,
   DRAFT,
   nextChange,
   REMEMBERED_KEY,
@@ -15,6 +17,7 @@ import {
   switchToLocalApi,
   batchReads,
   clearReads,
+  useFakeTimers,
   zoteroLibrary,
 } from "#__fixtures__/annotation-repository.ts";
 
@@ -126,6 +129,66 @@ it("reports a database change as handled after it announced the lists it dropped
   dbEvents.emit("changed");
   await databaseChangesHandled(1);
   expect(announced).toEqual(["RGRPDF24"]);
+});
+
+const PAST_CACHE_LIFE_MILLIS = 6 * 60 * 1_000;
+
+function fakeTimers(): void {
+  useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+}
+
+it("announces a database change for a list that a surface shows for a long time", async () => {
+  fakeTimers();
+  await using stack = new AsyncDisposableStack();
+  const { repository, client, dbEvents, databaseChangesHandled } =
+    await setup(stack);
+  using _view = repository.hold(["RGRPDF24"]);
+  await repository.read("RGRPDF24");
+  const announced: string[] = [];
+  using _listening = {
+    [Symbol.dispose]: repository.listen("annotations-changed", (key) =>
+      announced.push(key),
+    ),
+  };
+
+  await vi.advanceTimersByTimeAsync(PAST_CACHE_LIFE_MILLIS);
+  client.sqlite.exec(
+    "update itemAnnotations set color = '#5fb236' where itemID = 48;",
+  );
+  dbEvents.emit("changed");
+  await databaseChangesHandled(1);
+
+  expect(announced).toEqual(["RGRPDF24"]);
+  await repository.read("RGRPDF24");
+  const shown = repository.peek("RGRPDF24")?.value ?? null;
+  expect(colorOf(shown, "PUPR5FG5")).toBe("#5fb236");
+});
+
+it("announces a moved Local API source for a list that a surface shows for a long time", async () => {
+  fakeTimers();
+  await using stack = new AsyncDisposableStack();
+  let records = ROUGIER_ANNOTATIONS;
+  const { repository, prefEvents } = await setup(stack, {
+    children: () => annotationPage(records),
+  });
+  using _view = repository.hold(["RGRPDF24"]);
+  await switchToLocalApi(repository);
+  await repository.read("RGRPDF24");
+
+  await vi.advanceTimersByTimeAsync(PAST_CACHE_LIFE_MILLIS);
+  records = records.map((record) =>
+    record.key === "PUPR5FG5"
+      ? afterWrite("PUPR5FG5", { color: "#5fb236" })
+      : record,
+  );
+  const announced = nextChange(repository);
+  prefEvents.emit("resolved-changed");
+
+  expect(await announced).toEqual(["RGRPDF24"]);
+  await repository.read("RGRPDF24");
+  const shown = repository.peek("RGRPDF24")?.value ?? null;
+  expect(colorOf(shown, "PUPR5FG5")).toBe("#5fb236");
 });
 
 it("reads again on a database change only the lists that surfaces hold", async () => {

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
 
+import { QUERY_ALL_WINDOWS } from "@zotlit/scripts/obsidian-windows";
+
 import { cli, evaluate, EXIT_USAGE, fail, heldDevice } from "./phone.mjs";
 
 const EXIT_NO_ANSWER = 2;
@@ -20,7 +22,7 @@ prints its settled value. Run it inside pnpm device-slot run --device pixel|ipho
 inspector of the iPhone takes about 6 KB in one message, so a longer expression
 goes to the page in parts.
 
-The expression runs as (async (env, tap) => (<expression>))(…), so it can use
+The expression runs as (async (env, tap, all) => (<expression>))(…), so it can use
 await. Put statements in an async arrow function and call it:
   (async () => { const name = app.vault.getName(); return name; })()
 
@@ -29,6 +31,11 @@ pointerup and click at the centre of the element, as a finger does, and returns
 the element. Use it for each action that opens, focuses or moves a leaf:
 Obsidian makes a leaf active on pointerdown, and element.click() sends no
 pointerdown, so the file opens in the leaf that was active before.
+
+The expression can call all(<CSS selector>): it returns the matches in the page
+and in each window that the page opened. With the native interface of Obsidian
+1.16, a phone shows the settings and the sidebars in windows of their own, so
+document.querySelector does not find them. tap takes a selector the same way.
 
 --seconds <n>     how long to wait for the value (default 120).
 --env <NAME>      gives the page the value of the Mac's environment variable NAME
@@ -64,17 +71,18 @@ for (const [name, value] of secrets)
   if (expression.includes(value)) fail("the expression holds the value of " + name + ": write env." + name + " in its place, and delete each file that holds the value", EXIT_USAGE);
 
 const TAP = `(target) => {
-  const element = typeof target === "string" ? document.querySelector(target) : target;
+  const element = typeof target === "string" ? all(target)[0] : target;
   if (!element) throw new Error("tap: no element for " + target);
+  const view = element.ownerDocument.defaultView;
   const box = element.getBoundingClientRect();
-  const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+  const at = { bubbles: true, cancelable: true, composed: true, view, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
   const pointer = { ...at, pointerId: 1, pointerType: "touch", isPrimary: true };
-  element.dispatchEvent(new PointerEvent("pointerdown", pointer));
-  element.dispatchEvent(new PointerEvent("pointerup", pointer));
-  element.dispatchEvent(new MouseEvent("click", at));
+  element.dispatchEvent(new view.PointerEvent("pointerdown", pointer));
+  element.dispatchEvent(new view.PointerEvent("pointerup", pointer));
+  element.dispatchEvent(new view.MouseEvent("click", at));
   return element;
 }`;
-const code = "(async (env, tap) => (" + expression.trim().replace(/;$/, "") + "\n))(" + JSON.stringify(env) + ", " + TAP + ")";
+const code = "((all) => (async (env, tap, all) => (" + expression.trim().replace(/;$/, "") + "\n))(" + JSON.stringify(env) + ", " + TAP + ", all))(" + QUERY_ALL_WINDOWS + ")";
 const result = await evaluate(await heldDevice(), code, seconds);
 const hide = (text) => secrets.reduce((out, [name, value]) => out.replaceAll(value, "[" + name + "]").replaceAll(JSON.stringify(value).slice(1, -1), "[" + name + "]"), text);
 process.stdout.write(hide(result.stdout));

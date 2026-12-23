@@ -1,4 +1,7 @@
+import type { Refusal } from "#core/unsent-annotation/model.ts";
+import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import type {
+  MutationState,
   TextField,
   WriteConflict,
 } from "#obsidian/annotation-repository/service.ts";
@@ -6,8 +9,8 @@ import type {
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { CardBlock } from "./card-controls.ts";
-import { noRetryLands } from "./card-controls.ts";
+import type { CardBlock, VerbBlocks } from "./card-controls.ts";
+import { conflictBlock, noRetryLands } from "./card-controls.ts";
 
 import { isTextField } from "#obsidian/annotation-repository/write.ts";
 
@@ -16,7 +19,11 @@ export interface ConflictValue {
   value: string;
 }
 
-export type ConflictVerb = "apply-again" | "delete-anyway" | "discard";
+export type ConflictVerb =
+  | "apply-again"
+  | "delete-anyway"
+  | "allow-editing"
+  | "discard";
 
 export interface ConflictAction {
   kind: ConflictVerb;
@@ -44,17 +51,101 @@ const TEXT_FIELD_VERBS: Record<
   }),
 };
 
+type UnsentDecision = Extract<
+  UnsentStatus,
+  { kind: "refused" | "deleted-in-zotero" }
+>;
+
+export type Decision = WriteConflict | UnsentDecision;
+
+export function unsentDecision(
+  unsent: UnsentStatus | null,
+  mutation: MutationState,
+): Decision | null {
+  switch (unsent?.kind) {
+    case "refused":
+    case "deleted-in-zotero":
+      return unsent;
+    case "question":
+      return mutation.kind === "conflict" ? mutation.conflict : null;
+    default:
+      return null;
+  }
+}
+
+export function decisionBlock(
+  blocks: VerbBlocks,
+  decision: Decision,
+): CardBlock | null {
+  return conflictBlock(blocks, "write" in decision ? decision.write : "color");
+}
+
 export function conflictPanel(
-  conflict: WriteConflict,
+  decision: Decision,
   block: CardBlock | null = null,
 ): ConflictPanel {
-  const panel = verbPanel(conflict);
+  const panel =
+    "write" in decision ? verbPanel(decision) : unsentPanel(decision, block);
   return noRetryLands(block)
     ? {
         ...panel,
         actions: panel.actions.filter(({ kind }) => kind === "discard"),
       }
     : panel;
+}
+
+function unsentPanel(
+  decision: UnsentDecision,
+  block: CardBlock | null,
+): ConflictPanel {
+  const again = (label: string): ConflictAction =>
+    block?.action === "allow-editing"
+      ? { kind: "allow-editing", label: m.capability_enable_editing() }
+      : { kind: "apply-again", label };
+  if (decision.kind === "deleted-in-zotero")
+    return {
+      title: m.annot_view_unsent_deleted_title(),
+      values: [],
+      prompt: m.annot_view_unsent_deleted_prompt(),
+      actions: [
+        again(m.annot_view_unsent_keep()),
+        { kind: "discard", label: m.annot_view_unsent_delete_here() },
+      ],
+    };
+  const { refusal, wish, onlyCopy } = decision;
+  const deletes = wish === "delete";
+  const keepsZotero = onlyCopy
+    ? m.annot_view_conflict_discard()
+    : m.annot_view_unsent_keep_zotero();
+  return {
+    title: deletes
+      ? m.annot_view_unsent_refused_delete_title()
+      : m.annot_view_unsent_refused_title(),
+    values: [],
+    prompt: refusalText(refusal),
+    actions: [
+      again(m.annot_view_unsent_try_again()),
+      {
+        kind: "discard",
+        label: deletes ? m.annot_view_unsent_keep() : keepsZotero,
+      },
+    ],
+  };
+}
+
+function refusalText(refusal: Refusal): string {
+  switch (refusal.kind) {
+    case "no-write-access":
+      return m.annot_view_unsent_reason_no_access();
+    case "library-read-only":
+      return m.capability_group_read_only_detail();
+    case "pdf-not-in-zotero":
+      return m.annot_view_unsent_reason_no_pdf();
+    case "too-large":
+      return m.annot_view_unsent_reason_too_large();
+    case "invalid":
+      return m.annot_view_unsent_reason_invalid({ message: refusal.message });
+  }
 }
 
 function verbPanel(conflict: WriteConflict): ConflictPanel {
@@ -75,7 +166,7 @@ function verbPanel(conflict: WriteConflict): ConflictPanel {
           kind: "delete-anyway",
           label: m.annot_view_conflict_delete_anyway(),
         },
-        discard,
+        { kind: "discard", label: m.annot_view_unsent_keep() },
       ],
     };
   }

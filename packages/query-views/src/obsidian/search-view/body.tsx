@@ -23,6 +23,7 @@ import { Help, NothingFound, Papers } from "./results.tsx";
 import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
 
+import { shownOf } from "#core/search-view/model.ts";
 import {
   countedShown,
   countText,
@@ -162,8 +163,8 @@ const KINDS = cn(
   "zt:col-start-1 zt:row-start-1 zt:flex zt:flex-wrap zt:content-start zt:gap-(--size-4-1) zt:[.is-phone_&]:gap-y-(--size-4-3)",
 );
 
-/** The engine counts at most `UNIT_WINDOW` pages. */
-const WIDEST_COUNT = 8888;
+/** The engine counts each PDF page that matches: tens of thousands for a common word in a library of thousands of PDFs. */
+const WIDEST_COUNT = 88_888;
 
 function ChipContent({
   kind,
@@ -211,7 +212,9 @@ function KindRow({
             <ChipContent
               kind={kind}
               pressed={pressed}
-              count={kind === PAGE_KIND ? countText(WIDEST_COUNT, true) : count}
+              count={
+                kind === PAGE_KIND ? countText(WIDEST_COUNT, false) : count
+              }
             />
           </span>
         ))}
@@ -304,13 +307,40 @@ function List({
   }
 }
 
+/** Enter in the field goes to the first paper, once the answer to the text is there. */
+function useEnterToResults(state: SearchViewState, typed: string) {
+  const root = useRef<HTMLDivElement>(null);
+  const entered = useRef<string | null>(null);
+  const answered = shownOf(state)?.ask.typed === typed;
+  const go = () => {
+    if (entered.current === null) return;
+    const field = root.current?.querySelector("[data-search-field]");
+    const left =
+      entered.current !== typed || field?.doc.activeElement !== field;
+    if (!left && !answered) return;
+    entered.current = null;
+    if (!left)
+      root.current?.querySelector<HTMLElement>("[data-search-title]")?.focus();
+  };
+  useEffect(go);
+  return {
+    root,
+    goToResults: () => {
+      entered.current = typed;
+      go();
+    },
+  };
+}
+
 export function SearchViewBody({ surface }: { surface: SearchSurface }) {
   const state = useAtomValue(surface.runner.state);
-  const { text } = useAtomValue(surface.asked);
+  const { typed } = useAtomValue(surface.asked);
+  const { root, goToResults } = useEnterToResults(state, typed);
   const reading = useMemo(() => readingOf(state), [state]);
   const fault = useMemo(() => faultOf(state), [state]);
   return (
     <div
+      ref={root}
       className={cn(
         "zt:flex zt:h-full zt:min-h-0 zt:flex-col zt:text-(length:--font-ui-small) zt:[--background-modifier-border-focus:var(--text-accent)]",
         "zt:[--zt-sv-bar:3px] zt:[--zt-sv-column:64ch] zt:[--zt-sv-row:var(--size-4-2)] zt:[--zt-sv-step:var(--size-4-3)]",
@@ -320,13 +350,15 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
     >
       <div className="zt:flex zt:shrink-0 zt:flex-col zt:gap-(--size-4-2) zt:px-(--zt-sv-edge) zt:pt-(--size-4-2) zt:pb-(--size-4-2)">
         <SearchInput
-          value={text}
-          onChange={(next) => surface.change({ text: next })}
+          value={typed}
+          onChange={(next) => surface.change({ typed: next })}
           reading={reading}
           fault={fault}
           label={m.search_view_field_label()}
           placeholder={m.search_view_field_label()}
           trailing={<SettingsButton surface={surface} />}
+          completion={surface.completion}
+          onSubmit={goToResults}
         />
         <StateLine surface={surface} state={state} />
         {showsKinds(state) && (

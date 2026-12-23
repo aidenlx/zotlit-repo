@@ -28,6 +28,10 @@ import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import { createRefused } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import type { ZoteroRequest } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import type {
+  ReaderTextSelection,
+  SelectedText as ReaderSelectedText,
+} from "@zotlit/reader-api";
 import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { POPUP_ROOM } from "./creation.ts";
@@ -241,6 +245,7 @@ async function reader(
     noDocument?: boolean;
     currentPage?: () => number | null;
     pagesEl?: () => HTMLElement | null;
+    readerSelection?: ReaderTextSelection;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -302,6 +307,7 @@ async function reader(
     structure: options.noDocument ? null : (structure as never),
     ...(options.currentPage && { currentPage: options.currentPage }),
     ...(options.pagesEl && { pagesEl: options.pagesEl }),
+    readerSelection: options.readerSelection,
   });
   useFakeTimers();
   const { app, creation, surface, revealed, zotero, notices } = reader;
@@ -383,6 +389,45 @@ async function reader(
     [Symbol.asyncDispose]: () => stack.disposeAsync(),
   };
 }
+
+function readerSelection() {
+  let selected: ReaderSelectedText | null = null;
+  let hiding = 0;
+  const listeners = new Set<Parameters<ReaderTextSelection["subscribe"]>[0]>();
+  const select = (next: ReaderSelectedText | null) => {
+    const previous = selected;
+    selected = next;
+    for (const listener of listeners) listener(next, previous);
+  };
+  return {
+    get: () => selected,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    clear: () => select(null),
+    endOn: (pageIndex) => {
+      const pages = selected!.pages.filter(
+        (page) => page.pageIndex <= pageIndex,
+      );
+      select({ text: pages.map(({ text }) => text).join(" "), pages });
+    },
+    hideBar: () => {
+      hiding++;
+      return () => hiding--;
+    },
+    select,
+    get barHidden() {
+      return hiding > 0;
+    },
+  } satisfies ReaderTextSelection & Record<string, unknown>;
+}
+
+const onPage = (pageIndex: number, text: string) => ({
+  pageIndex,
+  rects: QUOTE.map((rect) => [...rect] as const),
+  text,
+});
 
 beforeEach(() => {
   setMockPlatform({ isMacOS: false });
@@ -1704,4 +1749,70 @@ it("says nothing of a create that landed when what follows it fails, and logs it
       },
     }),
   );
+});
+
+it("annotates the text that the reader selected itself, and clears that selection", async () => {
+  const selection = readerSelection();
+  await using open = await reader({ readerSelection: selection });
+  expect(selection.barHidden).toBe(true);
+
+  const quote = onPage(0, "Scientific visualization");
+  selection.select({ text: quote.text, pages: [quote] });
+  await open.creation.settled;
+  open.creation.press(
+    new PointerEvent("pointerdown", { clientX: 100, clientY: 100 }),
+  );
+  document.dispatchEvent(new Event("selectionchange"));
+  expect(open.popup()).not.toBeNull();
+
+  open.press("h");
+  await open.creation.created;
+
+  expect(open.drafts).toEqual([
+    expect.objectContaining({
+      type: "highlight",
+      text: "Scientific visualization",
+      position: { pageIndex: 0, rects: quote.rects },
+    }),
+  ]);
+  expect(selection.get()).toBeNull();
+});
+
+it("hides the popup while a finger moves the reader's own selection, then offers the new text", async () => {
+  const selection = readerSelection();
+  await using open = await reader({ readerSelection: selection });
+  const select = async (text: string) => {
+    selection.select({ text, pages: [onPage(0, text)] });
+    await open.creation.settled;
+  };
+  await select("Scientific");
+
+  selection.select(null);
+  const whileMoving = open.popup();
+  await select("Scientific visualization");
+  open.press("u");
+  await open.creation.created;
+
+  expect(whileMoving).toBeNull();
+  expect(open.drafts.map(({ text }) => text)).toEqual([
+    "Scientific visualization",
+  ]);
+});
+
+it("keeps the first two pages of a longer selection of the reader, and says so", async () => {
+  const selection = readerSelection();
+  await using open = await reader({ readerSelection: selection });
+
+  selection.select({
+    text: "one two three",
+    pages: [onPage(0, "one"), onPage(1, "two"), onPage(2, "three")],
+  });
+  await open.creation.settled;
+  const shown = selection.get()?.text;
+  open.press("h");
+  await open.creation.created;
+
+  expect(open.notices).toHaveLength(1);
+  expect(shown).toBe("one two");
+  expect(open.drafts.map(({ text }) => text)).toEqual(["one two"]);
 });

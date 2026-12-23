@@ -770,6 +770,7 @@
   "search_view_hit_annotation": "标注",
   "search_view_hit_abstract": "摘要",
   "search_view_hit_page": "PDF 正文",
+  "search_view_hit_page_place": "PDF 第 {page} 页",
   "search_view_hit_match": "匹配",
   "search_view_hit_name": "{kind}，{page}",
   "search_view_page": "第 {page} 页",
@@ -843,7 +844,6 @@
   ],
   "search_view_index_updating": "正在更新搜索索引，可能还会出现更多匹配。",
   "search_view_index_cut": "只显示最新的匹配。添加一个词以缩小搜索范围。",
-  "search_view_index_cut_pages": "只显示最相关的 PDF 页面。添加一个词以缩小搜索范围。",
   "search_view_index_cut_terms": "此搜索有 {terms} 个搜索词，只读取前 {limit} 个，因此文献可能与全部搜索词的结果不同。请使用不超过 {limit} 个搜索词：再添加词语没有帮助。",
   "search_view_index_cut_phrase": "此搜索中有一个短语超过 {limit} 个词（中文、日文或韩文为 {limit} 个字），搜索只读取它的前 {limit} 个，因此文献可能与整个短语的结果不同。请写一个更短的短语。",
   "search_view_cut_nothing": "此搜索被读取的部分没有匹配的文献。",
@@ -2276,6 +2276,17 @@
   "notice_write_conflict": "此标注已在 Zotero 中更改。",
   "notice_write_conflict_detail": "您的编辑未保存。请在标注视图中将其与 Zotero 版本比对。",
   "notice_write_conflict_show": "显示标注",
+  "notice_unsent_decision": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "有 {count} 条标注需要您决定。"
+      }
+    }
+  ],
+  "notice_unsent_decision_detail": "您的更改尚未保存到 Zotero。请选择标注，再作决定。",
+  "notice_unsent_decision_papers": "您的更改尚未保存到 Zotero。ZotLit 设置的 Zotero 页面列出了每篇文献。",
   "command_annot_view_follow_active_tab_name": "在 Zotero 标注中跟随活动标签页",
   "command_annot_view_follow_zotero_reader_name": "在 Zotero 标注中跟随 Zotero 阅读器",
   "command_annot_view_pin_current_item_name": "在 Zotero 标注中固定当前条目",
@@ -2539,6 +2550,67 @@
   "settings_online_status_never_synced": "尚未同步。",
   "settings_online_status_syncing": "正在同步…",
   "settings_online_status_rate_wait": "Zotero 要求 ZotLit 稍候。同步将于 {time} 继续。",
+  "settings_online_unsent_name": "尚未保存到 Zotero 的标注",
+  "settings_online_unsent_none": "您对标注的更改已全部保存到 Zotero。",
+  "settings_online_unsent_unknown": "ZotLit 无法得知有多少标注更改尚未保存到 Zotero。",
+  "settings_online_unsent_waiting": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} 条标注的更改尚未保存到 Zotero。"
+      }
+    }
+  ],
+  "settings_online_unsent_not_allowed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} 条标注的更改正在等待您允许 ZotLit 编辑其所在的 Zotero 文库。"
+      }
+    }
+  ],
+  "settings_online_unsent_offline": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} 条标注的更改正在等待 ZotLit 连接到 zotero.org。"
+      }
+    }
+  ],
+  "settings_online_unsent_paused": [
+    {
+      "declarations": [
+        "input count",
+        "input time",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "Zotero 要求 ZotLit 稍候。ZotLit 将于 {time} 保存 {count} 条标注的更改。"
+      }
+    }
+  ],
+  "settings_online_unsent_decisions": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} 条标注需要您决定。请选择文献，打开对应的标注。"
+      }
+    }
+  ],
+  "settings_online_unsent_other_account": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} 条标注的更改属于另一个 Zotero 账户。ZotLit 会保留它们，直到您在此处再次使用该账户。"
+      }
+    }
+  ],
   "settings_online_status_downloading": "正在下载条目和分类：{done} / {total}…",
   "settings_online_status_downloaded": "正在下载条目和分类：已下载 {done} 个…",
   "settings_online_status_applying": "正在更新您的文库：{done} / {total}…",
@@ -2570,6 +2642,18 @@
   "modal_online_remove_content": "ZotLit 将从此设备删除您的 Zotero 文库副本，并停止在此设备上使用在线文库。Zotero API 密钥仍保留在 Obsidian 钥匙串中。您的 ZotLit 账户仍与 Zotero 保持连接，您在 zotero.org 上的文库也不会改变。",
   "modal_online_remove_action": "移除",
   "modal_online_remove_cancel": "取消",
+  "modal_online_remove_unsent": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} 条标注的更改尚未保存到 Zotero。如果一并移除，这些更改将丢失。"
+      }
+    }
+  ],
+  "modal_online_remove_unsent_unknown": "ZotLit 无法得知是否有标注更改尚未保存到 Zotero。如果有，ZotLit 会保留它们，直到您在此处再次使用在线文库。",
+  "modal_online_remove_unsent_action": "一并移除",
+  "modal_online_remove_unsent_cancel": "取消，先发送",
   "settings_online_data_heading": "在线文库数据",
   "settings_online_data_this_name": "移除此仓库的数据",
   "settings_online_data_others_name": "其他仓库的数据",
@@ -3280,6 +3364,22 @@
   "annot_view_conflict_keep_zotero_text": "保留 Zotero 的文本",
   "annot_view_conflict_delete_anyway": "仍然删除",
   "annot_view_conflict_discard": "放弃",
+  "annot_view_unsent_waiting": "尚未保存到 Zotero",
+  "annot_view_unsent_refused_title": "未保存到 Zotero",
+  "annot_view_unsent_refused_delete_title": "未在 Zotero 中删除",
+  "annot_view_unsent_reason_no_access": "ZotLit 没有编辑此 Zotero 文库的权限。",
+  "annot_view_unsent_reason_no_pdf": "此标注所属的 PDF 已不在此 Zotero 文库中。",
+  "annot_view_unsent_reason_too_large": "此标注对 Zotero 来说过大。缩短评论或减少标签可能有帮助。",
+  "annot_view_unsent_reason_invalid": "Zotero 未接受此标注：{message}",
+  "annot_view_unsent_try_again": "重试",
+  "annot_view_unsent_keep": "保留",
+  "annot_view_unsent_keep_zotero": "保留 Zotero 的版本",
+  "annot_view_unsent_deleted_title": "已在 Zotero 中删除",
+  "annot_view_unsent_deleted_prompt": "如果保留，ZotLit 会将它连同您的更改放回 Zotero。如果删除，您的更改将丢失。",
+  "annot_view_unsent_delete_here": "删除",
+  "annot_view_unsent_copy_text": "复制文本",
+  "annot_view_unsent_discard_title": "放弃这条标注？",
+  "annot_view_unsent_discard_content": "Zotero 中没有这条标注，此操作后将不再有任何副本。",
   "pdf_mark_popup_reveal": "在标注视图中显示",
   "pdf_mark_popup_next_in_stack": "此处下一个标记（第 {position} 个，共 {total} 个）",
   "annot_view_write_reason_position_too_large": "所选内容过大，Zotero 无法将其存为一条标注。",
@@ -3479,6 +3579,115 @@
   ],
   "search_input_fold_one": "+{part}",
   "search_input_fold_both": "+{filters}，{words}",
+  "search_completion_keys_heading": "缩小搜索范围",
+  "search_completion_key_tag": "带有某个标签",
+  "search_completion_key_author": "某位作者",
+  "search_completion_key_year": "某一年或某段年份",
+  "search_completion_key_type": "某种条目类型",
+  "search_completion_key_collection": "某个分类中",
+  "search_completion_key_color": "含有某种标注颜色",
+  "search_completion_key_exclude": "去掉某个词或条件",
+  "search_completion_heading_library": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "Zotero 文库中的标签",
+        "key=author": "Zotero 文库中的作者",
+        "key=year": "Zotero 文库中的年份",
+        "key=type": "Zotero 文库中的条目类型",
+        "key=collection": "Zotero 文库中的分类",
+        "key=*": "Zotero 文库中的标注颜色"
+      }
+    }
+  ],
+  "search_completion_heading_match": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "匹配文献中的标签",
+        "key=author": "匹配文献中的作者",
+        "key=year": "匹配文献中的年份",
+        "key=type": "匹配文献中的条目类型",
+        "key=collection": "匹配文献中的分类",
+        "key=*": "匹配文献中的标注颜色"
+      }
+    }
+  ],
+  "search_completion_papers": [
+    {
+      "declarations": ["input papers", "input papersText"],
+      "selectors": ["papersText"],
+      "match": {
+        "papersText=*": "{papersText} 篇文献"
+      }
+    }
+  ],
+  "search_completion_reading": "正在读取 Zotero 文库…",
+  "search_completion_failed": "ZotLit 无法读取可选的值。你仍可以直接输入。",
+  "search_completion_nothing_library": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "Zotero 文库中没有标签。",
+        "key=author": "Zotero 文库中没有作者。",
+        "key=year": "Zotero 文库中没有年份。",
+        "key=type": "Zotero 文库中没有条目类型。",
+        "key=collection": "Zotero 文库中没有分类。",
+        "key=*": "Zotero 文库中没有标注颜色。"
+      }
+    }
+  ],
+  "search_completion_nothing_match": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "匹配的文献中没有标签。",
+        "key=author": "匹配的文献中没有作者。",
+        "key=year": "匹配的文献中没有年份。",
+        "key=type": "匹配的文献中没有条目类型。",
+        "key=collection": "匹配的文献中没有分类。",
+        "key=*": "匹配的文献中没有标注颜色。"
+      }
+    }
+  ],
+  "search_completion_nothing_typed": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "没有匹配的标签。",
+        "key=author": "没有匹配的作者。",
+        "key=year": "没有匹配的年份。",
+        "key=type": "没有匹配的条目类型。",
+        "key=collection": "没有匹配的分类。",
+        "key=*": "没有匹配的颜色。"
+      }
+    }
+  ],
+  "search_completion_more": "继续输入以查找更多。",
+  "search_completion_author_names": "{count} 个姓名",
+  "search_completion_year_in": "{year} 年",
+  "search_completion_year_from": "{year} 年及以后",
+  "search_completion_year_until": "{year} 年及以前",
+  "search_completion_year_between": "{from} 至 {to} 年",
+  "search_completion_year_decade": "{decade} 年代",
+  "search_completion_year_open": "{year} 年至…",
+  "search_completion_year_open_note": "输入结束年份",
+  "search_completion_year_swapped_note": "较早的年份在前",
+  "search_completion_year_this": "今年",
+  "search_completion_year_last": "最近 {count} 年",
+  "search_completion_year_before": "{year} 年以前",
+  "search_completion_year_only": "这些文献都是 {year} 年的。",
+  "search_completion_year_hint_example": "输入年份，如 2019，或一段年份，如 2015..2023。",
+  "search_completion_year_hint_last": "输入结束年份。",
+  "search_completion_year_hint_digits": "请输入四位数的结束年份。",
+  "search_completion_chart_idle": "选择某一年，或拖动选择一段年份",
+  "search_completion_chart_keys": "←→ 年份，Shift 选一段",
+  "search_completion_chart_label": "各年份的文献，{from} 至 {to} 年。{chosen}：{papers}。用左右方向键选择年份，按住 Shift 选择一段年份。",
   "query_view_no_views_match": "没有匹配的视图。",
   "query_view_add_view": "添加视图",
   "query_view_new_view_name": "视图",

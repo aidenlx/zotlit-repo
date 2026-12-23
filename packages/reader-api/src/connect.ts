@@ -2,7 +2,7 @@ import type { Events } from "obsidian";
 
 import type { ConnectRequest, ReaderApi, RefuseReason } from "./index.ts";
 
-export const READER_API = { major: 1, minor: 16 } as const;
+export const READER_API = { major: 1, minor: 17 } as const;
 
 export const CONNECT_EVENT = "zotlit-reader:connect";
 export const READY_EVENT = "zotlit-reader:ready";

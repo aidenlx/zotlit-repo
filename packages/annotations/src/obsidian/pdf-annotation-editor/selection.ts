@@ -11,6 +11,7 @@ import type { CommentRenderer } from "#obsidian/annot-view/comment-render.ts";
 import type { AnnotationDragStart } from "#obsidian/annot-view/drag-insert.ts";
 import type {
   CaretPoint,
+  ConflictActions,
   TextDraftActions,
   EditorSheet,
   HeldDraftActions,
@@ -48,6 +49,7 @@ import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { ReaderTextSelection } from "@zotlit/reader-api";
 
 import { inTextEntry, isEditGesture } from "./capability-affordance.ts";
 import { annotationColorMenu } from "./color-menu.ts";
@@ -127,6 +129,7 @@ import {
   endAdjust,
   moveAdjust,
   selectAdjust,
+  selectCanShowQuestion,
   selectSelectedRowInput,
   selectFloatingHead,
   selectMark,
@@ -156,6 +159,7 @@ import {
   pageBoxOf,
   pdfPointAt,
   pdfPointOf,
+  nothingSelected,
   releaseCapture,
   selectionCollapsed,
   unitsOf,
@@ -167,6 +171,10 @@ import {
   firstLockRefusal,
   lockBlock,
 } from "#core/annotation-repository/lock.ts";
+import {
+  decisionBlock,
+  unsentDecision,
+} from "#obsidian/annot-view/card-conflict.ts";
 import {
   fieldEditorControls,
   editingLive,
@@ -180,6 +188,7 @@ import {
 import {
   copyText,
   deleteConfirmation,
+  giveUpUnsent,
 } from "#obsidian/annot-view/card-verbs.ts";
 import { controlEntry } from "#obsidian/annot-view/comment-parts.tsx";
 import {
@@ -195,11 +204,13 @@ export type AnnotationEdits = Pick<
   | "discardTextDraft"
   | "discardTagDraft"
   | "editTextField"
+  | "discardConflict"
   | "editTags"
   | "patchColor"
   | "patchColors"
   | "patchGeometry"
   | "retryTextDraft"
+  | "retryWrite"
   | "submitTextField"
   | "submitTags"
 >;
@@ -239,6 +250,7 @@ export interface MarkSelectionDeps {
   surface: ReaderSurface;
   gestures: MarkGestures;
   creation: CreationGestures | null;
+  readerSelection: ReaderTextSelection | null;
   sortIndex: (position: PdfPosition) => Promise<string | null>;
   adjustRange: (adjustment: RangeAdjustment) => Promise<SelectedText | null>;
   textRotation: TextRotation;
@@ -406,6 +418,13 @@ export class MarkSelection implements Disposable {
         this.#deps.creation?.changed();
       }),
     );
+    const { readerSelection } = this.#deps;
+    if (readerSelection)
+      this.#surfaces.defer(
+        readerSelection.subscribe((selected) => {
+          if (selected && this.#selectedKeys().length > 0) this.#apply(null);
+        }),
+      );
     const { registry, model } = this.#deps.surface;
     this.#surfaces.defer(
       watch(registry, model.selectedKeys, (keys) => {
@@ -494,7 +513,7 @@ export class MarkSelection implements Disposable {
     const outcome = resolveMarkClick({
       page,
       travel: pressed === null ? 0 : distance(pressed, client),
-      collapsed: selectionCollapsed(this.#deps.containerEl),
+      collapsed: this.#nothingSelected(),
       onLink: linkUnder(event.target),
       altKey: event.altKey,
       previous: this.#previous(),
@@ -528,8 +547,7 @@ export class MarkSelection implements Disposable {
 
   copy(): boolean {
     const selected = this.#selectedKeys();
-    if (selected.length === 0 || !selectionCollapsed(this.#deps.containerEl))
-      return false;
+    if (selected.length === 0 || !this.#nothingSelected()) return false;
     const records = new Map(
       this.#deps.records().map((record) => [record.key, record]),
     );
@@ -1040,10 +1058,20 @@ export class MarkSelection implements Disposable {
 
   #conflictSlot(input: SelectedRowInput): SelectedMarkPopupProps["conflict"] {
     const { annotation } = input;
+    if (!selectCanShowQuestion(this.#state(), annotation.key)) return null;
     const draft = this.#deps.bridge.runSync(
       this.#deps.annotations.textDraftFor("comment", annotation.key),
     );
-    if (input.commenting || draft?.state.kind !== "conflict") return null;
+    if (draft?.state.kind !== "conflict") {
+      const decision = unsentDecision(input.unsent, input.mutation);
+      return (
+        decision && {
+          conflict: decision,
+          block: decisionBlock(input.blocks, decision),
+          actions: this.#decisionActions(input),
+        }
+      );
+    }
     return {
       conflict: {
         write: "comment",
@@ -1052,6 +1080,20 @@ export class MarkSelection implements Disposable {
       },
       block: input.blocks.comment,
       actions: this.#draftActions(annotation),
+    };
+  }
+
+  #decisionActions({ annotation, unsent }: SelectedRowInput): ConflictActions {
+    const { annotations, app, bridge, gestures } = this.#deps;
+    return {
+      allowEditing: () => gestures.allowEditing(),
+      applyAgain: () => this.#write(annotations.retryWrite(annotation.key)),
+      discardConflict: () =>
+        giveUpUnsent(annotation, unsent, {
+          app,
+          giveUp: () =>
+            bridge.runSync(annotations.discardConflict(annotation.key)),
+        }),
     };
   }
 
@@ -1308,6 +1350,11 @@ export class MarkSelection implements Disposable {
     return current(this.#deps.surface);
   }
 
+  #nothingSelected(): boolean {
+    const { containerEl, readerSelection } = this.#deps;
+    return nothingSelected(containerEl, readerSelection);
+  }
+
   #selectedKey(): string | null {
     return selectSelectedKey(this.#state());
   }
@@ -1324,7 +1371,7 @@ export class MarkSelection implements Disposable {
     this.#disarmDragOut();
     if (event.button !== 0 || this.#dragging || this.#pressedStroke) return;
     if (this.#deps.creation?.capturing) return;
-    if (!selectionCollapsed(this.#deps.containerEl)) return;
+    if (!this.#nothingSelected()) return;
     const record = this.#record();
     if (!record) return;
     const page = this.#pageUnder({ x: event.clientX, y: event.clientY });

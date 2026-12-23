@@ -170,12 +170,30 @@ export interface ReaderEvents {
   "window-migrated": (event: { readonly window: Window }) => void;
 }
 
+export interface SelectedPageText {
+  readonly pageIndex: number;
+  readonly rects: readonly PdfRect[];
+  readonly text: string;
+}
+
+export interface SelectedText {
+  readonly text: string;
+  readonly pages: readonly SelectedPageText[];
+}
+
+export interface ReaderTextSelection extends Observable<SelectedText | null> {
+  clear(): void;
+  endOn(pageIndex: number): void;
+  hideBar(): () => void;
+}
+
 export interface PdfReader extends Disposable {
   readonly kind: SurfaceKind;
   readonly root: HTMLElement;
   readonly container: HTMLElement;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
+  readonly textSelection: ReaderTextSelection | null;
   whenReady(): Promise<ReaderDocument | null>;
   settled(): Promise<void>;
   pageAt(pageIndex: number): ReaderPage | null;

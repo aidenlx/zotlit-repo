@@ -12,6 +12,8 @@ export interface ZoteroChar {
   baseline: number;
 }
 
+type TextChar = Omit<ZoteroChar, "rect"> & { readonly rect: readonly number[] };
+
 export interface StructuredChar extends ZoteroChar {
   offset: number;
   inlineRect: Rect;
@@ -38,4 +40,27 @@ export function structureChars<Char extends ZoteroChar>(
   const chars = getStructuredChars(zoteroChars) as (StructuredChar & Char)[];
   for (const char of chars) char.pageIndex = pageIndex;
   return { pageIndex, viewBox, chars };
+}
+
+export function zoteroChars({
+  items,
+}: {
+  readonly items: readonly object[];
+}): ZoteroChar[] {
+  return items.flatMap((item) =>
+    ((item as { readonly chars?: readonly TextChar[] }).chars ?? []).map(
+      ({ c, u, rect, fontSize, fontName, rotation, baseline }) => {
+        const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = rect;
+        return {
+          c,
+          u,
+          rect: [x1, y1, x2, y2],
+          fontSize,
+          fontName,
+          rotation,
+          baseline,
+        } satisfies ZoteroChar;
+      },
+    ),
+  );
 }

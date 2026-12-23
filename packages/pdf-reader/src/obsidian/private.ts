@@ -41,6 +41,10 @@ export interface ClosingViewStateResult extends ViewStateResult {
   close?: boolean;
 }
 
+export interface PluginApp extends App {
+  readonly plugins: { readonly plugins: Readonly<Record<string, unknown>> };
+}
+
 export interface ElectronWindow extends Window {
   readonly electron?: {
     readonly remote: {
