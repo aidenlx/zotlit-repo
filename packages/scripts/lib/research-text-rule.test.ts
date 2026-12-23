@@ -77,6 +77,37 @@ const CASES: readonly (readonly [
     MESSAGES.reference,
   ],
   ["refuses a cast to LogText", "title as LogText", MESSAGES.cast],
+  [
+    "refuses a text in a log whose level is a value, and that log passed on",
+    "Effect.logWithLevel('Warn')(title); Effect.tapError(Effect.fail(failed), Effect.logWithLevel('Warn'))",
+    MESSAGES.value,
+    MESSAGES.reference,
+  ],
+  [
+    "refuses an unknown error after a truth test, and passes an empty record",
+    "if (defect) Effect.logError(defect); Effect.annotateLogs(count > 1 ? { count } : {})",
+    MESSAGES.value,
+  ],
+  [
+    "refuses a text on the console",
+    "console.error('failed', count, title)",
+    MESSAGES.value,
+  ],
+  [
+    "refuses a tree that holds a text, and passes a tree of numbers",
+    "interface Tree<T> { readonly value: T; readonly kids: readonly Tree<T>[] } declare const texts: Tree<string>; declare const counts: Tree<number>; Effect.annotateLogs({ counts }); Effect.annotateLogs({ texts })",
+    MESSAGES.value,
+  ],
+  [
+    "refuses a type that grows at each step",
+    "interface Grows<T> { readonly next: Grows<readonly T[]> } declare const grows: Grows<number>; Effect.annotateLogs({ grows })",
+    MESSAGES.value,
+  ],
+  [
+    "refuses the caller that gives a text to a helper that calls itself",
+    "const log = (fields: object, left: number): void => { Effect.annotateLogs(fields); if (left > 0) log(fields, left - 1) }; log({ count }, 1); log({ title }, 1)",
+    MESSAGES.value,
+  ],
 ];
 
 it.each(CASES)("%s", async (_, code, ...messages) => {

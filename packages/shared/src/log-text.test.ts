@@ -23,6 +23,14 @@ it("names each class, the SQLite code and the statement through a redacted cause
   expect(JSON.stringify([facts, failureFacts(error)])).not.toContain(WORD);
 });
 
+it("keeps no line of the message in the stack of an error with no cause", () => {
+  const { stack } = failureFacts(
+    new Error(`failed\n    at ${WORD} (file.ts:1:1)`),
+  );
+  expect(stack).toMatch(/log-text\.test\.ts:\d+:\d+/u);
+  expect(stack).not.toContain(WORD);
+});
+
 it("keeps a text of the named format, and no other text", () => {
   expect(logText("key", "ABCD2345g12")).toBe("ABCD2345g12");
   expect(logText("key", WORD)).toBe("<not a key>");

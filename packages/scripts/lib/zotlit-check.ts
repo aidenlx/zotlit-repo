@@ -35,6 +35,7 @@ import {
   fileBindings,
   SECRET_RULES,
 } from "./secret-rules.ts";
+import type { TsProgram } from "./ts-program.ts";
 import { openSession } from "./ts-program.ts";
 import {
   invalidGlobReason,
@@ -75,7 +76,12 @@ export interface ProgramRule {
   readonly files: readonly string[];
   /** Globs from the check root, matched as `files` is; a file that matches one is skipped. */
   readonly excludeFiles?: readonly string[];
-  /** Called once for each matching TypeScript file of the program (`files` and no `excludeFiles`), and each matching JavaScript file when `compilerOptions.allowJs` is on. A throw fails the run as a `ConfigError` (exit 2 from the bin). */
+  /** Skips each file of its `files` that the value imports of its `entries` do not reach. Both are globs from the check root; each entry must match a file. */
+  readonly excludeUnbundled?: {
+    readonly files: readonly string[];
+    readonly entries: readonly string[];
+  };
+  /** Called once for each TypeScript file of the program that the globs above select, and each such JavaScript file when `compilerOptions.allowJs` is on. A throw fails the run as a `ConfigError` (exit 2 from the bin). */
   readonly check: (file: RuleFile) => void;
 }
 
@@ -159,7 +165,14 @@ const SCOPE_KEYS = new Set([
   "secret-at-source",
   "secret-sink",
 ]);
-const PROGRAM_RULE_KEYS = new Set(["name", "files", "excludeFiles", "check"]);
+const PROGRAM_RULE_KEYS = new Set([
+  "name",
+  "files",
+  "excludeFiles",
+  "excludeUnbundled",
+  "check",
+]);
+const UNBUNDLED_KEYS = new Set(["files", "entries"]);
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/u;
 const RULE_KEYS = {
   "secret-at-source": new Set(["allowedFiles", "envSecrets", "envPublic"]),
@@ -263,6 +276,17 @@ export function validateConfig(
       fail(`${at}.files must be a non-empty array of globs.`);
     globs(fields, `${at}.files`);
     globs(entry.excludeFiles, `${at}.excludeFiles`);
+    const unbundled = entry.excludeUnbundled;
+    if (unbundled !== undefined) {
+      const inner = `${at}.excludeUnbundled`;
+      if (!isRecord(unbundled)) return fail(`${inner} must be an object.`);
+      unknownKeys(unbundled, UNBUNDLED_KEYS, inner);
+      for (const key of UNBUNDLED_KEYS) {
+        if (!isStrings(unbundled[key]))
+          fail(`${inner}.${key} must be an array of globs.`);
+        globs(unbundled[key], `${inner}.${key}`);
+      }
+    }
     if (typeof entry.check !== "function")
       fail(`${at}.check must be a function.`);
   });
@@ -379,6 +403,35 @@ function programRulesOf(
   return result;
 }
 
+function unbundledFilesOf(
+  { name, excludeUnbundled }: ProgramRule,
+  {
+    root,
+    files,
+    program,
+  }: {
+    readonly root: string;
+    readonly files: readonly string[];
+    readonly program: TsProgram;
+  },
+): ReadonlySet<string> {
+  if (!excludeUnbundled) return new Set();
+  const entries = excludeUnbundled.entries.flatMap((glob) => {
+    const found = files.filter(oxlintGlobMatcher([glob]));
+    if (found.length === 0)
+      throw new ConfigError(
+        `zotlit-check: rule "${name}": the entry ${JSON.stringify(glob)} of excludeUnbundled matches no file.`,
+      );
+    return found.map((file) => resolve(root, file));
+  });
+  const bundled = program.valueClosure(entries);
+  return new Set(
+    files
+      .filter(oxlintGlobMatcher(excludeUnbundled.files))
+      .filter((file) => !bundled.has(resolve(root, file))),
+  );
+}
+
 export interface RunOptions {
   /** The number of runtime check workers; by default it follows the cores and the memory. */
   readonly workers?: number;
@@ -455,6 +508,12 @@ function checkFiles(
       ...SECRET_RULES,
       ...(config.rules ?? []).map(({ name }) => name),
     ]);
+    const unbundled = new Map(
+      (config.rules ?? []).map((rule) => [
+        rule,
+        unbundledFilesOf(rule, { root, files: listed, program }),
+      ]),
+    );
     for (const file of roots) {
       const path = resolve(root, file);
       const source = program.sourceFile(path);
@@ -465,7 +524,9 @@ function checkFiles(
         found.push(
           ...checkSecrets(source, bindings, { rules: secretRules, root }),
         );
-      const matched = programRules.get(file) ?? [];
+      const matched = (programRules.get(file) ?? []).filter(
+        (rule) => !unbundled.get(rule)!.has(file),
+      );
       if (matched.length > 0) programFileCount += 1;
       if (matched.length > 0) {
         const names = fileBindings(source, bindings);
