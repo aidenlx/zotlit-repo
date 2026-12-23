@@ -31,7 +31,6 @@ Prove behavior below the UI in the package that owns it. A test does not repeat 
 
 A journey proves that a user can complete one full workflow of a feature. It asserts the outcome of the task (the data that it writes, the state that it reaches, the navigation), not what each control shows or does. Give each workflow one journey, and extend an existing one when it covers that workflow. When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)). Run the full suite yourself for a shared start-up or lifecycle change, or when the user asks for it.
 
-- `test-baselines.json` lists the findings that were there when a rule came. Remove findings; do not add an entry.
 - `pnpm test:linux` runs on this Mac the Linux tests that CI runs. Use it to reproduce a Linux-only CI failure.
 - Before you run `pnpm mutate`, read the [risk and expected behavior](policies/tautological-tests.md).
 
