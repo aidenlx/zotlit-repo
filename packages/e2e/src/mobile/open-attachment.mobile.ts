@@ -450,7 +450,6 @@ const selectedInPdf = (name: string) =>
               }
             : null,
         native: String(getSelection()),
-        menu: document.querySelector(".menu") !== null,
       };
     },
     { type: SOURCE_VIEW, name },
@@ -1040,11 +1039,26 @@ describe("Open an attachment on Android", () => {
     expect(pressed).toMatchObject({
       text: "Simple",
       native: "",
-      menu: false,
     });
+    expect(await openMenu(), "a long press opens no menu").toBeNull();
     const end = await wordOnScreen(FIRST.name, line, "Better");
+    const next = await wordOnScreen(FIRST.name, line, "Figures");
     const { handle } = pressed;
-    await swipe(handle!, { x: end.right + handle!.fromEnd, y: handle!.y }, 800);
+    const target = (end.right + next.left) / 2 + handle!.fromEnd;
+    const at = (x: number) => `${Math.round(x)} ${Math.round(handle!.y)}`;
+    // `input swipe` can end some pixels before the target, and Android carries a fast last move past it.
+    await adb([
+      "shell",
+      [
+        `input motionevent DOWN ${at(handle!.x)}`,
+        `input motionevent MOVE ${at((handle!.x + target) / 2)}`,
+        `input motionevent MOVE ${at(target - 2)}`,
+        "sleep 0.2",
+        `input motionevent MOVE ${at(target)}`,
+        "sleep 0.2",
+        `input motionevent UP ${at(target)}`,
+      ].join("; "),
+    ]);
     const quote = "Simple Rules for Better";
     const extended = await waitForDevice(() => selectedInPdf(FIRST.name), {
       ready: ({ text, copy }) => text !== "Simple" && copy !== null,
