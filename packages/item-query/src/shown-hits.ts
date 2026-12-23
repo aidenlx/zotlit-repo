@@ -4,11 +4,11 @@ import { PAGE_KIND } from "./search.ts";
 export const MATCHES_SHOWN = 3;
 
 /**
- * The hits of a row that `matches` gives, in their order, from its hits with the best first:
+ * The hits of a row that `matches` gives. `hits` has the kinds in their order, the best hit of each kind first.
  *
- * 1. The hit of the item record, which takes no place of the limit: a view shows it in the title of the paper.
- * 2. The other hits, `limit` of them. The best page is one of the first {@link MATCHES_SHOWN}, because the annotations come before the pages and a paper can have many.
- * 3. The copies: the annotations with the type, the text, the comment and the position of an earlier hit. The first list leaves them out, and a longer list has them last, so each stays in reach.
+ * - The item record takes no place of the limit, because a view shows it in the title of the paper.
+ * - The best page is one of the first {@link MATCHES_SHOWN}: it comes after the annotations in `hits`, and a paper can have many.
+ * - The copies (`readAnnotationCopies`) come last, and only with a limit above {@link MATCHES_SHOWN}, so that "Show more" still reaches each one.
  */
 export function shownHits(
   hits: readonly SearchHit[],

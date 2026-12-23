@@ -1,5 +1,5 @@
 -- @nullable itemIDs
--- The seam has the weight 0, so the rank is 0 when a match is only in the seam: a phrase over the page end, or words of the next page, which is then a match itself.
+-- The seam has the weight 0, so a match that is only in the seam has the rank 0. When the next page matches too, the words are from that page and this page is dropped; else they are a phrase over the page end.
 with found as materialized (
   select rowid as pageID, bm25(pageIndex, 1, 0) as rank from pageIndex where pageIndex match :match),
 placed as (

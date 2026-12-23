@@ -4,7 +4,7 @@ import type { UnitRange } from "#search/unit-search.ts";
 /** The version of what the page index stores: `pageLines`, `indexedPage` and the printed labels. An index of another version is made again from the records. */
 export const PAGE_RULES_VERSION = 1;
 
-/** So that a phrase over the page end is found. The part before the page end has room for the longest phrase of a search. */
+/** The characters on each side of a page end in which the words of a phrase over it are found. */
 const NEXT_PAGE_CHARACTERS = 100;
 const PAGE_END_CHARACTERS = 200;
 
@@ -258,7 +258,7 @@ const endOf = (text: string): string =>
     ? text
     : text.slice(-PAGE_END_CHARACTERS).replace(CUT_WORD, "");
 
-/** The seam finds a phrase over the page end. It is not in the text, so that a word of the next page does not find this page. */
+/** The seam is the text around the page end, for a phrase over it. It has its own column, so that the search can drop a page that has only words of the next page. */
 export interface IndexedPage {
   readonly text: string;
   readonly seam: string;

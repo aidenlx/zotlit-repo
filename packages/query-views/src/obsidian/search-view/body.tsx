@@ -162,7 +162,7 @@ const KINDS = cn(
   "zt:col-start-1 zt:row-start-1 zt:flex zt:flex-wrap zt:content-start zt:gap-(--size-4-1) zt:[.is-phone_&]:gap-y-(--size-4-3)",
 );
 
-/** The engine counts each PDF page that matches: some ten thousand for a common word in a library of thousands of PDFs. */
+/** The engine counts each PDF page that matches: tens of thousands for a common word in a library of thousands of PDFs. */
 const WIDEST_COUNT = 88_888;
 
 function ChipContent({

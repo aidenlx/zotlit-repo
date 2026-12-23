@@ -161,7 +161,6 @@ export interface SearchCursor {
   readonly units?: { readonly below: number; readonly top: number };
 }
 
-/** The matches that a hit stands for. */
 export const matchesOfHit = ({ unlisted = 0 }: SearchHit): number =>
   1 + unlisted;
 
@@ -179,7 +178,7 @@ export interface SearchRequest {
   readonly hit: HitCondition | null;
   /** The item IDs of a small set of papers that has the paper of each row that the search can give. The port reads each match of these papers from an index that is Ready, with no window, and gives no cursor for it. */
   readonly within?: readonly number[];
-  /** The most matches of a row that the query shows. The port can give this number of page hits for a file and count its other pages (`unlisted`). Absent: each page is a hit. */
+  /** The most matches of a row that the query shows, without the match in the item record. The port can stop at this number of page hits for a file and count its other pages (`unlisted`). Absent: each page is a hit. */
   readonly matchesShown?: number;
 }
 
@@ -226,7 +225,7 @@ export interface MarksRequest {
 }
 
 export interface SearchPort {
-  /** The hits of the newest window of matches of each index. */
+  /** The hits of the newest window of matches of each index. The page index has no window: each PDF that matches gives its best pages. */
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
   /** The hits of the next window of matches of each index of the cursor, and the coverage of those indexes only. */
   readonly findNext: (
