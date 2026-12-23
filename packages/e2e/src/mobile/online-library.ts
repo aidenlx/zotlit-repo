@@ -386,13 +386,17 @@ export async function signInFromSignedOutNotice(cloud: Cloud): Promise<void> {
   await signInWithCode(cloud);
 }
 
+const openZotLitSettings = () =>
+  inObsidian(({ app }) => {
+    app.setting.open();
+    app.setting.openTabById("zotlit");
+  }, undefined);
+
 const pressInSettings = (rowName: string, label: string) =>
   waitForDevice(
     () =>
       inObsidian(
-        ({ app }, { rowName, label }) => {
-          app.setting.open();
-          app.setting.openTabById("zotlit");
+        (_api, { rowName, label }) => {
           const row = Array.from(
             document.querySelectorAll<HTMLElement>(".setting-item"),
           ).find(
@@ -419,16 +423,50 @@ const closeSettings = () =>
     app.setting.close();
   }, undefined);
 
-export async function signInFromSettings(cloud: Cloud): Promise<void> {
+/** Follows the empty Library View to the online library, signs in there, and comes back from the account page once `connect` ran. */
+export async function signInAndConnect(
+  cloud: Cloud,
+  connect: () => void,
+): Promise<void> {
+  await inObsidian(({ app }) => {
+    app.commands.executeCommandById("zotlit:open-library-view");
+  }, undefined);
+  await waitForDevice(
+    () =>
+      inObsidian(({ app }) => {
+        if (!app.setting.isOpen)
+          document
+            .querySelector<HTMLElement>(
+              '[data-library-not-found="list"] button',
+            )
+            ?.click();
+        return app.setting.isOpen;
+      }, undefined),
+    {
+      ready: (open) => open,
+      what: "the Library View of a signed-out researcher to open the settings",
+    },
+  );
   await pressInSettings(
-    m.settings_account_name(),
+    m.settings_online_status_name(),
     m.settings_account_sign_in_action(),
   );
   await signInWithCode(cloud);
+  await pressInSettings(
+    m.settings_online_status_name(),
+    m.settings_online_connect_action(),
+  );
+  await waitForDevice(topActivity, {
+    ready: (top) => top === CUSTOM_TAB,
+    what: "the account page to open in the in-app browser",
+  });
+  connect();
+  await leaveInAppBrowser("Obsidian to come back from the account page");
   await closeSettings();
 }
 
 export async function signOutFromSettings(): Promise<void> {
+  await openZotLitSettings();
   await pressInSettings(
     m.settings_account_name(),
     m.settings_account_sign_out_action(),
@@ -437,8 +475,13 @@ export async function signOutFromSettings(): Promise<void> {
     ready: (top) => top === CUSTOM_TAB,
     what: "the sign-out page of the stand-in to open in the in-app browser",
   });
-  // Chrome drops a Back that comes while the page loads.
-  await waitForDevice(
+  await leaveInAppBrowser("Obsidian to come back after the sign-out");
+  await closeSettings();
+}
+
+// Chrome drops a Back that comes while the page loads.
+const leaveInAppBrowser = (what: string) =>
+  waitForDevice(
     async () => {
       const top = await topActivity();
       if (top === CUSTOM_TAB) {
@@ -449,11 +492,9 @@ export async function signOutFromSettings(): Promise<void> {
     },
     {
       ready: (top) => top === OBSIDIAN,
-      what: "Obsidian to come back after the sign-out",
+      what,
     },
   );
-  await closeSettings();
-}
 
 async function signInWithCode(cloud: Cloud): Promise<void> {
   await waitForDevice(topActivity, {

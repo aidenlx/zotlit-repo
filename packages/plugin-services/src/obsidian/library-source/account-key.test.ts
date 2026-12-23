@@ -18,6 +18,7 @@ import {
   replicaOf,
   SECRET_NAME,
   serviceOf,
+  settle,
   setup,
   until,
 } from "#__fixtures__/library-source.ts";
@@ -315,6 +316,32 @@ it.effect(
       yield* source.turnOn;
       yield* built.idle;
       expect(replica).toMatchObject({ account: 42, committed: true });
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "syncs one time when the researcher returns from the account page, after the account was not connected",
+  () =>
+    Effect.gen(function* () {
+      const account = fakeAccountZotero({ kind: "not-connected" });
+      const replica = { account: undefined, locale: null, committed: false };
+      const built = yield* setup({ device: deviceOf(), replica, account });
+      const source = yield* serviceOf(built);
+      yield* source.connectZotero;
+      const before = account.asked.length;
+      expect(account.asked.at(-1)).toBe("openPage");
+
+      account.held.state = connectedAs(KEY);
+      yield* built.setFocus(false);
+      yield* settle;
+      expect(replica.committed).toBe(false);
+      yield* built.setFocus(true);
+      yield* until(
+        Effect.sync(() =>
+          expect(replica).toMatchObject({ account: 42, committed: true }),
+        ),
+      );
+      expect(account.asked.slice(before)).toEqual(["refresh"]);
     }).pipe(Effect.scoped),
 );
 

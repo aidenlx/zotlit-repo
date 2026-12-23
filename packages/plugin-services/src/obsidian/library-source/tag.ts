@@ -55,6 +55,10 @@ export class LibrarySource extends Context.Service<
     selectKeySecret(name: string | null): Effect.Effect<void>;
     /** Lets this device use the key of the account again after `removeData`. */
     readonly turnOn: Effect.Effect<void, DbUnavailable>;
+    /** `false` in a build with no ZotLit account. */
+    readonly accountOffered: boolean;
+    /** Opens the ZotLit account page, and syncs when the researcher returns. */
+    readonly connectZotero: Effect.Effect<void, Error>;
     readonly syncNow: Effect.Effect<void, DbUnavailable | UserCancelled>;
     readonly stopSync: Effect.Effect<void>;
     readonly removeData: Effect.Effect<void, DbUnavailable>;

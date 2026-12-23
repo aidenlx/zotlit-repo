@@ -1,4 +1,4 @@
-import { Context, Effect, FileSystem, Layer, Stream } from "effect";
+import { Context, Effect, FileSystem, Layer, Stream, Option } from "effect";
 
 import { Account } from "@zotlit/account/core/account.ts";
 import { AccountState } from "@zotlit/account/core/state.ts";
@@ -16,6 +16,7 @@ import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
+import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
@@ -58,8 +59,10 @@ export const unimplementedTabServices = Layer.mergeAll(
     reads: stubService<ZoteroReadsApi>("ZoteroReads.reads", {}),
   }),
   Layer.mock(LibraryScope)({}),
+  Layer.succeed(AccountEntry, AccountEntry.of(Option.none())),
   Layer.mock(LibrarySource)({
     active: "file",
+    accountOffered: true,
     kinds: ["file", "web-api"],
     reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
     view: Effect.succeed(FILE_SOURCE_VIEW),

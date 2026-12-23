@@ -26,6 +26,7 @@ import type {
 import { makeZoteroStorage } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { WebDavAccount } from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
+import { accountStateOf } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
@@ -115,17 +116,28 @@ const libraryOf = Effect.fnUntraced(function* (
   return yield* notRead("its account");
 });
 
+const accountUnreachable = (library: LibrarySource["Service"]) =>
+  Effect.map(
+    library.view,
+    ({ status }) => accountStateOf(status)?.kind === "unavailable",
+  );
+
 export const zoteroStorageSource = (
   library: LibrarySource["Service"],
   storage: ZoteroStorage,
 ): WholeFileSyncSource => ({
   id: "zotero-storage",
   shape: "whole",
-  need: Effect.map(library.webApi, (access) =>
-    access === null ? ({ kind: "no-api-key" } as const) : null,
-  ),
+  need: Effect.gen(function* () {
+    if ((yield* library.webApi) !== null) return null;
+    return (yield* accountUnreachable(library))
+      ? null
+      : ({ kind: "no-api-key" } as const);
+  }),
   locate: Effect.fnUntraced(function* (attachment) {
     const access = yield* library.webApi;
+    if (access === null && (yield* accountUnreachable(library)))
+      return { kind: "unavailable", reason: { kind: "offline" } };
     if (access === null)
       return yield* SourceReadFailed.make({
         reason: "refused",

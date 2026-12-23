@@ -248,6 +248,7 @@ export const makeAccountZotero = Effect.fnUntraced(function* (
     changes: Stream.fromPubSub(flips),
     current: serial("current", current),
     refresh: serial("refresh", Effect.andThen(forget, current)),
+    openPage: account.openCloudPage("account"),
     renew: (key: Redacted.Redacted<string>) =>
       serial("renew", afterRefusal(key, current)),
     reportRefused: (key: Redacted.Redacted<string>) =>

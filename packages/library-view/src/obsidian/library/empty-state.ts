@@ -3,6 +3,8 @@ import { Stream } from "effect";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { OnlineLibraryStatus } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import {
+  accountStepOf,
+  deviceKeyRefused,
   formatSyncTime,
   statusText,
 } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
@@ -27,10 +29,18 @@ const openSettings = (): EmptyStateAction => ({
 });
 
 function onlineEmptyState(status: OnlineLibraryStatus): EmptyState {
+  const body = statusText(status, formatSyncTime);
   if (status.kind === "no-key" && status.hidden)
     return {
       title: m.library_view_online_hidden(),
-      body: m.library_view_online_hidden_body(),
+      body,
+      action: openSettings(),
+      more: [],
+    };
+  if (accountStepOf(status) === "sign-in")
+    return {
+      title: m.library_view_online_sign_in(),
+      body,
       action: openSettings(),
       more: [],
     };
@@ -41,17 +51,12 @@ function onlineEmptyState(status: OnlineLibraryStatus): EmptyState {
       action: { kind: "open-key", label: m.library_view_sync_add_key() },
       more: [],
     };
-  const problem =
-    status.kind === "running" && !status.withoutKey && !status.sync.syncing
-      ? status.sync.problem?._tag
-      : undefined;
   return {
     title: m.library_view_online_unavailable(),
-    body: statusText(status, formatSyncTime),
-    action:
-      problem === "key-invalid" || problem === "no-access"
-        ? { kind: "open-key", label: m.library_view_sync_check_key() }
-        : openSettings(),
+    body,
+    action: deviceKeyRefused(status)
+      ? { kind: "open-key", label: m.library_view_sync_check_key() }
+      : openSettings(),
     more: [],
   };
 }

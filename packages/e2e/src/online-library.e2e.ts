@@ -245,7 +245,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           JSON.stringify(shown.rows) === JSON.stringify(expected),
         what,
       });
-    const keyRowShownBy = async (action: string) => {
+    const statusRowShownBy = async (action: string) => {
       await obRun(
         vaultId,
         ({ app, page }, { action }) => {
@@ -273,15 +273,12 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           );
           if (!win || !el) return null;
           const { top, bottom } = el.getBoundingClientRect();
-          return {
-            inView: top >= 0 && bottom <= win.innerHeight,
-            focused: el.contains(win.document.activeElement),
-          };
+          return top >= 0 && bottom <= win.innerHeight;
         },
-        { row: keyRow },
+        { row: names.status },
         {
-          ready: (shown) => shown?.inView === true && shown.focused,
-          what: `${action} to show the key row, with the focus, in the settings window`,
+          ready: (inView) => inView === true,
+          what: `${action} to show the row that offers the sign-in in the settings window`,
         },
       );
       await obRun(vaultId, ({ app }) => {
@@ -606,8 +603,8 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       await openZoteroPage();
       await rowsShow(onlineRows, "the rows of the online library after reload");
       await statusShows(
-        exactly(m.settings_online_status_no_key()),
-        "the online library to ask for the secret with the key",
+        exactly(m.settings_online_status_sign_in()),
+        "the online library to ask for the sign-in",
       );
       expect(await replicaPoolFiles(vaultId)).toBeNull();
 
@@ -633,17 +630,17 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         undefined,
         {
           ready: (shown) => shown !== null,
-          what: "the Library View to ask for the Zotero API key",
+          what: "the Library View to ask for the sign-in",
         },
       );
-      expect(asked?.text).toContain(m.library_view_online_no_key());
-      expect(asked?.text).toContain(m.library_view_online_no_key_body());
-      expect(asked?.buttons).toEqual([m.library_view_sync_add_key()]);
+      expect(asked?.text).toContain(m.library_view_online_sign_in());
+      expect(asked?.text).toContain(m.settings_online_status_sign_in());
+      expect(asked?.buttons).toEqual([m.welcome_action_open_settings()]);
       for (const action of [
         '[data-library-not-found="list"] button',
         "[data-library-sync]",
       ])
-        await keyRowShownBy(action);
+        await statusRowShownBy(action);
       await openZoteroPage();
       await rowsShow(onlineRows, "the Zotero settings with the key row");
 
@@ -2396,8 +2393,8 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
 
           await removeOnlineData();
           await statusShows(
-            exactly(m.settings_online_status_no_key()),
-            "the no-key state after the removal with no Worker",
+            exactly(m.settings_online_status_sign_in()),
+            "the signed-out state after the removal with no Worker",
           );
           expect(await replicaPoolFiles(vaultId)).toBeNull();
           await secretCleared();
@@ -2424,7 +2421,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         await restartZotlit(vaultId, { asUpdated: false });
         await openZoteroPage();
         await statusShows(
-          exactly(m.settings_online_status_no_key()),
+          exactly(m.settings_online_status_sign_in()),
           "the online library with no key after the pack returns",
         );
       },
@@ -2460,8 +2457,8 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
 
         await removeOnlineData();
         await statusShows(
-          exactly(m.settings_online_status_no_key()),
-          "the no-key state after the removal",
+          exactly(m.settings_online_status_sign_in()),
+          "the signed-out state after the removal",
         );
         const requests = api.requests().length;
         await secretCleared();

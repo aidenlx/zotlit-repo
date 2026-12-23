@@ -28,6 +28,7 @@ import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-fil
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { layerAttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { layerWebDavAccount } from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
+import { viewOf } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
@@ -251,6 +252,14 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
           LibrarySource,
           stubService<LibrarySource["Service"]>("LibrarySource", {
             webApi: Effect.succeed(null),
+          view: Effect.succeed(
+            viewOf({
+              selected: "web-api",
+              status: { kind: "no-key" },
+              replace: null,
+              removal: false,
+            }),
+          ),
           }),
         ),
       ]),

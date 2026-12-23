@@ -6,7 +6,10 @@ import { windowFocus, windowInput } from "./focus.ts";
 
 class FakeWindow extends EventTarget implements FocusWindow {
   focused = false;
-  readonly document = { hasFocus: () => this.focused };
+  readonly document = {
+    hasFocus: () => this.focused,
+    visibilityState: "visible" as DocumentVisibilityState,
+  };
   focus() {
     this.focused = true;
     this.dispatchEvent(new Event("focus"));
@@ -53,6 +56,28 @@ it.effect("counts a focused popout window of the app as focus", () =>
     expect(afterPopoutClose).toBe(false);
     yield* Fiber.interrupt(fiber);
   }),
+);
+
+it.effect(
+  "counts the app as away while another app covers it on Android, where the document keeps the focus",
+  () =>
+    Effect.gen(function* () {
+      const main = new FakeWindow();
+      main.focused = true;
+      const seen = yield* Queue.unbounded<boolean>();
+      yield* Stream.runForEach(
+        windowFocus(Stream.never, Effect.succeed([main]), main),
+        (on) => Queue.offer(seen, on),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      const start = yield* Queue.take(seen);
+      main.document.visibilityState = "hidden";
+      main.dispatchEvent(new Event("blur"));
+      const covered = yield* Queue.take(seen);
+      main.document.visibilityState = "visible";
+      main.dispatchEvent(new Event("focus"));
+      const back = yield* Queue.take(seen);
+      expect([start, covered, back]).toEqual([true, false, true]);
+    }).pipe(Effect.scoped),
 );
 
 it.effect("counts a popout window that was open before the subscription", () =>
