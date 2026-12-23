@@ -12,7 +12,11 @@ import { $ } from "zx";
 import { RELEASE_REPOSITORY, SOURCE_BRANCH } from "@zotlit/config/repositories";
 
 import { getWorkspaceRoot } from "#package-roots";
-import { githubTokenConfig, takeReleaseRepoToken } from "#release/credentials";
+import {
+  githubTokenConfig,
+  takeOidcRequestToken,
+  takeReleaseRepoToken,
+} from "#release/credentials";
 import { ghReleaseHost, gitSourceTags } from "#release/github";
 import { PRODUCTS, releaseLine, releaseTag } from "#release/lines";
 import { startLocalStore } from "#release/local-store";
@@ -35,6 +39,7 @@ import { publishZotero } from "#release/zotero";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
 const token = takeReleaseRepoToken();
+const oidcRequestToken = takeOidcRequestToken();
 const root = await getWorkspaceRoot(import.meta.dirname);
 const PRODUCT_NAMES = Object.keys(PRODUCTS).join(", ");
 const publishUrl = (plugin: PublishedPluginName) =>
@@ -44,7 +49,7 @@ const standInOf = (plugin: PublishedPluginName) =>
 
 const epilogue = `Steps of obsidian, reader and resources: build, check, pack, store, shell, check, commit, push, source tag. Steps of zotero: build, release zt-<version>, update manifests, update channel, source tag. Each step skips what an earlier run finished, so a run that failed half way is run again as it is.
 
-A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH} or origin/stable: a beta or a stable version. A real run of obsidian, reader or resources works in release.yml only, because the package store takes uploads from GitHub Actions alone. A stable hotfix is a pull request to stable: pnpm release --base stable, then release.yml.
+A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH} or origin/stable: a beta or a stable version. A real run of obsidian, reader or resources works in release.yml only, because the package store takes uploads from GitHub Actions alone. A stable hotfix is a pull request to stable: pnpm release --base stable, then release.yml. Until the first promotion of ${SOURCE_BRANCH} into stable, a 2.2.x hotfix is released from ${RELEASE_REPOSITORY}.
 
 Credentials:
   package store   the OIDC token of the job in GitHub Actions
@@ -123,11 +128,7 @@ if (!source.ok) {
   }
   say(`A real run refuses this HEAD: ${source.reason}`);
 }
-if (
-  !dryRun &&
-  "plugin" in PRODUCTS[product] &&
-  !process.env.ACTIONS_ID_TOKEN_REQUEST_URL
-) {
+if (!dryRun && "plugin" in PRODUCTS[product] && !oidcRequestToken) {
   console.error(
     `release:publish: ${product} publishes in release.yml only, because the package store takes uploads from GitHub Actions alone. Use --dry-run on this machine.`,
   );
@@ -156,7 +157,7 @@ say(
 for (const command of outward.commands) say(`  ${command}`);
 
 function recovery(): string {
-  return `\nThe publish of ${product} ${version} stopped at the last step above. Re-run the failed job, because each step skips what an earlier run of the same commit finished.\n`;
+  return `\nThe publish of ${product} ${version} stopped at the last step above. Re-run the failed job${product === "zotero" ? ", or run pnpm release:publish zotero again on this commit" : ""}, because each step skips what an earlier run of the same commit finished.\n`;
 }
 
 async function checkSource(): Promise<
@@ -228,7 +229,7 @@ async function obsidianPlugin(plugin: PublishedPluginName) {
               await storeBundle({
                 url,
                 tarball,
-                token: await packageStoreToken(),
+                token: await packageStoreToken(oidcRequestToken),
               }),
             ),
           standIn: async () =>

@@ -171,6 +171,8 @@ _Avoid_: version bump
 A stable patch release from `stable`, for when `next` holds work that must not
 ship. The fix and the Version Commit reach `stable` through pull requests, and
 `release.yml` publishes it. The fix reaches `next` in a pull request of its own.
+Until the first promotion of `next` into `stable`, a 2.2.x hotfix is released
+from `aidenlx/zotlit`.
 _Avoid_: local hotfix
 
 **Publish**:

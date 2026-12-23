@@ -13,13 +13,13 @@ export function bundleUrl(
   return `${store}/${bundlePackage.split("/").at(-1)}/${sourceCommit}.tgz`;
 }
 
-export async function packageStoreToken(): Promise<Credential> {
-  const stored = Redacted.make(process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
-  const requestToken = Redacted.value(stored);
+export async function packageStoreToken(
+  requestToken: Credential | undefined,
+): Promise<Credential> {
   if (!requestToken) throw new Error("The job lacks id-token: write.");
   const response = await fetch(
     `${process.env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(PACKAGE_STORE)}`,
-    { headers: { Authorization: `Bearer ${requestToken}` } },
+    { headers: { Authorization: `Bearer ${Redacted.value(requestToken)}` } },
   );
   if (!response.ok) {
     throw new Error(`GitHub answered ${response.status} for the OIDC token.`);
