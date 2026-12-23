@@ -338,7 +338,7 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
         body: "[]",
       }),
     );
-    expect(write.status).toBe(405);
+    expect(write.status).toBe(403);
     api.revokeKey(reader);
     expect((await get("/keys/current", { "Zotero-API-Key": reader })).response.status).toBe(403);
   });
@@ -987,12 +987,6 @@ it(`serves each library change once through since and deleted (${DATASERVER}, te
   expect((await get("items?format=versions&includeTrashed=1")).body).toEqual(
     {},
   );
-  const write = await fetch(`${server.url}${base}/items`, {
-    method: "POST",
-    body: "[]",
-    headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
-  });
-  expect(write.status).toBe(405);
 });
 
 it("changes the selected group or account only and reports invalid changes without a write", async () => {

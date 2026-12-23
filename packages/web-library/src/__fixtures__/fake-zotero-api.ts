@@ -15,12 +15,20 @@ import type {
 } from "@zotlit/zotero-api";
 
 import type { FixtureApiControls } from "./api-controls.ts";
+import {
+  checkDelete,
+  isWriteRefusal,
+  parseItems,
+  writeAnnotation,
+} from "./annotation-writes.ts";
+import type { FakeWriter } from "./annotation-writes.ts";
 
 export type WebApiFetch = (
   url: URL,
   init: {
-    readonly method: "GET";
+    readonly method: string;
     readonly headers: Readonly<Record<string, string>>;
+    readonly body?: BodyInit;
     readonly redirect: "error";
     readonly signal: AbortSignal;
   },
@@ -44,13 +52,16 @@ export function fakeRequestUrl(api: {
   readonly url: string;
   readonly method: string;
   readonly headers: Record<string, string>;
+  readonly body?: string | ArrayBuffer;
 }) => Promise<{
   status: number;
   headers: Record<string, string>;
   arrayBuffer: ArrayBuffer;
 }> {
-  return async ({ url, method, headers }) => {
-    const response = await api.handle(new Request(url, { method, headers }));
+  return async ({ url, method, headers, body }) => {
+    const response = await api.handle(
+      new Request(url, { method, headers, body }),
+    );
     return {
       status: response.status,
       headers: Object.fromEntries(response.headers),
@@ -172,6 +183,14 @@ export interface FakeRule {
   readonly answer?: FakeAnswer;
   readonly backoff?: number;
   readonly truncate?: number;
+  /** The server does the request, and its answer does not arrive. */
+  readonly loseAnswer?: boolean;
+}
+
+export class LostAnswer extends TypeError {
+  constructor() {
+    super("Failed to fetch");
+  }
 }
 
 /**
@@ -188,10 +207,13 @@ export type FakeStoredFile = (
 
 export const FAKE_FILE_HOST = "https://files.zotero.net";
 
+export type FakeItemMeta = NonNullable<WebApiItem["meta"]>;
+export type FakeUser = NonNullable<FakeItemMeta["createdByUser"]>;
+
 interface StoredObject<Data> {
   version: number;
   data: Data;
-  meta: object;
+  meta: FakeItemMeta;
   file?: FakeStoredFile;
 }
 
@@ -215,6 +237,7 @@ interface Deletion {
   readonly objectType: "collection" | "item" | "search" | "setting";
   readonly key: string;
   readonly version: number;
+  readonly createdByUser?: FakeUser;
 }
 
 export class FakeLibrary {
@@ -287,7 +310,7 @@ export class FakeLibrary {
     this.items.set(data.key, {
       version,
       data: { ...data, version },
-      meta: previous?.meta ?? meta,
+      meta: previous?.meta ?? (meta as FakeItemMeta),
       ...(stored && { file: stored }),
     });
     return version;
@@ -323,8 +346,14 @@ export class FakeLibrary {
       }
     }
     for (const doomedKey of doomed) {
+      const createdByUser = this.items.get(doomedKey)?.meta.createdByUser;
       if (this.items.delete(doomedKey)) {
-        this.deletions.push({ objectType: "item", key: doomedKey, version });
+        this.deletions.push({
+          objectType: "item",
+          key: doomedKey,
+          version,
+          ...(createdByUser && { createdByUser }),
+        });
       }
     }
     return version;
@@ -421,6 +450,9 @@ export interface FakeKeyGrant {
 const USER_GROUPS_RE = regex("^/users/(?<userID>[0-9]+)/groups$");
 const GROUP_RE = regex("^/groups/(?<groupID>[0-9]+)$");
 const SCOPED_RE = regex("^/(?<kind>users|groups)/(?<id>[0-9]+)/(?<target>.+)$");
+const ITEMS_RE = regex(
+  "^/(?<kind>users|groups)/(?<id>[0-9]+)/items(?:/(?<key>[^/]+))?$",
+);
 const FILE_VIEW_URL_RE = regex("^items/(?<key>[^/]+)/file/view/url$");
 
 export interface FakeZoteroApiOptions {
@@ -465,6 +497,7 @@ export class FakeZoteroApi {
   readonly #rules: { rule: FakeRule; left: number }[] = [];
   readonly #holds: { match: (request: FakeRequest) => boolean; gate: Promise<void> }[] = [];
   readonly #waiters: Waiter[] = [];
+  readonly #streams = new Set<(frame: string) => void>();
   inFlight = 0;
   maxInFlight = 0;
   schemaVersion = FAKE_SCHEMA_VERSION;
@@ -543,6 +576,12 @@ export class FakeZoteroApi {
     };
   }
 
+  /** Gives each frame that the stream service sends for a write of a key. */
+  stream(receive: (frame: string) => void): Disposable {
+    this.#streams.add(receive);
+    return { [Symbol.dispose]: () => void this.#streams.delete(receive) };
+  }
+
   until(predicate: (api: FakeZoteroApi) => boolean): Promise<void> {
     if (predicate(this)) return Promise.resolve();
     return new Promise((resolve) => this.#waiters.push({ predicate, resolve }));
@@ -600,7 +639,10 @@ export class FakeZoteroApi {
       const response =
         entry.host === FAKE_FILE_HOST
           ? this.#fileHost(entry)
-          : this.#answer(entry, presented, controls);
+          : this.#answer(entry, presented, {
+              controls,
+              body: entry.method === "POST" ? await request.text() : "",
+            });
       entry.status = response.status;
       return response;
     } finally {
@@ -634,7 +676,10 @@ export class FakeZoteroApi {
   #answer(
     entry: FakeRequest,
     presented: string | null,
-    controls?: FixtureApiControls,
+    {
+      controls,
+      body,
+    }: { controls: FixtureApiControls | undefined; body: string },
   ): Response {
     const cors = entry.headers.origin === undefined ? {} : CORS_HEADERS;
     if (entry.method === "OPTIONS") {
@@ -650,7 +695,9 @@ export class FakeZoteroApi {
       this.#route(head ? { ...entry, method: "GET" } : entry, presented, {
         truncate: rule?.truncate,
         head,
+        body,
       });
+    if (rule?.loseAnswer) throw new LostAnswer();
     const headers = new Headers({
       ...this.#baseHeaders(),
       ...cors,
@@ -694,11 +741,12 @@ export class FakeZoteroApi {
   #route(
     entry: FakeRequest,
     presented: string | null,
-    { truncate, head }: { truncate: number | undefined; head: boolean },
+    {
+      truncate,
+      head,
+      body,
+    }: { truncate: number | undefined; head: boolean; body: string },
   ): FakeAnswer {
-    if (entry.method !== "GET") {
-      return text(405, "The fake Zotero API is read-only");
-    }
     if (entry.path === "/itemTypes" && presented === null) {
       return json(200, []);
     }
@@ -709,6 +757,7 @@ export class FakeZoteroApi {
     if (presented !== null && grant === undefined) {
       return text(403, "Invalid key");
     }
+    if (entry.method !== "GET") return this.#write(entry, grant, body);
     if (entry.path === "/keys/current") {
       if (grant === undefined) return text(403, "Forbidden");
       return json(200, {
@@ -806,6 +855,94 @@ export class FakeZoteroApi {
       notes: canReadNotes(grant, library, memberUserID),
       files: canReadFiles(grant, library, memberUserID),
     });
+  }
+
+  #write(
+    entry: FakeRequest,
+    grant: FakeKeyGrant | undefined,
+    body: string,
+  ): FakeAnswer {
+    if (!grant) return text(403, "An API key is required for write requests.");
+    const target = ITEMS_RE.exec(entry.path);
+    const itemKey = target?.groups.key;
+    if (!target || entry.method !== (itemKey === undefined ? "POST" : "DELETE"))
+      return text(405, "The fake Zotero API has no such write");
+    const type = target.groups.kind === "users" ? "user" : "group";
+    const id = Number(target.groups.id);
+    const holder =
+      type === "group"
+        ? this.#groupHolder(id)
+        : { account: this, library: id === this.userID ? this.user : null };
+    if (!holder) return text(404, "Not found");
+    const { library, account } = holder;
+    if (!library || !canWrite(grant, library, account.userID))
+      return text(403, "Write access denied");
+    const before = library.version;
+    try {
+      if (itemKey !== undefined) {
+        checkDelete(
+          library,
+          itemKey,
+          entry.headers["if-unmodified-since-version"],
+        );
+        library.deleteItem(itemKey);
+        return {
+          status: 204,
+          headers: { "Last-Modified-Version": String(library.version) },
+        };
+      }
+      const report = this.#writeItems(library, parseItems(body), {
+        user: { id: grant.userID, username: grant.username, name: "" },
+        canEdit: hasEditRole(grant.userID, library),
+      });
+      return json(200, report, {
+        "Last-Modified-Version": String(library.version),
+      });
+    } catch (error) {
+      if (isWriteRefusal(error)) return text(error.code, error.message);
+      throw error;
+    } finally {
+      if (library.version > before) {
+        const frame = JSON.stringify({
+          event: "topicUpdated",
+          topic: `/${target.groups.kind}/${id}`,
+          version: library.version,
+        });
+        for (const receive of this.#streams) receive(frame);
+      }
+    }
+  }
+
+  #writeItems(
+    library: FakeLibrary,
+    items: readonly unknown[],
+    writer: FakeWriter,
+  ) {
+    const successful: Record<string, unknown> = {};
+    const success: Record<string, string> = {};
+    const unchanged: Record<string, string> = {};
+    const failed: Record<string, unknown> = {};
+    for (const [index, input] of items.entries()) {
+      try {
+        const { key, changed } = writeAnnotation(library, input, writer);
+        if (!changed) {
+          unchanged[index] = key;
+          continue;
+        }
+        success[index] = key;
+        successful[index] = this.#object(library, {
+          objectType: "item",
+          key,
+          stored: library.items.get(key)!,
+          files: false,
+        });
+      } catch (error) {
+        if (!isWriteRefusal(error)) throw error;
+        const { code, message, data } = error;
+        failed[index] = { code, message, ...(data && { data }) };
+      }
+    }
+    return { successful, success, unchanged, failed };
   }
 
   #libraryRoute(
@@ -1112,6 +1249,28 @@ function canReadNotes(
 ): boolean {
   if (!canRead(grant, library, memberUserID)) return false;
   return library.ref.type === "group" || !!grant?.access.user?.notes;
+}
+
+function hasEditRole(userID: number, { group }: FakeLibrary): boolean {
+  if (!group) return true;
+  const { owner, admins, libraryEditing } = group.data;
+  return (
+    owner === userID ||
+    (Array.isArray(admins) && admins.includes(userID)) ||
+    libraryEditing === "members"
+  );
+}
+
+function canWrite(
+  grant: FakeKeyGrant,
+  library: FakeLibrary,
+  memberUserID: number,
+): boolean {
+  if (!canRead(grant, library, memberUserID)) return false;
+  const { user, groups } = grant.access;
+  if (library.ref.type === "user") return !!user?.write;
+  if (groups?.[String(library.ref.id)]?.write) return true;
+  return !!groups?.all?.write && hasEditRole(grant.userID, library);
 }
 
 function itemTypeFilter(value: string | undefined): ((itemType: string) => boolean) | undefined {
