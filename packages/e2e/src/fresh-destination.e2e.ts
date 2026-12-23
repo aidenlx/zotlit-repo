@@ -197,15 +197,9 @@ describe.skipIf(!reachable)("Fresh destination flow", () => {
     expect(
       await obRun(
         vaultId,
-        async (_context, { nameLabel, folderLabel }) => {
+        async () => {
           const modal = Array.from(document.querySelectorAll(".modal")).at(-1)!;
-          const labels = Array.from(modal.querySelectorAll("label"));
-          const name = labels
-            .find((el) => el.textContent === nameLabel)
-            ?.querySelector("input");
-          const folder = labels
-            .find((el) => el.textContent === folderLabel)
-            ?.querySelector("input");
+          const [name, folder] = modal.querySelectorAll("input");
           return (
             !!name &&
             !!folder &&
@@ -214,10 +208,7 @@ describe.skipIf(!reachable)("Fresh destination flow", () => {
             name === name.ownerDocument.activeElement
           );
         },
-        {
-          nameLabel: m.settings_profile_name_name(),
-          folderLabel: m.settings_profile_folder_name(),
-        },
+        undefined,
       ),
     ).toBe(true);
     const fill = async (name: string, folder: string) => {

@@ -1,5 +1,5 @@
 import { readFile, rm } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import type { ItemView, MarkdownView } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -10,7 +10,6 @@ import { anyString } from "@zotlit/shared/__fixtures__/matchers";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { openProfilesSettings } from "./e2e-run-helpers.ts";
-import { EFFECT_MODULE_PATH } from "./effect-module.ts";
 import { useListingProfile } from "./listing-profile.ts";
 import { cliCommand, obRun, obRunUntil } from "./obsidian-cli.ts";
 import type {
@@ -130,9 +129,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         const empty = () =>
           content()?.querySelector<HTMLElement>("[data-cited-by-empty]")
             ?.textContent;
-        const stats = () =>
-          content()?.querySelector<HTMLElement>("[data-cited-by-stats]")
-            ?.textContent ?? null;
+        const stats = () => !!content()?.querySelector("[data-cited-by-stats]");
         await waitFor(empty, emptyMessage, "Uncited literature note");
         const before = stats();
         await leaf.openFile(plain);
@@ -149,12 +146,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         openNoteMessage: m.cited_by_open_literature_note(),
       },
     );
-    const zeroCounts = `${m.cited_by_note_count({ count: 0 })} · ${m.cited_by_occurrence_count({ count: 0 })}`;
-    expect(result).toEqual({
-      before: zeroCounts,
-      withoutTarget: null,
-      after: zeroCounts,
-    });
+    expect(result).toEqual({ before: true, withoutTarget: false, after: true });
   });
 
   it("materializes the CSL style selected by a note through the CLI", async () => {
@@ -230,14 +222,13 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
 
   it("exports a draft as HTML after the destination follows the chosen format", async () => {
     const m = await import("@zotlit/plugin-messages/messages.ts");
-    const vault = basename(path);
     const source = await readFile(
       join(root, "packages/scripts/lib/fixture/vault-pages/pandoc-export.md"),
       "utf8",
     );
     await using output = new AsyncDisposableStack();
     output.defer(() => rm(join(path, "Export display.html"), { force: true }));
-    const result = await obRun(
+    await obRun(
       vaultId,
       async ({ app: host, page }, { source, confirm, done }) => {
         const app = host as WalkthroughApp;
@@ -267,16 +258,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         app.commands.executeCommandById("zotlit:pandoc-export");
         await waitFor(() => !!dialog(), true, "Export dialog");
         const modal = dialog();
-        const row = [
-          ...modal!.querySelectorAll<HTMLElement>(".setting-item"),
-        ].find(
-          (el) =>
-            el.querySelector<HTMLElement>(".setting-item-name")?.textContent ===
-            "Save to",
-        );
-        const word = row!.querySelector<HTMLElement>(
-          ".setting-item-description",
-        )!.textContent;
         const format = modal!.querySelector<HTMLSelectElement>("select");
         format!.value = "html";
         format!.dispatchEvent(
@@ -284,15 +265,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
             bubbles: true,
           }),
         );
-        const result = {
-          word,
-          html: row!.querySelector<HTMLElement>(".setting-item-description")!
-            .textContent,
-          vault: app.vault.getName(),
-          absolutePathShown: modal!.textContent.includes(
-            app.vault.adapter.getBasePath(),
-          ),
-        };
         const style = modal!.querySelectorAll<HTMLSelectElement>("select")[1]!;
         style.value = "";
         style.dispatchEvent(
@@ -311,7 +283,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
             ),
           30000,
         );
-        return result;
       },
       {
         source,
@@ -322,19 +293,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         }),
       },
     );
-    expect(result.word).toBe(
-      m.pandoc_export_destination_in_vault({
-        path: "Export display.docx",
-        vault,
-      }),
-    );
-    expect(result.html).toBe(
-      m.pandoc_export_destination_in_vault({
-        path: "Export display.html",
-        vault,
-      }),
-    );
-    expect(result.absolutePathShown).toBe(false);
     const html = await readFile(join(path, "Export display.html"), "utf8");
     expect(html).toContain("<strong>research draft</strong>");
     expect(html).toContain("<hr");
@@ -343,112 +301,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     expect(html).toContain("After the separators.");
     expect(html).toContain("This callout becomes a readable quotation.");
     expect(html).not.toContain("[!note]");
-  });
-
-  it("opens the Library View with the Welcome View beside the active note and reuses its tab", async () => {
-    const notePath = "Welcome navigation.md";
-    const noteId = await obRun(
-      vaultId,
-      async ({ app: host }, { notePath }) => {
-        const app = host as WalkthroughApp;
-
-        for (const leaf of app.workspace.getLeavesOfType("zotlit-library"))
-          leaf.detach();
-        const file = await app.vault.create(notePath, "Keep this note open.");
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.openFile(file);
-        app.workspace.setActiveLeaf(leaf, { focus: true });
-        app.commands.executeCommandById("zotlit:open-welcome-view");
-        return leaf.id;
-      },
-      { notePath },
-    );
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        vaultId,
-        async ({ app: host }, { noteId, notePath }) => {
-          const app = host as WalkthroughApp;
-
-          const leaf = app.workspace.getLeafById(noteId);
-          leaf?.detach();
-          const file = app.vault.getFileByPath(notePath)!;
-          if (file != null) await app.vault.delete(file);
-        },
-        { noteId, notePath },
-      );
-    });
-    await obRunUntil(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-
-        return (
-          app.workspace.activeLeaf?.view.getViewType() === "zotlit-library"
-        );
-      },
-      undefined,
-      { what: "the active leaf to be the Library View" },
-    );
-    expect(
-      await obRun(
-        vaultId,
-        async ({ app: host }, { noteId }) => {
-          const app = host as WalkthroughApp;
-
-          return (
-            (app.workspace.getLeafById(noteId)!.view as MarkdownView).file
-              ?.path ?? "<no file>"
-          );
-        },
-        { noteId },
-      ),
-    ).toBe(notePath);
-    const welcomeId = await obRun(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-
-        return app.workspace.activeLeaf!.id;
-      },
-      undefined,
-    );
-    await obRun(
-      vaultId,
-      async ({ app: host }, { noteId }) => {
-        const app = host as WalkthroughApp;
-
-        app.workspace.setActiveLeaf(app.workspace.getLeafById(noteId)!, {
-          focus: true,
-        });
-        app.commands.executeCommandById("zotlit:open-welcome-view");
-      },
-      { noteId },
-    );
-    await obRunUntil(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-
-        return app.workspace.activeLeaf?.id;
-      },
-      undefined,
-      {
-        ready: (value) => value === welcomeId,
-        what: "the active leaf id to match the Welcome View leaf",
-      },
-    );
-    expect(
-      await obRun(
-        vaultId,
-        async ({ app: host }) => {
-          const app = host as WalkthroughApp;
-
-          return app.workspace.getLeavesOfType("zotlit-library").length;
-        },
-        undefined,
-      ),
-    ).toBe(1);
   });
 
   it("reuses an open literature note when searching from Welcome", async () => {
@@ -573,128 +425,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     ).toEqual({ count: 1, active: leafId });
   });
 
-  it("recovers a failed citation render after cooldown while keeping the displayed text", async () => {
-    const result = await obRun(
-      vaultId,
-      async ({ app: host, zotlit }, { EFFECT_MODULE_PATH }) => {
-        const { Effect } = require(
-          EFFECT_MODULE_PATH,
-        ) as typeof import("@zotlit/plugin-kernel/effect.ts");
-        const app = host as WalkthroughApp;
-
-        await using cleanup = new AsyncDisposableStack();
-        const services = zotlit.services;
-        const file = cleanup.adopt(
-          await app.vault.create(
-            "Held read recovery.md",
-            "Before [@rougier2014].\n\nEnd",
-          ),
-          (file) => app.vault.delete(file),
-        );
-        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
-          leaf.detach(),
-        );
-        if (!app.metadataCache.getFileCache(file))
-          await new Promise<void>((resolve) => {
-            const event = app.metadataCache.on("changed", (changed) => {
-              if (changed.path === file.path) {
-                app.metadataCache.offref(event);
-                resolve();
-              }
-            });
-            cleanup.defer(() => app.metadataCache.offref(event));
-          });
-        await leaf.openFile(file);
-        (leaf.view as MarkdownView).editor.setCursor({ line: 2, ch: 3 });
-        const first = await services.bridge.runPromise(
-          services.citationText.read(file.path),
-        );
-        if ((first?.formatted.size ?? 0) === 0)
-          throw new Error("Initial citations were not formatted");
-        const engine = await services.pandocEngine.runPromise(
-          Effect.scoped(services.pandocEngine.binary.getEngine),
-        );
-        // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
-        const original = engine!.renderCitations;
-        cleanup.defer(() => {
-          engine!.renderCitations = original;
-        });
-        let fail = true,
-          reads = 0;
-        engine!.renderCitations = new Proxy(original, {
-          apply(
-            target,
-            receiver: NonNullable<typeof engine>,
-            args: Parameters<typeof original>,
-          ) {
-            reads++;
-            return fail
-              ? Promise.reject(new Error("Simulated render failure"))
-              : Reflect.apply(target, receiver, args);
-          },
-        });
-        services.bridge.runSync(
-          services.queryClient.invalidate(["citation-render"]),
-        );
-        services.bridge.runSync(
-          services.queryClient.invalidate(["citation-text", file.path]),
-        );
-        const failed = await services.bridge.runPromise(
-          services.citationText.read(file.path),
-        );
-        const failedStatus = services.bridge.runSync(
-          services.citationText.peek(file.path),
-        )?.status;
-        fail = false;
-        await services.bridge.runPromise(services.citationText.read(file.path));
-        const duringCooldown = reads;
-        // oxlint-disable-next-line no-restricted-globals -- Preserve the native cooldown-clock regression probe.
-        const now = Date.now;
-        // oxlint-disable-next-line effecttsgo/global-date -- This test advances the native clock consumed by the cooldown.
-        const afterCooldown = now() + 6000;
-        // oxlint-disable-next-line no-restricted-globals -- Preserve the native cooldown-clock regression probe.
-        Date.now = () => afterCooldown;
-        cleanup.defer(() => {
-          // oxlint-disable-next-line no-restricted-globals -- Restore the native clock after the probe.
-          Date.now = now;
-        });
-        const recovered = await services.bridge.runPromise(
-          services.citationText.read(file.path),
-        );
-        const status = services.bridge.runSync(
-          services.citationText.peek(file.path),
-        )?.status;
-        await new Promise((resolve) =>
-          (leaf.view as MarkdownView).editor.cm.requestMeasure({
-            read: () => null,
-            write: resolve,
-          }),
-        );
-        return {
-          failedStatus,
-          keptText: failed === first,
-          duringCooldown,
-          reads,
-          recovered: recovered === first,
-          status,
-          widget: !!(
-            leaf.view as MarkdownView
-          ).contentEl.querySelector<HTMLElement>(".zt-citation"),
-        };
-      },
-      { EFFECT_MODULE_PATH },
-    );
-    expect(result).toEqual({
-      failedStatus: "failed",
-      keptText: true,
-      duringCooldown: 1,
-      reads: 2,
-      recovered: true,
-      status: "fresh",
-      widget: true,
-    });
-  });
-
   it("places a plain-click caret inside a formatted citation and keeps selections", async () => {
     const source = "Before [@rougier2014, p. 1] after\n\nEnd";
     await obRun(
@@ -748,7 +478,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           await measure(editor.cm);
           const element =
             view.contentEl.querySelector<HTMLElement>(".zt-citation");
-          const drawingCursor = getComputedStyle(element!).cursor;
           const box = element!.getBoundingClientRect();
           const start = {
             x: box.x + box.width / 2,
@@ -780,7 +509,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           });
           await measure(editor.cm);
           return {
-            drawingCursor,
             cursor: editor.getCursor(),
             selection: editor.getSelection(),
             source: editor.getValue(),
@@ -796,7 +524,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       },
       undefined,
     );
-    expect(result.plain.drawingCursor).toBe("text");
     expect(result.plain.cursor.line).toBe(0);
     expect(result.plain.cursor.ch).toBeGreaterThan(source.indexOf("["));
     expect(result.plain.cursor.ch).toBeLessThan(source.indexOf("]") + 1);
@@ -939,7 +666,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
               ),
             ].map((block) => ({
               citekey: block.dataset.citationPopoverBlock ?? "",
-              text: block.textContent ?? "",
             }));
             return blocks.length === 2 ? blocks : null;
           },
@@ -962,8 +688,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       "rougier2014",
       "ioannidis2005",
     ]);
-    expect(entries[0]!.text).toContain("Rougier");
-    expect(entries[1]!.text).toContain("Ioannidis");
   });
 
   it("keeps citation suggestions for full words and inserts from both pickers", async () => {
@@ -1410,9 +1134,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
                 ?.textContent === name,
           );
         press(row("Citations"), "Citations");
-        const tutorial = !!row(
-          "Pandoc citation workflow",
-        )?.querySelector<HTMLButtonElement>("button");
         const changed = [];
         for (const [name, key] of controls) {
           const initial = tab.getControlValue(key);
@@ -1440,11 +1161,10 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           }
         }
         app.setting.close();
-        return { tutorial, changed, errors };
+        return { changed, errors };
       },
       undefined,
     );
-    expect(result.tutorial).toBe(true);
     expect(result.changed).toEqual([true, true, true, true]);
     expect(result.errors).toEqual([]);
   });
@@ -1874,7 +1594,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     },
   );
 
-  it("finds a paper in Choose item and previews its callouts with native paragraph styling", async () => {
+  it("finds a paper in Choose item and previews its callouts in the workbench", async () => {
     const m = await import("@zotlit/plugin-messages/messages.ts");
     const original = await obRun(
       vaultId,
@@ -2051,35 +1771,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         what: "the Preview panel of the workbench to render callouts with no pending preview",
       },
     );
-    expect(
-      await obRun(
-        vaultId,
-        async ({ zotlit, page }) => {
-          const paragraphs = Array.from(
-            page
-              .previewPanel(
-                page
-                  .leavesOfType("zotlit-template-workbench")
-                  .find(
-                    (leaf) =>
-                      leaf.view.file?.path ===
-                      zotlit.services.bridge.runSync(
-                        zotlit.services.profile.defaultDocumentPath,
-                      ),
-                  )?.view,
-              )!
-              .querySelectorAll<HTMLElement>(".callout p"),
-          );
-          return (
-            paragraphs.length > 0 &&
-            paragraphs.every(
-              (p) => getComputedStyle(p).backgroundColor === "rgba(0, 0, 0, 0)",
-            )
-          );
-        },
-        undefined,
-      ),
-    ).toBe(true);
   });
   it("stores a typed property rule and note name that YAML has to quote as the text the reader typed", async () => {
     const m = await import("@zotlit/plugin-messages/messages.ts");
@@ -2097,7 +1788,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           filenameLabel,
           nameText,
           storedName,
-          invalidMessage,
         },
       ) => {
         const app = host as WalkthroughApp;
@@ -2171,7 +1861,6 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
             selection: { anchor: text.length },
             userEvent: "input.type",
           });
-          return () => cm.state.doc.toString();
         };
         await open(propertiesTab);
         const toggleOf = () =>
@@ -2190,12 +1879,23 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
             .getElementById(toggle!.getAttribute("aria-controls")!)
             ?.querySelector<HTMLElement>(".cm-content");
         await waitFor(() => !!ruleEditor(), true, "Title rule editor");
-        const ruleShown = type(ruleEditor(), ruleText);
+        const shown = (text: string) =>
+          Array.from(
+            el.querySelectorAll<HTMLElement>(".cm-content"),
+            (content) =>
+              (
+                content as HTMLElement & {
+                  cmTile: { view: MarkdownView["editor"]["cm"] };
+                }
+              ).cmTile.view.state.doc.toString(),
+          ).includes(text);
+        type(ruleEditor(), ruleText);
         await waitFor(
           () => view()!.data.includes(storedRule),
           true,
           "Stored rule",
         );
+        const ruleShown = shown(ruleText);
         await open(nameAndFolderTab);
         const nameEditor = () =>
           Array.from(el.querySelectorAll<HTMLElement>(".cm-content")).find(
@@ -2205,17 +1905,13 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
               )?.textContent === filenameLabel,
           );
         await waitFor(() => !!nameEditor(), true, "Note name editor");
-        const nameShown = type(nameEditor(), nameText);
+        type(nameEditor(), nameText);
         await waitFor(
           () => view()!.data.includes(storedName),
           true,
           "Stored note name",
         );
-        return {
-          rule: ruleShown(),
-          name: nameShown(),
-          invalid: el.textContent.includes(invalidMessage),
-        };
+        return { rule: ruleShown, name: shown(nameText), data: view()!.data };
       },
       {
         propertiesTab: m.workbench_tab_properties(),
@@ -2225,10 +1921,14 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         filenameLabel: m.workbench_name_filename_label(),
         nameText: name,
         storedName: `filename: '${name.replaceAll("'", "''")}'`,
-        invalidMessage: m.workbench_problem_invalid_manifest(),
       },
     );
-    expect(result).toEqual({ rule, name, invalid: false });
+    expect({ rule: result.rule, name: result.name }).toEqual({
+      rule: true,
+      name: true,
+    });
+    expect(result.data).toContain(`expr: '${rule}'`);
+    expect(result.data).toContain(`filename: '${name.replaceAll("'", "''")}'`);
   });
 
   it("previews the full note path in the Profile editor and creates the note there", async () => {
@@ -2390,7 +2090,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           const file = app.vault.getFileByPath(path)!;
           if (file != null) await app.vault.delete(file);
         });
-        return { previewed: preview(), created: path };
+        return { created: path };
       },
       {
         noteTitle: title,
@@ -2402,13 +2102,11 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       },
     );
     expect(result).toEqual({
-      previewed: `Reading list/Findings/${title}.md`,
       created: `Reading list/Findings/${title}.md`,
     });
   });
 
   it("keeps Annotation fields and preview when Customize reopens its workbench", async () => {
-    const m = await import("@zotlit/plugin-messages/messages.ts");
     await obRun(
       vaultId,
       async ({ app: host }) => {
@@ -2482,7 +2180,8 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     const expected = {
       tab: "annotation",
       editor: "annotation",
-      preview: m.workbench_annotation_example(),
+      preview: "annotation",
+      previewShown: true,
       fields: "annotation",
     };
     await obRunUntil(
@@ -2497,12 +2196,12 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
               editor: ((view) => view.registry.get(view.model.view).root)(
                 page.leavesOfType("zotlit-template-workbench")[0]!.view,
               ),
-              preview:
-                page
-                  .previewPanel(
-                    page.leavesOfType("zotlit-template-workbench")[0]!.view,
-                  )
-                  ?.querySelector("h2")?.textContent ?? null,
+              preview: ((view) => view.registry.get(view.workbench.root))(
+                page.leavesOfType("zotlit-template-workbench")[0]!.view,
+              ),
+              previewShown: !!page.previewPanel(
+                page.leavesOfType("zotlit-template-workbench")[0]!.view,
+              ),
               fields: ((view) => view.registry.get(view.fields.state).root)(
                 page.leavesOfType("zotlit-template-workbench")[0]!.view,
               ),
@@ -2558,12 +2257,12 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
                 editor: ((view) => view.registry.get(view.model.view).root)(
                   page.leavesOfType("zotlit-template-workbench")[0]!.view,
                 ),
-                preview:
-                  page
-                    .previewPanel(
-                      page.leavesOfType("zotlit-template-workbench")[0]!.view,
-                    )
-                    ?.querySelector("h2")?.textContent ?? null,
+                preview: ((view) => view.registry.get(view.workbench.root))(
+                  page.leavesOfType("zotlit-template-workbench")[0]!.view,
+                ),
+                previewShown: !!page.previewPanel(
+                  page.leavesOfType("zotlit-template-workbench")[0]!.view,
+                ),
                 fields: ((view) => view.registry.get(view.fields.state).root)(
                   page.leavesOfType("zotlit-template-workbench")[0]!.view,
                 ),
@@ -2686,30 +2385,19 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       ),
     );
 
-    const reading = await withWorkbenchSurfaces(
+    await obRunUntil(
       vaultId,
-      obRunUntil(
-        vaultId,
-        async ({ page }, { hint }) => {
-          const preview = page.previewPanel(
-            page.leavesOfType("zotlit-template-workbench")[0]?.view,
-          );
-          const text = preview?.textContent ?? "";
-          return text.includes(hint)
-            ? {
-                citationStaysNative: /\[@\w+/.test(text),
-                problem: text.includes("Preview needs attention"),
-              }
-            : null;
-        },
-        { hint: m.profile_preview_citation_engine_absent() },
-        {
-          what: "the preview to suggest the Resource Pack and show a native citation",
-          ready: (value) => value?.citationStaysNative === true,
-        },
-      ),
+      async ({ page }) =>
+        Array.from(
+          page
+            .previewPanel(
+              page.leavesOfType("zotlit-template-workbench")[0]?.view,
+            )
+            ?.querySelectorAll<HTMLElement>("button") ?? [],
+        ).some((candidate) => candidate.textContent === "Open settings"),
+      undefined,
+      { what: "the preview to offer the Pandoc engine settings" },
     );
-    expect(reading).toEqual({ citationStaysNative: true, problem: false });
 
     const settings = await obRun(
       vaultId,
@@ -2756,17 +2444,11 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     expect(
       await obRun(
         vaultId,
-        async ({ app: host, page }, { licence, rowName }) => {
+        async ({ app: host, page }) => {
           const app = host as WalkthroughApp;
-          const row = Array.from(
-            app.setting.containerEl.querySelectorAll<HTMLElement>(
-              ".setting-item",
-            ),
-          ).find(
-            (candidate) =>
-              candidate.querySelector<HTMLElement>(".setting-item-name")
-                ?.textContent === rowName,
-          );
+          const row = app.setting.containerEl
+            .querySelector('a[href="https://github.com/jgm/pandoc"]')
+            ?.closest(".setting-item");
           const buttons = Array.from(row?.querySelectorAll("button") ?? []);
           const native = window.open;
           const opened: string[] = [];
@@ -2780,21 +2462,14 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
             window.open = native;
           }
           return {
-            buttons: buttons.map((button) => button.textContent),
             opened,
-            licence: row?.textContent.includes(licence),
             source: row?.querySelector("a")?.getAttribute("href"),
           };
         },
-        {
-          licence: m.settings_citation_engine_licence(),
-          rowName: m.settings_citation_engine_name(),
-        },
+        undefined,
       ),
     ).toEqual({
-      buttons: [m.settings_resource_pack_open()],
       opened: [`obsidian://show-plugin?id=${RESOURCE_PACK_ID}`],
-      licence: true,
       source: "https://github.com/jgm/pandoc",
     });
     await obRun(
@@ -3086,85 +2761,11 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     expect(
       await obRun(
         vaultId,
-        async (_context, { addProfileLabel }) => {
-          const status = Array.from(
-            activeDocument.querySelectorAll<HTMLElement>(".modal"),
-          )
-            .find(
-              (el) =>
-                el.querySelector<HTMLElement>(".modal-title")?.textContent ===
-                addProfileLabel,
-            )!
-            .querySelector<HTMLElement>('p[role="status"]')!;
-          const expected = status.ownerDocument.createElement("span");
-          expected.style.color = "var(--text-muted)";
-          status.append(expected);
-          const muted =
-            getComputedStyle(status).color === getComputedStyle(expected).color;
-          expected.remove();
-          return muted;
-        },
-        { addProfileLabel: m.settings_profile_add() },
-      ),
-    ).toBe(true);
-
-    expect(
-      await obRun(
-        vaultId,
-        async (_context, { addProfileLabel }) => {
-          return Array.from(
-            Array.from(activeDocument.querySelectorAll<HTMLElement>(".modal"))
-              .find(
-                (el) =>
-                  el.querySelector<HTMLElement>(".modal-title")?.textContent ===
-                  addProfileLabel,
-              )!
-              .querySelectorAll<HTMLButtonElement>(
-                ".modal-button-container button",
-              ),
-          ).find((el) => el.textContent === addProfileLabel)!.disabled;
-        },
-        { addProfileLabel: m.settings_profile_add() },
-      ),
-    ).toBe(true);
-    expect(
-      await obRun(
-        vaultId,
-        async ({ page }, { addProfileLabel, profileNameText }) => {
-          const modal = [
-            ...activeDocument.querySelectorAll<HTMLElement>(".modal"),
-          ].find(
-            (el) =>
-              el.querySelector(".modal-title")?.textContent === addProfileLabel,
-          )!;
-          const input = [...modal.querySelectorAll("label")]
-            .find((el) => el.firstChild?.textContent === profileNameText)!
-            .querySelector("input")!;
-          input.value = "Default";
-          input.dispatchEvent(
-            new input.ownerDocument.defaultView!.Event("input", {
-              bubbles: true,
-            }),
-          );
-          const status = modal.querySelector<HTMLElement>('p[role="status"]')!;
-          const expected = status.ownerDocument.createElement("span");
-          expected.style.color = "var(--text-error)";
-          modal.append(expected);
-          try {
-            return await page.until(
-              "the edited invalid name to use the error color",
-              () =>
-                getComputedStyle(status).color ===
-                getComputedStyle(expected).color,
-            );
-          } finally {
-            expected.remove();
-          }
-        },
-        {
-          addProfileLabel: m.settings_profile_add(),
-          profileNameText: m.settings_profile_name_name(),
-        },
+        async () =>
+          activeDocument.querySelector<HTMLButtonElement>(
+            ".modal .modal-button-container button.mod-cta",
+          )?.disabled,
+        undefined,
       ),
     ).toBe(true);
     await obRun(

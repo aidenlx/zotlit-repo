@@ -35,35 +35,26 @@ describe.skipIf(!reachable)("Template settings", () => {
       ),
     );
     await openProfilesSettings(run.vaultId, "settings_page_citations");
-    const path = await obRunUntil(
+    await obRunUntil(
       run.vaultId,
-      ({ app, page }, { row, reset }) => {
-        const item = [
-          ...app.setting.containerEl.querySelectorAll(".setting-item"),
-        ].find(
-          (item) =>
-            item.querySelector(".setting-item-name")?.textContent === row,
-        );
-        const path = item?.querySelector("code")?.textContent;
-        const button = [...(item?.querySelectorAll("button") ?? [])].find(
-          (b) => b.getAttribute("aria-label") === reset,
-        );
-        if (!path || !button || !app.vault.getFileByPath(path)) return "";
+      ({ app, page }, { row, reset, fixturePath }) => {
+        const button = [
+          ...(page.settingRow(row)?.querySelectorAll("button") ?? []),
+        ].find((b) => b.getAttribute("aria-label") === reset);
+        if (!button || !app.vault.getFileByPath(fixturePath)) return false;
         page.press(button, reset);
-        return path;
+        return true;
       },
-      { row, reset },
-      {
-        ready: (path) => path.length > 0,
-        what: "Reset beside the saved Citation text document path",
-      },
+      { row, reset, fixturePath },
+      { what: "Reset beside the saved Citation text document path" },
     );
     await clickModalButton(run.vaultId, reset, "settings");
     expect(
       await obRunUntil(
         run.vaultId,
-        ({ app }, { path }) => app.vault.getFileByPath(path) === null,
-        { path },
+        ({ app }, { fixturePath }) =>
+          app.vault.getFileByPath(fixturePath) === null,
+        { fixturePath },
         { what: "the reset to remove the customized template" },
       ),
     ).toBe(true);
@@ -103,50 +94,57 @@ describe.skipIf(!reachable)("Template settings", () => {
     );
   });
   it("keeps the active JavaScript templates button focused while turning it off", async () => {
-    await openProfilesSettings(run.vaultId, "settings_page_advanced");
-    const keptFocus = await obRun(
-      run.vaultId,
-      async ({ app, page }, { on, off, confirm }) => {
-        const find = (label: string) =>
-          [...app.setting.containerEl.querySelectorAll("button")].find(
-            (button) => button.textContent === label,
+    const setPermission = (enabled: boolean) =>
+      obRun(
+        run.vaultId,
+        async ({ zotlit }, { enabled }) => {
+          const services = zotlit.services;
+          const template = (await services.runtime.context()).mapUnsafe.get(
+            "zotlit/template/Template",
+          ) as import("@zotlit/plugin-kernel/effect.ts").Context.Service.Shape<
+            typeof import("@zotlit/notes/obsidian/template/service.ts").Template
+          >;
+          const previous = services.bridge.runSync(
+            template.javascriptTemplatesEnabled,
           );
-        const toggle = await page.until(
-          "the JavaScript templates control",
-          () => find(on) ?? find(off),
-        );
-        const wasEnabled = toggle.textContent === off;
+          await services.bridge.runPromise(
+            template.setJavascriptTemplatesEnabled(enabled),
+          );
+          return previous;
+        },
+        { enabled },
+      );
+    const previous = await setPermission(true);
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await setPermission(previous);
+    });
+    await openProfilesSettings(run.vaultId, "settings_page_advanced");
+    const result = await obRun(
+      run.vaultId,
+      async ({ app, page, zotlit }, { name }) => {
+        const services = zotlit.services;
+        const template = (await services.runtime.context()).mapUnsafe.get(
+          "zotlit/template/Template",
+        ) as import("@zotlit/plugin-kernel/effect.ts").Context.Service.Shape<
+          typeof import("@zotlit/notes/obsidian/template/service.ts").Template
+        >;
+        const enabled = () =>
+          services.bridge.runSync(template.javascriptTemplatesEnabled);
         await using cleanup = new AsyncDisposableStack();
         cleanup.defer(() => app.setting.close());
-        const enable = async () => {
-          page.press(await page.until("Turn on", () => find(on)), on);
-          const yes = await page.until("the JavaScript confirmation", () =>
-            [
-              ...activeDocument.querySelectorAll<HTMLButtonElement>(
-                ".modal button",
-              ),
-            ].find((button) => button.textContent === confirm),
-          );
-          page.press(yes, confirm);
-        };
-        if (!wasEnabled) await enable();
-        const button = await page.until("Turn off", () => find(off));
-        button.focus();
-        page.press(button, off);
-        const retained = button.ownerDocument.activeElement === button;
-        await page.until("the setting to reflect that JavaScript is off", () =>
-          find(on),
+        const button = await page.until("the JavaScript templates button", () =>
+          page.settingRow(name)?.querySelector("button"),
         );
-        if (wasEnabled) await enable();
-        return retained;
+        button.focus();
+        page.press(button, name);
+        const retained = button.ownerDocument.activeElement === button;
+        await page.until("JavaScript templates to turn off", () => !enabled());
+        return { retained, enabled: enabled() };
       },
-      {
-        on: run.m.settings_template_js_turn_on(),
-        off: run.m.settings_template_js_turn_off(),
-        confirm: run.m.settings_template_js_confirm_action(),
-      },
+      { name: run.m.settings_template_js_enable_name() },
       { timeoutMs: 30_000 },
     );
-    expect(keptFocus).toBe(true);
+    expect(result).toEqual({ retained: true, enabled: false });
   });
 });

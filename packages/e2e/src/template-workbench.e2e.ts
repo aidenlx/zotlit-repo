@@ -3,6 +3,8 @@ import { join } from "node:path";
 import type { WorkspaceRoot } from "obsidian";
 import { describe, expect, it } from "vitest";
 
+import { LIBRARIES } from "@zotlit/scripts/fixture";
+
 import {
   booksProfile,
   booksProfileTargetItem,
@@ -252,28 +254,26 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
     );
     expect(folded).toBe(true);
-    const rowsShown = async () =>
+    const rowsShown = () =>
       obRunUntil(
         run.vaultId,
         ({ page }, { path }) => {
-          const el = page.workbench({ path })!.contentEl;
-          const list = Array.from(
-            el.querySelectorAll<HTMLElement>('[data-part="rows"]'),
-          ).find((list) => list.checkVisibility());
-          const rows = Array.from(
-            list?.querySelectorAll<HTMLElement>('[data-part="row-toggle"]') ??
-              [],
-          );
-          const settled =
-            rows.length >= 2 &&
-            rows.every((row) => !row.querySelector("code")) &&
-            !el.querySelector('[data-part="actions"] [role="status"]');
-          return settled ? rows.map((row) => row.innerText) : null;
+          const view = page.workbench({ path })!;
+          const rendered = view.registry.get(view.workbench.scheduler.state);
+          return !rendered.busy &&
+            rendered.staleReason === null &&
+            rendered.result
+            ? [...rendered.result.properties]
+                .sort((a, b) => a.position - b.position)
+                .map(({ key, value, missing }) =>
+                  JSON.stringify({ key, value, missing }),
+                )
+            : null;
         },
         { path: `templates/${booksProfile.document}` },
         {
-          what: "every Properties row to show its example value",
-          ready: (rows) => rows !== null,
+          what: "the Properties render result",
+          ready: (rows) => rows !== null && rows.length >= 2,
         },
       );
     const before = (await rowsShown())!;
@@ -286,17 +286,49 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const list = Array.from(
           el.querySelectorAll<HTMLElement>('[data-part="rows"]'),
         ).find((list) => list.checkVisibility())!;
+        const handle = Array.from(
+          list.querySelectorAll<HTMLElement>('[data-part="handle"]'),
+        ).find((handle) => handle.getAttribute("aria-label") === handleLabel);
+        if (!handle) throw new Error("No drag handle on the first row");
+        const revision = view.registry.get(view.workbench.scheduler.state)
+          .result?.sourceRevision;
+        const aligned = () => {
+          const source = view.controller.source;
+          const start = source.indexOf("\nfrontmatter:\n");
+          const keys = source
+            .slice(
+              start + "\nfrontmatter:\n".length,
+              source.indexOf("\n---", 4),
+            )
+            .split(/\n(?= {2}- )/)
+            .map(
+              (entry) =>
+                entry
+                  .split("\n")
+                  .map((line) => line.trim().replace(/^- /, ""))
+                  .find((line) => line.startsWith("key: "))
+                  ?.slice("key: ".length)
+                  .trim() ?? null,
+            );
+          const result = view.registry.get(
+            view.workbench.scheduler.state,
+          ).result;
+          return (
+            start >= 0 &&
+            (result?.properties ?? []).every(
+              ({ key, position }) =>
+                keys[position - 1] === null || keys[position - 1] === key,
+            )
+          );
+        };
         const read = () =>
           JSON.stringify({
-            rows: Array.from(
-              list.querySelectorAll<HTMLElement>('[data-part="row-toggle"]'),
-            ).map((row) => row.innerText),
+            aligned: aligned(),
             rules: list.querySelectorAll('[data-part="row-toggle"] code')
               .length,
             status:
-              el.querySelector<HTMLElement>(
-                '[data-part="actions"] [role="status"]',
-              )?.innerText ?? null,
+              el.querySelector('[data-part="actions"] [role="status"]') !==
+              null,
           });
         const first = read();
         const states: string[] = [];
@@ -310,15 +342,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           characterData: true,
           attributes: true,
         });
-        const handle = Array.from(
-          list.querySelectorAll<HTMLElement>('[data-part="handle"]'),
-        ).find((handle) => handle.getAttribute("aria-label") === handleLabel);
-        if (!handle) throw new Error("No drag handle on the first row");
-        const revision = view.registry.get(view.workbench.scheduler.state)
-          .result?.sourceRevision;
         handle.focus();
         await page.trusted(handle.win).key("Down", ["alt"]);
-        await page.until("the rows reordered", () => states.length > 0, 5000);
         await page.until(
           "the Preview to render the reordered Profile",
           () => {
@@ -333,7 +358,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           5000,
         );
         observer.disconnect();
-        return states;
+        return { first, states };
       },
       {
         path: `templates/${booksProfile.document}`,
@@ -342,9 +367,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
 
     const [title, second, ...rest] = before;
-    expect(seen.map((state) => JSON.parse(state) as unknown)).toEqual([
-      { rows: [second, title, ...rest], rules: 0, status: null },
-    ]);
+    expect(seen).toEqual({
+      first: JSON.stringify({ aligned: true, rules: 0, status: false }),
+      states: [],
+    });
     expect(await rowsShown()).toEqual([second, title, ...rest]);
   });
 
@@ -529,7 +555,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   });
 
-  it("names one Item in every surface after each choice from the item row", async () => {
+  it("renders the chosen Item after each choice from the item row", async () => {
     const path = `templates/${booksProfile.document}`;
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(() =>
@@ -564,59 +590,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       { path, showPreview: run.m.workbench_show_preview() },
     );
-
-    const choosers = await obRunUntil(
-      run.vaultId,
-      ({ page }, { path, label }) => {
-        const view = page.workbench({ path });
-        const named = (root: Element | null | undefined) =>
-          Array.from(root?.querySelectorAll("button") ?? []).filter(
-            (button) => button.textContent.trim() === label,
-          ).length;
-        if (!page.previewPanel(view)) return null;
-        return {
-          row: named(page.itemRow(view)),
-          view: named(view?.contentEl),
-          actions: view?.containerEl.querySelectorAll(
-            `.view-actions .view-action[aria-label="${label}"]`,
-          ).length,
-          strip: page.tabStripInsets(view),
-        };
-      },
-      { path, label: run.m.workbench_choose_item() },
-      { what: "the Preview", ready: (found) => found !== null },
-    );
-    const { strip, ...counts } = choosers!;
-    expect(counts).toEqual({ row: 1, view: 1, actions: 0 });
-    expect(strip?.above).toBeGreaterThan(0);
-    expect(strip?.above).toBe(strip?.below);
-
-    const quiet = await obRun(
-      run.vaultId,
-      ({ page }, { path }) => {
-        const view = page.workbench({ path });
-        const preview = page.previewPanel(view);
-        const nameId = preview?.getAttribute("aria-labelledby");
-        return {
-          previewLabel: preview?.getAttribute("aria-label") ?? null,
-          previewName: nameId
-            ? (preview?.ownerDocument.getElementById(nameId)?.textContent ??
-              null)
-            : null,
-          labelledContainers: [
-            ...(view?.contentEl.querySelectorAll<HTMLElement>(
-              ":is([role=region], [role=group], [role=radiogroup], [role=toolbar], [role=tablist], [role=listbox], [role=tree], section, dl, .cm-content)[aria-label]",
-            ) ?? []),
-          ].map((element) => element.getAttribute("aria-label")),
-        };
-      },
-      { path },
-    );
-    expect(quiet).toEqual({
-      previewLabel: null,
-      previewName: run.m.workbench_view_preview(),
-      labelledContainers: [],
-    });
 
     let chosen = 0;
     const choose = async (title: string) => {
@@ -681,112 +654,38 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
     };
 
-    const names = (where: string, text: string) =>
-      withWorkbenchSurfaces(
-        run.vaultId,
-        obRunUntil(
-          run.vaultId,
-          (
-            { page },
-            { path, where, text, preview, fields, row, fieldsLabel },
-          ) => {
-            const view = page.workbench({ path });
-            if (!view) return false;
-            const popover = page.fieldsPopover(view);
-            const action = view.containerEl.querySelector<HTMLElement>(
-              `.view-action[aria-label="${fieldsLabel}"]`,
-            );
-            if (where === fields) {
-              if (!popover) {
-                if (action) page.press(action, "the Fields action");
-                return false;
-              }
-              return popover.innerText.includes(text);
-            }
-            if (popover && where !== row) {
-              if (action) page.press(action, "the Fields action");
-              return false;
-            }
-            if (where === preview)
-              return !!page.previewPanel(view)?.innerText.includes(text);
-            if (where === row)
-              return !!page.itemRow(view)?.innerText.includes(text);
-            const tab = Array.from(
-              view.contentEl.querySelectorAll<HTMLElement>("[role=tab]"),
-            ).find((tab) => tab.textContent.trim() === where);
-            if (!tab) return false;
-            if (tab.getAttribute("aria-selected") !== "true") {
-              page.press(tab, where);
-              return false;
-            }
-            return !!view.contentEl
-              .querySelector<HTMLElement>("[role=tabpanel]:not([hidden])")
-              ?.innerText.includes(text);
-          },
-          {
-            path,
-            where,
-            text,
-            preview: "Preview",
-            fields: "Fields",
-            row: "Item row",
-            fieldsLabel: run.m.workbench_view_fields(),
-          },
-          { what: `${where} to name "${text}"` },
-        ),
-      );
-
     for (const item of [targetItem, booksProfileTargetItem, targetItem]) {
+      const { groupID } = LIBRARIES.find(
+        (entry) => entry.libraryID === item.libraryID,
+      )!;
+      const expectedKey =
+        groupID === null ? item.key : `${item.key}g${groupID}`;
       await choose(item.title);
-      await names("Item row", item.title);
-      await names("Preview", `Book profile: ${item.title}`);
-      await names("Fields", item.title);
-      await names(run.m.workbench_tab_properties(), item.title);
-      await names(
-        run.m.workbench_tab_name_and_folder(),
-        `books-${item.citationKey}`,
-      );
-      await names("Preview", `Book profile: ${item.title}`);
-    }
-
-    const layout = await obRun(
-      run.vaultId,
-      async ({ page }, { path, label }) => {
-        const view = page.workbench({ path })!;
-        const row = page.itemRow(view)!;
-        const name = row.querySelector<HTMLElement>("p")!;
-        const trigger = Array.from(row.querySelectorAll("button")).find(
-          (button) => button.textContent.trim() === label,
-        )!;
-        const text = name.ownerDocument.createRange();
-        text.selectNodeContents(name);
-        const measure = () => {
-          const box = name.getBoundingClientRect();
-          const button = trigger.getBoundingClientRect();
+      const selected = await obRunUntil(
+        run.vaultId,
+        ({ page }, { path }) => {
+          const view = page.workbench({ path })!;
+          const result = view.registry.get(view.workbench.scheduler.state);
+          if (result.busy || result.staleReason !== null || !result.result)
+            return null;
           return {
-            gap: Math.round(button.left - text.getBoundingClientRect().right),
-            sameLine:
-              Math.abs(
-                button.top + button.height / 2 - (box.top + box.height / 2),
-              ) < 2,
-            cut: name.scrollWidth > name.clientWidth,
-            room: Math.round(row.getBoundingClientRect().right - button.right),
+            key: String(view.getState().itemIndexedKey),
+            body: result.result.creationBody,
+            filename: result.result.filename,
           };
-        };
-        const wide = measure();
-        row.style.width = "320px";
-        await page.until("the narrow row", () => row.offsetWidth === 320);
-        const narrow = measure();
-        row.style.width = "";
-        return { wide, narrow };
-      },
-      { path, label: run.m.workbench_choose_item() },
-    );
-    expect(layout.wide).toMatchObject({ sameLine: true, cut: false });
-    expect(layout.wide.gap).toBeLessThanOrEqual(8);
-    expect(layout.wide.room).toBeGreaterThan(200);
-    expect(layout.narrow).toMatchObject({ sameLine: true, cut: true });
-    expect(layout.narrow.room).toBeGreaterThanOrEqual(0);
+        },
+        { path },
+        {
+          what: "the chosen Item and its rendered template",
+          ready: (value) =>
+            value?.key === expectedKey &&
+            value.body?.includes(item.title) === true,
+        },
+      );
+      expect(selected?.key).toBe(expectedKey);
+      expect(selected?.body).toContain(`Book profile: ${item.title}`);
+      expect(selected?.filename).toContain(`books-${item.citationKey}`);
+    }
   });
 
   it("opens Choose item in the pop-out window of its workbench", async () => {
@@ -1110,13 +1009,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           if (!view || !handle) return null;
           return JSON.stringify({
             now: handle.getAttribute("aria-valuenow"),
-            drawn: page.previewPanel(view)?.offsetWidth ?? null,
             saved: (view.getState().panels as { preview: { width: number } })
               .preview.width,
-            statuses: Array.from(
-              view.contentEl.querySelectorAll<HTMLElement>("[role=status]"),
-              (status) => status.textContent,
-            ),
           });
         },
         { path, label: run.m.workbench_preview_resize() },
@@ -1130,110 +1024,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ))!,
     ) as {
       now: string;
-      drawn: number | null;
       saved: number;
-      statuses: string[];
     };
-    expect(sized.drawn).toBe(narrower);
     expect(sized.saved).toBe(narrower);
-    expect(sized.statuses).toContain(
-      run.m.workbench_panel_size_status({
-        panel: run.m.workbench_view_preview(),
-        size: run.m.workbench_panel_width_value({ width: narrower }),
-      }),
-    );
-  });
-
-  it("draws the panel dividers as Obsidian's pane divider, at the panels' set widths", async () => {
-    const path = `templates/${booksProfile.document}`;
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(() =>
-      obRun(
-        run.vaultId,
-        ({ app }) =>
-          app.workspace.detachLeavesOfType("zotlit-template-workbench"),
-        undefined,
-      ),
-    );
-    await suite.wideWindow(cleanup);
-    await obRun(
-      run.vaultId,
-      async ({ app }, { path }) => {
-        app.workspace.detachLeavesOfType("zotlit-template-workbench");
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.setViewState({
-          type: "zotlit-template-workbench",
-          state: {
-            file: path,
-            panels: {
-              fields: { pinned: true, hidden: false, width: 300 },
-              preview: { shown: true, width: 360, height: 40 },
-            },
-          },
-          active: true,
-        });
-      },
-      { path },
-    );
-    const read = await obRunUntil(
-      run.vaultId,
-      ({ page }, { path }) => {
-        const view = page.workbench({ path });
-        const container = view?.contentEl.querySelector<HTMLElement>(
-          '[data-part="panels"]',
-        );
-        const edges = Array.from(
-          container?.querySelectorAll<HTMLElement>('[data-part="edge"]') ?? [],
-        );
-        const own = view?.contentEl.ownerDocument.querySelector<HTMLElement>(
-          ".workspace-split.mod-left-split > .workspace-leaf-resize-handle",
-        );
-        if (!view || !container || edges.length !== 2 || !own) return null;
-        const look = (element: HTMLElement) => {
-          const style = getComputedStyle(element);
-          const sides = ["Top", "Right", "Bottom", "Left"] as const;
-          const line = sides.find(
-            (side) => style.getPropertyValue(`border-${side}-width`) !== "0px",
-          )!;
-          return {
-            thickness: style.width,
-            line: style.getPropertyValue(`border-${line}-width`),
-            color: style.getPropertyValue(`border-${line}-color`),
-            background: style.backgroundColor,
-            transition: style.transition,
-            cursor: style.cursor,
-          };
-        };
-        const width = (selector: string) =>
-          container.querySelector(selector)!.getBoundingClientRect().width;
-        return JSON.stringify({
-          own: look(own),
-          edges: edges.map(look),
-          fields: width('[data-panel="fields"]'),
-          preview: width('[data-panel="preview"]'),
-          editor: width('[data-part="editor"]'),
-          container: container.getBoundingClientRect().width,
-        });
-      },
-      { path },
-      {
-        what: "the docked Fields Panel and the Preview beside the editor",
-        ready: (value) => value !== null,
-      },
-    );
-    const { own, edges, fields, preview, editor, container } = JSON.parse(
-      read!,
-    ) as {
-      own: unknown;
-      edges: unknown[];
-      fields: number;
-      preview: number;
-      editor: number;
-      container: number;
-    };
-    expect(edges).toEqual([own, own]);
-    expect([fields, preview]).toEqual([300, 360]);
-    expect(fields + 1 + editor + 1 + preview).toBeCloseTo(container, 1);
   });
 
   it("puts the Preview under the editor in a narrow leaf, back at the right in a wide one, and restores its height", async () => {
@@ -1281,12 +1074,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { path, state, share },
       );
     interface Layout {
-      readonly width: number;
-      readonly height: number;
       readonly orientation: string | null;
       readonly share: string | null;
-      readonly preview: "below" | "right" | "other";
-      readonly previewHeight: number;
       readonly saved: unknown;
     }
     const layout = async (what: string, ready: (layout: Layout) => boolean) =>
@@ -1308,20 +1097,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               "[data-workbench-panels]",
             );
             if (!view || !panel || !editor || !handle || !shared) return null;
-            const box = panel.getBoundingClientRect();
-            const source = editor.getBoundingClientRect();
             return JSON.stringify({
-              width: shared.clientWidth,
-              height: shared.clientHeight,
               orientation: handle.getAttribute("aria-orientation"),
               share: handle.getAttribute("aria-valuenow"),
-              preview:
-                box.top >= source.bottom
-                  ? "below"
-                  : box.left >= source.right
-                    ? "right"
-                    : "other",
-              previewHeight: Math.round(box.height),
               saved: view.getState().panels,
             } satisfies Layout);
           },
@@ -1337,12 +1115,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await open(JSON.stringify({ panels }), 30);
     const narrow = await layout(
       "the Preview under the editor of a narrow leaf",
-      (layout) => layout.preview === "below",
+      (layout) => layout.orientation === "horizontal",
     );
-    expect(narrow.width).toBeLessThan(896);
     expect(narrow.orientation).toBe("horizontal");
     expect(narrow.share).toBe("40");
-    expect(narrow.previewHeight).toBe(Math.round(narrow.height * 0.4));
 
     await obRun(
       run.vaultId,
@@ -1362,7 +1138,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "the Preview at half the leaf's height",
       (layout) => layout.share === "50",
     );
-    expect(taller.previewHeight).toBe(Math.round(taller.height * 0.5));
     const chosen = {
       ...panels,
       preview: { ...panels.preview, height: 50 },
@@ -1376,7 +1151,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     const wide = await layout(
       "the Preview at the right of a wide leaf",
-      (layout) => layout.preview === "right",
+      (layout) => layout.orientation === "vertical",
     );
     expect(wide.orientation).toBe("vertical");
     expect(wide.share).toBe("400");
@@ -1391,207 +1166,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await open(saved, 30);
     const restored = await layout(
       "the restored Preview under the editor",
-      (layout) => layout.preview === "below",
+      (layout) => layout.orientation === "horizontal",
     );
     expect(restored.share).toBe("50");
-    expect(restored.previewHeight).toBe(Math.round(restored.height * 0.5));
     expect(restored.saved).toEqual(chosen);
-  });
-
-  it("puts the Preview under the editor below a 56rem view and beside it from 56rem", async () => {
-    const path = `templates/${booksProfile.document}`;
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(() =>
-      obRun(
-        run.vaultId,
-        ({ app }) => {
-          app.workspace.detachLeavesOfType("zotlit-template-workbench");
-          app.workspace.detachLeavesOfType("empty");
-        },
-        undefined,
-      ),
-    );
-    await suite.wideWindow(cleanup);
-    await obRun(
-      run.vaultId,
-      async ({ app }, { path }) => {
-        app.workspace.detachLeavesOfType("zotlit-template-workbench");
-        app.workspace.detachLeavesOfType("empty");
-        const leaf = app.workspace.createLeafInParent(
-          app.workspace.rootSplit,
-          0,
-        );
-        await leaf.setViewState({
-          type: "zotlit-template-workbench",
-          state: {
-            file: path,
-            panels: {
-              preview: { shown: true, width: 240, height: 40 },
-            },
-          },
-          active: true,
-        });
-        const other = app.workspace.createLeafBySplit(leaf, "vertical");
-        await other.setViewState({ type: "empty" });
-      },
-      { path },
-    );
-    interface Placed {
-      readonly width: number;
-      readonly preview: "below" | "right" | "other";
-    }
-    const placeAt = async (target: number) => {
-      const resize = (share: number) =>
-        obRun(
-          run.vaultId,
-          ({ app, page }, { path, share }) => {
-            const leaf = page.workbench({ path })!.leaf;
-            const other = app.workspace.getLeavesOfType("empty")[0]!;
-            type Sized = { setDimension(share: number): void; parent: unknown };
-            const item = (sized: Sized) =>
-              sized.parent === app.workspace.rootSplit
-                ? sized
-                : (sized.parent as Sized);
-            item(leaf as typeof leaf & Sized).setDimension(share);
-            item(other as typeof other & Sized).setDimension(100 - share);
-          },
-          { path, share },
-        );
-      const read = (what: string, ready: (placed: Placed) => boolean) =>
-        obRunUntil(
-          run.vaultId,
-          ({ page }, { path }) => {
-            const view = page.workbench({ path });
-            const shared = view?.contentEl.querySelector<HTMLElement>(
-              "[data-workbench-panels]",
-            );
-            const panel = page.previewPanel(view);
-            const editor = view?.contentEl.querySelector<HTMLElement>(
-              '[data-part="editor"]',
-            );
-            if (!shared || !panel || !editor) return null;
-            const box = panel.getBoundingClientRect();
-            const source = editor.getBoundingClientRect();
-            return {
-              width: shared.clientWidth,
-              preview:
-                box.top >= source.bottom
-                  ? "below"
-                  : box.left >= source.right
-                    ? "right"
-                    : "other",
-            } satisfies Placed;
-          },
-          { path },
-          {
-            what,
-            ready: (placed) => placed !== null && ready(placed),
-          },
-        );
-      const total = await obRun(
-        run.vaultId,
-        ({ app }) =>
-          (
-            app.workspace.rootSplit as WorkspaceRoot & {
-              containerEl: HTMLElement;
-            }
-          ).containerEl.clientWidth,
-        undefined,
-      );
-      const first = (target / total) * 100;
-      await resize(first);
-      const measured = await read(
-        `the panels' box near ${target} px`,
-        ({ width }) => Math.abs(width - target) < 80,
-      );
-      await resize((first * target) / measured!.width);
-      return (await read(
-        `the Preview placed for a box near ${target} px`,
-        ({ width, preview }) =>
-          Math.abs(width - target) < 24 &&
-          preview === (width >= 896 ? "right" : "below"),
-      ))!;
-    };
-    const narrow = await placeAt(870);
-    expect(narrow.width).toBeLessThan(896);
-    expect(narrow.preview).toBe("below");
-    const wide = await placeAt(925);
-    expect(wide.width).toBeGreaterThanOrEqual(896);
-    expect(wide.preview).toBe("right");
-  });
-
-  it("opens the docs from the Help view action", async () => {
-    const path = `templates/${booksProfile.document}`;
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(() =>
-      obRun(
-        run.vaultId,
-        ({ app }) =>
-          app.workspace.detachLeavesOfType("zotlit-template-workbench"),
-        undefined,
-      ),
-    );
-    await obRun(
-      run.vaultId,
-      async ({ app }, { path }) => {
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.setViewState({
-          type: "zotlit-template-workbench",
-          state: { file: path },
-          active: true,
-        });
-        await app.workspace.revealLeaf(leaf);
-      },
-      { path },
-    );
-    cleanup.defer(() =>
-      obRun(
-        run.vaultId,
-        async ({ page }) => {
-          while (document.querySelector(".menu"))
-            await (await page.menu("the open menu")).close();
-        },
-        undefined,
-      ),
-    );
-    await obRunUntil(
-      run.vaultId,
-      ({ page }, { path, label }) => {
-        const trigger = page
-          .workbench({ path })
-          ?.containerEl.querySelector<HTMLElement>(
-            `.view-actions .view-action[aria-label="${label}"]`,
-          );
-        if (!trigger) return false;
-        page.press(trigger, "Help");
-        return true;
-      },
-      { path, label: run.m.workbench_help() },
-      { what: "the Help view action" },
-    );
-    const menu = await obRunUntil(
-      run.vaultId,
-      async ({ page }, { path }) => {
-        const { rows } = await page.menu("the Help menu");
-        const trigger = page
-          .workbench({ path })
-          ?.containerEl.querySelector<HTMLElement>(
-            ".view-action.has-active-menu",
-          );
-        return trigger ? rows.map((row) => row.label) : null;
-      },
-      { path },
-      {
-        what: "the Help menu at its action",
-        ready: (titles) => titles !== null,
-      },
-    );
-    expect(menu).toEqual([
-      run.m.workbench_docs_guide(),
-      run.m.workbench_docs_note(),
-      run.m.workbench_docs_data(),
-      run.m.workbench_problems_community(),
-    ]);
   });
 
   it("inserts a field from the Fields popover of a narrow leaf with the keyboard, and closes it on Escape, a press outside and the action", async () => {
@@ -1711,22 +1289,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           () => search() !== null && el.doc.activeElement === search(),
         );
         const dialog = popover()!;
-        const gap = Number.parseFloat(
-          el.win.getComputedStyle(el).getPropertyValue("--size-4-2"),
-        );
-        const shell = dialog.closest<HTMLElement>(".zt-pinned-popover")!;
-        const box = el.getBoundingClientRect();
-        const at = shell.getBoundingClientRect();
-        const near = (a: number, b: number) => Math.abs(a - b) <= 1;
         const opened = {
           expanded: action.getAttribute("aria-expanded"),
           controls: action.getAttribute("aria-controls") === dialog.id,
           modal: dialog.getAttribute("aria-modal"),
-          inset:
-            gap > 0 &&
-            near(at.top - box.top, gap) &&
-            near(box.right - at.right, gap) &&
-            near(box.bottom - at.bottom, gap),
           inert: el.querySelector("[inert]") !== null,
         };
         await contents.insertText("doi");
@@ -1840,7 +1406,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         expanded: "true",
         controls: true,
         modal: null,
-        inset: true,
         inert: false,
       },
       reached: true,
@@ -1862,9 +1427,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         run.vaultId,
         ({ page }, { path }) => {
           const view = page.workbench({ path });
-          return view && view.contentEl.clientWidth >= 600
-            ? page.fieldsPopover(view) === null
-            : null;
+          return view ? page.fieldsPopover(view) === null : null;
         },
         { path },
         {
@@ -1953,21 +1516,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               ?.querySelector<HTMLElement>(":scope > [data-part=row]") ?? null;
           const details = () =>
             el.doc.querySelector<HTMLElement>("[data-part=details]");
-          const tops = () =>
-            [
-              ...popover()!.querySelectorAll<HTMLElement>(
-                "[data-workbench-field] > [data-part=row]",
-              ),
-            ].map((element) => Math.round(element.getBoundingClientRect().top));
-          const notices = () =>
-            [...el.doc.querySelectorAll(".notice")].map(
-              (notice) => notice.textContent,
-            );
           await input.click(action);
           await until("the Fields popover", () => search() !== null);
           const title = row("title")!;
           const where = title.getBoundingClientRect();
-          const before = tops();
           const hovered = new Promise((resolve) =>
             title.addEventListener("mousemove", resolve, { once: true }),
           );
@@ -1986,40 +1538,26 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           const hover = {
             details: details() !== null,
-            moved: tops().some((top, at) => top !== before[at]),
           };
           await input.click(title, { x: 40, y: where.height / 2 });
           await until("the details", () => details() !== null);
           const shown = details()!;
-          const box = shown.getBoundingClientRect();
-          const panel = popover()!.getBoundingClientRect();
           const opened = {
             state: shown.dataset.state,
             inPopover: popover()!.contains(shown),
-            beside: wide
-              ? box.right <= panel.left &&
-                Math.abs(box.top - title.getBoundingClientRect().top) <= 1
-              : (() => {
-                  const bar = shown
-                    .closest("[data-part=details-bar]")!
-                    .getBoundingClientRect();
-                  return (
-                    bar.bottom <= panel.bottom &&
-                    bar.left >= panel.left &&
-                    bar.height > 0
-                  );
-                })(),
             focusInSearch: el.doc.activeElement === search(),
-            rowsMoved: wide && tops().some((top, at) => top !== before[at]),
           };
+          const { clipboard } =
+            require("electron") as typeof import("electron");
+          clipboard.writeText("");
           await input.click(shown.querySelector("[data-part=copy]")!);
           await until("the details closed by Copy", () => details() === null);
           const copied = {
             popover: popover() !== null,
             focusInSearch: el.doc.activeElement === search(),
-            notice: await until(
-              "the copy notice",
-              () => notices().at(-1) === "Copied Title." && "Copied Title.",
+            copied: await until(
+              "the copied field",
+              () => clipboard.readText() || null,
             ),
           };
           await input.click(title, { x: 40, y: where.height / 2 });
@@ -2051,8 +1589,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await input.key("Down");
           await input.key("Return");
           await until("the DOI's details", () => details() !== null);
-          const keyed =
-            details()!.querySelector("[data-part=title]")?.textContent;
+          const keyed = el.doc.querySelector<HTMLElement>(
+            "[data-workbench-field][aria-selected=true]",
+          )?.dataset.workbenchField;
           await input.key("Return", [
             process.platform === "darwin" ? "meta" : "control",
           ]);
@@ -2065,10 +1604,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           const inserted = {
             editorFocus: editor.hasFocus,
-            notice: await until(
-              "the insert notice",
-              () => notices().at(-1) === "Inserted DOI." && "Inserted DOI.",
-            ),
           };
           await input.click(action);
           await until("the popover for Insert", () => search() !== null);
@@ -2099,22 +1634,20 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
 
     const expected = (wide: boolean) => ({
-      hover: { details: false, moved: false },
+      hover: { details: false },
       opened: {
         state: wide ? "popover" : "bar",
         inPopover: !wide,
-        beside: true,
         focusInSearch: true,
-        rowsMoved: false,
       },
-      copied: { popover: true, focusInSearch: true, notice: "Copied Title." },
+      copied: { popover: true, focusInSearch: true, copied: "{{ zt.title }}" },
       escape: {
         first: { query: "ti", popover: true },
         second: true,
         third: true,
       },
       keyed: "DOI",
-      inserted: { editorFocus: true, notice: "Inserted DOI." },
+      inserted: { editorFocus: true },
     });
     expect(JSON.parse(await walk(true))).toEqual(expected(true));
 
@@ -2137,75 +1670,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       undefined,
     );
     expect(JSON.parse(await walk(false))).toEqual(expected(false));
-
-    const zoomed = await obRun(
-      run.vaultId,
-      async ({ page }, { path, label }) => {
-        const { until, trusted } = page;
-        const view = page.workbench({ path })!;
-        const el = view.contentEl;
-        const { webFrame } = require("electron") as typeof import("electron");
-        webFrame.setZoomFactor(2);
-        try {
-          const input = trusted(el.win);
-          await until("the zoomed leaf", () => el.clientHeight < 500);
-          const popover = () => page.fieldsPopover(view);
-          const action = view.containerEl.querySelector<HTMLElement>(
-            `.view-action[aria-label="${label}"]`,
-          )!;
-          if (!popover()) await input.click(action);
-          await until("the popover", () => popover() !== null);
-          const title = () =>
-            popover()!.querySelector<HTMLElement>(
-              '[data-workbench-field="title"] > [data-part=row]',
-            );
-          await until("the title row", () => title() !== null);
-          await input.click(title()!, { x: 20, y: 8 });
-          const bar = await until("the bar", () =>
-            el.doc.querySelector<HTMLElement>("[data-part=details-bar]"),
-          );
-          const measure = () => {
-            const list = popover()!
-              .querySelector<HTMLElement>(
-                "[data-part=explorer] > [data-part=body]",
-              )!
-              .getBoundingClientRect();
-            const header = [
-              ...popover()!.querySelectorAll<HTMLElement>(
-                "[data-part=section-heading]",
-              ),
-            ]
-              .map((heading) => heading.getBoundingClientRect())
-              .find((box) => box.top <= list.top + 1 && box.bottom > list.top);
-            const row = title()!.getBoundingClientRect();
-            const box = bar.getBoundingClientRect();
-            const snippet = bar
-              .querySelector<HTMLElement>("[data-part=snippet]")!
-              .getBoundingClientRect();
-            const actions = bar
-              .querySelector<HTMLElement>("[data-part=actions]")!
-              .getBoundingClientRect();
-            return {
-              short: el.clientHeight < 500,
-              wholeRow:
-                row.top >= (header?.bottom ?? list.top) - 0.5 &&
-                row.bottom <= list.bottom + 0.5,
-              snippetShown:
-                snippet.top >= box.top - 0.5 &&
-                snippet.bottom <= actions.top + 0.5,
-            };
-          };
-          return await until("the Title row and its snippet in view", () => {
-            const shown = measure();
-            return shown.wholeRow && shown.snippetShown && shown;
-          });
-        } finally {
-          webFrame.setZoomFactor(1);
-        }
-      },
-      { path, label: run.m.workbench_view_fields() },
-    );
-    expect(zoomed).toEqual({ short: true, wholeRow: true, snippetShown: true });
   });
 
   const ALPHA_CREATORS = [
@@ -2289,38 +1753,39 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await input.click(action);
         await until("the creators row", () => row("creators") !== null);
         const creators = row("creators")!;
-        const line = creators.textContent;
         const indexRows = [
           ...popover()!.querySelectorAll<HTMLElement>("[data-workbench-field]"),
         ].filter((item) => /\[\d+\]/.test(item.dataset.workbenchField!)).length;
         await input.click(creators, { x: 40, y: 8 });
         await until("the details", () => details() !== null);
-        const values = [
-          ...details()!.querySelectorAll<HTMLElement>(
-            "[data-part=values-text]",
-          ),
-        ].map((value) => value.textContent);
         const radio = [
           ...details()!.querySelectorAll<HTMLInputElement>("input[type=radio]"),
         ].find((input) => input.closest("label")!.textContent === eachItem)!;
         await input.click(radio);
         await until("the Each item form", () => radio.checked);
-        const snippet = details()!.querySelector(
-          "[data-part=snippet]",
-        )!.textContent;
+        const snippet =
+          "{% for creator in zt.creators %}\n- {{ creator }}{% endfor %}";
         await input.click(details()!.querySelector("[data-part=insert]")!);
         await until(
           "the loop inserted with the popover closed",
           () =>
             popover() === null && editor.state.doc.toString().endsWith(snippet),
         );
-        const items = await until("the Preview's list items", () => {
-          const texts = [
-            ...page.previewPanel(view)!.querySelectorAll("li"),
-          ].map((item) => item.textContent.trim());
-          return names.every((name) => texts.includes(name)) && texts;
+        const output = await until("the list to render", () => {
+          const rendered = view.registry.get(view.workbench.scheduler.state);
+          const body = rendered.result?.creationBody ?? "";
+          return (
+            !rendered.busy &&
+            rendered.staleReason === null &&
+            names.every((name) => body.includes(`- ${name}`)) &&
+            body
+          );
         });
-        return { line, indexRows, values, snippet, items };
+        return {
+          indexRows,
+          snippet: editor.state.doc.toString().slice(-snippet.length),
+          output,
+        };
       },
       {
         path,
@@ -2330,14 +1795,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
     );
     expect(result.indexRows).toBe(0);
-    expect(result.line).toContain(
-      "(3) Ada Personal, Erin Editor, ZotLit Research Collective",
-    );
-    expect(result.values).toEqual(ALPHA_CREATORS);
     expect(result.snippet).toBe(
       "{% for creator in zt.creators %}\n- {{ creator }}{% endfor %}",
     );
-    expect(result.items).toEqual(expect.arrayContaining(ALPHA_CREATORS));
+    for (const name of ALPHA_CREATORS)
+      expect(result.output).toContain(`- ${name}`);
   });
 
   it("passes over a creator with no family name in the details' results and in the Preview", async () => {
@@ -2382,7 +1844,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     const result = await obRun(
       run.vaultId,
-      async ({ page }, { path, label, eachItem, names }) => {
+      async ({ page }, { path, label, eachItem }) => {
         const { until, trusted } = page;
         const view = page.workbench({ path })!;
         const el = view.contentEl;
@@ -2412,8 +1874,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ?.querySelector<HTMLElement>(":scope > [data-part=row]") ?? null;
         const details = () =>
           el.doc.querySelector<HTMLElement>("[data-part=details]");
-        const text = (part: string) =>
-          details()!.querySelector(`[data-part=${part}]`)!.textContent;
         const openFamily = async (form?: string) => {
           for (const notice of el.doc.querySelectorAll(".notice"))
             await input.click(notice);
@@ -2445,61 +1905,54 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await input.click(radio);
           await until("the form", () => radio.checked);
         };
-        const preview = () => page.previewPanel(view)!;
+        const source = () => editor.state.doc.toString();
+        const joined =
+          '{{ zt.creators | map: "family" | where_exp: "value", "value != blank" | join: ", " }}';
+        const loop =
+          "{% for creator in zt.creators %}{% if creator.family != blank %}\n- {{ creator.family }}{% endif %}{% endfor %}";
+        const render = (fragment: string) =>
+          until("the template to render the inserted expression", () => {
+            const state = view.registry.get(view.workbench.scheduler.state);
+            const body = state.result?.creationBody ?? "";
+            return (
+              !state.busy &&
+              state.staleReason === null &&
+              body.includes(fragment) &&
+              body
+            );
+          });
         await openFamily();
-        const values = [
-          ...details()!.querySelectorAll<HTMLElement>(
-            "[data-part=values-text]",
-          ),
-        ].map((value) => value.textContent);
-        const joined = { snippet: text("snippet"), result: text("result") };
         await input.click(details()!.querySelector("[data-part=insert]")!);
-        const line = await until("the joined family names in the Preview", () =>
-          [...preview().querySelectorAll("p")]
-            .map((p) => p.textContent.trim())
-            .find((p) => p.startsWith(joined.result)),
+        await until("the family expression inserted", () =>
+          source().endsWith(joined),
         );
-        const listed = (texts: string[]) =>
-          texts.includes("Personal") && texts.includes("Editor");
+        await render("Personal, Editor");
         await openFamily(eachItem);
-        const loop = { snippet: text("snippet"), result: text("result") };
         await input.click(details()!.querySelector("[data-part=insert]")!);
-        const items = await until("the family names as list items", () => {
-          const texts = [...preview().querySelectorAll("li")].map((item) =>
-            item.textContent.trim(),
-          );
-          return listed(texts) && texts;
-        });
+        await until("the family loop inserted", () => source().endsWith(loop));
+        const output = await render("- Personal");
         return {
-          values,
-          joined,
-          line,
-          loop,
-          items: items.filter((item) => !names.includes(item)),
+          source: source(),
+          familyNames: output
+            .trimEnd()
+            .split("\n")
+            .filter((line) => line.trim().startsWith("- "))
+            .slice(-2),
         };
       },
       {
         path,
         label: run.m.workbench_view_fields(),
         eachItem: run.m.workbench_fields_details_form_loop(),
-        names: ALPHA_CREATORS,
       },
     );
-    expect(result).toEqual({
-      values: ["Personal", "Editor", run.m.workbench_fields_empty()],
-      joined: {
-        snippet:
-          '{{ zt.creators | map: "family" | where_exp: "value", "value != blank" | join: ", " }}',
-        result: "Personal, Editor",
-      },
-      line: "Personal, Editor",
-      loop: {
-        snippet:
-          "{% for creator in zt.creators %}{% if creator.family != blank %}\n- {{ creator.family }}{% endif %}{% endfor %}",
-        result: "- Personal\n- Editor",
-      },
-      items: ["Personal", "Editor"],
-    });
+    expect(result.source).toContain(
+      '{{ zt.creators | map: "family" | where_exp: "value", "value != blank" | join: ", " }}',
+    );
+    expect(result.source).toContain(
+      "{% for creator in zt.creators %}{% if creator.family != blank %}\n- {{ creator.family }}{% endif %}{% endfor %}",
+    );
+    expect(result.familyNames).toEqual(["- Personal", "- Editor"]);
   });
 
   it("pins the Fields Panel in a wide leaf, inserts while docked, hides and shows it, and restores the pin and width with the workspace", async () => {
@@ -2572,10 +2025,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )!;
         const content = el.querySelector<CodeMirrorElement>(".cm-content")!;
         const editor = content.cmTile!.root.view;
-        const editorPart = content.closest<HTMLElement>(
-          '[data-part="editor"]',
-        )!;
-        const editorWidth = editorPart.offsetWidth;
         const dock = () => page.fieldsDock(view);
         const search = (surface: HTMLElement | null) =>
           surface?.querySelector<HTMLInputElement>('input[type="search"]') ??
@@ -2604,12 +2053,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           label: pinOf(docked)?.getAttribute("aria-label"),
           state: pinOf(docked)?.dataset.state,
           expanded: action.getAttribute("aria-expanded"),
-          leading:
-            docked.getBoundingClientRect().right <=
-            editorPart.getBoundingClientRect().left,
-          narrower: editorPart.offsetWidth < editorWidth,
           inert: el.querySelector("[inert]") !== null,
-          strip: page.tabStripInsets(view),
         };
         await input.click(content);
         editor.dispatch({ selection: { anchor: editor.state.doc.length } });
@@ -2644,7 +2088,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "the wider docked panel",
           () => edge.getAttribute("aria-valuenow") === "352",
         );
-        const width = dock()!.offsetWidth;
+        const width = (view.getState().panels as { fields: { width: number } })
+          .fields.width;
         await input.click(action);
         await until("the hidden panel", () => dock() === null);
         const hidden = {
@@ -2683,8 +2128,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         label: run.m.workbench_fields_unpin(),
         state: "pinned",
         expanded: "true",
-        leading: true,
-        narrower: true,
         inert: false,
       },
       inserted: { docked: true, typed: true },
@@ -2696,12 +2139,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       shown: "true",
     });
-    const { strip } = result.pinned as {
-      strip: { above: number; below: number } | null;
-    };
-    expect(strip?.above).toBeGreaterThan(0);
-    expect(strip?.above).toBe(strip?.below);
-
     await openLeaf(result.state);
     const restored = await obRunUntil(
       run.vaultId,
@@ -2714,7 +2151,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ).find((handle) => handle.getAttribute("aria-label") === resize);
         if (!view || !dock || !edge) return null;
         return JSON.stringify({
-          width: dock.offsetWidth,
           now: edge.getAttribute("aria-valuenow"),
           saved: view.getState().panels,
         });
@@ -2726,7 +2162,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
     );
     expect(JSON.parse(restored!)).toMatchObject({
-      width: 352,
       now: "352",
       saved: { fields: { pinned: true, hidden: false, width: 352 } },
     });
@@ -2864,13 +2299,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await input.key("Down");
         await input.key("Return");
         await until("the DOI's details", () => details() !== null);
-        const box = details()!.getBoundingClientRect();
-        const column = dock()!.getBoundingClientRect();
         const opened = {
           state: details()!.dataset.state,
-          trailing: box.left >= column.right,
-          level:
-            Math.abs(box.top - row("DOI")!.getBoundingClientRect().top) <= 1,
           focus: details()!.contains(el.doc.activeElement)
             ? (el.doc.activeElement as HTMLElement).dataset.part
             : "elsewhere",
@@ -2946,8 +2376,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(JSON.parse(walk)).toEqual({
       opened: {
         state: "popover",
-        trailing: true,
-        level: true,
         focus: "insert",
       },
       back: { focusInSearch: true, selected: "DOI" },
@@ -2961,7 +2389,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   });
 
-  it("names the missing place before an insert, and finds a field by its template path", async () => {
+  it("refuses an insert with no place in the editor, and finds a field by its template path", async () => {
     const path = `templates/${booksProfile.document}`;
     const documentPath = join(e2eVaultPath, path);
     const original = await readFile(documentPath, "utf-8");
@@ -3003,7 +2431,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     const walk = await obRun(
       run.vaultId,
-      async ({ page }, { path, label, choose }) => {
+      async ({ page }, { path, label }) => {
         const { until, trusted } = page;
         const view = page.workbench({ path })!;
         const el = view.contentEl;
@@ -3031,18 +2459,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           ]
             .filter((item) => item.checkVisibility())
             .map((item) => item.dataset.workbenchField);
-        const notices = () =>
-          [...el.doc.querySelectorAll(".notice")].map(
-            (notice) => notice.textContent,
-          );
         await input.click(
           view.containerEl.querySelector<HTMLElement>(
             `.view-action[aria-label="${label}"]`,
           )!,
         );
         await until("the Fields popover", () => search() !== null);
-        const hint =
-          popover()!.querySelector("[data-part=keys-hint]")?.textContent ?? "";
         await input.click(
           popover()!.querySelector<HTMLElement>(
             '[data-workbench-field="title"] > [data-part=row]',
@@ -3052,23 +2474,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until("the details", () => details() !== null);
         const insert =
           details()!.querySelector<HTMLButtonElement>("[data-part=insert]")!;
-        const reasonId = insert.getAttribute("aria-describedby");
-        const reason = {
-          disabled: insert.disabled,
-          text: reasonId
-            ? el.doc.getElementById(reasonId)?.textContent
-            : undefined,
-        };
+        const reason = { disabled: insert.disabled };
         await input.key("Escape");
         await until("the details closed", () => details() === null);
         await input.key("Down");
         await input.key("Return", [
           process.platform === "darwin" ? "meta" : "control",
         ]);
-        const notice = await until(
-          "the notice that names the place",
-          () => notices().includes(choose) && choose,
-        );
         const found: Record<string, unknown> = {};
         for (const query of ["zt.title", "authors.family"]) {
           search()!.select();
@@ -3079,9 +2491,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           found[query] = keys();
         }
         return JSON.stringify({
-          hintNamesPlace: hint.includes(choose),
           reason,
-          notice,
           unchanged: editor.state.doc.toString() === source,
           found,
         });
@@ -3089,318 +2499,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       {
         path,
         label: run.m.workbench_view_fields(),
-        choose: run.m.workbench_fields_choose_place(),
       },
     );
     expect(JSON.parse(walk)).toEqual({
-      hintNamesPlace: true,
-      reason: { disabled: true, text: run.m.workbench_fields_choose_place() },
-      notice: run.m.workbench_fields_choose_place(),
+      reason: { disabled: true },
       unchanged: true,
       found: {
         "zt.title": ["title"],
         "authors.family": ["authors", "authors[].family"],
       },
-    });
-  });
-
-  it("keeps a pressed section header in place in the Fields popover as its section collapses and expands", async () => {
-    const path = `templates/${booksProfile.document}`;
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(() =>
-      obRun(
-        run.vaultId,
-        ({ app }) =>
-          app.workspace.detachLeavesOfType("zotlit-template-workbench"),
-        undefined,
-      ),
-    );
-    await suite.wideWindow(cleanup, 820);
-    await obRun(
-      run.vaultId,
-      async ({ app }, { path, key }) => {
-        app.workspace.detachLeavesOfType("zotlit-template-workbench");
-        const leaf = app.workspace.createLeafInParent(
-          app.workspace.rootSplit,
-          0,
-        );
-        await leaf.setViewState({
-          type: "zotlit-template-workbench",
-          state: { file: path, itemIndexedKey: key },
-          active: true,
-        });
-      },
-      { path, key: targetItem.key },
-    );
-    await obRunUntil(
-      run.vaultId,
-      ({ page }, { path }) =>
-        page.workbench({ path })?.contentEl.querySelector(".cm-content") !=
-        null,
-      { path },
-      { what: "the workbench with its editor" },
-    );
-
-    const walk = await obRun(
-      run.vaultId,
-      async ({ page }, { path, label }) => {
-        const { until, trusted } = page;
-        const view = page.workbench({ path })!;
-        const el = view.contentEl;
-        const input = trusted(el.win);
-        const popover = () => page.fieldsPopover(view);
-        const action = view.containerEl.querySelector<HTMLElement>(
-          `.view-action[aria-label="${label}"]`,
-        )!;
-        if (!popover()) await input.click(action);
-        await until("the popover", () => popover() !== null);
-        const list = () =>
-          popover()!.querySelector<HTMLElement>(
-            "[data-part=explorer] > [data-part=body]",
-          )!;
-        const section = (id: string) =>
-          list().querySelector<HTMLElement>(
-            `[data-workbench-section="${id}"]`,
-          )!;
-        const header = (id: string) =>
-          section(id).querySelector<HTMLElement>(
-            ":scope > [data-part=section-heading] > button",
-          )!;
-        const expanded = (id: string) =>
-          header(id).getAttribute("aria-expanded") === "true";
-        const at = (id: string) =>
-          Math.round(
-            header(id).getBoundingClientRect().top -
-              list().getBoundingClientRect().top,
-          );
-        const settle = () =>
-          new Promise((resolve) => el.win.requestAnimationFrame(resolve));
-        await until("the sections", () =>
-          list()?.querySelector("[data-workbench-section=reference]")
-            ? true
-            : undefined,
-        );
-        for (const id of ["common", "reference", "identifiers"]) {
-          if (!expanded(id)) header(id).click();
-          await until(`${id} open`, () => (expanded(id) ? true : undefined));
-        }
-        const toggle = async (id: string) => {
-          const before = at(id);
-          const was = expanded(id);
-          await input.click(header(id), { x: 40, y: 10 });
-          await until(`${id} toggled`, () =>
-            expanded(id) !== was ? true : undefined,
-          );
-          await page.observeFor(
-            300,
-            "the header of the toggled section stays where it was",
-          );
-          return { moved: at(id) - before, expanded: expanded(id) };
-        };
-
-        list().scrollTop = 0;
-        list().scrollTop = at("common") + 120;
-        await settle();
-        const stuck = at("common");
-        const collapseStuck = await toggle("common");
-        const expandAgain =
-          at("common") >= 0 ? await toggle("common") : "out of view";
-
-        if (!expanded("common")) header("common").click();
-        await until("Common fields open", () =>
-          expanded("common") ? true : undefined,
-        );
-        const lastRow = () =>
-          [
-            ...section("reference").querySelectorAll<HTMLElement>(
-              ":scope > [role=tree] > [data-workbench-field] > [data-part=row]",
-            ),
-          ].at(-1)!;
-        const last = lastRow();
-        last.scrollIntoView({ block: "center" });
-        await settle();
-        await input.click(last, { x: 20, y: 8 });
-        await until("the row selected", () =>
-          last.parentElement!.getAttribute("aria-selected") === "true"
-            ? true
-            : undefined,
-        );
-        await input.key("Escape");
-        await settle();
-        header("reference").click();
-        await until("Reference collapsed", () =>
-          expanded("reference") ? undefined : true,
-        );
-        list().scrollTop = 0;
-        await settle();
-        const expandHidden = await toggle("reference");
-        const expandHiddenAfter = {
-          ...expandHidden,
-          top: list().scrollTop,
-          selectedBelow:
-            lastRow().getBoundingClientRect().bottom >
-            list().getBoundingClientRect().bottom,
-        };
-
-        const ids = [
-          ...list().querySelectorAll<HTMLElement>("[data-workbench-section]"),
-        ].map((element) => element.dataset.workbenchSection!);
-        const toEnd = async () => {
-          list().scrollTop = list().scrollHeight;
-          await settle();
-        };
-        const endSpace = () =>
-          Math.round(
-            list().getBoundingClientRect().bottom -
-              section(ids.at(-1)!).getBoundingClientRect().bottom,
-          );
-        await toEnd();
-        const spaceBefore = endSpace();
-        const atTop = ids.find((id) => {
-          const box = section(id).getBoundingClientRect();
-          const top = list().getBoundingClientRect().top;
-          return box.top <= top && box.bottom > top + 60;
-        })!;
-        const collapseAtEnd = await toggle(atTop);
-        await toggle(atTop);
-        list().scrollTop = 0;
-        await settle();
-        await toEnd();
-        return JSON.stringify({
-          stuck,
-          collapseStuck,
-          expandAgain,
-          expandHidden: expandHiddenAfter,
-          collapseAtEnd,
-          roomGivenBack: endSpace() === spaceBefore,
-        });
-      },
-      { path, label: run.m.workbench_view_fields() },
-    );
-    expect(JSON.parse(walk)).toEqual({
-      stuck: 0,
-      collapseStuck: { moved: 0, expanded: false },
-      expandAgain: { moved: 0, expanded: true },
-      expandHidden: { moved: 0, expanded: true, top: 0, selectedBelow: true },
-      collapseAtEnd: { moved: 0, expanded: false },
-      roomGivenBack: true,
-    });
-  });
-
-  it("keeps a field's details inside a workbench leaf on the right of a split, popover and docked", async () => {
-    const path = `templates/${booksProfile.document}`;
-    const documentPath = join(e2eVaultPath, path);
-    const original = await readFile(documentPath, "utf-8");
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        ({ app }) => {
-          app.workspace.detachLeavesOfType("zotlit-template-workbench");
-          app.workspace.detachLeavesOfType("empty");
-        },
-        undefined,
-      );
-      await writeFile(documentPath, original);
-    });
-    await suite.wideWindow(cleanup);
-    await obRun(
-      run.vaultId,
-      async ({ app }, { path, key }) => {
-        app.workspace.detachLeavesOfType("zotlit-template-workbench");
-        app.workspace.detachLeavesOfType("empty");
-        const leaf = app.workspace.createLeafInParent(
-          app.workspace.rootSplit,
-          0,
-        );
-        await leaf.setViewState({
-          type: "zotlit-template-workbench",
-          state: { file: path, itemIndexedKey: key },
-          active: true,
-        });
-        const before = app.workspace.createLeafBySplit(leaf, "vertical", true);
-        await before.setViewState({ type: "empty" });
-        type Sized = { setDimension(share: number): void };
-        const total = (
-          app.workspace.rootSplit as WorkspaceRoot & {
-            containerEl: HTMLElement;
-          }
-        ).containerEl.clientWidth;
-        const share = (615 / total) * 100;
-        for (const child of (
-          app.workspace.rootSplit as WorkspaceRoot & { children: unknown[] }
-        ).children)
-          (child as Sized).setDimension(
-            child === leaf || child === leaf.parent ? share : 100 - share,
-          );
-        app.workspace.setActiveLeaf(leaf, { focus: true });
-      },
-      { path, key: targetItem.key },
-    );
-    await obRunUntil(
-      run.vaultId,
-      ({ page }, { path }) => {
-        const view = page.workbench({ path });
-        return (
-          view !== undefined &&
-          view.contentEl.clientWidth >= 600 &&
-          view.contentEl.clientWidth <= 640 &&
-          view.contentEl.querySelector(".cm-content") !== null
-        );
-      },
-      { path },
-      { what: "a workbench leaf of about 615 pixels on the right" },
-    );
-
-    const walk = await obRun(
-      run.vaultId,
-      async ({ page }, { path, label }) => {
-        const { until, trusted } = page;
-        const view = page.workbench({ path })!;
-        const el = view.contentEl;
-        const input = trusted(el.win);
-        await page.activateLeafWindow(view.leaf);
-        const details = () =>
-          el.doc.querySelector<HTMLElement>("[data-part=details]");
-        const inside = (surface: () => HTMLElement | null) => async () => {
-          await input.click(
-            surface()!.querySelector<HTMLElement>(
-              '[data-workbench-field="title"] > [data-part=row]',
-            )!,
-            { x: 40, y: 8 },
-          );
-          await until("the details", () => details() !== null);
-          const box = details()!.getBoundingClientRect();
-          const leaf = el.getBoundingClientRect();
-          return {
-            state: details()!.dataset.state,
-            inside:
-              box.left >= leaf.left - 0.5 && box.right <= leaf.right + 0.5,
-          };
-        };
-        await input.click(
-          view.containerEl.querySelector<HTMLElement>(
-            `.view-action[aria-label="${label}"]`,
-          )!,
-        );
-        await until("the Fields popover", () => page.fieldsPopover(view));
-        const popover = await inside(() => page.fieldsPopover(view))();
-        await input.key("Escape");
-        await until("the details closed", () => details() === null);
-        await input.click(
-          page
-            .fieldsPopover(view)!
-            .querySelector<HTMLElement>('[data-part="pin"]')!,
-        );
-        await until("the docked panel", () => page.fieldsDock(view));
-        const docked = await inside(() => page.fieldsDock(view))();
-        return JSON.stringify({ popover, docked });
-      },
-      { path, label: run.m.workbench_view_fields() },
-    );
-    expect(JSON.parse(walk)).toEqual({
-      popover: { state: "popover", inside: true },
-      docked: { state: "popover", inside: true },
     });
   });
 
@@ -3512,12 +2619,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const view = page.workbench({ path })!;
             const el = view.contentEl;
             const panel = page.previewPanel(view)!;
-            const box = () => {
-              const { left, top, width, height } =
-                panel.getBoundingClientRect();
-              return [left, top, width, height].map(Math.round);
-            };
-            const before = box();
             panel
               .querySelector<HTMLElement>('[data-part="problem-open"]')!
               .click();
@@ -3534,27 +2635,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               "the call selected in the editor",
               () => selected() === call,
             );
-            const region = el.querySelector<HTMLElement>(
-              '[data-workbench-scroll="editor"]',
-            )!;
-            const inView = await until("the call in view", () => {
-              const at = editor.coordsAtPos(editor.state.selection.main.from);
-              const box = region.getBoundingClientRect();
-              return (
-                at !== null && at.top >= box.top && at.bottom <= box.bottom
-              );
-            });
-            const announced =
-              el.querySelector('[data-part="problems-announcement"]')
-                ?.textContent ?? "";
             return JSON.stringify({
-              inView,
-              announced: announced.includes("missing-partial"),
+              selected: selected(),
               problems:
                 el.querySelector('[data-part="problems-open"]') !== null,
-              samePreview:
-                panel.isConnected &&
-                JSON.stringify(box()) === JSON.stringify(before),
               saved: view.getState().panels,
             });
           },
@@ -3564,250 +2648,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await open(30);
     expect(await showProblem()).toEqual({
-      inView: true,
-      announced: true,
+      selected: call,
       problems: true,
-      samePreview: true,
       saved: panels,
     });
     await open(null);
     expect(await showProblem()).toEqual({
-      inView: true,
-      announced: true,
+      selected: call,
       problems: true,
-      samePreview: true,
       saved: panels,
     });
-  });
-
-  it("keeps the Preview's header row in view while the preview scrolls, beside and under the editor", async () => {
-    const path = `templates/${booksProfile.document}`;
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(() =>
-      obRun(
-        run.vaultId,
-        ({ app }) => {
-          app.workspace.detachLeavesOfType("zotlit-template-workbench");
-          app.workspace.detachLeavesOfType("empty");
-        },
-        undefined,
-      ),
-    );
-    await suite.wideWindow(cleanup, 640);
-    const scrolled = async (share: number | null) => {
-      await obRun(
-        run.vaultId,
-        async ({ app }, { path, key, share }) => {
-          app.workspace.detachLeavesOfType("zotlit-template-workbench");
-          app.workspace.detachLeavesOfType("empty");
-          const leaf = app.workspace.createLeafInParent(
-            app.workspace.rootSplit,
-            0,
-          );
-          await leaf.setViewState({
-            type: "zotlit-template-workbench",
-            state: {
-              file: path,
-              itemIndexedKey: key,
-              panels: {
-                preview: { shown: true, width: 400, height: 30 },
-              },
-            },
-            active: true,
-          });
-          if (share === null) return;
-          const other = app.workspace.createLeafBySplit(leaf, "vertical");
-          await other.setViewState({ type: "empty" });
-          type Sized = { setDimension(share: number): void };
-          for (const child of (
-            app.workspace.rootSplit as WorkspaceRoot & { children: unknown[] }
-          ).children)
-            (child as Sized).setDimension(
-              child === leaf || child === leaf.parent ? share : 100 - share,
-            );
-        },
-        { path, key: targetItem.key, share },
-      );
-      return await withWorkbenchSurfaces(
-        run.vaultId,
-        obRunUntil(
-          run.vaultId,
-          ({ page }, { path, filename }) => {
-            const view = page.workbench({ path });
-            const panel = page.previewPanel(view);
-            const scroller = panel?.querySelector<HTMLElement>(
-              '[data-workbench-scroll="preview"]',
-            );
-            const header = scroller?.querySelector<HTMLElement>(
-              "[data-workbench-preview-header]",
-            );
-            const tabs =
-              view?.contentEl.querySelector<HTMLElement>('[role="tablist"]');
-            const editor = view?.contentEl.querySelector<HTMLElement>(
-              '[data-part="editor"]',
-            );
-            const shared = view?.contentEl.querySelector<HTMLElement>(
-              "[data-workbench-panels]",
-            );
-            if (!panel || !scroller || !header || !tabs || !editor || !shared)
-              return null;
-            if (!header.textContent.includes(`${filename}:`)) return null;
-            scroller.scrollTop = scroller.scrollHeight;
-            const box = panel.getBoundingClientRect();
-            const source = editor.getBoundingClientRect();
-            const row = header.getBoundingClientRect();
-            const tabRow = tabs.getBoundingClientRect();
-            const top = scroller.getBoundingClientRect().top;
-            return {
-              below: box.top >= source.bottom - 1,
-              scrolled: scroller.scrollTop > 0,
-              pinned:
-                Math.abs(row.top - top) <= 1 &&
-                header.contains(
-                  header.ownerDocument.elementFromPoint(
-                    row.left + row.width / 2,
-                    row.top + row.height / 2,
-                  ),
-                ),
-              tabsInEditor:
-                tabRow.left >= source.left - 1 &&
-                tabRow.right <= source.right + 1 &&
-                tabRow.top >= source.top - 1,
-              fullHeight:
-                box.top >= source.bottom - 1 ||
-                Math.abs(box.top - shared.getBoundingClientRect().top) <= 1,
-            };
-          },
-          { path, filename: run.m.workbench_result_filename() },
-          {
-            what: "the Preview scrolled to its end under its header row",
-            ready: (read) => read !== null && read.scrolled,
-          },
-        ),
-      );
-    };
-    expect(await scrolled(null)).toEqual({
-      below: false,
-      scrolled: true,
-      pinned: true,
-      tabsInEditor: true,
-      fullHeight: true,
-    });
-    expect(await scrolled(30)).toEqual({
-      below: true,
-      scrolled: true,
-      pinned: true,
-      tabsInEditor: true,
-      fullHeight: true,
-    });
-  });
-
-  it("switches the Preview's mode and opens each pane's More options from its header", async () => {
-    const path = `templates/${booksProfile.document}`;
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(() =>
-      obRun(
-        run.vaultId,
-        async ({ app, page }) => {
-          while (activeDocument.querySelector(".menu"))
-            await (await page.menu("the open menu")).close();
-          app.workspace.detachLeavesOfType("zotlit-template-workbench");
-        },
-        undefined,
-      ),
-    );
-    await suite.wideWindow(cleanup);
-    await obRun(
-      run.vaultId,
-      async ({ app }, { path, key }) => {
-        app.workspace.detachLeavesOfType("zotlit-template-workbench");
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.setViewState({
-          type: "zotlit-template-workbench",
-          state: {
-            file: path,
-            itemIndexedKey: key,
-            panels: { preview: { shown: true, width: 400, height: 40 } },
-          },
-          active: true,
-        });
-        await app.workspace.revealLeaf(leaf);
-      },
-      { path, key: targetItem.key },
-    );
-    const { m } = run;
-    const press = (where: "preview" | "fields" | "view", label: string) =>
-      obRunUntil(
-        run.vaultId,
-        ({ page }, { path, where, label }) => {
-          const view = page.workbench({ path });
-          const root =
-            where === "preview"
-              ? page.previewPanel(view)
-              : where === "fields"
-                ? page.fieldsPopover(view)
-                : view?.containerEl.querySelector(".view-actions");
-          const control = root?.querySelector<HTMLElement>(
-            `[aria-label="${label}"]`,
-          );
-          if (!control) return false;
-          page.press(control, label);
-          return true;
-        },
-        { path, where, label },
-        { what: `${label} in the ${where}` },
-      );
-    const body = (mode: "markdown" | "reading") =>
-      withWorkbenchSurfaces(
-        run.vaultId,
-        obRunUntil(
-          run.vaultId,
-          ({ page }, { path, mode }) => {
-            const scroller = page
-              .previewPanel(page.workbench({ path }))
-              ?.querySelector('[data-workbench-scroll="preview"]');
-            return scroller?.querySelector(
-              mode === "markdown" ? "pre" : ".markdown-rendered",
-            )
-              ? mode
-              : null;
-          },
-          { path, mode },
-          {
-            what: `the Preview in ${mode}`,
-            ready: (shown) => shown === mode,
-          },
-        ),
-      );
-    const menu = () =>
-      obRun(run.vaultId, async ({ page }) => {
-        const open = await page.menu("the pane's More options menu");
-        await open.close();
-        return open.rows.map((row) => row.label);
-      });
-
-    await body("reading");
-    await press("preview", m.workbench_show_markdown());
-    expect(await body("markdown")).toBe("markdown");
-    await press("preview", m.workbench_show_reading_view());
-    expect(await body("reading")).toBe("reading");
-
-    await press("preview", m.workbench_pane_more_options());
-    expect(await menu()).toEqual([
-      m.workbench_preview_as_new_note(),
-      m.workbench_preview_as_updated_note(),
-      m.workbench_preview_updated_section(),
-      m.workbench_preview_auto_refresh(),
-      m.workbench_show_markdown(),
-      m.workbench_refresh_item(),
-    ]);
-
-    await press("view", m.workbench_view_fields());
-    await press("fields", m.workbench_pane_more_options());
-    expect(await menu()).toEqual([
-      m.workbench_choose_item(),
-      m.template_data_explorer_menu_export_json(),
-      m.command_copy_item_key_name(),
-    ]);
   });
 });

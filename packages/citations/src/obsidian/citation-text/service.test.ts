@@ -25,6 +25,7 @@ import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
+import { testClock } from "@zotlit/plugin-services/__fixtures__/query-test-clock.ts";
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 import type { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -508,6 +509,55 @@ describe("CitationText", () => {
           MY_LIBRARY_ID,
           GROUP_LIBRARY_ID,
         ]);
+      }),
+  );
+
+  it.effect(
+    "keeps the shown text through a failed render and renders again after the cooldown",
+    () =>
+      Effect.promise(async () => {
+        const clock = testClock();
+        let fail = false;
+        const queries = queryClientsFixture(clock.now);
+        const h = await makeHarness({
+          body: "Blah [@alpha].",
+          queryClient: queries,
+          formatCitations: async (citations) => {
+            if (fail) throw new Error("Simulated render failure");
+            return citations.map((source) => rendered(`«${source}»`));
+          },
+        });
+        try {
+          const read = () =>
+            h.service.bridge.runPromise(h.service.read(NOTE.path));
+          const first = await read();
+          expect(first?.formatted.size).toBe(1);
+
+          fail = true;
+          queries.bridge.runSync(
+            queries.invalidate(["citation-text", NOTE.path]),
+          );
+          expect(await read()).toBe(first);
+          expect(
+            queries.bridge.runSync(queries.peek(["citation-text", NOTE.path]))
+              ?.status,
+          ).toBe("failed");
+
+          fail = false;
+          const requests = h.citationRequests.length;
+          expect(await read()).toBe(first);
+          expect(h.citationRequests).toHaveLength(requests);
+
+          clock.passCooldown();
+          expect(await read()).toBe(first);
+          expect(h.citationRequests).toHaveLength(requests + 1);
+          expect(
+            queries.bridge.runSync(queries.peek(["citation-text", NOTE.path]))
+              ?.status,
+          ).toBe("fresh");
+        } finally {
+          await h.dispose();
+        }
       }),
   );
 
