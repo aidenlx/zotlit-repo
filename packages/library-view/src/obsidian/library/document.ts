@@ -1,6 +1,7 @@
 import { Option, Schema, SchemaGetter } from "effect";
 
 import type { FilterTree } from "@zotlit/filter-expression";
+import { keyFilter } from "@zotlit/item-query";
 import { searchTerms } from "@zotlit/plugin-services/core/item-lookup/search-text.ts";
 import {
   parseQueryFile,
@@ -471,10 +472,7 @@ export function libraryViewQuery(
     doc.facets,
   );
   filters.push(...tagFilters(doc.tags));
-  if (keys !== undefined)
-    filters.push(
-      `[${keys.map((key) => JSON.stringify(key)).join(", ")}].contains(indexedKey)`,
-    );
+  if (keys !== undefined) filters.push(keyFilter("indexedKey", keys));
   for (const tag of searchTerms(doc.search).tags)
     filters.push(`tags.contains(${JSON.stringify(tag)})`);
   const text = serializeQueryFile({
