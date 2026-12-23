@@ -875,6 +875,8 @@
   "search_view_help_intro_pdfs": "Find words in the titles, annotations, abstracts and PDFs of your Zotero library.",
   "search_view_pdfs_need_reader": "To find words in your PDFs, install and turn on the plugin ZotLit Reader.",
   "search_view_pdfs_need_reader_for_new": "You can search the PDFs that ZotLit read before. To search the others too, install and turn on the plugin ZotLit Reader.",
+  "search_view_pdfs_off": "To find words in your PDFs, turn on “{setting}” in ZotLit's settings.",
+  "search_view_pdfs_off_for_new": "The reading of PDFs is off. You can search the PDFs that ZotLit read before. To search the others too, turn on “{setting}” in ZotLit's settings.",
   "search_view_pdfs_searchable": [
     {
       "declarations": [
@@ -912,8 +914,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "1 PDF is not on this computer.",
-        "category=*": "{formatted} PDFs are not on this computer."
+        "category=one": "ZotLit has not read 1 PDF that is not on this computer.",
+        "category=*": "ZotLit has not read {formatted} PDFs that are not on this computer."
       }
     }
   ],
@@ -1312,6 +1314,26 @@
   "settings_search_index_checking": "Preparing the search index…",
   "settings_search_index_ready": "Ready.",
   "settings_search_index_waits_for_download": "Waits for the download of your library.",
+  "settings_search_read_pdfs_name": "Read PDFs for search",
+  "settings_search_read_pdfs_desc": "Lets Zotero search find words in the pages of your PDFs. ZotLit reads the PDFs in the background and keeps their text on this computer.",
+  "settings_search_read_pdfs_needs_reader": "To read PDFs, ZotLit needs the plugin ZotLit Reader. This switch has no effect until you install and turn on ZotLit Reader.",
+  "settings_search_read_pdfs_progress": [
+    {
+      "declarations": [
+        "input done",
+        "input total",
+        "local doneFormatted = done: number",
+        "local totalFormatted = total: number"
+      ],
+      "selectors": ["doneFormatted"],
+      "match": {
+        "doneFormatted=*": "ZotLit has read {doneFormatted} of {totalFormatted} PDFs."
+      }
+    }
+  ],
+  "settings_search_read_pdfs_off": "ZotLit does not read PDFs now.",
+  "settings_search_read_pdfs_earlier": "You can still search the PDFs that it read before.",
+  "settings_search_read_pdfs_size": "The text of your PDFs uses {size} on this computer.",
   "settings_search_tokenizer_name": "Search component",
   "settings_search_tokenizer_desc": "Splits names, titles and citation keys into search words, in the same way on every computer. It comes with ZotLit Resource Pack. Without it, search finds no items on this computer.",
   "settings_search_tokenizer_unsupported": "This version of ZotLit has no search component for {platform}. Update ZotLit when a newer version is available.",

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineBuilds, holder, SWAP_SECONDS } from "./builds.mjs";
-import { adb, cli, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, waitForPage } from "./phone.mjs";
+import { adb, cli, REMOVE_SECRET_GUARD, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, TEST_SECRET_PREFIX, waitForPage } from "./phone.mjs";
 
 const WIFI_SECONDS = 20;
 const RECHECK_SECONDS = 2;
@@ -24,8 +24,9 @@ Each line that it prints says what the hold found or left, and what it repaired.
          changed them after that hold. It puts back each build that a put left
          in the open vault, unless its owner keeps it (install.mjs keep), and
          names each kept build. On Android it turns airplane mode off. Then it
-         records the tabs of the page and whether the Wi-Fi is connected, in
-         handover.json in the state folder of the phone.
+         records the tabs of the page, the names of the secrets and whether
+         the Wi-Fi is connected, in handover.json in the state folder of the
+         phone.
   end    On Android it turns airplane mode off. When the Wi-Fi was connected
          at begin and is not now, it waits for the Wi-Fi: ${WIFI_SECONDS} s after it
          turned airplane mode off or for a network with a password, and
@@ -35,7 +36,8 @@ Each line that it prints says what the hold found or left, and what it repaired.
          begin again, so a tab that the hold opened does not come back at the
          next start of Obsidian. When the page answered at begin and does not
          answer now, it starts Obsidian again, as relaunch.mjs does, and then
-         does that.`,
+         does that. It names each secret of begin that is gone, but not a
+         secret of a test (${TEST_SECRET_PREFIX}…). It reads no value of a secret.`,
   exits: {
     0: "done; each line says what it found, what it did, and what it could not repair",
     1: "it failed or ran past its time limit; the next hold of the phone does its work at its begin",
@@ -87,7 +89,8 @@ function settlePage(tabs) {
       await app.workspace.requestSaveLayout.run();
       reopened = true;
     }
-    return JSON.stringify({ vault: app.vault.getName(), restored, stay, opened, reopened, tabs: app.workspace.getLayout() }); })()`;
+    ${phase === "end" ? REMOVE_SECRET_GUARD : ""}
+    return JSON.stringify({ vault: app.vault.getName(), secrets: app.secretStorage.listSecrets(), restored, stay, opened, reopened, tabs: app.workspace.getLayout() }); })()`;
 }
 
 async function network() {
@@ -139,8 +142,16 @@ function report(answer) {
 
 async function end(start, tabs = start?.tabs) {
   const [, answer] = await Promise.all([repairNetwork(start?.wifi, start?.joined), settle(start, tabs)]);
-  if (!answer.error) report(answer);
+  if (!answer.error) {
+    report(answer);
+    reportLostSecrets(start?.secrets, answer.secrets);
+  }
   return answer;
+}
+
+function reportLostSecrets(before = [], now) {
+  const lost = before.filter((id) => !id.startsWith(TEST_SECRET_PREFIX) && !now.includes(id));
+  if (lost.length > 0) say(`NOT REPAIRED: ${lost.length} of the ${before.length} secrets of the start of the hold are gone from the keychain, which all vaults of the device use: ${lost.join(", ")}. Tell the owner now: only the owner can enter them again`);
 }
 
 async function putBack(tabs) {
@@ -195,5 +206,5 @@ if (phase === "end") {
     say(`${answer.vault} holds a build of ${id} that stays after its hold, ${why}`);
   }
   const { wifi, joined } = (await network()) ?? {};
-  writeFileSync(record, JSON.stringify({ token: device.hold.token, hold: device.hold, at: new Date().toISOString(), wifi, joined, tabs: answer.error ? null : answer.tabs }));
+  writeFileSync(record, JSON.stringify({ token: device.hold.token, hold: device.hold, at: new Date().toISOString(), wifi, joined, tabs: answer.error ? null : answer.tabs, secrets: answer.secrets }));
 }

@@ -842,7 +842,7 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.NullOr(HeldTextSchema),
     error: DbUnavailable,
   }),
-  /** For a time with no ZotLit Reader. True: the store has a text to search. The call makes no store. Null: this source keeps no PDF text. */
+  /** True: the store has a text to search. The call makes no store. Null: this source keeps no PDF text. */
   Rpc.make("StoredPdfTexts", {
     success: Schema.NullOr(Schema.Boolean),
     error: DbUnavailable,
