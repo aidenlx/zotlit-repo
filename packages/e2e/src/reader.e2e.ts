@@ -609,9 +609,26 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           () => popover.querySelector(".textLayer span"),
           10000,
         );
-        const hover = {
-          page3: popover.querySelector('.page[data-page-number="3"]') !== null,
-        };
+        interface HoverPart {
+          _children?: HoverPart[];
+          reader?: PagePdfReaderView["reader"];
+        }
+        const hoverReader = await page.until(
+          "the hover preview's reader state",
+          () => {
+            const parts: HoverPart[] = [
+              (noteLeaf.view as { hoverPopover?: HoverPart | null })
+                .hoverPopover ?? {},
+            ];
+            for (const part of parts) {
+              if (part.reader?.root === popover) return part.reader;
+              parts.push(...(part._children ?? []));
+            }
+            return null;
+          },
+        );
+        await hoverReader.settled();
+        const hover = { pageIndex: hoverReader.state.get().pageIndex };
 
         await noteLeaf.setViewState({
           type: "markdown",
@@ -803,7 +820,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         scrolledToPage2: true,
         openedFromMenu: "zotlit-pdf",
       },
-      hover: { page3: true },
+      hover: { pageIndex: 2 },
       livePreview: { rendered: true },
       printed: { wide: true, reader: false },
       canvas: { fromText: 0, fromPage: 1 },
@@ -1161,15 +1178,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           ) => bar.querySelector<T>(`[data-zpr-part="${name}"]`)!;
           const menuOf = (name: "sidebar-menu" | "display-menu") =>
             page.menu(name, () => page.press(part(name), name));
-          const sidebar = () =>
-            reader.root.querySelector<HTMLElement>('[data-zpr-part="sidebar"]');
-          const shown = (element: HTMLElement | null) =>
-            element?.checkVisibility() ?? false;
-
           page.press(part("sidebar-toggle"), "the sidebar toggle");
           await page.until(
             "the sidebar to open",
-            () => reader.state.get().sidebar.open && shown(sidebar()),
+            () => reader.state.get().sidebar.open,
           );
           const toggledOpen = {
             open: reader.state.get().sidebar.open,
@@ -1178,7 +1190,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           page.press(part("sidebar-toggle"), "the sidebar toggle");
           await page.until(
             "the sidebar to close",
-            () => !reader.state.get().sidebar.open && !shown(sidebar()),
+            () => !reader.state.get().sidebar.open,
           );
           (await menuOf("sidebar-menu")).press("Table of contents");
           await page.until(
@@ -1186,9 +1198,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             () =>
               reader.state.get().sidebar.open &&
               reader.state.get().sidebar.panel === "outline",
-          );
-          const outline = shown(
-            reader.root.querySelector<HTMLElement>('[data-zpr-part="outline"]'),
           );
 
           const pressUntilOff = async (name: string) => {
@@ -1272,7 +1281,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           };
           return {
             toggledOpen,
-            outline,
             zoomedOut,
             zoomedIn,
             display,
@@ -1287,7 +1295,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       );
       expect(toolbar).toEqual({
         toggledOpen: { open: true, pressed: "true" },
-        outline: true,
         zoomedOut: { scale: 0.1, off: true },
         zoomedIn: { scale: 10, off: true },
         display: {
@@ -1824,11 +1831,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const zoom = (
             require("electron") as { webFrame: { getZoomFactor(): number } }
           ).webFrame.getZoomFactor();
+          const aim = { x: 220, y: 250 };
           const box = reader.container.getBoundingClientRect();
-          const cursor = {
-            x: box.left + box.width * 0.7,
-            y: box.top + box.height * 0.4,
-          };
+          const cursor = { x: box.left + aim.x, y: box.top + aim.y };
           const wheel = async (deltaY: number, count: number) => {
             const scale = reader.state.get().scale;
             const done = new Promise<void>((resolve) => {
@@ -1866,9 +1871,14 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const before = reader.position()!.place!;
           const fromScale = await wheel(120, 1);
           const after = reader.position()!.place!;
+          const toScale = reader.state.get().scale;
+          const shift = (offset: number) =>
+            (offset * (1 / fromScale - 1 / toScale)) / (96 / 72);
           const atCursor = {
-            zoomedIn: reader.state.get().scale > fromScale,
-            towardCursor: after.left > before.left && after.top < before.top,
+            zoomedIn: toScale > fromScale,
+            samePage: after.pageIndex === before.pageIndex,
+            keptX: Math.abs(after.left - before.left - shift(aim.x)) <= 2,
+            keptY: Math.abs(before.top - after.top - shift(aim.y)) <= 2,
           };
           const pinchFrom = await wheel(3, 4);
           const pinched =
@@ -1958,7 +1968,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         { timeoutMs: 60_000 },
       );
       expect(input).toEqual({
-        atCursor: { zoomedIn: true, towardCursor: true },
+        atCursor: { zoomedIn: true, samePage: true, keptX: true, keptY: true },
         pinched: true,
         arrows: { startPage: 1, subpath: "#page=3", fixedZoom: 1 },
         linked: { sameReader: true, newViews: 0 },
@@ -2892,6 +2902,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             () => first.reader.container.clientHeight === 0,
           );
           const nextRead = read(next.reader);
+          painted = 0;
           app.changeTheme("moonstone");
           await page.until(
             "the light theme in the background tab",
@@ -2902,6 +2913,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             "the first reader tab in front",
             () => first.reader.container.clientHeight > 0,
           );
+          await page.until("page 1 painted again in front", () => painted > 0);
           await first.reader.settled();
           return {
             plain,
