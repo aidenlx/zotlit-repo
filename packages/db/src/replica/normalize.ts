@@ -1,5 +1,6 @@
 import type { CreatorFieldMode } from "#lib/zt-creator.ts";
 
+import { logText } from "@zotlit/shared/log-text";
 import { logLibrary } from "@zotlit/shared/logging";
 import { isSingleFieldCreator, storedFileFacts } from "@zotlit/zotero-api";
 import type {
@@ -251,7 +252,10 @@ export function normalize(
         category: CATEGORY,
         message:
           "Skipped item {key}: the Zotero schema of this version has no item type {itemType}",
-        properties: { key: data.key, itemType: data.itemType },
+        properties: {
+          key: logText("key", data.key),
+          itemType: logText("schemaWord", data.itemType),
+        },
       });
       batch.problems.push({
         objectType: "item",
@@ -329,7 +333,10 @@ export function normalize(
       category: CATEGORY,
       message:
         "Stored {dropped} attachments without the file facts that Zotero sent in a form ZotLit cannot use: {keys}",
-      properties: { dropped: unusableFiles.length, keys: unusableFiles },
+      properties: {
+        dropped: unusableFiles.length,
+        keys: unusableFiles.map((key) => logText("key", key)),
+      },
     });
   return batch;
 }
@@ -354,7 +361,11 @@ function unknownValue(data: WebApiItemData): ReplicaProblem | undefined {
     level: "warn",
     category: CATEGORY,
     message: "Skipped item {key}: unknown {member} {value}",
-    properties: { key: data.key, member, value: String(value) },
+    properties: {
+      key: logText("key", data.key),
+      member,
+      value: logText("schemaWord", String(value)),
+    },
   });
   return {
     objectType: "item",
@@ -370,7 +381,11 @@ function logIgnoredField(key: string, field: string, reason: string): void {
     level: "warn",
     category: CATEGORY,
     message: "Ignored field {field} of item {key}: {reason}",
-    properties: { key, field, reason },
+    properties: {
+      key: logText("key", key),
+      field: logText("schemaWord", field),
+      reason,
+    },
   });
 }
 
@@ -387,20 +402,20 @@ function normalizeFields(
     if (NON_FIELD_MEMBERS.has(name)) continue;
     let value: string;
     if (typeof raw === "number" && name === "accessDate") {
-      logIgnoredField(data.key, name, `invalid access date ${raw}`);
+      logIgnoredField(data.key, name, "invalid access date");
       continue;
     } else if (typeof raw === "number") value = fieldText(raw);
     else if (typeof raw === "string" && name === "accessDate" && raw !== "") {
       const access = accessDateToSql(raw, options.timeZone);
       if (access === undefined) {
-        logIgnoredField(data.key, name, `invalid access date ${raw}`);
+        logIgnoredField(data.key, name, "invalid access date");
         continue;
       }
       value = access;
     } else if (typeof raw === "string") value = fieldText(raw);
     else {
       if (raw !== null && raw !== undefined && raw !== false) {
-        logIgnoredField(data.key, name, `a ${typeof raw} is not a field value`);
+        logIgnoredField(data.key, name, "not a text or a number");
       }
       continue;
     }
@@ -415,11 +430,7 @@ function normalizeFields(
     }
     const field = vocabulary.fieldForType(data.itemType, name);
     if (field === undefined) {
-      logIgnoredField(
-        data.key,
-        name,
-        `not a field of item type ${data.itemType}`,
-      );
+      logIgnoredField(data.key, name, "not a field of this item type");
       continue;
     }
     value = singleLineFieldValue(field.name, value);
@@ -459,11 +470,12 @@ function normalizeCreators(
       logLibrary({
         level: "warn",
         category: CATEGORY,
-        message: "Ignored creator {position} of item {key}: {reason}",
+        message:
+          "Ignored creator {position} of item {key}: item type {itemType} has no creator types",
         properties: {
-          key: data.key,
+          key: logText("key", data.key),
           position,
-          reason: `item type ${data.itemType} has no creator types`,
+          itemType: logText("schemaWord", data.itemType),
         },
       });
       continue;
@@ -475,9 +487,9 @@ function normalizeCreators(
         message:
           "Creator type {creatorType} is not valid for item type {itemType} of item {key}; the primary creator type is stored",
         properties: {
-          key: data.key,
-          creatorType: creator.creatorType,
-          itemType: data.itemType,
+          key: logText("key", data.key),
+          creatorType: logText("schemaWord", creator.creatorType),
+          itemType: logText("schemaWord", data.itemType),
         },
       });
     }

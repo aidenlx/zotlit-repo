@@ -31,6 +31,8 @@ import {
 } from "@zotlit/plugin-kernel/constants.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import type { LogText } from "@zotlit/shared/log-text";
+import { failureFacts, logText } from "@zotlit/shared/log-text";
 
 import { closeClient, nodeClient, watchCorruption } from "./node-client.ts";
 import { readParentBeside } from "./read-parent.ts";
@@ -98,8 +100,9 @@ const logWarningCause = (
   error: unknown,
   annotations: Record<string, unknown> = {},
 ) =>
-  Effect.logWarning(message, Cause.fail(error)).pipe(
+  Effect.logWarning(message).pipe(
     Effect.annotateLogs(annotations),
+    Effect.annotateLogs({ failure: failureFacts(error) }),
     withLogCategory("zotero-reads"),
   );
 
@@ -263,13 +266,13 @@ export function layerSource(
             : [true, { ...current, sweptReadParent: parent }],
         );
         if (!fresh) return;
-        yield* logDebug("Sweeping read snapshots beside the database", {
-          parent,
-        });
+        yield* logDebug("Sweeping read snapshots beside the database");
         yield* ports.reapReadClones({ parent }).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.catch((error) =>
-            logDebug("Read snapshot sweep failed", { error }),
+            logDebug("Read snapshot sweep failed", {
+              failure: failureFacts(error),
+            }),
           ),
           Effect.forkIn(lifetime),
         );
@@ -281,7 +284,7 @@ export function layerSource(
         ports.snapshotSource(path).pipe(
           Effect.catch((error) =>
             logDebug("Failed to fingerprint the Zotero database", {
-              error,
+              failure: failureFacts(error),
             }).pipe(Effect.as(null)),
           ),
         );
@@ -294,9 +297,9 @@ export function layerSource(
           catch: toDbUnavailable,
         }).pipe(
           Effect.catch((error) =>
-            logDebug("Zotero schema version unreadable", { error }).pipe(
-              Effect.as(null),
-            ),
+            logDebug("Zotero schema version unreadable", {
+              failure: failureFacts(error),
+            }).pipe(Effect.as(null)),
           ),
         );
         if (versions === null) return;
@@ -409,7 +412,7 @@ export function layerSource(
           missingDbSignalled: true,
         }));
         yield* logInfo("Zotero database not found on this device", {
-          dbPath: path,
+          dbPath: logText("database", path),
         });
         yield* publish({ _tag: "db-file-missing" });
       });
@@ -553,7 +556,7 @@ export function layerSource(
             }),
           });
           yield* logInfo("Opened Zotero database", {
-            sourcePath: databasePath,
+            sourcePath: logText("database", databasePath),
             readMode: currentState.readMode,
           });
           return null;
@@ -749,12 +752,9 @@ export function layerSource(
                   (starting) =>
                     starting
                       ? Effect.void
-                      : Effect.logWarning(
+                      : logWarningCause(
                           "A Zotero database watch failed",
                           cause,
-                        ).pipe(
-                          Effect.annotateLogs({ path }),
-                          withLogCategory("zotero-reads"),
                         ),
                 ),
               Effect.void,
@@ -767,7 +767,12 @@ export function layerSource(
       const bindWatches = <E>(
         holder: Ref.Ref<Scope.Closeable | null>,
         watches: Effect.Effect<void, E, Scope.Scope>,
-        failure: { message: string; annotations?: Record<string, unknown> },
+        failure: {
+          message:
+            | "Failed to watch Zotero WAL"
+            | "Failed to watch the Zotero database";
+          annotations?: { walPath: LogText };
+        },
       ) =>
         Effect.uninterruptibleMask((restore) =>
           Effect.gen(function* () {
@@ -805,7 +810,10 @@ export function layerSource(
         yield* bindWatches(
           walWatcherScope,
           watchPath(walPath, () => enqueueWatchSignal({})),
-          { message: "Failed to watch Zotero WAL", annotations: { walPath } },
+          {
+            message: "Failed to watch Zotero WAL",
+            annotations: { walPath: logText("database", walPath) },
+          },
         );
       });
       const syncWalWatcher = () =>
@@ -899,7 +907,7 @@ export function layerSource(
           next.readMode !== previous.readMode
         ) {
           yield* logDebug("Database source changed", {
-            databasePath: next.databasePath,
+            databasePath: logText("database", next.databasePath),
             readMode: next.readMode,
           });
           const switched = yield* enqueueRefresh();

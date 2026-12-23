@@ -43,6 +43,7 @@ import type {
 } from "@zotlit/item-query";
 import { foundNothing, PAGE_KIND, SEARCH_KINDS } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { failureFacts } from "@zotlit/shared/log-text";
 
 import type { ReadWith } from "./item-scan.ts";
 
@@ -137,9 +138,7 @@ export const INDEX_UNAVAILABLE: SearchIndexState = {
 
 const warnUnread = (error: unknown) =>
   Effect.logWarning("The search index could not be read").pipe(
-    Effect.annotateLogs({
-      problem: error instanceof Error ? error.message : String(error),
-    }),
+    Effect.annotateLogs({ failure: failureFacts(error) }),
     withLogCategory("zotero-reads", "search"),
   );
 

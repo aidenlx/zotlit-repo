@@ -50,6 +50,27 @@ export const secretSinkFiles = [
   "apps/zotero/src/storage/direct-upload.ts",
 ];
 
+/** May unwrap Redacted, because failureFacts reads a redacted cause. */
+export const researchTextAdapters = ["packages/shared/src/log-text.ts"];
+
+const PLUGIN_UI = "logs of the plugin UI, which stay on the user's device";
+
+export const researchTextExceptions = {
+  "packages/shared/src/log-text.ts": "makes each LogText",
+  "packages/shared/src/machine/machine.ts":
+    "logs the names that the code of a machine gives its states and events",
+  "packages/plugin-kernel/src/*.ts": PLUGIN_UI,
+  "packages/plugin-kernel/src/worker/effect-log-port.ts":
+    "forwards the records of a worker, whose code is checked",
+  "packages/query-views/src/{obsidian,desktop}/**": PLUGIN_UI,
+  "packages/{annotations,citations,library-view,notes,template-workbench}/src/**":
+    PLUGIN_UI,
+  "packages/{account,obsidian-desktop,obsidian-kit,plugin-services,plugin-shell}/src/**":
+    PLUGIN_UI,
+  "packages/{pdf-reader,reader-feature}/src/**": PLUGIN_UI,
+  "apps/obsidian/src/**": PLUGIN_UI,
+} as const;
+
 export const secretTestFiles = [
   "**/*.test.{ts,tsx}",
   "**/*.browser-test.ts",

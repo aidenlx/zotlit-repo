@@ -4,6 +4,7 @@ import { Effect, Stream } from "effect";
 import { changedItemsSince } from "@zotlit/db";
 import type { ItemChangeMark } from "@zotlit/db";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { failureFacts } from "@zotlit/shared/log-text";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { Connection } from "./connection.ts";
@@ -46,10 +47,10 @@ export const withChangedItems = (
             ),
           ).pipe(
             Effect.tapCause((cause) =>
-              Effect.logDebug(
-                "The changed items could not be read",
-                cause,
-              ).pipe(withLogCategory("zotero-reads")),
+              Effect.logDebug("The changed items could not be read").pipe(
+                Effect.annotateLogs({ failure: failureFacts(cause) }),
+                withLogCategory("zotero-reads"),
+              ),
             ),
             Effect.orElseSucceed(() => event),
             Effect.catchDefect(() => Effect.succeed(event)),

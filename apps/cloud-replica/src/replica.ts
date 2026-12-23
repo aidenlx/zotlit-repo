@@ -1,7 +1,6 @@
 import type { DurableObjectState } from "cloudflare:workers";
 import { DurableObject } from "cloudflare:workers";
 import {
-  Cause,
   Clock,
   Context,
   Effect,
@@ -30,6 +29,7 @@ import {
 } from "@zotlit/query-views/worker/item-query/contract.ts";
 import type { QueryCliCommand } from "@zotlit/query-views/worker/item-query/contract.ts";
 import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm";
+import { failureFacts } from "@zotlit/shared/log-text";
 import { sqliteWasmTrampolines } from "@zotlit/sqlite/trampolines";
 import { loadSqliteWasm } from "@zotlit/sqlite/wasm";
 import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
@@ -106,7 +106,7 @@ const decodeReadId = Schema.decodeUnknownResult(Schema.UndefinedOr(QueryId));
 
 const internalError = (command: QueryCliCommand, error: unknown) =>
   Effect.logError("ZotLit Query failed with an internal error").pipe(
-    Effect.annotateLogs({ command, cause: Cause.pretty(Cause.die(error)) }),
+    Effect.annotateLogs({ command, failure: failureFacts(error) }),
     Effect.as(replicaFailure(command, "internal-error")),
     Effect.runPromise,
   );
@@ -182,11 +182,7 @@ function outcomeOf(
 }
 
 function reasonOf(exit: Exit.Exit<void, unknown>): string {
-  return Exit.isFailure(exit) ? messageOf(Cause.squash(exit.cause)) : STOPPED;
-}
-
-function messageOf(error: unknown): string {
-  return Error.isError(error) ? error.message : String(error);
+  return Exit.isFailure(exit) ? failureFacts(exit.cause).errors : STOPPED;
 }
 
 const limitedFetch =
@@ -346,7 +342,7 @@ export class Replica
     );
     if (Exit.isFailure(confirmed))
       this.ctx.abort(
-        `A write of the copy got no confirm: the object starts again from its last write. ${messageOf(Cause.squash(confirmed.cause))}`,
+        `A write of the copy got no confirm: the object starts again from its last write. ${failureFacts(confirmed.cause).errors}`,
       );
   }
 
@@ -496,7 +492,7 @@ export class Replica
 
   #fail(error: unknown): never {
     return this.ctx.abort(
-      `A step of the replica failed: the object starts again from its last write. ${messageOf(error)}`,
+      `A step of the replica failed: the object starts again from its last write. ${failureFacts(error).errors}`,
     );
   }
 

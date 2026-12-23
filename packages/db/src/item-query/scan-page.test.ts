@@ -1,5 +1,5 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Redacted } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
@@ -9,8 +9,6 @@ import {
 } from "@zotlit/db-testing/scenario";
 import {
   anyOf,
-  arrayContaining,
-  objectContaining,
   stringContaining,
   stringMatching,
 } from "@zotlit/shared/__fixtures__/matchers";
@@ -175,11 +173,10 @@ describe("readScanPage", () => {
     expect(error).toMatchObject({
       _tag: "ItemQueryDatabaseError",
       query: stringMatching(/^select i\.itemID[^]+from items as i/),
-      params: arrayContaining([group.libraryID, 1, 500]),
-      cause: objectContaining({
-        message: stringContaining("dateAdded"),
-      }),
     });
+    expect(
+      Redacted.value((error as ItemQueryDatabaseError).cause),
+    ).toMatchObject({ message: stringContaining("dateAdded") });
   });
 });
 

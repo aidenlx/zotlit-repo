@@ -1,6 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { DatabaseLayout } from "#layout/index.ts";
-import { Context, Effect, Schema } from "effect";
+import { Context, Effect, Predicate, Redacted, Schema } from "effect";
 
 import type { Sql } from "@zotlit/sqlite";
 import { QueryError, sql } from "@zotlit/sqlite";
@@ -23,29 +23,36 @@ export class ItemQueryDatabaseError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ItemQueryDatabaseError", {
   query: Schema.String,
-  params: Schema.Array(Schema.Unknown),
-  cause: Schema.Defect(),
+  reader: Schema.String,
+  causeTag: Schema.NullOr(Schema.String),
+  /** Its message can quote a row or a bound value. */
+  cause: Schema.Redacted(Schema.Defect()),
 }) {
   override get message(): string {
-    return `Failed query: ${this.query}\nparams: ${JSON.stringify(this.params, (_, value: unknown) => (typeof value === "bigint" ? String(value) : value))}`;
+    return `Failed query: ${this.query}`;
   }
 }
 
-const databaseError = ({ text, values }: Sql, cause: unknown) =>
-  ItemQueryDatabaseError.make({
-    query: text,
-    params: values,
-    cause: cause instanceof QueryError ? cause.cause : cause,
+const databaseError = (
+  { reader, query }: { readonly reader: string; readonly query: string },
+  thrown: unknown,
+) => {
+  const cause = thrown instanceof QueryError ? thrown.cause : thrown;
+  return ItemQueryDatabaseError.make({
+    query,
+    reader,
+    causeTag:
+      Predicate.hasProperty(cause, "_tag") && typeof cause._tag === "string"
+        ? cause._tag
+        : null,
+    cause: Redacted.make(cause),
   });
+};
 
 export const sortOperation = Effect.fnUntraced(function* <A>(read: () => A) {
   const after = yield* ItemQueryAfterStatement;
   const failure = (cause: unknown) =>
-    ItemQueryDatabaseError.make({
-      query: "order Item Query matches",
-      params: [],
-      cause,
-    });
+    databaseError({ reader: "sort", query: "order Item Query matches" }, cause);
   const result = yield* Effect.try({ try: read, catch: failure });
   yield* Effect.mapError(after, failure);
   return result;
@@ -97,7 +104,8 @@ export const readDatabaseState: Effect.Effect<
       if (!row) throw new Error("SQLite returned no state of the database");
       return row;
     },
-    catch: (cause) => databaseError(statement, cause),
+    catch: (cause) =>
+      databaseError({ reader: "database-state", query: statement.text }, cause),
   });
   return `${number}:${state.version}:${state.changes}`;
 });
@@ -189,7 +197,8 @@ function runStatement<Row, Result>(
   statement: Sql<Row>,
   toRow: (row: Row) => Result,
 ): Effect.Effect<Result[], ItemQueryDatabaseError, ItemQueryDatabase> {
-  const failure = (cause: unknown) => databaseError(statement, cause);
+  const failure = (cause: unknown) =>
+    databaseError({ reader, query: statement.text }, cause);
   return Effect.gen(function* () {
     const client = yield* itemQueryClient;
     const observe = yield* ItemQueryStatementObserver;
