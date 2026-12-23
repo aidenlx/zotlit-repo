@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { searchFold } from "@zotlit/shared/search-fold";
+import { isSearchGroup } from "@zotlit/shared/search-string";
 import type { SearchGroup, SearchTerm } from "@zotlit/shared/search-string";
 
 export function tokenizer(sqlite: DatabaseSync): (text: string) => readonly string[] {
@@ -166,29 +167,48 @@ function namedByKey(groups: readonly SearchGroup[]): (unit: OracleUnit) => boole
     (key === term.text.toUpperCase() || citationKey.startsWith(typed));
 }
 
+const WORD = /[\p{Alphabetic}\p{N}]/u;
+
+const withWords = (groups: readonly SearchGroup[]): SearchGroup[] =>
+  groups.flatMap((group) => {
+    const kept = group.filter((term) => WORD.test(searchFold(term.text)));
+    return isSearchGroup(kept) ? [kept] : [];
+  });
+
+/** The groups that a search asks for: a text such as "Tversky et al. 1974" asks for Tversky and 1974. */
+export function askedGroups(
+  groups: readonly SearchGroup[],
+  tokens: (text: string) => readonly string[],
+): SearchGroup[] {
+  const wordAt = (index: number) => {
+    const [term, ...others] = groups[index] ?? [];
+    return plain(term) && others.length === 0 ? tokens(term.text).join(" ") : null;
+  };
+  const names = withWords(
+    groups.filter(
+      (_, index) =>
+        !(
+          wordAt(index) === "and" ||
+          (wordAt(index) === "et" && wordAt(index + 1) === "al") ||
+          (wordAt(index) === "al" &&
+            (wordAt(index - 1) === "et" ||
+              /&\s*$/u.test(groups[index - 1]?.[0].text ?? "") ||
+              groups[index]![0].text.startsWith("&")))
+        ),
+    ),
+  );
+  return names.flat().some(({ excluded }) => !excluded) ? names : withWords(groups);
+}
+
 export function unitMatcher(
   groups: readonly SearchGroup[],
   tokens: (text: string) => readonly string[],
 ): UnitMatcher {
-  const terms = groups.flatMap((group, place) =>
-    group.map((term) => ({ term, group: place, tokens: tokens(term.text) })),
-  );
-  const wordAt = (index: number) => {
-    const entry = terms[index];
-    return entry && plain(entry.term) && groups[entry.group]!.length === 1
-      ? entry.tokens.join(" ")
-      : null;
-  };
-  const citation = terms.map(
-    (_, index) =>
-      wordAt(index) === "and" ||
-      (wordAt(index) === "et" && wordAt(index + 1) === "al") ||
-      (wordAt(index) === "al" &&
-        (wordAt(index - 1) === "et" || terms[index]!.term.text === "al.")),
-  );
-  const all = terms.filter((entry) => entry.tokens.length > 0);
-  const names = terms.filter((entry, index) => entry.tokens.length > 0 && !citation[index]);
-  const read = names.some(({ term }) => !term.excluded) ? names : all;
+  const read = groups
+    .flatMap((group, place) =>
+      group.map((term) => ({ term, group: place, tokens: tokens(term.text) })),
+    )
+    .filter((entry) => entry.tokens.length > 0);
   if (read.length > ORACLE_TERMS || read.some((phrase) => phrase.tokens.length > ORACLE_PHRASE_TOKENS))
     return { cut: true };
   const grouped = [

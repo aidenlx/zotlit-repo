@@ -121,33 +121,6 @@ describe("the FTS5 expression of a unit search", () => {
     });
   });
 
-  it("leaves out the words that a citation puts between names, but not in quotes, in a group, or when no other word is left", () => {
-    const start = 9;
-    const words = (text: string) =>
-      matchOf(
-        text.split(" ").map((word) => term(word)),
-        { start },
-      )?.match;
-    expect({
-      etAl: words("Tversky et al. 1974"),
-      ampersandAl: words("Tversky & al. 1974"),
-      and: words("Tversky and Kahneman"),
-      etOnly: words("Tversky et cetera"),
-      nothingElse: words("and"),
-      quoted: matchOf([term("kari"), term("and", { quoted: true })], { start })
-        ?.match,
-      inGroup: matchOf([or(term("kari"), term("and"))], { start })?.match,
-    }).toEqual({
-      etAl: '"Tversky" AND "1974"',
-      ampersandAl: '"Tversky" AND "1974"',
-      and: '"Tversky" AND "Kahneman"',
-      etOnly: '"Tversky" AND "et" AND "cetera"',
-      nothingElse: '"and"',
-      quoted: '"kari" AND "and"',
-      inGroup: '("kari" OR "and")',
-    });
-  });
-
   it("is broad when each word has one or two Latin letters", () => {
     expect(
       Object.fromEntries(

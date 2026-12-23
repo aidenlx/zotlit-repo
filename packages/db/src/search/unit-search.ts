@@ -106,34 +106,6 @@ const SHORT_LATIN_WORD = /^\p{scx=Latin}{1,2}$/u;
 export const isBroadWord = (tokens: readonly SearchToken[]): boolean =>
   tokens.length === 1 && SHORT_LATIN_WORD.test(tokens[0]![0]);
 
-/** The indexes of the words that join the names of a citation: "and", "et al" and "al." The "&" of "& al." does not come here, because it has no letter, so only the full stop tells that "al" from another word. */
-function citationWords(
-  terms: readonly {
-    readonly term: UnitTerm;
-    readonly tokens: readonly SearchToken[];
-    readonly alone: boolean;
-  }[],
-): ReadonlySet<number> {
-  const wordAt = (index: number) => {
-    const { term, tokens, alone } = terms[index] ?? {};
-    if (!alone || !term || term.quoted || term.excluded) return null;
-    return tokens?.length === 1 ? tokens[0]![0] : null;
-  };
-  return new Set(
-    terms.flatMap((_, index) => {
-      const word = wordAt(index);
-      if (
-        word === "and" ||
-        (word === "al" && terms[index]!.term.text === "al.")
-      )
-        return [index];
-      return word === "et" && wordAt(index + 1) === "al"
-        ? [index, index + 1]
-        : [];
-    }),
-  );
-}
-
 export function unitQuery(
   groups: readonly SearchGroup<UnitTerm>[],
   tokens: readonly (readonly SearchToken[])[],
@@ -146,15 +118,12 @@ export function unitQuery(
   } = {},
 ): UnitQuery | null {
   if (kinds?.length === 0) return null;
-  const terms = groups
+  const found = groups
     .flatMap((group, place) =>
       group.map((term) => ({ term, group: place, alone: group.length === 1 })),
     )
-    .map((entry, index) => ({ ...entry, index, tokens: tokens[index]! }));
-  const citation = citationWords(terms);
-  const read = terms.filter(({ tokens }) => tokens.length > 0);
-  const named = read.filter(({ index }) => !citation.has(index));
-  const found = named.some(({ term }) => !term.excluded) ? named : read;
+    .map((entry, index) => ({ ...entry, tokens: tokens[index]! }))
+    .filter(({ tokens }) => tokens.length > 0);
   const kept = found.slice(0, UNIT_TERMS);
   const orTerms = kept.filter(({ term, alone }) => !alone && !term.excluded);
   const fewOrTerms = orTerms.length <= UNIT_PREFIX_OR_TERMS;
@@ -276,12 +245,7 @@ export function unitWindowRanks(
   },
 ): UnitWindowRanks {
   const rows = db.all(
-    unitRanksBetween({
-      match,
-      below,
-      above,
-      limit: window + 1,
-    }),
+    unitRanksBetween({ match, below, above, limit: window + 1 }),
   ) as UnitRank[];
   return { more: rows.length > window, ranks: rows.slice(0, window) };
 }
@@ -300,10 +264,7 @@ export function unitSetRanks(
   {
     match,
     unitIDs,
-  }: {
-    readonly match: string;
-    readonly unitIDs: readonly number[];
-  },
+  }: { readonly match: string; readonly unitIDs: readonly number[] },
 ): UnitRank[] {
   if (unitIDs.length === 0) return [];
   return db.all(

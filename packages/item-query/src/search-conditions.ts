@@ -482,13 +482,37 @@ const kept = <Term extends { readonly excluded: boolean }>(
   terms: readonly Term[],
 ): SearchGroup<Term>[] => (isSearchGroup(terms) ? [terms] : []);
 
+const wordsOf = (groups: readonly SearchGroup[]): SearchGroup[] =>
+  groups.flatMap((group) =>
+    kept(group.filter((term) => WORD.test(searchFold(term.text)))),
+  );
+
+const WORD_EDGES = /^[^&\p{L}\p{N}]+|[^&\p{L}\p{N}]+$/gu;
+
+/** The groups without the words that join the names of a citation: "and", "et al." and "& al.". A word in quotes, with - or in an OR group stays. */
+function withoutCitationJoins(groups: readonly SearchGroup[]): SearchGroup[] {
+  const plain = groups.map(([{ text, quoted, excluded }, ...others]) =>
+    others.length > 0 || quoted || excluded
+      ? null
+      : searchFold(text).replaceAll(WORD_EDGES, ""),
+  );
+  return groups.filter((_, index) => {
+    const word = plain[index];
+    const before = plain[index - 1];
+    if (word === "et") return plain[index + 1] !== "al";
+    if (word === "al") return before !== "et" && before !== "&";
+    return word !== "and" && word !== "&al";
+  });
+}
+
 export function readSearch(text: string): SearchText | SearchProblem {
   const parsed = parseSearch(text, SEARCH_KEYS);
   const [part] = parsed.unsupported;
   if (part !== undefined) return { problem: "form", part };
-  const terms = parsed.terms.flatMap((group) =>
-    kept(group.filter((term) => WORD.test(searchFold(term.text)))),
-  );
+  const named = wordsOf(withoutCitationJoins(parsed.terms));
+  const terms = named.flat().some((term) => !term.excluded)
+    ? named
+    : wordsOf(parsed.terms);
   const tokens = parsed.tokens.flatMap((group) => {
     const values = group.flatMap(listed);
     return group[0].excluded
