@@ -91,7 +91,7 @@ export function openPdfTextStore(
       for (const statement of PDF_TEXT_DDL) tx.run(statement);
     tx.run(PDF_SOURCE_DDL);
     const held = tx.get(pdfTextMeta({ key: "tokenizer" }))?.value ?? 0;
-    // Another window can have a newer tokenizer. An index with other columns takes no page of this build.
+    // Another window can have a newer tokenizer. Its index stays only with the tables of this build: one with other columns can refuse a page of this build.
     if (held >= tokenizer && hasShapeOf(tx, PAGE_INDEX_DDL)) return;
     for (const table of ["pageIndex", "pageUnit"])
       tx.run(sql`drop table if exists ${sql.identifier(table)}`);
