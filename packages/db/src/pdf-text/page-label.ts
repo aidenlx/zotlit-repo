@@ -12,7 +12,7 @@ const LAST_NUMBER = regex(
   "(?:^|[^\\d.])(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})[-–—\\s]*$",
   "u",
 );
-/** "Page 2 of 7" and "2/7". Only its first number goes up with the pages, so a date such as "10/28" makes no series. */
+/** "Page 2 of 7" and "2/7". A date such as "10/28" matches too, but it does not go up with the pages. */
 const NUMBER_OF_TOTAL = regex(
   "(?:^|[^\\d./])(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})\\s*(?:of|/)\\s*\\d{1,5}[-–—\\s]*$",
   "u",
@@ -77,7 +77,7 @@ function printedLabels(pages: readonly PageFacts[]): (string | null)[] {
   return labels;
 }
 
-/** Zotero's reader gives "" or "-" for a page where it finds no label. It read the labels of the file too, so those do not fill the gap. */
+/** "-" is Zotero's label for a page before its page 1, and "" is an empty label of the file. Zotero used or rejected the labels of the file, so those do not fill the gap. */
 const NO_LABEL = /^[\s-]*$/u;
 
 export interface PageLabel {

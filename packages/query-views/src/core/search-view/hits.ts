@@ -6,7 +6,6 @@ import { pageText } from "./presentation.ts";
 
 type AnnotationHit = Extract<Hit, { kind: "annotation" }>;
 
-/** The count of the page in its file, for a page that ZotLit knows no label of. */
 const pagePlace = ({ pageIndex }: Extract<Hit, { kind: "page" }>) =>
   m.search_view_hit_page_place({ page: pageIndex + 1 });
 
