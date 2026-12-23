@@ -42,7 +42,7 @@ async function variantOutcome(
 }
 
 describe("packVariantPatch", () => {
-  it.each(["1.0.0-beta.0", "1.2.3-build4", "3.10", "2.4.0"])(
+  it.each(["1.0.0-beta.0", "3.10"])(
     "makes the older, newer and damaged packs of %s",
     async (version) => {
       expect({

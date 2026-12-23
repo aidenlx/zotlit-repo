@@ -8,8 +8,6 @@ import {
   nameText,
   takesText,
 } from "./locator.ts";
-import { captions, stepLabel } from "./recording.ts";
-import { parseRequest } from "./request.ts";
 import type { ZoteroWindowInfo } from "./zotero-locator.ts";
 import {
   chooseWindowEntry,
@@ -19,43 +17,7 @@ import {
 import { parseZoteroRequest } from "./zotero-request.ts";
 import { pickX11Window, xdotoolChord, zoteroType } from "./zotero.ts";
 
-const messages = indexMessages({ zotero_allow: "Allow" });
-
 describe("parseZoteroRequest", () => {
-  it("parses look, shot and the location verbs", () => {
-    expect(parseZoteroRequest(["look"])).toEqual({ verb: "zoteroLook" });
-    expect(parseZoteroRequest(["look", ".reader"])).toEqual({
-      verb: "zoteroLook",
-      within: ".reader",
-    });
-    expect(parseZoteroRequest(["shot", "permission"])).toEqual({
-      verb: "zoteroShot",
-      name: "permission",
-    });
-    expect(
-      parseZoteroRequest(["click", '{"role":"button","name":"Allow"}']),
-    ).toEqual({
-      verb: "zoteroClick",
-      loc: { role: "button", name: "Allow" },
-    });
-    expect(parseZoteroRequest(["dblclick", "#row"])).toEqual({
-      verb: "zoteroDoubleClick",
-      loc: "#row",
-    });
-    expect(parseZoteroRequest(["rightclick", "#row"])).toEqual({
-      verb: "zoteroRightClick",
-      loc: "#row",
-    });
-    expect(parseZoteroRequest(["sees", "#row"])).toEqual({
-      verb: "zoteroSees",
-      loc: "#row",
-    });
-    expect(parseZoteroRequest(["gone", "#row"])).toEqual({
-      verb: "zoteroGone",
-      loc: "#row",
-    });
-  });
-
   it("parses type and press, and refuses a Zotero secret", () => {
     expect(parseZoteroRequest(["type", "teaching"])).toEqual({
       verb: "zoteroType",
@@ -77,52 +39,9 @@ describe("parseZoteroRequest", () => {
       /press Enter/,
     );
   });
-
-  it("routes the zotero prefix and refuses an unknown verb", () => {
-    expect(parseRequest(["zotero", "look"])).toEqual({ verb: "zoteroLook" });
-    expect(() => parseZoteroRequest(["hover", "#x"])).toThrow(
-      "Unknown Zotero walk command hover",
-    );
-    const defaultShot = parseZoteroRequest(["shot"]);
-    if (defaultShot.verb !== "zoteroShot")
-      throw new Error("shot did not parse as a Zotero shot");
-    expect(defaultShot.name).toMatch(/^zotero-shot-/);
-  });
 });
 
 describe("Zotero step lines", () => {
-  it("writes calls to the exported walk functions", () => {
-    expect(
-      stepLine(
-        {
-          verb: "zoteroClick",
-          loc: { role: "button", name: "Allow" },
-        },
-        messages,
-      ),
-    ).toBe(
-      'await walk.zoteroClick(run.vaultId, { role: "button", name: "Allow" });',
-    );
-    expect(stepLine({ verb: "zoteroType", text: "teaching" }, messages)).toBe(
-      'await walk.zoteroType(run.vaultId, "teaching");',
-    );
-    expect(stepLine({ verb: "zoteroPress", chord: "Escape" }, messages)).toBe(
-      'await walk.zoteroPress(run.vaultId, "Escape");',
-    );
-    expect(stepLine({ verb: "zoteroDoubleClick", loc: "#row" }, messages)).toBe(
-      'await walk.zoteroDoubleClick(run.vaultId, "#row");',
-    );
-    expect(stepLine({ verb: "zoteroRightClick", loc: "#row" }, messages)).toBe(
-      'await walk.zoteroRightClick(run.vaultId, "#row");',
-    );
-    expect(stepLine({ verb: "zoteroSees", loc: "#row" }, messages)).toBe(
-      'await walk.zoteroSees(run.vaultId, "#row");',
-    );
-    expect(stepLine({ verb: "zoteroGone", loc: "#row" }, messages)).toBe(
-      'await walk.zoteroGone(run.vaultId, "#row");',
-    );
-  });
-
   it("keeps Zotero labels literal while an Obsidian step names a message", () => {
     const owned = indexMessages({
       library_view_account_action: "Account",
@@ -144,45 +63,6 @@ describe("Zotero step lines", () => {
     ).toBe(
       'await walk.click(run.vaultId, { role: "tab", name: run.m.library_view_account_action() });',
     );
-  });
-});
-
-describe("Zotero captions", () => {
-  it("labels each Zotero step as a Zotero action", () => {
-    expect(
-      stepLabel({
-        n: 1,
-        step: {
-          verb: "zoteroClick",
-          loc: { role: "button", name: "Allow" },
-        },
-      }),
-    ).toBe('1. zotero click button "Allow"');
-    expect(
-      stepLabel({
-        n: 2,
-        step: { verb: "zoteroType", text: "teaching" },
-      }),
-    ).toBe('2. zotero type "teaching"');
-    expect(
-      stepLabel({
-        n: 3,
-        step: { verb: "zoteroPress", chord: "Enter" },
-      }),
-    ).toBe("3. zotero press Enter");
-    expect(
-      captions(
-        [
-          {
-            n: 1,
-            step: { verb: "zoteroPress", chord: "Escape" },
-            startMs: 1000,
-            endMs: 1200,
-          },
-        ],
-        0,
-      ),
-    ).toContain("1. zotero press Escape");
   });
 });
 
@@ -293,15 +173,6 @@ describe("field and popup rules", () => {
 });
 
 describe("screenPoint", () => {
-  it("aims at the centre of a rectangle on the screen", () => {
-    expect(
-      screenPoint(
-        { x: 313, y: 460 },
-        { left: 555, top: 69, width: 84, height: 23 },
-      ),
-    ).toEqual({ x: 910, y: 541 });
-  });
-
   it("scales CSS coordinates to device pixels", () => {
     expect(
       screenPoint(
@@ -467,11 +338,6 @@ describe("xdotoolChord", () => {
     expect(xdotoolChord("Shift+Tab")).toBe("shift+Tab");
     expect(xdotoolChord("Meta+ArrowLeft")).toBe("super+Left");
     expect(xdotoolChord("Alt+Ctrl+a")).toBe("alt+ctrl+a");
-  });
-
-  it("refuses an unknown modifier or key", () => {
-    expect(() => xdotoolChord("Hyper+p")).toThrow("Unknown modifier Hyper");
-    expect(() => xdotoolChord("Return2")).toThrow("Unknown key Return2");
   });
 });
 

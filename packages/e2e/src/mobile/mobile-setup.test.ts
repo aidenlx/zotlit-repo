@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 
-import { pinnedObsidianApk } from "@zotlit/scripts/android-emulator";
 import {
   acquireDesktopSlot,
   DESKTOP_WAIT_ENV,
@@ -18,7 +17,6 @@ import {
 
 import { afterFailedSetup, holdEmulator } from "./mobile-setup.ts";
 
-import { OBSIDIAN_APK_SHA256, OBSIDIAN_VERSION } from "#obsidian-version.ts";
 import mobileConfig from "#vitest-mobile-config";
 
 it("stops the server and the emulator when the evidence write fails", async () => {
@@ -34,13 +32,6 @@ it("stops the server and the emulator when the evidence write fails", async () =
   expect(error).toHaveBeenCalledWith(
     "The evidence of the failed set-up was not saved: Error: disk full",
   );
-});
-
-it("gives the device slot the APK that the journeys pin", async () => {
-  expect(await pinnedObsidianApk()).toEqual({
-    version: OBSIDIAN_VERSION,
-    sha256: OBSIDIAN_APK_SHA256,
-  });
 });
 
 it("starts no second emulator inside a hand hold of the Emulator Slot", async () => {

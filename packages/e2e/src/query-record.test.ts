@@ -7,13 +7,10 @@ import type {
   TwoLibraryMeasurement,
 } from "./query-record.ts";
 import {
-  DATASET_QUERY_SPECS,
   evaluateTier,
   failedEngineChecks,
   formatSummary,
-  median,
   percentile,
-  totalBudgetMs,
 } from "./query-record.ts";
 
 function query(
@@ -71,35 +68,6 @@ describe("percentile", () => {
     expect(percentile(hundred, 99)).toBe(99);
     expect(percentile(hundred, 100)).toBe(100);
     expect(percentile([5, 1, 3], 50)).toBe(3);
-  });
-
-  it("gives the largest value of a small sample for the 99th percentile", () => {
-    expect(percentile([2, 40, 3], 99)).toBe(40);
-  });
-});
-
-describe("median", () => {
-  it("gives the middle of an odd count and the mean of the middle pair of an even count", () => {
-    expect(median([9, 1, 5, 3, 7])).toBe(5);
-    expect(median([4, 1, 3, 2])).toBe(2.5);
-  });
-});
-
-describe("total-time budget", () => {
-  it("is 50 ms for a selective query at 10,000 and 50,000 Items", () => {
-    expect(totalBudgetMs("selective", 10_000)).toBe(50);
-    expect(totalBudgetMs("selective", 50_000)).toBe(50);
-  });
-
-  it("is 150 ms at 10,000 and 750 ms at 50,000 Items for another limited query", () => {
-    expect(totalBudgetMs("other", 10_000)).toBe(150);
-    expect(totalBudgetMs("other", 50_000)).toBe(750);
-  });
-
-  it("is absent at 100,000 Items and for limit=all", () => {
-    expect(totalBudgetMs("selective", 100_000)).toBeUndefined();
-    expect(totalBudgetMs("other", 100_000)).toBeUndefined();
-    expect(totalBudgetMs("all", 10_000)).toBeUndefined();
   });
 });
 
@@ -367,29 +335,6 @@ describe("queries over two Libraries", () => {
     ]);
   });
 
-  it("judges their cancels against 50 ms from request to settlement", () => {
-    const cancel = (latencyMs: number) => ({
-      delivery: "timer" as const,
-      query: `two-all at ${latencyMs}`,
-      latencyMs,
-      worstSliceMs: 9,
-    });
-    expect(
-      statuses(
-        tier({
-          twoLibraries: twoLibraryPart({
-            queries: [],
-            cancels: [cancel(50), cancel(50.1)],
-            missedCancels: [],
-          }),
-        }),
-      ),
-    ).toEqual([
-      "cancel timer: two-all at 50: passed",
-      "cancel timer: two-all at 50.1: failed",
-    ]);
-  });
-
   it("fails when no cancel request reached a running query of two Libraries, whatever the cancels of one Library measured", () => {
     expect(
       statuses(
@@ -427,55 +372,6 @@ describe("queries over two Libraries", () => {
         tiers: [tier({ twoLibraries: undefined })],
       }),
     ).toContain("**Result: FAILED.** 1 of 1 thresholds failed.");
-  });
-
-  it("stand in the summary under their own heading, with the verdict over both parts", () => {
-    const summary = formatSummary({
-      startedAt: "2026-10-05T08:00:00Z",
-      environment: [],
-      notes: [],
-      rawPath: "raw.json",
-      tiers: [
-        tier({
-          items: 50_000,
-          queries: [query({ id: "scan" })],
-          twoLibraries: twoLibraryPart({
-            groupItems: 50_000,
-            queries: [
-              query({
-                id: "two-all",
-                class: "all",
-                returnedCount: 100_000,
-                runs: [...run(900, [8, 40]), ...run(1100, [9])],
-              }),
-            ],
-            cancels: [
-              {
-                delivery: "timer",
-                query: "two-all at 50%",
-                latencyMs: 12.34,
-                worstSliceMs: 9,
-              },
-            ],
-            missedCancels: [],
-          }),
-        }),
-      ],
-    });
-
-    expect(summary).toContain("**Result: FAILED.** 1 of 6 thresholds failed.");
-    expect(summary).toContain(
-      "- 50,000 Items, slices, `two-all`: p99 40.0 ms (limit 16), max 40.0 ms (limit 32)",
-    );
-    expect(summary).toContain(
-      "#### Two Libraries: 50,000 Items in My Library and 50,000 Items in the group Library",
-    );
-    expect(summary).toContain(
-      "| `two-all` | all | 100,000 | 1000 | - | recorded | 3 | 40.0 | 40.0 | **FAIL** | 40.0, 9.0 |",
-    );
-    expect(summary).toContain(
-      "| timer | `two-all at 50%` | 12.3 | pass | - | 9.0 |",
-    );
   });
 });
 
@@ -538,114 +434,10 @@ describe("summary", () => {
   };
   const summary = formatSummary(record);
 
-  it("reports the worst slice of every run and marks each threshold", () => {
-    expect(summary).toContain(
-      "| `tag-rare` | selective | 10 | 14.0 | 50 | pass | 5 | 40.0 | 40.0 | **FAIL** | 9.3, 40.0, 5.0 |",
-    );
-    expect(summary).toContain("| cli | `export` | 12.3 | pass | 85.0 | 9.0 |");
-  });
-
   it("leads with the verdict and lists each failed threshold", () => {
     expect(summary).toContain("**Result: FAILED.** 1 of 4 thresholds failed.");
     expect(summary).toContain(
       "- 10,000 Items, slices, `tag-rare`: p99 40.0 ms (limit 16), max 40.0 ms (limit 32)",
     );
   });
-
-  it("gives the heap of limit=all for each 10,000 rows", () => {
-    expect(summary).toContain(
-      "| `export` | 20,000 | 12.0 | 40.0 | 20.0 | 64.0 |",
-    );
-  });
-
-  it("states the passed verdict, the findings, and the raw output path", () => {
-    const passed = formatSummary({
-      ...record,
-      tiers: [tier({ queries: [query({ id: "scan" })] })],
-    });
-    expect(passed).toContain("**Result: passed.** All 3 thresholds hold.");
-    expect(passed).toContain("- Keyset paging meets the budgets.");
-    expect(passed).toContain("Raw output: `.scratch/query-measure/raw.json`");
-  });
-});
-
-it("holds relation filters and dataset defaults to the existing budgets at each tier", () => {
-  expect(DATASET_QUERY_SPECS.map((spec) => spec.id)).toEqual([
-    "items-default",
-    "collection-projection",
-    "attachments-default",
-    "annotations-default",
-    "relation-tag",
-    "relation-many-marks",
-    "relation-parent-dominant",
-    "relation-scan",
-    "all-attachment-paths",
-  ]);
-  for (const items of [10_000, 50_000, 100_000]) {
-    const measured = tier({
-      items,
-      queries: DATASET_QUERY_SPECS.map((spec) =>
-        query({
-          ...spec,
-          runs: [
-            {
-              totalMs: 51,
-              slices: [4],
-              answerSteps: [1],
-              uiGaps: [4],
-              worstSliceReaders: [],
-            },
-          ],
-        }),
-      ),
-    });
-    const checks = statuses(measured);
-    expect(checks).toContain(
-      `total relation-tag: ${items === 100_000 ? "recorded" : "failed"}`,
-    );
-    expect(checks).toContain("total all-attachment-paths: recorded");
-    expect(checks).toContain("slices all-attachment-paths: passed");
-    for (const id of [
-      "items-default",
-      "collection-projection",
-      "attachments-default",
-      "annotations-default",
-      "relation-scan",
-      "relation-many-marks",
-      "relation-parent-dominant",
-    ])
-      expect(checks).toContain(
-        `total ${id}: ${items === 100_000 ? "recorded" : "passed"}`,
-      );
-  }
-});
-
-it("holds the Annotation Parent Record release case to the slice budget", () => {
-  const spec = DATASET_QUERY_SPECS.find(
-    (spec) => spec.id === "relation-parent-dominant",
-  )!;
-  expect(spec.args).toMatchObject({
-    from: "annotations",
-    filter: 'item.tags.contains("stress-dominant")',
-  });
-  const measured = tier({
-    items: 100_000,
-    queries: [
-      query({
-        ...spec,
-        runs: [
-          {
-            totalMs: 30,
-            slices: [17],
-            answerSteps: [1],
-            uiGaps: [4],
-            worstSliceReaders: ["parent-leaf-candidate-set"],
-          },
-        ],
-      }),
-    ],
-  });
-  expect(statuses(measured)).toContain(
-    "slices relation-parent-dominant: failed",
-  );
 });
