@@ -82,7 +82,7 @@ const inOneWrite = <A>(
   write: (tx: ZoteroWriteDatabase) => A,
 ): A => db.transaction(write, { immediate: true });
 
-/** False for the index of a build of ZotLit that declared other columns. SQLite keeps a declaration as written, but writes its first words in capitals. */
+/** False for an index that another build of ZotLit declared, such as with other columns. SQLite keeps a declaration as written, but writes its first words in capitals. */
 function hasPageIndex(db: ZoteroDatabase): boolean {
   const held = new Set(
     db
