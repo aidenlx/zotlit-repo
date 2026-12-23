@@ -17,9 +17,14 @@ import type {
   Diagnostic,
   QUERY_COMMAND,
   QUERY_SCHEMA_COMMAND,
+  QUERY_VALUES_COMMAND,
   QueryCliCommand,
 } from "./contract.ts";
 import type { QueryViewOutcome, QueryViewRequest } from "./query-view.ts";
+import type {
+  SearchValuesReply,
+  SearchValuesRequest,
+} from "./search-values.ts";
 import type { WorkerMeasurement } from "./trace.ts";
 
 export type QueryDatasetId = QueryDataset["id"];
@@ -44,6 +49,17 @@ export interface QueryCustomFieldsCommand {
   customFields: true;
 }
 
+export interface QuerySearchValuesCommand {
+  command: typeof QUERY_VALUES_COMMAND;
+  schema: false;
+  searchValues: SearchValuesRequest;
+}
+
+export type QueryTypedCommand =
+  | QueryViewCommand
+  | QueryCustomFieldsCommand
+  | QuerySearchValuesCommand;
+
 interface QueryJobContext {
   id: string;
   vault: WorkbenchIdentity["vault"];
@@ -58,8 +74,7 @@ export type QueryJob = QueryCommand &
     heap?: boolean;
   };
 
-export type QueryTypedJob = (QueryViewCommand | QueryCustomFieldsCommand) &
-  QueryJobContext;
+export type QueryTypedJob = QueryTypedCommand & QueryJobContext;
 
 export interface QueryViewReply {
   command: QueryCliCommand;
@@ -71,6 +86,7 @@ export interface QueryAnswer {
   cancelled?: true;
   view?: QueryViewReply["view"];
   customFields?: readonly string[];
+  searchValues?: SearchValuesReply;
 }
 
 type Expect<T extends true> = T;

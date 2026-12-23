@@ -125,7 +125,7 @@ const ABSENT_WORDS = Array.from(
 
 async function searchFor(c: Driver, text: string) {
   await c.js(
-    `const view = document.querySelector('${SEARCH} [role="searchbox"]').cmTile.root.view; view.focus(); view.dispatch({ changes: { from: 0, to: view.state.doc.length } }); return 1`,
+    `const view = document.querySelector('${SEARCH} [data-search-field]').cmTile.root.view; view.focus(); view.dispatch({ changes: { from: 0, to: view.state.doc.length } }); return 1`,
   );
   if (text !== "") await c.type(text);
   await c.wait(3000);
@@ -213,7 +213,7 @@ export const SCENES: SceneGroup[] = [
     ],
     async run(c, cap) {
       await c.command("zotlit:open-search-view");
-      await c.waitLoc({ sel: '[role="searchbox"]', within: SEARCH }, 12000);
+      await c.waitLoc({ sel: "[data-search-field]", within: SEARCH }, 12000);
       await searchFor(c, SEARCH_WORD);
       await c.waitFor(
         `document.querySelector('${SEARCH} [data-search-more]') && !document.querySelector('${SEARCH} [data-search-index]')`,

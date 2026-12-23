@@ -3594,6 +3594,120 @@
   ],
   "search_input_fold_one": "+{part}",
   "search_input_fold_both": "+{filters}, {words}",
+  "search_completion_keys_heading": "Narrow the search",
+  "search_completion_key_tag": "with a tag",
+  "search_completion_key_author": "by an author",
+  "search_completion_key_year": "from a year or a span of years",
+  "search_completion_key_type": "of an item type",
+  "search_completion_key_collection": "in a collection",
+  "search_completion_key_color": "with an annotation color",
+  "search_completion_key_exclude": "leave out a word or a condition",
+  "search_completion_heading_library": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "Tags in your Zotero library",
+        "key=author": "Authors in your Zotero library",
+        "key=year": "Years in your Zotero library",
+        "key=type": "Item types in your Zotero library",
+        "key=collection": "Collections in your Zotero library",
+        "key=*": "Annotation colors in your Zotero library"
+      }
+    }
+  ],
+  "search_completion_heading_match": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "Tags in the papers that match",
+        "key=author": "Authors in the papers that match",
+        "key=year": "Years in the papers that match",
+        "key=type": "Item types in the papers that match",
+        "key=collection": "Collections in the papers that match",
+        "key=*": "Annotation colors in the papers that match"
+      }
+    }
+  ],
+  "search_completion_papers": [
+    {
+      "declarations": [
+        "input papers",
+        "input papersText",
+        "local papersCategory = papers: plural"
+      ],
+      "selectors": ["papersCategory"],
+      "match": {
+        "papersCategory=one": "{papersText} paper",
+        "papersCategory=*": "{papersText} papers"
+      }
+    }
+  ],
+  "search_completion_reading": "Reading your Zotero library…",
+  "search_completion_failed": "ZotLit could not read these values. You can still type one.",
+  "search_completion_nothing_library": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "No tags in your Zotero library.",
+        "key=author": "No authors in your Zotero library.",
+        "key=year": "No years in your Zotero library.",
+        "key=type": "No item types in your Zotero library.",
+        "key=collection": "No collections in your Zotero library.",
+        "key=*": "No annotation colors in your Zotero library."
+      }
+    }
+  ],
+  "search_completion_nothing_match": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "No tags in the papers that match.",
+        "key=author": "No authors in the papers that match.",
+        "key=year": "No years in the papers that match.",
+        "key=type": "No item types in the papers that match.",
+        "key=collection": "No collections in the papers that match.",
+        "key=*": "No annotation colors in the papers that match."
+      }
+    }
+  ],
+  "search_completion_nothing_typed": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "No tags match.",
+        "key=author": "No authors match.",
+        "key=year": "No years match.",
+        "key=type": "No item types match.",
+        "key=collection": "No collections match.",
+        "key=*": "No colors match."
+      }
+    }
+  ],
+  "search_completion_more": "Type to find more.",
+  "search_completion_author_names": "{count} names",
+  "search_completion_year_in": "In {year}",
+  "search_completion_year_from": "{year} or later",
+  "search_completion_year_until": "{year} or earlier",
+  "search_completion_year_between": "{from} to {to}",
+  "search_completion_year_decade": "The {decade}s",
+  "search_completion_year_open": "{year} to …",
+  "search_completion_year_open_note": "type the last year",
+  "search_completion_year_swapped_note": "earlier year first",
+  "search_completion_year_this": "This year",
+  "search_completion_year_last": "Last {count} years",
+  "search_completion_year_before": "Before {year}",
+  "search_completion_year_only": "All these papers are from {year}.",
+  "search_completion_year_hint_example": "Type a year, such as 2019, or a span, such as 2015..2023.",
+  "search_completion_year_hint_last": "Type the last year to end the span.",
+  "search_completion_year_hint_digits": "Type the last year with four digits.",
+  "search_completion_chart_idle": "Select a year, or drag across years",
+  "search_completion_chart_keys": "←→ year, Shift: span",
+  "search_completion_chart_label": "Papers by year, {from} to {to}. {chosen}: {papers}. Left and Right choose a year, with Shift a span.",
   "query_view_no_views_match": "No views match.",
   "query_view_add_view": "Add view",
   "query_view_new_view_name": "View",
