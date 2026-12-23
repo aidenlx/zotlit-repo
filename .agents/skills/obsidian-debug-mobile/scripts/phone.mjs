@@ -82,6 +82,9 @@ export async function pymobiledevice3(device, args) {
   return result.stdout.trim();
 }
 
+/** The start of the id of each secret that a test makes. */
+export const TEST_SECRET = "zotlit-test-";
+
 export function evaluate(device, code, seconds = 120) {
   return device.platform === "android"
     ? run(process.execPath, [join(HERE, "cdp-eval.mjs"), "-", String(seconds)], { input: code })
@@ -95,7 +98,8 @@ export async function pageJson(device, code, seconds = 60) {
   return JSON.parse(answer);
 }
 
-const PING = "JSON.stringify({ vault: app.vault.getName(), visibility: document.visibilityState, timeOrigin: performance.timeOrigin })";
+/** started: Obsidian finished its start. A reload before that opens the vault chooser at the next start. */
+const PING = `JSON.stringify({ vault: app.vault.getName(), id: app.appId, started: app.workspace?.layoutReady === true && !JSON.parse(localStorage.getItem(app.appId + "-last-startup"))?.isOpening, visibility: document.visibilityState, timeOrigin: performance.timeOrigin })`;
 
 export function ping(device, seconds = 40) {
   return pageJson(device, PING, seconds);

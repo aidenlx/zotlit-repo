@@ -16,6 +16,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { createContext, runInContext } from "node:vm";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { DESKTOP_DIR_ENV } from "@zotlit/config/memory-gate";
@@ -1125,6 +1126,159 @@ esac
       "null",
       JSON.stringify({ main: "of this hold" }),
     ]);
+  });
+
+  /** A page of Obsidian Mobile: its keychain, the storage of the app, and the reload that opens the selected vault. */
+  function obsidianMobile(vaults: Record<string, Record<string, string>>) {
+    const secrets = new Map(
+      ["owner-key", "owner-session"].map((id) => [id, "invented"]),
+    );
+    const keychain = {
+      listSecrets: () => [...secrets.keys()],
+      setSecret: (id: string, value: string) => void secrets.set(id, value),
+      deleteSecret: (id: string) => secrets.delete(id),
+    };
+    const stored: Record<string, string> = {};
+    const databases = new Set<string>();
+    const at = (path: string) => {
+      const [vault = "", file] = path.split("/");
+      return { vault, file };
+    };
+    class FS {
+      readonly #directory: string;
+      constructor(directory: string) {
+        this.#directory = directory;
+      }
+      exists(path: string) {
+        const { vault, file } = at(path);
+        const files =
+          this.#directory === "EXTERNAL" ? vaults[vault] : undefined;
+        return files !== undefined && (file === undefined || file in files);
+      }
+      mkdir(path: string) {
+        vaults[path] = {};
+      }
+      write(path: string, text: string) {
+        const { vault, file = "" } = at(path);
+        vaults[vault]![file] = text;
+      }
+      read(path: string) {
+        const { vault, file = "" } = at(path);
+        return vaults[vault]![file];
+      }
+      readdir() {
+        return Object.keys(vaults).map((name) => ({ name }));
+      }
+      rmdir(path: string) {
+        delete vaults[path];
+      }
+    }
+    const appOf = (id: string) => ({
+      appId: id,
+      vault: {
+        getName: () => id,
+        configDir: ".obsidian",
+        adapter: { exists: () => false },
+      },
+      workspace: { layoutReady: true, getLayout: () => ({}) },
+      secretStorage: Object.create(keychain) as typeof keychain,
+    });
+    const performance = { timeOrigin: 1 };
+    const page: Record<string, unknown> = createContext({
+      FS,
+      app: appOf("Home"),
+      Capacitor: { Plugins: { Preferences: { set: () => undefined } } },
+      document: { visibilityState: "visible" },
+      performance,
+      indexedDB: {
+        databases: () => [...databases].map((name) => ({ name })),
+        deleteDatabase: (name: string) => {
+          databases.delete(name);
+          const request: { onsuccess?: () => void } = {};
+          queueMicrotask(() => request.onsuccess?.());
+          return request;
+        },
+      },
+      navigator: {
+        storage: {
+          getDirectory: () => ({
+            getDirectoryHandle: () =>
+              Promise.reject(new DOMException("none", "NotFoundError")),
+          }),
+        },
+      },
+      location: {
+        reload: () => {
+          performance.timeOrigin += 5000;
+          page.app = appOf(stored["mobile-selected-vault"] ?? "Home");
+        },
+      },
+      setTimeout: (step: () => void) => {
+        step();
+      },
+    });
+    page.localStorage = Object.defineProperties(stored, {
+      getItem: { value: (key: string) => stored[key] ?? null },
+      setItem: { value: (key: string, value: string) => (stored[key] = value) },
+      removeItem: { value: (key: string) => delete stored[key] },
+    });
+    return {
+      secrets,
+      stored,
+      databases,
+      answer: async (expression: string): Promise<unknown> => {
+        try {
+          return await runInContext(expression, page);
+        } catch (error) {
+          return String(error);
+        }
+      },
+    };
+  }
+
+  const script = (name: string, ...args: string[]) =>
+    `node ${join(MOBILE, name)} ${args.join(" ")}`;
+
+  it("makes a disposable vault, and removes only that vault and its data", async () => {
+    const vaults: Record<string, Record<string, string>> = {
+      Home: { "A note.md": "theirs" },
+      "ZotLitTest-notes": { "A note.md": "theirs" },
+    };
+    const page = obsidianMobile(vaults);
+    page.stored["ZotLitTest-notes-tab"] = "theirs";
+    page.databases.add("Home-cache").add("ZotLitTest-notes-cache");
+    const { env } = await macWithEmulator({
+      pagePort: await answeringPage(page.answer),
+    });
+    const inHold = async (command: string) => {
+      const held = await start(
+        run("--", "sh", "-c", script("disposable-vault.mjs", command)),
+        env,
+      );
+      return { code: await held.code(), output: held.output() };
+    };
+    expect((await inHold("make")).code).toBe(0);
+    expect(page.stored["mobile-selected-vault"]).toBe("ZotLitTest");
+    expect((await inHold("make")).code).toBe(1);
+    page.stored["ZotLitTest-tab"] = "of the test";
+    page.databases.add("ZotLitTest-cache");
+    expect((await inHold("remove")).code).toBe(0);
+    expect(page.stored).toEqual({
+      "mobile-selected-vault": "Home",
+      "ZotLitTest-notes-tab": "theirs",
+    });
+    expect([...page.databases]).toEqual([
+      "Home-cache",
+      "ZotLitTest-notes-cache",
+    ]);
+    expect(Object.keys(vaults)).toEqual(["Home", "ZotLitTest-notes"]);
+    expect([...page.secrets.keys()]).toEqual(["owner-key", "owner-session"]);
+
+    vaults.ZotLitTest = { "A note.md": "theirs" };
+    const refused = await inHold("remove");
+    expect(refused.code).toBe(1);
+    expect(refused.output).toContain("has no marker");
+    expect(vaults.ZotLitTest).toEqual({ "A note.md": "theirs" });
   });
 
   it(
