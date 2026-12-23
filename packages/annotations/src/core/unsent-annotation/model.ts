@@ -110,7 +110,6 @@ export function created(
   return withNoCopy({ ...identity, libraryVersion: 0 }, "never-sent", fields);
 }
 
-/** Zotero can have the annotation, for example in its trash. */
 export const withUnknownCopy = (
   base: Omit<UnsentAnnotation, "server" | "wish">,
   fields: UnitFields,

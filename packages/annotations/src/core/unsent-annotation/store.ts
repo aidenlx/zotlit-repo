@@ -14,7 +14,6 @@ interface UnsentSchema extends DBSchema {
 
 export interface UnsentStore extends Disposable {
   all(): Promise<readonly UnsentAnnotation[]>;
-  /** Resolves when the record is on the disk. */
   put(record: UnsentAnnotation): Promise<void>;
   remove(userID: number, key: string): Promise<void>;
 }

@@ -56,7 +56,6 @@ const IDENTITY = {
 } as const;
 
 interface Replica {
-  /** 0: the first download is not complete. */
   readonly version: number;
   readonly row: ServerCopy | null;
 }
@@ -69,22 +68,18 @@ interface Want {
 
 type Wants = Readonly<Partial<Record<Unit, Want>>>;
 
-/** One annotation in Zotero and on one device, and what the user of the device expects. */
 export interface World {
   readonly zotero: Zotero;
   readonly replica: Replica;
   readonly download: Replica | null;
   readonly record: UnsentAnnotation | null;
   readonly answer: Answer | null;
-  /** The text of an editor that stays open while Zotero changes. */
-  readonly editor: UnitValue;
+  readonly openEditorText: UnitValue;
   readonly deviceTexts: number;
   readonly computerTexts: number;
   readonly wants: Wants;
-  /** What the mark showed at the delete. `null`: the user wants the mark. */
-  readonly deleted: UnitFields | null;
-  /** What the computer changed since the user saw it. */
-  readonly unseen: readonly (Unit | "trash")[];
+  readonly fieldsAtDelete: UnitFields | null;
+  readonly unseenChanges: readonly (Unit | "trash")[];
   readonly wasTrashed: boolean;
 }
 
@@ -103,12 +98,12 @@ export const SYNCED_MARK: World = {
   download: null,
   record: null,
   answer: null,
-  editor: valueOf(FIRST_FIELDS, "comment"),
+  openEditorText: valueOf(FIRST_FIELDS, "comment"),
   deviceTexts: 0,
   computerTexts: 0,
   wants: {},
-  deleted: null,
-  unseen: [],
+  fieldsAtDelete: null,
+  unseenChanges: [],
   wasTrashed: false,
 };
 
@@ -157,7 +152,7 @@ function write(
   const isNew = edit.to !== valueOf(FIRST_FIELDS, edit.unit);
   return {
     ...put(world, next),
-    deleted: null,
+    fieldsAtDelete: null,
     wants: {
       ...(!takesZoteros && world.wants),
       [edit.unit]: { value: edit.to, isNew },
@@ -166,9 +161,9 @@ function write(
 }
 
 function type(world: World, from: UnitValue): World | null {
-  const editor = `device ${world.deviceTexts + 1}`;
-  const next = write(world, { unit: "comment", from, to: editor });
-  return next && { ...next, editor, deviceTexts: world.deviceTexts + 1 };
+  const openEditorText = `device ${world.deviceTexts + 1}`;
+  const next = write(world, { unit: "comment", from, to: openEditorText });
+  return next && { ...next, openEditorText, deviceTexts: world.deviceTexts + 1 };
 }
 
 function filterWants(
@@ -183,14 +178,13 @@ function filterWants(
   );
 }
 
-/** A value of the computer is not a wish of this user. */
 const wantsShown = (shown: UnitFields): Wants =>
   filterWants(wantsOf(shown, false), ({ value }) => !isComputers(value));
 
 const decide =
   (choice: Choice): WorldEvent =>
   (world) => {
-    const { record, wants, unseen } = world;
+    const { record, wants, unseenChanges } = world;
     if (!record || !hasQuestion(record)) return null;
     const { wish } = record;
     if (wish.kind === "save") {
@@ -200,11 +194,11 @@ const decide =
       return {
         ...put(world, answeredForUnit(record, unit, choice)),
         wants: choice === "mine" ? { ...others, [unit]: mine } : others,
-        unseen: unseen.filter((of) => of !== unit),
+        unseenChanges: unseenChanges.filter((of) => of !== unit),
       };
     }
     const next = put(world, answered(record, choice));
-    if (choice === "zotero") return { ...next, deleted: null, wants: {} };
+    if (choice === "zotero") return { ...next, fieldsAtDelete: null, wants: {} };
     return wish.kind === "deleted-there"
       ? { ...next, wants: { ...wantsShown(shownIn(world)!), ...wants } }
       : next;
@@ -220,7 +214,7 @@ function withWrite(
   if (after && valueOf(after.fields, "mark") === null)
     throw new Error("Zotero gets a mark with no position");
   if (!before || before === after || (before.trashed && !after)) return next;
-  const goes = world.unseen.some((of) =>
+  const goes = world.unseenChanges.some((of) =>
     of === "trash"
       ? !after?.trashed
       : !after || valueOf(after.fields, of) !== valueOf(before.fields, of),
@@ -274,7 +268,7 @@ const writeOnComputer =
       zotero: { ...world.zotero, version, item },
       computerTexts,
       wants: hadIt ? others : world.wants,
-      unseen: [...world.unseen.filter((of) => of !== unit), unit],
+      unseenChanges: [...world.unseenChanges.filter((of) => of !== unit), unit],
     };
   };
 
@@ -295,31 +289,30 @@ function removeOnComputer(world: World, toTrash: boolean): World | null {
       world.wants,
       ({ value }, unit) => !before || value !== valueOf(before.fields, unit),
     ),
-    unseen: toTrash ? [...world.unseen, "trash"] : [],
+    unseenChanges: toTrash ? [...world.unseenChanges, "trash"] : [],
     wasTrashed: world.wasTrashed || toTrash,
   };
 }
 
-/** Each one gives `null` when it cannot happen. */
 export const EVENTS = {
   type: (world) => {
     const shown = shownIn(world);
     return shown && type(world, valueOf(shown, "comment"));
   },
   typeInOpenEditor: (world) => {
-    const { editor, unseen } = world;
-    const isBehind = valueOf(shownIn(world) ?? {}, "comment") !== editor;
+    const { openEditorText, unseenChanges } = world;
+    const isBehind = valueOf(shownIn(world) ?? {}, "comment") !== openEditorText;
     return type(
-      isBehind ? { ...world, unseen: [...unseen, "comment"] } : world,
-      editor,
+      isBehind ? { ...world, unseenChanges: [...unseenChanges, "comment"] } : world,
+      openEditorText,
     );
   },
   typeOldText: (world) => {
     const shown = shownIn(world);
-    const editor = valueOf(FIRST_FIELDS, "comment");
+    const openEditorText = valueOf(FIRST_FIELDS, "comment");
     const from = valueOf(shown ?? {}, "comment");
-    const next = shown && write(world, { unit: "comment", from, to: editor });
-    return next && { ...next, editor };
+    const next = shown && write(world, { unit: "comment", from, to: openEditorText });
+    return next && { ...next, openEditorText };
   },
   changeTag: (world) => {
     const shown = shownIn(world);
@@ -333,17 +326,17 @@ export const EVENTS = {
     if (!record || !shown || !isDownloaded(world)) return null;
     return {
       ...put(world, erased(record, rowOf(world))),
-      deleted: shown,
+      fieldsAtDelete: shown,
       wants: { ...wantsShown(shown), ...world.wants },
     };
   },
   undoErase: (world) => {
-    const { deleted, record } = world;
-    if (!deleted || !isDownloaded(world) || (!record && rowOf(world)))
+    const { fieldsAtDelete, record } = world;
+    if (!fieldsAtDelete || !isDownloaded(world) || (!record && rowOf(world)))
       return null;
     return {
-      ...put(world, undeleted(IDENTITY, record, deleted)),
-      deleted: null,
+      ...put(world, undeleted(IDENTITY, record, fieldsAtDelete)),
+      fieldsAtDelete: null,
     };
   },
   keepMine: decide("mine"),
@@ -395,7 +388,7 @@ export const EVENTS = {
     if (record.wish.delivery.kind !== "refused") return null;
     const next = put(world, dropped(record));
     return record.wish.kind === "delete"
-      ? { ...next, deleted: null }
+      ? { ...next, fieldsAtDelete: null }
       : { ...next, wants: {} };
   },
   commentOnComputer: writeOnComputer("comment"),
@@ -415,8 +408,8 @@ export const EVENTS = {
         version,
         item: { ...item, version, trashed: false },
       },
-      ...(world.deleted && { deleted: null, wants: {} }),
-      unseen: world.unseen.filter((of) => of !== "trash"),
+      ...(world.fieldsAtDelete && { fieldsAtDelete: null, wants: {} }),
+      unseenChanges: world.unseenChanges.filter((of) => of !== "trash"),
     };
   },
 } satisfies Readonly<Record<string, WorldEvent>>;
@@ -446,7 +439,7 @@ function withSeen(world: World): World {
   );
   return {
     ...world,
-    unseen: world.unseen.filter((of) => !isSeen(of)),
+    unseenChanges: world.unseenChanges.filter((of) => !isSeen(of)),
     wants: zotero.removedBy === "computer" && !hasNew ? {} : wants,
   };
 }
@@ -456,21 +449,20 @@ function after(world: World, event: WorldEvent): World | null {
   if (!reached) return null;
   const next = withSeen(reached);
   if (!isDownloaded(next)) return next;
-  const { record, deleted } = next;
+  const { record, fieldsAtDelete } = next;
   const shown = shownIn(next);
   const asks = record !== null && hasQuestion(record);
   const isRefused =
     record?.wish.kind === "delete" && record.wish.delivery.kind === "refused";
   if (asks && !shown) throw new Error("a question is on a hidden mark");
-  if (!deleted && !hasWants(next, shown))
+  if (!fieldsAtDelete && !hasWants(next, shown))
     throw new Error("a change of the user goes from the screen");
-  if (deleted && shown && !asks && !isRefused)
+  if (fieldsAtDelete && shown && !asks && !isRefused)
     throw new Error("a deleted mark comes back");
   return next;
 }
 
-/** The network works, the key can write, and the user keeps each own change. */
-function checkFinish(start: World): void {
+function checkThatWorkArrives(start: World): void {
   let world = after(start, EVENTS.receive) ?? start;
   if (!world.zotero.writable) world = after(world, EVENTS.changeAccess)!;
   if (world.record) world = put(world, retried(world.record));
@@ -485,15 +477,11 @@ function checkFinish(start: World): void {
       world = after(world, event) ?? world;
   if (world.record) throw new Error("a record stays");
   const fields = liveItem(world.zotero)?.fields ?? null;
-  const isDone = world.deleted ? fields === null : hasWants(world, fields);
+  const isDone = world.fieldsAtDelete ? fields === null : hasWants(world, fields);
   if (!isDone)
     throw new Error("Zotero does not get what the user wants");
 }
 
-/**
- * Runs the events in every order of up to `length`, and after each one lets the
- * work finish. The first loss has a shortest order.
- */
 export function shortestLoss(
   start: World,
   events: Readonly<Record<string, WorldEvent>>,
@@ -511,7 +499,7 @@ export function shortestLoss(
           const id = JSON.stringify(next);
           if (!next || reached.has(id)) continue;
           reached.add(id);
-          checkFinish(next);
+          checkThatWorkArrives(next);
           nextEnds.push({ world: next, order });
         } catch (loss) {
           return { order, loss };
