@@ -1,4 +1,5 @@
 import type { Menu } from "obsidian";
+import { Platform } from "obsidian";
 
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 
@@ -89,5 +90,43 @@ function placeMenu(menu: Menu, anchor: MenuAnchor, align: MenuAlign): void {
       left: align === "end",
     },
     anchor.doc,
+  );
+}
+
+const STILL_PX = 5;
+
+/** Opens the menu of a draggable element or a link after a long press on iOS. iOS turns that press into a drag, and the drag stops the timer with which Obsidian opens the menu. Call it from `dragstart`: when the finger lifts where the drag began, the element gets its `contextmenu`, as Obsidian does for its own rows. */
+export function menuAfterStillDrag(start: DragEvent): void {
+  const { target, view, clientX, clientY } = start;
+  if (!Platform.isIosApp || !target || !view) return;
+  const ended = new AbortController();
+  const { signal } = ended;
+  view.addEventListener(
+    "dragover",
+    (event) => {
+      if (
+        Math.abs(event.clientX - clientX) > STILL_PX ||
+        Math.abs(event.clientY - clientY) > STILL_PX
+      )
+        ended.abort();
+    },
+    { signal, capture: true },
+  );
+  view.addEventListener("dragend", () => ended.abort(), { signal });
+  view.addEventListener(
+    "touchend",
+    () => {
+      ended.abort();
+      target.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          view,
+          bubbles: true,
+          cancelable: true,
+          clientX,
+          clientY,
+        }),
+      );
+    },
+    { signal },
   );
 }
