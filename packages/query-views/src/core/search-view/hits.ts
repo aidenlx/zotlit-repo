@@ -6,6 +6,9 @@ import { pageText } from "./presentation.ts";
 
 type AnnotationHit = Extract<Hit, { kind: "annotation" }>;
 
+const pagePlace = ({ pageIndex }: Extract<Hit, { kind: "page" }>) =>
+  m.search_view_hit_page_place({ page: pageIndex + 1 });
+
 /** What a screen reader hears before the text of a hit: its kind, the name of its color and its page. */
 export function hitName(hit: Hit): string {
   const onPage = (kind: string, pageLabel: string | null) =>
@@ -21,7 +24,9 @@ export function hitName(hit: Hit): string {
         hit.pageLabel,
       );
     case "page":
-      return onPage(m.search_view_hit_page(), hit.pageLabel);
+      return hit.pageLabel === null
+        ? pagePlace(hit)
+        : onPage(m.search_view_hit_page(), hit.pageLabel);
     case "abstract":
       return m.search_view_hit_abstract();
     case "match":
@@ -35,9 +40,7 @@ export function hitLabel(hit: Hit): string | null {
     case "annotation":
       return hit.pageLabel === null ? null : pageText(hit.pageLabel);
     case "page":
-      return hit.pageLabel === null
-        ? m.search_view_hit_page()
-        : pageText(hit.pageLabel);
+      return hit.pageLabel === null ? pagePlace(hit) : pageText(hit.pageLabel);
     case "abstract":
       return m.search_view_hit_abstract();
     case "match":

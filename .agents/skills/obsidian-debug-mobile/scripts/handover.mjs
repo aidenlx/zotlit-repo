@@ -37,7 +37,8 @@ Each line that it prints says what the hold found or left, and what it repaired.
          next start of Obsidian. When the page answered at begin and does not
          answer now, it starts Obsidian again, as relaunch.mjs does, and then
          does that. It names each secret of begin that is gone, but not a
-         secret of a test (${TEST_SECRET_PREFIX}…). It reads no value of a secret.`,
+         secret of a test (${TEST_SECRET_PREFIX}…), or the two vaults when another
+         vault is open now. It reads no value of a secret.`,
   exits: {
     0: "done; each line says what it found, what it did, and what it could not repair",
     1: "it failed or ran past its time limit; the next hold of the phone does its work at its begin",
@@ -62,7 +63,7 @@ setTimeout(() => {
 const device = await heldDevice();
 const record = join(device.dir, "handover.json");
 
-function settlePage(tabs) {
+function settlePage(tabs, vault) {
   return `(async () => { ${defineBuilds(RESOURCE_PACK)}
     const restored = [];
     const stay = [];
@@ -81,9 +82,11 @@ function settlePage(tabs) {
       return found.sort();
     };
     const tabs = ${JSON.stringify(tabs ?? null)};
+    const startVault = ${JSON.stringify(vault ?? null)};
+    const mayReopen = tabs && (startVault === null || startVault === app.vault.getName());
     let reopened = false;
-    const opened = tabs ? leaves(app.workspace.getLayout()).filter((leaf) => !leaves(tabs).includes(leaf)) : [];
-    if (tabs && JSON.stringify(leaves(app.workspace.getLayout())) !== JSON.stringify(leaves(tabs))) {
+    const opened = mayReopen ? leaves(app.workspace.getLayout()).filter((leaf) => !leaves(tabs).includes(leaf)) : [];
+    if (mayReopen && JSON.stringify(leaves(app.workspace.getLayout())) !== JSON.stringify(leaves(tabs))) {
       await app.workspace.changeLayout(tabs);
       app.workspace.requestSaveLayout();
       await app.workspace.requestSaveLayout.run();
@@ -144,24 +147,25 @@ async function end(start, tabs = start?.tabs) {
   const [, answer] = await Promise.all([repairNetwork(start?.wifi, start?.joined), settle(start, tabs)]);
   if (!answer.error) {
     report(answer);
-    reportLostSecrets(start?.secrets, answer.secrets);
+    if (start?.vault === undefined || start.vault === answer.vault) reportLostSecrets(start?.secrets, answer.secrets);
+    else say(`NOT REPAIRED: the hold began in the vault ${start.vault} and ended in ${answer.vault}. When ${answer.vault} is the disposable vault, run disposable-vault.mjs remove in a hold. The secrets of ${start.vault} are not compared: each vault has its own`);
   }
   return answer;
 }
 
 function reportLostSecrets(before = [], now) {
   const lost = before.filter((id) => !id.startsWith(TEST_SECRET_PREFIX) && !now.includes(id));
-  if (lost.length > 0) say(`NOT REPAIRED: ${lost.length} of the ${before.length} secrets of the start of the hold are gone from the keychain, which all vaults of the device use: ${lost.join(", ")}. Tell the owner now: only the owner can enter them again`);
+  if (lost.length > 0) say(`NOT REPAIRED: ${lost.length} of the ${before.length} secrets of the start of the hold are gone from the keychain: ${lost.join(", ")}. Tell the owner now: only the owner can enter them again`);
 }
 
-async function putBack(tabs) {
+async function putBack(tabs, vault) {
   const silent = await ping(device, PING_SECONDS).then(() => undefined, (error) => error);
   if (silent) return { error: silent, silent: true };
-  return pageJson(device, settlePage(tabs), SWAP_SECONDS).catch((error) => ({ error }));
+  return pageJson(device, settlePage(tabs, vault), SWAP_SECONDS).catch((error) => ({ error }));
 }
 
 async function settle(start, tabs) {
-  const answer = await putBack(tabs);
+  const answer = await putBack(tabs, start?.vault);
   if (!answer.error) return answer;
   if (!answer.silent) {
     say(`at the end of the hold, the page answers but the put-back failed: ${answer.error.message}`);
@@ -174,7 +178,7 @@ async function settle(start, tabs) {
   say(`the page answered at the start of the hold and does not answer now (${answer.error.message.split(". Unlock")[0]}); starting Obsidian again`);
   const again = await startObsidianAgain(device)
     .then(() => waitForPage(device, (state) => state.visibility === "visible", START_SECONDS))
-    .then(() => pageJson(device, settlePage(tabs), SWAP_SECONDS))
+    .then(() => pageJson(device, settlePage(tabs, start.vault), SWAP_SECONDS))
     .catch((error) => ({ error }));
   if (again.error) say(`NOT REPAIRED: Obsidian gave no page after a new start (${again.error.message}). The builds and the tabs stay as the hold left them, and the next hold tries again to put back the builds. Unlock the phone and bring Obsidian to the front, or run relaunch.mjs in a hold`);
   else say("Obsidian answers again after a new start");
@@ -206,5 +210,5 @@ if (phase === "end") {
     say(`${answer.vault} holds a build of ${id} that stays after its hold, ${why}`);
   }
   const { wifi, joined } = (await network()) ?? {};
-  writeFileSync(record, JSON.stringify({ token: device.hold.token, hold: device.hold, at: new Date().toISOString(), wifi, joined, tabs: answer.error ? null : answer.tabs, secrets: answer.secrets }));
+  writeFileSync(record, JSON.stringify({ token: device.hold.token, hold: device.hold, at: new Date().toISOString(), wifi, joined, tabs: answer.error ? null : answer.tabs, vault: answer.vault, secrets: answer.secrets }));
 }

@@ -54,7 +54,7 @@ export const PDF_TEXT_DDL: readonly string[] = [
 
 export const PAGE_INDEX_DDL: readonly string[] = [
   `create virtual table pageIndex using fts5(
-    text, tokenize = 'zotlit', content = '', contentless_delete = 1,
+    text, seam, tokenize = 'zotlit', content = '', contentless_delete = 1,
     prefix = '${UNIT_PREFIX_LENGTHS.join(" ")}')`,
   `create table pageUnit (
     pageID integer primary key autoincrement,

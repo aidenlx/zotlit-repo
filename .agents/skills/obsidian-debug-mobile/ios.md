@@ -52,7 +52,7 @@ usbmuxd can drop the iPhone while its USB device stays on the Mac, and it attach
 `relaunch.mjs` ends the app and its WebContent process and starts both again; Obsidian reopens the last vault. It is the only command that does so: `background.mjs` leaves and returns with the same process.
 The phone must be unlocked. The script waits up to 90 s until the ping answers with the vault name, `visibility: "visible"` and a new `timeOrigin`; this takes about 10 s.
 
-A launch command that answers with a new pid started the app again. `pymobiledevice3 developer dvt launch` prints `Process launched with pid <n>`, and its default is `--kill-existing`.
+Start an app only with `relaunch.mjs` or `background.mjs`. `pymobiledevice3 developer dvt launch` takes the output of the app. After such a start, the main thread of Obsidian was once found stuck in a `print()`: the page and the screen reader gave no answer, and the screen stayed as it was.
 
 A page reload, a plugin disable and a Worker termination all keep the same WebContent process and the memory it already holds. Relaunch before each memory sample, each timed run that must not inherit state, and each start-up sample.
 

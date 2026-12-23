@@ -111,26 +111,34 @@ async def start(session, source: str) -> None:
     await evaluate(session, starter(f'(() => {{ const s = {joined}; delete globalThis.__probeSource; return (0, eval)("(async () => (" + s + "\\n))()"); }})()'))
 
 
-async def obsidian_page(inspector):
+async def open_session(inspector, entry):
+    session = await inspector.inspector_session(entry.application, entry.page)
+    await session.runtime_enable()
+    return session
+
+
+async def app_session(inspector):
     pages = [entry for entry in await inspector.get_open_application_pages(timeout=1) if entry.application.bundle == BUNDLE]
-    # Obsidian 1.16 on iOS 27 also lists its sidebars as about:blank pages; the app is the capacitor:// page.
+    # Obsidian 1.16 opens windows of its own from the app page: about:blank for a sidebar, and capacitor:// for the settings.
     app_pages = [entry for entry in pages if entry.page.web_url.startswith("capacitor://")]
     candidates = app_pages or pages
-    return (candidates[0] if len(candidates) == 1 else None), pages
+    for entry in candidates:
+        session = await open_session(inspector, entry)
+        if len(candidates) == 1 or await evaluate(session, "window.opener === null"):
+            return session, pages
+    return None, pages
 
 
 async def run(udid: str, source: str, timeout: float) -> int:
     lockdown = await create_using_usbmux(serial=udid)
     async with webinspector_service(lockdown) as inspector:
-        page, pages = await obsidian_page(inspector)
-        if page is None:
+        session, pages = await app_session(inspector)
+        if session is None:
             if pages:
-                print("NO PAGE: Obsidian shows", len(pages), "pages, and not one capacitor:// page among them:", ", ".join(entry.page.web_url for entry in pages))
+                print("NO PAGE: Obsidian shows", len(pages), "pages, and each was opened by another page:", ", ".join(entry.page.web_url for entry in pages))
             else:
                 print("NO PAGE: Obsidian is not open on the device")
             return EXIT_NO_ANSWER
-        session = await inspector.inspector_session(page.application, page.page)
-        await session.runtime_enable()
         origin = await evaluate(session, "performance.timeOrigin")
         await start(session, source)
         deadline = time.monotonic() + timeout

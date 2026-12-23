@@ -22,8 +22,9 @@ pnpm device-slot run --device pixel|iphone|ipad|emulator.
            After a step that failed, run it again. With no vault ${NAME}, it
            does nothing.
 
-It never touches a secret. All vaults on the device use one keychain, so a
-secret in ${NAME} is also a secret in each vault of the owner. Start the id of
+It never touches a secret. Before Obsidian 1.16, a secret in ${NAME} is also a
+secret in each vault of the owner. From 1.16 on, it stays after remove, and the
+next vault ${NAME} has it again. Start the id of
 each secret that your test makes with ${TEST_SECRET_PREFIX}, and delete it by that id
 before remove. app.secretStorage.deleteSecret refuses each other id.
 

@@ -11,6 +11,7 @@ import { readRows } from "./database.ts";
 import { HYDRATE_CHUNK_SIZE } from "./hydrate-chunk.ts";
 import type { ScanPage, ScanRow } from "./scan-page.ts";
 import { childRow, SCAN_PAGE_SIZE, scanPageParams } from "./scan-page.ts";
+import { annotationCopies } from "./sql/annotationCopies.sql";
 import type { AnnotationDetailsRow } from "./sql/annotationDetails.sql";
 import { annotationDetails } from "./sql/annotationDetails.sql";
 import { annotationRowCount } from "./sql/annotationRowCount.sql";
@@ -108,6 +109,16 @@ export const readAttachmentAnnotations = (
   itemIDs: readonly number[],
   after?: AnnotationScanRow,
 ) => readRelationAnnotations("attachment", itemIDs, after);
+
+/** The annotations with the type, the text, the comment and the position of an earlier annotation of the same row. */
+export const readAnnotationCopies = (rows: readonly (readonly number[])[]) =>
+  rows.length === 0
+    ? Effect.succeed([] as number[])
+    : readRows(
+        "annotation-copies",
+        annotationCopies({ rows: JSON.stringify(rows) }),
+        ({ itemID }) => itemID,
+      );
 
 export interface AnnotationDetails extends Pick<
   AnnotationDetailsRow,

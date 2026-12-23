@@ -124,7 +124,7 @@ const PRELUDE = String.raw`
   if (app.vault.getName() !== ARGS.vault)
     throw new Error("Obsidian shows the vault " + app.vault.getName() + ", not the test vault " + ARGS.vault);
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const rowOf = (name) => [...(app.setting.containerEl?.querySelectorAll(".setting-item") ?? [])].find((row) => row.querySelector(".setting-item-name")?.textContent === name);
+  const rowOf = (name) => [...(app.setting.modalEl?.querySelectorAll(".setting-item") ?? [])].find((row) => row.querySelector(".setting-item-name")?.textContent === name);
   const textOf = (name) => rowOf(name)?.querySelector(".setting-item-description")?.textContent?.trim() ?? null;
   const openPage = async (page) => {
     app.setting.open();
@@ -155,7 +155,7 @@ const PRELUDE = String.raw`
   const state = async () => ({
     searchIndex: rowOf(ARGS.names.searchIndex)?.querySelector('[role="status"]')?.textContent?.trim() ?? null,
     status: rowOf(ARGS.names.status)?.querySelector(".setting-item-description > span")?.textContent?.trim() ?? textOf(ARGS.names.status),
-    pack: [...(app.setting.containerEl?.querySelectorAll(".setting-item") ?? [])].filter((row) => row.querySelector(".setting-item-name")?.textContent !== ARGS.names.searchIndex).map((row) => row.querySelector(".setting-item-description")?.textContent?.trim() ?? "").find((text) => text.includes(ARGS.names.pack)) ?? null,
+    pack: [...(app.setting.modalEl?.querySelectorAll(".setting-item") ?? [])].filter((row) => row.querySelector(".setting-item-name")?.textContent !== ARGS.names.searchIndex).map((row) => row.querySelector(".setting-item-description")?.textContent?.trim() ?? "").find((text) => text.includes(ARGS.names.pack)) ?? null,
     secretKept: app.secretStorage.getSecret(ARGS.secret) !== null,
     records: records(),
     pool: await pool(),

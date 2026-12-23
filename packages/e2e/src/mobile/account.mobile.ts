@@ -35,7 +35,7 @@ const BROWSER_CONTROLLER =
 const rowText = (rowName: string) =>
   inObsidian(
     ({ app }, { rowName }) =>
-      Array.from(app.setting.containerEl.querySelectorAll(".setting-item"))
+      Array.from(app.setting.modalEl.querySelectorAll(".setting-item"))
         .find(
           (row) =>
             row.querySelector(".setting-item-name")?.textContent === rowName,
@@ -54,7 +54,7 @@ const press = (rowName: string, label: string) =>
   inObsidian(
     ({ app }, { rowName, label }) => {
       const row = Array.from(
-        app.setting.containerEl.querySelectorAll(".setting-item"),
+        app.setting.modalEl.querySelectorAll(".setting-item"),
       ).find(
         (candidate) =>
           candidate.querySelector(".setting-item-name")?.textContent ===
@@ -72,8 +72,8 @@ const press = (rowName: string, label: string) =>
 const signInDialog = (ready: (state: string) => boolean, what: string) =>
   waitForDevice(
     () =>
-      inObsidian(() => {
-        const el = document.querySelector<HTMLElement>("[data-zotlit-sign-in]");
+      inObsidian(({ all }) => {
+        const [el] = all("[data-zotlit-sign-in]");
         return {
           state: el?.getAttribute("data-state") ?? "closed",
           text: el?.textContent ?? "",
@@ -85,10 +85,10 @@ const signInDialog = (ready: (state: string) => boolean, what: string) =>
 
 const pressInDialog = (label: string) =>
   inObsidian(
-    (_context, { label }) => {
-      const button = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-zotlit-sign-in] button"),
-      ).find((candidate) => candidate.textContent === label);
+    ({ all }, { label }) => {
+      const button = all("[data-zotlit-sign-in] button").find(
+        (candidate) => candidate.textContent === label,
+      );
       if (!button) throw new Error(`The Sign-in dialog has no ${label}`);
       button.click();
     },

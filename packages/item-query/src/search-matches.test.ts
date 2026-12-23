@@ -220,7 +220,7 @@ describe("the search fields of a row", () => {
     });
   });
 
-  it("shows the first 3 hits of a row and counts all of them", async () => {
+  it("shows the hit of the record and the first 3 others, and counts all of them", async () => {
     const port = listedPort([
       { kind: "item", key: "ART2FULL" },
       { kind: "annotation", key: "ANN2HGHT" },
@@ -237,7 +237,10 @@ describe("the search fields of a row", () => {
     expect({
       keys: (ART2FULL!.matches as { key: string }[]).map(({ key }) => key),
       count: ART2FULL!.matchCount,
-    }).toEqual({ keys: ["ART2FULL", "ANN2HGHT", "ANN2UNDR"], count: 5 });
+    }).toEqual({
+      keys: ["ART2FULL", "ANN2HGHT", "ANN2UNDR", "ANN2NOTE"],
+      count: 5,
+    });
   });
 });
 
