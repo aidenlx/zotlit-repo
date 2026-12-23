@@ -4,6 +4,14 @@
   all: revert-layer;
 }
 
+/* The date input of Obsidian is as wide as its text, and a press beside it ends the edit. */
+.zt-root [data-query-vault-cell] [data-query-vault-input] > .date-input {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  padding: inherit;
+}
+
 /* The daily note button of Obsidian: its press ends the edit before its click. */
 .zt-root [data-query-vault-cell] [data-query-vault-input] > .clickable-icon {
   display: none;

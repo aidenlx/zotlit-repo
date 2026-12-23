@@ -253,7 +253,9 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "Tab to focus the next cell",
           () => el.doc.activeElement === cell("review-link"),
         );
-        await trusted.click(await open());
+        await open();
+        const field = editor()!;
+        await trusted.click(field, { x: field.clientWidth - 2, y: 2 });
         const day = await page.until("the calendar", () =>
           [
             ...el.doc.querySelectorAll<HTMLElement>(
