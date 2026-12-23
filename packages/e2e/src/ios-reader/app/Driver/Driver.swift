@@ -5,12 +5,12 @@ struct Point: Decodable {
   let y: Double
 }
 
-/// The JSON of `DriverRequest` in ios-reader.ts.
-enum Request: Decodable {
+/// The same JSON as `DriverRequest` in ios-reader.ts.
+enum DriverRequest: Decodable {
   case tap(at: Point)
   case doubleTap(at: Point)
   case press(at: Point, seconds: Double)
-  case drag(from: Point, to: Point, pressSeconds: Double, speed: Double)
+  case drag(from: Point, to: Point, pressSeconds: Double, pointsPerSecond: Double)
   case pinch(scale: Double)
   case screenshot
   case quit
@@ -18,14 +18,13 @@ enum Request: Decodable {
 
 struct Command: Decodable {
   let id: String
-  let request: Request
+  let request: DriverRequest
 }
 
 struct Answer: Encodable {
   let value: Data?
 }
 
-/// One test that performs the requests of the whole run. A gesture that XCUITest cannot perform ends it, and so do `quit` and the end of the server.
 final class Driver: XCTestCase {
   private let origin = URL(string: ProcessInfo.processInfo.environment["ORIGIN"]!)!
 
@@ -46,7 +45,7 @@ final class Driver: XCTestCase {
     }
   }
 
-  /// Waits for the response. XCTest writes the reason of a failed gesture only in a synchronous test: an async one crashes.
+  /// XCTest writes the reason of a failed gesture only in a synchronous test: an async one crashes.
   private func send(_ request: URLRequest) throws -> Data {
     let done = DispatchSemaphore(value: 0)
     nonisolated(unsafe) var result: Result<Data, Error> = .success(Data())
@@ -58,8 +57,7 @@ final class Driver: XCTestCase {
     return try result.get()
   }
 
-  /// Gives the PNG of a screenshot, and nothing for the other requests.
-  @MainActor private func perform(_ request: Request, in app: XCUIApplication) -> Data? {
+  @MainActor private func perform(_ request: DriverRequest, in app: XCUIApplication) -> Data? {
     func at(_ point: Point) -> XCUICoordinate {
       app.coordinate(withNormalizedOffset: .zero)
         .withOffset(CGVector(dx: point.x, dy: point.y))
@@ -68,10 +66,10 @@ final class Driver: XCTestCase {
     case .tap(let point): at(point).tap()
     case .doubleTap(let point): at(point).doubleTap()
     case .press(let point, let seconds): at(point).press(forDuration: seconds)
-    case .drag(let from, let to, let pressSeconds, let speed):
+    case .drag(let from, let to, let pressSeconds, let pointsPerSecond):
       at(from).press(
         forDuration: pressSeconds, thenDragTo: at(to),
-        withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: 0.3)
+        withVelocity: XCUIGestureVelocity(pointsPerSecond), thenHoldForDuration: 0.3)
     case .pinch(let scale):
       app.otherElements["pinch-area"].pinch(withScale: scale, velocity: scale < 1 ? -1 : 1)
     case .screenshot:

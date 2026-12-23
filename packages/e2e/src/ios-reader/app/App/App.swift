@@ -17,7 +17,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     self.window = window
   }
 
-  /// XCUITest starts the fingers of a pinch near the corners of an element. In this element they start on the pages, and not on the toolbar of the Reader.
+  /// XCUITest starts the fingers of a shrinking pinch near the corners of an element. In this element they start below the toolbar of the Reader.
   private func pinchArea(in bounds: CGRect) -> UIView {
     let area = UIView(frame: bounds.insetBy(dx: 0, dy: 100))
     area.isUserInteractionEnabled = false

@@ -9,7 +9,6 @@ import type { ServedFile } from "./bridge.ts";
 const root = resolve(import.meta.dirname, "../../../..");
 const page = join(import.meta.dirname, "page");
 const FOLDERS = {
-  /** The PDFs of the Fixture, such as `sandve-2013/sandve-2013.pdf`. */
   "/pdf/": join(root, "packages/scripts/lib/fixture/assets"),
   "/pdfjs/": join(root, "packages/pdfjs/dist"),
 };
@@ -24,7 +23,6 @@ function typeOf(path: string): string {
   return TYPES[extname(path)] ?? "application/octet-stream";
 }
 
-/** Builds the page with the Reader core of this worktree, and serves it with the PDFs that it opens. */
 export async function pageFiles(): Promise<
   (path: string) => Promise<ServedFile | undefined>
 > {

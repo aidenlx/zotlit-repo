@@ -10,23 +10,18 @@ import "@zotlit/pdf-reader/styles.css";
 
 export interface RecordedEvent {
   readonly type: string;
-  /** Milliseconds since the page loaded. */
-  readonly at: number;
-  /** The changed touches, or the pointer, in page coordinates. A touch and a pointer keep their id from the start to the end. */
+  readonly msSinceLoad: number;
   readonly points?: readonly {
     readonly id: number;
     readonly x: number;
     readonly y: number;
   }[];
-  /** The selected text at a `selectionchange`, or the message of an `error`. */
   readonly text?: string;
 }
 
-/** What a callback of `inReader` gets. */
 export interface PageContext {
   readonly reader: PdfReader;
   readonly host: ReaderHost;
-  /** Every touch, pointer and selection event since the page loaded. */
   readonly events: RecordedEvent[];
 }
 
@@ -37,14 +32,14 @@ type Command =
 const params = new URLSearchParams(location.search);
 const events: RecordedEvent[] = [];
 
-function record(event: Omit<RecordedEvent, "at">): void {
-  events.push({ at: Math.round(performance.now()), ...event });
+function record(event: Omit<RecordedEvent, "msSinceLoad">): void {
+  events.push({ msSinceLoad: Math.round(performance.now()), ...event });
 }
 
 function recordEvents(): void {
   const listen = (
     types: readonly string[],
-    read: (event: Event) => Omit<RecordedEvent, "at" | "type">,
+    read: (event: Event) => Omit<RecordedEvent, "msSinceLoad" | "type">,
   ) => {
     for (const type of types)
       document.addEventListener(
@@ -152,7 +147,7 @@ async function importCallback(
     new Blob([`export default ${source}`], { type: "text/javascript" }),
   );
   try {
-    const module = (await import(/* @vite-ignore */ url)) as {
+    const module = (await import(url)) as {
       default: (context: PageContext | null, args: unknown) => unknown;
     };
     return module.default;

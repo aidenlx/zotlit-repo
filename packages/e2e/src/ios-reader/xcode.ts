@@ -15,7 +15,6 @@ export async function xcrun(
   return stdout;
 }
 
-/** Runs xcodebuild with its output in `logFile`. */
 export function xcodebuild(
   args: readonly string[],
   {
@@ -35,7 +34,6 @@ export function xcodebuild(
     signal,
   });
   closeSync(log);
-  /** The exit code, or the signal that ended it. */
   const ended = new Promise<number | string>((resolve, reject) => {
     child.on("error", reject);
     child.on("exit", (code, by) => resolve(code ?? by ?? "no exit code"));

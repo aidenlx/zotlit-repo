@@ -43,7 +43,6 @@ async function simulators(): Promise<
   );
 }
 
-/** Boots the simulator of this tool, and creates it at the first run with this SDK. */
 export async function bootSimulator(
   device: Device,
   signal: AbortSignal,
@@ -52,7 +51,7 @@ export async function bootSimulator(
   const sdk = await xcrun(["--sdk", "iphonesimulator", "--show-sdk-version"]);
   const runtime = `com.apple.CoreSimulator.SimRuntime.iOS-${sdk.trim().replaceAll(".", "-")}`;
   const all = await simulators();
-  // A run that got SIGKILL leaves its simulator, with the app and the driver that would answer this run.
+  // A run that got SIGKILL leaves its simulator, and the app and the driver in it would answer this run.
   for (const { udid, state } of [...all.values()].flat())
     if (state !== "Shutdown") await xcrun(["simctl", "shutdown", udid]);
   const udid =
@@ -78,7 +77,6 @@ export async function bootSimulator(
   return { udid, [Symbol.asyncDispose]: shutdown };
 }
 
-/** Starts the one XCUITest session of the run. It launches the app, and performs gestures until its end. */
 export function startDriver({
   testRun,
   udid,
@@ -91,7 +89,6 @@ export function startDriver({
   udid: string;
   origin: string;
   evidence: string;
-  /** Asks the driver to end its test, and tells if it answered. */
   quit: () => Promise<boolean>;
   onEnd: (reason: string) => void;
 }): AsyncDisposable {

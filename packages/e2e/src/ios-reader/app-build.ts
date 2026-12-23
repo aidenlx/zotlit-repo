@@ -21,7 +21,6 @@ import { xcodebuild, xcrun } from "./xcode.ts";
 
 const execFileAsync = promisify(execFile);
 const app = join(import.meta.dirname, "app");
-/** All worktrees share it. Only the holder of the Simulator Slot writes in it. */
 const cache = join(homedir(), "Library/Caches/zotlit-ios-reader");
 const XCODEGEN = "xcodegen@2.49.1";
 const BUILD_UNUSED_MS = 14 * 24 * 60 * 60 * 1000;
@@ -36,7 +35,6 @@ const CAPACITOR = {
   },
 } as const;
 
-/** Makes `folder` with `fill`, and leaves nothing at its path when `fill` fails. */
 async function makeOnce(
   folder: string,
   fill: (draft: string) => Promise<void>,
@@ -82,7 +80,6 @@ async function removeUnusedBuilds(): Promise<void> {
   }
 }
 
-/** The .xctestrun file of the built app and driver. It builds them when no earlier run did. */
 export async function builtTestRun({
   evidence,
   signal,

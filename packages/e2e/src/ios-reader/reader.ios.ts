@@ -1,17 +1,26 @@
 import { expect, it } from "vitest";
 
+import type { Point } from "./ios-reader.ts";
 import {
   center,
+  doubleTap,
   drag,
   inReader,
   longPress,
+  longPressDrag,
   openPdf,
   pinch,
+  tap,
   wordBox,
 } from "./ios-reader.ts";
 
 const PDF = "sandve-2013/sandve-2013.pdf";
 const TOLERANCE_PX = 2;
+
+function expectNear(actual: Point, wanted: Point): void {
+  expect(Math.abs(actual.x - wanted.x)).toBeLessThanOrEqual(TOLERANCE_PX);
+  expect(Math.abs(actual.y - wanted.y)).toBeLessThanOrEqual(TOLERANCE_PX);
+}
 
 const place = () =>
   inReader(({ reader }) => {
@@ -36,19 +45,32 @@ it("shows a PDF, scrolls it with a drag and enlarges it with a pinch", async () 
     .toBeGreaterThan(start.scale * 1.2);
 });
 
-it("gives the page each touch where the test presses, from its start to its end", async () => {
-  await openPdf(PDF);
-  const word = center(await wordBox("Ten Simple Rules for", "Simple"));
-  const events = await longPress(word);
-  const pointsOf = (type: string) =>
-    events.flatMap((event) => (event.type === type ? event.points! : []));
-  for (const type of ["touchstart", "pointerdown"]) {
-    const [point, ...others] = pointsOf(type);
-    expect(others).toEqual([]);
-    expect(Math.abs(point!.x - word.x)).toBeLessThanOrEqual(TOLERANCE_PX);
-    expect(Math.abs(point!.y - word.y)).toBeLessThanOrEqual(TOLERANCE_PX);
-  }
-  expect(
-    [...pointsOf("touchend"), ...pointsOf("touchcancel")].map(({ id }) => id),
-  ).toEqual(pointsOf("touchstart").map(({ id }) => id));
-});
+it.each([
+  { name: "a tap", act: tap, touches: 1 },
+  { name: "a double tap", act: doubleTap, touches: 2 },
+  { name: "a long press", act: (at: Point) => longPress(at), touches: 1 },
+  { name: "a drag", act: drag, touches: 1, moves: true },
+  {
+    name: "a long press and drag",
+    act: longPressDrag,
+    touches: 1,
+    moves: true,
+  },
+])(
+  "gives the page the touches of $name where the test asks for them",
+  async ({ act, touches, moves }) => {
+    await openPdf(PDF);
+    const from = center(await wordBox("Ten Simple Rules for", "Simple"));
+    const to = moves ? { x: from.x + 100, y: from.y + 60 } : from;
+    const events = await act(from, to);
+
+    const pointsOf = (type: string) =>
+      events.flatMap((event) => (event.type === type ? event.points! : []));
+    const starts = pointsOf("touchstart");
+    const ends = pointsOf("touchend");
+    expect(starts).toHaveLength(touches);
+    expect(ends.map(({ id }) => id)).toEqual(starts.map(({ id }) => id));
+    for (const start of starts) expectNear(start, from);
+    for (const end of ends) expectNear(end, to);
+  },
+);

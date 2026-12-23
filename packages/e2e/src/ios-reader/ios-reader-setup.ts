@@ -8,6 +8,7 @@ import {
 
 import { builtTestRun } from "./app-build.ts";
 import { startBridge } from "./bridge.ts";
+import type { DriverRequest } from "./ios-reader.ts";
 import { pageFiles } from "./page-files.ts";
 import type { Device } from "./simulator.ts";
 import { bootSimulator, deviceOf, startDriver } from "./simulator.ts";
@@ -22,7 +23,6 @@ declare module "vitest" {
 }
 
 const APP_START_MS = 240_000;
-/** Longer than a gesture, which the driver finishes first. */
 const QUIT_MS = 10_000;
 
 function phase(what: string, start: number): void {
@@ -56,8 +56,10 @@ async function startSession(
       udid,
       origin: bridge.origin,
       evidence,
-      quit: async () =>
-        !("error" in (await bridge.ask("driver", { quit: {} }, QUIT_MS))),
+      quit: async () => {
+        const request: DriverRequest = { quit: {} };
+        return !("error" in (await bridge.ask("driver", request, QUIT_MS)));
+      },
       onEnd: bridge.fail,
     }),
   );

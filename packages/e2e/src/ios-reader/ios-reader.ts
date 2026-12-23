@@ -14,7 +14,6 @@ export interface Box extends Point {
   readonly height: number;
 }
 
-/** `Request` of Driver.swift decodes it: one key, the name of the case. */
 type Gesture =
   | { readonly tap: { readonly at: Point } }
   | { readonly doubleTap: { readonly at: Point } }
@@ -24,16 +23,18 @@ type Gesture =
         readonly from: Point;
         readonly to: Point;
         readonly pressSeconds: number;
-        /** Points per second. */
-        readonly speed: number;
+        readonly pointsPerSecond: number;
       };
     }
   | { readonly pinch: { readonly scale: number } };
 
-type DriverRequest = Gesture | { readonly screenshot: Record<string, never> };
+/** The same JSON as `DriverRequest` in Driver.swift. */
+export type DriverRequest =
+  | Gesture
+  | { readonly screenshot: Record<string, never> }
+  | { readonly quit: Record<string, never> };
 
 const ANSWER_MS = 60_000;
-/** iOS starts a selection after a press of about 0.5 s. */
 const LONG_PRESS_SECONDS = 0.8;
 
 async function post(path: string, body: unknown): Promise<unknown> {
@@ -110,7 +111,6 @@ export function center({ x, y, width, height }: Box): Point {
   return { x: x + width / 2, y: y + height / 2 };
 }
 
-/** Gives the events that the page got during the gesture. A test can repeat a gesture and compare them. */
 async function perform(gesture: Gesture): Promise<readonly RecordedEvent[]> {
   const before = await inReader(({ events }) => events.length, undefined);
   await askDriver(gesture);
@@ -129,23 +129,24 @@ export async function longPress(at: Point, seconds = LONG_PRESS_SECONDS) {
   return perform({ press: { at, seconds } });
 }
 
-/** A drag that starts at once, as a scroll or the drag of a selection handle does. */
-export async function drag(from: Point, to: Point, speed = 400) {
-  return perform({ drag: { from, to, pressSeconds: 0.05, speed } });
+export async function drag(from: Point, to: Point, pointsPerSecond = 400) {
+  return perform({ drag: { from, to, pressSeconds: 0.05, pointsPerSecond } });
 }
 
-export async function longPressDrag(from: Point, to: Point, speed = 150) {
+export async function longPressDrag(
+  from: Point,
+  to: Point,
+  pointsPerSecond = 150,
+) {
   return perform({
-    drag: { from, to, pressSeconds: LONG_PRESS_SECONDS, speed },
+    drag: { from, to, pressSeconds: LONG_PRESS_SECONDS, pointsPerSecond },
   });
 }
 
-/** Two fingers around the middle of the screen. A scale above 1 enlarges the page. */
 export async function pinch(scale: number) {
   return perform({ pinch: { scale } });
 }
 
-/** The PNG of the whole screen. */
 export async function screenshot(): Promise<Buffer> {
   const png = await askDriver({ screenshot: {} });
   return Buffer.from(png as string, "base64");

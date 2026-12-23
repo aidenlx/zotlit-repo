@@ -49,7 +49,6 @@ export const EMULATOR_DEVICE = "emulator";
 /** A forgotten hold gives the device back, and the emulator about 3.4 GiB of RAM. */
 export const MANUAL_HOLD_CAP_MS = 30 * 60_000;
 const EMULATOR_NAME = "Android emulator";
-/** The slot of the one iOS simulator that runs for tests on this Mac. */
 const SIMULATOR = "ios-simulator";
 const SIMULATOR_NAME = "iOS simulator";
 
@@ -256,7 +255,6 @@ export function emulatorAdmission(dir = deviceStateDir()): Admission {
   };
 }
 
-/** The admission of the Simulator Slot. A holder has the simulator and xcodebuild, so it takes 2 CPU slots of the Memory Gate. */
 export function simulatorAdmission(dir = deviceStateDir()): Admission {
   return {
     ...deviceAdmission({ serial: SIMULATOR, name: SIMULATOR_NAME }, dir),

@@ -20,11 +20,9 @@ export interface Bridge extends AsyncDisposable {
     request: unknown,
     timeoutMs: number,
   ) => Promise<Answer>;
-  /** Answers each open and each later question with this error. */
   readonly fail: (error: string) => void;
 }
 
-/** The two sides in the simulator: the XCUITest driver and the page with the Reader. */
 export type Party = "driver" | "page";
 
 interface Command {
@@ -37,18 +35,12 @@ interface Channel {
   readonly polls: ServerResponse[];
 }
 
-/**
- * Carries each question of a test to a party in the simulator, and its answer
- * back. A party asks for its next command with a long poll, because the page
- * and the driver can only open connections.
- */
 export async function startBridge(
   file: (path: string) => Promise<ServedFile | undefined>,
 ): Promise<Bridge> {
   const channels = new Map<string, Channel>();
   const open = new Map<string, (answer: Answer) => void>();
   let failure: string | undefined;
-  /** Each PDF opens in a new load of the page, with a channel of its own, so the page that leaves gets no command of the next one. */
   let load = 0;
 
   const channel = (name: string): Channel => {
