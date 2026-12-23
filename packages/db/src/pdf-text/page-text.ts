@@ -214,10 +214,14 @@ const joinLines = (
     })
     .join("");
 
-/** Chinese and Japanese write no space between words. The script extensions include their marks, such as "。". */
-const UNSPACED = "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}]";
-const ENDS_UNSPACED = regex(`${UNSPACED}$`, "u");
-const STARTS_UNSPACED = regex(`^${UNSPACED}`, "u");
+/** Chinese and Japanese write no space between words. */
+const LETTER = "[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}]";
+/** With their marks, such as "。". A formula uses some of these marks too, such as "·". */
+const LETTER_OR_MARK = "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}]";
+const UNSPACED_LINE_END = regex(
+  `${LETTER}\n${LETTER_OR_MARK}|${LETTER_OR_MARK}\n${LETTER}`,
+  "u",
+);
 
 const spaceBetween = (
   { text, endsParagraph }: Line,
@@ -225,8 +229,7 @@ const spaceBetween = (
 ): string =>
   !endsParagraph &&
   next !== undefined &&
-  ENDS_UNSPACED.test(text) &&
-  STARTS_UNSPACED.test(next.text)
+  UNSPACED_LINE_END.test(`${text}\n${next.text}`)
     ? ""
     : " ";
 

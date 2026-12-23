@@ -112,6 +112,7 @@ describe("the body of a page", () => {
     ["a Japanese comma", ["川と、", "水"], "川と、水"],
     ["Korean text, which has spaces", ["강과", "물"], "강과 물"],
     ["Chinese text and an English word", ["河流", "River"], "河流 River"],
+    ["a dot of a formula", ["r ·", "· s"], "r · · s"],
   ] as const)("joins the lines at %s", ([, lines, body]) => {
     expect(pageTexts([lines])).toEqual([body]);
   });
