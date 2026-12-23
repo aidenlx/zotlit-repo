@@ -11,18 +11,16 @@ import {
   yearOf,
 } from "./cited-work.ts";
 
-/** `alone`: a title of this length needs only one of author and year beside it. */
 const TITLE_LETTERS = {
-  latin: { min: 20, alone: 35 },
-  cjk: { min: 8, alone: 14 },
+  latin: { min: 20, long: 35 },
+  cjk: { min: 8, long: 14 },
 };
 
 const KEY_LETTERS = 8;
 const DOI_KEY_CHARACTERS = 9;
 const NEAR_YEARS = 1;
 
-/** Where the authors and the year of a reference stand, in characters from its title. */
-const REACH = { before: 320, yearBefore: 170, after: 260 };
+const REACH = { authorBefore: 320, yearBefore: 170, after: 260 };
 const AUTHOR_LETTERS_AFTER = 80;
 
 interface TitledWork {
@@ -54,7 +52,7 @@ export function addTitledWork(works: TitledWorks, item: CitableItem): void {
   if (arxiv !== "") addTo(works.byArxiv, arxiv, itemID);
   const title = lettersOf(fields.title ?? "");
   const isCjk = CJK.test(fields.title ?? "");
-  const { min, alone } = isCjk ? TITLE_LETTERS.cjk : TITLE_LETTERS.latin;
+  const { min, long } = isCjk ? TITLE_LETTERS.cjk : TITLE_LETTERS.latin;
   if (title.length < min) return;
   const authors = item.creators
     .map(({ lastName }) => lettersOf(lastName))
@@ -63,7 +61,7 @@ export function addTitledWork(works: TitledWorks, item: CitableItem): void {
     itemID,
     title,
     isCjk,
-    isLong: title.length >= alone,
+    isLong: title.length >= long,
     isBook: item.itemType === "book",
     year: yearOf(item),
     authors: [...new Set(authors)],
@@ -75,7 +73,7 @@ export function addTitledWork(works: TitledWorks, item: CitableItem): void {
 
 const LETTER = /[\p{L}\p{N}]/u;
 
-/** `lettersOf` for one character. Most are ASCII. */
+/** A fast `lettersOf` for one character: most are ASCII. */
 function letterOf(character: string): string {
   const code = character.codePointAt(0)!;
   if (code >= 128) return lettersOf(character);
@@ -97,13 +95,12 @@ function firstLetters(text: string, from: number): string {
 
 const LINE_NUMBER = /^\d{1,4}\s/u;
 
-/** The number of a manuscript line, at `at` in the middle of a title. */
+/** "slow archives 214 of a changing climate": a manuscript can print the numbers of its lines. */
 const lineNumberAt = (text: string, at: number): string | undefined =>
   /\s/u.test(text[at - 1] ?? "")
     ? LINE_NUMBER.exec(text.slice(at, at + 6))?.[0]
     : undefined;
 
-/** The place after the title, or null when the text there is another one. */
 function endOfTitle(text: string, from: number, title: string): number | null {
   let read = 0;
   for (let at = from; at < text.length;) {
@@ -124,14 +121,13 @@ function endOfTitle(text: string, from: number, title: string): number | null {
 
 const YEARS = /(?<![\d.])(?:1[5-9]|20)\d\d(?!\d)/gu;
 
-/** What stands around a title that ends at `end`. */
 function surroundings(
   text: string,
   { authors, year, venues }: TitledWork,
   { start, end }: Omit<Hit, "itemID">,
 ) {
   const before = lettersOf(
-    text.slice(Math.max(0, start - REACH.before), start),
+    text.slice(Math.max(0, start - REACH.authorBefore), start),
   );
   const after = lettersOf(text.slice(end, end + REACH.after));
   const nearAfter = after.slice(0, AUTHOR_LETTERS_AFTER);
@@ -176,7 +172,7 @@ function isReference(
   return SUBTITLE_FOLLOWS.test(next) || VENUE_FOLLOWS.test(next) || hasVenue;
 }
 
-/** Punctuation, a year, a dash, an article or "In" after punctuation, or the initials of an author. */
+/** A title can start after ". ", "2014a ", " - ", ". The ", "In: " or the initials "AB ". */
 const BEFORE_TITLE =
   /[.,;:?!()[\]“”"'‘’«»„《》〈〉。，．、：；–—\n]\s*|\b(?:1[5-9]|20)\d\d[a-z]?\s+|\s-\s+|(?<=[.,;:?!()[\]“”"'‘’«»\n]\s*|\d\s+)(?:The|An?)\s+|\bIn:?\s+|(?<![\p{L}\p{N}])(?!(?:IN|OF|ON|TO|BY|AN|FOR|THE|AND|A)\s)\p{Lu}{1,3}\s+/gu;
 

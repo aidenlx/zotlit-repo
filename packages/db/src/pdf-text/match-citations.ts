@@ -12,12 +12,11 @@ import {
 import type { UntitledWorks } from "./untitled-reference.ts";
 import { addUntitledWork, untitledHits } from "./untitled-reference.ts";
 
-/** The version of the rules that find a citation. A PDF of another version is matched again. */
+/** Increase it when a rule that finds a citation changes: each PDF is then matched again. */
 export const MATCHER_VERSION = 1;
 
 interface Identity {
   readonly itemID: number;
-  /** The DOI, the arXiv number and the letters of the title that the item has. */
   readonly names: readonly string[];
 }
 
@@ -41,8 +40,7 @@ export class CitationDictionary {
   }
 }
 
-/** The items that a PDF belongs to, and each other item of the same paper. */
-function samePaper(
+function itemsOfSamePaper(
   { identities }: CitationDictionary,
   paperIDs: readonly number[],
 ): ReadonlySet<number> {
@@ -64,7 +62,7 @@ export interface Citation {
   readonly citedItemID: number;
   readonly via: "title" | "doi" | "arxiv" | "untitled";
   readonly pageIndex: number;
-  /** Offsets in the body of the page. A citation that goes over the page end has its end past the body, as if the next body followed after a line break. */
+  /** Offsets in the body of the page. When the citation goes over the page end, `end` counts on into the next body, after one line break. */
   readonly start: number;
   readonly end: number;
 }
@@ -82,9 +80,8 @@ function joinPages(bodies: readonly string[]) {
 }
 
 /**
- * Gives one citation for each cited item: its first place, by title when the
- * text prints the title. Yields after each stretch of text, and the stretches
- * do not change the result.
+ * One citation for each cited item: the first place of its title, else of its
+ * DOI, else of its arXiv number, else of its reference with no title.
  */
 export function* citationsIn(
   dictionary: CitationDictionary,
@@ -92,7 +89,7 @@ export function* citationsIn(
   paperIDs: readonly number[],
 ): Generator<void, Citation[]> {
   const { text, starts } = joinPages(bodies);
-  const own = samePaper(dictionary, paperIDs);
+  const own = itemsOfSamePaper(dictionary, paperIDs);
   const found = new Map<number, Citation>();
   const addAs =
     (via: Citation["via"]) =>

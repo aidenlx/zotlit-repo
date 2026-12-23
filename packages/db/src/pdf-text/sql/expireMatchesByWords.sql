@@ -1,4 +1,4 @@
--- The page search does not see a text whose pages are not all in the index of today.
+-- The page search can miss a text until all its pages are in the index.
 update pdfFile set matched = 0
 where sourceID = :sourceID and matched > 0 and (
   textID in (

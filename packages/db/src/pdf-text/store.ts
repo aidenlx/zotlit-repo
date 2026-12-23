@@ -81,7 +81,7 @@ export const inOneWrite = <A>(
   write: (tx: ZoteroWriteDatabase) => A,
 ): A => db.transaction(write, { immediate: true });
 
-/** `pdfSource` is the last: the others take the sources out of use from it. */
+/** `pdfSource` comes last: `forgetOldLibraries` reads it to delete from the others. */
 const SOURCE_TABLES = ["pdfCitation", "pdfCitableItem", "pdfFile", "pdfSource"];
 
 const TEXT_TABLES = ["pageUnit", "pdfTextPart", "pdfText", ...SOURCE_TABLES];

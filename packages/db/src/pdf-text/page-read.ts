@@ -95,7 +95,6 @@ export function pagesOfPart(
     }));
 }
 
-/** The pages of `pagesOfPart`. */
 export const textsOfPart = (
   db: ZoteroDatabase,
   text: StoredText,

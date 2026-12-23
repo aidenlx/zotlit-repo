@@ -22,9 +22,9 @@ export const PDF_TEXT_DDL: readonly string[] = [
     size integer not null,
     modifiedMs integer not null,
     textID integer not null,
-    -- The version of the match that wrote the citations of the file. 0: match it again.
+    -- The MATCH_VERSION that wrote the citations of the file. 0: match it again.
     matched integer not null default 0,
-    -- The papers of the text at that match, as a JSON list of item IDs.
+    -- The item IDs of the papers that the text belonged to at that match.
     papers text not null default '[]',
     primary key (sourceID, itemID)) without rowid`,
   `create index pdfFileTexts on pdfFile (textID)`,
@@ -41,7 +41,7 @@ export const PDF_TEXT_DDL: readonly string[] = [
     end integer not null,
     primary key (sourceID, itemID, citedItemID)) without rowid`,
   `create index pdfCitationCited on pdfCitation (sourceID, citedItemID)`,
-  // Item 0 has the hash of all other rows of the source, and only while the rows are those of one library state.
+  // Item 0 has the hash of all other rows of the source, only while they are of one library state.
   `create table pdfCitableItem (
     sourceID text not null,
     itemID integer not null,

@@ -25,7 +25,6 @@ const RIVERS = item(1, ["Ada Marsh", "Ben Holt"], {
   pages: "301-318",
   DOI: "10.5555/jrr.2014.301",
 });
-/** The start of its title is the whole title of another paper. */
 const RIVERS_LONGER = item(2, ["Cora Lind"], {
   title: "Rivers as slow archives of a changing climate and its seasons",
   date: "2016",

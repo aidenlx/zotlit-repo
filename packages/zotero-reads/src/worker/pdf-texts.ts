@@ -43,7 +43,7 @@ export class PdfTexts extends Context.Service<
       record: PdfTextRecord | undefined,
     ) => Effect.Effect<HeldText | null, DbUnavailable>;
     readonly progress: (progress: PdfTextProgress) => Effect.Effect<void>;
-    /** The index steps and the citation steps stop meanwhile: a query gives up its turn many times, and would wait for a step at each. */
+    /** Stops the index and citation steps: the query would wait for one each time it yields. */
     readonly whileQuery: <A, E, R>(
       query: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E, R>;

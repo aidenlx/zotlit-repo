@@ -94,7 +94,6 @@ const NUMBERED = {
   ),
 };
 
-/** Prints a reference to the item 1 of `CITED_SEED`. */
 const CITING = {
   parts: encodeRecord(
     printedRecord([

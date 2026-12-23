@@ -12,21 +12,20 @@ import {
   yearOf,
 } from "./cited-work.ts";
 
-/** A reference that prints no title: "M. Cerezo, A. Arrasmith, et al., Nat. Rev. Phys. 3, 625 (2021)". */
+/** What a reference with no title prints: "M. Cerezo, A. Arrasmith, et al., Nat. Rev. Phys. 3, 625 (2021)". */
 interface UntitledWork {
   readonly itemID: number;
   readonly year: number;
-  /** `given`: the first names, because a reference can print them between two authors. */
   readonly authors: readonly {
     readonly name: string;
-    readonly given: readonly string[];
+    /** A reference can print them between two authors. */
+    readonly firstNames: readonly string[];
   }[];
   readonly journals: readonly (readonly string[])[];
   readonly volume: string;
   readonly page: string;
 }
 
-/** By the first word of the first author. */
 export type UntitledWorks = Map<string, UntitledWork[]>;
 
 const NOT_LETTERS = /[^\p{L}]+/u;
@@ -56,7 +55,7 @@ function untitledWorkOf(item: CitableItem): UntitledWork | null {
   const authors = creators
     .map(({ lastName, firstName }) => ({
       name: plain(lastName).trim(),
-      given: plain(firstName)
+      firstNames: plain(firstName)
         .split(NOT_LETTERS)
         .filter((word) => word.length > 2),
     }))
@@ -80,7 +79,7 @@ export function addUntitledWork(works: UntitledWorks, item: CitableItem): void {
     addTo(works, work.authors[0]!.name.split(NOT_LETTERS)[0]!, work);
 }
 
-/** Each reference to the item without its title prints the first author and one of the others. */
+/** A reference with no title prints `author` and at least one of `others`. */
 export function wordsOfUntitled(
   item: CitableItem,
 ): { readonly author: string; readonly others: readonly string[] } | null {
@@ -88,7 +87,7 @@ export function wordsOfUntitled(
   if (work === null) return null;
   const { authors, volume, page } = work;
   const [author, ...coauthors] = authors.map(({ name }) => name);
-  // A long list can miss one of its names.
+  // `readAuthors` accepts a long list that misses one name.
   const others = volume === "" ? [page, ...coauthors.slice(0, 2)] : [volume];
   return { author: author!, others };
 }
@@ -104,12 +103,12 @@ const ET_AL_NEAR =
   /^[^\p{L}]*(?:[a-z]{1,2}[.\s-]*){0,4}[,.;\s]*(?:et al|and others|& al)/u;
 const ET_AL =
   /^[^\p{L}]*(?:[a-z]{1,2}[.\s-]+){0,4}[,.;\s]*(?:et al\.?|and others|& al\.?)[,.;:\s]*/u;
-/** The initials of the last author and the marks after them. */
+/** ", A., " in "Marsh, A., Phys. Rev." */
 const LAST_INITIALS =
   /^[^\p{L}\p{N}(]*(?:[a-z](?!\p{L})[.\s-]*){0,4}[^\p{L}\p{N}(]*/u;
 
 const AUTHOR_GAP = 34;
-/** A list of this length can print one name in another way. */
+/** From this length, a list can print one name in another way. */
 const LONG_AUTHOR_LIST = 5;
 const NAME_LINKS = new Set([
   "and",
@@ -133,7 +132,6 @@ interface AuthorList {
   readonly isWhole: boolean;
 }
 
-/** Null when the text there names other authors. */
 function readAuthors(
   text: string,
   { authors }: UntitledWork,
@@ -146,8 +144,8 @@ function readAuthors(
     (gap.match(/\p{L}{3,}/gu) ?? []).every(
       (word) =>
         NAME_LINKS.has(word) ||
-        authors[next - 1]!.given.includes(word) ||
-        authors[next]!.given.includes(word),
+        authors[next - 1]!.firstNames.includes(word) ||
+        authors[next]!.firstNames.includes(word),
     );
   for (; next < authors.length; next++) {
     const { name } = authors[next]!;
@@ -191,7 +189,7 @@ const ISSUE_IN_BRACKETS =
   "(?:\\((?!\\s*(?:1[89]|20)\\d\\d\\s*\\))\\s*[\\w\\s–-]{1,9}\\))?\\s*[,:;(]?\\s*";
 const ISSUE = "(?:(?:no|issue)\\.?\\s*\\d+\\s*,?\\s*)?";
 const PAGE = "(?:(?:pp?|art)\\.?\\s*)?(?<page>[a-z]?\\d+)?";
-/** The journal comes directly after the authors, or after the year. */
+/** "phys. rev. lett. 77, 120501 (2019)" or "2019, physical review letters 77 (12), 120501" */
 const JOURNAL_PLACE = regex.as<
   string,
   {
@@ -221,8 +219,7 @@ const isNameOf = (
       (word.length > 3 && word.startsWith(journal[at]!)),
   );
 
-/** The length of the journal, volume, page and year at the start of `text`, or null when they are not those of the work. */
-function endOfPlace(
+function lengthOfPlace(
   text: string,
   { authors, journals, volume, page, year }: UntitledWork,
   { named, isWhole }: AuthorList,
@@ -261,10 +258,13 @@ function endOfPlace(
   return found[0].length - rest.length + afterPlace;
 }
 
-/** The characters of the text from `start` that give the first `length` characters of `foldReference`. */
-function lengthInText(text: string, start: number, length: number): number {
+function unfoldedLength(
+  text: string,
+  start: number,
+  foldedLength: number,
+): number {
   let end = start;
-  for (let folded = 0; folded < length && end < text.length;) {
+  for (let folded = 0; folded < foldedLength && end < text.length;) {
     const spaces = /^\s+/u.exec(text.slice(end, end + 20))?.[0];
     const character = spaces ?? String.fromCodePoint(text.codePointAt(end)!);
     end += character.length;
@@ -298,9 +298,9 @@ export const untitledHits = (
     for (const work of candidates) {
       const authors = readAuthors(reference, work);
       if (authors === null) continue;
-      const place = endOfPlace(reference.slice(authors.end), work, authors);
+      const place = lengthOfPlace(reference.slice(authors.end), work, authors);
       if (place === null) continue;
-      const length = lengthInText(text, start, authors.end + place);
+      const length = unfoldedLength(text, start, authors.end + place);
       add({ itemID: work.itemID, start, end: start + length });
     }
   });

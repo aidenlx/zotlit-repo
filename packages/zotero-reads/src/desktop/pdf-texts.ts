@@ -162,7 +162,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       let opened: Store | null = null;
       let reading: Reading = "none";
       let listedSourceID: string | null = null;
-      /** For the PDFs that the Reader still reads. A client reads one copy of the database, and a refresh gives a new client. */
+      /** Held only until the Reader has read all PDFs. A refresh of the library gives a new `client`. */
       let citable: {
         readonly client: ZoteroDatabase;
         readonly sourceID: string;
@@ -207,7 +207,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           Effect.try({ try: () => use(db), catch: toDbUnavailable }),
         );
 
-      /** Null when the store closes before the last step. */
       const runSteps = Effect.fnUntraced(function* <A>(
         { sqlite }: Store,
         steps: Generator<void, A>,

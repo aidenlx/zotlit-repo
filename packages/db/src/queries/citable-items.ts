@@ -19,21 +19,19 @@ const CITABLE_FIELDS = [
   "archiveID",
 ] as const;
 
-/** What a reference to a paper can print. */
 export interface CitableItem {
   readonly itemID: number;
   readonly itemType: string;
   readonly fields: Readonly<
     Partial<Record<(typeof CITABLE_FIELDS)[number], string>>
   >;
-  /** All roles, in the order of the item. */
+  /** Of all roles, in the order of the item. */
   readonly creators: readonly {
     readonly lastName: string;
     readonly firstName: string;
   }[];
 }
 
-/** In the order of the IDs. */
 export const getCitableItems = (
   db: ZoteroDatabase,
   { after, limit }: { readonly after: number; readonly limit: number },

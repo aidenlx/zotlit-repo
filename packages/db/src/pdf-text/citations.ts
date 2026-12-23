@@ -28,7 +28,6 @@ import { wordsOfUntitled } from "./untitled-reference.ts";
 import { RECORD_VERSION } from "#pdf-record/index.ts";
 import { getCitableItems, getPapersOfPdfs } from "#queries/citable-items.ts";
 
-/** What the matcher uses of one state of a library. */
 export interface CitableLibrary {
   readonly items: ReadonlyMap<number, CitableItem>;
   readonly hashes: ReadonlyMap<number, number>;
@@ -75,15 +74,14 @@ const wordsOf = (text: string): string[] =>
 const TITLE_WORDS = 5;
 const HYPHENS = /(?<=\p{L})[-‐‑](?=\p{L})/gu;
 
-/** A PDF can lose a hyphen, or have a line number or a page end in a title: one of the parts is still whole. */
+/** When a PDF loses a hyphen or has a line number in a title, another part can still match. */
 const partsOfTitle = (title: string): string[][] => [
   wordsOf(title).slice(0, TITLE_WORDS),
   wordsOf(title.replaceAll(HYPHENS, "")).slice(0, TITLE_WORDS),
   wordsOf(title).slice(-TITLE_WORDS),
 ];
 
-/** A page query that finds each page that can cite the item. Null: no page can. */
-function wordsOfReference(item: CitableItem): string | null {
+function citingPagesQuery(item: CitableItem): string | null {
   const doi = wordsOf(doiOf(item).split("/").slice(1).join(" "));
   const arxiv = wordsOf(arxivOf(item));
   const queries = [...partsOfTitle(item.fields.title ?? ""), doi, arxiv]
@@ -103,7 +101,7 @@ function wordsOfReference(item: CitableItem): string | null {
   return queries.length === 0 ? null : queries.join(" OR ");
 }
 
-/** The hash of all items has the ID 0, which no Zotero item has. */
+/** No Zotero item has the ID 0. */
 const ALL_ITEMS = 0;
 
 const heldHashOfAll = (
@@ -112,7 +110,6 @@ const heldHashOfAll = (
 ): number | undefined =>
   db.get(citableHash({ sourceID, itemID: ALL_ITEMS }))?.hash;
 
-/** The new, changed and deleted items. */
 function changedItems(
   db: ZoteroDatabase,
   { sourceID, library: { hashes } }: CitableSource,
@@ -130,7 +127,11 @@ function changedItems(
   ];
 }
 
-/** With the marks of these items in one transaction. Without the hash of all items, no window keeps a match. */
+/**
+ * Run it in the transaction that expires the matches of these items: with the
+ * new hashes alone, no later run expires them. It also deletes the hash of all
+ * items, and without that hash no window keeps a match.
+ */
 function keepHashes(
   tx: ZoteroDatabase,
   { sourceID, library: { hashes } }: CitableSource,
@@ -149,15 +150,14 @@ function keepHashes(
   tx.run(writeCitableItems({ sourceID, rows: JSON.stringify(rows) }));
 }
 
-/** For more changed items than this, a new match of all PDFs costs less than a page search for each. */
+/** For more items, a new match of all PDFs costs less than a page search for each item. */
 const SEARCHED_ITEMS = 300;
 const WRITE_STEP_ITEMS = 1000;
 
-/** A text whose pages are all in the index. */
-const INDEXED = { version: RECORD_VERSION, rules: PAGE_RULES_VERSION };
+const FULLY_INDEXED = { version: RECORD_VERSION, rules: PAGE_RULES_VERSION };
 
-/** Marks each PDF whose citations can change with the items. False when another window writes the items of another state of the library. */
-function* followItems(
+/** False: another window wrote the items of another state of the library. */
+function* expireMatchesOfChangedItems(
   db: ZoteroWriteDatabase,
   source: CitableSource,
 ): Generator<void, boolean> {
@@ -178,11 +178,11 @@ function* followItems(
     for (const itemID of changed) {
       yield;
       const item = library.items.get(itemID);
-      const match = item === undefined ? null : wordsOfReference(item);
+      const match = item === undefined ? null : citingPagesQuery(item);
       inOneWrite(db, (tx) => {
         tx.run(expireMatchesOfItem({ sourceID, itemID }));
         if (match !== null)
-          tx.run(expireMatchesByWords({ sourceID, match, ...INDEXED }));
+          tx.run(expireMatchesByWords({ sourceID, match, ...FULLY_INDEXED }));
         keepHashes(tx, source, [itemID]);
       });
     }
@@ -201,7 +201,7 @@ const MATCH_VERSION = MATCHER_VERSION + PAGE_RULES_VERSION;
 interface UnmatchedText {
   readonly textID: number;
   readonly pageCount: number;
-  /** A text can be the PDF of several items: two copies of one paper, or each chapter of a book. */
+  /** Several when copies of a paper, or chapters of a book, have the same PDF. */
   readonly paperIDs: readonly number[];
 }
 
@@ -209,7 +209,7 @@ function unmatchedTexts(
   db: ZoteroDatabase,
   { sourceID, library: { paperOfPdf } }: CitableSource,
 ): UnmatchedText[] {
-  const files = db.all(indexedFiles({ sourceID, ...INDEXED }));
+  const files = db.all(indexedFiles({ sourceID, ...FULLY_INDEXED }));
   return [...Map.groupBy(files, ({ textID }) => textID)].flatMap(
     ([textID, same]) => {
       const papers = same.flatMap(({ itemID }) => paperOfPdf.get(itemID) ?? []);
@@ -245,10 +245,8 @@ function* bodiesOf(
 }
 
 /**
- * Brings the citations of the source up to date with its library and its texts.
- * Each step is one transaction. A stop leaves the PDF marked, and the next run
- * goes on with it. When another window brings a newer state of the library, that
- * window goes on.
+ * A stop leaves the PDF marked, and the next run goes on with it. The work also
+ * stops when another window writes the items of another state of the library.
  */
 export function* settleCitations(
   db: ZoteroWriteDatabase,
@@ -256,7 +254,7 @@ export function* settleCitations(
   inflate: (data: Uint8Array) => string,
 ): Generator<void, void> {
   const { sourceID, library } = source;
-  if (!(yield* followItems(db, source))) return;
+  if (!(yield* expireMatchesOfChangedItems(db, source))) return;
   yield;
   for (const text of unmatchedTexts(db, source)) {
     const { textID, paperIDs } = text;
@@ -272,7 +270,7 @@ export function* settleCitations(
           textID,
           matched: MATCH_VERSION,
           papers: JSON.stringify(paperIDs),
-          ...INDEXED,
+          ...FULLY_INDEXED,
         }),
       );
       const itemIDs = JSON.stringify(files.map(({ itemID }) => itemID));

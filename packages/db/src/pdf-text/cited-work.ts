@@ -13,7 +13,6 @@ export const lettersOf = (text: string): string =>
     .replaceAll(MARKUP, "")
     .replaceAll(NOT_LETTER, "");
 
-/** Without marks and capitals. */
 export const plain = (text: string): string =>
   text.normalize("NFKD").replaceAll(/\p{M}/gu, "").toLowerCase();
 
@@ -46,21 +45,20 @@ export const arxivOf = ({ fields }: CitableItem): string =>
     ].join(" "),
   )?.groups.number ?? "";
 
-/** 0: the item has no year. */
 export const yearOf = ({ fields }: CitableItem): number =>
   Number(/(?:1[5-9]|20)\d\d/u.exec(fields.date ?? "")?.[0] ?? 0);
 
-/** The DOI of a journal of the APS holds the volume and the article number, and the DOI of Quantum holds the article number. */
+/** "10.1103/physrevlett.77.120501": the volume and the article number. */
 const DOI_OF_APS = regex(
   "^10\\.1103/[a-z]+\\.(?<volume>\\d+)\\.(?<page>\\w+)$",
   "u",
 );
+/** "10.22331/q-2018-08-06-79": the date and the article number. */
 const DOI_OF_QUANTUM = regex(
   "^10\\.22331/q-\\d{4}-\\d\\d-\\d\\d-(?<page>\\d+)$",
   "u",
 );
 
-/** Each is empty when the item does not say it. */
 export function placeInJournal(item: CitableItem): {
   readonly volume: string;
   readonly page: string;
@@ -90,7 +88,7 @@ export const addTo = <Value>(
   else groups.set(key, [value]);
 };
 
-/** One place in the text that cites a work, as offsets in the whole text. */
+/** The offsets are in the joined text of all pages. */
 export interface Hit {
   readonly itemID: number;
   readonly start: number;
@@ -99,7 +97,6 @@ export interface Hit {
 
 const STEP_CHARACTERS = 20_000;
 
-/** Calls `use` for each match, and gives the turn back after each stretch of text. */
 export function* eachMatch(
   text: string,
   pattern: RegExp,

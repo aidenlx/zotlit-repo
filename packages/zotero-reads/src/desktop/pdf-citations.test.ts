@@ -40,7 +40,7 @@ const reference = ({ title, date, creators }: Work) =>
   `${creators![0]![1]} A. ${title}. ${date}.`;
 
 const PAGES = 8;
-/** The bytes of each PDF have two readings: that of today, and that of the next version of the extraction. */
+/** Reading 1 is the text that the next version of the extraction gives for the same bytes. */
 const TEXTS = Array.from({ length: 4 }, (_, text) => ({
   md5: `text-${text}`,
   readings: [0, 1].map((reading) =>
@@ -62,8 +62,7 @@ interface Source {
   readonly sourceID: string;
   readonly items: Map<number, number>;
   readonly pdfs: Map<number, Pdf>;
-  /** What a window that did not refresh yet still has. */
-  earlier: CitableLibrary | null;
+  staleLibrary: CitableLibrary | null;
 }
 
 function random(seed: number) {
@@ -175,7 +174,6 @@ const pick = <A>(below: (count: number) => number, all: Iterable<A>) => {
   return list.length === 0 ? undefined : list[below(list.length)];
 };
 
-/** Each action changes the library, the files or the store as a user or another version of ZotLit does. */
 const ACTIONS: Record<
   string,
   (world: {
@@ -255,7 +253,7 @@ function* runSequence(seed: number) {
     sourceID,
     items: new Map(),
     pdfs: new Map(),
-    earlier: null,
+    staleLibrary: null,
   }));
   using store = openStore();
   const { db } = store;
@@ -278,16 +276,17 @@ function* runSequence(seed: number) {
       const source = act(Object.keys(ACTIONS));
       if (below(3) === 0) continue;
       if (below(4) > 0) readPdfs(db, source, readings);
-      const { sourceID, earlier } = source;
+      const { sourceID, staleLibrary } = source;
       const library = libraryOf(source);
-      const libraries = earlier === null ? [library] : [library, earlier];
+      const libraries =
+        staleLibrary === null ? [library] : [library, staleLibrary];
       const windows = [
         settleTexts(db, asText),
         ...libraries.map((library) =>
           settleCitations(db, { sourceID, library }, asText),
         ),
       ];
-      source.earlier = library;
+      source.staleLibrary = library;
       let steps = below(2) === 0 ? Number.POSITIVE_INFINITY : below(300);
       for (const _ of interleave(windows, below)) if (--steps <= 0) break;
       done.push(`${windows.length} generators, ${steps} steps left`);
@@ -301,7 +300,7 @@ describe.skipIf(TOKENIZER === null)("the citations of the PDFs", () => {
     { timeout: 60_000 },
     () => {
       let rows = 0;
-      // In this range, the loss of any one mark of a new match gives wrong rows.
+      // Seed 178 is the first that fails without the last comparison in `expireMatchesOfChangedItems`.
       for (let seed = 80; seed <= 180; seed++)
         for (const result of runSequence(seed)) {
           expect(
